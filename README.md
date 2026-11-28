@@ -375,10 +375,10 @@ responsible for any design that relies on it.
 Code is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE)
 for third-party notices.
 
-MUTINY is a trademark of Archingen, PLC (d/b/a PermitZIP). The Apache-2.0
-license does not grant trademark rights.
-
-The MutinyBIM name and logo are trademarks and are not covered by the code
-license. See [TRADEMARKS.md](TRADEMARKS.md).
+"MUTINY" is a trademark of Archingen, PLC (d/b/a PermitZIP). "Mutiny" and
+"MutinyBIM" as used for this software, and the MUTINY logo, icon and
+illustration, are also trademarks of Archingen, PLC, which controls their
+use. The Apache-2.0 license does not grant trademark rights. See
+[TRADEMARKS.md](TRADEMARKS.md).
 
 Copyright 2026 PermitZIP.

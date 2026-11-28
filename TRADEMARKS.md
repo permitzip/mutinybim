@@ -1,8 +1,9 @@
 # Trademarks
 
-"MUTINY", "MutinyBIM", "Mutiny" as used for this software, and the MutinyBIM
-logo, wordmark, icon and illustration are trademarks of Archingen, PLC
-(d/b/a PermitZIP). Archingen, PLC controls their use.
+"MUTINY" is a trademark of Archingen, PLC (d/b/a PermitZIP). "Mutiny" and
+"MutinyBIM" as used for this software, and the MUTINY logo, icon and
+illustration, are also trademarks of Archingen, PLC, which controls their
+use.
 
 ## The code license does not cover the marks
 
