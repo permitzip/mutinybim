@@ -1227,9 +1227,10 @@ export const plumbing = {
    */
   setInsulationSchedule(ctx: ScriptContext, spec: SetInsulationScheduleSpec): SetInsulationScheduleResult {
     const existing = onWorking(ctx, "plumbing.setInsulationSchedule", (m) => {
-      const cat = elementsOfKind(m.elements, "service_catalog").find(
-        (c) => c.entry.type === "plumbing_settings" && (c.entry as { name?: string }).name === "Project",
-      );
+      const cat = elementsOfKind(m.elements, "service_catalog").find((c) => {
+        const entry = c.entry as { type?: string; name?: string };
+        return entry.type === "plumbing_settings" && entry.name === "Project";
+      });
       return cat ? (cat.entry as Record<string, unknown>) : null;
     });
 
