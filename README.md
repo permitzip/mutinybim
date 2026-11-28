@@ -1,3 +1,36 @@
+<p align="left">
+  <img src="packages/bim-ui/assets/mutiny-logo.png" alt="MUTINY" width="96" height="96" />
+</p>
+
+# MUTINY
+
+Open-source BIM software
+
+## Download and run MUTINY locally
+
+**Download** — [clone](https://github.com/permitzip/mutinybim) or get a
+[ZIP / release](https://github.com/permitzip/mutinybim/releases):
+
+```bash
+git clone https://github.com/permitzip/mutinybim.git
+cd mutinybim
+```
+
+**Run in Docker** (Postgres, model server, local sign-in, editor):
+
+```bash
+docker compose up --build
+```
+
+Open <http://localhost:3095/m/demo?view=plan>.
+
+**Without Docker:** `npm install && npm run demo`, then open
+<http://127.0.0.1:3095>.
+
+**Hosted (no install):** [https://app.mutinybim.com](https://app.mutinybim.com)
+
+---
+
 # MutinyBIM
 
 MutinyBIM is a browser-based building information modeling (BIM) engine. It is
@@ -341,6 +374,9 @@ responsible for any design that relies on it.
 
 Code is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE)
 for third-party notices.
+
+MUTINY is a trademark of Archingen, PLC (d/b/a PermitZIP). The Apache-2.0
+license does not grant trademark rights.
 
 The MutinyBIM name and logo are trademarks and are not covered by the code
 license. See [TRADEMARKS.md](TRADEMARKS.md).
