@@ -1,5 +1,5 @@
 <p align="left">
-  <img src="packages/bim-ui/assets/mutiny-logo.png" alt="MUTINY" width="160" />
+  <img src="packages/bim-ui/assets/mutiny-logo.png" alt="MUTINY" width="96" height="96" />
 </p>
 
 # MUTINY
@@ -10,28 +10,36 @@ Open-source BIM software
 
 You need [Node.js](https://nodejs.org/) 22.13 or newer.
 
-1. **Download** this repository — clone it, grab a
-   [ZIP of `main`](https://github.com/permitzip/mutinybim/archive/refs/heads/main.zip),
-   or pick a tagged build from
-   [Releases](https://github.com/permitzip/mutinybim/releases):
+**Download** — [clone](https://github.com/permitzip/mutinybim), grab a
+[ZIP of `main`](https://github.com/permitzip/mutinybim/archive/refs/heads/main.zip),
+or pick a tagged build from
+[Releases](https://github.com/permitzip/mutinybim/releases):
 
-   ```bash
-   git clone https://github.com/permitzip/mutinybim.git
-   cd mutinybim
-   ```
+```bash
+git clone https://github.com/permitzip/mutinybim.git
+cd mutinybim
+```
 
-2. **Install** dependencies, then **run** the local editor demo:
+**Install and run** the in-memory editor demo (no database, Docker, accounts,
+or keys):
 
-   ```bash
-   npm install
-   npm run demo
-   ```
+```bash
+npm install
+npm run demo
+```
 
-3. Open <http://127.0.0.1:3095>. The demo keeps the model in memory (no
-   database, Docker, accounts, or keys).
+Open <http://127.0.0.1:3095>.
 
-Prefer not to install? Use the hosted app at
-[https://app.mutinybim.com](https://app.mutinybim.com).
+**Or run the full stack in Docker** (Postgres, model server, local sign-in,
+editor):
+
+```bash
+docker compose up --build
+```
+
+Open <http://localhost:3095/m/demo?view=plan>.
+
+**Hosted (no install):** [https://app.mutinybim.com](https://app.mutinybim.com)
 
 ---
 
@@ -379,7 +387,10 @@ responsible for any design that relies on it.
 Code is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE)
 for third-party notices.
 
-MUTINY is a trademark of Archingen, PLC (d/b/a PermitZIP). The Apache-2.0
-license does not grant trademark rights. See [TRADEMARKS.md](TRADEMARKS.md).
+"MUTINY" is a trademark of Archingen, PLC (d/b/a PermitZIP). "Mutiny" and
+"MutinyBIM" as used for this software, and the MUTINY logo, icon and
+illustration, are also trademarks of Archingen, PLC, which controls their
+use. The Apache-2.0 license does not grant trademark rights. See
+[TRADEMARKS.md](TRADEMARKS.md).
 
 Copyright 2026 PermitZIP.
