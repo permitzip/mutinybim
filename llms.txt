@@ -26,6 +26,8 @@ The tool server lists at most 10 core tools by default (168 in all, opt-in by fa
 - [drafting](docs/reference/script-kit/drafting.md): Full CAD drafting-view authoring: detail views, linework, curves, hatched/halftone/screened/masking regions, 2D components, repeating details, batt insulation, masked notes with filled NCS leaders, margin-aligned callout stacks, dimensions, modify operations, auto-crop, and layout QA.
 - [checks](docs/reference/script-kit/checks.md): Checks a script runs on its own output before a person sees it.
 - [electrical](docs/reference/script-kit/electrical.md): IES LM-63 photometrics, normal illuminance, NFPA 101 / IBC emergency egress checks, and 2D plan overlays.
+- [plumbing](docs/reference/script-kit/plumbing.md): Pack-decoupled plumbing & fuel-gas design, sizing, reports, cleanouts, vertical stacks, combustion vents, schedules, risers, and calc sheets.
+- [mechanical](docs/reference/script-kit/mechanical.md): Pack-decoupled HVAC & mechanical design, duct/hydronic sizing, dampers, diffusers, balance reports, and mechanical schedules.
 - [defineScript](docs/reference/script-kit/define-script.md): The one top-level function: a script's kind, what it reads, its parameters and its `run`.
 - [Edit commands](docs/reference/commands.md): every command ctx.edit takes, with its fields
 - [Calcs](docs/reference/calcs.md): every calculation ctx.calc runs
