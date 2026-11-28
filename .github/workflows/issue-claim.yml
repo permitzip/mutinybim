@@ -11,6 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  contents: read
   issues: write
   pull-requests: read
 
@@ -23,12 +24,19 @@ jobs:
     if: github.event_name == 'issue_comment' && !github.event.issue.pull_request
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
+            const path = require("node:path");
+            const { parseIssueClaimCommand } = require(
+              path.join(process.env.GITHUB_WORKSPACE, ".github/scripts/issue-claim-commands.cjs")
+            );
+
             const issue = context.payload.issue;
             const comment = context.payload.comment;
-            const body = (comment.body || "").trim();
             const login = comment.user.login;
             const issue_number = issue.number;
             const owner = context.repo.owner;
@@ -37,12 +45,16 @@ jobs:
             // Ignore bots (Dependabot, github-actions, etc.).
             if (comment.user.type === "Bot" || login.endsWith("[bot]")) return;
 
-            const CLAIM = /^(?:\/claim|\/take|take)$/i;
-            const RELEASE = /^(?:\/unclaim|\/release)$/i;
+            const { kind } = parseIssueClaimCommand(comment.body);
+            if (!kind) return;
 
-            const isClaim = CLAIM.test(body);
-            const isRelease = RELEASE.test(body);
-            if (!isClaim && !isRelease) return;
+            if (kind === "ambiguous") {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number,
+                body: `@${login} that comment has both a claim (\`/claim\` / \`/take\`) and a release (\`/unclaim\` / \`/release\`). Please send one command in a new comment so I know which you mean.`
+              });
+              return;
+            }
 
             const assignees = (issue.assignees || []).map((u) => u.login);
             const labels = (issue.labels || []).map((l) => l.name);
@@ -62,7 +74,7 @@ jobs:
               }
             }
 
-            if (isRelease) {
+            if (kind === "release") {
               if (!assignees.includes(login)) {
                 await github.rest.issues.createComment({
                   owner, repo, issue_number,

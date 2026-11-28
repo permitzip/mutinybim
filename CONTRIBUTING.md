@@ -193,8 +193,15 @@ repo, open a pull request, and mention the issue (`Closes #123`).
 
 If you want the issue assigned to you so other people know it is in progress:
 
-1. Leave a comment that is exactly `/claim` or `/take` (or `take` on its own
-   line). A GitHub Action will assign you and add the `claimed` label.
+1. Leave a comment that includes `/claim` or `/take` as its own word (for
+   example `/claim I'll take this`, `happy to /take this`, or `I can do it
+   /claim`). A GitHub Action will assign you and add the `claimed` label. A
+   bare `take` (the whole comment, nothing else) also works; in longer prose
+   it is ignored so "take a look" does not claim. Commands inside code
+   spans, fenced code blocks or quoted reply lines (`> …`) are ignored, and
+   a path like `foo/claims` does not count. If a comment has both a claim
+   and a release (`/unclaim` / `/release`), the bot asks you to clarify and
+   does nothing.
 2. Open a draft pull request within a week, or comment with a short check-in
    (what you have done and when you expect a PR).
 3. If a week passes with no check-in and no open pull request linked to the
@@ -203,7 +210,8 @@ If you want the issue assigned to you so other people know it is in progress:
    unassigns you and opens the issue again.
 
 Please claim at most two issues at a time. If you cannot continue, comment
-`/unclaim` (or `/release`) so someone else can take it.
+`/unclaim` (or `/release`) so someone else can take it — those commands may
+also appear anywhere in the comment, with the same code/quote rules.
 
 An issue that already has an assignee stays with that person unless they
 unclaim it or a maintainer reassigns it. Maintainers may assign or unassign
