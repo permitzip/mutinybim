@@ -32,7 +32,7 @@ Archingen, PLC or PermitZIP made, endorses or supports your product.
 - Using the logo, wordmark, icon or illustration in your own product,
   website, store listing or marketing.
 - Naming a product, company, service, domain or package with "MUTINY",
-  "MutinyBIM", or a confusingly similar name.
+  "Mutiny", "MutinyBIM", or a confusingly similar name.
 - Offering a hosted service called MUTINY or MutinyBIM.
 
 ## Forks
