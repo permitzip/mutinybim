@@ -30,7 +30,7 @@ export default defineScript({
   reads: { levels: true },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
-    if (!ctx.model.levels().some((l) => l.name === "Roof")) {
+    if (!ctx.model.levels().some((l) => l.kind === "level" && l.name === "Roof")) {
       building.level(ctx, { id: "ROOF", name: "Roof", elevation: ft(14) });
     }
 
