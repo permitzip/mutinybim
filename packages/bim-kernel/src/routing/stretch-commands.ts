@@ -399,11 +399,35 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
         continue;
       }
       if (BODY_FITTINGS.has(other.fittingType)) {
-        // An elbow or offset between two resized pieces (or a cap on one) takes the new size; one with a neighbour that keeps its size gets a transition on this side.
-        const outside = other.ports.some((p) => p.link && p.link.elementId !== seg.id && !inStretch(p.link.elementId));
-        if (!outside) {
+        // An elbow or offset between two resized pieces (or a cap on one) takes the new size;
+        // if its other port already links to a transition whose far side is >= this size (e.g. a
+        // downstream pipe already upsized in an earlier `set_pipe_sizes` pass), upgrade the elbow
+        // and update that transition's port rather than sandwiching a reducer between them.
+        const outsidePorts = other.ports.filter((p) => p.link && p.link.elementId !== seg.id && !inStretch(p.link.elementId));
+        if (outsidePorts.length === 0) {
           put(ctx, follow({ ...other, ports: other.ports.map((p) => ({ ...p, size })) }));
           continue;
+        }
+        if (outsidePorts.length === 1) {
+          const op = outsidePorts[0]!;
+          const far = op.link ? current(ctx, op.link.elementId) : null;
+          if (far?.kind === "run_fitting" && far.fittingType === "transition" && op.link) {
+            put(ctx, follow({ ...other, ports: other.ports.map((p) => ({ ...p, size })) }));
+            const tPorts = far.ports.map((p) => (p.id === op.link!.port ? { ...p, size } : p));
+            const [ta, tb] = tPorts;
+            if (ta && tb && sameSize(ta.size, tb.size) && ta.link && tb.link) {
+              const a = withLink(current(ctx, ta.link.elementId), ta.link.port, tb.link);
+              if (a) put(ctx, a);
+              const b = withLink(current(ctx, tb.link.elementId), tb.link.port, ta.link);
+              if (b) put(ctx, b);
+              delete ctx.working[far.id];
+              removed.push(far.id);
+              dropped += 1;
+            } else {
+              put(ctx, follow({ ...far, ports: tPorts }));
+            }
+            continue;
+          }
         }
         const port = other.ports.find((p) => p.id === link.port);
         const f = insertTransition(ctx, seg, end, port?.size ?? old, size, cmd.transition);

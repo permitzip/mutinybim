@@ -20,6 +20,7 @@ import {
   type PipeDemandCurve,
   type PipeMaterial,
   type PipeSizingMode,
+  type RunDomain,
   type RunInsulation,
   type RunSegment,
   type RunSize,
@@ -1511,10 +1512,20 @@ export const plumbing = {
         : null;
 
       const partTypeEl = m.elements[part.typeId];
-      const exhaustAnchor =
-        exhaustConnId && partTypeEl?.kind === "part_type" ? partConnector(part, partTypeEl, exhaustConnId)?.position ?? null : null;
-      const intakeAnchor =
-        intakeConnId && partTypeEl?.kind === "part_type" ? partConnector(part, partTypeEl, intakeConnId)?.position ?? null : null;
+      const exhaustResolved =
+        exhaustConnId && partTypeEl?.kind === "part_type" ? partConnector(part, partTypeEl, exhaustConnId) ?? null : null;
+      const intakeResolved =
+        intakeConnId && partTypeEl?.kind === "part_type" ? partConnector(part, partTypeEl, intakeConnId) ?? null : null;
+      const exhaustAnchor = exhaustResolved?.position ?? null;
+      const intakeAnchor = intakeResolved?.position ?? null;
+      const exhaustConnDomain: RunDomain | null =
+        exhaustResolved?.connector.domain === "duct" || exhaustResolved?.connector.domain === "pipe"
+          ? exhaustResolved.connector.domain
+          : null;
+      const intakeConnDomain: RunDomain | null =
+        intakeResolved?.connector.domain === "duct" || intakeResolved?.connector.domain === "pipe"
+          ? intakeResolved.connector.domain
+          : null;
       return {
         partId: part.id,
         startLevelId,
@@ -1522,9 +1533,11 @@ export const plumbing = {
         top,
         exhaustConnId,
         exhaustAnchor,
+        exhaustConnDomain,
         intakeSpec,
         intakeConnId,
         intakeAnchor,
+        intakeConnDomain,
       };
     });
 
@@ -1533,8 +1546,9 @@ export const plumbing = {
       isIntake: boolean,
       connId: string | null,
       anchorPt: { x: number; y: number; z: number } | null,
+      connDomain: RunDomain | null,
     ): RouteHandle => {
-      const domain = branch?.domain ?? (isIntake ? "duct" : "pipe");
+      const domain = branch?.domain ?? connDomain ?? (isIntake ? "duct" : "pipe");
       const dia = branch?.diameter ?? { kind: "length", value: (4 * MM_PER_IN) / 1000 };
       const size: RunSize =
         branch?.size ??
@@ -1589,7 +1603,7 @@ export const plumbing = {
         domain,
         size,
         system: { id: system.id, kind: system.kind ?? (domain === "duct" ? (isIntake ? "outside_air" : "exhaust_air") : "vent"), ...(system.name ? { name: system.name } : {}) },
-        ...(connId ? { from: routes.atConnector(resolved.partId, connId) } : { height: measureMm(startZMm) }),
+        ...(connId ? { from: routes.atConnector(resolved.partId, connId), height: horizHeight } : { height: measureMm(startZMm) }),
         points: pts,
         ...(branch?.riseStyle ? { riseStyle: branch.riseStyle } : {}),
         ...(branch?.capEnd ? { capEnd: true } : {}),
@@ -1597,9 +1611,9 @@ export const plumbing = {
       });
     };
 
-    const exhaust = routeBranch(spec.exhaust, false, resolved.exhaustConnId, resolved.exhaustAnchor);
+    const exhaust = routeBranch(spec.exhaust, false, resolved.exhaustConnId, resolved.exhaustAnchor, resolved.exhaustConnDomain);
     const intake = resolved.intakeSpec
-      ? routeBranch(resolved.intakeSpec, true, resolved.intakeConnId, resolved.intakeAnchor)
+      ? routeBranch(resolved.intakeSpec, true, resolved.intakeConnId, resolved.intakeAnchor, resolved.intakeConnDomain)
       : undefined;
 
     return {

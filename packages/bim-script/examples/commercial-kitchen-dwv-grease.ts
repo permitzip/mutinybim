@@ -27,10 +27,12 @@ const inch = units.in;
 export default defineScript({
   kind: "layout",
   parameters: {},
-  reads: {},
+  reads: { levels: true },
   run(ctx) {
-    const L1 = building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
-    building.level(ctx, { id: "ROOF", name: "Roof", elevation: ft(14) });
+    const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    if (!ctx.model.levels().some((l) => l.name === "Roof")) {
+      building.level(ctx, { id: "ROOF", name: "Roof", elevation: ft(14) });
+    }
 
     building.walls(ctx, {
       level: L1,

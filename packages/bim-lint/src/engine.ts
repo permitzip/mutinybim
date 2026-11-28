@@ -511,11 +511,18 @@ export class LintEngine {
       joined: (a, b) => {
         const na = near(a);
         if (na.has(b) || near(b).has(a)) return true;
-        // Both joined to the same run segment or fitting: they meet by design (an elbow's two legs, a tap's trunk and branch).
+        // Both joined to the same run segment or fitting, or across a fitting-to-fitting pair
+        // (e.g. an elbow immediately followed by a reducer/transition between two resized legs):
+        // they meet by design.
+        const nb = near(b);
         for (const m of na) {
           const k = elements[m]?.kind;
-          if ((k === "run_fitting" || k === "run_segment") && near(m).has(b)) return true;
-          if ((k === "run_fitting" || k === "run_segment") && near(b).has(m)) return true;
+          if ((k === "run_fitting" || k === "run_segment") && (near(m).has(b) || nb.has(m))) return true;
+          if (k === "run_fitting") {
+            for (const m2 of near(m)) {
+              if (elements[m2]?.kind === "run_fitting" && (near(m2).has(b) || nb.has(m2))) return true;
+            }
+          }
         }
         return false;
       },

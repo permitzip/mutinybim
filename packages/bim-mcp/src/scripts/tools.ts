@@ -14,11 +14,13 @@ import {
   KIT_EXAMPLES,
   KIT_RECIPES,
   kitExample,
+  analyzeScriptOutputImpacts,
   checkScriptOutput,
   checkScriptSource,
   commandFields,
   connectorEndTypesRecipe,
   evaluateClashReport,
+  evaluateSelfClashes,
   kitUseWarnings,
   lintScript,
   parseScriptOutput,
@@ -33,8 +35,10 @@ import {
   type ModelSlice,
   type OutputCheck,
   type RawClashReportOptions,
+  type ScriptImpactReport,
   type ScriptOutput,
   type ScriptRunResult,
+  type SelfClashReport,
 } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
@@ -359,6 +363,8 @@ interface Checked {
   readonly change: ScriptChangeReport;
   readonly hash: string;
   readonly clashes?: ClashReport;
+  readonly selfClashes?: SelfClashReport;
+  readonly governance?: ScriptImpactReport;
 }
 
 const DEFAULT_RUN_CLASH_TYPES = ["hard", "self", "clearance", "dedicated_space", "ceiling"] as const;
@@ -426,7 +432,31 @@ async function checked(helpers: ScriptToolHost, run: RunOnModel, clashOptions?: 
   if (output.kind === "part_types") return { output, check, change: partTypesChange(output), hash: outputHash(output) };
   const change = editsChange(run.head, output, run.slice);
   if ("refused" in change) return { refused: change.refused };
-  return { output, check, change, hash: outputHash(output), ...(clashes ? { clashes } : {}) };
+  // WS-5 automatic self-clash guard: when the script creates/edits runs or parts, surface any hard self-clashes automatically.
+  let selfClashes: SelfClashReport | undefined;
+  try {
+    const sc = evaluateSelfClashes(run.head, output, { features: run.slice.features });
+    if (sc.evaluated && sc.total > 0) selfClashes = sc;
+  } catch {
+    // Non-fatal preview enrichment; core checkScriptOutput already validated the edits.
+  }
+  // WS-6 low-token governance impacts: surface impacted prior decisions & linked detail views on preview.
+  let governance: ScriptImpactReport | undefined;
+  try {
+    const gov = analyzeScriptOutputImpacts(run.head, output, run.slice.features);
+    if (gov.decisionImpacts.length > 0 || gov.detailImpacts.length > 0) governance = gov;
+  } catch {
+    // Non-fatal preview enrichment.
+  }
+  return {
+    output,
+    check,
+    change,
+    hash: outputHash(output),
+    ...(clashes ? { clashes } : {}),
+    ...(selfClashes ? { selfClashes } : {}),
+    ...(governance ? { governance } : {}),
+  };
 }
 
 /** Loads the part geometry engine for pictures; without it the checks still run and say there is no picture. */
@@ -1004,6 +1034,14 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
             changes: { creates: got.change.summary.creates, edits: got.change.summary.edits, deletes: got.change.summary.deletes },
             checks: checkLines(got.check),
             ...(got.clashes ? { clashes: got.clashes } : {}),
+            ...(got.selfClashes ? { self_clashes: got.selfClashes } : {}),
+            ...(got.governance
+              ? {
+                  decision_impacts: got.governance.decisionImpacts,
+                  detail_impacts: got.governance.detailImpacts,
+                  governance_notices: got.governance.notices,
+                }
+              : {}),
             ...report,
             approval,
             ...(tier.tier === "ask_every_time" ? { approval_reasons: tier.reasons } : {}),
