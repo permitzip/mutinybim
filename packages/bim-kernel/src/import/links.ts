@@ -27,7 +27,8 @@ function listed(names: readonly string[]): string {
 
 /**
  * The records a link's check reads, by id: the parts, their types and levels, the links they already feed or are
- * served by, and those links' own parts. A few records per link, so planning stays O(members) however large the file.
+ * served by, those links' own parts, and the chain of links that serves them up to its top. A few records per link
+ * and one per step up, so planning stays O(members + depth) however large the file.
  */
 function recordsAround(ctx: ImportGroupContext, parts: readonly PartInstance[]): Record<string, BimElement> {
   const out: Record<string, BimElement> = {};
@@ -52,6 +53,21 @@ function recordsAround(ctx: ImportGroupContext, parts: readonly PartInstance[]):
         const other = add(id);
         if (other?.kind === "part") addPart(other);
       }
+    }
+  }
+  // What serves each of them, and what serves that, all the way up: the command follows that chain to refuse a link
+  // that would close a ring, and a ring closed several links up must be refused here as it is on the whole model.
+  const seen = new Set<ElementId>();
+  const above = [...parts];
+  for (let part = above.pop(); part; part = above.pop()) {
+    if (seen.has(part.id)) continue;
+    seen.add(part.id);
+    for (const linkId of Object.values(part.served ?? {})) {
+      const link = add(linkId);
+      const source = link?.kind === "service_link" ? add(link.source.elementId) : undefined;
+      if (source?.kind !== "part") continue;
+      addPart(source);
+      above.push(source);
     }
   }
   return out;
@@ -112,7 +128,9 @@ const serviceLink: ImportRuleDef = {
       linkId: ctx.idFor(group.sourceId),
       sourceId: from.id,
       ...(said && said.positions.length > 0 ? { positions: [...said.positions] } : {}),
-      members: parts.map((part) => ({ elementId: part.id })),
+      // Listed once the rest is read: the command's schema holds one request to so many members, and a link may have
+      // more (members are added to one over several requests), so the whole membership isn't put through that limit.
+      members: [],
       description: (group.name ?? "").trim().slice(0, 120),
     };
     // The link's own values the file carries, each through the argument its field is written by.
@@ -129,7 +147,8 @@ const serviceLink: ImportRuleDef = {
       command = serviceLinkCommandSchema.safeParse(base);
     }
     if (!command.success || command.data.type !== "create_service_link") return fail("the file's values for it aren't ones a link here can have");
-    const made = plannedServiceLink(records, command.data);
+    // Every member is still checked, as the command checks each one it is given.
+    const made = plannedServiceLink(records, { ...command.data, members: parts.map((part) => ({ elementId: part.id })) });
     if (!made.ok) return fail(made.message);
     const link = made.link;
     if (said?.adapter && said.adapter !== linkAdapterId(link)) return fail(`the file says it belongs to the ${said.adapter} network, and what feeds it here is ${linkAdapterId(link)}`);

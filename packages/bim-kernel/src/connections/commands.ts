@@ -336,7 +336,8 @@ function newLink(reader: TrackedReader, command: CreateLinkCommand): { readonly 
  * The link `create_service_link` would make from these records, checked exactly as the command checks it, or the
  * command's own refusal in its words. Writes nothing and names nothing on the source or the members: for a caller
  * that plans records before they land (an import) and must never plan a link the command would refuse. `elements`
- * holds the source, the members, their types and whatever else the check reads.
+ * holds the source, the members, their types and whatever else the check reads (what serves the source, all the way
+ * up). `command.members` may be longer than one request's schema allows: a link's membership has no such limit.
  */
 export function plannedServiceLink(elements: Readonly<Record<string, BimElement>>, command: CreateLinkCommand): { readonly ok: true; readonly link: ServiceLink } | { readonly ok: false; readonly message: string } {
   try {
