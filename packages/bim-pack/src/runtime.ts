@@ -159,7 +159,7 @@ export { BOUNDING_ELEMENT_POINT, type BoundingElementRow, type BoundarySegment, 
 export { SPACES_NESTED_FEATURE, NESTING_DISPLAYS, type NestingDisplay, type NestedRecord, type NestedRow, parentOf, childrenOf, ancestorsOf, nestingRefusal, nestedRows } from "@permitzip/bim-kernel";
 export { SPACES_SEPARATORS_FEATURE, isSpaceSeparator, separatorsOnLevel, type SpaceSeparator, type BoundaryRef } from "@permitzip/bim-kernel";
 export { SPACES_BOUNDED_FEATURE, BOUNDARY_QUANTITY_KEYS, type BoundaryFact, type BoundaryOpening, type BoundarySide, type BoundaryQuantityKey, spaceBoundaryFacts } from "@permitzip/bim-kernel";
-export { IFC_RELATION_POINT, IFC_RELATION_ENTITIES, type IfcRelationRow, type IfcRelationSpec, type IfcRelationEntity, type IfcSyntheticObject, ifcRelationRowsFor } from "@permitzip/bim-kernel";
+export { IFC_RELATION_POINT, IFC_RELATION_ENTITIES, type IfcRelationRow, type IfcRelationSpec, type IfcRelationEndpoint, type IfcRelationEntity, type IfcSyntheticObject, ifcRelationRowsFor } from "@permitzip/bim-kernel";
 export { CONNECTOR_FACE_POINT, ROUTING_TAP_FACES_FEATURE, SIDE_FACE_IDS, type ConnectorFaceRow, type ConnectorFaceDef, type TapPlacement, connectorFacesOf, faceOfSide, pointOnFace, hostedFaceOf, placementPoint } from "@permitzip/bim-kernel";
 export { CONNECTION_FIELD_POINT, type ConnectionFieldRow, type ConnectionFieldValue, connectionFieldRow, connectionFieldValue } from "@permitzip/bim-kernel";
 export { GRAVITY_OUTFALL_POINT, type GravityOutfallRow, type GravityOutfall, outfallOf, walkToOutfall } from "@permitzip/bim-kernel";

@@ -687,6 +687,13 @@ export const STAIR_KIND_ROW: ElementKindItem = {
   nature: "physical",
   newForOlderPeers: true,
   spansLevels: true,
+  ifcPredefinedType(el, cls) {
+    if (cls.id !== "arch.stair" || cls.source !== "builtin") return null;
+    const s = asStair(el);
+    if (!s) return null;
+    const predefinedType = s.form === "u_shape" ? "HALF_TURN_STAIR" : s.form === "l_shape" ? "QUARTER_TURN_STAIR" : s.landingDepthMm ? "TWO_STRAIGHT_RUN_STAIR" : "STRAIGHT_RUN_STAIR";
+    return { entity: "IfcStair", predefinedType };
+  },
   shape: {
     fields: [
       { name: "levelId", form: "id" },

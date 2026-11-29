@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.13.0
+# MutinyBIM pack contract, version 1.14.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -594,6 +594,16 @@ Round 13 wave 0. Every point is trade-neutral: the kernel names no building kind
 - `kernel.ifc_relation` v1: relationships beyond containment a row writes for its kinds
   (`IfcRelVoidsElement`, `IfcRelFillsElement`, `IfcRelSpaceBoundary`, …) with the synthetic
   objects they need. `ifcRelationRowsFor(kind)`.
+  Contract 1.14.0 adds optional synthetic-object `placement`: `positionMm`
+  (`x`, `y`, `z`, in the owner's local frame) and optional `rotationDeg`
+  (counter-clockwise about its z axis). Absent: the owner's origin and axes.
+  This positions metadata parts without duplicating the owner's body.
+  `IfcRelationEndpoint` accepts a string or `{ synthetic: key }` for both
+  `relating` and `related`. A tagged endpoint resolves only in the synthetic
+  object map, so a real record with the same id cannot capture the reference.
+  If that synthetic object is missing, it remains unresolved; there is no
+  fallback to a real record. Strings retain the existing lookup order:
+  model record first, then synthetic object. Existing rows are unchanged.
 - `kernel.connector_face` v1: the faces of any connector-bearing shape (`id`, centre, normal,
   along / across extents); `TapPlacement { hostId, face, s, t }`; `pointOnFace`; old side taps
   read as `side_left` / `side_right`. Protocol feature `routing:tap_faces` (declared; advertised
@@ -989,6 +999,20 @@ own words. Every name is trade-neutral.
   (`ifcGlobalId`, `source`). `importChunks` keeps joined records in one chunk, and `withoutDropped`
   takes a dropped record's joins off what stays.
 
+- 1.14.0 (Nov 28 2026), additive: an element-kind row may derive an IFC
+  occurrence subtype with `ifcPredefinedType(el, cls)`, returning `{ entity,
+  predefinedType }` or `null`. Export applies it only when `entity` matches
+  the resolved class entity, so a custom class mapped to another entity is
+  retained; the IFC writer still validates the subtype against that entity's
+  enumeration. `cls` is the class that supplies the effective IFC hint,
+  allowing the row to preserve an explicit custom mapping, including one
+  inherited from a custom parent. The class hint remains the fallback. `IfcSyntheticObject`
+  may supply an owner-relative `placement` as described above, and relation
+  endpoints may explicitly select synthetic objects with `{ synthetic: key }`.
+  Rows using legacy string endpoints keep record-first lookup. A pack using these additions declares
+  `kernel: "^1.14.0"`; an older host rejects that requirement. No model record
+  or protocol feature changes.
+
 ## Version plan
 
 - 1.6.0: round 8b.
@@ -998,4 +1022,5 @@ own words. Every name is trade-neutral.
 - 1.10.0: round 12.
 - 1.11.0: round 13.
 - 1.12.0: round 14.
-- 1.13.0: round 15 (this file).
+- 1.13.0: round 15.
+- 1.14.0: IFC occurrence subtypes and synthetic-object placement (this file).

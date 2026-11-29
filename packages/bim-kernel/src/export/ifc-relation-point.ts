@@ -24,15 +24,20 @@ export interface IfcSyntheticObject {
   readonly entity: string;
   readonly predefinedType?: string;
   readonly name?: string;
+  /** Contract 1.14.0: position in the owner's local frame (mm), turned counter-clockwise about its z axis (degrees). Absent: the owner's origin and axes. */
+  readonly placement?: { readonly positionMm: { readonly x: number; readonly y: number; readonly z: number }; readonly rotationDeg?: number };
   /** Numeric attributes of the entity by schema name (`NumberOfRisers`, `RiserHeight` in mm); others are written empty. */
   readonly attributes?: Readonly<Record<string, number>>;
 }
 
+/** A string keeps legacy record-first lookup. Contract 1.14.0: a tagged key names only a synthetic object, even when a record has the same id. */
+export type IfcRelationEndpoint = ElementId | string | { readonly synthetic: string };
+
 export interface IfcRelationSpec {
   readonly entity: IfcRelationEntity;
-  /** A model record id, or a synthetic object key. */
-  readonly relating: ElementId | string;
-  readonly related: readonly (ElementId | string)[];
+  /** A model record id, or an explicitly tagged synthetic object key. */
+  readonly relating: IfcRelationEndpoint;
+  readonly related: readonly IfcRelationEndpoint[];
   /** `IfcRelSpaceBoundary`: `PHYSICAL` / `VIRTUAL`, `INTERNAL` / `EXTERNAL`. */
   readonly physicalOrVirtual?: "PHYSICAL" | "VIRTUAL";
   readonly internalOrExternal?: "INTERNAL" | "EXTERNAL" | "NOTDEFINED";

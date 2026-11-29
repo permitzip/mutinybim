@@ -4,6 +4,7 @@ import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import type { BimElement, ConnectorEnd, ElementId, ModelSettings, Vec2 } from "../types";
+import type { ObjectClass } from "./types";
 import { kindRowFaceProblems, type KindPickShapeFace, type KindPlanGraphicsFace, type KindSectionGraphicsFace, type KindCreateFace, type KindSolidFace, type KindSymbolFace, type KindTagTextFace } from "./kind-row-faces";
 
 /**
@@ -195,6 +196,14 @@ export interface ElementKindItem {
   readonly spansLevels?: boolean;
   /** Contract 1.11.0: its body for sections, 3D views and plan hiding (registry/kind-row-faces.ts). */
   readonly solid?: KindSolidFace;
+  /**
+   * Contract 1.14.0: the IFC occurrence subtype derived from one record.
+   * Used only when `entity` matches its resolved class's IFC entity; a
+   * custom class mapped to another entity keeps that mapping. `cls` owns
+   * the resolved IFC hint, so the row can preserve explicit class overrides.
+   * Null or absent: keep the class hint. Names are IFC schema identifiers.
+   */
+  ifcPredefinedType?(el: BimElement, cls: ObjectClass): { readonly entity: string; readonly predefinedType: string } | null;
   /** Contract 1.11.0: how `create_element` draws one record (registry/kind-row-faces.ts). Absent: it isn't drawn by command. */
   readonly create?: KindCreateFace;
   /** Contract 1.11.0: the view category its records draw under (Visibility/Graphics, line looks). Absent: none. */

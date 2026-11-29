@@ -47,6 +47,7 @@ import {
   zoneBoundsOf,
   type BimElement,
   type GridLine,
+  type IfcRelationEndpoint,
   type Level,
   type LoadPointElement,
   type MepSystem,
@@ -1056,7 +1057,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   // ---------------------------------------------------------------- relationships (`kernel.ifc_relation`)
   // Openings between hosts and their doors, a roof's slab part, a stair's flight: synthetic objects and the relationships the rows ask for.
   const synthetic = new Map<string, { readonly ref: StepRef; readonly guid: string }>();
-  const endOf = (key: string): { readonly ref: StepRef; readonly guid: string } | null => products.get(key) ?? synthetic.get(key) ?? null;
+  const endOf = (key: IfcRelationEndpoint): { readonly ref: StepRef; readonly guid: string } | null =>
+    typeof key === "string" ? products.get(key) ?? synthetic.get(key) ?? null : synthetic.get(key.synthetic) ?? null;
   const relationRef = (entity: string, a: { readonly guid: string }, b: { readonly guid: string }): StepValue => str(guids.rel(entity, [a.guid, b.guid]));
   const writeRelations = (el: BimElement): void => {
     const owner = products.get(el.id);
@@ -1079,7 +1081,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
           if (v === undefined || !Number.isFinite(v)) return $;
           return a.startsWith("NumberOf") ? int(Math.round(v)) : real(v);
         });
-        const placement = owner?.placement ? geo.placement(owner.placement, geo.axis({ x: 0, y: 0, z: 0 })) : null;
+        const placement = owner?.placement ? geo.placement(owner.placement, o.placement ? geo.turned(o.placement.positionMm, o.placement.rotationDeg ?? 0) : geo.axis({ x: 0, y: 0, z: 0 })) : null;
         // An opening element is the hole itself: without a body a viewer leaves its host uncut.
         const isVoid = o.entity === "IfcOpeningElement";
         const voidBox = isVoid && placement ? voidBoxes.get(el.id) : undefined;
