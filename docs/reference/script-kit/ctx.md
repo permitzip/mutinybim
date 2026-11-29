@@ -22,6 +22,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ctx.proposers`](#ctxproposers): The proposers the model's add-ons offer: devices placed by a code's spacing or coverage (electrical.receptacles, plumbing.cleanouts…), each with what it places on.
 - [`ctx.propose`](#ctxpropose): Runs a proposer on rooms: ghost placements, each with the requirement it meets and the code clause, and a summary that says whether the rooms pass.
 - [`ctx.acceptGhosts`](#ctxacceptghosts): Places the ghosts kept (all, or a filtered list) as one edit on their level, each type pinned from the starter library when the model lacks it.
+- [`ctx.note`](#ctxnote): Attaches a concise two-layer Storybook work note (`publicNote` rides on public outputs and is auto-recorded as an advisory `script.change_note` chapter when modifying the model; `privateNote` stays org-scoped and is never serialized publicly).
+- [`ctx.decisions.storybook`](#ctxdecisionsstorybook): Progressive, token-bounded reader for the model's Provenance Storybook (public-safe, never exposes `privateNote`, capped at <= 25 chapters).
+- [`ctx.decisions.why`](#ctxdecisionswhy): Backward knowledge-graph query: explains why an element, system, space, zone, or determination exists by traversing requirements, rules, and matching Storybook chapters (bounded to <= 15 items).
+- [`ctx.decisions.dependsOn`](#ctxdecisionsdependson): Forward knowledge-graph blast-radius query: shows what requirements, governing determinations, linked detail views, and electrical/service links depend on an element, system, or proposed edit before you mutate it.
+- [`ctx.decisions.record`](#ctxdecisionsrecord): Records an engineering determination in the model's Provenance Storybook and knowledge graph (`record_determination`) and returns its deterministic id.
+- [`ctx.decisions.supersede`](#ctxdecisionssupersede): Supersedes an active determination (`supersede_determination`) with updated value, reasoning, and publicNote, authorizing edits to the governed system/element within the same script run.
+- [`ctx.decisions.query`](#ctxdecisionsquery): Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries without `privateNote`).
 
 ## ctx.model
 
@@ -474,6 +481,195 @@ export default defineScript({
     const living = building.room(ctx, { level: "L1", number: "102", name: "Living room", outline: [{ x: units.ft(14), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(14), y: units.ft(14) }] });
     const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [bedroom, living], options: { mode: "dwelling", edition: "2023" } });
     ctx.acceptGhosts(proposal.ghosts.filter((g) => g.roomId === bedroom), "Bedroom receptacles");
+  },
+});
+```
+
+</details>
+
+## ctx.note
+
+Attaches a concise two-layer Storybook work note (`publicNote` rides on public outputs and is auto-recorded as an advisory `script.change_note` chapter when modifying the model; `privateNote` stays org-scoped and is never serialized publicly). Required on mutating scripts when `strictProvenance` is enabled unless calling `ctx.decisions.record` or `supersede`.
+
+```ts
+note(notes: { publicNote?: string; privateNote?: string }): void
+```
+
+Topics: provenance, storybook, publicNote, work note, strictProvenance, decision log
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Added Roof level per structural datum." });
+    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.storybook
+
+Progressive, token-bounded reader for the model's Provenance Storybook (public-safe, never exposes `privateNote`, capped at <= 25 chapters). Filter by `subjectId`, `elementIds`, or `key` to drill down incrementally from `bim_model_summary.provenance`.
+
+```ts
+decisions.storybook(filter?: { subjectId?: string; elementIds?: readonly string[]; key?: string; includeSuperseded?: boolean; includePublicNotes?: boolean; limit?: number }): StorybookIndex
+```
+
+Topics: storybook, provenance, decisions, incremental context, design basis, history
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const story = ctx.decisions.storybook({ limit: 8 });
+    ctx.report("storybook", { active: story.activeCount, more: story.more, entries: story.entries });
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.why
+
+Backward knowledge-graph query: explains why an element, system, space, zone, or determination exists by traversing requirements, rules, and matching Storybook chapters (bounded to <= 15 items).
+
+```ts
+decisions.why(target: string | NodeRef, opts?: { limit?: number }): ScriptWhyResult
+```
+
+Topics: knowledge graph, why, provenance, requirements graph, storybook, traceability
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const ans = ctx.decisions.why("L1", { limit: 5 });
+    ctx.report("why", ans);
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.dependsOn
+
+Forward knowledge-graph blast-radius query: shows what requirements, governing determinations, linked detail views, and electrical/service links depend on an element, system, or proposed edit before you mutate it.
+
+```ts
+decisions.dependsOn(target: string | NodeRef | ProposedEdit, opts?: { limit?: number }): ScriptDependsOnResult
+```
+
+Topics: knowledge graph, dependsOn, blast radius, impact analysis, stale details, provenance
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const impact = ctx.decisions.dependsOn("L1", { limit: 5 });
+    ctx.report("impact", impact);
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.record
+
+Records an engineering determination in the model's Provenance Storybook and knowledge graph (`record_determination`) and returns its deterministic id. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits.
+
+```ts
+decisions.record(input: RecordDecisionInput): string
+```
+
+Topics: record determination, provenance, storybook, decision, design basis
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detId = ctx.decisions.record({ subject: { kind: "model" }, key: "design_basis.note", value: "IPC 2021", reasoning: "Project code basis", publicNote: "Sized per IPC 2021", decidedBy: "PE" });
+    ctx.report("detId", detId);
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.supersede
+
+Supersedes an active determination (`supersede_determination`) with updated value, reasoning, and publicNote, authorizing edits to the governed system/element within the same script run.
+
+```ts
+decisions.supersede(input: SupersedeDecisionInput): string
+```
+
+Topics: supersede, provenance, strictProvenance, storybook, override determination
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detId = ctx.decisions.record({ subject: { kind: "model" }, key: "design_basis.pressure", value: "2 PSI", reasoning: "Initial basis", publicNote: "Initial 2 PSI basis", decidedBy: "PE" });
+    const nextId = ctx.decisions.supersede({ determinationId: detId, value: "2 PSI -> 7 in. w.c.", reasoning: "Added interior regulator", publicNote: "Hybrid 2 PSI -> 7 in. w.c.", decidedBy: "PE" });
+    ctx.report("nextId", nextId);
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.query
+
+Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries without `privateNote`).
+
+```ts
+decisions.query(filter?: DecisionQueryFilter): readonly DecisionImpactSummary[]
+```
+
+Topics: query decisions, provenance, determinations, rules
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("decisions", ctx.decisions.query({ includeModelWide: true, limit: 10 }));
   },
 });
 ```

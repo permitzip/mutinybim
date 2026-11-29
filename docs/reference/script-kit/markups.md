@@ -11,6 +11,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`markups.renderSheet`](#markupsrendersheet): Queues a sheet PNG image with human review markups drawn in vivid colour over crisp monochrome linework, optionally auto-cropped around specific markup ids or open markups.
 - [`markups.renderAllMarkedSheets`](#markupsrenderallmarkedsheets): Finds every sheet with open review markups and queues full-sheet + zoomed-crop PNG images in one call (up to 6 images), returning the sheet summary.
 - [`markups.add`](#markupsadd): Adds a felt-tip marker or highlighter review markup stroke onto a sheet in paper coordinates (mm or units.*).
+- [`markups.callout`](#markupscallout): Adds a review callout leader pointing at a sheet paper coordinate with a short review note and optional executable revision spec.
+- [`markups.arrow`](#markupsarrow): Adds a directional review arrow with a geometric arrowhead between two paper coordinates on a sheet.
+- [`markups.cloud`](#markupscloud): Adds a scalloped AEC revision cloud around a paper-space bounding box [min, max] on a sheet.
+- [`markups.highlight`](#markupshighlight): Adds a translucent highlighter review stroke along points or between from and to in sheet paper coordinates.
+- [`markups.comment`](#markupscomment): Adds a compact review comment pin at a paper coordinate carrying a review text note and optional executable revision.
+- [`markups.attachRevision`](#markupsattachrevision): Attaches an open-source executable script revision spec (summary, scriptSource/commands, targetElementIds) to an existing sheet markup for 1-click preview/apply.
+- [`markups.setRevisionStatus`](#markupssetrevisionstatus): Updates the lifecycle status ("proposed" | "accepted" | "dismissed") of an executable revision attached to a sheet markup, optionally marking it addressed.
 - [`markups.markAddressed`](#markupsmarkaddressed): Yellow-lines one or more sheet review markups as addressed (backcheck style) with an optional note of what was revised.
 - [`markups.resolve`](#markupsresolve): Marks one or more sheet review markups as resolved (hidden from active review views).
 - [`markups.reopen`](#markupsreopen): Reopens addressed or resolved sheet review markups back to open redline status.
@@ -150,6 +157,198 @@ export default defineScript({
   run(ctx) {
     const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
     markups.add(ctx, sh, { tool: "marker", color: "#dc2626", widthMm: 2.2, points: [{ x: 140, y: 140 }, { x: 280, y: 140 }] });
+  },
+});
+```
+
+</details>
+
+## markups.callout
+
+Adds a review callout leader pointing at a sheet paper coordinate with a short review note and optional executable revision spec.
+
+```ts
+callout(ctx: ScriptContext, sheetRef: string, spec: CalloutMarkupSpec): string
+```
+
+Topics: markups, callout, leader, review, redline, markup
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "P-101", name: "Plumbing Plan" });
+    markups.callout(ctx, sh, { at: { x: 240, y: 210 }, text: "Verify RPZ test clearance", author: "Review Agent" });
+  },
+});
+```
+
+</details>
+
+## markups.arrow
+
+Adds a directional review arrow with a geometric arrowhead between two paper coordinates on a sheet.
+
+```ts
+arrow(ctx: ScriptContext, sheetRef: string, spec: ArrowMarkupSpec): string
+```
+
+Topics: markups, arrow, pointer, review, redline, markup
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "P-101", name: "Plumbing Plan" });
+    markups.arrow(ctx, sh, { from: { x: 180, y: 180 }, to: { x: 220, y: 200 }, note: "Shift pipe route east" });
+  },
+});
+```
+
+</details>
+
+## markups.cloud
+
+Adds a scalloped AEC revision cloud around a paper-space bounding box [min, max] on a sheet.
+
+```ts
+cloud(ctx: ScriptContext, sheetRef: string, spec: CloudMarkupSpec): string
+```
+
+Topics: markups, cloud, revision cloud, review, redline, markup
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "P-101", name: "Plumbing Plan" });
+    markups.cloud(ctx, sh, { min: { x: 260, y: 180 }, max: { x: 340, y: 240 }, note: "Revision cloud 1" });
+  },
+});
+```
+
+</details>
+
+## markups.highlight
+
+Adds a translucent highlighter review stroke along points or between from and to in sheet paper coordinates.
+
+```ts
+highlight(ctx: ScriptContext, sheetRef: string, spec: HighlightMarkupSpec): string
+```
+
+Topics: markups, highlight, highlighter, review, redline, markup
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "P-101", name: "Plumbing Plan" });
+    markups.highlight(ctx, sh, { from: { x: 120, y: 120 }, to: { x: 220, y: 120 }, note: "Verified sizing note" });
+  },
+});
+```
+
+</details>
+
+## markups.comment
+
+Adds a compact review comment pin at a paper coordinate carrying a review text note and optional executable revision.
+
+```ts
+comment(ctx: ScriptContext, sheetRef: string, spec: CommentMarkupSpec): string
+```
+
+Topics: markups, comment, pin, note, review, redline, markup
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "P-101", name: "Plumbing Plan" });
+    markups.comment(ctx, sh, { at: { x: 360, y: 260 }, text: "Confirm fixture schedule mark matches plan" });
+  },
+});
+```
+
+</details>
+
+## markups.attachRevision
+
+Attaches an open-source executable script revision spec (summary, scriptSource/commands, targetElementIds) to an existing sheet markup for 1-click preview/apply.
+
+```ts
+attachRevision(ctx: ScriptContext, markupId: string, spec: AttachMarkupRevisionSpec): void
+```
+
+Topics: markups, attachRevision, revision, executable markup, proposal, review
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "P-101", name: "Plumbing Plan" });
+    const id = markups.callout(ctx, sh, { at: { x: 240, y: 210 }, text: "Offset pipe 12 in. north" });
+    markups.attachRevision(ctx, id, { summary: "Offset pipe 12 in. north to clear column", proposedBy: "Review Agent" });
+  },
+});
+```
+
+</details>
+
+## markups.setRevisionStatus
+
+Updates the lifecycle status ("proposed" | "accepted" | "dismissed") of an executable revision attached to a sheet markup, optionally marking it addressed.
+
+```ts
+setRevisionStatus(ctx: ScriptContext, markupId: string, revisionStatus: MarkupRevisionStatus, opts?: { appliedAtRevision?: number; addressedNote?: string; markAddressed?: boolean }): void
+```
+
+Topics: markups, setRevisionStatus, revision status, accept revision, dismiss revision, review
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "P-101", name: "Plumbing Plan" });
+    const id = markups.callout(ctx, sh, { at: { x: 240, y: 210 }, text: "Offset pipe 12 in. north" });
+    markups.attachRevision(ctx, id, { summary: "Offset pipe 12 in. north" });
+    markups.setRevisionStatus(ctx, id, "accepted", { appliedAtRevision: 2, markAddressed: true, addressedNote: "Applied in rev 2" });
   },
 });
 ```

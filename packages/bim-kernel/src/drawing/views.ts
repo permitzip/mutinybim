@@ -50,11 +50,19 @@ import {
   feetInches,
   type Pen,
   type Primitive,
+  type SheetItemBox,
   type SheetReference,
   type SheetScene,
   type TagPlacement,
   type Tone,
 } from "./sheet";
+import { DEFAULT_PLAN_CROSSING_GAP_MM, breakPlanLineCrossings } from "./plan-crossings";
+import { expandStructuredTableBlocks, type SheetObstacleRect } from "./table-blocks";
+import { renderLegendBlockPrimitives } from "./legend-block";
+
+export * from "./plan-crossings";
+export * from "./table-blocks";
+export * from "./legend-block";
 import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { drawScheduleView } from "../schedules/view";
 import { drawDimension, drawTag, type AnnotationDrawContext } from "../annotation/annotations";
@@ -231,18 +239,24 @@ function painter(prims: Primitive[], fills: Primitive[], tags: TagPlacement[], f
   };
 }
 
-function lineIn(p: Painter, a: Vec2, b: Vec2, pen: Pen, tone: Tone, explicitDash?: readonly number[]): void {
+interface RunLineMeta {
+  readonly group: string;
+  readonly elevationMm: number;
+}
+
+function lineIn(p: Painter, a: Vec2, b: Vec2, pen: Pen, tone: Tone, explicitDash?: readonly number[], runMeta?: RunLineMeta): void {
   const dash = explicitDash ?? p.dash;
   const clipped = clipSegment(a, b, p.min, p.max);
   if (!clipped) return;
+  const meta = runMeta ? { runGroup: runMeta.group, runElevationMm: runMeta.elevationMm } : {};
   if (p.clipPoly) {
     for (const seg of clipSegmentToPolygon(clipped[0], clipped[1], p.clipPoly)) {
-      const prim: Primitive = { kind: "line", a: p.toPaper(seg[0]), b: p.toPaper(seg[1]), pen, ...(tone !== "ink" ? { tone } : {}), ...(dash ? { dash } : {}) };
+      const prim: Primitive = { kind: "line", a: p.toPaper(seg[0]), b: p.toPaper(seg[1]), pen, ...(tone !== "ink" ? { tone } : {}), ...(dash ? { dash } : {}), ...meta };
       p.prims.push(prim);
     }
     return;
   }
-  const prim: Primitive = { kind: "line", a: p.toPaper(clipped[0]), b: p.toPaper(clipped[1]), pen, ...(tone !== "ink" ? { tone } : {}), ...(dash ? { dash } : {}) };
+  const prim: Primitive = { kind: "line", a: p.toPaper(clipped[0]), b: p.toPaper(clipped[1]), pen, ...(tone !== "ink" ? { tone } : {}), ...(dash ? { dash } : {}), ...meta };
   p.prims.push(prim);
 }
 
@@ -805,6 +819,7 @@ interface PendingLine {
   readonly dash?: readonly number[];
   readonly owner: string;
   readonly category: ViewCategory | null;
+  readonly runMeta?: RunLineMeta;
 }
 
 
@@ -917,6 +932,7 @@ function drawPlan(
   display: Display,
   shownParts: Map<string, PartInstance>,
   takenPartBoxes: PartLabelIndex,
+  planJunctions?: Vec2[],
 ): number {
   const ceiling = view.viewType === "ceiling_plan";
   const tagsShown = categoryLook(view, "tags").visible;
@@ -1052,10 +1068,10 @@ function drawPlan(
   if (hasPartLabels) {
     seedPartLabelObstacles(model, view, p, frame, display, shownAs, candidates, takenPartBoxes, symScale);
   }
-  // Pre-compute 2D plan-only visual offsets for vertically stacked single-line runs and crossing-gap breaks
-  // (keeps 3D geometry strictly as-installed while keeping overlapping lines legible on plans).
+  // Pre-compute 2D plan-only visual offsets for vertically stacked single-line runs
+  // (keeps 3D geometry strictly as-installed while keeping overlapping lines legible on plans;
+  // crossing breaks are applied uniformly on paper-space single-line primitives in `drawViewBody`).
   const runOffsets = new Map<string, Vec2>();
-  const runCrossingGaps = new Map<string, Array<readonly [number, number]>>();
   if (!ceiling && view.props?.offsetStackedRuns !== false) {
     interface SingleRunInfo {
       readonly el: Extract<BimElement, { kind: "run_segment" }>;
@@ -1116,35 +1132,6 @@ function drawPlan(
         });
       }
     }
-    const gapHalfMm = 1.25 * frame.scale;
-    for (let i = 0; i < singleRuns.length; i++) {
-      const r0 = singleRuns[i]!;
-      const o0 = runOffsets.get(r0.el.id);
-      const a0 = o0 ? add(r0.a, o0) : r0.a;
-      const b0 = o0 ? add(r0.b, o0) : r0.b;
-      const dx0 = b0.x - a0.x;
-      const dy0 = b0.y - a0.y;
-      for (let j = i + 1; j < singleRuns.length; j++) {
-        const r1 = singleRuns[j]!;
-        if (Math.abs(r0.z - r1.z) < 25) continue;
-        const o1 = runOffsets.get(r1.el.id);
-        const a1 = o1 ? add(r1.a, o1) : r1.a;
-        const b1 = o1 ? add(r1.b, o1) : r1.b;
-        const dx1 = b1.x - a1.x;
-        const dy1 = b1.y - a1.y;
-        const denom = dx0 * dy1 - dy0 * dx1;
-        if (Math.abs(denom) < 1e-2) continue;
-        const t0 = ((a1.x - a0.x) * dy1 - (a1.y - a0.y) * dx1) / denom;
-        const t1 = ((a1.x - a0.x) * dy0 - (a1.y - a0.y) * dx0) / denom;
-        if (t0 <= 0.04 || t0 >= 0.96 || t1 <= 0.04 || t1 >= 0.96) continue;
-        const lower = r0.z < r1.z ? r0 : r1;
-        const tLow = r0.z < r1.z ? t0 : t1;
-        const dt = gapHalfMm / Math.max(1, lower.len);
-        const list = runCrossingGaps.get(lower.el.id) ?? [];
-        list.push([tLow - dt, tLow + dt]);
-        runCrossingGaps.set(lower.el.id, list);
-      }
-    }
   }
   const fittingOffsetOf = (f: RunFitting): Vec2 | undefined => {
     if (f.host) {
@@ -1172,14 +1159,14 @@ function drawPlan(
     const projectionPen = (pen: Pen): Pen => look.lineWeights.projection ?? pen;
     const elementDash = p.dash;
     const body = kindHasBody(el.kind);
-    const lineToned = (lineTone: Tone): PlanLine => {
-      const direct = (a: Vec2, b: Vec2, pen: Pen, dash?: number[]) => lineIn(p, a, b, projectionPen(pen), lineTone, dash);
+    const lineToned = (lineTone: Tone, runMeta?: RunLineMeta): PlanLine => {
+      const direct = (a: Vec2, b: Vec2, pen: Pen, dash?: number[]) => lineIn(p, a, b, projectionPen(pen), lineTone, dash, runMeta);
       const held = (a: Vec2, b: Vec2, pen: Pen, dash?: number[]) => {
         const d = dash ?? elementDash;
-        pending.push({ a, b, pen: projectionPen(pen), tone: lineTone, ...(d ? { dash: d } : {}), owner: el.id, category });
+        pending.push({ a, b, pen: projectionPen(pen), tone: lineTone, ...(d ? { dash: d } : {}), owner: el.id, category, ...(runMeta ? { runMeta } : {}) });
       };
       const drawn = body ? held : direct;
-      return (a, b, pen, dash) => (dash !== INSULATION_DASH ? drawn(a, b, pen, dash) : insulationHiddenInView(view) ? undefined : drawn(a, b, display.pen("insulation", "projection", pen), dash));
+      return (a, b, pen, dash) => (dash !== INSULATION_DASH ? drawn(a, b, pen, dash) : insulationHiddenInView(view) ? undefined : (body ? pending.push({ a, b, pen: display.pen("insulation", "projection", pen), tone: lineTone, dash, owner: el.id, category }) : lineIn(p, a, b, display.pen("insulation", "projection", pen), lineTone, dash)));
     };
     // Looking up, the runs below the ceiling print screened.
     const line = lineToned(ceiling && el.kind === "run_segment" ? "halftone" : tone);
@@ -1324,8 +1311,14 @@ function drawPlan(
           return isSingleLineRun(f.domain, f.ports[0]?.size ?? el.size, fDetail, fLook.singleLineBelowMm);
         };
         const displayOffset = runOffsets.get(el.id);
-        const crossingGaps = runCrossingGaps.get(el.id);
-        drawRunSegment(model, el, line, label, frame.scale, {
+        const isSingleHorizontal = !el.flex && Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) >= 0.01 && isSingleLineRun(el.domain, el.size, effectiveDetail, look.singleLineBelowMm);
+        if (planJunctions && Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y) < 0.01) {
+          planJunctions.push(p.toPaper({ x: el.start.x, y: el.start.y }));
+        }
+        const segLine = isSingleHorizontal
+          ? lineToned(ceiling ? "halftone" : tone, { group: el.systemId, elevationMm: (reached.get(el.id) ?? floor) + (el.start.z + el.end.z) / 2 })
+          : line;
+        drawRunSegment(model, el, segLine, label, frame.scale, {
           detail: effectiveDetail,
           singleLineBelowMm: look.singleLineBelowMm,
           ...(showCodes && sys.lineCode ? { lineCode: sys.lineCode, inlineText } : {}),
@@ -1334,7 +1327,6 @@ function drawPlan(
           fittingIsSingleLine,
           circle: (c, r, pen) => circleIn(p, c, r, projectionPen(pen), tone),
           ...(displayOffset ? { displayOffset } : {}),
-          ...(crossingGaps ? { crossingGaps } : {}),
           takenBoxes: takenPartBoxes,
         });
         drawLoadPoints(model, el.id, line, (at, text, size) => textIn(p, at, text, size, "middle", tone), frame.scale);
@@ -1343,6 +1335,9 @@ function drawPlan(
       case "run_fitting": {
         const effectiveDetail = look.detailLevel ?? display.detail;
         const displayOffset = fittingOffsetOf(el);
+        if (planJunctions) {
+          planJunctions.push(p.toPaper(displayOffset ? add(el.position, displayOffset) : el.position));
+        }
         drawRunFitting(model, el, line, effectiveDetail === "fine", frame.scale, {
           detail: effectiveDetail,
           singleLineBelowMm: look.singleLineBelowMm,
@@ -1378,7 +1373,7 @@ function drawPlan(
     for (const rl of pendingRunLabels) textIn(p, rl.at, rl.text, rl.size, rl.anchor, rl.tone, rl.style);
   };
   if (!hidesEdges(style) && !fillsFaces(style)) {
-    for (const l of pending) lineIn(p, l.a, l.b, l.pen, l.tone, l.dash);
+    for (const l of pending) lineIn(p, l.a, l.b, l.pen, l.tone, l.dash, l.runMeta);
     for (const t of pendingInline) emitInline(t);
     const idx = flushParts();
     emitRunLabels();
@@ -1470,9 +1465,13 @@ function drawPlan(
     const worldZ = elFloor + bestZ + (ceiling ? -r : r);
     return ceiling ? -worldZ : worldZ;
   };
+  const singleLineRunOwners = new Set<string>();
+  for (const l of pending) {
+    if (l.runMeta) singleLineRunOwners.add(l.owner);
+  }
   for (const l of pending) {
     if (!hidesEdges(style)) {
-      lineIn(p, l.a, l.b, l.pen, l.tone, l.dash);
+      lineIn(p, l.a, l.b, l.pen, l.tone, l.dash, l.runMeta);
       continue;
     }
     const ownerEl = model.elements[l.owner];
@@ -1482,8 +1481,13 @@ function drawPlan(
     const near0 = isFlexRun ? flexNearAt(ownerEl, l.a.x, l.a.y) : near;
     const near1 = isFlexRun ? flexNearAt(ownerEl, l.b.x, l.b.y) : near;
     const edgeNear = isFlexRun ? (t: number) => near0 + (near1 - near0) * t : () => near;
-    const split = splitHidden({ u: l.a.x, v: l.a.y, near: near0 }, { u: l.b.x, v: l.b.y, near: near1 }, index, edgeNear, (f) => f.owner === l.owner);
-    for (const [a, b] of split.visible) lineIn(p, { x: a.u, y: a.v }, { x: b.u, y: b.v }, l.pen, l.tone, l.dash);
+    // Single-line schematic runs cross each other via crisp 2.2 mm drafting breaks in `breakPlanLineCrossings`,
+    // not sub-millimetre 3D pipe-OD micro-clips (which visually close up under stroke linecaps).
+    const ignoreFace = l.runMeta
+      ? (f: Face) => f.owner === l.owner || singleLineRunOwners.has(f.owner)
+      : (f: Face) => f.owner === l.owner;
+    const split = splitHidden({ u: l.a.x, v: l.a.y, near: near0 }, { u: l.b.x, v: l.b.y, near: near1 }, index, edgeNear, ignoreFace);
+    for (const [a, b] of split.visible) lineIn(p, { x: a.u, y: a.v }, { x: b.u, y: b.v }, l.pen, l.tone, l.dash, l.runMeta);
     if (display.dashed(l.category)) for (const [a, b] of split.hidden) lineIn(p, { x: a.u, y: a.v }, { x: b.u, y: b.v }, "thin", l.tone, HIDDEN_DASH);
   }
   for (const t of pendingInline) {
@@ -2521,6 +2525,7 @@ export function drawView(prims: Primitive[], tags: TagPlacement[], model: ModelS
 function drawViewBody(prims: Primitive[], tags: TagPlacement[], model: ModelState, view: ViewElement, frame: ViewFrame, backgrounds: readonly SheetReference[], blocks: TextBlock[]): void {
   const body: Primitive[] = [];
   const fills: Primitive[] = [];
+  const planJunctions: Vec2[] = [];
   const p = painter(body, fills, tags, frame, view, viewCropAndWindow(model, view).crop, blocks);
   const display = displayOf(model, view);
   if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan" || view.viewType === "section" || view.viewType === "elevation") {
@@ -2532,7 +2537,7 @@ function drawViewBody(prims: Primitive[], tags: TagPlacement[], model: ModelStat
     case "ceiling_plan": {
       const shownParts = new Map<string, PartInstance>();
       const takenPartBoxes = new PartLabelIndex(frame.scale);
-      const firstPartIdx = drawPlan(model, view, p, frame, display, shownParts, takenPartBoxes);
+      const firstPartIdx = drawPlan(model, view, p, frame, display, shownParts, takenPartBoxes, planJunctions);
       drawPlanConnections(model, view, p, display, shownParts, takenPartBoxes, firstPartIdx);
       // Revit annotation extent: section heads & tails extend cleanly into the annotation margin past the crop box (not amputated at the model crop edge).
       const annotPad = (view.props?.annotationCropOffsetMm ?? 24) * frame.scale;
@@ -2566,8 +2571,12 @@ function drawViewBody(prims: Primitive[], tags: TagPlacement[], model: ModelStat
     const items = documentIndex(model).itemsByOwner.get(view.id) ?? [];
     if (items.length > 0) drawItemsInModel(p, items, model, view);
   }
+  const finalBody =
+    view.viewType === "floor_plan" || view.viewType === "ceiling_plan"
+      ? breakPlanLineCrossings(body, DEFAULT_PLAN_CROSSING_GAP_MM, { junctions: planJunctions })
+      : body;
   for (const f of fills) prims.push(f);
-  for (const b of body) prims.push(b);
+  for (const b of finalBody) prims.push(b);
 }
 
 /** A viewport's frame: the view's crop window at the viewport's scale, centred where the viewport sits. */
@@ -2694,8 +2703,11 @@ export function sheetDependsOn(model: ModelState, sheetId: string): (elementId: 
   }
   for (const item of index.itemsByOwner.get(sheet.id) ?? []) {
     owned.add(item.id);
-    // A block reads the distribution it summarises (its subtree only, never the model).
-    if (item.shape === "field_block" && item.block) for (const id of renderFieldBlock(model, item.block).dependsOn) owned.add(id);
+    // A block reads the distribution it summarises (its subtree only, never the model); a live legend reads the whole model.
+    if (item.shape === "field_block" && item.block) {
+      if (item.block.table?.kind === "legend") allLevels = true;
+      for (const id of renderFieldBlock(model, item.block).dependsOn) owned.add(id);
+    }
   }
   for (const m of index.markupsBySheet.get(sheet.id) ?? []) owned.add(m.id);
   return (elementId, el) => {
@@ -2726,8 +2738,15 @@ export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: She
   // A library title block draws its own border (binding margin on the left) with its strip.
   if (!row) prims.push({ kind: "rect", at: { x: 12.7, y: 12.7 }, size: { x: paper.x - 25.4, y: paper.y - 25.4 }, pen: "heavy" });
 
+  const viewportObstacles: SheetObstacleRect[] = [];
   for (const { viewport, view, number } of sheetViewports(model, sheet)) {
     const frame = frameForViewport(model, viewport, view);
+    viewportObstacles.push({
+      minX: frame.center.x - frame.size.x / 2,
+      minY: frame.center.y - frame.size.y / 2,
+      maxX: frame.center.x + frame.size.x / 2,
+      maxY: frame.center.y + frame.size.y / 2,
+    });
     drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks);
     // A schedule carries its own title row.
     if (view.viewType === "schedule") continue;
@@ -2755,23 +2774,70 @@ export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: She
   }
 
   const images: SheetImage[] = [];
+  const itemBounds: Record<string, SheetItemBox> = {};
   const docIndex = documentIndex(model);
-  drawSheetItems(prims, docIndex.itemsByOwner.get(sheet.id) ?? [], blocks, model, images, opts.frozenBlocks);
+  drawSheetItems(prims, docIndex.itemsByOwner.get(sheet.id) ?? [], blocks, model, images, paper, itemBounds, viewportObstacles, opts.frozenBlocks);
+
+  // Expand pipe-delimited calculation/tabular blocks into crisp bordered tables in the shared scene so browser SVG and PDF export match 1-to-1.
+  const expanded = expandStructuredTableBlocks(
+    {
+      paper,
+      revision: model.revision,
+      primitives: prims,
+      tags,
+      dimensions: [],
+      details: [],
+      schedule: [],
+      textBlocks: blocks,
+      ...(Object.keys(itemBounds).length > 0 ? { itemBounds } : {}),
+    },
+    { obstacles: viewportObstacles },
+  );
+  const finalPrims: Primitive[] = [...expanded.primitives];
+  const finalBlocks: readonly TextBlock[] = expanded.textBlocks ?? [];
+  const finalBounds = expanded.itemBounds;
+
   const drawMarkups = () => {
     if (!opts.includeMarkups) return;
     for (const item of docIndex.markupsBySheet.get(sheet.id) ?? []) {
-      prims.push(...markupToPrimitives(item, { includeResolved: opts.includeResolvedMarkups }));
+      finalPrims.push(...markupToPrimitives(item, { includeResolved: opts.includeResolvedMarkups }));
     }
   };
   if (row) {
     const drawn = drawTitleBlock(model, sheet, row.definition, opts);
-    prims.push(...drawn.primitives);
+    finalPrims.push(...drawn.primitives);
     drawMarkups();
-    return { paper, revision: model.revision, primitives: prims, tags, dimensions: [], details: [], schedule: [], textBlocks: blocks, ...(images.length > 0 ? { images } : {}), fonts: drawn.fonts, ...(drawn.codeSlot ? { codeSlot: drawn.codeSlot } : {}) };
+    return {
+      paper,
+      revision: model.revision,
+      primitives: finalPrims,
+      tags,
+      dimensions: [],
+      details: [],
+      schedule: [],
+      textBlocks: finalBlocks,
+      ...(images.length > 0 ? { images } : {}),
+      fonts: drawn.fonts,
+      ...(drawn.codeSlot ? { codeSlot: drawn.codeSlot } : {}),
+      ...(finalBounds && Object.keys(finalBounds).length > 0 ? { itemBounds: finalBounds } : {}),
+      crossingsBroken: true,
+    };
   }
-  drawTitleBlockFor(prims, sheet, paper, opts);
+  drawTitleBlockFor(finalPrims, sheet, paper, opts);
   drawMarkups();
-  return { paper, revision: model.revision, primitives: prims, tags, dimensions: [], details: [], schedule: [], textBlocks: blocks, ...(images.length > 0 ? { images } : {}) };
+  return {
+    paper,
+    revision: model.revision,
+    primitives: finalPrims,
+    tags,
+    dimensions: [],
+    details: [],
+    schedule: [],
+    textBlocks: finalBlocks,
+    ...(images.length > 0 ? { images } : {}),
+    ...(finalBounds && Object.keys(finalBounds).length > 0 ? { itemBounds: finalBounds } : {}),
+    crossingsBroken: true,
+  };
 }
 
 /** One viewport that a sheet markup overlaps, with the markup's paper points mapped into that view's model coordinates (mm). */
@@ -2844,10 +2910,23 @@ export function buildViewScene(model: ModelState, viewId: string, backgrounds: r
   const tags: TagPlacement[] = [];
   const blocks: TextBlock[] = [];
   drawView(prims, tags, model, view, frame, backgrounds, blocks);
-  return { scene: { paper, revision: model.revision, primitives: prims, tags, dimensions: [], details: [], schedule: [], textBlocks: blocks }, frame };
+  const broken = view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
+  return { scene: { paper, revision: model.revision, primitives: prims, tags, dimensions: [], details: [], schedule: [], textBlocks: blocks, ...(broken ? { crossingsBroken: true } : {}) }, frame };
 }
 
-function drawSheetItems(prims: Primitive[], items: readonly DrawingItem[], blocks: TextBlock[], model: ModelState, images: SheetImage[], frozen?: FrozenBlocks): void {
+function drawSheetItems(
+  prims: Primitive[],
+  items: readonly DrawingItem[],
+  blocks: TextBlock[],
+  model: ModelState,
+  images: SheetImage[],
+  paper: Vec2,
+  itemBounds: Record<string, SheetItemBox>,
+  obstacles: readonly SheetObstacleRect[],
+  frozen?: FrozenBlocks,
+): void {
+  const titleStripMm = paper.x >= 500 ? 118 : 25;
+  const sheetMaxRightX = paper.x - titleStripMm;
   for (const item of items) {
     const [a, b] = item.points;
     if (!a) continue;
@@ -2881,8 +2960,23 @@ function drawSheetItems(prims: Primitive[], items: readonly DrawingItem[], block
         break;
       }
       case "field_block": {
+        if (item.block?.table?.kind === "legend" && !frozen?.[item.id]) {
+          let maxRightXMm = sheetMaxRightX;
+          for (const obs of obstacles) {
+            if (obs.minX > a.x + 120 && obs.minY < a.y + 260 && obs.maxY > a.y - 5) {
+              maxRightXMm = Math.min(maxRightXMm, obs.minX - 6);
+            }
+          }
+          const rendered = renderLegendBlockPrimitives(model, item, item.block.table, { maxRightXMm });
+          prims.push(...rendered.primitives);
+          itemBounds[item.id] = { x: a.x, y: a.y, w: rendered.widthMm, h: rendered.heightMm };
+          break;
+        }
         const block = fieldBlockTextBlock(model, item, frozen ? { frozen } : {});
-        if (block) blocks.push(block);
+        if (block) {
+          blocks.push(block);
+          itemBounds[item.id] = { x: block.origin.x, y: block.origin.y, w: block.layout.width, h: Math.max(block.layout.height, 4) };
+        }
         break;
       }
     }

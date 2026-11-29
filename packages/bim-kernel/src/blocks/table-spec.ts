@@ -34,7 +34,18 @@ export interface GasTableSpec {
   readonly scope: GasTableScope;
 }
 
-export type BlockTableSpec = VentilationTableSpec | PressurizationTableSpec | GasTableSpec | KeynotesTableSpec;
+/** Live model-driven two-column legend (active routed systems + placed part symbols), discipline-neutral. */
+export interface LegendTableSpec {
+  readonly kind: "legend";
+  /** Optional discipline filter (e.g. a registered discipline id); absent includes all disciplines. */
+  readonly discipline?: string;
+  /** Include the active routed systems column (default true). */
+  readonly includeSystems?: boolean;
+  /** Include the placed part symbols column (default true). */
+  readonly includeParts?: boolean;
+}
+
+export type BlockTableSpec = VentilationTableSpec | PressurizationTableSpec | GasTableSpec | KeynotesTableSpec | LegendTableSpec;
 export type BlockTableKind = BlockTableSpec["kind"];
 
 /** Gas loads standing on devices have no zone to read, so a gas schedule lists the model or a level. */
@@ -56,12 +67,21 @@ const keynoteTable = z
 const scopedTableKind = z.enum(["ventilation", "pressurization", "gas"]);
 
 /** Every computed table kind a field block may hold. */
-export const blockTableKindSchema = z.enum([...scopedTableKind.options, "keynotes"]);
+export const blockTableKindSchema = z.enum([...scopedTableKind.options, "keynotes", "legend"]);
 
 export const blockTableInputSchema = z.union([
   z.object({ kind: scopedTableKind, scope }).strict(),
   /** A sheet's keynote list: the keynotes on its placed views, worded by the keynote table it was given (copied). */
   z.object({ kind: z.literal("keynotes"), sheetId: id, table: keynoteTable }).strict(),
+  /** Live model-driven legend: active routed systems and placed part symbols for a discipline or the whole model. */
+  z
+    .object({
+      kind: z.literal("legend"),
+      discipline: z.string().trim().min(1).max(80).optional(),
+      includeSystems: z.boolean().optional(),
+      includeParts: z.boolean().optional(),
+    })
+    .strict(),
 ]);
 export type BlockTableInput = z.infer<typeof blockTableInputSchema>;
 
@@ -69,6 +89,14 @@ export type BlockTableInput = z.infer<typeof blockTableInputSchema>;
 /** The kernel's spec from the command's plain form. */
 export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
   if (input.kind === "keynotes") return { kind: "keynotes", sheetId: asElementId(input.sheetId), table: input.table };
+  if (input.kind === "legend") {
+    return {
+      kind: "legend",
+      ...(input.discipline !== undefined ? { discipline: input.discipline } : {}),
+      ...(input.includeSystems !== undefined ? { includeSystems: input.includeSystems } : {}),
+      ...(input.includeParts !== undefined ? { includeParts: input.includeParts } : {}),
+    };
+  }
   const s = input.scope;
   const typed = s.kind === "model" ? ({ kind: "model" } as const) : s.kind === "level" ? ({ kind: "level", levelId: asElementId(s.levelId) } as const) : ({ kind: "zone", zoneId: asElementId(s.zoneId) } as const);
   switch (input.kind) {
@@ -83,12 +111,13 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
 
 /** The element a table's scope names, if any (a level or a zone). */
 export function blockTableScopeId(table: BlockTableSpec): ElementId | null {
-  if (table.kind === "keynotes") return null;
+  if (table.kind === "keynotes" || table.kind === "legend") return null;
   return table.scope.kind === "level" ? table.scope.levelId : table.scope.kind === "zone" ? table.scope.zoneId : null;
 }
 
 /** Why a table can't be placed, in words, or null. */
 export function blockTableProblem(reader: Pick<TrackedReader, "find">, table: BlockTableSpec): string | null {
+  if (table.kind === "legend") return null;
   if (table.kind === "keynotes") {
     const sheet = reader.find(table.sheetId);
     return sheet?.kind === "sheet" && !sheet.deleted ? null : "A keynote list reads the sheet it is placed on. Place it on a sheet.";

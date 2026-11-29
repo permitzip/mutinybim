@@ -49,6 +49,7 @@ import {
   SHOWCASE_DIFFUSER,
   SHOWCASE_DOWNLIGHT_6,
   SHOWCASE_EXTERIOR_SCONCE,
+  SHOWCASE_GAS_SERVICE_REGULATOR,
   SHOWCASE_GRAVITY_HOOD,
   SHOWCASE_INLINE_FAN,
   SHOWCASE_KITCHENETTE_COUNTER,
@@ -874,6 +875,7 @@ function buildShowcase(modelId: string): ModelState {
   const exitCombo = mustBuiltin("builtin:exit-combo-wall-pack@1");
   const withCutSheetParam = (entry: ReturnType<typeof mustBuiltin>) => ({
     ...entry,
+    id: entry.id.replace(/^builtin:/, "showcase:"),
     definition: {
       ...entry.definition,
       instanceParams: [...entry.definition.instanceParams, { name: "cut_sheet", label: "Cut sheet URL", kind: "text" as const }],
@@ -886,12 +888,49 @@ function buildShowcase(modelId: string): ModelState {
   const floorCo = mustBuiltin("builtin:plumbing-cleanout-floor@1");
   const vtr = mustBuiltin("builtin:plumbing-vtr@1");
   const roofDrain = mustBuiltin("builtin:plumbing-roof-drain@1");
-  const manhole = mustBuiltin("builtin:plumbing-sanitary-manhole-existing@1");
+  const manholeRaw = mustBuiltin("builtin:plumbing-sanitary-manhole-existing@1");
+  const manhole = {
+    ...manholeRaw,
+    id: "showcase:plumbing-sanitary-manhole@1",
+    definition: {
+      ...manholeRaw.definition,
+      typeParams: manholeRaw.definition.typeParams.some((p) => p.name === "material_id")
+        ? manholeRaw.definition.typeParams
+        : [...manholeRaw.definition.typeParams, { name: "material_id", label: "Material", kind: "text" as const }],
+      typeValues: {
+        ...manholeRaw.definition.typeValues,
+        material_id: "architecture.concrete_slab",
+      },
+    },
+  };
   const gasMeter = mustBuiltin("builtin:plumbing-gas-meter@1");
   const gasReg = mustBuiltin("builtin:plumbing-gas-regulator@1");
   const sedimentTrap = mustBuiltin("builtin:plumbing-sediment-trap@1");
   const whGasTankless = withCutSheetParam(mustBuiltin("builtin:plumbing-water-heater-gas-tankless@1"));
   const condNeutralizer = mustBuiltin("builtin:plumbing-condensate-neutralizer@1");
+  const withCivilConcrete = (def: typeof MANHOLE_TYPE, defaultBarrelHeight: number) => ({
+    ...def,
+    typeParams: def.typeParams.some((p) => p.name === "material_id")
+      ? def.typeParams
+      : [...def.typeParams, { name: "material_id", label: "Material", kind: "text" as const }],
+    typeValues: {
+      ...def.typeValues,
+      material_id: "architecture.concrete_slab",
+    },
+    instanceParams: [
+      ...def.instanceParams,
+      { name: "barrel_height", label: "Barrel height (mm)", kind: "length" as const, default: defaultBarrelHeight },
+    ],
+    geometry: def.geometry.map((prim) =>
+      prim.kind === "cylinder"
+        ? {
+            ...prim,
+            center: [0, 0, { param: "barrel_height", scale: 0.5, add: -600 }] as [number, number, { param: string; scale: number; add: number }],
+            height: { param: "barrel_height" },
+          }
+        : prim,
+    ),
+  });
 
   m = runCmds(m, [
     {
@@ -902,9 +941,9 @@ function buildShowcase(modelId: string): ModelState {
           typeId: t.id,
           definition: t.definition,
         })),
-        { typeId: "civil-inlet-grate", definition: STORM_INLET_TYPE },
-        { typeId: "civil-manhole-48", definition: MANHOLE_TYPE },
-        { typeId: "civil-outfall-hw", definition: OUTFALL_TYPE },
+        { typeId: "civil-inlet-grate", definition: withCivilConcrete(STORM_INLET_TYPE, 2094) },
+        { typeId: "civil-manhole-48", definition: withCivilConcrete(MANHOLE_TYPE, 1921) },
+        { typeId: "civil-outfall-hw", definition: withCivilConcrete(OUTFALL_TYPE, 1795) },
       ],
     },
   ]);
@@ -1059,21 +1098,23 @@ function buildShowcase(modelId: string): ModelState {
   const Y_VENT = Y_WET; // 2" vent headers centered inside 8" wet chase (clear of DCW/DHW risers & lavatory faces!)
   const Y_WATER = 12.2 * FT; // Street domestic water service clear of Grid B column (14') & separated 7'-10" horizontally from sanitary sewer/manhole (IPC 603.2 >= 5'-0"!)
   m = runCmds(m, [
-    // Exterior Site Utilities + MEP Room Water Service Entry (buried below 8" slab at -350 mm, ZERO water/sewer/column clash!)
-    { type: "place_part", partId: "mtr-1", typeId: waterMeter.id, levelId: "L1", position: pt(-6.0 * FT, Y_WATER), offsetMm: -350, mark: "MTR-1", values: { room: "Site West" } },
+    // Exterior Site Utilities + MEP Room Water Service Entry (buried below proposed grade at -800 mm, ZERO water/sewer/column clash!)
+    { type: "place_part", partId: "mtr-1", typeId: waterMeter.id, levelId: "L1", position: pt(-6.0 * FT, Y_WATER), offsetMm: -800, mark: "MTR-1", values: { room: "Site West" } },
     { type: "place_part", partId: "rpz-1", typeId: rpz.id, levelId: "L1", position: pt(1.6 * FT, Y_WATER), offsetMm: Math.round(3.0 * FT), mark: "RPZ-1", values: { room: "MEP / Electrical 101", cut_sheet: "[Watts 009M2-QT RPZ](https://www.watts.com/products/plumbing-flow-control-solutions/backflow-preventers/reduced-pressure-zone-assemblies/009)" } },
     { type: "place_part", partId: "wh-1", typeId: SHOWCASE_WATER_HEATER.id, levelId: "L1", position: pt(13.5 * FT, 18.0 * FT), offsetMm: 0, mark: "WH-1", values: { room: "MEP / Electrical 101", circuit: "HP-1-2,4,6", "electrical.disconnect_required": false, "electrical.local_disconnect": "not_required", "electrical.disconnect_note": "NEC 422.31(B) — lockable breaker in HP-1 within MEP Room 101" } },
     // Thermal expansion tank ET-1 positioned west of WH-1 (clear of dhw-riser) and piped cleanly onto the cold-water inlet dcw-wh (IPC 607.3)
     { type: "place_part", partId: "et-1", typeId: expTank.id, levelId: "L1", position: pt(11.6 * FT, 18.0 * FT), offsetMm: Math.round(3.8 * FT), mark: "ET-1", values: { room: "MEP / Electrical 101" } },
-    // Inline DHW recirculation pump RP-1 piped on sys-dhwr returning from far L2 hot header to WH-1#hwr (circuited on LP-1-15)
-    { type: "place_part", partId: "rp-1", typeId: recircPump.id, levelId: "L1", position: pt(13.5 * FT, 15.5 * FT), offsetMm: 560, rotationDeg: 90, mark: "RP-1", values: { room: "MEP / Electrical 101", cut_sheet: "[Bell & Gossett ecocirc E3](https://www.xylem.com/en-us/products--services/pumps-packaged-pump-systems/pumps/circulator-pumps/ecocirc-e3/)" } },
-    { type: "place_part", partId: "mh-1", typeId: manhole.id, levelId: "L1", position: pt(-10.0 * FT, Y_SAN), offsetMm: -954, rotationDeg: 180, mark: "MH-1", values: { room: "Public Sewer" } },
-    // Exterior Floor Cleanout at grade (z = 0) with parametric riser neck extending straight down into the sloped 4" sanitary lateral!
-    { type: "place_part", partId: "fco-1", typeId: floorCo.id, levelId: "L1", position: pt(-3.0 * FT, Y_SAN), offsetMm: 0, mark: "FCO-1", values: { room: "Exterior West", riser_height: 930 } },
+    // Inline DHW recirculation pump RP-1 tucked inline on DHWR piping inside MEP Room 101 right beside WH-1 (circuited on LP-1-15)
+    { type: "place_part", partId: "rp-1", typeId: recircPump.id, levelId: "L1", position: pt(12.5 * FT, 16.4 * FT), offsetMm: 560, rotationDeg: 0, mark: "RP-1", values: { room: "MEP / Electrical 101", cut_sheet: "[Bell & Gossett ecocirc E3](https://www.xylem.com/en-us/products--services/pumps-packaged-pump-systems/pumps/circulator-pumps/ecocirc-e3/)" } },
+    // Sanitary manhole MH-1 precast gray concrete rim flush with proposed grade (-305 mm at x = -10', y = 20')
+    { type: "place_part", partId: "mh-1", typeId: manhole.id, levelId: "L1", position: pt(-10.0 * FT, Y_SAN), offsetMm: -940, rotationDeg: 180, mark: "MH-1", values: { room: "Public Sewer" } },
+    // Exterior Floor Cleanout flush with proposed grading surface (-251 mm at x = -3', y = 20') with riser reaching sloped 4" sanitary lateral!
+    { type: "place_part", partId: "fco-1", typeId: floorCo.id, levelId: "L1", position: pt(-3.0 * FT, Y_SAN), offsetMm: -251, mark: "FCO-1", values: { room: "Exterior West", riser_height: 687 } },
     { type: "place_part", partId: "vtr-1", typeId: vtr.id, levelId: "ROOF", position: pt(9.5 * FT, Y_VENT), offsetMm: Math.round(3.5 * FT), mark: "VTR-1", values: { room: "Upper Roof" } },
-    // Primary 4" Cast-Iron Roof Drain on Upper West Roof routed via clean vertical storm leader out to exterior west storm outfall
+    // Primary 4" Cast-Iron Roof Drain on Upper West Roof routed via clean vertical storm leader out to buried exterior storm outfall
     { type: "place_part", partId: "rd-1", typeId: roofDrain.id, levelId: "ROOF", position: pt(1.6 * FT, 17.5 * FT), offsetMm: -156, mark: "RD-1", values: { room: "Upper Roof", roof_area_sqft: 952 } },
-    // Exterior 2 PSI Commercial Gas Meter GM-1 mounted flat/parallel against exterior west wall (dial facing west) + Line Gas Regulator GR-1 (2 psi -> 7" w.c.) + Condensing Tankless WH-2 w/ CN-1
+    // Exterior Utility Gas Service Regulator GR-SVC (25 PSI -> 2 PSI) inline on buried-to-riser inlet + 2 PSI Commercial Gas Meter GM-1 + Interior Line Regulator GR-1 (2 PSI -> 7" w.c.) + Condensing Tankless WH-2 w/ CN-1
+    { type: "place_part", partId: "gr-svc", typeId: SHOWCASE_GAS_SERVICE_REGULATOR.id, levelId: "L1", position: pt(-1.2 * FT, 8.2 * FT), offsetMm: 380, rotationDeg: 90, mark: "GR-SVC", values: { room: "Site West" } },
     { type: "place_part", partId: "gm-1", typeId: gasMeter.id, levelId: "L1", position: pt(-1.2 * FT, 9.8 * FT), offsetMm: 457, rotationDeg: 90, mark: "GM-1", values: { room: "Site West" } },
     { type: "place_part", partId: "gr-1", typeId: gasReg.id, levelId: "L1", position: pt(4.5 * FT, 9.8 * FT), offsetMm: 2600, mark: "GR-1", values: { room: "MEP / Electrical 101" } },
     { type: "place_part", partId: "wh-2", typeId: whGasTankless.id, levelId: "L1", position: pt(7.5 * FT, 19.6 * FT), offsetMm: Math.round(4.5 * FT), mark: "WH-2", values: { room: "MEP / Electrical 101", cut_sheet: "[Navien NPE-240A2](https://www.navieninc.com/downloads/npe-a2-spec-sheet)" } },
@@ -1094,14 +1135,14 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "lav-201", typeId: SHOWCASE_LAV_UNDERMOUNT.id, levelId: "L2", position: pt(11.0 * FT, Y_WET_NORTH_FACE), rotationDeg: 0, mark: "L-3", values: { room: "Restroom 202" } },
     { type: "place_part", partId: "lav-202", typeId: SHOWCASE_LAV_UNDERMOUNT.id, levelId: "L2", position: pt(14.6 * FT, Y_WET_NORTH_FACE), rotationDeg: 0, mark: "L-4", values: { room: "Restroom 202" } },
 
-    // ---- DOMESTIC COLD WATER (Buried Under-Slab Street Main at -350 mm → MTR-1 → Slab Sleeve Riser → RPZ-1 → Straight L1 & L2 Wet Chase Headers!) ----
+    // ---- DOMESTIC COLD WATER (Buried Under-Grade Street Main at -800 mm → MTR-1 → Slab Sleeve Riser → 2" Inline RPZ-1 → Straight L1 & L2 Wet Chase Headers!) ----
     {
       type: "route_run",
       idPrefix: "dcw-street",
       levelId: "L1",
       domain: "pipe",
       size: copper(2),
-      elevationMm: -350,
+      elevationMm: -800,
       system: DCW_SYS,
       points: [pt(-10.0 * FT, Y_WATER)],
       to: { kind: "part", partId: "mtr-1", connectorId: "in" },
@@ -1115,7 +1156,7 @@ function buildShowcase(modelId: string): ModelState {
       system: DCW_SYS,
       from: { kind: "part", partId: "mtr-1", connectorId: "out" },
       points: [
-        { x: Math.round(0.1 * FT), y: Math.round(Y_WATER), elevationMm: -350 },
+        { x: Math.round(0.1 * FT), y: Math.round(Y_WATER), elevationMm: -800 },
         { x: Math.round(0.1 * FT), y: Math.round(Y_WATER), elevationMm: Math.round(3.0 * FT) },
       ],
       to: { kind: "part", partId: "rpz-1", connectorId: "in" },
@@ -1125,16 +1166,16 @@ function buildShowcase(modelId: string): ModelState {
       idPrefix: "dcw-main",
       levelId: "L1",
       domain: "pipe",
-      size: copper(1.25),
+      size: copper(2),
       system: DCW_SYS,
       from: { kind: "part", partId: "rpz-1", connectorId: "out" },
       points: [
         { x: Math.round(3.1 * FT), y: Math.round(Y_WATER), elevationMm: Math.round(3.0 * FT) },
         { x: Math.round(3.1 * FT), y: Math.round(Y_WATER), elevationMm: 520 },
         { x: Math.round(3.1 * FT), y: Math.round(20.6 * FT), elevationMm: 520 },
-        { x: Math.round(17.5 * FT), y: Math.round(20.6 * FT), elevationMm: 520 },
-        { x: Math.round(17.5 * FT), y: Math.round(15.0 * FT) - 120, elevationMm: 520 },
-        { x: Math.round(17.5 * FT), y: Math.round(15.0 * FT) - 120, elevationMm: 916 },
+        { x: Math.round(17.25 * FT), y: Math.round(20.6 * FT), elevationMm: 520 },
+        { x: Math.round(17.25 * FT), y: Math.round(15.0 * FT) - 120, elevationMm: 520 },
+        { x: Math.round(17.25 * FT), y: Math.round(15.0 * FT) - 120, elevationMm: 916 },
       ],
       to: { kind: "part", partId: "ks-101", connectorId: "cw" },
     },
@@ -1356,7 +1397,7 @@ function buildShowcase(modelId: string): ModelState {
       to: { kind: "part", partId: "lav-201", connectorId: "cw" },
     },
 
-    // ---- DOMESTIC HOT WATER (WH-1 → Straight L1 & L2 Wet Chase Headers at 700 mm, staggered 7" above DCW 520 mm -> ZERO CW/HW clash!) ----
+    // ---- DOMESTIC HOT WATER (WH-1 → Straight L1 & L2 Wet Chase Headers at 700 mm, staggered 7" above DCW 520 mm & horizontally offset for clean pipe tags!) ----
     {
       type: "route_run",
       idPrefix: "dhw-main",
@@ -1369,8 +1410,8 @@ function buildShowcase(modelId: string): ModelState {
       points: [
         { x: Math.round(13.5 * FT) + 102, y: Math.round(20.1 * FT), elevationMm: Math.round(6.0 * FT) },
         { x: Math.round(13.5 * FT) + 102, y: Math.round(20.1 * FT), elevationMm: 700 },
-        { x: Math.round(16.6 * FT), y: Math.round(20.1 * FT), elevationMm: 700 },
-        { x: Math.round(16.6 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 700 },
+        { x: Math.round(15.8 * FT), y: Math.round(20.1 * FT), elevationMm: 700 },
+        { x: Math.round(15.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 700 },
         { x: Math.round(17.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 700 },
         { x: Math.round(17.8 * FT), y: Math.round(15.0 * FT) + 120, elevationMm: 916 },
       ],
@@ -1460,7 +1501,7 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
 
-    // ---- DOMESTIC HOT WATER RECIRCULATION (DHWR) LOOP — Far L2 Return Header → Vertical Drop → Inline Pump RP-1 → WH-1#hwr ----
+    // ---- DOMESTIC HOT WATER RECIRCULATION (DHWR) LOOP — Far L2 Return Header → Vertical Drop → Inline Pump RP-1 beside WH-1 → WH-1#hwr ----
     {
       type: "route_run",
       idPrefix: "dhwr-return",
@@ -1470,11 +1511,9 @@ function buildShowcase(modelId: string): ModelState {
       elevationMm: H1 + 700,
       system: DHWR_SYS,
       points: [
-        { x: Math.round(11.4 * FT), y: Math.round(19.0 * FT), elevationMm: H1 + 700 },
-        { x: Math.round(12.0 * FT), y: Math.round(19.0 * FT), elevationMm: H1 + 700 },
-        { x: Math.round(12.0 * FT), y: Math.round(19.0 * FT), elevationMm: 560 },
-        { x: Math.round(12.0 * FT), y: Math.round(14.3 * FT), elevationMm: 560 },
-        { x: Math.round(13.5 * FT), y: Math.round(14.3 * FT), elevationMm: 560 },
+        { x: Math.round(11.4 * FT), y: Math.round(18.8 * FT), elevationMm: H1 + 700 },
+        { x: Math.round(11.4 * FT), y: Math.round(18.8 * FT), elevationMm: 560 },
+        { x: Math.round(11.4 * FT), y: Math.round(16.4 * FT), elevationMm: 560 },
       ],
       to: { kind: "part", partId: "rp-1", connectorId: "in" },
     },
@@ -1487,7 +1526,9 @@ function buildShowcase(modelId: string): ModelState {
       elevationMm: 560,
       system: DHWR_SYS,
       from: { kind: "part", partId: "rp-1", connectorId: "out" },
-      points: [],
+      points: [
+        { x: Math.round(13.5 * FT), y: Math.round(16.4 * FT), elevationMm: 560 },
+      ],
       to: { kind: "part", partId: "wh-1", connectorId: "hwr" },
     },
 
@@ -1774,20 +1815,20 @@ function buildShowcase(modelId: string): ModelState {
       to: { kind: "part", partId: "lav-201", connectorId: "v" },
     },
 
-    // ---- STORM ROOF DRAINAGE (4" Roof Drain RD-1 → Vertical Cast-Iron Leader → Exterior West Storm Outfall) ----
+    // ---- STORM ROOF DRAINAGE (4" Roof Drain RD-1 → Vertical Cast-Iron Leader → Buried Exterior West Storm Outfall) ----
     {
       type: "route_run",
       idPrefix: "storm-rd1",
       levelId: "L1",
       domain: "pipe",
       size: castIron(4),
-      elevationMm: -600,
+      elevationMm: -1000,
       slopeInPerFt: 0.125,
       system: PLUMB_STORM_SYS,
       from: { kind: "part", partId: "rd-1", connectorId: "out" },
       points: [
-        { x: Math.round(1.6 * FT), y: Math.round(17.5 * FT), elevationMm: -600 },
-        { x: Math.round(-10.0 * FT), y: Math.round(17.5 * FT), elevationMm: -600 },
+        { x: Math.round(1.6 * FT), y: Math.round(17.5 * FT), elevationMm: -1000 },
+        { x: Math.round(-10.0 * FT), y: Math.round(17.5 * FT), elevationMm: -1000 },
       ],
     },
 
@@ -1821,16 +1862,20 @@ function buildShowcase(modelId: string): ModelState {
       ],
     },
 
-    // ---- FUEL GAS (2 PSI Black-Steel Service GM-1 parallel to west wall → Line Regulator GR-1 (2 psi -> 7" w.c.) → WH-2 & Rooftop RTU-1 w/ Sediment Traps!) ----
+    // ---- FUEL GAS (Buried 25 PSI Street Service → Vertical Riser w/ Utility Regulator GR-SVC (25 PSI → 2 PSI) → GM-1 → Line Regulator GR-1 (2 PSI → 7" w.c.) → WH-2 & RTU-1 w/ Sediment Traps!) ----
     {
       type: "route_run",
       idPrefix: "gas-street",
       levelId: "L1",
       domain: "pipe",
       size: blackSteel(1.25),
-      elevationMm: Math.round(457 + 18 * IN * 0.92),
+      elevationMm: -950,
       system: GAS_SYS,
-      points: [pt(-9.0 * FT, 8.2 * FT), pt(-1.2 * FT, 8.2 * FT)],
+      points: [
+        { x: Math.round(-10.0 * FT), y: Math.round(8.2 * FT), elevationMm: -950 },
+        { x: Math.round(-1.2 * FT), y: Math.round(8.2 * FT), elevationMm: -950 },
+        { x: Math.round(-1.2 * FT), y: Math.round(8.2 * FT), elevationMm: Math.round(457 + 18 * IN * 0.92) },
+      ],
       to: { kind: "part", partId: "gm-1", connectorId: "in" },
     },
     {
@@ -2117,7 +2162,7 @@ function buildShowcase(modelId: string): ModelState {
     // Panel HP-1 (480Y/277V) Branch Circuits — EVERY heavy MEP & lighting load circuited (RTU-1 routed via local rooftop NEMA 3R disconnect SD-RTU-1 per NEC 440.14)!
     { type: "create_service_link", linkId: "ckt-hp-rtu", sourceId: "hp-1", positions: [1, 3, 5], electrical: { ratingA: 25 }, description: "RTU-1 via Local Disconnect SD-RTU-1", members: [{ elementId: "disc-rtu-1" }] },
     { type: "create_service_link", linkId: "ckt-disc-rtu1", sourceId: "disc-rtu-1", electrical: { ratingA: 25 }, description: "RTU-1 (Carrier 50FC-A06 5-Ton Packaged Unit)", members: [{ elementId: "rtu-1" }] },
-    { type: "create_service_link", linkId: "ckt-hp-wh", sourceId: "hp-1", positions: [2, 4, 6], electrical: { ratingA: 30 }, description: "WH-1 (A.O. Smith DRE-52 18 kW Electric Water Heater)", members: [{ elementId: "wh-1" }] },
+    { type: "create_service_link", linkId: "ckt-hp-wh", sourceId: "hp-1", positions: [2, 4, 6], electrical: { ratingA: 30 }, description: "WH-1 (A.O. Smith DRE-52 18 kW Electric Water Heater)", members: [{ elementId: "wh-1", connector: "power" }] },
     { type: "create_service_link", linkId: "ckt-hp-ltg1", sourceId: "hp-1", positions: [7], electrical: { ratingA: 20 }, description: "L1 Reception & Studio 277V Lighting + Emergency", members: [{ elementId: "lt-1" }, { elementId: "lt-2" }, { elementId: "lt-3" }, { elementId: "lt-16" }, { elementId: "lt-17" }, { elementId: "lt-13" }, { elementId: "lt-14" }, { elementId: "lt-15" }, { elementId: "lt-18" }, { elementId: "lt-19" }, { elementId: "lt-20" }, { elementId: "lt-kit-1" }, { elementId: "lt-kit-2" }, { elementId: "lt-isl-1" }, { elementId: "lt-4" }, { elementId: "lt-5" }, { elementId: "lt-21" }, { elementId: "lt-22" }, { elementId: "lt-6" }, { elementId: "lt-7" }, { elementId: "lt-23" }, { elementId: "lt-24" }, { elementId: "lt-8" }, { elementId: "exit-1" }, { elementId: "exit-2" }] },
     { type: "create_service_link", linkId: "ckt-hp-ltg2", sourceId: "hp-1", positions: [9], electrical: { ratingA: 20 }, description: "L1 MEP Room & Restroom 277V Lighting", members: [{ elementId: "lt-9" }, { elementId: "lt-10" }, { elementId: "lt-9b" }, { elementId: "lt-11" }, { elementId: "lt-11b" }, { elementId: "lt-12b" }, { elementId: "lt-12" }] },
     { type: "create_service_link", linkId: "ckt-hp-ltg3", sourceId: "hp-1", positions: [13], electrical: { ratingA: 20 }, description: "L2 Conference, Restroom & Mezzanine 277V Lighting + Emergency", members: [{ elementId: "lt-201" }, { elementId: "lt-202" }, { elementId: "lt-203" }, { elementId: "lt-204" }, { elementId: "lt-205" }, { elementId: "lt-206" }, { elementId: "lt-207" }, { elementId: "lt-208" }, { elementId: "lt-209" }, { elementId: "lt-210" }, { elementId: "lt-211" }, { elementId: "lt-212" }, { elementId: "lt-213" }, { elementId: "lt-214" }, { elementId: "lt-215" }] },
@@ -2130,7 +2175,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_service_link", linkId: "ckt-lp-ef1", sourceId: "lp-1", positions: [7], electrical: { ratingA: 15 }, description: "EF-1 (Greenheck CSP-B150 Indoor Inline Exhaust Fan)", members: [{ elementId: "ef-1" }] },
     { type: "create_service_link", linkId: "ckt-lp-l2", sourceId: "lp-1", positions: [9], electrical: { ratingA: 20 }, description: "Level 2 Conference Floor Box, Mezzanine & Restroom 202 Receptacles", members: [{ elementId: "rec-201" }, { elementId: "rec-202" }, { elementId: "rec-203" }, { elementId: "fb-conf-1" }] },
     { type: "create_service_link", linkId: "ckt-lp-240v", sourceId: "lp-1", positions: [11, 13], electrical: { ratingA: 20 }, description: "Studio 240V NEMA 6-20R, Twist-Lock & Hardwired Connection [BL]", members: [{ elementId: "rec-240v" }, { elementId: "rec-tl" }, { elementId: "hw-mep-1" }] },
-    { type: "create_service_link", linkId: "ckt-lp-rp1", sourceId: "lp-1", positions: [15], electrical: { ratingA: 15 }, description: "RP-1 (DHW Recirculation Pump — Inline Bronze)", members: [{ elementId: "rp-1" }] },
+    { type: "create_service_link", linkId: "ckt-lp-rp1", sourceId: "lp-1", positions: [15], electrical: { ratingA: 15 }, description: "RP-1 (DHW Recirculation Pump — Inline Bronze)", members: [{ elementId: "rp-1", connector: "power" }] },
   ]);
 
   // =========================================================================
@@ -2258,6 +2303,26 @@ function buildShowcase(modelId: string): ModelState {
         up: { x: 0, y: 0, z: 1 },
         fovDeg: 42,
         orthoHeightMm: Math.round(36 * FT),
+      },
+    },
+    {
+      type: "create_3d_view",
+      viewId: "view-3d-mep-core",
+      name: "3D - Mechanical / Plumbing Core",
+      projection: "perspective",
+      cropBox: {
+        center: { x: Math.round(9.5 * FT), y: Math.round(17.5 * FT), z: Math.round(5.5 * FT) },
+        halfSize: { x: Math.round(11.5 * FT), y: Math.round(11.5 * FT), z: Math.round(7.5 * FT) },
+        rotationDeg: 0,
+      },
+      cropView: true,
+      showCropBox: false,
+      camera: {
+        eye: { x: Math.round(6.5 * FT), y: Math.round(3.5 * FT), z: Math.round(8.5 * FT) },
+        target: { x: Math.round(11.5 * FT), y: Math.round(17.5 * FT), z: Math.round(4.0 * FT) },
+        up: { x: 0, y: 0, z: 1 },
+        fovDeg: 45,
+        orthoHeightMm: Math.round(18 * FT),
       },
     },
 
@@ -2802,7 +2867,7 @@ function buildShowcase(modelId: string): ModelState {
       paragraphs: [
         { runs: [{ text: "FUEL GAS & TESTING NOTES (IFGC 2021 / IPC 2021)", bold: true }] },
         { runs: [{ text: "1. FUEL GAS PIPING SHALL BE SCHEDULE 40 ASTM A53 BLACK STEEL WITH MALLEABLE IRON THREADED FITTINGS (2\" & SMALLER) OR WELDED FITTINGS (2-1/2\" & LARGER)." }] },
-        { runs: [{ text: "2. MEDIUM-PRESSURE 2 PSI GAS MAIN FROM GM-1 TO LINE REGULATOR GR-1 SHALL BE CLEARLY LABELED \"2 PSI GAS\" EVERY 5'-0\" PER IFGC 401.5; LINE REGULATOR GR-1 REDUCES PRESSURE TO 7\" W.C. WITH INTEGRAL VENT LIMITER." }] },
+        { runs: [{ text: "2. EXTERIOR UTILITY SERVICE REGULATOR GR-SVC REDUCES 25 PSI STREET MAIN TO 2 PSI DELIVERY AT METER GM-1; MEDIUM-PRESSURE 2 PSI GAS MAIN FROM GM-1 TO INTERIOR LINE REGULATOR GR-1 SHALL BE LABELED \"2 PSI GAS\" EVERY 5'-0\" PER IFGC 401.5; LINE REGULATOR GR-1 REDUCES PRESSURE TO 7\" W.C. WITH INTEGRAL VENT LIMITER." }] },
         { runs: [{ text: "3. PROVIDE FULL-SIZE SEDIMENT TRAP (DRIP LEG, MIN 3\" LONG) AND MANUAL SHUTOFF VALVE IMMEDIATELY UPSTREAM OF EACH AUTOMATIC GAS APPLIANCE (WH-2, RTU-1) PER IFGC 408.4." }] },
         { runs: [{ text: "4. ROUTE CONDENSING WATER HEATER (WH-2) ACIDIC CONDENSATE THROUGH INLINE CALCIUM CARBONATE NEUTRALIZER (CN-1) PRIOR TO INDIRECT SANITARY DRAIN DISCHARGE." }] },
         { runs: [{ text: "5. PRESSURE-TEST 2 PSI GAS PIPING AT MINIMUM 10 PSIG FOR 30 MINUTES AND 7\" W.C. PIPING AT MINIMUM 3 PSIG FOR 15 MINUTES PRIOR TO CONCEALMENT (IFGC 406.4)." }] },
@@ -2841,8 +2906,8 @@ function buildShowcase(modelId: string): ModelState {
     },
     // Cleanly staggered explicit tags with leaders in the enlarged water core so WH-1, ET-1, RP-1 & RPZ-1 never overlap!
     { type: "add_drawing_item", itemId: "tag-wh1-enl", ownerId: "view-plumb-water-enlarged", shape: "tag", points: [pt(15.6 * FT, 18.8 * FT)], tag: { elementId: "wh-1", template: "mark", leader: true } },
-    { type: "add_drawing_item", itemId: "tag-et1-enl", ownerId: "view-plumb-water-enlarged", shape: "tag", points: [pt(10.0 * FT, 17.6 * FT)], tag: { elementId: "et-1", template: "mark", leader: true } },
-    { type: "add_drawing_item", itemId: "tag-rp1-enl", ownerId: "view-plumb-water-enlarged", shape: "tag", points: [pt(15.6 * FT, 14.4 * FT)], tag: { elementId: "rp-1", template: "mark", leader: true } },
+    { type: "add_drawing_item", itemId: "tag-et1-enl", ownerId: "view-plumb-water-enlarged", shape: "tag", points: [pt(9.6 * FT, 18.0 * FT)], tag: { elementId: "et-1", template: "mark", leader: true } },
+    { type: "add_drawing_item", itemId: "tag-rp1-enl", ownerId: "view-plumb-water-enlarged", shape: "tag", points: [pt(10.8 * FT, 14.5 * FT)], tag: { elementId: "rp-1", template: "mark", leader: true } },
     { type: "add_drawing_item", itemId: "tag-rpz1-enl", ownerId: "view-plumb-water-enlarged", shape: "tag", points: [pt(3.8 * FT, 13.6 * FT)], tag: { elementId: "rpz-1", template: "mark", leader: true } },
     // Live L-shape P-line callout on Overall Water Plan pointing to Enlarged Domestic Water Wet Core
     {
@@ -2887,14 +2952,14 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-water-enlarged", sheetId: "sheet-p101", viewId: "view-plumb-water-enlarged", center: { x: 145, y: 265 } },
     { type: "place_viewport", viewportId: "vp-water-l2", sheetId: "sheet-p101", viewId: "view-plumb-water-l2", center: { x: 145, y: 420 } },
     { type: "place_viewport", viewportId: "vp-riser-water", sheetId: "sheet-p101", viewId: "view-plumb-riser-water", center: { x: 600, y: 155 } },
-    { type: "place_viewport", viewportId: "vp-sched-plumb", sheetId: "sheet-p101", viewId: "view-sched-plumb", center: { x: 605, y: 365 } },
+    { type: "place_viewport", viewportId: "vp-sched-plumb", sheetId: "sheet-p101", viewId: "view-sched-plumb", center: { x: 595, y: 365 } },
     { type: "place_viewport", viewportId: "vp-sched-wh", sheetId: "sheet-p101", viewId: "view-sched-wh", center: { x: 600, y: 460 } },
     { type: "place_viewport", viewportId: "vp-sched-pumps", sheetId: "sheet-p101", viewId: "view-sched-pumps", center: { x: 600, y: 525 } },
     {
       type: "add_field_block",
       itemId: "calc-water-loss",
       sheetId: "sheet-p101",
-      at: { x: 265, y: 315 },
+      at: { x: 45, y: 492 },
       textSize: 1.85,
       block: {
         template: "Domestic Water Pressure Loss Calculation (IPC Appendix E)",
@@ -2990,13 +3055,13 @@ function buildShowcase(modelId: string): ModelState {
       type: "add_field_block",
       itemId: "calc-gas-sizing",
       sheetId: "sheet-p103",
-      at: { x: 465, y: 325 },
+      at: { x: 445, y: 345 },
       textSize: 1.9,
       block: {
         template: "IFGC Fuel Gas Pipe Sizing Calculation (2 PSI / 7\" w.c.)",
         subjectId: "sys-gas",
         title: "IFGC GAS PIPE SIZING CALCULATION",
-        calc: { template: GAS_SIZING_TEMPLATE_ID },
+        calc: { template: GAS_SIZING_TEMPLATE_ID, options: { useBuiltinFallback: true } },
       },
     },
 
@@ -3068,7 +3133,7 @@ function buildShowcase(modelId: string): ModelState {
     ...SHOWCASE_SHEET_MARKUPS,
   ]);
 
-  // Append CAD-standard Mechanical Drafting Details sheet (M-501: RTU-1 curb & restroom exhaust wall cap)
+  // Append CAD-standard Mechanical & Plumbing Drafting Details sheets (M-501 & P-501 + live P-001 Plumbing Legend)
   m = appendShowcaseDetails(m);
 
   // =========================================================================
@@ -3079,23 +3144,23 @@ function buildShowcase(modelId: string): ModelState {
 
   m = runCmds(m, [
     { type: IMPORT_LANDXML_SURFACES, landXml: buildShowcaseCivilLandXml(), levelId: "L1" } as unknown as Command,
-    // Exterior storm structures buried below proposed grade (2400 mm cylinders centered at offsetMm -> rim <= -700 mm, storm pipes buried at -1600 mm)
-    { type: "place_part", partId: "ci-1", typeId: "civil-inlet-grate", levelId: "L1", position: pt(40 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "CI-1" },
-    { type: "place_part", partId: "ci-2", typeId: "civil-inlet-grate", levelId: "L1", position: pt(-14 * FT, 38 * FT), offsetMm: -1900, rotationDeg: 90, mark: "CI-2" },
-    { type: "place_part", partId: "smh-1", typeId: "civil-manhole-48", levelId: "L1", position: pt(-14 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "SMH-1" },
-    { type: "place_part", partId: "of-1", typeId: "civil-outfall-hw", levelId: "L1", position: pt(-32 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "OF-1" },
-    // Reinforced concrete storm pipes routed connector-to-connector on sys-storm
-    { type: "route_run", idPrefix: "st-101", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], slopeInPerFt: 0, from: { kind: "part", partId: "ci-1", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_e" } },
-    { type: "route_run", idPrefix: "st-102", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], slopeInPerFt: 0, from: { kind: "part", partId: "ci-2", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_n" } },
-    { type: "route_run", idPrefix: "st-103", levelId: "L1", domain: "pipe", size: rcpSize(18), system: stormSys, points: [], slopeInPerFt: 0, from: { kind: "part", partId: "smh-1", connectorId: "out" }, to: { kind: "part", partId: "of-1", connectorId: "in" } },
+    // Exterior precast gray concrete storm structures with rims dead-flush with proposed TIN grade and level -1600 mm pipe connections straight into barrels!
+    { type: "place_part", partId: "ci-1", typeId: "civil-inlet-grate", levelId: "L1", position: pt(40 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "CI-1", values: { barrel_height: 2094 } },
+    { type: "place_part", partId: "ci-2", typeId: "civil-inlet-grate", levelId: "L1", position: pt(-14 * FT, 38 * FT), offsetMm: -1900, rotationDeg: 90, mark: "CI-2", values: { barrel_height: 2224 } },
+    { type: "place_part", partId: "smh-1", typeId: "civil-manhole-48", levelId: "L1", position: pt(-14 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "SMH-1", values: { barrel_height: 1921 } },
+    { type: "place_part", partId: "of-1", typeId: "civil-outfall-hw", levelId: "L1", position: pt(-32 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "OF-1", values: { barrel_height: 1795 } },
+    // Reinforced concrete storm pipes routed connector-to-connector on sys-storm with positive gravity slope (>= 0.55% min)
+    { type: "route_run", idPrefix: "st-101", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "ci-1", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_e" } },
+    { type: "route_run", idPrefix: "st-102", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "ci-2", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_n" } },
+    { type: "route_run", idPrefix: "st-103", levelId: "L1", domain: "pipe", size: rcpSize(18), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "smh-1", connectorId: "out" }, to: { kind: "part", partId: "of-1", connectorId: "in" } },
     { type: "set_element_class", elementIds: ["ci-1", "ci-2"], classId: CIVIL_CLASS.stormInlet },
     { type: "set_element_class", elementIds: ["smh-1"], classId: CIVIL_CLASS.manhole },
     { type: "set_element_class", elementIds: ["of-1"], classId: CIVIL_CLASS.outfall },
     { type: "set_element_class", elementIds: ["sys-storm"], classId: CIVIL_CLASS.stormSystem },
-    { type: "set_element_values", elementIds: ["ci-1"], values: { [CIVIL_PARAM.rimElevation]: Math.round(-1.5 * FT), [CIVIL_PARAM.invertElevation]: Math.round(-4.3 * FT), [CIVIL_PARAM.inletCapacity]: 2.5 } },
-    { type: "set_element_values", elementIds: ["ci-2"], values: { [CIVIL_PARAM.rimElevation]: Math.round(-0.8 * FT), [CIVIL_PARAM.invertElevation]: Math.round(-4.2 * FT), [CIVIL_PARAM.inletCapacity]: 2.5 } },
-    { type: "set_element_values", elementIds: ["smh-1"], values: { [CIVIL_PARAM.rimElevation]: Math.round(-1.9 * FT), [CIVIL_PARAM.invertElevation]: Math.round(-5.1 * FT) } },
-    { type: "set_element_values", elementIds: ["of-1"], values: { [CIVIL_PARAM.invertElevation]: Math.round(-5.35 * FT) } },
+    { type: "set_element_values", elementIds: ["ci-1"], values: { [CIVIL_PARAM.rimElevation]: Math.round(-1.33 * FT), [CIVIL_PARAM.invertElevation]: Math.round(-4.40 * FT), [CIVIL_PARAM.inletCapacity]: 2.5 } },
+    { type: "set_element_values", elementIds: ["ci-2"], values: { [CIVIL_PARAM.rimElevation]: Math.round(-0.91 * FT), [CIVIL_PARAM.invertElevation]: Math.round(-4.45 * FT), [CIVIL_PARAM.inletCapacity]: 2.5 } },
+    { type: "set_element_values", elementIds: ["smh-1"], values: { [CIVIL_PARAM.rimElevation]: Math.round(-1.90 * FT), [CIVIL_PARAM.invertElevation]: Math.round(-4.95 * FT) } },
+    { type: "set_element_values", elementIds: ["of-1"], values: { [CIVIL_PARAM.invertElevation]: Math.round(-5.25 * FT) } },
     { type: "set_element_values", elementIds: ["sys-storm"], values: { [CIVIL_PARAM.designIntensity]: 4.0, [CIVIL_PARAM.minSlope]: 0.5 } },
     { type: "create_zone", zoneId: "catchment-c1", name: "C-1 South Apron & Roof", purpose: "drainage_catchment", outline: { levelId: "L1", outline: [pt(0, -22 * FT), pt(76 * FT, -22 * FT), pt(76 * FT, 28 * FT), pt(0, 28 * FT)] }, servedBy: "ci-1" },
     { type: "create_zone", zoneId: "catchment-c2", name: "C-2 North & West Lawn", purpose: "drainage_catchment", outline: { levelId: "L1", outline: [pt(-34 * FT, 28 * FT), pt(56 * FT, 28 * FT), pt(56 * FT, 50 * FT), pt(-34 * FT, 50 * FT)] }, servedBy: "ci-2" },
@@ -3121,7 +3186,14 @@ function buildShowcase(modelId: string): ModelState {
       name: "Civil Site — Grading & Storm Drainage Plan",
       viewType: "floor_plan",
       crop: { min: pt(-38 * FT, -25 * FT), max: pt(82 * FT, 52 * FT) },
-      props: { level: "Level 1", scale: 96, discipline: "civil", categoryOverrides: CIVIL_SITE_HIDE },
+      props: {
+        level: "Level 1",
+        scale: 96,
+        discipline: "civil",
+        viewBottomMm: Math.round(-12 * FT),
+        viewDepthMm: 0,
+        categoryOverrides: CIVIL_SITE_HIDE,
+      },
     },
     { type: "create_view", viewId: "view-sched-civil-structures", name: "Storm Structure Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_STRUCTURE_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-civil-pipes", name: "Storm Pipe Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_PIPE_SCHEDULE } },
@@ -3148,6 +3220,89 @@ function buildShowcase(modelId: string): ModelState {
       ],
     },
   ]);
+
+  // =========================================================================
+  // 9. AGENT PROVENANCE STORYBOOK, LINKED DETAIL STALENESS & STRICT GOVERNANCE
+  // =========================================================================
+  // Record realistic engineering determinations (public rationale + private internal QA notes + superseded history)
+  // and stamp all 4 P-501 details reviewed before performing one intentional post-review edit on ET-1 so
+  // `view-detail-wh-assembly` surfaces an immediate live Stale badge while the other 3 details stay fresh.
+  const reviewedAtRev = m.revision;
+  m = runCmds(m, [
+    {
+      type: "record_determination",
+      determinationId: "det-rpz-selection",
+      subject: { kind: "element", id: "rpz-1" },
+      key: "backflow_protection",
+      value: "ASSE 1013 RPZ (Watts 009M2-QT, 2\")",
+      reasoning: "High-hazard commercial service protection per IPC 608.15.2 with full-size air-gap funnel piped indirectly to floor drain.",
+      publicNote: "High-hazard commercial service protection per IPC 608.15.2 with full-size air-gap funnel piped indirectly to floor drain.",
+      privateNote: "Internal QA: Owner hydrant flow test allows 12 psi RPZ loss margin; verify local utility test-cock tagging prior to final CO.",
+      decidedBy: "MutinyBIM Plumbing Agent",
+      decidedAt: "2026-11-26T14:15:00Z",
+      confidence: "high",
+    },
+    {
+      type: "record_determination",
+      determinationId: "det-dhwr-basis",
+      subject: { kind: "element", id: "rp-1" },
+      key: "dhwr_recirculation_basis",
+      value: "2 GPM @ 12 ft HD (Inline Bronze RP-1)",
+      reasoning: "Inline bronze circulator RP-1 mounted beside WH-1 sized for 10°F loop ΔT on insulated 3/4\" Type L copper DHWR return per IECC C404.4.",
+      publicNote: "Inline bronze circulator RP-1 mounted beside WH-1 sized for 10°F loop ΔT on insulated 3/4\" Type L copper DHWR return per IECC C404.4.",
+      decidedBy: "MutinyBIM Plumbing Agent",
+      decidedAt: "2026-11-26T14:32:00Z",
+      confidence: "high",
+    },
+    {
+      type: "record_determination",
+      determinationId: "det-gas-pressure-v1",
+      subject: { kind: "element", id: "sys-gas" },
+      key: "gas_pressure_architecture",
+      value: "7 in. w.c. single-stage distribution",
+      reasoning: "Initial single-stage 7 in. w.c. concept from exterior meter GM-1.",
+      publicNote: "Initial single-stage 7 in. w.c. concept from exterior meter GM-1.",
+      decidedBy: "MutinyBIM Plumbing Agent",
+      decidedAt: "2026-11-26T11:05:00Z",
+      confidence: "medium",
+    },
+    {
+      type: "supersede_determination",
+      determinationId: "det-gas-pressure-v1",
+      newDeterminationId: "det-gas-pressure-v2",
+      value: "Hybrid 2 PSI Main (GR-SVC 25→2 PSI) → 7 in. w.c. Interior Line Regulator (GR-1)",
+      reasoning: "Upgraded to 2 psi medium-pressure main from utility regulator GR-SVC (25 psi → 2 psi) to interior line regulator GR-1 (2 psi → 7\" w.c.), keeping main at 1-1/4\" Sch 40 black steel per IFGC 402.4.",
+      publicNote: "Hybrid 2 psi medium-pressure main from utility service regulator GR-SVC (25 psi → 2 psi at GM-1) to interior line regulator GR-1 (2 psi → 7\" w.c.) keeps trunk at 1-1/4\" Sch 40 black steel per IFGC 402.4.",
+      privateNote: "Internal QA: Gas utility confirmed 25 psig street main & utility-furnished service regulator GR-SVC; preserve 2 PSI piping label note on P-001.",
+      decidedBy: "K. Engineer, PE",
+      decidedAt: "2026-11-27T09:10:00Z",
+      confidence: "high",
+    },
+    // Mark all 4 P-501 details reviewed at `reviewedAtRev`, then perform a post-review edit on `et-1`
+    // (stamped with `authoredRev`) so `view-detail-wh-assembly` surfaces an immediate live Stale badge while RPZ/FCO/VTR stay fresh!
+    { type: "set_view_properties", viewId: "view-detail-wh-assembly", props: { lastReviewedRevision: reviewedAtRev } },
+    { type: "set_view_properties", viewId: "view-detail-rpz", props: { lastReviewedRevision: reviewedAtRev } },
+    { type: "set_view_properties", viewId: "view-detail-fco", props: { lastReviewedRevision: reviewedAtRev } },
+    { type: "set_view_properties", viewId: "view-detail-vtr", props: { lastReviewedRevision: reviewedAtRev } },
+    { type: "set_parameters", id: "et-1", scope: "instance", values: { room: "MEP / Electrical 101 (Precharge 65 psi Verified)" } },
+    // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
+    { type: "set_strict_provenance", enabled: true },
+  ]);
+
+  const etAfter = m.elements["et-1"];
+  if (etAfter) {
+    m = {
+      ...m,
+      elements: {
+        ...m.elements,
+        "et-1": {
+          ...etAfter,
+          version: (etAfter.version ?? 0) + 1,
+          authoredRev: { ...(etAfter.authoredRev ?? {}), values: m.revision },
+        },
+      },
+    };
+  }
 
   const hero = m.elements["view-3d-hero"] as ViewElement | undefined;
   if (!hero) throw new Error("showcase: missing view-3d-hero");

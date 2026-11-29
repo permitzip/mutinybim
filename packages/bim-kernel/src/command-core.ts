@@ -273,7 +273,15 @@ export function finish(
     ...(check.open.length > 0 ? { openIssues: check.open } : {}),
   };
   if (derived.model.elements === working) ownedRecords.set(result, working);
+  directTouched.set(result, touchedIds);
   return result;
+}
+
+const directTouched = new WeakMap<ExecuteOk, readonly ElementId[]>();
+
+/** Elements directly authored or removed by a command, excluding incidental derived recomputations on unrelated systems. */
+export function directTouchedIdsOf(result: ExecuteOk): readonly ElementId[] | undefined {
+  return directTouched.get(result);
 }
 
 export function guard(fn: () => ExecuteResult): ExecuteResult {

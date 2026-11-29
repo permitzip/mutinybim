@@ -5,8 +5,10 @@ import { ChevronRight, RotateCw, Search } from 'lucide-react'
 import {
   DETAIL_LEVELS,
   LINE_WEIGHTS,
+  SERVICE_CATEGORY_PREFIX,
   SYSTEM_LINE_PATTERNS,
   SYSTEM_PATTERN_LABEL,
+  VIEW_CATEGORY_LABELS,
   buildCategoryRegistry,
   categoryLook,
   drawnCategories,
@@ -32,14 +34,12 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '../../ui/input-gro
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Spinner } from '../../ui/spinner'
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
-import { graphicsPatch, type GraphicsEdit } from './category-graphics-patch'
+import { graphicsPatch, hiddenLineViewCategory, type GraphicsEdit } from './category-graphics-patch'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { useFirmClassCategoriesFrom } from './use-firm-class-categories'
 
 const WEIGHT_LABEL: Record<LineWeight, string> = { thin: 'Thin', medium: 'Medium', wide: 'Wide', heavy: 'Heavy' }
 const DETAIL_LABEL: Record<DetailLevel, string> = { coarse: 'Coarse', medium: 'Medium', fine: 'Fine' }
-/** View categories without solid 3D bodies whose hidden edges can be dashed. */
-const NO_HIDDEN_EDGES: ReadonlySet<string> = new Set(['tags', 'dimensions', 'rooms', 'grids', 'doors_windows', 'opening_tags'])
 
 const NEWER_GROUP = 'Other categories this view sets'
 const GROUP_ORDER = ['Mechanical', 'Plumbing', 'Electrical', 'Fire protection', 'Architecture', 'Structure', 'Civil', 'General contracting', 'Systems', 'Firm library', 'General', 'Documentation', 'Drafting', NEWER_GROUP] as const
@@ -110,11 +110,21 @@ export function CategoryGraphicsTable({ view, canEdit, disabledHint, onPatch, se
   const [refusal, setRefusal] = useState<string | null>(null)
   const viewDiscipline = view.props?.discipline
   const overrides = view.props?.categoryOverrides
+  const servicesById = useMemo(() => new Map((services ?? []).map((s) => [s.id, s] as const)), [services])
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase()
     const byGroup = new Map<string, RegisteredCategory[]>()
     const unknown = Object.keys(overrides ?? {}).filter((id) => categories.get(id) === undefined).map(unknownCategory)
     for (const c of [...drawnCategories(categories), ...unknown]) {
+      // Hide non-drawn load-service aliases (e.g. legacy "Cold water", "Hot water", "Gas" carried by
+      // canonical "Domestic cold water", "Domestic hot water", "Natural gas") unless the view already
+      // stores an explicit override on that legacy id.
+      if (c.source === 'service' && c.id.startsWith(SERVICE_CATEGORY_PREFIX)) {
+        const svc = servicesById.get(c.id.slice(SERVICE_CATEGORY_PREFIX.length))
+        if (svc && (!svc.asSystem || svc.carriedBy !== undefined) && !(c.id in (overrides ?? {}))) {
+          continue
+        }
+      }
       if (q && !c.label.toLowerCase().includes(q)) continue
       const g = groupOf(c, categories.get(c.id) !== undefined)
       byGroup.set(g, [...(byGroup.get(g) ?? []), c])
@@ -126,7 +136,7 @@ export function CategoryGraphicsTable({ view, canEdit, disabledHint, onPatch, se
     return [...GROUP_ORDER.filter((g) => byGroup.has(g)), ...others]
       .sort((a, b) => (a === own ? -1 : b === own ? 1 : 0))
       .map((g) => ({ name: g, rows: orderTreeRows(byGroup.get(g) ?? []) }))
-  }, [categories, query, viewDiscipline, overrides])
+  }, [categories, query, viewDiscipline, overrides, servicesById])
 
   // The first group (the view's own discipline) starts open; a search opens every group it matches in.
   const [opened, setOpened] = useState<ReadonlySet<string> | null>(null)
@@ -140,7 +150,7 @@ export function CategoryGraphicsTable({ view, canEdit, disabledHint, onPatch, se
   }
 
   const edit = (c: RegisteredCategory, change: GraphicsEdit, label: string) => {
-    setRefusal(onPatch(graphicsPatch(view, c.id, change, categories), label))
+    setRefusal(onPatch(graphicsPatch(view, c.id, change, categories, services), label))
   }
 
   return (
@@ -210,7 +220,7 @@ export function CategoryGraphicsTable({ view, canEdit, disabledHint, onPatch, se
                 </TableHeader>
                 <TableBody>
                   {g.rows.map((c) => (
-                    <CategoryRow key={c.id} view={view} category={c} categories={categories} canEdit={canEdit} disabledHint={disabledHint} onEdit={edit} />
+                    <CategoryRow key={c.id} view={view} category={c} categories={categories} services={services} canEdit={canEdit} disabledHint={disabledHint} onEdit={edit} />
                   ))}
                 </TableBody>
               </Table>
@@ -222,7 +232,7 @@ export function CategoryGraphicsTable({ view, canEdit, disabledHint, onPatch, se
   )
 }
 
-function CategoryRow({ view, category: c, categories, canEdit, disabledHint, onEdit }: { view: ViewElement; category: RegisteredCategory; categories: CategoryRegistry; canEdit: boolean; disabledHint?: string; onEdit: (c: RegisteredCategory, change: GraphicsEdit, label: string) => void }) {
+function CategoryRow({ view, category: c, categories, services, canEdit, disabledHint, onEdit }: { view: ViewElement; category: RegisteredCategory; categories: CategoryRegistry; services?: readonly ServiceDef[]; canEdit: boolean; disabledHint?: string; onEdit: (c: RegisteredCategory, change: GraphicsEdit, label: string) => void }) {
   const look = categoryLook(view, c.id, categories)
   const own: CategoryOverride = view.props?.categoryOverrides?.[c.id] ?? {}
   const legacyWeights = isViewCategory(c.id) ? view.props?.lineWeights?.[c.id] : undefined
@@ -230,6 +240,15 @@ function CategoryRow({ view, category: c, categories, canEdit, disabledHint, onE
   const depth = Math.max(0, categories.lineage(c.id).length - 1)
   const indent = depth === 0 ? '' : depth === 1 ? 'pl-3' : 'pl-6'
   const name = c.label.toLowerCase()
+  const hiddenTarget = hiddenLineViewCategory(c.id, categories, services)
+  const hiddenChecked = hiddenTarget !== null && (view.props?.showHiddenLines === true || (view.props?.hiddenLineCategories ?? []).includes(hiddenTarget))
+  const hiddenTitle =
+    disabledHint ??
+    (view.props?.showHiddenLines === true
+      ? 'Show hidden lines is on for all categories; uncheck to switch to per-category hidden lines'
+      : hiddenTarget && hiddenTarget !== c.id
+        ? `Controls hidden edges via ${VIEW_CATEGORY_LABELS[hiddenTarget]}`
+        : `Dash hidden edges for ${name}`)
   const weightSelect = (kind: 'cut' | 'projection') => {
     const value = own.lineWeights?.[kind] ?? legacyWeights?.[kind] ?? 'default'
     const inherited = look.lineWeights[kind] ?? c.defaults?.lineWeights?.[kind]
@@ -267,12 +286,13 @@ function CategoryRow({ view, category: c, categories, canEdit, disabledHint, onE
         <Checkbox aria-label={`Halftone ${name}`} checked={look.halftone === true} disabled={!canEdit} title={disabledHint} onCheckedChange={(v) => onEdit(c, { field: 'halftone', value: v === true }, `${v === true ? 'halftone' : 'print in ink'} ${name}`)} />
       </TableCell>
       <TableCell className="px-1 py-1 text-center">
-        {isViewCategory(c.id) && !NO_HIDDEN_EDGES.has(c.id) ? (
+        {hiddenTarget !== null ? (
           <Checkbox
             aria-label={`Dash hidden ${name}`}
-            checked={view.props?.showHiddenLines === true || (view.props?.hiddenLineCategories ?? []).includes(c.id)}
-            disabled={!canEdit || view.props?.showHiddenLines === true}
-            title={view.props?.showHiddenLines === true ? 'Show hidden lines is enabled for all categories' : disabledHint}
+            data-testid={`graphics-hidden-${c.id}`}
+            checked={hiddenChecked}
+            disabled={!canEdit}
+            title={hiddenTitle}
             onCheckedChange={(v) => onEdit(c, { field: 'hiddenLines', value: v === true }, `${v === true ? 'dash' : 'hide'} hidden ${name}`)}
           />
         ) : (

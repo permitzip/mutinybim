@@ -109,6 +109,7 @@ function tableInput(spec: FieldBlockSpec): BlockTableInput | null {
   const t = spec.table;
   if (!t) return null;
   if (t.kind === "keynotes") return { kind: "keynotes", sheetId: t.sheetId, table: { ...t.table, keynotes: t.table.keynotes.map((k) => ({ ...k })) } };
+  if (t.kind === "legend") return { ...t };
   const scope = t.scope.kind === "model" ? { kind: "model" as const } : t.scope.kind === "level" ? { kind: "level" as const, levelId: t.scope.levelId } : { kind: "zone" as const, zoneId: t.scope.zoneId };
   return { kind: t.kind, scope };
 }

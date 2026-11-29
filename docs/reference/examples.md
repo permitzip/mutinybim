@@ -843,6 +843,7 @@ export default defineScript({
   kind: "layout",
   parameters: {},
   reads: { levels: true },
+  notes: { publicNote: "Laid out hybrid 2 PSI to 7 in. w.c. fuel gas distribution with line regulator, IFGC 402.4 sizing, and gas riser sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     if (!ctx.model.levels().some((l) => l.kind === "level" && l.name === "Roof")) {
@@ -1109,7 +1110,8 @@ const inch = units.in;
 export default defineScript({
   kind: "layout",
   parameters: {},
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["sheet", "view", "part_type"] },
+  notes: { publicNote: "Laid out domestic cold/hot water & DHWR recirculation loop with RPZ, IPC sizing, pressure loss calc, and riser sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     if (!ctx.model.levels().some((l) => l.kind === "level" && l.name === "Roof")) {
@@ -1322,9 +1324,27 @@ export default defineScript({
     });
 
     // Documents: Domestic Water Plan, Live Plumbing Riser Diagram, Fixture & Pipe Schedules.
+    const usedViews = new Set(
+      ctx.model.ofKind("view").map((v) => String((v as { name?: string }).name ?? "").trim().toLowerCase()),
+    );
+    const uniqueViewName = (base: string): string => {
+      if (!usedViews.has(base.toLowerCase())) {
+        usedViews.add(base.toLowerCase());
+        return base;
+      }
+      for (let i = 2; i < 100; i += 1) {
+        const candidate = `${base} (${i})`;
+        if (!usedViews.has(candidate.toLowerCase())) {
+          usedViews.add(candidate.toLowerCase());
+          return candidate;
+        }
+      }
+      return `${base} (${ctx.id("v")})`;
+    };
+
     const waterPlan = documents.planView(ctx, {
       level: L1,
-      name: "Level 1 - Domestic Water Plan",
+      name: uniqueViewName("Level 1 - Domestic Water Plan"),
       discipline: "plumbing",
       scale: 48,
       viewTopRef: "level_above",
@@ -1335,17 +1355,23 @@ export default defineScript({
       detailLevel: "medium",
     });
     const waterRiser = documents.diagram(ctx, {
-      name: "Domestic Water & DHWR Riser Diagram",
+      name: uniqueViewName("Domestic Water & DHWR Riser Diagram"),
       kind: "plumbing_riser",
     });
     const fixtureSchedule = documents.schedule(ctx, {
-      name: "Plumbing Fixture Schedule",
+      name: uniqueViewName("Plumbing Fixture Schedule"),
       category: "plumbing_fixture",
       columns: ["mark", "type_name", "level"],
     });
 
+    const usedSheets = new Set(
+      ctx.model.ofKind("sheet").map((s) => String((s as { number?: string }).number ?? "").toUpperCase()),
+    );
+    const sheetNumber =
+      Array.from({ length: 99 }, (_, i) => `P-${201 + i}`).find((n) => !usedSheets.has(n)) ?? "P-299";
+
     const sheet = documents.sheet(ctx, {
-      number: "P-201",
+      number: sheetNumber,
       name: "Domestic Water, DHWR & Pressure Loss",
       discipline: "plumbing",
       sortOrder: 201,
@@ -1355,6 +1381,7 @@ export default defineScript({
     documents.place(ctx, sheet, fixtureSchedule, { x: units.mm(230), y: units.mm(150) });
 
     ctx.report("Domestic water & pressure loss", {
+      sheetNumber,
       totalWsfu: waterReport.totalWsfu,
       designGpm: waterReport.designGpm,
       availablePsi: waterReport.availablePsi,
@@ -1362,7 +1389,7 @@ export default defineScript({
       dcwUpdates: dcwSized.appliedCount,
       dhwUpdates: dhwSized.appliedCount,
     });
-    ctx.label(`Domestic water + DHWR loop sized (${dcwSized.appliedCount + dhwSized.appliedCount} updates) on sheet P-201`);
+    ctx.label(`Domestic water + DHWR loop sized (${dcwSized.appliedCount + dhwSized.appliedCount} updates) on sheet ${sheetNumber}`);
   },
 });
 ```
@@ -1403,7 +1430,8 @@ const inch = units.in;
 export default defineScript({
   kind: "layout",
   parameters: {},
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["sheet", "view", "part_type"] },
+  notes: { publicNote: "Laid out commercial kitchen sanitary & grease DWV, IPC 708 cleanouts, riser diagram, and plumbing sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     if (!ctx.model.levels().some((l) => l.kind === "level" && l.name === "Roof")) {
@@ -1565,9 +1593,27 @@ export default defineScript({
     const greaseSized = plumbing.sizeSystem(ctx, { system: "gw-1", apply: true, plumbingEdition: "2021" });
 
     // Under-slab DWV plan: viewBottom is signed negative (-4 ft); viewDepth is ALWAYS >= 0!
+    const usedViews = new Set(
+      ctx.model.ofKind("view").map((v) => String((v as { name?: string }).name ?? "").trim().toLowerCase()),
+    );
+    const uniqueViewName = (base: string): string => {
+      if (!usedViews.has(base.toLowerCase())) {
+        usedViews.add(base.toLowerCase());
+        return base;
+      }
+      for (let i = 2; i < 100; i += 1) {
+        const candidate = `${base} (${i})`;
+        if (!usedViews.has(candidate.toLowerCase())) {
+          usedViews.add(candidate.toLowerCase());
+          return candidate;
+        }
+      }
+      return `${base} (${ctx.id("v")})`;
+    };
+
     const underSlabPlan = documents.planView(ctx, {
       level: L1,
-      name: "Level 1 - Under-Slab DWV & Grease Plan",
+      name: uniqueViewName("Level 1 - Under-Slab DWV & Grease Plan"),
       discipline: "plumbing",
       scale: 48,
       cutHeight: ft(2),
@@ -1579,32 +1625,40 @@ export default defineScript({
       detailLevel: "medium",
     });
     const dwvRiser = documents.diagram(ctx, {
-      name: "Commercial Kitchen DWV & Grease Riser",
+      name: uniqueViewName("Commercial Kitchen DWV & Grease Riser"),
       kind: "plumbing_riser",
     });
     const fixtureSchedule = documents.schedule(ctx, {
-      name: "DWV Fixture & Interceptor Schedule",
+      name: uniqueViewName("DWV Fixture & Interceptor Schedule"),
       category: "plumbing_fixture",
       columns: ["mark", "type_name", "level"],
     });
 
+    const usedSheets = new Set(
+      ctx.model.ofKind("sheet").map((s) => String((s as { number?: string }).number ?? "").toUpperCase()),
+    );
+    const sheetNumber = !usedSheets.has("P-101")
+      ? "P-101"
+      : (Array.from({ length: 99 }, (_, i) => `P-${201 + i}`).find((n) => !usedSheets.has(n)) ?? "P-299");
+
     const sheet = documents.sheet(ctx, {
-      number: "P-101",
+      number: sheetNumber,
       name: "Under-Slab DWV, Grease & Indirect Waste",
       discipline: "plumbing",
-      sortOrder: 101,
+      sortOrder: sheetNumber === "P-101" ? 101 : 201,
     });
     documents.place(ctx, sheet, underSlabPlan, { x: units.mm(230), y: units.mm(420) });
     documents.place(ctx, sheet, dwvRiser, { x: units.mm(640), y: units.mm(420) }, 1);
     documents.place(ctx, sheet, fixtureSchedule, { x: units.mm(230), y: units.mm(150) });
 
     ctx.report("Commercial kitchen DWV & grease", {
+      sheetNumber,
       sanCleanoutsPlaced: sanCleanouts.placedIds.length,
       greaseCleanoutsPlaced: greaseCleanouts.placedIds.length,
       sanSizedUpdates: sanSized.appliedCount,
       greaseSizedUpdates: greaseSized.appliedCount,
     });
-    ctx.label("Commercial kitchen DWV + grease + indirect waste modeled and documented on sheet P-101");
+    ctx.label(`Commercial kitchen DWV + grease + indirect waste modeled and documented on sheet ${sheetNumber}`);
   },
 });
 ```

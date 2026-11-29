@@ -418,7 +418,8 @@ export type PlumbingAccessoryKind =
   | "backflow"
   | "rpz"
   | "dcva"
-  | "pvb";
+  | "pvb"
+  | "water_meter";
 
 export interface GasRegulatorParams {
   readonly role?: "line" | "service" | "appliance";
@@ -717,6 +718,7 @@ const INLINE_BACKFLOW_PART_MAP: Readonly<Record<string, string>> = {
   rpz: "builtin:plumbing-rpz@1",
   dcva: "builtin:plumbing-dcva@1",
   pvb: "builtin:plumbing-pvb@1",
+  water_meter: "builtin:plumbing-water-meter@1",
 };
 
 function parseProposalsFromDetail(detail: unknown): PlumbingPipeSizeChange[] {
@@ -1350,11 +1352,12 @@ export const plumbing = {
       }
       const atMm = resolveStationMm(seg, spec, "plumbing.placeAccessory");
 
-      // Inline part mode: explicit partTypeId OR backflow device kind (RPZ/DCVA/PVB)
+      // Inline part mode: explicit partTypeId OR inline device kind (RPZ/DCVA/PVB/water_meter)
       const inlinePartId = spec.partTypeId ?? (spec.kind ? INLINE_BACKFLOW_PART_MAP[spec.kind] : undefined);
       if (inlinePartId && !spec.family) {
         const existingType = m.elements[inlinePartId];
-        const builtinDef = existingType?.kind === "part_type" ? existingType.definition : builtinPartType(inlinePartId)?.definition;
+        const hasModelPartType = existingType?.kind === "part_type";
+        const builtinDef = hasModelPartType ? existingType.definition : builtinPartType(inlinePartId)?.definition;
         if (!builtinDef) {
           throw new ScriptRunError(`Inline part type "${inlinePartId}" is not installed in this model or starter library.`);
         }
@@ -1363,13 +1366,37 @@ export const plumbing = {
           runId: seg.id,
           atMm,
           partDefinitionId: inlinePartId,
-          ...(existingType?.kind === "part_type" ? {} : { partType: builtinDef }),
+          ...(hasModelPartType ? {} : { partType: builtinDef }),
           idPrefix,
           ...(spec.flip ? { flip: true } : {}),
           ...(spec.mark ? { mark: spec.mark } : {}),
         });
         if ("refused" in plan) throw new ScriptRunError(`plumbing.placeAccessory: ${plan.refused}`);
-        return { mode: "inline_part" as const, id: `${idPrefix}-part`, segmentId: seg.id, atMm, partTypeId: inlinePartId, commands: plan };
+        // Defensive guard: never emit a redundant inline `partType` on `place_part` when the
+        // part type is already present in the working model (prevents conflicts with customized
+        // model part types sharing a builtin id).
+        const sanitizedPlan: Command[] = hasModelPartType
+          ? plan.map((cmd) => {
+              if (cmd.type === "batch_edits") {
+                return {
+                  ...cmd,
+                  commands: cmd.commands.map((step) => {
+                    if (step.type === "place_part" && step.typeId === inlinePartId && "partType" in step) {
+                      const { partType: _omit, ...rest } = step;
+                      return rest;
+                    }
+                    return step;
+                  }),
+                };
+              }
+              if (cmd.type === "place_part" && cmd.typeId === inlinePartId && "partType" in cmd) {
+                const { partType: _omit, ...rest } = cmd;
+                return rest;
+              }
+              return cmd;
+            })
+          : [...plan];
+        return { mode: "inline_part" as const, id: `${idPrefix}-part`, segmentId: seg.id, atMm, partTypeId: inlinePartId, commands: sanitizedPlan };
       }
 
       // Fitting-family accessory mode (`place_run_accessory`)

@@ -42,7 +42,7 @@ Input: `project_id`?, `model_id`?, `script`, `values`?, `output_hash`, `parts`, 
 
 ### bim_model_summary
 
-Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.
+Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), a compact Provenance Storybook index (strictProvenance flag + up to 8 active decisions with drill-down hint), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.
 
 Input: `project_id`?, `model_id`, `level`?, `zone`?, `questions`?
 

@@ -17,7 +17,7 @@ import type { RevitElementParameters, RevitParametersResponse, UnplacedElementsR
 import { AWAITING_WRITE_ACCESS, MODEL_VIEW_ONLY, connectionProblem, editsPausedMessage, operatorMessage, problemForDenied, type ConnectionProblem } from './operator-messages'
 import { ALIGN_SNAP_MM, GRID_MM, MM_PER_FT, MM_PER_IN, POINT_SNAP_MM, WALL_FACE_SNAP_MM, defaultHeightMm, describeElement, feetInches,  nearestLinkedWallFace,
   newElementId, partLabel, snapHint, snapPoint, snapTargets, type SnapTarget } from './placement'
-import { getSnapGridMm, snapDragHint, snapToIncrement } from './snap-grid'
+import { getAngleSnap, getSnapGridMm, snapAngleHeading, snapDragHint, snapToIncrement, type AngleSnapMode } from './snap-grid'
 import { linkedSnapNear } from './linked-reference/linked-reference-store'
 import { projectFamilyTable, projectPartTypesToSave } from '../contracts/bim/firm-part-versions'
 import { isStarterLevelRace, starterLevelCommand } from './levels/starter-level'
@@ -339,12 +339,14 @@ interface RouteTarget {
   readonly join?: RouteJoin
   /** Height above the level a route started here takes (the trunk's centreline, the open end's): absent when it has none to give (a connector facing up or down). */
   readonly elevationMm?: number
+  /** Present when starting from an open end whose outward direction is straight up or down (vertical pipe/duct end). */
+  readonly verticalEnd?: { readonly z: number; readonly dirZ: number }
 }
 
-/** How close (plan mm) the pointer must be to an open run end to connect to it rather than branch off the run. */
-const RUN_END_SNAP_MM = 450
-/** An open run end this close on screen (px) is picked even when the pointer is just off the duct. */
-const RUN_END_PICK_PX = 18
+/** How close (plan/3D mm) the pointer must be to an open run end to connect to it rather than branch off the run. */
+const RUN_END_SNAP_MM = 150
+/** An open run end this close on screen (px) is picked when the pointer is just off the duct/pipe. */
+const RUN_END_PICK_PX = 12
 /** How far from an air device's neck the Flex command looks for an open duct end. */
 const FLEX_REACH_MM = 12 * MM_PER_FT
 
@@ -551,6 +553,8 @@ export class ModelSession {
   private redoStack: UndoEntry[] = []
   /** Undo / redo requests in flight, by request key. */
   private readonly undoing = new Map<string, { readonly direction: 'undo' | 'redo'; readonly label: string }>()
+  /** Idempotency keys submitted by this session so own edits settle onto the undo stack even across socket reconnects. */
+  private readonly sentKeys = new Set<string>()
   private placement: PlacementSpec | null = null
   private moving: { readonly ids: readonly string[]; readonly levelId: string; readonly from: Vec2; readonly elevationMm: number; delta: Vec2 | null } | null = null
   private targets: { readonly view: ModelState; readonly levelId: string; readonly exclude: string; readonly list: SnapTarget[] } | null = null
@@ -571,6 +575,7 @@ export class ModelSession {
   private shiftHeld = false
   private altHeld = false
   private snapGridMm: number = getSnapGridMm()
+  private angleSnap: AngleSnapMode = getAngleSnap()
   private planeLocked = false
   private preHighlight: PreHighlight | null = null
   /** Who wants to know what the pointer is over (a proposer previewing the room under it). */
@@ -918,6 +923,13 @@ export class ModelSession {
   private connect(sync: SyncModule, authority: { url: string; modelId: string }) {
     this.copyCanWrite = undefined
     this.authority = authority
+    const restored = readPersistedUndoHistory(authority.modelId, this.actor.id)
+    if (this.undoStack.length === 0 && this.redoStack.length === 0 && (restored.undoStack.length > 0 || restored.redoStack.length > 0)) {
+      this.undoStack = [...restored.undoStack]
+      this.redoStack = [...restored.redoStack]
+      this.undoSeq = Math.max(this.undoSeq, restored.undoSeq)
+      this.emitUndoState()
+    }
     const client = new sync.SyncClient(
       {
         send: (data) => {
@@ -1312,7 +1324,10 @@ export class ModelSession {
     this.submittingIds = ids
     try {
       const res = client.submit(command)
-      if (res.ok) this.predictedIds.set(res.request.idempotencyKey, ids)
+      if (res.ok) {
+        this.predictedIds.set(res.request.idempotencyKey, ids)
+        this.sentKeys.add(res.request.idempotencyKey)
+      }
       return res
     } finally {
       this.submittingIds = undefined
@@ -2299,8 +2314,19 @@ export class ModelSession {
     if (refused !== null) console.error('[model-session] starter Level 1 was not added', { refused })
   }
 
+  private persistUndoHistory() {
+    const modelId = this.authority?.modelId
+    if (!modelId) return
+    writePersistedUndoHistory(modelId, this.actor.id, {
+      undoStack: this.undoStack,
+      redoStack: this.redoStack,
+      undoSeq: this.undoSeq,
+    })
+  }
+
   private settleOutcome(request: CommandRequest, outcome: CommitOutcome, recovered = false) {
-    const mine = request.actor.id === this.actor.id && request.clientSessionId === this.client?.clientSessionId
+    const sentHere = this.sentKeys.delete(request.idempotencyKey)
+    const mine = request.actor.id === this.actor.id && (sentHere || request.clientSessionId === this.client?.clientSessionId)
     const copyName = this.client?.branch()?.name ?? 'Main'
     const undo = this.undoing.get(request.idempotencyKey)
     this.undoing.delete(request.idempotencyKey)
@@ -2342,6 +2368,7 @@ export class ModelSession {
       this.redoStack = []
       this.documentRedoStack.length = 0
     }
+    this.persistUndoHistory()
     this.emitUndoState()
     if (!undo && this.view) this.events.onSaved?.(request.command, this.view)
   }
@@ -2401,7 +2428,7 @@ export class ModelSession {
 
   private step(direction: 'undo' | 'redo'): string | null {
     const stack = direction === 'undo' ? this.undoStack : this.redoStack
-    const entry = stack.pop()
+    const entry = stack[stack.length - 1]
     if (!entry || !this.client) return direction === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.'
     // An undo puts back what that revision changed.
     const undone = this.client.committed(entry.revision)
@@ -2411,7 +2438,9 @@ export class ModelSession {
       this.events.onRefused?.(res.error.message)
       return res.error.message
     }
+    stack.pop()
     this.undoing.set(res.request.idempotencyKey, { direction, label: entry.label })
+    this.persistUndoHistory()
     this.emitUndoState()
     return null
   }
@@ -2907,6 +2936,16 @@ export class ModelSession {
     return this.snapGridMm
   }
 
+  /** Set the active route angle snap mode (`90`, `45`, or `free`). */
+  setAngleSnap(mode: AngleSnapMode) {
+    this.angleSnap = mode
+  }
+
+  /** Active route angle snap mode (`90`, `45`, or `free`). */
+  angleSnapMode(): AngleSnapMode {
+    return this.angleSnap
+  }
+
   /** Effective snap increment accounting for temporary Alt free-drag override. */
   private effectiveSnapMm(freeOverride = false): number {
     return freeOverride || this.altHeld ? 0 : this.snapGridMm
@@ -3089,6 +3128,7 @@ export class ModelSession {
     if (!openPort) return 'Both ends of this run are already connected. Split the run first, or drag an elbow / click a + handle.'
     const target = this.openEndTarget(elementId, openPort)
     if (!target) return 'That end is connected now, or is another kind of run; pick an open end.'
+    if (target.verticalEnd && (this.axisLock === 'x' || this.axisLock === 'y')) this.axisLock = 'auto'
     this.routing = this.startOn(target)
     return `Adding an elbow from ${target.label}. Move perpendicular (or press Z / Shift to rise or drop) and click to place the elbow; Esc cancels.`
   }
@@ -3099,7 +3139,13 @@ export class ModelSession {
     if (!spec) return 'Choose what to route first.'
     const target = this.openEndTarget(elementId, port)
     if (!target) return 'That end is connected now, or is another kind of run; pick an open end.'
+    if (target.verticalEnd && (this.axisLock === 'x' || this.axisLock === 'y')) this.axisLock = 'auto'
     this.routing = this.startOn(target)
+    if (target.verticalEnd) {
+      const dirWord = target.verticalEnd.dirZ < 0 ? 'down' : 'up'
+      const stubText = target.elevationMm !== undefined ? ` (or drag horizontally to turn at ${feetInches(target.elevationMm)})` : ''
+      return `Continuing ${dirWord} from ${target.label}${this.transitionNote(target, spec)}${stubText}. Drag ${dirWord} along Z or click the next point; Esc cancels.`
+    }
     return `Continuing from ${target.label}${this.transitionNote(target, spec)}. Click the next point; change the size in the Route panel first to continue at another size.`
   }
 
@@ -3192,19 +3238,51 @@ export class ModelSession {
   /** What is under the pointer that a route can start or end on: a free connector of the right system, an open run end, or a run to branch off. */
   private routeTarget(clientX: number, clientY: number, spec: RouteSpec): RouteTarget | null {
     const viewer = this.viewer
+    const viewerModule = this.viewerModule
     const view = this.view
     const kernel = this.kernel
     if (!viewer || !view || !kernel) return null
-    // An open end is a small target: take one near the pointer on screen before what is under it.
-    const openEnd = this.nearestOpenEnd(clientX, clientY, spec)
-    if (openEnd) return openEnd
     // The live preview's own pieces aren't in the model yet; look past them.
     const hit = viewer.pickNative(clientX, clientY, (id) => view.elements[id] !== undefined)
     const el = hit ? view.elements[hit.elementId] : undefined
-    if (!el) return null
     const floor = this.levelElevation(spec.levelId) ?? 0
     // A diffuser on the floor below a roof route: picked at its own floor's height.
     const floorOf = (levelId: string) => this.levelElevation(levelId) ?? floor
+    if (el?.kind === 'run_segment' && el.domain === spec.domain && hit) {
+      const segFloor = floorOf(el.levelId)
+      const verticalSeg = isVerticalSegment(el)
+      let hit3d: RunPoint | null = null
+      if (viewerModule && hit.point) {
+        const planHit = viewerModule.sceneToKernel(hit.point)
+        const zHit = hit.point.y / viewerModule.MM - segFloor
+        if (Number.isFinite(planHit.x) && Number.isFinite(planHit.y) && Number.isFinite(zHit)) {
+          hit3d = { x: planHit.x, y: planHit.y, z: zHit }
+        }
+      }
+      if (!hit3d) {
+        if (verticalSeg) {
+          const v = viewer.verticalPointAt(clientX, clientY, el.start.x, el.start.y)
+          hit3d = { x: el.start.x, y: el.start.y, z: v ? v.elevationMm - segFloor : (el.start.z + el.end.z) / 2 }
+        } else {
+          const midZ = (el.start.z + el.end.z) / 2
+          const at = viewer.planPointAt(clientX, clientY, segFloor + midZ)
+          if (at) hit3d = { x: at.x, y: at.y, z: midZ }
+        }
+      }
+      if (hit3d) {
+        const proj = projectPointOntoRunSegment3D(el, hit3d, this.effectiveSnapMm(), RUN_END_SNAP_MM)
+        if (proj.nearestEnd && !el.links[proj.nearestEnd]) {
+          const endTarget = this.openEndTarget(el.id, proj.nearestEnd)
+          if (endTarget) return endTarget
+        }
+        const branch = this.branchTarget(el, { x: proj.point.x, y: proj.point.y }, spec, proj.point.z)
+        if (branch) return branch
+      }
+    }
+    // An open end is a small target: take one near the pointer on screen when not clicking mid-segment.
+    const openEnd = this.nearestOpenEnd(clientX, clientY, spec)
+    if (openEnd) return openEnd
+    if (!el) return null
     if (el.kind === 'part') {
       const type = view.elements[el.typeId]
       if (type?.kind !== 'part_type') return null
@@ -3232,9 +3310,9 @@ export class ModelSession {
         for (const port of el.ports) if (!port.link) open.push({ port: port.id, p: port.position })
       }
       const end = open.map((o) => ({ ...o, d: Math.hypot(o.p.x - at.x, o.p.y - at.y) })).sort((a, b) => a.d - b.d)[0]
-      const label = kernel.runLabel(view.elements, el)
       if (end && !verticalSeg && (el.kind === 'run_fitting' || end.d <= RUN_END_SNAP_MM)) {
-        return this.withHeight({ endpoint: { kind: 'run_end', elementId: el.id, port: end.port }, point: { x: end.p.x, y: end.p.y }, label: `the open end of the ${label}`, systemId: el.systemId, join: { kind: 'run_end', elementId: el.id, port: end.port } }, spec.levelId)
+        const endTarget = this.openEndTarget(el.id, end.port)
+        if (endTarget) return endTarget
       }
       return el.kind === 'run_segment' ? this.branchTarget(el, at, spec) : null
     }
@@ -3245,11 +3323,11 @@ export class ModelSession {
    * A new branch off the side of a level straight run, a pitched pipe (a
    * sloped drain), or a round/pipe vertical riser where `at` (plan mm) is
    * nearest its centreline: the tap takes the trunk's height there (or the
-   * current route height along a vertical riser) and its system, and the
+   * clicked 3D Z height along a vertical riser) and its system, and the
    * kernel places the system's branch fitting / tee. The 3D view and every
    * drawing route a tap through here. Null for a flat-sided riser.
    */
-  private branchTarget(el: RunSegment, at: Vec2, spec: RouteSpec): RouteTarget | null {
+  private branchTarget(el: RunSegment, at: Vec2, spec: RouteSpec, clickedZ?: number): RouteTarget | null {
     const view = this.view
     const kernel = this.kernel
     if (!view || !kernel || el.domain !== spec.domain) return null
@@ -3259,7 +3337,7 @@ export class ModelSession {
       const maxZ = Math.max(el.start.z, el.end.z)
       const span = maxZ - minZ
       if (span < 2) return null
-      const desiredZ = this.currentRouteElevation(spec)
+      const desiredZ = clickedZ !== undefined && Number.isFinite(clickedZ) ? clickedZ : this.currentRouteElevation(spec)
       const margin = Math.min(25.4, span * 0.25)
       const elevationMm = Math.round(Math.min(maxZ - margin, Math.max(minZ + margin, desiredZ)) * 1000) / 1000
       return {
@@ -3278,13 +3356,18 @@ export class ModelSession {
     const t = Math.min(1, Math.max(0, ((at.x - el.start.x) * ax + (at.y - el.start.y) * ay) / (len * len)))
     // On a trunk square to the plan, land on the active snap grid (so a branch lines up with parts placed on it).
     const step = this.effectiveSnapMm()
-    const onGrid = (v: number) => snapToIncrement(v, step)
+    const clampAlong = (val: number, a: number, b: number) => Math.min(Math.max(a, b), Math.max(Math.min(a, b), val))
+    const onGrid = (v: number, a: number, b: number) => clampAlong(snapToIncrement(v, step), a, b)
     const point =
-      Math.abs(ay) < 0.5 ? { x: onGrid(el.start.x + ax * t), y: el.start.y } : Math.abs(ax) < 0.5 ? { x: el.start.x, y: onGrid(el.start.y + ay * t) } : { x: el.start.x + ax * t, y: el.start.y + ay * t }
+      Math.abs(ay) < 0.5
+        ? { x: onGrid(el.start.x + ax * t, el.start.x, el.end.x), y: el.start.y }
+        : Math.abs(ax) < 0.5
+          ? { x: el.start.x, y: onGrid(el.start.y + ay * t, el.start.y, el.end.y) }
+          : { x: el.start.x + ax * t, y: el.start.y + ay * t }
     // The tap goes on the side the pointer is on; the next point decides for good.
     const side: 1 | -1 = (at.x - el.start.x) * -ay + (at.y - el.start.y) * ax >= 0 ? 1 : -1
     const s = Math.hypot(point.x - el.start.x, point.y - el.start.y)
-    const target = this.withHeight({ endpoint: { kind: 'run_branch', segmentId: el.id }, point, label: '', systemId: el.systemId, join: { kind: 'run_branch', segmentId: el.id, s, side, size: spec.size } })
+    const target = this.withHeight({ endpoint: { kind: 'run_branch', segmentId: el.id }, point, label: '', systemId: el.systemId, join: { kind: 'run_branch', segmentId: el.id, s, side, size: spec.size } }, el.levelId)
     const height = target.elevationMm === undefined ? '' : ` at ${feetInches(target.elevationMm)}`
     return { ...target, label: `the ${kernel.runLabel(view.elements, el)}${height} (a new branch)` }
   }
@@ -3333,8 +3416,7 @@ export class ModelSession {
       }
     }
     if (!best) return null
-    const { el, port, p } = best
-    return this.withHeight({ endpoint: { kind: 'run_end', elementId: el.id, port }, point: { x: p.x, y: p.y }, label: `the open end of the ${kernel.runLabel(view.elements, el)}`, systemId: el.systemId, join: { kind: 'run_end', elementId: el.id, port } }, el.levelId)
+    return this.openEndTarget(best.el.id, best.port)
   }
 
   /** While routing, mark the face a click would join (or clear it). */
@@ -3405,15 +3487,44 @@ export class ModelSession {
     const r = this.routing
     const prev = r ? (r.points[r.points.length - 1] ?? r.from?.point ?? null) : null
     if (prev) {
+      const step = this.effectiveSnapMm()
       const vertical = viewer.verticalPointAt(clientX, clientY, prev.x, prev.y)
+      // When continuing directly off a vertical open end, dragging along the vertical line extends straight down/up along Z cleanly.
+      const vertEnd = r && r.points.length === 0 ? r.from?.verticalEnd : undefined
+      if (vertEnd && vertical) {
+        const vertElev = snapToIncrement(vertical.elevationMm - floor, step)
+        const alongEndDir = Math.sign(vertElev - vertEnd.z) === Math.sign(vertEnd.dirZ)
+        const wantsStraightZ = this.axisLock === 'z' || this.shiftHeld || (this.axisLock === 'auto' && vertical.pixelDistance <= 28)
+        if (wantsStraightZ && alongEndDir && Math.abs(vertElev - vertEnd.z) >= (step <= 0 ? 1 : step / 2)) {
+          this.lastAxis = 'z'
+          return { x: prev.x, y: prev.y, elevationMm: vertElev }
+        }
+      }
+      const effectiveLock: AxisLock =
+        this.axisLock === 'auto' && this.angleSnap === 'free' ? 'free' : this.axisLock
+      if (effectiveLock === 'auto' && this.angleSnap === '90' && !this.shiftHeld) {
+        if (vertical && vertical.pixelDistance <= 14) {
+          const elevationMm = snapToIncrement(vertical.elevationMm - floor, step)
+          if (Math.abs(elevationMm - this.currentRouteElevation(spec)) >= (step <= 0 ? 1 : step / 2)) {
+            this.lastAxis = 'z'
+            return { x: prev.x, y: prev.y, elevationMm }
+          }
+        }
+        if (!raw) return null
+        const snapped = snapAngleHeading(prev, raw, '90', step, this.workFrame?.angleDeg ?? 0)
+        const dx = Math.abs(snapped.x - prev.x)
+        const dy = Math.abs(snapped.y - prev.y)
+        this.lastAxis = dx >= dy ? 'x' : 'y'
+        return snapped
+      }
       const res = resolveRoutePoint({
         prev: { x: prev.x, y: prev.y, elevationMm: this.currentRouteElevation(spec) },
         raw,
         vertical: vertical ? { elevationMm: vertical.elevationMm - floor, pixelDistance: vertical.pixelDistance } : null,
-        lock: this.axisLock,
+        lock: effectiveLock,
         shift: this.shiftHeld,
-        pipe: spec.domain === 'pipe',
-        gridMm: this.effectiveSnapMm(),
+        pipe: spec.domain === 'pipe' || (effectiveLock === 'auto' && this.angleSnap === '45'),
+        gridMm: step,
         ...(this.workFrame ? { frame: this.workFrame } : {}),
       })
       if (!res) return null
@@ -3436,7 +3547,24 @@ export class ModelSession {
       if (last && Math.hypot(last.x - extra.x, last.y - extra.y) < 1) drawn[drawn.length - 1] = { ...last, elevationMm: extra.elevationMm }
       else if (!last && from) drawn.push(extra)
     } else if (extra) drawn.push(extra)
-    const points = [...(from?.endpoint.kind === 'run_branch' ? [from.point] : []), ...drawn]
+    let elevationMm = r?.startElevationMm ?? spec.elevationMm
+    let effectiveDrawn = drawn
+    let verticalZExtension = false
+    if (from?.endpoint.kind === 'run_end' && from.verticalEnd) {
+      const resolved = resolveVerticalOpenEndRoute(
+        {
+          position: { x: from.point.x, y: from.point.y, z: from.verticalEnd.z },
+          direction: { x: 0, y: 0, z: from.verticalEnd.dirZ },
+        },
+        spec.size,
+        elevationMm,
+        drawn,
+      )
+      elevationMm = resolved.elevationMm
+      effectiveDrawn = resolved.points
+      verticalZExtension = resolved.extendedAlongZ
+    }
+    const points = [...(from?.endpoint.kind === 'run_branch' ? [from.point] : []), ...effectiveDrawn]
     if (to?.endpoint.kind === 'run_branch') points.push(to.point)
     const protocol = this.client?.serverProtocolOf()
     const everyRun = protocol ? protocol.features.includes(ROUTING_PLUS_EVERY_RUN_FEATURE) : true
@@ -3449,7 +3577,7 @@ export class ModelSession {
       levelId: this.routeLevelId(spec),
       domain: spec.domain,
       size: spec.size,
-      elevationMm: r?.startElevationMm ?? spec.elevationMm,
+      elevationMm,
       system,
       points,
       ...(spec.riseStyle !== 'vertical' ? { riseStyle: spec.riseStyle } : {}),
@@ -3459,7 +3587,7 @@ export class ModelSession {
       ...(spec.flow ? { flow: spec.flow } : {}),
       ...(from ? { from: from.endpoint } : {}),
       // Continued from an open end, a first leg that turns puts its elbow right on that end (Revit's "+"), when it fits.
-      ...(from?.endpoint.kind === 'run_end' && everyRun ? { turnAtStart: true } : {}),
+      ...(from?.endpoint.kind === 'run_end' && everyRun && !verticalZExtension ? { turnAtStart: true } : {}),
     }
     // Into a part's connector with flex asked for: the rigid run stops at the last point and flex finishes it, one edit.
     if (spec.lastStretchFlex && everyRun && spec.domain === FLEX_DOMAIN && to?.endpoint.kind === 'part' && (from ? points.length >= 1 : points.length >= 2)) {
@@ -3574,8 +3702,9 @@ export class ModelSession {
       auto = this.autoConnectFor(target, 'route-preview')
       const joined = auto ? this.decideLikeServer(kernel, view, auto) : null
       if (!joined?.ok) {
+        // Never render a fallback ghost when the kernel explicitly refused the route:
+        // showing an unvalidated cylinder produces impossible camera-piercing geometry.
         this.clearRoutePreview()
-        this.showRouteFallbackGhost(spec, point, target)
         return `${res.error.message}.${joined ? ` Connecting the two ends another way didn't fit either: ${joined.error.message}.` : ''}`
       }
       res = joined
@@ -3713,7 +3842,21 @@ export class ModelSession {
     if (!view || !kernel || !spec || (el?.kind !== 'run_segment' && el?.kind !== 'run_fitting') || el.domain !== spec.domain) return null
     const p = el.kind === 'run_segment' ? (port === 'start' && !el.links.start ? el.start : port === 'end' && !el.links.end ? el.end : null) : (el.ports.find((q) => q.id === port && !q.link)?.position ?? null)
     if (!p) return null
-    return this.withHeight({ endpoint: { kind: 'run_end', elementId: el.id, port }, point: { x: p.x, y: p.y }, label: `the open end of the ${kernel.runLabel(view.elements, el)}`, systemId: el.systemId, join: { kind: 'run_end', elementId: el.id, port } }, spec.levelId)
+    const info = kernel.portInfo(view.elements, { elementId: el.id, port })
+    const label = `the open end of the ${kernel.runLabel(view.elements, el)}`
+    if (info && isVerticalDirection(info.direction)) {
+      const stubElev = verticalStubElevationMm(info.position.z, info.direction.z, spec.size)
+      return {
+        endpoint: { kind: 'run_end', elementId: el.id, port },
+        point: { x: info.position.x, y: info.position.y },
+        label,
+        systemId: el.systemId,
+        join: { kind: 'run_end', elementId: el.id, port },
+        elevationMm: stubElev,
+        verticalEnd: { z: info.position.z, dirZ: info.direction.z },
+      }
+    }
+    return this.withHeight({ endpoint: { kind: 'run_end', elementId: el.id, port }, point: { x: p.x, y: p.y }, label, systemId: el.systemId, join: { kind: 'run_end', elementId: el.id, port } }, el.levelId)
   }
 
   /**
@@ -4460,7 +4603,10 @@ export function isSegmentStillVertical(before: RunSegment, after: BimElement | u
   return after?.kind === 'run_segment' && isVerticalSegment(after)
 }
 
-/** Build a visible 3D fallback ghost mesh for a duct/pipe leg between two world points (mm above project zero). */
+/** Maximum sane single-leg ghost length (mm) so degenerate camera-plane rays never draw a giant screen-piercing cylinder. */
+const MAX_FALLBACK_GHOST_LEN_MM = 100_000
+
+/** Build a visible 3D fallback ghost mesh for a duct/pipe leg between two world points (mm above project zero). Returns null when the route decision was refused or the geometry is degenerate. */
 export function buildRouteFallbackGhost(
   a: RunPoint,
   b: RunPoint,
@@ -4468,6 +4614,7 @@ export function buildRouteFallbackGhost(
   size: RunSize,
   kernelToScene: (x: number, y: number, z: number) => readonly [number, number, number],
   asId: (id: string) => ElementId,
+  opts?: { readonly refused?: boolean },
 ): readonly {
   readonly elementId: ElementId
   readonly version: number
@@ -4477,11 +4624,12 @@ export function buildRouteFallbackGhost(
   readonly size: [number, number, number]
   readonly yaw: number
 }[] | null {
+  if (opts?.refused) return null
   const dx = b.x - a.x
   const dy = b.y - a.y
   const dz = b.z - a.z
   const len = Math.hypot(dx, dy, dz)
-  if (len < 5) return null
+  if (!Number.isFinite(len) || len < 5 || len > MAX_FALLBACK_GHOST_LEN_MM) return null
   const half = runHalfExtents(size)
   const round = size.shape !== 'rect' && size.shape !== 'oval'
   const w = Math.max(half.widthMm * 2, 40)
@@ -4505,6 +4653,165 @@ export function buildRouteFallbackGhost(
       yaw,
     },
   ]
+}
+
+/**
+ * Resolve elevation and points when continuing from an open vertical pipe/duct end
+ * facing straight down (`dirZ < 0`) or up (`dirZ > 0`).
+ * - Dragging straight along Z in the open end's direction extends cleanly along Z (`extendedAlongZ: true`).
+ * - Dragging horizontally automatically drops (for downward ends) or rises (for upward ends)
+ *   to at least `verticalStubElevationMm(...)` so the 90° elbow takeoff succeeds on the first click.
+ */
+export function resolveVerticalOpenEndRoute(
+  end: { readonly position: RunPoint; readonly direction: RunPoint },
+  size: RunSize,
+  rawElevationMm: number,
+  drawnPoints: readonly (Vec2 & { elevationMm?: number })[],
+  minStraightMm = 152.4,
+): { readonly elevationMm: number; readonly points: Array<Vec2 & { elevationMm?: number }>; readonly extendedAlongZ: boolean } {
+  const dirZ = end.direction.z < 0 ? -1 : 1
+  const first = drawnPoints[0]
+  if (
+    drawnPoints.length === 1 &&
+    first &&
+    first.elevationMm !== undefined &&
+    Math.hypot(first.x - end.position.x, first.y - end.position.y) < 1 &&
+    Math.sign(first.elevationMm - end.position.z) === dirZ
+  ) {
+    return {
+      elevationMm: first.elevationMm,
+      points: [{ x: end.position.x, y: end.position.y }],
+      extendedAlongZ: true,
+    }
+  }
+  const minClearElev = verticalStubElevationMm(end.position.z, dirZ, size, minStraightMm)
+  const clearsEnd = dirZ < 0 ? rawElevationMm <= minClearElev + 0.5 : rawElevationMm >= minClearElev - 0.5
+  return {
+    elevationMm: clearsEnd ? rawElevationMm : minClearElev,
+    points: drawnPoints.map((pt) => ({ ...pt })),
+    extendedAlongZ: false,
+  }
+}
+
+/**
+ * Project a 3D ray hit point (level-relative mm) onto a pipe or duct `RunSegment`,
+ * returning its parameter `t ∈ [0, 1]`, snapped 3D anchor point, and whether it falls
+ * within the small open-end snap threshold (rather than mid-segment tee/tap territory).
+ */
+export function projectPointOntoRunSegment3D(
+  seg: { readonly start: RunPoint; readonly end: RunPoint },
+  hitPoint: RunPoint,
+  gridMm = 0,
+  endSnapThresholdMm: number = RUN_END_SNAP_MM,
+): { readonly t: number; readonly point: RunPoint; readonly nearestEnd: 'start' | 'end' | null; readonly isVertical: boolean } {
+  const vx = seg.end.x - seg.start.x
+  const vy = seg.end.y - seg.start.y
+  const vz = seg.end.z - seg.start.z
+  const len2 = vx * vx + vy * vy + vz * vz
+  if (len2 < 1e-6) {
+    return { t: 0, point: { ...seg.start }, nearestEnd: 'start', isVertical: false }
+  }
+  const len = Math.sqrt(len2)
+  const isVertical = Math.hypot(vx, vy) < 1
+  const rawT = ((hitPoint.x - seg.start.x) * vx + (hitPoint.y - seg.start.y) * vy + (hitPoint.z - seg.start.z) * vz) / len2
+  const clampedT = Math.min(1, Math.max(0, rawT))
+  const s = clampedT * len
+  const thresh = Math.min(endSnapThresholdMm, len * 0.15)
+  const nearestEnd: 'start' | 'end' | null = s <= thresh ? 'start' : len - s <= thresh ? 'end' : null
+
+  if (isVertical) {
+    const minZ = Math.min(seg.start.z, seg.end.z)
+    const maxZ = Math.max(seg.start.z, seg.end.z)
+    const rawZ = seg.start.z + vz * clampedT
+    const snappedZ = Math.min(maxZ, Math.max(minZ, snapToIncrement(rawZ, gridMm)))
+    const tOut = Math.abs(vz) > 1e-6 ? Math.min(1, Math.max(0, (snappedZ - seg.start.z) / vz)) : clampedT
+    return {
+      t: tOut,
+      point: { x: seg.start.x, y: seg.start.y, z: snappedZ },
+      nearestEnd,
+      isVertical: true,
+    }
+  }
+
+  const clampVal = (v: number, a: number, b: number) => Math.min(Math.max(a, b), Math.max(Math.min(a, b), v))
+  let px = seg.start.x + vx * clampedT
+  let py = seg.start.y + vy * clampedT
+  if (Math.abs(vy) < 0.5) px = clampVal(snapToIncrement(px, gridMm), seg.start.x, seg.end.x)
+  else if (Math.abs(vx) < 0.5) py = clampVal(snapToIncrement(py, gridMm), seg.start.y, seg.end.y)
+  const horizLen2 = vx * vx + vy * vy
+  const tOut = horizLen2 > 1e-6 ? Math.min(1, Math.max(0, ((px - seg.start.x) * vx + (py - seg.start.y) * vy) / horizLen2)) : clampedT
+  const pz = Math.round((seg.start.z + vz * tOut) * 1000) / 1000
+  return {
+    t: tOut,
+    point: { x: Math.round(px * 1000) / 1000, y: Math.round(py * 1000) / 1000, z: pz },
+    nearestEnd,
+    isVertical: false,
+  }
+}
+
+export interface PersistedUndoHistory {
+  readonly undoStack: readonly UndoEntry[]
+  readonly redoStack: readonly UndoEntry[]
+  readonly undoSeq: number
+}
+
+const UNDO_STORAGE_PREFIX = 'mutinybim:undo-history:v1:'
+
+function undoHistoryStorageKey(modelId: string, actorId: string): string {
+  return `${UNDO_STORAGE_PREFIX}${modelId}:${actorId}`
+}
+
+function isUndoEntry(value: unknown): value is UndoEntry {
+  if (typeof value !== 'object' || value === null) return false
+  const rec = value as Record<string, unknown>
+  return typeof rec.revision === 'number' && Number.isFinite(rec.revision) && typeof rec.label === 'string' && typeof rec.seq === 'number' && Number.isFinite(rec.seq)
+}
+
+/** Read persisted model undo/redo history for `(modelId, actorId)` from `sessionStorage` so Undo survives view/sheet navigation and remounts. */
+export function readPersistedUndoHistory(modelId: string, actorId: string): PersistedUndoHistory {
+  const empty: PersistedUndoHistory = { undoStack: [], redoStack: [], undoSeq: 0 }
+  try {
+    if (typeof sessionStorage === 'undefined') return empty
+    const raw = sessionStorage.getItem(undoHistoryStorageKey(modelId, actorId))
+    if (!raw) return empty
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return empty
+    const rec = parsed as Record<string, unknown>
+    const undoStack = Array.isArray(rec.undoStack) ? rec.undoStack.filter(isUndoEntry).slice(-100) : []
+    const redoStack = Array.isArray(rec.redoStack) ? rec.redoStack.filter(isUndoEntry).slice(-100) : []
+    const maxSeq = Math.max(0, ...undoStack.map((e) => e.seq), ...redoStack.map((e) => e.seq))
+    const undoSeq = typeof rec.undoSeq === 'number' && Number.isFinite(rec.undoSeq) ? Math.max(rec.undoSeq, maxSeq) : maxSeq
+    return { undoStack, redoStack, undoSeq }
+  } catch {
+    return empty
+  }
+}
+
+/** Persist model undo/redo history for `(modelId, actorId)` to `sessionStorage`. */
+export function writePersistedUndoHistory(modelId: string, actorId: string, history: PersistedUndoHistory): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return
+    sessionStorage.setItem(
+      undoHistoryStorageKey(modelId, actorId),
+      JSON.stringify({
+        undoStack: history.undoStack.slice(-100),
+        redoStack: history.redoStack.slice(-100),
+        undoSeq: history.undoSeq,
+      }),
+    )
+  } catch {
+    // Private browsing or quota exceeded: keep in-memory stack only.
+  }
+}
+
+/** Clear persisted undo/redo history for `(modelId, actorId)`. */
+export function clearPersistedUndoHistory(modelId: string, actorId: string): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return
+    sessionStorage.removeItem(undoHistoryStorageKey(modelId, actorId))
+  } catch {
+    // Ignore unavailable storage.
+  }
 }
 
 /** A run's centreline height at the plan point nearest `p` (a sloped drain is lower downstream). */

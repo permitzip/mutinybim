@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { DEFAULT_SETTINGS, canonicalJson, elementCount, elementValues, executeCommand, gatedRecordFeatures, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, canonicalJson, elementCount, elementValues, executeCommand, gatedRecordFeatures, isDeterminationRecord, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import {
   CLASH_DETAIL_LEVELS,
@@ -474,13 +474,53 @@ async function drawingEngine(helpers: ScriptToolHost): Promise<void> {
  * in the script is fixed by a replacement, and a fault of the script machine
  * (not the script's) is run once more by the id, never rewritten.
  */
-function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated: boolean, scriptId?: string) {
+function blockingDecisionsFromRefusal(message: string, head?: ModelState) {
+  if (!head || !/Strict provenance enforcement refused/i.test(message)) return undefined;
+  const ids = [...message.matchAll(/"([a-zA-Z0-9._:-]+)"/g)].map((m) => m[1]).filter((id): id is string => Boolean(id));
+  const seen = new Set<string>();
+  const out: Array<{
+    readonly id: string;
+    readonly subjectId: string;
+    readonly key: string;
+    readonly title: string;
+    readonly decidedBy: string;
+    readonly publicNote?: string;
+  }> = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    const el = head.elements[id];
+    if (!el || !isDeterminationRecord(el)) continue;
+    seen.add(id);
+    const body = el.determination;
+    const note = body.publicNote?.trim();
+    out.push({
+      id: el.id,
+      subjectId: body.subject.kind === "model" || !body.subject.id ? "model" : body.subject.id,
+      key: body.key,
+      title: body.title?.trim() || `${body.key}: ${String(body.value)}`,
+      decidedBy: body.decidedBy,
+      ...(note ? { publicNote: note.length > 220 ? `${note.slice(0, 219)}…` : note } : {}),
+    });
+    if (out.length >= 3) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated: boolean, scriptId?: string, head?: ModelState) {
   const cap = stopped.code.startsWith("cap_");
   const machine = stopped.code === "runner_error";
+  const words = runFailureWords(stopped, RUNNER_CONTRACT);
+  const blocking = blockingDecisionsFromRefusal(words, head);
   return {
     status: "stopped",
     code: stopped.code,
-    message: clip(runFailureWords(stopped, RUNNER_CONTRACT)),
+    message: clip(words),
+    ...(blocking
+      ? {
+          blocking_decisions: blocking,
+          guidance: "Review publicNote and confirm with the engineer before changing a locked design basis, or call ctx.decisions.supersede({ determinationId, value, reasoning, publicNote, decidedBy }) in the script.",
+        }
+      : {}),
     ...(cap ? { retry: "Change the script or its values first; this exact run will stop the same way and is not run again in this thread." } : {}),
     ...(repeated ? { not_run: true } : {}),
     ...(scriptId && machine ? { script_id: scriptId, retry_with: `script: { id: "${scriptId}" }` } : idPart(scriptId, true)),
@@ -942,7 +982,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
             stopped.set(stoppedKey(resolved.script.seed, values, run.slice.revision), got.stopped);
             STOPPED.set(conv, stopped);
           }
-          return json(stoppedBody(got.stopped, repeated, sid));
+          return json(stoppedBody(got.stopped, repeated, sid, run.head));
         }
         if ("refused" in got) return json({ status: "has_issues", message: clip(got.refused), ...idPart(sid, true), nothing_changed: true });
         const manifest = run.result.ok ? run.result.manifest : undefined;

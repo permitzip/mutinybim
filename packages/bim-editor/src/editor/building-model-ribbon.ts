@@ -92,7 +92,7 @@ import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { calculationCommand } from './calc-sheets/calc-ribbon'
 import { riseStyleLabel, type RiseStyle } from './route-rise'
 import { placeKeynoteList } from './views-sheets/keynotes'
-import { SNAP_GRID_OPTIONS, getSnapGridMm, setSnapGridMm, snapGridLabel } from './snap-grid'
+import { ANGLE_SNAP_OPTIONS, SNAP_GRID_OPTIONS, angleSnapLabel, getAngleSnap, getSnapGridMm, setAngleSnap, setSnapGridMm, snapGridLabel, type AngleSnapMode } from './snap-grid'
 
 export { TOOL_SHORTCUTS, type BuildingModelTool }
 
@@ -240,6 +240,8 @@ export interface BuildingModelRibbonContext {
   readonly addElbowOnRun?: () => void
   /** Active snap grid increment selector surfaced in the Views and Modify tabs. */
   readonly snapGrid?: { readonly mm: number; readonly set: (mm: number) => void }
+  /** Active angle snap mode (`90°`, `45°`, `Free`) surfaced in the Route and Views tabs. */
+  readonly angleSnap?: { readonly mode: AngleSnapMode; readonly set: (mode: AngleSnapMode) => void }
   /** Manage › Coordination: clashes and coordination findings (components/building-model/coordination). */
   readonly coordination?: { readonly open: () => void }
   /** Manage › Versions & sign-off (round 8b): saved versions and branches, who is responsible, change orders. Absent: not offered (tests, read-only hosts). */
@@ -584,6 +586,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
             { id: 'view-range', label: 'What this view shows', icon: ArrowUpDown, description: 'The top, cut height, bottom and depth of the open plan, for our model and the linked models', keywords: ['cut plane', 'cut height', 'view depth', 'bottom', 'top'], disabledReason: ctx.viewGraphics?.range ? null : 'Open a saved floor or ceiling plan to set its top, cut and bottom.', run: ctx.viewGraphics?.range ?? undefined, testId: 'ribbon-view-range' },
             { id: 'view-linked', label: 'Linked model look', icon: Link2, description: 'Halftone, hide what is underneath, leave out small things, and pens for the linked models in the open view', keywords: ['halftone', 'underlay', 'linked models', 'architect', 'simplify', 'furniture'], disabledReason: ctx.viewGraphics?.linked ? null : ctx.viewGraphics ? 'This project has no linked models in view.' : 'Open a saved view to set how its linked models draw.', run: ctx.viewGraphics?.linked ?? undefined, testId: 'ribbon-view-linked' },
             snapGridCommand(ctx, 'views'),
+            angleSnapCommand(ctx, 'views'),
           ],
         },
         {
@@ -930,6 +933,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
               run: () => route.setLock('free'),
               testId: 'ribbon-route-lock-free',
             },
+            angleSnapCommand(ctx, 'route'),
           ],
         },
         {
@@ -1100,6 +1104,34 @@ function snapGridCommand(ctx: BuildingModelRibbonContext, tabId: 'views' | 'modi
       }
     }),
     testId: `ribbon-snap-grid-${tabId}`,
+  }
+}
+
+/** Angle snap selector (`90°` / `45°` / `Free`) surfaced in the Route and Views ribbon tabs. */
+function angleSnapCommand(ctx: BuildingModelRibbonContext, tabId: 'views' | 'route'): RibbonCommand {
+  const currentMode: AngleSnapMode = ctx.angleSnap?.mode ?? getAngleSnap()
+  const apply = (mode: AngleSnapMode) => (ctx.angleSnap ? ctx.angleSnap.set(mode) : setAngleSnap(mode))
+  const labelNow = angleSnapLabel(currentMode)
+  return {
+    id: `angle-snap-${tabId}`,
+    label: `Angle: ${labelNow}`,
+    icon: Compass,
+    description: `Active angle snap (${labelNow}). Switch between 90°, 45°, and Free (any angle).`,
+    keywords: ['angle', 'angle snap', 'snap', '90', '45', 'free', 'ortho', 'orthogonal', 'polar'],
+    pressed: currentMode === 'free',
+    children: ANGLE_SNAP_OPTIONS.map((opt) => {
+      const active = opt.mode === currentMode
+      return {
+        id: `angle-snap-${tabId}-${opt.mode}`,
+        label: opt.label,
+        icon: active ? Check : Square,
+        description: opt.mode === 'free' ? 'Route at any angle without angle snapping' : `Snap route headings to ${opt.shortLabel} increments`,
+        pressed: active,
+        run: () => apply(opt.mode),
+        testId: `ribbon-angle-${tabId}-${opt.mode}`,
+      }
+    }),
+    testId: `ribbon-angle-snap-${tabId}`,
   }
 }
 

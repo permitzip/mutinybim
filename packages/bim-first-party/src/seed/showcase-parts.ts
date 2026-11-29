@@ -1219,6 +1219,54 @@ export const SHOWCASE_CONF_TABLE: { readonly id: string; readonly definition: Pa
   },
 };
 
+/** Exterior Utility Gas Service Pressure Regulator (25 PSI street -> 2 PSI meter delivery) mounted on vertical riser at GM-1. */
+export const SHOWCASE_GAS_SERVICE_REGULATOR: { readonly id: string; readonly definition: PartTypeDefinition } = {
+  id: "showcase:gas-service-regulator@1",
+  definition: {
+    familyName: "Utility gas service pressure reducer",
+    typeName: "Utility Service Pressure Regulator (25 PSI → 2 PSI)",
+    category: "pipe_accessory",
+    description: "Exterior utility-side gas service pressure regulator stepping 25 psig distribution main down to 2 psig delivery at GM-1.",
+    typeParams: [
+      txt("manufacturer", "Manufacturer"),
+      txt("model", "Model"),
+      txt("material_id", "Material"),
+      num("inlet_pressure_psi", "Utility inlet pressure (psi)", "psi"),
+      num("outlet_pressure_psi", "Delivery outlet pressure (psi)", "psi"),
+      txt("service_stage", "Pressure regulation stage"),
+    ],
+    typeValues: {
+      manufacturer: "Itron / Actaris",
+      model: "B34SR (25 PSI → 2 PSI)",
+      "material_id": "plumbing_gas.equipment_enamel_grey",
+      inlet_pressure_psi: 25,
+      outlet_pressure_psi: 2,
+      service_stage: "utility_25psi_to_2psi",
+    },
+    instanceParams: [txt("room", "Location")],
+    connectors: [],
+    geometry: [
+      // Vertical steel valve body along Z (-140..+140 mm)
+      { kind: "cylinder", center: [0, 0, 0], radius: 26, height: 280, axis: "z" },
+      // Bottom & top threaded hex union collars
+      { kind: "cylinder", center: [0, 0, -124], radius: 34, height: 32, axis: "z" },
+      { kind: "cylinder", center: [0, 0, 124], radius: 34, height: 32, axis: "z" },
+      // Side diaphragm neck & circular pancake housing projecting outward (-Y / west when rotated 90°)
+      { kind: "cylinder", center: [0, 46, 0], radius: 30, height: 52, axis: "y" },
+      { kind: "cylinder", center: [0, 82, 0], radius: 88, height: 38, axis: "y" },
+      // Spring bonnet housing + relief vent cap
+      { kind: "cylinder", center: [0, 128, 0], radius: 30, height: 64, axis: "y" },
+      { kind: "cylinder", center: [0, 82, -96], radius: 14, height: 28, axis: "z" },
+    ],
+    symbol: [
+      { kind: "circle", center: [0, 0], radius: 75, fill: "mask", pen: "medium" },
+      { kind: "circle", center: [0, 0], radius: 32, pen: "thin" },
+    ],
+    tagFields: ["mark"],
+    source: src(),
+  },
+};
+
 export const SHOWCASE_PART_TYPES = [
   SHOWCASE_RTU,
   SHOWCASE_EXHAUST_FAN,
@@ -1237,4 +1285,5 @@ export const SHOWCASE_PART_TYPES = [
   SHOWCASE_WORKTABLE,
   SHOWCASE_CAFE_ISLAND,
   SHOWCASE_CONF_TABLE,
+  SHOWCASE_GAS_SERVICE_REGULATOR,
 ] as const;

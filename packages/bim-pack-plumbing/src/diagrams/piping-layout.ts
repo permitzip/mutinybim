@@ -7,7 +7,7 @@ import { isDomesticWaterKind, layoutWaterRiser } from "./water-riser-layout";
 export { isFuelGasKind, layoutGasRiser } from "./gas-riser-layout";
 export { isDomesticWaterKind, layoutWaterRiser } from "./water-riser-layout";
 export { hasMergedDwvRoots, layoutDwvRiser } from "./dwv-riser-layout";
-export { applyRiserCrossingBreaks, orthogonalSegments } from "./crossing-breaks";
+export { applyRiserCrossingBreaks, filterRiserLevels, orthogonalLeaderPoints, orthogonalSegments, snapHeaderPin, tightTextWidth } from "./crossing-breaks";
 
 /**
  * The plumbing riser as plumbers draw it (the issued 7492 P2 / P3 / GR sheets):

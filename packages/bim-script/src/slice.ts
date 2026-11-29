@@ -135,6 +135,10 @@ export function sliceModel(model: ModelState, reads: ScriptReads, selection: rea
     for (const el of Object.values(elements)) {
       if (el.kind === "part") {
         addTypeOf(el.id);
+        for (const linkId of Object.values(el.served ?? {})) {
+          const link = model.elements[linkId];
+          if (link?.kind === "service_link" && !elements[link.id]) elements[link.id] = link;
+        }
       } else if (el.kind === "run_segment") {
         if (el.links.start) addTypeOf(el.links.start.elementId);
         if (el.links.end) addTypeOf(el.links.end.elementId);
@@ -143,13 +147,22 @@ export function sliceModel(model: ModelState, reads: ScriptReads, selection: rea
       }
     }
   }
-  // Always hydrate model-level Code Study / jurisdiction determinations so scripts
-  // running calcs automatically honor the project's adopted code editions.
+  // Always hydrate model-level Code Study / jurisdiction determinations (so calcs honor adopted
+  // editions automatically) plus active determinations anchored to elements or systems already
+  // present in the slice (so strict provenance, storybook(), why(), and dependsOn() stay complete
+  // without forcing callers to dump every determination in large models).
+  const sliceAnchors = new Set<string>(Object.keys(elements));
+  for (const el of Object.values(elements)) {
+    if ("systemId" in el && typeof el.systemId === "string" && el.systemId) sliceAnchors.add(el.systemId);
+  }
   for (const el of Object.values(model.elements)) {
     if (el.kind !== "determination") continue;
     const det = el.determination;
     if (!det || det.status === "superseded" || det.status === "rejected") continue;
-    if (typeof det.key === "string" && (det.key === "jurisdiction" || det.key.startsWith("code_of_record."))) {
+    const isModelCode = typeof det.key === "string" && (det.key === "jurisdiction" || det.key.startsWith("code_of_record."));
+    const subjectId = det.subject?.id;
+    const touchesSlice = typeof subjectId === "string" && sliceAnchors.has(subjectId);
+    if (isModelCode || touchesSlice) {
       elements[el.id] = el;
     }
   }

@@ -552,3 +552,148 @@ export function decisionImpactsFor(model: ModelState, elementIds: readonly strin
 
   return ordered.map((x) => x.summary);
 }
+
+/**
+ * Advisory Storybook change-note determination key auto-recorded when a script
+ * supplies a `publicNote` without recording a full governing engineering decision.
+ * Visible in the Storybook and knowledge graph, without locking subsequent edits.
+ */
+export const STORYBOOK_CHANGE_NOTE_KEY = "script.change_note";
+
+/** Hard ceiling for progressive Storybook pagination so responses remain token-bounded. */
+export const MAX_STORYBOOK_LIMIT = 25;
+
+/** Public-safe Storybook chapter entry. Never carries `privateNote`. */
+export interface StorybookEntry {
+  readonly id: string;
+  readonly subjectId: string;
+  readonly key: string;
+  readonly title: string;
+  readonly value: string;
+  readonly status: string;
+  readonly decidedBy: string;
+  readonly decidedAt: string;
+  readonly hasPublicNote: boolean;
+  readonly publicNote?: string;
+  readonly supersedes?: string;
+  readonly supersededBy?: string;
+}
+
+export interface StorybookIndexOptions {
+  /** Filter to determinations scoped to this subject (`"model"` or an element/system/space/zone id). */
+  readonly subjectId?: string;
+  /** Filter to determinations impacting any of these element/system/space/zone ids. */
+  readonly elementIds?: readonly string[];
+  /** Filter to determinations with this exact key or key prefix (e.g. `"code_of_record."`). */
+  readonly key?: string;
+  /** Include superseded determinations (default `false` so active chapters stay compact). */
+  readonly includeSuperseded?: boolean;
+  /** Include clipped `publicNote` text on each entry (default `true`; set `false` for ultra-compact table-of-contents). */
+  readonly includePublicNotes?: boolean;
+  /** Max entries to return (default `8`, hard ceiling `25`). */
+  readonly limit?: number;
+}
+
+export interface StorybookIndex {
+  readonly strictProvenance: boolean;
+  readonly activeCount: number;
+  readonly supersededCount: number;
+  readonly total: number;
+  readonly returned: number;
+  readonly more: number;
+  readonly entries: readonly StorybookEntry[];
+}
+
+function clipText(raw: string, maxChars: number): string {
+  const clean = raw.replace(/\s+/g, " ").trim();
+  return clean.length <= maxChars ? clean : `${clean.slice(0, maxChars - 1)}…`;
+}
+
+/**
+ * Progressive, token-bounded view of the model's Provenance Storybook.
+ * Strips all `privateNote` fields and caps returned chapters (`limit <= 25`)
+ * so large projects expose a compact index first and let agents drill down by
+ * `subjectId`, `elementIds`, or `key`.
+ */
+export function storybookIndex(model: ModelState, options: StorybookIndexOptions = {}): StorybookIndex {
+  const elements = model.elements;
+  const allDets = elementsOfKind(elements, "determination").filter(isDeterminationRecord);
+  const supersededByMap = new Map<string, string>();
+  for (const d of allDets) {
+    if (d.determination.supersedes) supersededByMap.set(d.determination.supersedes, d.id);
+  }
+
+  let activeCount = 0;
+  let supersededCount = 0;
+  for (const d of allDets) {
+    const isSup = d.determination.status === "superseded" || supersededByMap.has(d.id);
+    if (isSup) supersededCount += 1;
+    else activeCount += 1;
+  }
+
+  // Optional elementIds expansion via `decisionImpactsFor` (matches direct + system/space/zone anchors).
+  let matchedByElements: ReadonlySet<string> | null = null;
+  if (options.elementIds && options.elementIds.length > 0) {
+    const impacts = decisionImpactsFor(model, options.elementIds, { includeModelWide: false, limit: 200 });
+    matchedByElements = new Set(impacts.filter((i) => i.kind === "determination").map((i) => i.id));
+  }
+
+  const includeSuperseded = options.includeSuperseded ?? false;
+  const includePublicNotes = options.includePublicNotes ?? true;
+  const limit = Math.max(1, Math.min(options.limit ?? 8, MAX_STORYBOOK_LIMIT));
+
+  const filtered: StorybookEntry[] = [];
+  for (const d of allDets) {
+    const body = d.determination;
+    const supBy = supersededByMap.get(d.id);
+    const isSup = body.status === "superseded" || supBy !== undefined;
+    if (!includeSuperseded && isSup) continue;
+
+    const subjectId = body.subject.kind === "model" || !body.subject.id ? "model" : body.subject.id;
+    if (options.subjectId !== undefined && subjectId !== options.subjectId) continue;
+    if (matchedByElements !== null && !matchedByElements.has(d.id) && !options.elementIds?.includes(subjectId)) continue;
+    if (options.key !== undefined && body.key !== options.key && !body.key.startsWith(options.key)) continue;
+
+    const cleanNote = body.publicNote?.trim();
+    filtered.push({
+      id: d.id,
+      subjectId,
+      key: body.key,
+      title: shortTitle(body.title?.trim() || determinationWords(elements, d)),
+      value: clipText(valueWords(body.value, body.unit), 96),
+      status: isSup ? "superseded" : body.status,
+      decidedBy: body.decidedBy,
+      decidedAt: body.decidedAt ?? "",
+      hasPublicNote: Boolean(cleanNote),
+      ...(includePublicNotes && cleanNote ? { publicNote: clipText(cleanNote, 200) } : {}),
+      ...(body.supersedes ? { supersedes: body.supersedes } : {}),
+      ...(supBy ? { supersededBy: supBy } : {}),
+    });
+  }
+
+  // Deterministic priority: active before superseded, engineering decisions before advisory change notes,
+  // model-wide basis before element-specific, then subject/key/id.
+  filtered.sort((a, b) => {
+    const aSup = a.status === "superseded" ? 1 : 0;
+    const bSup = b.status === "superseded" ? 1 : 0;
+    if (aSup !== bSup) return aSup - bSup;
+    const aNote = a.key === STORYBOOK_CHANGE_NOTE_KEY ? 1 : 0;
+    const bNote = b.key === STORYBOOK_CHANGE_NOTE_KEY ? 1 : 0;
+    if (aNote !== bNote) return aNote - bNote;
+    const aModel = a.subjectId === "model" ? 0 : 1;
+    const bModel = b.subjectId === "model" ? 0 : 1;
+    if (aModel !== bModel) return aModel - bModel;
+    return a.subjectId.localeCompare(b.subjectId) || a.key.localeCompare(b.key) || a.id.localeCompare(b.id);
+  });
+
+  const shown = filtered.slice(0, limit);
+  return {
+    strictProvenance: model.settings.strictProvenance === true,
+    activeCount,
+    supersededCount,
+    total: filtered.length,
+    returned: shown.length,
+    more: Math.max(0, filtered.length - shown.length),
+    entries: shown,
+  };
+}

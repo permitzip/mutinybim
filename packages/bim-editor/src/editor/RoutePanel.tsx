@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Separator } from '../ui/separator'
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group'
 import { MM_PER_IN } from './placement'
-import { SNAP_GRID_OPTIONS, setSnapGridMm, snapGridLabel, useSnapGridMm } from './snap-grid'
+import { ANGLE_SNAP_OPTIONS, SNAP_GRID_OPTIONS, isAngleSnapMode, setAngleSnap, setSnapGridMm, snapGridLabel, useAngleSnap, useSnapGridMm } from './snap-grid'
 import { DEFAULT_ROUTE_DUCT_DESIGN, type RouteDuctDesign } from './route-design'
 import { RouteSections } from './contributions/route-sections'
 import { RouteDefaultsControl } from './RouteDefaultsControl'
@@ -263,6 +263,7 @@ export interface RouteCheckLine {
 /** Left panel while the Route tool is on: what to route (duct or pipe), its system, size and height, on which level. */
 export function RoutePanel({ choices, onChange, systems, levels, levelId, onLevel, pointCount, finishBlocked, onFinish, onStop, myDefaults, checks, pipeTypes = null, inheritArmed = false, onInherit, onAddLevel, onUseArchitectLevels }: Props) {
   const snapGridMm = useSnapGridMm()
+  const angleSnap = useAngleSnap()
   const set = (patch: Partial<RouteChoices>) => onChange({ ...choices, ...patch })
   const kinds = systemKindsFor(choices.kind)
   const kindNow = systemKindOfChoice(choices.system, systems, kinds)
@@ -536,6 +537,29 @@ export function RoutePanel({ choices, onChange, systems, levels, levelId, onLeve
           ))}
         </ToggleGroup>
         <FieldDescription>Hold Alt while dragging or routing to override temporarily to Off (1 mm free move).</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="bm-route-angle-snap">Angle snap</FieldLabel>
+        <ToggleGroup
+          id="bm-route-angle-snap"
+          type="single"
+          variant="outline"
+          size="sm"
+          className="flex flex-wrap justify-start"
+          value={angleSnap}
+          onValueChange={(val) => {
+            if (isAngleSnapMode(val)) setAngleSnap(val)
+          }}
+          aria-label="Route angle snap"
+          data-testid="route-angle-snap"
+        >
+          {ANGLE_SNAP_OPTIONS.map((opt) => (
+            <ToggleGroupItem key={opt.mode} value={opt.mode} className="px-2 text-xs" data-testid={`route-angle-snap-${opt.mode}`}>
+              {opt.shortLabel}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <FieldDescription>Snaps horizontal route turns to 90°, 45°, or Free (any angle). Hold Alt for temporary Free.</FieldDescription>
       </Field>
       {onInherit && (
         <Field>

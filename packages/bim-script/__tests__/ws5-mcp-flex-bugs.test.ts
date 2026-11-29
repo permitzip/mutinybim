@@ -6,9 +6,10 @@
  * commercial plumbing & HVAC test fixtures matching every Showcase failure mode.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { SERVER_FEATURES } from "@permitzip/bim-sync";
+import { serverProtocol } from "@permitzip/bim-sync";
 import {
   DEFAULT_SETTINGS,
+  builtinPartType,
   elementsOfKind,
   executeCommand,
   len3,
@@ -23,9 +24,12 @@ import {
 } from "@permitzip/bim-kernel";
 import {
   defineScript,
+  documents,
   kitDeclarations,
+  markups,
   mechanical,
   plumbing,
+  routes,
   runScript,
   searchReference,
   sliceModel,
@@ -33,6 +37,9 @@ import {
   type ScriptDefinition,
   type ScriptOutput,
 } from "@permitzip/bim-script";
+import commercialKitchenDwvExample from "../examples/commercial-kitchen-dwv-grease";
+import domesticWaterRecircExample from "../examples/domestic-water-recirc-pressure-loss";
+import fuelGasHybridExample from "../examples/fuel-gas-hybrid-pressure";
 
 installFirstPartyAddOns();
 
@@ -69,9 +76,7 @@ function emptyModel(modelId = "ws5-flex-test"): ModelState {
 
 function applyOutput(model: ModelState, output: ScriptOutput): ModelState {
   if (output.kind !== "edits") return model;
-  const all: Command[] = [];
-  for (const batch of output.batches) all.push(...batch.commands);
-  return runCmds(model, all);
+  return runCmds(model, output.batches);
 }
 
 function reportValue<T>(output: ScriptOutput, label: string): T {
@@ -84,7 +89,7 @@ async function execScript(
   model: ModelState,
   script: ScriptDefinition,
 ): Promise<{ readonly output: ScriptOutput; readonly model: ModelState }> {
-  const slice = sliceModel(model, script.manifest.reads, [], SERVER_FEATURES);
+  const slice = sliceModel(model, script.manifest.reads, [], serverProtocol().features);
   const output = await withUpgradePolicy(
     () => true,
     () =>
@@ -599,5 +604,457 @@ describe("WS-5 (#209): 7 live MCP flex bugs + configurable code rules", () => {
     const decls = kitDeclarations();
     expect(decls).toContain("getCodeRules(ctx: ScriptContext): PlumbingCodeRulesResolved");
     expect(decls).toContain("configureCodeRules(ctx: ScriptContext, spec: PlumbingCodeRulesSpec): PlumbingCodeRulesResolved");
+  });
+
+  test("Batch 4 MCP Catch #1: searchReference('markups.') indexes all 7 OSS rich markup & revision helpers", () => {
+    const hits = searchReference("markups.");
+    const byName = new Map(hits.map((h) => [h.name, h] as const));
+    const required = [
+      "markups.callout",
+      "markups.arrow",
+      "markups.cloud",
+      "markups.highlight",
+      "markups.comment",
+      "markups.attachRevision",
+      "markups.setRevisionStatus",
+    ];
+    for (const name of required) {
+      const entry = byName.get(name);
+      expect(entry).toBeDefined();
+      expect(entry?.kind).toBe("function");
+      if (entry?.kind === "function") {
+        expect(entry.signature.length).toBeGreaterThan(10);
+        expect(entry.summary.length).toBeGreaterThan(15);
+        expect(entry.example).toContain(name);
+      }
+    }
+  });
+
+  test("Batch 4 MCP Catch #2: plumbing.placeAccessory omits conflicting inline partType when builtin typeId already exists in model", async () => {
+    let m = emptyModel();
+    const builtinRpz = builtinPartType("builtin:plumbing-rpz@1");
+    expect(builtinRpz).toBeDefined();
+    // Simulate a populated model that customized builtin:plumbing-rpz@1 (e.g. extra cut_sheet param)
+    const customizedDef: PartTypeDefinition = {
+      ...builtinRpz!.definition,
+      instanceParams: [
+        ...builtinRpz!.definition.instanceParams,
+        { name: "cut_sheet", label: "Cut sheet URL", kind: "text" },
+      ],
+    };
+    const saveRes = executeCommand(m, {
+      type: "save_part_types",
+      types: [{ typeId: "builtin:plumbing-rpz@1", definition: customizedDef }],
+    });
+    expect(saveRes.ok).toBe(true);
+    if (saveRes.ok) m = saveRes.model;
+
+    const script = defineScript({
+      kind: "layout",
+      parameters: {},
+      reads: { levels: true, kinds: ["part_type"] },
+      run(ctx) {
+        const L1 = ctx.model.levels()[0]!.id;
+        const main = routes.along(ctx, {
+          level: L1,
+          domain: "pipe",
+          size: routes.pipe(units.in(2), "copper"),
+          system: { id: "dcw-main", kind: "domestic_cold_water", name: "Domestic Cold Water" },
+          height: units.ft(3),
+          points: [
+            { x: units.ft(0), y: units.ft(10) },
+            { x: units.ft(16), y: units.ft(10) },
+          ],
+        });
+        const placed = plumbing.placeAccessory(ctx, {
+          segment: main.segment(1),
+          at: units.ft(6),
+          kind: "rpz",
+          mark: "RPZ-TEST",
+        });
+        ctx.report("placed", placed);
+      },
+    });
+
+    const { output, model: afterModel } = await execScript(m, script);
+    // Verify no emitted place_part command carries a conflicting inline partType definition
+    expect(output.kind).toBe("edits");
+    if (output.kind === "edits") {
+      for (const batch of output.batches) {
+        for (const step of batch.commands) {
+          if (step.type === "place_part" && step.typeId === "builtin:plumbing-rpz@1") {
+            expect("partType" in step && step.partType !== undefined).toBe(false);
+          }
+        }
+      }
+    }
+    const rpzParts = elementsOfKind(afterModel.elements, "part").filter((p) => p.mark === "RPZ-TEST");
+    expect(rpzParts).toHaveLength(1);
+  });
+
+  test("Batch 4 MCP Catch #3: all 3 commercial plumbing examples apply cleanly on both blank models and populated models with existing P-101 & views", async () => {
+    // 1. Blank model
+    for (const ex of [commercialKitchenDwvExample, domesticWaterRecircExample, fuelGasHybridExample]) {
+      const { model: afterBlank } = await execScript(emptyModel(), ex);
+      expect(elementsOfKind(afterBlank.elements, "sheet").length).toBeGreaterThanOrEqual(1);
+    }
+
+    // 2. Populated model with pre-existing P-101 sheet, conflicting view names, and customized builtin RPZ part type
+    let populated = emptyModel();
+    const builtinRpz = builtinPartType("builtin:plumbing-rpz@1")!;
+    const setupCmds: Command[] = [
+      {
+        type: "save_part_types",
+        types: [
+          {
+            typeId: "builtin:plumbing-rpz@1",
+            definition: {
+              ...builtinRpz.definition,
+              instanceParams: [
+                ...builtinRpz.definition.instanceParams,
+                { name: "cut_sheet", label: "Cut sheet URL", kind: "text" },
+              ],
+            },
+          },
+        ],
+      },
+      { type: "create_sheet", sheetId: "sheet-p101", number: "P-101", name: "EXISTING WATER PLAN", discipline: "plumbing" },
+      { type: "create_view", viewId: "v-existing-riser", name: "Domestic Water & DHWR Riser Diagram", viewType: "detail", props: { discipline: "plumbing" } },
+      { type: "create_view", viewId: "v-existing-sched", name: "Plumbing Fixture Schedule", viewType: "detail", props: { discipline: "plumbing" } },
+    ];
+    for (const cmd of setupCmds) {
+      const r = executeCommand(populated, cmd);
+      expect(r.ok).toBe(true);
+      if (r.ok) populated = r.model;
+    }
+
+    // commercial-kitchen-dwv-grease picks free P-201 when P-101 is occupied
+    const { model: afterDwv } = await execScript(populated, commercialKitchenDwvExample);
+    const dwvSheets = elementsOfKind(afterDwv.elements, "sheet").map((s) => s.number);
+    expect(dwvSheets).toContain("P-101");
+    expect(dwvSheets).toContain("P-201");
+
+    // domestic-water-recirc-pressure-loss applies cleanly on populated model with customized builtin:plumbing-rpz@1 and existing view names
+    const { model: afterWater } = await execScript(populated, domesticWaterRecircExample);
+    const waterSheets = elementsOfKind(afterWater.elements, "sheet").map((s) => s.number);
+    expect(waterSheets).toContain("P-101");
+    expect(waterSheets).toContain("P-201");
+
+    // fuel-gas-hybrid-pressure also applies cleanly on populated model
+    const { model: afterGas } = await execScript(populated, fuelGasHybridExample);
+    expect(elementsOfKind(afterGas.elements, "sheet").length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("documents.placeLegend, documents.placeCalcBlock, and documents.inspectSheetLayout work end-to-end and are documented in searchReference()", async () => {
+    const hits = searchReference("documents.");
+    const byName = new Map(hits.map((e) => [e.name, e] as const));
+    for (const name of ["documents.placeLegend", "documents.placeCalcBlock", "documents.inspectSheetLayout"]) {
+      const entry = byName.get(name);
+      expect(entry).toBeDefined();
+      expect(entry?.kind).toBe("function");
+    }
+    const decls = kitDeclarations();
+    expect(decls).toContain("placeLegend(");
+    expect(decls).toContain("placeCalcBlock(");
+    expect(decls).toContain("inspectSheetLayout(");
+
+    const script = defineScript({
+      kind: "layout",
+      parameters: {},
+      reads: { kinds: ["level", "sheet", "view", "viewport", "drawing_item", "part", "part_type", "mep_system", "run_segment", "run_fitting", "load_point", "space", "zone", "determination"] },
+      run(ctx) {
+        const gasSys = ctx.model
+          .ofKind("mep_system")
+          .find((s) => s.kind === "mep_system" && s.systemKind === "natural_gas");
+        if (!gasSys) throw new Error("expected a natural_gas system");
+        const sh = documents.sheet(ctx, { number: "P-901", name: "Legend & Gas Sizing", discipline: "plumbing" });
+        const legId = documents.placeLegend(
+          ctx,
+          sh,
+          { x: units.mm(45), y: units.mm(45) },
+          { id: "legend-test", discipline: "plumbing", title: "PLUMBING LEGEND" },
+        );
+        const calcId = documents.placeCalcBlock(
+          ctx,
+          sh,
+          "gas_sizing",
+          { x: units.mm(450), y: units.mm(45) },
+          { id: "calc-test", subjectId: gasSys.id, title: "IFGC GAS PIPE SIZING CALCULATION", useBuiltinFallback: true },
+        );
+        const layout = documents.inspectSheetLayout(ctx, "P-901");
+        ctx.report("layout", { legId, calcId, layout });
+      },
+    });
+
+    // Run on a model with a real fuel gas system so calc-test evaluates via builtin IFGC fallback
+    const { model: gasModel } = await execScript(emptyModel(), fuelGasHybridExample);
+    const { output, model: afterModel } = await execScript(gasModel, script);
+    expect(output.kind).toBe("edits");
+    const report = reportValue<{
+      legId: string;
+      calcId: string;
+      layout: {
+        sheetNumber: string;
+        items: Array<{ id: string; kind: string; box: { xMm: number; yMm: number; widthMm: number; heightMm: number } }>;
+        overlaps: Array<{ a: string; b: string; overlapAreaMm2: number }>;
+        outOfBounds: Array<{ id: string; reason: string }>;
+      };
+    }>(output, "layout");
+    expect(report.legId).toBe("legend-test");
+    expect(report.calcId).toBe("calc-test");
+    expect(report.layout.sheetNumber).toBe("P-901");
+    expect(report.layout.items.some((i) => i.id === "legend-test" && i.kind === "legend" && i.box.widthMm > 50)).toBe(true);
+    expect(report.layout.items.some((i) => i.id === "calc-test" && i.kind === "calc" && i.box.widthMm > 50)).toBe(true);
+    expect(report.layout.overlaps).toEqual([]);
+    expect(report.layout.outOfBounds).toEqual([]);
+
+    // Confirm field_block items landed cleanly on the model with legend + useBuiltinFallback options
+    const legEl = afterModel.elements["legend-test"];
+    expect(legEl?.kind === "drawing_item" && legEl.block?.table?.kind).toBe("legend");
+    const calcEl = afterModel.elements["calc-test"];
+    expect(calcEl?.kind === "drawing_item" && calcEl.block?.calc?.options?.useBuiltinFallback).toBe(true);
+  });
+
+  test("Live MCP regressions: strictProvenance ignores incidental derived recomputation, inspectSheetLayout skips viewport-internal text, and markups lifecycle accepts single IDs", async () => {
+    // 1. Build a gas model + add a confirmed determination governing the gas system + turn on strictProvenance
+    const { model: gasModel } = await execScript(emptyModel(), fuelGasHybridExample);
+    const gasSys = elementsOfKind(gasModel.elements, "mep_system")[0]!;
+    expect(gasSys).toBeDefined();
+
+    let strictModel: ModelState = {
+      ...gasModel,
+      settings: { ...gasModel.settings, strictProvenance: true },
+    };
+    const rec = withUpgradePolicy(() => true, () =>
+      executeCommand(strictModel, {
+        type: "record_determination",
+        determinationId: "det-gas-locked",
+        subject: { kind: "element", id: gasSys.id },
+        key: "gas.pressure_basis",
+        value: "2 PSI -> 7 in. w.c.",
+        reasoning: "Basis for IFGC sizing",
+        publicNote: "Hybrid 2 PSI -> 7 in. w.c.",
+        decidedBy: "PE",
+        decidedAt: "2026-11-29T00:00:00Z",
+        confidence: "high",
+        governs: [gasSys.id],
+      }),
+    );
+    expect(rec.ok).toBe(true);
+    if (rec.ok) strictModel = rec.model;
+
+    // 2. Direct edit to the governed gas system MUST be refused under strictProvenance
+    const refused = executeCommand(strictModel, {
+      type: "set_system_design",
+      systemId: gasSys.id,
+      design: { pipe: { gasType: "natural", inletPressureInWc: 7, allowableDropInWc: 0.5 } },
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.error.message).toMatch(/Strict provenance enforcement refused/i);
+    }
+
+    // 3. Unrelated DCW route + supersede det-gas-locked followed by set_system_design in same script + inspectSheetLayout + single-string markups lifecycle MUST succeed
+    const gasSheet = elementsOfKind(strictModel.elements, "sheet")[0]!;
+    const script = defineScript({
+      kind: "layout",
+      parameters: {},
+      reads: {
+        levels: true,
+        kinds: ["sheet", "view", "viewport", "drawing_item", "part", "part_type", "mep_system", "run_segment", "run_fitting", "load_point", "determination"],
+      },
+      run(ctx) {
+        const lvl = ctx.model.levels()[0]!;
+        routes.along(ctx, {
+          id: "dcw-unrelated",
+          level: lvl.id,
+          domain: "pipe",
+          size: routes.pipe(units.in(2), "copper"),
+          system: { id: "sys-dcw-unrel", kind: "domestic_cold_water", name: "Domestic Cold Water" },
+          height: units.ft(3),
+          points: [{ x: units.ft(40), y: units.ft(10) }, { x: units.ft(55), y: units.ft(10) }],
+        });
+        const newDetId = ctx.decisions.supersede({
+          determinationId: "det-gas-locked",
+          value: "Updated 2 PSI -> 7 in. w.c.",
+          reasoning: "Verified IFGC sizing before updating system design",
+          publicNote: "Updated gas pressure basis",
+          decidedBy: "PE",
+        });
+        ctx.edit({
+          type: "set_system_design",
+          systemId: gasSys.id,
+          design: { pipe: { gasType: "natural", inletPressureInWc: 55.4, allowableDropInWc: 27.7 } },
+        });
+        const layout = documents.inspectSheetLayout(ctx, gasSheet.number);
+        const mkId = markups.cloud(ctx, gasSheet.number, {
+          id: "mk-single-id",
+          min: { x: 40, y: 40 },
+          max: { x: 160, y: 110 },
+          note: "Single ID check",
+        });
+        markups.markAddressed(ctx, mkId, { note: "Addressed" });
+        markups.resolve(ctx, mkId, { note: "Resolved" });
+        markups.reopen(ctx, mkId);
+        ctx.report("checked", { overlaps: layout.overlaps, mkId, newDetId });
+      },
+    });
+    const { output, model: afterModel } = await execScript(strictModel, script);
+    expect(output.kind).toBe("edits");
+    const checked = reportValue<{ overlaps: unknown[]; mkId: string; newDetId: string }>(output, "checked");
+    expect(checked.overlaps).toEqual([]);
+    if (output.kind === "edits") {
+      expect(output.decisionImpacts?.some((d) => d.id === "det-gas-locked" && d.superseded === true && d.supersededBy === checked.newDetId)).toBe(true);
+    }
+    const mk = afterModel.elements[checked.mkId];
+    expect(mk?.kind === "drawing_item" && mk.markup?.status).toBe("open");
+  });
+
+  test("Storybook & Knowledge Graph closeout: progressive disclosure caps, enforced script Storybook updates, auto-recorded change notes, rich refusal notes, and service_link slice hydration", async () => {
+    // 1. Build a strictProvenance gas model with a locked determination carrying BOTH publicNote and privateNote
+    const { model: gasModel } = await execScript(emptyModel(), fuelGasHybridExample);
+    const gasSys = elementsOfKind(gasModel.elements, "mep_system")[0]!;
+    let strictModel: ModelState = {
+      ...gasModel,
+      settings: { ...gasModel.settings, strictProvenance: true },
+    };
+    const rec = withUpgradePolicy(() => true, () =>
+      executeCommand(strictModel, {
+        type: "record_determination",
+        determinationId: "det-gas-basis-1",
+        subject: { kind: "element", id: gasSys.id },
+        key: "gas_pressure_architecture",
+        title: "Hybrid 2 PSI -> 7 in. w.c.",
+        value: "2 PSI -> 7 in. w.c.",
+        reasoning: "Keeps main trunk at 1-1/4 in. black steel",
+        publicNote: "Hybrid 2 psi main to interior line regulator per IFGC 402.4.",
+        privateNote: "INTERNAL-SECRET-MARGIN-DO-NOT-LEAK",
+        decidedBy: "K. Engineer, PE",
+        decidedAt: "2026-11-29T00:00:00Z",
+        confidence: "high",
+      }),
+    );
+    expect(rec.ok).toBe(true);
+    if (rec.ok) strictModel = rec.model;
+
+    // 2. Direct unsuperseded edit refusal MUST surface publicNote & decidedBy, and NEVER leak privateNote
+    const refused = executeCommand(strictModel, {
+      type: "set_system_design",
+      systemId: gasSys.id,
+      design: { pipe: { gasType: "natural", inletPressureInWc: 7, allowableDropInWc: 0.5 } },
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.error.message).toContain("Hybrid 2 psi main to interior line regulator per IFGC 402.4.");
+      expect(refused.error.message).toContain("K. Engineer, PE");
+      expect(refused.error.message).not.toContain("INTERNAL-SECRET-MARGIN-DO-NOT-LEAK");
+    }
+
+    // 3. Under strictProvenance, mutating script WITHOUT ctx.note / ctx.decisions.record MUST be refused
+    const noNoteScript = defineScript({
+      kind: "layout",
+      parameters: {},
+      reads: { levels: true, kinds: ["mep_system"] },
+      run(ctx) {
+        const lvl = ctx.model.levels()[0]!;
+        routes.along(ctx, {
+          id: "dcw-no-note",
+          level: lvl.id,
+          domain: "pipe",
+          size: routes.pipe(units.in(1.5), "copper"),
+          system: { id: "sys-dcw-note-test", kind: "domestic_cold_water", name: "DCW" },
+          height: units.ft(3),
+          points: [{ x: units.ft(10), y: units.ft(10) }, { x: units.ft(20), y: units.ft(10) }],
+        });
+      },
+    });
+    await expect(execScript(strictModel, noNoteScript)).rejects.toThrow(/must update the Storybook/i);
+
+    // 4. Mutating script WITH ctx.note({ publicNote }) MUST succeed AND auto-append an advisory `script.change_note` chapter
+    const withNoteScript = defineScript({
+      kind: "layout",
+      parameters: {},
+      reads: { levels: true, kinds: ["mep_system"] },
+      run(ctx) {
+        ctx.note({ publicNote: "Added 1-1/2 in. copper DCW branch for breakroom.", privateNote: "PRIVATE-SCRIPT-NOTE" });
+        const lvl = ctx.model.levels()[0]!;
+        routes.along(ctx, {
+          id: "dcw-with-note",
+          level: lvl.id,
+          domain: "pipe",
+          size: routes.pipe(units.in(1.5), "copper"),
+          system: { id: "sys-dcw-note-test", kind: "domestic_cold_water", name: "DCW" },
+          height: units.ft(3),
+          points: [{ x: units.ft(10), y: units.ft(10) }, { x: units.ft(20), y: units.ft(10) }],
+        });
+      },
+    });
+    const { output: out1, model: afterNote1 } = await execScript(strictModel, withNoteScript);
+    expect(out1.kind).toBe("edits");
+    expect(JSON.stringify(out1)).not.toContain("PRIVATE-SCRIPT-NOTE");
+    const changeNotes = elementsOfKind(afterNote1.elements, "determination").filter(
+      (d) => d.determination.key === "script.change_note",
+    );
+    expect(changeNotes.length).toBeGreaterThanOrEqual(2);
+    expect(changeNotes.some((d) => d.determination.publicNote?.includes("breakroom"))).toBe(true);
+
+    // 5. Follow-up script on the SAME DCW system MUST NOT be deadlocked by the advisory `script.change_note`
+    const followUpScript = defineScript({
+      kind: "layout",
+      parameters: {},
+      reads: { levels: true, kinds: ["mep_system", "run_segment"] },
+      run(ctx) {
+        ctx.note({ publicNote: "Extended DCW branch 6 ft east." });
+        const lvl = ctx.model.levels()[0]!;
+        routes.along(ctx, {
+          id: "dcw-follow-up",
+          level: lvl.id,
+          domain: "pipe",
+          size: routes.pipe(units.in(1), "copper"),
+          system: { id: "sys-dcw-note-test", kind: "domestic_cold_water", name: "DCW" },
+          height: units.ft(3),
+          points: [{ x: units.ft(20), y: units.ft(10) }, { x: units.ft(26), y: units.ft(10) }],
+        });
+      },
+    });
+    const { output: out2, model: afterNote2 } = await execScript(afterNote1, followUpScript);
+    expect(out2.kind).toBe("edits");
+
+    // 6. Progressive Storybook & Knowledge Graph queries (`storybook`, `why`, `dependsOn`) respect caps and strip privateNote
+    const inspectScript = defineScript({
+      kind: "layout",
+      parameters: {},
+      reads: { levels: true, kinds: ["mep_system", "determination"] },
+      run(ctx) {
+        const page = ctx.decisions.storybook({ limit: 1 });
+        const gasOnly = ctx.decisions.storybook({ subjectId: gasSys.id, limit: 10 });
+        const whyAns = ctx.decisions.why(gasSys.id, { limit: 5 });
+        const depAns = ctx.decisions.dependsOn(gasSys.id, { limit: 5 });
+        ctx.report("graph", { page, gasOnly, whyAns, depAns });
+      },
+    });
+    const { output: outInspect } = await execScript(afterNote2, inspectScript);
+    const graphReport = reportValue<{
+      page: { strictProvenance: boolean; returned: number; more: number; entries: Array<{ id: string }> };
+      gasOnly: { entries: Array<{ id: string; publicNote?: string }> };
+      whyAns: { target: { id: string }; storybook: Array<{ id: string }> };
+      depAns: { targetIds: string[]; decisions: Array<{ id: string }> };
+    }>(outInspect, "graph");
+    expect(graphReport.page.strictProvenance).toBe(true);
+    expect(graphReport.page.returned).toBe(1);
+    expect(graphReport.page.more).toBeGreaterThanOrEqual(1);
+    expect(graphReport.gasOnly.entries.some((e) => e.id === "det-gas-basis-1")).toBe(true);
+    expect(JSON.stringify(graphReport)).not.toContain("INTERNAL-SECRET-MARGIN-DO-NOT-LEAK");
+    expect(graphReport.whyAns.target.id).toBe(gasSys.id);
+    expect(graphReport.whyAns.storybook.some((e) => e.id === "det-gas-basis-1")).toBe(true);
+    expect(graphReport.depAns.decisions.some((d) => d.id === "det-gas-basis-1")).toBe(true);
+
+    // 7. Reference docs index all new progressive Storybook & Knowledge Graph helpers
+    const refNames = searchReference("storybook").map((r) => (r.kind === "function" ? r.name : ""));
+    expect(refNames).toContain("ctx.decisions.storybook");
+    expect(refNames).toContain("ctx.note");
+    const graphRefNames = searchReference("knowledge graph").map((r) => (r.kind === "function" ? r.name : ""));
+    expect(graphRefNames).toContain("ctx.decisions.why");
+    expect(graphRefNames).toContain("ctx.decisions.dependsOn");
   });
 });

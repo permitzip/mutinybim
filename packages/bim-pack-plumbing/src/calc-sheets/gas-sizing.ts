@@ -426,4 +426,5 @@ export const GAS_SIZING_TEMPLATE: CalcSheetTemplateRow = {
   discipline: "plumbing",
   subjectKinds: ["run_segment"],
   build: (model, request) => gasSizingSpec(model, request),
+  fallbackTables: (model, request) => withBuiltinGasTables(model, request.subjectId),
 };

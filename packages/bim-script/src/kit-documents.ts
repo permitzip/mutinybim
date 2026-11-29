@@ -8,6 +8,7 @@ import {
   autoDimensionCommand,
   boxAroundAabb,
   boxForRegion,
+  buildSheetSceneFor,
   buildViewScene,
   builtinFormTemplate,
   cameraLookingFrom,
@@ -18,6 +19,7 @@ import {
   elementsAabb,
   enlargedPlanCommands,
   formScheduleKinds,
+  frameForViewport,
   isAxisAlignedRectPolygon,
   isBoundFormKind,
   fieldProviderRegistry,
@@ -32,6 +34,7 @@ import {
   polygonBounds,
   resolveViewProps,
   sheetLayoutCommand,
+  sheetViewports,
   viewCamera3d,
   viewCropBox3d,
   workingAngleOf,
@@ -896,6 +899,66 @@ function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string) 
     if (err instanceof ScheduleDefinitionError) throw new ScriptRunError(`This schedule can't be built: ${err.problems.map((p) => p.message).join(" ")}`);
     throw err;
   }
+}
+
+/** Options for placing a live, model-driven legend table (`table: { kind: "legend" }`) onto a sheet. */
+export interface PlaceLegendOptions {
+  readonly id?: string;
+  readonly title?: string;
+  /** Optional discipline filter (e.g. `"plumbing"`, `"mechanical"`, `"electrical"`); omit for whole model. */
+  readonly discipline?: string;
+  /** Include active routed system line styles & inline codes (default true). */
+  readonly includeSystems?: boolean;
+  /** Include deduplicated placed part 2D symbols and live counts (default true). */
+  readonly includeParts?: boolean;
+  /** Optional text cap height (default 2.0 mm). */
+  readonly textSize?: Measure;
+}
+
+/** Options for placing a live calculation table block (`block.calc`) onto a sheet. */
+export interface PlaceCalcBlockOptions {
+  readonly id?: string;
+  /** Optional subject element or system id (e.g. `"sys-dcw"`, `"sys-gas"`). */
+  readonly subjectId?: string;
+  /** Table banner title shown on the sheet (e.g. `"IFGC GAS PIPE SIZING CALCULATION"`). */
+  readonly title?: string;
+  /** Optional fallback caption stored as `block.template`. */
+  readonly caption?: string;
+  /** Opt in to the template's built-in equation fallback table when no firm table is attached (e.g. IFGC 402.4). */
+  readonly useBuiltinFallback?: boolean;
+  /** Additional template-specific options passed through to `calc.options`. */
+  readonly options?: Readonly<Record<string, unknown>>;
+  /** Optional text cap height (default 1.9 mm). */
+  readonly textSize?: Measure;
+}
+
+export interface SheetLayoutItemBox {
+  readonly id: string;
+  readonly kind: "viewport" | "legend" | "calc" | "block" | "note";
+  readonly label: string;
+  readonly box: { readonly xMm: number; readonly yMm: number; readonly widthMm: number; readonly heightMm: number };
+}
+
+export interface SheetLayoutInspection {
+  readonly sheetId: string;
+  readonly sheetNumber: string;
+  readonly paper: { readonly widthMm: number; readonly heightMm: number };
+  readonly items: readonly SheetLayoutItemBox[];
+  readonly overlaps: readonly { readonly a: string; readonly b: string; readonly overlapAreaMm2: number }[];
+  readonly outOfBounds: readonly { readonly id: string; readonly reason: string }[];
+}
+
+function resolveSheetElement(model: ModelState, sheetRef: string): Extract<ModelState["elements"][string], { kind: "sheet" }> {
+  const trimmed = sheetRef.trim();
+  const direct = model.elements[trimmed];
+  if (direct && direct.kind === "sheet" && !direct.deleted) return direct;
+  const lower = trimmed.toLowerCase();
+  for (const el of Object.values(model.elements)) {
+    if (el.kind === "sheet" && !el.deleted && (el.number.toLowerCase() === lower || el.title.toLowerCase() === lower)) {
+      return el;
+    }
+  }
+  throw new ScriptRunError(`Sheet "${sheetRef}" was not found.`);
 }
 
 export const documents = {
@@ -1839,6 +1902,182 @@ export const documents = {
       paragraphs,
     });
     return itemId;
+  },
+  /** Places a live, model-driven legend (active system line styles + actual 2D part symbols & live counts) onto a sheet. */
+  placeLegend(
+    ctx: ScriptContext,
+    sheetRef: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    opts: PlaceLegendOptions = {},
+  ): string {
+    const sheetId = onWorking(ctx, "documents.placeLegend", (m) => resolveSheetElement(m, sheetRef).id);
+    const itemId = opts.id ?? ctx.id(opts.discipline ? `legend-${opts.discipline}` : "legend");
+    const defaultTitle = opts.discipline ? `${opts.discipline.toUpperCase()} LEGEND` : "MODEL LEGEND";
+    const title = opts.title ?? defaultTitle;
+    ctx.edit({
+      type: "add_field_block",
+      itemId,
+      sheetId,
+      at: { x: measureIn(at.x, "mm"), y: measureIn(at.y, "mm") },
+      ...(opts.textSize !== undefined ? { textSize: measureIn(opts.textSize, "mm") } : { textSize: 2.0 }),
+      block: {
+        template: title,
+        title,
+        table: {
+          kind: "legend",
+          ...(opts.discipline !== undefined ? { discipline: opts.discipline } : {}),
+          ...(opts.includeSystems !== undefined ? { includeSystems: opts.includeSystems } : {}),
+          ...(opts.includeParts !== undefined ? { includeParts: opts.includeParts } : {}),
+        },
+      },
+    });
+    return itemId;
+  },
+  /** Places a live calculation sheet table block (rendered identically in browser and PDF) onto a sheet. */
+  placeCalcBlock(
+    ctx: ScriptContext,
+    sheetRef: string,
+    templateId: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    opts: PlaceCalcBlockOptions = {},
+  ): string {
+    const sheetId = onWorking(ctx, "documents.placeCalcBlock", (m) => resolveSheetElement(m, sheetRef).id);
+    const itemId = opts.id ?? ctx.id(`calc-${templateId}`);
+    const mergedOptions: Record<string, unknown> = {
+      ...(opts.options ?? {}),
+      ...(opts.useBuiltinFallback ? { useBuiltinFallback: true } : {}),
+    };
+    const hasOptions = Object.keys(mergedOptions).length > 0;
+    const title = opts.title;
+    const templateCaption = opts.caption ?? title ?? templateId;
+    ctx.edit({
+      type: "add_field_block",
+      itemId,
+      sheetId,
+      at: { x: measureIn(at.x, "mm"), y: measureIn(at.y, "mm") },
+      ...(opts.textSize !== undefined ? { textSize: measureIn(opts.textSize, "mm") } : { textSize: 1.9 }),
+      block: {
+        template: templateCaption,
+        ...(title !== undefined ? { title } : {}),
+        ...(opts.subjectId !== undefined ? { subjectId: opts.subjectId } : {}),
+        calc: {
+          template: templateId,
+          ...(hasOptions ? { options: mergedOptions } : {}),
+        },
+      },
+    });
+    return itemId;
+  },
+  /**
+   * Inspects the rendered paper-space bounding boxes of every viewport, expanded
+   * calculation table, live legend, and sheet note on a sheet, reporting any
+   * overlapping pairs or items encroaching on the margins/title block.
+   */
+  inspectSheetLayout(ctx: ScriptContext, sheetRef: string): SheetLayoutInspection {
+    return onWorking(ctx, "documents.inspectSheetLayout", (model) => {
+      const sheet = resolveSheetElement(model, sheetRef);
+      const scene = buildSheetSceneFor(model, sheet.id, { projectName: "" });
+      const r2 = (n: number) => Math.round(n * 100) / 100;
+      const items: SheetLayoutItemBox[] = [];
+      const seenIds = new Set<string>();
+
+      for (const { viewport, view } of sheetViewports(model, sheet)) {
+        const frame = frameForViewport(model, viewport, view);
+        items.push({
+          id: viewport.id,
+          kind: "viewport",
+          label: view.name,
+          box: {
+            xMm: r2(frame.center.x - frame.size.x / 2),
+            yMm: r2(frame.center.y - frame.size.y / 2),
+            widthMm: r2(frame.size.x),
+            heightMm: r2(frame.size.y),
+          },
+        });
+        seenIds.add(viewport.id);
+      }
+
+      for (const [itemId, b] of Object.entries(scene.itemBounds ?? {})) {
+        const el = model.elements[itemId];
+        const blockSpec = el && el.kind === "drawing_item" ? el.block : undefined;
+        const kind: SheetLayoutItemBox["kind"] =
+          blockSpec?.table?.kind === "legend"
+            ? "legend"
+            : blockSpec?.calc
+              ? "calc"
+              : blockSpec !== undefined
+                ? "block"
+                : "note";
+        const label = blockSpec?.title ?? blockSpec?.template ?? itemId;
+        items.push({
+          id: itemId,
+          kind,
+          label,
+          box: { xMm: r2(b.x), yMm: r2(b.y), widthMm: r2(b.w), heightMm: r2(b.h) },
+        });
+        seenIds.add(itemId);
+      }
+
+      for (const tb of scene.textBlocks ?? []) {
+        const id = tb.itemId ?? "";
+        if (!id || seenIds.has(id)) continue;
+        // Only treat top-level sheet drawing items as sheet layout boxes; skip text blocks inside viewports (e.g. riser diagram labels).
+        const ownerEl = model.elements[id];
+        if (!ownerEl || ownerEl.kind !== "drawing_item" || ownerEl.ownerId !== sheet.id) continue;
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const line of tb.layout.lines) {
+          minX = Math.min(minX, tb.origin.x + line.left);
+          minY = Math.min(minY, tb.origin.y + line.top);
+          maxX = Math.max(maxX, tb.origin.x + line.right);
+          maxY = Math.max(maxY, tb.origin.y + line.top + line.height);
+        }
+        if (!Number.isFinite(minX)) continue;
+        const firstText = tb.layout.lines[0]?.pieces.map((p) => p.text).join("").trim() ?? id;
+        items.push({
+          id,
+          kind: "note",
+          label: firstText,
+          box: { xMm: r2(minX), yMm: r2(minY), widthMm: r2(maxX - minX), heightMm: r2(maxY - minY) },
+        });
+        seenIds.add(id);
+      }
+
+      const overlaps: { readonly a: string; readonly b: string; readonly overlapAreaMm2: number }[] = [];
+      for (let i = 0; i < items.length; i++) {
+        for (let j = i + 1; j < items.length; j++) {
+          const a = items[i]!;
+          const b = items[j]!;
+          const ox = Math.min(a.box.xMm + a.box.widthMm, b.box.xMm + b.box.widthMm) - Math.max(a.box.xMm, b.box.xMm);
+          const oy = Math.min(a.box.yMm + a.box.heightMm, b.box.yMm + b.box.heightMm) - Math.max(a.box.yMm, b.box.yMm);
+          if (ox > 0.5 && oy > 0.5) {
+            overlaps.push({ a: a.id, b: b.id, overlapAreaMm2: r2(ox * oy) });
+          }
+        }
+      }
+
+      const titleBlockLeftMm = scene.paper.x - 100;
+      const outOfBounds: { readonly id: string; readonly reason: string }[] = [];
+      for (const item of items) {
+        const right = item.box.xMm + item.box.widthMm;
+        const bottom = item.box.yMm + item.box.heightMm;
+        if (item.box.xMm < 10) outOfBounds.push({ id: item.id, reason: `left edge ${item.box.xMm} mm < 10 mm margin` });
+        else if (item.box.yMm < 10) outOfBounds.push({ id: item.id, reason: `top edge ${item.box.yMm} mm < 10 mm margin` });
+        else if (right > titleBlockLeftMm) outOfBounds.push({ id: item.id, reason: `right edge ${r2(right)} mm encroaches on title block (${r2(titleBlockLeftMm)} mm)` });
+        else if (bottom > scene.paper.y - 10) outOfBounds.push({ id: item.id, reason: `bottom edge ${r2(bottom)} mm exceeds sheet height (${r2(scene.paper.y - 10)} mm)` });
+      }
+
+      return {
+        sheetId: sheet.id,
+        sheetNumber: sheet.number,
+        paper: { widthMm: r2(scene.paper.x), heightMm: r2(scene.paper.y) },
+        items,
+        overlaps,
+        outOfBounds,
+      };
+    });
   },
   /** Queues a sheet PNG image to be rasterized by the host and attached to `bim_run_script`'s answer (with review markups included by default). */
   renderSheet(

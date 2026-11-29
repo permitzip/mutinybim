@@ -56,6 +56,10 @@ export type Primitive =
       readonly pen: Pen;
       readonly dash?: readonly number[];
       readonly tone?: Tone;
+      /** Optional routed-run connectivity group id (system id) for 2D plan crossing line breaks. */
+      readonly runGroup?: string;
+      /** Optional model elevation (mm) for 2D plan crossing priority (higher stays continuous). */
+      readonly runElevationMm?: number;
     } & PrimitiveStyle &
       PrimitiveOwner)
   | ({ readonly kind: "rect"; readonly at: Vec2; readonly size: Vec2; readonly pen: Pen } & PrimitiveStyle & PrimitiveOwner)
@@ -212,6 +216,14 @@ export interface SheetDefinition {
   readonly viewTitle?: string;
 }
 
+/** Rendered paper-space bounding box of an interactive sheet item (e.g. expanded table or live legend) for hit-testing and dragging. */
+export interface SheetItemBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
 export interface SheetScene {
   readonly paper: Vec2;
   readonly revision: number;
@@ -228,6 +240,10 @@ export interface SheetScene {
   readonly fonts?: readonly SceneFont[];
   /** Where an issued sheet's Verify code goes, paper mm (a library title block's QR slot). Absent: the built-in sheet-number box (`titleBlockCodeSlot`). */
   readonly codeSlot?: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number };
+  /** Rendered paper-mm bounds of expanded sheet items (`field_block` tables, live legends) keyed by `itemId` for canvas selection & drag. */
+  readonly itemBounds?: Readonly<Record<string, SheetItemBox>>;
+  /** True when 2D plan line crossing breaks have already been applied to this scene (prevents redundant work in PDF export). */
+  readonly crossingsBroken?: boolean;
 }
 
 const INCH = 25.4;

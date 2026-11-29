@@ -47,6 +47,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.keynote`](#documentskeynote): Gives elements a keynote by its key ("P1", "M3"); a keynote tag on a view prints the key and the sheet's keynote list (Sheets › Live table › Keynote list) gives its words from the keynote tables in force.
 - [`documents.listStandardNoteSets`](#documentsliststandardnotesets): Lists reusable discipline general-notes and specification sets (electrical-general, electrical-demolition, mechanical-general, plumbing-general, fire-protection-general, architectural-general, structural-steel-concrete) so scripts pull standard notes instead of regenerating boilerplate.
 - [`documents.placeStandardNotes`](#documentsplacestandardnotes): Places a formatted, numbered standard general-notes block from the reusable library onto a sheet or view, with optional custom title, extra project-specific notes, or excluded starter note numbers.
+- [`documents.placeLegend`](#documentsplacelegend): Places a live, model-driven legend (active routed system line styles + deduplicated placed part 2D symbols and live counts) onto a sheet so browser and PDF legends always match the model.
+- [`documents.placeCalcBlock`](#documentsplacecalcblock): Places a live calculation sheet table block (e.g. water_pressure_loss, gas_sizing with optional useBuiltinFallback) onto a sheet; rendered as identical bordered tables in browser and PDF.
+- [`documents.inspectSheetLayout`](#documentsinspectsheetlayout): Reads rendered paper-mm bounding boxes of every viewport, expanded calculation table, live legend, and sheet note on a sheet, returning overlaps and title-block/margin encroachments.
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and words, on the model as the script has it so far: cells by column id (quantities in SI), grand totals, the row count.
@@ -1219,6 +1222,88 @@ export default defineScript({
   run(ctx) {
     const sh = documents.sheet(ctx, { number: "E-001", name: "Electrical Notes" });
     documents.placeStandardNotes(ctx, sh, "electrical-general", { x: units.mm(650), y: units.mm(500) }, { extraNotes: ["COORDINATE FLOOR BOXES WITH FURNITURE LAYOUT."] });
+  },
+});
+```
+
+</details>
+
+## documents.placeLegend
+
+Places a live, model-driven legend (active routed system line styles + deduplicated placed part 2D symbols and live counts) onto a sheet so browser and PDF legends always match the model.
+
+```ts
+placeLegend(ctx: ScriptContext, sheetRef: string, at: { x: Measure; y: Measure }, opts?: PlaceLegendOptions): string
+```
+
+Topics: legend, symbol legend, line legend, plumbing legend, sheet legend, live legend
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "P-001", name: "Plumbing Legend & Notes" });
+    documents.placeLegend(ctx, sh, { x: units.mm(45), y: units.mm(245) }, { discipline: "plumbing", title: "PLUMBING LEGEND" });
+  },
+});
+```
+
+</details>
+
+## documents.placeCalcBlock
+
+Places a live calculation sheet table block (e.g. water_pressure_loss, gas_sizing with optional useBuiltinFallback) onto a sheet; rendered as identical bordered tables in browser and PDF.
+
+```ts
+placeCalcBlock(ctx: ScriptContext, sheetRef: string, templateId: string, at: { x: Measure; y: Measure }, opts?: PlaceCalcBlockOptions): string
+```
+
+Topics: calc block, calculation table, gas sizing, water pressure loss, sheet table
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "P-103", name: "Fuel Gas Plan & Sizing" });
+    documents.placeCalcBlock(ctx, sh, "gas_sizing", { x: units.mm(445), y: units.mm(345) }, { title: "IFGC GAS PIPE SIZING CALCULATION", useBuiltinFallback: true });
+  },
+});
+```
+
+</details>
+
+## documents.inspectSheetLayout
+
+Reads rendered paper-mm bounding boxes of every viewport, expanded calculation table, live legend, and sheet note on a sheet, returning overlaps and title-block/margin encroachments.
+
+```ts
+inspectSheetLayout(ctx: ScriptContext, sheetRef: string): SheetLayoutInspection
+```
+
+Topics: sheet layout, overlap check, sheet bounds, title block collision, inspect sheet
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "P-001", name: "Plumbing Cover" });
+    documents.placeLegend(ctx, sh, { x: units.mm(45), y: units.mm(245) }, { discipline: "plumbing" });
+    ctx.report("Sheet layout", documents.inspectSheetLayout(ctx, sh));
   },
 });
 ```

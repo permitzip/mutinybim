@@ -1,5 +1,7 @@
 import {
+  SERVICE_CATEGORY_PREFIX,
   SYSTEM_LINE_PATTERNS,
+  VIEW_CATEGORIES,
   categoryLook,
   isViewCategory,
   type CategoryId,
@@ -9,9 +11,65 @@ import {
   type CategoryRegistry,
   type DetailLevel,
   type LineWeight,
+  type ServiceDef,
+  type ViewCategory,
   type ViewElement,
   type ViewPropsPatch,
 } from '@permitzip/bim-kernel'
+
+/** View categories without solid 3D bodies whose hidden edges can be dashed. */
+export const NO_HIDDEN_EDGE_CATEGORIES: ReadonlySet<ViewCategory> = new Set([
+  'tags',
+  'dimensions',
+  'rooms',
+  'grids',
+  'opening_tags',
+  'insulation',
+])
+
+/** Every view category whose 3D edges can be dashed when hidden behind nearer elements. */
+export const HIDDEN_EDGE_VIEW_CATEGORIES: readonly ViewCategory[] = VIEW_CATEGORIES.filter((c) => !NO_HIDDEN_EDGE_CATEGORIES.has(c))
+
+/**
+ * Resolves the governing `ViewCategory` whose hidden-edge dashing controls `id`
+ * in Visibility / Graphics (`Hidden` column):
+ * - Direct view categories (except non-solid annotation/datum categories)
+ * - Class and firm categories via their `ViewCategory` lineage ancestor
+ * - Drawn service categories via their connector domain (`duct`, `pipe`, `electrical`, `member`)
+ * Returns `null` for 2D drafting categories and non-solid annotation categories.
+ */
+export function hiddenLineViewCategory(
+  id: CategoryId,
+  categories: CategoryRegistry,
+  services?: readonly ServiceDef[],
+): ViewCategory | null {
+  if (isViewCategory(id)) {
+    return NO_HIDDEN_EDGE_CATEGORIES.has(id) ? null : id
+  }
+  const reg = categories.get(id)
+  if (!reg || reg.source === 'drafting') return null
+  for (const ancestor of categories.lineage(id)) {
+    if (isViewCategory(ancestor)) {
+      return NO_HIDDEN_EDGE_CATEGORIES.has(ancestor) ? null : ancestor
+    }
+  }
+  if (reg.source === 'service' && id.startsWith(SERVICE_CATEGORY_PREFIX)) {
+    const serviceId = id.slice(SERVICE_CATEGORY_PREFIX.length)
+    const svc = services?.find((s) => s.id === serviceId)
+    if (svc) {
+      if (svc.connector === 'duct' || svc.medium === 'air') return 'duct'
+      if (svc.connector === 'pipe' || svc.medium === 'liquid' || svc.medium === 'gas') return 'pipe'
+      if (svc.connector === 'electrical' || svc.medium === 'electric' || svc.medium === 'data' || svc.medium === 'signal') return 'electrical_equipment'
+      if (svc.connector === 'member' || svc.medium === 'structural') return 'structure'
+    }
+    if (reg.discipline === 'plumbing') return 'pipe'
+    if (reg.discipline === 'mechanical') return 'duct'
+    if (reg.discipline === 'electrical') return 'electrical_equipment'
+    if (reg.discipline === 'structure') return 'structure'
+    return 'pipe'
+  }
+  return null
+}
 
 /**
  * What one change in Visibility/Graphics writes. View categories (Duct,
@@ -65,14 +123,26 @@ export function inheritedLook(view: Pick<ViewElement, 'props'>, id: CategoryId, 
 }
 
 /** The `set_view_properties` patch for one change to one category's row. */
-export function graphicsPatch(view: Pick<ViewElement, 'props'>, id: CategoryId, edit: GraphicsEdit, categories: CategoryRegistry): ViewPropsPatch {
+export function graphicsPatch(
+  view: Pick<ViewElement, 'props'>,
+  id: CategoryId,
+  edit: GraphicsEdit,
+  categories: CategoryRegistry,
+  services?: readonly ServiceDef[],
+): ViewPropsPatch {
   const props = view.props ?? {}
   const overrides = props.categoryOverrides
   const own = overrides?.[id]
-  if (isViewCategory(id) && edit.field === 'hiddenLines') {
+  if (edit.field === 'hiddenLines') {
+    const target = hiddenLineViewCategory(id, categories, services)
+    if (!target) return {}
+    if (props.showHiddenLines === true) {
+      if (edit.value) return {}
+      return { showHiddenLines: false, hiddenLineCategories: HIDDEN_EDGE_VIEW_CATEGORIES.filter((c) => c !== target) }
+    }
     const dashed = new Set(props.hiddenLineCategories ?? [])
-    if (edit.value) dashed.add(id)
-    else dashed.delete(id)
+    if (edit.value) dashed.add(target)
+    else dashed.delete(target)
     return { hiddenLineCategories: [...dashed] }
   }
   if (isViewCategory(id) && edit.field === 'visible' && own?.visible === undefined) {
@@ -90,8 +160,6 @@ export function graphicsPatch(view: Pick<ViewElement, 'props'>, id: CategoryId, 
   }
   let next: CategoryOverride
   switch (edit.field) {
-    case 'hiddenLines':
-      return {}
     case 'visible': {
       const base = withoutField(own, 'visible')
       next = edit.value === inheritedLook(view, id, 'visible', categories).visible ? base : { ...base, visible: edit.value }

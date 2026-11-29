@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { CheckCircle2, ChevronRight, CircleHelp, RefreshCw, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react'
+import { BookOpen, CheckCircle2, ChevronRight, CircleHelp, RefreshCw, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react'
 import type { Command, ModelState } from '@permitzip/bim-kernel'
 import { RULESETS, type Finding, type LintConfig } from '@permitzip/bim-lint'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
@@ -25,6 +25,7 @@ import { groupFindings, type ElementCluster } from './group-findings'
 import { useWindowedRows, windowSlice } from '../use-windowed-rows'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { LintRulesPanel } from './LintRulesPanel'
+import { ProvenanceStorybook } from '../checklist/ProvenanceStorybook'
 import { ruleTitle, useCoordinationFrom, type Acceptance } from './use-coordination'
 
 /**
@@ -69,7 +70,7 @@ interface Props {
   readonly onToggleStrictProvenance?: (enabled: boolean) => void
 }
 
-type PaneView = 'needs' | 'checks' | 'questions' | 'submittals' | 'rules'
+type PaneView = 'needs' | 'checks' | 'questions' | 'submittals' | 'rules' | 'storybook'
 
 function scopeText(c: LintConfig, linkedCount: number): string {
   const linked = c.include_linked ? (linkedCount > 0 ? `with ${linkedCount} linked model${linkedCount === 1 ? '' : 's'}` : 'no linked models loaded') : 'linked models excluded'
@@ -274,9 +275,12 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
   const { state, config, setConfig, accept, retract, saveSettings, retry } = useCoordinationFrom(useEditorHost().data.coordination, projectId, modelId, model)
   const [view, setView] = useState<PaneView>('needs')
   const [rulesExpanded, setRulesExpanded] = useState(false)
+  const [storybookExpanded, setStorybookExpanded] = useState(false)
   const showChecks = needs === undefined || view === 'checks'
   const showQuestions = needs === undefined || view === 'questions'
   const showRules = needs !== undefined ? view === 'rules' : rulesExpanded
+  const showStorybook = needs !== undefined ? view === 'storybook' : storybookExpanded
+  const strictProvenanceActive = model?.settings.strictProvenance === true
   /** What the person is typing in Tolerance; null shows the setting in force. */
   const [toleranceDraft, setToleranceDraft] = useState<string | null>(null)
   const tolerance = toleranceDraft ?? String(config.tolerance_in)
@@ -299,11 +303,17 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
   return (
     <Card className="pointer-events-auto absolute top-3 left-3 z-30 flex max-h-[calc(100%-1.5rem)] w-[26rem] max-w-[calc(100%-1.5rem)] min-w-0 flex-col gap-3 overflow-hidden py-4 shadow-lg" data-testid="coordination-panel" role="region" aria-label={title}>
       <CardHeader className="px-4">
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle className="flex flex-wrap items-center gap-2">
           {title}
           {state.status === 'ready' && (
             <Badge variant={errors > 0 ? 'destructive' : 'secondary'} data-testid="coordination-count">
               {state.open.length}
+            </Badge>
+          )}
+          {strictProvenanceActive && (
+            <Badge variant="default" className="text-[10px]" data-testid="coordination-strict-provenance-badge">
+              <ShieldCheck className="mr-1 size-3" aria-hidden />
+              Strict provenance
             </Badge>
           )}
         </CardTitle>
@@ -337,6 +347,9 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
             <ToggleGroupItem value="rules" data-testid="checklist-filter-rules">
               Rules
             </ToggleGroupItem>
+            <ToggleGroupItem value="storybook" data-testid="checklist-filter-storybook">
+              Storybook
+            </ToggleGroupItem>
           </ToggleGroup>
         )}
         {needs && view === 'needs' && needs.node}
@@ -352,6 +365,7 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
             blockedReason={acceptBlocked ?? undefined}
           />
         ) : null}
+        {needs && view === 'storybook' ? <ProvenanceStorybook model={model} onSelect={onSelect} /> : null}
         {showChecks && (
         <div className="flex flex-wrap items-end gap-2">
           <Field className="min-w-40 flex-1">
@@ -400,16 +414,28 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
             Save default
           </Button>
           {needs === undefined ? (
-            <Button
-              variant={rulesExpanded ? 'secondary' : 'outline'}
-              size="sm"
-              onClick={() => setRulesExpanded((v) => !v)}
-              aria-expanded={rulesExpanded}
-              data-testid="coordination-rules-toggle"
-            >
-              <SlidersHorizontal data-icon="inline-start" className="size-3.5" aria-hidden />
-              Rules
-            </Button>
+            <>
+              <Button
+                variant={rulesExpanded ? 'secondary' : 'outline'}
+                size="sm"
+                onClick={() => setRulesExpanded((v) => !v)}
+                aria-expanded={rulesExpanded}
+                data-testid="coordination-rules-toggle"
+              >
+                <SlidersHorizontal data-icon="inline-start" className="size-3.5" aria-hidden />
+                Rules
+              </Button>
+              <Button
+                variant={storybookExpanded ? 'secondary' : 'outline'}
+                size="sm"
+                onClick={() => setStorybookExpanded((v) => !v)}
+                aria-expanded={storybookExpanded}
+                data-testid="coordination-storybook-toggle"
+              >
+                <BookOpen data-icon="inline-start" className="size-3.5" aria-hidden />
+                Storybook
+              </Button>
+            </>
           ) : null}
         </div>
         )}
@@ -425,6 +451,8 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
             blockedReason={acceptBlocked ?? undefined}
           />
         ) : null}
+
+        {needs === undefined && showStorybook ? <ProvenanceStorybook model={model} onSelect={onSelect} /> : null}
 
         {showQuestions && questions ? <QuestionsList {...questions} /> : null}
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
-import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
+import { directTouchedIdsOf, finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { TrackedReader } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
 import { draftElements, elementsOfKind } from "../store";
@@ -8,7 +8,7 @@ import { asElementId, type BimElement, type ElementId, type ModelState } from ".
 import { checkRuleWords } from "./conformance";
 import { requirementById } from "./engine";
 import { nameOf } from "./names";
-import { decisionImpactsFor } from "./queries";
+import { decisionImpactsFor, STORYBOOK_CHANGE_NOTE_KEY } from "./queries";
 import { determinationsWritable, isDeterminationRecord, readRuleRecord, requirementStatesWritable, rulesWritable } from "./records";
 import { LOCAL_SOURCE_ID, localRuleElementId } from "./sources/local";
 import {
@@ -365,7 +365,8 @@ export function strictProvenanceRefusal(
 ): ExecuteResult {
   if (!result.ok || beforeModel.settings.strictProvenance !== true) return result;
   const touched: string[] = [];
-  for (const eid of [...result.changedIds, ...result.removedIds]) {
+  const candidateIds = directTouchedIdsOf(result) ?? result.changedIds;
+  for (const eid of [...candidateIds, ...result.removedIds]) {
     const prior = beforeModel.elements[eid];
     if (!prior) continue;
     if (prior.kind === "determination" || prior.kind === "rule" || prior.kind === "requirement_state") continue;
@@ -386,20 +387,27 @@ export function strictProvenanceRefusal(
   }
 
   const blocking = decisionImpactsFor(beforeModel, touched).filter(
-    (impact) => impact.kind === "determination" && !covered.has(impact.id),
+    (impact) => impact.kind === "determination" && impact.key !== STORYBOOK_CHANGE_NOTE_KEY && !covered.has(impact.id),
   );
   if (blocking.length === 0) return result;
 
   const listed = blocking
     .slice(0, 3)
-    .map((d) => `"${d.id}" (${d.title})`)
+    .map((d) => {
+      const el = beforeModel.elements[d.id];
+      const by = el && isDeterminationRecord(el) ? el.determination.decidedBy : "";
+      const note = d.publicNote?.trim();
+      const clippedNote = note && note.length > 160 ? `${note.slice(0, 159)}…` : note;
+      const meta = [by ? `by ${by}` : "", clippedNote ? `Note: "${clippedNote}"` : ""].filter(Boolean).join(" — ");
+      return `"${d.id}" (${d.title}${meta ? `; ${meta}` : ""})`;
+    })
     .join(", ");
   const more = blocking.length > 3 ? ` (+${blocking.length - 3} more)` : "";
   return {
     ok: false,
     error: {
       code: "forbidden",
-      message: `Strict provenance enforcement refused this edit: active determination ${listed}${more} governs a modified element or system. Include a supersede_determination command or overrideDeterminationIds in the same command/batch.`,
+      message: `Strict provenance enforcement refused this edit: active determination ${listed}${more} governs a modified element or system. Ask the engineer before overturning a locked basis, or include a supersede_determination command (ctx.decisions.supersede) or overrideDeterminationIds in the same command/batch.`,
       elementIds: blocking.map((d) => d.id),
     },
   };

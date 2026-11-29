@@ -18,6 +18,8 @@ import {
   viewModelLevel,
   visiblePlanParts,
   type AutoPartMarkHit,
+  type Command,
+  type DrawingItem,
   type ModelState,
   type PartInstance,
   type RunPoint,
@@ -179,6 +181,123 @@ function points(poly: readonly Vec2[], offset: Vec2 = { x: 0, y: 0 }): string {
  * over foreground model elements, which strictly win over background room /
  * space polygons — even when `Select: Rooms` is unlocked.
  */
+/** Paper mm perpendicular distance within which dragging a pipe/duct/conduit tag slides smoothly along its host segment without triggering a leader. */
+export const RUN_TAG_SLIDE_THRESHOLD_MM = 7
+
+/**
+ * Project a 2D tag drag cursor (paper mm) onto a host pipe/duct/conduit segment `segStart -> segEnd` (paper mm).
+ * Allows sliding a tag smoothly to ANY parameter `t ∈ [0, 1]` along the host segment instead of
+ * pinning it rigidly to the segment midpoint (`t = 0.5`).
+ */
+export function projectTagOntoRunSegment(
+  segStart: Vec2,
+  segEnd: Vec2,
+  cursor: Vec2,
+  slideThresholdMm: number = RUN_TAG_SLIDE_THRESHOLD_MM,
+): {
+  readonly t: number
+  readonly closest: Vec2
+  readonly perpDist: number
+  readonly alongSegment: boolean
+  readonly snappedPosition: Vec2
+} {
+  const dx = segEnd.x - segStart.x
+  const dy = segEnd.y - segStart.y
+  const len2 = dx * dx + dy * dy
+  const t = len2 < 1e-6 ? 0.5 : Math.min(1, Math.max(0, ((cursor.x - segStart.x) * dx + (cursor.y - segStart.y) * dy) / len2))
+  const closest: Vec2 = { x: segStart.x + dx * t, y: segStart.y + dy * t }
+  const perpDist = Math.hypot(cursor.x - closest.x, cursor.y - closest.y)
+  const alongSegment = perpDist <= slideThresholdMm
+  return {
+    t,
+    closest,
+    perpDist,
+    alongSegment,
+    snappedPosition: alongSegment ? { x: cursor.x, y: cursor.y } : { x: cursor.x, y: cursor.y },
+  }
+}
+
+/**
+ * Compute the tag slide/reposition command when dragging a pipe, duct, or conduit tag
+ * (either an auto-mark promoted on drag or an existing `DrawingItem` tag) to `dropPaper` (paper mm).
+ * Keeps `leader: false` when sliding along ANY point on the host segment, and enables a leader only
+ * when pulled perpendicular off the host segment.
+ */
+export function computeRunTagSlideCommand(
+  model: ModelState,
+  view: ViewOnPaper,
+  hostId: string,
+  dropPaper: Vec2,
+  existingTagItem?: DrawingItem | null,
+  fallbackMark?: Pick<AutoPartMarkHit, 'text' | 'template' | 'allowLeader'>,
+  itemIdFactory: () => string = () => newElementId('tag'),
+): {
+  readonly command: Command
+  readonly label: string
+  readonly alongSegment: boolean
+  readonly t: number
+  readonly closestPaper: Vec2
+  readonly leader: boolean
+} | null {
+  const host = model.elements[hostId]
+  if (host?.kind !== 'run_segment') return null
+  const floor = (() => {
+    const lvl = model.elements[host.levelId]
+    return lvl?.kind === 'level' ? lvl.elevationMm : 0
+  })()
+  const segStartPaper = modelToPaperPoint(view, { x: host.start.x, y: host.start.y, z: floor + host.start.z })
+  const segEndPaper = modelToPaperPoint(view, { x: host.end.x, y: host.end.y, z: floor + host.end.z })
+  const proj = projectTagOntoRunSegment(segStartPaper, segEndPaper, dropPaper, RUN_TAG_SLIDE_THRESHOLD_MM)
+  const at = view.mapping.toModel(paperToDrawing(view, proj.snappedPosition))
+  if (!at) return null
+  const allowLeader = fallbackMark?.allowLeader !== false
+  const leader = allowLeader && !proj.alongSegment
+  const storedPt = { x: Math.round(at.x), y: Math.round(at.y) }
+  if (existingTagItem?.tag) {
+    const { elbow: prevElbow, ...restTag } = existingTagItem.tag
+    return {
+      command: {
+        type: 'update_drawing_item',
+        itemId: existingTagItem.id,
+        points: [storedPt],
+        tag: {
+          ...restTag,
+          leader,
+          leaderOverride: leader,
+          ...(leader ? { elbow: prevElbow ?? ('auto' as const) } : {}),
+        },
+      },
+      label: proj.alongSegment ? 'slide tag along run' : 'move tag with leader',
+      alongSegment: proj.alongSegment,
+      t: proj.t,
+      closestPaper: proj.closest,
+      leader,
+    }
+  }
+  return {
+    command: {
+      type: 'add_drawing_item',
+      itemId: itemIdFactory(),
+      ownerId: view.view.id,
+      shape: 'tag',
+      points: [storedPt],
+      tag: {
+        elementId: asElementId(hostId),
+        template: fallbackMark?.template ?? 'auto',
+        leader,
+        leaderOverride: leader,
+        mask: true,
+        ...(leader ? { elbow: 'auto' as const } : {}),
+      },
+    },
+    label: proj.alongSegment ? `slide ${fallbackMark?.text ?? 'run'} tag along segment` : `move ${fallbackMark?.text ?? 'run'} tag`,
+    alongSegment: proj.alongSegment,
+    t: proj.t,
+    closestPaper: proj.closest,
+    leader,
+  }
+}
+
 export function prioritizePickIds(model: Pick<ModelState, 'elements'>, ids: readonly string[]): string[] {
   if (ids.length <= 1) return [...ids]
   const rank = (id: string): number => {
@@ -744,6 +863,20 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
     }
     if (drag.kind === 'mark') {
       setDrag({ ...drag, to: p })
+      const hostEl = model.elements[drag.mark.partId]
+      if (hostEl?.kind === 'run_segment') {
+        const lvl = model.elements[hostEl.levelId]
+        const floor = lvl?.kind === 'level' ? lvl.elevationMm : 0
+        const aP = modelToPaperPoint(view, { x: hostEl.start.x, y: hostEl.start.y, z: floor + hostEl.start.z })
+        const bP = modelToPaperPoint(view, { x: hostEl.end.x, y: hostEl.end.y, z: floor + hostEl.end.z })
+        const proj = projectTagOntoRunSegment(aP, bP, p, RUN_TAG_SLIDE_THRESHOLD_MM)
+        bridge.hint(
+          proj.alongSegment
+            ? `Slide ${drag.mark.text} along segment (${Math.round(proj.t * 100)}%); pull away for a leader, Esc to cancel.`
+            : `Release to place ${drag.mark.text} tag with leader, Esc to cancel.`,
+        )
+        return
+      }
       const far = Math.hypot(p.x - drag.mark.partAt.x, p.y - drag.mark.partAt.y) > 7
       bridge.hint(far ? `Release to place ${drag.mark.text} tag with leader, Esc to cancel.` : `Release to reposition ${drag.mark.text}, Esc to cancel.`)
       return
@@ -860,6 +993,18 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       if (Math.hypot(d.to.x - d.from.x, d.to.y - d.from.y) < CLICK_PX * paperMmPerPx) {
         bridge.select(d.mark.partId)
         onPicked?.()
+        return
+      }
+      const runSlide = computeRunTagSlideCommand(model, view, d.mark.partId, d.to, null, d.mark)
+      if (runSlide) {
+        const refused = bridge.submit(runSlide.command, runSlide.label)
+        bridge.hint(
+          refused ??
+            (runSlide.alongSegment
+              ? `Slid ${d.mark.text} along the run (${Math.round(runSlide.t * 100)}%). Drag it anywhere along the run, or pull away for a leader.`
+              : `Moved ${d.mark.text} as a movable tag with leader.`),
+        )
+        if (refused) toast.error(refused)
         return
       }
       const at = view.mapping.toModel(paperToDrawing(view, d.to))
@@ -1237,9 +1382,24 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       )}
       {drag?.kind === 'mark' && (
         <g pointerEvents="none" data-testid="model-mark-preview">
-          {Math.hypot(drag.to.x - drag.mark.partAt.x, drag.to.y - drag.mark.partAt.y) > 7 && (
-            <line x1={drag.mark.partAt.x} y1={drag.mark.partAt.y} x2={drag.to.x} y2={drag.to.y} stroke={PRIMARY} strokeWidth={0.35} strokeDasharray="1.2 0.8" />
-          )}
+          {(() => {
+            const hostEl = model.elements[drag.mark.partId]
+            if (hostEl?.kind === 'run_segment') {
+              const lvl = model.elements[hostEl.levelId]
+              const floor = lvl?.kind === 'level' ? lvl.elevationMm : 0
+              const aP = modelToPaperPoint(view, { x: hostEl.start.x, y: hostEl.start.y, z: floor + hostEl.start.z })
+              const bP = modelToPaperPoint(view, { x: hostEl.end.x, y: hostEl.end.y, z: floor + hostEl.end.z })
+              const proj = projectTagOntoRunSegment(aP, bP, drag.to, RUN_TAG_SLIDE_THRESHOLD_MM)
+              return proj.alongSegment ? (
+                <circle cx={proj.closest.x} cy={proj.closest.y} r={0.9} fill={PRIMARY} data-testid="model-mark-slide-anchor" />
+              ) : (
+                <line x1={proj.closest.x} y1={proj.closest.y} x2={drag.to.x} y2={drag.to.y} stroke={PRIMARY} strokeWidth={0.35} strokeDasharray="1.2 0.8" />
+              )
+            }
+            return Math.hypot(drag.to.x - drag.mark.partAt.x, drag.to.y - drag.mark.partAt.y) > 7 ? (
+              <line x1={drag.mark.partAt.x} y1={drag.mark.partAt.y} x2={drag.to.x} y2={drag.to.y} stroke={PRIMARY} strokeWidth={0.35} strokeDasharray="1.2 0.8" />
+            ) : null
+          })()}
           <text x={drag.to.x} y={drag.to.y} fontSize={2.6} textAnchor="middle" fill={PRIMARY} paintOrder="stroke" stroke="white" strokeWidth={0.7}>
             {drag.mark.text}
           </text>

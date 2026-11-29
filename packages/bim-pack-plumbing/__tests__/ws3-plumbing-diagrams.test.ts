@@ -19,6 +19,7 @@ import {
   type RiserLevel,
   type ViewElement,
 } from "@permitzip/bim-kernel";
+import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import {
   classifyPlumbingDevice,
   classifyPlumbingFixture,
@@ -870,5 +871,365 @@ describe("WS-3.4 Isometric Layout: Labeled Devices, Configurable Azimuths & Floo
       }
     }
     expect(dragged.ranges?.["wc-3"]).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 7. WS-8 Batch 2: Showcase Gas, Water & DWV Riser Overhaul Regression Suite
+// ---------------------------------------------------------------------------
+
+describe("WS-8 Batch 2 Showcase Riser Overhaul (Gas, Water & DWV)", () => {
+  function showcaseLevels(els: ReturnType<typeof createShowcaseDemoModel>["elements"]): RiserLevel[] {
+    return Object.values(els)
+      .filter((e): e is Extract<typeof e, { kind: "level" }> => e.kind === "level")
+      .map((l) => ({ id: l.id, name: l.name, elevationMm: l.elevationMm, buildingStory: l.buildingStory }))
+      .sort((a, b) => b.elevationMm - a.elevationMm);
+  }
+
+  function textBBox(item: Extract<OneLineItem, { shape: "text" }>): { minX: number; maxX: number; minY: number; maxY: number } {
+    const lineCount = item.lines.reduce((acc, l) => {
+      const charsPerLine = Math.max(4, Math.floor((item.widthMm || 20) / 1.92));
+      return acc + Math.max(1, Math.ceil(l.text.length / charsPerLine));
+    }, 0);
+    const maxChars = item.lines.reduce((m, l) => Math.max(m, l.text.length), 1);
+    const w = Math.min(item.widthMm, maxChars * 1.92 + 1.5);
+    const h = lineCount * 3.8;
+    const minX = item.align === "center" ? item.at.x + (item.widthMm - w) / 2 : item.at.x;
+    return { minX, maxX: minX + w, minY: item.at.y - h, maxY: item.at.y };
+  }
+
+  function boxesOverlap(
+    a: { minX: number; maxX: number; minY: number; maxY: number },
+    b: { minX: number; maxX: number; minY: number; maxY: number },
+  ): boolean {
+    return a.minX < b.maxX - 0.4 && a.maxX > b.minX + 0.4 && a.minY < b.maxY - 0.4 && a.maxY > b.minY + 0.4;
+  }
+
+  it("Showcase Gas Riser: GR-1 on main header (not Roof), zero overlapping labels, zero pipes crossing RTU-1 box, zero datum collisions, zero floating stubs", () => {
+    const m = createShowcaseDemoModel();
+    const levels = showcaseLevels(m.elements);
+    const graph = plumbingDiagramGraph(m.elements, { systemKinds: ["natural_gas"] });
+    const layout = layoutGasRiser(graph.roots, levels);
+
+    // Ceiling datum omitted; real story + roof datums present
+    const allTexts = itemTexts(layout.items);
+    expect(allTexts).not.toContain("L1 CEILING");
+    expect(allTexts).toContain("LEVEL 1");
+    expect(allTexts).toContain("ROOF");
+
+    // GR-1 sits horizontally inline on the main header elevation with GM-1 (NOT jumped up to Roof!)
+    const gm1 = layout.nodes.find((n) => n.name === "GM-1");
+    const gr1 = layout.nodes.find((n) => n.name === "GR-1");
+    const rtu1 = layout.nodes.find((n) => n.name === "RTU-1");
+    expect(gm1).toBeDefined();
+    expect(gr1).toBeDefined();
+    expect(rtu1).toBeDefined();
+    expect(Math.abs(gr1!.center.y - gm1!.center.y)).toBeLessThan(1.0);
+    expect(gr1!.center.x).toBeGreaterThan(gm1!.center.x);
+    expect(rtu1!.center.y).toBeGreaterThan(gr1!.center.y + 35);
+
+    // Every text item has tight widthMm <= 48
+    const textItems = layout.items.filter((i): i is Extract<OneLineItem, { shape: "text" }> => i.shape === "text");
+    for (const t of textItems) {
+      expect(t.widthMm).toBeLessThanOrEqual(48);
+    }
+
+    // Zero overlapping text boxes across the entire Gas riser
+    const bboxes = textItems.map((t) => ({ id: t.nodeId, text: t.lines.map((l) => l.text).join(" / "), box: textBBox(t) }));
+    const overlaps: string[] = [];
+    for (let i = 0; i < bboxes.length; i++) {
+      for (let j = i + 1; j < bboxes.length; j++) {
+        // Skip checking M inside meter circle vs non-overlapping or identical nodeId symbol internals
+        if (bboxes[i]!.id === bboxes[j]!.id) continue;
+        if (boxesOverlap(bboxes[i]!.box, bboxes[j]!.box)) {
+          overlaps.push(`${bboxes[i]!.text} <-> ${bboxes[j]!.text}`);
+        }
+      }
+    }
+    expect(overlaps).toEqual([]);
+
+    const geomPoints = (i: OneLineItem): readonly { readonly x: number; readonly y: number }[] =>
+      "points" in i ? i.points : "at" in i ? [i.at] : [i.center];
+
+    // Zero pipe segments cut through the interior of the RTU-1 appliance box!
+    const rtuPts = layout.items
+      .filter((i) => i.nodeId === rtu1!.id && i.shape !== "text")
+      .flatMap(geomPoints);
+    expect(rtuPts.length).toBeGreaterThanOrEqual(4);
+    const rtuMinX = Math.min(...rtuPts.map((p) => p.x)) + 0.5;
+    const rtuMaxX = Math.max(...rtuPts.map((p) => p.x)) - 0.5;
+    const rtuMinY = Math.min(...rtuPts.map((p) => p.y)) + 0.5;
+    const rtuMaxY = Math.max(...rtuPts.map((p) => p.y)) - 0.5;
+    const pipeLines = layout.items.filter(
+      (i): i is Extract<OneLineItem, { shape: "line" }> => i.shape === "line" && i.nodeId.startsWith("pipe:"),
+    );
+    expect(pipeLines.length).toBeGreaterThanOrEqual(5);
+    for (const seg of pipeLines) {
+      const [p0, p1] = seg.points;
+      const sx0 = Math.min(p0.x, p1.x);
+      const sx1 = Math.max(p0.x, p1.x);
+      const sy0 = Math.min(p0.y, p1.y);
+      const sy1 = Math.max(p0.y, p1.y);
+      const entersInterior = sx1 > rtuMinX && sx0 < rtuMaxX && sy1 > rtuMinY && sy0 < rtuMaxY;
+      expect(entersInterior).toBe(false);
+    }
+
+    // Zero labels (including zone banners & legend) colliding with any floor datum line!
+    const datumYs = layout.items
+      .filter((i): i is Extract<OneLineItem, { shape: "line" }> => i.shape === "line" && i.nodeId === "levels")
+      .map((l) => l.points[0].y);
+    expect(datumYs.length).toBeGreaterThanOrEqual(2);
+    for (const b of bboxes) {
+      if (b.id === "levels") continue;
+      for (const dy of datumYs) {
+        const crossesDatum = b.box.minY < dy + 0.2 && b.box.maxY > dy - 0.2;
+        expect(crossesDatum).toBe(false);
+      }
+    }
+
+    // Zone banners and legend maintain >= 4.5 mm clearance from every floor datum line
+    for (const b of bboxes.filter((x) => x.id.startsWith("legend:") || x.id.startsWith("gas-zone:"))) {
+      for (const dy of datumYs) {
+        const dist = b.box.minY >= dy ? b.box.minY - dy : b.box.maxY <= dy ? dy - b.box.maxY : 0;
+        expect(dist).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    // Zero floating dead-end pipe stubs: every pipe endpoint touches another pipe or a drawn node symbol/box
+    const nodeBounds = layout.nodes.map((n) => {
+      const pts = layout.items
+        .filter((i) => i.nodeId === n.id && i.shape !== "text")
+        .flatMap(geomPoints);
+      if (pts.length === 0) {
+        return { minX: n.center.x - 4, maxX: n.center.x + 4, minY: n.center.y - 4, maxY: n.center.y + 4 };
+      }
+      return {
+        minX: Math.min(...pts.map((p) => p.x)) - 1.0,
+        maxX: Math.max(...pts.map((p) => p.x)) + 1.0,
+        minY: Math.min(...pts.map((p) => p.y)) - 1.0,
+        maxY: Math.max(...pts.map((p) => p.y)) + 1.0,
+      };
+    });
+    const ptOnSegment = (pt: { x: number; y: number }, seg: Extract<OneLineItem, { shape: "line" }>): boolean => {
+      const [a, b] = seg.points;
+      const minX = Math.min(a.x, b.x) - 0.35;
+      const maxX = Math.max(a.x, b.x) + 0.35;
+      const minY = Math.min(a.y, b.y) - 0.35;
+      const maxY = Math.max(a.y, b.y) + 0.35;
+      if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) return false;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-6) return true;
+      const dist = Math.abs(dy * pt.x - dx * pt.y + b.x * a.y - b.y * a.x) / len;
+      return dist < 0.35;
+    };
+    for (let i = 0; i < pipeLines.length; i++) {
+      for (const pt of pipeLines[i]!.points) {
+        const hitsOtherPipe = pipeLines.some((other, j) => j !== i && ptOnSegment(pt, other));
+        const hitsNode = nodeBounds.some((nb) => pt.x >= nb.minX && pt.x <= nb.maxX && pt.y >= nb.minY && pt.y <= nb.maxY);
+        const hitsMeter = Math.hypot(pt.x - gm1!.center.x, pt.y - gm1!.center.y) < 12;
+        expect(hitsOtherPipe || hitsNode || hitsMeter).toBe(true);
+      }
+    }
+  });
+
+  it("Showcase Water Riser: RPZ-1 inline on CW main after MTR-1 (not WC-1), independent drag, tight tags <= 48 mm, 90° leaders, crossing-break gaps >= 2.6 mm, snap tolerance", () => {
+    const m = createShowcaseDemoModel();
+    const levels = showcaseLevels(m.elements);
+    const graph = plumbingDiagramGraph(m.elements, {
+      systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"],
+    });
+    const layout = layoutWaterRiser(graph.roots, levels);
+
+    // Ceiling datum auto-omitted
+    const allTexts = itemTexts(layout.items);
+    expect(allTexts).not.toContain("L1 CEILING");
+    expect(allTexts).toContain("LEVEL 1");
+    expect(allTexts).toContain("LEVEL 2");
+
+    // RPZ-1 sits horizontally inline on the incoming CW main immediately after MTR-1, upstream of WH-1 and WC-1!
+    const mtr = layout.nodes.find((n) => n.name === "MTR-1" || n.id.includes("mtr"));
+    const rpz = layout.nodes.find((n) => n.name === "RPZ-1" || n.id.includes("rpz"));
+    const wh1 = layout.nodes.find((n) => n.name === "WH-1" || n.id.includes("wh"));
+    const wc1 = layout.nodes.find((n) => n.name === "WC-1");
+    expect(mtr).toBeDefined();
+    expect(rpz).toBeDefined();
+    expect(wh1).toBeDefined();
+    expect(wc1).toBeDefined();
+
+    expect(Math.abs(rpz!.center.y - mtr!.center.y)).toBeLessThan(1.0);
+    expect(rpz!.center.x).toBeGreaterThan(mtr!.center.x);
+    expect(rpz!.center.x).toBeLessThan(wh1!.center.x);
+    expect(Math.abs(rpz!.center.x - wc1!.center.x)).toBeGreaterThan(15);
+
+    // Moving WC-1 via evaluateDiagram pins moves WC-1 and does NOT move RPZ-1!
+    const baseView = m.elements["view-plumb-riser-water"] as ViewElement;
+    const evBase = evaluateDiagram(m.elements, baseView)!;
+    const pinnedView: ViewElement = {
+      ...baseView,
+      props: {
+        ...baseView.props,
+        diagram: {
+          ...baseView.props!.diagram!,
+          hints: {
+            ...baseView.props!.diagram!.hints,
+            pins: { [wc1!.id]: { dx: 18, dy: 0 } },
+          },
+        },
+      },
+    };
+    const evMovedWc1 = evaluateDiagram(m.elements, pinnedView)!;
+    const wc1BoxBase = evBase.boxes.find((b) => b.elementId === wc1!.id && !b.pipe)!;
+    const wc1BoxMoved = evMovedWc1.boxes.find((b) => b.elementId === wc1!.id && !b.pipe)!;
+    const rpzBoxBase = evBase.boxes.find((b) => b.elementId === rpz!.id && !b.pipe)!;
+    const rpzBoxMoved = evMovedWc1.boxes.find((b) => b.elementId === rpz!.id && !b.pipe)!;
+    expect(rpzBoxMoved.min.x).toBeCloseTo(rpzBoxBase.min.x, 2);
+    expect(rpzBoxMoved.min.y).toBeCloseTo(rpzBoxBase.min.y, 2);
+    expect(wc1BoxMoved.min.x).toBeCloseTo(wc1BoxBase.min.x + 18, 2);
+
+    // Small vertical drag (<= 3 mm) on MTR-1 snaps cleanly back to exact header Y alignment
+    const nudgedMtr = layoutWaterRiser(graph.roots, levels, {
+      pins: { [mtr!.id]: { dx: 4, dy: 2 } },
+    });
+    const mtrGeomBase = layout.items.filter((i) => i.nodeId === mtr!.id && i.shape !== "text");
+    const mtrGeomNudged = nudgedMtr.items.filter((i) => i.nodeId === mtr!.id && i.shape !== "text");
+    const itemPoints = (i: OneLineItem): readonly { readonly x: number; readonly y: number }[] =>
+      "points" in i ? i.points : "at" in i ? [i.at] : [i.center];
+    const avgY = (arr: readonly OneLineItem[]) => {
+      const ys = arr.flatMap((i) => itemPoints(i).map((p) => p.y));
+      return ys.reduce((s, y) => s + y, 0) / ys.length;
+    };
+    const avgX = (arr: readonly OneLineItem[]) => {
+      const xs = arr.flatMap((i) => itemPoints(i).map((p) => p.x));
+      return xs.reduce((s, x) => s + x, 0) / xs.length;
+    };
+    expect(avgY(mtrGeomNudged)).toBeCloseTo(avgY(mtrGeomBase), 1);
+    expect(avgX(mtrGeomNudged)).toBeCloseTo(avgX(mtrGeomBase) + 4, 1);
+
+    // Every tag / text item on Water riser has tight widthMm <= 48 (zero runaway bounding boxes!)
+    const textItems = layout.items.filter((i): i is Extract<OneLineItem, { shape: "text" }> => i.shape === "text");
+    expect(textItems.length).toBeGreaterThan(10);
+    for (const t of textItems) {
+      expect(t.widthMm).toBeLessThanOrEqual(48);
+    }
+
+    // Every leader is strictly 90-degree orthogonal (no diagonal line segments!)
+    const leaderItems = layout.items.filter((i) => (i as { readonly role?: string }).role === "leader");
+    for (const ldr of leaderItems) {
+      if (ldr.shape === "line") {
+        const [a, b] = ldr.points;
+        expect(Math.abs(a.x - b.x) < 0.05 || Math.abs(a.y - b.y) < 0.05).toBe(true);
+      } else if (ldr.shape === "polyline") {
+        for (let k = 0; k < ldr.points.length - 1; k++) {
+          const a = ldr.points[k]!;
+          const b = ldr.points[k + 1]!;
+          expect(Math.abs(a.x - b.x) < 0.05 || Math.abs(a.y - b.y) < 0.05).toBe(true);
+        }
+      }
+    }
+
+    // Unmistakable crossing-break gaps >= 2.6 mm where horizontal dashed HW/HWR pipes cross vertical solid CW pipes
+    const dashedHorizByY = new Map<number, Array<{ x0: number; x1: number }>>();
+    for (const it of layout.items) {
+      if (it.shape !== "line" || !it.dashed || !it.nodeId.startsWith("pipe:")) continue;
+      const [a, b] = it.points;
+      if (Math.abs(a.y - b.y) > 0.05) continue;
+      const yKey = Math.round(a.y * 10) / 10;
+      const arr = dashedHorizByY.get(yKey) ?? [];
+      arr.push({ x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x) });
+      dashedHorizByY.set(yKey, arr);
+    }
+    const gaps: number[] = [];
+    for (const segs of dashedHorizByY.values()) {
+      segs.sort((a, b) => a.x0 - b.x0);
+      for (let i = 0; i < segs.length - 1; i++) {
+        const g = segs[i + 1]!.x0 - segs[i]!.x1;
+        if (g > 0.5 && g < 12) gaps.push(g);
+      }
+    }
+    expect(gaps.length).toBeGreaterThanOrEqual(2);
+    for (const g of gaps) {
+      expect(g).toBeGreaterThanOrEqual(2.6);
+    }
+
+    // Filled tee/connection dots exist at HWR tap off HW AND HWR return tie-in to WH-1
+    const hwrTapDot = layout.items.find((i) => i.nodeId === "hwr-tap" && i.shape === "polyline" && i.closed && i.weight === "heavy");
+    const hwrTieDot = layout.items.find((i) => i.nodeId === "hwr-wh-dot" && i.shape === "polyline" && i.closed && i.weight === "heavy");
+    expect(hwrTapDot).toBeDefined();
+    expect(hwrTieDot).toBeDefined();
+  });
+
+  it("Showcase DWV Riser: dragging VTR moves its connected vertical vent stack cleanly with zero gap, filters ceiling datum, tight tags <= 48 mm & 90° leaders", () => {
+    const m = createShowcaseDemoModel();
+    const levels = showcaseLevels(m.elements);
+    const graph = plumbingDiagramGraph(m.elements, { systemKinds: ["sanitary", "vent"] });
+    const base = layoutDwvRiser(graph.roots, levels);
+
+    // Ceiling datum omitted; tight tag widths <= 48 mm (excluding full-width IPC general notes); orthogonal leaders only
+    expect(itemTexts(base.items)).not.toContain("L1 CEILING");
+    for (const t of base.items.filter(
+      (i): i is Extract<OneLineItem, { shape: "text" }> => i.shape === "text" && !i.nodeId.startsWith("note:"),
+    )) {
+      expect(t.widthMm).toBeLessThanOrEqual(48);
+    }
+    for (const ldr of base.items.filter((i) => (i as { readonly role?: string }).role === "leader")) {
+      if (ldr.shape === "line") {
+        const [a, b] = ldr.points;
+        expect(Math.abs(a.x - b.x) < 0.05 || Math.abs(a.y - b.y) < 0.05).toBe(true);
+      }
+    }
+
+    // Find VTR node and drag it right +22 mm and up +6 mm
+    const vtrBase = base.nodes.find((n) => n.id.startsWith("vtr-") || n.name.includes("VTR"));
+    expect(vtrBase).toBeDefined();
+
+    const dx = 22;
+    const dy = 6;
+    const dragged = layoutDwvRiser(graph.roots, levels, {
+      pins: { [vtrBase!.id]: { dx, dy } },
+    });
+    const movedX = vtrBase!.center.x + dx;
+    const vtrCapItems = dragged.items.filter(
+      (i) => i.nodeId === vtrBase!.id && i.shape !== "text" && "weight" in i && i.weight === "medium",
+    );
+    const vtrGeomXs = vtrCapItems.flatMap((i) =>
+      ("points" in i ? i.points : "at" in i ? [i.at] : [i.center]).map((p) => p.x),
+    );
+    const vtrGeomCenterX = (Math.min(...vtrGeomXs) + Math.max(...vtrGeomXs)) / 2;
+    expect(vtrGeomCenterX).toBeCloseTo(movedX, 1);
+
+    // Vertical vent stack pipe moves horizontally to movedX AND connects right into the VTR cap base with zero gap!
+    const dashedVertPipes = dragged.items.filter(
+      (i): i is Extract<OneLineItem, { shape: "line" }> =>
+        i.shape === "line" &&
+        i.dashed === true &&
+        i.nodeId.startsWith("pipe:") &&
+        Math.abs(i.points[0].x - i.points[1].x) < 0.1 &&
+        Math.abs(i.points[0].x - movedX) < 0.3,
+    );
+    expect(dashedVertPipes.length).toBeGreaterThanOrEqual(1);
+    const highestPipeY = Math.max(...dashedVertPipes.flatMap((l) => [l.points[0].y, l.points[1].y]));
+    const vtrStem = dragged.items.find(
+      (i): i is Extract<OneLineItem, { shape: "line" }> => i.nodeId === vtrBase!.id && i.shape === "line" && i.dashed === true,
+    );
+    expect(vtrStem).toBeDefined();
+    const vtrStemMinY = Math.min(vtrStem!.points[0].y, vtrStem!.points[1].y);
+    const vtrStemMaxY = Math.max(vtrStem!.points[0].y, vtrStem!.points[1].y);
+    expect(highestPipeY).toBeGreaterThanOrEqual(vtrStemMinY - 0.05);
+    expect(highestPipeY).toBeLessThanOrEqual(vtrStemMaxY + 0.05);
+
+    // Horizontal vent headers also stretch to touch movedX with zero gap!
+    const dashedHorizs = dragged.items.filter(
+      (i): i is Extract<OneLineItem, { shape: "line" }> =>
+        i.shape === "line" && i.dashed === true && Math.abs(i.points[0].y - i.points[1].y) < 0.1,
+    );
+    expect(
+      dashedHorizs.some(
+        (l) => Math.abs(l.points[0].x - movedX) < 0.5 || Math.abs(l.points[1].x - movedX) < 0.5,
+      ),
+    ).toBe(true);
+    // Pinned VTR omits ranges so evaluate.ts never double-shifts it
+    expect(dragged.ranges?.[vtrBase!.id]).toBeUndefined();
   });
 });

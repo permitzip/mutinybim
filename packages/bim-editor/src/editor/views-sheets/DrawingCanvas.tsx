@@ -460,6 +460,21 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
   const toStored = useCallback((p: Vec2) => (drawFrame ? paperToModel(drawFrame, p) : p), [drawFrame])
   /** The view the drawing tools annotate (the one opened on the sheet, or the open drawing); null on the sheet itself. */
   const annotatedView = active ? active.view : openView
+  /** Paper-mm hit-test box for any drawn item, including expanded structured table blocks and live legends (`scene.itemBounds`). */
+  const itemHitBox = useCallback(
+    (item: DrawingItem): { x: number; y: number; w: number; h: number } | null => {
+      if (item.shape === 'field_block') {
+        const sceneBox = drawn.scene?.itemBounds?.[item.id]
+        if (sceneBox) return sceneBox
+        const tb = blocks.get(item.id)
+        if (tb) return { x: tb.origin.x, y: tb.origin.y, w: tb.layout.width, h: Math.max(tb.layout.height, 4) }
+        const pt = item.points[0] ? toPaperPoint(item.points[0]) : null
+        return pt ? { x: pt.x, y: pt.y, w: 152.4, h: 30 } : null
+      }
+      return item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint)
+    },
+    [drawn.scene, blocks, model, annotatedView, toPaperPoint],
+  )
   /** Ortho and polar steps start from the working angle as it reads on paper (0 on a sheet or a plan turned to it). */
   const trackBaseDeg = useMemo(() => paperWorkingAngleDeg(model, annotatedView ?? null), [model, annotatedView])
   /** Points a dimension snaps to (and then follows): element ends, middles, edges and insertion points, or a detail's linework. */
@@ -1003,13 +1018,13 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
           }
           // Otherwise cycle through overlapping drawn items under the currently selected item's footprint.
           const current = items.find((it) => it.id === selection.id)
-          const curBox = current ? (current.dim || current.tag ? annotationBox(model, annotatedView, current, toPaperPoint) : detailBox(current, toPaperPoint)) : null
+          const curBox = current ? itemHitBox(current) : null
           if (curBox) {
             const cx = curBox.x + curBox.w / 2
             const cy = curBox.y + curBox.h / 2
             const overlapping = items.filter((it) => {
               if (it.deleted) return false
-              const b = it.dim || it.tag ? annotationBox(model, annotatedView, it, toPaperPoint) : detailBox(it, toPaperPoint)
+              const b = itemHitBox(it)
               if (!b) return false
               return cx >= b.x - 1.5 && cx <= b.x + b.w + 1.5 && cy >= b.y - 1.5 && cy <= b.y + b.h + 1.5
             })
@@ -1140,7 +1155,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [drag, setDrag, noteEdit, tool, setTool, selection, canEdit, send, active, finishEditing, items, editNote, draftInput, draft, selectedIds, selectedViewportIds, modelEdit, boundary, finishBoundary, cancelBoundary, plineSketch, finishPlineSketch, cancelPlineSketch, tracing, placing, modelView, startTagLike, blockedReason, toStored, annotatedView, model, toPaperPoint, target.kind, markupBrush, hoveredItemId, tabPreview, chainLocked, onCreateSimilar])
+  }, [drag, setDrag, noteEdit, tool, setTool, selection, canEdit, send, active, finishEditing, items, editNote, draftInput, draft, selectedIds, selectedViewportIds, modelEdit, boundary, finishBoundary, cancelBoundary, plineSketch, finishPlineSketch, cancelPlineSketch, tracing, placing, modelView, startTagLike, blockedReason, toStored, itemHitBox, target.kind, markupBrush, hoveredItemId, tabPreview, chainLocked, onCreateSimilar])
 
   /** Paper point under a pointer event on the overlay or anything in it. */
   const paperOf = (e: React.PointerEvent<SVGElement>): Vec2 | null => {
@@ -1995,7 +2010,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
         boxOf: (item) => {
           const block = item.shape === 'text' ? blocks.get(item.id) : undefined
           if (block) return { x: block.origin.x, y: block.origin.y, w: block.layout.width, h: Math.max(block.layout.height, 4) }
-          return item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint)
+          return itemHitBox(item)
         },
       })
     : null
@@ -2498,7 +2513,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
               )}
               {[...items]
                 .sort((a, b) => {
-                  const rank = (x: DrawingItem) => (x.shape === 'region' ? 0 : x.shape === 'component' || x.shape === 'repeat' || x.shape === 'batt' ? 2 : x.shape === 'dimension' || x.shape === 'tag' || x.shape === 'text' ? 3 : 1)
+                  const rank = (x: DrawingItem) => (x.shape === 'region' ? 0 : x.shape === 'component' || x.shape === 'repeat' || x.shape === 'batt' || x.shape === 'field_block' ? 2 : x.shape === 'dimension' || x.shape === 'tag' || x.shape === 'text' ? 3 : 1)
                   return rank(a) - rank(b)
                 })
                 .map((item) => {
@@ -2621,7 +2636,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                       </g>
                     )
                   }
-                  const box = item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint)
+                  const box = itemHitBox(item)
                   if (!box) return null
                   const selected = selectedIds.includes(item.id)
                   const preHighlighted = Boolean(tabPreview?.ids.includes(item.id)) && !selected
@@ -2698,6 +2713,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                           stroke="transparent"
                           className={tool === 'select' && !draftInput.active ? 'cursor-pointer' : 'pointer-events-none'}
                           data-testid={`drawn-${item.shape}`}
+                          data-item-id={item.id}
                           data-selected={selected || undefined}
                           data-tab-highlighted={preHighlighted || undefined}
                           onPointerEnter={() => {
@@ -2721,7 +2737,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                             pressItem(e, item.id)
                           }}
                         >
-                          <title>{item.shape === 'text' ? item.text : item.tag ? 'Tag' : item.dim ? 'Dimension' : item.shape}</title>
+                          <title>{item.shape === 'text' ? item.text : item.shape === 'field_block' ? (item.block?.title ?? 'Live block') : item.tag ? 'Tag' : item.dim ? 'Dimension' : item.shape}</title>
                         </rect>
                       </g>
                     </g>
@@ -3640,6 +3656,31 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
     [model],
   )
   if (block.calc) return <CalcBlockProperties item={item} block={block} model={model} canEdit={canEdit} blockedReason={blockedReason} freshness={freshness} onDelete={onDelete} />
+  if (block.table?.kind === 'legend') {
+    const rendered = renderFieldBlock(model, block)
+    return (
+      <div className="flex flex-col gap-3" data-testid="legend-block-properties">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Live Legend</span>
+          <span className="truncate text-sm font-medium">{block.title ?? 'Legend'}</span>
+          {block.table.discipline && (
+            <span className="text-xs text-muted-foreground">Discipline: {block.table.discipline}</span>
+          )}
+        </div>
+        {freshness}
+        <p className="text-xs text-muted-foreground">
+          Updates automatically from live model systems and placed part symbols. Drag on the sheet to reposition.
+        </p>
+        <pre className="max-h-48 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
+          {rendered.text}
+        </pre>
+        <Button variant="outline" size="sm" disabled={!canEdit} title={canEdit ? undefined : blockedReason} onClick={onDelete}>
+          <Trash2 data-icon="inline-start" />
+          Remove from sheet
+        </Button>
+      </div>
+    )
+  }
   return (
     <FieldBlockProperties
       value={{ template: block.template, title: block.title ?? null, subjectId: block.subjectId ?? null }}

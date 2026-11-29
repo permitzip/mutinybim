@@ -1,6 +1,15 @@
 import { drainSystemKinds, oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
 import type { DiagramEdge, DiagramNode, ElementId, OneLineItem, OneLineTextLine, Pen, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
-import { applyRiserCrossingBreaks, orthogonalSegments } from "./crossing-breaks";
+import {
+  applyRiserCrossingBreaks,
+  filterRiserLevels,
+  orthogonalLeaderPoints,
+  orthogonalSegments,
+  rectsOverlap,
+  snapHeaderPin,
+  tightTextWidth,
+  type RectBox,
+} from "./crossing-breaks";
 import { classifyPlumbingDevice, classifyPlumbingFixture, type PlumbingFixtureClass } from "./plumbing-topology";
 import type { PipeRef, PipingLayout, PipingLayoutOptions } from "./piping-layout";
 
@@ -179,7 +188,7 @@ function drawCleanout(items: OneLineItem[], c: Vec2, nodeId: string, label = "CO
   items.push(
     { shape: "line", points: [round({ x: c.x, y: c.y }), round({ x: c.x, y: c.y + 3.2 })], weight: "medium", nodeId },
     { shape: "line", points: [round({ x: c.x - 1.8, y: c.y + 3.2 }), round({ x: c.x + 1.8, y: c.y + 3.2 })], weight: "heavy", nodeId },
-    { shape: "text", at: round({ x: c.x - 5, y: c.y + 7.2 }), widthMm: 10, lines: [{ text: label, bold: true }], nodeId, role: "note", align: "center" },
+    { shape: "text", at: round({ x: c.x - 5, y: c.y + 8.6 }), widthMm: 10, lines: [{ text: label, bold: true }], nodeId, role: "note", align: "center" },
   );
 }
 
@@ -274,7 +283,14 @@ function drawFlowArrow(items: OneLineItem[], tip: Vec2, dir: 1 | -1, nodeId: str
   });
 }
 
-function drawVtrCap(items: OneLineItem[], at: Vec2, vtrNode: DiagramNode, sizeText: string, labelRight = false): void {
+function drawVtrCap(
+  items: OneLineItem[],
+  at: Vec2,
+  vtrNode: DiagramNode,
+  sizeText: string,
+  labelRight = false,
+  placedBoxes?: RectBox[],
+): void {
   items.push(
     {
       shape: "polyline",
@@ -287,29 +303,49 @@ function drawVtrCap(items: OneLineItem[], at: Vec2, vtrNode: DiagramNode, sizeTe
   const title = `${sizeText ? `${sizeText} ` : ""}${vtrNode.name.toUpperCase()}`;
   const sub = vtrNode.name.toUpperCase().includes("ROOF") ? "" : "THRU ROOF (VTR)";
   const lines: OneLineTextLine[] = [{ text: title, bold: true }, ...(sub ? [{ text: sub }] : [])];
+  const w = tightTextWidth(
+    lines.map((l) => l.text),
+    18,
+    36,
+  );
+  const h = oneLineTextHeight(lines, w);
+  const lblX = labelRight ? at.x + 8.5 : at.x - w - 8.5;
+  // Lift VTR label cleanly ABOVE the roof flashing & ROOF datum line so ROOF never slices through "(VTR)"!
+  const lblY = at.y + h + 3.6;
   items.push({
     shape: "text",
-    at: round({ x: labelRight ? at.x + 6.5 : at.x - 42, y: at.y + 5.6 }),
-    widthMm: 35,
+    at: round({ x: lblX, y: lblY }),
+    widthMm: w,
     lines,
     nodeId: vtrNode.id,
     role: "equipment",
     align: "center",
   });
+  const lPts = orthogonalLeaderPoints(
+    { minX: lblX, maxX: lblX + w, midY: lblY - h / 2 },
+    { x: at.x, y: at.y + 3.6 },
+    placedBoxes ?? [],
+  );
+  if (lPts.length >= 2) {
+    items.push({ shape: "polyline", points: lPts, weight: "thin", nodeId: vtrNode.id });
+  }
+  placedBoxes?.push({ minX: lblX - 0.5, maxX: lblX + w + 0.5, minY: lblY - h - 0.5, maxY: lblY + 0.5 });
 }
 
 export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly RiserLevel[], opts: PipingLayoutOptions = {}): PipingLayout {
+  const effectiveLevels = filterRiserLevels(levels, roots);
   const items: OneLineItem[] = [];
   const pipes: Record<string, PipeRef> = {};
   const ranges: Record<string, readonly [number, number]> = {};
   const entries: Record<string, Vec2> = {};
   const nodes: Array<{ id: string; kind: DiagramNode["kind"]; name: string; center: Vec2; depth: number }> = [];
+  const placedBoxes: RectBox[] = [];
   let usedUnknown = false;
   let pieceNo = 0;
 
   const band = (n: DiagramNode): number => {
-    const b = bandOf(levels, n.at?.z, n.levelId);
-    if (b >= levels.length) usedUnknown = true;
+    const b = bandOf(effectiveLevels, n.at?.z, n.levelId);
+    if (b >= effectiveLevels.length) usedUnknown = true;
     return b;
   };
 
@@ -317,11 +353,15 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
   const fixtureBotY = (b: number) => floorY(b) + 12;
   const sanBranchY = (b: number) => floorY(b) - 14; // cleanly below floor slab
   const ventHeaderY = (b: number) => floorY(b) + 46; // >= 6" above flood-level rim, well below next floor's drain!
+  const datumYs = effectiveLevels.map((_, i) => floorY(i));
+  const hitsDatumLine = (box: RectBox, margin = 2.0): boolean => datumYs.some((dy) => box.minY < dy + margin && box.maxY > dy - margin);
 
   const pins = opts.pins;
-  const pinOf = (n: DiagramNode): Vec2 => {
+  const pinOf = (n: DiagramNode, snapToHeader = false): Vec2 => {
     const p = pins?.[n.id] ?? (n.elementId ? pins?.[n.elementId] : undefined);
-    return p ? { x: p.dx, y: p.dy } : { x: 0, y: 0 };
+    if (!p) return { x: 0, y: 0 };
+    const raw = { x: p.dx, y: p.dy };
+    return snapToHeader ? snapHeaderPin(raw, 3.0) : raw;
   };
   const isPinned = (n: DiagramNode): boolean => {
     const p = pinOf(n);
@@ -375,19 +415,58 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
     return longest;
   };
 
-  const labelText = (anchorNodeId: string, lines: readonly string[], at: Vec2, widthMm: number, align?: "center") => {
+  const labelText = (
+    anchorNodeId: string,
+    lines: readonly string[],
+    at: Vec2,
+    maxW = 42,
+    align?: "center",
+    leaderTarget?: Vec2,
+  ) => {
     const clean = lines.filter(Boolean);
     if (clean.length === 0) return;
+    const w = tightTextWidth(clean, 9, Math.min(maxW, 44));
+    const textLines: OneLineTextLine[] = clean.map((text) => ({ text }));
+    const h = oneLineTextHeight(textLines, w);
     const baseId = anchorNodeId.startsWith("pipe:") ? anchorNodeId : `pipe:${anchorNodeId}`;
+
+    const candidates: Array<{ readonly x: number; readonly y: number; readonly displaced: boolean }> = [
+      { x: at.x, y: at.y, displaced: false },
+      { x: at.x, y: at.y - 4.5, displaced: true },
+      { x: at.x, y: at.y + 4.5, displaced: true },
+      { x: at.x + 8, y: at.y - 4.5, displaced: true },
+      { x: at.x - 8, y: at.y - 4.5, displaced: true },
+    ];
+    let chosen = candidates[0]!;
+    let chosenBox: RectBox = { minX: chosen.x, maxX: chosen.x + w, minY: chosen.y - h, maxY: chosen.y };
+    for (const c of candidates) {
+      const box: RectBox = { minX: c.x, maxX: c.x + w, minY: c.y - h, maxY: c.y };
+      if (!hitsDatumLine(box, 1.5) && !placedBoxes.some((b) => rectsOverlap(box, b, 0.5))) {
+        chosen = c;
+        chosenBox = box;
+        break;
+      }
+    }
     items.push({
       shape: "text",
-      at: round(at),
-      widthMm,
-      lines: clean.map((text) => ({ text })),
+      at: round({ x: chosen.x, y: chosen.y }),
+      widthMm: w,
+      lines: textLines,
       nodeId: `${baseId}:lbl:${pieceNo++}`,
       role: "device",
       ...(align ? { align } : {}),
     });
+    if (leaderTarget && chosen.displaced) {
+      const pts = orthogonalLeaderPoints(
+        { minX: chosenBox.minX, maxX: chosenBox.maxX, midY: (chosenBox.minY + chosenBox.maxY) / 2 },
+        leaderTarget,
+        placedBoxes,
+      );
+      if (pts.length >= 2) {
+        items.push({ shape: "polyline", points: pts, weight: "thin", nodeId: `${baseId}:ldr:${pieceNo++}` });
+      }
+    }
+    placedBoxes.push(chosenBox);
   };
 
   const labels = opts.labels ?? ["size", "load", "slope"];
@@ -585,9 +664,10 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
         // Branch node: determine whether this branch initiates a new vertical soil stack wing!
         if (s.children.length > 0) {
           let branchStack = activeStack;
-          const upperChildBranches = s.children.filter((c) => c.role === "branch" && subtreeHasUpperFixture(c));
+          // Only split into separate vertical soil stack wings when 2+ child branches leave the building drain itself (at drainBottomBand),
+          // NOT when a single vertical soil stack branches into individual fixture tees up on an upper floor!
+          const upperChildBranches = s.children.filter((c) => c.role === "branch" && band(c) === drainBottomBand && subtreeHasUpperFixture(c));
           if (activeStack < 0 && b === drainBottomBand && upperChildBranches.length >= 2) {
-            // A main building-drain branch that itself splits into 2+ separate upper-floor stacks: keep activeStack = -1 so each child branch gets its own stack wing!
             branchStack = -1;
           } else if (activeStack < 0 && subtreeHasUpperFixture(s)) {
             branchStack = nextStackId++;
@@ -730,21 +810,25 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
       }
     }
 
-    // Handle grafted vent subtrees (from `plumbing-graph.ts` rerootAt): find VTR node inside and attach vents!
+    // Handle grafted vent subtrees (from `plumbing-graph.ts` rerootAt): prefer explicit VTR part (`VTR-1`) over generic `THRU ROOF`!
     for (const gv of graftedVentSubtrees) {
-      let foundVtr: DiagramNode | null = null;
+      let foundExplicitVtr: DiagramNode | null = null;
+      let foundGenericVtr: DiagramNode | null = null;
       const findVtr = (nodesList: readonly DiagramNode[]) => {
         for (const n of nodesList) {
           const u = n.name.toUpperCase();
-          if (u.includes("VTR") || u.includes("THRU ROOF") || u.includes("VENT")) {
-            if (!foundVtr && n.role === "terminal" && !fixturesByKey.has(`${band(n)}:${n.elementId ?? n.id}`)) {
-              foundVtr = n;
+          if (n.role === "terminal" && !fixturesByKey.has(`${band(n)}:${n.elementId ?? n.id}`)) {
+            if (u.includes("VTR") && !foundExplicitVtr) {
+              foundExplicitVtr = n;
+            } else if ((u.includes("THRU ROOF") || u.includes("VENT")) && !foundGenericVtr) {
+              foundGenericVtr = n;
             }
           }
           if (n.children.length > 0) findVtr(n.children);
         }
       };
       findVtr(gv.ventNodes);
+      const foundVtr = foundExplicitVtr ?? foundGenericVtr;
       const syntheticRoot: DiagramNode =
         foundVtr ??
         ({
@@ -754,7 +838,7 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
           labelKind: "equipment",
           name: "THRU ROOF",
           lines: [{ text: "VENT", bold: true }, { text: "THRU ROOF" }],
-          levelId: levels[0]?.id ?? null,
+          levelId: effectiveLevels[0]?.id ?? null,
           service: "vent",
           role: "source",
           children: [],
@@ -945,17 +1029,18 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
     }
     drawFlowArrow(items, { x: outX - 2, y: outY }, 1, drainRoot.id);
 
-    // Main building drain size + DFU/GPM + slope cleanly BELOW the drain line
-    const mainLbl = [
+    // Main building drain size + DFU/GPM + slope cleanly BELOW the drain line (2 crisp lines when slope present, no dangling middot!)
+    const mainLine1 = [
       showSize && mainDrainSize ? `${mainDrainSize} ${dm.code}` : "",
       showLoad && totalLoad > 0 ? formatLoad(totalLoad, drainRoot.service) : "",
-      showSlope && mainDrainSlope ? mainDrainSlope : "",
     ]
       .filter(Boolean)
       .join(" · ");
-    if (mainLbl) {
+    const mainSlope = showSlope && mainDrainSlope ? mainDrainSlope : "";
+    const mainLines = [mainLine1, mainSlope].filter(Boolean);
+    if (mainLines.length > 0) {
       const firstFixX = wingCoords[0]?.firstFixX ?? mainStartX + 10;
-      labelText(mainAnchorId, [mainLbl], { x: firstFixX, y: mainY - 2.2 }, Math.max(58, sewerExitX - firstFixX - 8));
+      labelText(mainAnchorId, mainLines, { x: firstFixX, y: mainY - 2.2 }, 46, undefined, { x: firstFixX + 12, y: mainY });
     }
 
     // Outfall box & label at right end
@@ -990,13 +1075,20 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
     if (!isPinned(drainRoot)) ranges[drainRoot.id] = [outStart, items.length];
 
     // 2. Draw each wing's floor branches, fixtures, vertical soil stack, and vertical vent stack!
-    const roofBand = Math.max(0, levels.length > 0 ? 0 : Math.min(...sortedBands));
+    const roofBand = Math.max(0, effectiveLevels.length > 0 ? 0 : Math.min(...sortedBands));
     const roofY = floorY(roofBand);
     const vtrY = roofY + 2;
 
     for (let wi = 0; wi < wingCoords.length; wi++) {
       const wc = wingCoords[wi]!;
       const { wing, sanStackX, ventStackX, fixPos } = wc;
+
+      // Compute live pinned VTR position BEFORE drawing floor branch vent headers so every floor's
+      // horizontal dashed branch vent stays seamlessly attached when the VTR node is dragged!
+      const vtrPin = wing.ventRoot ? pinOf(wing.ventRoot, true) : { x: 0, y: 0 };
+      const vtrIsPinned = wing.ventRoot ? isPinned(wing.ventRoot) : false;
+      const liveVentStackX = ventStackX !== null ? ventStackX + vtrPin.x : null;
+      const liveVtrY = vtrY + vtrPin.y;
 
       for (const b of sortedBands) {
         const list = wing.fixturesByBand.get(b) ?? [];
@@ -1013,15 +1105,15 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
           const leftX = Math.min(...liveXs, sanStackX);
           const rightX = Math.max(...liveXs, sanStackX);
           const brSeg = pipeSeg(`${drainRoot.id}:br:${wi}:${b}`, `L${b} ${dm.code} Branch`, sInfo?.edge, { x: leftX, y: sY }, { x: rightX, y: sY }, dm.dashed, dm.weight, dm.code);
-          const brLbl = [
+          const brLine1 = [
             showSize && sInfo?.size ? `${sInfo.size} ${dm.code}` : "",
             showLoad && sInfo && sInfo.loadNum > 0 ? formatLoad(sInfo.loadNum, drainRoot.service) : "",
-            showSlope && sInfo?.slope ? sInfo.slope : "",
           ]
             .filter(Boolean)
             .join(" · ");
-          if (brLbl) {
-            labelText(brSeg?.nodeId ?? `${drainRoot.id}:br:${wi}:${b}`, [brLbl], { x: leftX + 2, y: sY - 2.0 }, Math.max(46, rightX - leftX - 4));
+          const brLines = [brLine1, showSlope && sInfo?.slope ? sInfo.slope : ""].filter(Boolean);
+          if (brLines.length > 0) {
+            labelText(brSeg?.nodeId ?? `${drainRoot.id}:br:${wi}:${b}`, brLines, { x: leftX + 2, y: sY - 2.2 }, 46, undefined, { x: (leftX + rightX) / 2, y: sY });
           }
           if (sInfo?.hasCap) {
             items.push({ shape: "line", points: [round({ x: leftX - 3, y: sY }), round({ x: leftX, y: sY })], weight: dm.weight, nodeId: `${drainRoot.id}:br:${wi}:${b}` });
@@ -1029,15 +1121,15 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
           }
         }
 
-        // Horizontal dashed branch vent header (>= 6" above flood rim) running right into this wing's vertical Vent Stack!
+        // Horizontal dashed branch vent header (>= 6" above flood rim) running right into this wing's LIVE vertical Vent Stack!
         const ventedOnFloor = list.filter((f) => f.ventNode !== undefined);
-        if (ventedOnFloor.length > 0 && ventStackX !== null) {
+        if (ventedOnFloor.length > 0 && liveVentStackX !== null) {
           const vLiveXs = ventedOnFloor.map((f) => liveFixPos.get(f)!.cx);
-          const vLeftX = Math.min(...vLiveXs, ventStackX);
-          const vRightX = Math.max(...vLiveXs, ventStackX);
+          const vLeftX = Math.min(...vLiveXs, liveVentStackX);
+          const vRightX = Math.max(...vLiveXs, liveVentStackX);
           const vHdrSeg = pipeSeg(`${drainRoot.id}:vhdr:${wi}:${b}`, `L${b} Branch Vent`, vInfo?.edge, { x: vLeftX, y: vY }, { x: vRightX, y: vY }, true, "medium", "Vent");
           const vSize = vInfo?.size ?? '2"';
-          labelText(vHdrSeg?.nodeId ?? `${drainRoot.id}:vhdr:${wi}:${b}`, [`${vSize} V`], { x: vLeftX + 2, y: vY + 4.4 }, 24);
+          labelText(vHdrSeg?.nodeId ?? `${drainRoot.id}:vhdr:${wi}:${b}`, [`${vSize} V`], { x: vLeftX + 2, y: vY + 4.4 }, 20, undefined, { x: (vLeftX + vRightX) / 2, y: vY });
         }
 
         // Draw each unique physical fixture on floor `b` ONCE
@@ -1052,20 +1144,21 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
           const wyeDir: 1 | -1 = b !== bottomBand && sanStackX !== null && cx > sanStackX ? -1 : 1;
           if (!dm.dashed) drawWyeSweep(items, cx, sY, wyeDir, f.node.id);
           if (showSize && f.sanEdge?.label) {
-            labelText(dropSeg?.nodeId ?? f.node.id, [f.sanEdge.label], { x: cx + 1.6, y: (Math.min(fBotY, floorY(b)) + sY) / 2 + 1.4 }, 10);
+            labelText(dropSeg?.nodeId ?? f.node.id, [f.sanEdge.label], { x: cx + 1.6, y: (Math.min(fBotY, floorY(b)) + sY) / 2 + 1.4 }, 12);
           }
 
           // DASHED vertical vent rising UP from fixture top to horizontal branch vent header!
           if (f.ventNode) {
             const ventSeg = pipeSeg(f.ventNode.id, `${f.node.name} vent`, f.ventEdge, { x: cx, y: fTopY }, { x: cx, y: vY }, true, "medium", "Vent");
             if (showSize && f.ventEdge?.label) {
-              labelText(ventSeg?.nodeId ?? f.ventNode.id, [f.ventEdge.label], { x: cx + 1.6, y: (fTopY + vY) / 2 + 1.4 }, 10);
+              labelText(ventSeg?.nodeId ?? f.ventNode.id, [f.ventEdge.label], { x: cx + 1.6, y: (fTopY + vY) / 2 + 1.4 }, 12);
             }
           }
 
           // Storm Roof Drain funnel symbol vs standard crisp fixture box
           if (drainRoot.service === "storm" && f.fixtureClass === "roof_drain") {
             drawRoofDrainSymbol(items, cx, fBotY, f.node);
+            placedBoxes.push({ minX: cx - 8, maxX: cx + 8, minY: fBotY - 1, maxY: fBotY + 14 });
             nodes.push({ id: f.node.id, kind: f.node.kind, name: f.node.name, center: round({ x: cx0, y: fBotY0 + 3.5 }), depth: 0 });
           } else {
             items.push({
@@ -1091,6 +1184,7 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
               role: "equipment",
               align: "center",
             });
+            placedBoxes.push({ minX: cx - BOX_W / 2 - 1, maxX: cx + BOX_W / 2 + 1, minY: fBotY - 1, maxY: fTopY + 1 });
             nodes.push({ id: f.node.id, kind: f.node.kind, name: f.node.name, center: round({ x: cx0, y: fBotY0 + BOX_H / 2 }), depth: 0 });
           }
           if (!pinned) ranges[f.node.id] = [t0, items.length];
@@ -1112,28 +1206,30 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
           showLoad && stackLoad > 0 ? formatLoad(stackLoad, drainRoot.service) : "",
         ].filter(Boolean);
         if (stackLbl.length > 0) {
-          labelText(stackSeg?.nodeId ?? stackId, stackLbl, { x: sanStackX + 1.8, y: floorY(bottomBand) + 28 }, STACK_LANE - 1);
+          labelText(stackSeg?.nodeId ?? stackId, stackLbl, { x: sanStackX + 1.8, y: floorY(bottomBand) + 28 }, 34, undefined, { x: sanStackX, y: floorY(bottomBand) + 26 });
         }
       }
 
-      // 4. Wing's vertical Dashed Vent Stack rising cleanly from lowest branch vent straight UP through ROOF to VTR!
-      if (ventStackX !== null && wing.ventRoot && wing.ventedBands.length > 0) {
+      // 4. Wing's vertical Dashed Vent Stack rising cleanly from lowest branch vent straight UP through ROOF to live pinned VTR!
+      if (ventStackX !== null && liveVentStackX !== null && wing.ventRoot && wing.ventedBands.length > 0) {
         anyVentDrawn = true;
         const lowVentBand = Math.max(...wing.ventedBands);
         const yLow = ventHeaderY(lowVentBand);
         const vStart = items.length;
         const vStackId = isMultiStack ? `${drainRoot.id}:vstack:${wi + 1}` : `${drainRoot.id}:vstack`;
-        const vStackSeg = pipeSeg(vStackId, isMultiStack ? `Vent Stack V-${wi + 1}` : "Main Vent Stack", wing.ventStackEdge, { x: ventStackX, y: yLow }, { x: ventStackX, y: vtrY }, true, "medium", "Vent");
-        drawVtrCap(items, { x: ventStackX, y: vtrY }, wing.ventRoot, wing.ventStackSize ?? '3"');
+        entries[wing.ventRoot.id] = round({ x: liveVentStackX, y: yLow });
+        const vStackSeg = pipeSeg(vStackId, isMultiStack ? `Vent Stack V-${wi + 1}` : "Main Vent Stack", wing.ventStackEdge, { x: liveVentStackX, y: yLow }, { x: liveVentStackX, y: liveVtrY }, true, "medium", "Vent");
+        drawVtrCap(items, { x: liveVentStackX, y: liveVtrY }, wing.ventRoot, wing.ventStackSize ?? '3"', false, placedBoxes);
         const vStackLbl = [
           isMultiStack ? `V-${wi + 1}` : "",
           wing.ventStackSize ? `${wing.ventStackSize} V` : '3" V',
           "STACK",
         ].filter(Boolean);
-        labelText(vStackSeg?.nodeId ?? vStackId, vStackLbl, { x: ventStackX + 2.0, y: (yLow + vtrY) / 2 + 2 }, STACK_LANE);
+        labelText(vStackSeg?.nodeId ?? vStackId, vStackLbl, { x: liveVentStackX + 2.0, y: (yLow + liveVtrY) / 2 + 2 }, 34, undefined, { x: liveVentStackX, y: (yLow + liveVtrY) / 2 });
         if (!nodes.some((n) => n.id === wing.ventRoot!.id)) {
           nodes.push({ id: wing.ventRoot.id, kind: wing.ventRoot.kind, name: wing.ventRoot.name, center: round({ x: ventStackX, y: vtrY }), depth: 0 });
-          ranges[wing.ventRoot.id] = [vStart, items.length];
+          // Omit range when pinned so evaluate.ts does not double-shift or detach the VTR from its live vertical vent stack!
+          if (!vtrIsPinned) ranges[wing.ventRoot.id] = [vStart, items.length];
         }
       }
     }
@@ -1152,11 +1248,12 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
         }
       }
       if (wetVentedFixtures.length > 0) {
+        const noteText = `NOTE: ${wetVentedFixtures.join(", ")} HORIZONTALLY WET-VENTED VIA LAVATORY DRAINS PER IPC 912.`;
         items.push({
           shape: "text",
-          at: round({ x: originX, y: mainY - 11.5 }),
-          widthMm: Math.max(120, sewerExitX - originX + 20),
-          lines: [{ text: `NOTE: ${wetVentedFixtures.join(", ")} HORIZONTALLY WET-VENTED VIA LAVATORY DRAINS PER IPC 912.` }],
+          at: round({ x: originX, y: mainY - 12.0 }),
+          widthMm: Math.min(130, Math.max(90, noteText.length * 1.4)),
+          lines: [{ text: noteText }],
           nodeId: `note:wet-vent:${drainRoot.id}`,
           role: "note",
         });
@@ -1168,32 +1265,34 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
 
   const extentX = Math.max(originX, LEFT + 110);
 
-  // 5. Dynamic ASPE Line-Type Legend in top-right (above ROOF line)
-  const legX = extentX - 60;
-  let legY = floorY(0) + 14;
+  // 5. Dynamic ASPE Line-Type Legend cleanly in top-right open margin (>= 8 mm above ROOF datum line!)
+  const legW = tightTextWidth(["SANITARY DRAIN (SAN)"], 22, 48);
+  const legX = extentX - (legW + 18);
+  const legendCount = drawnServices.size + (anyVentDrawn ? 1 : 0);
+  let legY = floorY(0) + 10 + Math.max(0, legendCount - 1) * 6;
   for (const svc of Array.from(drawnServices)) {
     const dm = drainMetaOf(svc);
     items.push(
       { shape: "line", points: [round({ x: legX, y: legY }), round({ x: legX + 12, y: legY })], weight: dm.weight, ...(dm.dashed ? { dashed: true } : {}), nodeId: `legend:${svc}` },
-      { shape: "text", at: round({ x: legX + 14, y: legY + 1.5 }), widthMm: 46, lines: [{ text: dm.legendLabel }], nodeId: `legend:${svc}`, role: "note" },
+      { shape: "text", at: round({ x: legX + 14, y: legY + 1.5 }), widthMm: legW, lines: [{ text: dm.legendLabel }], nodeId: `legend:${svc}`, role: "note" },
     );
     legY -= 6;
   }
   if (anyVentDrawn) {
     items.push(
       { shape: "line", points: [round({ x: legX, y: legY }), round({ x: legX + 12, y: legY })], weight: "medium", dashed: true, nodeId: "legend:vent" },
-      { shape: "text", at: round({ x: legX + 14, y: legY + 1.5 }), widthMm: 46, lines: [{ text: "SANITARY VENT (V)" }], nodeId: "legend:vent", role: "note" },
+      { shape: "text", at: round({ x: legX + 14, y: legY + 1.5 }), widthMm: legW, lines: [{ text: "SANITARY VENT (V)" }], nodeId: "legend:vent", role: "note" },
     );
   }
 
   // 6. Floor datum lines & bold level names
-  const rows = [...levels.map((l) => l.name), ...(usedUnknown ? ["No level"] : [])];
+  const rows = [...effectiveLevels.map((l) => l.name), ...(usedUnknown ? ["No level"] : [])];
   rows.forEach((name, i) => {
     const y = floorY(i);
     items.push({ shape: "line", points: [round({ x: 0, y }), round({ x: extentX, y })], weight: "thin", nodeId: "levels" });
     items.push({ shape: "text", at: round({ x: 0, y: y + oneLineTextHeight([{ text: name }], LEFT - 4) + 1 }), widthMm: LEFT - 4, lines: [{ text: name.toUpperCase(), bold: true }], nodeId: "levels", role: "note" });
   });
 
-  const brokenItems = applyRiserCrossingBreaks(items, 1.8, ranges);
+  const brokenItems = applyRiserCrossingBreaks(items, 2.6, ranges, 4.2);
   return { items: brokenItems, extent: oneLineItemsExtent(brokenItems), nodes, ranges, entries, pipes };
 }

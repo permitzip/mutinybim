@@ -755,10 +755,11 @@ export const markups = {
   /** Marks one or more review markups as "addressed" (yellow-line backcheck style) with an optional note of what changed. */
   markAddressed(
     ctx: ScriptContext,
-    markupIds: readonly string[],
+    markupIds: string | readonly string[],
     opts: { readonly note?: string; readonly addressedColor?: string } = {},
   ): void {
-    for (const itemId of markupIds) {
+    const ids = typeof markupIds === "string" ? [markupIds] : markupIds;
+    for (const itemId of ids) {
       ctx.edit({
         type: "update_sheet_markup",
         itemId,
@@ -770,8 +771,9 @@ export const markups = {
   },
 
   /** Marks one or more review markups as "resolved" (hidden from active review views). */
-  resolve(ctx: ScriptContext, markupIds: readonly string[], opts: { readonly note?: string } = {}): void {
-    for (const itemId of markupIds) {
+  resolve(ctx: ScriptContext, markupIds: string | readonly string[], opts: { readonly note?: string } = {}): void {
+    const ids = typeof markupIds === "string" ? [markupIds] : markupIds;
+    for (const itemId of ids) {
       ctx.edit({
         type: "update_sheet_markup",
         itemId,
@@ -782,8 +784,9 @@ export const markups = {
   },
 
   /** Reopens one or more review markups back to "open" redline status. */
-  reopen(ctx: ScriptContext, markupIds: readonly string[]): void {
-    for (const itemId of markupIds) {
+  reopen(ctx: ScriptContext, markupIds: string | readonly string[]): void {
+    const ids = typeof markupIds === "string" ? [markupIds] : markupIds;
+    for (const itemId of ids) {
       ctx.edit({
         type: "update_sheet_markup",
         itemId,

@@ -2,7 +2,6 @@ import {
   asElementId,
   DEFAULT_NOTE_SIZE_MM,
   detailContentBounds,
-  elementsOfKind,
   executeCommand,
   layoutNote,
   lineStyleFor,
@@ -476,222 +475,12 @@ export function appendShowcaseDetails(model: ModelState): ModelState {
 }
 
 /**
- * Author CAD-standard Plumbing Legend (placed on Sheet P-001) and 4 model-linked
- * Plumbing Details on Sheet P-501 (WS-6 `linkedElementIds` so edits to WH-1, ET-1,
- * RPZ-1, FCO-1, or VTR-1 trigger live detail staleness alerts).
+ * Places a live model-driven Plumbing Legend field block on Sheet P-001
+ * (`table: { kind: "legend", discipline: "plumbing" }`) and authors 4 model-linked
+ * CAD-standard Plumbing Details on Sheet P-501 (WS-6 `linkedElementIds` so edits to
+ * WH-1, ET-1, RPZ-1, FCO-1, or VTR-1 trigger live detail staleness alerts).
  */
 export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
-  // ── DYNAMIC LEGEND VIEW FOR P-001: BUILT FROM ACTUAL PIPE SYSTEMS & PART TYPES IN THE MODEL ──
-  const legendScale = 12; // 1" = 1'-0" paper-friendly drafting scale
-  const leg = new DetailBuilder("view-plumb-legend", legendScale, "leg-p");
-  leg.commands.push({
-    type: "create_view",
-    viewId: leg.viewId,
-    name: "Plumbing Pipe Service & Symbol Legend",
-    viewType: "detail",
-    props: { scale: legendScale, discipline: "plumbing" },
-  });
-
-  // Discover active pipe system kinds from the live model's drawn pipe runs + systems
-  const activeSystemKinds = new Set<string>();
-  const systemById = new Map<string, string>();
-  for (const sys of elementsOfKind(model.elements, "mep_system")) {
-    if ("deleted" in sys && sys.deleted) continue;
-    systemById.set(sys.id, sys.systemKind);
-  }
-  for (const seg of elementsOfKind(model.elements, "run_segment")) {
-    if ("deleted" in seg && seg.deleted) continue;
-    if (seg.domain !== "pipe") continue;
-    const kind = systemById.get(seg.systemId);
-    if (kind) activeSystemKinds.add(kind);
-  }
-  if (activeSystemKinds.size === 0) {
-    for (const kind of Array.from(systemById.values())) activeSystemKinds.add(kind);
-  }
-
-  const PIPE_SERVICE_CATALOG: readonly {
-    readonly kind: string;
-    readonly code: string;
-    readonly label: string;
-    readonly style: DetailLineStyleId;
-  }[] = [
-    { kind: "domestic_cold_water", code: "CW", label: "DOMESTIC COLD WATER (TYPE L COPPER)", style: "wide" },
-    { kind: "domestic_hot_water", code: "HW", label: "DOMESTIC HOT WATER (120°F, INSULATED)", style: "medium" },
-    { kind: "domestic_hot_water_return", code: "HWR", label: "HOT WATER RECIRCULATION RETURN (DASHED)", style: "hidden" },
-    { kind: "sanitary", code: "SAN", label: "SANITARY WASTE / SOIL DRAINAGE (PVC SCH 40)", style: "wide" },
-    { kind: "grease_waste", code: "GW", label: "GREASE WASTE DRAINAGE TO INTERCEPTOR", style: "heavy" },
-    { kind: "vent", code: "V", label: "SANITARY VENT PIPING (DASHED IN PRINT)", style: "hidden" },
-    { kind: "storm", code: "ST", label: "STORM ROOF DRAIN & LEADER (CAST IRON / PVC)", style: "center" },
-    { kind: "natural_gas", code: "G", label: "NATURAL GAS (2 PSI MAIN / 7\" W.C. BRANCH)", style: "wide" },
-    { kind: "propane", code: "LP", label: "PROPANE FUEL GAS PIPING (SCH 40 STEEL)", style: "wide" },
-    { kind: "condensate", code: "COND", label: "CONDENSATE DRAIN (NEUTRALIZED TO SANITARY)", style: "thin" },
-  ];
-  const pipeLegend = PIPE_SERVICE_CATALOG.filter((row) => activeSystemKinds.has(row.kind));
-
-  // Discover active plumbing equipment/accessory part types & marks present in the live model
-  const activePartTokens = new Set<string>();
-  const activeMarksByToken = new Map<string, Set<string>>();
-  for (const part of elementsOfKind(model.elements, "part")) {
-    if ("deleted" in part && part.deleted) continue;
-    const ptEl = model.elements[part.typeId];
-    const fam = ptEl?.kind === "part_type" ? `${ptEl.definition.familyName} ${ptEl.definition.typeName} ${part.typeId}`.toLowerCase() : part.typeId.toLowerCase();
-    const mark = (part.mark ?? "").trim().toUpperCase();
-    const addToken = (tok: string) => {
-      activePartTokens.add(tok);
-      if (mark) {
-        const set = activeMarksByToken.get(tok) ?? new Set<string>();
-        set.add(mark);
-        activeMarksByToken.set(tok, set);
-      }
-    };
-    if (fam.includes("rpz") || fam.includes("reduced pressure")) addToken("rpz");
-    else if (fam.includes("water-meter") || fam.includes("water meter")) addToken("water_meter");
-    else if (fam.includes("water-heater") || fam.includes("water heater")) addToken("water_heater");
-    else if (fam.includes("expansion-tank") || fam.includes("expansion tank")) addToken("expansion_tank");
-    else if (fam.includes("recirc-pump") || fam.includes("recirculation pump")) addToken("recirc_pump");
-    else if (fam.includes("gas-meter") || fam.includes("gas meter") || fam.includes("gas-regulator") || fam.includes("gas pressure regulator")) addToken("gas_service");
-    else if (fam.includes("roof-drain") || fam.includes("roof drain") || fam.includes("cleanout")) addToken("drain_cleanout");
-    else if (fam.includes("vtr") || fam.includes("vent through roof") || fam.includes("condensate-neutralizer") || fam.includes("condensate neutralizer")) addToken("vtr_cond");
-    else if (fam.includes("sanitary-manhole") || fam.includes("sanitary manhole")) addToken("sanitary_manhole");
-  }
-
-  const formatTagWithMarks = (fallbackTag: string, token: string): string => {
-    const marks = activeMarksByToken.get(token);
-    if (!marks || marks.size === 0) return fallbackTag;
-    const sorted = Array.from(marks).sort((a, b) => a.localeCompare(b, "en-US", { numeric: true }));
-    return sorted.length <= 2 ? sorted.join(" / ") : fallbackTag;
-  };
-
-  const SYMBOL_CATALOG: readonly {
-    readonly token: string;
-    readonly fallbackTag: string;
-    readonly label: string;
-    readonly draw: (cx: number, cy: number) => void;
-  }[] = [
-    {
-      token: "rpz",
-      fallbackTag: "RPZ",
-      label: "RPZ BACKFLOW PREVENTER W/ RELIEF DRAIN (ASSE 1013)",
-      draw: (cx, cy) => {
-        // ASPE twin opposing check valves + bottom differential relief port + open air-gap funnel
-        leg.chain([pt(cx - 2.6, cy + 1.3), pt(cx - 2.6, cy - 1.3), pt(cx, cy), pt(cx - 2.6, cy + 1.3)], "medium");
-        leg.chain([pt(cx + 2.6, cy + 1.3), pt(cx + 2.6, cy - 1.3), pt(cx, cy), pt(cx + 2.6, cy + 1.3)], "medium");
-        leg.line(pt(cx, cy), pt(cx, cy - 1.8), "medium");
-        leg.line(pt(cx - 0.7, cy - 1.8), pt(cx + 0.7, cy - 1.8), "medium");
-        leg.chain([pt(cx - 1.2, cy - 2.3), pt(cx, cy - 3.3), pt(cx + 1.2, cy - 2.3)], "medium");
-      },
-    },
-    {
-      token: "water_meter",
-      fallbackTag: "MTR",
-      label: "DOMESTIC WATER METER (SITE SERVICE ENTRY)",
-      draw: (cx, cy) => {
-        leg.circle(pt(cx, cy), 1.8, "medium");
-        leg.line(pt(cx - 2.6, cy), pt(cx - 1.8, cy), "thin");
-        leg.line(pt(cx + 1.8, cy), pt(cx + 2.6, cy), "thin");
-      },
-    },
-    {
-      token: "water_heater",
-      fallbackTag: "WH",
-      label: "COMMERCIAL WATER HEATER (ELECTRIC / GAS)",
-      draw: (cx, cy) => {
-        leg.circle(pt(cx, cy), 1.9, "medium");
-        leg.circle(pt(cx, cy), 1.2, "thin");
-      },
-    },
-    {
-      token: "expansion_tank",
-      fallbackTag: "ET",
-      label: "THERMAL EXPANSION TANK (PRECHARGED, IPC 607.3)",
-      draw: (cx, cy) => {
-        leg.circle(pt(cx, cy), 1.5, "medium");
-        leg.line(pt(cx - 1.4, cy), pt(cx + 1.4, cy), "hidden");
-      },
-    },
-    {
-      token: "recirc_pump",
-      fallbackTag: "RP",
-      label: "INLINE DHW RECIRCULATION PUMP (BRONZE)",
-      draw: (cx, cy) => {
-        leg.circle(pt(cx, cy), 1.6, "medium");
-        leg.chain([pt(cx - 0.9, cy - 0.8), pt(cx + 1.1, cy), pt(cx - 0.9, cy + 0.8), pt(cx - 0.9, cy - 0.8)], "thin");
-      },
-    },
-    {
-      token: "gas_service",
-      fallbackTag: "GM / GR",
-      label: "GAS METER (2 PSI) / LINE REGULATOR (7\" W.C.)",
-      draw: (cx, cy) => {
-        leg.rect(cx - 2.4, cy - 1.4, 4.8, 2.8, "medium");
-        leg.circle(pt(cx, cy), 0.9, "thin");
-      },
-    },
-    {
-      token: "drain_cleanout",
-      fallbackTag: "RD / FCO",
-      label: "ROOF DRAIN (4\" DOME) / EXTERIOR CLEANOUT",
-      draw: (cx, cy) => {
-        leg.circle(pt(cx, cy), 1.6, "medium");
-        leg.line(pt(cx - 1.6, cy), pt(cx + 1.6, cy), "thin");
-        leg.line(pt(cx, cy - 1.6), pt(cx, cy + 1.6), "thin");
-      },
-    },
-    {
-      token: "vtr_cond",
-      fallbackTag: "VTR / CN",
-      label: "VENT THROUGH ROOF (3\") / COND. NEUTRALIZER",
-      draw: (cx, cy) => {
-        leg.circle(pt(cx, cy), 1.6, "wide");
-        leg.circle(pt(cx, cy), 0.8, "thin");
-      },
-    },
-    {
-      token: "sanitary_manhole",
-      fallbackTag: "MH",
-      label: "EXISTING SANITARY SEWER MANHOLE (48\" Ø)",
-      draw: (cx, cy) => {
-        leg.circle(pt(cx, cy), 1.7, "wide");
-        leg.line(pt(cx - 1.2, cy - 1.2), pt(cx + 1.2, cy + 1.2), "thin");
-      },
-    },
-  ];
-  const symRows = SYMBOL_CATALOG.filter((row) => activePartTokens.has(row.token));
-
-  // Crisp two-column geometry sized to fit comfortably inside P-001 with generous right margin (zero right-edge clipping!)
-  const rowStepIn = 6.5;
-  const maxRows = Math.max(pipeLegend.length, symRows.length, 1);
-  const topYIn = 62;
-  const headerRuleYIn = 58;
-  const firstRowYIn = 52.5;
-  const bottomYIn = firstRowYIn - (maxRows - 1) * rowStepIn - 5.5;
-  const leftPanelWIn = 58;
-  const rightPanelXIn = 64;
-  const rightPanelEndXIn = 128;
-
-  // Outer legend enclosure frame ensures detailContentBounds + crop include 100% of all text columns!
-  leg.rect(-3, bottomYIn, rightPanelEndXIn + 4, topYIn - bottomYIn + 6, "thin");
-
-  // Left panel: Pipe Service Line-Code Legend
-  leg.note(pt(0, topYIn), 4.2, "PIPE SERVICE LINE-CODE LEGEND", { bold: true });
-  leg.line(pt(0, headerRuleYIn), pt(leftPanelWIn, headerRuleYIn), "medium");
-  pipeLegend.forEach((row, idx) => {
-    const y = firstRowYIn - idx * rowStepIn;
-    leg.line(pt(0, y), pt(9, y), row.style);
-    leg.note(pt(10.5, y + 1.8), 0.75, row.code, { bold: true });
-    leg.note(pt(19.5, y + 1.8), 3.15, row.label);
-  });
-
-  // Right panel: Equipment & Backflow Symbol Legend
-  leg.note(pt(rightPanelXIn, topYIn), 4.8, "EQUIPMENT & BACKFLOW SYMBOL LEGEND", { bold: true });
-  leg.line(pt(rightPanelXIn, headerRuleYIn), pt(rightPanelEndXIn - 2, headerRuleYIn), "medium");
-  symRows.forEach((row, idx) => {
-    const y = firstRowYIn - idx * rowStepIn;
-    row.draw(rightPanelXIn + 3.5, y);
-    leg.note(pt(rightPanelXIn + 8.5, y + 1.8), 1.15, formatTagWithMarks(row.fallbackTag, row.token), { bold: true });
-    leg.note(pt(rightPanelXIn + 23.0, y + 1.8), 3.35, row.label);
-  });
-
   // ── P-501 DETAIL 1: WATER HEATER, EXPANSION TANK & DRAIN PAN (LINKED TO WH-1 & ET-1) ──
   const whScale = 16; // 3/4" = 1'-0"
   const wh = new DetailBuilder("view-detail-wh-assembly", whScale, "dtl-wh");
@@ -901,11 +690,10 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
     { text: "WEATHERPROOF DECK FLANGE\nSTRIP-IN WITH ROOFING MEMBRANE\nPER ROOFING MFR. WARRANTY", to: pt(7, 4) },
   ]);
 
-  let m = run(model, [...leg.commands, ...wh.commands, ...rpz.commands, ...fco.commands, ...vtr.commands]);
+  let m = run(model, [...wh.commands, ...rpz.commands, ...fco.commands, ...vtr.commands]);
 
   // Fit tight CAD crops around every plumbing drafting view
   const cropSpecs: readonly { readonly vid: string; readonly scale: number }[] = [
-    { vid: leg.viewId, scale: legendScale },
     { vid: wh.viewId, scale: whScale },
     { vid: rpz.viewId, scale: rpzScale },
     { vid: fco.viewId, scale: fcoScale },
@@ -926,9 +714,22 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
     });
   }
 
-  // Place legend on P-001 (if sheet-p001 exists) and all 4 linked details in a crisp 2×2 grid on Arch D Sheet P-501
+  // Place live dynamic Plumbing Legend field block on P-001 (if sheet-p001 exists) and all 4 linked details in a crisp 2×2 grid on Arch D Sheet P-501
   const placeLegendCmd: Command[] = m.elements["sheet-p001"]
-    ? [{ type: "place_viewport", viewportId: "vp-plumb-legend", sheetId: "sheet-p001", viewId: leg.viewId, center: { x: 420, y: 410 } }]
+    ? [
+        {
+          type: "add_field_block",
+          itemId: "legend-plumbing",
+          sheetId: "sheet-p001",
+          at: { x: 45, y: 245 },
+          textSize: 1.9,
+          block: {
+            template: "Legend",
+            title: "PLUMBING LEGEND",
+            table: { kind: "legend", discipline: "plumbing" },
+          },
+        },
+      ]
     : [];
 
   m = run(m, [

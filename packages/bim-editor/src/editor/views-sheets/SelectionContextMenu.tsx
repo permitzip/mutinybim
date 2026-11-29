@@ -1,8 +1,53 @@
 'use client'
 
-import { activeCategoryRegistry, elementCategoryChain, elementViewCategory, VIEW_CATEGORY_LABELS, type BimElement, type CategoryId, type ModelState, type ViewCategory, type ViewElement, type ViewPropsPatch } from '@permitzip/bim-kernel'
-import { Box, ClipboardCopy, ClipboardPaste, EyeOff, Focus, Layers, PencilRuler, Spline, Tags } from 'lucide-react'
+import { activeCategoryRegistry, elementCategoryChain, elementViewCategory, lockOf, organizationOf, VIEW_CATEGORY_LABELS, type BimElement, type CategoryId, type Command, type ModelState, type ViewCategory, type ViewElement, type ViewPropsPatch } from '@permitzip/bim-kernel'
+import { Box, ClipboardCopy, ClipboardPaste, EyeOff, Focus, Layers, PencilRuler, Pin, PinOff, Spline, Tags } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '../../ui/dropdown-menu'
+
+const CORE_LOCK_KINDS: ReadonlySet<string> = new Set(['wall', 'slab', 'room', 'column', 'beam', 'grid', 'opening'])
+
+/** True when `elementId` is explicitly pinned/locked via either core element lock or organization `lockedElementIds`. */
+export function isElementPinnedInModel(model: Pick<ModelState, 'elements'>, elementId: string): boolean {
+  const el = model.elements[elementId]
+  if (!el) return false
+  if (lockOf(el) !== null) return true
+  const org = organizationOf(model as ModelState)
+  return org.lockedElementIds.has(el.id)
+}
+
+/**
+ * Resolve the kernel command(s) to Pin/Lock (or Unpin/Unlock) one or more elements.
+ * Supports both architectural core kinds (`lock_elements`/`unlock_elements`) and
+ * MEP/general elements (`set_element_locks`), toggling based on whether every selected
+ * element is already pinned.
+ */
+export function resolve3dPinCommands(
+  model: Pick<ModelState, 'elements'>,
+  elementIds: readonly string[],
+): { readonly pinned: boolean; readonly nextLocked: boolean; readonly commands: readonly Command[]; readonly label: string } {
+  const validIds = elementIds.filter((id) => model.elements[id] !== undefined)
+  const pinned = validIds.length > 0 && validIds.every((id) => isElementPinnedInModel(model, id))
+  const nextLocked = !pinned
+  const coreIds = validIds.filter((id) => {
+    const el = model.elements[id]
+    return el !== undefined && CORE_LOCK_KINDS.has(el.kind)
+  })
+  const otherIds = validIds.filter((id) => !coreIds.includes(id))
+  const commands: Command[] = []
+  if (coreIds.length > 0) {
+    commands.push(
+      nextLocked
+        ? { type: 'lock_elements', elementIds: coreIds, state: 'existing', reason: 'Pinned by user' }
+        : { type: 'unlock_elements', elementIds: coreIds },
+    )
+  }
+  if (otherIds.length > 0) {
+    commands.push({ type: 'set_element_locks', ids: otherIds, locked: nextLocked })
+  }
+  const suffix = validIds.length > 1 ? ` (${validIds.length})` : ''
+  const label = nextLocked ? `Pin / Lock${suffix}` : `Unpin / Unlock${suffix}`
+  return { pinned, nextLocked, commands, label }
+}
 
 /** Compute the `set_view_properties` patch to hide one or more elements individually in a 3D/model view. */
 export function resolve3dHideElementsPatch(
@@ -88,6 +133,13 @@ interface Props {
     readonly hideElement: { readonly label?: string; readonly blocked: string | null; readonly run: () => void }
     readonly hideCategory: { readonly label: string; readonly blocked: string | null; readonly run: () => void }
   } | null
+  /** 3D pin/lock toggle for the selected element(s), shown alongside Hide in this view. */
+  readonly pin?: {
+    readonly pinned: boolean
+    readonly label: string
+    readonly blocked: string | null
+    readonly run: () => void
+  } | null
   /** A placed part is selected: open its type in the part editor (blocked says why not); null for anything else. */
   readonly editDefinition?: { readonly blocked: string | null; readonly run: () => void } | null
   /** Copy the selected parts (Ctrl+C); `blocked` says why not. */
@@ -102,9 +154,9 @@ interface Props {
 }
 
 /** Right-click (without dragging) on the 3D canvas or a drawing: what you can do with the selection. Esc or a click away closes it. */
-export function SelectionContextMenu({ at, onClose, selectionLabel, blocked = null, onCrop, onNewView, visibility = null, editDefinition, copy, paste, tags }: Props) {
+export function SelectionContextMenu({ at, onClose, selectionLabel, blocked = null, onCrop, onNewView, visibility = null, pin = null, editDefinition, copy, paste, tags }: Props) {
   const clipboardWhy = copy?.blocked ?? paste?.blocked ?? null
-  const visibilityWhy = visibility?.hideElement.blocked ?? visibility?.hideCategory.blocked ?? null
+  const visibilityWhy = visibility?.hideElement.blocked ?? visibility?.hideCategory.blocked ?? pin?.blocked ?? null
   return (
     <DropdownMenu open={at !== null} onOpenChange={(open) => !open && onClose()} modal={false}>
       <DropdownMenuTrigger asChild>
@@ -127,28 +179,43 @@ export function SelectionContextMenu({ at, onClose, selectionLabel, blocked = nu
             {blocked && <DropdownMenuLabel className="max-w-64 text-xs font-normal text-muted-foreground">{blocked}</DropdownMenuLabel>}
           </>
         )}
-        {visibility && (
+        {(visibility || pin) && (
           <>
             {onCrop && onNewView && <DropdownMenuSeparator />}
             <DropdownMenuGroup>
-              <DropdownMenuItem
-                disabled={visibility.hideElement.blocked !== null}
-                onSelect={visibility.hideElement.run}
-                title={visibility.hideElement.blocked ?? undefined}
-                data-testid="context-hide-element-in-view"
-              >
-                <EyeOff />
-                {visibility.hideElement.label ?? 'Hide in this view'}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={visibility.hideCategory.blocked !== null}
-                onSelect={visibility.hideCategory.run}
-                title={visibility.hideCategory.blocked ?? undefined}
-                data-testid="context-hide-category-in-view"
-              >
-                <Layers />
-                {visibility.hideCategory.label}
-              </DropdownMenuItem>
+              {visibility && (
+                <>
+                  <DropdownMenuItem
+                    disabled={visibility.hideElement.blocked !== null}
+                    onSelect={visibility.hideElement.run}
+                    title={visibility.hideElement.blocked ?? undefined}
+                    data-testid="context-hide-element-in-view"
+                  >
+                    <EyeOff />
+                    {visibility.hideElement.label ?? 'Hide in this view'}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={visibility.hideCategory.blocked !== null}
+                    onSelect={visibility.hideCategory.run}
+                    title={visibility.hideCategory.blocked ?? undefined}
+                    data-testid="context-hide-category-in-view"
+                  >
+                    <Layers />
+                    {visibility.hideCategory.label}
+                  </DropdownMenuItem>
+                </>
+              )}
+              {pin && (
+                <DropdownMenuItem
+                  disabled={pin.blocked !== null}
+                  onSelect={pin.run}
+                  title={pin.blocked ?? undefined}
+                  data-testid="context-pin-element"
+                >
+                  {pin.pinned ? <PinOff /> : <Pin />}
+                  {pin.label}
+                </DropdownMenuItem>
+              )}
             </DropdownMenuGroup>
             {visibilityWhy && (
               <DropdownMenuLabel className="max-w-64 text-xs font-normal text-muted-foreground" data-testid="context-visibility-why">

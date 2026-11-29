@@ -1,6 +1,7 @@
 import { riserLevels } from "@permitzip/bim-kernel";
-import type { DiagramGraphLayoutInput, DiagramGraphLayoutResult, DiagramLayoutRow } from "@permitzip/bim-kernel";
+import type { DiagramGraphLayoutInput, DiagramGraphLayoutResult, DiagramLayoutRow, RiserLevel } from "@permitzip/bim-kernel";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
+import { filterRiserLevels } from "./crossing-breaks";
 import { ISOMETRIC_AZIMUTHS, layoutPipingIsometric, type IsometricAzimuth, type IsometricOptions } from "./isometric-layout";
 import { layoutPipingRiser, type PipingLayout } from "./piping-layout";
 
@@ -47,6 +48,19 @@ function isometricOptionsOf(input: DiagramGraphLayoutInput): IsometricOptions {
   };
 }
 
+function filteredRiserLevelsOf(input: DiagramGraphLayoutInput): RiserLevel[] {
+  const all = riserLevels(input.elements);
+  const hints = input.hints as DiagramGraphLayoutInput["hints"] & { readonly showCeilingLevels?: boolean };
+  if (hints.showCeilingLevels === true) return all;
+  const nonStoryIds = new Set<string>();
+  for (const el of Object.values(input.elements)) {
+    if (el.kind === "level" && el.buildingStory === false && !/\broof\b/i.test(el.name)) {
+      nonStoryIds.add(el.id);
+    }
+  }
+  return filterRiserLevels(all, input.roots, nonStoryIds);
+}
+
 const RISER_LABEL = "Plumbing riser diagram";
 const ISOMETRIC_LABEL = "Plumbing isometric";
 
@@ -57,7 +71,7 @@ export const PLUMBING_DIAGRAM_LAYOUT_ROWS: readonly DiagramLayoutRow[] = [
     serviceSections: false,
     check: () => null,
     layout: () => NO_STORED_SPEC(RISER_LABEL),
-    layoutGraph: (input) => asGraphLayout(layoutPipingRiser(input.roots, riserLevels(input.elements), riserOptionsOf(input))),
+    layoutGraph: (input) => asGraphLayout(layoutPipingRiser(input.roots, filteredRiserLevelsOf(input), riserOptionsOf(input))),
   },
   {
     kind: "plumbing_isometric",

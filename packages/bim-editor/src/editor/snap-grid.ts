@@ -141,3 +141,158 @@ export function useSnapGridMm(userId?: string): number {
   }, [userId])
   return useSyncExternalStore(subscribeSnapGridMm, getSnapGridMm, () => DEFAULT_SNAP_GRID_MM)
 }
+
+// ------------------------------------------------------------------ angle snap
+
+/**
+ * Configurable routing / drafting angle snap mode, persisted per user in
+ * `localStorage` and shared across the 3D canvas, Route panel, Route/Views/Modify
+ * ribbon, and bottom status bar beside the linear snap increment.
+ */
+export type AngleSnapMode = '90' | '45' | 'free'
+
+export interface AngleSnapOption {
+  readonly mode: AngleSnapMode
+  readonly label: string
+  readonly shortLabel: string
+  /** Snap step in degrees (`null` = free / any angle). */
+  readonly stepDeg: number | null
+}
+
+export const ANGLE_SNAP_OPTIONS: readonly AngleSnapOption[] = [
+  { mode: '90', label: '90° (orthogonal)', shortLabel: '90°', stepDeg: 90 },
+  { mode: '45', label: '45° (default)', shortLabel: '45°', stepDeg: 45 },
+  { mode: 'free', label: 'Free (any angle)', shortLabel: 'Free', stepDeg: null },
+] as const
+
+export const DEFAULT_ANGLE_SNAP: AngleSnapMode = '45'
+
+const ANGLE_STORAGE_PREFIX = 'mutinybim:angle-snap:v1:'
+
+function angleStorageKey(userId?: string): string {
+  return `${ANGLE_STORAGE_PREFIX}${userId?.trim() || 'default'}`
+}
+
+export function isAngleSnapMode(value: unknown): value is AngleSnapMode {
+  return value === '90' || value === '45' || value === 'free'
+}
+
+/** Human-readable short label for an angle snap mode (`90°`, `45°`, `Free`). */
+export function angleSnapLabel(mode: AngleSnapMode): string {
+  const match = ANGLE_SNAP_OPTIONS.find((opt) => opt.mode === mode)
+  return match ? match.shortLabel : '45°'
+}
+
+/**
+ * Snap a 2D target point `raw` relative to `from` according to `mode` (`90°`, `45°`, or `Free`)
+ * and linear snap increment `gridMm` (`0` = 1 mm free), respecting an optional working angle (`workAngleDeg`).
+ */
+export function snapAngleHeading(
+  from: { readonly x: number; readonly y: number },
+  raw: { readonly x: number; readonly y: number },
+  mode: AngleSnapMode,
+  gridMm: number = DEFAULT_SNAP_GRID_MM,
+  workAngleDeg = 0,
+): { readonly x: number; readonly y: number } {
+  const rad = (workAngleDeg * Math.PI) / 180
+  const cosW = Math.cos(rad)
+  const sinW = Math.sin(rad)
+  const vx = raw.x - from.x
+  const vy = raw.y - from.y
+  // Transform delta into the working frame
+  const lx = vx * cosW + vy * sinW
+  const ly = -vx * sinW + vy * cosW
+  const len = Math.hypot(lx, ly)
+  if (len < 1e-6) return { x: from.x, y: from.y }
+  const rawAngle = Math.atan2(ly, lx)
+  let snappedAngle = rawAngle
+  if (mode === '90') {
+    const step = Math.PI / 2
+    snappedAngle = Math.round(rawAngle / step) * step
+  } else if (mode === '45') {
+    const step = Math.PI / 4
+    snappedAngle = Math.round(rawAngle / step) * step
+  }
+  const ux = Math.round(Math.cos(snappedAngle) * 1e9) / 1e9
+  const uy = Math.round(Math.sin(snappedAngle) * 1e9) / 1e9
+  const rawAlong = lx * ux + ly * uy
+  const along = gridMm <= 0 ? Math.max(1, Math.round(rawAlong)) : Math.max(gridMm, Math.round(rawAlong / gridMm) * gridMm)
+  // Transform unit vector back into model coordinates
+  const wx = ux * cosW - uy * sinW
+  const wy = ux * sinW + uy * cosW
+  return {
+    x: Math.round((from.x + wx * along) * 1000) / 1000 || 0,
+    y: Math.round((from.y + wy * along) * 1000) / 1000 || 0,
+  }
+}
+
+export function readAngleSnap(userId?: string): AngleSnapMode {
+  try {
+    if (typeof localStorage === 'undefined') return DEFAULT_ANGLE_SNAP
+    const raw = localStorage.getItem(angleStorageKey(userId))
+    return isAngleSnapMode(raw) ? raw : DEFAULT_ANGLE_SNAP
+  } catch {
+    return DEFAULT_ANGLE_SNAP
+  }
+}
+
+export function writeAngleSnap(mode: AngleSnapMode, userId?: string): void {
+  if (!isAngleSnapMode(mode)) return
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(angleStorageKey(userId), mode)
+  } catch {
+    // Private browsing or unavailable storage: keep in-memory state only.
+  }
+}
+
+let currentAngleSnap: AngleSnapMode = DEFAULT_ANGLE_SNAP
+let activeAngleUserId: string | undefined
+const angleListeners = new Set<() => void>()
+
+function emitAngle(): void {
+  for (const fn of angleListeners) fn()
+}
+
+export function getAngleSnap(): AngleSnapMode {
+  return currentAngleSnap
+}
+
+export function subscribeAngleSnap(listener: () => void): () => void {
+  angleListeners.add(listener)
+  return () => angleListeners.delete(listener)
+}
+
+export function initAngleSnapForUser(userId?: string): AngleSnapMode {
+  activeAngleUserId = userId
+  const next = readAngleSnap(userId)
+  if (next !== currentAngleSnap) {
+    currentAngleSnap = next
+    emitAngle()
+  }
+  return currentAngleSnap
+}
+
+export function setAngleSnap(mode: AngleSnapMode, userId?: string): void {
+  if (!isAngleSnapMode(mode)) return
+  const targetUser = userId ?? activeAngleUserId
+  writeAngleSnap(mode, targetUser)
+  if (mode === currentAngleSnap) return
+  currentAngleSnap = mode
+  emitAngle()
+}
+
+/** Cycle through the angle snap modes (`90°` -> `45°` -> `Free` -> `90°`). */
+export function cycleAngleSnap(userId?: string): AngleSnapMode {
+  const idx = ANGLE_SNAP_OPTIONS.findIndex((o) => o.mode === currentAngleSnap)
+  const next = ANGLE_SNAP_OPTIONS[(idx + 1) % ANGLE_SNAP_OPTIONS.length] ?? ANGLE_SNAP_OPTIONS[0]!
+  setAngleSnap(next.mode, userId)
+  return next.mode
+}
+
+export function useAngleSnap(userId?: string): AngleSnapMode {
+  useEffect(() => {
+    if (userId !== undefined) initAngleSnapForUser(userId)
+  }, [userId])
+  return useSyncExternalStore(subscribeAngleSnap, getAngleSnap, () => DEFAULT_ANGLE_SNAP)
+}

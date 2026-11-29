@@ -113,17 +113,25 @@ export function LintRulesPanel({
 
   return (
     <section className="flex min-w-0 flex-col gap-3" aria-label="Configured lint rules" data-testid="lint-rules-panel">
-      <div className="flex items-start justify-between gap-3 rounded-lg border p-3" data-testid="strict-provenance-row">
+      <div
+        className={`flex items-start justify-between gap-3 rounded-md border p-2.5 ${
+          strictProvenance ? 'border-primary/50 bg-primary/5' : 'bg-muted/30'
+        }`}
+        data-testid="strict-provenance-row"
+        data-strict-active={strictProvenance ? 'true' : 'false'}
+      >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <ShieldCheck className="size-4 text-muted-foreground" aria-hidden />
+            <ShieldCheck className={`size-3.5 ${strictProvenance ? 'text-primary' : 'text-muted-foreground'}`} aria-hidden />
             <span className="text-xs font-medium">Strict provenance enforcement</span>
             <Badge variant={strictProvenance ? 'default' : 'outline'} data-testid="strict-provenance-status">
               {strictProvenance ? 'On' : 'Off'}
             </Badge>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            Refuse edits to elements or systems governed by an active decision unless the edit supersedes or explicitly overrides it.
+            {strictProvenance
+              ? 'Active: edits to elements or systems governed by an active decision require superseding or explicitly overriding that determination.'
+              : 'Refuse edits to elements or systems governed by an active decision unless the edit supersedes or explicitly overrides it.'}
           </p>
           {strictError ? (
             <p className="mt-1 text-xs text-destructive" role="alert">

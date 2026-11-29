@@ -132,7 +132,7 @@ function classifyDeviceFromName(name: string, service?: string): PlumbingDeviceK
   if (n.includes("cleanout") || n.includes("test tee") || /^(f|w)?co\b|^(f|w)?co-/.test(n)) return "cleanout";
   if (n.includes("drip") || n.includes("sediment") || /^st\b|^st-/.test(n)) return "drip_leg";
   if (n.includes("gas meter") || /^gm\b|^gm-/.test(n)) return "gas_meter";
-  if (n.includes("mtr") || n.includes("meter") || /^wm\b|^wm-/.test(n)) {
+  if (n.includes("mtr") || /\bmeter\b/.test(n) || /^wm\b|^wm-/.test(n)) {
     return service === "natural_gas" || service === "propane" ? "gas_meter" : "water_meter";
   }
   if (n.includes("check valve") || /^cv\b|^cv-/.test(n)) return "check_valve";

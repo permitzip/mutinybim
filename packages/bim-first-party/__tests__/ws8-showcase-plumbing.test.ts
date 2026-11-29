@@ -19,11 +19,14 @@
 import { ifgcEdition } from "@permitzip/bim-calc";
 import {
   buildSheetSceneFor,
+  buildViewScene,
   checkDetailView,
   codesOfRecord,
   elementsOfKind,
+  executeCommand,
   sceneToSvg,
   validateModel,
+  withUpgradePolicy,
 } from "@permitzip/bim-kernel";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import {
@@ -217,30 +220,49 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
       expect(qa.clippedItems).toEqual([]);
       expect(qa.orphanedDimensions).toEqual([]);
     }
-    expect(checkDetailView(model, "view-plumb-legend").clean).toBe(true);
-
-    // P-001 dynamic legend reflects only active pipe systems & equipment present in the showcase model
-    const legendTexts = elementsOfKind(model.elements, "drawing_item")
-      .filter((d) => d.ownerId === "view-plumb-legend" && d.shape === "text")
-      .map((d) => d.note?.paragraphs.map((p) => p.runs.map((r) => r.text).join("")).join(" ") ?? "")
-      .join("\n");
-    expect(legendTexts).toContain("DOMESTIC COLD WATER");
-    expect(legendTexts).toContain("HOT WATER RECIRCULATION");
-    expect(legendTexts).toContain("RPZ-1");
-    expect(legendTexts).not.toContain("GREASE WASTE");
-    expect(legendTexts).not.toContain("PROPANE FUEL GAS");
-
-    // P-101 Water Pressure Loss Calculation sits well clear of the title block and carries structured table rows for bim-sheets bordered table rendering
-    const calcBlock = (p101Scene.textBlocks ?? []).find((tb) =>
-      tb.layout.lines.some((l) => l.pieces.map((p) => p.text).join("").includes("WATER PRESSURE LOSS CALCULATION")),
-    );
-    expect(calcBlock).toBeDefined();
-    if (calcBlock) {
-      expect(calcBlock.origin.x).toBeCloseTo(265, 1);
-      expect(calcBlock.origin.y).toBeCloseTo(315, 1);
-      expect(calcBlock.origin.x + calcBlock.layout.width).toBeLessThan(p101Scene.paper.x - 115);
-      expect(calcBlock.layout.lines.some((l) => l.pieces.map((p) => p.text).join("").includes("Line | Value | Unit | How"))).toBe(true);
+    // P-001 uses a live dynamic Legend field_block (replacing the old static DetailBuilder legend)
+    expect(model.elements["view-plumb-legend"]).toBeUndefined();
+    const legendBlock = model.elements["legend-plumbing"];
+    expect(legendBlock?.kind).toBe("drawing_item");
+    if (legendBlock?.kind === "drawing_item") {
+      expect(legendBlock.ownerId).toBe("sheet-p001");
+      expect(legendBlock.block?.template).toBe("Legend");
+      expect(legendBlock.block?.title).toBe("PLUMBING LEGEND");
+      expect((legendBlock.block as { table?: { kind?: string; discipline?: string } } | undefined)?.table).toEqual({
+        kind: "legend",
+        discipline: "plumbing",
+      });
     }
+
+    // P-101 Water Pressure Loss Calculation is expanded into real bordered table primitives (NOT raw pipe-delimited textBlocks!)
+    const rawWaterTextBlock = (p101Scene.textBlocks ?? []).find((tb) =>
+      tb.layout.lines.some((l) => l.pieces.map((p) => p.text).join("").includes("Line | Value | Unit | How")),
+    );
+    expect(rawWaterTextBlock).toBeUndefined();
+    const waterTableBox = p101Scene.itemBounds?.["calc-water-loss"];
+    expect(waterTableBox).toBeDefined();
+    if (waterTableBox) {
+      expect(waterTableBox.x).toBeGreaterThanOrEqual(40);
+      expect(waterTableBox.x + waterTableBox.w).toBeLessThan(430);
+    }
+    const waterTablePrims = p101Scene.primitives.filter((p) => "noteId" in p && p.noteId === "calc-water-loss");
+    expect(waterTablePrims.some((p) => p.kind === "rect")).toBe(true);
+    expect(waterTablePrims.some((p) => p.kind === "text" && p.text.includes("WATER PRESSURE LOSS CALCULATION"))).toBe(true);
+
+    // P-103 IFGC Gas Sizing Calculation is expanded into real bordered table primitives clear of Gas Schedules & title block
+    const p103Scene = buildSheetSceneFor(model, "sheet-p103", { projectName: "MutinyBIM Showcase" });
+    const rawGasTextBlock = (p103Scene.textBlocks ?? []).find((tb) =>
+      tb.layout.lines.some((l) => l.pieces.map((p) => p.text).join("").includes("Line | Value | Unit | How")),
+    );
+    expect(rawGasTextBlock).toBeUndefined();
+    const gasTableBox = p103Scene.itemBounds?.["calc-gas-sizing"];
+    expect(gasTableBox).toBeDefined();
+    if (gasTableBox) {
+      expect(gasTableBox.x + gasTableBox.w).toBeLessThan(p103Scene.paper.x - 105);
+    }
+    const gasTablePrims = p103Scene.primitives.filter((p) => "noteId" in p && p.noteId === "calc-gas-sizing");
+    expect(gasTablePrims.some((p) => p.kind === "rect")).toBe(true);
+    expect(gasTablePrims.some((p) => p.kind === "text" && p.text.includes("IFGC GAS PIPE SIZING CALCULATION"))).toBe(true);
   });
 
   it("aligns GM-1 parallel to west wall, buries civil & sanitary site utilities below grade, and seeds IPC/IFGC 2021 + passing DHW hydraulics", () => {
@@ -279,7 +301,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     expect(dhwReport?.pass).toBe(true);
     expect(dhwReport?.critical?.pressure).toBeGreaterThan(15);
 
-    // Enlarged L1 water core suppresses noisy clearance labels and uses explicit staggered equipment tags
+    // Enlarged L1 water core suppresses noisy clearance labels, uses explicit staggered tags, has 0 "?" tags, and separates copper pipe labels
     const enlView = model.elements["view-plumb-water-enlarged"];
     expect(enlView?.kind).toBe("view");
     if (enlView?.kind === "view") {
@@ -288,5 +310,89 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     for (const tagId of ["tag-wh1-enl", "tag-et1-enl", "tag-rp1-enl", "tag-rpz1-enl"]) {
       expect(model.elements[tagId]?.kind).toBe("drawing_item");
     }
+    const enlScene = buildViewScene(model, "view-plumb-water-enlarged").scene;
+    const questionMarks = enlScene.primitives.filter((p) => p.kind === "text" && /\?/.test(p.text));
+    expect(questionMarks).toEqual([]);
+  });
+
+  it("verifies Batch 4 fixes: 2\" CW RPZ-1 inline, WH-1 circuit & editability, RP-1 beside WH-1, buried gas riser w/ GR-SVC, grade-flush gray concrete manholes on C-101, 3D MEP Core view, and live Provenance + 1 Stale detail", () => {
+    // 1. RPZ-1 sits inline on the 2" CW service trunk downstream of buried MTR-1
+    const mtr1 = model.elements["mtr-1"];
+    expect(mtr1?.kind).toBe("part");
+    if (mtr1?.kind === "part") expect(mtr1.offsetMm).toBeLessThanOrEqual(-750);
+    const dcwMainSegs = elementsOfKind(model.elements, "run_segment").filter((s) => s.id.startsWith("dcw-main-"));
+    expect(dcwMainSegs.length).toBeGreaterThan(0);
+    expect(dcwMainSegs[0]?.size.shape).toBe("pipe");
+    if (dcwMainSegs[0]?.size.shape === "pipe") {
+      expect(dcwMainSegs[0].size.nominalMm).toBeCloseTo(2 * 25.4, 1);
+    }
+
+    // 2. WH-1 electrical circuit linkage (ckt-hp-wh) has explicit power connector and WH-1 edits cleanly with 0 integrity errors
+    const cktWh = model.elements["ckt-hp-wh"];
+    expect(cktWh?.kind).toBe("service_link");
+    if (cktWh?.kind === "service_link") {
+      expect(cktWh.members).toContainEqual({ elementId: "wh-1", connector: "power" });
+    }
+    const editWh = withUpgradePolicy(() => true, () =>
+      executeCommand(model, { type: "set_parameters", id: "wh-1", scope: "instance", values: { room: "MEP / Electrical 101" } }),
+    );
+    expect(editWh.ok).toBe(true);
+
+    // 3. RP-1 tucked inline beside WH-1 inside MEP Room 101 (not floating out in midair south of WH-1)
+    const rp1 = model.elements["rp-1"];
+    const wh1 = model.elements["wh-1"];
+    expect(rp1?.kind).toBe("part");
+    expect(wh1?.kind).toBe("part");
+    if (rp1?.kind === "part" && wh1?.kind === "part") {
+      expect(Math.hypot(rp1.position.x - wh1.position.x, rp1.position.y - wh1.position.y)).toBeLessThan(650);
+    }
+
+    // 4. Exterior gas service exits downward underground (-950 mm) and includes utility service regulator GR-SVC (25 PSI -> 2 PSI)
+    const grSvc = model.elements["gr-svc"];
+    expect(grSvc?.kind).toBe("part");
+    const gasStreetSegs = elementsOfKind(model.elements, "run_segment").filter((s) => s.id.startsWith("gas-street-"));
+    expect(gasStreetSegs.some((s) => s.start.z <= -900 && s.end.z <= -900)).toBe(true);
+
+    // 5. Exterior cleanout FCO-1 flush with grade, gray precast concrete material on MH-1 & civil storm structures, all visible on C-101
+    const fco1 = model.elements["fco-1"];
+    expect(fco1?.kind).toBe("part");
+    if (fco1?.kind === "part") {
+      expect(fco1.offsetMm).toBeLessThan(-200);
+      expect(fco1.offsetMm).toBeGreaterThan(-300);
+    }
+    for (const typeId of ["showcase:plumbing-sanitary-manhole@1", "civil-inlet-grate", "civil-manhole-48", "civil-outfall-hw"]) {
+      const pt = model.elements[typeId];
+      expect(pt?.kind).toBe("part_type");
+      if (pt?.kind === "part_type") {
+        expect(pt.definition.typeValues["material_id"]).toBe("architecture.concrete_slab");
+      }
+    }
+    const c101Scene = buildViewScene(model, "view-civil-site").scene;
+    const c101Text = c101Scene.primitives.filter((p) => p.kind === "text").map((p) => p.text);
+    for (const mark of ["CI-1", "CI-2", "SMH-1", "OF-1", "MH-1", "FCO-1", "MTR-1"]) {
+      expect(c101Text).toContain(mark);
+    }
+
+    // 6. Pre-cropped 3D Mechanical / Plumbing Core coordination view
+    const mepCore3d = model.elements["view-3d-mep-core"];
+    expect(mepCore3d?.kind).toBe("view");
+    if (mepCore3d?.kind === "view") {
+      expect(mepCore3d.name).toBe("3D - Mechanical / Plumbing Core");
+      expect(mepCore3d.viewType).toBe("three_d");
+      expect(mepCore3d.props?.cropView).not.toBe(false);
+      expect(mepCore3d.props?.cropBox3d).toBeDefined();
+      expect(mepCore3d.props?.camera3d).toBeDefined();
+    }
+
+    // 7. Strict provenance enabled + seeded Public/Private & superseded determinations + 1 visible stale linked detail
+    expect(model.settings.strictProvenance).toBe(true);
+    const dets = elementsOfKind(model.elements, "determination");
+    expect(dets.some((d) => d.id === "det-rpz-selection" && Boolean(d.determination.publicNote) && Boolean(d.determination.privateNote))).toBe(true);
+    expect(dets.some((d) => d.id === "det-gas-pressure-v1" && d.determination.status === "superseded")).toBe(true);
+    expect(dets.some((d) => d.id === "det-gas-pressure-v2" && d.determination.supersedes === "det-gas-pressure-v1")).toBe(true);
+
+    const staleDetails = findings.filter((f) => f.rule === "linked-detail-stale");
+    expect(staleDetails).toHaveLength(1);
+    expect(staleDetails[0]?.elementIds).toContain("view-detail-wh-assembly");
   });
 });

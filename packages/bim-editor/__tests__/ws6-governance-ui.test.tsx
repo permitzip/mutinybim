@@ -16,6 +16,8 @@ import { createLocalEditorHost } from '../src/host/local'
 import { TooltipProvider } from '../src/ui/tooltip'
 import { GovernanceImpactBanner } from '../src/editor/checklist/GovernanceImpactBanner'
 import { MergesWaiting } from '../src/editor/checklist/MergesWaiting'
+import { ProvenanceStorybook } from '../src/editor/checklist/ProvenanceStorybook'
+import { CoordinationPane } from '../src/editor/coordination/CoordinationPane'
 import { LintRulesPanel } from '../src/editor/coordination/LintRulesPanel'
 import { ViewsSheetsPanel } from '../src/editor/views-sheets/ViewsSheetsPanel'
 
@@ -227,5 +229,157 @@ describe('WS-6 Governance UI', () => {
         disabled_rules: expect.arrayContaining(['view-shows-nothing', 'linked-detail-stale']),
       }),
     )
+  })
+
+  it('LintRulesPanel highlights strict provenance enforcement when enabled on the model', () => {
+    const strictModel: ModelState = {
+      ...modelWithDetails(),
+      settings: { ...DEFAULT_SETTINGS, strictProvenance: true },
+    }
+    render(
+      <LintRulesPanel
+        config={DEFAULT_LINT_CONFIG}
+        onConfigChange={() => {}}
+        model={strictModel}
+      />,
+    )
+
+    expect(screen.getByTestId('strict-provenance-row')).toHaveAttribute('data-strict-active', 'true')
+    expect(screen.getByTestId('strict-provenance-status')).toHaveTextContent('On')
+    expect(screen.getByText(/Active: edits to elements or systems governed/i)).toBeInTheDocument()
+  })
+
+  it('ProvenanceStorybook displays chronological decisions, Public vs Private (internal) badges, superseded history, and clickable targets', () => {
+    const onSelect = jest.fn()
+    const base = modelWithDetails()
+    const detOld: BimElement = {
+      id: eid('det-gas-v1'),
+      kind: 'determination',
+      version: 1,
+      authoredRev: {},
+      partition: { level: 'project', zone: 'general', discipline: 'general' },
+      determination: {
+        subject: { kind: 'element', id: 'lvl-1' },
+        key: 'gas_pressure_architecture',
+        value: '7 in. w.c. single-stage',
+        inputs: [],
+        reasoning: 'Initial concept',
+        publicNote: 'Initial single-stage gas concept.',
+        decidedBy: 'MutinyBIM Plumbing Agent',
+        decidedAt: '2026-11-26T11:05:00Z',
+        confidence: 'medium',
+        status: 'superseded',
+      },
+    }
+    const detNew: BimElement = {
+      id: eid('det-gas-v2'),
+      kind: 'determination',
+      version: 1,
+      authoredRev: {},
+      partition: { level: 'project', zone: 'general', discipline: 'general' },
+      determination: {
+        subject: { kind: 'element', id: 'lvl-1' },
+        key: 'gas_pressure_architecture',
+        value: '2 PSI Main -> 7 in. w.c. GR-1',
+        inputs: [],
+        reasoning: 'Hybrid 2 psi architecture',
+        publicNote: 'Hybrid 2 psi gas distribution per IFGC 402.4.',
+        privateNote: 'Internal QA: Utility confirmed 25 psig street main.',
+        decidedBy: 'K. Engineer, PE',
+        decidedAt: '2026-11-27T09:10:00Z',
+        confidence: 'high',
+        status: 'recorded',
+        supersedes: 'det-gas-v1',
+      },
+    }
+    const model: ModelState = {
+      ...base,
+      settings: { ...DEFAULT_SETTINGS, strictProvenance: true },
+      elements: { ...base.elements, 'det-gas-v1': detOld, 'det-gas-v2': detNew },
+    }
+
+    render(<ProvenanceStorybook model={model} onSelect={onSelect} />)
+
+    expect(screen.getByTestId('provenance-storybook')).toBeInTheDocument()
+    expect(screen.getByTestId('storybook-strict-badge')).toHaveTextContent('Strict provenance active')
+    expect(screen.getByTestId('storybook-status-det-gas-v2')).toHaveTextContent('Active')
+    expect(screen.getByTestId('storybook-status-det-gas-v1')).toHaveTextContent('Superseded')
+    expect(screen.getByTestId('storybook-supersedes-det-gas-v2')).toHaveTextContent('det-gas-v1')
+    expect(screen.getByTestId('storybook-superseded-by-det-gas-v1')).toHaveTextContent('det-gas-v2')
+    expect(screen.getByTestId('storybook-public-note-det-gas-v2')).toHaveTextContent('Public')
+    expect(screen.getByTestId('storybook-public-note-det-gas-v2')).toHaveTextContent('IFGC 402.4')
+    expect(screen.getByTestId('storybook-private-note-det-gas-v2')).toHaveTextContent('Private (internal)')
+    expect(screen.getByTestId('storybook-private-note-det-gas-v2')).toHaveTextContent('25 psig street main')
+
+    // Target element link triggers selection
+    fireEvent.click(screen.getByTestId('storybook-target-det-gas-v2-lvl-1'))
+    expect(onSelect).toHaveBeenCalledWith(['lvl-1'])
+
+    // Filtering to Private hides entries without privateNote
+    fireEvent.click(screen.getByTestId('storybook-filter-private'))
+    expect(screen.getByTestId('storybook-entry-det-gas-v2')).toBeInTheDocument()
+    expect(screen.queryByTestId('storybook-entry-det-gas-v1')).not.toBeInTheDocument()
+  })
+
+  it('CoordinationPane exposes Storybook tab alongside Rules and displays Strict provenance header badge', async () => {
+    const host = createLocalEditorHost({ authorityUrl: 'http://localhost:3100', token: 'test-token' })
+    const okJson = (data: unknown) => Promise.resolve({ ok: true, status: 200, json: async () => data })
+    const customHost = {
+      ...host,
+      data: {
+        ...host.data,
+        coordination: {
+          read: () => okJson({ settings: DEFAULT_LINT_CONFIG, acceptances: [] }),
+          saveSettings: () => okJson({}),
+          accept: () => okJson({}),
+          retract: () => okJson({}),
+        },
+      },
+    }
+    const base = modelWithDetails()
+    const det: BimElement = {
+      id: eid('det-rpz'),
+      kind: 'determination',
+      version: 1,
+      authoredRev: {},
+      partition: { level: 'project', zone: 'general', discipline: 'general' },
+      determination: {
+        subject: { kind: 'element', id: 'lvl-1' },
+        key: 'backflow_protection',
+        value: 'ASSE 1013 RPZ',
+        inputs: [],
+        reasoning: 'IPC 608.15.2',
+        publicNote: 'High-hazard protection.',
+        privateNote: 'Internal check: verify test cock tag.',
+        decidedBy: 'MutinyBIM Plumbing Agent',
+        decidedAt: '2026-11-26T14:15:00Z',
+        confidence: 'high',
+        status: 'recorded',
+      },
+    }
+    const strictModel: ModelState = {
+      ...base,
+      settings: { ...DEFAULT_SETTINGS, strictProvenance: true },
+      elements: { ...base.elements, 'det-rpz': det },
+    }
+
+    render(
+      <EditorHostProvider host={customHost as never}>
+        <CoordinationPane
+          projectId="proj-1"
+          modelId="ws6-ui-test"
+          model={strictModel}
+          acceptBlocked={null}
+          onSelect={() => {}}
+          onClose={() => {}}
+          needs={{ node: <div>Needs body</div>, count: 1 }}
+        />
+      </EditorHostProvider>,
+    )
+
+    expect(screen.getByTestId('coordination-strict-provenance-badge')).toHaveTextContent('Strict provenance')
+    fireEvent.click(screen.getByTestId('checklist-filter-storybook'))
+    expect(screen.getByTestId('provenance-storybook')).toBeInTheDocument()
+    expect(screen.getByTestId('storybook-entry-det-rpz')).toBeInTheDocument()
   })
 })

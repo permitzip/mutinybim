@@ -274,7 +274,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - itemId: string
 - sheetId: string
 - at: { x: number; y: number }
-- block: { template: string; subjectId?: string; title?: string; table?: { kind: "ventilation"|"pressurization"|"gas"; scope: {…} | {…} | {…} } | { kind: "keynotes"; sheetId: string; table: {…} }; calc?: { template: string; options?: object } }
+- block: { template: string; subjectId?: string; title?: string; table?: { kind: "ventilation"|"pressurization"|"gas"; scope: {…} | {…} | {…} } | { kind: "keynotes"; sheetId: string; table: {…} } | { kind: "legend"; discipline?: string; includeSystems?: boolean; includeParts?: boolean }; calc?: { template: string; options?: object } }
 - textSize?: number
 
 ## add_link_members
@@ -770,7 +770,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - template?: string
 - title?: string | null
 - subjectId?: string | null
-- table?: { kind: "ventilation"|"pressurization"|"gas"; scope: { kind: "model" } | { kind: "level"; levelId: string } | { kind: "zone"; zoneId: string } } | { kind: "keynotes"; sheetId: string; table: { id: string; revision: number; name: string; keynotes: {…}[] } } | null
+- table?: { kind: "ventilation"|"pressurization"|"gas"; scope: { kind: "model" } | { kind: "level"; levelId: string } | { kind: "zone"; zoneId: string } } | { kind: "keynotes"; sheetId: string; table: { id: string; revision: number; name: string; keynotes: {…}[] } } | { kind: "legend"; discipline?: string; includeSystems?: boolean; includeParts?: boolean } | null
 - calc?: { template: string; options?: object } | null
 
 ## edit_load_point

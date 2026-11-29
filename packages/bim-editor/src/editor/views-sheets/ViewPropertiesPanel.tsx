@@ -5,8 +5,6 @@ import { ArrowLeftRight, Eye, Scan, Undo2 } from 'lucide-react'
 import {
   DEFAULT_CUT_HEIGHT_MM,
   STANDARD_SCALES,
-  VIEW_CATEGORIES,
-  VIEW_CATEGORY_LABELS,
   firstPartyServiceRegistry,
   VISUAL_STYLES,
   VIEW_PROJECTIONS,
@@ -19,7 +17,6 @@ import {
   type Level,
   type ModelState,
   type Rect,
-  type ViewCategory,
   type ViewElement,
   type ViewPropsPatch,
   type ViewTemplateElement,
@@ -529,12 +526,19 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
               canEdit={canEdit && !locked.has('category_overrides')}
               {...(lockHint('category_overrides') ? { disabledHint: lockHint('category_overrides') } : {})}
               onPatch={(patch, label) => {
-                if (patch.hiddenCategories && Object.keys(patch).length === 1) {
+                const keys = Object.keys(patch)
+                if (patch.hiddenCategories && keys.length === 1) {
                   setQuick({ hiddenCategories: patch.hiddenCategories }, label)
                   return null
                 }
-                if (patch.hiddenLineCategories && Object.keys(patch).length === 1) {
-                  setQuick({ hiddenLineCategories: patch.hiddenLineCategories }, label)
+                if (patch.hiddenLineCategories && (keys.length === 1 || (keys.length === 2 && patch.showHiddenLines !== undefined))) {
+                  setQuick(
+                    {
+                      hiddenLineCategories: patch.hiddenLineCategories,
+                      ...(patch.showHiddenLines !== undefined ? { showHiddenLines: patch.showHiddenLines } : {}),
+                    },
+                    label,
+                  )
                   return null
                 }
                 return send(patch, label)
@@ -790,28 +794,21 @@ function BackgroundStatus({ background, onUndo, choice }: { background: Backgrou
  * beyond, and the linked models' look. Always open: it is where a person
  * looks for line weights.
  */
-const NO_HIDDEN_LINE_CATEGORIES: ReadonlySet<ViewCategory> = new Set(['tags', 'dimensions', 'rooms', 'grids', 'opening_tags', 'insulation'])
-const HIDDEN_LINE_EDGE_CATEGORIES: readonly ViewCategory[] = VIEW_CATEGORIES.filter((c) => !NO_HIDDEN_LINE_CATEGORIES.has(c))
-
 function LinesFields({ view, canEdit, set, setQuick, onOpenTextStyles, children }: { view: ViewElement; canEdit: boolean; set: (patch: ViewPropsPatch, label: string) => void; setQuick: (patch: QuickProps, label: string) => void; onOpenTextStyles?: () => void; children?: ReactNode }) {
   const props = view.props ?? {}
   const style = props.visualStyle ?? 'hidden_line'
   const detail = props.detailLevel ?? 'medium'
   const hiddenLinesUnavailable = !canEdit || style === 'wireframe' || style === 'shaded'
   const globalHidden = props.showHiddenLines === true
-  const dashedSet = new Set<ViewCategory>(props.hiddenLineCategories ?? [])
-  const toggleCategoryHiddenLine = (cat: ViewCategory, checked: boolean) => {
-    const label = VIEW_CATEGORY_LABELS[cat].toLowerCase()
-    if (globalHidden) {
-      if (checked) return
-      const remaining = HIDDEN_LINE_EDGE_CATEGORIES.filter((c) => c !== cat)
-      setQuick({ showHiddenLines: false, hiddenLineCategories: remaining }, `stop dashing hidden ${label}`)
-      return
+  const hiddenOverrideCount = (props.hiddenLineCategories ?? []).length
+  const openVisibilityGraphics = () => {
+    const section = document.querySelector('[data-testid="panel-section-vp-visibility-graphics"]')
+    if (section?.getAttribute('data-collapsed') === 'true') {
+      const toggle = section.querySelector<HTMLButtonElement>('[data-testid="panel-section-toggle-vp-visibility-graphics"]')
+      toggle?.click()
     }
-    const next = new Set<ViewCategory>(dashedSet)
-    if (checked) next.add(cat)
-    else next.delete(cat)
-    setQuick({ hiddenLineCategories: [...next] }, `${checked ? 'dash' : 'hide'} hidden ${label}`)
+    const target = document.getElementById('view-visibility-graphics')
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
   return (
     <FieldSet id="view-lines" data-testid="view-graphics" className="scroll-mt-4">
@@ -903,55 +900,27 @@ function LinesFields({ view, canEdit, set, setQuick, onOpenTextStyles, children 
               Show hidden lines (all categories)
             </FieldLabel>
             <FieldDescription className="text-xs">
-              {style === 'wireframe' ? 'Wireframe already draws every edge.' : style === 'shaded' ? 'Shaded draws no edges; pick Shaded with edges or Hidden line.' : 'Edges behind other elements draw dashed instead of disappearing. Or pick individual categories below.'}
+              {style === 'wireframe'
+                ? 'Wireframe already draws every edge.'
+                : style === 'shaded'
+                  ? 'Shaded draws no edges; pick Shaded with edges or Hidden line.'
+                  : 'Edges behind other elements draw dashed instead of disappearing. For per-category hidden-line overrides, use the Hidden column in '}
+              {style !== 'wireframe' && style !== 'shaded' && (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  className="h-auto p-0 align-baseline text-xs"
+                  data-testid="vp-open-visibility-graphics"
+                  onClick={openVisibilityGraphics}
+                >
+                  Visibility / Graphics (Categories){hiddenOverrideCount > 0 ? ` (${hiddenOverrideCount} active)` : ''}
+                </Button>
+              )}
+              {style !== 'wireframe' && style !== 'shaded' && '.'}
             </FieldDescription>
           </FieldContent>
         </Field>
-        <div className="flex flex-col gap-1.5 rounded-md border p-2" data-testid="vp-hidden-lines-by-category">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-foreground">Hidden lines by category</span>
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                disabled={hiddenLinesUnavailable || globalHidden}
-                onClick={() => setQuick({ hiddenLineCategories: [...HIDDEN_LINE_EDGE_CATEGORIES] }, 'dash hidden lines for all categories')}
-                data-testid="vp-hidden-lines-all"
-              >
-                All
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                disabled={hiddenLinesUnavailable || (!globalHidden && dashedSet.size === 0)}
-                onClick={() => setQuick({ showHiddenLines: false, hiddenLineCategories: [] }, 'clear hidden-line category overrides')}
-                data-testid="vp-hidden-lines-clear"
-              >
-                Clear
-              </Button>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-x-2 gap-y-1">
-            {HIDDEN_LINE_EDGE_CATEGORIES.map((cat) => {
-              const checked = globalHidden || dashedSet.has(cat)
-              const label = VIEW_CATEGORY_LABELS[cat]
-              return (
-                <label key={cat} className="flex items-center gap-1.5 text-xs">
-                  <Checkbox
-                    id={`vp-hidden-cat-${cat}`}
-                    checked={checked}
-                    disabled={hiddenLinesUnavailable}
-                    data-testid={`vp-hidden-cat-${cat}`}
-                    onCheckedChange={(v) => toggleCategoryHiddenLine(cat, v === true)}
-                  />
-                  <span className="truncate">{label}</span>
-                </label>
-              )
-            })}
-          </div>
-        </div>
         {view.viewType === 'section' && (
           <Field>
             <FieldLabel>Cut duct and pipe</FieldLabel>

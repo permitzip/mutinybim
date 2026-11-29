@@ -24,6 +24,7 @@ export default defineScript({
   kind: "layout",
   parameters: {},
   reads: { levels: true },
+  notes: { publicNote: "Laid out hybrid 2 PSI to 7 in. w.c. fuel gas distribution with line regulator, IFGC 402.4 sizing, and gas riser sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     if (!ctx.model.levels().some((l) => l.kind === "level" && l.name === "Roof")) {
