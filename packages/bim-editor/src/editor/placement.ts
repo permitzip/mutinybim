@@ -12,7 +12,7 @@ export { isWallFaceMountable }
 export const MM_PER_FT = 304.8
 export const MM_PER_IN = 25.4
 
-/** Default plan grid the pointer snaps to when nothing closer applies (6"). */
+/** Default plan grid the pointer snaps to when nothing closer applies (1" = 25.4 mm). */
 export const GRID_MM = DEFAULT_SNAP_GRID_MM
 /** How close (plan mm) the pointer must be to another part's insertion point to land on it. */
 export const POINT_SNAP_MM = 300

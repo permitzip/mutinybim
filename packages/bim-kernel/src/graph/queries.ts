@@ -413,6 +413,25 @@ export function decisionImpactsFor(model: ModelState, elementIds: readonly strin
   for (const id of directIds) {
     const el = elements[id];
     if (!el) continue;
+    if ("systemId" in el && typeof el.systemId === "string" && el.systemId) {
+      relatedAnchors.add(el.systemId);
+    }
+    if (el.kind === "part") {
+      for (const ref of Object.values(el.links ?? {})) {
+        const target = elements[ref.elementId];
+        if (target && "systemId" in target && typeof target.systemId === "string" && target.systemId) {
+          relatedAnchors.add(target.systemId);
+        }
+      }
+      for (const linkId of Object.values(el.served ?? {})) {
+        const link = elements[linkId];
+        if (link?.kind === "service_link") {
+          const svc = link.adapter ?? link.trade;
+          if (svc) relatedAnchors.add(svc);
+          if (link.source.elementId) relatedAnchors.add(link.source.elementId);
+        }
+      }
+    }
     if (isLocatedKind(el)) {
       const sp = spaceOf(elements, el.id);
       if (sp) relatedAnchors.add(sp.id);

@@ -15,6 +15,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.gasReport`](#plumbinggasreport): Runs `plumbing.gas_system` (IFGC 402.4 zone-by-zone sizing) on a fuel gas system and returns total MBH, pressure zones, pipe size proposals, and findings.
 - [`plumbing.waterReport`](#plumbingwaterreport): Runs `plumbing.size_system`, `plumbing.pipe_system`, and `plumbing.pressure_report` on a domestic water system, returning WSFU, design GPM, available/allowable friction, critical fixture pressure, proposals, and findings.
 - [`plumbing.connectCombustionVent`](#plumbingconnectcombustionvent): Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.
+- [`plumbing.getCodeRules`](#plumbinggetcoderules): Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, water velocities & PRV, drainage slopes).
+- [`plumbing.configureCodeRules`](#plumbingconfigurecoderules): Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards).
 
 ## plumbing.setSystemDesign
 
@@ -268,6 +270,42 @@ export default defineScript({
     plumbing.connectCombustionVent(ctx, { equipment: wh, level: "L1", termination: { x: units.ft(8), y: units.ft(14), height: units.ft(14) }, exhaust: { diameter: units.in(4), material: "pvc" }, intake: true });
   },
 });
+```
+
+</details>
+
+## plumbing.getCodeRules
+
+Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, water velocities & PRV, drainage slopes).
+
+```ts
+getCodeRules(ctx: ScriptContext): PlumbingCodeRulesResolved
+```
+
+Topics: plumbing, code, rules, ipc, upc, cleanout, vent, velocity, slope, settings, jurisdiction
+
+<details><summary>Example script</summary>
+
+```ts
+const rules = plumbing.getCodeRules(ctx);
+```
+
+</details>
+
+## plumbing.configureCodeRules
+
+Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards).
+
+```ts
+configureCodeRules(ctx: ScriptContext, spec: PlumbingCodeRulesSpec): PlumbingCodeRulesResolved
+```
+
+Topics: plumbing, code, rules, ipc, upc, cleanout, vent, wet, circuit, island, stack, velocity, slope, settings, jurisdiction, configure
+
+<details><summary>Example script</summary>
+
+```ts
+plumbing.configureCodeRules(ctx, { codeBasis: "UPC 2021", cleanouts: { maxSpacingFt: 100, maxDirectionChangeDeg: 135 }, water: { maxHotVelocityFps: 5 } });
 ```
 
 </details>

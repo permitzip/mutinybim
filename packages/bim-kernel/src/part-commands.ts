@@ -204,6 +204,8 @@ export interface CommandContext {
   readonly mergeLanding?: MergeLanding;
   /** `import_elements` only: one chunk of a linked model's converted records, from the model server's own conversion (import/apply.ts). */
   readonly importLanding?: { readonly records: readonly BimElement[] };
+  /** Explicit determination ids acknowledged/overridden for this command when `model.settings.strictProvenance` is enabled. */
+  readonly overrideDeterminationIds?: readonly string[];
 }
 
 /** What one merged part writes on Main (the model server's `MainLander`). */

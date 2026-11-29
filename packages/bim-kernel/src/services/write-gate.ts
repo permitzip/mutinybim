@@ -61,9 +61,14 @@ function servicesOf(el: BimElement | undefined, out: Map<string, View>): void {
     case "mep_system":
       out.set(el.systemKind, "system");
       return;
-    case "part_type":
-      for (const c of el.definition.connectors) out.set(c.systemKind, "system");
+    case "part_type": {
+      const reg = el.definition.source.kind === "builtin" ? registryInForce() : null;
+      for (const c of el.definition.connectors) {
+        if (reg && !reg.rows.some((r) => r.asSystem && r.connector === c.domain)) continue;
+        out.set(c.systemKind, "system");
+      }
       return;
+    }
     case "load_point":
       if (el.service !== undefined) out.set(el.service, "load");
       return;

@@ -1,6 +1,8 @@
 import {
   apply,
   arcThrough,
+  breakCrossingSegments,
+  breakPlanLineCrossings,
   cutTriangle,
   fromRowMajor,
   invertAffine,
@@ -87,5 +89,54 @@ describe("plan geometry", () => {
     ];
     const side: [Vec3, Vec3, Vec3][] = [[[0, 0, 0], [10, 0, 0], [10, 0, 5]]];
     expect(norm(upFacingOutline([...top, ...side], 0.01))).toEqual(norm([0, 0, 10, 0, 10, 0, 10, 4, 10, 4, 0, 4, 0, 4, 0, 0]));
+  });
+
+  it("breaks lower-priority interior crossing segments with a clean gap while leaving junctions and connected endpoints intact", () => {
+    const pieces = breakCrossingSegments(
+      [
+        { a: [0, 10], b: [20, 10], priority: 200, groupId: "g1" },
+        { a: [10, 0], b: [10, 20], priority: 100, groupId: "g2" },
+        // Same-group crossing at (5,10) must not split when breakSameGroup is false
+        { a: [5, 0], b: [5, 20], priority: 100, groupId: "g1" },
+        // Shared endpoint at (20,10) must not split
+        { a: [20, 10], b: [20, 25], priority: 50, groupId: "g3" },
+      ],
+      2.0,
+    );
+    // Segment 0 stays continuous; segment 1 breaks around y = 10 into [0..9] and [11..20]
+    expect(pieces.filter((p) => p.sourceIndex === 0)).toHaveLength(1);
+    const seg1 = pieces.filter((p) => p.sourceIndex === 1);
+    expect(seg1).toHaveLength(2);
+    expect(seg1[0]!.b[1]).toBeCloseTo(9, 4);
+    expect(seg1[1]!.a[1]).toBeCloseTo(11, 4);
+    expect(pieces.filter((p) => p.sourceIndex === 2)).toHaveLength(1);
+    expect(pieces.filter((p) => p.sourceIndex === 3)).toHaveLength(1);
+
+    // Explicit junction prevents break at crossing point
+    const keptAtJunction = breakCrossingSegments(
+      [
+        { a: [0, 10], b: [20, 10], priority: 200, groupId: "g1" },
+        { a: [10, 0], b: [10, 20], priority: 100, groupId: "g2" },
+      ],
+      2.0,
+      { junctions: [[10, 10]] },
+    );
+    expect(keptAtJunction.filter((p) => p.sourceIndex === 1)).toHaveLength(1);
+  });
+
+  it("splits crossing colored plan lines without altering black borders or halftone background lines", () => {
+    const prims = [
+      { kind: "line", a: { x: 0, y: 10 }, b: { x: 30, y: 10 }, pen: "medium", color: "#2563eb" },
+      { kind: "line", a: { x: 15, y: 0 }, b: { x: 15, y: 20 }, pen: "medium", color: "#dc2626", dash: [3, 1.5] },
+      { kind: "line", a: { x: 20, y: 0 }, b: { x: 20, y: 20 }, pen: "thin" }, // black border/grid
+      { kind: "line", a: { x: 25, y: 0 }, b: { x: 25, y: 20 }, pen: "medium", color: "#999999", tone: "halftone" },
+    ];
+    const broken = breakPlanLineCrossings(prims, 1.6);
+    const redPieces = broken.filter((p) => p.color === "#dc2626");
+    expect(redPieces).toHaveLength(2);
+    expect(redPieces[0]!.b.y).toBeCloseTo(9.2, 2);
+    expect(redPieces[1]!.a.y).toBeCloseTo(10.8, 2);
+    expect(broken.filter((p) => !p.color)).toHaveLength(1);
+    expect(broken.filter((p) => p.tone === "halftone")).toHaveLength(1);
   });
 });

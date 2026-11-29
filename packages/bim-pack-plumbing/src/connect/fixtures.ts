@@ -75,11 +75,15 @@ function isCombustionOrPlumbingAppliance(def: PartTypeDefinition, part: PartInst
 /** Whether a connector belongs to `target` and is eligible for Plumbing › Connect. */
 function connectorMatchesTarget(def: PartTypeDefinition, part: PartInstance, connectors: readonly PartConnector[], c: PartConnector, target: FixtureConnectTarget): boolean {
   if (isInlinePassThrough(def, connectors, c)) return false;
-  if (!TARGET_SYSTEM_KINDS[target].has(c.systemKind)) return false;
+  const kindMatches =
+    TARGET_SYSTEM_KINDS[target].has(c.systemKind) ||
+    (c.systemKind === "other" && (target === "flue" || target === "combustion_air"));
+  if (!kindMatches) return false;
   if (target === "flue") {
     if (c.domain !== PIPE && c.domain !== DUCT) return false;
     if (COMBUSTION_FLUE_KINDS.has(c.systemKind)) return true;
-    // `exhaust_air`: match when pipe-domain, named flue/combustion, or on a gas/plumbing appliance.
+    // `exhaust_air` or standalone `other`: match when named flue/combustion, or (for exhaust_air) on a gas/plumbing appliance.
+    if (c.systemKind === "other") return /\b(flue|combust\w*|chimney|b-?vent)\b/i.test(`${c.id} ${c.label}`);
     if (c.domain === PIPE) return true;
     if (/\b(flue|combust\w*|chimney|b-?vent)\b/i.test(`${c.id} ${c.label}`)) return true;
     return isCombustionOrPlumbingAppliance(def, part, connectors);
@@ -87,8 +91,9 @@ function connectorMatchesTarget(def: PartTypeDefinition, part: PartInstance, con
   if (target === "combustion_air") {
     if (c.domain !== PIPE && c.domain !== DUCT) return false;
     if (COMBUSTION_AIR_KINDS.has(c.systemKind)) return true;
-    // `outside_air`: never hijack a weather hood louver; match when pipe-domain or combustion-air named on an appliance.
+    // `outside_air` or standalone `other`: never hijack a weather hood louver; match when combustion-air named on an appliance.
     if (c.intake !== undefined) return false;
+    if (c.systemKind === "other") return /\b(combust\w*|burner[- ]?air|make[- ]?up[- ]?air|air[- ]?intake|intake)\b/i.test(`${c.id} ${c.label}`) && isCombustionOrPlumbingAppliance(def, part, connectors);
     if (c.domain === PIPE) return true;
     return /\b(combust\w*|burner[- ]?air|make[- ]?up[- ]?air|air[- ]?intake)\b/i.test(`${c.id} ${c.label}`) && isCombustionOrPlumbingAppliance(def, part, connectors);
   }

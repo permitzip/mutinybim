@@ -135,7 +135,7 @@ export type ViewTemplateLockKey = (typeof VIEW_TEMPLATE_LOCK_KEYS)[number];
 /** Reusable view settings stored on a `view_template` (including any pack-registered `ViewGraphicsHints`). */
 export type ViewTemplateProps = Omit<
   ViewProps,
-  "level" | "levelElevationMm" | "section" | "cropView" | "cropPolygon" | "showCropBox" | "camera3d" | "cropBox3d" | "workingFor" | "schedule" | "formSchedule" | "scheduleV2" | "diagram" | "viewTemplateId" | "linkedElementIds" | "linkedSystemIds"
+  "level" | "levelElevationMm" | "section" | "cropView" | "cropPolygon" | "showCropBox" | "camera3d" | "cropBox3d" | "workingFor" | "schedule" | "formSchedule" | "scheduleV2" | "diagram" | "viewTemplateId" | "linkedElementIds" | "linkedSystemIds" | "lastReviewedRevision"
 >;
 
 /** A saved, reusable view template bound live to any number of views via `ViewProps.viewTemplateId`. */
@@ -203,6 +203,7 @@ const KNOWN_TEMPLATE_KERNEL_KEYS: ReadonlySet<string> = new Set([
   "viewTemplateId",
   "linkedElementIds",
   "linkedSystemIds",
+  "lastReviewedRevision",
 ]);
 
 /**
@@ -394,6 +395,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly linkedElementIds?: readonly ElementId[];
   /** Service/system ids this view (typically a drafting/detail view) depicts or depends on; modifying or deleting elements in those systems raises staleness alerts. */
   readonly linkedSystemIds?: readonly ElementId[];
+  /** Model revision at which this view's linked details were last reviewed; newer edits to linked elements or systems flag the view as stale. */
+  readonly lastReviewedRevision?: number;
   /** 3D views only: where the view looks from (`view3d.ts`). */
   readonly camera3d?: View3dCamera;
   /** 3D views only: the 3D crop box; it crops while `cropView` is on and shows while `showCropBox` is on. */

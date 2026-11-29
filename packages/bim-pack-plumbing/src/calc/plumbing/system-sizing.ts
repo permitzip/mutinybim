@@ -1,10 +1,9 @@
 import { connectionTypeOf, elementsOfKind, inPerFtLabel, isVerticalLeg, mergePipeDesign, minSlopeFor, PIPE_DESIGN_DEFAULTS, serviceOf, slopeInPerFt, specOfSize, type ElementId, type MepSystem, type ModelState, type PartInstance, type RunSegment, type SystemKind } from "@permitzip/bim-kernel";
-import { sizingInputs } from "../../routing/pipe/plumbing-settings";
+import { resolvePlumbingCodeRulesFromEntry, sizingInputs } from "../../routing/pipe/plumbing-settings";
 import {
   DHWR_DEFAULT_AMBIENT_TEMP_F,
   DHWR_DEFAULT_DELTA_T_F,
   DHWR_DEFAULT_FITTING_ALLOWANCE_PCT,
-  DHWR_DEFAULT_MAX_VELOCITY_FPS,
   dhwrPartFlowGpm,
   evaluateDevicePressureDrop,
   extractBufferTankMetadata,
@@ -230,18 +229,23 @@ function sizeWater(model: ModelState, system: MepSystem, ipc: IpcEdition, settin
   const findings: PipeSizingFinding[] = [];
   const steps: CalcStep[] = [];
   const design = mergePipeDesign(undefined, system.design?.pipe);
+  const codeRules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(model.elements));
   const override = system.design?.pipe?.demandCurve ? { demand_curve: system.design.pipe.demandCurve } : null;
   const resolved = resolveDemandCurve(settings, override);
   const curve: DemandCurve | null = "curve" in resolved ? resolved.curve : null;
   const hot = system.systemKind === "domestic_hot_water";
-  const vmax = design.maxVelocityFps ?? (hot ? PIPE_DESIGN_DEFAULTS.hotMaxVelocityFps : PIPE_DESIGN_DEFAULTS.maxVelocityFps);
-  const velCite = methodCite("Velocity limit", `${vmax} ft/s ${hot ? "hot" : "cold"}`, design.maxVelocityFps ? "the system's" : "PermitZIP design default (verify for permit work)");
+  const vmax = design.maxVelocityFps ?? (hot ? codeRules.water.maxHotVelocityFps : codeRules.water.maxColdVelocityFps);
+  const velCite = methodCite("Velocity limit", `${vmax} ft/s ${hot ? "hot" : "cold"}`, design.maxVelocityFps ? "the system's" : codeRules.configured ? `${codeRules.codeBasis} project rule` : "PermitZIP design default (verify for permit work)");
   const hazenCite = methodCite("Hazen–Williams", "psi per 100 ft = 4.52 Q^1.852 / (C^1.852 d^4.8704) x 100");
   const cites: Citation[] = [velCite, hazenCite, ipcCite(ipc, "water_sizing")];
   const base = { systemId: system.id, systemName: system.name, systemKind: system.systemKind, service: "water" as const, sizingMode: mode.mode, sizingModeFrom: mode.from, maxVelocityFps: vmax };
   if (!curve) {
     findings.push({ code: "no_demand_curve", severity: "error", elementId: system.id, message: "reason" in resolved ? resolved.reason : "Choose a demand curve." });
-    return { ok: true, sizing: { ...base, curve: null, designPoint: null, availablePsi: null, allowablePsiPer100Ft: null, developedLengthFt: null, totalLoad: 0, proposals: [], findings }, steps, cites };
+    let walkedWsfu = 0;
+    for (const lw of walks(model, system, [])) {
+      walkedWsfu = Math.max(walkedWsfu, lw.load.get(lw.root) ?? 0, ...lw.walk.order.map((n) => lw.load.get(n) ?? 0));
+    }
+    return { ok: true, sizing: { ...base, curve: null, designPoint: null, availablePsi: null, allowablePsiPer100Ft: null, developedLengthFt: null, totalLoad: round(walkedWsfu, 2), proposals: [], findings }, steps, cites };
   }
   cites.push(curve.cite);
   steps.push({ label: "Demand curve", detail: `${curve.label}${"from" in resolved ? ` (${resolved.from === "building_type" ? "from the building type" : `the ${resolved.from}'s choice`})` : ""}`, cite: [curve.cite] });
@@ -439,11 +443,12 @@ function sizeDhwr(model: ModelState, system: MepSystem, ipc: IpcEdition, mode: R
   const findings: PipeSizingFinding[] = [];
   const steps: CalcStep[] = [];
   const design = mergePipeDesign(undefined, system.design?.pipe);
+  const codeRules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(model.elements));
   const dhwrDesign = resolveDhwrDesign(model.elements, system, design);
   const tempF = design.waterTempF ?? PIPE_DESIGN_DEFAULTS.hotWaterTempF;
   const ambientF = dhwrDesign.ambientTempF ?? DHWR_DEFAULT_AMBIENT_TEMP_F;
   const deltaTF = dhwrDesign.deltaTF ?? DHWR_DEFAULT_DELTA_T_F;
-  const vmax = dhwrDesign.maxVelocityFps ?? design.maxVelocityFps ?? DHWR_DEFAULT_MAX_VELOCITY_FPS;
+  const vmax = dhwrDesign.maxVelocityFps ?? design.maxVelocityFps ?? codeRules.water.maxDhwrVelocityFps;
   const maxFriction = dhwrDesign.maxFrictionPsiPer100Ft ?? null;
   const fitAllowPct = dhwrDesign.fittingAllowancePct ?? DHWR_DEFAULT_FITTING_ALLOWANCE_PCT;
   const velCite = methodCite("DHWR velocity limit", `${vmax} ft/s hot water recirculation`, dhwrDesign.maxVelocityFps || design.maxVelocityFps ? "system setting" : "ASPE / PermitZIP default (verify for permit work)");
@@ -657,6 +662,15 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
   let intervalsNoted = false;
   let stricterNoted = false;
   const design = mergePipeDesign(undefined, system.design?.pipe);
+  const codeRules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(model.elements));
+  const configuredSlopeFor = (nominalIn: number): number => {
+    const bands = [...codeRules.drainage.minSlopes].sort((a, b) => a.maxNominalIn - b.maxNominalIn);
+    return bands.find((b) => nominalIn <= b.maxNominalIn + 1e-9)?.inPerFt ?? minSlope(nominalIn);
+  };
+  const effectiveSystemMinSlope = (nominalIn: number): number => {
+    const fromSys = minSlopeFor(nominalIn, design);
+    return system.design?.pipe?.slopes ? fromSys : Math.max(fromSys, configuredSlopeFor(nominalIn));
+  };
   for (const lw of walks(model, system, findings)) {
     const order = lw.walk.order;
     const kids = (n: string) => lw.walk.children.get(n) ?? [];
@@ -696,11 +710,11 @@ function sizeDrainage(model: ModelState, system: MepSystem, ipc: IpcEdition, mod
       }
       const closet = closetBelow.get(n) === true;
       const drawnSlope = slope !== null && slope > 0 ? slope : null;
-      const sizeIn = drainSize(role, dfu, drawnSlope, closet, (nominalIn) => minSlopeFor(nominalIn, design));
+      const sizeIn = drainSize(role, dfu, drawnSlope, closet, effectiveSystemMinSlope);
       const byCodeAlone = drainSize(role, dfu, drawnSlope, closet);
       if (sizeIn !== null && byCodeAlone !== null && sizeIn > byCodeAlone + 1e-9 && !stricterNoted) {
         stricterNoted = true;
-        findings.push({ code: "system_slope_rule", severity: "warning", elementId: system.id, message: `${system.name}'s minimum slopes are steeper than Table 704.1 (the model's built-in ${inPerFtLabel(minSlopeFor(byCodeAlone, design))} for ${nominalLabel(byCodeAlone)}" against the code's ${inPerFtLabel(minSlope(byCodeAlone))}), so some drains are sized a size up to keep their drawn fall. Set the system's slopes from Table 704.1 to size them at the code's minimum.` });
+        findings.push({ code: "system_slope_rule", severity: "warning", elementId: system.id, message: `${system.name}'s minimum slopes are steeper than Table 704.1 (the model's built-in ${inPerFtLabel(effectiveSystemMinSlope(byCodeAlone))} for ${nominalLabel(byCodeAlone)}" against the code's ${inPerFtLabel(minSlope(byCodeAlone))}), so some drains are sized a size up to keep their drawn fall. Set the system's slopes from Table 704.1 to size them at the code's minimum.` });
       }
       const carries = `${round(dfu, 2)} DFU${slope !== null ? ` at ${round(slope, 3)} in/ft` : ""}`;
       if (sizeIn === null) {

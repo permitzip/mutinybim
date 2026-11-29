@@ -20,6 +20,7 @@ import { ifgcEdition } from "@permitzip/bim-calc";
 import {
   buildSheetSceneFor,
   checkDetailView,
+  codesOfRecord,
   elementsOfKind,
   sceneToSvg,
   validateModel,
@@ -217,5 +218,75 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
       expect(qa.orphanedDimensions).toEqual([]);
     }
     expect(checkDetailView(model, "view-plumb-legend").clean).toBe(true);
+
+    // P-001 dynamic legend reflects only active pipe systems & equipment present in the showcase model
+    const legendTexts = elementsOfKind(model.elements, "drawing_item")
+      .filter((d) => d.ownerId === "view-plumb-legend" && d.shape === "text")
+      .map((d) => d.note?.paragraphs.map((p) => p.runs.map((r) => r.text).join("")).join(" ") ?? "")
+      .join("\n");
+    expect(legendTexts).toContain("DOMESTIC COLD WATER");
+    expect(legendTexts).toContain("HOT WATER RECIRCULATION");
+    expect(legendTexts).toContain("RPZ-1");
+    expect(legendTexts).not.toContain("GREASE WASTE");
+    expect(legendTexts).not.toContain("PROPANE FUEL GAS");
+
+    // P-101 Water Pressure Loss Calculation sits well clear of the title block and carries structured table rows for bim-sheets bordered table rendering
+    const calcBlock = (p101Scene.textBlocks ?? []).find((tb) =>
+      tb.layout.lines.some((l) => l.pieces.map((p) => p.text).join("").includes("WATER PRESSURE LOSS CALCULATION")),
+    );
+    expect(calcBlock).toBeDefined();
+    if (calcBlock) {
+      expect(calcBlock.origin.x).toBeCloseTo(265, 1);
+      expect(calcBlock.origin.y).toBeCloseTo(315, 1);
+      expect(calcBlock.origin.x + calcBlock.layout.width).toBeLessThan(p101Scene.paper.x - 115);
+      expect(calcBlock.layout.lines.some((l) => l.pieces.map((p) => p.text).join("").includes("Line | Value | Unit | How"))).toBe(true);
+    }
+  });
+
+  it("aligns GM-1 parallel to west wall, buries civil & sanitary site utilities below grade, and seeds IPC/IFGC 2021 + passing DHW hydraulics", () => {
+    // GM-1 rotated 90° flat/parallel against exterior west wall (x ≈ -1.2 ft)
+    const gm1 = model.elements["gm-1"];
+    expect(gm1?.kind).toBe("part");
+    if (gm1?.kind === "part") {
+      expect(gm1.rotationDeg).toBe(90);
+      expect(gm1.position.x).toBeGreaterThan(-600);
+      expect(gm1.position.x).toBeLessThan(-100);
+    }
+
+    // Sanitary MH-1 and all civil storm structures sit below proposed grade (no cylinders poking above grade in 3D!)
+    const mh1 = model.elements["mh-1"];
+    expect(mh1?.kind).toBe("part");
+    if (mh1?.kind === "part") {
+      expect(mh1.offsetMm).toBeLessThanOrEqual(-900);
+    }
+    for (const id of ["ci-1", "ci-2", "smh-1", "of-1"]) {
+      const st = model.elements[id];
+      expect(st?.kind).toBe("part");
+      if (st?.kind === "part") {
+        // 2400 mm cylinder centered at offsetMm -> top = offsetMm + 1200 <= -700 mm (below proposed grade!)
+        expect((st.offsetMm ?? 0) + 1200).toBeLessThanOrEqual(-650);
+      }
+    }
+
+    // Adopted Code Study editions (IPC 2021 & IFGC 2021) seeded on model
+    const codes = codesOfRecord(model.elements);
+    expect(codes.find((c) => c.discipline === "plumbing")?.edition).toBe("2021");
+    expect(codes.find((c) => c.discipline === "fuel_gas")?.edition).toBe("2021");
+
+    // DHW system passes waterReport out of the box (no -4.78 psi error!)
+    const dhwReport = waterReportOf(model.elements, "sys-dhw");
+    expect(dhwReport).not.toBeNull();
+    expect(dhwReport?.pass).toBe(true);
+    expect(dhwReport?.critical?.pressure).toBeGreaterThan(15);
+
+    // Enlarged L1 water core suppresses noisy clearance labels and uses explicit staggered equipment tags
+    const enlView = model.elements["view-plumb-water-enlarged"];
+    expect(enlView?.kind).toBe("view");
+    if (enlView?.kind === "view") {
+      expect(enlView.props?.showClearanceLabels).toBe(false);
+    }
+    for (const tagId of ["tag-wh1-enl", "tag-et1-enl", "tag-rp1-enl", "tag-rpz1-enl"]) {
+      expect(model.elements[tagId]?.kind).toBe("drawing_item");
+    }
   });
 });

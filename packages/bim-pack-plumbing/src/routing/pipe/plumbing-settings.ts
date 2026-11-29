@@ -133,6 +133,174 @@ export const cleanoutSpacingBandSchema = z
   .strict();
 export type CleanoutSpacingBand = z.infer<typeof cleanoutSpacingBandSchema>;
 
+/** Configurable drainage minimum slope band, smallest maxNominalIn first. */
+export const drainMinSlopeBandSchema = z
+  .object({
+    maxNominalIn: z.number().finite().positive().max(1000),
+    inPerFt: z.number().finite().positive().max(2),
+  })
+  .strict();
+export type DrainMinSlopeBand = z.infer<typeof drainMinSlopeBandSchema>;
+
+/**
+ * Project/firm-configurable plumbing code rule thresholds stored on the
+ * `plumbing_settings` catalog entry. Defaults follow IPC 2021 / ASPE, while
+ * allowing UPC, state-amended, or firm-specific criteria without hardcoding.
+ */
+export const plumbingCodeRulesSchema = z
+  .object({
+    /** Jurisdiction / code basis label (e.g. "IPC 2021", "UPC 2021", "Virginia VPC 2021"). */
+    codeBasis: z.string().trim().min(1).max(120).optional(),
+    /** Horizontal drain cleanout rules (IPC 708 / UPC 707). */
+    cleanouts: z
+      .object({
+        /** Max horizontal cleanout spacing (ft) for >= 4" drains (default 100 ft). */
+        maxSpacingFt: z.number().finite().positive().max(1000).optional(),
+        /** Max horizontal cleanout spacing (ft) for <= 3" drains (default 50 ft). */
+        maxSpacingSmallDrainFt: z.number().finite().positive().max(1000).optional(),
+        /** Optional per-size spacing bands (overrides maxSpacingFt / maxSpacingSmallDrainFt). */
+        spacingBySize: z.array(cleanoutSpacingBandSchema).min(1).max(20).optional(),
+        /** Cumulative horizontal change of direction before a cleanout is required (deg; IPC 708.1.4 default 45°, UPC 707.4 135°). */
+        maxDirectionChangeDeg: z.number().finite().positive().max(360).optional(),
+        /** Require a cleanout at the base of each drainage stack (IPC 708.1.5, default true). */
+        requireAtStackBase: z.boolean().optional(),
+        /** Require a cleanout near the building drain exit / sewer connection (IPC 708.1.2, default true). */
+        requireAtBuildingExit: z.boolean().optional(),
+        /** Distance (ft) within which an existing cleanout satisfies a required spot (default 3 ft). */
+        existingClearanceFt: z.number().finite().positive().max(50).optional(),
+      })
+      .strict()
+      .optional(),
+    /** Venting limits (IPC 910 stack, 912 wet, 914 circuit, 916 island). */
+    venting: z
+      .object({
+        /** Wet vent max DFU by nominal pipe size in inches (default IPC Table 912.3: {"1.5":1,"2":4,"2.5":6,"3":12}). */
+        wetVentMaxDfuBySizeIn: z.record(z.string().min(1).max(16), z.number().finite().min(0).max(10_000)).optional(),
+        /** Circuit venting (IPC 914.1): max fixtures on one circuit-vented horizontal branch (default 8). */
+        circuitVentMaxFixtures: z.number().int().positive().max(100).optional(),
+        /** Circuit venting (IPC 914.3): minimum circuit vent diameter in inches (default 2"). */
+        circuitVentMinSizeIn: z.number().finite().positive().max(24).optional(),
+        /** Circuit venting (IPC 914.4): require a relief vent when connected to a multi-story stack (default true). */
+        circuitVentRequireReliefVent: z.boolean().optional(),
+        /** Island fixture venting (IPC 916.1): prohibit water closets / urinals on island vents (default true). */
+        islandVentProhibitWaterCloset: z.boolean().optional(),
+        /** Island fixture venting (IPC 916.2): require return/foot vent rising above flood-level rim (default true). */
+        islandVentRequireReturnVent: z.boolean().optional(),
+        /** Island fixture venting (IPC 916.2/916.3): require cleanouts on the island loop / foot vent (default true). */
+        islandVentRequireCleanout: z.boolean().optional(),
+        /** Stack venting (IPC 910.1): max stories / branch intervals for unvented stack-vented groups (default 1). */
+        stackVentMaxStories: z.number().int().positive().max(100).optional(),
+        /** Optional max DFU cap on a stack-vented vertical drain (overrides IPC Table 913.4 by-size table when set). */
+        stackVentMaxDfu: z.number().finite().positive().max(10_000).optional(),
+      })
+      .strict()
+      .optional(),
+    /** Water velocity & static pressure limits (IPC 604.8 / ASPE). */
+    water: z
+      .object({
+        maxColdVelocityFps: z.number().finite().positive().max(30).optional(),
+        maxHotVelocityFps: z.number().finite().positive().max(30).optional(),
+        maxDhwrVelocityFps: z.number().finite().positive().max(30).optional(),
+        /** Maximum static supply pressure before a PRV is required (psi; IPC 604.8 default 80 psi). */
+        maxStaticPressurePsi: z.number().finite().positive().max(300).optional(),
+      })
+      .strict()
+      .optional(),
+    /** Drainage minimum slopes & VTR clearances (IPC Table 704.1 / 903.5). */
+    drainage: z
+      .object({
+        /** Minimum horizontal drain slopes by size (default IPC Table 704.1). */
+        minSlopes: z.array(drainMinSlopeBandSchema).min(1).max(20).optional(),
+        /** VTR horizontal clearance to outdoor air intake / operable opening (ft; default 10 ft). */
+        vtrIntakeHorizClearanceFt: z.number().finite().positive().max(100).optional(),
+        /** VTR vertical clearance above intake when within horizontal clearance (ft; default 3 ft). */
+        vtrIntakeVertClearanceFt: z.number().finite().positive().max(50).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type PlumbingCodeRules = z.infer<typeof plumbingCodeRulesSchema>;
+
+export interface ResolvedPlumbingCodeRules {
+  readonly codeBasis: string;
+  readonly configured: boolean;
+  readonly cleanouts: {
+    readonly maxSpacingFt: number;
+    readonly maxSpacingSmallDrainFt: number;
+    readonly spacingBySize: readonly CleanoutSpacingBand[];
+    readonly maxDirectionChangeDeg: number;
+    readonly requireAtStackBase: boolean;
+    readonly requireAtBuildingExit: boolean;
+    readonly existingClearanceFt: number;
+  };
+  readonly venting: {
+    readonly wetVentMaxDfuBySizeIn: Readonly<Record<string, number>>;
+    readonly circuitVentMaxFixtures: number;
+    readonly circuitVentMinSizeIn: number;
+    readonly circuitVentRequireReliefVent: boolean;
+    readonly islandVentProhibitWaterCloset: boolean;
+    readonly islandVentRequireReturnVent: boolean;
+    readonly islandVentRequireCleanout: boolean;
+    readonly stackVentMaxStories: number;
+    readonly stackVentMaxDfu: number | null;
+  };
+  readonly water: {
+    readonly maxColdVelocityFps: number;
+    readonly maxHotVelocityFps: number;
+    readonly maxDhwrVelocityFps: number;
+    readonly maxStaticPressurePsi: number;
+  };
+  readonly drainage: {
+    readonly minSlopes: readonly DrainMinSlopeBand[];
+    readonly vtrIntakeHorizClearanceFt: number;
+    readonly vtrIntakeVertClearanceFt: number;
+  };
+}
+
+export const DEFAULT_PLUMBING_CODE_RULES: ResolvedPlumbingCodeRules = {
+  codeBasis: "IPC 2021",
+  configured: false,
+  cleanouts: {
+    maxSpacingFt: 100,
+    maxSpacingSmallDrainFt: 50,
+    spacingBySize: [
+      { maxNominalIn: 3, spacingFt: 50 },
+      { maxNominalIn: 1000, spacingFt: 100 },
+    ],
+    maxDirectionChangeDeg: 45,
+    requireAtStackBase: true,
+    requireAtBuildingExit: true,
+    existingClearanceFt: 3,
+  },
+  venting: {
+    wetVentMaxDfuBySizeIn: { "1.5": 1, "2": 4, "2.5": 6, "3": 12 },
+    circuitVentMaxFixtures: 8,
+    circuitVentMinSizeIn: 2,
+    circuitVentRequireReliefVent: true,
+    islandVentProhibitWaterCloset: true,
+    islandVentRequireReturnVent: true,
+    islandVentRequireCleanout: true,
+    stackVentMaxStories: 1,
+    stackVentMaxDfu: null,
+  },
+  water: {
+    maxColdVelocityFps: 8,
+    maxHotVelocityFps: 5,
+    maxDhwrVelocityFps: 3,
+    maxStaticPressurePsi: 80,
+  },
+  drainage: {
+    minSlopes: [
+      { maxNominalIn: 2.5, inPerFt: 0.25 },
+      { maxNominalIn: 6, inPerFt: 0.125 },
+      { maxNominalIn: 1000, inPerFt: 0.0625 },
+    ],
+    vtrIntakeHorizClearanceFt: 10,
+    vtrIntakeVertClearanceFt: 3,
+  },
+};
+
 declare module "@permitzip/bim-kernel" {
   interface PipeDesign {
     /** Hydrant or service flow-test curve inputs for domestic water systems. */
@@ -165,9 +333,71 @@ export const plumbingSettingsEntrySchema = z
     cleanoutSpacingFt: z.number().finite().positive().max(1000).optional(),
     /** Per-size horizontal drain cleanout spacing bands (default 50 ft <= 3", 100 ft >= 4"). */
     cleanoutSpacingBySize: z.array(cleanoutSpacingBandSchema).min(1).max(20).optional(),
+    /** Project/firm-configurable plumbing code compliance rule thresholds (IPC, UPC, state, or firm standards). */
+    codeRules: plumbingCodeRulesSchema.optional(),
   })
   .strict();
 export type PlumbingSettingsEntry = z.infer<typeof plumbingSettingsEntrySchema>;
+
+/** Resolve effective plumbing code rules by merging `plumbing_settings` overrides over IPC 2021 / ASPE defaults. */
+export function resolvePlumbingCodeRulesFromEntry(entry: PlumbingSettingsEntry | null | undefined): ResolvedPlumbingCodeRules {
+  const cr = entry?.codeRules;
+  const configured = Boolean(cr || entry?.cleanoutSpacingFt !== undefined || entry?.cleanoutSpacingBySize !== undefined);
+  const maxSpacingFt = cr?.cleanouts?.maxSpacingFt ?? entry?.cleanoutSpacingFt ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxSpacingFt;
+  const maxSpacingSmallDrainFt =
+    cr?.cleanouts?.maxSpacingSmallDrainFt ??
+    (cr?.cleanouts?.maxSpacingFt !== undefined || entry?.cleanoutSpacingFt !== undefined
+      ? maxSpacingFt
+      : DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxSpacingSmallDrainFt);
+  const spacingBySize: readonly CleanoutSpacingBand[] =
+    cr?.cleanouts?.spacingBySize ??
+    entry?.cleanoutSpacingBySize ??
+    (cr?.cleanouts?.maxSpacingFt !== undefined || cr?.cleanouts?.maxSpacingSmallDrainFt !== undefined || entry?.cleanoutSpacingFt !== undefined
+      ? [
+          { maxNominalIn: 3, spacingFt: maxSpacingSmallDrainFt },
+          { maxNominalIn: 1000, spacingFt: maxSpacingFt },
+        ]
+      : DEFAULT_PLUMBING_CODE_RULES.cleanouts.spacingBySize);
+
+  return {
+    codeBasis: cr?.codeBasis ?? DEFAULT_PLUMBING_CODE_RULES.codeBasis,
+    configured,
+    cleanouts: {
+      maxSpacingFt,
+      maxSpacingSmallDrainFt,
+      spacingBySize,
+      maxDirectionChangeDeg: cr?.cleanouts?.maxDirectionChangeDeg ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.maxDirectionChangeDeg,
+      requireAtStackBase: cr?.cleanouts?.requireAtStackBase ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.requireAtStackBase,
+      requireAtBuildingExit: cr?.cleanouts?.requireAtBuildingExit ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.requireAtBuildingExit,
+      existingClearanceFt: cr?.cleanouts?.existingClearanceFt ?? DEFAULT_PLUMBING_CODE_RULES.cleanouts.existingClearanceFt,
+    },
+    venting: {
+      wetVentMaxDfuBySizeIn: {
+        ...DEFAULT_PLUMBING_CODE_RULES.venting.wetVentMaxDfuBySizeIn,
+        ...(cr?.venting?.wetVentMaxDfuBySizeIn ?? {}),
+      },
+      circuitVentMaxFixtures: cr?.venting?.circuitVentMaxFixtures ?? DEFAULT_PLUMBING_CODE_RULES.venting.circuitVentMaxFixtures,
+      circuitVentMinSizeIn: cr?.venting?.circuitVentMinSizeIn ?? DEFAULT_PLUMBING_CODE_RULES.venting.circuitVentMinSizeIn,
+      circuitVentRequireReliefVent: cr?.venting?.circuitVentRequireReliefVent ?? DEFAULT_PLUMBING_CODE_RULES.venting.circuitVentRequireReliefVent,
+      islandVentProhibitWaterCloset: cr?.venting?.islandVentProhibitWaterCloset ?? DEFAULT_PLUMBING_CODE_RULES.venting.islandVentProhibitWaterCloset,
+      islandVentRequireReturnVent: cr?.venting?.islandVentRequireReturnVent ?? DEFAULT_PLUMBING_CODE_RULES.venting.islandVentRequireReturnVent,
+      islandVentRequireCleanout: cr?.venting?.islandVentRequireCleanout ?? DEFAULT_PLUMBING_CODE_RULES.venting.islandVentRequireCleanout,
+      stackVentMaxStories: cr?.venting?.stackVentMaxStories ?? DEFAULT_PLUMBING_CODE_RULES.venting.stackVentMaxStories,
+      stackVentMaxDfu: cr?.venting?.stackVentMaxDfu ?? DEFAULT_PLUMBING_CODE_RULES.venting.stackVentMaxDfu,
+    },
+    water: {
+      maxColdVelocityFps: cr?.water?.maxColdVelocityFps ?? DEFAULT_PLUMBING_CODE_RULES.water.maxColdVelocityFps,
+      maxHotVelocityFps: cr?.water?.maxHotVelocityFps ?? DEFAULT_PLUMBING_CODE_RULES.water.maxHotVelocityFps,
+      maxDhwrVelocityFps: cr?.water?.maxDhwrVelocityFps ?? DEFAULT_PLUMBING_CODE_RULES.water.maxDhwrVelocityFps,
+      maxStaticPressurePsi: cr?.water?.maxStaticPressurePsi ?? DEFAULT_PLUMBING_CODE_RULES.water.maxStaticPressurePsi,
+    },
+    drainage: {
+      minSlopes: cr?.drainage?.minSlopes ?? DEFAULT_PLUMBING_CODE_RULES.drainage.minSlopes,
+      vtrIntakeHorizClearanceFt: cr?.drainage?.vtrIntakeHorizClearanceFt ?? DEFAULT_PLUMBING_CODE_RULES.drainage.vtrIntakeHorizClearanceFt,
+      vtrIntakeVertClearanceFt: cr?.drainage?.vtrIntakeVertClearanceFt ?? DEFAULT_PLUMBING_CODE_RULES.drainage.vtrIntakeVertClearanceFt,
+    },
+  };
+}
 
 export const DEFAULT_PLUMBING_SETTINGS_ENTRY: PlumbingSettingsEntry = { type: "plumbing_settings", name: PLUMBING_SETTINGS_NAME, sizingMode: "check" };
 

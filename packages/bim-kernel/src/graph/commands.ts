@@ -8,6 +8,7 @@ import { asElementId, type BimElement, type ElementId, type ModelState } from ".
 import { checkRuleWords } from "./conformance";
 import { requirementById } from "./engine";
 import { nameOf } from "./names";
+import { decisionImpactsFor } from "./queries";
 import { determinationsWritable, isDeterminationRecord, readRuleRecord, requirementStatesWritable, rulesWritable } from "./records";
 import { LOCAL_SOURCE_ID, localRuleElementId } from "./sources/local";
 import {
@@ -114,6 +115,7 @@ export const graphCommandSchemas = [
   z.object({ type: z.literal("add_local_rule"), rule: z.record(z.string(), z.unknown()) }).strict(),
   z.object({ type: z.literal("edit_local_rule"), ruleId: id, rule: z.record(z.string(), z.unknown()) }).strict(),
   z.object({ type: z.literal("delete_local_rules"), ruleIds: z.array(id).min(1).max(200) }).strict(),
+  z.object({ type: z.literal("set_strict_provenance"), enabled: z.boolean() }).strict(),
 ] as const;
 
 export const graphCommandSchema = z.discriminatedUnion("type", [...graphCommandSchemas]);
@@ -345,6 +347,85 @@ function deleteLocalRules(model: ModelState, c: Extract<GraphCommand, { type: "d
   return done(e);
 }
 
+export interface StrictProvenanceOptions {
+  readonly overrideDeterminationIds?: readonly string[];
+  readonly supersededDeterminationIds?: readonly string[];
+}
+
+/**
+ * Enforces `model.settings.strictProvenance`: refuses edits touching any
+ * pre-existing element or system governed by an active un-superseded
+ * determination unless the determination was superseded in the same
+ * command/batch or explicitly listed in `overrideDeterminationIds`.
+ */
+export function strictProvenanceRefusal(
+  beforeModel: ModelState,
+  result: ExecuteResult,
+  options: StrictProvenanceOptions = {},
+): ExecuteResult {
+  if (!result.ok || beforeModel.settings.strictProvenance !== true) return result;
+  const touched: string[] = [];
+  for (const eid of [...result.changedIds, ...result.removedIds]) {
+    const prior = beforeModel.elements[eid];
+    if (!prior) continue;
+    if (prior.kind === "determination" || prior.kind === "rule" || prior.kind === "requirement_state") continue;
+    touched.push(eid);
+  }
+  if (touched.length === 0) return result;
+
+  const covered = new Set<string>([
+    ...(options.overrideDeterminationIds ?? []),
+    ...(options.supersededDeterminationIds ?? []),
+  ]);
+  for (const cid of result.changedIds) {
+    const afterEl = result.model.elements[cid];
+    if (afterEl && isDeterminationRecord(afterEl)) {
+      if (afterEl.determination.status === "superseded") covered.add(afterEl.id);
+      if (afterEl.determination.supersedes) covered.add(afterEl.determination.supersedes);
+    }
+  }
+
+  const blocking = decisionImpactsFor(beforeModel, touched).filter(
+    (impact) => impact.kind === "determination" && !covered.has(impact.id),
+  );
+  if (blocking.length === 0) return result;
+
+  const listed = blocking
+    .slice(0, 3)
+    .map((d) => `"${d.id}" (${d.title})`)
+    .join(", ");
+  const more = blocking.length > 3 ? ` (+${blocking.length - 3} more)` : "";
+  return {
+    ok: false,
+    error: {
+      code: "forbidden",
+      message: `Strict provenance enforcement refused this edit: active determination ${listed}${more} governs a modified element or system. Include a supersede_determination command or overrideDeterminationIds in the same command/batch.`,
+      elementIds: blocking.map((d) => d.id),
+    },
+  };
+}
+
+function setStrictProvenance(model: ModelState, c: Extract<GraphCommand, { type: "set_strict_provenance" }>): ExecuteResult {
+  return {
+    ok: true,
+    model: {
+      ...model,
+      settings: {
+        ...model.settings,
+        strictProvenance: c.enabled,
+      },
+    },
+    changedIds: [],
+    removedIds: [],
+    removedConnections: [],
+    addedConnections: [],
+    readSet: {},
+    authored: [],
+    intents: [],
+    summary: [c.enabled ? "Enabled strict provenance enforcement" : "Disabled strict provenance enforcement"],
+  };
+}
+
 export function executeGraphCommand(model: ModelState, command: GraphCommand): ExecuteResult {
   return guard(() => {
     switch (command.type) {
@@ -360,6 +441,8 @@ export function executeGraphCommand(model: ModelState, command: GraphCommand): E
         return editLocalRule(model, command);
       case "delete_local_rules":
         return deleteLocalRules(model, command);
+      case "set_strict_provenance":
+        return setStrictProvenance(model, command);
     }
   });
 }

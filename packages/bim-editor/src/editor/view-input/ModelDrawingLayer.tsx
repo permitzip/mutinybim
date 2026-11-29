@@ -29,6 +29,7 @@ import {
 import { DRAFTING_GRID_MM, snapPoint, type Snap } from '../architecture/tools/snap'
 import { endDragHint, endDropCommand } from '../architecture/WallEndGrips'
 import { isElementLockedInModel, isSelectableUnderLocks, useSelectionLocks } from '../selection-locks'
+import { snapDragHint, useSnapGridMm } from '../snap-grid'
 import {
   WireContextMenu,
   previewWireCurve,
@@ -173,10 +174,32 @@ function points(poly: readonly Vec2[], offset: Vec2 = { x: 0, y: 0 }): string {
  * middle-drag and a two-finger scroll pan. Highlights and the move preview are drawn on
  * the drawing itself, clipped to the view's frame.
  */
+/**
+ * Rank 2D model pick hits so tags, dimensions, and annotations strictly win
+ * over foreground model elements, which strictly win over background room /
+ * space polygons — even when `Select: Rooms` is unlocked.
+ */
+export function prioritizePickIds(model: Pick<ModelState, 'elements'>, ids: readonly string[]): string[] {
+  if (ids.length <= 1) return [...ids]
+  const rank = (id: string): number => {
+    const k = model.elements[id]?.kind
+    if (!k) return 2
+    if (k === 'tag' || k === 'dimension' || k === 'drawing_item' || k.includes('tag') || k.includes('annotation') || k.includes('leader')) return 0
+    if (k === 'room' || k === 'space' || k === 'zone') return 3
+    if (k === 'wall' || k === 'grid') return 2
+    return 1
+  }
+  return ids
+    .map((id, idx) => ({ id, idx, r: rank(id) }))
+    .sort((a, b) => (a.r !== b.r ? a.r - b.r : a.idx - b.idx))
+    .map((x) => x.id)
+}
+
 export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, onPicked }: Props) {
   const [cache] = useState(() => new PickIndexCache())
   const index = useMemo(() => cache.get(model, view.view), [cache, model, view.view])
   const locks = useSelectionLocks()
+  const snapGridMm = useSnapGridMm()
   const [hover, setHover] = useState<readonly string[] | null>(null)
   const [hoverJoin, setHoverJoin] = useState<WireJoinOnPaper | null>(null)
   const [hoverHomeRun, setHoverHomeRun] = useState<{ readonly homeRun: WireHomeRunOnPaper; readonly part: WireHomeRunHitPart } | null>(null)
@@ -186,7 +209,11 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
   const [drag, setDrag] = useState<Drag | null>(null)
   const [wallEndDrag, setWallEndDrag] = useState<{ readonly wallId: string; readonly end: 'start' | 'end'; readonly at: Vec2; readonly snap: Snap | null; readonly disjoin: boolean } | null>(null)
   const overlapRef = useRef<{ stack: string[]; idx: number }>({ stack: [], idx: 0 })
-  const pickIdsAt = (p: Vec2): string[] => idsAt(index, view, p, paperMmPerPx).filter((id) => isSelectableUnderLocks(model.elements[id], locks, model))
+  const pickIdsAt = (p: Vec2): string[] =>
+    prioritizePickIds(
+      model,
+      idsAt(index, view, p, paperMmPerPx).filter((id) => isSelectableUnderLocks(model.elements[id], locks, model)),
+    )
   /** Split or Route: where the tool would act under the pointer (a tick on the duct, or the next route point). */
   const [toolMark, setToolMark] = useState<{ readonly paper: Vec2; readonly label: string } | null>(null)
   const r = view.paperRect
@@ -224,11 +251,11 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
   const joinAt = (p: Vec2) => wireJoinNear(wireJoins, p, wireTolMm)
   const homeRunAt = (p: Vec2) => wireHomeRunNear(wireHomeRuns, p, wireTolMm)
   const switchLabelAt = (p: Vec2) => wireSwitchLabelNear(switchLegLabels, p, Math.max(1.8, 7 * paperMmPerPx))
-  /** Model elements that take click/hover priority over drawn wires (devices, runs, fittings, openings, columns). Wires win over rooms, grids, and walls they cross. */
+  /** Model elements that take click/hover priority over drawn wires (tags, annotations, devices, runs, fittings, openings, columns). Wires win over rooms, spaces, grids, and walls they cross. */
   const isForegroundModelEl = (elId: string | null): boolean => {
     if (!elId) return false
     const k = model.elements[elId]?.kind
-    return k !== 'room' && k !== 'grid' && k !== 'wall'
+    return k !== 'room' && k !== 'space' && k !== 'zone' && k !== 'grid' && k !== 'wall'
   }
   const autoMarkAt = (p: Vec2): AutoPartMarkHit | null => {
     const pad = Math.max(1.0, CLICK_PX * 0.5 * paperMmPerPx)
@@ -1074,7 +1101,7 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
         <g pointerEvents="none" data-testid="model-move-dimension">
           <line x1={drag.from.x} y1={drag.from.y} x2={drag.from.x + (moveOffset?.x ?? 0)} y2={drag.from.y + (moveOffset?.y ?? 0)} stroke={PRIMARY} strokeWidth={0.3} />
           <text x={drag.to.x + 2} y={drag.to.y - 2} fontSize={2.6} fill={PRIMARY} paintOrder="stroke" stroke="white" strokeWidth={0.6}>
-            {`${describeModelDelta(view.mapping, moveDelta)}. Release to move, Esc to cancel${view.mapping.kind === 'section' ? ', Alt to move both ways' : ''}.`}
+            {`${describeModelDelta(view.mapping, moveDelta)}. ${snapDragHint(snapGridMm, drag.free)}. Release to move, Esc to cancel${view.mapping.kind === 'section' ? ', Alt to move both ways' : ''}.`}
           </text>
         </g>
       )}

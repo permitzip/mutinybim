@@ -46,25 +46,25 @@ export function waterPressureLossSpec(model: Pick<ModelState, "elements">, reque
     template: WATER_PRESSURE_LOSS_TEMPLATE_ID,
     title: `Water pressure loss, ${system.name}`,
     inputs: [
-      { key: "supply", label: "Street pressure", unit: "psi", bind: field("water.supply_psi") },
-      { key: "fixed", label: "Meter, backflow preventer and other losses before the piping", unit: "psi", bind: field("water.fixed_losses_psi") },
-      { key: "elevation", label: "Static head to the most remote fixture", unit: "psi", bind: field("water.elevation_psi") },
-      { key: "friction", label: "Pipe and fitting friction to the most remote fixture", unit: "psi", bind: field("water.friction_psi") },
-      { key: "needed", label: "Pressure the most remote fixture needs", unit: "psi", bind: field("water.min_fixture_psi") },
-      { key: "velocity", label: "Highest velocity in the system", unit: "ft/s", bind: field("water.max_velocity_fps") },
+      { key: "supply", label: "Street static pressure", unit: "psi", bind: field("water.supply_psi") },
+      { key: "fixed", label: "Meter & backflow losses", unit: "psi", bind: field("water.fixed_losses_psi") },
+      { key: "elevation", label: "Static elevation head", unit: "psi", bind: field("water.elevation_psi") },
+      { key: "friction", label: "Pipe & fitting friction", unit: "psi", bind: field("water.friction_psi") },
+      { key: "needed", label: "Min. fixture pressure", unit: "psi", bind: field("water.min_fixture_psi") },
+      { key: "velocity", label: "Max system velocity", unit: "ft/s", bind: field("water.max_velocity_fps") },
     ],
     lookups: [],
     steps: [
-      { key: "available", label: "Pressure at the most remote fixture", formula: "{supply} - {fixed} - {elevation} - {friction}", unit: "psi" },
-      { key: "spare", label: "Over what the fixture needs", formula: "{available} - {needed}", unit: "psi" },
-      { key: "passes", label: "Enough pressure at the most remote fixture (1 yes, 0 no)", formula: "{available} >= {needed}", unit: "1" },
+      { key: "available", label: "Residual at critical fixture", formula: "{supply} - {fixed} - {elevation} - {friction}", unit: "psi" },
+      { key: "spare", label: "Margin above minimum", formula: "{available} - {needed}", unit: "psi" },
+      { key: "passes", label: "Pressure adequate (1=yes, 0=no)", formula: "{available} >= {needed}", unit: "1" },
     ],
     checks: [
       { key: "velocity_check", label: "Velocity", value: "velocity", limit: { quantity: "velocity", system: system.systemKind } },
       { key: "friction_check", label: "Pressure loss", value: "friction", limit: { quantity: "pressure", system: system.systemKind } },
     ],
     citations,
-    result: { key: "available", label: "Pressure at the most remote fixture (psi)" },
+    result: { key: "available", label: "Residual at critical fixture (psi)" },
   };
 }
 

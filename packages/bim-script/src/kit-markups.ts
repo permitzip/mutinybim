@@ -1,4 +1,6 @@
 import {
+  DEFAULT_HIGHLIGHTER_OPACITY,
+  DEFAULT_HIGHLIGHTER_WIDTH_MM,
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH_MM,
   documentIndex,
@@ -6,6 +8,9 @@ import {
   markupViewportContext,
   sheetPaperSize,
   type DrawingItem,
+  type MarkupKind,
+  type MarkupRevisionSpec,
+  type MarkupRevisionStatus,
   type MarkupSmartShape,
   type MarkupStatus,
   type MarkupTool,
@@ -109,6 +114,9 @@ export interface SheetMarkupSummary {
   readonly addressedNote?: string;
   readonly addressedColor?: string;
   readonly note?: string;
+  readonly markupKind?: MarkupKind;
+  readonly revision?: MarkupRevisionSpec;
+  readonly revisionStatus?: MarkupRevisionStatus;
   readonly pointCount: number;
   readonly boundsMm: { readonly min: Vec2; readonly max: Vec2 } | null;
   readonly boundsIn: { readonly min: Vec2; readonly max: Vec2 } | null;
@@ -185,11 +193,192 @@ export interface AddSheetMarkupSpec {
   readonly tool?: MarkupTool;
   readonly color?: string;
   readonly widthMm?: number;
+  readonly opacity?: number;
   readonly closed?: boolean;
   readonly smartShape?: MarkupSmartShape;
   readonly status?: MarkupStatus;
   readonly author?: string;
   readonly note?: string;
+  readonly markupKind?: MarkupKind;
+  readonly revision?: MarkupRevisionSpec;
+  readonly revisionStatus?: MarkupRevisionStatus;
+}
+
+/** Open-source executable revision spec attached to a sheet review markup for 1-click preview/apply/undo. */
+export interface AttachMarkupRevisionSpec {
+  readonly summary: string;
+  readonly scriptSource?: string;
+  readonly label?: string;
+  readonly commands?: readonly Record<string, unknown>[];
+  readonly params?: Readonly<Record<string, unknown>>;
+  readonly targetElementIds?: readonly string[];
+  readonly proposedBy?: string;
+  readonly proposedAt?: string;
+  readonly appliedAtRevision?: number;
+  readonly revisionStatus?: MarkupRevisionStatus;
+}
+
+export interface CalloutMarkupSpec {
+  readonly id?: string;
+  /** Paper point on the sheet the callout points to. */
+  readonly at: PaperPointInput;
+  /** Optional paper point where the callout leader lands (default +24 mm right, -16 mm up from `at`). */
+  readonly labelAt?: PaperPointInput;
+  readonly text: string;
+  readonly color?: string;
+  readonly widthMm?: number;
+  readonly author?: string;
+  readonly status?: MarkupStatus;
+  readonly revision?: MarkupRevisionSpec;
+  readonly revisionStatus?: MarkupRevisionStatus;
+}
+
+export interface ArrowMarkupSpec {
+  readonly id?: string;
+  readonly from: PaperPointInput;
+  readonly to: PaperPointInput;
+  /** Arrowhead wing length in paper mm (default 6 mm). */
+  readonly headLengthMm?: number;
+  readonly note?: string;
+  readonly color?: string;
+  readonly widthMm?: number;
+  readonly author?: string;
+  readonly status?: MarkupStatus;
+  readonly revision?: MarkupRevisionSpec;
+  readonly revisionStatus?: MarkupRevisionStatus;
+}
+
+export interface CloudMarkupSpec {
+  readonly id?: string;
+  readonly min: PaperPointInput;
+  readonly max: PaperPointInput;
+  /** Target arc chord size in paper mm (default 8 mm). */
+  readonly scallopMm?: number;
+  readonly note?: string;
+  readonly color?: string;
+  readonly widthMm?: number;
+  readonly author?: string;
+  readonly status?: MarkupStatus;
+  readonly revision?: MarkupRevisionSpec;
+  readonly revisionStatus?: MarkupRevisionStatus;
+}
+
+export interface HighlightMarkupSpec {
+  readonly id?: string;
+  /** Either explicit polyline points, or a `from`→`to` band. */
+  readonly points?: readonly PaperPointInput[];
+  readonly from?: PaperPointInput;
+  readonly to?: PaperPointInput;
+  readonly color?: string;
+  readonly widthMm?: number;
+  readonly opacity?: number;
+  readonly note?: string;
+  readonly author?: string;
+  readonly status?: MarkupStatus;
+}
+
+export interface CommentMarkupSpec {
+  readonly id?: string;
+  readonly at: PaperPointInput;
+  readonly text: string;
+  /** Pin radius in paper mm (default 4 mm). */
+  readonly radiusMm?: number;
+  readonly color?: string;
+  readonly widthMm?: number;
+  readonly author?: string;
+  readonly status?: MarkupStatus;
+  readonly revision?: MarkupRevisionSpec;
+  readonly revisionStatus?: MarkupRevisionStatus;
+}
+
+function buildArrowPoints(from: Vec2, to: Vec2, headLengthMm = 6): Vec2[] {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.5) return [from, to];
+  const head = Math.max(2, Math.min(headLengthMm, len * 0.45));
+  const ux = dx / len;
+  const uy = dy / len;
+  const angle = Math.PI / 6; // 30 degrees each side
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const left: Vec2 = {
+    x: r2(to.x - head * (ux * cos - uy * sin)),
+    y: r2(to.y - head * (ux * sin + uy * cos)),
+  };
+  const right: Vec2 = {
+    x: r2(to.x - head * (ux * cos + uy * sin)),
+    y: r2(to.y - head * (-ux * sin + uy * cos)),
+  };
+  return [from, to, left, to, right];
+}
+
+function buildCalloutPoints(at: Vec2, labelAt: Vec2): Vec2[] {
+  const dir = labelAt.x >= at.x ? 1 : -1;
+  const shelf: Vec2 = { x: r2(labelAt.x + dir * 16), y: r2(labelAt.y) };
+  const arrow = buildArrowPoints(labelAt, at, 4.5);
+  // Draw from shelf -> labelAt -> at -> wings
+  return [shelf, labelAt, ...arrow.slice(1)];
+}
+
+function buildCloudPoints(min: Vec2, max: Vec2, scallopMm = 8): Vec2[] {
+  const x0 = Math.min(min.x, max.x);
+  const y0 = Math.min(min.y, max.y);
+  const x1 = Math.max(min.x, max.x);
+  const y1 = Math.max(min.y, max.y);
+  const w = Math.max(4, x1 - x0);
+  const h = Math.max(4, y1 - y0);
+  const step = Math.max(3, Math.min(25, scallopMm));
+  const perim = 2 * (w + h);
+  // Keep total vertex count comfortably under the 500-point markup limit (4 points per scallop).
+  const maxScallops = 96;
+  const effectiveStep = Math.max(step, perim / maxScallops);
+
+  const corners: readonly Vec2[] = [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
+  const pts: Vec2[] = [];
+  for (let e = 0; e < 4; e++) {
+    const a = corners[e]!;
+    const b = corners[(e + 1) % 4]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const edgeLen = Math.hypot(dx, dy);
+    const count = Math.max(1, Math.round(edgeLen / effectiveStep));
+    // Outward unit normal in top-left screen coordinates (clockwise rectangle -> outward is (dy, -dx)/len).
+    const nx = dy / edgeLen;
+    const ny = -dx / edgeLen;
+    const bulge = Math.min(edgeLen / count * 0.42, effectiveStep * 0.45);
+    for (let i = 0; i < count; i++) {
+      const t0 = i / count;
+      const t1 = (i + 1) / count;
+      const pStart: Vec2 = { x: r2(a.x + dx * t0), y: r2(a.y + dy * t0) };
+      const tm1 = t0 + (t1 - t0) * 0.3;
+      const tm2 = t0 + (t1 - t0) * 0.5;
+      const tm3 = t0 + (t1 - t0) * 0.7;
+      pts.push(
+        pStart,
+        { x: r2(a.x + dx * tm1 + nx * bulge * 0.8), y: r2(a.y + dy * tm1 + ny * bulge * 0.8) },
+        { x: r2(a.x + dx * tm2 + nx * bulge), y: r2(a.y + dy * tm2 + ny * bulge) },
+        { x: r2(a.x + dx * tm3 + nx * bulge * 0.8), y: r2(a.y + dy * tm3 + ny * bulge * 0.8) },
+      );
+    }
+  }
+  return pts;
+}
+
+function buildCommentPinPoints(at: Vec2, radiusMm = 4): Vec2[] {
+  const rad = Math.max(1.5, Math.min(20, radiusMm));
+  return [
+    { x: r2(at.x), y: r2(at.y - rad) },
+    { x: r2(at.x + rad), y: r2(at.y) },
+    { x: r2(at.x), y: r2(at.y + rad) },
+    { x: r2(at.x - rad), y: r2(at.y) },
+    { x: r2(at.x), y: r2(at.y - rad) },
+  ];
 }
 
 /**
@@ -292,6 +481,9 @@ export const markups = {
           ...(spec?.addressedNote ? { addressedNote: spec.addressedNote } : {}),
           ...(spec?.addressedColor ? { addressedColor: spec.addressedColor } : {}),
           ...(spec?.note ? { note: spec.note } : {}),
+          ...(spec?.markupKind ? { markupKind: spec.markupKind } : {}),
+          ...(spec?.revision ? { revision: spec.revision } : {}),
+          ...(spec?.revisionStatus ? { revisionStatus: spec.revisionStatus } : {}),
           pointCount: item.points.length,
           boundsMm: b ? { min: { x: r1(b.min.x), y: r1(b.min.y) }, max: { x: r1(b.max.x), y: r1(b.max.y) } } : null,
           boundsIn,
@@ -390,10 +582,14 @@ export const markups = {
       ...(spec.tool ? { tool: spec.tool } : {}),
       ...(spec.color ? { color: spec.color } : {}),
       ...(spec.widthMm !== undefined ? { widthMm: spec.widthMm } : {}),
+      ...(spec.opacity !== undefined ? { opacity: spec.opacity } : {}),
       ...(spec.smartShape ? { smartShape: spec.smartShape } : {}),
       ...(spec.status ? { status: spec.status } : {}),
       ...(spec.author ? { author: spec.author } : {}),
       ...(spec.note ? { note: spec.note } : {}),
+      ...(spec.markupKind ? { markupKind: spec.markupKind } : {}),
+      ...(spec.revision ? { revision: spec.revision } : {}),
+      ...(spec.revisionStatus ? { revisionStatus: spec.revisionStatus } : {}),
     };
     ctx.edit({
       type: "add_sheet_markup",
@@ -403,6 +599,157 @@ export const markups = {
       ...(Object.keys(markupSpec).length > 0 ? { markup: markupSpec } : {}),
     });
     return itemId;
+  },
+
+  /** Adds a review callout leader pointing at `spec.at` with a short review text note (and optional executable revision). */
+  callout(ctx: ScriptContext, sheetRef: string, spec: CalloutMarkupSpec): string {
+    const at = toPaperMm(spec.at);
+    const labelAt = spec.labelAt ? toPaperMm(spec.labelAt) : { x: r2(at.x + 24), y: r2(Math.max(10, at.y - 16)) };
+    return markups.add(ctx, sheetRef, {
+      ...(spec.id ? { id: spec.id } : {}),
+      points: buildCalloutPoints(at, labelAt),
+      tool: "marker",
+      color: spec.color ?? DEFAULT_MARKER_COLOR,
+      widthMm: spec.widthMm ?? 1.8,
+      ...(spec.status ? { status: spec.status } : {}),
+      ...(spec.author ? { author: spec.author } : {}),
+      note: spec.text,
+      markupKind: "callout",
+      ...(spec.revision ? { revision: spec.revision } : {}),
+      ...(spec.revisionStatus ? { revisionStatus: spec.revisionStatus } : {}),
+    });
+  },
+
+  /** Adds a directional review arrow from `spec.from` to `spec.to` with a crisp geometric arrowhead. */
+  arrow(ctx: ScriptContext, sheetRef: string, spec: ArrowMarkupSpec): string {
+    const from = toPaperMm(spec.from);
+    const to = toPaperMm(spec.to);
+    return markups.add(ctx, sheetRef, {
+      ...(spec.id ? { id: spec.id } : {}),
+      points: buildArrowPoints(from, to, spec.headLengthMm ?? 6),
+      tool: "marker",
+      color: spec.color ?? DEFAULT_MARKER_COLOR,
+      widthMm: spec.widthMm ?? 2.0,
+      ...(spec.status ? { status: spec.status } : {}),
+      ...(spec.author ? { author: spec.author } : {}),
+      ...(spec.note ? { note: spec.note } : {}),
+      markupKind: "arrow",
+      ...(spec.revision ? { revision: spec.revision } : {}),
+      ...(spec.revisionStatus ? { revisionStatus: spec.revisionStatus } : {}),
+    });
+  },
+
+  /** Adds an AEC revision cloud around the paper-space box `[spec.min, spec.max]`. */
+  cloud(ctx: ScriptContext, sheetRef: string, spec: CloudMarkupSpec): string {
+    const min = toPaperMm(spec.min);
+    const max = toPaperMm(spec.max);
+    return markups.add(ctx, sheetRef, {
+      ...(spec.id ? { id: spec.id } : {}),
+      points: buildCloudPoints(min, max, spec.scallopMm ?? 8),
+      tool: "marker",
+      color: spec.color ?? DEFAULT_MARKER_COLOR,
+      widthMm: spec.widthMm ?? 1.8,
+      ...(spec.status ? { status: spec.status } : {}),
+      ...(spec.author ? { author: spec.author } : {}),
+      ...(spec.note ? { note: spec.note } : {}),
+      markupKind: "cloud",
+      ...(spec.revision ? { revision: spec.revision } : {}),
+      ...(spec.revisionStatus ? { revisionStatus: spec.revisionStatus } : {}),
+    });
+  },
+
+  /** Adds a translucent highlighter review stroke along `spec.points` or between `spec.from` and `spec.to`. */
+  highlight(ctx: ScriptContext, sheetRef: string, spec: HighlightMarkupSpec): string {
+    const rawPts: readonly PaperPointInput[] =
+      spec.points && spec.points.length > 0
+        ? spec.points
+        : spec.from && spec.to
+          ? [spec.from, spec.to]
+          : (() => {
+              throw new ScriptRunError("markups.highlight requires either `points` or both `from` and `to`.");
+            })();
+    return markups.add(ctx, sheetRef, {
+      ...(spec.id ? { id: spec.id } : {}),
+      points: rawPts,
+      tool: "highlighter",
+      color: spec.color ?? "#facc15",
+      widthMm: spec.widthMm ?? DEFAULT_HIGHLIGHTER_WIDTH_MM,
+      opacity: spec.opacity ?? DEFAULT_HIGHLIGHTER_OPACITY,
+      ...(spec.status ? { status: spec.status } : {}),
+      ...(spec.author ? { author: spec.author } : {}),
+      ...(spec.note ? { note: spec.note } : {}),
+      markupKind: "highlight",
+    });
+  },
+
+  /** Adds a compact review comment pin at `spec.at` carrying `spec.text` (and optional executable revision). */
+  comment(ctx: ScriptContext, sheetRef: string, spec: CommentMarkupSpec): string {
+    const at = toPaperMm(spec.at);
+    return markups.add(ctx, sheetRef, {
+      ...(spec.id ? { id: spec.id } : {}),
+      points: buildCommentPinPoints(at, spec.radiusMm ?? 4),
+      tool: "marker",
+      color: spec.color ?? "#2563eb",
+      widthMm: spec.widthMm ?? 1.6,
+      ...(spec.status ? { status: spec.status } : {}),
+      ...(spec.author ? { author: spec.author } : {}),
+      note: spec.text,
+      markupKind: "comment",
+      ...(spec.revision ? { revision: spec.revision } : {}),
+      ...(spec.revisionStatus ? { revisionStatus: spec.revisionStatus } : {}),
+    });
+  },
+
+  /**
+   * Attaches a free, open-source executable `@permitzip/bim-script` revision spec
+   * and preview summary to an existing sheet markup so any reviewer can preview
+   * what changes, 1-click accept/apply onto the model, or Undo.
+   */
+  attachRevision(ctx: ScriptContext, markupId: string, spec: AttachMarkupRevisionSpec): void {
+    const revision: MarkupRevisionSpec = {
+      summary: spec.summary,
+      ...(spec.scriptSource ? { scriptSource: spec.scriptSource } : {}),
+      ...(spec.label ? { label: spec.label } : {}),
+      ...(spec.commands ? { commands: [...spec.commands] } : {}),
+      ...(spec.params ? { params: { ...spec.params } } : {}),
+      ...(spec.targetElementIds ? { targetElementIds: [...spec.targetElementIds] } : {}),
+      ...(spec.proposedBy ? { proposedBy: spec.proposedBy } : {}),
+      ...(spec.proposedAt ? { proposedAt: spec.proposedAt } : {}),
+      ...(spec.appliedAtRevision !== undefined ? { appliedAtRevision: spec.appliedAtRevision } : {}),
+    };
+    ctx.edit({
+      type: "update_sheet_markup",
+      itemId: markupId,
+      revision,
+      revisionStatus: spec.revisionStatus ?? "proposed",
+    });
+  },
+
+  /** Updates the lifecycle status ("proposed" | "accepted" | "dismissed") of an executable revision attached to a markup. */
+  setRevisionStatus(
+    ctx: ScriptContext,
+    markupId: string,
+    revisionStatus: MarkupRevisionStatus,
+    opts: { readonly appliedAtRevision?: number; readonly addressedNote?: string; readonly markAddressed?: boolean } = {},
+  ): void {
+    const existingRevision =
+      opts.appliedAtRevision !== undefined
+        ? onWorking(ctx, "markups.setRevisionStatus", (model) => {
+            const el = model.elements[markupId];
+            if (el?.kind === "drawing_item" && el.markup?.revision) {
+              return { ...el.markup.revision, appliedAtRevision: opts.appliedAtRevision };
+            }
+            return undefined;
+          })
+        : undefined;
+    ctx.edit({
+      type: "update_sheet_markup",
+      itemId: markupId,
+      revisionStatus,
+      ...(existingRevision ? { revision: existingRevision } : {}),
+      ...(opts.markAddressed ? { status: "addressed" as const } : {}),
+      ...(opts.addressedNote ? { addressedNote: opts.addressedNote } : {}),
+    });
   },
 
   /** Marks one or more review markups as "addressed" (yellow-line backcheck style) with an optional note of what changed. */

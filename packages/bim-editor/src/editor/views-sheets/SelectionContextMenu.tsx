@@ -1,7 +1,76 @@
 'use client'
 
-import { Box, ClipboardCopy, ClipboardPaste, Focus, PencilRuler, Spline, Tags } from 'lucide-react'
+import { activeCategoryRegistry, elementCategoryChain, elementViewCategory, VIEW_CATEGORY_LABELS, type BimElement, type CategoryId, type ModelState, type ViewCategory, type ViewElement, type ViewPropsPatch } from '@permitzip/bim-kernel'
+import { Box, ClipboardCopy, ClipboardPaste, EyeOff, Focus, Layers, PencilRuler, Spline, Tags } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from '../../ui/dropdown-menu'
+
+/** Compute the `set_view_properties` patch to hide one or more elements individually in a 3D/model view. */
+export function resolve3dHideElementsPatch(
+  view: Pick<ViewElement, 'props'> | null | undefined,
+  elementIds: readonly string[],
+): { readonly hiddenElementIds: readonly string[]; readonly addedCount: number } {
+  const existing = view?.props?.hiddenElementIds ?? []
+  const next = [...existing]
+  let addedCount = 0
+  for (const id of elementIds) {
+    if (!next.includes(id)) {
+      next.push(id)
+      addedCount += 1
+    }
+  }
+  return { hiddenElementIds: next, addedCount }
+}
+
+/** Humanize a dotted/underscored custom kind or class id (e.g. `civil.grading_surface` -> `Grading surface`). */
+function humanizeCategoryId(id: string): string {
+  const leaf = id.includes('.') ? id.slice(id.indexOf('.') + 1) : id
+  const spaced = leaf.replace(/[_-]+/g, ' ').trim()
+  return spaced ? `${spaced.charAt(0).toUpperCase()}${spaced.slice(1)}` : id
+}
+
+/**
+ * Compute the `set_view_properties` patch to hide an element's category in a 3D view.
+ * Handles both built-in `ViewCategory` kinds (via `hiddenCategories`) AND add-on / custom
+ * kinds such as `civil.grading_surface` (via `categoryOverrides[catId].visible = false`).
+ */
+export function resolve3dHideCategoryPatch(
+  model: Pick<ModelState, 'elements'>,
+  view: Pick<ViewElement, 'props'> | null | undefined,
+  el: BimElement,
+): { readonly categoryId: CategoryId; readonly label: string; readonly patch: ViewPropsPatch; readonly alreadyHidden: boolean } {
+  const viewCat: ViewCategory | null = elementViewCategory(model.elements, el)
+  if (viewCat) {
+    const hidden = view?.props?.hiddenCategories ?? []
+    const alreadyHidden = hidden.includes(viewCat)
+    const next: ViewCategory[] = alreadyHidden ? [...hidden] : [...hidden, viewCat]
+    return {
+      categoryId: viewCat,
+      label: VIEW_CATEGORY_LABELS[viewCat],
+      patch: { hiddenCategories: next },
+      alreadyHidden,
+    }
+  }
+  const registry = activeCategoryRegistry()
+  const chain = elementCategoryChain(model.elements, el, registry)
+  const explicitClass = 'classId' in el && typeof el.classId === 'string' ? el.classId : null
+  const categoryId: CategoryId = chain[0] ?? explicitClass ?? el.kind
+  const regEntry = registry.get(categoryId)
+  const label = regEntry?.label ?? humanizeCategoryId(categoryId)
+  const existingOverrides = (view?.props?.categoryOverrides ?? {}) as NonNullable<ViewPropsPatch['categoryOverrides']>
+  const current = existingOverrides[categoryId]
+  const alreadyHidden = current?.visible === false
+  return {
+    categoryId,
+    label,
+    patch: {
+      categoryOverrides: {
+        ...existingOverrides,
+        [categoryId]: { ...(current ?? {}), visible: false },
+      },
+    },
+    alreadyHidden,
+  }
+}
 
 interface Props {
   /** Canvas pixels from its top-left where the right-click landed; null when closed. */
@@ -14,6 +83,11 @@ interface Props {
   /** 3D only: absent on a drawing, which hides the 3D group. */
   readonly onCrop?: () => void
   readonly onNewView?: () => void
+  /** 3D visibility actions: hide the selected element(s) or their category in the active 3D view. */
+  readonly visibility?: {
+    readonly hideElement: { readonly label?: string; readonly blocked: string | null; readonly run: () => void }
+    readonly hideCategory: { readonly label: string; readonly blocked: string | null; readonly run: () => void }
+  } | null
   /** A placed part is selected: open its type in the part editor (blocked says why not); null for anything else. */
   readonly editDefinition?: { readonly blocked: string | null; readonly run: () => void } | null
   /** Copy the selected parts (Ctrl+C); `blocked` says why not. */
@@ -28,8 +102,9 @@ interface Props {
 }
 
 /** Right-click (without dragging) on the 3D canvas or a drawing: what you can do with the selection. Esc or a click away closes it. */
-export function SelectionContextMenu({ at, onClose, selectionLabel, blocked = null, onCrop, onNewView, editDefinition, copy, paste, tags }: Props) {
+export function SelectionContextMenu({ at, onClose, selectionLabel, blocked = null, onCrop, onNewView, visibility = null, editDefinition, copy, paste, tags }: Props) {
   const clipboardWhy = copy?.blocked ?? paste?.blocked ?? null
+  const visibilityWhy = visibility?.hideElement.blocked ?? visibility?.hideCategory.blocked ?? null
   return (
     <DropdownMenu open={at !== null} onOpenChange={(open) => !open && onClose()} modal={false}>
       <DropdownMenuTrigger asChild>
@@ -50,6 +125,36 @@ export function SelectionContextMenu({ at, onClose, selectionLabel, blocked = nu
               </DropdownMenuItem>
             </DropdownMenuGroup>
             {blocked && <DropdownMenuLabel className="max-w-64 text-xs font-normal text-muted-foreground">{blocked}</DropdownMenuLabel>}
+          </>
+        )}
+        {visibility && (
+          <>
+            {onCrop && onNewView && <DropdownMenuSeparator />}
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                disabled={visibility.hideElement.blocked !== null}
+                onSelect={visibility.hideElement.run}
+                title={visibility.hideElement.blocked ?? undefined}
+                data-testid="context-hide-element-in-view"
+              >
+                <EyeOff />
+                {visibility.hideElement.label ?? 'Hide in this view'}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={visibility.hideCategory.blocked !== null}
+                onSelect={visibility.hideCategory.run}
+                title={visibility.hideCategory.blocked ?? undefined}
+                data-testid="context-hide-category-in-view"
+              >
+                <Layers />
+                {visibility.hideCategory.label}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            {visibilityWhy && (
+              <DropdownMenuLabel className="max-w-64 text-xs font-normal text-muted-foreground" data-testid="context-visibility-why">
+                {visibilityWhy}
+              </DropdownMenuLabel>
+            )}
           </>
         )}
         {tags && (

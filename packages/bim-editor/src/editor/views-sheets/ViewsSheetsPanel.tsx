@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { ArrowUpDown, Box, ChevronDown, ChevronRight, Compass, FileText, Layers, MoreHorizontal, Network, PenLine, Plus, Printer, Scissors, Sparkles, SquareDashed, Stamp, TableProperties } from 'lucide-react'
 import { canonicalViewLevel, disciplineLabel, documentIndex, listDisciplines, resolveViewProps, type ModelState, type Sheet, type StoredDiagramKind, type ViewElement } from '@permitzip/bim-kernel'
+import { ALL_RULES, DEFAULT_LINT_CONFIG, LintEngine } from '@permitzip/bim-lint'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/collapsible'
@@ -196,10 +197,33 @@ const VIEW_CATEGORY_ORDER: Readonly<Record<string, number>> = {
   '3D views': 80,
 }
 
+const LINKED_DETAIL_STALE_RULES = ALL_RULES.filter((r) => r.id === 'linked-detail-stale')
+
 export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, onRequest, onRenameView, userId, headerless = false }: Props) {
   const [viewGroupChoice, setViewGroupChoice] = useState<ViewGroupMode | null>(null)
   const [viewSortBy, setViewSortBy] = useState<ViewSortMode>('default')
   const index = useMemo(() => (model ? documentIndex(model) : null), [model])
+  const staleDetailReasons = useMemo(() => {
+    const map = new Map<string, string>()
+    if (!model || !index) return map
+    const hasLinkedDetails = index.views.some(
+      (v) =>
+        v.viewType === 'detail' &&
+        ((v.props?.linkedElementIds?.length ?? 0) > 0 || (v.props?.linkedSystemIds?.length ?? 0) > 0),
+    )
+    if (!hasLinkedDetails) return map
+    const engine = new LintEngine(LINKED_DETAIL_STALE_RULES)
+    engine.build(model, [])
+    const findings = engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: 'documents' } })
+    for (const f of findings) {
+      if (f.rule !== 'linked-detail-stale') continue
+      for (const eid of f.elementIds) {
+        const el = model.elements[eid]
+        if (el?.kind === 'view') map.set(el.id, f.message)
+      }
+    }
+    return map
+  }, [model, index])
   const sheetNumberOf = useMemo(() => {
     const map = new Map<string, string>()
     if (!index) return map
@@ -403,6 +427,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                               view={view}
                               levelName={viewLevelLabel(model, view)}
                               onSheet={sheetNumberOf.get(view.id) ?? null}
+                              staleReason={staleDetailReasons.get(view.id) ?? null}
                               active={open.kind === 'view' && open.id === view.id}
                               canEdit={canEdit}
                               blockedReason={blockedReason}
@@ -419,6 +444,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                           view={view}
                           levelName={viewLevelLabel(model, view)}
                           onSheet={sheetNumberOf.get(view.id) ?? null}
+                          staleReason={staleDetailReasons.get(view.id) ?? null}
                           active={open.kind === 'view' && open.id === view.id}
                           canEdit={canEdit}
                           blockedReason={blockedReason}
@@ -440,6 +466,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                         view={view}
                         levelName={viewLevelLabel(model, view)}
                         onSheet={sheetNumberOf.get(view.id) ?? null}
+                        staleReason={staleDetailReasons.get(view.id) ?? null}
                         active={open.kind === 'view' && open.id === view.id}
                         canEdit={canEdit}
                         blockedReason={blockedReason}
@@ -576,6 +603,7 @@ function ViewRow({
   view,
   levelName,
   onSheet,
+  staleReason,
   active,
   canEdit,
   blockedReason,
@@ -586,6 +614,7 @@ function ViewRow({
   view: ViewElement
   levelName: string | null
   onSheet: string | null
+  staleReason: string | null
   active: boolean
   canEdit: boolean
   blockedReason: string
@@ -668,6 +697,20 @@ function ViewRow({
                 ? `${VIEW_TYPE_LABEL[view.viewType]}. Open it, double-click to rename, or drag it onto an open sheet.`
                 : VIEW_TYPE_LABEL[view.viewType]}
           </TooltipContent>
+        </Tooltip>
+      )}
+      {staleReason && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Badge
+              variant="destructive"
+              className="shrink-0 text-[10px]"
+              data-testid={`view-stale-badge-${view.id}`}
+            >
+              Stale
+            </Badge>
+          </TooltipTrigger>
+          <TooltipContent>{staleReason}</TooltipContent>
         </Tooltip>
       )}
       {onSheet && (

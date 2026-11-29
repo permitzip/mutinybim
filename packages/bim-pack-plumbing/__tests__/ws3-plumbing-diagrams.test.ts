@@ -731,4 +731,144 @@ describe("WS-3.4 Isometric Layout: Labeled Devices, Configurable Azimuths & Floo
     );
     expect(datumLines.length).toBeGreaterThanOrEqual(3);
   });
+
+  it("keeps WH-1 CW/HW/HWR, RPZ-1, MTR-1, and RP-1 pipes cleanly attached on drag and inserts crossing breaks, tap dots, spaced HWR arrows, and RPZ relief drain", () => {
+    const mtr = makeNode("mtr-1", "domestic_cold_water", "device", "MTR-1", [{ text: "MTR-1", bold: true }], {
+      feed: { linkId: asElementId("s-mtr"), device: "none", label: '2"', elementIds: [asElementId("s-mtr")] },
+    });
+    const rpz = setPlumbingNodeMeta(
+      makeNode("rpz-1", "domestic_cold_water", "device", "RPZ-1", [{ text: "RPZ-1", bold: true }], {
+        feed: { linkId: asElementId("s-rpz"), device: "none", label: '2"', elementIds: [asElementId("s-rpz")] },
+      }),
+      { deviceKind: "rpz" },
+    );
+    const l1Cw = makeNode("lav-1", "domestic_cold_water", "terminal", "L-1", [{ text: "L-1", bold: true }, { text: "1 WFU" }], {
+      elementId: asElementId("lav-1"),
+      feed: { linkId: asElementId("s-l1-cw"), device: "none", label: '½"', load: "1 WFU", elementIds: [asElementId("s-l1-cw")] },
+    });
+    const l1Hw = makeNode("lav-1:hw", "domestic_hot_water", "terminal", "L-1", [{ text: "L-1", bold: true }, { text: "1 WFU" }], {
+      elementId: asElementId("lav-1"),
+      feed: { linkId: asElementId("s-l1-hw"), device: "none", label: '½"', load: "1 WFU", elementIds: [asElementId("s-l1-hw")] },
+    });
+    const wc1Cw = makeNode("wc-1", "domestic_cold_water", "terminal", "WC-1", [{ text: "WC-1", bold: true }, { text: "10 WFU" }], {
+      elementId: asElementId("wc-1"),
+      feed: { linkId: asElementId("s-wc1"), device: "none", label: '1"', load: "10 WFU", elementIds: [asElementId("s-wc1")] },
+    });
+    const rp1 = setPlumbingNodeMeta(
+      makeNode("rp-1", "domestic_hot_water_return", "device", "RP-1", [{ text: "RP-1", bold: true }], {
+        feed: { linkId: asElementId("s-hwr"), device: "none", label: '¾"', elementIds: [asElementId("s-hwr")] },
+      }),
+      { deviceKind: "recirc_pump" },
+    );
+    const wh1 = makeNode("wh-1", "domestic_cold_water", "terminal", "WH-1", [{ text: "WH-1", bold: true }], {
+      elementId: asElementId("wh-1"),
+      feed: { linkId: asElementId("s-wh-cw"), device: "none", label: '1¼"', elementIds: [asElementId("s-wh-cw")] },
+      children: [l1Hw, rp1],
+    });
+    const root = makeNode("dcw-src", "domestic_cold_water", "source", "CW ENTRY", [{ text: "CW ENTRY", bold: true }], {
+      children: [mtr, rpz, wh1, wc1Cw, l1Cw],
+    });
+
+    // Base layout: verify RPZ relief-valve drain funnel, solid HWR tap dot, crossing break on WC-1 CW drop crossing HW header, and pipe-anchored leaders
+    const base = layoutWaterRiser([root], LEVELS_1);
+    const rpzGeom = base.items.filter((i) => i.nodeId === "rpz-1" && i.shape !== "text");
+    expect(rpzGeom.length).toBeGreaterThanOrEqual(6); // 2 check triangles + relief stem + nozzle bar + air-gap funnel + drain tailpiece
+    const hwrTapDot = base.items.find((i) => i.nodeId === "hwr-tap" && i.shape === "polyline" && i.closed && i.weight === "heavy");
+    expect(hwrTapDot).toBeDefined();
+
+    // Horizontal dashed HW header crosses solid CW drop to WC-1 -> dashed HW breaks cleanly with ~1.8 mm gap around solid CW drop!
+    const hwHdrPieces = base.items.filter((i) => i.shape === "line" && i.nodeId.startsWith("pipe:hw-hdr:") && Math.abs(i.points[0].y - i.points[1].y) < 0.05);
+    expect(hwHdrPieces.length).toBeGreaterThanOrEqual(2);
+
+    // Every pipe label nodeId anchors directly onto an existing drawn pipe segment's nodeId!
+    const drawnPipeIds = new Set(base.items.filter((i) => i.shape === "line" && i.nodeId.startsWith("pipe:")).map((i) => i.nodeId));
+    const pipeLabels = base.items.filter((i) => i.shape === "text" && i.nodeId.includes(":lbl:"));
+    expect(pipeLabels.length).toBeGreaterThan(0);
+    for (const lbl of pipeLabels) {
+      const targetId = lbl.nodeId.replace(/:lbl:\d+$/, "");
+      expect(drawnPipeIds.has(targetId)).toBe(true);
+    }
+
+    // Drag WH-1 (+20 mm right, -10 mm down), RPZ-1 (+5 mm right, +8 mm up), and RP-1 (-6 mm left, -7 mm down)
+    const dragged = layoutWaterRiser([root], LEVELS_1, {
+      pins: {
+        "wh-1": { dx: 20, dy: -10 },
+        "rpz-1": { dx: 5, dy: 8 },
+        "rp-1": { dx: -6, dy: -7 },
+      },
+    });
+    const whBase = base.nodes.find((n) => n.id === "wh-1")!;
+    const whHwPipes = dragged.items.filter(
+      (i): i is Extract<typeof i, { shape: "line" }> => i.shape === "line" && i.nodeId.startsWith("pipe:wh-1:hw:"),
+    );
+    expect(whHwPipes.length).toBeGreaterThanOrEqual(1);
+    // HW vertical outlet pipe moved +20 mm right with WH-1 (NOT frozen at old X!)
+    expect(Math.abs(whHwPipes[0]!.points[0].x - (whBase.center.x + 20 + 2.8))).toBeLessThan(0.2);
+    // HWR tie-in line touches moved WH-1 right side (x = whBase.center.x + 20 + 6, y moved -10 mm)
+    const hwrWhLines = dragged.items.filter(
+      (i): i is Extract<typeof i, { shape: "line" }> => i.shape === "line" && i.nodeId.startsWith("pipe:hwr-wh:"),
+    );
+    expect(hwrWhLines.some((l) => Math.abs(l.points[1].x - (whBase.center.x + 20 + 6)) < 0.25)).toBe(true);
+    // Pinned nodes omit ranges so evaluate.ts does not double-shift or emit detached dogleg stubs
+    expect(dragged.ranges?.["wh-1"]).toBeUndefined();
+    expect(dragged.ranges?.["rpz-1"]).toBeUndefined();
+    expect(dragged.ranges?.["rp-1"]).toBeUndefined();
+  });
+
+  it("recomputes DWV riser upper branch & wye sweep cleanly when WC-3 is dragged with zero orphaned elbow stubs", () => {
+    const wc3 = makeNode("wc-3", "sanitary", "terminal", "WC-3", [{ text: "WC-3", bold: true }, { text: "4 DFU" }], {
+      levelId: asElementId("L2"),
+      at: { x: 0, y: 0, z: 3658 },
+      feed: { linkId: asElementId("s-wc3"), device: "none", label: '3"', load: "4 DFU", elementIds: [asElementId("s-wc3")] },
+    });
+    const wc4 = makeNode("wc-4", "sanitary", "terminal", "WC-4", [{ text: "WC-4", bold: true }, { text: "4 DFU" }], {
+      levelId: asElementId("L2"),
+      at: { x: 1000, y: 0, z: 3658 },
+      feed: { linkId: asElementId("s-wc4"), device: "none", label: '3"', load: "4 DFU", elementIds: [asElementId("s-wc4")] },
+    });
+    const l2Branch = makeNode("br-l2", "sanitary", "branch", "L2 Branch", [], {
+      levelId: asElementId("L2"),
+      at: { x: 0, y: 0, z: 3658 },
+      feed: { linkId: asElementId("s-br2"), device: "none", label: '3"', load: "8 DFU", slope: '1/4"/ft', elementIds: [asElementId("s-br2")] },
+      children: [wc3, wc4],
+    });
+    const sanRoot = makeNode("san-out", "sanitary", "source", "SANITARY", [{ text: "SANITARY", bold: true }], {
+      levelId: asElementId("L1"),
+      children: [l2Branch],
+    });
+
+    const twoLevels: RiserLevel[] = [
+      { id: asElementId("L2"), name: "Level 2", elevationMm: 3658 },
+      { id: asElementId("L1"), name: "Level 1", elevationMm: 0 },
+    ];
+    const base = layoutDwvRiser([sanRoot], twoLevels);
+    const wc3Base = base.nodes.find((n) => n.id === "wc-3")!;
+    const dragged = layoutDwvRiser([sanRoot], twoLevels, { pins: { "wc-3": { dx: -18, dy: 6 } } });
+
+    const movedX = wc3Base.center.x - 18;
+    // Upper horizontal sanitary branch extends left to cover moved WC-3 X cleanly
+    const l2Horiz = dragged.items.find(
+      (i) => i.shape === "line" && i.nodeId.includes(":br:0:0:") && Math.abs(i.points[0].y - i.points[1].y) < 0.05,
+    );
+    expect(l2Horiz && l2Horiz.shape === "line").toBe(true);
+    if (l2Horiz && l2Horiz.shape === "line") {
+      const branchY = l2Horiz.points[0].y;
+      expect(Math.min(l2Horiz.points[0].x, l2Horiz.points[1].x)).toBeLessThanOrEqual(movedX + 0.2);
+      // WC-3 vertical gravity drop lands straight on branchY at movedX!
+      const drop = dragged.items.find(
+        (i) => i.shape === "line" && i.nodeId.startsWith("pipe:wc-3:") && Math.abs(i.points[0].x - movedX) < 0.2,
+      );
+      expect(drop && drop.shape === "line").toBe(true);
+      if (drop && drop.shape === "line") {
+        expect(Math.min(drop.points[0].y, drop.points[1].y)).toBeCloseTo(branchY, 1);
+      }
+      // 45° wye sweep sits directly on the horizontal branch (NOT floating detached above it!)
+      const wye = dragged.items.find((i) => i.shape === "line" && i.nodeId === "wc-3" && Math.abs(i.points[0].x - i.points[1].x) > 1);
+      expect(wye && wye.shape === "line").toBe(true);
+      if (wye && wye.shape === "line") {
+        expect(Math.min(wye.points[0].y, wye.points[1].y)).toBeCloseTo(branchY, 1);
+      }
+    }
+    expect(dragged.ranges?.["wc-3"]).toBeUndefined();
+  });
 });

@@ -57,4 +57,4 @@ export {
   type RuleLibraryItem,
   type RuleLibraryItemBody,
 } from "./sources/local";
-export { executeGraphCommand, graphCommandSchema, graphCommandSchemas, isGraphCommand, requirementStateElementId, type GraphCommand } from "./commands";
+export { executeGraphCommand, graphCommandSchema, graphCommandSchemas, isGraphCommand, requirementStateElementId, strictProvenanceRefusal, type GraphCommand, type StrictProvenanceOptions } from "./commands";

@@ -1,5 +1,6 @@
 import { oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
 import type { DiagramEdge, DiagramNode, ElementId, OneLineItem, OneLineTextLine, Pen, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
+import { applyRiserCrossingBreaks, orthogonalSegments } from "./crossing-breaks";
 import { classifyPlumbingDevice, classifyPlumbingFixture, type PlumbingDeviceKind } from "./plumbing-topology";
 import type { PipeRef, PipingLayout, PipingLayoutOptions } from "./piping-layout";
 
@@ -557,8 +558,8 @@ function circlePts(c: Vec2, r: number, steps = 16): Vec2[] {
   return pts;
 }
 
-/** Directional flow chevron on DHWR lines (`dir`: -1 left, +1 right, or vertical down). */
-function drawReturnChevron(items: OneLineItem[], tip: Vec2, dir: "left" | "right" | "down", nodeId: string): void {
+/** Directional flow chevron on DHWR lines (`dir`: left, right, up, or down). */
+function drawReturnChevron(items: OneLineItem[], tip: Vec2, dir: "left" | "right" | "down" | "up", nodeId: string): void {
   const len = 2.2;
   const half = 1.1;
   const pts: Vec2[] =
@@ -566,8 +567,25 @@ function drawReturnChevron(items: OneLineItem[], tip: Vec2, dir: "left" | "right
       ? [round({ x: tip.x + len, y: tip.y + half }), round(tip), round({ x: tip.x + len, y: tip.y - half })]
       : dir === "right"
         ? [round({ x: tip.x - len, y: tip.y + half }), round(tip), round({ x: tip.x - len, y: tip.y - half })]
-        : [round({ x: tip.x - half, y: tip.y + len }), round(tip), round({ x: tip.x + half, y: tip.y + len })];
+        : dir === "up"
+          ? [round({ x: tip.x - half, y: tip.y - len }), round(tip), round({ x: tip.x + half, y: tip.y - len })]
+          : [round({ x: tip.x - half, y: tip.y + len }), round(tip), round({ x: tip.x + half, y: tip.y + len })];
   items.push({ shape: "polyline", points: pts, weight: "thin", nodeId });
+}
+
+/** Place evenly spaced return-flow chevrons along a DHWR segment so flow direction is unmistakable along long runs. */
+function drawSpacedReturnChevrons(items: OneLineItem[], a: Vec2, b: Vec2, nodeId: string, spacingMm = 24): void {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 7.5) return;
+  const dir: "left" | "right" | "down" | "up" =
+    Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? "left" : "right") : dy < 0 ? "down" : "up";
+  const count = Math.max(1, Math.min(4, Math.floor(len / spacingMm)));
+  for (let i = 1; i <= count; i++) {
+    const t = i / (count + 1);
+    drawReturnChevron(items, { x: a.x + dx * t, y: a.y + dy * t }, dir, nodeId);
+  }
 }
 
 /** Draws crisp ASPE inline device symbols for full backflow taxonomy (RPZ/DCVA/PVB/AVB/Air Gap), PRV, Meter, Recirc Pump, Check/Balancing/Shutoff Valves. */
@@ -583,19 +601,22 @@ function drawInlineDevice(items: OneLineItem[], s: DiagramNode, c: Vec2, below =
     return;
   }
   if (dk === "rpz") {
-    // ASPE RPZ: double opposing check triangles + vertical differential relief drop + open drain funnel
+    // ASPE RPZ: twin opposing check triangles + isolation bars + bottom differential relief-valve drain port, air-gap & open drain funnel
     const hw = 4.2;
     const hh = 2.4;
     const dropBot = c.y - hh - 2.0;
     items.push(
       { shape: "polyline", points: [round({ x: c.x - hw, y: c.y + hh }), round({ x: c.x - hw, y: c.y - hh }), round({ x: c.x, y: c.y })], closed: true, weight: "medium", nodeId: s.id },
       { shape: "polyline", points: [round({ x: c.x + hw, y: c.y + hh }), round({ x: c.x + hw, y: c.y - hh }), round({ x: c.x, y: c.y })], closed: true, weight: "medium", nodeId: s.id },
-      { shape: "line", points: [round({ x: c.x, y: c.y }), round({ x: c.x, y: dropBot })], weight: "thin", nodeId: s.id },
-      // Relief air-gap drain funnel below relief port
-      { shape: "polyline", points: [round({ x: c.x - 1.4, y: dropBot - 0.6 }), round({ x: c.x, y: dropBot - 2.0 }), round({ x: c.x + 1.4, y: dropBot - 0.6 })], weight: "thin", nodeId: s.id },
+      // Relief valve discharge stem + horizontal port nozzle lip
+      { shape: "line", points: [round({ x: c.x, y: c.y }), round({ x: c.x, y: dropBot })], weight: "medium", nodeId: s.id },
+      { shape: "line", points: [round({ x: c.x - 1.0, y: dropBot }), round({ x: c.x + 1.0, y: dropBot })], weight: "medium", nodeId: s.id },
+      // Open air-gap drain funnel beneath relief port + indirect drain tailpiece
+      { shape: "polyline", points: [round({ x: c.x - 1.8, y: dropBot - 0.8 }), round({ x: c.x, y: dropBot - 2.4 }), round({ x: c.x + 1.8, y: dropBot - 0.8 })], weight: "medium", nodeId: s.id },
+      { shape: "line", points: [round({ x: c.x, y: dropBot - 2.4 }), round({ x: c.x, y: dropBot - 3.6 })], weight: "thin", nodeId: s.id },
     );
     const h = oneLineTextHeight([{ text: label }], 18);
-    items.push({ shape: "text", at: round({ x: c.x - 9, y: below ? dropBot - 2.6 : c.y + hh + 1.2 + h }), widthMm: 18, lines: [{ text: label, bold: true }], nodeId: s.id, role: "note", align: "center" });
+    items.push({ shape: "text", at: round({ x: c.x - 9, y: below ? dropBot - 4.2 : c.y + hh + 1.2 + h }), widthMm: 18, lines: [{ text: label, bold: true }], nodeId: s.id, role: "note", align: "center" });
     return;
   }
   if (dk === "dcva") {
@@ -953,13 +974,23 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
   let usedUnknown = false;
   let pieceNo = 0;
 
+  const pins = opts.pins;
+  const pinOf = (n: DiagramNode): Vec2 => {
+    const p = pins?.[n.id] ?? (n.elementId ? pins?.[n.elementId] : undefined);
+    return p ? { x: p.dx, y: p.dy } : { x: 0, y: 0 };
+  };
+  const isPinned = (n: DiagramNode): boolean => {
+    const p = pinOf(n);
+    return Math.abs(p.x) > 0.01 || Math.abs(p.y) > 0.01;
+  };
+
   const floorY = (b: number) => -(b + 1) * ROW;
   const cwHeaderY = (b: number) => floorY(b) + 52; // 24 mm cleanly below next floor datum line!
   const hwHeaderY = (b: number) => floorY(b) + 37; // 15 mm cleanly below CW header!
   const hwrHeaderY = (b: number) => floorY(b) + 27; // 10 mm cleanly below HW header, 7.5 mm above fixtures!
   const fixtureY = (b: number) => floorY(b) + 14;
 
-  const pipeSeg = (ownerId: string, ownerName: string, edge: DiagramEdge | undefined, a: Vec2, b: Vec2, dashed: boolean, weight: Pen = "medium", sysCode?: string): { pa: Vec2; pb: Vec2 } | null => {
+  const pipeSeg = (ownerId: string, ownerName: string, edge: DiagramEdge | undefined, a: Vec2, b: Vec2, dashed: boolean, weight: Pen = "medium", sysCode?: string): { pa: Vec2; pb: Vec2; nodeId: string } | null => {
     const pa = round(a);
     const pb = round(b);
     if (Math.abs(pa.x - pb.x) < 0.01 && Math.abs(pa.y - pb.y) < 0.01) return null;
@@ -968,28 +999,58 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     const code = sysCode ?? (dashed ? "HW" : "CW");
     if (ids[0]) pipes[id] = { elementId: ids[0], elementIds: ids, name: `${edge?.label ? `${edge.label} ` : ""}${code} pipe${ownerName ? ` to ${ownerName}` : ""}` };
     items.push({ shape: "line", points: [pa, pb], weight, nodeId: id, ...(dashed ? { dashed: true } : {}) });
-    return { pa, pb };
+    return { pa, pb, nodeId: id };
   };
 
-  const labelAbove = (ownerId: string, text: string, xLeft: number, lineY: number, widthMm: number, extraGap = 1.6) => {
+  const pipeOrtho = (
+    ownerId: string,
+    ownerName: string,
+    edge: DiagramEdge | undefined,
+    a: Vec2,
+    b: Vec2,
+    dashed: boolean,
+    weight: Pen = "medium",
+    sysCode?: string,
+    mode: "z_horiz" | "z_vert" | "l_hv" | "l_vh" = "z_horiz",
+    addChevrons = false,
+  ): { pa: Vec2; pb: Vec2; nodeId: string } | null => {
+    const segs = orthogonalSegments(a, b, mode);
+    let longest: { pa: Vec2; pb: Vec2; nodeId: string } | null = null;
+    let bestLen = -1;
+    for (const [sa, sb] of segs) {
+      const drawn = pipeSeg(ownerId, ownerName, edge, sa, sb, dashed, weight, sysCode);
+      if (!drawn) continue;
+      if (addChevrons) drawSpacedReturnChevrons(items, drawn.pa, drawn.pb, drawn.nodeId);
+      const len = Math.hypot(drawn.pb.x - drawn.pa.x, drawn.pb.y - drawn.pa.y);
+      if (len > bestLen) {
+        bestLen = len;
+        longest = drawn;
+      }
+    }
+    return longest;
+  };
+
+  const labelAbove = (anchorNodeId: string, text: string, xLeft: number, lineY: number, widthMm: number, extraGap = 1.6) => {
     if (!text) return;
     const lines: OneLineTextLine[] = [{ text }];
     const h = oneLineTextHeight(lines, widthMm);
-    items.push({ shape: "text", at: round({ x: xLeft, y: lineY + h + extraGap }), widthMm, lines, nodeId: `pipe:${ownerId}:lbl:${pieceNo++}`, role: "device" });
+    const baseId = anchorNodeId.startsWith("pipe:") ? anchorNodeId : `pipe:${anchorNodeId}`;
+    items.push({ shape: "text", at: round({ x: xLeft, y: lineY + h + extraGap }), widthMm, lines, nodeId: `${baseId}:lbl:${pieceNo++}`, role: "device" });
   };
 
-  const labelSide = (ownerId: string, textLines: readonly string[], xLine: number, midY: number, side: "left" | "right", widthMm = 18) => {
+  const labelSide = (anchorNodeId: string, textLines: readonly string[], xLine: number, midY: number, side: "left" | "right", widthMm = 18) => {
     const clean = textLines.filter(Boolean);
     if (clean.length === 0) return;
     const lines: OneLineTextLine[] = clean.map((text) => ({ text }));
     const h = oneLineTextHeight(lines, widthMm);
     const atX = side === "right" ? xLine + 1.4 : xLine - widthMm - 1.4;
+    const baseId = anchorNodeId.startsWith("pipe:") ? anchorNodeId : `pipe:${anchorNodeId}`;
     items.push({
       shape: "text",
       at: round({ x: atX, y: midY + h / 2 }),
       widthMm,
       lines,
-      nodeId: `pipe:${ownerId}:lbl:${pieceNo++}`,
+      nodeId: `${baseId}:lbl:${pieceNo++}`,
       role: "device",
       ...(side === "left" ? { align: "center" as const } : {}),
     });
@@ -1080,11 +1141,14 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     const rightEndX = Math.max(cursorX + 12, originX + minHwrSpan);
 
     // 1. Source entry node & label on rootBand
-    const rootY = rootIsHwrOnly ? hwrHeaderY(net.rootBand) : rootIsHotOnly ? hwHeaderY(net.rootBand) : cwHeaderY(net.rootBand);
+    const rootBaseY = rootIsHwrOnly ? hwrHeaderY(net.rootBand) : rootIsHotOnly ? hwHeaderY(net.rootBand) : cwHeaderY(net.rootBand);
+    const rootPin = pinOf(root);
+    const rootX = serviceX + rootPin.x;
+    const rootY = rootBaseY + rootPin.y;
     const rootStart = items.length;
     items.push({
       shape: "polyline",
-      points: [round({ x: serviceX - 1.5, y: rootY - 1.5 }), round({ x: serviceX + 1.5, y: rootY - 1.5 }), round({ x: serviceX + 1.5, y: rootY + 1.5 }), round({ x: serviceX - 1.5, y: rootY + 1.5 })],
+      points: [round({ x: rootX - 1.5, y: rootY - 1.5 }), round({ x: rootX + 1.5, y: rootY - 1.5 }), round({ x: rootX + 1.5, y: rootY + 1.5 }), round({ x: rootX - 1.5, y: rootY + 1.5 })],
       closed: true,
       weight: "medium",
       nodeId: root.id,
@@ -1093,17 +1157,18 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     const rootH = oneLineTextHeight(rootLines, LEFT - 4);
     items.push({
       shape: "text",
-      at: round({ x: serviceX - (LEFT - 2), y: rootY + rootH / 2 }),
+      at: round({ x: rootX - (LEFT - 2), y: rootY + rootH / 2 }),
       widthMm: LEFT - 4,
       lines: rootLines,
       nodeId: root.id,
       role: "equipment",
     });
-    nodes.push({ id: root.id, kind: root.kind, name: root.name, center: round({ x: serviceX, y: rootY }), depth: 0 });
-    ranges[root.id] = [rootStart, items.length];
+    nodes.push({ id: root.id, kind: root.kind, name: root.name, center: round({ x: serviceX, y: rootBaseY }), depth: 0 });
+    if (!isPinned(root)) ranges[root.id] = [rootStart, items.length];
 
     // 2. Entry pipe through inline service devices (MTR-1, RPZ-1, DCVA, PVB, AVB, Air Gap, PRV, SOV...)
-    let prevX = serviceX;
+    let prevPt: Vec2 = { x: rootX, y: rootY };
+    let entryAnchorNodeId: string = root.id;
     const entryCode = rootIsHwrOnly ? "HWR" : rootIsHotOnly ? "HW" : "CW";
     const entryTag = [
       showSize && net.serviceSize ? `${net.serviceSize} ${entryCode}` : showSize && net.entryEdge?.label ? net.entryEdge.label : "",
@@ -1114,51 +1179,76 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
 
     if (net.entryDevices.length > 0) {
       net.entryDevices.forEach((dev, i) => {
-        const dx = deviceXs[i]!;
+        const dx0 = deviceXs[i]!;
+        const dPin = pinOf(dev);
+        const dx = dx0 + dPin.x;
+        const dy = rootBaseY + dPin.y;
         const t0 = items.length;
-        entries[dev.id] = round({ x: prevX, y: rootY });
+        entries[dev.id] = round(prevPt);
         const dk = waterDeviceKindOf(dev);
         const gap = deviceHalfSpan(dk);
-        pipeSeg(dev.id, dev.name, dev.feed ?? net.entryEdge, { x: prevX, y: rootY }, { x: dx - gap, y: rootY }, rootIsHotOnly || rootIsHwrOnly, rootIsHwrOnly ? "thin" : "medium", entryCode);
+        const seg = pipeOrtho(dev.id, dev.name, dev.feed ?? net.entryEdge, prevPt, { x: dx - gap, y: dy }, rootIsHotOnly || rootIsHwrOnly, rootIsHwrOnly ? "thin" : "medium", entryCode);
+        if (i === 0 && seg) entryAnchorNodeId = seg.nodeId;
         if (i === 0 && entryTag) {
           // Lift cleanly above the circular Meter / PRV / PVB symbol (extraGap = 4.6 mm)
-          labelAbove(root.id, entryTag, serviceX + 1, rootY, Math.max(40, (deviceXs[net.entryDevices.length - 1] ?? dx) - serviceX + 14), 4.6);
+          labelAbove(entryAnchorNodeId, entryTag, serviceX + 1, rootBaseY, Math.max(40, (deviceXs[net.entryDevices.length - 1] ?? dx0) - serviceX + 14), 4.6);
         }
-        drawInlineDevice(items, dev, { x: dx, y: rootY }, true, 1);
-        nodes.push({ id: dev.id, kind: dev.kind, name: dev.name, center: round({ x: dx, y: rootY }), depth: 0 });
-        ranges[dev.id] = [t0, items.length];
-        prevX = dx + gap;
+        drawInlineDevice(items, dev, { x: dx, y: dy }, true, 1);
+        nodes.push({ id: dev.id, kind: dev.kind, name: dev.name, center: round({ x: dx0, y: rootBaseY }), depth: 0 });
+        if (!isPinned(dev)) ranges[dev.id] = [t0, items.length];
+        prevPt = { x: dx + gap, y: dy };
       });
     } else if (entryTag) {
-      labelAbove(root.id, entryTag, serviceX + 2, rootY, 44, 1.8);
+      labelAbove(root.id, entryTag, serviceX + 2, rootBaseY, 44, 1.8);
     }
 
-    // 3. Draw Water Heater(s) (WH-1 / GWH)
+    // Bring main line orthogonally back onto the CW/HW/HWR header elevation if the last entry device was dragged vertically.
+    if (Math.abs(prevPt.y - rootBaseY) > 0.05) {
+      const rejoinX = prevPt.x + 4;
+      pipeOrtho(`${root.id}:rejoin`, "Main Header", net.entryEdge, prevPt, { x: rejoinX, y: rootBaseY }, rootIsHotOnly || rootIsHwrOnly, rootIsHwrOnly ? "thin" : "medium", entryCode, "l_hv");
+      prevPt = { x: rejoinX, y: rootBaseY };
+    }
+    let prevX = prevPt.x;
+
+    // 3. Draw Water Heater(s) (WH-1 / GWH) — every attached system (CW, HW, HWR) follows WH-1 when dragged!
     let hwStartPt: Vec2 | null = null;
     let hwMainEdge: DiagramEdge | undefined;
     let heaterReturnPt: Vec2 | null = null;
+    let draggedLeftCwX = Infinity;
+    let heaterCwMaxX = prevX;
     for (let i = 0; i < net.heaters.length; i++) {
       const h = net.heaters[i]!;
-      const hx = heaterXs[i]!;
-      const hy = fixtureY(h.band) - 1;
+      const hx0 = heaterXs[i]!;
+      const hy0 = fixtureY(h.band) - 1;
+      const hPin = pinOf(h.node);
+      const hx = hx0 + hPin.x;
+      const hy = hy0 + hPin.y;
       const cwY = cwHeaderY(h.band);
       const hwY = hwHeaderY(h.band);
       const t0 = items.length;
-      entries[h.node.id] = round({ x: hx - 2.5, y: cwY });
+      const cwTapX = hx - 2.5;
+      entries[h.node.id] = round({ x: cwTapX, y: cwY });
 
-      if (h.band === net.rootBand && hx - 2.5 > prevX) {
-        pipeSeg(h.node.id, h.node.name, h.cwEdge ?? net.entryEdge, { x: prevX, y: cwY }, { x: hx - 2.5, y: cwY }, false);
-        prevX = hx - 2.5;
+      if (h.band === net.rootBand) {
+        if (cwTapX > prevX) {
+          pipeSeg(h.node.id, h.node.name, h.cwEdge ?? net.entryEdge, { x: prevX, y: cwY }, { x: cwTapX, y: cwY }, false);
+          prevX = cwTapX;
+        } else if (cwTapX < prevX) {
+          // WH-1 dragged left of upstream exit: extend header cleanly back to cover cwTapX
+          pipeSeg(h.node.id, h.node.name, h.cwEdge ?? net.entryEdge, { x: cwTapX, y: cwY }, { x: prevX, y: cwY }, false);
+          draggedLeftCwX = Math.min(draggedLeftCwX, cwTapX);
+        }
+        heaterCwMaxX = Math.max(heaterCwMaxX, cwTapX);
       }
-      teeDot(items, { x: hx - 2.5, y: cwY }, h.node.id);
-      const cwInTop = { x: hx - 2.5, y: hy + TANK_H };
-      pipeSeg(h.node.id, h.node.name, h.cwEdge, { x: hx - 2.5, y: cwY }, cwInTop, false);
+      teeDot(items, { x: cwTapX, y: cwY }, h.node.id);
+      const cwInTop = { x: cwTapX, y: hy + TANK_H };
+      const cwDrop = pipeSeg(h.node.id, h.node.name, h.cwEdge, { x: cwTapX, y: cwY }, cwInTop, false);
       if (showSize && h.cwEdge?.label) {
         // Put CW drop label cleanly on the LEFT side of the tank drop so it NEVER touches the HW outlet line going right!
-        labelSide(h.node.id, [`${h.cwEdge.label} CW`], hx - 2.5, (cwY + cwInTop.y) / 2, "left", 14);
+        labelSide(cwDrop?.nodeId ?? h.node.id, [`${h.cwEdge.label} CW`], cwTapX, (cwY + cwInTop.y) / 2, "left", 14);
       }
       drawWaterHeaterTank(items, h.node, hx, hy);
-      nodes.push({ id: h.node.id, kind: h.node.kind, name: h.node.name, center: round({ x: hx, y: hy + TANK_H / 2 }), depth: 0 });
+      nodes.push({ id: h.node.id, kind: h.node.kind, name: h.node.name, center: round({ x: hx0, y: hy0 + TANK_H / 2 }), depth: 0 });
 
       if (net.hasHot) {
         const hwOutTop = { x: hx + 2.8, y: hy + TANK_H };
@@ -1170,16 +1260,21 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       if (net.hasHwr && !heaterReturnPt) {
         heaterReturnPt = { x: hx + TANK_W / 2, y: hy + TANK_H * 0.45 };
       }
-      ranges[h.node.id] = [t0, items.length];
+      if (!isPinned(h.node)) ranges[h.node.id] = [t0, items.length];
     }
 
     // 3b. Draw Expansion Tanks (ET-1) & Buffer Tanks (BT-1) cleanly off CW/HW headers with zero pipe gaps!
-    let maxAuxCwX = prevX;
+    let minAuxCwX = Math.min(prevX, draggedLeftCwX);
+    let maxAuxCwX = Math.max(prevX, heaterCwMaxX);
+    let minAuxHwX = hwStartPt?.x ?? prevX;
     let maxAuxHwX = hwStartPt?.x ?? prevX;
     for (let i = 0; i < net.auxiliaryTanks.length; i++) {
       const t = net.auxiliaryTanks[i]!;
-      const tx = auxTankXs[i]!;
-      const ty = fixtureY(t.band) - 1;
+      const tx0 = auxTankXs[i]!;
+      const ty0 = fixtureY(t.band) - 1;
+      const tPin = pinOf(t.node);
+      const tx = tx0 + tPin.x;
+      const ty = ty0 + tPin.y;
       const isHwTank = t.service === "hw";
       const headerY = isHwTank ? hwHeaderY(t.band) : cwHeaderY(t.band);
       const tankH = t.kind === "expansion_tank" ? EXP_TANK_H : BUF_TANK_H;
@@ -1192,12 +1287,20 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
         if (!isHwTank && tx > prevX) {
           pipeSeg(`${t.node.id}:hdr`, t.node.name, t.edge ?? net.entryEdge, { x: prevX, y: headerY }, { x: tx, y: headerY }, false);
           prevX = tx;
+        } else if (!isHwTank && tx < prevX) {
+          pipeSeg(`${t.node.id}:hdr`, t.node.name, t.edge ?? net.entryEdge, { x: tx, y: headerY }, { x: prevX, y: headerY }, false);
         }
-        if (!isHwTank) maxAuxCwX = Math.max(maxAuxCwX, tx);
-        else maxAuxHwX = Math.max(maxAuxHwX, tx);
+        if (!isHwTank) {
+          minAuxCwX = Math.min(minAuxCwX, tx);
+          maxAuxCwX = Math.max(maxAuxCwX, tx);
+        } else {
+          minAuxHwX = Math.min(minAuxHwX, tx);
+          maxAuxHwX = Math.max(maxAuxHwX, tx);
+        }
       }
 
       teeDot(items, { x: tx, y: headerY }, t.node.id);
+      let dropAnchor: string = t.node.id;
       if (t.devices.length > 0) {
         const step = (tankTopY - headerY) / (t.devices.length + 1);
         let curY = headerY;
@@ -1205,16 +1308,19 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
           const dy = headerY + step * (di + 1);
           const dk = waterDeviceKindOf(d);
           const span = Math.min(2.4, deviceHalfSpan(dk));
-          pipeSeg(d.id, d.name, t.edge, { x: tx, y: curY }, { x: tx, y: dy + span }, isHwTank);
+          const seg = pipeSeg(d.id, d.name, t.edge, { x: tx, y: curY }, { x: tx, y: dy + span }, isHwTank);
+          if (seg) dropAnchor = seg.nodeId;
           drawInlineDevice(items, d, { x: tx, y: dy }, false);
           curY = dy - span;
         });
-        pipeSeg(t.node.id, t.node.name, t.edge, { x: tx, y: curY }, { x: tx, y: tankTopY }, isHwTank);
+        const seg = pipeSeg(t.node.id, t.node.name, t.edge, { x: tx, y: curY }, { x: tx, y: tankTopY }, isHwTank);
+        if (seg) dropAnchor = seg.nodeId;
       } else {
-        pipeSeg(t.node.id, t.node.name, t.edge, { x: tx, y: headerY }, { x: tx, y: tankTopY }, isHwTank);
+        const seg = pipeSeg(t.node.id, t.node.name, t.edge, { x: tx, y: headerY }, { x: tx, y: tankTopY }, isHwTank);
+        if (seg) dropAnchor = seg.nodeId;
       }
       if (showSize && t.edge?.label) {
-        labelSide(t.node.id, [t.edge.label], tx, (headerY + tankTopY) / 2, "right", 10);
+        labelSide(dropAnchor, [t.edge.label], tx, (headerY + tankTopY) / 2, "right", 10);
       }
 
       if (t.kind === "expansion_tank") {
@@ -1222,8 +1328,8 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       } else {
         drawBufferTank(items, t.node, tx, ty);
       }
-      nodes.push({ id: t.node.id, kind: t.node.kind, name: t.node.name, center: round({ x: tx, y: ty + tankH / 2 }), depth: 0 });
-      ranges[t.node.id] = [t0, items.length];
+      nodes.push({ id: t.node.id, kind: t.node.kind, name: t.node.name, center: round({ x: tx0, y: ty0 + tankH / 2 }), depth: 0 });
+      if (!isPinned(t.node)) ranges[t.node.id] = [t0, items.length];
     }
 
     // 4. Draw each floor band's CW header, HW header (dashed), and merged unique fixtures
@@ -1238,30 +1344,43 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       const hwInfo = net.hwFloorInfo.get(b);
       const cy = cwHeaderY(b);
       const hy = hwHeaderY(b);
-      const fy = fixtureY(b);
+      const fy0 = fixtureY(b);
 
-      const posOf = new Map<MergedFixture, number>();
-      cwOnlyList.forEach((f, idx) => posOf.set(f, cwOnlyStartX + idx * COL));
-      hotList.forEach((f, idx) => posOf.set(f, hotGroupStartX + idx * COL));
+      const basePosOf = new Map<MergedFixture, number>();
+      cwOnlyList.forEach((f, idx) => basePosOf.set(f, cwOnlyStartX + idx * COL));
+      hotList.forEach((f, idx) => basePosOf.set(f, hotGroupStartX + idx * COL));
+
+      // Compute live pinned coordinates per fixture BEFORE headers so headers stretch/shrink cleanly!
+      const livePosOf = new Map<MergedFixture, { readonly cx: number; readonly fy: number; readonly pinned: boolean }>();
+      for (const f of list) {
+        const primary = (f.cw ?? f.hw)!.node;
+        const p = pinOf(primary);
+        const cx0 = basePosOf.get(f)!;
+        livePosOf.set(f, { cx: cx0 + p.x, fy: fy0 + p.y, pinned: isPinned(primary) });
+      }
 
       const cwFixtures = list.filter((f) => f.cw);
       const hwFixtures = list.filter((f) => f.hw);
 
       // CW Horizontal Header on floor `b`
       if (!rootIsHotOnly && !rootIsHwrOnly && (cwFixtures.length > 0 || (b === net.rootBand && (cwRiserX !== null || cwInfo?.hasCap || maxAuxCwX > prevX)))) {
-        const startX = b === net.rootBand ? prevX : (cwRiserX ?? cwOnlyStartX - 10);
-        const lastCwFix = cwFixtures[cwFixtures.length - 1];
-        let endX = lastCwFix ? (posOf.get(lastCwFix)! - (lastCwFix.hw ? 2.4 : 0)) : startX;
-        if (b === net.rootBand && cwRiserX !== null) endX = Math.max(endX, cwRiserX);
+        const liveCwDropXs = cwFixtures.map((f) => livePosOf.get(f)!.cx - (f.hw ? 2.4 : 0));
+        let startX = b === net.rootBand ? Math.min(prevX, minAuxCwX) : (cwRiserX ?? cwOnlyStartX - 10);
+        let endX = liveCwDropXs.length > 0 ? Math.max(...liveCwDropXs) : startX;
+        if (liveCwDropXs.length > 0) startX = Math.min(startX, ...liveCwDropXs);
+        if (b === net.rootBand && cwRiserX !== null) {
+          startX = Math.min(startX, cwRiserX);
+          endX = Math.max(endX, cwRiserX);
+        }
         if (cwInfo?.hasCap) endX += 10;
         if (endX > startX) {
-          pipeSeg(`cw-hdr:${b}`, `L${b} CW header`, cwInfo?.edge ?? net.entryEdge, { x: startX, y: cy }, { x: endX, y: cy }, false);
+          const cwHdrSeg = pipeSeg(`cw-hdr:${b}`, `L${b} CW header`, cwInfo?.edge ?? net.entryEdge, { x: startX, y: cy }, { x: endX, y: cy }, false);
           const hdrSize = b === net.rootBand ? net.mainSizeAfterEntry : cwInfo?.size;
           const hdrLoad = b === net.rootBand ? net.cwTotalLoad : cwInfo?.load;
           const hdrParts = [showSize && hdrSize ? `${hdrSize} CW` : "", showLoad && hdrLoad ? hdrLoad : ""].filter(Boolean);
           if (hdrParts.length > 0) {
             const lblX = b === net.rootBand && cwRiserX !== null ? cwRiserX + 3 : startX + 3;
-            labelAbove(`cw-hdr:${b}`, hdrParts.join(" · "), lblX, cy, Math.max(40, endX - lblX), 1.8);
+            labelAbove(cwHdrSeg?.nodeId ?? `cw-hdr:${b}`, hdrParts.join(" · "), lblX, cy, Math.max(40, endX - lblX), 1.8);
           }
           if (cwInfo?.hasCap && cwInfo.capNode) {
             const capX = endX;
@@ -1272,26 +1391,37 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
         }
       }
 
-      // HW Horizontal Header (DASHED!) on floor `b`
+      // HW Horizontal Header (DASHED!) on floor `b` — stretches/shrinks seamlessly when WH-1 or HW fixtures are dragged!
       if (hwFixtures.length > 0 || (b === net.rootBand && hwStartPt && (hwRiserX !== null || maxAuxHwX > hwStartPt.x || net.hasHwr))) {
-        const startX =
+        const liveHwDropXs = hwFixtures.map((f) => livePosOf.get(f)!.cx + (f.cw ? 2.4 : 0));
+        let startX =
           b === net.rootBand
             ? (hwStartPt?.x ?? (rootIsHotOnly ? prevX : hotGroupStartX - 10))
             : (hwRiserX ?? hotGroupStartX - 10);
-        const lastHwFix = hwFixtures[hwFixtures.length - 1];
-        let endX = lastHwFix ? (posOf.get(lastHwFix)! + (lastHwFix.cw ? 2.4 : 0)) : startX;
-        if (b === net.rootBand && hwRiserX !== null) endX = Math.max(endX, hwRiserX);
-        if (b === net.rootBand) endX = Math.max(endX, maxAuxHwX);
+        let endX = liveHwDropXs.length > 0 ? Math.max(...liveHwDropXs) : startX;
+        if (liveHwDropXs.length > 0) startX = Math.min(startX, ...liveHwDropXs);
+        if (b === net.rootBand && hwRiserX !== null) {
+          startX = Math.min(startX, hwRiserX);
+          endX = Math.max(endX, hwRiserX);
+        }
+        if (b === net.rootBand) {
+          startX = Math.min(startX, minAuxHwX);
+          endX = Math.max(endX, maxAuxHwX);
+          if (hwStartPt) {
+            startX = Math.min(startX, hwStartPt.x);
+            endX = Math.max(endX, hwStartPt.x);
+          }
+        }
         if (hwInfo?.hasCap) endX += 10;
         if (endX > startX) {
-          pipeSeg(`hw-hdr:${b}`, `L${b} HW header`, hwInfo?.edge ?? hwMainEdge, { x: startX, y: hy }, { x: endX, y: hy }, true);
+          const hwHdrSeg = pipeSeg(`hw-hdr:${b}`, `L${b} HW header`, hwInfo?.edge ?? hwMainEdge, { x: startX, y: hy }, { x: endX, y: hy }, true);
           const hwSz = b === net.rootBand ? (net.hwTotalSize ?? hwInfo?.size) : hwInfo?.size;
           const hwLd = b === net.rootBand ? (net.hwTotalLoad ?? hwInfo?.load) : hwInfo?.load;
           const hwParts = [showSize && hwSz ? `${hwSz} HW` : "", showLoad && hwLd ? hwLd : ""].filter(Boolean);
           if (hwParts.length > 0) {
             // Place HW header label cleanly in the open zone BEFORE the first CW+HW vertical CW drop (never colliding with L-1 or L-3's vertical pipe!)
             const lblX = hwRiserX !== null ? hwRiserX + 2.5 : startX + 3;
-            labelAbove(`hw-hdr:${b}`, hwParts.join(" · "), lblX, hy, Math.max(26, (hotGroupStartX - 4) - lblX), 1.6);
+            labelAbove(hwHdrSeg?.nodeId ?? `hw-hdr:${b}`, hwParts.join(" · "), lblX, hy, Math.max(26, (hotGroupStartX - 4) - lblX), 1.6);
           }
           if (hwInfo?.hasCap && hwInfo.capNode) {
             const capX = endX;
@@ -1305,7 +1435,8 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       // Draw each unique physical fixture on floor `b` ONCE
       const hasHwLineAcrossCwOnly = b === net.rootBand && hwStartPt !== null && hwBandHeaderXs.has(b);
       for (const f of list) {
-        const cx = posOf.get(f)!;
+        const cx0 = basePosOf.get(f)!;
+        const { cx, fy, pinned } = livePosOf.get(f)!;
         const primary = (f.cw ?? f.hw)!.node;
         const t0 = items.length;
         entries[primary.id] = round({ x: cx, y: f.cw ? cy : hy });
@@ -1317,23 +1448,27 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
           const topPt = { x: dropX, y: cy };
           const botPt = { x: dropX, y: fy + SYMBOL_H };
           const devs = f.cw.devices;
+          let dropSegId: string = primary.id;
           if (devs.length > 0) {
             const step = (botPt.y - topPt.y) / (devs.length + 1);
             let curY = topPt.y;
             devs.forEach((d, di) => {
               const dy = topPt.y + step * (di + 1);
-              pipeSeg(d.id, d.name, f.cw!.edge, { x: dropX, y: curY }, { x: dropX, y: dy + 1.8 }, false);
+              const seg = pipeSeg(d.id, d.name, f.cw!.edge, { x: dropX, y: curY }, { x: dropX, y: dy + 1.8 }, false);
+              if (seg) dropSegId = seg.nodeId;
               drawInlineDevice(items, d, { x: dropX, y: dy }, false);
               curY = dy - 1.8;
             });
-            pipeSeg(primary.id, primary.name, f.cw.edge, { x: dropX, y: curY }, botPt, false);
+            const seg = pipeSeg(primary.id, primary.name, f.cw.edge, { x: dropX, y: curY }, botPt, false);
+            if (seg) dropSegId = seg.nodeId;
           } else {
-            pipeSeg(primary.id, primary.name, f.cw.edge, topPt, botPt, false);
+            const seg = pipeSeg(primary.id, primary.name, f.cw.edge, topPt, botPt, false);
+            if (seg) dropSegId = seg.nodeId;
           }
           if (showSize && f.cw.edge?.label) {
             // Keep drop size label strictly clear of the horizontal HW line!
             const lblY = f.hw ? cy - 6.5 : hasHwLineAcrossCwOnly ? (hy + fy + SYMBOL_H) / 2 : (cy + fy + SYMBOL_H) / 2;
-            labelSide(primary.id, [f.cw.edge.label], dropX, lblY, "right", 10);
+            labelSide(dropSegId, [f.cw.edge.label], dropX, lblY, "right", 10);
           }
         }
 
@@ -1344,21 +1479,25 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
           const topPt = { x: dropX, y: hy };
           const botPt = { x: dropX, y: fy + SYMBOL_H };
           const devs = f.hw.devices;
+          let dropSegId: string = f.hw.node.id;
           if (devs.length > 0) {
             const step = (botPt.y - topPt.y) / (devs.length + 1);
             let curY = topPt.y;
             devs.forEach((d, di) => {
               const dy = topPt.y + step * (di + 1);
-              pipeSeg(d.id, d.name, f.hw!.edge, { x: dropX, y: curY }, { x: dropX, y: dy + 1.8 }, true);
+              const seg = pipeSeg(d.id, d.name, f.hw!.edge, { x: dropX, y: curY }, { x: dropX, y: dy + 1.8 }, true);
+              if (seg) dropSegId = seg.nodeId;
               drawInlineDevice(items, d, { x: dropX, y: dy }, false);
               curY = dy - 1.8;
             });
-            pipeSeg(f.hw.node.id, primary.name, f.hw.edge, { x: dropX, y: curY }, botPt, true);
+            const seg = pipeSeg(f.hw.node.id, primary.name, f.hw.edge, { x: dropX, y: curY }, botPt, true);
+            if (seg) dropSegId = seg.nodeId;
           } else {
-            pipeSeg(f.hw.node.id, primary.name, f.hw.edge, topPt, botPt, true);
+            const seg = pipeSeg(f.hw.node.id, primary.name, f.hw.edge, topPt, botPt, true);
+            if (seg) dropSegId = seg.nodeId;
           }
           if (showSize && f.hw.edge?.label) {
-            labelSide(f.hw.node.id, [f.hw.edge.label], dropX, (hy + fy + SYMBOL_H) / 2, "right", 10);
+            labelSide(dropSegId, [f.hw.edge.label], dropX, (hy + fy + SYMBOL_H) / 2, "right", 10);
           }
         }
 
@@ -1385,8 +1524,8 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
           role: "equipment",
           align: "center",
         });
-        nodes.push({ id: primary.id, kind: primary.kind, name: primary.name, center: round({ x: cx, y: fy + SYMBOL_H / 2 }), depth: 0 });
-        ranges[primary.id] = [t0, items.length];
+        nodes.push({ id: primary.id, kind: primary.kind, name: primary.name, center: round({ x: cx0, y: fy0 + SYMBOL_H / 2 }), depth: 0 });
+        if (!pinned) ranges[primary.id] = [t0, items.length];
       }
     }
 
@@ -1399,13 +1538,13 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       const upperInfo = net.cwFloorInfo.get(upperBands[0]!);
       const riserLoadNum = upperBands.reduce((s, b) => s + (net.cwFloorInfo.get(b)?.loadNum ?? 0), 0);
       teeDot(items, { x: cwRiserX, y: yBot }, "cw-riser");
-      pipeSeg("cw-riser", "CW Riser", upperInfo?.edge, { x: cwRiserX, y: yBot }, { x: cwRiserX, y: yTop }, false);
+      const cwRiserSeg = pipeSeg("cw-riser", "CW Riser", upperInfo?.edge, { x: cwRiserX, y: yBot }, { x: cwRiserX, y: yTop }, false);
       for (const b of cwBands.slice(1, -1)) teeDot(items, { x: cwRiserX, y: cwHeaderY(b) }, "cw-riser");
       const riserLbl: string[] = [];
       if (showSize && upperInfo?.size) riserLbl.push(`${upperInfo.size} CW`);
       if (showLoad && riserLoadNum > 0) riserLbl.push(formatWfu(riserLoadNum));
       if (riserLbl.length > 0) {
-        labelSide("cw-riser", riserLbl, cwRiserX, floorY(cwBands[cwBands.length - 1]!) + 26, "right", SHAFT_W);
+        labelSide(cwRiserSeg?.nodeId ?? "cw-riser", riserLbl, cwRiserX, floorY(cwBands[cwBands.length - 1]!) + 26, "right", SHAFT_W);
       }
     }
 
@@ -1417,17 +1556,17 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       const upperInfo = net.hwFloorInfo.get(upperBands[0]!);
       const riserLoadNum = upperBands.reduce((s, b) => s + (net.hwFloorInfo.get(b)?.loadNum ?? 0), 0);
       teeDot(items, { x: hwRiserX, y: yBot }, "hw-riser");
-      pipeSeg("hw-riser", "HW Riser", upperInfo?.edge, { x: hwRiserX, y: yBot }, { x: hwRiserX, y: yTop }, true);
+      const hwRiserSeg = pipeSeg("hw-riser", "HW Riser", upperInfo?.edge, { x: hwRiserX, y: yBot }, { x: hwRiserX, y: yTop }, true);
       for (const b of hwBands.slice(1, -1)) teeDot(items, { x: hwRiserX, y: hwHeaderY(b) }, "hw-riser");
       const riserLbl: string[] = [];
       if (showSize && upperInfo?.size) riserLbl.push(`${upperInfo.size} HW`);
       if (showLoad && riserLoadNum > 0) riserLbl.push(formatWfu(riserLoadNum));
       if (riserLbl.length > 0) {
-        labelSide("hw-riser", riserLbl, hwRiserX, floorY(hwBands[hwBands.length - 1]!) + 22, "right", SHAFT_W);
+        labelSide(hwRiserSeg?.nodeId ?? "hw-riser", riserLbl, hwRiserX, floorY(hwBands[hwBands.length - 1]!) + 22, "right", SHAFT_W);
       }
     }
 
-    // 6. Draw distinct DHWR (Hot Water Return) loop: thin dashed line + return chevrons + RP/CV/BV symbols returning to Water Heater!
+    // 6. Draw distinct DHWR (Hot Water Return) loop: thin dashed line + solid tap dot + spaced return chevrons + RP/CV/BV symbols returning cleanly to Water Heater!
     if (net.hasHwr) {
       const hwrY = hwrHeaderY(net.rootBand);
       const hwBands = Array.from(hwBandHeaderXs.keys()).sort((a, b) => b - a);
@@ -1435,72 +1574,72 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       const topHwHdr = hwBandHeaderXs.get(topHwBand);
       const hwrTag = [showSize && net.hwrSize ? `${net.hwrSize} HWR` : "HWR", showLoad && net.hwrLoad ? net.hwrLoad : ""].filter(Boolean).join(" · ");
 
-      // Return start point (either top of multi-story HW loop dropping down hwrRiserX, or far right of rootBand HW header)
+      // Return start point: auto-attaches to the furthest HW fixture/branch with a solid tap dot!
       let returnRightX: number;
       if (hwrRiserX !== null && hwBands.length > 1) {
         const yTopHw = hwHeaderY(topHwBand);
         const yTopHwr = hwrHeaderY(topHwBand);
         const topTapX = topHwHdr ? topHwHdr.endX : hwrRiserX + 12;
-        if (topTapX > hwrRiserX) {
-          teeDot(items, { x: topTapX, y: yTopHw }, "hwr-tap");
-          pipeSeg("hwr-drop-top", "HWR Loop Return", net.hwrMainEdge, { x: topTapX, y: yTopHw }, { x: topTapX, y: yTopHwr }, true, "thin", "HWR");
-          pipeSeg("hwr-top", "HWR Return Branch", net.hwrMainEdge, { x: topTapX, y: yTopHwr }, { x: hwrRiserX, y: yTopHwr }, true, "thin", "HWR");
-          drawReturnChevron(items, { x: (topTapX + hwrRiserX) / 2, y: yTopHwr }, "left", "hwr-top");
+        teeDot(items, { x: topTapX, y: yTopHw }, "hwr-tap");
+        pipeSeg("hwr-drop-top", "HWR Loop Return", net.hwrMainEdge, { x: topTapX, y: yTopHw }, { x: topTapX, y: yTopHwr }, true, "thin", "HWR");
+        if (Math.abs(topTapX - hwrRiserX) > 0.1) {
+          const topSeg = pipeSeg("hwr-top", "HWR Return Branch", net.hwrMainEdge, { x: topTapX, y: yTopHwr }, { x: hwrRiserX, y: yTopHwr }, true, "thin", "HWR");
+          if (topSeg) drawSpacedReturnChevrons(items, topSeg.pa, topSeg.pb, topSeg.nodeId, 26);
         }
-        pipeSeg("hwr-riser", "HWR Return Riser", net.hwrMainEdge, { x: hwrRiserX, y: yTopHwr }, { x: hwrRiserX, y: hwrY }, true, "thin", "HWR");
-        drawReturnChevron(items, { x: hwrRiserX, y: (yTopHwr + hwrY) / 2 }, "down", "hwr-riser");
-        labelSide("hwr-riser", [hwrTag], hwrRiserX, (yTopHwr + hwrY) / 2 + 4, "right", 18);
+        const hwrRiserSeg = pipeSeg("hwr-riser", "HWR Return Riser", net.hwrMainEdge, { x: hwrRiserX, y: yTopHwr }, { x: hwrRiserX, y: hwrY }, true, "thin", "HWR");
+        if (hwrRiserSeg) drawSpacedReturnChevrons(items, hwrRiserSeg.pa, hwrRiserSeg.pb, hwrRiserSeg.nodeId, 32);
+        labelSide(hwrRiserSeg?.nodeId ?? "hwr-riser", [hwrTag], hwrRiserX, (yTopHwr + hwrY) / 2 + 4, "right", 18);
         returnRightX = hwrRiserX;
       } else if (topHwHdr) {
         const tapX = topHwHdr.endX + 4;
+        // Solid tap dot where HWR taps off the furthest end of the hot water header!
+        teeDot(items, { x: topHwHdr.endX, y: hwHeaderY(net.rootBand) }, "hwr-tap");
         pipeSeg("hwr-tap-h", "HWR Tap", net.hwrMainEdge, { x: topHwHdr.endX, y: hwHeaderY(net.rootBand) }, { x: tapX, y: hwHeaderY(net.rootBand) }, true, "thin", "HWR");
-        pipeSeg("hwr-tap-v", "HWR Drop", net.hwrMainEdge, { x: tapX, y: hwHeaderY(net.rootBand) }, { x: tapX, y: hwrY }, true, "thin", "HWR");
-        drawReturnChevron(items, { x: tapX, y: (hwHeaderY(net.rootBand) + hwrY) / 2 }, "down", "hwr-tap-v");
+        const tapV = pipeSeg("hwr-tap-v", "HWR Drop", net.hwrMainEdge, { x: tapX, y: hwHeaderY(net.rootBand) }, { x: tapX, y: hwrY }, true, "thin", "HWR");
+        if (tapV) drawReturnChevron(items, { x: tapX, y: (hwHeaderY(net.rootBand) + hwrY) / 2 }, "down", tapV.nodeId);
         returnRightX = tapX;
       } else {
         // Standalone HWR-only diagram
         returnRightX = Math.max(rightEndX - 10, serviceX + Math.max(net.hwrDevices.length * 22 + 24, 54));
       }
 
-      // Target return entry on left (Water Heater return connection or source entry)
+      // Target return entry on left (live moved Water Heater return connection or source entry)
       const returnLeftX = heaterReturnPt ? heaterReturnPt.x + 2.0 : prevX;
       const runRightX = Math.max(returnRightX, returnLeftX + Math.max(net.hwrDevices.length * 20 + 18, 30));
 
       // Place HWR inline devices (BV -> CV -> RP-1 flowing right-to-left back into the water heater!)
+      // Every HWR device's incoming AND outgoing pipes follow it cleanly when dragged!
       const orderedDevs = [...net.hwrDevices];
-      let curX = runRightX;
+      let curPt: Vec2 = { x: runRightX, y: hwrY };
+      let hwrLabelSegId = "hwr-ret";
       if (orderedDevs.length > 0) {
         const usableSpan = Math.max(16, runRightX - returnLeftX);
         const step = usableSpan / (orderedDevs.length + 1);
         orderedDevs.forEach((dev, di) => {
-          const dx = runRightX - step * (di + 1);
+          const dx0 = runRightX - step * (di + 1);
+          const dPin = pinOf(dev);
+          const dx = dx0 + dPin.x;
+          const dy = hwrY + dPin.y;
           const dk = waterDeviceKindOf(dev);
           const span = deviceHalfSpan(dk);
           const t0 = items.length;
-          entries[dev.id] = round({ x: curX, y: hwrY });
-          pipeSeg(dev.id, dev.name, dev.feed ?? net.hwrMainEdge, { x: curX, y: hwrY }, { x: dx + span, y: hwrY }, true, "thin", "HWR");
-          if (di === 0 && curX - (dx + span) > 6) {
-            drawReturnChevron(items, { x: (curX + dx + span) / 2, y: hwrY }, "left", dev.id);
-          }
-          drawInlineDevice(items, dev, { x: dx, y: hwrY }, true, -1);
-          nodes.push({ id: dev.id, kind: dev.kind, name: dev.name, center: round({ x: dx, y: hwrY }), depth: 0 });
-          ranges[dev.id] = [t0, items.length];
-          curX = dx - span;
+          entries[dev.id] = round(curPt);
+          const inSeg = pipeOrtho(dev.id, dev.name, dev.feed ?? net.hwrMainEdge, curPt, { x: dx + span, y: dy }, true, "thin", "HWR", "z_horiz", true);
+          if (inSeg) hwrLabelSegId = inSeg.nodeId;
+          drawInlineDevice(items, dev, { x: dx, y: dy }, true, -1);
+          nodes.push({ id: dev.id, kind: dev.kind, name: dev.name, center: round({ x: dx0, y: hwrY }), depth: 0 });
+          if (!isPinned(dev)) ranges[dev.id] = [t0, items.length];
+          curPt = { x: dx - span, y: dy };
         });
       }
 
-      if (curX > returnLeftX) {
-        pipeSeg("hwr-ret", "HWR Return Main", net.hwrMainEdge, { x: curX, y: hwrY }, { x: returnLeftX, y: hwrY }, true, "thin", "HWR");
-        if (curX - returnLeftX > 8) {
-          drawReturnChevron(items, { x: (curX + returnLeftX) / 2, y: hwrY }, "left", "hwr-ret");
-        }
-      }
-      labelAbove("hwr-ret", hwrTag, returnLeftX + 2, hwrY, Math.max(32, runRightX - returnLeftX - 4), 1.4);
+      // Connect last HWR device (or returnRightX) orthogonally to returnLeftX and straight into the Water Heater return inlet!
+      const retSeg = pipeOrtho("hwr-ret", "HWR Return Main", net.hwrMainEdge, curPt, { x: returnLeftX, y: hwrY }, true, "thin", "HWR", "z_horiz", true);
+      if (retSeg) hwrLabelSegId = retSeg.nodeId;
+      labelAbove(hwrLabelSegId, hwrTag, Math.min(returnLeftX, runRightX) + 2, hwrY, Math.max(32, Math.abs(runRightX - returnLeftX) - 4), 1.4);
 
-      // Connect horizontally + vertically straight into the Water Heater return inlet with ZERO pipe gaps!
       if (heaterReturnPt) {
-        pipeSeg("hwr-wh-v", "HWR to Water Heater", net.hwrMainEdge, { x: returnLeftX, y: hwrY }, { x: returnLeftX, y: heaterReturnPt.y }, true, "thin", "HWR");
-        pipeSeg("hwr-wh-h", "HWR to Water Heater", net.hwrMainEdge, { x: returnLeftX, y: heaterReturnPt.y }, heaterReturnPt, true, "thin", "HWR");
+        pipeOrtho("hwr-wh", "HWR to Water Heater", net.hwrMainEdge, { x: returnLeftX, y: hwrY }, heaterReturnPt, true, "thin", "HWR", "l_vh", false);
       }
     }
 
@@ -1510,8 +1649,8 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
   const extentX = Math.max(originX, LEFT + 80);
 
   if (anyHot || anyHwr) {
-    const legX = anyHwr ? extentX - 62 : extentX - 58;
-    const legW = anyHwr ? 46 : 42;
+    const legX = anyHwr ? extentX - 66 : extentX - 58;
+    const legW = anyHwr ? 56 : 42;
     const legY = floorY(0) + 12;
     items.push(
       { shape: "line", points: [round({ x: legX, y: legY }), round({ x: legX + 12, y: legY })], weight: "medium", nodeId: "legend:cw" },
@@ -1522,9 +1661,10 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     if (anyHwr) {
       items.push(
         { shape: "line", points: [round({ x: legX, y: legY - 12 }), round({ x: legX + 12, y: legY - 12 })], weight: "thin", dashed: true, nodeId: "legend:hwr" },
-        { shape: "text", at: round({ x: legX + 14, y: legY - 10.5 }), widthMm: 48, lines: [{ text: "HOT WATER RETURN (HWR)" }], nodeId: "legend:hwr", role: "note" },
+        { shape: "text", at: round({ x: legX + 14, y: legY - 10.5 }), widthMm: 56, lines: [{ text: "HOT WATER RETURN (HWR)" }], nodeId: "legend:hwr", role: "note" },
       );
-      drawReturnChevron(items, { x: legX + 5, y: legY - 12 }, "left", "legend:hwr");
+      drawReturnChevron(items, { x: legX + 4, y: legY - 12 }, "left", "legend:hwr");
+      drawReturnChevron(items, { x: legX + 9, y: legY - 12 }, "left", "legend:hwr");
     }
   }
 
@@ -1535,5 +1675,6 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     items.push({ shape: "text", at: round({ x: 0, y: y + oneLineTextHeight([{ text: name }], LEFT - 4) + 1 }), widthMm: LEFT - 4, lines: [{ text: name.toUpperCase(), bold: true }], nodeId: "levels", role: "note" });
   });
 
-  return { items, extent: oneLineItemsExtent(items), nodes, ranges, entries, pipes };
+  const brokenItems = applyRiserCrossingBreaks(items, 1.8, ranges);
+  return { items: brokenItems, extent: oneLineItemsExtent(brokenItems), nodes, ranges, entries, pipes };
 }

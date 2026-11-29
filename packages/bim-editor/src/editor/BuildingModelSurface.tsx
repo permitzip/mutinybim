@@ -5,7 +5,7 @@ import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
 import { RefreshCw, TableProperties, Wind, X, ArrowLeft } from 'lucide-react'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, elementsOfKind, lockOf, planAutoTags, runLabel, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewElement, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, lockOf, planAutoTags, runLabel, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
 import type { ConnectionStatus, Presence, SaveState } from '@permitzip/bim-sync'
 import { AWAITING_WRITE_ACCESS, type ConnectionProblem } from './operator-messages'
 import { SHEET_FIRM_NAME, type SheetTitle } from '../contracts/building-model/sheet-title'
@@ -130,7 +130,8 @@ import { routeInsulationChoice } from './route-design'
 import { axisLockHint, type AxisLock } from './route-axis'
 import { MM_PER_FT, describeElement, feetInches, newElementId } from './placement'
 import { routeChoicesForPartConnector, routeChoicesLike } from './route-like'
-import { useSnapGridMm } from './snap-grid'
+import { setSnapGridMm, useSnapGridMm } from './snap-grid'
+import { getSelectionLocks, setSelectionLocks } from './selection-locks'
 import { readLastOpenItem, writeLastOpenItem } from './views-sheets/last-open-view'
 import { routeSlope, slopeChoiceOf } from './route-slope'
 import type { ClickHandler, InheritPick } from './model-session'
@@ -520,6 +521,18 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const pendingFaceStart = useRef<FaceHandle | null>(null)
   // A "+" on a sloped pipe's side, waiting for the Route tool to arm.
   const pendingSideStart = useRef<{ readonly elementId: string; readonly s: number } | null>(null)
+  // Pipe run › Add elbow: once the Route tool is armed with the run's choices, start an elbow turn off its open end.
+  const pendingElbowRun = useRef<string | null>(null)
+  // Free 3D model view (no saved ViewElement): per-tab hidden elements & categories set from the 3D right-click menu.
+  const [freeCategoryProps, setFreeCategoryProps] = useState<{
+    readonly hiddenElementIds?: readonly string[]
+    readonly hiddenCategories?: readonly ViewCategory[]
+    readonly categoryOverrides?: NonNullable<NonNullable<ViewElement['props']>['categoryOverrides']>
+  }>({})
+  const hasFreeCategoryHide =
+    (freeCategoryProps.hiddenElementIds?.length ?? 0) > 0 ||
+    (freeCategoryProps.hiddenCategories?.length ?? 0) > 0 ||
+    Object.keys(freeCategoryProps.categoryOverrides ?? {}).length > 0
   const [offsetArmed, setOffsetArmed] = useState(false)
   // Route › Inherit: the next click in the view takes what is clicked's height, size, system and slope.
   const [inheritArmed, setInheritArmed] = useState(false)
@@ -865,10 +878,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   useEffect(() => {
     sessionRef.current?.setDisplayContext(displayContext)
   }, [viewer, displayContext])
-  // …and by the open view's Visibility/Graphics switches, the same answer its printed drawing reads.
+  // …and by the open view's Visibility/Graphics switches (or free 3D view's right-click hides), the same answer its printed drawing reads.
   useEffect(() => {
-    sessionRef.current?.setCategoryView(openView ?? null)
-  }, [viewer, openView])
+    sessionRef.current?.setCategoryView(openView ?? (hasFreeCategoryHide ? { props: freeCategoryProps } : null))
+  }, [viewer, openView, hasFreeCategoryHide, freeCategoryProps])
 
   // The level filter applies to the free 3D model; an open view isolates its own level.
   const modelOpen = open.kind === 'model'
@@ -1984,6 +1997,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       setRoutePoints(session.routePointCount())
       return
     }
+    const elbowRunId = pendingElbowRun.current
+    if (elbowRunId) {
+      pendingElbowRun.current = null
+      setToolHint(session.startElbowOnRun(elbowRunId))
+      setRoutePoints(session.routePointCount())
+      return
+    }
     if (hint) setToolHint(hint)
   }, [tool, activeLevel, routeChoices, routeSystem, routeSizeOrReason, systems, newSystemId, pipeTypes])
 
@@ -2140,6 +2160,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         e.preventDefault()
         if (toDelete.kind === 'group') requestGroupDelete(toDelete.ids)
         else requestDelete(toDelete.id)
+        return
+      }
+      // `T` starts the Text drafting tool on any open drawing or sheet (Annotate › Text › Text).
+      if (showDrawing && !scheduleGridOpen && canEdit && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 't' && drawingToolsRef.current.includes('text')) {
+        e.preventDefault()
+        setDrawingToolRef.current('text')
         return
       }
       // Drawings and open schedule grids handle their own keyboard navigation and Escape.
@@ -2650,6 +2676,23 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     [openKey, tool, chooseTool],
   )
+  const drawingToolsRef = useRef<readonly DrawingTool[]>(drawingTools)
+  const setDrawingToolRef = useRef<(next: DrawingTool) => void>(setDrawingTool)
+  useEffect(() => {
+    drawingToolsRef.current = drawingTools
+    setDrawingToolRef.current = setDrawingTool
+  }, [drawingTools, setDrawingTool])
+  // Default `Select: Rooms` to locked (false) when entering sheet or enlarged MEP plan views so tags win clicks; user can re-enable in one click.
+  const autoLockedRoomsKeysRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    const viewKey = `${openKey}:${sheetModelView ?? ''}`
+    if (autoLockedRoomsKeysRef.current.has(viewKey)) return
+    const targetView = openView ?? (sheetOpenedView?.kind === 'view' && !sheetOpenedView.deleted ? sheetOpenedView : null)
+    if (!shouldLockRoomsByDefault(open, targetView, sheetModelView)) return
+    autoLockedRoomsKeysRef.current.add(viewKey)
+    const cur = getSelectionLocks()
+    if (cur.rooms) setSelectionLocks({ ...cur, rooms: false })
+  }, [open, openKey, openView, sheetModelView, sheetOpenedView])
   const draft = useDraftController()
   const drawnSelected = drawingOpen !== null && draft.selectedIds.length > 0
   const ribbonContext = ribbonContextKey({ openKey, drawingOpen, selectedIds: selectedId ? [selectedId] : (groupSelection?.ids ?? []), drawnIds: drawnSelected ? draft.selectedIds : [], routing: tool === 'route', drawingTool })
@@ -3143,6 +3186,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     editType: () => setEditTypeRequest((n) => n + 1),
     createSimilar,
+    addElbowOnRun:
+      selection?.kind === 'authored' && selection.element.kind === 'run_segment' && selection.element.domain === 'pipe'
+        ? () => {
+            const el = selection.element
+            if (el.kind !== 'run_segment') return
+            pendingElbowRun.current = el.id
+            routeLike(el)
+          }
+        : undefined,
+    snapGrid: { mm: snapGridMm, set: (mm) => setSnapGridMm(mm, userId) },
     resizeSelected: () => document.getElementById(ribbonSelection?.kind === 'group' ? 'bm-group-size' : ribbonSelection?.kind === 'run' ? 'bm-run-a' : 'bm-w')?.focus(),
     chooseFittingType: () => {
       const picker = document.getElementById('bm-fitting-type')
@@ -3624,6 +3677,70 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             blocked={crop3d.selectionBlocked ?? (canEdit ? null : blockedReason)}
             onCrop={() => void crop3d.toSelection()}
             onNewView={() => void crop3d.newViewOfSelection()}
+            visibility={(() => {
+              const authoredIds =
+                selection?.kind === 'authored'
+                  ? [selection.element.id]
+                  : selection?.kind === 'group'
+                    ? selection.ids
+                    : []
+              const primaryEl =
+                selection?.kind === 'authored'
+                  ? selection.element
+                  : selection?.kind === 'group' && selectionModel && selection.ids[0]
+                    ? (selectionModel.elements[selection.ids[0]] ?? null)
+                    : null
+              const hideBlocked = authoredIds.length === 0 ? 'Select a model element to hide it.' : openView && !canEdit ? blockedReason : null
+              const viewLike = openView ?? { props: freeCategoryProps }
+              const catInfo = primaryEl && selectionModel ? resolve3dCategoryTarget(selectionModel, viewLike, primaryEl) : null
+              const hideElementRun = () => {
+                if (authoredIds.length === 0) return
+                const existing = viewLike.props?.hiddenElementIds ?? []
+                const next = [...existing]
+                for (const id of authoredIds) if (!next.includes(id)) next.push(id)
+                if (openView) {
+                  const refusal = submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { hiddenElementIds: next } }, `hide ${authoredIds.length === 1 ? 'element' : `${authoredIds.length} elements`} in ${openView.name}`)
+                  if (refusal) {
+                    toast.error(refusal)
+                    return
+                  }
+                } else {
+                  setFreeCategoryProps((prev) => ({ ...prev, hiddenElementIds: next }))
+                }
+                void sessionRef.current?.clearSelection()
+                toast.info(authoredIds.length === 1 ? 'Hidden in this view.' : `Hidden ${authoredIds.length} elements in this view.`)
+              }
+              const hideCategoryRun = () => {
+                if (!catInfo) return
+                if (openView) {
+                  const refusal = submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: catInfo.patch }, `hide ${catInfo.label} in ${openView.name}`)
+                  if (refusal) {
+                    toast.error(refusal)
+                    return
+                  }
+                } else {
+                  setFreeCategoryProps((prev) => ({
+                    ...prev,
+                    ...(catInfo.patch.hiddenCategories ? { hiddenCategories: catInfo.patch.hiddenCategories } : {}),
+                    ...(catInfo.patch.categoryOverrides ? { categoryOverrides: { ...(prev.categoryOverrides ?? {}), ...catInfo.patch.categoryOverrides } } : {}),
+                  }))
+                }
+                void sessionRef.current?.clearSelection()
+                toast.info(`Hidden category "${catInfo.label}" in this view.`)
+              }
+              return {
+                hideElement: {
+                  label: authoredIds.length > 1 ? `Hide ${authoredIds.length} elements in this view` : 'Hide in this view',
+                  blocked: hideBlocked,
+                  run: hideElementRun,
+                },
+                hideCategory: {
+                  label: catInfo ? `Hide category (${catInfo.label}) in this view` : 'Hide category in this view',
+                  blocked: hideBlocked ?? (!catInfo ? 'Select a model element to hide its category.' : null),
+                  run: hideCategoryRun,
+                },
+              }
+            })()}
             editDefinition={selection?.kind === 'authored' && selection.element.kind === 'part' ? { blocked: editPartBlocked, run: editSelectedPart } : null}
             copy={{ blocked: copyBlocked, run: copyParts }}
             paste={{ blocked: pasteBlocked(partClip, editBlocked), run: pasteParts }}
@@ -4610,4 +4727,57 @@ function SheetFreshness({ projectId, modelId, sheetNumber, revision, blockId }: 
   const blocksPort = useEditorHost().data.blocks
   const freshness = useBlockFreshnessFrom(blocksPort, projectId, modelId, sheets, revision)
   return <SheetBlockFreshnessChip freshness={freshness} {...(blockId ? { blockId } : {})} />
+}
+
+const MEP_ROOM_LOCK_DISCIPLINES = new Set(['plumbing', 'mechanical', 'electrical', 'fire_protection', 'hvac'])
+
+/**
+ * True when opening this view/sheet should default `Select: Rooms` to locked (`false`)
+ * so enlarged plan & sheet tag clicks are never intercepted by room polygons.
+ */
+export function shouldLockRoomsByDefault(
+  open: OpenItem,
+  view: Pick<ViewElement, 'viewType' | 'name' | 'props'> | null,
+  sheetModelView: string | null = null,
+): boolean {
+  if (open.kind === 'sheet' || sheetModelView !== null) return true
+  if (!view) return false
+  if (view.viewType !== 'floor_plan' && view.viewType !== 'ceiling_plan') return false
+  if (/enlarged/i.test(view.name)) return true
+  if (typeof view.props?.scale === 'number' && view.props.scale <= 24) return true
+  const disc = view.props?.discipline?.toLowerCase()
+  return Boolean(disc && MEP_ROOM_LOCK_DISCIPLINES.has(disc))
+}
+
+/** Resolve the category hide patch for a 3D context menu target (standard `ViewCategory` or custom add-on kind like `civil.grading_surface`). */
+function resolve3dCategoryTarget(
+  model: Pick<ModelState, 'elements'>,
+  view: Pick<ViewElement, 'props'> | null | undefined,
+  el: ModelState['elements'][string],
+): { readonly label: string; readonly patch: ViewPropsPatch } {
+  const viewCat: ViewCategory | null = elementViewCategory(model.elements, el)
+  if (viewCat) {
+    const hidden = view?.props?.hiddenCategories ?? []
+    const next: ViewCategory[] = hidden.includes(viewCat) ? [...hidden] : [...hidden, viewCat]
+    return { label: VIEW_CATEGORY_LABELS[viewCat], patch: { hiddenCategories: next } }
+  }
+  const registry = activeCategoryRegistry()
+  const chain = elementCategoryChain(model.elements, el, registry)
+  const explicitClass = 'classId' in el && typeof el.classId === 'string' ? el.classId : null
+  const categoryId: CategoryId = chain[0] ?? explicitClass ?? el.kind
+  const regEntry = registry.get(categoryId)
+  const leaf = categoryId.includes('.') ? categoryId.slice(categoryId.indexOf('.') + 1) : categoryId
+  const spaced = leaf.replace(/[_-]+/g, ' ').trim()
+  const label = regEntry?.label ?? (spaced ? `${spaced.charAt(0).toUpperCase()}${spaced.slice(1)}` : categoryId)
+  const existingOverrides = (view?.props?.categoryOverrides ?? {}) as NonNullable<ViewPropsPatch['categoryOverrides']>
+  const current = existingOverrides[categoryId]
+  return {
+    label,
+    patch: {
+      categoryOverrides: {
+        ...existingOverrides,
+        [categoryId]: { ...(current ?? {}), visible: false },
+      },
+    },
+  }
 }

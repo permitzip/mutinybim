@@ -1,12 +1,18 @@
 import {
+  add3,
   asElementId,
   builtinPartType,
   elementsOfKind,
+  executeCommand,
   fittingFamilies,
   insertPartOnRun,
   len3,
+  levelElevationOf,
   nominalInOf,
   partConnector,
+  runNeighbours,
+  scale3,
+  segmentAxis,
   serviceOf,
   sub3,
   type Command,
@@ -256,8 +262,10 @@ export interface PlumbingSizeSystemSpec {
   readonly system: string;
   /** Apply proposed sizes via `set_pipe_sizes` (default `false` — preview/propose only). */
   readonly apply?: boolean;
-  /** When `apply: true`, also shrink pipes drawn larger than required (default `false` — upsize only). */
+  /** When `apply: true`, also shrink pipes drawn larger than required (default `true`; pass `false` for upsize-only). */
   readonly allowSmaller?: boolean;
+  /** Rethrow on unresizable short-stub refusals instead of skipping them cleanly (default `false`). */
+  readonly strict?: boolean;
   /** Fuel gas sizing method override (`"longest_length"` or `"branch_length"`). */
   readonly method?: "longest_length" | "branch_length";
   /** Optional segment id inside the system to disambiguate disconnected subnets. */
@@ -297,6 +305,8 @@ export interface PlumbingSizeSystemResult {
   readonly changes: readonly PlumbingPipeSizeChange[];
   /** Every evaluated pipe segment proposal. */
   readonly proposals: readonly PlumbingPipeSizeChange[];
+  /** Segments that could not be resized (e.g. short stubs between fittings) when `apply: true` and `strict` is not set. */
+  readonly skipped: readonly { readonly segmentId: string; readonly reason: string }[];
   readonly findings: readonly { readonly code?: string; readonly severity: string; readonly message: string; readonly elementId?: string }[];
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly summary: string;
@@ -307,6 +317,80 @@ export interface PlumbingSizeSystemResult {
   readonly zones?: readonly unknown[];
   readonly reason?: string;
   readonly raw: unknown;
+}
+
+export interface PlumbingCodeRulesSpec {
+  /** Jurisdiction or code basis label (e.g. `"IPC 2021"`, `"UPC 2021"`, `"Virginia VPC 2021"`). */
+  readonly codeBasis?: string;
+  /** Reset all custom code rule overrides back to IPC 2021 / ASPE defaults before applying any fields below. */
+  readonly reset?: boolean;
+  readonly cleanouts?: {
+    readonly maxSpacingFt?: number;
+    readonly maxSpacingSmallDrainFt?: number;
+    readonly spacingBySize?: readonly { readonly maxNominalIn: number; readonly spacingFt: number }[];
+    readonly maxDirectionChangeDeg?: number;
+    readonly requireAtStackBase?: boolean;
+    readonly requireAtBuildingExit?: boolean;
+    readonly existingClearanceFt?: number;
+  };
+  readonly venting?: {
+    readonly wetVentMaxDfuBySizeIn?: Readonly<Record<string, number>>;
+    readonly circuitVentMaxFixtures?: number;
+    readonly circuitVentMinSizeIn?: number;
+    readonly circuitVentRequireReliefVent?: boolean;
+    readonly islandVentProhibitWaterCloset?: boolean;
+    readonly islandVentRequireReturnVent?: boolean;
+    readonly islandVentRequireCleanout?: boolean;
+    readonly stackVentMaxStories?: number;
+    readonly stackVentMaxDfu?: number;
+  };
+  readonly water?: {
+    readonly maxColdVelocityFps?: number;
+    readonly maxHotVelocityFps?: number;
+    readonly maxDhwrVelocityFps?: number;
+    readonly maxStaticPressurePsi?: number;
+  };
+  readonly drainage?: {
+    readonly minSlopes?: readonly { readonly maxNominalIn: number; readonly inPerFt: number }[];
+    readonly vtrIntakeHorizClearanceFt?: number;
+    readonly vtrIntakeVertClearanceFt?: number;
+  };
+}
+
+export interface PlumbingCodeRulesResolved {
+  readonly codeBasis: string;
+  readonly configured: boolean;
+  readonly cleanouts: {
+    readonly maxSpacingFt: number;
+    readonly maxSpacingSmallDrainFt: number;
+    readonly spacingBySize: readonly { readonly maxNominalIn: number; readonly spacingFt: number }[];
+    readonly maxDirectionChangeDeg: number;
+    readonly requireAtStackBase: boolean;
+    readonly requireAtBuildingExit: boolean;
+    readonly existingClearanceFt: number;
+  };
+  readonly venting: {
+    readonly wetVentMaxDfuBySizeIn: Readonly<Record<string, number>>;
+    readonly circuitVentMaxFixtures: number;
+    readonly circuitVentMinSizeIn: number;
+    readonly circuitVentRequireReliefVent: boolean;
+    readonly islandVentProhibitWaterCloset: boolean;
+    readonly islandVentRequireReturnVent: boolean;
+    readonly islandVentRequireCleanout: boolean;
+    readonly stackVentMaxStories: number;
+    readonly stackVentMaxDfu: number | null;
+  };
+  readonly water: {
+    readonly maxColdVelocityFps: number;
+    readonly maxHotVelocityFps: number;
+    readonly maxDhwrVelocityFps: number;
+    readonly maxStaticPressurePsi: number;
+  };
+  readonly drainage: {
+    readonly minSlopes: readonly { readonly maxNominalIn: number; readonly inPerFt: number }[];
+    readonly vtrIntakeHorizClearanceFt: number;
+    readonly vtrIntakeVertClearanceFt: number;
+  };
 }
 
 export type PlumbingAccessoryKind =
@@ -643,6 +727,12 @@ function parseProposalsFromDetail(detail: unknown): PlumbingPipeSizeChange[] {
     const p = asRecord(item);
     if (!p || typeof p.segmentId !== "string" || typeof p.proposedIn !== "number") continue;
     const change = p.change === "up" || p.change === "down" || p.change === "same" ? p.change : "same";
+    const zoneId =
+      typeof p.zoneId === "string"
+        ? p.zoneId
+        : Array.isArray(p.zoneIds) && typeof p.zoneIds[0] === "string"
+          ? p.zoneIds[0]
+          : undefined;
     out.push({
       segmentId: p.segmentId,
       label: typeof p.label === "string" ? p.label : p.segmentId,
@@ -652,11 +742,170 @@ function parseProposalsFromDetail(detail: unknown): PlumbingPipeSizeChange[] {
       proposedLabel: typeof p.proposed === "string" ? p.proposed : `${p.proposedIn}"`,
       change,
       applied: false,
-      ...(typeof p.zoneId === "string" ? { zoneId: p.zoneId } : {}),
+      ...(zoneId ? { zoneId } : {}),
       ...(typeof p.governs === "string" ? { governs: p.governs } : {}),
     });
   }
   return out;
+}
+
+const DEFAULT_SCRIPT_CODE_RULES: PlumbingCodeRulesResolved = {
+  codeBasis: "IPC 2021",
+  configured: false,
+  cleanouts: {
+    maxSpacingFt: 100,
+    maxSpacingSmallDrainFt: 50,
+    spacingBySize: [
+      { maxNominalIn: 3, spacingFt: 50 },
+      { maxNominalIn: 1000, spacingFt: 100 },
+    ],
+    maxDirectionChangeDeg: 45,
+    requireAtStackBase: true,
+    requireAtBuildingExit: true,
+    existingClearanceFt: 3,
+  },
+  venting: {
+    wetVentMaxDfuBySizeIn: { "1.5": 1, "2": 4, "2.5": 6, "3": 12 },
+    circuitVentMaxFixtures: 8,
+    circuitVentMinSizeIn: 2,
+    circuitVentRequireReliefVent: true,
+    islandVentProhibitWaterCloset: true,
+    islandVentRequireReturnVent: true,
+    islandVentRequireCleanout: true,
+    stackVentMaxStories: 1,
+    stackVentMaxDfu: null,
+  },
+  water: {
+    maxColdVelocityFps: 8,
+    maxHotVelocityFps: 5,
+    maxDhwrVelocityFps: 3,
+    maxStaticPressurePsi: 80,
+  },
+  drainage: {
+    minSlopes: [
+      { maxNominalIn: 2.5, inPerFt: 0.25 },
+      { maxNominalIn: 6, inPerFt: 0.125 },
+      { maxNominalIn: 1000, inPerFt: 0.0625 },
+    ],
+    vtrIntakeHorizClearanceFt: 10,
+    vtrIntakeVertClearanceFt: 3,
+  },
+};
+
+function readProjectPlumbingSettingsEntry(m: ModelState): Record<string, unknown> | null {
+  const cat = elementsOfKind(m.elements, "service_catalog").find((c) => {
+    const entry = c.entry as { type?: string; name?: string };
+    return entry.type === "plumbing_settings" && entry.name === "Project";
+  });
+  return cat ? (cat.entry as Record<string, unknown>) : null;
+}
+
+function resolveCodeRulesFromSettings(entry: Record<string, unknown> | null): PlumbingCodeRulesResolved {
+  const cr = asRecord(entry?.codeRules);
+  const co = asRecord(cr?.cleanouts);
+  const ve = asRecord(cr?.venting);
+  const wa = asRecord(cr?.water);
+  const dr = asRecord(cr?.drainage);
+  const flatCo = typeof entry?.cleanoutSpacingFt === "number" ? entry.cleanoutSpacingFt : undefined;
+  const bandsCo = Array.isArray(entry?.cleanoutSpacingBySize)
+    ? (entry.cleanoutSpacingBySize as Array<{ maxNominalIn: number; spacingFt: number }>)
+    : undefined;
+  const configured = Boolean(cr || flatCo !== undefined || bandsCo !== undefined);
+
+  const maxSpacingFt = typeof co?.maxSpacingFt === "number" ? co.maxSpacingFt : (flatCo ?? DEFAULT_SCRIPT_CODE_RULES.cleanouts.maxSpacingFt);
+  const maxSpacingSmallDrainFt =
+    typeof co?.maxSpacingSmallDrainFt === "number"
+      ? co.maxSpacingSmallDrainFt
+      : typeof co?.maxSpacingFt === "number" || flatCo !== undefined
+        ? maxSpacingFt
+        : DEFAULT_SCRIPT_CODE_RULES.cleanouts.maxSpacingSmallDrainFt;
+  const spacingBySize = Array.isArray(co?.spacingBySize)
+    ? (co.spacingBySize as Array<{ maxNominalIn: number; spacingFt: number }>)
+    : bandsCo ??
+      (typeof co?.maxSpacingFt === "number" || typeof co?.maxSpacingSmallDrainFt === "number" || flatCo !== undefined
+        ? [
+            { maxNominalIn: 3, spacingFt: maxSpacingSmallDrainFt },
+            { maxNominalIn: 1000, spacingFt: maxSpacingFt },
+          ]
+        : DEFAULT_SCRIPT_CODE_RULES.cleanouts.spacingBySize);
+  const wetMap = asRecord(ve?.wetVentMaxDfuBySizeIn);
+  const wetVentMaxDfuBySizeIn: Record<string, number> = { ...DEFAULT_SCRIPT_CODE_RULES.venting.wetVentMaxDfuBySizeIn };
+  if (wetMap) {
+    for (const [k, v] of Object.entries(wetMap)) {
+      if (typeof v === "number" && Number.isFinite(v)) wetVentMaxDfuBySizeIn[k] = v;
+    }
+  }
+
+  return {
+    codeBasis: typeof cr?.codeBasis === "string" && cr.codeBasis.trim() ? cr.codeBasis.trim() : DEFAULT_SCRIPT_CODE_RULES.codeBasis,
+    configured,
+    cleanouts: {
+      maxSpacingFt,
+      maxSpacingSmallDrainFt,
+      spacingBySize,
+      maxDirectionChangeDeg: typeof co?.maxDirectionChangeDeg === "number" ? co.maxDirectionChangeDeg : DEFAULT_SCRIPT_CODE_RULES.cleanouts.maxDirectionChangeDeg,
+      requireAtStackBase: typeof co?.requireAtStackBase === "boolean" ? co.requireAtStackBase : DEFAULT_SCRIPT_CODE_RULES.cleanouts.requireAtStackBase,
+      requireAtBuildingExit: typeof co?.requireAtBuildingExit === "boolean" ? co.requireAtBuildingExit : DEFAULT_SCRIPT_CODE_RULES.cleanouts.requireAtBuildingExit,
+      existingClearanceFt: typeof co?.existingClearanceFt === "number" ? co.existingClearanceFt : DEFAULT_SCRIPT_CODE_RULES.cleanouts.existingClearanceFt,
+    },
+    venting: {
+      wetVentMaxDfuBySizeIn,
+      circuitVentMaxFixtures: typeof ve?.circuitVentMaxFixtures === "number" ? ve.circuitVentMaxFixtures : DEFAULT_SCRIPT_CODE_RULES.venting.circuitVentMaxFixtures,
+      circuitVentMinSizeIn: typeof ve?.circuitVentMinSizeIn === "number" ? ve.circuitVentMinSizeIn : DEFAULT_SCRIPT_CODE_RULES.venting.circuitVentMinSizeIn,
+      circuitVentRequireReliefVent: typeof ve?.circuitVentRequireReliefVent === "boolean" ? ve.circuitVentRequireReliefVent : DEFAULT_SCRIPT_CODE_RULES.venting.circuitVentRequireReliefVent,
+      islandVentProhibitWaterCloset: typeof ve?.islandVentProhibitWaterCloset === "boolean" ? ve.islandVentProhibitWaterCloset : DEFAULT_SCRIPT_CODE_RULES.venting.islandVentProhibitWaterCloset,
+      islandVentRequireReturnVent: typeof ve?.islandVentRequireReturnVent === "boolean" ? ve.islandVentRequireReturnVent : DEFAULT_SCRIPT_CODE_RULES.venting.islandVentRequireReturnVent,
+      islandVentRequireCleanout: typeof ve?.islandVentRequireCleanout === "boolean" ? ve.islandVentRequireCleanout : DEFAULT_SCRIPT_CODE_RULES.venting.islandVentRequireCleanout,
+      stackVentMaxStories: typeof ve?.stackVentMaxStories === "number" ? ve.stackVentMaxStories : DEFAULT_SCRIPT_CODE_RULES.venting.stackVentMaxStories,
+      stackVentMaxDfu: typeof ve?.stackVentMaxDfu === "number" ? ve.stackVentMaxDfu : DEFAULT_SCRIPT_CODE_RULES.venting.stackVentMaxDfu,
+    },
+    water: {
+      maxColdVelocityFps: typeof wa?.maxColdVelocityFps === "number" ? wa.maxColdVelocityFps : DEFAULT_SCRIPT_CODE_RULES.water.maxColdVelocityFps,
+      maxHotVelocityFps: typeof wa?.maxHotVelocityFps === "number" ? wa.maxHotVelocityFps : DEFAULT_SCRIPT_CODE_RULES.water.maxHotVelocityFps,
+      maxDhwrVelocityFps: typeof wa?.maxDhwrVelocityFps === "number" ? wa.maxDhwrVelocityFps : DEFAULT_SCRIPT_CODE_RULES.water.maxDhwrVelocityFps,
+      maxStaticPressurePsi: typeof wa?.maxStaticPressurePsi === "number" ? wa.maxStaticPressurePsi : DEFAULT_SCRIPT_CODE_RULES.water.maxStaticPressurePsi,
+    },
+    drainage: {
+      minSlopes: Array.isArray(dr?.minSlopes)
+        ? (dr.minSlopes as Array<{ maxNominalIn: number; inPerFt: number }>)
+        : DEFAULT_SCRIPT_CODE_RULES.drainage.minSlopes,
+      vtrIntakeHorizClearanceFt: typeof dr?.vtrIntakeHorizClearanceFt === "number" ? dr.vtrIntakeHorizClearanceFt : DEFAULT_SCRIPT_CODE_RULES.drainage.vtrIntakeHorizClearanceFt,
+      vtrIntakeVertClearanceFt: typeof dr?.vtrIntakeVertClearanceFt === "number" ? dr.vtrIntakeVertClearanceFt : DEFAULT_SCRIPT_CODE_RULES.drainage.vtrIntakeVertClearanceFt,
+    },
+  };
+}
+
+function isCleanoutElementOnWorking(m: ModelState, el: ModelState["elements"][string] | undefined): boolean {
+  if (!el) return false;
+  if (el.kind === "run_fitting") return /cleanout/i.test(el.family ?? "");
+  if (el.kind !== "part") return false;
+  const pt = m.elements[el.typeId];
+  if (pt?.kind === "part_type") {
+    if (/cleanout/i.test(`${pt.definition.familyName} ${pt.definition.typeName}`)) return true;
+    const starter = pt.definition.typeValues.default_connection_type;
+    if (typeof starter === "string" && /^(FCO|WCO|CO)$/i.test(starter.trim())) return true;
+  }
+  return /cleanout/i.test(el.typeId) || /^(FCO|WCO|CO)(?:[-_\s]|\d|$)/i.test(el.mark.trim());
+}
+
+function hasExistingCleanoutNear(m: ModelState, segId: string, atMm: number, clearanceMm = 600): boolean {
+  const seg = m.elements[segId];
+  if (seg?.kind !== "run_segment") return false;
+  const localPt = add3(seg.start, scale3(segmentAxis(seg), atMm));
+  const worldPt = { x: localPt.x, y: localPt.y, z: levelElevationOf(m.elements, seg.levelId) + localPt.z };
+
+  for (const part of elementsOfKind(m.elements, "part")) {
+    if (!isCleanoutElementOnWorking(m, part)) continue;
+    const pWorld = { x: part.position.x, y: part.position.y, z: levelElevationOf(m.elements, part.levelId) + part.offsetMm };
+    if (len3(sub3(pWorld, worldPt)) < clearanceMm) return true;
+    if (Math.hypot(pWorld.x - worldPt.x, pWorld.y - worldPt.y) < clearanceMm && Math.abs(pWorld.z - worldPt.z) < 1500) return true;
+  }
+  for (const fit of elementsOfKind(m.elements, "run_fitting")) {
+    if (!isCleanoutElementOnWorking(m, fit)) continue;
+    const fWorld = { x: fit.position.x, y: fit.position.y, z: levelElevationOf(m.elements, fit.levelId) + fit.position.z };
+    if (len3(sub3(fWorld, worldPt)) < clearanceMm) return true;
+  }
+  return false;
 }
 
 function parseFindingsFromDetail(detail: unknown): Array<{ readonly code?: string; readonly severity: string; readonly message: string; readonly elementId?: string }> {
@@ -847,10 +1096,16 @@ export const plumbing = {
   /**
    * Sizes a fuel gas (`plumbing.gas_system`) or water/sanitary/vent/storm/DHWR
    * (`plumbing.size_system`) pipe system on the working model. When `apply: true`,
-   * emits `set_pipe_sizes` (upsizing only unless `allowSmaller: true`) and returns
+   * emits `set_pipe_sizes` (resizing both up and down unless `allowSmaller: false`),
+   * gracefully skips unresizable short stubs unless `strict: true`, and returns
    * structured before/after pipe size changes and engineering findings.
    */
-  sizeSystem(ctx: ScriptContext, spec: PlumbingSizeSystemSpec): PlumbingSizeSystemResult {
+  sizeSystem(
+    ctx: ScriptContext,
+    specOrSystem: PlumbingSizeSystemSpec | string,
+    opts?: Omit<PlumbingSizeSystemSpec, "system">,
+  ): PlumbingSizeSystemResult {
+    const spec: PlumbingSizeSystemSpec = typeof specOrSystem === "string" ? { system: specOrSystem, ...(opts ?? {}) } : specOrSystem;
     const sys = onWorking(ctx, "plumbing.sizeSystem", (m) => resolvePipeSystem(m, spec.system));
     const isGas = sys.systemKind === "natural_gas" || serviceOf(sys.systemKind) === "gas";
     const calcId = isGas ? ("plumbing.gas_system" as const) : ("plumbing.size_system" as const);
@@ -880,6 +1135,7 @@ export const plumbing = {
         appliedCount: 0,
         changes: [],
         proposals: [],
+        skipped: [],
         findings: [],
         issues: [{ severity: "error", message: calcResult.reason }],
         summary: calcResult.reason,
@@ -892,33 +1148,169 @@ export const plumbing = {
     const detailRec = asRecord(detail);
     const proposals = parseProposalsFromDetail(detail);
     const findings = parseFindingsFromDetail(detail);
-    const issues = calcResult.run.issues.map((i) => ({ severity: i.severity, message: i.message }));
-    const allowSmaller = spec.allowSmaller === true;
+    const issues: Array<{ readonly severity: string; readonly message: string }> = calcResult.run.issues.map((i) => ({
+      severity: i.severity,
+      message: i.message,
+    }));
+    const skipped: Array<{ readonly segmentId: string; readonly reason: string }> = [];
+    const allowSmaller = spec.allowSmaller !== false;
     const eligible = proposals.filter((p) => p.change === "up" || (allowSmaller && p.change === "down"));
 
     let applied = false;
-    let appliedIds = new Set<string>();
+    const appliedIds = new Set<string>();
     const blocking = findings.find((f) => f.code === "no_demand_curve" || f.code === "no_rainfall_rate");
     if (spec.apply === true && !blocking && eligible.length > 0) {
       const idPrefix = spec.idPrefix ?? ctx.id("size");
-      ctx.edit({
-        type: "set_pipe_sizes",
-        idPrefix,
-        systemId: sys.id,
-        label: `Size ${eligible.length} pipe${eligible.length === 1 ? "" : "s"} on ${sys.name}`.slice(0, 160),
-        sizes: eligible.map((p) => ({ segmentId: p.segmentId, nominalIn: p.proposedIn })),
-      });
-      applied = true;
-      appliedIds = new Set(eligible.map((p) => p.segmentId));
+      try {
+        ctx.edit({
+          type: "set_pipe_sizes",
+          idPrefix,
+          systemId: sys.id,
+          label: `Size ${eligible.length} pipe${eligible.length === 1 ? "" : "s"} on ${sys.name}`.slice(0, 160),
+          sizes: eligible.map((p) => ({ segmentId: p.segmentId, nominalIn: p.proposedIn })),
+        });
+        for (const p of eligible) appliedIds.add(p.segmentId);
+        applied = appliedIds.size > 0;
+      } catch (err) {
+        if (spec.strict === true || !(err instanceof ScriptRunError)) throw err;
+        // Batch `set_pipe_sizes` refused (commonly due to a short stub between fittings).
+        // Strategy:
+        //  1. Identify short segments (< 650 mm) and try resizing all longer segments together first,
+        //     so contiguous longer stretches resize atomically without intermediate reducers.
+        //  2. Fall back to connected same-size stretches (largest first), and if a stretch still refuses,
+        //     try dropping its shortest segment(s) or resizing individual segments while recording
+        //     unresizable short stubs cleanly in `skipped`.
+        const segLengths = onWorking(ctx, "plumbing.sizeSystem:lengths", (m) => {
+          const map = new Map<string, number>();
+          for (const p of eligible) {
+            const el = m.elements[p.segmentId];
+            if (el?.kind === "run_segment") map.set(p.segmentId, len3(sub3(el.end, el.start)));
+          }
+          return map;
+        });
+
+        const tryBatch = (items: readonly PlumbingPipeSizeChange[], suffix: string): { ok: true } | { ok: false; reason: string } => {
+          if (items.length === 0) return { ok: true };
+          try {
+            ctx.edit({
+              type: "set_pipe_sizes",
+              idPrefix: `${idPrefix}-${suffix}`,
+              systemId: sys.id,
+              label: `Size ${items.length} pipe${items.length === 1 ? "" : "s"} on ${sys.name}`.slice(0, 160),
+              sizes: items.map((p) => ({ segmentId: p.segmentId, nominalIn: p.proposedIn })),
+            });
+            for (const p of items) appliedIds.add(p.segmentId);
+            return { ok: true };
+          } catch (batchErr) {
+            if (!(batchErr instanceof ScriptRunError)) throw batchErr;
+            return { ok: false, reason: batchErr.message };
+          }
+        };
+
+        // Pass A: try dropping short stubs (< 650 mm) first and resizing all remaining pipes together.
+        const longItems = eligible.filter((p) => (segLengths.get(p.segmentId) ?? Infinity) >= 650);
+        const shortItems = eligible.filter((p) => (segLengths.get(p.segmentId) ?? Infinity) < 650);
+        let remaining: PlumbingPipeSizeChange[] = [...eligible];
+
+        if (shortItems.length > 0 && longItems.length > 0) {
+          const resLong = tryBatch(longItems, "long");
+          if (resLong.ok) {
+            remaining = [...shortItems];
+          }
+        }
+
+        // Pass B: group remaining eligible pipes by target nominal size into connected stretches.
+        if (remaining.length > 0) {
+          const bySize = new Map<number, PlumbingPipeSizeChange[]>();
+          for (const p of remaining) {
+            const list = bySize.get(p.proposedIn);
+            if (list) list.push(p);
+            else bySize.set(p.proposedIn, [p]);
+          }
+          const stretches = onWorking(ctx, "plumbing.sizeSystem:stretches", (m) => {
+            const out: Array<{ readonly nominalIn: number; readonly items: readonly PlumbingPipeSizeChange[] }> = [];
+            for (const [nominalIn, group] of [...bySize.entries()].sort((a, b) => b[0] - a[0])) {
+              const byId = new Map(group.map((g) => [g.segmentId, g]));
+              const visited = new Set<string>();
+              for (const seed of group) {
+                if (visited.has(seed.segmentId)) continue;
+                const comp: PlumbingPipeSizeChange[] = [];
+                const queue: string[] = [seed.segmentId];
+                const walkSeen = new Set<string>([seed.segmentId]);
+                while (queue.length > 0) {
+                  const cur = queue.shift() as string;
+                  const match = byId.get(cur);
+                  if (match && !visited.has(cur)) {
+                    visited.add(cur);
+                    comp.push(match);
+                  }
+                  const el = m.elements[cur];
+                  if (!el) continue;
+                  if (el.kind !== "run_segment" && el.kind !== "run_fitting") continue;
+                  if (el.kind === "run_segment" && !byId.has(cur)) continue;
+                  for (const nb of runNeighbours(m.elements, cur)) {
+                    if (nb.includes("#") || walkSeen.has(nb)) continue;
+                    const nbEl = m.elements[nb];
+                    if (!nbEl) continue;
+                    if ((nbEl.kind === "run_segment" && byId.has(nb)) || nbEl.kind === "run_fitting") {
+                      walkSeen.add(nb);
+                      queue.push(nb);
+                    }
+                  }
+                }
+                if (comp.length > 0) out.push({ nominalIn, items: comp });
+              }
+            }
+            return out;
+          });
+
+          let stretchIdx = 0;
+          for (const stretch of stretches) {
+            stretchIdx += 1;
+            const resStretch = tryBatch(stretch.items, `s${stretchIdx}`);
+            if (resStretch.ok) continue;
+            const stretchErrMsg = resStretch.reason;
+            if (stretch.items.length === 1) {
+              const only = stretch.items[0]!;
+              skipped.push({ segmentId: only.segmentId, reason: stretchErrMsg });
+              issues.push({ severity: "warning", message: `Skipped ${only.label} (${only.segmentId}): ${stretchErrMsg}` });
+              continue;
+            }
+            // Try longest-first individually (and also downstream-first on drains, where enlarging downstream avoids shrinking in flow direction).
+            const sortedItems = [...stretch.items].sort(
+              (a, b) => (segLengths.get(b.segmentId) ?? 0) - (segLengths.get(a.segmentId) ?? 0),
+            );
+            const stillPending: PlumbingPipeSizeChange[] = [];
+            for (const [subIdx, item] of sortedItems.entries()) {
+              const r = tryBatch([item], `s${stretchIdx}-${subIdx + 1}`);
+              if (!r.ok) stillPending.push(item);
+            }
+            // Second pass: after downstream segments were enlarged, previously blocked upstream segments may now fit.
+            for (const [subIdx, item] of stillPending.entries()) {
+              const r = tryBatch([item], `s${stretchIdx}-r${subIdx + 1}`);
+              if (!r.ok) {
+                const reason = r.reason;
+                skipped.push({ segmentId: item.segmentId, reason });
+                issues.push({ severity: "warning", message: `Skipped ${item.label} (${item.segmentId}): ${reason}` });
+              }
+            }
+          }
+        }
+        applied = appliedIds.size > 0;
+      }
     }
 
     const markedProposals = proposals.map((p) => ({ ...p, applied: appliedIds.has(p.segmentId) }));
     const changes = markedProposals.filter((p) => p.change !== "same");
     const designPoint = asRecord(detailRec?.designPoint);
     const summary = applied
-      ? `Applied ${appliedIds.size} pipe size change${appliedIds.size === 1 ? "" : "s"} on ${sys.name}.`
+      ? `Applied ${appliedIds.size} pipe size change${appliedIds.size === 1 ? "" : "s"} on ${sys.name}${skipped.length > 0 ? ` (${skipped.length} short stub${skipped.length === 1 ? "" : "s"} skipped)` : ""}.`
       : changes.length > 0
-        ? `${changes.length} pipe${changes.length === 1 ? "" : "s"} on ${sys.name} can be resized (${eligible.length} eligible; pass apply: true to commit).`
+        ? spec.apply === true && !allowSmaller && eligible.length === 0
+          ? `${changes.length} pipe${changes.length === 1 ? "" : "s"} on ${sys.name} are larger than required (0 upsizes; allowSmaller: false skipped downsizing).`
+          : skipped.length > 0
+            ? `${skipped.length} pipe${skipped.length === 1 ? "" : "s"} on ${sys.name} could not be resized (short stubs between fittings).`
+            : `${changes.length} pipe${changes.length === 1 ? "" : "s"} on ${sys.name} can be resized (${eligible.length} eligible; pass apply: true to commit).`
         : `${sys.name}: all ${markedProposals.length} pipes meet sizing criteria.`;
 
     return {
@@ -931,6 +1323,7 @@ export const plumbing = {
       appliedCount: appliedIds.size,
       changes,
       proposals: markedProposals,
+      skipped,
       findings,
       issues,
       summary,
@@ -1104,6 +1497,7 @@ export const plumbing = {
     });
 
     const placedIds: string[] = [];
+    const applyNotes: string[] = [...answer.notes];
     let applied = false;
 
     if (spec.apply === true && answer.ghosts.length > 0) {
@@ -1126,28 +1520,72 @@ export const plumbing = {
         const atMm = typeof rec.atMm === "number" ? rec.atMm : 0;
         const partType = rec.partType as PartTypeDefinition | undefined;
         const itemPrefix = `${prefix}-${idx + 1}`;
-        const plan = onWorking(ctx, "plumbing.proposeCleanouts:apply", (m) => {
+        // Skip if an existing cleanout (or one placed earlier in this loop) is already within 600 mm clearance.
+        const overlapCheck = onWorking(ctx, "plumbing.proposeCleanouts:clearance", (m) => {
+          if (hasExistingCleanoutNear(m, segId, atMm, 600)) return { skip: "existing cleanout within 600 mm clearance" as const };
+          const seg = m.elements[segId];
+          if (seg?.kind !== "run_segment") return { skip: `segment ${segId} no longer exists` as const };
           const pinned = m.elements[g.typeId]?.kind === "part_type";
           const fallbackDef = pinned ? undefined : (partType ?? builtinPartType(g.typeId)?.definition);
-          return insertPartOnRun(m, {
+          const rawPlan = insertPartOnRun(m, {
             runId: asElementId(segId),
             atMm,
             partDefinitionId: g.typeId,
             ...(fallbackDef ? { partType: fallbackDef } : {}),
             idPrefix: itemPrefix,
           });
-        });
-        if ("refused" in plan) {
-          // Graceful fallback to hosted wye cleanout accessory if inline part cannot fit
-          const accId = `${itemPrefix}-acc`;
-          ctx.edit({
-            type: "place_run_accessory",
-            accessoryId: accId,
-            segmentId: segId,
-            atMm,
-            family: "dwv.cleanout_wye",
+          // Dry-run the multi-step inline insertion plan against the working model so a late step
+          // refusal (e.g. `drag_run` blocked by a fixture connection) never leaves a partial edit
+          // and cleanly falls back to `place_run_accessory`.
+          let plan: typeof rawPlan = rawPlan;
+          if (!("refused" in rawPlan)) {
+            let trial = m;
+            for (const cmd of rawPlan) {
+              const stepsToTest = cmd.type === "batch_edits" ? cmd.commands : [cmd];
+              for (const step of stepsToTest) {
+                const res = executeCommand(trial, step);
+                if (!res.ok) {
+                  plan = { refused: res.error.message };
+                  break;
+                }
+                trial = res.model;
+              }
+              if ("refused" in plan) break;
+            }
+          }
+          // Check whether any existing hosted fitting on this segment sits within 400 mm of `atMm` before allowing fallback accessory placement.
+          const localPt = add3(seg.start, scale3(segmentAxis(seg), atMm));
+          const nearHostedFitting = (seg.branches ?? []).some((bId) => {
+            const f = m.elements[bId];
+            return f?.kind === "run_fitting" && len3(sub3(f.position, localPt)) < 400;
           });
-          placedIds.push(accId);
+          return { skip: null, plan, nearHostedFitting };
+        });
+        if (overlapCheck.skip) {
+          applyNotes.push(`Skipped cleanout on ${segId} at ${Math.round(atMm)} mm: ${overlapCheck.skip}.`);
+          continue;
+        }
+        const plan = overlapCheck.plan;
+        if ("refused" in plan) {
+          if (overlapCheck.nearHostedFitting) {
+            applyNotes.push(`Skipped cleanout on ${segId} at ${Math.round(atMm)} mm: ${plan.refused} (fitting nearby).`);
+            continue;
+          }
+          // Graceful fallback to hosted wye cleanout accessory when clear of existing cleanouts/fittings
+          const accId = `${itemPrefix}-acc`;
+          try {
+            ctx.edit({
+              type: "place_run_accessory",
+              accessoryId: accId,
+              segmentId: segId,
+              atMm,
+              family: "dwv.cleanout_wye",
+            });
+            placedIds.push(accId);
+          } catch (err) {
+            if (!(err instanceof ScriptRunError)) throw err;
+            applyNotes.push(`Skipped cleanout on ${segId} at ${Math.round(atMm)} mm: ${err.message}`);
+          }
         } else {
           for (const cmd of plan) ctx.editSteps(cmd);
           placedIds.push(`${itemPrefix}-part`);
@@ -1161,7 +1599,7 @@ export const plumbing = {
       spots,
       summary: answer.summary,
       passes: answer.passes,
-      notes: answer.notes,
+      notes: applyNotes,
       applied,
       placedIds,
     };
@@ -1227,13 +1665,24 @@ export const plumbing = {
    * the schedule to routed pipe systems via `set_pipe_insulation`.
    */
   setInsulationSchedule(ctx: ScriptContext, spec: SetInsulationScheduleSpec): SetInsulationScheduleResult {
-    const existing = onWorking(ctx, "plumbing.setInsulationSchedule", (m) => {
-      const cat = elementsOfKind(m.elements, "service_catalog").find((c) => {
-        const entry = c.entry as { type?: string; name?: string };
-        return entry.type === "plumbing_settings" && entry.name === "Project";
-      });
-      return cat ? (cat.entry as Record<string, unknown>) : null;
-    });
+    if (!spec || !Array.isArray(spec.rows) || spec.rows.length === 0) {
+      throw new ScriptRunError(
+        'plumbing.setInsulationSchedule requires a non-empty `rows` array, e.g. { rows: [{ systemKinds: ["domestic_hot_water"], belowNominal: units.in(1.5), thickness: units.in(1), material: "fiberglass" }], source: "IECC 2021" }.',
+      );
+    }
+    for (const [idx, row] of spec.rows.entries()) {
+      if (!row || !Array.isArray(row.systemKinds) || row.systemKinds.length === 0) {
+        throw new ScriptRunError(`plumbing.setInsulationSchedule: rows[${idx}].systemKinds must be a non-empty array of pipe system kinds.`);
+      }
+      if (row.belowNominal === undefined || row.belowNominal === null) {
+        throw new ScriptRunError(`plumbing.setInsulationSchedule: rows[${idx}].belowNominal is required (e.g. units.in(1.5) or 1.5).`);
+      }
+      if (row.thickness === undefined || row.thickness === null) {
+        throw new ScriptRunError(`plumbing.setInsulationSchedule: rows[${idx}].thickness is required (e.g. units.in(1) or 1).`);
+      }
+    }
+
+    const existing = onWorking(ctx, "plumbing.setInsulationSchedule", (m) => readProjectPlumbingSettingsEntry(m));
 
     const pipeInsulation = spec.rows.map((r) => ({
       systemKinds: [...r.systemKinds],
@@ -1243,6 +1692,7 @@ export const plumbing = {
     }));
 
     const entry: Record<string, unknown> = {
+      ...(existing ?? {}),
       type: "plumbing_settings",
       name: "Project",
       sizingMode: spec.sizingMode ?? (existing?.sizingMode as PipeSizingMode | undefined) ?? "check",
@@ -1395,11 +1845,17 @@ export const plumbing = {
     const criticalRec = asRecord(hydDetail?.critical);
 
     const totalWsfu =
-      typeof sizingDetail?.totalLoad === "number"
-        ? sizingDetail.totalLoad
-        : typeof hydDetail?.totalFixtureUnits === "number"
-          ? hydDetail.totalFixtureUnits
-          : null;
+      designPoint && typeof designPoint.wsfu === "number" && designPoint.wsfu > 0
+        ? designPoint.wsfu
+        : typeof sizingDetail?.totalLoad === "number" && sizingDetail.totalLoad > 0
+          ? sizingDetail.totalLoad
+          : typeof hydDetail?.totalFixtureUnits === "number" && hydDetail.totalFixtureUnits > 0
+            ? hydDetail.totalFixtureUnits
+            : typeof hydDetail?.totalFixtureUnits === "number"
+              ? hydDetail.totalFixtureUnits
+              : typeof sizingDetail?.totalLoad === "number"
+                ? sizingDetail.totalLoad
+                : null;
     const designGpm =
       designPoint && typeof designPoint.gpm === "number"
         ? designPoint.gpm
@@ -1480,6 +1936,124 @@ export const plumbing = {
       sizingRaw: sizing,
       hydraulicsRaw: hydraulics,
     };
+  },
+
+  /**
+   * Returns the active plumbing code rule thresholds in effect for this model
+   * (merging any `plumbing_settings.codeRules` project/jurisdiction overrides over
+   * IPC 2021 / ASPE defaults: cleanout spacing & turn limits, wet/circuit/island/stack
+   * venting limits, water velocity & PRV caps, and minimum drain slopes).
+   */
+  getCodeRules(ctx: ScriptContext): PlumbingCodeRulesResolved {
+    const existing = onWorking(ctx, "plumbing.getCodeRules", (m) => readProjectPlumbingSettingsEntry(m));
+    return resolveCodeRulesFromSettings(existing);
+  },
+
+  /**
+   * Configures project/jurisdiction plumbing code rule thresholds on the
+   * `plumbing_settings` catalog entry (`save_catalog_entry`) so non-IPC
+   * jurisdictions (UPC, state amendments) or firm standards control cleanout
+   * spacing/direction-change rules, wet/circuit/island/stack venting limits,
+   * water velocity/PRV pressure caps, and drainage minimum slopes.
+   */
+  configureCodeRules(ctx: ScriptContext, spec: PlumbingCodeRulesSpec): PlumbingCodeRulesResolved {
+    if (!spec || typeof spec !== "object") {
+      throw new ScriptRunError("plumbing.configureCodeRules requires a configuration object (e.g. { codeBasis: 'UPC 2021', cleanouts: { maxDirectionChangeDeg: 135 } }).");
+    }
+    const existing = onWorking(ctx, "plumbing.configureCodeRules", (m) => readProjectPlumbingSettingsEntry(m));
+    const prevRules = spec.reset === true ? {} : (asRecord(existing?.codeRules) ?? {});
+    const prevCo = asRecord(prevRules.cleanouts) ?? {};
+    const prevVe = asRecord(prevRules.venting) ?? {};
+    const prevWa = asRecord(prevRules.water) ?? {};
+    const prevDr = asRecord(prevRules.drainage) ?? {};
+
+    const nextCleanouts: Record<string, unknown> = {
+      ...prevCo,
+      ...(spec.cleanouts
+        ? {
+            ...(spec.cleanouts.maxSpacingFt !== undefined ? { maxSpacingFt: spec.cleanouts.maxSpacingFt } : {}),
+            ...(spec.cleanouts.maxSpacingSmallDrainFt !== undefined ? { maxSpacingSmallDrainFt: spec.cleanouts.maxSpacingSmallDrainFt } : {}),
+            ...(spec.cleanouts.spacingBySize !== undefined ? { spacingBySize: [...spec.cleanouts.spacingBySize] } : {}),
+            ...(spec.cleanouts.maxDirectionChangeDeg !== undefined ? { maxDirectionChangeDeg: spec.cleanouts.maxDirectionChangeDeg } : {}),
+            ...(spec.cleanouts.requireAtStackBase !== undefined ? { requireAtStackBase: spec.cleanouts.requireAtStackBase } : {}),
+            ...(spec.cleanouts.requireAtBuildingExit !== undefined ? { requireAtBuildingExit: spec.cleanouts.requireAtBuildingExit } : {}),
+            ...(spec.cleanouts.existingClearanceFt !== undefined ? { existingClearanceFt: spec.cleanouts.existingClearanceFt } : {}),
+          }
+        : {}),
+    };
+    const nextVenting: Record<string, unknown> = {
+      ...prevVe,
+      ...(spec.venting
+        ? {
+            ...(spec.venting.wetVentMaxDfuBySizeIn !== undefined
+              ? {
+                  wetVentMaxDfuBySizeIn: {
+                    ...(asRecord(prevVe.wetVentMaxDfuBySizeIn) ?? {}),
+                    ...spec.venting.wetVentMaxDfuBySizeIn,
+                  },
+                }
+              : {}),
+            ...(spec.venting.circuitVentMaxFixtures !== undefined ? { circuitVentMaxFixtures: spec.venting.circuitVentMaxFixtures } : {}),
+            ...(spec.venting.circuitVentMinSizeIn !== undefined ? { circuitVentMinSizeIn: spec.venting.circuitVentMinSizeIn } : {}),
+            ...(spec.venting.circuitVentRequireReliefVent !== undefined ? { circuitVentRequireReliefVent: spec.venting.circuitVentRequireReliefVent } : {}),
+            ...(spec.venting.islandVentProhibitWaterCloset !== undefined ? { islandVentProhibitWaterCloset: spec.venting.islandVentProhibitWaterCloset } : {}),
+            ...(spec.venting.islandVentRequireReturnVent !== undefined ? { islandVentRequireReturnVent: spec.venting.islandVentRequireReturnVent } : {}),
+            ...(spec.venting.islandVentRequireCleanout !== undefined ? { islandVentRequireCleanout: spec.venting.islandVentRequireCleanout } : {}),
+            ...(spec.venting.stackVentMaxStories !== undefined ? { stackVentMaxStories: spec.venting.stackVentMaxStories } : {}),
+            ...(spec.venting.stackVentMaxDfu !== undefined ? { stackVentMaxDfu: spec.venting.stackVentMaxDfu } : {}),
+          }
+        : {}),
+    };
+    const nextWater: Record<string, unknown> = {
+      ...prevWa,
+      ...(spec.water
+        ? {
+            ...(spec.water.maxColdVelocityFps !== undefined ? { maxColdVelocityFps: spec.water.maxColdVelocityFps } : {}),
+            ...(spec.water.maxHotVelocityFps !== undefined ? { maxHotVelocityFps: spec.water.maxHotVelocityFps } : {}),
+            ...(spec.water.maxDhwrVelocityFps !== undefined ? { maxDhwrVelocityFps: spec.water.maxDhwrVelocityFps } : {}),
+            ...(spec.water.maxStaticPressurePsi !== undefined ? { maxStaticPressurePsi: spec.water.maxStaticPressurePsi } : {}),
+          }
+        : {}),
+    };
+    const nextDrainage: Record<string, unknown> = {
+      ...prevDr,
+      ...(spec.drainage
+        ? {
+            ...(spec.drainage.minSlopes !== undefined ? { minSlopes: [...spec.drainage.minSlopes] } : {}),
+            ...(spec.drainage.vtrIntakeHorizClearanceFt !== undefined ? { vtrIntakeHorizClearanceFt: spec.drainage.vtrIntakeHorizClearanceFt } : {}),
+            ...(spec.drainage.vtrIntakeVertClearanceFt !== undefined ? { vtrIntakeVertClearanceFt: spec.drainage.vtrIntakeVertClearanceFt } : {}),
+          }
+        : {}),
+    };
+
+    const nextCodeRules: Record<string, unknown> = {
+      ...(spec.codeBasis !== undefined ? { codeBasis: spec.codeBasis } : typeof prevRules.codeBasis === "string" ? { codeBasis: prevRules.codeBasis } : {}),
+      ...(Object.keys(nextCleanouts).length > 0 ? { cleanouts: nextCleanouts } : {}),
+      ...(Object.keys(nextVenting).length > 0 ? { venting: nextVenting } : {}),
+      ...(Object.keys(nextWater).length > 0 ? { water: nextWater } : {}),
+      ...(Object.keys(nextDrainage).length > 0 ? { drainage: nextDrainage } : {}),
+    };
+
+    const baseEntry: Record<string, unknown> = { ...(existing ?? {}) };
+    if (spec.reset === true) {
+      delete baseEntry.codeRules;
+      delete baseEntry.cleanoutSpacingFt;
+      delete baseEntry.cleanoutSpacingBySize;
+    }
+    const entry: Record<string, unknown> = {
+      ...baseEntry,
+      type: "plumbing_settings",
+      name: "Project",
+      sizingMode: (baseEntry.sizingMode as PipeSizingMode | undefined) ?? "check",
+      ...(Object.keys(nextCodeRules).length > 0 ? { codeRules: nextCodeRules } : {}),
+    };
+
+    ctx.edit({
+      type: "save_catalog_entry",
+      entry: entry as Extract<Command, { type: "save_catalog_entry" }>["entry"],
+    });
+
+    return resolveCodeRulesFromSettings(entry);
   },
 
   /**

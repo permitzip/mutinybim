@@ -1,6 +1,8 @@
 import { paramValue, resolveConnectors, resolveCoefficient, tableSource, type CoefficientQuery, type CoefficientSource, type CoefficientValue, resolveFitting, type ResolvedFitting, len3, segmentAxis, sub3, isSource, isSourceNode, isCouplingOutlet, runHeightMm, runNeighbours, type RunGraphNode, endHasLoadPoint, loadPointLoads, loadPointLabel, loadPointQuantities, partConnectionTypeLoad, primaryQuantity, QUANTITIES, frictionFactor, partLabelOf, runLabel, PIPE_DESIGN_DEFAULTS, gasProperties, mergePipeDesign, serviceOf, type PipeDesign, isVerticalLeg, nominalInOf, slopeInPerFt, pipeDims, pipeSizeIssue, specOfSize, accumulateBelow, sumMonoid, typicalEdgeFactor, elementsOfKind, pipeComponent as component, pipeNodeId as idOf, pipePositionOn as positionOn, pipeWalkTree as tree, type PipeWalk as Walk } from "@permitzip/bim-kernel";
 import type { BimElement, ElementId, ModelState, PartInstance, MepSystem, RunFitting, RunSegment, RunSize } from "@permitzip/bim-kernel";
 import { isHeaterInlet } from "../../load-points/water-heater";
+import { projectPlumbingSettings } from "./plumbing-catalog";
+import { resolvePlumbingCodeRulesFromEntry } from "./plumbing-settings";
 import { gasInputOf, gasNetwork, gasSourceNode, HIGH_PRESSURE_IN_WC, IN_WC_PER_PSI, regulatorSettings, segmentBranchLengthFt, type GasNetwork } from "./gas-zones";
 import {
   buildDhwrPumpMetadata,
@@ -531,9 +533,107 @@ export interface PipeLoadWalk {
   readonly groupIds: readonly string[];
 }
 
+const NON_CONSUMING_STARTER_CODES: ReadonlySet<string> = new Set([
+  "ET",
+  "MTR",
+  "RPZ",
+  "DCVA",
+  "PVB",
+  "PRV",
+  "RP",
+  "BP",
+  "BT",
+  "WS",
+  "TMV",
+  "CN",
+  "FCO",
+  "WCO",
+  "CO",
+  "VTR",
+  "GR",
+  "ST",
+  "GM",
+  "GI",
+]);
+
+const NON_CONSUMING_TEXT_RE =
+  /\b(expansion[- ]?tank|thermal[- ]?expansion|water[- ]?meter|gas[- ]?meter|backflow|reduced[- ]?pressure[- ]?zone|rpz|dcva|double[- ]?check|pvb|vacuum[- ]?breaker|prv|pressure[- ]?reduc\w*|recirc\w*[- ]?pump|circulat\w*[- ]?pump|booster[- ]?pump|buffer[- ]?tank|strainer|valve|shutoff|shut[- ]?off|check[- ]?valve|balancing|gauge|thermometer|arrestor|hammer[- ]?arrestor|air[- ]?separator|sediment[- ]?trap|drip[- ]?leg|cleanout|neutralizer|water[- ]?softener|softener|mixing[- ]?valve|regulator|vent[- ]?through[- ]?roof|vtr|service[- ]?entry)\b/i;
+
+const NON_CONSUMING_MARK_RE = /^(ET|MTR|RPZ|DCVA|PVB|PRV|RP|BP|BT|TMV|WS|CN|FCO|WCO|CO|VTR|GR|ST|GM|GI|WHA|BV|CV|GV|SOV|STR)(?:[-_\s]|\d|$)/i;
+
+function partStarterCode(elements: Elements, part: PartInstance): string {
+  const type = elements[part.typeId];
+  if (type?.kind !== "part_type") return "";
+  const raw = paramValue(type.definition, part.values, "default_connection_type") ?? type.definition.typeValues.default_connection_type;
+  return typeof raw === "string" ? raw.trim().toUpperCase() : "";
+}
+
+function isWaterMeterPart(elements: Elements, part: PartInstance): boolean {
+  const type = elements[part.typeId];
+  if (type?.kind !== "part_type") return false;
+  const src = paramValue(type.definition, part.values, "plumbing_source");
+  if (src === "water_meter") return true;
+  if (partStarterCode(elements, part) === "MTR") return true;
+  if (/water[-_]?meter/i.test(part.typeId) || /\bwater[- ]?meter\b/i.test(`${type.definition.familyName} ${type.definition.typeName}`)) return true;
+  return /^MTR(?:[-_\s]|\d|$)/i.test(part.mark.trim());
+}
+
+function isWaterBackflowOrServicePart(elements: Elements, part: PartInstance): boolean {
+  const type = elements[part.typeId];
+  if (type?.kind !== "part_type") return false;
+  const starter = partStarterCode(elements, part);
+  if (starter === "RPZ" || starter === "DCVA" || starter === "PVB" || starter === "PRV" || starter === "BP") return true;
+  const text = `${part.typeId} ${type.definition.familyName} ${type.definition.typeName}`;
+  return /\b(backflow|reduced[- ]?pressure[- ]?zone|rpz|dcva|double[- ]?check|pvb|vacuum[- ]?breaker|service[- ]?entry|water[- ]?service|booster[- ]?pump)\b/i.test(text);
+}
+
+/**
+ * Inline or branch-mounted non-consuming plumbing accessories (expansion tanks,
+ * water meters, backflow preventers, PRVs, recirc/booster pumps, buffer tanks,
+ * valves, strainers, arrestors, cleanouts, regulators, sediment traps) that
+ * never draw fixture units and should not emit missing-WSFU/DFU/gas-input warnings.
+ */
+export function isNonConsumingPlumbingAccessory(elements: Elements, part: PartInstance): boolean {
+  if (isSource(elements, part) || isWaterMeterPart(elements, part) || isWaterBackflowOrServicePart(elements, part)) return true;
+  const type = elements[part.typeId];
+  if (type?.kind !== "part_type") return false;
+  const def = type.definition;
+  if (paramValue(def, part.values, "expansion_tank") === true || paramValue(def, part.values, "non_consuming") === true) return true;
+  const starter = partStarterCode(elements, part);
+  if (NON_CONSUMING_STARTER_CODES.has(starter)) return true;
+  // Never misclassify actual load-bearing plumbing fixtures or storm/sewage drain equipment.
+  if (starter === "RD" || starter === "ORD" || starter === "SP" || starter === "TP") return false;
+  if (def.category === "plumbing_fixture") {
+    return /\b(expansion[- ]?tank|thermal[- ]?expansion|water[- ]?meter|backflow|rpz|dcva|pvb)\b/i.test(`${def.familyName} ${def.typeName}`);
+  }
+  const text = `${part.typeId} ${def.familyName} ${def.typeName}`;
+  if (NON_CONSUMING_TEXT_RE.test(text)) return true;
+  if (def.category === "pipe_accessory" && NON_CONSUMING_MARK_RE.test(part.mark.trim())) return true;
+  return false;
+}
+
 /** Pick the root source node of a domestic water or DHWR walk without mistaking a coupler's cold inlet or inline accessory for the source. */
 function waterSourceNode(elements: Elements, nodes: readonly RunGraphNode[], system: MepSystem): RunGraphNode | undefined {
   const partNodes = nodes.filter((n) => n.includes("#"));
+  const preferOutOn = (predicate: (p: PartInstance) => boolean): RunGraphNode | undefined => {
+    const matches = partNodes.filter((n) => {
+      const p = elements[idOf(n)];
+      return p?.kind === "part" && predicate(p);
+    });
+    if (matches.length === 0) return undefined;
+    const out = matches.find((n) => {
+      const hash = n.indexOf("#");
+      const p = elements[n.slice(0, hash)];
+      if (p?.kind !== "part") return false;
+      const type = elements[p.typeId];
+      if (type?.kind !== "part_type") return false;
+      const portId = n.slice(hash + 1);
+      const c = type.definition.connectors.find((x) => x.id === portId);
+      return c?.flowDirection === "out" || portId === "out" || portId === "hw";
+    });
+    return out ?? matches[0];
+  };
+
   if (system.systemKind === "domestic_hot_water_return") {
     const pumpOut = partNodes.find((n) => {
       const hash = n.indexOf("#");
@@ -563,7 +663,29 @@ function waterSourceNode(elements: Elements, nodes: readonly RunGraphNode[], sys
     return p?.kind === "part" && isCouplingOutlet(elements, p, n.slice(hash + 1));
   });
   if (couplingOut) return couplingOut;
-  // Priority 2: terminal supply part connector (flowDirection "out" whose other ports on this system are not in `nodes`, e.g., a service meter).
+  // Priority 1b (DHW): water heater hot outlet even when its part type lacks an explicit network coupling row.
+  if (system.systemKind === "domestic_hot_water") {
+    const whHotOut = partNodes.find((n) => {
+      const hash = n.indexOf("#");
+      const p = elements[n.slice(0, hash)];
+      if (p?.kind !== "part") return false;
+      const type = elements[p.typeId];
+      if (type?.kind !== "part_type") return false;
+      const isWh =
+        paramValue(type.definition, p.values, "heater_kind") !== undefined ||
+        paramValue(type.definition, p.values, "plumbing_source") === "water_heater" ||
+        /\bwater[- ]?heater\b/i.test(`${type.definition.familyName} ${type.definition.typeName}`);
+      if (!isWh) return false;
+      const portId = n.slice(hash + 1);
+      const c = type.definition.connectors.find((x) => x.id === portId);
+      return c?.systemKind === "domestic_hot_water" && (c.flowDirection === "out" || portId === "hw" || portId === "out");
+    });
+    if (whHotOut) return whHotOut;
+  }
+  // Priority 2: water meter (MTR-* / water-meter*), even when piped inline between street main and building service.
+  const meterOut = preferOutOn((p) => isWaterMeterPart(elements, p));
+  if (meterOut) return meterOut;
+  // Priority 3: terminal supply part connector (flowDirection "out" whose other ports on this system are not in `nodes`, e.g., a service stub).
   const partNodesByPart = new Map<string, number>();
   for (const n of partNodes) {
     const pId = idOf(n);
@@ -581,13 +703,16 @@ function waterSourceNode(elements: Elements, nodes: readonly RunGraphNode[], sys
     return c?.flowDirection === "out";
   });
   if (terminalOut) return terminalOut;
-  // Priority 3: general source node, excluding any coupler's cold inlet (e.g. a mechanical_equipment boiler on cold water).
-  return partNodes.find((n) => {
+  // Priority 4: general source node, excluding any coupler's cold inlet (e.g. a mechanical_equipment boiler on cold water).
+  const generalSource = partNodes.find((n) => {
     const hash = n.indexOf("#");
     const p = elements[n.slice(0, hash)];
     if (p?.kind === "part" && isHeaterInlet(elements, p, n.slice(hash + 1))) return false;
     return isSourceNode(elements, n);
   });
+  if (generalSource) return generalSource;
+  // Priority 5: backflow preventer / service entry (RPZ, DCVA, PVB, PRV, booster pump) when no meter or kernel source exists.
+  return preferOutOn((p) => isWaterBackflowOrServicePart(elements, p));
 }
 
 /**
@@ -640,7 +765,9 @@ export function pipeLoadWalk(elements: Elements, system: MepSystem, anchor: Elem
     }
     const gasIn = service === "gas" ? gasInputOf(elements, p, n.slice(n.indexOf("#") + 1), design) : null;
     const l = gasIn ? { value: gasIn.mbh, found: gasIn.found } : fixtureLoad(elements, p, n.slice(n.indexOf("#") + 1), service, system.systemKind, design);
-    if (!l.found) warnings.push({ elementId: p.id, message: `${partLabelOf(elements, p)} has no ${service === "water" ? "water supply fixture units" : service === "drainage" ? "drainage fixture units" : "gas input"}; add it to the fixture table or the part type` });
+    if (!l.found && !isNonConsumingPlumbingAccessory(elements, p)) {
+      warnings.push({ elementId: p.id, message: `${partLabelOf(elements, p)} has no ${service === "water" ? "water supply fixture units" : service === "drainage" ? "drainage fixture units" : "gas input"}; add it to the fixture table or the part type` });
+    }
     own.set(n, (own.get(n) ?? 0) + l.value);
   }
   // Fixture units are additive; demand (gpm, cfh) is taken from each node's total, never by adding the children's demands.
@@ -1025,7 +1152,7 @@ function pressureWalk(
       zoneInletAt.set(n, zoneIn0);
       deviceLossTo.set(n, devLoss);
       if (n !== walk.root && kids.length === 0) {
-        ends.push({ elementId: el.id, label: partLabelOf(elements, el), isFixture: true, pressure: p, elevationFt: z0 / MM_PER_FT });
+        ends.push({ elementId: el.id, label: partLabelOf(elements, el), isFixture: !isNonConsumingPlumbingAccessory(elements, el), pressure: p, elevationFt: z0 / MM_PER_FT });
         endDeviceLoss.set(el.id, devLoss);
       }
       continue;
@@ -1139,9 +1266,10 @@ function pressureWalk(
       if (service === "gas") {
         gasSegs.push({ elementId: seg.id, label, mbh: r(load.get(n) ?? 0, 2), cfh: r(firstFlow || ctx.toFlow(load.get(n) ?? 0), 2), idIn: r(idIn, 4), lengthFt: r(lengthFt, 2), dropInWc: r(friction, 5) });
       } else {
+        const codeRules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(elements));
         const maxV = isDhwr
-          ? (dhwrDesign?.maxVelocityFps ?? design.maxVelocityFps ?? DHWR_DEFAULT_MAX_VELOCITY_FPS)
-          : (design.maxVelocityFps ?? (hot ? PIPE_DESIGN_DEFAULTS.hotMaxVelocityFps : PIPE_DESIGN_DEFAULTS.maxVelocityFps));
+          ? (dhwrDesign?.maxVelocityFps ?? design.maxVelocityFps ?? codeRules.water.maxDhwrVelocityFps)
+          : (design.maxVelocityFps ?? (hot ? codeRules.water.maxHotVelocityFps : codeRules.water.maxColdVelocityFps));
         const flow = firstFlow || ctx.toFlow(effectiveLoad(n));
         const run = pipeLoss(ctx, seg.size, flow, 1);
         const v = firstV || run.velocityFps;

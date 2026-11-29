@@ -24,6 +24,13 @@ function labelsOf(input: DiagramGraphLayoutInput) {
   return input.hints.pipeLabels ? { labels: input.hints.pipeLabels } : {};
 }
 
+function riserOptionsOf(input: DiagramGraphLayoutInput) {
+  return {
+    ...labelsOf(input),
+    ...(input.hints.pins ? { pins: input.hints.pins } : {}),
+  };
+}
+
 type IsometricDiagramHints = DiagramGraphLayoutInput["hints"] & {
   readonly azimuth?: IsometricAzimuth;
   readonly showFloorDatums?: boolean;
@@ -50,7 +57,7 @@ export const PLUMBING_DIAGRAM_LAYOUT_ROWS: readonly DiagramLayoutRow[] = [
     serviceSections: false,
     check: () => null,
     layout: () => NO_STORED_SPEC(RISER_LABEL),
-    layoutGraph: (input) => asGraphLayout(layoutPipingRiser(input.roots, riserLevels(input.elements), labelsOf(input))),
+    layoutGraph: (input) => asGraphLayout(layoutPipingRiser(input.roots, riserLevels(input.elements), riserOptionsOf(input))),
   },
   {
     kind: "plumbing_isometric",

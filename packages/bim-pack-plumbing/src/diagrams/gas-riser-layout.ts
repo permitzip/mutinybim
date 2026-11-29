@@ -1,5 +1,6 @@
 import { oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
 import type { DiagramEdge, DiagramNode, OneLineItem, OneLineTextLine, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
+import { applyRiserCrossingBreaks, orthogonalSegments } from "./crossing-breaks";
 import { classifyPlumbingDevice, getPlumbingNodeMeta, type GasRegulatorMeta, type PlumbingDeviceKind } from "./plumbing-topology";
 import type { PipeRef, PipingLayout, PipingLayoutOptions } from "./piping-layout";
 
@@ -443,6 +444,16 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
   const legendFuels = new Set<string>();
   let anyRegulator = false;
 
+  const pins = opts.pins;
+  const pinOf = (n: DiagramNode): Vec2 => {
+    const p = pins?.[n.id] ?? (n.elementId ? pins?.[n.elementId] : undefined);
+    return p ? { x: p.dx, y: p.dy } : { x: 0, y: 0 };
+  };
+  const isPinned = (n: DiagramNode): boolean => {
+    const p = pinOf(n);
+    return Math.abs(p.x) > 0.01 || Math.abs(p.y) > 0.01;
+  };
+
   for (const root of roots) {
     const kind = root.service;
     const labels = opts.labels ?? ["size", "load", "length"];
@@ -462,7 +473,7 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
     const rb = band(root);
     const width = Math.max(COL, measure(root.children, rb, ROOT_LEAD)) + COL;
 
-    const pipeLine = (ownerId: string, ownerName: string, edge: DiagramEdge | undefined, a: Vec2, b: Vec2): { pa: Vec2; pb: Vec2 } | null => {
+    const pipeLine = (ownerId: string, ownerName: string, edge: DiagramEdge | undefined, a: Vec2, b: Vec2): { pa: Vec2; pb: Vec2; nodeId: string } | null => {
       const pa = round(a);
       const pb = round(b);
       if (Math.abs(pa.x - pb.x) < 0.01 && Math.abs(pa.y - pb.y) < 0.01) return null;
@@ -476,10 +487,33 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
         };
       }
       items.push({ shape: "line", points: [pa, pb], weight: "medium", nodeId: id });
-      return { pa, pb };
+      return { pa, pb, nodeId: id };
     };
 
-    const callout = (ownerId: string, edge: DiagramEdge | undefined, seg: { pa: Vec2; pb: Vec2 } | null, extraMbh?: number) => {
+    const pipeOrtho = (
+      ownerId: string,
+      ownerName: string,
+      edge: DiagramEdge | undefined,
+      a: Vec2,
+      b: Vec2,
+      mode: "z_horiz" | "z_vert" | "l_hv" | "l_vh" = "z_horiz",
+    ): { pa: Vec2; pb: Vec2; nodeId: string } | null => {
+      const segs = orthogonalSegments(a, b, mode);
+      let longest: { pa: Vec2; pb: Vec2; nodeId: string } | null = null;
+      let bestLen = -1;
+      for (const [sa, sb] of segs) {
+        const drawn = pipeLine(ownerId, ownerName, edge, sa, sb);
+        if (!drawn) continue;
+        const len = Math.hypot(drawn.pb.x - drawn.pa.x, drawn.pb.y - drawn.pa.y);
+        if (len > bestLen) {
+          bestLen = len;
+          longest = drawn;
+        }
+      }
+      return longest;
+    };
+
+    const callout = (ownerId: string, edge: DiagramEdge | undefined, seg: { pa: Vec2; pb: Vec2; nodeId?: string } | null, extraMbh?: number) => {
       if (!seg || !edge) return;
       const out: string[] = [];
       if (showSize && edge.label) out.push(edge.label);
@@ -492,7 +526,8 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
       if (out.length === 0) return;
       const lines: OneLineTextLine[] = out.map((text) => ({ text }));
       const vertical = Math.abs(seg.pa.x - seg.pb.x) < 0.05;
-      const id = `pipe:${ownerId}:lbl:${pieceNo++}`;
+      const baseId = seg.nodeId ?? `pipe:${ownerId}`;
+      const id = `${baseId}:lbl:${pieceNo++}`;
       if (vertical) {
         const w = 16;
         const h = oneLineTextHeight(lines, w);
@@ -530,9 +565,12 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
         }
         return;
       }
-      const fy = fixtureY(b);
+      const p = pinOf(s);
+      const fy0 = fixtureY(b);
+      const ax = from.x + p.x;
+      const fy = fy0 + p.y;
       const topBoxY = fy + BOX_H;
-      const seg = pipeLine(s.id, s.name, s.feed, from, { x: from.x, y: topBoxY });
+      const seg = pipeOrtho(s.id, s.name, s.feed, from, { x: ax, y: topBoxY }, "l_hv");
       const appMbh = parseNumber(s.lines[1]?.text);
       if (edge) callout(s.id, edge, seg, appMbh);
 
@@ -540,10 +578,10 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
       items.push({
         shape: "polyline",
         points: [
-          round({ x: from.x - BOX_W / 2, y: fy }),
-          round({ x: from.x + BOX_W / 2, y: fy }),
-          round({ x: from.x + BOX_W / 2, y: topBoxY }),
-          round({ x: from.x - BOX_W / 2, y: topBoxY }),
+          round({ x: ax - BOX_W / 2, y: fy }),
+          round({ x: ax + BOX_W / 2, y: fy }),
+          round({ x: ax + BOX_W / 2, y: topBoxY }),
+          round({ x: ax - BOX_W / 2, y: topBoxY }),
         ],
         closed: true,
         weight: "medium",
@@ -553,21 +591,21 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
       const textH = oneLineTextHeight(boxLines, BOX_W - 1.2);
       items.push({
         shape: "text",
-        at: round({ x: from.x - (BOX_W - 1.2) / 2, y: fy + (BOX_H + textH) / 2 - 0.5 }),
+        at: round({ x: ax - (BOX_W - 1.2) / 2, y: fy + (BOX_H + textH) / 2 - 0.5 }),
         widthMm: BOX_W - 1.2,
         lines: boxLines,
         nodeId: s.id,
         role: "equipment",
         align: "center",
       });
-      nodes.push({ id: s.id, kind: s.kind, name: s.name, center: round({ x: from.x, y: fy + BOX_H / 2 }), depth: 0 });
+      nodes.push({ id: s.id, kind: s.kind, name: s.name, center: round({ x: from.x, y: fy0 + BOX_H / 2 }), depth: 0 });
 
       if (s.children.length > 0) {
-        drawLine(s.children, { x: from.x + BOX_W / 2, y: fy + BOX_H / 2 }, depth + 1, 14, zonePressure, false);
+        drawLine(s.children, { x: ax + BOX_W / 2, y: fy + BOX_H / 2 }, depth + 1, 14, zonePressure, false);
       }
     };
 
-    const drawDevice = (s: DiagramNode, c: Vec2, vertical: boolean, zonePressure: string, isMainLine: boolean): string => {
+    const drawDevice = (s: DiagramNode, c: Vec2, baseCenter: Vec2, vertical: boolean, zonePressure: string, isMainLine: boolean): string => {
       const dk = classifyPlumbingDevice(s);
       let nextZone = zonePressure;
       if (dk === "gas_meter" || dk === "water_meter") {
@@ -591,7 +629,7 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
       } else {
         drawGasShutoffSymbol(items, s, c, vertical);
       }
-      nodes.push({ id: s.id, kind: s.kind, name: s.name, center: round(c), depth: 0 });
+      nodes.push({ id: s.id, kind: s.kind, name: s.name, center: round(baseCenter), depth: 0 });
       return nextZone;
     };
 
@@ -609,33 +647,38 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
         : end.feed;
       const appMbh = parseNumber(end.lines[1]?.text);
 
-      let curY = from.y;
+      let curPt: Vec2 = { x: from.x, y: from.y };
       let curZone = zonePressure;
       let labelledDrop = false;
       devices.forEach((d, i) => {
-        const dy = from.y + step * (i + 1);
+        const dy0 = from.y + step * (i + 1);
+        const dPin = pinOf(d);
+        const dx = from.x + dPin.x;
+        const dy = dy0 + dPin.y;
         const dk = classifyPlumbingDevice(d);
         const span = dk === "gas_regulator" || dk === "prv" ? 3.2 : dk === "drip_leg" ? 2.2 : 2.6;
         const t0 = items.length;
-        entries[d.id] = round({ x: from.x, y: curY });
-        const seg = pipeLine(d.id, d.name, d.feed ?? dropEdge, { x: from.x, y: curY }, { x: from.x, y: dy + span });
+        entries[d.id] = round(curPt);
+        const seg = pipeOrtho(d.id, d.name, d.feed ?? dropEdge, curPt, { x: dx, y: dy + span }, "z_vert");
         if (!labelledDrop && dk !== "gas_regulator") {
           callout(d.id, dropEdge, seg, appMbh);
           labelledDrop = true;
         }
-        curZone = drawDevice(d, { x: from.x, y: dy }, true, curZone, false);
-        ranges[d.id] = [t0, items.length];
-        curY = dy - span;
+        curZone = drawDevice(d, { x: dx, y: dy }, { x: from.x, y: dy0 }, true, curZone, false);
+        if (!isPinned(d)) ranges[d.id] = [t0, items.length];
+        curPt = { x: dx, y: dy - span };
       });
 
       const t0 = items.length;
-      entries[end.id] = round({ x: from.x, y: curY });
-      drawAppliance(end, { x: from.x, y: curY }, b, labelledDrop ? null : (dropEdge ?? null), 0, curZone);
-      ranges[end.id] = [t0, items.length];
+      entries[end.id] = round(curPt);
+      drawAppliance(end, curPt, b, labelledDrop ? null : (dropEdge ?? null), 0, curZone);
+      if (!isPinned(end)) ranges[end.id] = [t0, items.length];
     };
 
     const drawLine = (stations: readonly DiagramNode[], start: Vec2, depth: number, lead = 0, startZone: string, showInitialBanner = false) => {
       let cur = start;
+      let baseCurX = start.x;
+      const baseTierY = start.y;
       let prev: DiagramNode | null = null;
       let zonePressure = startZone;
       let absorbedIds: DiagramEdge["elementIds"] = undefined;
@@ -663,14 +706,14 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
         const b = band(s);
         const stacked = upStack.get(s) === true;
         const at: Vec2 = stacked
-          ? { x: cur.x, y: tierY(b, depth) }
-          : { x: cur.x + (prev ? (widthOf.get(prev) ?? COL) : lead), y: cur.y };
+          ? { x: baseCurX, y: tierY(b, depth) }
+          : { x: baseCurX + (prev ? (widthOf.get(prev) ?? COL) : lead), y: baseTierY };
 
         const t0 = items.length;
         entries[s.id] = round(cur);
 
         if (s.role === "terminal" && !stacked) {
-          const seg = pipeLine(s.id, s.name, effectiveEdge, cur, at);
+          const seg = pipeOrtho(s.id, s.name, effectiveEdge, cur, at, "z_horiz");
           if (isCapOrOpen(s)) {
             callout(s.id, effectiveEdge, seg);
             drawAppliance(s, at, b, null, depth, zonePressure);
@@ -680,30 +723,35 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
             drawAppliance(s, at, b, effectiveEdge ?? null, depth, zonePressure);
           }
           cur = at;
+          baseCurX = at.x;
         } else if (s.role === "device") {
           const dk = classifyPlumbingDevice(s);
           const span = deviceHalfSpan(dk);
+          const dPin = pinOf(s);
+          const liveAt: Vec2 = { x: at.x + dPin.x, y: at.y + dPin.y };
           const segEnd: Vec2 = stacked
-            ? { x: at.x, y: at.y + (cur.y > at.y ? span : -span) }
-            : { x: Math.max(cur.x, at.x - span), y: at.y };
-          const seg = pipeLine(s.id, s.name, effectiveEdge, cur, segEnd);
+            ? { x: liveAt.x, y: liveAt.y + (cur.y > liveAt.y ? span : -span) }
+            : { x: liveAt.x - span, y: liveAt.y };
+          const seg = pipeOrtho(s.id, s.name, effectiveEdge, cur, segEnd, stacked ? "z_vert" : "z_horiz");
           callout(s.id, effectiveEdge, seg);
           const prevZone = zonePressure;
-          zonePressure = drawDevice(s, at, stacked, zonePressure, depth === 0);
+          zonePressure = drawDevice(s, liveAt, at, stacked, zonePressure, depth === 0);
           if (!stacked && zonePressure && zonePressure !== prevZone) {
-            zoneBanner(zonePressure, at.x + span + 4, at.y, s.id);
+            zoneBanner(zonePressure, liveAt.x + span + 4, liveAt.y, s.id);
           }
-          cur = stacked ? { x: at.x, y: at.y - (cur.y > at.y ? span : -span) } : { x: at.x + span, y: at.y };
+          cur = stacked ? { x: liveAt.x, y: liveAt.y - (cur.y > liveAt.y ? span : -span) } : { x: liveAt.x + span, y: liveAt.y };
+          baseCurX = at.x + (stacked ? 0 : span);
         } else if (s.role === "terminal" && stacked) {
-          const seg = pipeLine(s.id, s.name, effectiveEdge, cur, at);
+          const seg = pipeOrtho(s.id, s.name, effectiveEdge, cur, at, "z_vert");
           callout(s.id, effectiveEdge, seg);
           const off = { x: at.x + STUB, y: at.y };
           pipeLine(s.id, s.name, effectiveEdge, at, off);
           drawAppliance(s, off, b, effectiveEdge ?? null, depth, zonePressure);
           cur = at;
+          baseCurX = at.x;
         } else {
           // Branch node
-          const seg = pipeLine(s.id, s.name, effectiveEdge, cur, at);
+          const seg = pipeOrtho(s.id, s.name, effectiveEdge, cur, at, stacked ? "z_vert" : "z_horiz");
           callout(s.id, effectiveEdge, seg);
           const off = stacked ? { x: at.x + STUB, y: at.y } : at;
           teeDot(items, at, s.id);
@@ -722,15 +770,18 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
             drawLine(kids, tier, depth + 1, 0, zonePressure, false);
           }
           cur = at;
+          baseCurX = at.x;
         }
-        ranges[s.id] = [t0, items.length];
+        if (!isPinned(s)) ranges[s.id] = [t0, items.length];
         prev = s;
       }
     };
 
     // Draw Gas Meter / Service Entry at head of main
     const t0 = items.length;
-    const start = { x: originX, y: tierY(rb, 0) };
+    const baseStart = { x: originX, y: tierY(rb, 0) };
+    const rootPin = pinOf(root);
+    const start = { x: baseStart.x + rootPin.x, y: baseStart.y + rootPin.y };
     drawGasMeterSymbol(items, start, root.id);
 
     const totalMbh = sourceMeta?.totalMbh ?? parseNumber(root.lines.find((l) => /MBH/i.test(l.text))?.text);
@@ -749,10 +800,10 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
       nodeId: root.id,
       role: "equipment",
     });
-    nodes.push({ id: root.id, kind: root.kind, name: root.name, center: round(start), depth: 0 });
+    nodes.push({ id: root.id, kind: root.kind, name: root.name, center: round(baseStart), depth: 0 });
 
     drawLine(root.children, { x: start.x + METER_R, y: start.y }, 0, ROOT_LEAD - METER_R, initialZonePressure, true);
-    ranges[root.id] = [t0, items.length];
+    if (!isPinned(root)) ranges[root.id] = [t0, items.length];
     originX += width + COL * 2;
   }
 
@@ -793,5 +844,6 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
     });
   });
 
-  return { items, extent: oneLineItemsExtent(items), nodes, ranges, entries, pipes };
+  const brokenItems = applyRiserCrossingBreaks(items, 1.8, ranges);
+  return { items: brokenItems, extent: oneLineItemsExtent(brokenItems), nodes, ranges, entries, pipes };
 }

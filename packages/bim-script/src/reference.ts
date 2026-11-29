@@ -3,7 +3,7 @@ import { COMMAND_POINT, commandSchema, connectorEndTypeTable, type ConnectorEndT
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { KIT_EXAMPLES, KIT_EXAMPLES_PATH } from "./examples";
 import { stepRefusal } from "./output";
-import { KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
+import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
 
 /**
  * The kit's reference, generated: the kit's functions (`reference-entries`),
@@ -15,7 +15,26 @@ import { KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./refer
  * (`kitDeclarations`) for agents that run the kit themselves.
  */
 
-export { KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRecipe };
+const EXTRA_PLUMBING_ENTRIES: readonly KitEntry[] = [
+  {
+    name: "plumbing.getCodeRules",
+    summary: "Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, water velocities & PRV, drainage slopes).",
+    topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "velocity", "slope", "settings", "jurisdiction"],
+    signature: "getCodeRules(ctx: ScriptContext): PlumbingCodeRulesResolved",
+    example: `const rules = plumbing.getCodeRules(ctx);`,
+  },
+  {
+    name: "plumbing.configureCodeRules",
+    summary: "Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards).",
+    topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "wet", "circuit", "island", "stack", "velocity", "slope", "settings", "jurisdiction", "configure"],
+    signature: "configureCodeRules(ctx: ScriptContext, spec: PlumbingCodeRulesSpec): PlumbingCodeRulesResolved",
+    example: `plumbing.configureCodeRules(ctx, { codeBasis: "UPC 2021", cleanouts: { maxSpacingFt: 100, maxDirectionChangeDeg: 135 }, water: { maxHotVelocityFps: 5 } });`,
+  },
+];
+
+export const KIT_ENTRIES: readonly KitEntry[] = [...BASE_KIT_ENTRIES, ...EXTRA_PLUMBING_ENTRIES];
+
+export { KIT_RECIPES, type KitEntry, type KitRecipe };
 
 type Json = Record<string, unknown>;
 
@@ -138,14 +157,26 @@ const STOP = new Set(["a", "an", "the", "i", "do", "how", "to", "make", "with", 
 const GENERIC_COMMAND_VERBS = new Set(["add", "create", "define", "delete", "edit", "get", "list", "put", "register", "remove", "save", "set", "update"]);
 
 function words(text: string): string[] {
-  const splitCamel = text.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
-  const raw = `${text} ${splitCamel}`
+  const cleaned = text.replace(/[.,;:!?*()+]+$/g, "");
+  const splitCamel = cleaned.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+  const raw = `${cleaned} ${splitCamel}`
     .toLowerCase()
     .replace(/[^a-z0-9_. -]+/g, " ")
     .split(/[\s._-]+/)
     .map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w))
     .filter((w) => w.length > 1 && !STOP.has(w));
   return [...new Set(raw)];
+}
+
+/** Normalize a search phrase by stripping trailing wildcards/punctuation (e.g. `"plumbing."`, `"plumbing.*"`, `"sizeSystem()"`). */
+function normalizeSearchPhrase(query: string): string {
+  return query.toLowerCase().trim().replace(/[()]+$/g, "").replace(/[.*?!,:;]+$/g, "").trim();
+}
+
+/** Detect an explicit kit namespace query such as `"plumbing."`, `"mechanical."`, or `"plumbing.*"`. */
+function namespacePrefixOf(query: string): string | null {
+  const m = /^([a-z][a-z0-9_]*)\.(?:\*)?$/i.exec(query.trim());
+  return m?.[1] ? `${m[1].toLowerCase()}.` : null;
 }
 
 /** Active connector end types grouped by domain, read live from `connectorEndTypeTable()`. */
@@ -235,7 +266,7 @@ export default defineScript({
 export function searchCommands(query: string, limit = 6): readonly CommandEntry[] {
   const normalized = query.replace(/_/g, " ");
   const q = words(normalized);
-  const phrase = normalized.toLowerCase().trim();
+  const phrase = normalizeSearchPhrase(normalized);
   if (q.length === 0) return [];
   const nouns = q.filter((w) => !GENERIC_COMMAND_VERBS.has(w));
   const headNoun = nouns[nouns.length - 1];
@@ -290,8 +321,9 @@ function score(query: readonly string[], phrase: string, fields: readonly { read
 /** What the reference has on a topic ("how do I make a rooftop unit"), best first: recipes, kit functions and commands. */
 export function searchReference(query: string, limit = 8): readonly ReferenceHit[] {
   const q = words(query);
-  const phrase = query.toLowerCase().trim();
-  if (q.length === 0) return [];
+  const phrase = normalizeSearchPhrase(query);
+  const nsPrefix = namespacePrefixOf(query);
+  if (q.length === 0 && !nsPrefix) return [];
   const hits: { hit: ReferenceHit; score: number }[] = [];
   const recipes = [...KIT_RECIPES, connectorEndTypesRecipe()];
   for (const r of recipes) {
@@ -302,17 +334,22 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
     const s = score(q, phrase, [{ text: x.topics.join(" "), weight: 2 }, { text: x.title, weight: 2 }]);
     if (s > 0) hits.push({ hit: { kind: "example", name: x.name, title: x.title, builds: x.builds, read: `bim_script_reference({ example: "${x.name}" })` }, score: s });
   }
+  let nsMatches = 0;
   for (const e of KIT_ENTRIES) {
-    const s = score(q, phrase, [{ text: e.topics.join(" "), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }]);
+    const inNs = nsPrefix !== null && e.name.toLowerCase().startsWith(nsPrefix);
+    const baseScore = score(q, phrase, [{ text: e.topics.join(" "), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }]);
+    const s = baseScore + (inNs ? 25 : 0);
+    if (inNs) nsMatches += 1;
     if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example }, score: s });
   }
   for (const c of scriptCommands()) {
     const s = score(q, phrase, [{ text: c.type.replace(/_/g, " "), weight: 2 }]);
     if (s > 0) hits.push({ hit: { kind: "command", name: c.type, from: c.from, summary: `ctx.edit({ type: "${c.type}", … }); its fields: bim_script_reference({ command: "${c.type}" })` }, score: s });
   }
+  const effectiveLimit = nsPrefix && nsMatches > limit ? nsMatches : limit;
   return hits
     .sort((a, b) => b.score - a.score || a.hit.name.localeCompare(b.hit.name))
-    .slice(0, limit)
+    .slice(0, effectiveLimit)
     .map((h) => h.hit);
 }
 
@@ -741,7 +778,7 @@ export interface PlumbingSystemDesignSpec {
   readonly insulation?: { readonly thickness: Measure | number; readonly material?: string; readonly rValue?: number } | null;
 }
 export interface PlumbingSizeSystemSpec {
-  readonly system: string; readonly apply?: boolean; readonly allowSmaller?: boolean;
+  readonly system: string; readonly apply?: boolean; readonly allowSmaller?: boolean; readonly strict?: boolean;
   readonly method?: "longest_length" | "branch_length"; readonly elementId?: string;
   readonly plumbingEdition?: string; readonly fuelGasEdition?: string; readonly state?: string; readonly idPrefix?: string;
 }
@@ -754,10 +791,58 @@ export interface PlumbingSizeSystemResult {
   readonly ok: boolean; readonly systemId: string; readonly systemName: string; readonly systemKind: string;
   readonly calcId: "plumbing.gas_system" | "plumbing.size_system"; readonly applied: boolean; readonly appliedCount: number;
   readonly changes: readonly PlumbingPipeSizeChange[]; readonly proposals: readonly PlumbingPipeSizeChange[];
+  readonly skipped: readonly { readonly segmentId: string; readonly reason: string }[];
   readonly findings: readonly { readonly code?: string; readonly severity: string; readonly message: string; readonly elementId?: string }[];
   readonly issues: readonly { readonly severity: string; readonly message: string }[]; readonly summary: string;
   readonly totalMbh?: number; readonly totalLoad?: number; readonly designGpm?: number | null; readonly allowablePsiPer100Ft?: number | null;
   readonly zones?: readonly unknown[]; readonly reason?: string; readonly raw: unknown;
+}
+export interface PlumbingCodeRulesSpec {
+  readonly codeBasis?: string;
+  readonly reset?: boolean;
+  readonly cleanouts?: {
+    readonly maxSpacingFt?: number; readonly maxSpacingSmallDrainFt?: number;
+    readonly spacingBySize?: readonly { readonly maxNominalIn: number; readonly spacingFt: number }[];
+    readonly maxDirectionChangeDeg?: number; readonly requireAtStackBase?: boolean; readonly requireAtBuildingExit?: boolean;
+    readonly existingClearanceFt?: number;
+  };
+  readonly venting?: {
+    readonly wetVentMaxDfuBySizeIn?: Readonly<Record<string, number>>;
+    readonly circuitVentMaxFixtures?: number; readonly circuitVentMinSizeIn?: number; readonly circuitVentRequireReliefVent?: boolean;
+    readonly islandVentProhibitWaterCloset?: boolean; readonly islandVentRequireReturnVent?: boolean; readonly islandVentRequireCleanout?: boolean;
+    readonly stackVentMaxStories?: number; readonly stackVentMaxDfu?: number;
+  };
+  readonly water?: {
+    readonly maxColdVelocityFps?: number; readonly maxHotVelocityFps?: number; readonly maxDhwrVelocityFps?: number;
+    readonly maxStaticPressurePsi?: number;
+  };
+  readonly drainage?: {
+    readonly minSlopes?: readonly { readonly maxNominalIn: number; readonly inPerFt: number }[];
+    readonly vtrIntakeHorizClearanceFt?: number; readonly vtrIntakeVertClearanceFt?: number;
+  };
+}
+export interface PlumbingCodeRulesResolved {
+  readonly codeBasis: string; readonly configured: boolean;
+  readonly cleanouts: {
+    readonly maxSpacingFt: number; readonly maxSpacingSmallDrainFt: number;
+    readonly spacingBySize: readonly { readonly maxNominalIn: number; readonly spacingFt: number }[];
+    readonly maxDirectionChangeDeg: number; readonly requireAtStackBase: boolean; readonly requireAtBuildingExit: boolean;
+    readonly existingClearanceFt: number;
+  };
+  readonly venting: {
+    readonly wetVentMaxDfuBySizeIn: Readonly<Record<string, number>>;
+    readonly circuitVentMaxFixtures: number; readonly circuitVentMinSizeIn: number; readonly circuitVentRequireReliefVent: boolean;
+    readonly islandVentProhibitWaterCloset: boolean; readonly islandVentRequireReturnVent: boolean; readonly islandVentRequireCleanout: boolean;
+    readonly stackVentMaxStories: number; readonly stackVentMaxDfu: number | null;
+  };
+  readonly water: {
+    readonly maxColdVelocityFps: number; readonly maxHotVelocityFps: number; readonly maxDhwrVelocityFps: number;
+    readonly maxStaticPressurePsi: number;
+  };
+  readonly drainage: {
+    readonly minSlopes: readonly { readonly maxNominalIn: number; readonly inPerFt: number }[];
+    readonly vtrIntakeHorizClearanceFt: number; readonly vtrIntakeVertClearanceFt: number;
+  };
 }
 export type PlumbingAccessoryKind = "gas_regulator" | "regulator" | "gas_shutoff" | "gas_cock" | "drip_leg" | "sediment_trap" | "gas_union" | "ball_valve" | "shutoff_valve" | "gate_valve" | "check_valve" | "balancing_valve" | "prv" | "pressure_reducing_valve" | "cleanout" | "cleanout_tee" | "cleanout_wye" | "test_tee" | "p_trap" | "union" | "coupling" | "backflow" | "rpz" | "dcva" | "pvb";
 export interface GasRegulatorParams {
@@ -859,7 +944,7 @@ export interface SizeDuctsSpec {
   readonly system?: string; readonly segments?: readonly string[]; readonly cfm?: number; readonly shape?: "rect" | "round";
   readonly systemKind?: string; readonly holdHeight?: Measure | number;
   readonly frictionInPer100Ft?: number; readonly maxVelocityFpm?: number; readonly maxAspectRatio?: number;
-  readonly apply?: boolean; readonly idPrefix?: string;
+  readonly apply?: boolean; readonly strict?: boolean; readonly idPrefix?: string;
 }
 export interface SizeDuctsResult {
   readonly systemId: string | null; readonly applied: boolean; readonly appliedCount: number;

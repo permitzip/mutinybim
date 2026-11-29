@@ -17,6 +17,15 @@ export {
 } from "./backflow";
 export { drainageRules } from "./drainage";
 export { batch5cPlumbingRules, plumbingCodeRules, plumbingRules } from "./plumbing";
+export {
+  checkAllPlumbingVenting,
+  checkCircuitVenting,
+  checkIslandVenting,
+  checkStackVenting,
+  type VentingCheckKind,
+  type VentingFinding,
+  type VentingFindingCode,
+} from "../checks/venting";
 
 /** Drainage rules added after batch 5c (round 12): they run in the post-5c group, after the built-in connector checks (rank 1250), so no batch 5c rule moves. */
 const AFTER_5C: ReadonlySet<string> = new Set(["drain-over-drainage-units", "sewer-walk"]);

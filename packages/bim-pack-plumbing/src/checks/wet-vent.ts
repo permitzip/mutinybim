@@ -1,5 +1,7 @@
 import { isVerticalLeg, loadPointTotals, sub3, nominalInOf, runLabel, runNeighbours, serviceOf, type BimElement, type Command, type ElementId, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { lookupTable, type LookupTable } from "@permitzip/bim-kernel/policy";
+import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
+import { resolvePlumbingCodeRulesFromEntry } from "../routing/pipe/plumbing-settings";
 
 /**
  * Wet vents (round 14 P14): a vent pipe that fixtures also drain into. Its
@@ -133,7 +135,26 @@ export function wetVentCheck(
   const seg = ventSegment(elements, segmentId);
   if (!seg) return null;
   const customTable = lookupTable(WET_VENT_TABLE_SLOT, stage, sources);
-  const table = customTable ?? (options.useBuiltinFallback === false ? null : IPC_912_3_WET_VENT_TABLE);
+  const projectSettings = projectPlumbingSettings(elements);
+  const configuredMap = projectSettings.codeRules?.venting?.wetVentMaxDfuBySizeIn;
+  const settingsTable: LookupTable | null =
+    configuredMap && Object.keys(configuredMap).length > 0
+      ? {
+          id: "project-plumbing-settings-wet-vent",
+          slot: WET_VENT_TABLE_SLOT,
+          name: `${resolvePlumbingCodeRulesFromEntry(projectSettings).codeBasis} Wet Vent Table`,
+          columns: [
+            { key: "size_in", label: "Wet vent size", unit: "in" },
+            { key: "max_dfu", label: "Most drainage units", unit: "DFU" },
+          ],
+          rows: Object.entries(configuredMap)
+            .map(([k, v]) => [Number(k), v] as [number, number])
+            .filter(([s, d]) => Number.isFinite(s) && s > 0 && Number.isFinite(d) && d >= 0)
+            .sort((a, b) => a[0] - b[0]),
+          citation: { source: resolvePlumbingCodeRulesFromEntry(projectSettings).codeBasis, section: "Wet vent limits" },
+        }
+      : null;
+  const table = customTable ?? settingsTable ?? (options.useBuiltinFallback === false ? null : IPC_912_3_WET_VENT_TABLE);
   if (!table) return { kind: "no_table", segmentId: seg.id, selectIds, dfu: stretch.dfu, words: `Can't check the wet vent for ${n(stretch.dfu)} DFU yet: add a wet vent table in Library › Lookup tables` };
   const rows = rowsOf(table);
   const nominalIn = Math.round(nominalInOf(seg.size) * 1000) / 1000;

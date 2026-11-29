@@ -43,6 +43,43 @@ export type MarkupStatus = (typeof MARKUP_STATUSES)[number];
 export const MARKUP_SMART_SHAPES = ["line", "rect", "circle"] as const;
 export type MarkupSmartShape = (typeof MARKUP_SMART_SHAPES)[number];
 
+export const MARKUP_KINDS = ["stroke", "callout", "arrow", "cloud", "highlight", "comment"] as const;
+export type MarkupKind = (typeof MARKUP_KINDS)[number];
+
+export const MARKUP_REVISION_STATUSES = ["proposed", "accepted", "dismissed"] as const;
+export type MarkupRevisionStatus = (typeof MARKUP_REVISION_STATUSES)[number];
+
+/**
+ * Open-source executable revision attached to a sheet review markup:
+ * holds a concise preview summary plus an optional `@permitzip/bim-script`
+ * source or command payload so any reviewer can preview what changes,
+ * 1-click apply onto the model, or Undo.
+ */
+export const markupRevisionSpecSchema = z
+  .object({
+    /** Human-readable preview summary of what applying this revision changes in the model. */
+    summary: z.string().trim().min(1).max(600),
+    /** Optional `@permitzip/bim-script` source code that generates this revision. */
+    scriptSource: z.string().trim().min(1).max(32_000).optional(),
+    /** Optional short title shown in review cards and undo history. */
+    label: z.string().trim().min(1).max(160).optional(),
+    /** Optional pre-built kernel edit commands ready for 1-click apply/undo. */
+    commands: z.array(z.record(z.string(), z.unknown())).max(200).optional(),
+    /** Optional script parameter values when `scriptSource` is parameterized. */
+    params: z.record(z.string(), z.unknown()).optional(),
+    /** Optional affected element ids highlighted when previewing the revision. */
+    targetElementIds: z.array(z.string().min(1).max(200)).max(200).optional(),
+    /** Optional display label of the author or agent who proposed the revision. */
+    proposedBy: z.string().trim().min(1).max(120).optional(),
+    /** Optional ISO 8601 timestamp when the executable revision was attached. */
+    proposedAt: z.string().trim().min(1).max(64).optional(),
+    /** Optional model revision number when this executable revision was applied. */
+    appliedAtRevision: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+export type MarkupRevisionSpec = z.infer<typeof markupRevisionSpecSchema>;
+
 /** Classic AEC redline + marker colour palette (paper-agnostic hex inks). */
 export const MARKUP_COLOR_PRESETS = [
   { id: "red", label: "Red", hex: "#dc2626" },
@@ -97,6 +134,12 @@ export const sheetMarkupSpecSchema = z
     addressedColor: hexColorSchema.optional(),
     /** Optional short caption or open metadata note for future workflows. */
     note: z.string().trim().min(1).max(500).optional(),
+    /** Optional semantic markup shape kind for agent/review helpers (absent: freehand stylus stroke). */
+    markupKind: z.enum(MARKUP_KINDS).optional(),
+    /** Optional open-source executable revision spec attached to this markup for 1-click review apply/undo. */
+    revision: markupRevisionSpecSchema.optional(),
+    /** Review lifecycle state of the attached executable revision ("proposed" | "accepted" | "dismissed"). */
+    revisionStatus: z.enum(MARKUP_REVISION_STATUSES).optional(),
   })
   .strict();
 
@@ -165,7 +208,7 @@ export function markupToPrimitives(item: DrawingItem, opts: { readonly includeRe
   if (item.deleted || item.shape !== "markup" || !item.markup || item.points.length === 0) return [];
   const spec = item.markup;
   if (spec.status === "resolved" && !opts.includeResolved) return [];
-  const closed = spec.smartShape === "circle" || spec.smartShape === "rect";
+  const closed = spec.smartShape === "circle" || spec.smartShape === "rect" || spec.markupKind === "cloud";
   const sharp = spec.smartShape === "rect" || spec.smartShape === "line";
   const out: Primitive[] = [];
   if (spec.status === "addressed") {

@@ -180,8 +180,8 @@ export function gasSizingSpec(model: Pick<ModelState, "elements">, request: Calc
   const lengthPath = method === "branch_length" ? "gas.branch_length" : "gas.zone_longest";
   const lengthLabel =
     method === "branch_length"
-      ? "Sizing length (branch length to farthest outlet, IFGC 402.4.2)"
-      : "Sizing length (longest run in this pressure zone)";
+      ? "Sizing length (branch, IFGC 402.4.2)"
+      : "Sizing length (longest run)";
   const zoneCount = network.zones.length;
   const segmentCount = new Set(network.zones.flatMap((z) => z.segments.map((s) => s.elementId).filter((x): x is ElementId => x !== null))).size;
   const citations: CalcSheetCitation[] = [
@@ -203,14 +203,14 @@ export function gasSizingSpec(model: Pick<ModelState, "elements">, request: Calc
     title: `Gas pipe sizing, ${system.name}`,
     inputs: [
       { key: "length", label: lengthLabel, unit: "ft", bind: field(lengthPath) },
-      { key: "load", label: "Gas flow this pipe carries", unit: "cfh", bind: field("gas.carries_cfh") },
+      { key: "load", label: "Design gas flow", unit: "cfh", bind: field("gas.carries_cfh") },
       { key: "heating_value", label: "Heating value", unit: "Btu/ft3", bind: field("gas.heating_value") },
-      { key: "inlet", label: "Pressure at the start of the zone", unit: "in_wc", bind: field("gas.zone") },
+      { key: "inlet", label: "Zone inlet pressure", unit: "in_wc", bind: field("gas.zone") },
     ],
     lookups: [
       {
         key: "capacity",
-        label: "Capacity of the size the table picks",
+        label: "Selected pipe capacity",
         table: { slot: tableSlot(request) },
         row: { input: "length", match: "next_up" },
         column: { input: "load", match: "next_up", by: "value" },
@@ -220,7 +220,7 @@ export function gasSizingSpec(model: Pick<ModelState, "elements">, request: Calc
     steps: [
       { key: "size", label: "Pipe size", formula: "{capacity_column}", unit: "in" },
       { key: "margin", label: "Capacity over the load", formula: "({capacity} - {load}) / {load} * 100", unit: "%" },
-      { key: "load_mbh", label: "Gas input this pipe carries", formula: "{load} * {heating_value} / 1000", unit: "MBH" },
+      { key: "load_mbh", label: "Connected input load", formula: "{load} * {heating_value} / 1000", unit: "MBH" },
     ],
     checks: [{ key: "margin_check", label: "Main margin", value: "margin", limit: { quantity: "ratio", system: "natural_gas" } }],
     citations,

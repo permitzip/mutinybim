@@ -388,7 +388,42 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       return withPackSet(input.packs, () => scriptCalcs.list()).map((c) => ({ id: c.id, title: c.title, domain: c.domain, summary: c.summary, readsModel: c.needsModel }));
     },
     calc(request) {
-      return withPackSet(input.packs, () => scriptCalcs.run({ ...request, model: working }));
+      // Derive project adopted code editions & jurisdiction from active model-level
+      // determinations (`jurisdiction`, `code_of_record.*`) when not explicitly supplied.
+      let jurisdiction = request.jurisdiction;
+      let plumbingAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
+      let fuelGasAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
+      let electricalAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
+      for (const el of Object.values(working.elements)) {
+        if (el.kind !== "determination") continue;
+        const det = el.determination;
+        if (!det || det.status === "superseded" || det.status === "rejected") continue;
+        if (typeof det.key !== "string") continue;
+        if (det.key === "jurisdiction" && !jurisdiction && typeof det.value === "string" && det.value.trim()) {
+          jurisdiction = det.value.trim();
+        } else if (det.key === "code_of_record.plumbing" && !plumbingAdopt && typeof det.edition === "string" && det.edition.trim()) {
+          plumbingAdopt = { codeName: String(det.value || "IPC"), edition: det.edition.trim(), status: "confirmed" };
+        } else if (det.key === "code_of_record.fuel_gas" && !fuelGasAdopt && typeof det.edition === "string" && det.edition.trim()) {
+          fuelGasAdopt = { codeName: String(det.value || "IFGC"), edition: det.edition.trim(), status: "confirmed" };
+        } else if (det.key === "code_of_record.electrical" && !electricalAdopt && typeof det.edition === "string" && det.edition.trim()) {
+          electricalAdopt = { codeName: String(det.value || "NEC"), edition: det.edition.trim(), status: "confirmed" };
+        }
+      }
+      const enriched = {
+        ...request,
+        ...(jurisdiction && !request.jurisdiction && !request.state ? { jurisdiction } : {}),
+        ...(electricalAdopt ? { projectAdoption: electricalAdopt } : {}),
+        ...(plumbingAdopt || fuelGasAdopt
+          ? {
+              projectAdoptions: {
+                ...(plumbingAdopt ? { plumbing: plumbingAdopt } : {}),
+                ...(fuelGasAdopt ? { fuel_gas: fuelGasAdopt } : {}),
+              },
+            }
+          : {}),
+        model: working,
+      };
+      return withPackSet(input.packs, () => scriptCalcs.run(enriched));
     },
     editSteps(command) {
       if (typeof command !== "object" || command === null || !("type" in command) || typeof command.type !== "string") throw new ScriptRunError("editSteps takes an edit (an object with a type), e.g. a plan's command from ctx.read.");

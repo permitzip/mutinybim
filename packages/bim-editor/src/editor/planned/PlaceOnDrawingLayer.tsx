@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { asElementId, drawPartSymbol, localBounds, modelToPaperPoint, partToWorld, resolveGeometry, type Command, type ModelState, type PartInstance, type PartTypeDefinition, type PartTypeElement, type Vec2, type ViewOnPaper, type WorkFrame } from '@permitzip/bim-kernel'
 import { ALIGN_SNAP_MM, POINT_SNAP_MM, drawingPlacementCommand, drawingPlacementTarget, isWallFaceMountable, newElementId, type DrawingPlacementSpec, type DrawingPlacementTarget } from '../placement'
-import { useSnapGridMm } from '../snap-grid'
+import { snapDragHint, useSnapGridMm } from '../snap-grid'
 import { linkedSnapNear } from '../linked-reference/linked-reference-store'
 
 /** How far round the pointer a linked model's ends and faces are read, mm (the farther of the two snap reaches). */
@@ -81,7 +81,7 @@ export function PlaceOnDrawingLayer({ model, view, spec, paperOf, submit, hint, 
       setTarget(null)
       return null
     }
-    hint(`${name}: ${placed.target.where}. Click to place, R to turn it, Esc to stop.`)
+    hint(`${name}: ${placed.target.where}. ${snapDragHint(snapGridMm, e.altKey)}. Click to place, R to turn it, Esc to stop.`)
     setTarget(placed.target)
     return placed.target
   }

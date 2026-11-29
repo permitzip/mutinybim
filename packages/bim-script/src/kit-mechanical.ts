@@ -3,6 +3,7 @@ import {
   elementsOfKind,
   insertPartOnRun,
   len3,
+  runNeighbours,
   sub3,
   type Command,
   type DuctMaterial,
@@ -156,6 +157,8 @@ export interface SizeDuctsSpec {
   readonly maxAspectRatio?: number;
   /** Apply proposed sizes via `resize_stretch` (default `false` — propose only). */
   readonly apply?: boolean;
+  /** Rethrow on unresizable short-stub refusals instead of skipping them cleanly (default `false`). */
+  readonly strict?: boolean;
   /** Optional deterministic id prefix for `resize_stretch`. */
   readonly idPrefix?: string;
 }
@@ -492,12 +495,23 @@ export const mechanical = {
       };
     }
 
-    const proposals: DuctSizeProposal[] = [];
+    const proposals: Array<{
+      segmentId: string;
+      cfm: number;
+      shape: "rect" | "round";
+      current: RunSize;
+      suggested: RunSize;
+      changed: boolean;
+      applied: boolean;
+      velocityFpm: number | null;
+      frictionInPer100Ft: number | null;
+    }> = [];
     const skipped: Array<{ readonly segmentId: string; readonly reason: string }> = [];
     const prefix = spec.idPrefix ?? ctx.id("dsize");
     let appliedCount = 0;
 
-    for (const [idx, segId] of target.segmentIds.entries()) {
+    // Pass 1: compute target sizes for every duct segment before issuing any resize commands.
+    for (const segId of target.segmentIds) {
       const segInfo = onWorking(ctx, "mechanical.sizeDucts:seg", (m) => {
         const seg = m.elements[segId];
         if (seg?.kind !== "run_segment" || seg.domain !== "duct") return null;
@@ -528,17 +542,6 @@ export const mechanical = {
         continue;
       }
       const changed = !sameRunSize(segInfo.size, suggested);
-      let applied = false;
-      if (spec.apply === true && changed) {
-        ctx.edit({
-          type: "resize_stretch",
-          idPrefix: `${prefix}-${idx + 1}`,
-          segmentIds: [segId],
-          size: suggested,
-        });
-        applied = true;
-        appliedCount += 1;
-      }
       proposals.push({
         segmentId: segId,
         cfm,
@@ -546,10 +549,118 @@ export const mechanical = {
         current: segInfo.size,
         suggested,
         changed,
-        applied,
+        applied: false,
         velocityFpm: typeof pick?.velocityFpm === "number" ? pick.velocityFpm : null,
         frictionInPer100Ft: typeof pick?.frictionInPer100Ft === "number" ? pick.frictionInPer100Ft : null,
       });
+    }
+
+    // Pass 2: group contiguous changed segments sharing the same target size into connected stretches
+    // so elbows between them resize cleanly without inserting reducers on short stubs.
+    if (spec.apply === true) {
+      const sizeKey = (s: RunSize): string =>
+        s.shape === "round"
+          ? `round:${Math.round(s.diameter)}`
+          : s.shape === "rect" || s.shape === "oval"
+            ? `${s.shape}:${Math.round(s.width)}x${Math.round(s.height)}`
+            : JSON.stringify(s);
+      const areaOf = (s: RunSize): number =>
+        s.shape === "round"
+          ? Math.PI * (s.diameter / 2) ** 2
+          : s.shape === "rect" || s.shape === "oval"
+            ? s.width * s.height
+            : 0;
+
+      const bySize = new Map<string, { readonly size: RunSize; readonly segIds: string[] }>();
+      for (const p of proposals) {
+        if (!p.changed) continue;
+        const key = sizeKey(p.suggested);
+        const bucket = bySize.get(key);
+        if (bucket) bucket.segIds.push(p.segmentId);
+        else bySize.set(key, { size: p.suggested, segIds: [p.segmentId] });
+      }
+
+      const stretches = onWorking(ctx, "mechanical.sizeDucts:stretches", (m) => {
+        const out: Array<{ readonly size: RunSize; readonly segmentIds: readonly string[] }> = [];
+        const sortedGroups = [...bySize.values()].sort((a, b) => areaOf(b.size) - areaOf(a.size));
+        for (const group of sortedGroups) {
+          const wanted = new Set<string>(group.segIds);
+          const visited = new Set<string>();
+          for (const seed of group.segIds) {
+            if (visited.has(seed)) continue;
+            const comp: string[] = [];
+            const queue: string[] = [seed];
+            const walkSeen = new Set<string>([seed]);
+            while (queue.length > 0) {
+              const cur = queue.shift() as string;
+              if (wanted.has(cur) && !visited.has(cur)) {
+                visited.add(cur);
+                comp.push(cur);
+              }
+              const el = m.elements[cur];
+              if (!el) continue;
+              // Traverse through segments in `wanted` and non-hosted inline fittings (elbows/transitions) between them.
+              if (el.kind !== "run_segment" && el.kind !== "run_fitting") continue;
+              if (el.kind === "run_segment" && !wanted.has(cur)) continue;
+              for (const nb of runNeighbours(m.elements, cur)) {
+                if (nb.includes("#") || walkSeen.has(nb)) continue;
+                const nbEl = m.elements[nb];
+                if (!nbEl) continue;
+                if ((nbEl.kind === "run_segment" && wanted.has(nb)) || nbEl.kind === "run_fitting") {
+                  walkSeen.add(nb);
+                  queue.push(nb);
+                }
+              }
+            }
+            if (comp.length > 0) out.push({ size: group.size, segmentIds: comp });
+          }
+        }
+        return out;
+      });
+
+      const appliedIds = new Set<string>();
+      const proposalById = new Map(proposals.map((p) => [p.segmentId, p]));
+      let stepIdx = 0;
+
+      for (const stretch of stretches) {
+        stepIdx += 1;
+        try {
+          ctx.edit({
+            type: "resize_stretch",
+            idPrefix: `${prefix}-${stepIdx}`,
+            segmentIds: [...stretch.segmentIds],
+            size: stretch.size,
+          });
+          for (const id of stretch.segmentIds) appliedIds.add(id);
+        } catch (err) {
+          if (spec.strict === true || !(err instanceof ScriptRunError)) throw err;
+          if (stretch.segmentIds.length === 1) {
+            skipped.push({ segmentId: stretch.segmentIds[0]!, reason: err.message });
+            continue;
+          }
+          // Fall back to resizing resizable segments individually while skipping unresizable short stubs.
+          for (const [subIdx, segId] of stretch.segmentIds.entries()) {
+            try {
+              ctx.edit({
+                type: "resize_stretch",
+                idPrefix: `${prefix}-${stepIdx}-${subIdx + 1}`,
+                segmentIds: [segId],
+                size: stretch.size,
+              });
+              appliedIds.add(segId);
+            } catch (subErr) {
+              if (!(subErr instanceof ScriptRunError)) throw subErr;
+              skipped.push({ segmentId: segId, reason: subErr.message });
+            }
+          }
+        }
+      }
+
+      for (const id of appliedIds) {
+        const p = proposalById.get(id);
+        if (p) p.applied = true;
+      }
+      appliedCount = appliedIds.size;
     }
 
     return {

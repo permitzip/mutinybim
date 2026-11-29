@@ -8,8 +8,8 @@
  * "changed since SD issue" while the SD snapshot (what the issued copy
  * draws) still says the issued value.
  */
-import { asElementId, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
-import { blockStatuses, blockSnapshotsAt, blockValueHash, frozenBlocksFrom, sheetBlockValues } from "../src/blocks";
+import { asElementId, layoutNote, type BimElement, type DrawingItem, type ModelState, type SheetScene } from "@permitzip/bim-kernel";
+import { blockStatuses, blockSnapshotsAt, blockValueHash, expandStructuredTableBlocks, frozenBlocksFrom, parseStructuredBlockTable, sheetBlockValues } from "../src/blocks";
 import { LOAD_SUMMARY_TEMPLATE, LOAD_SUMMARY_TITLE } from "../../bim-kernel/src/blocks/render";
 import { fieldBlockTextBlock } from "../../bim-kernel/src/blocks/sheet-block";
 import { referenceBuilding } from "../../bim-kernel/__tests__/fixtures/electrical-building";
@@ -70,5 +70,52 @@ describe("block snapshots at issue", () => {
   it("a block that was never issued is live", () => {
     const { b } = withLoadSummary();
     expect(blockStatuses(sheetBlockValues(b.head, ["e-001"]), new Map())[0]?.freshness).toEqual({ state: "live" });
+  });
+
+  it("expands pipe-delimited calculation blocks into bordered, column-aligned tables clamped clear of the title block", () => {
+    const raw = [
+      "Line | Value | Unit | How",
+      "Supply pressure | 65 | psi | from the model",
+      "Fixed losses | 10.67 | psi | from the model",
+      "Residual pressure | 41.2 | psi | supply - fixed",
+      "Result: Residual pressure (psi) = 41.2",
+      "PASS: Velocity within limit",
+      "Reference: Appendix E, most remote fixture method.",
+    ].join("\n");
+    const parsed = parseStructuredBlockTable(raw, "PRESSURE CALCULATION");
+    expect(parsed).not.toBeNull();
+    expect(parsed?.headers).toEqual(["Line", "Value", "Unit", "How"]);
+    expect(parsed?.rows).toHaveLength(3);
+    expect(parsed?.statusLines[0]?.status).toBe("PASS");
+    expect(parseStructuredBlockTable("Plain single-paragraph sheet note.")).toBeNull();
+
+    const layout = layoutNote(
+      [
+        { runs: [{ text: "PRESSURE CALCULATION", bold: true }] },
+        ...raw.split("\n").map((line) => ({ runs: [{ text: line }] })),
+      ],
+      { width: 220, height: null, size: 1.9 },
+    );
+    const scene: SheetScene = {
+      paper: { x: 914.4, y: 609.6 },
+      revision: 0,
+      primitives: [],
+      tags: [],
+      dimensions: [],
+      schedule: [],
+      details: [],
+      textBlocks: [{ itemId: asElementId("blk-calc"), origin: { x: 640, y: 310 }, rotation: 0, layout }],
+    };
+    const expanded = expandStructuredTableBlocks(scene);
+    expect(expanded.textBlocks).toEqual([]);
+    const borderRect = expanded.primitives.find((p) => p.kind === "rect");
+    expect(borderRect && borderRect.kind === "rect").toBe(true);
+    if (borderRect && borderRect.kind === "rect") {
+      // Clamped cleanly inside paper.x - 118 mm so it NEVER overflows into the title block!
+      expect(borderRect.at.x + borderRect.size.x).toBeLessThanOrEqual(914.4 - 118 + 0.1);
+    }
+    expect(expanded.primitives.filter((p) => p.kind === "fill").length).toBeGreaterThanOrEqual(2);
+    expect(expanded.primitives.filter((p) => p.kind === "line").length).toBeGreaterThanOrEqual(6);
+    expect(expanded.primitives.some((p) => p.kind === "text" && p.text === "PRESSURE CALCULATION")).toBe(true);
   });
 });

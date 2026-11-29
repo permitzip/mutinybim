@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { CheckCircle2, ChevronRight, CircleHelp, RefreshCw, ShieldCheck, TriangleAlert, X } from 'lucide-react'
-import type { ModelState } from '@permitzip/bim-kernel'
+import { CheckCircle2, ChevronRight, CircleHelp, RefreshCw, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react'
+import type { Command, ModelState } from '@permitzip/bim-kernel'
 import { RULESETS, type Finding, type LintConfig } from '@permitzip/bim-lint'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '../../ui/alert-dialog'
@@ -24,6 +24,7 @@ import { SubmittalsPanel, type SubmittalsPanelProps } from '../submittals/Submit
 import { groupFindings, type ElementCluster } from './group-findings'
 import { useWindowedRows, windowSlice } from '../use-windowed-rows'
 import { useEditorHost } from '@permitzip/bim-editor/host'
+import { LintRulesPanel } from './LintRulesPanel'
 import { ruleTitle, useCoordinationFrom, type Acceptance } from './use-coordination'
 
 /**
@@ -62,9 +63,13 @@ interface Props {
    * When given, chips choose Needs, Checks (these findings), Questions or (when given) Submittals.
    */
   readonly needs?: { readonly node: ReactNode; readonly count: number }
+  /** Optional command submitter for policy toggles like strict provenance enforcement. */
+  readonly submit?: (command: Command, undoLabel: string) => string | null
+  /** Optional direct callback when the engineer toggles strict provenance enforcement. */
+  readonly onToggleStrictProvenance?: (enabled: boolean) => void
 }
 
-type PaneView = 'needs' | 'checks' | 'questions' | 'submittals'
+type PaneView = 'needs' | 'checks' | 'questions' | 'submittals' | 'rules'
 
 function scopeText(c: LintConfig, linkedCount: number): string {
   const linked = c.include_linked ? (linkedCount > 0 ? `with ${linkedCount} linked model${linkedCount === 1 ? '' : 's'}` : 'no linked models loaded') : 'linked models excluded'
@@ -265,11 +270,13 @@ function UnmatchedRow({ acceptance, blocked, onRetract }: { acceptance: Acceptan
 /** Estimated height of one finding cluster in the list, px. */
 const FINDING_ROW_PX = 96
 
-export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onSelect, onClose, questions, submittals, title = 'Coordination', needs }: Props) {
+export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onSelect, onClose, questions, submittals, title = 'Coordination', needs, submit, onToggleStrictProvenance }: Props) {
   const { state, config, setConfig, accept, retract, saveSettings, retry } = useCoordinationFrom(useEditorHost().data.coordination, projectId, modelId, model)
   const [view, setView] = useState<PaneView>('needs')
+  const [rulesExpanded, setRulesExpanded] = useState(false)
   const showChecks = needs === undefined || view === 'checks'
   const showQuestions = needs === undefined || view === 'questions'
+  const showRules = needs !== undefined ? view === 'rules' : rulesExpanded
   /** What the person is typing in Tolerance; null shows the setting in force. */
   const [toleranceDraft, setToleranceDraft] = useState<string | null>(null)
   const tolerance = toleranceDraft ?? String(config.tolerance_in)
@@ -327,10 +334,24 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
                 Submittals
               </ToggleGroupItem>
             ) : null}
+            <ToggleGroupItem value="rules" data-testid="checklist-filter-rules">
+              Rules
+            </ToggleGroupItem>
           </ToggleGroup>
         )}
         {needs && view === 'needs' && needs.node}
         {needs && view === 'submittals' && submittals ? <SubmittalsPanel {...submittals} /> : null}
+        {needs && view === 'rules' ? (
+          <LintRulesPanel
+            config={config}
+            onConfigChange={setConfig}
+            model={model}
+            submit={submit}
+            onToggleStrictProvenance={onToggleStrictProvenance}
+            canEdit={acceptBlocked === null}
+            blockedReason={acceptBlocked ?? undefined}
+          />
+        ) : null}
         {showChecks && (
         <div className="flex flex-wrap items-end gap-2">
           <Field className="min-w-40 flex-1">
@@ -378,8 +399,32 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
           >
             Save default
           </Button>
+          {needs === undefined ? (
+            <Button
+              variant={rulesExpanded ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => setRulesExpanded((v) => !v)}
+              aria-expanded={rulesExpanded}
+              data-testid="coordination-rules-toggle"
+            >
+              <SlidersHorizontal data-icon="inline-start" className="size-3.5" aria-hidden />
+              Rules
+            </Button>
+          ) : null}
         </div>
         )}
+
+        {needs === undefined && showRules ? (
+          <LintRulesPanel
+            config={config}
+            onConfigChange={setConfig}
+            model={model}
+            submit={submit}
+            onToggleStrictProvenance={onToggleStrictProvenance}
+            canEdit={acceptBlocked === null}
+            blockedReason={acceptBlocked ?? undefined}
+          />
+        ) : null}
 
         {showQuestions && questions ? <QuestionsList {...questions} /> : null}
 

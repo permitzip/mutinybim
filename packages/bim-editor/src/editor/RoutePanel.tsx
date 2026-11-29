@@ -112,20 +112,30 @@ function systemSlopeText(c: RouteChoices, kind: SystemKind, systems: readonly Ex
   return inPerFtLabel(minSlopeFor(n, systems.find((s) => s.id === c.system && s.kind === kind)?.design?.pipe))
 }
 
-/** Elbow families the library makes for this duct shape. */
+/** Elbow families the library makes for this route's domain and shape. */
 export function elbowFamiliesFor(c: RouteChoices) {
-  return c.kind === 'duct' ? fittingFamilies().filter((f) => f.domain === 'duct' && f.fittingTypes.includes('elbow') && f.shapes.includes(c.shape)) : []
+  if (c.kind === 'duct') return fittingFamilies().filter((f) => f.domain === 'duct' && f.fittingTypes.includes('elbow') && f.shapes.includes(c.shape))
+  if (c.kind === 'pipe') return fittingFamilies().filter((f) => f.domain === 'pipe' && f.fittingTypes.includes('elbow') && f.shapes.includes('pipe'))
+  return []
 }
 
-/** Takeoff (tap, tee, wye) families for a branch of this shape. */
+/** Takeoff (tap, tee, wye) families for a branch of this domain and shape. */
 export function takeoffFamiliesFor(c: RouteChoices) {
-  return c.kind === 'duct' ? fittingFamilies().filter((f) => f.domain === 'duct' && (f.fittingTypes.includes('tap') || f.fittingTypes.includes('tee') || f.fittingTypes.includes('wye')) && f.shapes.includes(c.shape)) : []
+  if (c.kind === 'duct') return fittingFamilies().filter((f) => f.domain === 'duct' && (f.fittingTypes.includes('tap') || f.fittingTypes.includes('tee') || f.fittingTypes.includes('wye')) && f.shapes.includes(c.shape))
+  if (c.kind === 'pipe') return fittingFamilies().filter((f) => f.domain === 'pipe' && (f.fittingTypes.includes('tap') || f.fittingTypes.includes('tee') || f.fittingTypes.includes('wye')) && f.shapes.includes('pipe'))
+  return []
 }
 
 /** The fittings the route asks for over its system's defaults: the elbow and takeoff picks, or the chosen pipe type's own fittings. */
 export function routeFittings(c: RouteChoices, pipeTypes: RoutePipeTypes | null = null): Partial<Record<FittingSlot, FittingChoice>> {
   const out: Partial<Record<FittingSlot, FittingChoice>> = {}
-  if (c.kind === 'pipe') return pipeTypes?.fittings(c) ?? out
+  if (c.kind === 'pipe') {
+    const base = pipeTypes?.fittings(c) ?? {}
+    const next: Partial<Record<FittingSlot, FittingChoice>> = { ...base }
+    if (c.elbowFamily && elbowFamiliesFor(c).some((f) => f.id === c.elbowFamily)) next.pipe_elbow_90 = { family: c.elbowFamily }
+    if (c.takeoffFamily && takeoffFamiliesFor(c).some((f) => f.id === c.takeoffFamily)) next.pipe_tee = { family: c.takeoffFamily }
+    return next
+  }
   if (c.kind !== 'duct') return out
   if (c.elbowFamily && elbowFamiliesFor(c).some((f) => f.id === c.elbowFamily)) out[c.shape === 'round' ? 'elbow_round' : 'elbow_rect'] = { family: c.elbowFamily }
   if (c.takeoffFamily && takeoffFamiliesFor(c).some((f) => f.id === c.takeoffFamily)) out[c.shape === 'round' ? 'branch_round' : 'branch_rect'] = { family: c.takeoffFamily }
@@ -525,7 +535,7 @@ export function RoutePanel({ choices, onChange, systems, levels, levelId, onLeve
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <FieldDescription>Hold Alt while dragging or routing to override temporarily to Free (1 mm).</FieldDescription>
+        <FieldDescription>Hold Alt while dragging or routing to override temporarily to Off (1 mm free move).</FieldDescription>
       </Field>
       {onInherit && (
         <Field>
@@ -536,10 +546,14 @@ export function RoutePanel({ choices, onChange, systems, levels, levelId, onLeve
           <FieldDescription>Takes the height there, and the size, system and slope of what you click. Esc or press it again to stop.</FieldDescription>
         </Field>
       )}
-      {choices.kind === 'duct' && (
+      {(choices.kind === 'duct' || elbowFamiliesFor(choices).length > 0 || takeoffFamiliesFor(choices).length > 0) && (
         <div className="grid grid-cols-1 gap-2">
-          <FamilySelect id="bm-route-elbow" label="Elbows" value={choices.elbowFamily} families={elbowFamiliesFor(choices)} onChange={(v) => set({ elbowFamily: v })} testId="route-elbow" />
-          <FamilySelect id="bm-route-takeoff" label="Branch takeoffs" value={choices.takeoffFamily} families={takeoffFamiliesFor(choices)} onChange={(v) => set({ takeoffFamily: v })} testId="route-takeoff" />
+          {elbowFamiliesFor(choices).length > 0 && (
+            <FamilySelect id="bm-route-elbow" label="Elbows" value={choices.elbowFamily} families={elbowFamiliesFor(choices)} onChange={(v) => set({ elbowFamily: v })} testId="route-elbow" />
+          )}
+          {takeoffFamiliesFor(choices).length > 0 && (
+            <FamilySelect id="bm-route-takeoff" label="Branch takeoffs" value={choices.takeoffFamily} families={takeoffFamiliesFor(choices)} onChange={(v) => set({ takeoffFamily: v })} testId="route-takeoff" />
+          )}
         </div>
       )}
       {typeof size === 'string' && (

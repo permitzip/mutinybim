@@ -21,7 +21,10 @@ import {
 } from "@permitzip/bim-kernel";
 import { clip, feet, feetInches, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 import { sizeGasSystem, type GasFindingCode } from "../calc/plumbing/gas-system";
+import { checkCircuitVenting, checkIslandVenting, checkStackVenting } from "../checks/venting";
+import { wetVentCheck, wetVentStretch } from "../checks/wet-vent";
 import { drainOutletSides, plumbingSourceRole } from "../connections/plumbing/adapter";
+import { missingCleanoutFindings } from "../drainage/cleanouts";
 import {
   greaseClassWords,
   greaseFixtureClassOf,
@@ -35,6 +38,8 @@ import {
 import { stackBendClearanceOf } from "../plumbing/stack-base";
 import { stackAt, stackBaseClearanceDiameters } from "../plumbing/stacks";
 import { gasNetwork, type GasAppliance } from "../routing/pipe/gas-zones";
+import { projectPlumbingSettings } from "../routing/pipe/plumbing-catalog";
+import { resolvePlumbingCodeRulesFromEntry } from "../routing/pipe/plumbing-settings";
 import { backflowDeviceKindOf } from "./backflow";
 
 /**
@@ -60,9 +65,6 @@ import { backflowDeviceKindOf } from "./backflow";
 type Elements = Readonly<Record<string, BimElement>>;
 
 const MM_PER_FT = 304.8;
-const TEN_FT_MM = 10 * MM_PER_FT;
-const THREE_FT_MM = 3 * MM_PER_FT;
-const MAX_STATIC_WATER_PSI = 80;
 
 const DRAIN_KINDS: ReadonlySet<string> = new Set(["sanitary", "grease_waste", "indirect_waste"]);
 const POTABLE_KINDS: ReadonlySet<string> = new Set(["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"]);
@@ -1041,10 +1043,16 @@ export const plumbingCodeRules: readonly RuleDef[] = [
       const vy = body ? (body.box.min.y + body.box.max.y) / 2 : el.position.y;
       const vtrTopZ = body ? body.box.max.z : elev + el.offsetMm + (def ? (readNumberParam(def, el, "height") ?? 304.8) : 304.8);
 
+      const rules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(els));
+      const horizLimitFt = rules.drainage.vtrIntakeHorizClearanceFt;
+      const vertLimitFt = rules.drainage.vtrIntakeVertClearanceFt;
+      const horizLimitMm = horizLimitFt * MM_PER_FT;
+      const vertLimitMm = vertLimitFt * MM_PER_FT;
+
       for (const target of intakeTargetsInModel(ctx, el.id)) {
         const horizMm = Math.hypot(vx - target.x, vy - target.y);
         const aboveMm = vtrTopZ - target.topZ;
-        if (horizMm >= TEN_FT_MM - 1e-3 || aboveMm >= THREE_FT_MM - 1e-3) continue;
+        if (horizMm >= horizLimitMm - 1e-3 || aboveMm >= vertLimitMm - 1e-3) continue;
         const vertDesc = aboveMm >= 0 ? `only ${feetInches(aboveMm)} above it` : `${feetInches(-aboveMm)} below it`;
         ctx.emit({
           rule: "vtr-air-intake-clearance",
@@ -1052,8 +1060,8 @@ export const plumbingCodeRules: readonly RuleDef[] = [
           elementIds: target.linked ? [el.id] : [el.id, target.id],
           ...(target.linked ? { linked: [target.linked] } : {}),
           at: atElement(ctx, el),
-          message: clip(`${partName(els, el.id)} is ${feetInches(horizMm)} horizontally from ${target.label} and ${vertDesc}; keep VTR >= 10 ft away or >= 3 ft above (IPC 903.5 / 903.2)`),
-          fix: { tool: "bim_move_part", hint: "relocate the VTR at least 10 ft horizontally from the intake/opening, or extend it at least 3 ft above" },
+          message: clip(`${partName(els, el.id)} is ${feetInches(horizMm)} horizontally from ${target.label} and ${vertDesc}; keep VTR >= ${horizLimitFt} ft away or >= ${vertLimitFt} ft above (${rules.codeBasis} / IPC 903.5)`),
+          fix: { tool: "bim_move_part", hint: `relocate the VTR at least ${horizLimitFt} ft horizontally from the intake/opening, or extend it at least ${vertLimitFt} ft above` },
         });
       }
     },
@@ -1153,13 +1161,16 @@ export const plumbingCodeRules: readonly RuleDef[] = [
       const flueConnectors = connectors.filter(
         (c) =>
           (c.domain === "pipe" || c.domain === "duct") &&
-          (c.systemKind === "flue" || c.systemKind === "combustion_exhaust" || (c.systemKind === "exhaust_air" && /\b(flue|exhaust|vent|combust\w*)\b/i.test(`${c.id} ${c.label}`))),
+          (c.systemKind === "flue" ||
+            c.systemKind === "combustion_exhaust" ||
+            ((c.systemKind === "exhaust_air" || c.systemKind === "other") && /\b(flue|exhaust|vent|combust\w*)\b/i.test(`${c.id} ${c.label}`))),
       );
       const combustionAirConnectors = connectors.filter(
         (c) =>
           (c.domain === "pipe" || c.domain === "duct") &&
           c.intake === undefined &&
-          (c.systemKind === "combustion_air" || (c.systemKind === "outside_air" && /\b(combust\w*|intake|burner[- ]?air)\b/i.test(`${c.id} ${c.label}`))),
+          (c.systemKind === "combustion_air" ||
+            ((c.systemKind === "outside_air" || c.systemKind === "other") && /\b(combust\w*|intake|burner[- ]?air)\b/i.test(`${c.id} ${c.label}`))),
       );
 
       const openFlue = flueConnectors.filter((c) => !el.links?.[c.id]);
@@ -1202,9 +1213,11 @@ export const plumbingCodeRules: readonly RuleDef[] = [
     run: (ctx, el) => {
       if (el.kind !== "mep_system" || el.systemKind !== "domestic_cold_water") return;
       const els = ctx.model.elements;
+      const rules = resolvePlumbingCodeRulesFromEntry(projectPlumbingSettings(els));
+      const maxStaticPsi = rules.water.maxStaticPressurePsi;
       const inv = collectWaterSystemInventory(els, el.id);
       const staticPsi = waterStaticPressurePsi(els, el, inv.parts);
-      if (staticPsi === null || staticPsi <= MAX_STATIC_WATER_PSI + 1e-9) return;
+      if (staticPsi === null || staticPsi <= maxStaticPsi + 1e-9) return;
       const hasPrv = inv.parts.some((p) => isPrvPart(els, p)) || inv.fittings.some((f) => isPrvFitting(els, f));
       if (hasPrv) return;
       const anchor = inv.segments[0] ?? inv.parts[0] ?? el;
@@ -1213,8 +1226,8 @@ export const plumbingCodeRules: readonly RuleDef[] = [
         severity: "error",
         elementIds: [el.id],
         at: atElement(ctx, anchor),
-        message: clip(`${el.name} static supply pressure is ${Math.round(staticPsi * 10) / 10} psi (> 80 psi limit) with no PRV in the path (IPC 604.8)`),
-        fix: { tool: "bim_place_part", hint: "install a pressure reducing valve (PRV) on the domestic cold water main to reduce static pressure to <= 80 psi" },
+        message: clip(`${el.name} static supply pressure is ${Math.round(staticPsi * 10) / 10} psi (> ${maxStaticPsi} psi limit) with no PRV in the path (${rules.codeBasis} / IPC 604.8)`),
+        fix: { tool: "bim_place_part", hint: `install a pressure reducing valve (PRV) on the domestic cold water main to reduce static pressure to <= ${maxStaticPsi} psi` },
       });
     },
   },
@@ -1260,6 +1273,142 @@ export const plumbingCodeRules: readonly RuleDef[] = [
           at: atId(ctx, els, app.elementId, fallbackEl),
           message: clip(`${app.label} has no sediment trap (drip leg) on its gas branch; provide one downstream of the shutoff valve (IFGC 408.4)`),
           fix: { tool: "bim_place_part", hint: "add a sediment trap (ST) or drip leg fitting (pipe.gas.drip_leg) ahead of the appliance gas inlet" },
+        });
+      }
+    },
+  },
+  {
+    id: "cleanout-required-missing",
+    version: 1,
+    pack: "systems",
+    severity: "warning",
+    title: "Required drainage cleanout missing (base of stack, horizontal spacing, >45° cumulative turns, or building drain exit; IPC 708)",
+    scope: "system",
+    run: (ctx, el) => {
+      if (el.kind !== "mep_system" || (el.systemKind !== "sanitary" && el.systemKind !== "grease_waste")) return;
+      const els = ctx.model.elements;
+      for (const f of missingCleanoutFindings(els, el.id)) {
+        const anchor = els[f.elementId] ?? el;
+        ctx.emit({
+          rule: "cleanout-required-missing",
+          severity: "warning",
+          elementIds: [f.elementId, el.id],
+          at: {
+            level: ctx.levelNameOf(anchor),
+            x_ft: feet(f.at.x),
+            y_ft: feet(f.at.y),
+            z_ft: feet(f.at.z),
+          },
+          message: clip(f.message),
+          fix: { tool: "bim_run_script", hint: "run plumbing.proposeCleanouts(ctx, { system, apply: true }) or place a cleanout at the flagged location" },
+        });
+      }
+    },
+  },
+  {
+    id: "wet-vent-sizing",
+    version: 1,
+    pack: "systems",
+    severity: "error",
+    title: "Wet vent pipe undersized for the drainage fixture units it carries (IPC 912 / Table 912.3)",
+    scope: "system",
+    run: (ctx, el) => {
+      if (el.kind !== "mep_system" || el.systemKind !== "vent") return;
+      const els = ctx.model.elements;
+      const checked = new Set<string>();
+      for (const seg of elementsOfKind(els, "run_segment")) {
+        if (seg.systemId !== el.id || checked.has(seg.id)) continue;
+        const stretch = wetVentStretch(els, seg.id);
+        if (!stretch) continue;
+        for (const id of stretch.segmentIds) checked.add(id);
+        const finding = wetVentCheck(ctx.model, seg.id);
+        if (!finding || finding.kind !== "too_small") continue;
+        ctx.emit({
+          rule: "wet-vent-sizing",
+          severity: "error",
+          elementIds: [...finding.selectIds],
+          at: atElement(ctx, seg),
+          message: clip(`${finding.words} (${finding.source})`),
+          fix: { tool: "bim_resize_run", hint: finding.fix ? finding.fix.label : "upsize the wet vent per IPC Table 912.3" },
+        });
+      }
+    },
+  },
+  {
+    id: "circuit-vent-check",
+    version: 1,
+    pack: "systems",
+    severity: "error",
+    title: "Circuit-vented horizontal branch exceeds fixture limit, undersizes circuit vent, or lacks relief vent (IPC 914)",
+    scope: "system",
+    run: (ctx, el) => {
+      if (el.kind !== "mep_system" || (el.systemKind !== "sanitary" && el.systemKind !== "grease_waste")) return;
+      const els = ctx.model.elements;
+      for (const f of checkCircuitVenting(ctx.model)) {
+        const anchor = els[f.anchorId];
+        const belongsHere = f.elementIds.some((id) => {
+          const item = els[id];
+          return item?.kind === "run_segment" && item.systemId === el.id;
+        });
+        if (!belongsHere) continue;
+        ctx.emit({
+          rule: "circuit-vent-check",
+          severity: f.severity,
+          elementIds: [...f.elementIds],
+          at: anchor ? atElement(ctx, anchor) : atElement(ctx, el),
+          message: clip(f.message),
+          fix: { tool: "bim_route_run", hint: f.fixHint },
+        });
+      }
+    },
+  },
+  {
+    id: "island-vent-check",
+    version: 1,
+    pack: "systems",
+    severity: "error",
+    title: "Island fixture vent serves prohibited fixture, lacks return/foot vent above flood rim, or misses cleanout access (IPC 916)",
+    scope: "system",
+    run: (ctx, el) => {
+      if (el.kind !== "mep_system" || (el.systemKind !== "sanitary" && el.systemKind !== "grease_waste" && el.systemKind !== "vent")) return;
+      const els = ctx.model.elements;
+      for (const f of checkIslandVenting(ctx.model)) {
+        const anchor = els[f.anchorId];
+        ctx.emit({
+          rule: "island-vent-check",
+          severity: f.severity,
+          elementIds: [...f.elementIds],
+          at: anchor ? atElement(ctx, anchor) : atElement(ctx, el),
+          message: clip(f.message),
+          fix: { tool: "bim_route_run", hint: f.fixHint },
+        });
+      }
+    },
+  },
+  {
+    id: "stack-vent-check",
+    version: 1,
+    pack: "systems",
+    severity: "error",
+    title: "Stack-vented vertical drain exceeds story/DFU limits or narrows the stack vent continuation (IPC 910 / 913)",
+    scope: "system",
+    run: (ctx, el) => {
+      if (el.kind !== "mep_system" || (el.systemKind !== "sanitary" && el.systemKind !== "grease_waste")) return;
+      const els = ctx.model.elements;
+      for (const f of checkStackVenting(ctx.model)) {
+        const anchor = els[f.anchorId];
+        const belongsHere = f.elementIds.some((id) => {
+          const item = els[id];
+          return item?.kind === "run_segment" && item.systemId === el.id;
+        });
+        if (!belongsHere) continue;
+        ctx.emit({
+          rule: "stack-vent-check",
+          severity: f.severity,
+          elementIds: [...f.elementIds],
+          at: anchor ? atElement(ctx, anchor) : atElement(ctx, el),
+          message: clip(f.message),
+          fix: { tool: "bim_route_run", hint: f.fixHint },
         });
       }
     },

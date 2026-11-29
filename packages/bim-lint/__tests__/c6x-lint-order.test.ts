@@ -33,10 +33,22 @@ const ADDED_PHOTOMETRICS = ["photometrics-normal-illuminance", "photometrics-egr
 /** Civil storm drainage rules (first-party Civil add-on, run last after Structural). */
 const ADDED_CIVIL = ["civil.inlet_overloaded", "civil.slope_below_minimum"];
 
+/** WS-6 (#210) kernel-neutral governance lint rules: stale linked details and equipment requirements drift. */
+const ADDED_WS6 = ["linked-detail-stale", "equipment-requirements-drift"];
+
+/** Plumbing DWV & venting rules added alongside WS-2/WS-3 (IPC 708, 910, 912, 913, 914, 916). */
+const ADDED_PLUMBING_DWV_VENTS = [
+  "cleanout-required-missing",
+  "wet-vent-sizing",
+  "circuit-vent-check",
+  "island-vent-check",
+  "stack-vent-check",
+];
+
 describe("c6x-lint-order", () => {
   it("runs every rule in the batch 5c order, each unchanged", () => {
     const now = activeLintRules()
-      .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && !ADDED_CIVIL.includes(r.id))
+      .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PLUMBING_DWV_VENTS.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && !ADDED_CIVIL.includes(r.id) && !ADDED_WS6.includes(r.id))
       .map((r): Row => [r.id, r.severity, r.pack, r.version, r.reads, r.title]);
     expect(now).toEqual(BATCH_5C);
   });
@@ -50,7 +62,7 @@ describe("c6x-lint-order", () => {
 
   it("keeps the built-in rules in that order on their own, with no add-on's rules among them", () => {
     const builtin = new Set(ALL_RULES.map((r) => r.id));
-    expect(ALL_RULES.map((r) => r.id).filter((id) => !ADDED_AFTER_5C.includes(id))).toEqual(BATCH_5C.map(([id]) => id).filter((id) => builtin.has(id)));
+    expect(ALL_RULES.map((r) => r.id).filter((id) => !ADDED_AFTER_5C.includes(id) && !ADDED_WS6.includes(id))).toEqual(BATCH_5C.map(([id]) => id).filter((id) => builtin.has(id)));
     expect(ALL_RULES.map((r) => r.id)).not.toContain("not-fed");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("sewer-floor-needs-pump");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("zone-pressure-off-target");

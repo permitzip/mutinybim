@@ -546,6 +546,12 @@ export interface ModelSettings {
    * model's own local rules.
    */
   readonly requirementsSources?: readonly RequirementsSourcePin[];
+  /**
+   * When true, editing an element or system governed by an active un-superseded
+   * determination is refused unless the same command/batch supersedes it or
+   * passes explicit `overrideDeterminationIds`. Default false.
+   */
+  readonly strictProvenance?: boolean;
 }
 
 export const DEFAULT_PARTITION: Partition = { level: "L1", zone: "Z1", discipline: "mechanical" };
@@ -583,7 +589,14 @@ export function readModelSettings(raw: unknown): ModelSettings {
   }
   const packs = readPackPins((value as Record<string, unknown>).packs);
   const requirementsSources = readRequirementsSourcePins((value as Record<string, unknown>).requirementsSources);
-  return { ...out, ...(packs ? { packs } : {}), ...(requirementsSources ? { requirementsSources } : {}) };
+  const rawStrictProvenance = (value as Record<string, unknown>).strictProvenance;
+  const strictProvenance = typeof rawStrictProvenance === "boolean" ? rawStrictProvenance : undefined;
+  return {
+    ...out,
+    ...(packs ? { packs } : {}),
+    ...(requirementsSources ? { requirementsSources } : {}),
+    ...(strictProvenance !== undefined ? { strictProvenance } : {}),
+  };
 }
 
 /** Stored requirements-source pins, kept for sources this host lacks; a malformed list is reported and dropped, never half-read. */

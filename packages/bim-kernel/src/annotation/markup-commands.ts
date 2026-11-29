@@ -11,10 +11,13 @@ import { asElementId, type ModelState } from "../types";
 import {
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH_MM,
+  MARKUP_KINDS,
+  MARKUP_REVISION_STATUSES,
   MARKUP_SMART_SHAPES,
   MARKUP_STATUSES,
   MARKUP_TOOLS,
   SHEET_MARKUPS_FEATURE,
+  markupRevisionSpecSchema,
   sheetMarkupSpecSchema,
   type SheetMarkupSpec,
 } from "./markups";
@@ -43,6 +46,9 @@ const addMarkupSpecInput = z
     addressedNote: z.string().trim().min(1).max(500).optional(),
     addressedColor: hexColor.optional(),
     note: z.string().trim().min(1).max(500).optional(),
+    markupKind: z.enum(MARKUP_KINDS).optional(),
+    revision: markupRevisionSpecSchema.optional(),
+    revisionStatus: z.enum(MARKUP_REVISION_STATUSES).optional(),
   })
   .strict();
 
@@ -68,6 +74,9 @@ export const sheetMarkupCommandSchemas = [
     addressedNote: z.string().trim().min(1).max(500).nullable().optional(),
     addressedColor: hexColor.nullable().optional(),
     note: z.string().trim().min(1).max(500).nullable().optional(),
+    markupKind: z.enum(MARKUP_KINDS).nullable().optional(),
+    revision: markupRevisionSpecSchema.nullable().optional(),
+    revisionStatus: z.enum(MARKUP_REVISION_STATUSES).nullable().optional(),
   }),
   z.object({
     type: z.literal("clear_sheet_markups"),
@@ -147,6 +156,13 @@ export function executeSheetMarkupCommand(model: ModelState, command: SheetMarku
           ...(rawSpec.addressedNote !== undefined ? { addressedNote: rawSpec.addressedNote } : {}),
           ...(rawSpec.addressedColor !== undefined ? { addressedColor: rawSpec.addressedColor } : {}),
           ...(rawSpec.note !== undefined ? { note: rawSpec.note } : {}),
+          ...(rawSpec.markupKind !== undefined ? { markupKind: rawSpec.markupKind } : {}),
+          ...(rawSpec.revision !== undefined ? { revision: rawSpec.revision } : {}),
+          ...(rawSpec.revisionStatus !== undefined
+            ? { revisionStatus: rawSpec.revisionStatus }
+            : rawSpec.revision !== undefined
+              ? { revisionStatus: "proposed" as const }
+              : {}),
         });
         const item: DrawingItem = {
           version: 0,
@@ -184,6 +200,17 @@ export function executeSheetMarkupCommand(model: ModelState, command: SheetMarku
           ...(command.addressedNote === null ? {} : command.addressedNote !== undefined ? { addressedNote: command.addressedNote } : cur.addressedNote !== undefined ? { addressedNote: cur.addressedNote } : {}),
           ...(command.addressedColor === null ? {} : command.addressedColor !== undefined ? { addressedColor: command.addressedColor } : cur.addressedColor !== undefined ? { addressedColor: cur.addressedColor } : {}),
           ...(command.note === null ? {} : command.note !== undefined ? { note: command.note } : cur.note !== undefined ? { note: cur.note } : {}),
+          ...(command.markupKind === null ? {} : command.markupKind !== undefined ? { markupKind: command.markupKind } : cur.markupKind !== undefined ? { markupKind: cur.markupKind } : {}),
+          ...(command.revision === null ? {} : command.revision !== undefined ? { revision: command.revision } : cur.revision !== undefined ? { revision: cur.revision } : {}),
+          ...(command.revisionStatus === null || (command.revision === null && command.revisionStatus === undefined)
+            ? {}
+            : command.revisionStatus !== undefined
+              ? { revisionStatus: command.revisionStatus }
+              : cur.revisionStatus !== undefined
+                ? { revisionStatus: cur.revisionStatus }
+                : command.revision !== undefined
+                  ? { revisionStatus: "proposed" as const }
+                  : {}),
         };
         const merged: DrawingItem = {
           ...item,

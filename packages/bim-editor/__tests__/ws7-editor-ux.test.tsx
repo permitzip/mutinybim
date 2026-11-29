@@ -120,11 +120,13 @@ describe('WS-7 Step 1: Configurable snap grid increment & UI toggle', () => {
     setSnapGridMm(DEFAULT_SNAP_GRID_MM, 'user-a')
   })
 
-  test('snaps to Free (1 mm), 1/2", 1", 3", 6", and 12" increments and persists per user', () => {
-    expect(SNAP_GRID_OPTIONS.map((o) => o.shortLabel)).toEqual(['Free', '1/2"', '1"', '3"', '6"', '12"'])
+  test('snaps to Off (1 mm), 1/2", 1", 2", 3", 6", and 12" increments and persists per user', () => {
+    expect(DEFAULT_SNAP_GRID_MM).toBeCloseTo(25.4, 2)
+    expect(SNAP_GRID_OPTIONS.map((o) => o.shortLabel)).toEqual(['Off', '1/2"', '1"', '2"', '3"', '6"', '12"'])
     expect(snapToIncrement(137.4, 0)).toBe(137)
     expect(snapToIncrement(137.4, 12.7)).toBeCloseTo(139.7, 2)
     expect(snapToIncrement(137.4, 25.4)).toBeCloseTo(127, 2)
+    expect(snapToIncrement(137.4, 50.8)).toBeCloseTo(152.4, 2)
     expect(snapToIncrement(137.4, 76.2)).toBeCloseTo(152.4, 2)
     expect(snapToIncrement(137.4, 152.4)).toBeCloseTo(152.4, 2)
     expect(snapToIncrement(137.4, 304.8)).toBeCloseTo(0, 2)
@@ -133,10 +135,10 @@ describe('WS-7 Step 1: Configurable snap grid increment & UI toggle', () => {
     expect(getSnapGridMm()).toBe(25.4)
     expect(readSnapGridMm('user-a')).toBe(25.4)
     expect(snapGridLabel(25.4)).toBe('1"')
-    expect(snapGridLabel(0)).toBe('Free')
+    expect(snapGridLabel(0)).toBe('Off')
 
     const cycled = cycleSnapGridMm('user-a')
-    expect(cycled).toBeCloseTo(76.2, 2) // 1" -> 3"
+    expect(cycled).toBeCloseTo(50.8, 2) // 1" -> 2"
   })
 
   test('placement, routing, and run dragging respect configured gridMm and 0 (Alt free-drag override)', () => {
@@ -176,12 +178,12 @@ describe('WS-7 Step 1: Configurable snap grid increment & UI toggle', () => {
       </TooltipProvider>,
     )
     const trigger = screen.getByTestId('snap-grid-trigger')
-    expect(trigger).toHaveTextContent('Snap: 6"')
+    expect(trigger).toHaveTextContent('Snap: 1"')
 
     act(() => {
       setSnapGridMm(0, 'user-ui')
     })
-    expect(trigger).toHaveTextContent('Snap: Free')
+    expect(trigger).toHaveTextContent('Snap: Off')
 
     act(() => {
       setSnapGridMm(25.4, 'user-ui')

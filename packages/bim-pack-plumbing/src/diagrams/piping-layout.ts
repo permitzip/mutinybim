@@ -1,5 +1,5 @@
 import { drainSystemKinds, oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
-import type { DiagramEdge, DiagramNode, ElementId, LinePattern, OneLineItem, OneLineLayout, OneLineTextLine, Pen, PipeLabel, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
+import type { DiagramEdge, DiagramHints, DiagramNode, ElementId, LinePattern, OneLineItem, OneLineLayout, OneLineTextLine, Pen, PipeLabel, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
 import { hasMergedDwvRoots, layoutDwvRiser } from "./dwv-riser-layout";
 import { isFuelGasKind, layoutGasRiser } from "./gas-riser-layout";
 import { isDomesticWaterKind, layoutWaterRiser } from "./water-riser-layout";
@@ -7,6 +7,7 @@ import { isDomesticWaterKind, layoutWaterRiser } from "./water-riser-layout";
 export { isFuelGasKind, layoutGasRiser } from "./gas-riser-layout";
 export { isDomesticWaterKind, layoutWaterRiser } from "./water-riser-layout";
 export { hasMergedDwvRoots, layoutDwvRiser } from "./dwv-riser-layout";
+export { applyRiserCrossingBreaks, orthogonalSegments } from "./crossing-breaks";
 
 /**
  * The plumbing riser as plumbers draw it (the issued 7492 P2 / P3 / GR sheets):
@@ -52,6 +53,8 @@ export interface PipingLayout extends OneLineLayout {
 
 export interface PipingLayoutOptions {
   readonly labels?: readonly PipeLabel[];
+  /** Per-node drag offsets (`hints.pins`) handled natively by specialized riser layouts so every incident pipe re-routes cleanly. */
+  readonly pins?: DiagramHints["pins"];
 }
 
 const COL = 15;

@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SheetScene } from "@permitzip/bim-kernel";
+import { expandStructuredTableBlocks } from "./blocks";
+import { breakPlanLineCrossings } from "./plan-geometry";
 import { renderSheetPdfWith, type NoteFontSource, type PdfMetadata, type PdfPrintOptions, type RenderedPdf, type SceneFontSource, type SheetImageSource } from "./pdf-core";
 
 export { CODE_SLOT_KEYWORD, DetailHashMismatchError, NoteFontMismatchError, fetchSceneFonts, modelPrintOptions, renderSheetPdfWith, type DetailSource, type DocumentUrlResolver, type NoteFontSource, type PdfMetadata, type PdfPrintOptions, type RenderedPdf, type SceneFontSource, type SheetImageSource } from "./pdf-core";
@@ -62,7 +64,10 @@ export function nodeSceneFonts(): SceneFontSource {
 
 /** Vector PDF of a sheet scene, embedding placed standard details from this package's details folder. */
 export function renderSheetPdf(scene: SheetScene, meta: PdfMetadata, noteFonts: NoteFontSource = nodeNoteFonts(), images: SheetImageSource | null = null, print: PdfPrintOptions = {}): Promise<RenderedPdf> {
-  return renderSheetPdfWith(scene, meta, {
+  const withTables = expandStructuredTableBlocks(scene);
+  const preparedPrimitives = breakPlanLineCrossings(withTables.primitives, 1.6);
+  const preparedScene: SheetScene = preparedPrimitives === withTables.primitives ? withTables : { ...withTables, primitives: preparedPrimitives };
+  return renderSheetPdfWith(preparedScene, meta, {
     load: (file) => readFile(path.join(DETAILS_DIR, path.basename(file))),
     sha256: async (bytes) => createHash("sha256").update(bytes).digest("hex"),
   }, noteFonts, images, {

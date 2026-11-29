@@ -2,10 +2,10 @@ import { useEffect, useSyncExternalStore } from 'react'
 
 /**
  * Configurable plan / drag / route snap grid increment, persisted per user in
- * `localStorage` and shared across the 3D canvas, drawings, routing panel, and
- * bottom status bar.
+ * `localStorage` and shared across the 3D canvas, drawings, routing panel,
+ * ribbon, and bottom status bar.
  *
- * `0` means Free (rounds to 1 mm without jumping in 6" / 12" increments).
+ * `0` means Off / Free (rounds to 1 mm without jumping in coarse increments).
  */
 
 const MM_PER_IN = 25.4
@@ -17,16 +17,17 @@ export interface SnapGridOption {
 }
 
 export const SNAP_GRID_OPTIONS: readonly SnapGridOption[] = [
-  { mm: 0, label: 'Free (1 mm)', shortLabel: 'Free' },
-  { mm: 0.5 * MM_PER_IN, label: '1/2"', shortLabel: '1/2"' },
-  { mm: 1 * MM_PER_IN, label: '1"', shortLabel: '1"' },
-  { mm: 3 * MM_PER_IN, label: '3"', shortLabel: '3"' },
-  { mm: 6 * MM_PER_IN, label: '6" (default)', shortLabel: '6"' },
-  { mm: 12 * MM_PER_IN, label: '12"', shortLabel: '12"' },
+  { mm: 0, label: 'Off (1 mm free)', shortLabel: 'Off' },
+  { mm: 0.5 * MM_PER_IN, label: '1/2" (12.7 mm)', shortLabel: '1/2"' },
+  { mm: 1 * MM_PER_IN, label: '1" (25.4 mm · default)', shortLabel: '1"' },
+  { mm: 2 * MM_PER_IN, label: '2" (50.8 mm)', shortLabel: '2"' },
+  { mm: 3 * MM_PER_IN, label: '3" (76.2 mm)', shortLabel: '3"' },
+  { mm: 6 * MM_PER_IN, label: '6" (152.4 mm)', shortLabel: '6"' },
+  { mm: 12 * MM_PER_IN, label: '12" (304.8 mm)', shortLabel: '12"' },
 ] as const
 
-/** Default snap increment (6" = 152.4 mm), matching the historical GRID_MM. */
-export const DEFAULT_SNAP_GRID_MM = 6 * MM_PER_IN
+/** Default snap increment (1" = 25.4 mm) for fine MEP positioning without coarse jumps. */
+export const DEFAULT_SNAP_GRID_MM = 1 * MM_PER_IN
 
 const STORAGE_PREFIX = 'mutinybim:snap-grid-mm:v1:'
 
@@ -38,14 +39,21 @@ function isValidSnapMm(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 10000
 }
 
-/** Human-readable short label for any snap step in mm (`0` -> `Free`, `152.4` -> `6"`). */
+/** Human-readable short label for any snap step in mm (`0` -> `Off`, `25.4` -> `1"`). */
 export function snapGridLabel(stepMm: number): string {
-  if (!Number.isFinite(stepMm) || stepMm <= 0) return 'Free'
+  if (!Number.isFinite(stepMm) || stepMm <= 0) return 'Off'
   const match = SNAP_GRID_OPTIONS.find((opt) => opt.mm > 0 && Math.abs(opt.mm - stepMm) < 0.05)
   if (match) return match.shortLabel
   const inches = stepMm / MM_PER_IN
   if (Math.abs(inches - Math.round(inches)) < 0.01) return `${Math.round(inches)}"`
   return `${Math.round(stepMm)} mm`
+}
+
+/** Concise status-line suffix surfacing the active snap increment and Alt free-move override during drags. */
+export function snapDragHint(stepMm: number, altFree = false): string {
+  if (altFree) return 'Free move (Alt held)'
+  if (!Number.isFinite(stepMm) || stepMm <= 0) return 'Snap: Off (1 mm)'
+  return `Snap: ${snapGridLabel(stepMm)} — hold Alt for free move`
 }
 
 /**
@@ -59,7 +67,7 @@ export function snapToIncrement(value: number, stepMm: number): number {
   return (Math.round(Math.round(value / stepMm) * stepMm * 1000) / 1000) || 0
 }
 
-/** Read a user's persisted snap increment from `localStorage`, defaulting to 6" (152.4 mm). */
+/** Read a user's persisted snap increment from `localStorage`, defaulting to 1" (25.4 mm). */
 export function readSnapGridMm(userId?: string): number {
   try {
     if (typeof localStorage === 'undefined') return DEFAULT_SNAP_GRID_MM
@@ -119,7 +127,7 @@ export function setSnapGridMm(mm: number, userId?: string): void {
   emit()
 }
 
-/** Cycle through the preset increments (`Free` -> `1/2"` -> `1"` -> `3"` -> `6"` -> `12"` -> `Free`). */
+/** Cycle through the preset increments (`Off` -> `1/2"` -> `1"` -> `2"` -> `3"` -> `6"` -> `12"` -> `Off`). */
 export function cycleSnapGridMm(userId?: string): number {
   const idx = SNAP_GRID_OPTIONS.findIndex((o) => Math.abs(o.mm - currentSnapGridMm) < 0.05)
   const next = SNAP_GRID_OPTIONS[(idx + 1) % SNAP_GRID_OPTIONS.length] ?? SNAP_GRID_OPTIONS[0]!

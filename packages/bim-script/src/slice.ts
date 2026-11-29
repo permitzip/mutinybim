@@ -117,6 +117,42 @@ export function sliceModel(model: ModelState, reads: ScriptReads, selection: rea
     const el = model.elements[id];
     if (el && inReads(el, reads, ids)) elements[id] = el;
   }
+  // Auto-hydrate referenced `part_type` elements whenever parts or run elements are in the slice,
+  // so kernel edits (`resize_stretch`, `set_pipe_sizes`, `place_run_accessory`, etc.) never fail
+  // with "Element <partTypeId> does not exist" just because the caller omitted `"part_type"`.
+  const hydratePartTypes =
+    reads.kinds?.includes("part") ||
+    reads.kinds?.includes("run_segment") ||
+    reads.kinds?.includes("run_fitting") ||
+    Object.values(elements).some((e) => e.kind === "part");
+  if (hydratePartTypes) {
+    const addTypeOf = (partId: string) => {
+      const part = model.elements[partId];
+      if (part?.kind !== "part") return;
+      const pt = model.elements[part.typeId];
+      if (pt?.kind === "part_type" && !elements[pt.id]) elements[pt.id] = pt;
+    };
+    for (const el of Object.values(elements)) {
+      if (el.kind === "part") {
+        addTypeOf(el.id);
+      } else if (el.kind === "run_segment") {
+        if (el.links.start) addTypeOf(el.links.start.elementId);
+        if (el.links.end) addTypeOf(el.links.end.elementId);
+      } else if (el.kind === "run_fitting") {
+        for (const p of el.ports) if (p.link) addTypeOf(p.link.elementId);
+      }
+    }
+  }
+  // Always hydrate model-level Code Study / jurisdiction determinations so scripts
+  // running calcs automatically honor the project's adopted code editions.
+  for (const el of Object.values(model.elements)) {
+    if (el.kind !== "determination") continue;
+    const det = el.determination;
+    if (!det || det.status === "superseded" || det.status === "rejected") continue;
+    if (typeof det.key === "string" && (det.key === "jurisdiction" || det.key.startsWith("code_of_record."))) {
+      elements[el.id] = el;
+    }
+  }
   const connections = model.connections.filter((c) => elements[c.a.elementId] !== undefined && elements[c.b.elementId] !== undefined);
   const partLibrary: Record<string, PartTypeDefinition> = {};
   for (const [typeId, definition] of Object.entries(library)) {

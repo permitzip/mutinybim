@@ -264,3 +264,244 @@ export function upFacingOutline(tris: readonly (readonly [Vec3, Vec3, Vec3])[], 
   for (const e of count.values()) if (e.n === 1) out.push(e.a[0], e.a[1], e.b[0], e.b[1]);
   return out;
 }
+
+/** Input segment for 2D single-line crossing break detection (discipline-neutral). */
+export interface CrossingSegment {
+  readonly a: readonly [number, number];
+  readonly b: readonly [number, number];
+  /** Higher priority (e.g. higher elevation or heavier stroke) stays continuous; lower priority breaks. */
+  readonly priority?: number;
+  /** Optional connectivity group id; when two segments share a group and `breakSameGroup` is false, they do not cut each other. */
+  readonly groupId?: string;
+}
+
+/** One output piece produced by `breakCrossingSegments`, referencing its input segment index. */
+export interface BrokenSegment {
+  readonly sourceIndex: number;
+  readonly a: readonly [number, number];
+  readonly b: readonly [number, number];
+}
+
+export interface CrossingBreakOptions {
+  /** Shared-endpoint tolerance in input units (default 0.35). */
+  readonly endpointTolerance?: number;
+  /** Minimum output sub-segment length kept after splitting (default 0.25). */
+  readonly minPieceLength?: number;
+  /** Whether two non-connected crossing segments with the same `groupId` still break (default false). */
+  readonly breakSameGroup?: boolean;
+  /** Optional junction points (tees/nodes) where crossings should never be cut. */
+  readonly junctions?: ReadonlyArray<readonly [number, number]>;
+  /** Junction exclusion radius in input units (default 1.0). */
+  readonly junctionTolerance?: number;
+}
+
+function samePoint2(p: readonly [number, number], q: readonly [number, number], tol: number): boolean {
+  return Math.abs(p[0] - q[0]) <= tol && Math.abs(p[1] - q[1]) <= tol;
+}
+
+function segmentOrientationBias(a: readonly [number, number], b: readonly [number, number]): number {
+  const horiz = Math.abs(a[1] - b[1]) <= 0.05;
+  const vert = Math.abs(a[0] - b[0]) <= 0.05;
+  return horiz ? 2 : vert ? 0 : 1;
+}
+
+/**
+ * Automatic 2D drafting crossing line breaks: detects non-connected interior crossings
+ * between single-line segments and opens a centered `gap` break in the lower-priority
+ * (crossed) segment while leaving the higher-priority segment continuous.
+ */
+export function breakCrossingSegments(
+  segments: readonly CrossingSegment[],
+  gap: number,
+  options: CrossingBreakOptions = {},
+): BrokenSegment[] {
+  if (segments.length === 0) return [];
+  if (gap <= 0 || segments.length === 1) {
+    return segments.map((s, sourceIndex) => ({ sourceIndex, a: s.a, b: s.b }));
+  }
+
+  const endTol = options.endpointTolerance ?? 0.35;
+  const minPiece = options.minPieceLength ?? 0.25;
+  const breakSameGroup = options.breakSameGroup ?? false;
+  const junctions = options.junctions ?? [];
+  const juncTol = options.junctionTolerance ?? 1.0;
+  const halfGap = gap / 2;
+
+  const lengths = segments.map((s) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]));
+  const cuts: Array<Array<readonly [number, number]>> = segments.map(() => []);
+
+  const nearJunction = (x: number, y: number): boolean =>
+    junctions.some((j) => Math.abs(j[0] - x) <= juncTol && Math.abs(j[1] - y) <= juncTol);
+
+  for (let i = 0; i < segments.length; i++) {
+    const si = segments[i]!;
+    const li = lengths[i]!;
+    if (li < gap * 1.4) continue;
+    for (let j = i + 1; j < segments.length; j++) {
+      const sj = segments[j]!;
+      const lj = lengths[j]!;
+      if (lj < gap * 1.4) continue;
+      if (!breakSameGroup && si.groupId !== undefined && si.groupId === sj.groupId) continue;
+      if (
+        samePoint2(si.a, sj.a, endTol) ||
+        samePoint2(si.a, sj.b, endTol) ||
+        samePoint2(si.b, sj.a, endTol) ||
+        samePoint2(si.b, sj.b, endTol)
+      ) {
+        continue;
+      }
+
+      const dx = si.b[0] - si.a[0];
+      const dy = si.b[1] - si.a[1];
+      const ex = sj.b[0] - sj.a[0];
+      const ey = sj.b[1] - sj.a[1];
+      const den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-6) continue;
+
+      const wx = sj.a[0] - si.a[0];
+      const wy = sj.a[1] - si.a[1];
+      const t = (wx * ey - wy * ex) / den;
+      const u = (wx * dy - wy * dx) / den;
+      if (t <= 0.02 || t >= 0.98 || u <= 0.02 || u >= 0.98) continue;
+
+      const ix = si.a[0] + t * dx;
+      const iy = si.a[1] + t * dy;
+      if (nearJunction(ix, iy)) continue;
+
+      const pi = si.priority ?? 0;
+      const pj = sj.priority ?? 0;
+      let breakI: boolean;
+      if (pi !== pj) {
+        breakI = pi < pj;
+      } else {
+        const bi = segmentOrientationBias(si.a, si.b);
+        const bj = segmentOrientationBias(sj.a, sj.b);
+        breakI = bi < bj;
+      }
+
+      if (breakI) {
+        const s = t * li;
+        cuts[i]!.push([s - halfGap, s + halfGap]);
+      } else {
+        const s = u * lj;
+        cuts[j]!.push([s - halfGap, s + halfGap]);
+      }
+    }
+  }
+
+  const out: BrokenSegment[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]!;
+    const len = lengths[i]!;
+    const raw = cuts[i]!;
+    if (raw.length === 0 || len < 1e-6) {
+      out.push({ sourceIndex: i, a: seg.a, b: seg.b });
+      continue;
+    }
+
+    const sorted = [...raw].sort((x, y) => x[0] - y[0]);
+    const merged: Array<[number, number]> = [];
+    for (const [lo, hi] of sorted) {
+      const cLo = Math.max(0, lo);
+      const cHi = Math.min(len, hi);
+      if (cHi <= cLo) continue;
+      const last = merged[merged.length - 1];
+      if (last && cLo <= last[1] + 0.05) last[1] = Math.max(last[1], cHi);
+      else merged.push([cLo, cHi]);
+    }
+
+    const dx = seg.b[0] - seg.a[0];
+    const dy = seg.b[1] - seg.a[1];
+    const ptAt = (s: number): readonly [number, number] => [seg.a[0] + (dx * s) / len, seg.a[1] + (dy * s) / len];
+    let cursor = 0;
+    for (const [lo, hi] of merged) {
+      if (lo - cursor > minPiece) out.push({ sourceIndex: i, a: ptAt(cursor), b: ptAt(lo) });
+      cursor = hi;
+    }
+    if (len - cursor > minPiece) out.push({ sourceIndex: i, a: ptAt(cursor), b: seg.b });
+  }
+
+  return out;
+}
+
+/** Minimal structural shape of a 2D sheet/plan line primitive for discipline-neutral crossing breaks. */
+export interface PlanLinePrimitiveLike {
+  readonly kind: string;
+  readonly a?: { readonly x: number; readonly y: number };
+  readonly b?: { readonly x: number; readonly y: number };
+  readonly pen?: string;
+  readonly dash?: readonly number[];
+  readonly color?: string;
+  readonly tone?: string;
+}
+
+function linePenPriority(pen: string | undefined, dashed: boolean): number {
+  const base = pen === "heavy" ? 300 : pen === "wide" ? 250 : pen === "medium" ? 200 : 100;
+  return base + (dashed ? 0 : 40);
+}
+
+/**
+ * Applies automatic drafting crossing breaks to colored single-line run primitives
+ * in a 2D sheet/view scene (paper mm), splitting lower-priority crossed strokes with
+ * a clean `gapMm` break (default 1.6 mm) while leaving structural/background lines,
+ * borders, and same-color connected intersections untouched.
+ */
+export function breakPlanLineCrossings<T extends PlanLinePrimitiveLike>(primitives: readonly T[], gapMm = 1.6): T[] {
+  const candidates: Array<{ readonly index: number; readonly prim: T; readonly seg: CrossingSegment }> = [];
+  for (let i = 0; i < primitives.length; i++) {
+    const p = primitives[i];
+    if (!p || p.kind !== "line" || !p.a || !p.b) continue;
+    // Only split colored single-line system strokes (never black borders, walls, gridlines, or halftone backgrounds).
+    if (!p.color || p.tone === "halftone" || p.tone === "screened") continue;
+    const len = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y);
+    if (len < gapMm * 1.6) continue;
+    candidates.push({
+      index: i,
+      prim: p,
+      seg: {
+        a: [p.a.x, p.a.y],
+        b: [p.b.x, p.b.y],
+        priority: linePenPriority(p.pen, Boolean(p.dash && p.dash.length > 0)),
+        groupId: `${p.color}|${p.dash ? p.dash.join(",") : "solid"}`,
+      },
+    });
+  }
+  if (candidates.length < 2) return [...primitives];
+
+  const broken = breakCrossingSegments(
+    candidates.map((c) => c.seg),
+    gapMm,
+    { endpointTolerance: 0.35, minPieceLength: 0.25, breakSameGroup: false },
+  );
+
+  const bySource = new Map<number, BrokenSegment[]>();
+  for (const piece of broken) {
+    const arr = bySource.get(piece.sourceIndex) ?? [];
+    arr.push(piece);
+    bySource.set(piece.sourceIndex, arr);
+  }
+
+  const replacements = new Map<number, T[]>();
+  for (let ci = 0; ci < candidates.length; ci++) {
+    const pieces = bySource.get(ci) ?? [];
+    if (pieces.length <= 1) continue;
+    const cand = candidates[ci]!;
+    replacements.set(
+      cand.index,
+      pieces.map((pc) => ({
+        ...cand.prim,
+        a: { x: Math.round(pc.a[0] * 100) / 100, y: Math.round(pc.a[1] * 100) / 100 },
+        b: { x: Math.round(pc.b[0] * 100) / 100, y: Math.round(pc.b[1] * 100) / 100 },
+      })),
+    );
+  }
+  if (replacements.size === 0) return [...primitives];
+
+  const out: T[] = [];
+  for (let i = 0; i < primitives.length; i++) {
+    const rep = replacements.get(i);
+    if (rep) out.push(...rep);
+    else out.push(primitives[i]!);
+  }
+  return out;
+}
