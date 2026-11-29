@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { TrackedReader } from "../model";
+import { KernelError, TrackedReader } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
 import { draftElements } from "../store";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import { finish, guard, refuse, type ExecuteResult, type IntentPredicate } from "../command-core";
-import { asElementId, type BimElement, type ElementId, type ModelState, type PartInstance } from "../types";
+import { DEFAULT_SETTINGS, asElementId, asRevision, type BimElement, type ElementId, type ModelState, type PartInstance } from "../types";
 import type { MemberCandidate, TradeAdapter } from "./adapter";
 import { linkServing, occupiedPositions, serviceFingerprint, serviceLinkName, sourceTradeOf } from "./model";
 import { CONDUCTOR_MATERIALS, type ElectricalLinkDesign, type ServiceEnd, type ServiceLink, type ServiceRole } from "./types";
@@ -302,8 +302,11 @@ function linkIntent(link: ServiceLink): () => IntentPredicate[] {
   return () => [{ kind: "field_equals", elementId: link.id, field: "service", value: serviceFingerprint(link) }];
 }
 
-function createLink(model: ModelState, command: Extract<ServiceLinkCommand, { type: "create_service_link" }>): ExecuteResult {
-  const reader = new TrackedReader(model);
+type CreateLinkCommand = Extract<ServiceLinkCommand, { type: "create_service_link" }>;
+
+/** The link `create_service_link` makes, checked as the command checks it, with what it is fed from and what it serves. Refuses as the command does. */
+function newLink(reader: TrackedReader, command: CreateLinkCommand): { readonly link: ServiceLink; readonly ctx: SourceContext; readonly members: readonly MemberCandidate[] } {
+  const model = reader.model;
   const linkId = asElementId(command.linkId);
   if (reader.find(linkId)) refuse("already_exists", `${command.linkId} already exists; choose a new id`, [linkId]);
   const ctx = sourceContext(reader, command.sourceId);
@@ -326,6 +329,28 @@ function createLink(model: ModelState, command: Extract<ServiceLinkCommand, { ty
     description: command.description ?? "",
     ...(electrical ? { electrical } : {}),
   };
+  return { link, ctx, members };
+}
+
+/**
+ * The link `create_service_link` would make from these records, checked exactly as the command checks it, or the
+ * command's own refusal in its words. Writes nothing and names nothing on the source or the members: for a caller
+ * that plans records before they land (an import) and must never plan a link the command would refuse. `elements`
+ * holds the source, the members, their types and whatever else the check reads.
+ */
+export function plannedServiceLink(elements: Readonly<Record<string, BimElement>>, command: CreateLinkCommand): { readonly ok: true; readonly link: ServiceLink } | { readonly ok: false; readonly message: string } {
+  try {
+    return { ok: true, link: newLink(new TrackedReader({ modelId: "", revision: asRevision(0), elements, connections: [], settings: DEFAULT_SETTINGS }), command).link };
+  } catch (err) {
+    if (err instanceof KernelError) return { ok: false, message: err.message };
+    throw err;
+  }
+}
+
+function createLink(model: ModelState, command: CreateLinkCommand): ExecuteResult {
+  const reader = new TrackedReader(model);
+  const { link, ctx, members } = newLink(reader, command);
+  const linkId = link.id;
   const working = draftElements(model.elements);
   working[linkId] = link;
   working[ctx.part.id] = withFeeds(ctx.part, linkId, true);

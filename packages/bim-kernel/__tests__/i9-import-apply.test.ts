@@ -11,7 +11,7 @@
  *
  * Fails on round 8b's code: there is no import landing (`landImportChunk`).
  */
-import { DEFAULT_SETTINGS, asElementId, asRevision, importChunks, landImport, landImportChunk, usesDropped, withoutDropped, type BimElement, type MepSystem, type ModelState, type Opening, type PartInstance, type PortRef, type RunFitting, type RunSegment, type Wall } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asElementId, asRevision, importChunks, landImport, landImportChunk, linksLostWith, usesDropped, withoutDropped, type BimElement, type ServiceLink, type MepSystem, type ModelState, type Opening, type PartInstance, type PortRef, type RunFitting, type RunSegment, type Wall } from "@permitzip/bim-kernel";
 
 const level: BimElement = { id: asElementId("L1"), kind: "level", version: 1, authoredRev: {}, name: "Level 1", elevationMm: 0 };
 const model: ModelState = { modelId: "i9-apply", revision: asRevision(1), elements: { L1: level }, connections: [], settings: DEFAULT_SETTINGS };
@@ -182,5 +182,68 @@ describe("i9-import-apply", () => {
     const fitting = landed.model.elements[f1.id];
     expect(fitting?.kind === "run_fitting" ? fitting.ports.map((p) => p.link?.elementId) : null).toEqual([s1.id, undefined]);
     expect(landed.model.elements[s1.id]).toMatchObject({ links: { end: ref("imp.a.f1", "a") } });
+  });
+
+  describe("served-from links", () => {
+    const type: BimElement = { id: asElementId("imp.a.type"), kind: "part_type", version: 0, authoredRev: {}, definition: { familyName: "Imported", typeName: "Imported", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], geometry: [{ kind: "box", center: [0, 0, 50], size: [100, 100, 100] }], symbol: [{ kind: "rect", center: [0, 0], size: [100, 100] }], tagFields: [], source: { kind: "ifc", entity: "IfcBuildingElementProxy", typeName: "Imported", boundingBoxGeometry: true } } };
+    const placed = (id: string, more: Partial<PartInstance> = {}): PartInstance => ({ ...unit(id, undefined), mark: id, ...more });
+    const link = (id: string, source: string, members: readonly string[]): ServiceLink => ({ id: asElementId(id), kind: "service_link", version: 0, authoredRev: {}, provenance, trade: "plumbing", role: "branch", source: { elementId: asElementId(source), port: "out", positions: [] }, members: members.map((m) => ({ elementId: asElementId(m), connector: "in" })), description: `Link ${id}` });
+    const k1 = link("imp.a.k1", "imp.a.src", ["imp.a.m1", "imp.a.m2"]);
+    const src = placed("imp.a.src", { feeds: [k1.id] });
+    const m1 = placed("imp.a.m1", { served: { in: k1.id } });
+    const m2 = placed("imp.a.m2", { served: { in: k1.id } });
+
+    it("a link lands in one chunk with what feeds it and what it serves, however small the chunks", () => {
+      const walls = Array.from({ length: 5 }, (_, i) => wall(`imp.a.w${i}`, i * 1000));
+      const [w0, w1, w2, w3, w4] = walls;
+      const records: BimElement[] = [type, src, w0, m1, w1, w2, m2, w3, k1, w4].flatMap((r) => (r ? [r] : []));
+      const chunks = importChunks(records, 2);
+      const withLink = chunks.filter((c) => c.some((r) => [src.id, m1.id, m2.id, k1.id].includes(r.id)));
+      expect(withLink).toHaveLength(1);
+      expect(withLink[0]?.map((r) => r.id)).toEqual(expect.arrayContaining([src.id, m1.id, m2.id, k1.id]));
+      expect(chunks.flat().map((r) => r.id).sort()).toEqual(records.map((r) => r.id).sort());
+      const landed = landImport(model, records, { size: 2 });
+      expect(landed.dropped).toEqual([]);
+      expect(landed.model.elements[k1.id]).toMatchObject({ kind: "service_link", members: k1.members });
+    });
+
+    it("a half-made link is refused when it lands: the model checks both sides", () => {
+      const unnamed = placed("imp.a.m1");
+      const refused = landImportChunk(model, [type, src, unnamed, m2, k1]);
+      expect(refused).toMatchObject({ ok: false, error: { elementIds: expect.arrayContaining([k1.id]) } });
+    });
+
+    it("a dropped member comes off the link, and the link's name comes off what stays", () => {
+      expect(usesDropped(k1, m1.id)).toBe(false);
+      expect(usesDropped(k1, src.id)).toBe(true);
+      expect(usesDropped(m1, k1.id)).toBe(false);
+      expect(withoutDropped([src, m1, m2, k1], new Set([m1.id]))).toEqual([src, m2, { ...k1, members: [{ elementId: m2.id, connector: "in" }] }]);
+      // The link is dropped: nothing names it any more.
+      expect(withoutDropped([src, m1, m2, k1], new Set([k1.id]))).toEqual([placed("imp.a.src"), placed("imp.a.m1"), placed("imp.a.m2")]);
+      // A part on two links keeps the one that stays.
+      const k2 = link("imp.a.k2", "imp.a.src", ["imp.a.m1"]);
+      const both = placed("imp.a.src", { feeds: [k1.id, k2.id] });
+      const [kept] = withoutDropped([both, k1, k2], new Set([k2.id]));
+      expect(kept).toEqual(placed("imp.a.src", { feeds: [k1.id] }));
+    });
+
+    it("a link whose source is dropped goes with it, with a reason, and its members stay naming nothing", () => {
+      expect(withoutDropped([src, m1, m2, k1], new Set([src.id]))).toEqual([placed("imp.a.m1"), placed("imp.a.m2")]);
+      expect(linksLostWith([src, m1, m2, k1], new Set([src.id]))).toEqual([{ id: k1.id, reason: "Link imp.a.k1 wasn't brought in: what feeds it didn't fit the model. Set it up again by hand." }]);
+      expect(linksLostWith([src, m1, m2, k1], new Set([m1.id]))).toEqual([]);
+      // Landing: the source's id is taken in the model, so it is refused by name; the link goes with it and the members land.
+      const taken: ModelState = { ...model, elements: { ...model.elements, [src.id]: wall(src.id, 9000) } };
+      const landed = landImport(taken, [type, src, m1, m2, k1]);
+      expect(landed.dropped.map((d) => d.id)).toEqual([src.id, k1.id]);
+      expect(landed.dropped[1]?.reason).toContain("what feeds it didn't fit the model");
+      expect(landed.model.elements[k1.id]).toBeUndefined();
+      expect(landed.model.elements[m1.id]).toEqual(expect.not.objectContaining({ served: expect.anything() }));
+      expect(landed.model.elements[m2.id]).toMatchObject({ kind: "part" });
+    });
+
+    it("a link without its source, like any imported record, is refused", () => {
+      const { provenance: _drop, ...bare } = k1;
+      expect(landImportChunk(model, [type, src, m1, m2, bare])).toMatchObject({ ok: false, error: { code: "invalid_value", elementIds: [k1.id] } });
+    });
   });
 });

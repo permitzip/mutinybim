@@ -1,6 +1,6 @@
 import type { ObjectClass, ObjectClassIfc, Registry } from "../registry/types";
 import type { ImportRuleDef } from "./rule-point";
-import type { ImportProduct } from "./types";
+import type { ImportGroup, ImportProduct } from "./types";
 
 /**
  * The reverse class map (KERNEL-FOUNDATION §7): from a product's IFC entity,
@@ -19,6 +19,9 @@ import type { ImportProduct } from "./types";
  * the run). The reader says which general entities a product also is
  * (`generalEntities`), and such a class takes the product when no class with
  * a rule names the product's own entity. A class that does name it wins.
+ *
+ * A group of the file is matched the same way, on its own entity, and comes
+ * in through the first matching class whose rule converts groups.
  */
 
 export interface ImportChoice {
@@ -35,6 +38,8 @@ export interface ReverseClassMap {
   candidates(product: Pick<ImportProduct, "entity" | "predefinedType" | "objectType">): readonly ObjectClass[];
   /** The class and rule a product comes in through: a class of its own entity, else one of an entity it also is (`generalEntities`). */
   choose(product: Pick<ImportProduct, "entity" | "predefinedType" | "objectType" | "generalEntities">): ImportChoiceResult;
+  /** The class and rule a group of the file comes in through: the best class of its entity whose rule converts groups (`convertGroup`). */
+  chooseGroup(group: Pick<ImportGroup, "entity" | "predefinedType" | "objectType">): ImportChoiceResult;
 }
 
 const UNSET = new Set(["NOTDEFINED", ""]);
@@ -124,18 +129,25 @@ export function reverseClassMap(registry: Registry, rules: readonly ImportRuleDe
     return scored.map((s) => s.cls);
   };
 
+  /** The first of the classes found, best first, whose rule does this, with that rule. */
+  const first = (found: readonly ObjectClass[], does: (rule: ImportRuleDef) => boolean): ImportChoiceResult => {
+    for (const cls of found) {
+      const rule = ruleFor(cls);
+      if (rule && does(rule)) return { ok: true, choice: { cls, rule, fields: recognitionFields(registry, cls), options: nearest(registry, cls, (c) => c.ifc?.import?.options) ?? {} } };
+    }
+    const best = found[0] ?? null;
+    if (!best) return { ok: false, cls: null, reason: "no class in this model takes it" };
+    return { ok: false, cls: best, reason: `${best.label} can't be edited here yet` };
+  };
+
   return {
     candidates,
     choose(product) {
       // Its own entity first; then, nearest first, the more general entities it also is.
-      const found = [...candidates(product), ...(product.generalEntities ?? []).flatMap((entity) => candidates({ ...product, entity }))];
-      for (const cls of found) {
-        const rule = ruleFor(cls);
-        if (rule) return { ok: true, choice: { cls, rule, fields: recognitionFields(registry, cls), options: nearest(registry, cls, (c) => c.ifc?.import?.options) ?? {} } };
-      }
-      const first = found[0] ?? null;
-      if (!first) return { ok: false, cls: null, reason: "no class in this model takes it" };
-      return { ok: false, cls: first, reason: `${first.label} can't be edited here yet` };
+      return first([...candidates(product), ...(product.generalEntities ?? []).flatMap((entity) => candidates({ ...product, entity }))], () => true);
+    },
+    chooseGroup(group) {
+      return first(candidates(group), (rule) => rule.convertGroup !== undefined);
     },
   };
 }

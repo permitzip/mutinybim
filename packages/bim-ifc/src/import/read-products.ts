@@ -1,7 +1,8 @@
-import { OUTLINE_WITH_HOLES, type ImportGroup, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ParamValue } from "@permitzip/bim-kernel";
+import { OUTLINE_WITH_HOLES, type ImportGroup, type ImportGroupLink, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ParamValue } from "@permitzip/bim-kernel";
 import { fromSI, type UnitCode } from "@permitzip/bim-units";
 import { generalEntitiesOf } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
+import { unitTypeOfMeasure } from "../units";
 import { ifcEntityName, isInstantiableEntity, ownAttributes } from "../schema-ifc4x3";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 
@@ -185,6 +186,20 @@ function siFactor(file: StepFile, u: ReadEntity | undefined, depth = 0): number 
   return null;
 }
 
+/** The set the exporter writes on a group that is a served-from link: which member feeds the rest, from which output and positions. */
+const LINK_SET = "MutinyBIM_Circuit";
+
+/** What that set says of a group, or null when the group has none (a file another tool wrote). */
+function groupLink(set: Readonly<Record<string, ParamValue>> | undefined): ImportGroupLink | null {
+  if (!set) return null;
+  const text = (key: string): string | null => {
+    const v = set[key];
+    return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+  };
+  const positions = (text("Positions") ?? "").split(",").map((p) => Number(p.trim())).filter((n) => Number.isInteger(n) && n > 0);
+  return { adapter: text("Adapter"), role: text("Role"), sourceId: text("Source"), sourcePort: text("SourcePort"), positions };
+}
+
 /** A predefined type that says nothing: left out, or NOTDEFINED. */
 const unset = (predefined: string | null): boolean => predefined === null || predefined === "NOTDEFINED";
 
@@ -268,13 +283,21 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   }
   const groupsOf = new Map<number, string[]>();
   const groupIds = new Set<number>();
+  /** What the file assigns to each group, by GlobalId, each once, in the file's order (a set, so a group of every product in the file is still read in one pass). */
+  const membersOf = new Map<number, Set<string>>();
   for (const r of all("IFCRELASSIGNSTOGROUP")) {
     const g = refs(r.args[6])[0];
     if (g === undefined) continue;
     const id = gid(g);
     if (!id) continue;
     groupIds.add(g);
-    for (const o of refs(r.args[4])) groupsOf.set(o, [...(groupsOf.get(o) ?? []), id]);
+    const members = membersOf.get(g) ?? new Set<string>();
+    membersOf.set(g, members);
+    for (const o of refs(r.args[4])) {
+      groupsOf.set(o, [...(groupsOf.get(o) ?? []), id]);
+      const member = gid(o);
+      if (member) members.add(member);
+    }
   }
   const materialOf = new Map<number, string>();
   for (const r of all("IFCRELASSOCIATESMATERIAL")) {
@@ -307,14 +330,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     joined.set(b, [...(joined.get(b) ?? []), a]);
   }
 
-  const groups: ImportGroup[] = [...groupIds].flatMap((id) => {
-    const g = file.entities.get(id);
-    const sourceId = g ? globalIdOf(g) : null;
-    if (!g || !sourceId) return [];
-    return [{ sourceId, entity: schemaEntity(g.type), name: str(g.args[2]), predefinedType: enumOf(g.args[6]), objectType: str(g.args[4]) }];
-  });
-
-  const properties = (id: number, type: ReadEntity | undefined): Record<string, Record<string, ParamValue>> => {
+  const properties =(id: number, type: ReadEntity | undefined): Record<string, Record<string, ParamValue>> => {
     const out: Record<string, Record<string, ParamValue>> = {};
     const read = (psetIds: readonly number[]) => {
       for (const p of psetIds) {
@@ -350,6 +366,54 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     }
     return factor;
   };
+
+  /**
+   * The numbers in a group's property sets whose unit the file settles, in SI base units: the unit the property
+   * names, else the project's unit for the measure the value is written as. A plain number with neither is left
+   * out, and so is a temperature (its units differ by more than a factor).
+   */
+  const quantities = (id: number): Record<string, Record<string, number>> => {
+    const out: Record<string, Record<string, number>> = {};
+    for (const p of psetsOf.get(id) ?? []) {
+      const set = file.entities.get(p);
+      const name = set?.type === "IFCPROPERTYSET" ? str(set.args[2]) : null;
+      if (!set || !name) continue;
+      for (const propId of refs(set.args[4])) {
+        const prop = file.entities.get(propId);
+        if (prop?.type !== "IFCPROPERTYSINGLEVALUE") continue;
+        const key = str(prop.args[0]);
+        const token = prop.args[2];
+        const v = value(token);
+        if (!key || typeof v !== "number" || token?.kind !== "typed") continue;
+        const type = unitTypeOfMeasure(token.type);
+        if (type === "THERMODYNAMICTEMPERATUREUNIT") continue;
+        const factor = siFactor(file, file.entities.get(refs(prop.args[3])[0] ?? -1)) ?? (type ? projectUnit(type) : null);
+        if (factor !== null) (out[name] ??= {})[key] = v * factor;
+      }
+    }
+    return out;
+  };
+  const groups: ImportGroup[] = [...groupIds].flatMap((id) => {
+    const g = file.entities.get(id);
+    const sourceId = g ? globalIdOf(g) : null;
+    if (!g || !sourceId) return [];
+    const sets = properties(id, undefined);
+    const measured = quantities(id);
+    const link = groupLink(sets[LINK_SET]);
+    return [
+      {
+        sourceId,
+        entity: schemaEntity(g.type),
+        name: str(g.args[2]),
+        predefinedType: enumOf(g.args[6]),
+        objectType: str(g.args[4]),
+        ...(Object.keys(sets).length > 0 ? { properties: sets } : {}),
+        ...(Object.keys(measured).length > 0 ? { quantities: measured } : {}),
+        memberIds: [...(membersOf.get(id) ?? [])],
+        ...(link ? { link } : {}),
+      },
+    ];
+  });
   /**
    * What the standard port property sets say of a port: each number once, with the unit the property names (else
    * the project's). A plain value, or a bounded value's set point (else its two bounds when they agree). Many ports

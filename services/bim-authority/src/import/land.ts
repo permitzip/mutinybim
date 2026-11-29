@@ -1,6 +1,7 @@
 import {
   IMPORT_CHUNK_SIZE,
   importChunks,
+  linksLostWith,
   planIfcImport,
   usesDropped,
   withoutDropped,
@@ -70,13 +71,14 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
   const session = `import-${globalThis.crypto.randomUUID()}`;
   const chunks = importChunks(plan.records, input.chunkSize ?? IMPORT_CHUNK_SIZE);
   const dropped: Array<{ id: ElementId; reason: string }> = [];
+  const lostLinks: Array<{ id: ElementId; reason: string }> = [];
   let landed = 0;
   let revisions = 0;
   input.onProgress?.({ landed, total: plan.records.length, branch });
   for (const [i, chunk] of chunks.entries()) {
     if (input.isCancelled?.()) {
       await closeQuietly(deps, branch.modelId);
-      return { status: "cancelled", report: withDropped(plan.report, dropped, plan.records), landed };
+      return { status: "cancelled", report: withDropped(plan.report, dropped, plan.records, lostLinks), landed };
     }
     let pending: BimElement[] = withoutDropped(chunk, new Set(dropped.map((d) => d.id)));
     for (let attempt = 0; pending.length > 0; attempt++) {
@@ -104,11 +106,13 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
         throw new ImportRefusal(`The model server refused part of this import: ${outcome.error.message} The branch was closed; Main didn't change.`);
       }
       for (const r of hit) if (!dropped.some((d) => d.id === r.id)) dropped.push({ id: r.id, reason: outcome.error.message });
+      // A served-from link fed from a dropped part goes with it; the report says so in its own words.
+      for (const lost of linksLostWith(pending, new Set(dropped.map((d) => d.id)))) if (!lostLinks.some((l) => l.id === lost.id)) lostLinks.push(lost);
       pending = withoutDropped(pending, new Set(dropped.map((d) => d.id)));
     }
     input.onProgress?.({ landed, total: plan.records.length, branch });
   }
-  return { status: "done", branch, report: withDropped(plan.report, dropped, plan.records), revisions, landed };
+  return { status: "done", branch, report: withDropped(plan.report, dropped, plan.records, lostLinks), revisions, landed };
 }
 
 async function closeQuietly(deps: ImportLandDeps, modelId: string): Promise<void> {
@@ -120,7 +124,7 @@ async function closeQuietly(deps: ImportLandDeps, modelId: string): Promise<void
 }
 
 /** The plan's report with what the model refused moved to "stays linked". */
-function withDropped(report: IfcImportReport, dropped: readonly { readonly id: ElementId; readonly reason: string }[], records: readonly BimElement[]): IfcImportReport {
+function withDropped(report: IfcImportReport, dropped: readonly { readonly id: ElementId; readonly reason: string }[], records: readonly BimElement[], lostLinks: readonly { readonly reason: string }[] = []): IfcImportReport {
   if (dropped.length === 0) return report;
   const ids = new Set(dropped.map((d) => d.id));
   const lost = records.filter((r) => ids.has(r.id) || dropped.some((d) => usesDropped(r, d.id))).length;
@@ -129,7 +133,7 @@ function withDropped(report: IfcImportReport, dropped: readonly { readonly id: E
     ...report,
     converted: Math.max(0, report.converted - lost),
     stayLinked: report.stayLinked + lost,
-    notes: [...report.notes, `${lost} converted ${lost === 1 ? "item" : "items"} didn't fit the model and stay on the linked model (${first})`],
+    notes: [...report.notes, `${lost} converted ${lost === 1 ? "item" : "items"} didn't fit the model and stay on the linked model (${first})`, ...lostLinks.map((l) => l.reason)],
     summary: `${report.summary} ${lost} more stay linked because the model refused them.`,
   };
 }

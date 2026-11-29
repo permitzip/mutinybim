@@ -89,6 +89,8 @@ export interface ServiceLink extends ModelElementBase {
    * top-level fields. Written only to peers advertising `links:design`.
    */
   readonly design?: Readonly<Record<string, unknown>>;
+  /** Set on a link that came in from a linked model (import/): the file's id for it and the linked model version, as on the parts it joins. */
+  readonly provenance?: { readonly ifcGlobalId?: string; readonly source?: string };
 }
 
 /*

@@ -402,11 +402,15 @@ Contract version: **1.13.0**
 - `type IfcSyntheticObject`
 - `IMPORTED_BODY_FORMATS`
 - `type ImportedBodyRef`
+- `type ImportGroup`
+- `type ImportGroupContext`
+- `type ImportGroupLink`
 - `type ImportJoin`
 - `type ImportPort`
 - `type ImportProduct`
 - `type ImportRuleContext`
 - `type ImportRuleDef`
+- `type ImportWrittenValue`
 - `IncrementalTotals`
 - `insertPartOnRun`
 - `type InsertPartOnRun`
