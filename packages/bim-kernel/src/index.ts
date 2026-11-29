@@ -159,6 +159,7 @@ export * from "./findings";
 export * from "./elements";
 export * from "./routing/pipe/materials";
 export * from "./revision-carry";
+export { directTouchedIdsOf, recordDirectTouched } from "./command-core";
 // Contract 1.4.0: requirements graph, ceilings, quantities and cost slots.
 export * from "./graph/types";
 export * from "./graph/source";

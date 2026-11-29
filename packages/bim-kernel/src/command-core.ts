@@ -279,6 +279,12 @@ export function finish(
 
 const directTouched = new WeakMap<ExecuteOk, readonly ElementId[]>();
 
+/** Record the directly authored/removed elements for an `ExecuteOk` (excluding incidental derived recomputations). */
+export function recordDirectTouched(result: ExecuteOk, touchedIds: readonly ElementId[]): ExecuteOk {
+  directTouched.set(result, touchedIds);
+  return result;
+}
+
 /** Elements directly authored or removed by a command, excluding incidental derived recomputations on unrelated systems. */
 export function directTouchedIdsOf(result: ExecuteOk): readonly ElementId[] | undefined {
   return directTouched.get(result);

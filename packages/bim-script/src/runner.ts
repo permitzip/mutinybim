@@ -1,4 +1,4 @@
-import { decisionImpactsFor, executeCommand, linkedDetailImpacts, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { STORYBOOK_CHANGE_NOTE_KEY, decisionImpactsFor, directTouchedIdsOf, executeCommand, linkedDetailImpacts, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import type { ScriptManifest, ScriptValue } from "@permitzip/bim-library";
 import { runScript, type RunScriptInput } from "./context";
 import type { ScriptDefinition } from "./define";
@@ -125,7 +125,7 @@ export function analyzeScriptOutputImpacts(beforeModel: ModelState, output: Scri
       decisionImpacts,
       detailImpacts,
       notices: formatImpactNotices(decisionImpacts, detailImpacts),
-      hasUnresolvedDecisions: decisionImpacts.some((d) => !d.superseded),
+      hasUnresolvedDecisions: decisionImpacts.some((d) => !d.superseded && d.key !== STORYBOOK_CHANGE_NOTE_KEY),
     };
   }
   const featureSet = new Set(features);
@@ -143,7 +143,7 @@ export function analyzeScriptOutputImpacts(beforeModel: ModelState, output: Scri
     const res = withUpgradePolicy((f) => featureSet.has(f), () => executeCommand(head, batch));
     if (!res.ok) break;
     head = res.model;
-    for (const id of res.changedIds) {
+    for (const id of directTouchedIdsOf(res) ?? res.changedIds) {
       const prev = beforeModel.elements[id];
       if (prev && !RUNNER_GRAPH_KINDS.has(prev.kind)) {
         modifiedOrDeleted.add(id);
@@ -198,7 +198,7 @@ export function analyzeScriptOutputImpacts(beforeModel: ModelState, output: Scri
     decisionImpacts,
     detailImpacts,
     notices: formatImpactNotices(decisionImpacts, detailImpacts),
-    hasUnresolvedDecisions: decisionImpacts.some((d) => !d.superseded),
+    hasUnresolvedDecisions: decisionImpacts.some((d) => !d.superseded && d.key !== STORYBOOK_CHANGE_NOTE_KEY),
   };
 }
 
@@ -216,7 +216,7 @@ export async function dryRunScript(definition: ScriptDefinition, input: RunScrip
     decisionImpacts,
     detailImpacts,
     notices: formatImpactNotices(decisionImpacts, detailImpacts),
-    hasUnresolvedDecisions: decisionImpacts.some((d) => !d.superseded),
+    hasUnresolvedDecisions: decisionImpacts.some((d) => !d.superseded && d.key !== STORYBOOK_CHANGE_NOTE_KEY),
   };
 }
 

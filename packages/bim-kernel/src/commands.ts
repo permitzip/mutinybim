@@ -9,7 +9,7 @@ import { isKernelElementKind } from "./registry/element-kinds";
 import { connectorEndsTable } from "./kinds/ends";
 import { hostedAt } from "./kinds/hosted";
 import { asElementId, type ModelState } from "./types";
-import { finish, guard, registerCommandParser, type AuthoredWrite, type ExecuteResult, type SlideLimit } from "./command-core";
+import { directTouchedIdsOf, finish, guard, recordDirectTouched, registerCommandParser, type AuthoredWrite, type ExecuteResult, type SlideLimit } from "./command-core";
 import { executePartCommand, partCommandSchemas, type CommandContext, type PartCommand } from "./part-commands";
 import { executeViewCommand, isViewCommand, viewCommandSchemas } from "./commands/views";
 import { executeRoutingCommand, isRoutingCommand, resizeRoutedRun, routingCommandSchemas, slideRoutedBranch } from "./routing/commands";
@@ -495,7 +495,10 @@ function withViewportWarnings(result: ExecuteResult): ExecuteResult {
   if (!result.ok) return result;
   const found = storedViewportOverhangs(result.model, result.changedIds);
   if (found.length === 0) return result;
-  return { ...result, summary: [...(result.summary ?? []), ...found.map((o) => o.message)] };
+  const wrapped = { ...result, summary: [...(result.summary ?? []), ...found.map((o) => o.message)] };
+  const direct = directTouchedIdsOf(result);
+  if (direct) recordDirectTouched(wrapped, direct);
+  return wrapped;
 }
 
 registerConnectIntoExecutor((model, command) => executeCommand(model, command));

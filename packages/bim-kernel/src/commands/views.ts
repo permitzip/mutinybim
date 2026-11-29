@@ -6,6 +6,7 @@ import { canonicalJson } from "../canonical";
 import { sheetFigureSchema } from "../annotation/figures";
 import { sheetMarkupSpecSchema } from "../annotation/markups";
 import { recomputeDerivedAfter } from "../derived";
+import { recordDirectTouched, type ExecuteOk } from "../command-core";
 import { peerReads } from "../elements/feature";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
@@ -1281,7 +1282,7 @@ function finishDocs(reader: TrackedReader, working: Record<string, BimElement>, 
   sharePartitionIndex(base.elements, derived.model.elements, changed);
   shareDocumentIndex(base.elements, derived.model, changed);
   carryOrganization(base.elements, derived.model.elements, changed);
-  return {
+  const res: ExecuteOk = {
     ok: true,
     model: derived.model,
     changedIds: changed,
@@ -1293,6 +1294,7 @@ function finishDocs(reader: TrackedReader, working: Record<string, BimElement>, 
     intents: authored.map((a) => ({ kind: "field_equals" as const, elementId: a.elementId, field: a.field, value: a.value })),
     ...(check.open.length > 0 ? { openIssues: check.open } : {}),
   };
+  return recordDirectTouched(res, touched);
 }
 
 function guarded(fn: () => ExecuteResult): ExecuteResult {

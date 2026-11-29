@@ -10,6 +10,7 @@ import {
   DEFAULT_SETTINGS,
   GRAPH_DETERMINATIONS_FEATURE,
   SHEET_MARKUPS_FEATURE,
+  directTouchedIdsOf,
   documentIndex,
   executeCommand,
   readModelSettings,
@@ -259,5 +260,51 @@ describe("WS-6 ViewProps lastReviewedRevision & executable sheet markup revision
     const cleared = documentIndex(m).markupsBySheet.get("sh-1")?.[0];
     expect(cleared?.markup?.revision).toBeUndefined();
     expect(cleared?.markup?.revisionStatus).toBeUndefined();
+  });
+
+  test("finishDocs and batch_edits propagate directTouchedIdsOf so unrelated document edits never trigger false strictProvenance refusals", () => {
+    let m = setupModel();
+    m = mustExec(m, {
+      type: "record_determination",
+      determinationId: "det-eq-1",
+      subject: { kind: "element", id: "eq-1" },
+      key: "equipment.rating",
+      value: "10",
+      reasoning: "Locked rating",
+      publicNote: "Locked at 10 per design basis.",
+      decidedBy: "PE",
+      confidence: "high",
+    });
+    m = mustExec(m, { type: "set_strict_provenance", enabled: true });
+
+    const sheetRes = exec(m, {
+      type: "create_sheet",
+      sheetId: "sh-direct-test",
+      number: "G-901",
+      name: "Direct Touched Sheet",
+      discipline: "architecture",
+    });
+    expect(sheetRes.ok).toBe(true);
+    if (sheetRes.ok) {
+      expect(directTouchedIdsOf(sheetRes)).toEqual(["sh-direct-test"]);
+    }
+
+    const batchRes = exec(m, {
+      type: "batch_edits",
+      label: "Create sheet in batch",
+      commands: [
+        {
+          type: "create_sheet",
+          sheetId: "sh-direct-batch",
+          number: "G-902",
+          name: "Direct Touched Batch Sheet",
+          discipline: "architecture",
+        },
+      ],
+    });
+    expect(batchRes.ok).toBe(true);
+    if (batchRes.ok) {
+      expect(directTouchedIdsOf(batchRes)).toEqual(["sh-direct-batch"]);
+    }
   });
 });

@@ -8,6 +8,7 @@ import {
   commandSchema,
   decisionImpactsFor,
   dependsOn,
+  directTouchedIdsOf,
   elementsOfKind,
   executeCommand,
   isEditBatchCommand,
@@ -560,7 +561,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       } else if (step.type === "record_determination") {
         recordedInRun.add(step.determinationId);
       }
-      for (const id of result.changedIds) {
+      for (const id of directTouchedIdsOf(result) ?? result.changedIds) {
         touched.add(id);
         const before = initialModel.elements[id];
         if (before && !GRAPH_RECORD_KINDS.has(before.kind)) {
