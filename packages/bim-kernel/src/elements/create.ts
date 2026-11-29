@@ -12,6 +12,7 @@ import { SURFACE_BIND_TARGETS, type GeometricPlacement, type LinePlacement, type
 import { surfaceFaceRow } from "../surfaces/faces";
 import { MIN_TIED_HEIGHT_MM, tiedHeightMm, topTieRow } from "../placement/top-tie";
 import { areaOf } from "../placement/geometric-math";
+import { areaHolesProblem } from "../placement/area-holes";
 import { activeClassRegistry } from "../registry";
 import { builtinRegistry } from "../registry/builtin";
 import { kindRowOf } from "../kinds/rows";
@@ -454,6 +455,8 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
       ...(placement.spanDirectionDeg !== undefined ? { spanDirectionDeg: placement.spanDirectionDeg } : {}),
     };
     if (areaOf(p).planAreaMm2 <= 0) refuse("invalid_value", `${article(words(input.kind))}'s outline, less its holes, has no area; click at least three corners that enclose something`);
+    const holeProblem = areaHolesProblem(outline, holes);
+    if (holeProblem) refuse("invalid_value", `${article(words(input.kind))}'s ${holeProblem}`, [eid]);
     const slab: Slab = { ...base, ...core, kind: "slab", outline, thickness: size.thicknessMm ?? DEFAULTS.slabThicknessMm, placement: p };
     el = finished(slab, level);
   } else if (input.kind === "component") {
