@@ -104,6 +104,44 @@ export interface ImportJoin {
   readonly connector?: string | null;
 }
 
+/**
+ * The parameter a value in the file is a value of, as far as the reader could tell: from a key the file writes
+ * beside the value, or from the reader's own list of the standard places a parameter is written to.
+ */
+export interface ImportValueParameter {
+  /** The parameter's stored name (`flow_rate`). */
+  readonly name: string;
+  /** The kind of parameter, in the words a part parameter uses (`number`, `length`, `text`, `choice`…). Open: a rule keeps the kinds it knows. */
+  readonly kind: string;
+  /** The unit the parameter stores a number in, as its definition names it. Absent: it names none. */
+  readonly unit?: string;
+  /** What a person calls it. Absent: the file doesn't say, and the property's own name stands in. */
+  readonly label?: string;
+}
+
+/** One value the file names a parameter for, from a property or quantity set. */
+export interface ImportValue {
+  /** The set and the property it is in, as the file names them. */
+  readonly set: string;
+  readonly property: string;
+  readonly value: ParamValue;
+  /**
+   * For a number: the unit `value` is in, a `@permitzip/bim-units` unit code, taken from the property's own unit,
+   * else from the file's unit for that kind of measure. Absent: the file doesn't settle one, so the number is not
+   * to be taken for one in any unit.
+   */
+  readonly unit?: string;
+  readonly parameter: ImportValueParameter;
+}
+
+/** What the reader could tell of the values in one object's property and quantity sets: a product's own, or its type's. */
+export interface ImportValueSets {
+  /** The values the file names a parameter for, in the file's order. */
+  readonly values: readonly ImportValue[];
+  /** How many more property values those sets hold that the file names no parameter for (they are in `properties`, as plain values). */
+  readonly unnamed: number;
+}
+
 export interface ImportProduct {
   /** The file's stable id for it (an IFC GlobalId). */
   readonly sourceId: string;
@@ -135,6 +173,13 @@ export interface ImportProduct {
   readonly placement?: ImportPlacement | null;
   /** Property and quantity sets, by set name then property name. */
   readonly properties: Readonly<Record<string, Readonly<Record<string, ParamValue>>>>;
+  /**
+   * The values on its type object that the file names a parameter for, kept apart from its own (`properties` merges
+   * the two). Every product of one type carries the same. Absent or null: it has no type, or the type has no sets.
+   */
+  readonly typeValues?: ImportValueSets | null;
+  /** The values on the product itself that the file names a parameter for. Absent or null: it has no sets of its own. */
+  readonly ownValues?: ImportValueSets | null;
   /** Overall width and height the file states (doors and windows carry them). */
   readonly overall: { readonly width: number | null; readonly height: number | null };
   readonly material: string | null;

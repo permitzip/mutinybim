@@ -1,6 +1,6 @@
 import { asElementId } from "../types";
 import { GLOBAL_PARTITION } from "../partition";
-import type { Beam, Column, Component, ElementId, Level, MepSystem, Opening, PartInstance, PartTypeElement, Room, RunDomain, RunFitting, RunSegment, RunSize, Slab, Vec2, Wall } from "../types";
+import type { Beam, Column, Component, ElementId, Level, MepSystem, Opening, ParamValue, PartInstance, PartTypeElement, Room, RunDomain, RunFitting, RunSegment, RunSize, Slab, Vec2, Wall } from "../types";
 import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilings/outline";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, type Ceiling } from "../ceilings/types";
 import { FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
@@ -11,9 +11,10 @@ import { pipeTurnAngles } from "../routing/pipe/turn-angles";
 import { PIPE_TURN_TOLERANCE_DEG } from "../routing/validate";
 import { activeServiceRegistry } from "../services/registry";
 import { BUILTIN_CONNECTOR_IDS } from "../services/builtin";
-import { PART_CATEGORIES, connectorSchema, type PartCategory, type PartConnector, type PartTypeDefinition } from "../parts";
+import { PART_CATEGORIES, connectorSchema, type ParamDef, type PartCategory, type PartConnector, type PartTypeDefinition } from "../parts";
 import type { ImportRuleContext, ImportRuleDef } from "./rule-point";
 import { KERNEL_LINK_IMPORT_RULES } from "./links";
+import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { axisAligned, holedPrism, outlineArea, outlineCentre, rectangleAxis, roundPlan, straightSweep, verticalPrism } from "./shape";
 import { OUTLINE_WITH_HOLES, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
 
@@ -972,12 +973,57 @@ function shortHash(text: string): string {
   return (h >>> 0).toString(36);
 }
 
+/** What the file gives a part type to hold: its type parameters with their values, and the instance parameters its parts have values for. */
+interface TypeParameters {
+  readonly typeParams: readonly ParamDef[];
+  readonly typeValues: Readonly<Record<string, ParamValue>>;
+  readonly instanceParams: readonly ParamDef[];
+  /** What the report says of the values that weren't brought in, or null when all were. */
+  readonly note: string | null;
+  /** A short text that differs when the parameters or type values do; empty when the file gives none. */
+  readonly key: string;
+}
+
+/** Per plan (keyed on the plan's `joinedTo` closure, as the port maps are): the values the file names no parameter for, and how many types they are on. */
+const unnamedValueCounts = new WeakMap<object, { values: number; types: number }>();
+
+/** What `kernel.part` counted in the current plan of values the file names no parameter for, for the plan's one note about them. */
+export function importedUnnamedValues(scope: object): { readonly values: number; readonly types: number } {
+  return unnamedValueCounts.get(scope) ?? { values: 0, types: 0 };
+}
+
+/** Read once for the products that share a type (the plan hands every one of them the same list), per category and type name. */
+const typeParameterReads = new WeakMap<readonly ImportProduct[], Map<string, TypeParameters>>();
+
+function typeParameters(ctx: ImportRuleContext, p: ImportProduct, category: PartCategory, typeName: string): TypeParameters {
+  const siblings = ctx.sameType(p);
+  let reads = typeParameterReads.get(siblings);
+  if (!reads) typeParameterReads.set(siblings, (reads = new Map()));
+  const readKey = `${category}\n${typeName}`;
+  const had = reads.get(readKey);
+  if (had) return had;
+  const library = libraryParameters(category, typeName);
+  const left = { noUnit: 0, unnamed: 0, misfit: 0 };
+  const type = readParameters(p.typeValues, library, new Set(), left);
+  const instanceParams = instanceParameters(siblings, library, new Set(type.params.map((q) => q.name)), left);
+  if (left.unnamed > 0) {
+    const counted = unnamedValueCounts.get(ctx.joinedTo) ?? { values: 0, types: 0 };
+    unnamedValueCounts.set(ctx.joinedTo, { values: counted.values + left.unnamed, types: counted.types + 1 });
+  }
+  const any = type.params.length > 0 || instanceParams.length > 0;
+  const read: TypeParameters = { typeParams: type.params, typeValues: type.values, instanceParams, note: valuesLeftNote(left), key: any ? shortHash(JSON.stringify([type.params, type.values, instanceParams])) : "" };
+  reads.set(readKey, read);
+  return read;
+}
+
 /**
  * A placed part at the product's own insertion point and turn, as the box of
  * its shape, of a part type made once per type in the file. The file's ports
  * on it are the type's connectors; the report says which ports weren't
- * brought in. The rule joins it to nothing: the plan links its connectors to
- * the runs and fittings the file joins them to (`joins.ts`).
+ * brought in. The values the file names a parameter for come in as the
+ * type's parameters and values and the part's own; the report counts the
+ * ones that didn't. The rule joins it to nothing: the plan links its
+ * connectors to the runs and fittings the file joins them to (`joins.ts`).
  */
 const part: ImportRuleDef = {
   id: "kernel.part",
@@ -1000,14 +1046,15 @@ const part: ImportRuleDef = {
     const { connectors } = ports;
     // A part type's box and connectors hang off its own point, so products share one only while theirs sit the same way from theirs.
     const boxKey = `${size.x}x${size.y}x${size.z}@${centre.x},${centre.y},${centre.z}${connectors.length > 0 ? `#${connectorsKey(connectors)}` : ""}`;
+    const parameters = typeParameters(ctx, p, category, typeName);
     const typeOf = (source: string, suffix: string) => (): PartTypeElement => {
       const definition: PartTypeDefinition = {
         familyName: typeName,
         typeName,
         category,
-        typeParams: [],
-        typeValues: {},
-        instanceParams: [],
+        typeParams: [...parameters.typeParams],
+        typeValues: { ...parameters.typeValues },
+        instanceParams: [...parameters.instanceParams],
         connectors,
         geometry: [{ kind: "box", center: [centre.x, centre.y, centre.z], size: [size.x, size.y, size.z] }],
         symbol: [{ kind: "rect", center: [centre.x, centre.y], size: [size.x, size.y] }],
@@ -1021,10 +1068,11 @@ const part: ImportRuleDef = {
       // The first met of a file type keeps the type's plain id; a product of that type whose box or connectors sit differently gets a variant of its own.
       type = ctx.shared<PartTypeElement>(`part_type:${p.typeId}`, typeOf(p.typeId, "type"));
       if (typeof type !== "string" && !hasShape(type, centre, size, connectors)) type = ctx.shared<PartTypeElement>(`part_type:${p.typeId}:${boxKey}`, typeOf(p.typeId, `type-${shortHash(boxKey)}`));
-    } else type = ctx.shared<PartTypeElement>(`part_type:${category}:${typeName}:${boxKey}`, typeOf(p.sourceId, "type"));
+    } else type = ctx.shared<PartTypeElement>(`part_type:${category}:${typeName}:${boxKey}${parameters.key ? `:${parameters.key}` : ""}`, typeOf(p.sourceId, "type"));
     if (typeof type === "string") return fail(type);
     if (seat.why) ctx.note(`${typeName}: ${seat.why}`);
     for (const note of portNotes(p.ports.length, ports)) ctx.note(`${typeName}: ${note}`);
+    if (parameters.note) ctx.note(`${typeName}: ${parameters.note}`);
     rememberPartPorts(ctx.joinedTo, p.sourceId, ports.byPort);
     const record: PartInstance = {
       ...base(ctx, p, level),
@@ -1035,7 +1083,7 @@ const part: ImportRuleDef = {
       offsetMm: round(seat.origin.z - level.elevationMm),
       rotationDeg: seat.rotationDeg,
       mark: (p.tag?.trim() || p.name?.trim() || "").slice(0, 40),
-      values: ctx.values(p),
+      values: { ...ctx.values(p), ...instanceValues(p, type.definition.instanceParams) },
     };
     return { ok: true, records: [record] };
   },

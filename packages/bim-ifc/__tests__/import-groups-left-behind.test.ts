@@ -42,13 +42,13 @@ describe("groups the import leaves behind are named in its report", () => {
     model = await build(electricalRoom);
   });
 
-  it("electrical-room: the report names the two circuits that weren't brought in, first", () => {
+  it("electrical-room: both circuits come in now that the board's values do, so the report names none", () => {
     expect(ofKind(Object.values(model.elements), "service_link")).toHaveLength(2);
-    const { report } = readBack(model);
-    // With the reason, now that a circuit can come in: the imported board has no voltage yet, so it can't be what feeds one.
-    expect(report.notes[0]).toBe("2 circuits and feeders weren't brought in (Bedroom receptacles and Living room receptacles): LP-1 can't feed anything: it isn't distribution equipment with a readable voltage (a panel needs a voltage and phases); anything in them that converted came in on its own, so set them up again by hand");
-    // The parts themselves still came in: the note is about the grouping, not about them. (Only the circuits' own
-    // members are checked, so this doesn't break when another kind in the room starts to come in.)
+    const { report, records } = readBack(model);
+    expect(ofKind(records, "service_link")).toHaveLength(2);
+    expect(report.notes.filter((n) => n.includes("brought in ("))).toEqual([]);
+    // The parts came in as before. (Only the circuits' own members are checked, so this doesn't break when another
+    // kind in the room starts to come in.)
     const converted = Object.fromEntries(report.classes.map((c) => [c.label, c.converted]));
     expect(converted).toMatchObject({ Receptacles: 11, "Electrical equipment": 1 });
   });

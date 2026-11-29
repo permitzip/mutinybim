@@ -1,8 +1,10 @@
-import { OUTLINE_WITH_HOLES, type ImportGroup, type ImportGroupLink, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ParamValue } from "@permitzip/bim-kernel";
+import { OUTLINE_WITH_HOLES, paramUnitBinding, type ImportGroup, type ImportGroupLink, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
 import { fromSI, type UnitCode } from "@permitzip/bim-units";
 import { generalEntitiesOf } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
-import { unitTypeOfMeasure } from "../units";
+import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../parameter-keys";
+import { UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
+import { fileUnitCode, measureOf, unitTypeOfMeasure } from "../units";
 import { ifcEntityName, isInstantiableEntity, ownAttributes } from "../schema-ifc4x3";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 
@@ -184,6 +186,33 @@ function siFactor(file: StepFile, u: ReadEntity | undefined, depth = 0): number 
     return out;
   }
   return null;
+}
+
+/** The unit type each kind of quantity in a quantity set is measured in (a plain number has none). */
+const QUANTITY_UNIT_TYPE: Readonly<Record<string, string | null>> = {
+  IFCQUANTITYLENGTH: "LENGTHUNIT",
+  IFCQUANTITYAREA: "AREAUNIT",
+  IFCQUANTITYVOLUME: "VOLUMEUNIT",
+  IFCQUANTITYWEIGHT: "MASSUNIT",
+  IFCQUANTITYTIME: "TIMEUNIT",
+  IFCQUANTITYCOUNT: "COUNTUNIT",
+  IFCQUANTITYNUMBER: null,
+};
+
+/** The exporter's own sets start so. What in one is a parameter's value has a key or a known home; the rest is read by whatever else understands that set. */
+const OWN_SETS = "MutinyBIM_";
+
+/**
+ * The unit a parameter stores a number in, when it is one IFC has no measure for (a percentage, a rating in
+ * volt-amperes, a bare number) or a count. The exporter writes such a number as it is stored, so a plain number
+ * the file names that parameter for is in that unit. Null: the unit is one a file states, so a plain number isn't in it.
+ */
+function unstatedUnit(parameter: ImportValueParameter): string | null {
+  if (parameter.kind !== "number") return null;
+  const unit = paramUnitBinding(parameter.unit)?.unit;
+  if (!unit) return null;
+  const type = measureOf(1, unit).unitType;
+  return type === null || type === "COUNTUNIT" ? unit : null;
 }
 
 /** The set the exporter writes on a group that is a served-from link: which member feeds the rest, from which output and positions. */
@@ -395,6 +424,104 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     }
     return out;
   };
+  /**
+   * The bim-units unit a number is in: the unit its property names, else the project's for the kind of measure it is
+   * written as. Null: the file settles none. The project's unit stands in only when the property names none: a unit
+   * it names that can't be read (one only its name describes, or one missing from the file) is not the project's.
+   */
+  const unitOf = (type: string | null, named: number | undefined): { readonly unit: string; readonly scale: number } | null => {
+    if (named !== undefined) {
+      const own = file.entities.get(named);
+      const ownType = enumOf(own?.args[1]);
+      const factor = siFactor(file, own);
+      return ownType && factor !== null ? fileUnitCode(ownType, factor) : null;
+    }
+    return type ? fileUnitCode(type, projectUnit(type)) : null;
+  };
+
+  interface ReadValue {
+    readonly set: string;
+    readonly name: string;
+    readonly value: ParamValue;
+    readonly unit: { readonly unit: string; readonly scale: number } | null;
+    /** The property or quantity names a unit of its own, read or not. */
+    readonly unitNamed: boolean;
+    /** In a property set (not a quantity set): counted when the file names no parameter for it. */
+    readonly property: boolean;
+  }
+  /** Every value in some sets, with the unit the file settles for each number. */
+  const readValues = (setIds: readonly number[]): ReadValue[] => {
+    const out: ReadValue[] = [];
+    for (const id of setIds) {
+      const set = file.entities.get(id);
+      const name = set ? str(set.args[2]) : null;
+      if (!set || !name) continue;
+      if (set.type === "IFCPROPERTYSET") {
+        for (const propId of refs(set.args[4])) {
+          const prop = file.entities.get(propId);
+          if (prop?.type !== "IFCPROPERTYSINGLEVALUE") continue;
+          const key = str(prop.args[0]);
+          const token = prop.args[2];
+          const v = value(token);
+          if (!key || v === null) continue;
+          const named = refs(prop.args[3])[0];
+          const unit = typeof v === "number" ? unitOf(token?.kind === "typed" ? unitTypeOfMeasure(token.type) : null, named) : null;
+          out.push({ set: name, name: key, value: v, unit, unitNamed: named !== undefined, property: true });
+        }
+      } else if (set.type === "IFCELEMENTQUANTITY") {
+        for (const qId of refs(set.args[5])) {
+          const q = file.entities.get(qId);
+          const type = q ? QUANTITY_UNIT_TYPE[q.type] : undefined;
+          const key = q ? str(q.args[0]) : null;
+          const v = q ? value(q.args[3]) : null;
+          if (!q || type === undefined || !key || typeof v !== "number") continue;
+          const named = refs(q.args[2])[0];
+          out.push({ set: name, name: key, value: v, unit: unitOf(type, named), unitNamed: named !== undefined, property: false });
+        }
+      }
+    }
+    return out;
+  };
+  /**
+   * What one object's sets say of parameters: each value the file names a parameter for (by the key beside it, else
+   * by the standard home it sits in), a number with its unit, and how many property values it names none for.
+   */
+  const valueSets = (setIds: readonly number[]): ImportValueSets | null => {
+    if (setIds.length === 0) return null;
+    const read = readValues(setIds);
+    // Most objects carry no keys: the lookup is built only for one that does.
+    const keyed = read.some((r) => isParameterKeysSet(r.set));
+    const keyAt = keyed ? parameterKeys(read.map((r): KeyCandidate => ({ set: r.set, name: r.name, text: typeof r.value === "string" ? r.value : null }))) : null;
+    const values: ImportValue[] = [];
+    let unnamed = 0;
+    for (const r of read) {
+      if (isParameterKeysSet(r.set)) continue;
+      const parameter: ImportValueParameter | null = keyAt?.(r) ?? baselinePartParameter(r.set, r.name);
+      if (!parameter) {
+        if (r.property && (!r.set.startsWith(OWN_SETS) || r.set === UNMAPPED_PARAMETER_SET)) unnamed += 1;
+        continue;
+      }
+      if (typeof r.value !== "number") {
+        values.push({ set: r.set, property: r.name, value: r.value, parameter });
+        continue;
+      }
+      // A plain number is in its parameter's own unit only when the file names no unit for it: one it names and that can't be read (kVA, by name alone) is not that unit.
+      const plain = r.unit || r.unitNamed ? null : unstatedUnit(parameter);
+      const unit = r.unit?.unit ?? plain;
+      // A number scaled into another unit is kept to the fifteen figures a file's own numbers have.
+      const scaled = r.unit && r.unit.scale !== 1 ? Number((r.value * r.unit.scale).toPrecision(15)) : r.value;
+      values.push({ set: r.set, property: r.name, value: scaled, ...(unit ? { unit } : {}), parameter });
+    }
+    return values.length > 0 || unnamed > 0 ? { values, unnamed } : null;
+  };
+  // A type's values are read once, however many products have the type.
+  const typeValueSets = new Map<number, ImportValueSets | null>();
+  const typeValues = (type: ReadEntity): ImportValueSets | null => {
+    let sets = typeValueSets.get(type.id);
+    if (sets === undefined) typeValueSets.set(type.id, (sets = valueSets(refs(type.args[5]))));
+    return sets;
+  };
+
   const groups: ImportGroup[] = [...groupIds].flatMap((id) => {
     const g = file.entities.get(id);
     const sourceId = g ? globalIdOf(g) : null;
@@ -574,6 +701,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const ports = (portsOf.get(e.id) ?? []).flatMap(readPort);
     const hostId = filledHost.get(e.id);
     const openings = openingsIn.get(e.id) ?? 0;
+    const typeSets = type ? typeValues(type) : null;
+    const ownSets = valueSets(psetsOf.get(e.id) ?? []);
     products.push({
       sourceId,
       entity,
@@ -592,6 +721,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.holed ? OUTLINE_WITH_HOLES : null) },
       placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
       properties: properties(e.id, type),
+      ...(typeSets ? { typeValues: typeSets } : {}),
+      ...(ownSets ? { ownValues: ownSets } : {}),
       overall: {
         width: widthIndex !== null ? numberOf(e.args[widthIndex], scale) : null,
         height: heightIndex !== null ? numberOf(e.args[heightIndex], scale) : null,

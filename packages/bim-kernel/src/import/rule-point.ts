@@ -42,6 +42,11 @@ export interface ImportRuleContext {
    * `join.connector` is the id of the part's connector at that point.
    */
   joinedTo(port: ImportPort): readonly ImportJoin[];
+  /**
+   * Every product of the file that has this product's type, itself among them, in the file's order: what a type
+   * made here must hold for all of them. A product with no type is alone.
+   */
+  sameType(product: ImportProduct): readonly ImportProduct[];
   /** A group the file assigns products to (a distribution system). */
   group(sourceId: string): ImportGroup | null;
   /** A record several products share (their type, their system), made once per key. */

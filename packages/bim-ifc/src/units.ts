@@ -103,6 +103,32 @@ export function measureOf(value: number, storedUnit: string | undefined): IfcMea
   return { measure: MEASURE_OF_UNIT_TYPE[ref.type], value: fromSI(toSI(value, storedUnit), target), unitType: ref.type };
 }
 
+const FILE_UNITS = new Map<string, { readonly unit: UnitCode; readonly scale: number } | null>();
+
+/**
+ * A unit of a file as a bim-units unit: of this IFC unit type, `siPerUnit` SI units each (a foot is 0.3048). The
+ * unit of exactly that size when bim-units has one, so a number in it crosses unchanged (`scale` 1); else the
+ * type's own unit here, with the factor a number in the file's unit is multiplied by. Null: bim-units has no unit
+ * of the type. Temperatures are left out: their units differ by more than a factor.
+ */
+export function fileUnitCode(type: string, siPerUnit: number): { readonly unit: UnitCode; readonly scale: number } | null {
+  const key = `${type}|${siPerUnit}`;
+  const had = FILE_UNITS.get(key);
+  if (had !== undefined) return had;
+  let found: { unit: UnitCode; scale: number } | null = null;
+  if (type !== "THERMODYNAMICTEMPERATUREUNIT" && siPerUnit > 0 && Number.isFinite(siPerUnit)) {
+    const ofType = Object.values(UNITS).filter((u) => u.ifc?.type === type && u.offset === 0);
+    const own = cachedProjectUnit(type as IfcUnitType);
+    const exact = (code: UnitCode): boolean => Math.abs(UNITS[code].factor - siPerUnit) <= 1e-9 * siPerUnit;
+    const same = own && exact(own) ? own : ofType.find((u) => exact(u.code))?.code;
+    const base = own ?? ofType[0]?.code;
+    if (same) found = { unit: same, scale: 1 };
+    else if (base && ofType.length > 0) found = { unit: base, scale: siPerUnit / UNITS[base].factor };
+  }
+  FILE_UNITS.set(key, found);
+  return found;
+}
+
 /** Collects the unit types values were written in, then writes the project's IfcUnitAssignment. */
 export class UnitSet {
   private readonly used = new Set<IfcUnitType>(["LENGTHUNIT", "AREAUNIT", "VOLUMEUNIT", "PLANEANGLEUNIT"]);

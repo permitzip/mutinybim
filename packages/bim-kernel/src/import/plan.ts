@@ -9,7 +9,8 @@ import { IFC_IMPORT_RULE_POINT, type ImportGroupContext, type ImportRuleContext,
 import { reverseClassMap } from "./reverse-map";
 import { joinRuns, partConnectorAt } from "./joins";
 import { closeLinks } from "./links";
-import { importElementId, importedPartPortId } from "./rules";
+import { importElementId, importedPartPortId, importedUnnamedValues } from "./rules";
+import { unnamedValuesNote } from "./values";
 import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportGroup, ImportJoin, ImportPort, ImportProduct, ImportSource } from "./types";
 
 /**
@@ -143,6 +144,26 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   };
 
   const groups = new Map<string, ImportGroup>(source.groups.map((g) => [g.sourceId, g]));
+  // Products by their type, read once on the first rule that asks (a file whose rules never ask doesn't build it).
+  let byType: Map<string, ImportProduct[]> | null = null;
+  const alone = new WeakMap<ImportProduct, readonly ImportProduct[]>();
+  const sameType = (product: ImportProduct): readonly ImportProduct[] => {
+    if (!product.typeId) {
+      let only = alone.get(product);
+      if (!only) alone.set(product, (only = [product]));
+      return only;
+    }
+    if (!byType) {
+      byType = new Map();
+      for (const p of source.products) {
+        if (!p.typeId) continue;
+        const list = byType.get(p.typeId);
+        if (list) list.push(p);
+        else byType.set(p.typeId, [p]);
+      }
+    }
+    return byType.get(product.typeId) ?? [product];
+  };
   // Connection points by id, read once on the first join asked for (a file with no joins never builds it).
   let pointOwners: Map<string, ImportJoin> | null = null;
   const joinedTo = (port: ImportPort): readonly ImportJoin[] => {
@@ -209,6 +230,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       partition: (level) => ({ level: level.name, zone: "Z1", discipline: cls.discipline }),
       converted: convertedRecord,
       joinedTo,
+      sameType,
       group: (sourceId) => groups.get(sourceId) ?? null,
       shared: <T extends BimElement>(key: string, make: () => T | string): T | string => {
         const have = shared.get(key);
@@ -305,6 +327,11 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     return `${plural(names.length, label)} ${one ? "wasn't" : "weren't"} brought in (${list(shown)})${why ? `: ${why}` : ""}; anything in ${one ? "it" : "them"} that converted came in on its own, so set ${one ? "it" : "them"} up again by hand`;
   });
 
+  // Values no parameter is named for: one note for the whole file, outside the cap on per-product notes, so a file from another tool can't crowd the real warnings out.
+  const unnamed = importedUnnamedValues(joinedTo);
+  const unnamedNote = unnamedValuesNote(unnamed.values, unnamed.types);
+  const valueNotes = unnamedNote ? [unnamedNote] : [];
+
   const classes: ImportClassLine[] = [...lines.values()]
     .map((l) => ({ classId: l.classId, label: l.label, converted: l.converted, linked: [...l.linked].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count) }))
     .sort((a, b) => b.converted - a.converted || a.label.localeCompare(b.label));
@@ -319,7 +346,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     stayLinked: linkedCount,
     levelsAdded,
     classes,
-    notes: [...groupNotes, ...notes],
+    notes: [...groupNotes, ...valueNotes, ...notes],
     summary,
   };
   return { records, converted, report };
