@@ -826,7 +826,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       if (cls.typeEntity && el.wallType && !elementTypeOf(els, el)) writeType(`wall:${el.wallType}|${cls.entity}`, cls.typeEntity, cls.predefinedType, el.wallType, null, null, {}, cls.objectType).members.push(product.ref);
     } else if (el.kind === "slab") {
       const placement = geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 }));
-      product = writeElement(el, cls, null, null, placement, geo.prism(el.outline, -el.thickness, el.thickness));
+      product = writeElement(el, cls, null, null, placement, geo.prism(el.outline, -el.thickness, el.thickness, el.placement?.kind === "area" ? el.placement.holes : undefined));
     } else if (el.kind === "opening") {
       // Turned with its host and boxed through it, from its sill to its head, so a reader sees the door's own shape.
       const hostEl = els[el.hostId];
