@@ -387,7 +387,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         if (!key || typeof v !== "number" || token?.kind !== "typed") continue;
         const type = unitTypeOfMeasure(token.type);
         if (type === "THERMODYNAMICTEMPERATUREUNIT") continue;
-        const factor = siFactor(file, file.entities.get(refs(prop.args[3])[0] ?? -1)) ?? (type ? projectUnit(type) : null);
+        // The project's unit stands in only when the property names none: a unit it names that can't be read (one only its name describes) is not the project's.
+        const named = refs(prop.args[3])[0];
+        const factor = named !== undefined ? siFactor(file, file.entities.get(named)) : type ? projectUnit(type) : null;
         if (factor !== null) (out[name] ??= {})[key] = v * factor;
       }
     }
@@ -429,8 +431,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const said = new Set(portSets(pid).flatMap((set) => PORT_SET_CONNECTS.find(([end]) => (str(set.args[2]) ?? "").endsWith(end))?.[1] ?? []));
     return said.size === 1 ? ([...said][0] ?? null) : null;
   };
-  const portNumbers = (pid: number): ReadonlyMap<string, { readonly value: number; readonly unit: ReadEntity | undefined }> => {
-    const out = new Map<string, { value: number; unit: ReadEntity | undefined }>();
+  const portNumbers = (pid: number): ReadonlyMap<string, { readonly value: number; readonly unit: ReadEntity | undefined; readonly named: boolean }> => {
+    const out = new Map<string, { value: number; unit: ReadEntity | undefined; named: boolean }>();
     for (const set of portSets(pid)) {
       for (const propId of refs(set.args[4])) {
         const prop = file.entities.get(propId);
@@ -446,7 +448,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           v = value(prop.args[5]) ?? (upper !== null && upper === value(prop.args[3]) ? upper : null);
           unit = prop.args[4];
         }
-        if (typeof v === "number" && v > 0) out.set(key, { value: v, unit: file.entities.get(refs(unit)[0] ?? -1) });
+        const named = refs(unit)[0];
+        if (typeof v === "number" && v > 0) out.set(key, { value: v, unit: file.entities.get(named ?? -1), named: named !== undefined });
       }
     }
     return out;
@@ -456,11 +459,16 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const numbers = portNumbers(pid);
     const length = (key: string): number | undefined => {
       const n = PORT_LENGTHS.has(key) ? numbers.get(key) : undefined;
-      return n ? n.value * (lengthUnitScale(file, n.unit) ?? scale) : undefined;
+      if (!n) return undefined;
+      // The project's unit stands in only when the property names none; a unit it names that can't be read leaves the number out.
+      const perUnit = n.named ? lengthUnitScale(file, n.unit) : scale;
+      return perUnit === null ? undefined : n.value * perUnit;
     };
     const inSI = (key: string, type: string): number | undefined => {
       const n = numbers.get(key);
-      return n ? n.value * (siFactor(file, n.unit) ?? projectUnit(type)) : undefined;
+      if (!n) return undefined;
+      const factor = n.named ? siFactor(file, n.unit) : projectUnit(type);
+      return factor === null ? undefined : n.value * factor;
     };
     const width = length("NominalWidth");
     const height = length("NominalHeight");

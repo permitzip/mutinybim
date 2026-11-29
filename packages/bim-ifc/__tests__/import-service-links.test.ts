@@ -265,6 +265,22 @@ describe("served-from links come back from the file's groups", () => {
     expect(plan.report.notes).toContain("Bedroom receptacles: its breaker rating wasn't brought in (the file's value couldn't be read as one a link here takes); set it again");
   });
 
+  it("a rating in a unit the property names and this can't read isn't taken for the project's unit", () => {
+    // The property names its own unit, one only its name describes (kiloamperes): 0.02 of it is not 0.02 A.
+    const named = text
+      .split("IFCPROPERTYSINGLEVALUE('Rating',$,IFCELECTRICCURRENTMEASURE(20.),$)")
+      .join("IFCPROPERTYSINGLEVALUE('Rating',$,IFCELECTRICCURRENTMEASURE(0.02),#990002)")
+      .replace(/ENDSEC;\s*END-ISO-10303-21;/, "#990001=IFCDIMENSIONALEXPONENTS(0,0,0,1,0,0,0);\n#990002=IFCCONTEXTDEPENDENTUNIT(#990001,.ELECTRICCURRENTUNIT.,'kA');\nENDSEC;\nEND-ISO-10303-21;");
+    expect(named).toContain("#990002=IFCCONTEXTDEPENDENTUNIT");
+    expect(named).toContain("IFCELECTRICCURRENTMEASURE(0.02),#990002");
+    const plan = readBack(named, rules());
+    expect(links(plan.records).map((link) => link.electrical)).toEqual([{ ratingA: 20 }, { ratingA: 20 }]);
+    expect(plan.report.notes).toContain("Bedroom receptacles: its breaker rating wasn't brought in (the file's value couldn't be read as one a link here takes); set it again");
+    // A unit the property names that isn't in the file at all is no better.
+    const dangling = named.replace("#990002=IFCCONTEXTDEPENDENTUNIT(#990001,.ELECTRICCURRENTUNIT.,'kA');\n", "");
+    expect(links(readBack(dangling, rules()).records).map((link) => link.electrical)).toEqual([{ ratingA: 20 }, { ratingA: 20 }]);
+  });
+
   it("a rating in milliamperes is read in amperes", () => {
     const unit = /#(\d+)=IFCSIUNIT\(\*,\.ELECTRICCURRENTUNIT\.,\$,\.AMPERE\.\);/.exec(text);
     if (!unit) throw new Error("the export has no ampere unit to change");
