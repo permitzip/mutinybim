@@ -318,3 +318,72 @@ describe("a flat-sided run's exported body lies along the kernel's width axis", 
     expect(Math.abs(dot(v3(axis), v3(segmentWidthAxis(model.elements, riser))))).toBeCloseTo(1, 6);
   });
 });
+
+describe("a neighbour that can't be read does not take a healthy run's body out of the file", () => {
+  let logged: jest.SpyInstance;
+  beforeEach(() => {
+    logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    logged.mockRestore();
+    mockBroken.clear();
+  });
+
+  /** The same model with stored fields of one record replaced, as a store might hold them. */
+  const stored = (model: ModelState, id: string, change: Readonly<Record<string, unknown>>): ModelState => ({ ...model, elements: { ...model.elements, [id]: { ...model.elements[id], ...change } as unknown as BimElement } });
+  const elbowsOf = (model: ModelState) => ofKind(model, "run_fitting").filter((f) => f.fittingType === "elbow");
+  const unknownWidth = (warnings: readonly string[], id: string) => warnings.filter((w) => w.startsWith(`${id}: `) && w.includes("which way its width lies"));
+
+  it.each([
+    ["null", { ports: null }],
+    ["undefined", { ports: undefined }],
+    ["a port with no direction", null],
+  ] satisfies [string, Record<string, unknown> | null][])("a riser joined to an elbow whose stored ports are %s keeps its body, turned the way a riser with nothing to go by is, and the report says so", (_name, change) => {
+    const model = intoRiser("north");
+    const riser = riserOf(model);
+    const [elbow] = elbowsOf(model);
+    if (!elbow) throw new Error("no elbow");
+    const broken = stored(model, elbow.id, change ?? { ports: elbow.ports.map((p) => ({ id: p.id, position: p.position, size: p.size, link: p.link })) });
+    const out = exportIfc({ model: broken, project: PROJECT, timeStamp: TIME_STAMP });
+    const [body, ...rest] = exported(broken).sweptOf(riser.id);
+    expect(rest).toEqual([]);
+    expect(body?.profile).toBe("IFCRECTANGLEPROFILEDEF");
+    expect(body?.depth).toBeCloseTo(8 * FT, 6);
+    expect(body?.frame.x.map((c) => c + 0)).toEqual([0, -1, 0]);
+    expect(out.report.warnings.filter((w) => w.startsWith(`${riser.id}: `) && w.includes("is left out of the file"))).toEqual([]);
+    expect(unknownWidth(out.report.warnings, riser.id)).toEqual([`${riser.id}: something it joins could not be read, so which way its width lies is not known and its body may be a quarter turn off. Fix or draw again what it joins, then export again.`]);
+    // The level leg has a width of its own and is untouched.
+    for (const seg of ofKind(model, "run_segment").filter((s) => s.id !== riser.id)) expect(unknownWidth(out.report.warnings, seg.id)).toEqual([]);
+  });
+
+  it("an elbow whose ports have no size still gives the riser its width", () => {
+    const model = intoRiser("north");
+    const riser = riserOf(model);
+    const [elbow] = elbowsOf(model);
+    if (!elbow) throw new Error("no elbow");
+    const broken = stored(model, elbow.id, { ports: elbow.ports.map((p) => ({ id: p.id, position: p.position, direction: p.direction, link: p.link })) });
+    const out = exportIfc({ model: broken, project: PROJECT, timeStamp: TIME_STAMP });
+    expectBodyAsKernel(broken, exported(broken), riser);
+    expect(unknownWidth(out.report.warnings, riser.id)).toEqual([]);
+  });
+
+  it("a fitting written as a leg to each port keeps its legs when the riser it joins runs on into something that can't be read", () => {
+    const m = new Log({ modelId: "risers", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS });
+    m.ok({ type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    m.ok({ type: "route_run", idPrefix: "R", levelId: "lvl-1", domain: "duct", size: WIDE, elevationMm: Z0, system: AIR, points: [{ x: 0, y: 0 }, { x: 0, y: 10 * FT }, { x: 0, y: 10 * FT, elevationMm: Z0 + 8 * FT }, { x: 10 * FT, y: 10 * FT, elevationMm: Z0 + 8 * FT }] });
+    const model = m.head;
+    const riser = riserOf(model);
+    const lower = elbowsOf(model).find((f) => f.id === riser.links.start?.elementId);
+    const upper = elbowsOf(model).find((f) => f.id === riser.links.end?.elementId);
+    if (!lower || !upper) throw new Error("the riser is not between two elbows");
+    const ports = lower.ports.map((p) => ({ ...p, position: { x: p.position.x + 200 * p.direction.x, y: p.position.y + 200 * p.direction.y, z: p.position.z + 200 * p.direction.z } }));
+    const broken = stored(stored(model, lower.id, { ports }), upper.id, { ports: null });
+    mockBroken.add(lower.id);
+    const out = exportIfc({ model: broken, project: PROJECT, timeStamp: TIME_STAMP });
+    expect(exported(broken).sweptOf(lower.id)).toHaveLength(2);
+    expect(out.report.warnings.filter((w) => w.startsWith(`${lower.id}: `) && w.includes("is left out of the file"))).toEqual([]);
+    expect(unknownWidth(out.report.warnings, lower.id)).toHaveLength(1);
+    // The one that can't be read is still left out by its own writer, and named.
+    expect(out.report.warnings.filter((w) => w.startsWith(`${upper.id}: `) && w.includes("left out of the file")).length).toBeGreaterThan(0);
+  });
+});

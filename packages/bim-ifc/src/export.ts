@@ -420,6 +420,22 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   const warnings: string[] = [];
   const missingProxyClasses = new Map<string, number>();
   const warn = (s: string) => warnings.push(s);
+  /**
+   * The width axis a body is swept with, found by walking what the record joins. A neighbour a store holds in a shape
+   * no command would write can make that walk throw: the record itself is sound, so its body is still written, turned
+   * the way a body with nothing to go by is, and the report says so once. The neighbour is left to its own writer.
+   */
+  const widthUnknown = new Set<string>();
+  const widthAxisOf = (elementId: string, find: () => Vec3 | undefined): Vec3 | undefined => {
+    try {
+      return find();
+    } catch (err) {
+      console.error("[bim-ifc] a run's width axis did not resolve; its body is written without one", { elementId, err });
+      if (!widthUnknown.has(elementId)) warn(`${elementId}: something it joins could not be read, so which way its width lies is not known and its body may be a quarter turn off. Fix or draw again what it joins, then export again.`);
+      widthUnknown.add(elementId);
+      return undefined;
+    }
+  };
   const ns = projectNamespace(opts.project.id);
   const guids = new Guids(ns, warn);
   const g = new StepGraph();
@@ -892,7 +908,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const shapeName = s.shape === "oval" || s.shape === "round" ? ` ${s.shape}` : "";
       const name = `${dimensions}${shapeName} ${systemName || cls.classLabel || el.domain}`;
       // A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
-      product = writeElement(el, cls, name, null, placement, geo.sweep(el.start, el.end, section, hasFlatSides(s) ? segmentWidthAxis(els, el) : undefined));
+      product = writeElement(el, cls, name, null, placement, geo.sweep(el.start, el.end, section, hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined));
       for (const [dimension, value] of Object.entries(section)) {
         if (!(value > 0)) continue;
         const path = `run.${dimension}`;
@@ -919,7 +935,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       // A plumb leg with flat sides lies the way the fitting's port there does.
       const trunk = el.host ? els[el.host.segmentId] : undefined;
       const trunkAlong = trunk?.kind === "run_segment" ? { x: trunk.end.x - trunk.start.x, y: trunk.end.y - trunk.start.y, z: trunk.end.z - trunk.start.z } : undefined;
-      body ??= geo.legs(sized.map((port) => ({ start: { x: 0, y: 0, z: 0 }, end: { x: port.position.x - at.x, y: port.position.y - at.y, z: port.position.z - at.z }, section: sectionOf(port.size), across: fittingWidthAt(els, el, port, trunkAlong) })));
+      body ??= geo.legs(sized.map((port) => ({ start: { x: 0, y: 0, z: 0 }, end: { x: port.position.x - at.x, y: port.position.y - at.y, z: port.position.z - at.z }, section: sectionOf(port.size), across: widthAxisOf(el.id, () => fittingWidthAt(els, el, port, trunkAlong)) })));
       if (!body) warn(unresolved ? `${el.id}: its fitting shape did not resolve and it has no ports with length, so it has no body in the file` : `${el.id}: its fitting has no library body and no ports with length, so it has no body in the file`);
       else if (unresolved) warn(`${el.id}: its fitting shape did not resolve, so it is written as a leg to each port`);
       product = writeElement(el, cls, stringField(el, "mark") ?? stringField(el, "label"), stringField(el, "mark"), placement, body);
