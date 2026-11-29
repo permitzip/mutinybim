@@ -167,6 +167,26 @@ function sectionOf(s: RunSize): Section {
   return s.shape === "rect" || s.shape === "oval" ? { width: s.width, height: s.height } : s.shape === "round" ? { diameter: s.diameter } : s.shape === "pipe" ? { diameter: s.nominalMm } : { diameter: s.tradeSizeMm };
 }
 
+const hasFlatSides = (size: RunSize | undefined): boolean => size?.shape === "rect" || size?.shape === "oval";
+
+/**
+ * A section with flat sides that faces straight up or down: "level and to the left" says nothing there, so its local x is
+ * the width axis the kernel draws the run with (a riser takes it from the elbow that turns into it; a tap off the top
+ * or bottom of a trunk lies along the trunk). Round openings need none.
+ */
+const needsWidthAxis = (size: RunSize | undefined, out: Vec3): boolean => hasFlatSides(size) && Math.abs(out.z) >= 0.999 * Math.hypot(out.x, out.y, out.z);
+
+/**
+ * The width axis a fitting's body is drawn with at a port that faces straight up or down: the trunk's line for a branch
+ * fitting (`trunkAlong`), else the riser it joins, else what its other side leaves it. Undefined where none is needed or nothing decides.
+ */
+function fittingWidthAt(els: Readonly<Record<string, BimElement>>, el: RunFitting, port: RunFitting["ports"][number], trunkAlong: Vec3 | undefined): Vec3 | undefined {
+  if (!needsWidthAxis(port.size, port.direction)) return undefined;
+  if (trunkAlong) return trunkAlong;
+  const joined = port.link ? els[port.link.elementId] : undefined;
+  return (joined?.kind === "run_segment" ? riserWidthAxis(els, joined, new Set([el.id])) : null) ?? portWidthAxis(els, { elementId: el.id, port: port.id }) ?? undefined;
+}
+
 const ZONE_PURPOSE_SPATIAL: Readonly<Record<string, string>> = {
   thermal: "THERMAL",
   ventilation: "VENTILATION",
@@ -871,7 +891,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const dimensions = `${Object.values(section).map((value) => Math.round(value * 10) / 10).join("x")} mm`;
       const shapeName = s.shape === "oval" || s.shape === "round" ? ` ${s.shape}` : "";
       const name = `${dimensions}${shapeName} ${systemName || cls.classLabel || el.domain}`;
-      product = writeElement(el, cls, name, null, placement, geo.sweep(el.start, el.end, section));
+      // A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
+      product = writeElement(el, cls, name, null, placement, geo.sweep(el.start, el.end, section, hasFlatSides(s) ? segmentWidthAxis(els, el) : undefined));
       for (const [dimension, value] of Object.entries(section)) {
         if (!(value > 0)) continue;
         const path = `run.${dimension}`;
@@ -895,7 +916,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       // A stored port with no size has no section to sweep: its leg is left out and the report says so.
       const sized = el.ports.filter((port) => typeof port.size === "object" && port.size !== null);
       if (!body && sized.length < el.ports.length) warn(`${el.id}: ${el.ports.length - sized.length} of this fitting's ports ${el.ports.length - sized.length === 1 ? "has" : "have"} no size, so no leg is drawn to ${el.ports.length - sized.length === 1 ? "it" : "them"}. Draw the fitting again, then export again.`);
-      body ??= geo.legs(sized.map((port) => ({ start: { x: 0, y: 0, z: 0 }, end: { x: port.position.x - at.x, y: port.position.y - at.y, z: port.position.z - at.z }, section: sectionOf(port.size) })));
+      // A plumb leg with flat sides lies the way the fitting's port there does.
+      const trunk = el.host ? els[el.host.segmentId] : undefined;
+      const trunkAlong = trunk?.kind === "run_segment" ? { x: trunk.end.x - trunk.start.x, y: trunk.end.y - trunk.start.y, z: trunk.end.z - trunk.start.z } : undefined;
+      body ??= geo.legs(sized.map((port) => ({ start: { x: 0, y: 0, z: 0 }, end: { x: port.position.x - at.x, y: port.position.y - at.y, z: port.position.z - at.z }, section: sectionOf(port.size), across: fittingWidthAt(els, el, port, trunkAlong) })));
       if (!body) warn(unresolved ? `${el.id}: its fitting shape did not resolve and it has no ports with length, so it has no body in the file` : `${el.id}: its fitting has no library body and no ports with length, so it has no body in the file`);
       else if (unresolved) warn(`${el.id}: its fitting shape did not resolve, so it is written as a leg to each port`);
       product = writeElement(el, cls, stringField(el, "mark") ?? stringField(el, "label"), stringField(el, "mark"), placement, body);
@@ -1305,10 +1329,6 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   // joined like any other pair. Found before the ports are written, so a trunk's branch ports follow its two ends.
   const branchesOn = new Map<string, Array<{ readonly fitting: RunFitting; readonly at: Vec3; readonly outward: Vec3 }>>();
   const trunkOf = new Map<string, { readonly trunkId: string; readonly at: Vec3; readonly outward: Vec3; readonly along: Vec3 }>();
-  // A port with flat sides that faces straight up or down: "level and to the left" says nothing there, so its local x is
-  // the width axis the kernel draws the run with (a riser takes it from the elbow that turns into it; a tap off the top
-  // or bottom of a trunk lies along the trunk). Round openings need none.
-  const needsWidthAxis = (size: RunSize | undefined, out: Vec3): boolean => (size?.shape === "rect" || size?.shape === "oval") && Math.abs(out.z) >= 0.999 * Math.hypot(out.x, out.y, out.z);
   for (const el of elements) {
     if (el.kind !== "run_fitting" || !el.host || el.ports.length === 0 || !products.has(el.id)) continue;
     const trunk = els[el.host.segmentId];
@@ -1364,13 +1384,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       // A fitting's placement is at its own point, unturned, so a port's place is its offset from that point.
       const local = (p: Vec3): Vec3 => ({ x: p.x - el.position.x, y: p.y - el.position.y, z: p.z - el.position.z });
       const trunk = trunkOf.get(el.id);
-      // The width axis the fitting's body is drawn with at this port: the trunk's line for a branch fitting, else the riser it joins, else what its other side leaves it.
-      const widthAt = (port: RunFitting["ports"][number]): Vec3 | undefined => {
-        if (!needsWidthAxis(port.size, port.direction)) return undefined;
-        if (trunk) return trunk.along;
-        const joined = port.link ? els[port.link.elementId] : undefined;
-        return (joined?.kind === "run_segment" ? riserWidthAxis(els, joined, new Set([el.id])) : null) ?? portWidthAxis(els, { elementId: el.id, port: port.id }) ?? undefined;
-      };
+      const widthAt = (port: RunFitting["ports"][number]): Vec3 | undefined => fittingWidthAt(els, el, port, trunk?.along);
       for (const port of [...el.ports].sort(byId)) {
         writePort(el.id, port.id, port.id, undefined, el.domain, sk, host.placement ? geo.placement(host.placement, geo.facing(local(port.position), port.direction, widthAt(port))) : null, port.size ? sizeFacts(port.size) : {});
         if (port.link) connections.push([`${el.id}|${port.id}`, `${port.link.elementId}|${port.link.port}`]);
