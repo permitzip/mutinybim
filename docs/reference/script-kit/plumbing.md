@@ -264,7 +264,7 @@ Topics: plumbing, outfall, sewer, backwater valve, ipc 715, ipc 712, flood rim, 
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "route",
-  reads: { levels: true },
+  reads: { levels: true, calc: ["plumbing.outfall_audit"] },
   parameters: {},
   run(ctx) {
     const audit = plumbing.outfallReport(ctx);
