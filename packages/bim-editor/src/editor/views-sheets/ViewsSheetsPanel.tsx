@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { ArrowUpDown, Box, ChevronDown, ChevronRight, Compass, FileText, Layers, MoreHorizontal, Network, PenLine, Plus, Printer, Scissors, Sparkles, SquareDashed, Stamp, TableProperties } from 'lucide-react'
 import { canonicalViewLevel, disciplineLabel, documentIndex, listDisciplines, resolveViewProps, type ModelState, type Sheet, type StoredDiagramKind, type ViewElement } from '@permitzip/bim-kernel'
+import { ALL_RULES, DEFAULT_LINT_CONFIG, LintEngine } from '@permitzip/bim-lint'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/collapsible'
@@ -16,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from '../../ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '../../ui/empty'
+import { Input } from '../../ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../ui/item'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { VIEW_DRAG_TYPE, VIEW_TYPE_LABEL, sameOpen, type CreatableViewType, type OpenItem } from './types'
@@ -49,6 +51,8 @@ interface Props {
   readonly open: OpenItem
   readonly onOpen: (item: OpenItem) => void
   readonly onRequest: (request: PanelRequest) => void
+  /** Inline rename on double-click of a view row; returns refusal reason or null. Falls back to `rename_view` dialog when omitted. */
+  readonly onRenameView?: (view: ViewElement, name: string) => string | null
   /** Who is looking: their own working 3D view is listed, other people's are not. */
   readonly userId?: string
   /** The rail draws the title and the New button in its section header. */
@@ -193,10 +197,34 @@ const VIEW_CATEGORY_ORDER: Readonly<Record<string, number>> = {
   '3D views': 80,
 }
 
-export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, onRequest, userId, headerless = false }: Props) {
+const LINKED_DETAIL_STALE_RULES = ALL_RULES.filter((r) => r.id === 'linked-detail-stale')
+
+export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, onRequest, onRenameView, userId, headerless = false }: Props) {
+  const [viewsOpen, setViewsOpen] = useState(true)
   const [viewGroupChoice, setViewGroupChoice] = useState<ViewGroupMode | null>(null)
   const [viewSortBy, setViewSortBy] = useState<ViewSortMode>('default')
   const index = useMemo(() => (model ? documentIndex(model) : null), [model])
+  const staleDetailReasons = useMemo(() => {
+    const map = new Map<string, string>()
+    if (!model || !index) return map
+    const hasLinkedDetails = index.views.some(
+      (v) =>
+        v.viewType === 'detail' &&
+        ((v.props?.linkedElementIds?.length ?? 0) > 0 || (v.props?.linkedSystemIds?.length ?? 0) > 0),
+    )
+    if (!hasLinkedDetails) return map
+    const engine = new LintEngine(LINKED_DETAIL_STALE_RULES)
+    engine.build(model, [])
+    const findings = engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: 'documents' } })
+    for (const f of findings) {
+      if (f.rule !== 'linked-detail-stale') continue
+      for (const eid of f.elementIds) {
+        const el = model.elements[eid]
+        if (el?.kind === 'view') map.set(el.id, f.message)
+      }
+    }
+    return map
+  }, [model, index])
   const sheetNumberOf = useMemo(() => {
     const map = new Map<string, string>()
     if (!index) return map
@@ -346,105 +374,121 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
         </Empty>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-1 px-1" data-testid="views-browser-controls">
-            <span className="text-[11px] font-medium text-muted-foreground">Views</span>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px] text-muted-foreground" data-testid="views-group-sort-trigger">
-                  <ArrowUpDown className="mr-1 size-3" />
-                  {viewGroupBy === 'type' ? 'By type' : viewGroupBy === 'discipline' ? 'By discipline' : viewGroupBy === 'level' ? 'By level' : 'By sheet'}
+          <Collapsible open={viewsOpen} onOpenChange={setViewsOpen} data-testid="views-section">
+            <div className="flex items-center justify-between gap-1" data-testid="views-browser-controls">
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start px-1 text-xs font-medium text-muted-foreground" data-testid="views-section-toggle">
+                  {viewsOpen ? <ChevronDown data-icon="inline-start" /> : <ChevronRight data-icon="inline-start" />}
+                  Views
+                  <span className="ml-1.5 tabular-nums">{visibleViews.length}</span>
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuLabel className="text-xs">Group views by</DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  {([
-                    ['type', 'View type'],
-                    ['discipline', 'Discipline'],
-                    ['level', 'Level'],
-                    ['sheet', 'Sheet placement'],
-                  ] as const).map(([mode, label]) => (
-                    <DropdownMenuItem key={mode} onSelect={() => setViewGroupBy(mode)}>
-                      {viewGroupBy === mode ? `✓ ${label}` : label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-xs">Sort within group</DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  {([
-                    ['default', 'Order / Level'],
-                    ['name', 'Name (A–Z)'],
-                    ['discipline', 'Discipline'],
-                  ] as const).map(([mode, label]) => (
-                    <DropdownMenuItem key={mode} onSelect={() => setViewSortBy(mode)}>
-                      {viewSortBy === mode ? `✓ ${label}` : label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          {customViewGroups
-            ? customViewGroups.map((g) => (
-                <Group key={g.label} title={g.label} count={g.items.length}>
-                  {g.subgroups
-                    ? g.subgroups.map((sg) => (
-                        <div key={`${g.label}:${sg.label}`} className="flex flex-col gap-0.5 pt-1 first:pt-0">
-                          <span className="px-2 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-                            {sg.label} ({sg.items.length})
-                          </span>
-                          {sg.items.map((view) => (
+              </CollapsibleTrigger>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="sm" className="h-6 shrink-0 px-1.5 text-[11px] text-muted-foreground" data-testid="views-group-sort-trigger">
+                    <ArrowUpDown className="mr-1 size-3" />
+                    {viewGroupBy === 'type' ? 'By type' : viewGroupBy === 'discipline' ? 'By discipline' : viewGroupBy === 'level' ? 'By level' : 'By sheet'}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44">
+                  <DropdownMenuLabel className="text-xs">Group views by</DropdownMenuLabel>
+                  <DropdownMenuGroup>
+                    {([
+                      ['type', 'View type'],
+                      ['discipline', 'Discipline'],
+                      ['level', 'Level'],
+                      ['sheet', 'Sheet placement'],
+                    ] as const).map(([mode, label]) => (
+                      <DropdownMenuItem key={mode} onSelect={() => setViewGroupBy(mode)}>
+                        {viewGroupBy === mode ? `✓ ${label}` : label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs">Sort within group</DropdownMenuLabel>
+                  <DropdownMenuGroup>
+                    {([
+                      ['default', 'Order / Level'],
+                      ['name', 'Name (A–Z)'],
+                      ['discipline', 'Discipline'],
+                    ] as const).map(([mode, label]) => (
+                      <DropdownMenuItem key={mode} onSelect={() => setViewSortBy(mode)}>
+                        {viewSortBy === mode ? `✓ ${label}` : label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            <CollapsibleContent className="flex flex-col gap-1 pl-1" data-testid="views-section-content">
+              {customViewGroups
+                ? customViewGroups.map((g) => (
+                    <Group key={g.label} title={g.label} count={g.items.length}>
+                      {g.subgroups
+                        ? g.subgroups.map((sg) => (
+                            <div key={`${g.label}:${sg.label}`} className="flex flex-col gap-0.5 pt-1 first:pt-0">
+                              <span className="px-2 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                                {sg.label} ({sg.items.length})
+                              </span>
+                              {sg.items.map((view) => (
+                                <ViewRow
+                                  key={view.id}
+                                  view={view}
+                                  levelName={viewLevelLabel(model, view)}
+                                  onSheet={sheetNumberOf.get(view.id) ?? null}
+                                  staleReason={staleDetailReasons.get(view.id) ?? null}
+                                  active={open.kind === 'view' && open.id === view.id}
+                                  canEdit={canEdit}
+                                  blockedReason={blockedReason}
+                                  onOpen={() => onOpen({ kind: 'view', id: view.id })}
+                                  onRequest={onRequest}
+                                  onRenameView={onRenameView}
+                                />
+                              ))}
+                            </div>
+                          ))
+                        : g.items.map((view) => (
                             <ViewRow
                               key={view.id}
                               view={view}
                               levelName={viewLevelLabel(model, view)}
                               onSheet={sheetNumberOf.get(view.id) ?? null}
+                              staleReason={staleDetailReasons.get(view.id) ?? null}
                               active={open.kind === 'view' && open.id === view.id}
                               canEdit={canEdit}
                               blockedReason={blockedReason}
                               onOpen={() => onOpen({ kind: 'view', id: view.id })}
                               onRequest={onRequest}
+                              onRenameView={onRenameView}
                             />
                           ))}
-                        </div>
-                      ))
-                    : g.items.map((view) => (
-                        <ViewRow
-                          key={view.id}
-                          view={view}
-                          levelName={viewLevelLabel(model, view)}
-                          onSheet={sheetNumberOf.get(view.id) ?? null}
-                          active={open.kind === 'view' && open.id === view.id}
-                          canEdit={canEdit}
-                          blockedReason={blockedReason}
-                          onOpen={() => onOpen({ kind: 'view', id: view.id })}
-                          onRequest={onRequest}
-                        />
-                      ))}
-                </Group>
-              ))
-            : GROUPS.map((group) => {
-                const views = visibleViews.filter((v) => v.viewType === group.type).sort(sortViews)
-                if (views.length === 0) return null
-                return (
-                  <Group key={group.type} title={group.title} count={views.length}>
-                    {views.map((view) => (
-                      <ViewRow
-                        key={view.id}
-                        view={view}
-                        levelName={viewLevelLabel(model, view)}
-                        onSheet={sheetNumberOf.get(view.id) ?? null}
-                        active={open.kind === 'view' && open.id === view.id}
-                        canEdit={canEdit}
-                        blockedReason={blockedReason}
-                        onOpen={() => onOpen({ kind: 'view', id: view.id })}
-                        onRequest={onRequest}
-                      />
-                    ))}
-                  </Group>
-                )
-              })}
+                    </Group>
+                  ))
+                : GROUPS.map((group) => {
+                    const views = visibleViews.filter((v) => v.viewType === group.type).sort(sortViews)
+                    if (views.length === 0) return null
+                    return (
+                      <Group key={group.type} title={group.title} count={views.length}>
+                        {views.map((view) => (
+                          <ViewRow
+                            key={view.id}
+                            view={view}
+                            levelName={viewLevelLabel(model, view)}
+                            onSheet={sheetNumberOf.get(view.id) ?? null}
+                            staleReason={staleDetailReasons.get(view.id) ?? null}
+                            active={open.kind === 'view' && open.id === view.id}
+                            canEdit={canEdit}
+                            blockedReason={blockedReason}
+                            onOpen={() => onOpen({ kind: 'view', id: view.id })}
+                            onRequest={onRequest}
+                            onRenameView={onRenameView}
+                          />
+                        ))}
+                      </Group>
+                    )
+                  })}
+            </CollapsibleContent>
+          </Collapsible>
           <Group title="Sheets" count={sheets.length}>
             {sheets.length === 0 ? (
               <p className="px-2 py-1 text-xs text-muted-foreground">No sheets yet. Use + to make one, then drag views onto it, or have the agent make the set.</p>
@@ -570,46 +614,116 @@ function ViewRow({
   view,
   levelName,
   onSheet,
+  staleReason,
   active,
   canEdit,
   blockedReason,
   onOpen,
   onRequest,
+  onRenameView,
 }: {
   view: ViewElement
   levelName: string | null
   onSheet: string | null
+  staleReason: string | null
   active: boolean
   canEdit: boolean
   blockedReason: string
   onOpen: () => void
   onRequest: (request: PanelRequest) => void
+  onRenameView?: (view: ViewElement, name: string) => string | null
 }) {
-  const draggable = canEdit && onSheet === null
+  const [renaming, setRenaming] = useState(false)
+  const [draftName, setDraftName] = useState(view.name)
+  const draggable = canEdit && onSheet === null && !renaming
+
+  const beginInlineRename = () => {
+    if (!canEdit) return
+    if (!onRenameView) {
+      onRequest({ kind: 'rename_view', view })
+      return
+    }
+    setDraftName(view.name)
+    setRenaming(true)
+  }
+
+  const commitInlineRename = () => {
+    const trimmed = draftName.trim()
+    setRenaming(false)
+    if (!trimmed || trimmed === view.name || !onRenameView) return
+    onRenameView(view, trimmed)
+  }
+
   return (
     <Item size="xs" variant={active ? 'muted' : 'default'} className="flex-nowrap gap-1 py-0.5 pl-2 pr-0.5" data-testid={`view-row-${view.id}`}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-w-0 flex-1 justify-start px-1 font-normal"
-            aria-current={active ? 'page' : undefined}
-            onClick={onOpen}
-            draggable={draggable}
-            onDragStart={(e) => {
-              e.dataTransfer.setData(VIEW_DRAG_TYPE, view.id)
-              e.dataTransfer.effectAllowed = 'copy'
-            }}
-          >
-            <span className="truncate">{view.name}</span>
-            {levelName && <span className="shrink-0 text-muted-foreground">{levelName}</span>}
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>
-          {onSheet ? `${VIEW_TYPE_LABEL[view.viewType]}. On sheet ${onSheet}.` : canEdit ? `${VIEW_TYPE_LABEL[view.viewType]}. Open it, or drag it onto an open sheet.` : VIEW_TYPE_LABEL[view.viewType]}
-        </TooltipContent>
-      </Tooltip>
+      {renaming ? (
+        <Input
+          value={draftName}
+          onChange={(e) => setDraftName(e.target.value)}
+          onBlur={commitInlineRename}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commitInlineRename()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              setRenaming(false)
+              setDraftName(view.name)
+            }
+          }}
+          maxLength={120}
+          aria-label={`Rename view ${view.name}`}
+          className="h-7 min-w-0 flex-1 px-1.5 text-xs"
+          autoFocus
+          data-testid={`view-rename-input-${view.id}`}
+        />
+      ) : (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-w-0 flex-1 justify-start px-1 font-normal"
+              aria-current={active ? 'page' : undefined}
+              onClick={onOpen}
+              onDoubleClick={(e) => {
+                if (!canEdit) return
+                e.stopPropagation()
+                beginInlineRename()
+              }}
+              draggable={draggable}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(VIEW_DRAG_TYPE, view.id)
+                e.dataTransfer.effectAllowed = 'copy'
+              }}
+            >
+              <span className="truncate">{view.name}</span>
+              {levelName && <span className="shrink-0 text-muted-foreground">{levelName}</span>}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {onSheet
+              ? `${VIEW_TYPE_LABEL[view.viewType]}. On sheet ${onSheet}.${canEdit ? ' Double-click to rename.' : ''}`
+              : canEdit
+                ? `${VIEW_TYPE_LABEL[view.viewType]}. Open it, double-click to rename, or drag it onto an open sheet.`
+                : VIEW_TYPE_LABEL[view.viewType]}
+          </TooltipContent>
+        </Tooltip>
+      )}
+      {staleReason && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Badge
+              variant="destructive"
+              className="shrink-0 text-[10px]"
+              data-testid={`view-stale-badge-${view.id}`}
+            >
+              Stale
+            </Badge>
+          </TooltipTrigger>
+          <TooltipContent>{staleReason}</TooltipContent>
+        </Tooltip>
+      )}
       {onSheet && (
         <Badge variant="outline" className="shrink-0 text-[10px]">
           {onSheet}

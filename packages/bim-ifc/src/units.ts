@@ -54,6 +54,15 @@ const MEASURE_OF_UNIT_TYPE: Readonly<Record<IfcUnitType, string>> = {
   USERDEFINED: "IFCREAL",
 };
 
+const UNIT_TYPE_OF_MEASURE: ReadonlyMap<string, IfcUnitType> = new Map(
+  (Object.entries(MEASURE_OF_UNIT_TYPE) as [IfcUnitType, string][]).filter(([type]) => type !== "USERDEFINED").map(([type, measure]) => [measure, type]),
+);
+
+/** The unit type a value written as this IFC measure type is in (`IFCELECTRICCURRENTMEASURE` is a current), or null when the measure names none. */
+export function unitTypeOfMeasure(measure: string): IfcUnitType | null {
+  return UNIT_TYPE_OF_MEASURE.get(measure.toUpperCase()) ?? null;
+}
+
 /** A value as written: measure type and number. */
 export interface IfcMeasure {
   readonly measure: string;

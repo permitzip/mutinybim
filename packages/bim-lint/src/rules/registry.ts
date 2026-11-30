@@ -112,11 +112,155 @@ export const RULESET_PACKS: Readonly<Record<Ruleset, readonly RulePack[]>> = {
 /** Rulesets that also run every add-on pack's rules (a pack's `pack` is its namespace, never a built-in pack). */
 const RULESETS_WITH_PACK_RULES: ReadonlySet<Ruleset> = new Set<Ruleset>(["default", "issue"]);
 
-export function rulesFor(rules: readonly RuleDef[], config: Pick<LintConfig, "ruleset" | "disabled_rules">): RuleDef[] {
+/** Scalar or string-list parameter value passed as a rule override from project or firm settings. */
+export type RuleParamValue = number | string | boolean | readonly string[];
+
+/** Per-rule override supplied by project or firm settings (enable/disable, severity, or parameter thresholds). */
+export interface RuleOverride {
+  readonly enabled?: boolean;
+  readonly severity?: Severity;
+  readonly params?: Readonly<Record<string, RuleParamValue>>;
+}
+
+/** Map of rule id → override from project or firm settings. */
+export type RuleOverrideMap = Readonly<Record<string, RuleOverride>>;
+
+/** Extended configuration view that optionally carries per-rule overrides alongside standard LintConfig fields. */
+export interface ExtensibleRuleConfig extends Pick<LintConfig, "ruleset" | "disabled_rules"> {
+  readonly rule_overrides?: RuleOverrideMap;
+}
+
+/** Inspectable metadata for one lint rule under a given configuration. */
+export interface RuleConfigEntry {
+  readonly id: string;
+  readonly version: number;
+  readonly pack: RulePack;
+  /** "kernel" for built-in rules, or "addon" for add-on contributed rules. */
+  readonly source: "kernel" | "addon";
+  readonly scope: RuleScope;
+  readonly title: string;
+  readonly defaultSeverity: Severity;
+  readonly severity: Severity;
+  readonly inRuleset: boolean;
+  readonly enabled: boolean;
+  readonly hasOverride: boolean;
+  readonly params: Readonly<Record<string, RuleParamValue>>;
+}
+
+/** Whether a rule ships with the built-in kernel or comes from an add-on pack. */
+export function ruleSourceOf(rule: Pick<RuleDef, "id" | "pack">, builtinIds?: ReadonlySet<string>): "kernel" | "addon" {
+  if (builtinIds) return builtinIds.has(rule.id) ? "kernel" : "addon";
+  return isKnownRulePack(rule.pack) ? "kernel" : "addon";
+}
+
+/** Merge layered rule overrides (e.g. firm defaults overridden by project settings) without mutating inputs. */
+export function mergeRuleOverrides(base?: RuleOverrideMap, patch?: RuleOverrideMap): RuleOverrideMap {
+  if (!base && !patch) return {};
+  if (!base) return { ...patch };
+  if (!patch) return { ...base };
+  const merged: Record<string, RuleOverride> = { ...base };
+  for (const [ruleId, next] of Object.entries(patch)) {
+    const prev = merged[ruleId];
+    if (!prev) {
+      merged[ruleId] = next;
+    } else {
+      const params = prev.params || next.params ? { ...(prev.params ?? {}), ...(next.params ?? {}) } : undefined;
+      merged[ruleId] = {
+        ...prev,
+        ...next,
+        ...(params ? { params } : {}),
+      };
+    }
+  }
+  return merged;
+}
+
+/** Read effective parameter values for one rule by merging rule defaults with any configured overrides. */
+export function resolveRuleParams<T extends Readonly<Record<string, RuleParamValue>> = Readonly<Record<string, RuleParamValue>>>(
+  config: ExtensibleRuleConfig,
+  ruleId: string,
+  defaults?: T,
+): Readonly<Record<string, RuleParamValue>> {
+  const overrideParams = config.rule_overrides?.[ruleId]?.params;
+  if (!overrideParams) return defaults ? { ...defaults } : {};
+  return { ...(defaults ?? {}), ...overrideParams };
+}
+
+/** Resolve one rule's effective state (enabled, severity, source, params) under `config`. */
+export function resolveRuleConfig(
+  rule: RuleDef,
+  config: ExtensibleRuleConfig,
+  builtinIds?: ReadonlySet<string>,
+): RuleConfigEntry {
   const packs = new Set<string>(RULESET_PACKS[config.ruleset]);
   const withPackRules = RULESETS_WITH_PACK_RULES.has(config.ruleset);
   const off = new Set(config.disabled_rules);
-  return rules.filter((r) => (packs.has(r.pack) || (withPackRules && !isKnownRulePack(r.pack))) && !off.has(r.id));
+  const inRuleset = packs.has(rule.pack) || (withPackRules && !isKnownRulePack(rule.pack));
+  const override = config.rule_overrides?.[rule.id];
+  const enabled =
+    override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(rule.id);
+  const severity = override?.severity ?? rule.severity;
+  const params = override?.params ? { ...override.params } : {};
+  const hasOverride =
+    override !== undefined &&
+    (override.enabled !== undefined ||
+      override.severity !== undefined ||
+      (override.params !== undefined && Object.keys(override.params).length > 0));
+  return {
+    id: rule.id,
+    version: rule.version,
+    pack: rule.pack,
+    source: ruleSourceOf(rule, builtinIds),
+    scope: rule.scope,
+    title: rule.title,
+    defaultSeverity: rule.severity,
+    severity,
+    inRuleset,
+    enabled,
+    hasOverride,
+    params,
+  };
+}
+
+/** Inspect every rule in `rules` with its resolved configuration, source, severity, and active overrides. */
+export function inspectLintRules(
+  rules: readonly RuleDef[],
+  config: ExtensibleRuleConfig,
+  builtinIds?: ReadonlySet<string>,
+): RuleConfigEntry[] {
+  return rules.map((r) => resolveRuleConfig(r, config, builtinIds));
+}
+
+export function rulesFor(rules: readonly RuleDef[], config: ExtensibleRuleConfig): RuleDef[] {
+  const packs = new Set<string>(RULESET_PACKS[config.ruleset]);
+  const withPackRules = RULESETS_WITH_PACK_RULES.has(config.ruleset);
+  const off = new Set(config.disabled_rules);
+  const overrides = config.rule_overrides;
+  const out: RuleDef[] = [];
+  for (const r of rules) {
+    const override = overrides?.[r.id];
+    const inRuleset = packs.has(r.pack) || (withPackRules && !isKnownRulePack(r.pack));
+    const enabled = override?.enabled !== undefined ? override.enabled : inRuleset && !off.has(r.id);
+    if (!enabled) continue;
+    const severityOverride = override?.severity;
+    if (severityOverride && severityOverride !== r.severity) {
+      out.push({
+        ...r,
+        severity: severityOverride,
+        run: (ctx, el) =>
+          r.run(
+            {
+              ...ctx,
+              emit: (f) => ctx.emit({ ...f, severity: severityOverride }),
+            },
+            el,
+          ),
+      });
+    } else {
+      out.push(r);
+    }
+  }
+  return out;
 }
 
 const MAX_ID = 160;

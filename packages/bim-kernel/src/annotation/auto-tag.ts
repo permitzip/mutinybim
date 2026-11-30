@@ -1,6 +1,6 @@
 import { documentIndex } from "../commands/views";
 import { effectiveCrop } from "../crop";
-import { viewLevelElements } from "../drawing/views";
+import { visibleViewLevelElements } from "../drawing/views";
 import { viewModelLevel } from "../levels";
 import { spacesOnLevel } from "../spaces/space-index";
 import { elementsOfKind } from "../store";
@@ -262,7 +262,7 @@ export function planAutoTags(model: ModelState, viewId: string, opts: AutoTagOpt
   const reach = 30 * paperMapping(view).scale;
   const nearCrop = (p: Vec2) => p.x >= crop.min.x - reach && p.x <= crop.max.x + reach && p.y >= crop.min.y - reach && p.y <= crop.max.y + reach;
   const level = wanted.has("space") ? viewModelLevel(model, view.props?.level, view.props?.levelElevationMm) : null;
-  const levelEls = viewLevelElements(model, view);
+  const levelEls = visibleViewLevelElements(model, view);
   const seen = new Set<string>(levelEls.map((e) => e.id));
   const extraSpaces =
     wanted.has("space")
@@ -474,7 +474,7 @@ export function tagSituation(model: ModelState, viewId: string, item: DrawingIte
   let crossesLines = 0;
   const reach = (NEARBY_MM + 30) * scale;
   const centre = toModelPoint(view, { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 });
-  for (const el of viewLevelElements(model, view)) {
+  for (const el of visibleViewLevelElements(model, view)) {
     if (("deleted" in el && el.deleted) || el.id === item.tag.elementId) continue;
     if (el.kind !== "run_segment" && el.kind !== "wall" && el.kind !== "grid" && addOnRun(el) === null) continue;
     const a = anchorInView(model, view, { elementId: el.id, anchor: "start" });

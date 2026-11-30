@@ -7,18 +7,26 @@
  * prints a one-time link that sets a new password for that account. It works
  * once, for an hour; only its digest is stored. Hand it to the person over a
  * channel you trust. This is the recovery path for accounts with no linked
- * sign-in, because the app sends no email.
+ * sign-in when the server sends no email, and it keeps working when it does.
+ *
+ *   npm run web:confirm-email -- person@example.com
+ *
+ * confirms that account's current address, so invitations to it can be
+ * accepted. Run it only once you know the person controls the inbox. It's the
+ * way to confirm an address on a server with no email and no sign-in provider.
  */
 import path from "node:path";
 import { readConfig } from "./config";
 import { openDb } from "./db";
 import { openSupabaseStore } from "./db-supabase";
-import { digest, randomToken, RESET_LINK_HOURS } from "./secrets";
+import { issuePasswordReset, RESET_LINK_HOURS } from "./secrets";
+
+const USAGE = "Usage: npm run web:reset-password -- person@example.com\n       npm run web:confirm-email -- person@example.com";
 
 async function main(argv: readonly string[]): Promise<number> {
   const [command, email] = argv;
-  if (command !== "reset-password" || !email) {
-    console.error("Usage: npm run web:reset-password -- person@example.com");
+  if ((command !== "reset-password" && command !== "confirm-email") || !email) {
+    console.error(USAGE);
     return 2;
   }
   const config = readConfig();
@@ -29,8 +37,19 @@ async function main(argv: readonly string[]): Promise<number> {
       console.error(`No account uses ${email} in ${config.supabase?.secretKey ? "Supabase" : config.dataDir}. Check the address and configuration.`);
       return 1;
     }
-    const token = randomToken();
-    await db.createPasswordReset(digest(token), user.id, new Date(Date.now() + RESET_LINK_HOURS * 3_600_000));
+    if (command === "confirm-email") {
+      if (user.email_confirmed_at) {
+        console.log(`${user.email} was already confirmed on ${user.email_confirmed_at}. Nothing changed.`);
+        return 0;
+      }
+      if (!(await db.confirmEmail(user.id, user.email))) {
+        console.error(`The account's address changed while confirming ${user.email}. Nothing changed; run the command again with its current address.`);
+        return 1;
+      }
+      console.log(`Confirmed ${user.email}. Invitations to this address can now be accepted.`);
+      return 0;
+    }
+    const token = await issuePasswordReset(db.createPasswordReset, user.id);
     console.log(`Reset link for ${user.email} (works once, for ${RESET_LINK_HOURS} hour):\n${config.origin}/reset/${token}`);
     return 0;
   } finally {

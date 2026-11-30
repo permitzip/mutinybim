@@ -4,17 +4,18 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
-import { RefreshCw, Wind, X, ArrowLeft } from 'lucide-react'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, elementsOfKind, lockOf, planAutoTags, runLabel, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewElement, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { Check, ChevronDown, Compass, RefreshCw, TableProperties, Wind, X, ArrowLeft } from 'lucide-react'
+import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, runLabel, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
 import type { ConnectionStatus, Presence, SaveState } from '@permitzip/bim-sync'
-import { type ConnectionProblem } from './operator-messages'
+import { AWAITING_WRITE_ACCESS, type ConnectionProblem } from './operator-messages'
 import { SHEET_FIRM_NAME, type SheetTitle } from '../contracts/building-model/sheet-title'
-import { panButtonOf } from '@permitzip/bim-viewer-3d/pan-buttons'
+import { BUTTONS_RIGHT, panButtonOf } from '@permitzip/bim-viewer-3d/pan-buttons'
 import type { LoadedReference, ModelViewer3D, Pick as ViewerPick, SceneLightingPreset } from '@permitzip/bim-viewer-3d'
 import { elevationCut, kernelToScene, livePlanCutMm, liveView, type Projection } from '@permitzip/bim-viewer-3d/light'
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
 import { Avatar, AvatarFallback } from '../ui/avatar'
 import { Button } from '../ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { undrawnLoadHint } from './schedules/loads-list'
 import { BUILTIN_LIST_DESCRIPTIONS, BUILTIN_LIST_LABELS, LOAD_SCHEDULE_IDS, builtinListBlocked, builtinListCommand, findBuiltinListView, type BuiltinListId } from './schedules/builtin-lists'
@@ -70,6 +71,7 @@ const AddonsPreview = dynamic(() => import('./settings/AddonsPreview').then((m) 
 const TagStylesDialog = dynamic(() => import('./organization/TagStylesDialog').then((m) => m.TagStylesDialog), { ssr: false })
 const TextStylesDialog = dynamic(() => import('./organization/TextStylesDialog').then((m) => m.TextStylesDialog), { ssr: false })
 const ManageGroupsDialog = dynamic(() => import('./organization/ManageGroupsDialog').then((m) => m.ManageGroupsDialog), { ssr: false })
+const ManageMembersDialog = dynamic(() => import('./membership/ManageMembersDialog').then((m) => m.ManageMembersDialog), { ssr: false })
 const NewListScheduleDialog = dynamic(() => import('./schedules/NewListScheduleDialog').then((m) => m.NewScheduleWindow), { ssr: false })
 const SheetFigureDialog = dynamic(() => import('./views-sheets/SheetFigureDialog').then((m) => m.SheetFigureDialog), { ssr: false })
 const InsertCalculationDialog = dynamic(() => import('./calc-sheets/InsertCalculationDialog').then((m) => m.InsertCalculationDialog), { ssr: false })
@@ -128,7 +130,12 @@ import { useRouteDefaultsFrom } from './use-route-defaults'
 import { routeInsulationChoice } from './route-design'
 import { axisLockHint, type AxisLock } from './route-axis'
 import { MM_PER_FT, describeElement, feetInches, newElementId } from './placement'
-import { routeChoicesLike } from './route-like'
+import { routeChoicesForPartConnector, routeChoicesLike } from './route-like'
+import { isVerticalDirection, verticalStubElevationMm } from './plus-tee'
+import { isElementPinnedInModel, resolve3dPinCommands } from './views-sheets/SelectionContextMenu'
+import { ANGLE_SNAP_OPTIONS, angleSnapLabel, setAngleSnap, setSnapGridMm, useAngleSnap, useSnapGridMm } from './snap-grid'
+import { getSelectionLocks, setSelectionLocks } from './selection-locks'
+import { readLastOpenItem, writeLastOpenItem } from './views-sheets/last-open-view'
 import { routeSlope, slopeChoiceOf } from './route-slope'
 import type { ClickHandler, InheritPick } from './model-session'
 import type { DrawingTool } from './views-sheets/DrawingCanvas'
@@ -164,6 +171,7 @@ import { buildingModelQuickCommands, buildingModelRibbon, PROJECTION_SHORTCUT, t
 import { OrientationControls } from './orientation/OrientationControls'
 import { OrbitPointMarker } from './orientation/OrbitPointMarker'
 import { OrbitPointClicks } from './orbit-point'
+import { walkKeyAction, WALKING_HINT } from './walk-keys'
 import { PlusHandles, plusHandlesViewFor, type FaceHandle } from './PlusHandles'
 import { useCopyChord } from './copy-chord'
 import { PROPERTIES_DEFAULT_WIDTH_PX, PROPERTIES_SURFACE, ResizableSideRail } from './layout/ResizableSideRail'
@@ -184,6 +192,7 @@ import { movableOriginPoint, type OriginMoveMode } from './coordinates'
 import type { LevelRequest } from './levels/LevelTools'
 import { ToolHintBar } from './ToolHintBar'
 import { SelectionLocksBar } from './SelectionLocksBar'
+import { ProvenanceOverrideDialog, type ProvenanceBlockedEdit } from './checklist/ProvenanceOverrideDialog'
 import { proposedSystemName } from './system-name'
 import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
@@ -234,6 +243,8 @@ interface Props {
   userName: string
   userId: string
   initialView: BuildingModelView
+  /** The standalone native host can end the current tab's session. */
+  onSignOut?: () => void
   /** Open this view (a schedule from the project tree) as soon as the model shows it; a new id opens that one. */
   openViewId?: string
   /** Optional single-key shortcuts for collapsing the left/right sidebars (defaults: `[` and `]`, avoiding host Cmd+B / Cmd+Shift+K / Cmd+J). Pass `null` to disable either side. */
@@ -297,7 +308,7 @@ function RibbonTrailing({ targetId, children }: { targetId: string; children: Re
 /** The project's black-only printing choice (Sheets › Black only), re-read only when the model changes. */
 const printBlackOnlySelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printBlackOnly : false)
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, openViewId, sidebarShortcuts }: Props) {
+export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, openViewId, sidebarShortcuts, onSignOut }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -305,6 +316,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const linkedModelsPort = host.data.linkedModels
   const linkSources = useMemo(() => linkSourcesOf(linkedModelsPort), [linkedModelsPort])
   const firmLibraryPort = host.data.firmLibrary
+  const [membersOpen, setMembersOpen] = useState(false)
+  const membersModelId = parseBranchModelId(projectId)?.baseModelId ?? projectId
   const sheetTitle = useMemo<SheetTitle>(() => ({ projectName, projectNumber: projectNumber ?? '', firmName: SHEET_FIRM_NAME }), [projectName, projectNumber])
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const sessionRef = useRef<ModelSession | null>(null)
@@ -448,16 +461,20 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** The Place height the person typed and what for: choosing the same kind of part keeps it. */
   const placeHeightTyped = useRef<TypedPlaceHeight>(null)
   const [routeChoices, setRouteChoices] = useState<RouteChoices>(DEFAULT_ROUTE)
+  /** Tracks when the user explicitly set route choices (e.g. via Create similar or manual edit) so late-arriving saved defaults don't clobber inherited elevation/level. */
+  const routeChoicesTouchedRef = useRef(false)
   // The Route panel opens on the person's saved defaults (database, per person and project).
-  const routeDefaults = useRouteDefaultsFrom(host.data.routeDefaults, projectId, (rows) =>
-    setRouteChoices((c) => rows.reduce((acc, r) => (r.effective ? choicesWithDefaults(acc, r.domain, r.effective) : acc), c)),
-  )
+  const routeDefaults = useRouteDefaultsFrom(host.data.routeDefaults, projectId, (rows) => {
+    if (routeChoicesTouchedRef.current) return
+    setRouteChoices((c) => rows.reduce((acc, r) => (r.effective ? choicesWithDefaults(acc, r.domain, r.effective) : acc), c))
+  })
   /** Id a new system gets when the next route creates it (kept while you draw, so retries make one system). */
   const [newSystemId, setNewSystemId] = useState(() => newElementId('sys'))
   const [routePoints, setRoutePoints] = useState(0)
   const [toolHint, setToolHint] = useState<string | null>(null)
   /** The last refusal, so the hint line shows it in the warning tone while it is still the hint. */
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [provenanceBlocked, setProvenanceBlocked] = useState<ProvenanceBlockedEdit | null>(null)
   /** The origin marker (Show origin & axes), which point it sits on, and Move origin. */
   const [showOrigin, setShowOrigin] = useState(true)
   const [originPoint, setOriginPoint] = useState<OriginPoint>('project_base_point')
@@ -483,7 +500,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** Bumped by the ribbon's Edit type, so the part's properties open the type editor. */
   const [editTypeRequest, setEditTypeRequest] = useState(0)
   /** The part editor; `spot`: Model in place, whose first save also places the part there. */
-  const [partEditor, setPartEditor] = useState<{ definition: PartTypeDefinition | null; spot?: InPlaceSpot | null } | null>(null)
+  const [partEditor, setPartEditor] = useState<{ definition: PartTypeDefinition | null; projectDefinition?: PartTypeDefinition; spot?: InPlaceSpot | null } | null>(null)
+  const editProjectPart = (definition: PartTypeDefinition) => setPartEditor({
+    definition, projectDefinition: sessionRef.current?.partFamilyForEditing(definition) ?? definition,
+  })
   /** Model in place is waiting for the click that says where the part goes. */
   const [inPlacePick, setInPlacePick] = useState(false)
   const movingRef = useRef(false)
@@ -502,11 +522,25 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [plusHandles, setPlusHandles] = useState<readonly PlusHandle[]>([])
   /** A "+" was picked: once the Route tool is armed with the piece's choices, start on this open end. */
   const pendingRouteStart = useRef<{ readonly elementId: string; readonly port: string } | null>(null)
+  /** A part connector "+" was picked (including vertical ports like bottom-port expansion tanks). */
+  const pendingConnectorStart = useRef<{ readonly partId: string; readonly connectorId: string } | null>(null)
   const [faceHandles, setFaceHandles] = useState<readonly FaceHandle[]>([])
   /** A top / bottom "+" was picked: once the Route tool is armed with the run's choices, start off that face. */
   const pendingFaceStart = useRef<FaceHandle | null>(null)
   // A "+" on a sloped pipe's side, waiting for the Route tool to arm.
   const pendingSideStart = useRef<{ readonly elementId: string; readonly s: number } | null>(null)
+  // Pipe run › Add elbow: once the Route tool is armed with the run's choices, start an elbow turn off its open end.
+  const pendingElbowRun = useRef<string | null>(null)
+  // Free 3D model view (no saved ViewElement): per-tab hidden elements & categories set from the 3D right-click menu.
+  const [freeCategoryProps, setFreeCategoryProps] = useState<{
+    readonly hiddenElementIds?: readonly string[]
+    readonly hiddenCategories?: readonly ViewCategory[]
+    readonly categoryOverrides?: NonNullable<NonNullable<ViewElement['props']>['categoryOverrides']>
+  }>({})
+  const hasFreeCategoryHide =
+    (freeCategoryProps.hiddenElementIds?.length ?? 0) > 0 ||
+    (freeCategoryProps.hiddenCategories?.length ?? 0) > 0 ||
+    Object.keys(freeCategoryProps.categoryOverrides ?? {}).length > 0
   const [offsetArmed, setOffsetArmed] = useState(false)
   // Route › Inherit: the next click in the view takes what is clicked's height, size, system and slope.
   const [inheritArmed, setInheritArmed] = useState(false)
@@ -588,6 +622,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         setRefusal(message)
         setToolHint(message)
       },
+      onProvenanceBlocked: (blocked) => {
+        setProvenanceBlocked(blocked)
+      },
       onRouteChecks: (checks) => {
         setRouteChecks(checks)
         setRouteTickMarks(checks.length > 0 ? { ticks: session.routeTicks(), pieces: session.routeTickPieces() } : null)
@@ -660,9 +697,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [figureDialog, setFigureDialog] = useState<'chart' | 'picture' | null>(null)
   const [calcDialog, setCalcDialog] = useState(false)
   const [placedFigure, setPlacedFigure] = useState<{ readonly id: string } | null>(null)
-  // Detail views are only a drawing; form schedules (fixed-layout schedules without a v2 grid) render directly as live drawings so they never hit a dead-end placeholder; plans, sections and 3D views show the live model or their drawing.
-  const isFormOnlySchedule = openView !== null && openView.viewType === 'schedule' && Boolean(openView.props?.formSchedule) && !openView.props?.scheduleV2
-  const showDrawing = open.kind === 'sheet' || (openView !== null && (openView.viewType === 'detail' || isFormOnlySchedule || viewDisplay === 'drawing'))
+  // Detail views are only a drawing; ALL schedule views (scheduleV2, legacy list schedules, and form schedules such as panel / gas / lighting controls) open directly in the unified interactive schedule viewer unless the user switches to Print Preview (`viewDisplay === 'drawing'`).
+  const showDrawing = open.kind === 'sheet' || (openView !== null && (openView.viewType === 'detail' || viewDisplay === 'drawing'))
   const propertiesOpen = selection !== null || (!showDrawing && openView !== null)
   /** A schedule view on its live side opens as the editable grid. */
   const scheduleGridOpen = openView !== null && openView.viewType === 'schedule' && !showDrawing
@@ -836,6 +872,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     })
   }, [viewer, cameraRememberKey, cameraMemory.loaded, rememberCamera])
 
+  // A walk shows its keys while it holds, however it started (the toolbar's Walk button or W); they leave with it.
+  useEffect(() => {
+    if (!viewer) return
+    return viewer.onWalkChange((walking) => setToolHint((hint) => (walking ? WALKING_HINT : hint === WALKING_HINT ? null : hint)))
+  }, [viewer])
+
   // An open plan or 3D view shows the live model in the visual style it sets; otherwise shaded with edges, as before.
   const liveStyle = openView && !showDrawing ? openView.props?.visualStyle ?? 'shaded_edges' : 'shaded_edges'
   useEffect(() => {
@@ -847,10 +889,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   useEffect(() => {
     sessionRef.current?.setDisplayContext(displayContext)
   }, [viewer, displayContext])
-  // …and by the open view's Visibility/Graphics switches, the same answer its printed drawing reads.
+  // …and by the open view's Visibility/Graphics switches (or free 3D view's right-click hides), the same answer its printed drawing reads.
   useEffect(() => {
-    sessionRef.current?.setCategoryView(openView ?? null)
-  }, [viewer, openView])
+    sessionRef.current?.setCategoryView(openView ?? (hasFreeCategoryHide ? { props: freeCategoryProps } : null))
+  }, [viewer, openView, hasFreeCategoryHide, freeCategoryProps])
 
   // The level filter applies to the free 3D model; an open view isolates its own level.
   const modelOpen = open.kind === 'model'
@@ -899,13 +941,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [referenceLevels, ownLevelNames])
 
   const status: ConnectionStatus | 'read_only' = config && !config.authority ? 'read_only' : connection
-  const canEdit = status !== 'read_only' && model !== null && problem?.kind !== 'no_access' && status !== 'denied'
+  const nativeBlocked = hostCapabilities.requireWriteGrant ? (live ? sessionChrome.editPaused : AWAITING_WRITE_ACCESS) : null
+  const canEdit = status !== 'read_only' && model !== null && problem?.kind !== 'no_access' && status !== 'denied' && !nativeBlocked
   const blockedReason =
     status === 'read_only' || problem?.kind === 'no_model'
       ? "Live editing isn't connected for this project, so views and sheets can't be made here yet."
       : problem?.kind === 'no_access' || status === 'denied'
         ? "You can look, but you don't have editing access to this model. Ask a project lead."
-        : 'Connecting to the model server…'
+        : nativeBlocked ?? 'Connecting to the model server…'
 
   // Branches, versions, responsibilities, merges and change orders (round 8b) ride the same model socket.
   const syncChannel = sessionChrome.channel
@@ -966,6 +1009,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     (item: OpenItem, display?: ViewDisplay) => {
       const from = requested.kind === 'view' ? index?.views.find((v) => v.id === requested.id) : undefined
       setOpen(item)
+      writeLastOpenItem({ projectId, modelId: authorityModelId, userId }, item)
       const view = item.kind === 'view' ? index?.views.find((v) => v.id === item.id) : undefined
       displayChosenRef.current = display !== undefined
       setViewDisplay(display ?? (view ? viewDisplayPrefs.displayFor(view) : 'model'))
@@ -975,12 +1019,43 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       setPlaceLevel(null)
       setReturnSheet(null)
     },
-    [index, viewDisplayPrefs, requested],
+    [index, viewDisplayPrefs, requested, projectId, authorityModelId, userId],
   )
 
-  // The project tree's Building model › Schedules follows the model's list schedules live.
+  // Restore the user's last-open view or sheet for this model once the document index arrives (unless an explicit target was passed in props).
+  const restoredOpenScopeRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!index || openViewId || initialView === 'plan') return
+    const scopeKey = `${projectId}:${authorityModelId ?? 'default'}`
+    if (restoredOpenScopeRef.current === scopeKey) return
+    restoredOpenScopeRef.current = scopeKey
+    const saved = readLastOpenItem({ projectId, modelId: authorityModelId, userId })
+    if (!saved) return
+    const exists =
+      saved.kind === 'model' ||
+      (saved.kind === 'view' && index.views.some((v) => v.id === saved.id)) ||
+      (saved.kind === 'sheet' && index.sheets.some((s) => s.id === saved.id))
+    if (exists) openItem(saved)
+  }, [index, openViewId, initialView, projectId, authorityModelId, userId, openItem])
+
+  // Sync the user's configurable snap grid increment and angle snap mode to the live ModelSession.
+  const snapGridMm = useSnapGridMm(userId)
+  useEffect(() => {
+    sessionRef.current?.setSnapGridMm(snapGridMm)
+  }, [snapGridMm, live])
+  const angleSnap = useAngleSnap(userId)
+  useEffect(() => {
+    sessionRef.current?.setAngleSnap(angleSnap)
+  }, [angleSnap, live])
+  // Keep ribbon/toolbar undo state synced with ModelSession across view and sheet navigation.
+  useEffect(() => {
+    const session = sessionRef.current
+    if (session) setUndoState(session.undoState())
+  }, [open, sheetModelView, live])
+
+  // The project tree's Building model › Schedules follows every schedule view (v2, legacy, and form schedules) live.
   const scheduleListKey = useMemo(
-    () => JSON.stringify((index?.views ?? []).filter((v) => v.viewType === 'schedule' && (v.props?.schedule || v.props?.scheduleV2)).map((v) => [v.id, v.name])),
+    () => JSON.stringify((index?.views ?? []).filter((v) => v.viewType === 'schedule' && (v.props?.schedule || v.props?.scheduleV2 || v.props?.formSchedule)).map((v) => [v.id, v.name])),
     [index],
   )
   useEffect(() => {
@@ -1827,24 +1902,26 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   // Once a route has created the new system, later routes continue it (choosing "New …" again starts another).
   const routeSystem = routeChoices.system.startsWith('new:') && systems.some((sys) => sys.id === newSystemId) ? newSystemId : routeChoices.system
   const chooseRoute = useCallback((next: RouteChoices) => {
+    routeChoicesTouchedRef.current = true
     if (next.system.startsWith('new:') && next.system !== routeChoices.system) setNewSystemId(newElementId('sys'))
     setRouteChoices(next)
   }, [routeChoices.system])
 
-  /** "Route another like this": the Route tool with the piece's kind, system, size, insulation and height, on its level. */
+  /** "Route another like this": the Route tool with the piece's kind, system, size, insulation, exact elevation and level. */
   const routeLike = useCallback(
-    (el: RunSegment | RunFitting) => {
-      const next = routeChoicesLike(el, routeChoices)
-      if (typeof next === 'string') {
-        setToolHint(next)
+    (el: RunSegment | RunFitting, opts?: { readonly overrideElevationMm?: number }) => {
+      const resolved = resolveCreateSimilarRoute(el, routeChoices, opts?.overrideElevationMm)
+      if (typeof resolved === 'string') {
+        setToolHint(resolved)
         return
       }
+      routeChoicesTouchedRef.current = true
       chooseTool('route')
-      chooseRoute(next)
-      setPlaceLevel(el.levelId)
+      chooseRoute(resolved.choices)
+      setPlaceLevel(resolved.levelId)
       const view = sessionRef.current?.currentView()
       const label = view ? runLabel(view.elements, el) : 'piece'
-      setToolHint(`Routing another like the ${label}: same size, insulation and system, at ${feetInches(Number(next.elevationFt) * MM_PER_FT)}. Click where it starts.`)
+      setToolHint(`Routing another like the ${label}: same size, insulation and system, at ${feetInches(resolved.elevationMm)}. Click where it starts.`)
     },
     [routeChoices, chooseTool, chooseRoute],
   )
@@ -1877,6 +1954,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     [chooseTool],
   )
+  const autoMarkTagSimilarRef = useRef<(() => void) | null>(null)
   const createSimilar = useCreateSimilar({
     active: canEdit && tool === 'select' && !showDrawing,
     selected: selection?.kind === 'authored' ? selection.element : null,
@@ -1921,6 +1999,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       setRoutePoints(session.routePointCount())
       return
     }
+    const pendingConn = pendingConnectorStart.current
+    if (pendingConn) {
+      pendingConnectorStart.current = null
+      setToolHint(session.startRouteOnConnector(pendingConn.partId, pendingConn.connectorId))
+      setRoutePoints(session.routePointCount())
+      return
+    }
     const face = pendingFaceStart.current
     if (face) {
       pendingFaceStart.current = null
@@ -1932,6 +2017,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (onSide) {
       pendingSideStart.current = null
       setToolHint(session.startBranchOnSide(onSide.elementId, onSide.s))
+      setRoutePoints(session.routePointCount())
+      return
+    }
+    const elbowRunId = pendingElbowRun.current
+    if (elbowRunId) {
+      pendingElbowRun.current = null
+      setToolHint(session.startElbowOnRun(elbowRunId))
       setRoutePoints(session.routePointCount())
       return
     }
@@ -1982,6 +2074,21 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     (h: Pick<PlusHandle, 'kind' | 'elementId' | 'port' | 'face' | 's'>) => {
       const session = sessionRef.current
       if (!session) return
+      if (h.kind === 'connector') {
+        const view = session.currentView()
+        const el = session.element(h.elementId)
+        if (!view || el?.kind !== 'part') return
+        const next = routeChoicesForPartConnector(view.elements, el, h.port, routeChoices)
+        if (typeof next === 'string') {
+          setToolHint(next)
+          return
+        }
+        pendingConnectorStart.current = { partId: h.elementId, connectorId: h.port }
+        chooseTool('route')
+        chooseRoute(next.choices)
+        setPlaceLevel(el.levelId)
+        return
+      }
       if (h.kind === 'side') {
         const el = session.element(h.elementId)
         if (el?.kind !== 'run_segment' || h.s === undefined) return
@@ -2006,9 +2113,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       const el = session.element(open.elementId)
       if (el?.kind !== 'run_segment' && el?.kind !== 'run_fitting') return
       pendingRouteStart.current = open
+      const view = session.currentView()
+      const pInfo = view ? portInfo(view.elements, { elementId: el.id, port: open.port }) : null
+      if (pInfo && isVerticalDirection(pInfo.direction)) {
+        const size = el.kind === 'run_segment' ? el.size : el.ports[0]?.size
+        routeLike(el, { overrideElevationMm: verticalStubElevationMm(pInfo.position.z, pInfo.direction.z, size) })
+        return
+      }
       routeLike(el)
     },
-    [routeLike],
+    [routeLike, routeChoices, chooseTool, chooseRoute],
   )
 
   const pickFace = useCallback(
@@ -2078,6 +2192,35 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         else requestDelete(toDelete.id)
         return
       }
+      // `T` starts the Text drafting tool on any open drawing or sheet (Annotate › Text › Text).
+      if (showDrawing && !scheduleGridOpen && canEdit && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 't' && drawingToolsRef.current.includes('text')) {
+        e.preventDefault()
+        setDrawingToolRef.current('text')
+        return
+      }
+      // Drawings and open schedule grids handle their own keyboard navigation and Escape.
+      if (showDrawing || scheduleGridOpen) return
+      // Walking the 3D view with W A S D, E and Q (`walk-keys.ts`): the camera has those keys, and Esc leaves the walk before anything else.
+      const walker = session?.viewer
+      if (walker) {
+        const walk = walkKeyAction(e, walker.walking())
+        if (walk === 'start') {
+          if (live3dOpen && projection === 'perspective') {
+            e.preventDefault()
+            walker.setWalk(true)
+            walker.walkKey(e.code, true)
+            return
+          }
+        } else if (walk === 'move') {
+          e.preventDefault()
+          walker.walkKey(e.code, true)
+          return
+        } else if (walk === 'stop') {
+          e.preventDefault()
+          walker.setWalk(false)
+          return
+        }
+      }
       if (tool === 'select' && session && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const ids = selection?.kind === 'group' ? selection.ids : selection?.kind === 'authored' ? [selection.element.id] : []
         if (ids.length > 0 && !e.defaultPrevented && isNudgeKey(e.key)) {
@@ -2086,8 +2229,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           return
         }
       }
-      // Drawings handle their own Tab, Escape and drafting keys (`ModelDrawingLayer`, `DrawingCanvas`).
-      if (showDrawing) return
       if (tool === 'select' && session && !e.metaKey && !e.ctrlKey && !e.altKey) {
         if ((e.key === 'a' || e.key === 'A') && canEdit && selection?.kind === 'authored' && (selection.element.kind === 'run_segment' || selection.element.kind === 'run_fitting')) {
           e.preventDefault()
@@ -2100,14 +2241,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         setToolHint(session.tabCycle(e.shiftKey ? -1 : 1))
         return
       }
-      // Holding Alt (Option) draws the next leg at any angle; letting go snaps again.
-      if (tool === 'route' && e.key === 'Alt' && session && session.axisLockState() !== 'free') {
-        e.preventDefault()
-        altLockRef.current = session.axisLockState()
-        session.setAxisLock('free')
-        setAxisLockState('free')
-        setToolHint(axisLockHint('free'))
-        return
+      // Holding Alt (Option) temporarily overrides snap increment to Free (1 mm) while dragging, placing, moving, or routing.
+      if (e.key === 'Alt') {
+        session?.setAltHeld(true)
+        if (tool === 'route' && session && session.axisLockState() !== 'free') {
+          e.preventDefault()
+          altLockRef.current = session.axisLockState()
+          session.setAxisLock('free')
+          setAxisLockState('free')
+          setToolHint(axisLockHint('free'))
+          return
+        }
       }
       if (tool === 'route' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const key = e.key.toLowerCase()
@@ -2213,27 +2357,39 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       else void session?.clearSelection()
     }
     const onKeyUp = (e: KeyboardEvent) => {
+      // A walk key came up wherever the focus is by then (a field too): the camera must not keep walking.
+      const walker = sessionRef.current?.viewer
+      if (walker?.walking()) walker.walkKey(e.code, false)
       if (e.key === 'Shift') sessionRef.current?.setShiftHeld(false)
-      const before = altLockRef.current
-      if (e.key === 'Alt' && before !== null) {
-        altLockRef.current = null
-        const s = sessionRef.current
-        if (s && s.axisLockState() === 'free') {
-          s.setAxisLock(before === 'auto' ? 'free' : before)
-          setAxisLockState(s.axisLockState())
-          setToolHint(axisLockHint(s.axisLockState()))
+      if (e.key === 'Alt') {
+        sessionRef.current?.setAltHeld(false)
+        const before = altLockRef.current
+        if (before !== null) {
+          altLockRef.current = null
+          const s = sessionRef.current
+          if (s && s.axisLockState() === 'free') {
+            s.setAxisLock(before === 'auto' ? 'free' : before)
+            setAxisLockState(s.axisLockState())
+            setToolHint(axisLockHint(s.axisLockState()))
+          }
         }
       }
     }
+    const onBlur = () => {
+      sessionRef.current?.setShiftHeld(false)
+      sessionRef.current?.setAltHeld(false)
+    }
     window.addEventListener('keydown', onKey)
     window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
     }
-  }, [arbiter, finishDrag, tool, selection, chooseTool, requestDelete, requestGroupDelete, runUndo, showDrawing, drawingSection, canEdit, routeChoices, chooseRoute, offsetArmed, inheritArmed, routeLike, stopPlannedPlacing, finishRouteAfterClicks])
+  }, [arbiter, finishDrag, tool, selection, chooseTool, requestDelete, requestGroupDelete, runUndo, showDrawing, scheduleGridOpen, live3dOpen, projection, drawingSection, canEdit, routeChoices, chooseRoute, offsetArmed, inheritArmed, routeLike, stopPlannedPlacing, finishRouteAfterClicks])
   const createView = useCallback(
-    async (viewType: Exclude<CreatableViewType, 'section'>, input: { name: string; level: string | null; scale: number }): Promise<string | null> => {
+    async (viewType: Exclude<CreatableViewType, 'section'>, input: { name: string; level: string | null; scale: number; discipline?: string | null }): Promise<string | null> => {
       const viewer = sessionRef.current?.viewer
       if (viewType === 'three_d') {
         // What you are looking at now: this camera and projection, and the crop box that is cropping it (else the whole model).
@@ -2241,10 +2397,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         const extent = (await viewer?.sceneExtentMm()) ?? undefined
         const box = crop3dRef.current.active && crop3dRef.current.on ? crop3dRef.current.box : null
         const id = newId('view')
-        const refusal = submitWithUndo(
-          { type: 'create_3d_view', viewId: id, name: input.name, projection, ...(camera ? { camera } : {}), ...(box ? { cropBox: box } : extent ? { extent } : {}) },
-          `create ${input.name}`,
-        )
+        const createCmd = { type: 'create_3d_view' as const, viewId: id, name: input.name, projection, ...(camera ? { camera } : {}), ...(box ? { cropBox: box } : extent ? { extent } : {}) }
+        const refusal = input.discipline
+          ? submitWithUndo(
+              {
+                type: 'batch_documents',
+                label: `Create ${input.name}`,
+                commands: [createCmd, { type: 'set_view_properties', viewId: id, props: { discipline: input.discipline } }],
+              },
+              `create ${input.name}`,
+            )
+          : submitWithUndo(createCmd, `create ${input.name}`)
         if (!refusal) openItem({ kind: 'view', id })
         return refusal
       }
@@ -2265,6 +2428,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             scale: input.scale,
             ...(input.level ? { level: input.level } : {}),
             ...(levelElevationMm !== undefined ? { levelElevationMm } : {}),
+            ...(input.discipline ? { discipline: input.discipline } : {}),
           },
         },
         `create ${input.name}`,
@@ -2542,6 +2706,23 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     [openKey, tool, chooseTool],
   )
+  const drawingToolsRef = useRef<readonly DrawingTool[]>(drawingTools)
+  const setDrawingToolRef = useRef<(next: DrawingTool) => void>(setDrawingTool)
+  useEffect(() => {
+    drawingToolsRef.current = drawingTools
+    setDrawingToolRef.current = setDrawingTool
+  }, [drawingTools, setDrawingTool])
+  // Default `Select: Rooms` to locked (false) when entering sheet or enlarged MEP plan views so tags win clicks; user can re-enable in one click.
+  const autoLockedRoomsKeysRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    const viewKey = `${openKey}:${sheetModelView ?? ''}`
+    if (autoLockedRoomsKeysRef.current.has(viewKey)) return
+    const targetView = openView ?? (sheetOpenedView?.kind === 'view' && !sheetOpenedView.deleted ? sheetOpenedView : null)
+    if (!shouldLockRoomsByDefault(open, targetView, sheetModelView)) return
+    autoLockedRoomsKeysRef.current.add(viewKey)
+    const cur = getSelectionLocks()
+    if (cur.rooms) setSelectionLocks({ ...cur, rooms: false })
+  }, [open, openKey, openView, sheetModelView, sheetOpenedView])
   const draft = useDraftController()
   const drawnSelected = drawingOpen !== null && draft.selectedIds.length > 0
   const ribbonContext = ribbonContextKey({ openKey, drawingOpen, selectedIds: selectedId ? [selectedId] : (groupSelection?.ids ?? []), drawnIds: drawnSelected ? draft.selectedIds : [], routing: tool === 'route', drawingTool })
@@ -2724,7 +2905,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         ? 'This part comes from the starter catalog and has no drawn shape to edit. Use New part to draw one.'
         : null
   const editSelectedPart = () => {
-    if (editPartBlocked === null && selectedPartType) setPartEditor({ definition: selectedPartType })
+    if (editPartBlocked === null && selectedPartType) editProjectPart(selectedPartType)
   }
 
   /** Tag all untagged in the open plan or section: the same deterministic placement agents preview, as one undoable edit. */
@@ -2870,6 +3051,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     }
   }, [tool, spacesDrawing, ceilingTool.active, drawingTool, stopSpacesTool, stopCeilingTool, openKey])
   const ribbonInput: Parameters<typeof buildingModelRibbon>[0] = {
+    openManageMembers: host.data.modelMembers ? () => setMembersOpen(true) : undefined,
+    signOut: onSignOut ? () => {
+      sessionRef.current?.dispose()
+      sessionRef.current = null
+      onSignOut()
+    } : undefined,
     addons,
     ceiling: ceilingTool.ribbon,
     clipboard: { copyBlocked, copy: copyParts, pasteBlocked: partPasteBlocked, paste: pasteParts },
@@ -2948,16 +3135,19 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     planOpen,
     openModel: (mode) => openItem({ kind: 'model', mode }),
     crop:
-      openView && openView.viewType !== 'detail'
-        ? {
-            on: openView.props?.cropView !== false,
-            shown: openView.props?.showCropBox !== false,
-            set: (change) => {
-              const refusal = submitWithUndo({ type: 'set_view_crop', viewId: openView.id, ...change }, change.cropView === undefined ? (change.showCropBox ? 'show the crop box' : 'hide the crop box') : change.cropView ? 'crop the view' : 'stop cropping the view')
-              if (refusal) toast.error(refusal)
-            },
-          }
-        : null,
+      (() => {
+        const targetView = resolveActiveInspectedView(openView, openSheet, sheetModelView, index?.views ?? [], model?.elements)
+        return targetView && targetView.viewType !== 'detail'
+          ? {
+              on: targetView.props?.cropView !== false,
+              shown: targetView.props?.showCropBox !== false,
+              set: (change: { cropView?: boolean; showCropBox?: boolean }) => {
+                const refusal = submitWithUndo({ type: 'set_view_crop', viewId: targetView.id, ...change }, change.cropView === undefined ? (change.showCropBox ? 'show the crop box' : 'hide the crop box') : change.cropView ? 'crop the view' : 'stop cropping the view')
+                if (refusal) toast.error(refusal)
+              },
+            }
+          : null
+      })(),
     crop3d: crop3d.active
       ? {
           on: crop3d.on,
@@ -3028,7 +3218,24 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       if (refused) toast.error(refused)
     },
     editType: () => setEditTypeRequest((n) => n + 1),
-    createSimilar,
+    createSimilar: () => {
+      if (showDrawing && autoMarkTagSimilarRef.current) {
+        autoMarkTagSimilarRef.current()
+        return
+      }
+      createSimilar()
+    },
+    addElbowOnRun:
+      selection?.kind === 'authored' && selection.element.kind === 'run_segment' && selection.element.domain === 'pipe'
+        ? () => {
+            const el = selection.element
+            if (el.kind !== 'run_segment') return
+            pendingElbowRun.current = el.id
+            routeLike(el)
+          }
+        : undefined,
+    snapGrid: { mm: snapGridMm, set: (mm) => setSnapGridMm(mm, userId) },
+    angleSnap: { mode: angleSnap, set: (mode) => setAngleSnap(mode, userId) },
     resizeSelected: () => document.getElementById(ribbonSelection?.kind === 'group' ? 'bm-group-size' : ribbonSelection?.kind === 'run' ? 'bm-run-a' : 'bm-w')?.focus(),
     chooseFittingType: () => {
       const picker = document.getElementById('bm-fitting-type')
@@ -3059,13 +3266,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       insulation.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
       insulation.querySelector<HTMLElement>('button')?.focus()
     },
-    viewGraphics: openView
-      ? {
-          lines: () => focusViewSection('view-lines'),
-          range: openView.viewType === 'floor_plan' || openView.viewType === 'ceiling_plan' ? () => focusViewSection('view-range') : null,
-          linked: references.length > 0 && openView.viewType !== 'detail' ? () => focusViewSection('view-linked-models') : null,
-        }
-      : null,
+    viewGraphics: (() => {
+      const targetView = resolveActiveInspectedView(openView, openSheet, sheetModelView, index?.views ?? [], model?.elements)
+      return targetView
+        ? {
+            lines: () => focusViewSection('view-lines'),
+            range: targetView.viewType === 'floor_plan' || targetView.viewType === 'ceiling_plan' ? () => focusViewSection('view-range') : null,
+            linked: references.length > 0 && targetView.viewType !== 'detail' ? () => focusViewSection('view-linked-models') : null,
+          }
+        : null
+    })(),
     showPressure: () => {
       const section = document.querySelector('[data-testid="run-pressure"], [data-testid="run-pressure-unavailable"]')
       if (section) section.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -3151,16 +3361,19 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         setShowOrigin(true)
         setCoordinatesOpen('site_point')
       },
-      orientation:
-        planOpen && openView
+      orientation: (() => {
+        const targetView = resolveActiveInspectedView(openView, openSheet, sheetModelView, index?.views ?? [], model?.elements)
+        const isPlan = targetView && (targetView.viewType === 'floor_plan' || targetView.viewType === 'ceiling_plan')
+        return isPlan
           ? {
-              value: openView.props?.orientation ?? 'plan_north',
+              value: targetView.props?.orientation ?? 'plan_north',
               set: (value) => {
-                const refusal = submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { orientation: value } }, value === 'true_north' ? 'turn the plan to true north' : value === 'working_angle' ? 'turn the plan to the working angle' : 'turn the plan to plan north')
+                const refusal = submitWithUndo({ type: 'set_view_properties', viewId: targetView.id, props: { orientation: value } }, value === 'true_north' ? 'turn the plan to true north' : value === 'working_angle' ? 'turn the plan to the working angle' : 'turn the plan to plan north')
                 if (refusal) toast.error(refusal)
               },
             }
-          : null,
+          : null
+      })(),
     },
     addonInputs: workflows.ribbonInputs,
     routeAs,
@@ -3242,6 +3455,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     open,
     onOpen: openItem,
     onRequest: onPanelRequest,
+    onRenameView: (view, name) => submitWithUndo({ type: 'rename_view', viewId: view.id, name }, `rename to ${name}`),
     spaces: spacesOpen
       ? {
           levelId: spacesLevelId,
@@ -3316,7 +3530,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             firmLibrary: { status: firmLibrary.status, retry: () => void firmLibrary.retry() },
             onNewPart: canEdit ? () => setPartEditor({ definition: null }) : undefined,
             onUseArchitectLevels: canEdit ? () => setLevelRequest('architect') : undefined,
-            onEditPart: canEdit ? (entry) => setPartEditor({ definition: entry.definition }) : undefined,
+            onEditPart: canEdit ? (entry) => entry.inModel ? editProjectPart(entry.definition) : setPartEditor({ definition: entry.definition }) : undefined,
           }
         : null,
     route:
@@ -3465,6 +3679,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               if (selection) setContextMenu(at)
               else void sessionRef.current?.selectAt(e.clientX, e.clientY).then(() => setContextMenu(at))
             }}
+            onWheelCapture={(e) => {
+              // Right-button + scroll adjusts walk speed while walking: release must not open the right-click menu.
+              if (rightDownAt.current && (e.buttons & BUTTONS_RIGHT) !== 0 && sessionRef.current?.viewer?.walking()) {
+                rightDownAt.current = null
+              }
+            }}
             onContextMenu={(e) => e.preventDefault()}
             onDoubleClick={(e) => void orbitClicks.doubleClicked(sessionRef.current?.viewer, e.clientX, e.clientY, { tool, planOpen })}
             aria-label="3D model view. Drag to orbit; scroll or pinch to zoom toward the pointer, which then becomes the point the view orbits around. Click a spot to orbit around it; double-click empty space to go back to the middle of the model. Drag a branch takeoff to slide it, or a selection to move it."
@@ -3503,6 +3723,96 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             blocked={crop3d.selectionBlocked ?? (canEdit ? null : blockedReason)}
             onCrop={() => void crop3d.toSelection()}
             onNewView={() => void crop3d.newViewOfSelection()}
+            visibility={(() => {
+              const authoredIds =
+                selection?.kind === 'authored'
+                  ? [selection.element.id]
+                  : selection?.kind === 'group'
+                    ? selection.ids
+                    : []
+              const primaryEl =
+                selection?.kind === 'authored'
+                  ? selection.element
+                  : selection?.kind === 'group' && selectionModel && selection.ids[0]
+                    ? (selectionModel.elements[selection.ids[0]] ?? null)
+                    : null
+              const hideBlocked = authoredIds.length === 0 ? 'Select a model element to hide it.' : openView && !canEdit ? blockedReason : null
+              const viewLike = openView ?? { props: freeCategoryProps }
+              const catInfo = primaryEl && selectionModel ? resolve3dCategoryTarget(selectionModel, viewLike, primaryEl) : null
+              const hideElementRun = () => {
+                if (authoredIds.length === 0) return
+                const existing = viewLike.props?.hiddenElementIds ?? []
+                const next = [...existing]
+                for (const id of authoredIds) if (!next.includes(id)) next.push(id)
+                if (openView) {
+                  const refusal = submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: { hiddenElementIds: next } }, `hide ${authoredIds.length === 1 ? 'element' : `${authoredIds.length} elements`} in ${openView.name}`)
+                  if (refusal) {
+                    toast.error(refusal)
+                    return
+                  }
+                } else {
+                  setFreeCategoryProps((prev) => ({ ...prev, hiddenElementIds: next }))
+                }
+                void sessionRef.current?.clearSelection()
+                toast.info(authoredIds.length === 1 ? 'Hidden in this view.' : `Hidden ${authoredIds.length} elements in this view.`)
+              }
+              const hideCategoryRun = () => {
+                if (!catInfo) return
+                if (openView) {
+                  const refusal = submitWithUndo({ type: 'set_view_properties', viewId: openView.id, props: catInfo.patch }, `hide ${catInfo.label} in ${openView.name}`)
+                  if (refusal) {
+                    toast.error(refusal)
+                    return
+                  }
+                } else {
+                  setFreeCategoryProps((prev) => ({
+                    ...prev,
+                    ...(catInfo.patch.hiddenCategories ? { hiddenCategories: catInfo.patch.hiddenCategories } : {}),
+                    ...(catInfo.patch.categoryOverrides ? { categoryOverrides: { ...(prev.categoryOverrides ?? {}), ...catInfo.patch.categoryOverrides } } : {}),
+                  }))
+                }
+                void sessionRef.current?.clearSelection()
+                toast.info(`Hidden category "${catInfo.label}" in this view.`)
+              }
+              return {
+                hideElement: {
+                  label: authoredIds.length > 1 ? `Hide ${authoredIds.length} elements in this view` : 'Hide in this view',
+                  blocked: hideBlocked,
+                  run: hideElementRun,
+                },
+                hideCategory: {
+                  label: catInfo ? `Hide category (${catInfo.label}) in this view` : 'Hide category in this view',
+                  blocked: hideBlocked ?? (!catInfo ? 'Select a model element to hide its category.' : null),
+                  run: hideCategoryRun,
+                },
+              }
+            })()}
+            pin={(() => {
+              const authoredIds =
+                selection?.kind === 'authored'
+                  ? [selection.element.id]
+                  : selection?.kind === 'group'
+                    ? selection.ids
+                    : []
+              const pinBlocked = authoredIds.length === 0 ? 'Select a model element to pin or unpin it.' : !canEdit ? blockedReason : null
+              const plan = selectionModel ? resolve3dPinCommands(selectionModel, authoredIds) : { pinned: false, nextLocked: true, commands: [], label: 'Pin / Lock' }
+              return {
+                pinned: plan.pinned,
+                label: plan.label,
+                blocked: pinBlocked,
+                run: () => {
+                  if (!selectionModel || authoredIds.length === 0) return
+                  const actionLabel = plan.nextLocked ? 'Pin selection' : 'Unpin selection'
+                  for (const cmd of plan.commands) {
+                    const refusal = submitWithUndo(cmd, actionLabel)
+                    if (refusal) {
+                      toast.error(refusal)
+                      return
+                    }
+                  }
+                },
+              }
+            })()}
             editDefinition={selection?.kind === 'authored' && selection.element.kind === 'part' ? { blocked: editPartBlocked, run: editSelectedPart } : null}
             copy={{ blocked: copyBlocked, run: copyParts }}
             paste={{ blocked: pasteBlocked(partClip, editBlocked), run: pasteParts }}
@@ -3615,6 +3925,20 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               }
             </ModelFromStore>
           )}
+          {showDrawing && openView?.viewType === 'schedule' && (
+            <div className="pointer-events-none absolute top-3 right-3 z-20 flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                className="pointer-events-auto shadow-sm"
+                onClick={() => chooseDisplay('model')}
+                data-testid="schedule-interactive-toggle"
+              >
+                <TableProperties data-icon="inline-start" />
+                Interactive schedule
+              </Button>
+            </div>
+          )}
           {showDrawing && model && (open.kind === 'sheet' || openView) && (
             <ModelFromStore store={modelStore}>
               {(shownModel) =>
@@ -3622,6 +3946,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             <div className="absolute inset-0">
               <DrawingCanvas
                 onCreateSimilar={(id) => runCreateSimilar({ selected: shownModel.elements[id] ?? null, routeLike, placeLike: placeLikePart, onHint: setToolHint })}
+                onAutoMarkTagSimilarChange={(fn) => { autoMarkTagSimilarRef.current = fn }}
                 key={open.kind === 'sheet' ? open.id : openView?.id}
                 target={open.kind === 'sheet' ? { kind: 'sheet', sheetId: open.id } : { kind: 'detail', viewId: openView?.id ?? '' }}
                 model={shownModel}
@@ -3669,14 +3994,55 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 onPlanPointer={setSheetPlanPointer}
                 onOpenTagStyles={(styleId, sampleElementId) => setTagStylesOpen({ styleId, sampleElementId })}
                 viewportProperties={(viewId) => {
-                  const view = index?.views.find((v) => v.id === viewId)
-                  return view ? workflows.viewProperties(view) : null
+                  const liveEl = shownModel.elements[viewId]
+                  const view = liveEl?.kind === 'view' && !liveEl.deleted ? liveEl : (index?.views.find((v) => v.id === viewId) ?? null)
+                  if (!view) return null
+                  const extra = workflows.viewProperties(view)
+                  // When the viewport is already open for on-sheet editing (`sheetModelView === viewId`), `viewProperties` below renders full ViewProperties.
+                  if (sheetModelView === viewId) return extra
+                  const vpLevelId = viewModelLevel(shownModel, view.props?.level, view.props?.levelElevationMm)?.id ?? null
+                  return (
+                    <>
+                      {extra}
+                      <ViewProperties
+                        view={view}
+                        canEdit={canEdit}
+                        blockedReason={blockedReason}
+                        submit={submitWithUndo}
+                        references={references.map((r) => ({ id: r.id, label: r.label }))}
+                        display="drawing"
+                        onDisplay={() => {}}
+                        onRename={() => setRequest({ kind: 'rename_view', view })}
+                        background={backgroundStates[view.id]}
+                        hostLevelId={vpLevelId}
+                        levelName={canonicalViewLevel(shownModel, view.props?.level) ?? null}
+                        phaseFields={viewPhaseFields(view)}
+                        onOpenTextStyles={() => setTextStylesOpen(true)}
+                        elements={shownModel.elements}
+                        onSelectElement={(id) => modelEdit?.select(id)}
+                        schedule={extra}
+                        diagram={
+                          view.props?.diagram ? (
+                            <DiagramProperties
+                              model={shownModel}
+                              view={view}
+                              selectedIds={selectedIds}
+                              canEdit={canEdit}
+                              blockedReason={blockedReason}
+                              submit={submitWithUndo}
+                              onSelect={(id) => modelEdit?.select(id)}
+                            />
+                          ) : undefined
+                        }
+                      />
+                    </>
+                  )
                 }}
                 propertiesShortcut={sidebarShortcuts?.right}
                 viewProperties={(() => {
-                  const activeSheetView = openSheet && sheetModelView ? (index?.views.find((v) => v.id === sheetModelView) ?? null) : null
-                  const inspectedView = openView ?? activeSheetView
+                  const inspectedView = resolveActiveInspectedView(openView, openSheet, sheetModelView, index?.views ?? [], shownModel.elements)
                   if (!inspectedView) return undefined
+                  const inspectedLevelId = viewModelLevel(shownModel, inspectedView.props?.level, inspectedView.props?.levelElevationMm)?.id ?? viewLevelId
                   return (
                     <ViewProperties
                       view={inspectedView}
@@ -3684,33 +4050,28 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       blockedReason={blockedReason}
                       submit={submitWithUndo}
                       references={references.map((r) => ({ id: r.id, label: r.label }))}
-                      display={viewDisplay}
-                      onDisplay={chooseDisplay}
+                      display={openView ? viewDisplay : 'drawing'}
+                      onDisplay={openView ? chooseDisplay : () => {}}
                       onRename={() => setRequest({ kind: 'rename_view', view: inspectedView })}
                       background={backgroundStates[inspectedView.id]}
-                      hostLevelId={viewLevelId}
-                      levelName={model ? (canonicalViewLevel(model, inspectedView.props?.level) ?? null) : null}
+                      hostLevelId={inspectedLevelId}
+                      levelName={canonicalViewLevel(shownModel, inspectedView.props?.level) ?? null}
                       phaseFields={viewPhaseFields(inspectedView)}
                       onOpenTextStyles={() => setTextStylesOpen(true)}
-                      elements={model?.elements}
+                      elements={shownModel.elements}
+                      onSelectElement={(id) => modelEdit?.select(id)}
                       schedule={workflows.viewProperties(inspectedView)}
                       diagram={
                         inspectedView.props?.diagram ? (
-                          <ModelFromStore store={modelStore}>
-                            {(shown) =>
-                              shown && (
-                                <DiagramProperties
-                                  model={shown}
-                                  view={inspectedView}
-                                  selectedIds={selectedIds}
-                                  canEdit={canEdit}
-                                  blockedReason={blockedReason}
-                                  submit={submitWithUndo}
-                                  onSelect={(id) => modelEdit?.select(id)}
-                                />
-                              )
-                            }
-                          </ModelFromStore>
+                          <DiagramProperties
+                            model={shownModel}
+                            view={inspectedView}
+                            selectedIds={selectedIds}
+                            canEdit={canEdit}
+                            blockedReason={blockedReason}
+                            submit={submitWithUndo}
+                            onSelect={(id) => modelEdit?.select(id)}
+                          />
                         ) : undefined
                       }
                     />
@@ -3754,6 +4115,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 editBlocked={canEdit ? null : blockedReason}
                 onOpenSheet={(sheetId) => openItem({ kind: 'sheet', id: sheetId })}
                 onOpenFormEditor={sharedValue<(kind: string, elementId: string) => boolean>(workflows.shared, 'openFormView') ?? undefined}
+                onTogglePrintPreview={() => chooseDisplay('drawing')}
                 backSheet={backSheet ? { number: backSheet.number, onBack: () => openItem({ kind: 'sheet', id: backSheet.id }) } : null}
               />
                 )}
@@ -3836,7 +4198,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onUseArchitectLevels={() => setLevelRequest('architect')}
             />
           )}
-          {toolHint && !dragHint && !blocker && !showDrawing && (
+          {toolHint && !dragHint && !blocker && (
             <ToolHintBar text={toolHint} tone={toolHint === refusal ? 'warning' : 'info'} style={propertiesOpen ? { right: propertiesWidth + 24 } : undefined} />
           )}
           {showDrawing && <TrackpadHint />}
@@ -3947,8 +4309,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     saveMessage={save.message}
                     onDelete={requestDelete}
                     editTypeRequest={editTypeRequest}
-                    onEditDefinition={(definition) => setPartEditor({ definition })}
+                    onEditDefinition={editProjectPart}
                     onRouteLike={routeLike}
+                    onOpenView={(id) => openItem({ kind: 'view', id })}
                   />
                   )}
                   {workflows.properties}
@@ -3989,22 +4352,27 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     </ModelFromStore>
                   )}
                 </>
-              ) : openView ? (
-                <ViewProperties
-                  view={openView}
-                  canEdit={canEdit}
-                  blockedReason={blockedReason}
-                  submit={submitWithUndo}
-                  references={references.map((r) => ({ id: r.id, label: r.label }))}
-                  display={viewDisplay}
-                  onDisplay={chooseDisplay}
-                  onRename={() => setRequest({ kind: 'rename_view', view: openView })}
-                  phaseFields={viewPhaseFields(openView)}
-                  crop3d={openView.viewType === 'three_d' ? crop3dControls : undefined}
-                  elements={model?.elements}
-                  schedule={workflows.viewProperties(openView)}
-                />
-              ) : null}
+              ) : (() => {
+                const inspectedView = resolveActiveInspectedView(openView, openSheet, sheetModelView, index?.views ?? [], model?.elements)
+                if (!inspectedView) return null
+                return (
+                  <ViewProperties
+                    view={inspectedView}
+                    canEdit={canEdit}
+                    blockedReason={blockedReason}
+                    submit={submitWithUndo}
+                    references={references.map((r) => ({ id: r.id, label: r.label }))}
+                    display={openView ? viewDisplay : 'drawing'}
+                    onDisplay={openView ? chooseDisplay : () => {}}
+                    onRename={() => setRequest({ kind: 'rename_view', view: inspectedView })}
+                    phaseFields={viewPhaseFields(inspectedView)}
+                    crop3d={inspectedView.viewType === 'three_d' ? crop3dControls : undefined}
+                    elements={model?.elements}
+                    onSelectElement={(id) => void sessionRef.current?.selectElement(id)}
+                    schedule={workflows.viewProperties(inspectedView)}
+                  />
+                )
+              })()}
             </ResizableSideRail>
           )}
           {showStats && !showDrawing && <ViewerStatsReadout feed={statsFeed} />}
@@ -4060,46 +4428,71 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           {(shown) => <OrganizationStatusBar model={shown} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onRefused={(message) => toast.error(message)} />}
         </ModelFromStore>
         {!scheduleGridOpen && (
-          <SelectionLocksBar
-            viewer={viewer}
-            lightingPreset={lightingPreset}
-            onLightingPresetChange={applyLightingPreset}
-            is3d={!showDrawing && !planOpen}
-            hasSelection={selectedIds.length > 0}
-            selectionLocked={selectedIds.length > 0 && selectedIds.every((id) => lockOf(model?.elements[id]) !== null)}
-            canEdit={canEdit}
-            onLockCategory={(category, locked) => {
-              const refusal = submitWithUndo({ type: 'lock_category', category, locked }, `${locked ? 'lock' : 'unlock'} ${category.replace(/_/g, ' ')}`)
-              if (refusal) toast.error(refusal)
-              else toast.success(`${locked ? 'Locked' : 'Unlocked'} ${category.replace(/_/g, ' ')}.`)
-            }}
-            onTogglePin={() => {
-              if (!model || selectedIds.length === 0) return
-              const allLocked = selectedIds.every((id) => lockOf(model.elements[id]) !== null)
-              const coreKinds = new Set(['wall', 'slab', 'room', 'column', 'beam', 'grid', 'opening'])
-              const coreIds = selectedIds.filter((id) => {
-                const el = model.elements[id]
-                return el && coreKinds.has(el.kind)
-              })
-              const otherIds = selectedIds.filter((id) => !coreIds.includes(id))
-              if (coreIds.length > 0) {
-                submitWithUndo(
-                  allLocked
-                    ? { type: 'unlock_elements', elementIds: coreIds }
-                    : { type: 'lock_elements', elementIds: coreIds, state: 'existing', reason: 'Pinned by user' },
-                  allLocked ? 'Unpin selection' : 'Pin selection',
-                )
-              }
-              if (otherIds.length > 0) {
-                submitWithUndo(
-                  { type: 'set_element_locks', ids: otherIds, locked: !allLocked, ...(!allLocked ? { reason: 'Pinned by user' } : {}) },
-                  allLocked ? 'Unpin selection' : 'Pin selection',
-                )
-              }
-            }}
-          />
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  size="sm"
+                  variant={angleSnap === 'free' ? 'default' : 'outline'}
+                  title={`Angle snap: ${angleSnapLabel(angleSnap)}. Click to switch between 90°, 45°, and Free (any angle).`}
+                  aria-label={`Angle snap: ${angleSnapLabel(angleSnap)}`}
+                  data-testid="angle-snap-trigger"
+                >
+                  <Compass className="size-3" />
+                  Angle: {angleSnapLabel(angleSnap)}
+                  <ChevronDown className="size-3" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44" data-testid="angle-snap-menu">
+                <DropdownMenuLabel className="text-xs">Angle snap</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {ANGLE_SNAP_OPTIONS.map((opt) => {
+                  const active = opt.mode === angleSnap
+                  return (
+                    <DropdownMenuItem
+                      key={opt.mode}
+                      onSelect={() => setAngleSnap(opt.mode, userId)}
+                      data-testid={`angle-snap-option-${opt.mode}`}
+                      className="flex items-center justify-between text-xs"
+                    >
+                      <span>{opt.label}</span>
+                      {active && <Check className="size-3 text-primary" />}
+                    </DropdownMenuItem>
+                  )
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <SelectionLocksBar
+              viewer={viewer}
+              lightingPreset={lightingPreset}
+              onLightingPresetChange={applyLightingPreset}
+              is3d={!showDrawing && !planOpen}
+              userId={userId}
+              hasSelection={selectedIds.length > 0}
+              selectionLocked={model !== null && selectedIds.length > 0 && selectedIds.every((id) => isElementPinnedInModel(model, id))}
+              canEdit={canEdit}
+              lockedCategories={model ? organizationOf(model).lockedCategories : undefined}
+              onLockCategory={(category, locked) => {
+                const refusal = submitWithUndo({ type: 'lock_category', category, locked }, `${locked ? 'lock' : 'unlock'} ${category.replace(/_/g, ' ')}`)
+                if (refusal) toast.error(refusal)
+                else toast.success(`${locked ? 'Locked' : 'Unlocked'} ${category.replace(/_/g, ' ')}.`)
+              }}
+              onTogglePin={() => {
+                if (!model || selectedIds.length === 0) return
+                const plan = resolve3dPinCommands(model, selectedIds)
+                const actionLabel = plan.nextLocked ? 'Pin selection' : 'Unpin selection'
+                for (const cmd of plan.commands) {
+                  submitWithUndo(cmd, actionLabel)
+                }
+              }}
+            />
+          </div>
         )}
       </div>
+      {membersOpen && host.data.modelMembers && (
+        <ManageMembersDialog key={JSON.stringify([membersModelId, userId])} port={host.data.modelMembers} modelId={membersModelId}
+          actorId={userId} onClose={() => setMembersOpen(false)} />
+      )}
       {organizationDialog !== null && (
         <ModelFromStore store={modelStore}>
           {(shown) =>
@@ -4121,6 +4514,24 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         </ModelFromStore>
       )}
       {connectAgentOpen && <ConnectAgentDialog open onOpenChange={setConnectAgentOpen} />}
+      {provenanceBlocked && (
+        <ModelFromStore store={modelStore}>
+          {(shown) => (
+            <ProvenanceOverrideDialog
+              blocked={provenanceBlocked}
+              model={shown}
+              actorName={userName}
+              canEdit={canEdit}
+              submit={(cmd, label) => {
+                const refusal = submitWithUndo(cmd, label)
+                if (!refusal) sessionRef.current?.cancelRoute()
+                return refusal
+              }}
+              onClose={() => setProvenanceBlocked(null)}
+            />
+          )}
+        </ModelFromStore>
+      )}
       {tagStylesOpen && (
         <ModelFromStore store={modelStore}>
           {(shown) => shown && <TagStylesDialog model={shown} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} initialStyleId={tagStylesOpen.styleId} sampleElementId={tagStylesOpen.sampleElementId} onClose={() => setTagStylesOpen(null)} />}
@@ -4134,13 +4545,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       {partEditor && (
         <PartEditorWindow
           initial={partEditor.definition}
+          projectDefinition={partEditor.projectDefinition}
           canEdit={canEdit}
-          onSave={(definition) => {
+          onSave={(definition, baseline) => {
+            const session = sessionRef.current
+            if (!session) return "Live editing isn't connected."
             const spot = partEditor.spot
-            if (!spot) return sessionRef.current?.savePartDefinition(definition) ?? "Live editing isn't connected."
+            if (!spot) return session.savePartDefinition(definition, baseline)
             const command = modelInPlaceCommand(definition, spot, newId('part'))
             if (typeof command === 'string') return command
-            const refused = sessionRef.current?.submitCommand(command, command.type === 'batch_edits' ? command.label : undefined) ?? "Live editing isn't connected."
+            const refused = session.submitCommand(command, command.type === 'batch_edits' ? command.label : undefined)
             // Placed once: later saves in this window only update the type.
             if (!refused) setPartEditor({ definition, spot: null })
             return refused
@@ -4149,7 +4563,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           {...(partEditor.spot ? { newCategory: 'generic' as const } : {})}
           firmLibrary={
             firmLibrary.status.state === 'ready'
-              ? { canWrite: firmLibrary.canWrite, ...(firmLibrary.canWrite ? {} : { reason: 'Your role can place firm library parts but not add them' }), save: firmLibrary.save }
+              ? { canWrite: firmLibrary.canWrite, itemsById: firmLibrary.itemsById, ...(firmLibrary.canWrite ? {} : { reason: 'Your role can place firm library parts but not add them' }), save: firmLibrary.afterPublish }
               : undefined
           }
           onClose={() => setPartEditor(null)}
@@ -4466,4 +4880,110 @@ function SheetFreshness({ projectId, modelId, sheetNumber, revision, blockId }: 
   const blocksPort = useEditorHost().data.blocks
   const freshness = useBlockFreshnessFrom(blocksPort, projectId, modelId, sheets, revision)
   return <SheetBlockFreshnessChip freshness={freshness} {...(blockId ? { blockId } : {})} />
+}
+
+const MEP_ROOM_LOCK_DISCIPLINES = new Set(['plumbing', 'mechanical', 'electrical', 'fire_protection', 'hvac'])
+
+/**
+ * True when opening this view/sheet should default `Select: Rooms` to locked (`false`)
+ * so enlarged plan & sheet tag clicks are never intercepted by room polygons.
+ */
+export function shouldLockRoomsByDefault(
+  open: OpenItem,
+  view: Pick<ViewElement, 'viewType' | 'name' | 'props'> | null,
+  sheetModelView: string | null = null,
+): boolean {
+  if (open.kind === 'sheet' || sheetModelView !== null) return true
+  if (!view) return false
+  if (view.viewType !== 'floor_plan' && view.viewType !== 'ceiling_plan') return false
+  if (/enlarged/i.test(view.name)) return true
+  if (typeof view.props?.scale === 'number' && view.props.scale <= 24) return true
+  const disc = view.props?.discipline?.toLowerCase()
+  return Boolean(disc && MEP_ROOM_LOCK_DISCIPLINES.has(disc))
+}
+
+/** Resolve the category hide patch for a 3D context menu target (standard `ViewCategory` or custom add-on kind like `civil.grading_surface`). */
+function resolve3dCategoryTarget(
+  model: Pick<ModelState, 'elements'>,
+  view: Pick<ViewElement, 'props'> | null | undefined,
+  el: ModelState['elements'][string],
+): { readonly label: string; readonly patch: ViewPropsPatch } {
+  const viewCat: ViewCategory | null = elementViewCategory(model.elements, el)
+  if (viewCat) {
+    const hidden = view?.props?.hiddenCategories ?? []
+    const next: ViewCategory[] = hidden.includes(viewCat) ? [...hidden] : [...hidden, viewCat]
+    return { label: VIEW_CATEGORY_LABELS[viewCat], patch: { hiddenCategories: next } }
+  }
+  const registry = activeCategoryRegistry()
+  const chain = elementCategoryChain(model.elements, el, registry)
+  const explicitClass = 'classId' in el && typeof el.classId === 'string' ? el.classId : null
+  const categoryId: CategoryId = chain[0] ?? explicitClass ?? el.kind
+  const regEntry = registry.get(categoryId)
+  const leaf = categoryId.includes('.') ? categoryId.slice(categoryId.indexOf('.') + 1) : categoryId
+  const spaced = leaf.replace(/[_-]+/g, ' ').trim()
+  const label = regEntry?.label ?? (spaced ? `${spaced.charAt(0).toUpperCase()}${spaced.slice(1)}` : categoryId)
+  const existingOverrides = (view?.props?.categoryOverrides ?? {}) as NonNullable<ViewPropsPatch['categoryOverrides']>
+  const current = existingOverrides[categoryId]
+  return {
+    label,
+    patch: {
+      categoryOverrides: {
+        ...existingOverrides,
+        [categoryId]: { ...(current ?? {}), visible: false },
+      },
+    },
+  }
+}
+
+/**
+ * Resolve `Create similar` (`C S` / `A`) route parameters from a selected pipe, duct,
+ * or fitting so BOTH pipes and ducts strictly inherit the source element's exact level
+ * and elevation (never falling back to default 9 ft / level 0).
+ */
+export function resolveCreateSimilarRoute(
+  el: RunSegment | RunFitting,
+  current: RouteChoices,
+  overrideElevationMm?: number,
+): { readonly choices: RouteChoices; readonly levelId: string; readonly elevationMm: number } | string {
+  const base = routeChoicesLike(el, current)
+  if (typeof base === 'string') return base
+  const sourceElevationMm =
+    overrideElevationMm !== undefined && Number.isFinite(overrideElevationMm)
+      ? overrideElevationMm
+      : el.kind === 'run_segment'
+        ? Math.abs(el.start.z - el.end.z) < 1
+          ? el.start.z
+          : Math.round(((el.start.z + el.end.z) / 2) * 1000) / 1000
+        : el.position.z
+  const elevationFt = String(Math.round((sourceElevationMm / MM_PER_FT) * 10000) / 10000)
+  return {
+    choices: { ...base, elevationFt },
+    levelId: el.levelId,
+    elevationMm: sourceElevationMm,
+  }
+}
+
+/**
+ * Resolve the active `ViewElement` whose full view properties (discipline, level,
+ * visibility/graphics, view range, risers) should be exposed in the inspector and ribbon:
+ * returns the standalone `openView`, or the active on-sheet viewport's live `ViewElement`
+ * when editing a viewport directly on a sheet (`EDITING ON THE SHEET`).
+ */
+export function resolveActiveInspectedView(
+  openView: ViewElement | null,
+  openSheet: Sheet | null,
+  sheetModelView: string | null,
+  views: readonly ViewElement[],
+  elements?: Readonly<Record<string, ModelState['elements'][string]>>,
+): ViewElement | null {
+  if (openView) {
+    const live = elements?.[openView.id]
+    return live?.kind === 'view' && !live.deleted ? live : openView
+  }
+  if (openSheet && sheetModelView) {
+    const live = elements?.[sheetModelView]
+    if (live?.kind === 'view' && !live.deleted) return live
+    return views.find((v) => v.id === sheetModelView && !v.deleted) ?? null
+  }
+  return null
 }

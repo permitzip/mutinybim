@@ -45,6 +45,18 @@ describe("elbowLeaderPath", () => {
     ]);
     const nearlyLevel = elbowLeaderPath(box(0, 0), { x: 30, y: 20 }, { x: 18, y: 2.3 });
     expect(nearlyLevel?.points[1]).toEqual({ x: 18, y: 2 });
+    // Hand elbow placed above or below the tag attaches cleanly to the top/bottom edge instead of slicing across the side
+    const topElbow = elbowLeaderPath(box(0, 10, 20, 4), { x: 35, y: 2 }, { x: 15, y: 2 });
+    expect(topElbow?.side).toBe("top");
+    expect(topElbow?.points[0]).toEqual({ x: 15, y: 10 });
+    expect(topElbow?.points[1]).toEqual({ x: 15, y: 2 });
+    const topCenterSnap = elbowLeaderPath(box(0, 10, 20, 4), { x: 35, y: 2 }, { x: 10.4, y: 2 });
+    expect(topCenterSnap?.side).toBe("top");
+    expect(topCenterSnap?.points[0]).toEqual({ x: 10, y: 10 });
+    expect(topCenterSnap?.points[1]).toEqual({ x: 10, y: 2 });
+    const bottomElbow = elbowLeaderPath(box(0, 10, 20, 4), { x: 35, y: 22 }, { x: 12, y: 22 });
+    expect(bottomElbow?.side).toBe("bottom");
+    expect(bottomElbow?.points[0]).toEqual({ x: 12, y: 14 });
   });
 
   it("is crisp: every point sits on a hundredth of a millimetre and the shoulder is exactly level", () => {

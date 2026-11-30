@@ -30,6 +30,8 @@ export interface CalcSheetTemplateRow {
   /** The subject kinds it can be placed for; absent: project-wide. */
   readonly subjectKinds?: readonly string[];
   build(model: ModelState, request: CalcSheetBuildRequest): CalcSheetSpec | PackRefusal;
+  /** Optional fallback table source used only when the request opts in (`options.useBuiltinFallback === true`) and the host provides no table for a slot. */
+  fallbackTables?(model: ModelState, request: CalcSheetBuildRequest): CalcTableSource | undefined;
 }
 
 export const CALC_SHEET_POINT = defineExtensionPoint<CalcSheetTemplateRow>({
@@ -104,7 +106,17 @@ export function placeCalcSheet(model: ModelState, templateId: string, request: C
   if (!row) return { refused: `No add-on in this model has the ${templateId} calculation` };
   const spec = row.build(model, request);
   if ("refused" in spec) return spec;
-  const evaluation = evaluateCalcSheet(model, spec, ctx);
+  let effectiveCtx = ctx;
+  if (request.options?.useBuiltinFallback === true && typeof row.fallbackTables === "function") {
+    const fallback = row.fallbackTables(model, request);
+    if (fallback) {
+      effectiveCtx = {
+        ...ctx,
+        tables: { table: (slot) => ctx.tables.table(slot) ?? fallback.table(slot) },
+      };
+    }
+  }
+  const evaluation = evaluateCalcSheet(model, spec, effectiveCtx);
   if ("refused" in evaluation) return evaluation;
   return { spec, evaluation };
 }

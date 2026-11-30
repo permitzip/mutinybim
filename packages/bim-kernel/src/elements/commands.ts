@@ -14,6 +14,7 @@ import { REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "../ids";
 import { TrackedReader } from "../model";
 import type { GeometricPlacement } from "../placement/geometric";
 import { areaOf, lineCentreline, pathEnd } from "../placement/geometric-math";
+import { areaHolesProblem } from "../placement/area-holes";
 import { tiedHeightMm, topTieOf, topTieRow, withTiedHeight } from "../placement/top-tie";
 import { surfaceBindingWords, surfaceBoundPlacement } from "../placement/surface-bind";
 import "../placement/surface-follow";
@@ -405,6 +406,10 @@ function checkPlacement(reader: TrackedReader, el: CoreElement, p: GeometricPlac
     }
   }
   if (p.kind === "area" && areaOf(p).planAreaMm2 <= 0) refuse("invalid_value", `${name}'s outline, less its holes, has no area`, [el.id]);
+  if (p.kind === "area") {
+    const holeProblem = areaHolesProblem(p.outline, p.holes);
+    if (holeProblem) refuse("invalid_value", `${name}'s ${holeProblem}`, [el.id]);
+  }
 }
 
 function levelName(reader: TrackedReader, id: ElementId): string {

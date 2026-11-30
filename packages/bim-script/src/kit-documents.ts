@@ -8,16 +8,20 @@ import {
   autoDimensionCommand,
   boxAroundAabb,
   boxForRegion,
+  buildSheetSceneFor,
   buildViewScene,
   builtinFormTemplate,
   cameraLookingFrom,
   calloutSyncCommands,
   defaultCamera,
   detailComponents,
+  detailsLinkedToElement,
   diagramKinds,
   elementsAabb,
+  elementsLinkedToDetail,
   enlargedPlanCommands,
   formScheduleKinds,
+  frameForViewport,
   isAxisAlignedRectPolygon,
   isBoundFormKind,
   fieldProviderRegistry,
@@ -32,6 +36,7 @@ import {
   polygonBounds,
   resolveViewProps,
   sheetLayoutCommand,
+  sheetViewports,
   viewCamera3d,
   viewCropBox3d,
   workingAngleOf,
@@ -40,6 +45,8 @@ import {
   type Command,
   type CropBox3d,
   type DetailLevel,
+  type LinkedDetailElementRef,
+  type LinkedDetailRef,
   type DiagramHints,
   type LookFrom,
   type ModelState,
@@ -62,6 +69,7 @@ import {
 import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
+import type { ScriptRenderRequest } from "./output";
 import {
   formatStandardNoteSet,
   listStandardNoteSets,
@@ -236,6 +244,14 @@ export interface TagSpec {
   readonly styleId?: string;
   /** Leader elbow: `"auto"` for a horizontal shoulder, or an explicit plan bend point. */
   readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure };
+  /** Leader attachment position along a hosted run segment (`0..1`), avoiding inline system lettering. */
+  readonly anchorT?: number;
+  /** Explicit plan attachment point on the host element or rim for the leader dot. */
+  readonly anchorPoint?: { readonly x: Measure; readonly y: Measure };
+  /** Append a `"SEE DETAIL X/P-501"` line referencing the element's linked detail view. */
+  readonly showDetailRef?: boolean;
+  /** Explicit detail view id when `showDetailRef` is enabled and multiple details link to the element. */
+  readonly detailViewId?: string;
   readonly id?: string;
 }
 
@@ -897,6 +913,88 @@ function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string) 
   }
 }
 
+/** Options for placing a live, model-driven legend table (`table: { kind: "legend" }`) onto a sheet. */
+export interface PlaceLegendOptions {
+  readonly id?: string;
+  readonly title?: string;
+  /** Optional discipline filter (e.g. `"plumbing"`, `"mechanical"`, `"electrical"`, `"civil"`, `"structural"`, `"architecture"`); omit for whole model. */
+  readonly discipline?: string;
+  /** Include active routed system line styles & inline codes (`true`, `false`, or explicit list of system kinds/ids; default `true`). */
+  readonly includeSystems?: boolean | readonly string[];
+  /** Include run rise/drop/tee transition symbols (`true` auto-detects from active runs/fittings across pipes, ducts, and conduits; `false` hides; or pass an explicit subset of `["elbow_up", "elbow_down", "tee_up", "tee_down", "up_and_down"]`). */
+  readonly includeRiseDrop?: boolean | readonly ("elbow_up" | "elbow_down" | "tee_up" | "tee_down" | "up_and_down")[];
+  /** Line representation for rise/drop symbols (`"auto"` detects single-line vs double-line and round vs rectangular from model runs). */
+  readonly riseDropDetail?: "auto" | "single_line" | "double_line";
+  /** Include deduplicated placed part 2D symbols (default `true`). */
+  readonly includeParts?: boolean;
+  /** Optional allow-list of part categories / families / disciplines to include. */
+  readonly includeCategories?: readonly string[];
+  /** Optional deny-list of part categories / families / disciplines to exclude. */
+  readonly excludeCategories?: readonly string[];
+  /** Show live element counts in the legend (`QTY` column); default `false`. */
+  readonly showQuantities?: boolean;
+  /** How rows are grouped (`"section"` | `"category"` | `"system"` | `"none"`; default `"section"`). */
+  readonly groupBy?: "section" | "category" | "system" | "none";
+  /** Row sort order (`"name"` | `"mark"` | `"category"` | `"quantity"`; default `"name"`). */
+  readonly sortBy?: "name" | "mark" | "category" | "quantity";
+  /** Show extended descriptions / secondary metadata beneath each symbol name (default `false`). */
+  readonly showDescriptions?: boolean;
+  /** Horizontal separator style between legend rows (`"solid"` | `"hairline"` | `"none"`; default `"hairline"`). */
+  readonly lineSeparator?: "solid" | "hairline" | "none";
+  /** Number of vertical columns (`1` or `2`; default `1`). */
+  readonly columns?: 1 | 2;
+  /** Render system line-style swatches in pure monochrome black ink (default `true`). */
+  readonly monochromeLines?: boolean;
+  /** Optional text cap height (default 2.0 mm). */
+  readonly textSize?: Measure;
+}
+
+/** Options for placing a live calculation table block (`block.calc`) onto a sheet. */
+export interface PlaceCalcBlockOptions {
+  readonly id?: string;
+  /** Optional subject element or system id (e.g. `"sys-dcw"`, `"sys-gas"`). */
+  readonly subjectId?: string;
+  /** Table banner title shown on the sheet (e.g. `"IFGC GAS PIPE SIZING CALCULATION"`). */
+  readonly title?: string;
+  /** Optional fallback caption stored as `block.template`. */
+  readonly caption?: string;
+  /** Opt in to the template's built-in equation fallback table when no firm table is attached (e.g. IFGC 402.4). */
+  readonly useBuiltinFallback?: boolean;
+  /** Additional template-specific options passed through to `calc.options`. */
+  readonly options?: Readonly<Record<string, unknown>>;
+  /** Optional text cap height (default 1.9 mm). */
+  readonly textSize?: Measure;
+}
+
+export interface SheetLayoutItemBox {
+  readonly id: string;
+  readonly kind: "viewport" | "legend" | "calc" | "block" | "note";
+  readonly label: string;
+  readonly box: { readonly xMm: number; readonly yMm: number; readonly widthMm: number; readonly heightMm: number };
+}
+
+export interface SheetLayoutInspection {
+  readonly sheetId: string;
+  readonly sheetNumber: string;
+  readonly paper: { readonly widthMm: number; readonly heightMm: number };
+  readonly items: readonly SheetLayoutItemBox[];
+  readonly overlaps: readonly { readonly a: string; readonly b: string; readonly overlapAreaMm2: number }[];
+  readonly outOfBounds: readonly { readonly id: string; readonly reason: string }[];
+}
+
+function resolveSheetElement(model: ModelState, sheetRef: string): Extract<ModelState["elements"][string], { kind: "sheet" }> {
+  const trimmed = sheetRef.trim();
+  const direct = model.elements[trimmed];
+  if (direct && direct.kind === "sheet" && !direct.deleted) return direct;
+  const lower = trimmed.toLowerCase();
+  for (const el of Object.values(model.elements)) {
+    if (el.kind === "sheet" && !el.deleted && (el.number.toLowerCase() === lower || el.title.toLowerCase() === lower)) {
+      return el;
+    }
+  }
+  throw new ScriptRunError(`Sheet "${sheetRef}" was not found.`);
+}
+
 export const documents = {
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
@@ -1426,6 +1524,83 @@ export const documents = {
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "detail", props: { diagram: { kind: spec.kind, ...(spec.hints ? { hints: spec.hints } : {}) } } });
     return viewId;
   },
+  /**
+   * Repositions a live diagram callout label (`textKey`) and/or sets its leader `elbow` and host-constrained `anchor` point (drawing mm).
+   * Pass `null` to reset that label and its leader back to automatic layout.
+   */
+  setDiagramLabel(
+    ctx: ScriptContext,
+    viewRef: string,
+    textKey: string,
+    spec:
+      | null
+      | {
+          readonly dx?: number | Measure;
+          readonly dy?: number | Measure;
+          readonly leader?: boolean;
+          readonly elbow?: { readonly x: number | Measure; readonly y: number | Measure } | null;
+          readonly anchor?: { readonly x: number | Measure; readonly y: number | Measure } | null;
+        },
+  ): void {
+    const toMm = (v: number | Measure): number => (typeof v === "number" ? v : measureIn(v, "mm"));
+    const { viewId, nextDiagram } = onWorking(ctx, "documents.setDiagramLabel", (m) => {
+      const views = Object.values(m.elements).filter((el): el is Extract<typeof el, { kind: "view" }> => el.kind === "view" && !el.deleted);
+      const low = viewRef.trim().toLowerCase();
+      const view = views.find((v) => v.id === viewRef) ?? views.find((v) => v.name.trim().toLowerCase() === low);
+      if (!view?.props?.diagram) throw new ScriptRunError(`Diagram view "${viewRef}" was not found or is not a live diagram.`);
+      const hints = view.props.diagram.hints ?? {};
+      const offsets = { ...(hints.textOffsets ?? {}) };
+      if (spec === null) {
+        delete offsets[textKey];
+      } else {
+        const cur = offsets[textKey] ?? { dx: 0, dy: 0 };
+        const dx = spec.dx !== undefined ? Math.round(toMm(spec.dx) * 10) / 10 : cur.dx;
+        const dy = spec.dy !== undefined ? Math.round(toMm(spec.dy) * 10) / 10 : cur.dy;
+        const deltaX = dx - cur.dx;
+        const deltaY = dy - cur.dy;
+        const anchor = spec.anchor === undefined ? cur.anchor : spec.anchor === null ? undefined : { x: Math.round(toMm(spec.anchor.x) * 10) / 10, y: Math.round(toMm(spec.anchor.y) * 10) / 10 };
+        let elbow: { x: number; y: number } | undefined;
+        if (spec.elbow === null) {
+          elbow = undefined;
+        } else if (spec.elbow !== undefined) {
+          elbow = { x: Math.round(toMm(spec.elbow.x) * 10) / 10, y: Math.round(toMm(spec.elbow.y) * 10) / 10 };
+        } else if (cur.elbow) {
+          // Mirror interactive DiagramLayer/textOffsetCommand behavior: translate existing elbow with label moves,
+          // and slide 90°-aligned elbows when moving the anchor point without an explicit elbow override.
+          let ex = cur.elbow.x + deltaX;
+          let ey = cur.elbow.y + deltaY;
+          if (anchor && cur.anchor && deltaX === 0 && deltaY === 0) {
+            if (Math.abs(cur.elbow.x - cur.anchor.x) <= 1.5) ex = anchor.x;
+            if (Math.abs(cur.elbow.y - cur.anchor.y) <= 1.5) ey = anchor.y;
+          }
+          elbow = { x: Math.round(ex * 10) / 10, y: Math.round(ey * 10) / 10 };
+        }
+        const leader = spec.leader !== undefined ? spec.leader : cur.leader;
+        if (Math.hypot(dx, dy) < 0.2 && elbow === undefined && anchor === undefined && leader === undefined) {
+          delete offsets[textKey];
+        } else {
+          offsets[textKey] = {
+            dx,
+            dy,
+            ...(leader !== undefined ? { leader } : {}),
+            ...(elbow ? { elbow } : {}),
+            ...(anchor ? { anchor } : {}),
+          };
+        }
+      }
+      return {
+        viewId: view.id,
+        nextDiagram: {
+          ...view.props.diagram,
+          hints: {
+            ...hints,
+            textOffsets: offsets,
+          },
+        },
+      };
+    });
+    ctx.edit({ type: "set_view_properties", viewId, props: { diagram: nextDiagram } });
+  },
   /** A one-line, riser, or live pack diagram in a new drafting view; returns the view's id. Put it on a sheet with `documents.place`. */
   oneLine(ctx: ScriptContext, spec: OneLineDiagramSpec): string {
     const viewId = spec.id ?? ctx.id("view");
@@ -1489,6 +1664,12 @@ export const documents = {
         ...(spec.textSizeMm !== undefined ? { textSizeMm: spec.textSizeMm } : {}),
         ...(spec.styleId !== undefined ? { styleId: spec.styleId } : {}),
         ...(elbow !== undefined ? { elbow } : {}),
+        ...(spec.anchorT !== undefined ? { anchorT: spec.anchorT } : {}),
+        ...(spec.anchorPoint !== undefined
+          ? { anchorPoint: { x: mm(spec.anchorPoint.x, "Tag anchor x"), y: mm(spec.anchorPoint.y, "Tag anchor y") } }
+          : {}),
+        ...(spec.showDetailRef !== undefined ? { showDetailRef: spec.showDetailRef } : {}),
+        ...(spec.detailViewId !== undefined ? { detailViewId: spec.detailViewId } : {}),
       },
     });
     return itemId;
@@ -1674,6 +1855,81 @@ export const documents = {
     }
     ctx.edit({ type: "set_view_properties", viewId: view.id, props: { circuitGraphics: { ...cur, hints } } as ViewProps });
   },
+  /**
+   * Updates an existing tag in place: reassign its host `element`, swap or clear its
+   * `styleId` (`null` clears), change `template`/`fields`, move `at`/`elbow`/`anchorT`/`anchorPoint`,
+   * or toggle `leader`, `mask`, `textSizeMm`, and `showDetailRef` (`SEE DETAIL`).
+   */
+  updateTag(
+    ctx: ScriptContext,
+    tagId: string,
+    changes: {
+      readonly element?: string;
+      readonly at?: { readonly x: Measure; readonly y: Measure };
+      readonly template?: TagSpecOf["template"];
+      readonly fields?: readonly string[] | null;
+      readonly styleId?: string | null;
+      readonly leader?: boolean;
+      readonly leaderOverride?: boolean | null;
+      readonly mask?: boolean | null;
+      readonly textSizeMm?: number | null;
+      readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure } | null;
+      readonly anchorT?: number | null;
+      readonly anchorPoint?: { readonly x: Measure; readonly y: Measure } | null;
+      readonly showDetailRef?: boolean;
+      readonly detailViewId?: string | null;
+    },
+  ): void {
+    const existing = onWorking(ctx, "documents.updateTag", (m) => {
+      const el = m.elements[tagId];
+      if (!el || el.kind !== "drawing_item" || el.shape !== "tag" || !el.tag) {
+        throw new ScriptRunError(`No tag "${tagId}" on this model.`);
+      }
+      return el;
+    });
+    const cur = existing.tag!;
+    const nextTag: Record<string, unknown> = {
+      ...cur,
+      ...(changes.element !== undefined ? { elementId: changes.element } : {}),
+      ...(changes.template !== undefined ? { template: changes.template } : {}),
+      ...(changes.leader !== undefined ? { leader: changes.leader } : {}),
+      ...(changes.showDetailRef !== undefined ? { showDetailRef: changes.showDetailRef } : {}),
+    };
+    if (changes.fields === null) delete nextTag.fields;
+    else if (changes.fields !== undefined) nextTag.fields = [...changes.fields];
+    if (changes.styleId === null) delete nextTag.styleId;
+    else if (changes.styleId !== undefined) nextTag.styleId = changes.styleId;
+    if (changes.leaderOverride === null) delete nextTag.leaderOverride;
+    else if (changes.leaderOverride !== undefined) nextTag.leaderOverride = changes.leaderOverride;
+    if (changes.mask === null) delete nextTag.mask;
+    else if (changes.mask !== undefined) nextTag.mask = changes.mask;
+    if (changes.textSizeMm === null) delete nextTag.textSizeMm;
+    else if (changes.textSizeMm !== undefined) nextTag.textSizeMm = changes.textSizeMm;
+    if (changes.elbow === null) delete nextTag.elbow;
+    else if (changes.elbow === "auto") nextTag.elbow = "auto";
+    else if (changes.elbow !== undefined) nextTag.elbow = { x: mm(changes.elbow.x, "Tag elbow x"), y: mm(changes.elbow.y, "Tag elbow y") };
+    if (changes.anchorT === null) delete nextTag.anchorT;
+    else if (changes.anchorT !== undefined) nextTag.anchorT = changes.anchorT;
+    if (changes.anchorPoint === null) delete nextTag.anchorPoint;
+    else if (changes.anchorPoint !== undefined) nextTag.anchorPoint = { x: mm(changes.anchorPoint.x, "Tag anchor x"), y: mm(changes.anchorPoint.y, "Tag anchor y") };
+    if (changes.detailViewId === null) delete nextTag.detailViewId;
+    else if (changes.detailViewId !== undefined) nextTag.detailViewId = changes.detailViewId;
+
+    ctx.edit({
+      type: "update_drawing_item",
+      itemId: tagId,
+      ...(changes.at ? { points: [{ x: mm(changes.at.x, "Tag x"), y: mm(changes.at.y, "Tag y") }] } : {}),
+      tag: nextTag as Extract<Command, { type: "update_drawing_item" }>["tag"],
+    });
+  },
+  /** Batch-assigns (or clears with `null`) a named Tag Style across one or more existing tags. */
+  assignTagStyle(ctx: ScriptContext, tagIds: string | readonly string[], styleId: string | null): number {
+    const ids = typeof tagIds === "string" ? [tagIds] : tagIds;
+    for (const id of ids) {
+      documents.updateTag(ctx, id, { styleId });
+    }
+    return ids.length;
+  },
   /** Moves an existing tag in a plan view to `at` (and optionally toggles its leader). */
   moveTag(ctx: ScriptContext, tagId: string, at: { readonly x: Measure; readonly y: Measure }, opts?: { readonly leader?: boolean }): void {
     const existing = onWorking(ctx, "documents.moveTag", (m) => {
@@ -1839,5 +2095,389 @@ export const documents = {
       paragraphs,
     });
     return itemId;
+  },
+  /** Places a live, model-driven legend (active system line styles + actual 2D part symbols & live counts) onto a sheet. */
+  placeLegend(
+    ctx: ScriptContext,
+    sheetRef: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    opts: PlaceLegendOptions = {},
+  ): string {
+    const sheetId = onWorking(ctx, "documents.placeLegend", (m) => resolveSheetElement(m, sheetRef).id);
+    const itemId = opts.id ?? ctx.id(opts.discipline ? `legend-${opts.discipline}` : "legend");
+    const defaultTitle = opts.discipline ? `${opts.discipline.toUpperCase()} LEGEND` : "MODEL LEGEND";
+    const title = opts.title ?? defaultTitle;
+    ctx.edit({
+      type: "add_field_block",
+      itemId,
+      sheetId,
+      at: { x: measureIn(at.x, "mm"), y: measureIn(at.y, "mm") },
+      ...(opts.textSize !== undefined ? { textSize: measureIn(opts.textSize, "mm") } : { textSize: 2.0 }),
+      block: {
+        template: title,
+        title,
+        table: {
+          kind: "legend",
+          ...(opts.discipline !== undefined ? { discipline: opts.discipline } : {}),
+          ...(opts.includeSystems !== undefined
+            ? { includeSystems: typeof opts.includeSystems === "boolean" ? opts.includeSystems : [...opts.includeSystems] }
+            : {}),
+          ...(opts.includeRiseDrop !== undefined
+            ? { includeRiseDrop: typeof opts.includeRiseDrop === "boolean" ? opts.includeRiseDrop : [...opts.includeRiseDrop] }
+            : {}),
+          ...(opts.riseDropDetail !== undefined ? { riseDropDetail: opts.riseDropDetail } : {}),
+          ...(opts.includeParts !== undefined ? { includeParts: opts.includeParts } : {}),
+          ...(opts.includeCategories !== undefined ? { includeCategories: [...opts.includeCategories] } : {}),
+          ...(opts.excludeCategories !== undefined ? { excludeCategories: [...opts.excludeCategories] } : {}),
+          ...(opts.showQuantities !== undefined ? { showQuantities: opts.showQuantities } : {}),
+          ...(opts.groupBy !== undefined ? { groupBy: opts.groupBy } : {}),
+          ...(opts.sortBy !== undefined ? { sortBy: opts.sortBy } : {}),
+          ...(opts.showDescriptions !== undefined ? { showDescriptions: opts.showDescriptions } : {}),
+          ...(opts.lineSeparator !== undefined ? { lineSeparator: opts.lineSeparator } : {}),
+          ...(opts.columns !== undefined ? { columns: opts.columns } : {}),
+          ...(opts.monochromeLines !== undefined ? { monochromeLines: opts.monochromeLines } : {}),
+        },
+      },
+    });
+    return itemId;
+  },
+  /** Updates an existing live legend's filters, grouping, sorting, quantities, or line styling without replacing it. */
+  updateLegend(
+    ctx: ScriptContext,
+    itemId: string,
+    changes: Omit<PlaceLegendOptions, "id" | "textSize">,
+  ): void {
+    const existing = onWorking(ctx, "documents.updateLegend", (m) => {
+      const el = m.elements[itemId];
+      if (!el || el.kind !== "drawing_item" || el.shape !== "field_block" || el.block?.table?.kind !== "legend") {
+        throw new Error(`No live legend drawing item "${itemId}" in the script's reads.`);
+      }
+      return el.block;
+    });
+    const cur = existing.table!;
+    if (cur.kind !== "legend") throw new Error(`Drawing item "${itemId}" is not a legend block.`);
+    const merged = { ...cur, ...changes };
+    ctx.edit({
+      type: "edit_field_block",
+      itemId,
+      ...(changes.title !== undefined ? { title: changes.title, template: changes.title } : {}),
+      table: {
+        kind: "legend",
+        ...(merged.discipline !== undefined ? { discipline: merged.discipline } : {}),
+        ...(merged.includeSystems !== undefined
+          ? { includeSystems: typeof merged.includeSystems === "boolean" ? merged.includeSystems : [...merged.includeSystems] }
+          : {}),
+        ...(merged.includeRiseDrop !== undefined
+          ? { includeRiseDrop: typeof merged.includeRiseDrop === "boolean" ? merged.includeRiseDrop : [...merged.includeRiseDrop] }
+          : {}),
+        ...(merged.riseDropDetail !== undefined ? { riseDropDetail: merged.riseDropDetail } : {}),
+        ...(merged.includeParts !== undefined ? { includeParts: merged.includeParts } : {}),
+        ...(merged.includeCategories !== undefined ? { includeCategories: [...merged.includeCategories] } : {}),
+        ...(merged.excludeCategories !== undefined ? { excludeCategories: [...merged.excludeCategories] } : {}),
+        ...(merged.showQuantities !== undefined ? { showQuantities: merged.showQuantities } : {}),
+        ...(merged.groupBy !== undefined ? { groupBy: merged.groupBy } : {}),
+        ...(merged.sortBy !== undefined ? { sortBy: merged.sortBy } : {}),
+        ...(merged.showDescriptions !== undefined ? { showDescriptions: merged.showDescriptions } : {}),
+        ...(merged.lineSeparator !== undefined ? { lineSeparator: merged.lineSeparator } : {}),
+        ...(merged.columns !== undefined ? { columns: merged.columns } : {}),
+        ...(merged.monochromeLines !== undefined ? { monochromeLines: merged.monochromeLines } : {}),
+      },
+    });
+  },
+  /** Places a live calculation sheet table block (rendered identically in browser and PDF) onto a sheet. */
+  placeCalcBlock(
+    ctx: ScriptContext,
+    sheetRef: string,
+    templateId: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    opts: PlaceCalcBlockOptions = {},
+  ): string {
+    const sheetId = onWorking(ctx, "documents.placeCalcBlock", (m) => resolveSheetElement(m, sheetRef).id);
+    const itemId = opts.id ?? ctx.id(`calc-${templateId}`);
+    const mergedOptions: Record<string, string | number | boolean> = {
+      ...((opts.options ?? {}) as Record<string, string | number | boolean>),
+      ...(opts.useBuiltinFallback ? { useBuiltinFallback: true } : {}),
+    };
+    const hasOptions = Object.keys(mergedOptions).length > 0;
+    const title = opts.title;
+    const templateCaption = opts.caption ?? title ?? templateId;
+    ctx.edit({
+      type: "add_field_block",
+      itemId,
+      sheetId,
+      at: { x: measureIn(at.x, "mm"), y: measureIn(at.y, "mm") },
+      ...(opts.textSize !== undefined ? { textSize: measureIn(opts.textSize, "mm") } : { textSize: 1.9 }),
+      block: {
+        template: templateCaption,
+        ...(title !== undefined ? { title } : {}),
+        ...(opts.subjectId !== undefined ? { subjectId: opts.subjectId } : {}),
+        calc: {
+          template: templateId,
+          ...(hasOptions ? { options: mergedOptions } : {}),
+        },
+      },
+    });
+    return itemId;
+  },
+  /** Updates a live calculation block's configurable options (e.g. `hunterCurve`, `supplyPsi`, `maxVelocityFps`, `maxFrictionPsi`, `useBuiltinFallback`). */
+  updateCalcBlock(
+    ctx: ScriptContext,
+    itemId: string,
+    changes: Pick<PlaceCalcBlockOptions, "title" | "subjectId" | "useBuiltinFallback" | "options">,
+  ): void {
+    const existing = onWorking(ctx, "documents.updateCalcBlock", (m) => {
+      const el = m.elements[itemId];
+      if (!el || el.kind !== "drawing_item" || el.shape !== "field_block" || !el.block?.calc) {
+        throw new Error(`No live calculation block "${itemId}" in the script's reads.`);
+      }
+      return el.block;
+    });
+    const nextOptions: Record<string, string | number | boolean> = {
+      ...((existing.calc?.options ?? {}) as Record<string, string | number | boolean>),
+      ...((changes.options ?? {}) as Record<string, string | number | boolean>),
+      ...(changes.useBuiltinFallback !== undefined ? { useBuiltinFallback: changes.useBuiltinFallback } : {}),
+    };
+    ctx.edit({
+      type: "edit_field_block",
+      itemId,
+      ...(changes.title !== undefined ? { title: changes.title } : {}),
+      ...(changes.subjectId !== undefined ? { subjectId: changes.subjectId } : {}),
+      calc: {
+        template: existing.calc!.template,
+        ...(Object.keys(nextOptions).length > 0 ? { options: nextOptions } : {}),
+      },
+    });
+  },
+  /** Places a live printable sheet chart (e.g. `"plumbing.hunter_curve"` or `"plumbing.friction_loss_chart"`) on `sheet` within `[x, y, width, height]` (paper units); returns the item id. */
+  placeChart(
+    ctx: ScriptContext,
+    sheet: string,
+    chart: string,
+    box: { readonly x: Measure; readonly y: Measure; readonly width: Measure; readonly height: Measure },
+    options?: { readonly id?: string; readonly title?: string; readonly params?: Readonly<Record<string, string | number | boolean>> },
+  ): string {
+    const sheetId = onWorking(ctx, "documents.placeChart", (m) => resolveSheetElement(m, sheet).id);
+    const x = measureIn(box.x, "mm");
+    const y = measureIn(box.y, "mm");
+    const w = measureIn(box.width, "mm");
+    const h = measureIn(box.height, "mm");
+    const itemId = options?.id ?? ctx.id("fig");
+    ctx.edit({
+      type: "add_drawing_item",
+      itemId,
+      ownerId: sheetId,
+      shape: "figure",
+      points: [{ x, y }, { x: x + w, y: y + h }],
+      figure: {
+        kind: "chart",
+        chart,
+        ...(options?.title ? { title: options.title } : {}),
+        ...(options?.params && Object.keys(options.params).length > 0 ? { params: { ...options.params } } : {}),
+      },
+    });
+    return itemId;
+  },
+  /** Returns every detail view linked to an element or system (with sheet/detail number `refCode`, e.g. `"1/P-501"`). */
+  linkedDetails(ctx: ScriptContext, elementId: string): readonly LinkedDetailRef[] {
+    return onWorking(ctx, "documents.linkedDetails", (m) => detailsLinkedToElement(m, elementId));
+  },
+  /** Returns every model element and system linked to a detail view. */
+  detailLinkedElements(ctx: ScriptContext, detailViewId: string): readonly LinkedDetailElementRef[] {
+    return onWorking(ctx, "documents.detailLinkedElements", (m) => elementsLinkedToDetail(m, detailViewId));
+  },
+  /**
+   * Inspects the rendered paper-space bounding boxes of every viewport, expanded
+   * calculation table, live legend, and sheet note on a sheet, reporting any
+   * overlapping pairs or items encroaching on the margins/title block.
+   */
+  inspectSheetLayout(ctx: ScriptContext, sheetRef: string): SheetLayoutInspection {
+    return onWorking(ctx, "documents.inspectSheetLayout", (model) => {
+      const sheet = resolveSheetElement(model, sheetRef);
+      const scene = buildSheetSceneFor(model, sheet.id, { projectName: "" });
+      const r2 = (n: number) => Math.round(n * 100) / 100;
+      const items: SheetLayoutItemBox[] = [];
+      const seenIds = new Set<string>();
+
+      for (const { viewport, view } of sheetViewports(model, sheet)) {
+        const frame = frameForViewport(model, viewport, view);
+        items.push({
+          id: viewport.id,
+          kind: "viewport",
+          label: view.name,
+          box: {
+            xMm: r2(frame.center.x - frame.size.x / 2),
+            yMm: r2(frame.center.y - frame.size.y / 2),
+            widthMm: r2(frame.size.x),
+            heightMm: r2(frame.size.y),
+          },
+        });
+        seenIds.add(viewport.id);
+      }
+
+      for (const [itemId, b] of Object.entries(scene.itemBounds ?? {})) {
+        const el = model.elements[itemId];
+        const blockSpec = el && el.kind === "drawing_item" ? el.block : undefined;
+        const kind: SheetLayoutItemBox["kind"] =
+          blockSpec?.table?.kind === "legend"
+            ? "legend"
+            : blockSpec?.calc
+              ? "calc"
+              : blockSpec !== undefined
+                ? "block"
+                : "note";
+        const label = blockSpec?.title ?? blockSpec?.template ?? itemId;
+        items.push({
+          id: itemId,
+          kind,
+          label,
+          box: { xMm: r2(b.x), yMm: r2(b.y), widthMm: r2(b.w), heightMm: r2(b.h) },
+        });
+        seenIds.add(itemId);
+      }
+
+      for (const tb of scene.textBlocks ?? []) {
+        const id = tb.itemId ?? "";
+        if (!id || seenIds.has(id)) continue;
+        // Only treat top-level sheet drawing items as sheet layout boxes; skip text blocks inside viewports (e.g. riser diagram labels).
+        const ownerEl = model.elements[id];
+        if (!ownerEl || ownerEl.kind !== "drawing_item" || ownerEl.ownerId !== sheet.id) continue;
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const line of tb.layout.lines) {
+          minX = Math.min(minX, tb.origin.x + line.left);
+          minY = Math.min(minY, tb.origin.y + line.top);
+          maxX = Math.max(maxX, tb.origin.x + line.right);
+          maxY = Math.max(maxY, tb.origin.y + line.top + line.height);
+        }
+        if (!Number.isFinite(minX)) continue;
+        const firstText = tb.layout.lines[0]?.pieces.map((p) => p.text).join("").trim() ?? id;
+        items.push({
+          id,
+          kind: "note",
+          label: firstText,
+          box: { xMm: r2(minX), yMm: r2(minY), widthMm: r2(maxX - minX), heightMm: r2(maxY - minY) },
+        });
+        seenIds.add(id);
+      }
+
+      const overlaps: { readonly a: string; readonly b: string; readonly overlapAreaMm2: number }[] = [];
+      for (let i = 0; i < items.length; i++) {
+        for (let j = i + 1; j < items.length; j++) {
+          const a = items[i]!;
+          const b = items[j]!;
+          const ox = Math.min(a.box.xMm + a.box.widthMm, b.box.xMm + b.box.widthMm) - Math.max(a.box.xMm, b.box.xMm);
+          const oy = Math.min(a.box.yMm + a.box.heightMm, b.box.yMm + b.box.heightMm) - Math.max(a.box.yMm, b.box.yMm);
+          if (ox > 0.5 && oy > 0.5) {
+            overlaps.push({ a: a.id, b: b.id, overlapAreaMm2: r2(ox * oy) });
+          }
+        }
+      }
+
+      const titleBlockLeftMm = scene.paper.x - 100;
+      const outOfBounds: { readonly id: string; readonly reason: string }[] = [];
+      for (const item of items) {
+        const right = item.box.xMm + item.box.widthMm;
+        const bottom = item.box.yMm + item.box.heightMm;
+        if (item.box.xMm < 10) outOfBounds.push({ id: item.id, reason: `left edge ${item.box.xMm} mm < 10 mm margin` });
+        else if (item.box.yMm < 10) outOfBounds.push({ id: item.id, reason: `top edge ${item.box.yMm} mm < 10 mm margin` });
+        else if (right > titleBlockLeftMm) outOfBounds.push({ id: item.id, reason: `right edge ${r2(right)} mm encroaches on title block (${r2(titleBlockLeftMm)} mm)` });
+        else if (bottom > scene.paper.y - 10) outOfBounds.push({ id: item.id, reason: `bottom edge ${r2(bottom)} mm exceeds sheet height (${r2(scene.paper.y - 10)} mm)` });
+      }
+
+      return {
+        sheetId: sheet.id,
+        sheetNumber: sheet.number,
+        paper: { widthMm: r2(scene.paper.x), heightMm: r2(scene.paper.y) },
+        items,
+        overlaps,
+        outOfBounds,
+      };
+    });
+  },
+  /** Queues a sheet PNG image to be rasterized by the host and attached to `bim_run_script`'s answer (with review markups included by default). */
+  renderSheet(
+    ctx: ScriptContext,
+    sheetRef: string,
+    opts: {
+      readonly label?: string;
+      readonly regionMm?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+      readonly includeMarkups?: boolean;
+      readonly includeResolvedMarkups?: boolean;
+      readonly monochromeSheet?: boolean;
+      readonly highlightIds?: readonly string[];
+      readonly dpi?: number;
+      readonly maxPx?: number;
+    } = {},
+  ): ScriptRenderRequest {
+    const req = onWorking(ctx, "documents.renderSheet", (model): ScriptRenderRequest => {
+      const trimmed = sheetRef.trim();
+      const direct = model.elements[trimmed];
+      let sheet = direct && direct.kind === "sheet" && !direct.deleted ? direct : undefined;
+      if (!sheet) {
+        const lower = trimmed.toLowerCase();
+        for (const el of Object.values(model.elements)) {
+          if (el.kind === "sheet" && !el.deleted && (el.number.toLowerCase() === lower || el.title.toLowerCase() === lower)) {
+            sheet = el;
+            break;
+          }
+        }
+      }
+      if (!sheet) throw new ScriptRunError(`Sheet "${sheetRef}" was not found.`);
+      return {
+        kind: "sheet",
+        targetId: sheet.id,
+        label: opts.label ?? `Sheet ${sheet.number} (${sheet.title})`,
+        ...(opts.regionMm ? { regionMm: opts.regionMm } : {}),
+        includeMarkups: opts.includeMarkups ?? true,
+        ...(opts.includeResolvedMarkups ? { includeResolvedMarkups: true } : {}),
+        ...(opts.monochromeSheet !== undefined ? { monochromeSheet: opts.monochromeSheet } : {}),
+        ...(opts.highlightIds && opts.highlightIds.length > 0 ? { highlightIds: [...opts.highlightIds] } : {}),
+        ...(opts.dpi !== undefined ? { dpi: opts.dpi } : {}),
+        ...(opts.maxPx !== undefined ? { maxPx: opts.maxPx } : {}),
+      };
+    });
+    ctx.render(req);
+    return req;
+  },
+  /** Queues a view PNG image to be rasterized by the host and attached to `bim_run_script`'s answer. */
+  renderView(
+    ctx: ScriptContext,
+    viewRef: string,
+    opts: {
+      readonly label?: string;
+      readonly regionMm?: { readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number } };
+      readonly highlightIds?: readonly string[];
+      readonly dpi?: number;
+      readonly maxPx?: number;
+    } = {},
+  ): ScriptRenderRequest {
+    const req = onWorking(ctx, "documents.renderView", (model): ScriptRenderRequest => {
+      const trimmed = viewRef.trim();
+      const direct = model.elements[trimmed];
+      let view = direct && direct.kind === "view" && !direct.deleted ? direct : undefined;
+      if (!view) {
+        const lower = trimmed.toLowerCase();
+        for (const el of Object.values(model.elements)) {
+          if (el.kind === "view" && !el.deleted && el.name.toLowerCase() === lower) {
+            view = el;
+            break;
+          }
+        }
+      }
+      if (!view) throw new ScriptRunError(`View "${viewRef}" was not found.`);
+      return {
+        kind: "view",
+        targetId: view.id,
+        label: opts.label ?? `View ${view.name}`,
+        ...(opts.regionMm ? { regionMm: opts.regionMm } : {}),
+        ...(opts.highlightIds && opts.highlightIds.length > 0 ? { highlightIds: [...opts.highlightIds] } : {}),
+        ...(opts.dpi !== undefined ? { dpi: opts.dpi } : {}),
+        ...(opts.maxPx !== undefined ? { maxPx: opts.maxPx } : {}),
+      };
+    });
+    ctx.render(req);
+    return req;
   },
 };

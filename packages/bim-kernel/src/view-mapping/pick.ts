@@ -1,5 +1,7 @@
 import type { Rect } from "../crop";
 import { otherLevelElementsInRange, planViewRangeExcludes, viewCropAndWindow } from "../drawing/views";
+import { planGraphicsContext, planGraphicsOf } from "../drawing/plan-graphics";
+import { resolveViewProps } from "../documents";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { partPlanOutline } from "../drawing/runs";
 import { elementSolid, hull2 } from "../drawing/solids";
@@ -181,7 +183,24 @@ function footprintOf(b: Build, el: BimElement): Footprint | null {
     background: BACKGROUND.has(el.kind),
   });
   const at = (x: number, y: number, z: number) => mapping.toDrawing({ x, y, z });
-  const pickShape = section ? undefined : kindRowOf(el.kind)?.pickShape;
+  const row = kindRowOf(el.kind);
+  // Pickable must match what draws: if a pack-contributed kind explicitly returns empty `planGraphics`
+  // for this plan's resolved discipline, never register an invisible pick footprint over the floor plan.
+  if (!section && row?.planGraphics) {
+    const rp = resolveViewProps(b.model.elements, b.view).props;
+    const level = viewModelLevel(b.model, rp.level, rp.levelElevationMm);
+    const gCtx = planGraphicsContext(b.model, {
+      scale: rp.scale ?? 48,
+      levelId: level?.id ?? "",
+      detail: rp.detailLevel ?? "medium",
+      drawing: "view",
+      lookingUp: b.view.viewType === "ceiling_plan",
+      ...(rp.discipline ? { discipline: rp.discipline } : {}),
+    });
+    const graphics = planGraphicsOf(el, gCtx);
+    if (graphics !== null && graphics.length === 0) return null;
+  }
+  const pickShape = section ? undefined : row?.pickShape;
   if (pickShape) {
     const shape = pickShape(el, b.model.elements);
     if (!shape) return null;

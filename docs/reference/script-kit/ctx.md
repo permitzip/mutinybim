@@ -12,6 +12,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ctx.edit`](#ctxedit): One kernel command, applied at once to the script's working copy (later steps see it).
 - [`ctx.label`](#ctxlabel): What the edits do, in words, for the Approve card ("Receptacles every 12 ft, Level 2").
 - [`ctx.report`](#ctxreport): Shows a value the script read or worked out to the agent: it comes back as `report` in bim_run_script's answer, beside the preview.
+- [`ctx.render`](#ctxrender): Queues a sheet or view PNG image (up to 6 per run) to be rasterized by the host and attached directly to bim_run_script's response so a vision-capable agent can inspect rendered sheets and human markups.
 - [`ctx.parts.define`](#ctxpartsdefine): Part scripts only (kind: "part"): one part type (one size of the part) saved under its type id.
 - [`ctx.calcs`](#ctxcalcs): The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, beams.
 - [`ctx.calc`](#ctxcalc): Runs one calculation on the model as the script has it so far, and returns its values (each with key, value, unit and citations) or the reason it can't.
@@ -21,6 +22,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ctx.proposers`](#ctxproposers): The proposers the model's add-ons offer: devices placed by a code's spacing or coverage (electrical.receptacles, plumbing.cleanouts…), each with what it places on.
 - [`ctx.propose`](#ctxpropose): Runs a proposer on rooms: ghost placements, each with the requirement it meets and the code clause, and a summary that says whether the rooms pass.
 - [`ctx.acceptGhosts`](#ctxacceptghosts): Places the ghosts kept (all, or a filtered list) as one edit on their level, each type pinned from the starter library when the model lacks it.
+- [`ctx.note`](#ctxnote): Attaches a concise two-layer Storybook work note (`publicNote` rides on public outputs and is auto-recorded as an advisory `script.change_note` chapter when modifying the model; `privateNote` stays org-scoped and is never serialized publicly).
+- [`ctx.decisions.storybook`](#ctxdecisionsstorybook): Progressive, token-bounded reader for the model's Provenance Storybook (public-safe, never exposes `privateNote`, capped at <= 25 chapters).
+- [`ctx.decisions.why`](#ctxdecisionswhy): Backward knowledge-graph query: explains why an element, system, space, zone, or determination exists by traversing requirements, rules, and matching Storybook chapters (bounded to <= 15 items).
+- [`ctx.decisions.dependsOn`](#ctxdecisionsdependson): Forward knowledge-graph blast-radius query: shows what requirements, governing determinations, linked detail views, and electrical/service links depend on an element, system, or proposed edit before you mutate it.
+- [`ctx.decisions.record`](#ctxdecisionsrecord): Records an engineering determination in the model's Provenance Storybook and knowledge graph (`record_determination`) and returns its deterministic id.
+- [`ctx.decisions.supersede`](#ctxdecisionssupersede): Supersedes an active determination (`supersede_determination`) with updated value, reasoning, and publicNote, authorizing edits to the governed system/element within the same script run.
+- [`ctx.decisions.query`](#ctxdecisionsquery): Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries without `privateNote`).
 
 ## ctx.model
 
@@ -35,7 +43,7 @@ Topics: read, model, levels, selection, find
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -64,7 +72,7 @@ Topics: id, deterministic, name
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -90,7 +98,7 @@ Topics: random, deterministic
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -117,7 +125,7 @@ Topics: edit, command, change the model, any command
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -143,7 +151,7 @@ Topics: label, approve card, describe
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -170,7 +178,7 @@ Topics: report, see values, debug, print, inspect, what is in the model, level i
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -178,6 +186,33 @@ export default defineScript({
   run(ctx) {
     const levels = ctx.model.levels().map((l) => ({ id: l.id, name: l.name, elevationMm: l.elevationMm }));
     ctx.report("Levels (use the id as a level argument)", levels);
+  },
+});
+```
+
+</details>
+
+## ctx.render
+
+Queues a sheet or view PNG image (up to 6 per run) to be rasterized by the host and attached directly to bim_run_script's response so a vision-capable agent can inspect rendered sheets and human markups. Prefer markups.renderSheet / markups.renderAllMarkedSheets or documents.renderSheet.
+
+```ts
+render(request: ScriptRenderRequest): void
+```
+
+Topics: render, image, png, sheet image, inspect, markup, vision, screenshot
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
+    ctx.render({ kind: "sheet", targetId: sh, label: "M-101 overview", includeMarkups: true, monochromeSheet: true });
   },
 });
 ```
@@ -197,7 +232,7 @@ Topics: part, custom part, family, part type, equipment type
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "part",
   reads: {},
@@ -225,7 +260,7 @@ Topics: calculation, calcs, list calculations, engineering calc, code calc
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -254,7 +289,7 @@ Topics: calculation, size a drain, pipe size, duct size, voltage drop, service s
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "route",
   reads: { levels: true },
@@ -284,7 +319,7 @@ Topics: apply a plan, send the plan, batch, rebalance, room template
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -319,7 +354,7 @@ Topics: what can I read, reads, add-on reads, catalogue, panel loads
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -347,7 +382,7 @@ Topics: duct size, suggest duct size, panel loads, phase totals, read, computed,
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "route",
   reads: { levels: true },
@@ -376,7 +411,7 @@ Topics: proposers, what can propose, code spacing
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -403,7 +438,7 @@ Topics: receptacles, receptacle spacing, outlets, nec 210.52, propose devices, c
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -434,7 +469,7 @@ Topics: accept, place proposed, keep some, receptacles
 <details><summary>Example script</summary>
 
 ```ts
-import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script";
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
@@ -446,6 +481,195 @@ export default defineScript({
     const living = building.room(ctx, { level: "L1", number: "102", name: "Living room", outline: [{ x: units.ft(14), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(14), y: units.ft(14) }] });
     const proposal = ctx.propose("electrical.receptacles", { typeId: "builtin:duplex-receptacle@1", roomIds: [bedroom, living], options: { mode: "dwelling", edition: "2023" } });
     ctx.acceptGhosts(proposal.ghosts.filter((g) => g.roomId === bedroom), "Bedroom receptacles");
+  },
+});
+```
+
+</details>
+
+## ctx.note
+
+Attaches a concise two-layer Storybook work note (`publicNote` rides on public outputs and is auto-recorded as an advisory `script.change_note` chapter when modifying the model; `privateNote` stays org-scoped and is never serialized publicly). Required on mutating scripts when `strictProvenance` is enabled unless calling `ctx.decisions.record` or `supersede`.
+
+```ts
+note(notes: { publicNote?: string; privateNote?: string }): void
+```
+
+Topics: provenance, storybook, publicNote, work note, strictProvenance, decision log
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Added Roof level per structural datum." });
+    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.storybook
+
+Progressive, token-bounded reader for the model's Provenance Storybook (public-safe, never exposes `privateNote`, capped at <= 25 chapters). Filter by `subjectId`, `elementIds`, or `key` to drill down incrementally from `bim_model_summary.provenance`.
+
+```ts
+decisions.storybook(filter?: { subjectId?: string; elementIds?: readonly string[]; key?: string; includeSuperseded?: boolean; includePublicNotes?: boolean; limit?: number }): StorybookIndex
+```
+
+Topics: storybook, provenance, decisions, incremental context, design basis, history
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const story = ctx.decisions.storybook({ limit: 8 });
+    ctx.report("storybook", { active: story.activeCount, more: story.more, entries: story.entries });
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.why
+
+Backward knowledge-graph query: explains why an element, system, space, zone, or determination exists by traversing requirements, rules, and matching Storybook chapters (bounded to <= 15 items).
+
+```ts
+decisions.why(target: string | NodeRef, opts?: { limit?: number }): ScriptWhyResult
+```
+
+Topics: knowledge graph, why, provenance, requirements graph, storybook, traceability
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const ans = ctx.decisions.why("L1", { limit: 5 });
+    ctx.report("why", ans);
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.dependsOn
+
+Forward knowledge-graph blast-radius query: shows what requirements, governing determinations, linked detail views, and electrical/service links depend on an element, system, or proposed edit before you mutate it.
+
+```ts
+decisions.dependsOn(target: string | NodeRef | ProposedEdit, opts?: { limit?: number }): ScriptDependsOnResult
+```
+
+Topics: knowledge graph, dependsOn, blast radius, impact analysis, stale details, provenance
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const impact = ctx.decisions.dependsOn("L1", { limit: 5 });
+    ctx.report("impact", impact);
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.record
+
+Records an engineering determination in the model's Provenance Storybook and knowledge graph (`record_determination`) and returns its deterministic id. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits.
+
+```ts
+decisions.record(input: RecordDecisionInput): string
+```
+
+Topics: record determination, provenance, storybook, decision, design basis
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detId = ctx.decisions.record({ subject: { kind: "model" }, key: "design_basis.note", value: "IPC 2021", reasoning: "Project code basis", publicNote: "Sized per IPC 2021", decidedBy: "PE" });
+    ctx.report("detId", detId);
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.supersede
+
+Supersedes an active determination (`supersede_determination`) with updated value, reasoning, and publicNote, authorizing edits to the governed system/element within the same script run.
+
+```ts
+decisions.supersede(input: SupersedeDecisionInput): string
+```
+
+Topics: supersede, provenance, strictProvenance, storybook, override determination
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detId = ctx.decisions.record({ subject: { kind: "model" }, key: "design_basis.pressure", value: "2 PSI", reasoning: "Initial basis", publicNote: "Initial 2 PSI basis", decidedBy: "PE" });
+    const nextId = ctx.decisions.supersede({ determinationId: detId, value: "2 PSI -> 7 in. w.c.", reasoning: "Added interior regulator", publicNote: "Hybrid 2 PSI -> 7 in. w.c.", decidedBy: "PE" });
+    ctx.report("nextId", nextId);
+  },
+});
+```
+
+</details>
+
+## ctx.decisions.query
+
+Queries active determinations, local rules, and requirement states matching element/system ids or keys (low-token summaries without `privateNote`).
+
+```ts
+decisions.query(filter?: DecisionQueryFilter): readonly DecisionImpactSummary[]
+```
+
+Topics: query decisions, provenance, determinations, rules
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("decisions", ctx.decisions.query({ includeModelWide: true, limit: 10 }));
   },
 });
 ```

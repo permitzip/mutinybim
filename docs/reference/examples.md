@@ -720,3 +720,945 @@ export default defineScript({
   },
 });
 ```
+
+## Civil site grading
+
+Imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, computes prismoidal cut, fill, net earthwork and overlap area, and places a Site Grading Plan on sheet C-101.
+
+Run it: `npm run example -- civil-site`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/civil-site.ts`](../../packages/bim-script/examples/civil-site.ts).
+
+```ts
+/**
+ * Civil site grading and storm drainage: imports existing and proposed
+ * LandXML 1.2 TIN surfaces, computes prismoidal cut and fill in cubic yards
+ * and cubic metres, inspects the imported surfaces via `civil.grading_surfaces`,
+ * and reports the earthwork takeoff.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- civil-site`.
+ */
+import { defineScript, units, building, documents } from "@permitzip/bim-script";
+
+const ft = units.ft;
+
+const SITE_LANDXML = `<?xml version="1.0"?>
+<LandXML version="1.2">
+  <Units><Imperial linearUnit="foot"/></Units>
+  <Surfaces>
+    <Surface name="Existing Grade">
+      <Definition surfType="TIN">
+        <Pnts>
+          <P id="1">0 0 100.0</P>
+          <P id="2">0 100 98.0</P>
+          <P id="3">80 100 99.5</P>
+          <P id="4">80 0 101.5</P>
+          <P id="5">40 50 99.75</P>
+        </Pnts>
+        <Faces>
+          <F>1 2 5</F>
+          <F>2 3 5</F>
+          <F>3 4 5</F>
+          <F>4 1 5</F>
+        </Faces>
+      </Definition>
+    </Surface>
+    <Surface name="Proposed Pad">
+      <Definition surfType="TIN">
+        <Pnts>
+          <P id="1">0 0 100.0</P>
+          <P id="2">0 100 100.0</P>
+          <P id="3">80 100 100.0</P>
+          <P id="4">80 0 100.0</P>
+          <P id="5">40 50 100.0</P>
+        </Pnts>
+        <Faces>
+          <F>1 2 5</F>
+          <F>2 3 5</F>
+          <F>3 4 5</F>
+          <F>4 1 5</F>
+        </Faces>
+      </Definition>
+    </Surface>
+  </Surfaces>
+</LandXML>`;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Civil site grading: import Existing and Proposed LandXML TINs, compute prismoidal cut/fill, and create sheet C-101");
+
+    const siteLevel = building.level(ctx, { name: "Site", elevation: ft(0) });
+
+    // Import both LandXML 1.2 TIN surfaces onto the Site level.
+    ctx.edit({ type: "civil.import_landxml_surfaces", landXml: SITE_LANDXML, levelId: siteLevel });
+
+    // Compute prismoidal cut, fill, net (fill - cut), and overlap area.
+    const earthwork = ctx.calc({
+      calc: "civil.surface_cut_fill",
+      inputs: { existingId: "gs-existing-grade", proposedId: "gs-proposed-pad" },
+    });
+
+    // Place a civil site grading plan on Sheet C-101.
+    const sheet = documents.sheet(ctx, { number: "C-101", name: "Civil Site Grading Plan" });
+    const plan = documents.planView(ctx, { level: siteLevel, name: "Site Grading Plan", scale: 120 });
+    documents.place(ctx, sheet, plan, { x: units.mm(260), y: units.mm(260) });
+
+    ctx.report("Earthwork cut and fill", earthwork);
+  },
+});
+```
+
+## Commercial fuel gas (hybrid 2 psi / 7 in. w.c.)
+
+A commercial kitchen and mechanical room supplied at 2 psi natural gas through a line pressure regulator to 7 in. w.c. appliances, with shutoff valve, drip leg, combustion exhaust/intake venting, IFGC 2021 zone-by-zone gas sizing, and a plan, live riser diagram, and gas schedules on sheet P-401.
+
+Run it: `npm run example -- fuel-gas-hybrid-pressure`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fuel-gas-hybrid-pressure.ts`](../../packages/bim-script/examples/fuel-gas-hybrid-pressure.ts).
+
+```ts
+/**
+ * Commercial fuel gas — hybrid 2 psi / 7 in. w.c. system:
+ *
+ * Models a commercial kitchen & mechanical room supplied at 2 psi medium
+ * pressure from the gas service entry, stepped down through an inline line
+ * pressure regulator (7 in. w.c. outlet, 0.5 in. w.c. drop, vent limiter) to
+ * feed commercial cooking appliances (gas range, gas fryer, gas flat-top grill)
+ * and a tank water heater with shutoff valves, drip legs, and combustion flue
+ * / intake venting.
+ *
+ * Uses the `plumbing` kit to configure IFGC 2021 longest-length design inputs,
+ * place the regulator/shutoff/drip leg, run zone-by-zone IFGC 402.4 gas sizing,
+ * apply the sized pipe diameters, and produce a gas plan, live plumbing riser
+ * diagram, and gas appliance & pipe schedules on sheet P-401.
+ *
+ * Run with `bim_run_script` or `npm run example -- fuel-gas-hybrid-pressure`.
+ */
+import { defineScript, units, building, equipment, parts, routes, plumbing, documents } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true },
+  notes: { publicNote: "Laid out hybrid 2 PSI to 7 in. w.c. fuel gas distribution with line regulator, IFGC 402.4 sizing, and gas riser sheet." },
+  run(ctx) {
+    const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    if (!ctx.model.levels().some((l) => l.kind === "level" && l.name === "Roof")) {
+      building.level(ctx, { id: "ROOF", name: "Roof", elevation: ft(14) });
+    }
+
+    // Simple kitchen + mechanical room envelope (44 ft x 24 ft).
+    building.walls(ctx, {
+      level: L1,
+      height: ft(14),
+      thickness: inch(8),
+      points: [
+        { x: ft(0), y: ft(0) },
+        { x: ft(44), y: ft(0) },
+        { x: ft(44), y: ft(24) },
+        { x: ft(0), y: ft(24) },
+      ],
+      closed: true,
+    });
+    building.wall(ctx, {
+      level: L1,
+      height: ft(9.5),
+      thickness: inch(6),
+      from: { x: ft(14), y: ft(0) },
+      to: { x: ft(14), y: ft(24) },
+    });
+
+    // Utility gas meter at service entry (2 psi outlet, flowDirection: "out").
+    // PartBuilder's "front" face points +X (east); a 12 in. tall box at 10'-0"
+    // AFF places its mid-height gas outlet right at 10'-6" AFF.
+    const meterPart = parts.part("Gas meter", { type: "2 psi Commercial", category: "pipe_accessory" });
+    meterPart.box({ length: inch(14), width: inch(10), height: inch(12) });
+    meterPart.connector("front", {
+      id: "g",
+      label: "Gas Outlet",
+      domain: "pipe",
+      systemKind: "natural_gas",
+      shape: "round",
+      diameter: inch(1.25),
+      flowDirection: "out",
+    });
+    ctx.edit({
+      type: "save_part_types",
+      label: "Gas meter, 2 psi Commercial",
+      types: [{ typeId: "example.gas.meter.2psi", definition: meterPart.build() }],
+    });
+    const meter = equipment.place(ctx, {
+      level: L1,
+      type: "example.gas.meter.2psi",
+      at: { x: ft(2), y: ft(10) },
+      height: ft(10),
+      mark: "GM-1",
+    });
+
+    // Gas-fired commercial kitchen appliances + mechanical room water heater.
+    const wh = equipment.place(ctx, {
+      level: L1,
+      type: "builtin:plumbing-water-heater-tank@1",
+      at: { x: ft(6), y: ft(6) },
+      mark: "WH-1",
+    });
+    const range = equipment.place(ctx, {
+      level: L1,
+      type: "builtin:plumbing-gas-range@1",
+      at: { x: ft(22), y: ft(4) },
+      mark: "GR-1",
+    });
+    const fryer = equipment.place(ctx, {
+      level: L1,
+      type: "builtin:plumbing-gas-fryer@1",
+      at: { x: ft(29), y: ft(4) },
+      mark: "GF-1",
+    });
+    const grill = equipment.place(ctx, {
+      level: L1,
+      type: "builtin:plumbing-gas-grill@1",
+      at: { x: ft(36), y: ft(4) },
+      mark: "GG-1",
+    });
+
+    // Black-steel natural gas overhead main (10'-6" AFF, clearing the 9'-6"
+    // partition wall in the ceiling plenum). Medium-pressure (2 psi) from GM-1
+    // to the line regulator at x=12 ft, stepping down to 7 in. w.c. for the
+    // commercial kitchen manifold.
+    const gasSystem = { id: "gas-1", kind: "natural_gas" as const, name: "Natural Gas (2 psi / 7 in. w.c.)" };
+    const main = routes.along(ctx, {
+      level: L1,
+      domain: "pipe",
+      size: routes.pipe(inch(1.25), "black_steel"),
+      system: gasSystem,
+      height: ft(10.5),
+      from: routes.atConnector(meter.id, "g"),
+      points: [{ x: ft(38), y: ft(10) }],
+    });
+    // Vertical service drop off the main for the sediment trap / drip leg.
+    const dripDrop = routes.branch(ctx, {
+      trunk: main.segment(1),
+      face: "bottom",
+      level: L1,
+      domain: "pipe",
+      size: routes.pipe(inch(1), "black_steel"),
+      system: gasSystem,
+      height: ft(10.5),
+      points: [
+        { x: ft(16), y: ft(10), height: ft(10.5) },
+        { x: ft(16), y: ft(10), height: ft(4) },
+      ],
+    });
+
+    // Connect all four appliances onto the overhead gas header with clean spacing in X.
+    routes.connectInto(ctx, {
+      from: [
+        { elementId: wh.id, port: "g" },
+        { elementId: range.id, port: "g" },
+        { elementId: fryer.id, port: "g" },
+        { elementId: grill.id, port: "g" },
+      ],
+      into: main.segment(1),
+    });
+
+    // Configure hybrid 2 psi inlet pressure + 1 psi allowable drop (IFGC 402.4
+    // longest-length method, 1000 Btu/cf natural gas) and appliance MBH inputs.
+    plumbing.setSystemDesign(ctx, "gas-1", {
+      fuel: "natural_gas",
+      inletPressurePsi: 2,
+      allowableDropPsi: 1,
+      gasSizing: "longest_length",
+      heatingValueBtuPerCf: 1000,
+      fixtureTable: [
+        { fixture: "Water heater, tank", mbh: 199 },
+        { fixture: "Gas range", mbh: 220 },
+        { fixture: "Gas fryer", mbh: 120 },
+        { fixture: "Gas flat top grill", mbh: 90 },
+      ],
+    });
+
+    // Place sediment trap / drip leg on the vertical drop, plus service shutoff
+    // valve and 2 psi → 7 in. w.c. line regulator on the overhead main.
+    plumbing.placeAccessory(ctx, {
+      segment: dripDrop.segment(1),
+      at: ft(2),
+      kind: "drip_leg",
+      nippleLength: inch(4),
+      mark: "DL-1",
+    });
+    plumbing.placeAccessory(ctx, {
+      segment: main.segment(1),
+      at: ft(2.5),
+      kind: "gas_shutoff",
+      mark: "GV-MAIN",
+    });
+    plumbing.placeAccessory(ctx, {
+      segment: main.segment(1),
+      at: ft(12),
+      kind: "gas_regulator",
+      regulator: {
+        role: "line",
+        outletInWc: 7,
+        dropInWc: 0.5,
+        vent: "vent_limiter",
+      },
+      mark: "REG-1",
+    });
+
+    // Route Category IV PVC combustion exhaust + intake from the tank water heater
+    // straight up through the roof, offset well clear of the overhead gas header.
+    plumbing.connectCombustionVent(ctx, {
+      equipment: wh,
+      level: L1,
+      termination: { x: ft(6), y: ft(18), height: ft(16) },
+      exhaust: { diameter: inch(4), material: "pvc" },
+      intake: { diameter: inch(4), material: "pvc", offset: { x: ft(2), y: ft(0) } },
+    });
+
+    // Run IFGC 2021 zone-by-zone gas sizing and apply the proposed nominal sizes.
+    const sized = plumbing.sizeSystem(ctx, {
+      system: "gas-1",
+      apply: true,
+      allowSmaller: true,
+      fuelGasEdition: "2021",
+    });
+    const gasReport = plumbing.gasReport(ctx, "gas-1", { fuelGasEdition: "2021" });
+
+    // Documents: Fuel Gas Plan, Live Plumbing Riser Diagram, Appliance & Pipe Schedules.
+    const gasPlan = documents.planView(ctx, {
+      level: L1,
+      name: "Level 1 - Fuel Gas Plan",
+      discipline: "plumbing",
+      scale: 48,
+      viewTopRef: "level_above",
+      viewBottom: ft(0),
+      viewDepth: ft(0),
+      browserGroup: "Plumbing",
+      sortOrder: 401,
+      detailLevel: "medium",
+    });
+    const gasRiser = documents.diagram(ctx, {
+      name: "Fuel Gas Riser Diagram",
+      kind: "plumbing_riser",
+    });
+    const applianceSchedule = documents.schedule(ctx, {
+      name: "Gas Appliance Schedule",
+      category: "plumbing_fixture",
+      columns: ["mark", "type_name", "level"],
+    });
+    const pipeSchedule = documents.schedule(ctx, {
+      name: "Fuel Gas Pipe Schedule",
+      category: "pipe",
+      columns: ["system_name", "size", "length", "level"],
+    });
+
+    const sheet = documents.sheet(ctx, {
+      number: "P-401",
+      name: "Fuel Gas Plan, Riser & Schedules",
+      discipline: "plumbing",
+      sortOrder: 401,
+    });
+    documents.place(ctx, sheet, gasPlan, { x: units.mm(230), y: units.mm(420) });
+    documents.place(ctx, sheet, gasRiser, { x: units.mm(640), y: units.mm(420) }, 1);
+    documents.place(ctx, sheet, applianceSchedule, { x: units.mm(220), y: units.mm(150) });
+    documents.place(ctx, sheet, pipeSchedule, { x: units.mm(560), y: units.mm(150) });
+
+    ctx.report("Fuel gas sizing & pressure zones", {
+      totalMbh: gasReport.totalMbh,
+      zones: gasReport.zones.length,
+      appliedSizes: sized.appliedCount,
+      changes: sized.changes.map((c) => `${c.label}: ${c.currentLabel ?? "?"} -> ${c.proposedLabel}`),
+      findings: gasReport.findings.length,
+    });
+    ctx.label(`Hybrid 2 psi / 7 in. w.c. fuel gas system sized (${sized.appliedCount} pipe updates) on sheet P-401`);
+  },
+});
+```
+
+## Commercial domestic water, DHWR loop & pressure loss
+
+A commercial domestic water service with hydrant flow test curve, RPZ backflow preventer, water heater, expansion tank, insulated DHW/DHWR recirculation loop with balancing and check valves, IECC pipe insulation schedule, IPC pipe sizing & pressure-loss report, and a plan, riser diagram, and fixture schedule on sheet P-201.
+
+Run it: `npm run example -- domestic-water-recirc-pressure-loss`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/domestic-water-recirc-pressure-loss.ts`](../../packages/bim-script/examples/domestic-water-recirc-pressure-loss.ts).
+
+```ts
+/**
+ * Commercial domestic water — service entrance, RPZ backflow, water heater,
+ * expansion tank, DHWR recirculation loop, pipe insulation & pressure loss:
+ *
+ * Models a commercial domestic cold/hot/recirculation piping plant:
+ *  - Street service entrance with WS-1 hydrant flow test curve (`flowTest`)
+ *  - Inline RPZ backflow preventer and cold water main feeding flushometer WCs,
+ *    lavatories, and a 3-compartment kitchen sink
+ *  - 100 gal gas water heater + thermal expansion tank
+ *  - Insulated DHW supply + DHWR return loop with balancing valve, check valve,
+ *    and recirculation design settings (`dhwr`)
+ *  - IECC 2021 Table C403.12.3 pipe insulation schedule applied to DHW/DHWR
+ *  - Full IPC 2021 pipe sizing and pressure-loss report (`plumbing.waterReport`)
+ *  - Domestic Water Plan, Live Plumbing Riser Diagram, and Fixture Schedule on P-201
+ *
+ * Run with `bim_run_script` or `npm run example -- domestic-water-recirc-pressure-loss`.
+ */
+import { defineScript, units, building, equipment, routes, plumbing, documents } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["sheet", "view", "part_type"] },
+  notes: { publicNote: "Laid out domestic cold/hot water & DHWR recirculation loop with RPZ, IPC sizing, pressure loss calc, and riser sheet." },
+  run(ctx) {
+    const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    if (!ctx.model.levels().some((l) => l.kind === "level" && l.name === "Roof")) {
+      building.level(ctx, { id: "ROOF", name: "Roof", elevation: ft(14) });
+    }
+
+    building.walls(ctx, {
+      level: L1,
+      height: ft(14),
+      thickness: inch(8),
+      points: [
+        { x: ft(0), y: ft(0) },
+        { x: ft(48), y: ft(0) },
+        { x: ft(48), y: ft(28) },
+        { x: ft(0), y: ft(28) },
+      ],
+      closed: true,
+    });
+
+    // Water heater + thermal expansion tank in the mechanical corner.
+    const wh = equipment.place(ctx, {
+      level: L1,
+      type: "builtin:plumbing-water-heater-tank@1",
+      at: { x: ft(6), y: ft(20) },
+      mark: "WH-1",
+    });
+    const expTank = equipment.place(ctx, {
+      level: L1,
+      type: "builtin:plumbing-expansion-tank@1",
+      at: { x: ft(10), y: ft(20) },
+      height: ft(5),
+      mark: "ET-1",
+    });
+
+    // Commercial restroom + kitchen fixtures along the south wall.
+    const wc1 = equipment.place(ctx, { level: L1, type: "builtin:plumbing-wc-flushometer@1", at: { x: ft(18), y: ft(3) }, mark: "WC-1" });
+    const wc2 = equipment.place(ctx, { level: L1, type: "builtin:plumbing-wc-flushometer@1", at: { x: ft(23), y: ft(3) }, mark: "WC-2" });
+    const lav1 = equipment.place(ctx, { level: L1, type: "builtin:plumbing-lavatory@1", at: { x: ft(29), y: ft(3) }, mark: "L-1" });
+    const lav2 = equipment.place(ctx, { level: L1, type: "builtin:plumbing-lavatory@1", at: { x: ft(34), y: ft(3) }, mark: "L-2" });
+    const sink3 = equipment.place(ctx, { level: L1, type: "builtin:plumbing-sink-3@1", at: { x: ft(42), y: ft(4) }, mark: "SK-3" });
+
+    // Cold water main (DCW) at 10'-6" AFF along y=12 ft; separated vertically and
+    // laterally from DHW (9'-8" AFF, y=14 ft) and DHWR (9'-0" AFF, y=16 ft) so
+    // parallel headers stay completely clash-free.
+    const dcwMain = routes.along(ctx, {
+      level: L1,
+      domain: "pipe",
+      size: routes.pipe(inch(2), "copper"),
+      system: { id: "dcw-1", kind: "domestic_cold_water", name: "Domestic Cold Water" },
+      height: ft(10.5),
+      points: [
+        { x: ft(1), y: ft(12) },
+        { x: ft(44), y: ft(12) },
+      ],
+    });
+
+    routes.connectInto(ctx, {
+      from: [
+        { elementId: wh.id, port: "cw" },
+        { elementId: expTank.id, port: "cw" },
+        { elementId: wc1.id, port: "cw" },
+        { elementId: wc2.id, port: "cw" },
+        { elementId: lav1.id, port: "cw" },
+        { elementId: lav2.id, port: "cw" },
+        { elementId: sink3.id, port: "cw" },
+      ],
+      into: dcwMain.segment(1),
+    });
+
+    // Main shutoff valve and inline RPZ backflow preventer near the service entry.
+    // Place hosted accessories before inline part insertion (RPZ splits the host pipe).
+    plumbing.placeAccessory(ctx, {
+      segment: dcwMain.segment(1),
+      at: ft(1.5),
+      kind: "ball_valve",
+      mark: "BV-CW1",
+    });
+    plumbing.placeAccessory(ctx, {
+      segment: dcwMain.segment(1),
+      at: ft(3.5),
+      kind: "rpz",
+      mark: "RPZ-1",
+    });
+
+    // Domestic Hot Water (DHW) header at 9'-8" AFF along y=14 ft.
+    const dhwMain = routes.along(ctx, {
+      level: L1,
+      domain: "pipe",
+      size: routes.pipe(inch(1.25), "copper"),
+      system: { id: "dhw-1", kind: "domestic_hot_water", name: "Domestic Hot Water" },
+      height: ft(9.67),
+      points: [
+        { x: ft(8), y: ft(14) },
+        { x: ft(44), y: ft(14) },
+      ],
+    });
+    routes.connectInto(ctx, {
+      from: [
+        { elementId: wh.id, port: "hw" },
+        { elementId: lav1.id, port: "hw" },
+        { elementId: lav2.id, port: "hw" },
+        { elementId: sink3.id, port: "hw" },
+      ],
+      into: dhwMain.segment(1),
+    });
+
+    // Domestic Hot Water Return (DHWR) loop at 9'-0" AFF along y=16 ft back toward WH-1.
+    const dhwrMain = routes.along(ctx, {
+      level: L1,
+      domain: "pipe",
+      size: routes.pipe(inch(0.75), "copper"),
+      system: { id: "dhwr-1", kind: "domestic_hot_water_return", name: "Domestic Hot Water Return" },
+      height: ft(9.0),
+      points: [
+        { x: ft(42), y: ft(16) },
+        { x: ft(8), y: ft(16) },
+      ],
+    });
+
+    // Balancing valve and check valve on the DHWR loop near the water heater.
+    plumbing.placeAccessory(ctx, {
+      segment: dhwrMain.segment(1),
+      at: ft(24),
+      kind: "balancing_valve",
+      mark: "CBV-1",
+    });
+    plumbing.placeAccessory(ctx, {
+      segment: dhwrMain.segment(1),
+      at: ft(28),
+      kind: "check_valve",
+      mark: "CV-1",
+    });
+
+    // Configure DCW hydrant flow-test curve + ASHRAE demand curve, DHW, and DHWR loop metadata.
+    plumbing.setSystemDesign(ctx, "dcw-1", {
+      demandCurve: "ashrae_d",
+      staticPressurePsi: 65,
+      fixedLossesPsi: 15,
+      minFixturePressurePsi: 25,
+      maxVelocityFps: 8,
+      flowTest: {
+        staticPsi: 65,
+        residualPsi: 52,
+        testGpm: 120,
+        elevationFt: 0,
+        safetyMarginPsi: 5,
+        location: "Main St Hydrant #14",
+      },
+    });
+    plumbing.setSystemDesign(ctx, "dhw-1", {
+      demandCurve: "ashrae_d",
+      staticPressurePsi: 60,
+      fixedLossesPsi: 16,
+      minFixturePressurePsi: 15,
+      maxVelocityFps: 5,
+      waterTempF: 140,
+    });
+    plumbing.setSystemDesign(ctx, "dhwr-1", {
+      maxVelocityFps: 4,
+      waterTempF: 130,
+      dhwr: {
+        deltaTF: 10,
+        heatLossBtuPerHrFt: 12,
+        maxVelocityFps: 4,
+        supplyTempF: 140,
+        returnTempF: 130,
+        pumpGpm: 6,
+        pumpHeadFt: 12,
+      },
+    });
+
+    // Apply IECC 2021 pipe insulation schedule to DHW and DHWR systems.
+    plumbing.setInsulationSchedule(ctx, {
+      rows: [
+        {
+          systemKinds: ["domestic_hot_water", "domestic_hot_water_return"],
+          belowNominal: inch(1.5),
+          thickness: inch(1),
+          material: "fiberglass",
+        },
+        {
+          systemKinds: ["domestic_hot_water", "domestic_hot_water_return"],
+          belowNominal: inch(48),
+          thickness: inch(1.5),
+          material: "fiberglass",
+        },
+      ],
+      source: "IECC 2021 Table C403.12.3",
+      buildingType: "restaurant",
+      demandCurve: "ipc_e_valve",
+      applyToSystems: ["dhw-1", "dhwr-1"],
+    });
+
+    // Size DCW and DHW systems and run the domestic water pressure-loss report.
+    const dcwSized = plumbing.sizeSystem(ctx, { system: "dcw-1", apply: true, plumbingEdition: "2021" });
+    const dhwSized = plumbing.sizeSystem(ctx, { system: "dhw-1", apply: true, plumbingEdition: "2021" });
+    const waterReport = plumbing.waterReport(ctx, "dcw-1", {
+      plumbingEdition: "2021",
+      pressure: {
+        supplyKind: "flow_test",
+        supplyPsi: 65,
+        meterLossPsi: 4,
+        backflowLossPsi: 12,
+        backflowDevice: "RPZ",
+        highestFixtureHeight: ft(4),
+        criticalFixture: "WC-2 (Flushometer)",
+        criticalFixturePsi: 25,
+        developedLength: ft(95),
+      },
+    });
+
+    // Documents: Domestic Water Plan, Live Plumbing Riser Diagram, Fixture & Pipe Schedules.
+    const usedViews = new Set(
+      ctx.model.ofKind("view").map((v) => String((v as { name?: string }).name ?? "").trim().toLowerCase()),
+    );
+    const uniqueViewName = (base: string): string => {
+      if (!usedViews.has(base.toLowerCase())) {
+        usedViews.add(base.toLowerCase());
+        return base;
+      }
+      for (let i = 2; i < 100; i += 1) {
+        const candidate = `${base} (${i})`;
+        if (!usedViews.has(candidate.toLowerCase())) {
+          usedViews.add(candidate.toLowerCase());
+          return candidate;
+        }
+      }
+      return `${base} (${ctx.id("v")})`;
+    };
+
+    const waterPlan = documents.planView(ctx, {
+      level: L1,
+      name: uniqueViewName("Level 1 - Domestic Water Plan"),
+      discipline: "plumbing",
+      scale: 48,
+      viewTopRef: "level_above",
+      viewBottom: ft(0),
+      viewDepth: ft(0),
+      browserGroup: "Plumbing",
+      sortOrder: 201,
+      detailLevel: "medium",
+    });
+    const waterRiser = documents.diagram(ctx, {
+      name: uniqueViewName("Domestic Water & DHWR Riser Diagram"),
+      kind: "plumbing_riser",
+    });
+    const fixtureSchedule = documents.schedule(ctx, {
+      name: uniqueViewName("Plumbing Fixture Schedule"),
+      category: "plumbing_fixture",
+      columns: ["mark", "type_name", "level"],
+    });
+
+    const usedSheets = new Set(
+      ctx.model.ofKind("sheet").map((s) => String((s as { number?: string }).number ?? "").toUpperCase()),
+    );
+    const sheetNumber =
+      Array.from({ length: 99 }, (_, i) => `P-${201 + i}`).find((n) => !usedSheets.has(n)) ?? "P-299";
+
+    const sheet = documents.sheet(ctx, {
+      number: sheetNumber,
+      name: "Domestic Water, DHWR & Pressure Loss",
+      discipline: "plumbing",
+      sortOrder: 201,
+    });
+    documents.place(ctx, sheet, waterPlan, { x: units.mm(230), y: units.mm(420) });
+    documents.place(ctx, sheet, waterRiser, { x: units.mm(640), y: units.mm(420) }, 1);
+    documents.place(ctx, sheet, fixtureSchedule, { x: units.mm(230), y: units.mm(150) });
+
+    ctx.report("Domestic water & pressure loss", {
+      sheetNumber,
+      totalWsfu: waterReport.totalWsfu,
+      designGpm: waterReport.designGpm,
+      availablePsi: waterReport.availablePsi,
+      allowablePsiPer100Ft: waterReport.allowablePsiPer100Ft,
+      dcwUpdates: dcwSized.appliedCount,
+      dhwUpdates: dhwSized.appliedCount,
+    });
+    ctx.label(`Domestic water + DHWR loop sized (${dcwSized.appliedCount + dhwSized.appliedCount} updates) on sheet ${sheetNumber}`);
+  },
+});
+```
+
+## Commercial kitchen DWV, grease & indirect waste
+
+A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.
+
+Run it: `npm run example -- commercial-kitchen-dwv-grease`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/commercial-kitchen-dwv-grease.ts`](../../packages/bim-script/examples/commercial-kitchen-dwv-grease.ts).
+
+```ts
+/**
+ * Commercial kitchen DWV — segregated sanitary, grease waste, indirect /
+ * clear-water waste, cleanouts, named soil stack & under-slab view:
+ *
+ * Models a commercial restaurant kitchen and restroom core with IPC-compliant
+ * drainage segregation:
+ *  - Sanitary waste (`san-1`) serving restroom WCs and lavatories into a named
+ *    4" vertical soil stack (`S-1` via `plumbing.manageStack`)
+ *  - Dedicated grease waste (`gw-1`, `grease_waste`) serving the 3-compartment
+ *    pot sink, floor sink, and mop sink through an inline 100 gpm grease
+ *    interceptor (`builtin:plumbing-grease-interceptor@1`)
+ *  - Dedicated indirect / clear-water waste (`cw-waste-1`) serving the
+ *    ice-maker / prep floor drain kept separate from grease-laden piping per
+ *    IPC 802.1
+ *  - Automatic IPC 708 cleanout spacing (`plumbing.proposeCleanouts`) applied
+ *    to both sanitary and grease mains
+ *  - Under-slab plumbing plan (`viewBottom: ft(-4), viewDepth: ft(0)` — never
+ *    negative `viewDepth`), live DWV riser diagram, and fixture schedule on P-101
+ *
+ * Run with `bim_run_script` or `npm run example -- commercial-kitchen-dwv-grease`.
+ */
+import { defineScript, units, building, equipment, routes, plumbing, documents } from "@permitzip/bim-script";
+
+const { ft } = units;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { levels: true, kinds: ["sheet", "view", "part_type"] },
+  notes: { publicNote: "Laid out commercial kitchen sanitary & grease DWV, IPC 708 cleanouts, riser diagram, and plumbing sheet." },
+  run(ctx) {
+    const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    if (!ctx.model.levels().some((l) => l.kind === "level" && l.name === "Roof")) {
+      building.level(ctx, { id: "ROOF", name: "Roof", elevation: ft(14) });
+    }
+
+    building.walls(ctx, {
+      level: L1,
+      height: ft(14),
+      thickness: inch(8),
+      points: [
+        { x: ft(0), y: ft(0) },
+        { x: ft(56), y: ft(0) },
+        { x: ft(56), y: ft(30) },
+        { x: ft(0), y: ft(30) },
+      ],
+      closed: true,
+    });
+    building.wall(ctx, {
+      level: L1,
+      height: ft(14),
+      thickness: inch(6),
+      from: { x: ft(22), y: ft(0) },
+      to: { x: ft(22), y: ft(30) },
+    });
+
+    // Restroom fixtures (west zone) -> Sanitary waste (san-1).
+    const wc1 = equipment.place(ctx, { level: L1, type: "builtin:plumbing-wc-flush-tank@1", at: { x: ft(6), y: ft(4) }, mark: "WC-1" });
+    const wc2 = equipment.place(ctx, { level: L1, type: "builtin:plumbing-wc-flush-tank@1", at: { x: ft(12), y: ft(4) }, mark: "WC-2" });
+    const lav1 = equipment.place(ctx, { level: L1, type: "builtin:plumbing-lavatory@1", at: { x: ft(18), y: ft(4) }, mark: "L-1" });
+
+    // Kitchen grease-bearing fixtures (east zone) -> Grease waste (gw-1).
+    const sink3 = equipment.place(ctx, { level: L1, type: "builtin:plumbing-sink-3@1", at: { x: ft(28), y: ft(5) }, mark: "SK-3" });
+    const fsGrease = equipment.place(ctx, { level: L1, type: "builtin:plumbing-floor-sink@1", at: { x: ft(36), y: ft(5) }, mark: "FS-G1" });
+    const mop = equipment.place(ctx, { level: L1, type: "builtin:plumbing-mop-sink@1", at: { x: ft(44), y: ft(5) }, mark: "MS-1" });
+
+    // Clear-water / indirect waste fixture (north kitchen) -> kept separate from grease.
+    const fsClear = equipment.place(ctx, { level: L1, type: "builtin:plumbing-floor-sink@1", at: { x: ft(34), y: ft(24) }, mark: "FS-CW1" });
+    const fdClear = equipment.place(ctx, { level: L1, type: "builtin:plumbing-floor-drain@1", at: { x: ft(46), y: ft(24) }, mark: "FD-CW1" });
+
+    // 1. Sanitary under-slab main along y=10 ft, sloping west toward the street at 1/8"/ft.
+    const sanMain = routes.along(ctx, {
+      level: L1,
+      domain: "pipe",
+      size: routes.pipe(inch(4), "cast_iron"),
+      system: { id: "san-1", kind: "sanitary", name: "Sanitary Waste" },
+      height: ft(-2),
+      slope: { rise: inch(0.125), per: ft(1) },
+      flow: "with_points",
+      points: [
+        { x: ft(20), y: ft(10) },
+        { x: ft(2), y: ft(10) },
+      ],
+    });
+    routes.connectInto(ctx, {
+      from: [
+        { elementId: wc1.id, port: "w" },
+        { elementId: wc2.id, port: "w" },
+        { elementId: lav1.id, port: "w" },
+      ],
+      into: sanMain.segment(1),
+    });
+
+    // Named vertical soil & vent stack at the restroom chase (x=3, y=14).
+    const soilStack = routes.along(ctx, {
+      level: L1,
+      domain: "pipe",
+      size: routes.pipe(inch(4), "cast_iron"),
+      system: { id: "san-1", kind: "sanitary", name: "Sanitary Waste" },
+      height: ft(-1.5),
+      points: [
+        { x: ft(3), y: ft(14), height: ft(-1.5) },
+        { x: ft(3), y: ft(14), height: ft(15) },
+      ],
+    });
+    plumbing.manageStack(ctx, {
+      action: "name",
+      pipeId: soilStack.segment(1),
+      number: "S-1",
+      name: "Restroom Soil Stack",
+      systemCode: "SAN",
+      serves: "Level 1 Restrooms",
+    });
+
+    // 2. Dedicated Grease Waste main along y=13 ft, sloping east out past the east
+    // exterior wall (x=56) to an exterior 100 gpm grease interceptor centered at x=63 ft
+    // (clear of the east wall footprint, with the pipe passing safely below slab at -2.5 ft).
+    const greaseMain = routes.along(ctx, {
+      level: L1,
+      domain: "pipe",
+      size: routes.pipe(inch(4), "cast_iron"),
+      system: { id: "gw-1", kind: "sanitary", name: "Grease Waste" },
+      height: ft(-2.5),
+      slope: { rise: inch(0.125), per: ft(1) },
+      flow: "with_points",
+      points: [
+        { x: ft(26), y: ft(13) },
+        { x: ft(68), y: ft(13) },
+      ],
+    });
+    // Place inline grease interceptor FIRST near the downstream end of the grease
+    // main (inline insertion splits the pipe; connecting fixtures afterward taps
+    // the upstream segment cleanly without dragging connected fixtures).
+    plumbing.placeAccessory(ctx, {
+      segment: greaseMain.segment(1),
+      fromEnd: ft(5),
+      partTypeId: "builtin:plumbing-grease-interceptor@1",
+      mark: "GI-1",
+    });
+    routes.connectInto(ctx, {
+      from: [
+        { elementId: sink3.id, port: "w" },
+        { elementId: fsGrease.id, port: "w" },
+        { elementId: mop.id, port: "w" },
+      ],
+      into: greaseMain.segment(1),
+    });
+
+    // 3. Dedicated Indirect / Clear-Water Waste along y=20 ft (completely separated
+    // from grease waste, discharging downstream of the interceptor).
+    const clearMain = routes.along(ctx, {
+      level: L1,
+      domain: "pipe",
+      size: routes.pipe(inch(3), "pvc"),
+      system: { id: "iw-1", kind: "sanitary", name: "Indirect / Clear-Water Waste" },
+      height: ft(-1.75),
+      slope: { rise: inch(0.25), per: ft(1) },
+      flow: "with_points",
+      points: [
+        { x: ft(48), y: ft(20) },
+        { x: ft(26), y: ft(20) },
+      ],
+    });
+    routes.connectInto(ctx, {
+      from: [
+        { elementId: fsClear.id, port: "w" },
+        { elementId: fdClear.id, port: "w" },
+      ],
+      into: clearMain.segment(1),
+    });
+
+    // Configure drainage slopes & apply IPC 708 cleanout spacing + drain sizing.
+    plumbing.setSystemDesign(ctx, "san-1", {
+      slopes: [
+        { maxNominalIn: 2.5, inPerFt: 0.25 },
+        { maxNominalIn: 12, inPerFt: 0.125 },
+      ],
+    });
+    plumbing.setSystemDesign(ctx, "gw-1", {
+      slopes: [
+        { maxNominalIn: 2.5, inPerFt: 0.25 },
+        { maxNominalIn: 12, inPerFt: 0.125 },
+      ],
+    });
+
+    const sanCleanouts = plumbing.proposeCleanouts(ctx, { system: "san-1", spacing: ft(50), apply: true });
+    const greaseCleanouts = plumbing.proposeCleanouts(ctx, { system: "gw-1", spacing: ft(50), apply: true });
+    const sanSized = plumbing.sizeSystem(ctx, { system: "san-1", apply: true, plumbingEdition: "2021" });
+    const greaseSized = plumbing.sizeSystem(ctx, { system: "gw-1", apply: true, plumbingEdition: "2021" });
+
+    // Under-slab DWV plan: viewBottom is signed negative (-4 ft); viewDepth is ALWAYS >= 0!
+    const usedViews = new Set(
+      ctx.model.ofKind("view").map((v) => String((v as { name?: string }).name ?? "").trim().toLowerCase()),
+    );
+    const uniqueViewName = (base: string): string => {
+      if (!usedViews.has(base.toLowerCase())) {
+        usedViews.add(base.toLowerCase());
+        return base;
+      }
+      for (let i = 2; i < 100; i += 1) {
+        const candidate = `${base} (${i})`;
+        if (!usedViews.has(candidate.toLowerCase())) {
+          usedViews.add(candidate.toLowerCase());
+          return candidate;
+        }
+      }
+      return `${base} (${ctx.id("v")})`;
+    };
+
+    const underSlabPlan = documents.planView(ctx, {
+      level: L1,
+      name: uniqueViewName("Level 1 - Under-Slab DWV & Grease Plan"),
+      discipline: "plumbing",
+      scale: 48,
+      cutHeight: ft(2),
+      viewTop: ft(2),
+      viewBottom: ft(-4),
+      viewDepth: ft(0),
+      browserGroup: "Plumbing",
+      sortOrder: 101,
+      detailLevel: "medium",
+    });
+    const dwvRiser = documents.diagram(ctx, {
+      name: uniqueViewName("Commercial Kitchen DWV & Grease Riser"),
+      kind: "plumbing_riser",
+    });
+    const fixtureSchedule = documents.schedule(ctx, {
+      name: uniqueViewName("DWV Fixture & Interceptor Schedule"),
+      category: "plumbing_fixture",
+      columns: ["mark", "type_name", "level"],
+    });
+
+    const usedSheets = new Set(
+      ctx.model.ofKind("sheet").map((s) => String((s as { number?: string }).number ?? "").toUpperCase()),
+    );
+    const sheetNumber = !usedSheets.has("P-101")
+      ? "P-101"
+      : (Array.from({ length: 99 }, (_, i) => `P-${201 + i}`).find((n) => !usedSheets.has(n)) ?? "P-299");
+
+    const sheet = documents.sheet(ctx, {
+      number: sheetNumber,
+      name: "Under-Slab DWV, Grease & Indirect Waste",
+      discipline: "plumbing",
+      sortOrder: sheetNumber === "P-101" ? 101 : 201,
+    });
+    documents.place(ctx, sheet, underSlabPlan, { x: units.mm(230), y: units.mm(420) });
+    documents.place(ctx, sheet, dwvRiser, { x: units.mm(640), y: units.mm(420) }, 1);
+    documents.place(ctx, sheet, fixtureSchedule, { x: units.mm(230), y: units.mm(150) });
+
+    ctx.report("Commercial kitchen DWV & grease", {
+      sheetNumber,
+      sanCleanoutsPlaced: sanCleanouts.placedIds.length,
+      greaseCleanoutsPlaced: greaseCleanouts.placedIds.length,
+      sanSizedUpdates: sanSized.appliedCount,
+      greaseSizedUpdates: greaseSized.appliedCount,
+    });
+    ctx.label(`Commercial kitchen DWV + grease + indirect waste modeled and documented on sheet ${sheetNumber}`);
+  },
+});
+```

@@ -5,8 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SheetTitle } from '../../contracts/building-model/sheet-title'
 import { toast } from 'sonner'
 import { escapeLeavesField, leftFieldHint } from '../escape-step'
-import { ChevronDown, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, Tag, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
-import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, chainOf, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveNote, sectionMarkEndpoints, tagLines, textBlockToSvg, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
+import { ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
+import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_HIGHLIGHTER_OPACITY, DEFAULT_MARKER_OPACITY, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveNote, sectionMarkEndpoints,  tagLines,
+  tagLinkedDetail,
+  formatSeeDetailRef, textBlockToSvg, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, organizationOf, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
@@ -34,6 +36,7 @@ import { useDrawnScene, type DrawingTarget } from './use-drawn-scene'
 import type { ModelEditBridge } from '../view-input/bridge'
 import { ModelDrawingLayer } from '../view-input/ModelDrawingLayer'
 import { LevelLinesLayer } from '../view-input/LevelLinesLayer'
+import { isElementLockedInModel, isSelectableUnderLocks, useSelectionLocks } from '../selection-locks'
 import { PlaceOnDrawingLayer } from '../planned/PlaceOnDrawingLayer'
 import { useTagElbows } from './tag-elbow/use-tag-elbows'
 import { SelectionContextMenu } from './SelectionContextMenu'
@@ -47,13 +50,30 @@ import { FieldBlockProperties, type FieldBlockDraft } from '../blocks/FieldBlock
 import { DiagramLayer } from '../diagrams/DiagramLayer'
 import { AnnotationProperties } from './AnnotationProperties'
 import { CalloutProperties, CalloutViewDialog } from './CalloutFields'
-import { annotationBox, buildGraphicsSnapIndex, dimensionFromDrag, nearestSnap, nudgeEdits, nudgePaperStep, snapPoints, snapToGraphics, tagSpecFor, tagSpecLike, tagTargetAt, type GraphicsSnapHit, type SnapPoint } from './annotation-tools'
+import {
+  annotationBox,
+  buildGraphicsSnapIndex,
+  dimensionFromDrag,
+  nearestSnap,
+  nudgeEdits,
+  nudgePaperStep,
+  snapPoints,
+  snapToGraphics,
+  tagPreviewText,
+  tagSpecFor,
+  tagSpecLike,
+  tagTargetAt,
+  type GraphicsSnapHit,
+  type SnapPoint,
+  type TagTargetHit,
+} from './annotation-tools'
 import { linkedDimensionAnchors } from '../linked-reference/linked-dimension-anchors'
 import { useLinkedReferenceState } from '../linked-reference/use-linked-reference'
 import { DetailSelectionProperties } from './draft/DetailSelectionProperties'
 import { DraftOptionsBar } from './draft/DraftOptionsBar'
 import { DraftOverlay } from './draft/DraftOverlay'
 import { isDraftShape, marqueeHits } from './draft/draft-input'
+import { cycleDraftTab, draftCreateSimilarFor, resolveDraftItemClick, type DraftTabState } from './draft/draft-tab-select'
 import { useDraftController, type DraftController } from './draft/useDraftController'
 import { useDraftInput } from './draft/useDraftInput'
 import { ToolHintBar } from '../ToolHintBar'
@@ -64,6 +84,10 @@ import { doubleClickOpensView } from './placed-view-actions'
 import { keyTakenByModelTool, planPointerFor, type PlanPointer } from '../view-input/plan-pointer'
 import { annotationGrips, calloutBoundaryAfterGrip, gripCommand, type Grip } from './draft/grips'
 import { dragGhost, dragMoveCommand, dragStarted, dragTo } from './draft/drag-move'
+import { MarkupBar } from './MarkupBar'
+import { MarkupProperties } from './MarkupProperties'
+import { DEFAULT_MARKUP_BRUSH, SHEET_MARKUP_SHORTCUT, applyMarkupShortcut, hitTestMarkupStroke, recognizeSmartShape, simplifyMarkupStroke, type MarkupBrushState } from './markup-tools'
+import { printSheetPdf } from './print-sheet'
 
 const NoteEditor = dynamic(() => import('./notes/NoteEditor').then((m) => m.NoteEditor), { ssr: false })
 const CalcBlockProperties = dynamic(() => import('../calc-sheets/CalcBlockProperties').then((m) => m.CalcBlockProperties), { ssr: false })
@@ -104,6 +128,10 @@ type Drag =
   | { readonly kind: 'boundary-edge'; readonly index: number; readonly from: Vec2; readonly to: Vec2 }
   /** A note's edge: width re-wraps live; the bottom edge fixes the height. */
   | { readonly kind: 'note-size'; readonly id: string; readonly edge: NoteEdge; readonly from: Vec2; readonly start: NoteFrame; readonly frame: NoteFrame }
+  /** Freehand felt-tip marker or highlighter stroke drawn directly on sheet paper (mm). */
+  | { readonly kind: 'markup'; readonly points: readonly Vec2[] }
+  /** Dragging the markup eraser across strokes on the sheet. */
+  | { readonly kind: 'markup-erase'; readonly erased: ReadonlySet<string> }
 
 /** A note box on paper while it is dragged: top-left, width, fixed height (null grows with the text). */
 interface NoteFrame {
@@ -197,6 +225,8 @@ interface Props {
   readonly blockFreshness?: (itemId: string) => React.ReactNode
   /** Right-click › Create similar on a model element in this drawing; absent: the item says why it can't run. */
   readonly onCreateSimilar?: (elementId: string) => void
+  /** Notifies the host surface when an auto-placed pipe/part label is selected so the ribbon's Create similar button starts Tag mode instead of Route/Place. */
+  readonly onAutoMarkTagSimilarChange?: (fn: (() => void) | null) => void
   /** Right-click › Add view… on empty sheet paper; absent: the item says to drag one from Views and sheets. */
   readonly onAddView?: () => void
   /** A floor or ceiling plan opened on the sheet: screen ↔ plan points through the paper, so plan tools draw in it (null: none open). */
@@ -220,6 +250,7 @@ const DRAFT_EXTRA: ReadonlyArray<{ tool: Tool; label: string; icon: React.ReactN
 
 const SHEET_TOOLS: ReadonlyArray<{ tool: Tool; label: string; icon: React.ReactNode }> = [
   { tool: 'select', label: 'Select and move', icon: <MousePointer2 /> },
+  { tool: 'markup', label: 'Marker', icon: <PenTool /> },
   { tool: 'text', label: 'Note', icon: <Type /> },
   { tool: 'line', label: 'Line', icon: <Minus /> },
   { tool: 'rect', label: 'Rectangle', icon: <Square /> },
@@ -276,7 +307,7 @@ interface PlacedFrame {
 }
 
 /** Sheet editor and detail-view drafting canvas: the printed drawing underneath, interaction on top. */
-export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onEditSheet, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAddView, onPlanPointer }: Props) {
+export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onEditSheet, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer }: Props) {
   const overlayRef = useRef<SVGSVGElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const paperRef = useRef<HTMLDivElement | null>(null)
@@ -289,8 +320,12 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
     [onToolChange],
   )
   const [selection, setSelection] = useState<Selection>(null)
+  const selectionLocks = useSelectionLocks()
+  const calloutsLocked = !selectionLocks.locked && organizationOf(model).lockedCategories.has('callouts')
   /** Create similar on a tag: new tags look like this one until the Tag tool is left. */
   const [tagLike, setTagLike] = useState<TagSpec | null>(null)
+  /** Auto-placed pipe/part label most recently clicked in ModelDrawingLayer, so Create Similar tags like it instead of routing/placing. */
+  const [selectedAutoMark, setSelectedAutoMark] = useState<AutoPartMarkHit | null>(null)
   /** The Keynote tool's key (picked from a table, or typed). */
   const [keynoteKey, setKeynoteKey] = useState('')
   const [drag, setDragState] = useState<Drag | null>(null)
@@ -315,8 +350,13 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
   const [dropHint, setDropHint] = useState(false)
   /** The viewport opened for editing in place on the sheet (double-click). If it leaves the sheet, sheet editing resumes. */
   const [activeId, setActiveId] = useState<string | null>(null)
+  /** Felt-tip Marker / Highlighter settings for sheet review markups. */
+  const [markupBrush, setMarkupBrush] = useState<MarkupBrushState>(DEFAULT_MARKUP_BRUSH)
 
-  const drawn = useDrawnScene(model, target, sheetTitle, backgrounds)
+  const drawn = useDrawnScene(model, target, sheetTitle, backgrounds, undefined, {
+    includeMarkups: markupBrush.showMarkups,
+    includeResolvedMarkups: markupBrush.showResolved,
+  })
   const blocks = useMemo(() => new Map<string, TextBlock>((drawn.scene?.textBlocks ?? []).map((b) => [b.itemId, b])), [drawn.scene])
   /** The note or dimension drawn live in the overlay (editing, resizing, moving, or dragging a grip) instead of the static base SVG. */
   const liveNoteId =
@@ -378,14 +418,33 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
   useEffect(() => {
     const el = paperRef.current
     if (!el || !printedPreview) return
-    const observer = new ResizeObserver(() => setPaperWidthPx(Math.round(el.clientWidth)))
+    const sync = () => setPaperWidthPx(Math.round(el.clientWidth))
+    const observer = new ResizeObserver(sync)
     observer.observe(el)
-    setPaperWidthPx(Math.round(el.clientWidth))
+    sync()
     return () => observer.disconnect()
-  }, [printedPreview])
+  }, [printedPreview, hasScene])
+  const effectivePaperWidthPx = Math.round(
+    typeof zoomControl.paperStyle.width === 'number' && zoomControl.paperStyle.width > 0 ? zoomControl.paperStyle.width : paperWidthPx,
+  )
 
   const index = useMemo(() => documentIndex(model), [model])
   const sheet = target.kind === 'sheet' ? model.elements[target.sheetId] : undefined
+  const sheetMarkups = useMemo(
+    () => (target.kind === 'sheet' ? (index.markupsBySheet.get(target.sheetId) ?? []) : []),
+    [index, target],
+  )
+  const visibleSheetMarkups = useMemo(
+    () =>
+      markupBrush.showMarkups
+        ? sheetMarkups.filter((m) => markupBrush.showResolved || (m.markup?.status ?? 'open') !== 'resolved')
+        : [],
+    [sheetMarkups, markupBrush.showMarkups, markupBrush.showResolved],
+  )
+  const openMarkupCount = useMemo(
+    () => sheetMarkups.filter((m) => (m.markup?.status ?? 'open') === 'open').length,
+    [sheetMarkups],
+  )
   const titleView = target.kind === 'detail' ? model.elements[target.viewId] : undefined
   const printTitle = sheet?.kind === 'sheet' ? `${sheet.number} ${sheet.title}` : titleView?.kind === 'view' ? titleView.name : 'Drawing'
   const placed = useMemo<PlacedFrame[]>(() => {
@@ -430,6 +489,21 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
   const toStored = useCallback((p: Vec2) => (drawFrame ? paperToModel(drawFrame, p) : p), [drawFrame])
   /** The view the drawing tools annotate (the one opened on the sheet, or the open drawing); null on the sheet itself. */
   const annotatedView = active ? active.view : openView
+  /** Paper-mm hit-test box for any drawn item, including expanded structured table blocks and live legends (`scene.itemBounds`). */
+  const itemHitBox = useCallback(
+    (item: DrawingItem): { x: number; y: number; w: number; h: number } | null => {
+      if (item.shape === 'field_block') {
+        const sceneBox = drawn.scene?.itemBounds?.[item.id]
+        if (sceneBox) return sceneBox
+        const tb = blocks.get(item.id)
+        if (tb) return { x: tb.origin.x, y: tb.origin.y, w: tb.layout.width, h: Math.max(tb.layout.height, 4) }
+        const pt = item.points[0] ? toPaperPoint(item.points[0]) : null
+        return pt ? { x: pt.x, y: pt.y, w: 152.4, h: 30 } : null
+      }
+      return item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint)
+    },
+    [drawn.scene, blocks, model, annotatedView, toPaperPoint],
+  )
   /** Ortho and polar steps start from the working angle as it reads on paper (0 on a sheet or a plan turned to it). */
   const trackBaseDeg = useMemo(() => paperWorkingAngleDeg(model, annotatedView ?? null), [model, annotatedView])
   /** Points a dimension snaps to (and then follows): element ends, middles, edges and insertion points, or a detail's linework. */
@@ -445,6 +519,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
     return linkedReference.status === 'ready' ? [...own, ...linkedDimensionAnchors(linkedReference.index, model, annotatedView, toPaperPoint)] : own
   }, [model, annotatedView, items, toPaperPoint, tool, dimSelected, draftingSnapActive, linkedReference])
   const [hoverSnap, setHoverSnap] = useState<SnapPoint | null>(null)
+  const [tagHover, setTagHover] = useState<{ readonly hit: TagTargetHit; readonly head: Vec2; readonly label: string } | null>(null)
   const snapReach = SNAP_REACH_MM / Math.max(zoom, 0.25)
   /** Drawn items picked besides the selection (Shift+click), for modify operations on several. */
   const [alsoPicked, setAlsoPicked] = useState<readonly string[]>([])
@@ -529,6 +604,20 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
   )
 
   const selectedIds = useMemo(() => (selection?.kind === 'item' ? [selection.id, ...alsoPicked.filter((id) => id !== selection.id)] : []), [selection, alsoPicked])
+  /** Hovering a drafted item + pressing Tab pre-highlights its connected chain; clicking commits & locks the chain so it never collapses back to one segment. */
+  const [hoveredItemId, setHoveredItemId] = useState<string | null>(null)
+  const [tabPreview, setTabPreview] = useState<DraftTabState | null>(null)
+  const [chainLocked, setChainLocked] = useState(false)
+  useEffect(() => {
+    if (tool !== 'select') {
+      setHoveredItemId(null)
+      setTabPreview(null)
+      setChainLocked(false)
+    }
+  }, [tool])
+  useEffect(() => {
+    if (selectedIds.length <= 1 && chainLocked) setChainLocked(false)
+  }, [selectedIds.length, chainLocked])
   /** A schedule picked on the sheet shows grips on its column edges. */
   const selectedSchedule = selection?.kind === 'viewport' ? (placed.find((p) => p.viewport.id === selection.id && p.view.viewType === 'schedule') ?? null) : null
   const scheduleColumns = useMemo(() => (selectedSchedule ? scheduleViewColumns(model, selectedSchedule.view.props) : null), [model, selectedSchedule])
@@ -775,9 +864,43 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
     },
     [canEdit, blockedReason, setTool],
   )
+  const tagSpecFromAutoMark = useCallback(
+    (mark: AutoPartMarkHit): TagSpec => {
+      const host = model.elements[mark.partId]
+      if (host?.kind === 'run_segment') {
+        const tmpl = mark.template && mark.template !== 'auto' ? mark.template : host.domain === 'pipe' ? 'pipe_size' : 'duct_size'
+        return { elementId: asElementId(mark.partId), template: tmpl, leader: true, leaderOverride: true, mask: true, elbow: 'auto' }
+      }
+      const useCleanMarkStyle = (mark.template ?? 'mark') === 'mark' && host !== undefined && (host.kind === 'part' || host.kind === 'opening')
+      return {
+        elementId: asElementId(mark.partId),
+        template: mark.template ?? 'mark',
+        ...(useCleanMarkStyle ? { styleId: 'tst-mark-clean' } : {}),
+        leader: true,
+        leaderOverride: true,
+        mask: true,
+        elbow: 'auto',
+      }
+    },
+    [model.elements],
+  )
+  const activeAutoMark =
+    selectedAutoMark && modelEdit && modelEdit.selectedIds.length === 1 && modelEdit.selectedIds[0] === selectedAutoMark.partId
+      ? selectedAutoMark
+      : null
+  useEffect(() => {
+    if (!onAutoMarkTagSimilarChange) return
+    if (activeAutoMark && tool === 'select') {
+      onAutoMarkTagSimilarChange(() => startTagLike(tagSpecFromAutoMark(activeAutoMark)))
+    } else {
+      onAutoMarkTagSimilarChange(null)
+    }
+    return () => onAutoMarkTagSimilarChange(null)
+  }, [activeAutoMark, tool, onAutoMarkTagSimilarChange, startTagLike, tagSpecFromAutoMark])
   useEffect(() => {
     if (tool !== 'tag' && tagLike) setTagLike(null)
-  }, [tool, tagLike])
+    if (tool !== 'tag' && tool !== 'keynote' && tagHover) setTagHover(null)
+  }, [tool, tagLike, tagHover])
   useEffect(() => {
     // Switching away from Callout cancels any in-progress new-callout P-line sketch
     if (tool !== 'callout' && plineSketch && plineSketch.itemId === null) {
@@ -924,46 +1047,107 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
         e.preventDefault()
         return
       }
-      if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey && tool === 'select' && selection?.kind === 'item') {
-        const chain = chainOf(items, selection.id)
-        if (chain.length > 1) {
-          e.preventDefault()
-          setSelection({ kind: 'item', id: chain[0]!.id })
-          setAlsoPicked(chain.slice(1).map((c) => c.id))
-          toast(`Selected joined chain of ${chain.length} items.`)
-          return
-        }
-        // Otherwise cycle through overlapping drawn items under the currently selected item's footprint.
-        const current = items.find((it) => it.id === selection.id)
-        const curBox = current ? (current.dim || current.tag ? annotationBox(model, annotatedView, current, toPaperPoint) : detailBox(current, toPaperPoint)) : null
-        if (curBox) {
-          const cx = curBox.x + curBox.w / 2
-          const cy = curBox.y + curBox.h / 2
-          const overlapping = items.filter((it) => {
-            if (it.deleted) return false
-            const b = it.dim || it.tag ? annotationBox(model, annotatedView, it, toPaperPoint) : detailBox(it, toPaperPoint)
-            if (!b) return false
-            return cx >= b.x - 1.5 && cx <= b.x + b.w + 1.5 && cy >= b.y - 1.5 && cy <= b.y + b.h + 1.5
-          })
-          if (overlapping.length > 1) {
+      if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey && tool === 'select') {
+        const hoverTarget = hoveredItemId && items.some((it) => !it.deleted && it.id === hoveredItemId) ? hoveredItemId : null
+        // 1. Hover + Tab (Revit-style): pre-highlight the connected chain; clicking any segment commits and persists it.
+        if (hoverTarget && (selection?.kind !== 'item' || !selectedIds.includes(hoverTarget))) {
+          const next = cycleDraftTab(items, tabPreview, hoverTarget)
+          if (next) {
             e.preventDefault()
-            const idx = overlapping.findIndex((it) => it.id === selection.id)
-            const next = overlapping[(idx + (e.shiftKey ? overlapping.length - 1 : 1)) % overlapping.length]!
-            setAlsoPicked([])
-            setSelection({ kind: 'item', id: next.id })
-            toast(`Selected ${next.shape} (${((idx + 1) % overlapping.length) + 1} of ${overlapping.length} overlapping).`)
+            setTabPreview(next)
+            toast(next.mode === 'chain' ? `Chain of ${next.ids.length} items highlighted — click to select all.` : 'Single item highlighted — Tab again for chain.')
             return
+          }
+        }
+        // 2. Tab while an item is already selected: cycle between full connected chain (locked against click collapse) and single segment.
+        if (selection?.kind === 'item') {
+          const anchor = hoverTarget ?? selection.id
+          const currentTab: DraftTabState | null = chainLocked && selectedIds.length > 1 ? { anchorId: anchor, mode: 'chain', ids: selectedIds } : null
+          const next = cycleDraftTab(items, currentTab, anchor)
+          if (next) {
+            e.preventDefault()
+            setTabPreview(null)
+            if (next.mode === 'chain') {
+              setSelection({ kind: 'item', id: next.ids[0]! })
+              setAlsoPicked(next.ids.slice(1))
+              setChainLocked(true)
+              toast(`Selected joined chain of ${next.ids.length} items.`)
+            } else {
+              setSelection({ kind: 'item', id: anchor })
+              setAlsoPicked([])
+              setChainLocked(false)
+              toast('Selected single segment (Tab again for chain).')
+            }
+            return
+          }
+          // Otherwise cycle through overlapping drawn items under the currently selected item's footprint.
+          const current = items.find((it) => it.id === selection.id)
+          const curBox = current ? itemHitBox(current) : null
+          if (curBox) {
+            const cx = curBox.x + curBox.w / 2
+            const cy = curBox.y + curBox.h / 2
+            const overlapping = items.filter((it) => {
+              if (it.deleted) return false
+              const b = itemHitBox(it)
+              if (!b) return false
+              return cx >= b.x - 1.5 && cx <= b.x + b.w + 1.5 && cy >= b.y - 1.5 && cy <= b.y + b.h + 1.5
+            })
+            if (overlapping.length > 1) {
+              e.preventDefault()
+              const idx = overlapping.findIndex((it) => it.id === selection.id)
+              const nextItem = overlapping[(idx + (e.shiftKey ? overlapping.length - 1 : 1)) % overlapping.length]!
+              setAlsoPicked([])
+              setChainLocked(false)
+              setSelection({ kind: 'item', id: nextItem.id })
+              toast(`Selected ${nextItem.shape} (${((idx + 1) % overlapping.length) + 1} of ${overlapping.length} overlapping).`)
+              return
+            }
           }
         }
       }
       const plainKey = !e.metaKey && !e.ctrlKey && !e.altKey
-      if (plainKey && !e.repeat && similarChord.current.press(e.key, e.timeStamp) && tool === 'select' && selection?.kind === 'item') {
-        const picked = items.find((i) => i.id === selection.id)
-        if (picked?.tag) {
+      if (plainKey && !e.repeat && target.kind === 'sheet' && !active && canEdit && !drag) {
+        const markupNext = applyMarkupShortcut(e.key, tool === 'markup', markupBrush)
+        if (markupNext) {
+          e.preventDefault()
+          setMarkupBrush(markupNext.brush)
+          setTool(markupNext.nextTool)
+          return
+        }
+      }
+      if (plainKey && !e.repeat && similarChord.current.press(e.key, e.timeStamp) && tool === 'select' && canEdit) {
+        if (selection?.kind === 'item') {
+          const picked = items.find((i) => i.id === selection.id)
+          if (picked?.tag) {
+            e.preventDefault()
+            e.stopImmediatePropagation()
+            startTagLike(picked.tag)
+            return
+          }
+          if (picked) {
+            const similar = draftCreateSimilarFor(picked, draft.settings)
+            if (similar) {
+              e.preventDefault()
+              e.stopImmediatePropagation()
+              draft.setSettings(similar.settings)
+              setTool(similar.tool as Tool)
+              toast(`Create Similar: drawing ${similar.label}.`)
+              return
+            }
+          }
+        } else if (activeAutoMark) {
           e.preventDefault()
           e.stopImmediatePropagation()
-          startTagLike(picked.tag)
+          startTagLike(tagSpecFromAutoMark(activeAutoMark))
           return
+        } else if (modelEdit && modelEdit.selectedIds.length === 1 && onCreateSimilar) {
+          const elId = modelEdit.selectedIds[0]
+          if (elId) {
+            e.preventDefault()
+            e.stopImmediatePropagation()
+            onCreateSimilar(elId)
+            return
+          }
         }
       }
       const step = plainKey && tool === 'select' && selection?.kind === 'item' ? nudgePaperStep(e.key, e.shiftKey) : null
@@ -997,17 +1181,23 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
         return
       }
       if (e.key === 'Escape') {
+        if (tabPreview) {
+          setTabPreview(null)
+          return
+        }
         if (drag) setDrag(null)
         else if (tool !== 'select') setTool('select')
         else if (modelEdit && modelEdit.selectedIds.length > 0) modelEdit.select(null)
         else if (selection && selection.kind !== 'viewport') {
           setSelection(null)
           setAlsoPicked([])
+          setChainLocked(false)
         }
         else if (active) finishEditing()
         else {
           setSelection(null)
           setAlsoViewports([])
+          setChainLocked(false)
         }
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selection && canEdit) {
@@ -1034,7 +1224,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [drag, setDrag, noteEdit, tool, setTool, selection, canEdit, send, active, finishEditing, items, editNote, draftInput, draft, selectedIds, selectedViewportIds, modelEdit, boundary, finishBoundary, cancelBoundary, plineSketch, finishPlineSketch, cancelPlineSketch, tracing, placing, modelView, startTagLike, blockedReason, toStored, annotatedView, model, toPaperPoint])
+  }, [drag, setDrag, noteEdit, tool, setTool, selection, canEdit, send, active, finishEditing, items, editNote, draftInput, draft, selectedIds, selectedViewportIds, modelEdit, boundary, finishBoundary, cancelBoundary, plineSketch, finishPlineSketch, cancelPlineSketch, tracing, placing, modelView, startTagLike, activeAutoMark, tagSpecFromAutoMark, blockedReason, toStored, itemHitBox, target.kind, markupBrush, hoveredItemId, tabPreview, chainLocked, onCreateSimilar])
 
   /** Paper point under a pointer event on the overlay or anything in it. */
   const paperOf = (e: React.PointerEvent<SVGElement>): Vec2 | null => {
@@ -1140,6 +1330,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
       else if (active && !insideRect(active.rect, at)) toast(`Draw inside ${active.view.name}'s frame, or press Esc to finish editing the view.`)
       else {
         e.preventDefault()
+        if (tool === 'line' || tool === 'rect') e.currentTarget.setPointerCapture(e.pointerId)
         draftInput.down(at)
       }
       return
@@ -1174,16 +1365,21 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
       return
     }
     if (tool === 'tag') {
-      const hit = annotatedView ? tagTargetAt(model, annotatedView, toPaperPoint, at, TAG_REACH_MM / Math.max(zoom, 0.25)) : null
+      const hit = annotatedView ? tagTargetAt(model, annotatedView, toPaperPoint, at, TAG_REACH_MM / Math.max(zoom, 0.25), { tagLike }) : null
       if (!annotatedView || !hit) {
-        toast('Click on a run or a part to tag it, or inside a room or space to label it.')
+        toast(tagLike ? 'Hover over a matching pipe, riser, duct, conduit, or part to tag it.' : 'Hover over a pipe, riser, duct, conduit, or part to tag it, or inside a room/space.')
         return
       }
       // The head goes where you clicked; a leader when that's away from the element. A room or space tag sits where you clicked inside it.
-      const away = !hit.floor && Math.hypot(at.x - hit.at.x, at.y - hit.at.y) > 6
+      const away = !hit.floor && Math.hypot(at.x - hit.at.x, at.y - hit.at.y) > 4
       const head = hit.floor || away ? at : { x: hit.at.x + 6, y: hit.at.y - 4 }
+      const baseSpec = tagLike ? tagSpecLike(model, tagLike, hit.elementId, { floor: hit.floor === true }) : tagSpecFor(model, hit.elementId, away)
+      const spec: TagSpec = hit.anchorT !== undefined ? { ...baseSpec, anchorT: hit.anchorT } : baseSpec
+      if (!tagPreviewText(model, spec)) {
+        toast("That element doesn't carry fields for this tag style. Hover a matching pipe, riser, or part instead.")
+        return
+      }
       const id = newId('tag')
-      const spec = tagLike ? tagSpecLike(model, tagLike, hit.elementId, { floor: hit.floor === true }) : tagSpecFor(model, hit.elementId, away)
       if (send({ type: 'add_drawing_item', itemId: id, ownerId, shape: 'tag', points: [toStored(head)], tag: spec }, 'tag it')) setSelection({ kind: 'item', id })
       return
     }
@@ -1202,6 +1398,26 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
       const head = away ? at : { x: hit.at.x + 6, y: hit.at.y - 4 }
       const id = newId('tag')
       if (send(keynoteCommand({ elementId: hit.elementId, key, ownerId, itemId: id, head: toStored(head), leader: true }), `keynote ${key}`)) setSelection({ kind: 'item', id })
+      return
+    }
+    if (tool === 'markup') {
+      if (target.kind !== 'sheet' || active) return
+      e.preventDefault()
+      e.currentTarget.setPointerCapture(e.pointerId)
+      if (!markupBrush.showMarkups) setMarkupBrush((b) => ({ ...b, showMarkups: true }))
+      if (markupBrush.eraser) {
+        const hit = visibleSheetMarkups.find((m) => hitTestMarkupStroke(m, at, 3 / Math.max(zoom, 0.25)))
+        const erased = new Set<string>()
+        if (hit && send({ type: 'delete_drawing_item', itemId: hit.id }, 'erase markup')) {
+          erased.add(hit.id)
+          if (selection?.kind === 'item' && selection.id === hit.id) setSelection(null)
+        }
+        setDrag({ kind: 'markup-erase', erased })
+        return
+      }
+      setSelection(null)
+      setAlsoPicked([])
+      setDrag({ kind: 'markup', points: [at] })
       return
     }
     // A press with a drawing tool starts a drag on the drawing, never a text selection: text already selected on
@@ -1233,6 +1449,23 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
       const near = nearestSnap(snaps, at, snapReach)
       if (near?.ref.elementId !== hoverSnap?.ref.elementId || near?.ref.anchor !== hoverSnap?.ref.anchor) setHoverSnap(near)
     } else if (hoverSnap) setHoverSnap(null)
+    if (!drag && (tool === 'tag' || tool === 'keynote') && annotatedView && (!active || insideRect(active.rect, at))) {
+      const hit = tagTargetAt(model, annotatedView, toPaperPoint, at, TAG_REACH_MM / Math.max(zoom, 0.25), { tagLike: tool === 'tag' ? tagLike : null })
+      if (hit && !(tool === 'keynote' && hit.floor)) {
+        const away = !hit.floor && Math.hypot(at.x - hit.at.x, at.y - hit.at.y) > 4
+        const head = hit.floor || away ? at : { x: hit.at.x + 6, y: hit.at.y - 4 }
+        const baseSpec =
+          tool === 'tag'
+            ? tagLike
+              ? tagSpecLike(model, tagLike, hit.elementId, { floor: hit.floor === true })
+              : tagSpecFor(model, hit.elementId, away)
+            : tagSpecFor(model, hit.elementId, true)
+        const spec: TagSpec = hit.anchorT !== undefined ? { ...baseSpec, anchorT: hit.anchorT } : baseSpec
+        const label = tool === 'keynote' ? (cleanKey(keynoteKey) || 'Keynote') : tagPreviewText(model, spec)
+        if (label) setTagHover({ hit, head, label })
+        else if (tagHover) setTagHover(null)
+      } else if (tagHover) setTagHover(null)
+    } else if (tagHover) setTagHover(null)
     if (!drag && (plineSketch || (tool === 'callout' && calloutMode === 'pline'))) {
       const currentPts = plineSketch?.points ?? []
       const prevPt = currentPts.length > 0 ? currentPts[currentPts.length - 1]! : null
@@ -1357,6 +1590,23 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
       case 'marquee':
         setDrag({ ...drag, b: at })
         break
+      case 'markup': {
+        const prev = drag.points[drag.points.length - 1]
+        if (!prev || Math.hypot(at.x - prev.x, at.y - prev.y) >= 0.45) {
+          setDrag({ kind: 'markup', points: [...drag.points, at] })
+        }
+        break
+      }
+      case 'markup-erase': {
+        const hit = visibleSheetMarkups.find((m) => !drag.erased.has(m.id) && hitTestMarkupStroke(m, at, 3 / Math.max(zoom, 0.25)))
+        if (hit && send({ type: 'delete_drawing_item', itemId: hit.id }, 'erase markup')) {
+          const erased = new Set(drag.erased)
+          erased.add(hit.id)
+          if (selection?.kind === 'item' && selection.id === hit.id) setSelection(null)
+          setDrag({ kind: 'markup-erase', erased })
+        }
+        break
+      }
       default:
         setDrag({ ...drag, to: at })
     }
@@ -1371,6 +1621,32 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
         const at = paperOf(e)
         if (at) draftInput.up(at)
       }
+      return
+    }
+    if (d.kind === 'markup-erase') return
+    if (d.kind === 'markup') {
+      if (target.kind !== 'sheet') return
+      const simplified = simplifyMarkupStroke(d.points, 0.5, 400)
+      const shaped = markupBrush.smartShapes ? recognizeSmartShape(simplified) : { points: simplified }
+      const itemId = newId('markup')
+      send(
+        {
+          type: 'add_sheet_markup',
+          itemId,
+          sheetId: target.sheetId,
+          points: shaped.points,
+          markup: {
+            tool: markupBrush.tool,
+            color: markupBrush.color,
+            widthMm: markupBrush.widthMm,
+            status: 'open',
+            ...(shaped.smartShape ? { smartShape: shaped.smartShape } : {}),
+            ...(selfActorId ? { author: selfActorId } : {}),
+            createdAt: new Date().toISOString(),
+          },
+        },
+        markupBrush.tool === 'highlighter' ? 'highlight sheet' : 'mark up sheet',
+      )
       return
     }
     if (d.kind === 'marquee') {
@@ -1617,6 +1893,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
 
   const selectedViewport = selection?.kind === 'viewport' ? placed.find((v) => v.viewport.id === selection.id) ?? null : null
   const selectedItem = selection?.kind === 'item' ? items.find((i) => i.id === selection.id) ?? null : null
+  const selectedMarkup = selection?.kind === 'item' ? sheetMarkups.find((m) => m.id === selection.id) ?? null : null
   const selectedLock = selectedItem ? (locks.get(selectedItem.id) ?? null) : null
 
   /** The open, resizing, or dragging note, laid out from the live position/box by the same engine that prints it. */
@@ -1741,10 +2018,17 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
     onToolsAvailable?.(tools.map((t) => t.tool))
   }, [tools, onToolsAvailable])
 
-  /** Press on a placed item with Select: pick it (or keep the multi-pick it is in) and hold the pointer, ready to drag. */
+  /** Press on a placed item with Select: commit a Tab-highlighted chain or preserve a chain selection instead of collapsing back to one segment. */
   const pressItem = (e: React.PointerEvent<SVGElement>, itemId: string) => {
-    const inPick = selectedIds.length > 1 && selectedIds.includes(itemId)
-    if (!inPick) {
+    const resolved = resolveDraftItemClick({ itemId, selectedIds, chainLocked, tabPreview })
+    if (resolved.committedPreview) {
+      setTabPreview(null)
+      setSelection({ kind: 'item', id: resolved.ids[0]! })
+      setAlsoPicked(resolved.ids.slice(1))
+      setChainLocked(true)
+    } else if (!resolved.chainLocked && resolved.ids.length === 1) {
+      setTabPreview(null)
+      setChainLocked(false)
       setAlsoPicked([])
       setSelection({ kind: 'item', id: itemId })
     }
@@ -1753,7 +2037,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
       e.stopPropagation()
       return
     }
-    startDrag(e, { kind: 'items-move', ids: inPick ? selectedIds : [itemId], from: at, to: at, started: false, collapseTo: inPick ? itemId : null })
+    startDrag(e, { kind: 'items-move', ids: resolved.ids, from: at, to: at, started: false, collapseTo: resolved.collapseTo })
   }
 
   const grabNote = (item: DrawingItem, edge: NoteEdge, e: React.PointerEvent<SVGRectElement>) => {
@@ -1773,6 +2057,10 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
 
   const toolHint = draftInput.prompt
     ? draftInput.prompt
+    : tool === 'markup' && target.kind === 'sheet' && !active
+    ? markupBrush.eraser
+      ? 'Markup eraser: click or drag across review strokes to erase them. M marker · H highlighter · Esc done.'
+      : `Sheet ${markupBrush.tool === 'highlighter' ? 'highlighter' : 'marker'}: draw with mouse or stylus${markupBrush.smartShapes ? ' (Smart snap on)' : ''}. M marker · H highlighter · E erase · 1–6 colour · S snap · Esc done.`
     : tool === 'keynote' && !noteEdit
     ? `Click an element to give it keynote ${cleanKey(keynoteKey) ?? '(pick one first)'}: it gets the key and a keynote tag, and the sheet's keynote list shows it. Esc to stop.`
     : noteEdit
@@ -1813,7 +2101,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
         boxOf: (item) => {
           const block = item.shape === 'text' ? blocks.get(item.id) : undefined
           if (block) return { x: block.origin.x, y: block.origin.y, w: block.layout.width, h: Math.max(block.layout.height, 4) }
-          return item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint)
+          return itemHitBox(item)
         },
       })
     : null
@@ -1898,6 +2186,97 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
           </ToggleGroup>
           )}
           <div className="ml-auto flex items-center gap-1">
+            {target.kind === 'sheet' && !active && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant={tool === 'markup' ? 'secondary' : 'outline'}
+                      size="sm"
+                      className="h-7 gap-1.5 px-2.5 text-xs"
+                      disabled={!canEdit}
+                      aria-pressed={tool === 'markup'}
+                      data-testid="sheet-marker-toggle"
+                      onClick={() => setTool(tool === 'markup' ? 'select' : 'markup')}
+                    >
+                      <PenTool className="size-3.5" style={tool === 'markup' ? { color: markupBrush.color } : undefined} />
+                      Marker
+                      <kbd className="rounded border border-border/80 bg-muted/60 px-1 font-mono text-[10px] text-muted-foreground">
+                        {SHEET_MARKUP_SHORTCUT}
+                      </kbd>
+                      {openMarkupCount > 0 && (
+                        <span className="rounded-full bg-danger-100 px-1.5 text-[10px] font-semibold text-danger-700">
+                          {openMarkupCount}
+                        </span>
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{!canEdit ? blockedReason : 'Felt-tip Marker for quick redlines on this sheet (M for Marker, H for Highlighter; non-printing by default)'}</TooltipContent>
+                </Tooltip>
+                {sheetMarkups.length > 0 && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" data-testid="sheet-markups-menu">
+                        {markupBrush.showMarkups ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5 text-muted-foreground" />}
+                        Markups ({sheetMarkups.length})
+                        <ChevronDown className="size-3" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className={CLOSES_AT_ONCE}>
+                      <DropdownMenuGroup>
+                        <DropdownMenuItem onSelect={() => setMarkupBrush((b) => ({ ...b, showMarkups: !b.showMarkups }))}>
+                          {markupBrush.showMarkups ? <EyeOff className="mr-2 size-3.5" /> : <Eye className="mr-2 size-3.5" />}
+                          {markupBrush.showMarkups ? 'Hide markups on screen' : 'Show markups on screen'}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setMarkupBrush((b) => ({ ...b, showResolved: !b.showResolved, showMarkups: true }))}>
+                          {markupBrush.showResolved ? 'Hide resolved markups' : 'Show resolved markups'}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            if (target.kind !== 'sheet') return
+                            void printSheetPdf(model, target.sheetId, sheetTitle, backgrounds, sheetImages?.source ?? null, undefined, {
+                              includeMarkups: true,
+                              includeResolvedMarkups: markupBrush.showResolved,
+                            })
+                              .then((printed) => toast.success(`Printed check set with markups (${printed.fileName})`))
+                              .catch((err) => toast.error(err instanceof Error ? err.message : 'Check-set print failed'))
+                          }}
+                        >
+                          <Printer className="mr-2 size-3.5" />
+                          Print check set (with markups)
+                        </DropdownMenuItem>
+                      </DropdownMenuGroup>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuGroup>
+                        <DropdownMenuItem
+                          disabled={!canEdit || !sheetMarkups.some((m) => m.markup?.status === 'addressed')}
+                          onSelect={() => {
+                            if (target.kind !== 'sheet') return
+                            send({ type: 'clear_sheet_markups', sheetId: target.sheetId, statuses: ['addressed'] }, 'clear yellow-lined markups')
+                          }}
+                        >
+                          <Trash2 className="mr-2 size-3.5" />
+                          Clear yellow-lined markups
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={!canEdit}
+                          className="text-destructive focus:text-destructive"
+                          onSelect={() => {
+                            if (target.kind !== 'sheet') return
+                            send({ type: 'clear_sheet_markups', sheetId: target.sheetId }, 'clear all sheet markups')
+                            setSelection(null)
+                          }}
+                        >
+                          <Trash2 className="mr-2 size-3.5" />
+                          Clear all markups on sheet
+                        </DropdownMenuItem>
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+                <Separator orientation="vertical" className="mx-0.5 h-4" />
+              </>
+            )}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button variant="ghost" size="icon-sm" aria-label="Zoom out" onClick={zoomControl.zoomOut}>
@@ -1944,7 +2323,15 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
         <div className="relative flex min-h-0 flex-1 flex-col" data-testid="drawing-canvas-area">
         {active && <EditingViewIndicator viewName={active.view.name} onDone={finishEditing} />}
         <div className={`pointer-events-none absolute inset-x-3 z-20 flex justify-center ${active ? 'top-12' : 'top-3'}`} data-testid="draft-options-slot">
-          <DraftOptionsBar
+          {tool === 'markup' && target.kind === 'sheet' && !active ? (
+            <MarkupBar
+              brush={markupBrush}
+              onChange={setMarkupBrush}
+              onDone={() => setTool('select')}
+              openCount={openMarkupCount}
+            />
+          ) : (
+            <DraftOptionsBar
             tool={tool}
             settings={draft.settings}
             onSettings={draft.setSettings}
@@ -2002,6 +2389,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                   : null
             }
           />
+          )}
         </div>
         <div
           ref={scrollRef}
@@ -2035,13 +2423,14 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
           >
             <div className="absolute inset-0 select-none [&_svg]:h-full [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
             {printedPreview && drawn.scene && (
-              <div className={liveNoteId ? 'invisible pointer-events-none' : undefined}>
+              <div className={`pointer-events-none absolute inset-0 ${liveNoteId ? 'invisible' : ''}`}>
                 <PrintedPdfLayer
                   scene={drawn.scene}
                   title={printTitle}
-                  widthPx={paperWidthPx}
+                  widthPx={effectivePaperWidthPx}
                   images={sheetImages?.source ?? null}
                   viewportRef={scrollRef}
+                  paperRef={paperRef}
                   frame={`${zoomControl.paperStyle.left}:${zoomControl.paperStyle.top}:${zoomControl.paperStyle.width}`}
                 />
               </div>
@@ -2153,7 +2542,15 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                 />
               )}
               {modelEdit && modelView && tool === 'select' && !noteEdit && !placing && !tracing && (
-                <ModelDrawingLayer model={model} view={modelView} bridge={modelEdit} paperOf={paperOf} paperMmPerPx={1 / (pxPerMm || 1)} onPicked={() => setSelection(null)} />
+                <ModelDrawingLayer
+                  model={model}
+                  view={modelView}
+                  bridge={modelEdit}
+                  paperOf={paperOf}
+                  paperMmPerPx={1 / (pxPerMm || 1)}
+                  onPicked={() => setSelection(null)}
+                  onSelectAutoMark={setSelectedAutoMark}
+                />
               )}
               {modelEdit && modelView && tool === 'select' && !noteEdit && !placing && !tracing && <LevelLinesLayer model={model} view={modelView} bridge={modelEdit} paperOf={paperOf} paperMmPerPx={1 / (pxPerMm || 1)} />}
               {(() => {
@@ -2216,7 +2613,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
               )}
               {[...items]
                 .sort((a, b) => {
-                  const rank = (x: DrawingItem) => (x.shape === 'region' ? 0 : x.shape === 'component' || x.shape === 'repeat' || x.shape === 'batt' ? 2 : x.shape === 'dimension' || x.shape === 'tag' || x.shape === 'text' ? 3 : 1)
+                  const rank = (x: DrawingItem) => (x.shape === 'region' ? 0 : x.shape === 'component' || x.shape === 'repeat' || x.shape === 'batt' || x.shape === 'field_block' ? 2 : x.shape === 'dimension' || x.shape === 'tag' || x.shape === 'text' ? 3 : 1)
                   return rank(a) - rank(b)
                 })
                 .map((item) => {
@@ -2264,6 +2661,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                     )
                   }
                   if (item.shape === 'callout' && item.callout) {
+                    if (calloutsLocked) return null
                     const poly = calloutBoundaryPolygon(item)
                     if (!poly || poly.length < 3) return null
                     const paperPoly = poly.map(toPaperPoint)
@@ -2339,9 +2737,10 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                       </g>
                     )
                   }
-                  const box = item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint)
+                  const box = itemHitBox(item)
                   if (!box) return null
                   const selected = selectedIds.includes(item.id)
+                  const preHighlighted = Boolean(tabPreview?.ids.includes(item.id)) && !selected
                   const isMoving = Boolean(moveDelta && movingIds.has(item.id))
                   const liveTagLines = isMoving && item.tag ? (tagLines(model, item.tag) ?? []) : null
                   const zoomScale = 1 / Math.max(zoom, 0.35)
@@ -2391,16 +2790,16 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                             ))}
                           </g>
                         )}
-                        {selected && (
+                        {(selected || preHighlighted) && (
                           <rect
                             x={box.x - selPad}
                             y={box.y - selPad}
                             width={box.w + selPad * 2}
                             height={box.h + selPad * 2}
                             fill={PRIMARY}
-                            fillOpacity={0.05}
+                            fillOpacity={selected ? 0.05 : 0.08}
                             stroke={PRIMARY}
-                            strokeOpacity={0.85}
+                            strokeOpacity={selected ? 0.85 : 0.65}
                             strokeDasharray={selDash}
                             strokeWidth={selStroke}
                             pointerEvents="none"
@@ -2415,19 +2814,51 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                           stroke="transparent"
                           className={tool === 'select' && !draftInput.active ? 'cursor-pointer' : 'pointer-events-none'}
                           data-testid={`drawn-${item.shape}`}
+                          data-item-id={item.id}
                           data-selected={selected || undefined}
+                          data-tab-highlighted={preHighlighted || undefined}
+                          onPointerEnter={() => {
+                            if (tool === 'select' && !draftInput.active) {
+                              setHoveredItemId(item.id)
+                              if (tabPreview && !tabPreview.ids.includes(item.id)) setTabPreview(null)
+                            }
+                          }}
+                          onPointerLeave={() => {
+                            setHoveredItemId((cur) => (cur === item.id ? null : cur))
+                          }}
                           onPointerDown={(e) => {
                             if (tool !== 'select' || draftInput.active || e.button !== 0) return
                             if (e.shiftKey && selection?.kind === 'item') {
                               e.stopPropagation()
                               // Shift+click adds to (or takes from) the pick for modify operations.
+                              setChainLocked(false)
                               if (item.id !== selection.id) setAlsoPicked((cur) => (cur.includes(item.id) ? cur.filter((id) => id !== item.id) : [...cur, item.id]))
                               return
                             }
                             pressItem(e, item.id)
                           }}
+                          onDoubleClick={(e) => {
+                            if (tool !== 'select' || !item.tag?.showDetailRef) return
+                            const ref = tagLinkedDetail(model, item.tag)
+                            if (!ref) return
+                            e.stopPropagation()
+                            onOpenView(ref.viewId)
+                          }}
                         >
-                          <title>{item.shape === 'text' ? item.text : item.tag ? 'Tag' : item.dim ? 'Dimension' : item.shape}</title>
+                          <title>
+                            {item.shape === 'text'
+                              ? item.text
+                              : item.shape === 'field_block'
+                                ? (item.block?.title ?? 'Live block')
+                                : item.tag
+                                  ? (() => {
+                                      const detailRef = item.tag.showDetailRef ? tagLinkedDetail(model, item.tag) : null
+                                      return detailRef ? `Tag (${formatSeeDetailRef(detailRef)}) — Double-click to open detail` : 'Tag'
+                                    })()
+                                  : item.dim
+                                    ? 'Dimension'
+                                    : item.shape}
+                          </title>
                         </rect>
                       </g>
                     </g>
@@ -2789,6 +3220,60 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                 </g>
               )}
               {tool === 'select' && tagElbows.grip}
+              {target.kind === 'sheet' && !active && tool === 'select' && visibleSheetMarkups.map((m) => {
+                if (m.points.length === 0) return null
+                const selected = selection?.kind === 'item' && selection.id === m.id
+                const hitWidth = Math.max(6 / Math.max(zoom, 0.25), (m.markup?.widthMm ?? 2.4) + 3)
+                const pts = m.points.map((p) => `${p.x} ${p.y}`).join(' ')
+                return (
+                  <g
+                    key={`mk-hit-${m.id}`}
+                    className="cursor-pointer"
+                    data-testid={`sheet-markup-hit-${m.id}`}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return
+                      e.stopPropagation()
+                      setSelection({ kind: 'item', id: m.id })
+                      setAlsoPicked([])
+                    }}
+                  >
+                    {selected && m.points.length === 1 && (
+                      <circle cx={m.points[0]!.x} cy={m.points[0]!.y} r={(m.markup?.widthMm ?? 2.4) * 0.75 + 2} fill="none" stroke={PRIMARY} strokeWidth={0.6 / Math.max(zoom, 0.25)} pointerEvents="none" />
+                    )}
+                    {selected && m.points.length >= 2 && (
+                      <polyline points={pts} fill="none" stroke={PRIMARY} strokeWidth={(m.markup?.widthMm ?? 2.4) + 2.2 / Math.max(zoom, 0.25)} strokeOpacity={0.35} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />
+                    )}
+                    {m.points.length === 1 ? (
+                      <circle cx={m.points[0]!.x} cy={m.points[0]!.y} r={hitWidth / 2} fill="transparent" />
+                    ) : (
+                      <polyline points={pts} fill="none" stroke="transparent" strokeWidth={hitWidth} strokeLinecap="round" strokeLinejoin="round" />
+                    )}
+                  </g>
+                )
+              })}
+              {drag?.kind === 'markup' && drag.points.length > 0 && (
+                <g pointerEvents="none" data-testid="sheet-markup-preview">
+                  {drag.points.length === 1 ? (
+                    <circle
+                      cx={drag.points[0]!.x}
+                      cy={drag.points[0]!.y}
+                      r={markupBrush.widthMm / 2}
+                      fill={markupBrush.color}
+                      fillOpacity={markupBrush.tool === 'highlighter' ? DEFAULT_HIGHLIGHTER_OPACITY : DEFAULT_MARKER_OPACITY}
+                    />
+                  ) : (
+                    <polyline
+                      points={drag.points.map((p) => `${p.x} ${p.y}`).join(' ')}
+                      fill="none"
+                      stroke={markupBrush.color}
+                      strokeWidth={markupBrush.widthMm}
+                      strokeOpacity={markupBrush.tool === 'highlighter' ? DEFAULT_HIGHLIGHTER_OPACITY : DEFAULT_MARKER_OPACITY}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                </g>
+              )}
               {drag?.kind === 'draw' && <DrawPreview drag={drag} />}
               {moveGhost && (
                 <g data-testid="drag-move-preview">
@@ -2811,6 +3296,85 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                 <g pointerEvents="none" data-testid="dimension-snap">
                   <circle cx={hoverSnap.at.x} cy={hoverSnap.at.y} r={1.4 / Math.max(zoom, 0.25)} fill="none" stroke={PRIMARY} strokeWidth={0.4 / Math.max(zoom, 0.25)} />
                   <title>{`Snaps to the ${hoverSnap.label}`}</title>
+                </g>
+              )}
+              {tagHover && (
+                <g pointerEvents="none" data-testid="tag-hover-preview" data-element-id={tagHover.hit.elementId}>
+                  {/* Highlight the exact hovered pipe/duct/conduit segment or riser/part under the cursor */}
+                  {tagHover.hit.highlight?.kind === 'segment' ? (
+                    <line
+                      x1={tagHover.hit.highlight.a.x}
+                      y1={tagHover.hit.highlight.a.y}
+                      x2={tagHover.hit.highlight.b.x}
+                      y2={tagHover.hit.highlight.b.y}
+                      stroke={PRIMARY}
+                      strokeWidth={1.3 / Math.max(zoom, 0.35)}
+                      strokeOpacity={0.55}
+                      strokeLinecap="round"
+                    />
+                  ) : tagHover.hit.highlight?.kind === 'circle' ? (
+                    <circle
+                      cx={tagHover.hit.highlight.at.x}
+                      cy={tagHover.hit.highlight.at.y}
+                      r={Math.max(tagHover.hit.highlight.r, 1.8 / Math.max(zoom, 0.35))}
+                      fill={PRIMARY}
+                      fillOpacity={0.14}
+                      stroke={PRIMARY}
+                      strokeWidth={0.5 / Math.max(zoom, 0.35)}
+                    />
+                  ) : null}
+                  {!tagHover.hit.floor && (
+                    <>
+                      <circle cx={tagHover.hit.at.x} cy={tagHover.hit.at.y} r={0.85 / Math.max(zoom, 0.35)} fill={PRIMARY} />
+                      <line
+                        x1={tagHover.hit.at.x}
+                        y1={tagHover.hit.at.y}
+                        x2={tagHover.head.x}
+                        y2={tagHover.head.y}
+                        stroke={PRIMARY}
+                        strokeWidth={0.35 / Math.max(zoom, 0.35)}
+                        strokeDasharray="1.2 0.8"
+                      />
+                    </>
+                  )}
+                  {(() => {
+                    const invZ = 1 / Math.max(zoom, 0.35)
+                    const fontSize = 2.4 * invZ
+                    const padX = 1.6 * invZ
+                    const padY = 0.9 * invZ
+                    const estW = Math.max(8 * invZ, tagHover.label.length * fontSize * 0.56 + padX * 2)
+                    const estH = fontSize + padY * 2
+                    const rx = tagHover.head.x - estW / 2
+                    const ry = tagHover.head.y - estH / 2
+                    return (
+                      <>
+                        <rect
+                          x={rx}
+                          y={ry}
+                          width={estW}
+                          height={estH}
+                          rx={0.6 * invZ}
+                          fill="#ffffff"
+                          fillOpacity={0.94}
+                          stroke={PRIMARY}
+                          strokeWidth={0.4 * invZ}
+                          strokeDasharray={`${1.2 * invZ} ${0.7 * invZ}`}
+                        />
+                        <text
+                          x={tagHover.head.x}
+                          y={tagHover.head.y}
+                          fontSize={fontSize}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill={PRIMARY}
+                          fontWeight="600"
+                          fontFamily="Helvetica, Arial, sans-serif"
+                        >
+                          {tagHover.label}
+                        </text>
+                      </>
+                    )
+                  })()}
                 </g>
               )}
               {drag?.kind === 'note-new' && Math.abs(drag.b.x - drag.a.x) >= 5 && (
@@ -2910,6 +3474,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
       <ResizableSideRail
         side="right"
         surface={PROPERTIES_SURFACE}
+        testId="drawing-properties-rail"
         title="Properties"
         defaultWidthPx={PROPERTIES_DEFAULT_WIDTH_PX}
         shortcut={propertiesShortcut}
@@ -2937,6 +3502,18 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
           />
           {viewportProperties?.(selectedViewport.view.id)}
           </>
+        ) : selectedMarkup && alsoPicked.length === 0 ? (
+          <MarkupProperties
+            item={selectedMarkup}
+            canEdit={canEdit}
+            blockedReason={blockedReason}
+            onUpdate={(patch) =>
+              send({ type: 'update_sheet_markup', itemId: selectedMarkup.id, ...patch }, 'update sheet markup')
+            }
+            onDelete={() => {
+              if (send({ type: 'delete_drawing_item', itemId: selectedMarkup.id }, 'delete sheet markup')) setSelection(null)
+            }}
+          />
         ) : selectedItem?.callout && alsoPicked.length === 0 ? (
           <CalloutProperties
             item={selectedItem}
@@ -3005,6 +3582,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
             onTagsBatch={(updates, label) => send({ type: 'batch_documents', label, commands: updates.map((u) => ({ type: 'update_drawing_item' as const, itemId: u.itemId, tag: u.tag })) }, label)}
             onOpenTagStyles={onOpenTagStyles ? (styleId) => onOpenTagStyles(styleId, selectedItem.tag?.elementId ?? null) : undefined}
             onCreateSimilar={selectedItem.tag ? () => selectedItem.tag && startTagLike(selectedItem.tag) : undefined}
+            onOpenView={onOpenView}
             onDelete={() => {
               if (send({ type: 'delete_drawing_item', itemId: selectedItem.id }, 'delete')) setSelection(null)
             }}
@@ -3280,7 +3858,250 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
     (d: FieldBlockDraft) => renderFieldBlock(model, { template: d.template, ...(d.title ? { title: d.title } : {}), ...(d.subjectId ? { subjectId: asElementId(d.subjectId) } : {}) }),
     [model],
   )
-  if (block.calc) return <CalcBlockProperties item={item} block={block} model={model} canEdit={canEdit} blockedReason={blockedReason} freshness={freshness} onDelete={onDelete} />
+  if (block.calc) {
+    return (
+      <CalcBlockProperties
+        item={item}
+        block={block}
+        model={model}
+        canEdit={canEdit}
+        blockedReason={blockedReason}
+        freshness={freshness}
+        onEditOptions={(nextOptions, label) =>
+          send(
+            {
+              type: 'edit_field_block',
+              itemId: item.id,
+              calc: {
+                template: block.calc!.template,
+                ...(Object.keys(nextOptions).length > 0 ? { options: { ...nextOptions } } : {}),
+              },
+            },
+            label,
+          )
+        }
+        onDelete={onDelete}
+      />
+    )
+  }
+  if (block.table?.kind === 'legend') {
+    const leg = block.table
+    const rendered = renderFieldBlock(model, block)
+    const updateLegend = (patch: Partial<typeof leg>, label: string) => {
+      const merged = { ...leg, ...patch }
+      const next = {
+        kind: 'legend' as const,
+        ...(merged.discipline ? { discipline: merged.discipline } : {}),
+        ...(merged.includeSystems !== undefined ? { includeSystems: typeof merged.includeSystems === 'boolean' ? merged.includeSystems : [...merged.includeSystems] } : {}),
+        ...(merged.includeRiseDrop !== undefined ? { includeRiseDrop: typeof merged.includeRiseDrop === 'boolean' ? merged.includeRiseDrop : [...merged.includeRiseDrop] } : {}),
+        ...(merged.riseDropDetail !== undefined ? { riseDropDetail: merged.riseDropDetail } : {}),
+        ...(merged.includeParts !== undefined ? { includeParts: merged.includeParts } : {}),
+        ...(merged.includeCategories && merged.includeCategories.length > 0 ? { includeCategories: [...merged.includeCategories] } : {}),
+        ...(merged.excludeCategories && merged.excludeCategories.length > 0 ? { excludeCategories: [...merged.excludeCategories] } : {}),
+        ...(merged.showQuantities !== undefined ? { showQuantities: merged.showQuantities } : {}),
+        ...(merged.groupBy !== undefined ? { groupBy: merged.groupBy } : {}),
+        ...(merged.sortBy !== undefined ? { sortBy: merged.sortBy } : {}),
+        ...(merged.showDescriptions !== undefined ? { showDescriptions: merged.showDescriptions } : {}),
+        ...(merged.lineSeparator !== undefined ? { lineSeparator: merged.lineSeparator } : {}),
+        ...(merged.columns !== undefined ? { columns: merged.columns } : {}),
+        ...(merged.monochromeLines !== undefined ? { monochromeLines: merged.monochromeLines } : {}),
+      }
+      send({ type: 'edit_field_block', itemId: item.id, table: next }, label)
+    }
+    const parseCsv = (raw: string): string[] | undefined => {
+      const vals = raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      return vals.length > 0 ? vals : undefined
+    }
+    return (
+      <div className="flex flex-col gap-3" data-testid="legend-block-properties">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Live Legend</span>
+          <span className="truncate text-sm font-medium">{block.title ?? 'Legend'}</span>
+        </div>
+        {freshness}
+        <div className="flex flex-col gap-2 rounded-md border p-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="legend-discipline" className="text-muted-foreground">Discipline</label>
+            <select
+              id="legend-discipline"
+              data-testid="legend-discipline"
+              disabled={!canEdit}
+              value={leg.discipline ?? ''}
+              onChange={(e) => updateLegend({ discipline: e.target.value || undefined }, 'set legend discipline')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            >
+              <option value="">All disciplines</option>
+              <option value="architecture">Architecture</option>
+              <option value="structural">Structural</option>
+              <option value="mechanical">Mechanical</option>
+              <option value="electrical">Electrical</option>
+              <option value="plumbing">Plumbing</option>
+              <option value="civil">Civil</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="legend-group-by" className="text-muted-foreground">Group by</label>
+            <select
+              id="legend-group-by"
+              data-testid="legend-group-by"
+              disabled={!canEdit}
+              value={leg.groupBy ?? 'section'}
+              onChange={(e) => updateLegend({ groupBy: e.target.value as 'section' | 'category' | 'system' | 'none' }, 'set legend grouping')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            >
+              <option value="section">Section</option>
+              <option value="category">Category</option>
+              <option value="system">System</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="legend-sort-by" className="text-muted-foreground">Sort by</label>
+            <select
+              id="legend-sort-by"
+              data-testid="legend-sort-by"
+              disabled={!canEdit}
+              value={leg.sortBy ?? 'name'}
+              onChange={(e) => updateLegend({ sortBy: e.target.value as 'name' | 'mark' | 'category' | 'quantity' }, 'set legend sort order')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            >
+              <option value="name">Name</option>
+              <option value="mark">Mark</option>
+              <option value="category">Category</option>
+              <option value="quantity">Quantity</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="legend-separator" className="text-muted-foreground">Line separator</label>
+            <select
+              id="legend-separator"
+              data-testid="legend-separator"
+              disabled={!canEdit}
+              value={leg.lineSeparator ?? 'hairline'}
+              onChange={(e) => updateLegend({ lineSeparator: e.target.value as 'solid' | 'hairline' | 'none' }, 'set legend separator')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            >
+              <option value="hairline">Hairline</option>
+              <option value="solid">Solid</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="legend-columns" className="text-muted-foreground">Columns</label>
+            <select
+              id="legend-columns"
+              data-testid="legend-columns"
+              disabled={!canEdit}
+              value={String(leg.columns ?? 1)}
+              onChange={(e) => updateLegend({ columns: e.target.value === '2' ? 2 : 1 }, 'set legend columns')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            >
+              <option value="1">1 column</option>
+              <option value="2">2 columns</option>
+            </select>
+          </div>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={leg.includeSystems !== false}
+              onChange={(e) => updateLegend({ includeSystems: e.target.checked }, 'toggle legend systems')}
+            />
+            <span>Include system line styles</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={leg.includeRiseDrop !== false}
+              onChange={(e) => updateLegend({ includeRiseDrop: e.target.checked }, 'toggle legend rise/drop symbols')}
+            />
+            <span>Include rise / drop symbols</span>
+          </label>
+          {leg.includeRiseDrop !== false ? (
+            <div className="flex items-center justify-between gap-2 pl-5">
+              <label htmlFor="legend-rise-drop-detail" className="text-muted-foreground">Rise / drop style</label>
+              <select
+                id="legend-rise-drop-detail"
+                data-testid="legend-rise-drop-detail"
+                disabled={!canEdit}
+                value={leg.riseDropDetail ?? 'auto'}
+                onChange={(e) =>
+                  updateLegend({ riseDropDetail: e.target.value as 'auto' | 'single_line' | 'double_line' }, 'set legend rise/drop style')
+                }
+                className="h-7 rounded border bg-background px-1.5 text-xs"
+              >
+                <option value="auto">Auto (from runs)</option>
+                <option value="single_line">Single-line</option>
+                <option value="double_line">Double-line</option>
+              </select>
+            </div>
+          ) : null}
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={leg.includeParts !== false}
+              onChange={(e) => updateLegend({ includeParts: e.target.checked }, 'toggle legend symbols')}
+            />
+            <span>Include part symbols</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={leg.showQuantities === true}
+              onChange={(e) => updateLegend({ showQuantities: e.target.checked }, 'toggle legend quantities')}
+            />
+            <span>Show quantities</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={leg.showDescriptions !== false}
+              onChange={(e) => updateLegend({ showDescriptions: e.target.checked }, 'toggle legend descriptions')}
+            />
+            <span>Show descriptions</span>
+          </label>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="legend-include-cats" className="text-muted-foreground">Include categories (CSV)</label>
+            <input
+              id="legend-include-cats"
+              type="text"
+              disabled={!canEdit}
+              placeholder="e.g. fixture, equipment, valve"
+              defaultValue={(leg.includeCategories ?? []).join(', ')}
+              onBlur={(e) => updateLegend({ includeCategories: parseCsv(e.target.value) }, 'set legend included categories')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="legend-exclude-cats" className="text-muted-foreground">Exclude categories (CSV)</label>
+            <input
+              id="legend-exclude-cats"
+              type="text"
+              disabled={!canEdit}
+              placeholder="e.g. furniture, casework"
+              defaultValue={(leg.excludeCategories ?? []).join(', ')}
+              onBlur={(e) => updateLegend({ excludeCategories: parseCsv(e.target.value) }, 'set legend excluded categories')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            />
+          </div>
+        </div>
+        <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
+          {rendered.text}
+        </pre>
+        <Button variant="outline" size="sm" disabled={!canEdit} title={canEdit ? undefined : blockedReason} onClick={onDelete}>
+          <Trash2 data-icon="inline-start" />
+          Remove from sheet
+        </Button>
+      </div>
+    )
+  }
   return (
     <FieldBlockProperties
       value={{ template: block.template, title: block.title ?? null, subjectId: block.subjectId ?? null }}
@@ -3605,9 +4426,13 @@ function SectionMarkerLinks({
     readonly frame: ViewFrame
     readonly view: ViewElement
   } | null>(null)
+  const selectionLocks = useSelectionLocks()
 
   const sections = useMemo(() => {
     const index = documentIndex(model)
+    const lockedCats = organizationOf(model).lockedCategories
+    const sectionsLocked = !selectionLocks.locked && lockedCats.has('sections')
+    const elevationsLocked = !selectionLocks.locked && lockedCats.has('elevations')
     const out: Array<{
       readonly key: string
       readonly refView: ViewElement
@@ -3625,6 +4450,8 @@ function SectionMarkerLinks({
     for (const { view, frame } of views) {
       if (view.viewType !== 'floor_plan' && view.viewType !== 'ceiling_plan') continue
       for (const refView of planReferenceViews(model, view)) {
+        if (refView.viewType === 'section' && sectionsLocked) continue
+        if (refView.viewType === 'elevation' && elevationsLocked) continue
         const cut = refView.props?.section
         const ep = sectionMarkEndpoints(cut)
         if (!cut || !ep) continue
@@ -3661,10 +4488,11 @@ function SectionMarkerLinks({
       }
     }
     return out
-  }, [model, views])
+  }, [model, views, selectionLocks])
 
   /** Live callout bubbles (`shape === 'callout'`) inside every visible view: click to jump to the target sheet/view, OR drag directly to move the callout bubble & leader. */
   const calloutHeads = useMemo(() => {
+    if (!selectionLocks.locked && organizationOf(model).lockedCategories.has('callouts')) return []
     const index = documentIndex(model)
     const out: Array<{
       readonly key: string
@@ -3706,7 +4534,7 @@ function SectionMarkerLinks({
       }
     }
     return out
-  }, [model, views])
+  }, [model, views, selectionLocks])
 
   /** Sheet viewport titles: movable on sheet, resizable horizontal rule end, and clickable back-reference bubble (`1 / A-101`). */
   const viewportTitles = useMemo(() => {
@@ -3777,6 +4605,7 @@ function SectionMarkerLinks({
       const bMin = { x: frame.modelCenter.x - halfW, y: frame.modelCenter.y - halfH }
       const bMax = { x: frame.modelCenter.x + halfW, y: frame.modelCenter.y + halfH }
       for (const g of allGrids) {
+        if (!isSelectableUnderLocks(g, selectionLocks, model) || isElementLockedInModel(model, g)) continue
         const geo = gridBubbleEndpoints(g.start, g.end, frame.scale, bMin, bMax, (pt) => modelToPaper(frame, pt))
         if (!geo) continue
         const levelId = g.placement?.kind === 'line' ? g.placement.levelId : firstLevel
@@ -3799,7 +4628,7 @@ function SectionMarkerLinks({
       }
     }
     return out
-  }, [model, views])
+  }, [model, views, selectionLocks])
 
   const levelViews = useMemo(
     () =>
@@ -3823,7 +4652,50 @@ function SectionMarkerLinks({
     [views],
   )
 
-  if (sections.length === 0 && calloutHeads.length === 0 && viewportTitles.length === 0 && grids.length === 0 && levelViews.length === 0) return null
+  /** Live clickable `SEE DETAIL X/P-501` links on tags with `showDetailRef: true`: single-click from any sheet or plan jumps straight to the linked detail view (just like callout bubbles & section markers). */
+  const tagDetailLinks = useMemo(() => {
+    const index = documentIndex(model)
+    const out: Array<{
+      readonly key: string
+      readonly x: number
+      readonly y: number
+      readonly w: number
+      readonly h: number
+      readonly targetViewId: string
+      readonly label: string
+    }> = []
+    for (const { view, frame } of views) {
+      for (const item of index.itemsByOwner.get(view.id) ?? []) {
+        if (item.deleted || item.shape !== 'tag' || !item.tag?.showDetailRef || !item.points[0]) continue
+        const ref = tagLinkedDetail(model, item.tag)
+        if (!ref) continue
+        const lines = tagLines(model, item.tag) ?? []
+        if (lines.length === 0) continue
+        const size = item.tag.textSizeMm ?? 2.4
+        const lineStep = size + 1.2
+        const pad = 2.0
+        const maxLen = Math.max(...lines.map((l) => l.length), 6)
+        const totalW = Math.max(maxLen * size * 0.65 + pad * 2, 14)
+        const totalH = lines.length * lineStep + pad
+        const at = modelToPaper(frame, item.points[0])
+        // Cover the bottom "SEE DETAIL ..." line (or full tag when single-line) so clicking the detail reference jumps directly while dragging the main mark line still moves the tag.
+        const linkH = lines.length > 1 ? lineStep + 1.4 : totalH + 1.0
+        const linkY = lines.length > 1 ? at.y + totalH / 2 - linkH + 0.4 : at.y - totalH / 2 - 0.5
+        out.push({
+          key: `tag-detail:${view.id}:${item.id}`,
+          x: at.x - totalW / 2 - 0.5,
+          y: linkY,
+          w: totalW + 1.0,
+          h: linkH,
+          targetViewId: ref.viewId,
+          label: `Click to open ${formatSeeDetailRef(ref)} — ${ref.viewName}`,
+        })
+      }
+    }
+    return out
+  }, [model, views])
+
+  if (sections.length === 0 && calloutHeads.length === 0 && tagDetailLinks.length === 0 && viewportTitles.length === 0 && grids.length === 0 && levelViews.length === 0) return null
 
   return (
     <g data-testid="section-marker-links">
@@ -4099,6 +4971,28 @@ function SectionMarkerLinks({
           </g>
         )
       })}
+
+      {/* Clickable `SEE DETAIL X/P-501` links on tags with `showDetailRef: true`: single-click opens the linked detail view directly from any sheet or plan */}
+      {tagDetailLinks.map((lnk) => (
+        <rect
+          key={lnk.key}
+          x={lnk.x}
+          y={lnk.y}
+          width={lnk.w}
+          height={lnk.h}
+          rx={0.8}
+          data-testid="tag-detail-link"
+          className="cursor-pointer fill-transparent stroke-transparent hover:fill-primary/15 hover:stroke-primary/80 transition-colors"
+          strokeWidth={0.55}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || e.shiftKey) return
+            e.stopPropagation()
+            onOpenView(lnk.targetViewId)
+          }}
+        >
+          <title>{lnk.label}</title>
+        </rect>
+      ))}
 
       {/* Revit sheet viewport titles: drag title block to move anywhere on sheet, drag right-end blue dot to resize title line, click back-ref bubble to jump back */}
       {viewportTitles.map((vt) => {

@@ -1,4 +1,17 @@
-import { fittingFamilies, type Command, type FittingFamily, type PipeMaterial, type RunDomain, type RunSize, type SystemLinePattern, type SystemLineWeight } from "@permitzip/bim-kernel";
+import {
+  fittingFamilies,
+  legalRunAngles,
+  planOrthogonalLRoute,
+  type Command,
+  type FittingFamily,
+  type LegalRunAngles,
+  type PipeMaterial,
+  type RunAngleConstraintsInput,
+  type RunDomain,
+  type RunSize,
+  type SystemLinePattern,
+  type SystemLineWeight,
+} from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { levelOf } from "./levels";
@@ -172,6 +185,44 @@ export const routes = {
     const shift = levelHeightMm(ctx, spec.toLevel) - levelHeightMm(ctx, spec.level);
     const bottom: Measure = { kind: "length", value: (shift + mm(spec.heightAbove, "Height above the level")) / 1000 };
     return send(ctx, command(ctx, { ...spec, points: [...spec.points.slice(0, -1), { ...last, height: bottom }] }));
+  },
+
+  /**
+   * Returns the legal plan headings and discrete elbow turn angles for any
+   * pipe, duct, or conduit run before routing so scripts never guess angles.
+   */
+  legalAngles(spec: RunAngleConstraintsInput): LegalRunAngles {
+    return legalRunAngles(spec);
+  },
+
+  /**
+   * Computes a clean in-plane orthogonal route (1 straight leg, 2-leg L-bend,
+   * or 3-leg Z-jog) between two plan points, optionally honoring connector
+   * exit/entry directions. Returns waypoints after `from` as `Measure` pairs.
+   */
+  planLRoute(
+    from: { readonly x: Measure; readonly y: Measure },
+    to: { readonly x: Measure; readonly y: Measure },
+    opts: {
+      readonly startDir?: { readonly x: number; readonly y: number };
+      readonly endDir?: { readonly x: number; readonly y: number };
+      readonly workFrameDeg?: number;
+      readonly minLeg?: Measure;
+    } = {},
+  ): readonly { readonly x: Measure; readonly y: Measure }[] | null {
+    const pts = planOrthogonalLRoute({
+      from: { x: mm(from.x, "Start x"), y: mm(from.y, "Start y") },
+      to: { x: mm(to.x, "End x"), y: mm(to.y, "End y") },
+      ...(opts.startDir ? { startDir: opts.startDir } : {}),
+      ...(opts.endDir ? { endDir: opts.endDir } : {}),
+      ...(opts.workFrameDeg !== undefined ? { workFrameDeg: opts.workFrameDeg } : {}),
+      ...(opts.minLeg !== undefined ? { minLegMm: mm(opts.minLeg, "Min leg") } : {}),
+    });
+    if (!pts) return null;
+    return pts.map((p) => ({
+      x: { kind: "length", value: p.x / 1000 },
+      y: { kind: "length", value: p.y / 1000 },
+    }));
   },
 
   /**

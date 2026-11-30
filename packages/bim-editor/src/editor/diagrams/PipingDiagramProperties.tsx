@@ -103,6 +103,30 @@ export function PipingDiagramProperties({ model, view, selectedIds, canEdit, blo
         </Field>
       ))}
 
+      <Field orientation="horizontal">
+        <Switch
+          id="diagram-show-capacity"
+          checked={hints.showCapacity === true}
+          disabled={!canEdit}
+          onCheckedChange={(on) => set({ showCapacity: on }, `${on ? 'show' : 'hide'} capacity on ${view.name}`)}
+          data-testid="diagram-show-capacity"
+        />
+        <FieldLabel htmlFor="diagram-show-capacity">Show capacity / load (CFH, GPM/WSFU, DFU)</FieldLabel>
+      </Field>
+
+      {nodes.some((n) => n.service === 'domestic_cold_water' || n.service === 'domestic_hot_water') && (
+        <Field orientation="horizontal">
+          <Switch
+            id="diagram-highlight-critical-path"
+            checked={hints.highlightCriticalPath === true}
+            disabled={!canEdit}
+            onCheckedChange={(on) => set({ highlightCriticalPath: on }, `${on ? 'highlight' : 'clear'} critical path on ${view.name}`)}
+            data-testid="diagram-highlight-critical-path"
+          />
+          <FieldLabel htmlFor="diagram-highlight-critical-path">Highlight critical hydraulic path</FieldLabel>
+        </Field>
+      )}
+
       {station && selectedId && (
         <div className="flex flex-col gap-2 rounded-md border p-2" data-testid="diagram-selected">
           <span className="text-xs font-medium">{station.name} on this diagram</span>

@@ -102,7 +102,7 @@ export {
 // Contract 1.7.0 (round 9): add-on-owned element kinds, connector end types, IFC import rules.
 export { ELEMENT_KIND_POINT, type ElementKindItem, type ElementKindValue, type ElementKindIssue, readKindValue, writeKindValue, kindValue, headlineKindValue, registerKindLiftSteps } from "@permitzip/bim-kernel";
 export { CONNECTOR_END_TYPE_POINT, type ConnectorEndTypeItem, type ConnectorEndTypeVia, type EndTypeJoin, connectorEndTypeTable, type ConnectorIntegrityIssue, type PartImportReport } from "@permitzip/bim-kernel";
-export { IFC_IMPORT_RULE_POINT, type ImportRuleDef, type ImportRuleContext, type ImportProduct } from "@permitzip/bim-kernel";
+export { IFC_IMPORT_RULE_POINT, type ImportRuleDef, type ImportRuleContext, type ImportProduct, type ImportPort, type ImportJoin, type ImportGroup, type ImportGroupLink, type ImportGroupContext, type ImportWrittenValue } from "@permitzip/bim-kernel";
 
 // Contract 1.8.0 (round 10).
 // P10: pipe products (kernel.pipe_product v1) and the stored-joint reader.
@@ -159,7 +159,7 @@ export { BOUNDING_ELEMENT_POINT, type BoundingElementRow, type BoundarySegment, 
 export { SPACES_NESTED_FEATURE, NESTING_DISPLAYS, type NestingDisplay, type NestedRecord, type NestedRow, parentOf, childrenOf, ancestorsOf, nestingRefusal, nestedRows } from "@permitzip/bim-kernel";
 export { SPACES_SEPARATORS_FEATURE, isSpaceSeparator, separatorsOnLevel, type SpaceSeparator, type BoundaryRef } from "@permitzip/bim-kernel";
 export { SPACES_BOUNDED_FEATURE, BOUNDARY_QUANTITY_KEYS, type BoundaryFact, type BoundaryOpening, type BoundarySide, type BoundaryQuantityKey, spaceBoundaryFacts } from "@permitzip/bim-kernel";
-export { IFC_RELATION_POINT, IFC_RELATION_ENTITIES, type IfcRelationRow, type IfcRelationSpec, type IfcRelationEntity, type IfcSyntheticObject, ifcRelationRowsFor } from "@permitzip/bim-kernel";
+export { IFC_RELATION_POINT, IFC_RELATION_ENTITIES, type IfcRelationRow, type IfcRelationSpec, type IfcRelationEndpoint, type IfcRelationEntity, type IfcSyntheticObject, ifcRelationRowsFor } from "@permitzip/bim-kernel";
 export { CONNECTOR_FACE_POINT, ROUTING_TAP_FACES_FEATURE, SIDE_FACE_IDS, type ConnectorFaceRow, type ConnectorFaceDef, type TapPlacement, connectorFacesOf, faceOfSide, pointOnFace, hostedFaceOf, placementPoint } from "@permitzip/bim-kernel";
 export { CONNECTION_FIELD_POINT, type ConnectionFieldRow, type ConnectionFieldValue, connectionFieldRow, connectionFieldValue } from "@permitzip/bim-kernel";
 export { GRAVITY_OUTFALL_POINT, type GravityOutfallRow, type GravityOutfall, outfallOf, walkToOutfall } from "@permitzip/bim-kernel";

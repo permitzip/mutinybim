@@ -1,11 +1,11 @@
 import { hostVoidsOf, IFC_RELATION_POINT, type IfcRelationRow } from "@permitzip/bim-kernel";
-import { asStair, stairGeometry, ROOF_KIND, STAIR_KIND } from "./kinds";
+import { asStair, stairGeometry, stairLayout, ROOF_KIND, STAIR_KIND } from "./kinds";
 
 /**
  * The building in IFC beyond containment (`kernel.ifc_relation`): a filled
  * void writes an `IfcOpeningElement` that voids the host and is filled by
  * the door or window; a plain opening voids only. A roof aggregates its
- * `ROOF` slab part; a stair its straight flight with risers and treads.
+ * `ROOF` slab part; a stair each flight with its own risers and treads.
  */
 
 export const OPENING_IFC_RELATIONS: IfcRelationRow = {
@@ -41,11 +41,20 @@ export const STAIR_IFC_RELATIONS: IfcRelationRow = {
   relations(el, elements) {
     const s = asStair(el);
     const g = s ? stairGeometry(s, elements) : null;
-    if (!g) return { objects: [], relations: [] };
-    const key = `flight:${el.id}`;
+    if (!s || !g) return { objects: [], relations: [] };
+    // The parent's axes are the storey's axes, with its origin at the storey elevation.
+    const layout = stairLayout(s, g, 0);
+    const objects = layout.flights.map((f, i) => ({
+      // Retain the existing first-flight key, including for an unchanged straight stair.
+      key: i === 0 ? `flight:${el.id}` : `additional-flight:${i + 1}:${el.id}`,
+      entity: "IfcStairFlight",
+      predefinedType: "STRAIGHT",
+      placement: { positionMm: { ...f.start, z: f.z0 }, rotationDeg: Math.atan2(f.u.y, f.u.x) * 180 / Math.PI },
+      attributes: { NumberOfRisers: f.risers, NumberOfTreads: f.treads, RiserHeight: f.riserMm, TreadLength: f.treadMm },
+    }));
     return {
-      objects: [{ key, entity: "IfcStairFlight", predefinedType: "STRAIGHT", attributes: { NumberOfRisers: g.risers, NumberOfTreads: g.treads, RiserHeight: g.riserMm, TreadLength: g.treadMm } }],
-      relations: [{ entity: "IfcRelAggregates", relating: el.id, related: [key] }],
+      objects,
+      relations: [{ entity: "IfcRelAggregates", relating: el.id, related: objects.map((o) => ({ synthetic: o.key })) }],
     };
   },
 };

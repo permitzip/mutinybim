@@ -9,7 +9,7 @@ import { isKernelElementKind } from "./registry/element-kinds";
 import { connectorEndsTable } from "./kinds/ends";
 import { hostedAt } from "./kinds/hosted";
 import { asElementId, type ModelState } from "./types";
-import { finish, guard, registerCommandParser, type AuthoredWrite, type ExecuteResult, type SlideLimit } from "./command-core";
+import { directTouchedIdsOf, finish, guard, recordDirectTouched, registerCommandParser, type AuthoredWrite, type ExecuteResult, type SlideLimit } from "./command-core";
 import { executePartCommand, partCommandSchemas, type CommandContext, type PartCommand } from "./part-commands";
 import { executeViewCommand, isViewCommand, viewCommandSchemas } from "./commands/views";
 import { executeRoutingCommand, isRoutingCommand, resizeRoutedRun, routingCommandSchemas, slideRoutedBranch } from "./routing/commands";
@@ -36,9 +36,10 @@ import { executeLoadPointCommand, isLoadPointCommand, loadPointCommandSchemas } 
 import { executeSpatialCommand, isSpatialCommand, spatialCommandSchemas } from "./commands/spatial";
 import { executeSpaceCommand, isSpaceCommand, spaceCommandSchemas } from "./spaces/commands";
 import { blockCommandSchemas, executeBlockCommand, isBlockCommand } from "./blocks/commands";
+import { executeSheetMarkupCommand, isSheetMarkupCommand, sheetMarkupCommandSchemas } from "./annotation/markup-commands";
 import { executeQuestionCommand, isQuestionCommand, questionCommandSchemas } from "./questions/commands";
 import { executeSubmittalCommand, isSubmittalCommand, submittalCommandSchemas } from "./submittals/commands";
-import { executeGraphCommand, graphCommandSchemas, isGraphCommand } from "./graph/commands";
+import { executeGraphCommand, graphCommandSchemas, isGraphCommand, strictProvenanceRefusal } from "./graph/commands";
 import { executeLifecycleCommand, isLifecycleCommand, lifecycleCommandSchemas } from "./lifecycle/commands";
 import { executeRecordFindingDisposition, recordFindingDispositionSchema } from "./findings/record";
 import { ceilingCommandSchemas, executeCeilingCommand, isCeilingCommand } from "./ceilings/commands";
@@ -107,6 +108,7 @@ const editStepOptions = strictCommands([
   ...spatialCommandSchemas,
   ...spaceCommandSchemas,
   ...blockCommandSchemas,
+  ...sheetMarkupCommandSchemas,
   ...questionCommandSchemas,
   ...submittalCommandSchemas,
   ...graphCommandSchemas,
@@ -358,6 +360,8 @@ export const editBatchCommandSchemas = [
     /** What the batch does, in words, for the approval card and history ("Paste 500 CFM values"). */
     label: z.string().trim().min(1).max(160).optional(),
     commands: z.array(editStepSchema).min(1).max(MAX_EDIT_BATCH_STEPS),
+    /** Optional determination ids explicitly overridden by this batch when `strictProvenance` is enabled. */
+    overrideDeterminationIds: z.array(z.string().min(1).max(200)).max(200).optional(),
   }),
 ] as const;
 
@@ -459,7 +463,15 @@ function executeEditBatch(model: ModelState, command: EditBatchCommand, context:
   if (undoAt >= 0) return { ok: false, error: { code: "invalid_value", message: `Step ${undoAt + 1} of ${steps.length} is an undo; undo the batch's revision on its own instead`, elementIds: [] } };
   // Each step is decided as the same person at the same time (questions record who replied).
   const who: CommandContext = { actorId: context.actorId, actor: context.actor, at: context.at };
-  return executeSteps(model, steps, (m, step) => executeCommand(m, step, who), command.label ?? "Batch of edits", packCommandRuns);
+  // Inner steps skip per-step strict provenance so a batch may supersede a determination in any order;
+  // strict provenance is enforced once on the aggregate batch result below.
+  const res = executeSteps(model, steps, (m, step) => executeCommandInternal(m, step, who, false), command.label ?? "Batch of edits", packCommandRuns);
+  if (!res.ok || model.settings.strictProvenance !== true) return res;
+  const supersededIds = steps
+    .filter((s): s is Extract<typeof s, { type: "supersede_determination" }> => s.type === "supersede_determination")
+    .map((s) => s.determinationId);
+  const overrideIds = [...(command.overrideDeterminationIds ?? []), ...(context.overrideDeterminationIds ?? [])];
+  return strictProvenanceRefusal(model, res, { supersededDeterminationIds: supersededIds, overrideDeterminationIds: overrideIds });
 }
 
 function isPartCommand(command: Command): command is PartCommand {
@@ -483,7 +495,10 @@ function withViewportWarnings(result: ExecuteResult): ExecuteResult {
   if (!result.ok) return result;
   const found = storedViewportOverhangs(result.model, result.changedIds);
   if (found.length === 0) return result;
-  return { ...result, summary: [...(result.summary ?? []), ...found.map((o) => o.message)] };
+  const wrapped = { ...result, summary: [...(result.summary ?? []), ...found.map((o) => o.message)] };
+  const direct = directTouchedIdsOf(result);
+  if (direct) recordDirectTouched(wrapped, direct);
+  return wrapped;
 }
 
 registerConnectIntoExecutor((model, command) => executeCommand(model, command));
@@ -495,7 +510,32 @@ registerConnectIntoExecutor((model, command) => executeCommand(model, command));
  * when the host bound none.
  */
 export function executeCommand(model: ModelState, command: Command | PackCommand, context: CommandContext = {}): ExecuteResult {
-  return withModelStatePacks(model, () => (isKernelCommand(command) ? executeCommandInScope(model, command, context) : executePackCommand(model, command, context)));
+  return executeCommandInternal(model, command, context, true);
+}
+
+function executeCommandInternal(
+  model: ModelState,
+  command: Command | PackCommand,
+  context: CommandContext,
+  enforceStrictProvenance: boolean,
+): ExecuteResult {
+  const res = withModelStatePacks(model, () =>
+    isKernelCommand(command) ? executeCommandInScope(model, command, context) : executePackCommand(model, command, context),
+  );
+  if (!enforceStrictProvenance || !res.ok || model.settings.strictProvenance !== true) return res;
+  if (
+    command.type === "batch_edits" ||
+    command.type === "undo" ||
+    command.type === "merge_branch_part" ||
+    command.type === "import_elements" ||
+    command.type === "record_determination" ||
+    command.type === "supersede_determination" ||
+    command.type === "set_requirement_state" ||
+    command.type === "set_strict_provenance"
+  ) {
+    return res;
+  }
+  return strictProvenanceRefusal(model, res, { overrideDeterminationIds: context.overrideDeterminationIds });
 }
 
 function isKernelCommand(command: Command | PackCommand): command is KernelCommand {
@@ -549,6 +589,7 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
   if (isSpatialCommand(command)) return executeSpatialCommand(model, command);
   if (isSpaceCommand(command)) return executeSpaceCommand(model, command);
   if (isBlockCommand(command)) return executeBlockCommand(model, command);
+  if (isSheetMarkupCommand(command)) return executeSheetMarkupCommand(model, command);
   if (isQuestionCommand(command)) return executeQuestionCommand(model, command, { actorId: context.actorId, actor: context.actor, at: context.at });
   if (isSubmittalCommand(command)) return executeSubmittalCommand(model, command, { actorId: context.actorId, actor: context.actor, at: context.at });
   if (isGraphCommand(command)) return executeGraphCommand(model, command);

@@ -3,7 +3,24 @@ export * from "./engine";
 export * from "./block";
 export { ALL_RULES, LINT_RULE_POINT, activeLintRules, lintRuleRank, withLintRank } from "./rules";
 export { LOAD_RULE_FIX, loadRuleAt } from "./rules/packs/requirements";
-export { RULESET_PACKS, findingId, rulesFor, type RuleContext, type RuleDef, type RuleScope } from "./rules/registry";
+export {
+  RULESET_PACKS,
+  findingId,
+  inspectLintRules,
+  mergeRuleOverrides,
+  resolveRuleConfig,
+  resolveRuleParams,
+  ruleSourceOf,
+  rulesFor,
+  type ExtensibleRuleConfig,
+  type RuleConfigEntry,
+  type RuleContext,
+  type RuleDef,
+  type RuleOverride,
+  type RuleOverrideMap,
+  type RuleParamValue,
+  type RuleScope,
+} from "./rules/registry";
 export * from "./rules/format";
 export { isSiteSlabName, mountingOf, type Mounting } from "./rules/packs/placement";
 export { measurePair, penetration, distance, loftConvex, prismConvex, boxConvex, type Aabb, type Convex, type P3, type PairMeasure } from "./geometry/convex";

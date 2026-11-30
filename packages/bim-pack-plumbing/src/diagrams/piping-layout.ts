@@ -1,7 +1,13 @@
 import { drainSystemKinds, oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
-import type { DiagramEdge, DiagramNode, ElementId, LinePattern, OneLineItem, OneLineLayout, OneLineTextLine, Pen, PipeLabel, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
+import type { BimElement, DiagramEdge, DiagramHints, DiagramNode, ElementId, LinePattern, OneLineItem, OneLineLayout, OneLineTextLine, Pen, PipeLabel, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
 import { hasMergedDwvRoots, layoutDwvRiser } from "./dwv-riser-layout";
+import { isFuelGasKind, layoutGasRiser } from "./gas-riser-layout";
 import { isDomesticWaterKind, layoutWaterRiser } from "./water-riser-layout";
+
+export { isFuelGasKind, layoutGasRiser } from "./gas-riser-layout";
+export { isDomesticWaterKind, layoutWaterRiser } from "./water-riser-layout";
+export { hasMergedDwvRoots, layoutDwvRiser } from "./dwv-riser-layout";
+export { applyRiserCrossingBreaks, filterRiserLevels, orthogonalLeaderPoints, orthogonalSegments, snapHeaderPin, tightTextWidth } from "./crossing-breaks";
 
 /**
  * The plumbing riser as plumbers draw it (the issued 7492 P2 / P3 / GR sheets):
@@ -24,9 +30,10 @@ export function defaultPipeLabels(systemKind: string): readonly PipeLabel[] {
   return ["size", "load"];
 }
 
-/** How a system's pipe prints on a diagram: vent & domestic hot water dashed, grease heavier, the rest solid. */
+/** How a system's pipe prints on a diagram: vent & domestic hot water dashed, DHWR thin dashed, grease heavier, the rest solid. */
 export function pipeLook(systemKind: string): { readonly pattern: LinePattern; readonly weight: Pen } {
-  if (systemKind === "vent" || systemKind === "domestic_hot_water" || systemKind === "domestic_hot_water_return") return { pattern: "dashed", weight: "medium" };
+  if (systemKind === "domestic_hot_water_return") return { pattern: "dashed", weight: "thin" };
+  if (systemKind === "vent" || systemKind === "domestic_hot_water") return { pattern: "dashed", weight: "medium" };
   if (systemKind === "grease_waste") return { pattern: "solid", weight: "heavy" };
   return { pattern: "solid", weight: "medium" };
 }
@@ -46,6 +53,14 @@ export interface PipingLayout extends OneLineLayout {
 
 export interface PipingLayoutOptions {
   readonly labels?: readonly PipeLabel[];
+  /** Per-node drag offsets (`hints.pins`) handled natively by specialized riser layouts so every incident pipe re-routes cleanly. */
+  readonly pins?: DiagramHints["pins"];
+  /** Optional load / capacity annotations on riser pipes (e.g. `72 / 290 CFH`, `26.8 gpm / 52 WSFU`, `10 / 42 DFU`). */
+  readonly showCapacity?: boolean;
+  /** Optional critical-path highlight on Domestic Water Riser (most remote fixture + pressure drop). */
+  readonly highlightCriticalPath?: boolean;
+  /** Live model elements passed by the diagram evaluator for exact capacity & critical-path hydraulic lookups. */
+  readonly elements?: Readonly<Record<string, BimElement>>;
 }
 
 const COL = 15;
@@ -99,6 +114,9 @@ interface Printed {
 export function layoutPipingRiser(roots: readonly DiagramNode[], levels: readonly RiserLevel[], opts: PipingLayoutOptions = {}): PipingLayout {
   if (roots.length > 0 && roots.every((r) => isDomesticWaterKind(r.service))) {
     return layoutWaterRiser(roots, levels, opts);
+  }
+  if (roots.length > 0 && roots.every((r) => isFuelGasKind(r.service))) {
+    return layoutGasRiser(roots, levels, opts);
   }
   if (hasMergedDwvRoots(roots)) {
     return layoutDwvRiser(roots, levels, opts);

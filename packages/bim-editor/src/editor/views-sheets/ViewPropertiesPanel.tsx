@@ -50,6 +50,7 @@ import { makeLinkedDisplay } from '../linked-display/use-linked-display'
 import { CategoryGraphicsTable } from '../graphics/CategoryGraphicsTable'
 import { LayoutSection } from '../layout/LayoutSection'
 import { PROPERTIES_SURFACE } from '../layout/ResizableSideRail'
+import { DetailLinkedElements } from '../LinkedDetailsSection'
 
 const FT = 304.8
 
@@ -109,8 +110,10 @@ interface Props {
   readonly diagram?: ReactNode
   /** Open the model's Text Types dialog (font, paper height, opaque/transparent background). */
   readonly onOpenTextStyles?: () => void
-  /** Model elements (used to label individually hidden elements so they can be unhidden by name). */
+  /** Model elements (used to label individually hidden elements and linked detail elements). */
   readonly elements?: ModelState['elements']
+  /** Jump to / select a linked model element from a detail view's Linked model elements list. */
+  readonly onSelectElement?: (elementId: string) => void
 }
 
 /** The open view's own properties. Each change saves on its own and can be undone. */
@@ -196,7 +199,7 @@ const TEMPLATE_LOCK_LABELS: Readonly<Record<ViewTemplateLockKey, string>> = {
   pack_props: 'Trade graphics',
 }
 
-export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submit, references, display, onDisplay, onRename, background, hostLevelId = null, levelName = null, phaseFields, crop3d, schedule, diagram, onOpenTextStyles, elements }: Props) {
+export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submit, references, display, onDisplay, onRename, background, hostLevelId = null, levelName = null, phaseFields, crop3d, schedule, diagram, onOpenTextStyles, elements, onSelectElement }: Props) {
   const [error, setError] = useState<string | null>(null)
   const quick = useQuickViewProps(saved, setError)
   const rawView = quick.view
@@ -275,6 +278,9 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
 
       {schedule}
       {diagram}
+      {view.viewType === 'detail' && !diagram && elements && (
+        <DetailLinkedElements model={{ elements }} viewId={view.id} onSelectElement={onSelectElement} />
+      )}
       {view.viewType === 'section' && <p className="text-xs text-muted-foreground">A section opens as its drawing: the cut at the line, what is beyond it, and its levels. Show the live model to edit in it.</p>}
       {view.viewType !== 'detail' && (
         <Field>
@@ -526,12 +532,19 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
               canEdit={canEdit && !locked.has('category_overrides')}
               {...(lockHint('category_overrides') ? { disabledHint: lockHint('category_overrides') } : {})}
               onPatch={(patch, label) => {
-                if (patch.hiddenCategories && Object.keys(patch).length === 1) {
+                const keys = Object.keys(patch)
+                if (patch.hiddenCategories && keys.length === 1) {
                   setQuick({ hiddenCategories: patch.hiddenCategories }, label)
                   return null
                 }
-                if (patch.hiddenLineCategories && Object.keys(patch).length === 1) {
-                  setQuick({ hiddenLineCategories: patch.hiddenLineCategories }, label)
+                if (patch.hiddenLineCategories && (keys.length === 1 || (keys.length === 2 && patch.showHiddenLines !== undefined))) {
+                  setQuick(
+                    {
+                      hiddenLineCategories: patch.hiddenLineCategories,
+                      ...(patch.showHiddenLines !== undefined ? { showHiddenLines: patch.showHiddenLines } : {}),
+                    },
+                    label,
+                  )
                   return null
                 }
                 return send(patch, label)
@@ -544,7 +557,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
       {view.viewType !== 'three_d' && (
         <>
           <Separator />
-          <LayoutSection surface={PROPERTIES_SURFACE} id="vp-drafting" title="Drafting categories" defaultCollapsed>
+          <LayoutSection surface={PROPERTIES_SURFACE} id="vp-drafting" title="Drafting categories">
             <FieldGroup className="gap-1.5">
               {DRAFTING_CATEGORIES.map((c) => (
                 <Field key={c} orientation="horizontal">
@@ -660,7 +673,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
       )}
 
       <Separator />
-      <LayoutSection surface={PROPERTIES_SURFACE} id="vp-crop" title="Crop region" defaultCollapsed>
+      <LayoutSection surface={PROPERTIES_SURFACE} id="vp-crop" title="Crop region">
         {view.viewType === 'three_d' && crop3d ? <Crop3dFields controls={crop3d} canEdit={canEdit} disabledHint={disabledHint} /> : <CropFields view={view} canEdit={canEdit} disabledHint={disabledHint} onCrop={setCrop} onQuickCrop={setQuickCrop} />}
       </LayoutSection>
       </>
@@ -791,6 +804,18 @@ function LinesFields({ view, canEdit, set, setQuick, onOpenTextStyles, children 
   const props = view.props ?? {}
   const style = props.visualStyle ?? 'hidden_line'
   const detail = props.detailLevel ?? 'medium'
+  const hiddenLinesUnavailable = !canEdit || style === 'wireframe' || style === 'shaded'
+  const globalHidden = props.showHiddenLines === true
+  const hiddenOverrideCount = (props.hiddenLineCategories ?? []).length
+  const openVisibilityGraphics = () => {
+    const section = document.querySelector('[data-testid="panel-section-vp-visibility-graphics"]')
+    if (section?.getAttribute('data-collapsed') === 'true') {
+      const toggle = section.querySelector<HTMLButtonElement>('[data-testid="panel-section-toggle-vp-visibility-graphics"]')
+      toggle?.click()
+    }
+    const target = document.getElementById('view-visibility-graphics')
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }
   return (
     <FieldSet id="view-lines" data-testid="view-graphics" className="scroll-mt-4">
       <FieldGroup className="gap-3">
@@ -875,13 +900,30 @@ function LinesFields({ view, canEdit, set, setQuick, onOpenTextStyles, children 
           </>
         )}
         <Field orientation="horizontal">
-          <Checkbox id="vp-hidden-lines" checked={props.showHiddenLines === true} disabled={!canEdit || style === 'wireframe' || style === 'shaded'} onCheckedChange={(v) => setQuick({ showHiddenLines: v === true }, v === true ? 'show hidden lines' : 'remove hidden lines')} />
+          <Checkbox id="vp-hidden-lines" checked={globalHidden} disabled={hiddenLinesUnavailable} onCheckedChange={(v) => setQuick({ showHiddenLines: v === true }, v === true ? 'show hidden lines' : 'remove hidden lines')} />
           <FieldContent>
             <FieldLabel htmlFor="vp-hidden-lines" className="font-normal">
-              Show hidden lines
+              Show hidden lines (all categories)
             </FieldLabel>
             <FieldDescription className="text-xs">
-              {style === 'wireframe' ? 'Wireframe already draws every edge.' : style === 'shaded' ? 'Shaded draws no edges; pick Shaded with edges or Hidden line.' : 'Edges behind other elements draw dashed instead of disappearing.'}
+              {style === 'wireframe'
+                ? 'Wireframe already draws every edge.'
+                : style === 'shaded'
+                  ? 'Shaded draws no edges; pick Shaded with edges or Hidden line.'
+                  : 'Edges behind other elements draw dashed instead of disappearing. For per-category hidden-line overrides, use the Hidden column in '}
+              {style !== 'wireframe' && style !== 'shaded' && (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="xs"
+                  className="h-auto p-0 align-baseline text-xs"
+                  data-testid="vp-open-visibility-graphics"
+                  onClick={openVisibilityGraphics}
+                >
+                  Visibility / Graphics (Categories){hiddenOverrideCount > 0 ? ` (${hiddenOverrideCount} active)` : ''}
+                </Button>
+              )}
+              {style !== 'wireframe' && style !== 'shaded' && '.'}
             </FieldDescription>
           </FieldContent>
         </Field>

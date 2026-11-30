@@ -1,10 +1,59 @@
 import { builtinCalcRegistry, type CalcDomain, type RunRequest, type RunResult } from "@permitzip/bim-calc";
-import { acceptGhostsCommand, commandIssueMessage, commandSchema, executeCommand, isEditBatchCommand, proposersFor, runProposer, withUpgradePolicy, type Command, type GhostPlacement, type ModelState, type PackCommand, type PartTypeDefinition, type ProposerAnswer, type ProposerRequest } from "@permitzip/bim-kernel";
+import {
+  GRAPH_DETERMINATIONS_FEATURE,
+  MAX_STORYBOOK_LIMIT,
+  STORYBOOK_CHANGE_NOTE_KEY,
+  acceptGhostsCommand,
+  commandIssueMessage,
+  commandSchema,
+  decisionImpactsFor,
+  dependsOn,
+  directTouchedIdsOf,
+  elementsOfKind,
+  executeCommand,
+  isEditBatchCommand,
+  linkedDetailImpacts,
+  proposersFor,
+  runProposer,
+  storybookIndex,
+  why,
+  withUpgradePolicy,
+  type Command,
+  type DecisionImpactSummary,
+  type DependsOnAnswer,
+  type GhostPlacement,
+  type InputRef,
+  type ModelState,
+  type NodeRef,
+  type PackCommand,
+  type PartTypeDefinition,
+  type ProposedEdit,
+  type ProposerAnswer,
+  type ProposerRequest,
+  type RankedAnswer,
+  type StorybookEntry,
+  type StorybookIndex,
+  type StorybookIndexOptions,
+} from "@permitzip/bim-kernel";
 import { FIRST_PARTY_PACK_IDS, PACK_READ_POINT, activePackSet, firstPartyPackName, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { scriptSourceIssues, type ScriptKind, type ScriptValue } from "@permitzip/bim-library";
 import type { ScriptDefinition } from "./define";
 import { deterministicId, seededRandom, type RunSeed } from "./determinism";
-import { MAX_SCRIPT_REPORT_BYTES, MAX_SCRIPT_REPORTS, chunkEdits, jsonBytes, stepRefusal, type EditStep, type ScriptOutput, type ScriptReport } from "./output";
+import {
+  MAX_SCRIPT_RENDERS,
+  MAX_SCRIPT_REPORT_BYTES,
+  MAX_SCRIPT_REPORTS,
+  chunkEdits,
+  jsonBytes,
+  stepRefusal,
+  type EditStep,
+  type ScriptDecisionImpact,
+  type ScriptDetailImpact,
+  type ScriptOutput,
+  type ScriptRenderRequest,
+  type ScriptReport,
+} from "./output";
+import type { WorkNotes } from "./provenance";
 import { sliceAsModel, sliceReader, type ModelSlice, type SliceReader } from "./slice";
 import { bindWorking } from "./working";
 
@@ -35,6 +84,87 @@ export interface ScriptProposerInfo {
   readonly hosts: string;
 }
 
+/** Input for `ctx.decisions.record(...)` wrapping kernel `record_determination`. */
+export interface RecordDecisionInput {
+  /** Optional explicit determination id; generated deterministically via `ctx.id("det")` when omitted. */
+  readonly determinationId?: string;
+  readonly subject: { readonly kind: "space" | "zone" | "element" | "model"; readonly id?: string };
+  readonly key: string;
+  readonly value: number | string | boolean;
+  readonly unit?: string;
+  readonly title?: string;
+  readonly inputs?: readonly InputRef[];
+  readonly reasoning: string;
+  /** Optional anonymized engineering rationale safe to share across teams/exports. */
+  readonly publicNote?: string;
+  /** Optional org/team-scoped context kept separate from public exports/snapshots. */
+  readonly privateNote?: string;
+  readonly decidedBy: string;
+  readonly decidedAt?: string;
+  readonly edition?: string;
+  readonly confidence?: "high" | "medium" | "low";
+  readonly status?: "draft" | "recorded";
+}
+
+/** Input for `ctx.decisions.supersede(...)` wrapping kernel `supersede_determination`. */
+export interface SupersedeDecisionInput {
+  readonly determinationId: string;
+  /** Optional explicit id for the replacement determination; generated via `ctx.id("det")` when omitted. */
+  readonly newDeterminationId?: string;
+  readonly value: number | string | boolean;
+  readonly unit?: string;
+  readonly title?: string;
+  readonly inputs?: readonly InputRef[];
+  readonly reasoning: string;
+  readonly publicNote?: string;
+  readonly privateNote?: string;
+  readonly decidedBy: string;
+  readonly decidedAt?: string;
+  readonly edition?: string;
+  readonly confidence?: "high" | "medium" | "low";
+}
+
+/** Filter for `ctx.decisions.query(...)` returning low-token decision impact summaries. */
+export interface DecisionQueryFilter {
+  readonly elementIds?: readonly string[];
+  readonly subjectId?: string;
+  readonly key?: string;
+  readonly includeModelWide?: boolean;
+  readonly limit?: number;
+}
+
+/** Progressive-disclosure result from `ctx.decisions.why(target)`. */
+export interface ScriptWhyResult {
+  readonly target: NodeRef;
+  readonly requirements: RankedAnswer;
+  readonly storybook: readonly StorybookEntry[];
+}
+
+/** Progressive-disclosure blast-radius result from `ctx.decisions.dependsOn(target)`. */
+export interface ScriptDependsOnResult {
+  readonly targetIds: readonly string[];
+  readonly requirements: DependsOnAnswer;
+  readonly decisions: readonly DecisionImpactSummary[];
+  readonly detailImpacts: readonly ScriptDetailImpact[];
+  readonly serviceLinks: readonly string[];
+}
+
+/** Typed decision-provenance & knowledge-graph helpers on `ScriptContext` (`ctx.decisions`). */
+export interface ScriptDecisions {
+  /** Records a determination via `record_determination` and returns its id. */
+  record(input: RecordDecisionInput): string;
+  /** Supersedes an existing determination via `supersede_determination` and returns the new id. */
+  supersede(input: SupersedeDecisionInput): string;
+  /** Queries active determinations, local rules, and review records (low-token summaries; no `privateNote`). */
+  query(filter?: DecisionQueryFilter): readonly DecisionImpactSummary[];
+  /** Progressive, token-bounded Provenance Storybook reader (never includes `privateNote`; capped at <= 25 entries). */
+  storybook(filter?: StorybookIndexOptions): StorybookIndex;
+  /** Backward knowledge-graph traversal: why an element, system, space, zone, or decision exists (requirements + Storybook entries). */
+  why(target: string | NodeRef, opts?: { readonly limit?: number }): ScriptWhyResult;
+  /** Forward knowledge-graph blast-radius traversal: requirements, governed decisions, linked details, and service links impacted if the target changes. */
+  dependsOn(target: string | NodeRef | ProposedEdit, opts?: { readonly limit?: number }): ScriptDependsOnResult;
+}
+
 /** What a script's `run` works through. */
 export interface ScriptContext {
   readonly kind: ScriptKind;
@@ -55,6 +185,14 @@ export interface ScriptContext {
   /** What the edits do, in words, for the approval card ("Receptacles every 12 ft, Level 2"). */
   label(text: string): void;
   /**
+   * Attaches optional two-layer work notes to this run: `publicNote` rides on
+   * public outputs/snapshots; `privateNote` stays org-scoped and is never
+   * serialized into public `ScriptOutput`.
+   */
+  note(notes: WorkNotes): void;
+  /** Typed decision provenance helpers wrapping kernel `record_determination`, `supersede_determination`, and graph impact queries. */
+  readonly decisions: ScriptDecisions;
+  /**
    * Shows a value the script read or worked out to the agent, beside the
    * preview (`report` in bim_run_script's answer): levels and their ids, a
    * room's area, a calc's answer. Plain data only (numbers, text, lists,
@@ -63,6 +201,13 @@ export interface ScriptContext {
    * apply. If the run stops, what it reported so far is in the message.
    */
   report(label: string, value: unknown): void;
+  /**
+   * Queues a sheet or view PNG image to be rasterized by the host and attached
+   * directly to `bim_run_script`'s answer (up to 6 images per run). Pure
+   * declarative request inside the sealed script; use `markups.renderSheet` or
+   * `documents.renderSheet` for high-level helpers.
+   */
+  render(request: ScriptRenderRequest): void;
   /** The engineering calculations a script can run (code calcs, duct and pipe reports, service size). */
   calcs(): readonly ScriptCalcInfo[];
   /**
@@ -122,6 +267,8 @@ function missingTradesWords(slice: ModelSlice): string {
   return `. This model's add-ons don't include ${missing.join(", ")}`;
 }
 
+const GRAPH_RECORD_KINDS: ReadonlySet<string> = new Set(["determination", "rule", "requirement_state"]);
+
 /**
  * Runs a defined script against a slice, in this process: the runner calls
  * this inside its sandbox, the CLI on a laptop, tests in Jest. Each edit is
@@ -134,13 +281,20 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const seed: RunSeed = { scriptHash: input.scriptHash, values: input.values, revision: input.slice.revision };
   const random = seededRandom(seed);
   let counter = 0;
-  let working: ModelState = sliceAsModel(input.slice);
+  const initialModel: ModelState = sliceAsModel(input.slice);
+  let working: ModelState = initialModel;
   const steps: EditStep[] = [];
   const touched = new Set<string>();
+  const modifiedOrDeleted = new Set<string>();
+  const deletedModelIds = new Set<string>();
+  const supersededInRun = new Map<string, string>();
+  const recordedInRun = new Set<string>();
   const types: { typeId: string; definition: PartTypeDefinition }[] = [];
   const typeIds = new Set<string>();
   let label = "";
+  let publicNote = definition.notes?.publicNote?.trim() ?? "";
   const reports: ScriptReport[] = [];
+  const renders: ScriptRenderRequest[] = [];
   let reportBytes = 2;
   let reportsCut = false;
   const features = new Set(input.slice.features);
@@ -152,6 +306,140 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     random,
     label(text) {
       label = text.trim().slice(0, 160);
+    },
+    note(notes) {
+      if (notes.publicNote !== undefined) {
+        publicNote = notes.publicNote.trim().slice(0, 1000);
+      }
+      // `privateNote` is intentionally never attached to public `ScriptOutput`.
+    },
+    decisions: {
+      record(rec) {
+        const determinationId = rec.determinationId?.trim() || ctx.id("det");
+        ctx.edit({
+          type: "record_determination",
+          determinationId,
+          subject: rec.subject,
+          key: rec.key,
+          value: rec.value,
+          ...(rec.unit ? { unit: rec.unit } : {}),
+          ...(rec.title ? { title: rec.title } : {}),
+          ...(rec.inputs ? { inputs: [...rec.inputs] } : {}),
+          reasoning: rec.reasoning,
+          ...(rec.publicNote ? { publicNote: rec.publicNote } : {}),
+          ...(rec.privateNote ? { privateNote: rec.privateNote } : {}),
+          decidedBy: rec.decidedBy,
+          ...(rec.decidedAt ? { decidedAt: rec.decidedAt } : {}),
+          ...(rec.edition ? { edition: rec.edition } : {}),
+          confidence: rec.confidence ?? "medium",
+          ...(rec.status ? { status: rec.status } : {}),
+        });
+        return determinationId;
+      },
+      supersede(sup) {
+        const newDeterminationId = sup.newDeterminationId?.trim() || ctx.id("det");
+        ctx.edit({
+          type: "supersede_determination",
+          determinationId: sup.determinationId,
+          newDeterminationId,
+          value: sup.value,
+          ...(sup.unit ? { unit: sup.unit } : {}),
+          ...(sup.title ? { title: sup.title } : {}),
+          ...(sup.inputs ? { inputs: [...sup.inputs] } : {}),
+          reasoning: sup.reasoning,
+          ...(sup.publicNote ? { publicNote: sup.publicNote } : {}),
+          ...(sup.privateNote ? { privateNote: sup.privateNote } : {}),
+          decidedBy: sup.decidedBy,
+          ...(sup.decidedAt ? { decidedAt: sup.decidedAt } : {}),
+          ...(sup.edition ? { edition: sup.edition } : {}),
+          confidence: sup.confidence ?? "medium",
+        });
+        return newDeterminationId;
+      },
+      query(filter = {}) {
+        const limit = filter.limit ?? 50;
+        let ids: string[];
+        let includeModelWide = filter.includeModelWide ?? false;
+        if (filter.elementIds && filter.elementIds.length > 0) {
+          ids = [...filter.elementIds];
+        } else if (filter.subjectId !== undefined) {
+          if (filter.subjectId === "model") {
+            ids = [];
+            includeModelWide = true;
+          } else {
+            ids = [filter.subjectId];
+          }
+        } else {
+          // Query across every active anchored subject in the working copy, plus model-wide records.
+          const subjects = new Set<string>();
+          for (const d of elementsOfKind(working.elements, "determination")) {
+            if (d.determination.subject.id) subjects.add(d.determination.subject.id);
+          }
+          for (const r of elementsOfKind(working.elements, "rule")) {
+            for (const a of r.rule.appliesAt?.anchors ?? []) {
+              if (a.id) subjects.add(a.id);
+            }
+          }
+          for (const s of elementsOfKind(working.elements, "requirement_state")) {
+            const parts = s.state.requirementId.split(":");
+            const anchor = parts[parts.length - 1];
+            if (anchor && anchor !== "model") subjects.add(anchor);
+          }
+          ids = [...subjects];
+          includeModelWide = filter.includeModelWide ?? true;
+        }
+        const results = withPackSet(input.packs, () => decisionImpactsFor(working, ids, { includeModelWide, limit }));
+        return results.filter((item) => {
+          if (filter.subjectId !== undefined && item.subjectId !== filter.subjectId) return false;
+          if (filter.key !== undefined && item.key !== filter.key) return false;
+          return true;
+        });
+      },
+      storybook(filter = {}) {
+        const limit = Math.max(1, Math.min(filter.limit ?? 10, MAX_STORYBOOK_LIMIT));
+        return withPackSet(input.packs, () => storybookIndex(working, { ...filter, limit }));
+      },
+      why(target, opts = {}) {
+        const limit = Math.max(1, Math.min(opts.limit ?? 5, 15));
+        const node = resolveGraphNode(working, target);
+        const requirements = withPackSet(input.packs, () => why(working, node, { limit }));
+        const story = withPackSet(input.packs, () =>
+          storybookIndex(working, {
+            ...(node.kind === "determination" ? { includeSuperseded: true } : {}),
+            elementIds: [node.id],
+            limit: Math.min(limit, 8),
+          }),
+        );
+        return { target: node, requirements, storybook: story.entries };
+      },
+      dependsOn(target, opts = {}) {
+        const limit = Math.max(1, Math.min(opts.limit ?? 5, 15));
+        const resolved = typeof target === "string" ? resolveGraphNode(working, target) : target;
+        const targetIds =
+          typeof target === "string"
+            ? [target]
+            : "kind" in target
+              ? [target.id]
+              : [...(target.changedIds ?? []), ...(target.removedIds ?? [])];
+        const requirements = withPackSet(input.packs, () => dependsOn(working, resolved, { limit }));
+        const decisions =
+          targetIds.length > 0
+            ? withPackSet(input.packs, () => decisionImpactsFor(working, targetIds, { limit: Math.min(limit + 3, 10) }))
+            : [];
+        const detailImpacts: ScriptDetailImpact[] =
+          targetIds.length > 0
+            ? linkedDetailImpacts(working, targetIds).map((v) => ({
+                viewId: v.viewId,
+                viewName: v.viewName,
+                matchedElementIds: [...v.matchedElementIds],
+                matchedSystemIds: [...v.matchedSystemIds],
+                deletedElementIds: [...v.deletedElementIds],
+                notice: v.notice,
+              }))
+            : [];
+        const serviceLinks = collectDirectServiceLinks(working, targetIds, 10);
+        return { targetIds, requirements, decisions, detailImpacts, serviceLinks };
+      },
     },
     report(text, value) {
       const words = typeof text === "string" ? text.trim().slice(0, 120) : "";
@@ -168,11 +456,56 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       reports.push(entry);
       reportBytes += bytes;
     },
+    render(request) {
+      if (renders.length >= MAX_SCRIPT_RENDERS) {
+        throw new ScriptRunError(`A script can request at most ${MAX_SCRIPT_RENDERS} rendered images per run.`);
+      }
+      if (!request || (request.kind !== "sheet" && request.kind !== "view") || !request.targetId?.trim()) {
+        throw new ScriptRunError('ctx.render requires { kind: "sheet" | "view", targetId, label }.');
+      }
+      const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `${request.kind} ${request.targetId}`;
+      renders.push({ ...request, targetId: request.targetId.trim(), label: cleanLabel });
+    },
     calcs() {
       return withPackSet(input.packs, () => scriptCalcs.list()).map((c) => ({ id: c.id, title: c.title, domain: c.domain, summary: c.summary, readsModel: c.needsModel }));
     },
     calc(request) {
-      return withPackSet(input.packs, () => scriptCalcs.run({ ...request, model: working }));
+      // Derive project adopted code editions & jurisdiction from active model-level
+      // determinations (`jurisdiction`, `code_of_record.*`) when not explicitly supplied.
+      let jurisdiction = request.jurisdiction;
+      let plumbingAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
+      let fuelGasAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
+      let electricalAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
+      for (const el of Object.values(working.elements)) {
+        if (el.kind !== "determination") continue;
+        const det = el.determination;
+        if (!det || det.status === "superseded" || det.status === "rejected") continue;
+        if (typeof det.key !== "string") continue;
+        if (det.key === "jurisdiction" && !jurisdiction && typeof det.value === "string" && det.value.trim()) {
+          jurisdiction = det.value.trim();
+        } else if (det.key === "code_of_record.plumbing" && !plumbingAdopt && typeof det.edition === "string" && det.edition.trim()) {
+          plumbingAdopt = { codeName: String(det.value || "IPC"), edition: det.edition.trim(), status: "confirmed" };
+        } else if (det.key === "code_of_record.fuel_gas" && !fuelGasAdopt && typeof det.edition === "string" && det.edition.trim()) {
+          fuelGasAdopt = { codeName: String(det.value || "IFGC"), edition: det.edition.trim(), status: "confirmed" };
+        } else if (det.key === "code_of_record.electrical" && !electricalAdopt && typeof det.edition === "string" && det.edition.trim()) {
+          electricalAdopt = { codeName: String(det.value || "NEC"), edition: det.edition.trim(), status: "confirmed" };
+        }
+      }
+      const enriched = {
+        ...request,
+        ...(jurisdiction && !request.jurisdiction && !request.state ? { jurisdiction } : {}),
+        ...(electricalAdopt ? { projectAdoption: electricalAdopt } : {}),
+        ...(plumbingAdopt || fuelGasAdopt
+          ? {
+              projectAdoptions: {
+                ...(plumbingAdopt ? { plumbing: plumbingAdopt } : {}),
+                ...(fuelGasAdopt ? { fuel_gas: fuelGasAdopt } : {}),
+              },
+            }
+          : {}),
+        model: working,
+      };
+      return withPackSet(input.packs, () => scriptCalcs.run(enriched));
     },
     editSteps(command) {
       if (typeof command !== "object" || command === null || !("type" in command) || typeof command.type !== "string") throw new ScriptRunError("editSteps takes an edit (an object with a type), e.g. a plan's command from ctx.read.");
@@ -214,11 +547,39 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (!parsed.success) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a valid edit: ${commandIssueMessage(parsed.error, one)}${unitWords(command)}${missingTradesWords(input.slice)}`);
       const step = isEditBatchCommand(parsed.data) ? parsed.data.commands[0] : undefined;
       if (!step) throw new ScriptRunError(`Step ${n} (${command.type}) isn't a single edit.`);
-      const result = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(working, step)));
+      const authorizedDeterminations = [
+        ...supersededInRun.keys(),
+        ...supersededInRun.values(),
+        ...recordedInRun,
+      ];
+      const execCtx = authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : undefined;
+      const result = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(working, step, execCtx)));
       if (!result.ok) throw new ScriptRunError(`Step ${n} (${command.type}) was refused: ${result.error.message}${missingTradesWords(input.slice)}`);
       working = result.model;
-      for (const id of result.changedIds) touched.add(id);
-      for (const id of result.removedIds) touched.delete(id);
+      if (step.type === "supersede_determination") {
+        supersededInRun.set(step.determinationId, step.newDeterminationId);
+      } else if (step.type === "record_determination") {
+        recordedInRun.add(step.determinationId);
+      }
+      for (const id of directTouchedIdsOf(result) ?? result.changedIds) {
+        touched.add(id);
+        const before = initialModel.elements[id];
+        if (before && !GRAPH_RECORD_KINDS.has(before.kind)) {
+          modifiedOrDeleted.add(id);
+          const after = working.elements[id];
+          const wasDeleted = "deleted" in before && before.deleted === true;
+          const nowDeleted = after === undefined || ("deleted" in after && after.deleted === true);
+          if (!wasDeleted && nowDeleted) deletedModelIds.add(id);
+        }
+      }
+      for (const id of result.removedIds) {
+        touched.delete(id);
+        const before = initialModel.elements[id];
+        if (before && !GRAPH_RECORD_KINDS.has(before.kind)) {
+          modifiedOrDeleted.add(id);
+          deletedModelIds.add(id);
+        }
+      }
       steps.push(step);
     },
     parts: {
@@ -237,16 +598,99 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     throw withReports(err, reports);
   }
   const report = reports.length > 0 ? { report: reports } : {};
+  const renderPart = renders.length > 0 ? { renders } : {};
+  const publicNotePart = publicNote ? { publicNote } : {};
   if (kind === "part") {
     if (types.length === 0) throw withReports(new ScriptRunError("The part script defined no part types."), reports);
-    return { kind: "part_types", types, ...report };
+    return { kind: "part_types", types, ...report, ...renderPart, ...publicNotePart };
   }
   if (steps.length === 0) {
-    if (reports.length === 0) throw new ScriptRunError("The script made no edits. To see values without editing, ctx.report them.");
-    return { kind: "edits", label: label || "Nothing changed: reports only", steps: 0, batches: [], ...report };
+    if (reports.length === 0 && renders.length === 0) throw new ScriptRunError("The script made no edits. To see values or images without editing, call ctx.report or markups.renderSheet.");
+    return { kind: "edits", label: label || (renders.length > 0 ? "Rendered sheet/view images" : "Nothing changed: reports only"), steps: 0, batches: [], ...report, ...renderPart, ...publicNotePart };
   }
+  const hasSubstantiveModelEdit = steps.some((s) => !GRAPH_ONLY_COMMAND_TYPES.has(s.type));
+  const updatedStorybook = Boolean(publicNote) || recordedInRun.size > 0 || supersededInRun.size > 0;
+  if (initialModel.settings.strictProvenance === true && hasSubstantiveModelEdit && !updatedStorybook) {
+    throw withReports(
+      new ScriptRunError(
+        'Strict provenance is enabled: scripts that modify the model must update the Storybook with ctx.note({ publicNote: "why this change was made" }) (or defineScript({ notes: { publicNote } })) or ctx.decisions.record(...) / ctx.decisions.supersede(...).',
+      ),
+      reports,
+    );
+  }
+  // Automatically record a concise advisory Storybook chapter in the model's provenance graph
+  // whenever a mutating script provides a `publicNote` without recording/superseding an explicit
+  // governing determination, so the Storybook & knowledge graph stay current without extra boilerplate.
+  if (
+    hasSubstantiveModelEdit &&
+    publicNote &&
+    recordedInRun.size === 0 &&
+    supersededInRun.size === 0 &&
+    serverReads(GRAPH_DETERMINATIONS_FEATURE)
+  ) {
+    const subject = inferStorybookSubject(working, touched);
+    const shortVal = (label || publicNote).replace(/\s+/g, " ").trim().slice(0, 120);
+    let noteDetId = ctx.id("det");
+    while (working.elements[noteDetId]) noteDetId = ctx.id("det");
+    ctx.edit({
+      type: "record_determination",
+      determinationId: noteDetId,
+      subject,
+      key: STORYBOOK_CHANGE_NOTE_KEY,
+      title: (label || "Script change note").slice(0, 120),
+      value: shortVal,
+      reasoning: publicNote,
+      publicNote,
+      decidedBy: "Script",
+      confidence: "medium",
+    });
+  }
+  const impactedIds = [...modifiedOrDeleted];
+  const decisionImpacts: ScriptDecisionImpact[] =
+    impactedIds.length > 0
+      ? withPackSet(input.packs, () => decisionImpactsFor(initialModel, impactedIds)).map((d) => {
+          const supersededBy = supersededInRun.get(d.id);
+          return {
+            id: d.id,
+            kind: d.kind,
+            subjectId: d.subjectId,
+            key: d.key,
+            title: d.title,
+            status: d.status,
+            ...(d.publicNote ? { publicNote: d.publicNote } : {}),
+            superseded: supersededBy !== undefined,
+            ...(supersededBy !== undefined ? { supersededBy } : {}),
+          };
+        })
+      : [];
+  const detailImpacts: ScriptDetailImpact[] =
+    impactedIds.length > 0
+      ? linkedDetailImpacts(initialModel, impactedIds, {
+          deletedElementIds: [...deletedModelIds],
+          afterElements: working.elements,
+        }).map((v) => ({
+          viewId: v.viewId,
+          viewName: v.viewName,
+          matchedElementIds: [...v.matchedElementIds],
+          matchedSystemIds: [...v.matchedSystemIds],
+          deletedElementIds: [...v.deletedElementIds],
+          notice: v.notice,
+        }))
+      : [];
+  const decisionImpactsPart = decisionImpacts.length > 0 ? { decisionImpacts } : {};
+  const detailImpactsPart = detailImpacts.length > 0 ? { detailImpacts } : {};
   const words = label || `${steps.length} edit${steps.length === 1 ? "" : "s"} by script`;
-  return { kind: "edits", label: words, steps: steps.length, batches: chunkEdits(words, steps), ...report };
+  return {
+    kind: "edits",
+    label: words,
+    steps: steps.length,
+    batches: chunkEdits(words, steps),
+    ...report,
+    ...renderPart,
+    ...decisionImpactsPart,
+    ...detailImpactsPart,
+    ...publicNotePart,
+  };
 }
 
 /** The report that stands in for those past the run's limit. */
@@ -312,6 +756,77 @@ const NESTED_BATCHES: ReadonlySet<string> = new Set(["batch_edits", "batch_docum
 
 function isRefusal(value: unknown): value is { readonly refused: string } {
   return typeof value === "object" && value !== null && "refused" in value && typeof value.refused === "string";
+}
+
+/** Commands that only mutate graph/provenance metadata and do not require an additional Storybook note. */
+const GRAPH_ONLY_COMMAND_TYPES: ReadonlySet<string> = new Set([
+  "record_determination",
+  "supersede_determination",
+  "set_requirement_state",
+  "add_local_rule",
+  "edit_local_rule",
+  "delete_local_rules",
+  "set_strict_provenance",
+]);
+
+function resolveGraphNode(model: ModelState, target: string | NodeRef): NodeRef {
+  if (typeof target !== "string") return target;
+  const el = model.elements[target];
+  if (!el) return { kind: "element", id: target };
+  if (el.kind === "space") return { kind: "space", id: el.id };
+  if (el.kind === "zone") return { kind: "zone", id: el.id };
+  if (el.kind === "determination") return { kind: "determination", id: el.id };
+  if (el.kind === "rule") return { kind: "rule", id: el.id };
+  return { kind: "element", id: el.id };
+}
+
+function collectDirectServiceLinks(model: ModelState, targetIds: readonly string[], limit: number): readonly string[] {
+  const idSet = new Set(targetIds);
+  const found = new Set<string>();
+  for (const id of targetIds) {
+    const el = model.elements[id];
+    if (el?.kind === "part" && el.served) {
+      for (const linkId of Object.values(el.served)) found.add(linkId);
+    }
+  }
+  for (const el of elementsOfKind(model.elements, "service_link")) {
+    if (idSet.has(el.source.elementId) || el.members.some((m) => idSet.has(m.elementId))) {
+      found.add(el.id);
+    }
+    if (found.size >= limit) break;
+  }
+  return [...found].sort().slice(0, limit);
+}
+
+function inferStorybookSubject(
+  model: ModelState,
+  touchedIds: ReadonlySet<string>,
+): { readonly kind: "model" } | { readonly kind: "space" | "zone" | "element"; readonly id: string } {
+  const systemIds = new Set<string>();
+  const singleAnchors = new Set<string>();
+  for (const id of touchedIds) {
+    const el = model.elements[id];
+    if (!el || GRAPH_RECORD_KINDS.has(el.kind)) continue;
+    if (el.kind === "mep_system") {
+      systemIds.add(el.id);
+    } else if ("systemId" in el && typeof el.systemId === "string" && el.systemId) {
+      systemIds.add(el.systemId);
+    } else {
+      singleAnchors.add(el.id);
+    }
+  }
+  if (systemIds.size === 1) {
+    const [sysId] = systemIds;
+    if (sysId && model.elements[sysId]) return { kind: "element", id: sysId };
+  }
+  if (systemIds.size === 0 && singleAnchors.size === 1) {
+    const [elId] = singleAnchors;
+    const el = elId ? model.elements[elId] : undefined;
+    if (el?.kind === "space") return { kind: "space", id: el.id };
+    if (el?.kind === "zone") return { kind: "zone", id: el.id };
+    if (el) return { kind: "element", id: el.id };
+  }
+  return { kind: "model" };
 }
 
 /** The kit's static check of a script's source before anything runs (library rule; same words at install). */

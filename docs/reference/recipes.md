@@ -353,3 +353,90 @@ Author permit-ready 2D CAD mechanical/architectural details with proper lineweig
 5. Call drafting.fitCrop to set a tight crop box, run drafting.check to verify zero text overlaps, zero unmasked line crossings, and zero out-of-crop items, then place the detail view on a sheet with documents.place.
 
 Uses: `drafting.view`, `drafting.region`, `drafting.rect`, `drafting.line`, `drafting.component`, `drafting.breakLine`, `drafting.dimension`, `drafting.calloutStack`, `drafting.detailTitle`, `drafting.fitCrop`, `drafting.check`, `documents.place`
+
+## Sheet review markups
+
+Task: sheet markups
+
+Find every sheet with human felt-tip marker redlines, render the sheet PNG images (full sheet + zoomed crop) directly in bim_run_script, read exact model coordinates for every overlapped viewport, and yellow-line markups as addressed once modeled.
+
+1. Read sheets, viewports, views, and drawing_items (reads: { levels: true, kinds: ["sheet", "viewport", "view", "drawing_item"] }).
+2. Call markups.renderAllMarkedSheets(ctx) to queue full-sheet and zoomed-crop PNG renders with vivid markups over crisp monochrome linework, and call markups.list(ctx, sheetId) for exact viewport model coordinates (ft).
+3. Inspect the returned PNG images directly, model the requested revisions (routes, equipment, tags), and yellow-line the handled strokes with markups.markAddressed(ctx, ids, { note }).
+
+Uses: `markups.sheetsWithMarkups`, `markups.list`, `markups.renderSheet`, `markups.renderAllMarkedSheets`, `markups.markAddressed`
+
+## Civil LandXML grading and cut/fill
+
+Task: civil grading
+
+Import existing and proposed LandXML 1.2 TIN surfaces into a civil-enabled model and compute prismoidal cut, fill, net earthwork, and overlap area in cubic yards and cubic metres.
+
+1. Send `civil.import_landxml_surfaces` through `ctx.edit` with the LandXML 1.2 XML string (and optional `roles` map by surface name); each TIN lands as a `civil.grading_surface` element (`gs-<slug>`).
+2. Call `ctx.calc({ calc: "civil.surface_cut_fill", inputs: { existingId, proposedId } })` to compute prismoidal cut, fill, net (`fill - cut`), and overlap area in `yd3`/`m3` and `ft2`/`m2`.
+3. Report the earthwork quantities and any review/overlap issues with `ctx.report`.
+
+Uses: `ctx.edit`, `ctx.calc`, `ctx.report`
+
+## Commercial plumbing and fuel gas kit
+
+Task: plumbing kit
+
+Configure pipe system design (fuel gas, water flow test, DHWR, storm, drainage), place regulators/valves/backflow/cleanouts, name vertical stacks, apply pipe insulation schedules, size systems with IFGC/IPC, and route combustion vents using the `plumbing` kit.
+
+1. Route piping with `routes.along` / `routes.branch` / `routes.connectInto` and set system design via `plumbing.setSystemDesign` (fuel gas 2 psi vs 7 in. w.c., domestic water `flowTest`, `dhwr`, `rainfallInPerHr`).
+2. Place inline regulators, shutoffs, drip legs, check/balancing valves, or backflow devices (`rpz`/`dcva`/`pvb`) with `plumbing.placeAccessory`, and run `plumbing.proposeCleanouts(ctx, { system, apply: true })` on horizontal drains.
+3. Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack`, set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport` / `plumbing.waterReport`.
+4. Route gas-fired water heater/boiler exhaust and combustion air intake with `plumbing.connectCombustionVent`.
+
+Uses: `plumbing.setSystemDesign`, `plumbing.sizeSystem`, `plumbing.placeAccessory`, `plumbing.proposeCleanouts`, `plumbing.manageStack`, `plumbing.setInsulationSchedule`, `plumbing.gasReport`, `plumbing.waterReport`, `plumbing.connectCombustionVent`
+
+## Mechanical HVAC kit
+
+Task: mechanical kit
+
+Configure duct system criteria, connect ceiling diffusers with CFM, size ductwork, insert inline fire/smoke/volume dampers or fans, and audit building pressurization & fan ESP using the `mechanical` kit.
+
+1. Route duct trunks with `routes.along` and configure duct design/insulation/equal-friction criteria with `mechanical.setSystemDesign`.
+2. Connect supply/return/exhaust air terminals and set per-terminal airflow in one step with `mechanical.connectDiffusers`.
+3. Size duct segments with `mechanical.sizeDucts(ctx, { system, holdHeight, apply: true })`, insert dampers (`mechanical.placeDamper`) or inline equipment (`mechanical.placeAccessory`), and check building air balance & ESP with `mechanical.airBalance`.
+
+Uses: `mechanical.setSystemDesign`, `mechanical.sizeDucts`, `mechanical.airBalance`, `mechanical.placeDamper`, `mechanical.placeAccessory`, `mechanical.connectDiffusers`
+
+## Under-slab plumbing plan views (viewBottom vs viewDepth)
+
+Task: under-slab views
+
+Show below-slab sanitary, grease, and storm drains cleanly on a floor plan without triggering `viewDepthMm >= 0` validation errors.
+
+1. `viewBottom` is a SIGNED height relative to the view's level: pass a negative length (e.g. `viewBottom: units.ft(-4)`) to reach 4 ft below finished floor.
+2. `viewDepth` is ALWAYS NON-NEGATIVE (`>= 0`, extra depth measured downward BELOW `viewBottom`): pass `viewDepth: units.ft(0)` when `viewBottom` is already negative, OR `viewBottom: units.ft(0), viewDepth: units.ft(4)` — NEVER pass a negative `viewDepth` (`viewDepthMm` schema requires `>= 0`).
+3. The effective lower reach is `levelElevation + viewBottom - viewDepth`; set `viewTopRef: "level_above"` or `viewTop: units.ft(10)` so overhead water/gas mains and under-slab drains appear together (or split into an Under-Slab DWV plan with `viewTop: units.ft(1)` and an Overhead Water/Gas plan).
+
+Uses: `documents.planView`, `documents.setView`
+
+## Schedule column and formula syntax (documents.schedule)
+
+Task: schedule columns
+
+Write valid `documents.schedule` columns and formula expressions on the first try without schema or formula compiler errors.
+
+1. Inspect exact class IDs and field paths first with `documents.scheduleFields(ctx)` (lists all classes) and `documents.scheduleFields(ctx, ["mep.plumbing_fixture"])` (lists that class's fields and relationships).
+2. For `classes` schedules, each entry in `columns` is either a plain field-path string (`"mark"`, `"type_name"`, `"own.dfu"`) OR a full `ScheduleColumn` object `{ id, kind, ... }` — never `{ field: "..." }`.
+3. Formula columns (`kind: "formula"`) MUST wrap field paths in curly braces inside `expression` (e.g. `expression: "{own.mbh} * 1000"` or `expression: "{area} * 2"`) and respect dimensional units; bare unbraced names fail formula compilation.
+4. For simple single-category lists (`plumbing_fixture`, `mechanical_equipment`, `pipe`, `duct`), pass `{ name, category, columns: ["mark", "type_name", "level"] }` with plain string column names.
+
+Uses: `documents.scheduleFields`, `documents.schedule`, `documents.scheduleRows`
+
+## Connector end types
+
+Task: connector end types
+
+Exact connector endType IDs declared by active add-ons — pipe: plumbing_gas.threaded, plumbing_gas.sweat, plumbing_gas.press, plumbing_gas.no_hub, plumbing_gas.hub_gasket, plumbing_gas.solvent_weld, plumbing_gas.pex_crimp, plumbing_gas.pex_expansion, plumbing_gas.fusion, plumbing_gas.csst_mechanical, plumbing_gas.flare, mechanical.brazed; duct: mechanical.slip, mechanical.flanged, mechanical.formed_flange. Electrical connectors use shape: "none" with no endType.
+
+1. pipe: plumbing_gas.threaded (Threaded (NPT)), plumbing_gas.sweat (Sweat (soldered)) [via: plumbing_gas.threaded (sweat-to-thread adapter)], plumbing_gas.press (Press) [via: plumbing_gas.threaded (press-to-thread adapter)], plumbing_gas.no_hub (No-hub coupling) [via: plumbing_gas.hub_gasket (no-hub to hub adapter)], plumbing_gas.hub_gasket (Hub and spigot, compression gasket), plumbing_gas.solvent_weld (Solvent weld) [via: plumbing_gas.threaded (threaded adapter)], plumbing_gas.pex_crimp (PEX crimp ring) [via: plumbing_gas.threaded (PEX-to-thread adapter)], plumbing_gas.pex_expansion (PEX expansion) [via: plumbing_gas.threaded (PEX-to-thread adapter)], plumbing_gas.fusion (Socket fusion) [via: plumbing_gas.threaded (transition fitting)], plumbing_gas.csst_mechanical (CSST mechanical fitting) [via: plumbing_gas.threaded (CSST termination fitting)], plumbing_gas.flare (Flare (SAE 45°)) [via: plumbing_gas.threaded (flare-to-thread adapter)], mechanical.brazed (Brazed) [via: plumbing_gas.flare (braze-to-flare adapter), plumbing_gas.threaded (braze-to-thread adapter)].
+2. duct: mechanical.slip (Slip) [via: mechanical.flanged (slip-to-flange adapter), mechanical.formed_flange (slip-to-flange adapter)], mechanical.flanged (Flanged) [via: mechanical.formed_flange (companion flange)], mechanical.formed_flange (Formed flange (TDC / TDF)).
+3. Electrical connectors use domain: "electrical", systemKind: "power", shape: "none" and omit endType.
+4. Unknown or custom endType values are kept with an advisory warning so parts still preview and save, while declared IDs enable joint-compatibility and adapter checks.
+
+Uses: `PartBuilder.connector`, `PartBuilder.connectorAt`, `parts.part`

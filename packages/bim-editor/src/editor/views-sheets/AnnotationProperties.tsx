@@ -1,8 +1,8 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { DIMENSION_UNITS, TAG_TEMPLATES, TERMINATORS, clearSpotForTag, dimensionLabels, documentIndex, organizationOf, styleOf, tagHasLeader, tagLines, tagSituation, tagStyleCategoryOf, tagStyleName, type DimSpec, type DrawingItem, type ModelState, type TagSpec, type Vec2, type ViewElement } from '@permitzip/bim-kernel'
-import { CopyPlus } from 'lucide-react'
+import { DIMENSION_UNITS, TAG_TEMPLATES, TERMINATORS, clearSpotForTag, detailsLinkedToElement, dimensionLabels, documentIndex, formatSeeDetailRef, organizationOf, styleOf, tagHasLeader, tagLines, tagLinkedDetail, tagSituation, tagStyleCategoryOf, tagStyleName, type DimSpec, type DrawingItem, type ModelState, type TagSpec, type Vec2, type ViewElement } from '@permitzip/bim-kernel'
+import { CopyPlus, ExternalLink } from 'lucide-react'
 import { Button } from '../../ui/button'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
@@ -84,6 +84,7 @@ export function AnnotationProperties({
   onTagsBatch,
   onOpenTagStyles,
   onCreateSimilar,
+  onOpenView,
 }: {
   item: DrawingItem
   model: ModelState
@@ -101,6 +102,8 @@ export function AnnotationProperties({
   onOpenTagStyles?: (styleId: string | null) => void
   /** Start the Tag tool set to tag the next element like this one (C S). */
   onCreateSimilar?: () => void
+  /** Open a linked detail view directly from a tag. */
+  onOpenView?: (viewId: string) => void
 }) {
   const dim = item.dim
   const tag = item.tag
@@ -111,7 +114,7 @@ export function AnnotationProperties({
       {!canEdit && <span className="text-xs text-muted-foreground">{blockedReason}</span>}
       {dim && <DimensionFields dim={dim} prints={dimensionLabels(model, view, item)} canEdit={canEdit} onDim={onDim} />}
       {tag && <TagFields item={item} model={model} tag={tag} prints={tagLines(model, tag)} canEdit={canEdit} onTag={onTag} onTagsBatch={onTagsBatch} onOpenTagStyles={onOpenTagStyles} />}
-      {tag && <TagLook model={model} tag={tag} canEdit={canEdit} onTag={onTag} onCreateSimilar={onCreateSimilar} />}
+      {tag && <TagLook model={model} tag={tag} canEdit={canEdit} onTag={onTag} onCreateSimilar={onCreateSimilar} onOpenView={onOpenView} />}
       {tag && view && onMoveTag && <TagPlacement item={item} model={model} view={view} canEdit={canEdit} onMoveTag={onMoveTag} />}
       <Button variant="outline" size="sm" className="text-danger-600" disabled={!canEdit} onClick={onDelete} data-testid="annotation-delete">
         Delete
@@ -319,10 +322,12 @@ function TagFields({
   )
 }
 
-/** The tag's leader, its bend and its background, and Create similar: what a person reaches for on a single tag whatever its style. */
-function TagLook({ model, tag, canEdit, onTag, onCreateSimilar }: { model: ModelState; tag: TagSpec; canEdit: boolean; onTag: (tag: TagSpec) => void; onCreateSimilar?: () => void }) {
+/** The tag's leader, its bend, its background, optional "SEE DETAIL" reference, and Create similar: what a person reaches for on a single tag whatever its style. */
+function TagLook({ model, tag, canEdit, onTag, onCreateSimilar, onOpenView }: { model: ModelState; tag: TagSpec; canEdit: boolean; onTag: (tag: TagSpec) => void; onCreateSimilar?: () => void; onOpenView?: (viewId: string) => void }) {
   const leader = tagHasLeader(model, tag)
   const styled = tag.styleId !== undefined && tagStyleName(model, tag) !== null
+  const linkedDetails = useMemo(() => detailsLinkedToElement(model, tag.elementId), [model, tag.elementId])
+  const activeDetail = useMemo(() => tagLinkedDetail(model, tag), [model, tag])
   return (
     <div className="flex flex-col gap-2" data-testid="tag-look">
       <Field orientation="horizontal">
@@ -343,7 +348,7 @@ function TagLook({ model, tag, canEdit, onTag, onCreateSimilar }: { model: Model
         />
         <FieldLabel htmlFor="tag-elbow">Bend the leader (elbow)</FieldLabel>
       </Field>
-      {!leader && <FieldDescription>Turn the leader on to bend it. Drag its bend on the drawing to move it.</FieldDescription>}
+      {!leader && <FieldDescription>Turn the leader on to bend it. Drag its bend or attachment dot on the drawing to move it.</FieldDescription>}
       <Field orientation="horizontal">
         <Switch
           id="tag-mask"
@@ -358,6 +363,64 @@ function TagLook({ model, tag, canEdit, onTag, onCreateSimilar }: { model: Model
         <FieldLabel htmlFor="tag-mask">Opaque background</FieldLabel>
       </Field>
       <FieldDescription>Hides the lines behind the tag&apos;s words, on screen and in print.</FieldDescription>
+      {(linkedDetails.length > 0 || tag.showDetailRef) && (
+        <div className="flex flex-col gap-2 pt-1" data-testid="tag-detail-ref-section">
+          <Field orientation="horizontal">
+            <Switch
+              id="tag-show-detail-ref"
+              checked={tag.showDetailRef === true}
+              disabled={!canEdit}
+              onCheckedChange={(checked) => {
+                const { showDetailRef: _was, detailViewId: _oldView, ...rest } = tag
+                onTag(checked ? { ...rest, showDetailRef: true, ...(linkedDetails[0] ? { detailViewId: linkedDetails[0].viewId } : {}) } : rest)
+              }}
+              data-testid="tag-show-detail-ref"
+            />
+            <FieldLabel htmlFor="tag-show-detail-ref">Show detail link (SEE DETAIL)</FieldLabel>
+          </Field>
+          {tag.showDetailRef && linkedDetails.length > 1 && (
+            <Field>
+              <FieldLabel htmlFor="tag-detail-view">Linked detail</FieldLabel>
+              <Select
+                value={activeDetail?.viewId ?? linkedDetails[0]?.viewId}
+                disabled={!canEdit}
+                onValueChange={(v) => onTag({ ...tag, showDetailRef: true, detailViewId: v })}
+              >
+                <SelectTrigger id="tag-detail-view" size="sm" data-testid="tag-detail-view-select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {linkedDetails.map((d) => (
+                      <SelectItem key={d.viewId} value={d.viewId}>
+                        {d.refCode} — {d.viewName}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
+          {activeDetail && (
+            <FieldDescription>
+              {tag.showDetailRef ? `Appends "${formatSeeDetailRef(activeDetail)}" to this tag. Double-click the tag on the drawing to jump to the detail.` : `Element links to ${activeDetail.refCode} (${activeDetail.viewName}).`}
+            </FieldDescription>
+          )}
+          {activeDetail && onOpenView && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={() => onOpenView(activeDetail.viewId)}
+              data-testid="tag-open-linked-detail"
+            >
+              Open {activeDetail.refCode}
+              <ExternalLink data-icon="inline-end" className="size-3" />
+            </Button>
+          )}
+        </div>
+      )}
       {onCreateSimilar && (
         <Button variant="outline" size="sm" className="self-start" disabled={!canEdit} onClick={onCreateSimilar} data-testid="tag-create-similar">
           <CopyPlus data-icon="inline-start" />

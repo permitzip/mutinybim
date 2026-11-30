@@ -42,7 +42,7 @@ Input: `project_id`?, `model_id`?, `script`, `values`?, `output_hash`, `parts`, 
 
 ### bim_model_summary
 
-Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.
+Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), a compact Provenance Storybook index (strictProvenance flag + up to 8 active decisions with drill-down hint), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.
 
 Input: `project_id`?, `model_id`, `level`?, `zone`?, `questions`?
 
@@ -146,7 +146,7 @@ Input: `project_id`, `model_id`, `view`, `region_ft`?, `region_in`?, `focus_ids`
 
 Draw one sheet from the last saved revision as a PNG you can look at, exactly as it prints: border, viewports at scale with titles, notes, schedules, title block. Use it to check a sheet's layout before printing or issuing. Optional: a region in paper inches from the sheet's top-left (to read small text), elements or drawn items to outline in red, resolution. A whole 36 x 24 sheet at the default size is an overview; zoom with region_in to read notes.
 
-Input: `project_id`, `model_id`, `sheet`, `region_in`?, `dpi`?, `max_px`?, `highlight_ids`?, `keep_copy`?
+Input: `project_id`, `model_id`, `sheet`, `region_in`?, `include_markups`?, `monochrome`?, `dpi`?, `max_px`?, `highlight_ids`?, `keep_copy`?
 
 ### bim_print_sheet_pdf
 

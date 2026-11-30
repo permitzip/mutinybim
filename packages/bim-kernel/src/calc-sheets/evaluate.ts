@@ -215,6 +215,15 @@ export function evaluateSheet(model: Pick<ModelState, "elements">, spec: CalcShe
     const v = values.get(c.value);
     const label = labels.get(c.value) ?? c.label;
     if (v === null || v === undefined) return { key: c.key, pass: null, message: `${c.label}: can't check until ${label.toLowerCase()} is worked out` };
+    if (c.maxOverride && Number.isFinite(c.maxOverride.value)) {
+      const lim = c.maxOverride.value;
+      const u = c.maxOverride.unit || (units.get(c.value) ?? "");
+      const pass = v <= lim + 1e-9;
+      const limLabel = c.maxOverride.label ?? `configured limit ${lim} ${u}`.trim();
+      const fmtV = Math.round(v * 100) / 100;
+      const message = pass ? `${label} ${fmtV} ${u} within ${limLabel}`.trim() : `${label} ${fmtV} ${u} exceeds ${limLabel}`.trim();
+      return { key: c.key, pass, message };
+    }
     const r = checkDesignLimit(label, v, units.get(c.value) ?? "1", c.limit, ctx.stage, ctx.limits);
     return { key: c.key, pass: r.pass, ...(r.limit ? { limitId: r.limit.limit.id } : {}), message: r.words };
   });

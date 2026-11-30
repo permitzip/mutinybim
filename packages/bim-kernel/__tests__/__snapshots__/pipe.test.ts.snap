@@ -202,7 +202,7 @@ exports[`pipe reports: golden gas tree is unchanged 1`] = `
   ],
   "critical": {
     "elementId": "r",
-    "elevationFt": 0,
+    "elevationFt": 3,
     "isFixture": true,
     "label": "R-1",
     "pressure": 6.87702,
@@ -210,14 +210,14 @@ exports[`pipe reports: golden gas tree is unchanged 1`] = `
   "ends": [
     {
       "elementId": "f",
-      "elevationFt": 0,
+      "elevationFt": 3,
       "isFixture": true,
       "label": "F-1",
       "pressure": 6.91359,
     },
     {
       "elementId": "r",
-      "elevationFt": 0,
+      "elevationFt": 3,
       "isFixture": true,
       "label": "R-1",
       "pressure": 6.87702,
@@ -368,29 +368,31 @@ exports[`pipe reports: golden water tree, Hunter-style demand is unchanged 1`] =
   ],
   "critical": {
     "elementId": "fx2",
-    "elevationFt": 0,
+    "elevationFt": 3,
     "isFixture": true,
     "label": "FX-2",
     "pressure": 59.63824,
   },
+  "criticalDeviceLossPsi": 0,
+  "deviceLosses": [],
   "ends": [
     {
       "elementId": "fx1",
-      "elevationFt": 0,
+      "elevationFt": 3,
       "isFixture": true,
       "label": "FX-1",
       "pressure": 59.72276,
     },
     {
       "elementId": "fx2",
-      "elevationFt": 0,
+      "elevationFt": 3,
       "isFixture": true,
       "label": "FX-2",
       "pressure": 59.63824,
     },
     {
       "elementId": "fx3",
-      "elevationFt": 0,
+      "elevationFt": 3,
       "isFixture": true,
       "label": "FX-3",
       "pressure": 59.65345,
@@ -563,6 +565,7 @@ exports[`pipe reports: golden water tree, Hunter-style demand is unchanged 1`] =
   "minFixturePsi": 20,
   "pass": true,
   "peakGpm": 7.986,
+  "rootElevationFt": 3,
   "rootId": "svc",
   "rootLabel": "WS-1",
   "segments": [
@@ -651,29 +654,31 @@ exports[`pipe reports: golden water tree, flow is gpm is unchanged 1`] = `
   ],
   "critical": {
     "elementId": "fx3",
-    "elevationFt": 0,
+    "elevationFt": 3,
     "isFixture": true,
     "label": "FX-3",
     "pressure": 59.61488,
   },
+  "criticalDeviceLossPsi": 0,
+  "deviceLosses": [],
   "ends": [
     {
       "elementId": "fx1",
-      "elevationFt": 0,
+      "elevationFt": 3,
       "isFixture": true,
       "label": "FX-1",
       "pressure": 59.63348,
     },
     {
       "elementId": "fx2",
-      "elevationFt": 0,
+      "elevationFt": 3,
       "isFixture": true,
       "label": "FX-2",
       "pressure": 59.6202,
     },
     {
       "elementId": "fx3",
-      "elevationFt": 0,
+      "elevationFt": 3,
       "isFixture": true,
       "label": "FX-3",
       "pressure": 59.61488,
@@ -846,6 +851,7 @@ exports[`pipe reports: golden water tree, flow is gpm is unchanged 1`] = `
   "minFixturePsi": 20,
   "pass": true,
   "peakGpm": 10,
+  "rootElevationFt": 3,
   "rootId": "svc",
   "rootLabel": "WS-1",
   "segments": [

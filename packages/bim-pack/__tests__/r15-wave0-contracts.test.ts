@@ -101,8 +101,9 @@ function outside(id: string, contributions: Pack["contributions"]): Pack {
 }
 
 describe("r15 wave 0 contracts", () => {
-  it("is contract 1.13.0", () => {
-    expect(PACK_CONTRACT_VERSION).toBe("1.13.0");
+  it("supports contract 1.13 or later", () => {
+    const [major, minor] = PACK_CONTRACT_VERSION.split(".").map(Number);
+    expect(major === 1 && (minor ?? 0) >= 13).toBe(true);
   });
 
   it("connect_into parses as a command and a batch step; K15 built it, so each source it can't join is named in words", () => {

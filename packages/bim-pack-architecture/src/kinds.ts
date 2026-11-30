@@ -1,4 +1,5 @@
-import { elementsOfKind, hostVoidsOf, type BimElement, type ElementKindItem, type FacePair, type KindSolidShape, type PlanGraphic, type SectionGraphic, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
+import { elementsOfKind, hostVoidsOf, isBuildingStoryLevel, type BimElement, type ElementKindItem, type FacePair, type KindSolidShape, type PlanGraphic, type SectionGraphic, type SurfaceFaceRow, type Vec2 } from "@permitzip/bim-kernel";
+import { RAILING_KIND_ROW } from "./railing";
 
 /**
  * The Architecture add-on's own kinds: roofs and stairs.
@@ -162,9 +163,14 @@ function elevationOf(elements: Elements, levelId: string): number | null {
 function levelAbove(elements: Elements, levelId: string): string | null {
   const z = elevationOf(elements, levelId);
   if (z === null) return null;
-  let best: { id: string; z: number } | null = null;
-  for (const l of elementsOfKind(elements, "level")) if (l.elevationMm > z && (!best || l.elevationMm < best.z)) best = { id: l.id, z: l.elevationMm };
-  return best?.id ?? null;
+  let bestStory: { id: string; z: number } | null = null;
+  let bestAny: { id: string; z: number } | null = null;
+  for (const l of elementsOfKind(elements, "level")) {
+    if (l.elevationMm <= z) continue;
+    if (!bestAny || l.elevationMm < bestAny.z) bestAny = { id: l.id, z: l.elevationMm };
+    if (isBuildingStoryLevel(l) && (!bestStory || l.elevationMm < bestStory.z)) bestStory = { id: l.id, z: l.elevationMm };
+  }
+  return (bestStory ?? bestAny)?.id ?? null;
 }
 
 /** How a stair climbs: from its level to the one above. Null when it has nowhere to rise to. */
@@ -681,6 +687,13 @@ export const STAIR_KIND_ROW: ElementKindItem = {
   nature: "physical",
   newForOlderPeers: true,
   spansLevels: true,
+  ifcPredefinedType(el, cls) {
+    if (cls.id !== "arch.stair" || cls.source !== "builtin") return null;
+    const s = asStair(el);
+    if (!s) return null;
+    const predefinedType = s.form === "u_shape" ? "HALF_TURN_STAIR" : s.form === "l_shape" ? "QUARTER_TURN_STAIR" : s.landingDepthMm ? "TWO_STRAIGHT_RUN_STAIR" : "STRAIGHT_RUN_STAIR";
+    return { entity: "IfcStair", predefinedType };
+  },
   shape: {
     fields: [
       { name: "levelId", form: "id" },
@@ -997,4 +1010,4 @@ export const STAIR_KIND_ROW: ElementKindItem = {
   },
 };
 
-export const ARCHITECTURE_KIND_ROWS: readonly ElementKindItem[] = [ROOF_KIND_ROW, STAIR_KIND_ROW];
+export const ARCHITECTURE_KIND_ROWS: readonly ElementKindItem[] = [ROOF_KIND_ROW, STAIR_KIND_ROW, RAILING_KIND_ROW];

@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.13.0
+# MutinyBIM pack contract, version 1.14.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -344,8 +344,13 @@ recognises.
 - `convert(product, ctx)`: the records the product becomes, or why it stays
   on the linked model. `ctx` (`ImportRuleContext`) gives the class, its
   recognition fields and options, stable ids, levels and partitions,
-  already-converted hosts, shared records, mapped property-set values, the
-  provenance every record carries (`ifcGlobalId`, `source`) and report notes.
+  already-converted hosts, what the file joins a connection point to
+  (`joinedTo`), shared records, mapped property-set values, the provenance
+  every record carries (`ifcGlobalId`, `source`) and report notes;
+- `convertGroup(group, ctx)` (optional): set on a rule that converts a group
+  of the file (a system, a zone, a served-from link). A group finds its class
+  by the class's IFC home, as a product does, and is asked after every
+  product, so the rule can name the records its members became.
 
 What doesn't convert stays showing from the linked model and is listed in
 the report. Imports land on a new branch through the server-only
@@ -593,6 +598,16 @@ Round 13 wave 0. Every point is trade-neutral: the kernel names no building kind
 - `kernel.ifc_relation` v1: relationships beyond containment a row writes for its kinds
   (`IfcRelVoidsElement`, `IfcRelFillsElement`, `IfcRelSpaceBoundary`, …) with the synthetic
   objects they need. `ifcRelationRowsFor(kind)`.
+  Contract 1.14.0 adds optional synthetic-object `placement`: `positionMm`
+  (`x`, `y`, `z`, in the owner's local frame) and optional `rotationDeg`
+  (counter-clockwise about its z axis). Absent: the owner's origin and axes.
+  This positions metadata parts without duplicating the owner's body.
+  `IfcRelationEndpoint` accepts a string or `{ synthetic: key }` for both
+  `relating` and `related`. A tagged endpoint resolves only in the synthetic
+  object map, so a real record with the same id cannot capture the reference.
+  If that synthetic object is missing, it remains unresolved; there is no
+  fallback to a real record. Strings retain the existing lookup order:
+  model record first, then synthetic object. Existing rows are unchanged.
 - `kernel.connector_face` v1: the faces of any connector-bearing shape (`id`, centre, normal,
   along / across extents); `TapPlacement { hostId, face, s, t }`; `pointOnFace`; old side taps
   read as `side_left` / `side_right`. Protocol feature `routing:tap_faces` (declared; advertised
@@ -973,6 +988,53 @@ own words. Every name is trade-neutral.
   reads these rows through `surfacesAt`, and is re-derived in the same change when a face it reaches
   moves. Prism blocks (`KindSolidShape` `prisms`) may carry `tilt0` / `tilt1` for a sloped bottom or
   top. Peers advertise `walls:surface_binding`; an older peer is sent the height it works out to.
+- 1.13.0 (Nov 25 2026), additive: import rules read the file's joins. `ImportRuleContext.joinedTo(port)`
+  answers what a product's connection point (`ImportPort`) is joined to in the file: each far point
+  with its product (`ImportJoin`), and, when that product became a part, the id of the part's
+  connector that sits there (`connector`). A link is two records naming each other, so a rule writes
+  its own side only; after the rules run, the plan writes each link on both sides (run to run, run to
+  fitting, and a run's end or a fitting's opening to a part's connector) and lists in the report the
+  joins it could not make, each with the reason. The kernel's `kernel.run_fitting` rule (order 20)
+  uses it: a bend, transition or end cap comes in from the straight runs and part connectors its
+  openings join, and a branch fitting from a connection point on its trunk between the trunk's ends,
+  joined to the fitting. `ImportProduct.generalEntities` (optional) names the more general entities a product also
+  is; a class homed on one of them takes the product when no class with a rule names its own entity,
+  so an add-on's class homed on the specific entity wins. A run fitting may carry `provenance`
+  (`ifcGlobalId`, `source`). `importChunks` keeps joined records in one chunk, and `withoutDropped`
+  takes a dropped record's joins off what stays.
+- 1.13.0 (Nov 29 2026), additive: import rules convert the file's groups. `ImportRuleDef.convertGroup`
+  (optional) turns a group into records, or says why it wasn't brought in; a rule without it converts
+  products only, as before. A group (`ImportGroup`) now carries, all optional, its own property sets
+  (`properties`), the numbers among them whose unit the file settles, in SI base units (`quantities`),
+  what the file assigns to it (`memberIds`), and, when the file says it is a served-from link, which
+  member feeds the others, from which output and positions (`link`, `ImportGroupLink`). The rule's
+  context (`ImportGroupContext`) gives the class, stable ids, the products and the records they
+  became, the plan's records, the group's provenance, report notes, and `written(group, command)`:
+  the values the file gives for the class's fields that a command writes (`ImportWrittenValue`), each
+  in the field's unit. A group of a class no rule converts, or one its rule refuses, is named in the
+  report, with the rule's reason. The kernel's `kernel.service_link` rule uses it: a group that is a
+  served-from link comes in as a `service_link` made with `create_service_link`'s own checks, so the
+  link commands go on working on it, and the plan writes it on its source (`feeds`) and members
+  (`served`); a link the command would refuse is left out with the command's reason. `ServiceLink`
+  may carry `provenance` (`ifcGlobalId`, `source`), so a link keeps its GlobalId when it is exported
+  again. `plannedServiceLink(elements, command)` answers the link `create_service_link` would make,
+  or its refusal, and writes nothing. `importChunks` keeps a link in one chunk with its source and
+  members; `withoutDropped` takes a dropped member off a link and a dropped link's name off the
+  parts, and drops a link whose source is dropped (`linksLostWith` gives the reason for the report).
+
+- 1.14.0 (Nov 28 2026), additive: an element-kind row may derive an IFC
+  occurrence subtype with `ifcPredefinedType(el, cls)`, returning `{ entity,
+  predefinedType }` or `null`. Export applies it only when `entity` matches
+  the resolved class entity, so a custom class mapped to another entity is
+  retained; the IFC writer still validates the subtype against that entity's
+  enumeration. `cls` is the class that supplies the effective IFC hint,
+  allowing the row to preserve an explicit custom mapping, including one
+  inherited from a custom parent. The class hint remains the fallback. `IfcSyntheticObject`
+  may supply an owner-relative `placement` as described above, and relation
+  endpoints may explicitly select synthetic objects with `{ synthetic: key }`.
+  Rows using legacy string endpoints keep record-first lookup. A pack using these additions declares
+  `kernel: "^1.14.0"`; an older host rejects that requirement. No model record
+  or protocol feature changes.
 
 ## Version plan
 
@@ -983,4 +1045,5 @@ own words. Every name is trade-neutral.
 - 1.10.0: round 12.
 - 1.11.0: round 13.
 - 1.12.0: round 14.
-- 1.13.0: round 15 (this file).
+- 1.13.0: round 15.
+- 1.14.0: IFC occurrence subtypes and synthetic-object placement (this file).

@@ -34,6 +34,7 @@ import { Separator } from '../../../ui/separator'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { GasSizingFrom, RegulatorSettings } from '../GasSizing'
 import { PipeSizing } from '../PipeSizing'
+import { PipeHydraulicCharts } from './PipeHydraulicCharts'
 
 /** One engine for the panel: a system's report is reused until one of its elements changes. */
 const engine = new PipeHydraulicsEngine()
@@ -92,6 +93,9 @@ export function RunHydraulics({ element: el, model, canEdit, onCommand, projectI
       ) : (
         <>
           {segment && <SegmentRows report={report} segment={segment} />}
+          {report.kind === 'water' && segment && el.kind === 'run_segment' && (
+            <PipeHydraulicCharts model={model} segmentEl={el} report={report} segment={segment as WaterSegmentResult} />
+          )}
           {fitting && <FittingLosses fitting={fitting} unit={report.kind === 'gas' ? 'in. w.c.' : 'psi'} />}
           <SystemSummary report={report} />
         </>

@@ -146,18 +146,29 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_LINK_KEY_PREVIOUS` | none | The key before the current one, while a new key rolls in: passes kept under it still open, and are written back under the current key when read. |
 | `MUTINYBIM_WEB_SUPABASE_URL` | none | Optional Supabase project URL (`https://<ref>.supabase.co`). Turns on Supabase Auth (email sign-up/login, password-reset emails, and Continue with Google). Leave unset for self-contained local email/SQLite mode. |
 | `MUTINYBIM_WEB_SUPABASE_PUBLISHABLE_KEY` | none | Supabase publishable (or anon) key; required when `MUTINYBIM_WEB_SUPABASE_URL` is set. |
-| `MUTINYBIM_WEB_SUPABASE_SECRET_KEY` | none | Optional Supabase secret (`service_role`) key. When set, stores app records (users, sessions, model metadata, shares, assistant grants) in Supabase Postgres instead of local SQLite. Apply `db/migrations/20261124000000_mutinybim_web_initial.sql` first. |
+| `MUTINYBIM_WEB_SUPABASE_SECRET_KEY` | none | Optional Supabase secret (`service_role`) key. When set, stores app records (users, sessions, model metadata, shares, assistant grants) in Supabase Postgres. Apply the SQL files in `db/migrations/` in filename order before starting the new version. |
 | `MUTINYBIM_WEB_SUPABASE_GOOGLE` | `1` | Set to `0` to hide the **Continue with Google** button when Supabase Auth is enabled. |
 | `MUTINYBIM_WEB_TRUST_PROXY` | auto (`1` when `FLY_APP_NAME` is set) | Trusts `Fly-Client-IP` / `X-Forwarded-For` for sign-in and OAuth registration rate limits behind a reverse proxy. |
+| `MUTINYBIM_WEB_MAIL` | `off` | `smtp` enables address confirmation emails and, in local-account mode, password reset emails. |
+| `MUTINYBIM_WEB_MAIL_URL` | none | The SMTP server, with its sign-in: `smtps://user:password@smtp.example.com:465`, or `smtp://…:587`, which must upgrade with STARTTLS unless the server is this computer. It holds a password, so set it as a secret (for example `fly secrets set`), never in a file. Required when mail is on. |
+| `MUTINYBIM_WEB_MAIL_FROM` | none | The sender, such as `MutinyBIM <no-reply@app.example.com>`. Required when mail is on. The startup log shows only its domain. |
 
 ### Supabase Auth & Google sign-in
 
 Set `MUTINYBIM_WEB_SUPABASE_URL` and `MUTINYBIM_WEB_SUPABASE_PUBLISHABLE_KEY` to delegate email/password sign-up, password-reset emails, and **Continue with Google** (OAuth 2.0 PKCE) to a Supabase project:
 
-1. Apply `apps/mutinybim-web/db/migrations/20261124000000_mutinybim_web_initial.sql` to the Supabase Postgres database (all 18 tables enable RLS with server-only `service_role` access).
+1. If Postgres stores the app's accounts, apply each unapplied SQL file in `apps/mutinybim-web/db/migrations/` in filename order before updating the app.
+   The handover migration adds the shared quota check, creation reservations and ownership offers. The next migration, `20261126000000_team_model_access.sql`, adds team grants and the queries used to open and list models.
+   The sign-in code uses the account lookup and creation functions in `20261126040000_supabase_user_identity.sql`. SQLite handles the update automatically.
 2. In Supabase Auth → URL Configuration, add `<MUTINYBIM_WEB_ORIGIN>/auth/supabase/callback` to **Redirect URLs**.
-3. In Supabase Auth → Providers → Google, enable Google and add your Google OAuth Client ID and Client Secret (with Google's authorized redirect URI set to `https://<project-ref>.supabase.co/auth/v1/callback`).
-4. Optionally set `MUTINYBIM_WEB_SUPABASE_SECRET_KEY` (as a secret on your deployment host) to store all app metadata tables in Supabase Postgres instead of local SQLite. If migrating an existing deployment off SQLite, copy existing rows first with `node --import tsx apps/mutinybim-web/src/migrate-sqlite.ts` (supports `--dry-run`).
+3. Keep **Confirm email** on (Supabase Auth → Sign In / Providers → Email). With it off, Supabase treats every address as confirmed at sign-up.
+4. In Supabase Auth → Providers → Google, enable Google and add your Google OAuth Client ID and Client Secret (with Google's authorized redirect URI set to `https://<project-ref>.supabase.co/auth/v1/callback`).
+5. Optionally set `MUTINYBIM_WEB_SUPABASE_SECRET_KEY` (as a secret on your deployment host) to store all app metadata tables in Supabase Postgres instead of local SQLite. If migrating an existing deployment off SQLite, copy existing rows first with `node --import tsx apps/mutinybim-web/src/migrate-sqlite.ts` (supports `--dry-run`).
+
+A first Google sign-in can link an existing MutinyBIM account when Supabase confirms the address, Google verifies that same address, and Google is the only linked provider. If those details are missing, use the existing account's password. Later sign-ins use the saved account link.
+
+Finish every copy pass before enabling writes on Postgres. Replaying an older
+SQLite snapshot can restore a share that someone removed on Postgres.
 
 ### Sign-in providers
 
@@ -178,6 +189,11 @@ one, as above.
 
 The provider's access token is used once, to ask UserInfo who signed in, and
 then dropped; it is never stored or logged.
+
+When a configured provider returns the JSON boolean `email_verified: true` in
+UserInfo, the app records confirmation for the matching account email at sign-in
+or when the person links that provider in Settings. Changing the account email
+clears its confirmation. Older accounts can gain confirmation on their next verified sign-in.
 
 ### Linked hosts
 
@@ -217,21 +233,92 @@ services firm for quotes: `MUTINYBIM_WEB_QUOTE` takes a JSON object with
 
 ## Sharing
 
-The owner of a model shares it with another account on the same server by
-email: **Can edit** (edit, make branches, save versions) or **View only** (the
-model server refuses their edits). There are no invitations by email; the
-person needs an account first. Changing or removing someone's access
-disconnects them at once. Only the owner shares, renames or deletes.
+The owner of a model invites people by email to **Can edit** (edit, make
+branches, save versions) or **View only** (the model server refuses their
+edits). Inviting never looks up whether an account uses the address, so the
+reply is the same either way. Nothing is shared until an account whose
+**confirmed** address matches accepts, from a card on **My models** or from
+the invitation's link. The invitation works for 7 days, only while its inviter
+still owns the model. Only its link's digest is stored.
+
+- **With mail on**, the invitation is emailed. Each address gets at most three
+  invitation emails an hour.
+- **With mail off**, the owner sees the link once, right after inviting, and
+  sends it themselves. The link only points at the invitation: sending it to
+  someone else shares nothing. Without a sign-in provider, the person's address
+  is confirmed by the operator (see Confirmed addresses).
+- The Share page lists open invitations by address. The owner can cancel one,
+  and inviting the same address again replaces it.
+- Shares made before invitations keep working. Changing a share's role needs
+  no invitation.
+
+When a personal share changes, the app rechecks that person's open editors and
+disconnects any whose role changed. Only the model owner shares, renames or
+deletes. Invitations apply to native hosted models only; a linked host's
+models keep that host's own sharing.
+
+The hosted stores resolve personal and team grants together. A person with
+personal view and team edit can edit. Shared models appear once in **My
+models** and the assistant's model list, with the names of the teams through
+which the person has access. Team owners, managers and ordinary members use
+the role granted to their team. Each model counts toward its individual
+owner's limit. The roster and team-sharing forms are a following feature.
+
+Run the access matrix with `npm test -- --runInBand --runTestsByPath apps/mutinybim-web/__tests__/team-access.test.ts`.
+To exercise the same cases on a migrated disposable PostgREST stack, set
+`MUTINYBIM_TEST_TEAM_SUPABASE_URL` and `MUTINYBIM_TEST_TEAM_SUPABASE_KEY`
+to its gateway URL and test service key. The fixture creates synthetic records.
+
+Under **Transfer ownership**, choose a direct viewer or editor and the access
+you want to keep. The recipient has 14 days to accept in **My models**.
+Acceptance uses one of their model slots. If their account is full, they
+can free a slot and accept the same offer before it expires. The model ID,
+history and other people's shares stay with the model. Removing the
+recipient's share ends the offer.
 
 ## Getting back in
 
-The app sends no email, so it has no emailed reset link. Two ways back:
+With `MUTINYBIM_WEB_MAIL` off (the default), the app sends no email, so it
+has no emailed reset link. Two ways back:
 
 - **A linked sign-in.** Log in with the linked provider; for ten minutes after
   that, Settings → Password sets a new password without the old one.
 - **The operator.** On the server, `npm run web:reset-password -- person@example.com`
   prints a link that sets a new password once, within an hour (only its digest
   is stored). Using it signs the person out everywhere else.
+
+**With mail on** (`MUTINYBIM_WEB_MAIL=smtp`), Forgot password emails that same
+one-hour link to the account's address. The reply is the same whether or not
+an account uses the address, and the lookup and send happen after it. Each
+address gets at most three reset emails an hour; a request past that changes
+nothing, so the last link sent keeps working. Links and tokens are never
+logged. A send that fails or times out is logged by its error code only, and
+the reply doesn't change. The operator command keeps working. Supabase mode
+keeps sending its own reset emails.
+
+### Confirmed addresses
+
+Each account records when its email address was confirmed (`email_confirmed_at`).
+Accepting an invitation needs a confirmed address; shares that already exist
+keep working. An address is confirmed by:
+
+- a configured sign-in provider whose UserInfo returns `email_verified: true` for
+  that address (see Sign-in providers);
+- a Google sign-in through Supabase, when the Supabase user signs in only through
+  Google and Google reports that address verified;
+- a Supabase sign-up link opened in the same browser that signed up;
+- with mail on, **Settings → Send confirmation link**. The link works once, for
+  24 hours, and only while logged in to the account that asked for it. Only its
+  digest is stored. For a Supabase account with an unconfirmed address, log in
+  with the account password before using the mailed link;
+- the operator, on the server: `npm run web:confirm-email -- person@example.com`.
+  Run it once you know the person controls that inbox. It's the way to confirm
+  an address on a server with no email and no sign-in provider, so its
+  invitations can be accepted.
+
+A Supabase password sign-up confirms nothing by itself: with "Confirm email" off,
+Supabase marks every address confirmed. Changing an account's address clears
+its confirmation.
 
 ## Deploying
 
@@ -279,12 +366,13 @@ Operator commands run as the app's user:
   whole (Main with its history, branches, saved versions), so very long-lived
   models grow their file; a deployment that outgrows that points the editor at
   a model server with a Postgres commit store.
-- Sharing is by account email on the same server; there are no emailed
-  invitations or links for people without an account.
+- Sharing is by invitation to an email address on the same server. Someone
+  without an account signs up with that address and confirms it before they
+  can accept.
 - The editor screens that need hosted storage (firm part libraries, stored
   drawings, linked models (IFC or Revit), code studies, file storage) say in words that
   they are not available here; the rest of the editor works.
-- Sign-up has no email confirmation (the app sends no email).
+- Local sign-up leaves the address unconfirmed. When SMTP is enabled, the account holder can request a confirmation link in Settings; otherwise the operator confirms it with `npm run web:confirm-email`.
 - A tool call that was waiting for the person when the server restarted
   ends; the request stays on the approvals page and lands if approved.
 - Files the tool families write (printed sheets, issued sets) are kept under
@@ -296,7 +384,8 @@ Operator commands run as the app's user:
 | --- | --- |
 | `src/server.ts` | Starts the app. |
 | `src/app.ts` | Routes, forms, sessions, sharing, the editor routes and the model server socket. |
-| `src/admin.ts` | Operator commands (`npm run web:reset-password`). |
+| `src/admin.ts` | Operator commands (`npm run web:reset-password`, `npm run web:confirm-email`). |
+| `src/mailer.ts` | The `Mailer` interface, the fixed plain-text email templates and the SMTP transport (Nodemailer). |
 | `src/config.ts` | The settings above. |
 | `src/db.ts` | Accounts, sessions, models, shares, reset links, agent keys and assistant sign-ins (SQLite). |
 | `src/assistant-auth.ts` | The assistants' sign-in: metadata, registration, PKCE codes, tokens. |

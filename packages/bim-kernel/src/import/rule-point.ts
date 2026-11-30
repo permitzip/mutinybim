@@ -2,7 +2,7 @@ import { defineExtensionPoint } from "../packs/contract";
 import type { ObjectClass } from "../registry/types";
 import type { BimElement, ElementId, Level, ParamValue, Partition } from "../types";
 import { KERNEL_IMPORT_RULES } from "./rules";
-import type { ImportGroup, ImportProduct, ImportRuleResult } from "./types";
+import type { ImportGroup, ImportJoin, ImportPort, ImportProduct, ImportRuleResult } from "./types";
 
 /**
  * How a class's instances come in from a linked model (contract 1.7.0,
@@ -14,6 +14,11 @@ import type { ImportGroup, ImportProduct, ImportRuleResult } from "./types";
  * class's own recognition fields, so any trade's class of those kinds comes
  * in with no kernel or importer edit, and an add-on registers rules for its
  * own kinds or classes the same way.
+ *
+ * A group of the file (a system, a zone, a served-from link) finds its class
+ * the same way, by the class's IFC home, and comes in through that class's
+ * rule when the rule converts groups (`convertGroup`). Groups are asked after
+ * every product, so a group's rule can name the records its members became.
  */
 export interface ImportRuleContext {
   /** The class the product resolved to. */
@@ -30,6 +35,13 @@ export interface ImportRuleContext {
   partition(level: Level): Partition;
   /** A record another product already became in this import (a door's host wall), or an element of the model. */
   converted(sourceId: string): BimElement | null;
+  /**
+   * What the file joins a connection point to: each far point with the product it is on (a fitting reads the runs
+   * its openings join). Empty when the file joins it to nothing; a far point on a product the reader left out is
+   * skipped. Whether that product converted is `converted(join.product.sourceId)`; when it became a part,
+   * `join.connector` is the id of the part's connector at that point.
+   */
+  joinedTo(port: ImportPort): readonly ImportJoin[];
   /** A group the file assigns products to (a distribution system). */
   group(sourceId: string): ImportGroup | null;
   /** A record several products share (their type, their system), made once per key. */
@@ -42,6 +54,44 @@ export interface ImportRuleContext {
   note(text: string): void;
 }
 
+/** What a rule that converts a group is given: the class the group resolved to, and the plan so far. */
+export interface ImportGroupContext {
+  /** The class the group resolved to. */
+  readonly cls: ObjectClass;
+  /** Fields the class's recognition fixes, to write on the record. */
+  readonly fields: Readonly<Record<string, string | number | boolean>>;
+  /** The class's `ifc.import.options`. */
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+  /** The element id a group (and an optional suffix for a second record) becomes. Stable for a source. */
+  idFor(sourceId: string, suffix?: string): ElementId;
+  /** A product of the file by its id (one of the group's members), to name it in a reason. Null: the reader left it out, or it isn't a product. */
+  product(sourceId: string): ImportProduct | null;
+  /** The record a product became in this import, or null when it stays on the linked model. */
+  converted(sourceId: string): BimElement | null;
+  /** A record of the plan as it stands (a converted part's type), or one the model already has. */
+  record(id: ElementId): BimElement | undefined;
+  /**
+   * Values the file gives, in the group's property sets, for the class's fields that a command writes (a field
+   * whose `ifc` home is that set and property, and whose writer is `command`): each with the command's argument
+   * for it and the field's label. A number is in the field's unit; `value` is null when the file gives a number
+   * whose unit couldn't be read, so a rule never takes it for one in another unit.
+   */
+  written(group: ImportGroup, command: string): readonly ImportWrittenValue[];
+  /** What every record remembers: the group's GlobalId and the linked model version. */
+  provenance(group: ImportGroup): { readonly ifcGlobalId: string; readonly source: string };
+  /** A note for the report, once per text. */
+  note(text: string): void;
+}
+
+/** A value the file gives for a field a command writes (`ImportGroupContext.written`). */
+export interface ImportWrittenValue {
+  /** The command's argument the field is written through (a path into the command, `a.b`). */
+  readonly argument: string;
+  /** What a person calls the field. */
+  readonly label: string;
+  readonly value: ParamValue | null;
+}
+
 export interface ImportRuleDef {
   /** `kernel.<name>` for the kernel's; `<pack>.<name>` for an add-on's. */
   readonly id: string;
@@ -51,6 +101,14 @@ export interface ImportRuleDef {
   /** Lower runs first (hosts before what they host). Absent: 10. */
   readonly order?: number;
   convert(product: ImportProduct, ctx: ImportRuleContext): ImportRuleResult;
+  /**
+   * Set on a rule that converts a group of the file: the records the group becomes, or why it wasn't brought in
+   * (the report names the group with that reason). A record that names other records (a served-from link's source
+   * and members) is written here alone; the plan then writes the names back on those records, or leaves the record
+   * out and says why. Absent: the rule converts products only, and a group of its class is
+   * named in the report as not brought in.
+   */
+  convertGroup?(group: ImportGroup, ctx: ImportGroupContext): ImportRuleResult;
 }
 
 export const IFC_IMPORT_RULE_POINT = defineExtensionPoint<ImportRuleDef>({

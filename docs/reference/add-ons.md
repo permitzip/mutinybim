@@ -10,7 +10,7 @@ Installed together by `@permitzip/bim-first-party`.
 
 ### Electrical
 
-Id `electrical`, version 1.0.0, written for kernel contract ^1.13.0.
+Id `electrical`, version 1.0.0, written for kernel contract ^1.14.0.
 
 Panels, circuits, feeders and their loads; dedicated equipment space; electrical calcs and checks.
 
@@ -54,7 +54,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 
 ### Plumbing and gas
 
-Id `plumbing_gas`, version 1.0.0, written for kernel contract ^1.13.0.
+Id `plumbing_gas`, version 1.0.0, written for kernel contract ^1.14.0.
 
 Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas sizing.
 
@@ -63,13 +63,13 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Add-on library rows | 4 |
 | Agent tools | 3 |
 | Block tables | 1 |
-| Built-in part types | 39 |
+| Built-in part types | 53 |
 | Calculation sheets | 3 |
 | Calculations | 14 |
 | Catalog record types | 2 |
 | Commands | 4 |
 | Connection quantity checks | 1 |
-| Connector end types | 10 |
+| Connector end types | 11 |
 | Design limit defaults | 9 |
 | Design limit measures | 1 |
 | Diagram graphs | 2 |
@@ -82,8 +82,9 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Form schedules | 2 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
-| Lint rules | 14 |
+| Lint rules | 29 |
 | Load sections | 3 |
+| Materials | 15 |
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Network couplings | 1 |
@@ -94,14 +95,14 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Serves relationships | 1 |
 | Service inline codes | 9 |
 | Services | 12 |
-| Starter connection types | 35 |
+| Starter connection types | 47 |
 | System words | 1 |
-| Tag style presets | 6 |
+| Tag style presets | 10 |
 | View graphics | 1 |
 
 ### Mechanical
 
-Id `mechanical`, version 1.0.0, written for kernel contract ^1.13.0.
+Id `mechanical`, version 1.0.0, written for kernel contract ^1.14.0.
 
 Air and hydronic networks served by equipment; ventilation and pressurization.
 
@@ -109,9 +110,10 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | --- | --- |
 | Add-on library rows | 3 |
 | Block tables | 2 |
+| Built-in part types | 9 |
 | Calculations | 5 |
 | Commands | 6 |
-| Connector end types | 3 |
+| Connector end types | 4 |
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Diagram graphs | 1 |
@@ -138,7 +140,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 
 ### Fire protection
 
-Id `fire_protection`, version 1.0.0, written for kernel contract ^1.13.0.
+Id `fire_protection`, version 1.0.0, written for kernel contract ^1.14.0.
 
 Fire protection and its two disciplines, fire alarm and fire suppression, each with its own engineer of record.
 
@@ -151,7 +153,7 @@ Fire protection and its two disciplines, fire alarm and fire suppression, each w
 
 ### Architecture
 
-Id `architecture`, version 1.0.0, written for kernel contract ^1.13.0.
+Id `architecture`, version 1.0.0, written for kernel contract ^1.14.0.
 
 Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and stairs with their types; clean corners, openings cut in their hosts, rooms bounded by walls, and the building in IFC.
 
@@ -159,9 +161,9 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | --- | --- |
 | Add-on library rows | 4 |
 | Assembly rating kinds | 2 |
-| Bodies by class | 2 |
-| Element classes | 9 |
-| Element kinds | 2 |
+| Bodies by class | 3 |
+| Element classes | 10 |
+| Element kinds | 3 |
 | Field providers | 1 |
 | IFC import rules | 2 |
 | IFC relationships | 3 |
@@ -169,13 +171,13 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Materials | 32 |
 | Parameter sets | 1 |
 | Plan graphics by class | 2 |
-| Starter element types | 4 |
+| Starter element types | 7 |
 | Surface faces | 1 |
-| Tag style presets | 2 |
+| Tag style presets | 4 |
 
 ### Structural
 
-Id `struct`, version 0.1.0, written for kernel contract ^1.13.0.
+Id `struct`, version 0.1.0, written for kernel contract ^1.14.0.
 
 Steel beams, columns and pad footings, a wide-flange catalogue, live load by use, tributary areas and the gravity load path to the footings. One service-level load case.
 
@@ -199,23 +201,28 @@ Steel beams, columns and pad footings, a wide-flange catalogue, live load by use
 | Space-use rates | 1 |
 | Zone purposes | 1 |
 
-## Other add-ons
-
 ### Civil
 
-Id `civil`, version 0.1.0, written for kernel contract ^1.1.0.
+Id `civil`, version 0.1.0, written for kernel contract ^1.14.0.
 
-Storm catchments, inlets, manholes, outfalls and alignments; rational-method runoff carried down a gravity network; inlet and slope checks.
+Storm catchments, inlets, manholes, outfalls and alignments; rational-method runoff on a gravity network; existing and proposed TIN surfaces from LandXML with prismoidal cut and fill.
 
 | What it contributes | Items |
 | --- | --- |
-| Calculations | 2 |
-| Element classes | 7 |
+| Add-on library rows | 4 |
+| Calculations | 3 |
+| Commands | 1 |
+| Element classes | 8 |
+| Element kinds | 1 |
+| Field providers | 1 |
 | Lint rules | 2 |
 | Network adapters | 1 |
+| Pack reads | 2 |
 | Parameter sets | 4 |
 | Pipe materials | 1 |
 | Services | 1 |
+
+## Other add-ons
 
 ### Site
 

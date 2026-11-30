@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { SheetScene } from "@permitzip/bim-kernel";
+import { DEFAULT_PLAN_CROSSING_GAP_MM, breakPlanLineCrossings, expandStructuredTableBlocks, type SheetScene } from "@permitzip/bim-kernel";
 import { renderSheetPdfWith, type NoteFontSource, type PdfMetadata, type PdfPrintOptions, type RenderedPdf, type SceneFontSource, type SheetImageSource } from "./pdf-core";
 
-export { CODE_SLOT_KEYWORD, DetailHashMismatchError, NoteFontMismatchError, fetchSceneFonts, modelPrintOptions, renderSheetPdfWith, type DetailSource, type NoteFontSource, type PdfMetadata, type PdfPrintOptions, type RenderedPdf, type SceneFontSource, type SheetImageSource } from "./pdf-core";
+export { CODE_SLOT_KEYWORD, DetailHashMismatchError, NoteFontMismatchError, fetchSceneFonts, modelPrintOptions, renderSheetPdfWith, type DetailSource, type DocumentUrlResolver, type NoteFontSource, type PdfMetadata, type PdfPrintOptions, type RenderedPdf, type SceneFontSource, type SheetImageSource } from "./pdf-core";
 
 /** Standalone: pictures are files under `dir`, the figure's file id a path inside it. */
 export function fileImageSource(dir: string): SheetImageSource {
@@ -62,8 +62,18 @@ export function nodeSceneFonts(): SceneFontSource {
 
 /** Vector PDF of a sheet scene, embedding placed standard details from this package's details folder. */
 export function renderSheetPdf(scene: SheetScene, meta: PdfMetadata, noteFonts: NoteFontSource = nodeNoteFonts(), images: SheetImageSource | null = null, print: PdfPrintOptions = {}): Promise<RenderedPdf> {
-  return renderSheetPdfWith(scene, meta, {
+  // Scenes built by `buildSheetSceneFor` already expand structured tables and apply 2D plan crossing breaks;
+  // guard here so standalone scenes constructed directly still benefit without double-expanding or double-breaking.
+  const withTables = expandStructuredTableBlocks(scene);
+  const preparedScene: SheetScene = withTables.crossingsBroken
+    ? withTables
+    : { ...withTables, primitives: breakPlanLineCrossings(withTables.primitives, DEFAULT_PLAN_CROSSING_GAP_MM), crossingsBroken: true };
+  return renderSheetPdfWith(preparedScene, meta, {
     load: (file) => readFile(path.join(DETAILS_DIR, path.basename(file))),
     sha256: async (bytes) => createHash("sha256").update(bytes).digest("hex"),
-  }, noteFonts, images, { sceneFonts: print.sceneFonts ?? nodeSceneFonts(), ...(print.monochrome ? { monochrome: true } : {}) });
+  }, noteFonts, images, {
+    sceneFonts: print.sceneFonts ?? nodeSceneFonts(),
+    ...(print.monochrome ? { monochrome: true } : {}),
+    ...(print.resolveDocumentUrl ? { resolveDocumentUrl: print.resolveDocumentUrl } : {}),
+  });
 }

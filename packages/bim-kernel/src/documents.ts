@@ -1,6 +1,7 @@
 import type { DimSpec, TagSpec } from "./annotation/annotations";
 import type { BattSpec, ComponentPlacement, DraftingCategory, LineStyle, RegionFill } from "./annotation/detailing";
 import type { SheetFigureSpec } from "./annotation/figures";
+import type { SheetMarkupSpec } from "./annotation/markups";
 import type { RichTextNote } from "./annotation/rich-text";
 import type { DiagramDefinition } from "./diagrams/definition";
 import type { FieldBlockSpec } from "./blocks/types";
@@ -134,7 +135,7 @@ export type ViewTemplateLockKey = (typeof VIEW_TEMPLATE_LOCK_KEYS)[number];
 /** Reusable view settings stored on a `view_template` (including any pack-registered `ViewGraphicsHints`). */
 export type ViewTemplateProps = Omit<
   ViewProps,
-  "level" | "levelElevationMm" | "section" | "cropView" | "cropPolygon" | "showCropBox" | "camera3d" | "cropBox3d" | "workingFor" | "schedule" | "formSchedule" | "scheduleV2" | "diagram" | "viewTemplateId"
+  "level" | "levelElevationMm" | "section" | "cropView" | "cropPolygon" | "showCropBox" | "camera3d" | "cropBox3d" | "workingFor" | "schedule" | "formSchedule" | "scheduleV2" | "diagram" | "viewTemplateId" | "linkedElementIds" | "linkedSystemIds" | "lastReviewedRevision"
 >;
 
 /** A saved, reusable view template bound live to any number of views via `ViewProps.viewTemplateId`. */
@@ -200,6 +201,9 @@ const KNOWN_TEMPLATE_KERNEL_KEYS: ReadonlySet<string> = new Set([
   "workingAngleDeg",
   "projection",
   "viewTemplateId",
+  "linkedElementIds",
+  "linkedSystemIds",
+  "lastReviewedRevision",
 ]);
 
 /**
@@ -387,6 +391,12 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly scheduleV2?: ScheduleDefinitionV2;
   /** Detail views only: a live diagram drawn from the model's connection graph at every evaluation (`diagrams/`). */
   readonly diagram?: DiagramDefinition;
+  /** Model element ids this view (typically a drafting/detail view) depicts or depends on; modifying or deleting them raises staleness alerts. */
+  readonly linkedElementIds?: readonly ElementId[];
+  /** Service/system ids this view (typically a drafting/detail view) depicts or depends on; modifying or deleting elements in those systems raises staleness alerts. */
+  readonly linkedSystemIds?: readonly ElementId[];
+  /** Model revision at which this view's linked details were last reviewed; newer edits to linked elements or systems flag the view as stale. */
+  readonly lastReviewedRevision?: number;
   /** 3D views only: where the view looks from (`view3d.ts`). */
   readonly camera3d?: View3dCamera;
   /** 3D views only: the 3D crop box; it crops while `cropView` is on and shows while `showCropBox` is on. */
@@ -526,7 +536,7 @@ export interface Viewport {
   readonly deleted?: boolean;
 }
 
-export type DrawingShape = "text" | "line" | "rect" | "cloud" | "dimension" | "tag" | "arc" | "circle" | "polyline" | "spline" | "region" | "component" | "repeat" | "batt" | "callout" | "figure" | "field_block";
+export type DrawingShape = "text" | "line" | "rect" | "cloud" | "dimension" | "tag" | "arc" | "circle" | "polyline" | "spline" | "region" | "component" | "repeat" | "batt" | "callout" | "figure" | "field_block" | "markup";
 
 /**
  * Drawing-only content: a note, line, rectangle or revision cloud on a sheet,
@@ -580,6 +590,8 @@ export interface DrawingItem {
   readonly figure?: SheetFigureSpec;
   /** Field blocks on a sheet (`blocks/`): live text read from the model; the point is the box's top-left, paper mm. `textSize` and `note.box.width` style it. */
   readonly block?: FieldBlockSpec;
+  /** Sheet review markups (`annotation/markups.ts`): non-printing felt-tip marker & highlighter ink on sheets (paper mm). */
+  readonly markup?: SheetMarkupSpec;
   readonly deleted?: boolean;
 }
 

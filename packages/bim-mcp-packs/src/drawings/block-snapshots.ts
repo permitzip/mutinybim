@@ -109,6 +109,25 @@ function tableInput(spec: FieldBlockSpec): BlockTableInput | null {
   const t = spec.table;
   if (!t) return null;
   if (t.kind === "keynotes") return { kind: "keynotes", sheetId: t.sheetId, table: { ...t.table, keynotes: t.table.keynotes.map((k) => ({ ...k })) } };
+  if (t.kind === "legend") {
+    return {
+      kind: "legend",
+      ...(t.discipline !== undefined ? { discipline: t.discipline } : {}),
+      ...(t.includeSystems !== undefined ? { includeSystems: typeof t.includeSystems === "boolean" ? t.includeSystems : [...t.includeSystems] } : {}),
+      ...(t.includeRiseDrop !== undefined ? { includeRiseDrop: typeof t.includeRiseDrop === "boolean" ? t.includeRiseDrop : [...t.includeRiseDrop] } : {}),
+      ...(t.riseDropDetail !== undefined ? { riseDropDetail: t.riseDropDetail } : {}),
+      ...(t.includeParts !== undefined ? { includeParts: t.includeParts } : {}),
+      ...(t.includeCategories !== undefined ? { includeCategories: [...t.includeCategories] } : {}),
+      ...(t.excludeCategories !== undefined ? { excludeCategories: [...t.excludeCategories] } : {}),
+      ...(t.showQuantities !== undefined ? { showQuantities: t.showQuantities } : {}),
+      ...(t.groupBy !== undefined ? { groupBy: t.groupBy } : {}),
+      ...(t.sortBy !== undefined ? { sortBy: t.sortBy } : {}),
+      ...(t.showDescriptions !== undefined ? { showDescriptions: t.showDescriptions } : {}),
+      ...(t.lineSeparator !== undefined ? { lineSeparator: t.lineSeparator } : {}),
+      ...(t.columns !== undefined ? { columns: t.columns } : {}),
+      ...(t.monochromeLines !== undefined ? { monochromeLines: t.monochromeLines } : {}),
+    };
+  }
   const scope = t.scope.kind === "model" ? { kind: "model" as const } : t.scope.kind === "level" ? { kind: "level" as const, levelId: t.scope.levelId } : { kind: "zone" as const, zoneId: t.scope.zoneId };
   return { kind: t.kind, scope };
 }

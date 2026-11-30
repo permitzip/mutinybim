@@ -1,5 +1,8 @@
-import { OUTLINE_WITH_HOLES, type ImportGroup, type ImportPort, type ImportProduct, type ImportSource, type ImportStorey, type ParamValue } from "@permitzip/bim-kernel";
+import { OUTLINE_WITH_HOLES, type ImportGroup, type ImportGroupLink, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ParamValue } from "@permitzip/bim-kernel";
+import { fromSI, type UnitCode } from "@permitzip/bim-units";
+import { generalEntitiesOf } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
+import { unitTypeOfMeasure } from "../units";
 import { ifcEntityName, isInstantiableEntity, ownAttributes } from "../schema-ifc4x3";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 
@@ -86,26 +89,115 @@ export function lengthScale(file: StepFile): number {
   const project = [...file.entities.values()].find((e) => e.type === "IFCPROJECT");
   const assignment = project ? file.entities.get(refs(project.args[8])[0] ?? -1) : undefined;
   for (const id of refs(assignment?.args[0])) {
-    const u = file.entities.get(id);
-    if (!u) continue;
-    if (u.type === "IFCSIUNIT" && enumOf(u.args[1]) === "LENGTHUNIT") return siScale(u);
-    if (u.type === "IFCCONVERSIONBASEDUNIT" && enumOf(u.args[1]) === "LENGTHUNIT") {
-      const name = (str(u.args[2]) ?? "").toUpperCase();
-      if (name === "FOOT" || name === "FEET") return 304.8;
-      if (name === "INCH") return 25.4;
-      const measure = file.entities.get(refs(u.args[3])[0] ?? -1);
-      const factor = measure ? value(measure.args[0]) : null;
-      const unit = measure ? file.entities.get(refs(measure.args[1])[0] ?? -1) : undefined;
-      if (typeof factor === "number" && unit?.type === "IFCSIUNIT") return factor * siScale(unit);
-    }
+    const scale = lengthUnitScale(file, file.entities.get(id));
+    if (scale !== null) return scale;
   }
   return 1000;
+}
+
+/** Millimetres per one of a length unit (SI, or one converted from SI: feet, inches). Null: not a length unit this reads. */
+function lengthUnitScale(file: StepFile, u: ReadEntity | undefined): number | null {
+  if (!u) return null;
+  if (u.type === "IFCSIUNIT" && enumOf(u.args[1]) === "LENGTHUNIT") return siScale(u);
+  if (u.type === "IFCCONVERSIONBASEDUNIT" && enumOf(u.args[1]) === "LENGTHUNIT") {
+    const name = (str(u.args[2]) ?? "").toUpperCase();
+    if (name === "FOOT" || name === "FEET") return 304.8;
+    if (name === "INCH") return 25.4;
+    const measure = file.entities.get(refs(u.args[3])[0] ?? -1);
+    const factor = measure ? value(measure.args[0]) : null;
+    const unit = measure ? file.entities.get(refs(measure.args[1])[0] ?? -1) : undefined;
+    if (typeof factor === "number" && unit?.type === "IFCSIUNIT") return factor * siScale(unit);
+  }
+  return null;
 }
 
 function siScale(u: ReadEntity): number {
   const prefix = enumOf(u.args[2]);
   const per: Readonly<Record<string, number>> = { MILLI: 1, CENTI: 10, DECI: 100, KILO: 1e6 };
   return prefix ? (per[prefix] ?? 1000) : 1000;
+}
+
+/**
+ * What a port on a part connects to, from its PredefinedType (IfcDistributionPortTypeEnum): a part-connector domain
+ * of the service registry. A cable carrier (conduit, tray) is a kind of run; what plugs into a part is electrical,
+ * as the kernel's `connectorDomainOf` has it.
+ */
+const PORT_CONNECTS: Readonly<Record<string, string>> = { DUCT: "duct", PIPE: "pipe", CABLE: "electrical", CABLECARRIER: "electrical" };
+
+/**
+ * What a port connects to, from the standard property set it carries (`Pset_DistributionPortTypeDuct` is a duct
+ * port's): for a port with no PredefinedType of its own, as in IFC2X3. Longest name first, so a cable carrier isn't a cable.
+ */
+const PORT_SET_CONNECTS: readonly (readonly [string, string])[] = [
+  ["TypeCableCarrier", "electrical"],
+  ["TypeCable", "electrical"],
+  ["TypeDuct", "duct"],
+  ["TypePipe", "pipe"],
+];
+
+/** The standard port property sets a port's size, flow and voltage are read from (`Pset_DistributionPortTypeDuct`, `…TypePipe`, `…TypeCable` and their kin). */
+const PORT_SETS = "Pset_DistributionPort";
+
+/** The standard sets' lengths that say a port's opening. */
+const PORT_LENGTHS: ReadonlySet<string> = new Set(["NominalWidth", "NominalHeight", "NominalDiameter", "OuterDiameter"]);
+
+/** The unit a connector counts its design flow in, by what it connects to: what the exporter writes `VolumetricFlowRate` from. */
+const PORT_FLOW_UNIT: Readonly<Record<string, UnitCode>> = { duct: "cfm", pipe: "gpm" };
+
+const SI_PREFIX: Readonly<Record<string, number>> = {
+  EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 1e2, DECA: 10,
+  DECI: 1e-1, CENTI: 1e-2, MILLI: 1e-3, MICRO: 1e-6, NANO: 1e-9, PICO: 1e-12, FEMTO: 1e-15, ATTO: 1e-18,
+};
+
+/** The power an SI unit name raises its metre to: a prefix on it counts that many times (a milli cubic metre is a millimetre cubed). */
+const SI_NAME_POWER: Readonly<Record<string, number>> = { SQUARE_METRE: 2, CUBIC_METRE: 3 };
+
+/**
+ * How many SI units one of a file unit is: an SI unit with its prefix, a unit converted from another (a foot, a
+ * US gallon, a minute), or one derived from others (cubic feet per minute). Null: not a unit this reads.
+ */
+function siFactor(file: StepFile, u: ReadEntity | undefined, depth = 0): number | null {
+  if (!u || depth > 4) return null;
+  if (u.type === "IFCSIUNIT") {
+    const prefix = enumOf(u.args[2]);
+    const name = enumOf(u.args[3]) ?? "";
+    const scale = prefix ? (SI_PREFIX[prefix] ?? null) : 1;
+    if (scale === null) return null;
+    // The SI unit of mass is the kilogram, and IFC names the gram.
+    return scale ** (SI_NAME_POWER[name] ?? 1) * (name === "GRAM" ? 1e-3 : 1);
+  }
+  if (u.type === "IFCCONVERSIONBASEDUNIT" || u.type === "IFCCONVERSIONBASEDUNITWITHOFFSET") {
+    const measure = file.entities.get(refs(u.args[3])[0] ?? -1);
+    const factor = measure ? value(measure.args[0]) : null;
+    const base = measure ? siFactor(file, file.entities.get(refs(measure.args[1])[0] ?? -1), depth + 1) : null;
+    return typeof factor === "number" && factor > 0 && base !== null ? factor * base : null;
+  }
+  if (u.type === "IFCDERIVEDUNIT") {
+    let out = 1;
+    for (const id of refs(u.args[0])) {
+      const element = file.entities.get(id);
+      const base = siFactor(file, file.entities.get(refs(element?.args[0])[0] ?? -1), depth + 1);
+      const exponent = value(element?.args[1]);
+      if (base === null || typeof exponent !== "number") return null;
+      out *= base ** exponent;
+    }
+    return out;
+  }
+  return null;
+}
+
+/** The set the exporter writes on a group that is a served-from link: which member feeds the rest, from which output and positions. */
+const LINK_SET = "MutinyBIM_Circuit";
+
+/** What that set says of a group, or null when the group has none (a file another tool wrote). */
+function groupLink(set: Readonly<Record<string, ParamValue>> | undefined): ImportGroupLink | null {
+  if (!set) return null;
+  const text = (key: string): string | null => {
+    const v = set[key];
+    return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+  };
+  const positions = (text("Positions") ?? "").split(",").map((p) => Number(p.trim())).filter((n) => Number.isInteger(n) && n > 0);
+  return { adapter: text("Adapter"), role: text("Role"), sourceId: text("Source"), sourcePort: text("SourcePort"), positions };
 }
 
 /** A predefined type that says nothing: left out, or NOTDEFINED. */
@@ -191,30 +283,43 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   }
   const groupsOf = new Map<number, string[]>();
   const groupIds = new Set<number>();
+  /** What the file assigns to each group, by GlobalId, each once, in the file's order (a set, so a group of every product in the file is still read in one pass). */
+  const membersOf = new Map<number, Set<string>>();
   for (const r of all("IFCRELASSIGNSTOGROUP")) {
     const g = refs(r.args[6])[0];
     if (g === undefined) continue;
     const id = gid(g);
     if (!id) continue;
     groupIds.add(g);
-    for (const o of refs(r.args[4])) groupsOf.set(o, [...(groupsOf.get(o) ?? []), id]);
+    const members = membersOf.get(g) ?? new Set<string>();
+    membersOf.set(g, members);
+    for (const o of refs(r.args[4])) {
+      groupsOf.set(o, [...(groupsOf.get(o) ?? []), id]);
+      const member = gid(o);
+      if (member) members.add(member);
+    }
   }
   const materialOf = new Map<number, string>();
   for (const r of all("IFCRELASSOCIATESMATERIAL")) {
     const name = materialName(file, refs(r.args[5])[0] ?? -1);
     if (name) for (const o of refs(r.args[4])) materialOf.set(o, name);
   }
+  // A port is on its product by nesting (IFC4 on) or by the older port-to-element relation; a file may say both.
   const portsOf = new Map<number, number[]>();
+  const portOn = (owner: number, port: number) => {
+    const have = portsOf.get(owner);
+    if (!have) portsOf.set(owner, [port]);
+    else if (!have.includes(port)) have.push(port);
+  };
   for (const r of all("IFCRELNESTS")) {
     const owner = refs(r.args[4])[0];
     if (owner === undefined) continue;
-    const ports = refs(r.args[5]).filter((id) => file.entities.get(id)?.type === "IFCDISTRIBUTIONPORT");
-    if (ports.length > 0) portsOf.set(owner, [...(portsOf.get(owner) ?? []), ...ports]);
+    for (const id of refs(r.args[5])) if (file.entities.get(id)?.type === "IFCDISTRIBUTIONPORT") portOn(owner, id);
   }
   for (const r of all("IFCRELCONNECTSPORTTOELEMENT")) {
     const port = refs(r.args[4])[0];
     const owner = refs(r.args[5])[0];
-    if (port !== undefined && owner !== undefined) portsOf.set(owner, [...(portsOf.get(owner) ?? []), port]);
+    if (port !== undefined && owner !== undefined && file.entities.get(port)?.type === "IFCDISTRIBUTIONPORT") portOn(owner, port);
   }
   const joined = new Map<number, number[]>();
   for (const r of all("IFCRELCONNECTSPORTS")) {
@@ -225,14 +330,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     joined.set(b, [...(joined.get(b) ?? []), a]);
   }
 
-  const groups: ImportGroup[] = [...groupIds].flatMap((id) => {
-    const g = file.entities.get(id);
-    const sourceId = g ? globalIdOf(g) : null;
-    if (!g || !sourceId) return [];
-    return [{ sourceId, entity: schemaEntity(g.type), name: str(g.args[2]), predefinedType: enumOf(g.args[6]), objectType: str(g.args[4]) }];
-  });
-
-  const properties = (id: number, type: ReadEntity | undefined): Record<string, Record<string, ParamValue>> => {
+  const properties =(id: number, type: ReadEntity | undefined): Record<string, Record<string, ParamValue>> => {
     const out: Record<string, Record<string, ParamValue>> = {};
     const read = (psetIds: readonly number[]) => {
       for (const p of psetIds) {
@@ -253,6 +351,169 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     if (type) read(refs(type.args[5]));
     read(psetsOf.get(id) ?? []);
     return out;
+  };
+
+  /** SI units per one of the project's unit of a kind (the file's unit assignment). Absent from it: the SI unit itself, as IFC reads a value with no unit. */
+  const projectUnits = new Map<string, number>();
+  const projectUnit = (type: string): number => {
+    let factor = projectUnits.get(type);
+    if (factor === undefined) {
+      const project = all("IFCPROJECT")[0];
+      const assignment = project ? file.entities.get(refs(project.args[8])[0] ?? -1) : undefined;
+      const unit = refs(assignment?.args[0]).map((id) => file.entities.get(id)).find((u) => enumOf(u?.args[1]) === type);
+      factor = siFactor(file, unit) ?? 1;
+      projectUnits.set(type, factor);
+    }
+    return factor;
+  };
+
+  /**
+   * The numbers in a group's property sets whose unit the file settles, in SI base units: the unit the property
+   * names, else the project's unit for the measure the value is written as. A plain number with neither is left
+   * out, and so is a temperature (its units differ by more than a factor).
+   */
+  const quantities = (id: number): Record<string, Record<string, number>> => {
+    const out: Record<string, Record<string, number>> = {};
+    for (const p of psetsOf.get(id) ?? []) {
+      const set = file.entities.get(p);
+      const name = set?.type === "IFCPROPERTYSET" ? str(set.args[2]) : null;
+      if (!set || !name) continue;
+      for (const propId of refs(set.args[4])) {
+        const prop = file.entities.get(propId);
+        if (prop?.type !== "IFCPROPERTYSINGLEVALUE") continue;
+        const key = str(prop.args[0]);
+        const token = prop.args[2];
+        const v = value(token);
+        if (!key || typeof v !== "number" || token?.kind !== "typed") continue;
+        const type = unitTypeOfMeasure(token.type);
+        if (type === "THERMODYNAMICTEMPERATUREUNIT") continue;
+        // The project's unit stands in only when the property names none: a unit it names that can't be read (one only its name describes) is not the project's.
+        const named = refs(prop.args[3])[0];
+        const factor = named !== undefined ? siFactor(file, file.entities.get(named)) : type ? projectUnit(type) : null;
+        if (factor !== null) (out[name] ??= {})[key] = v * factor;
+      }
+    }
+    return out;
+  };
+  const groups: ImportGroup[] = [...groupIds].flatMap((id) => {
+    const g = file.entities.get(id);
+    const sourceId = g ? globalIdOf(g) : null;
+    if (!g || !sourceId) return [];
+    const sets = properties(id, undefined);
+    const measured = quantities(id);
+    const link = groupLink(sets[LINK_SET]);
+    return [
+      {
+        sourceId,
+        entity: schemaEntity(g.type),
+        name: str(g.args[2]),
+        predefinedType: enumOf(g.args[6]),
+        objectType: str(g.args[4]),
+        ...(Object.keys(sets).length > 0 ? { properties: sets } : {}),
+        ...(Object.keys(measured).length > 0 ? { quantities: measured } : {}),
+        memberIds: [...(membersOf.get(id) ?? [])],
+        ...(link ? { link } : {}),
+      },
+    ];
+  });
+  /**
+   * What the standard port property sets say of a port: each number once, with the unit the property names (else
+   * the project's). A plain value, or a bounded value's set point (else its two bounds when they agree). Many ports
+   * may share one set.
+   */
+  const portSets = (pid: number): ReadEntity[] =>
+    (psetsOf.get(pid) ?? []).flatMap((p) => {
+      const set = file.entities.get(p);
+      return set?.type === "IFCPROPERTYSET" && (str(set.args[2]) ?? "").startsWith(PORT_SETS) ? [set] : [];
+    });
+  /** What a port's standard property sets say it connects to, when they all say the same. Null: none says, or they disagree. */
+  const portSetConnects = (pid: number): string | null => {
+    const said = new Set(portSets(pid).flatMap((set) => PORT_SET_CONNECTS.find(([end]) => (str(set.args[2]) ?? "").endsWith(end))?.[1] ?? []));
+    return said.size === 1 ? ([...said][0] ?? null) : null;
+  };
+  const portNumbers = (pid: number): ReadonlyMap<string, { readonly value: number; readonly unit: ReadEntity | undefined; readonly named: boolean }> => {
+    const out = new Map<string, { value: number; unit: ReadEntity | undefined; named: boolean }>();
+    for (const set of portSets(pid)) {
+      for (const propId of refs(set.args[4])) {
+        const prop = file.entities.get(propId);
+        const key = prop ? str(prop.args[0]) : null;
+        if (!prop || !key || out.has(key)) continue;
+        let v: ParamValue | null = null;
+        let unit: StepToken | undefined;
+        if (prop.type === "IFCPROPERTYSINGLEVALUE") {
+          v = value(prop.args[2]);
+          unit = prop.args[3];
+        } else if (prop.type === "IFCPROPERTYBOUNDEDVALUE") {
+          const upper = value(prop.args[2]);
+          v = value(prop.args[5]) ?? (upper !== null && upper === value(prop.args[3]) ? upper : null);
+          unit = prop.args[4];
+        }
+        const named = refs(unit)[0];
+        if (typeof v === "number" && v > 0) out.set(key, { value: v, unit: file.entities.get(named ?? -1), named: named !== undefined });
+      }
+    }
+    return out;
+  };
+  /** A port's opening, and the numbers it is rated at, from the standard port property sets. */
+  const portFacts = (pid: number, domain: string | null): Pick<ImportPort, "size" | "rated"> => {
+    const numbers = portNumbers(pid);
+    const length = (key: string): number | undefined => {
+      const n = PORT_LENGTHS.has(key) ? numbers.get(key) : undefined;
+      if (!n) return undefined;
+      // The project's unit stands in only when the property names none; a unit it names that can't be read leaves the number out.
+      const perUnit = n.named ? lengthUnitScale(file, n.unit) : scale;
+      return perUnit === null ? undefined : n.value * perUnit;
+    };
+    const inSI = (key: string, type: string): number | undefined => {
+      const n = numbers.get(key);
+      if (!n) return undefined;
+      const factor = n.named ? siFactor(file, n.unit) : projectUnit(type);
+      return factor === null ? undefined : n.value * factor;
+    };
+    const width = length("NominalWidth");
+    const height = length("NominalHeight");
+    const diameter = length("NominalDiameter") ?? length("OuterDiameter");
+    let size: ImportPortSize | null = null;
+    if (diameter !== undefined) size = { shape: "round", diameter };
+    else if (width !== undefined && height !== undefined) size = { shape: "rect", width, height };
+    // A width alone is a round opening's diameter, as the standard set words it.
+    else if (width !== undefined) size = { shape: "round", diameter: width };
+    // A connector counts its flow in its own unit (air or liquid); a millionth of it is noise from the conversion.
+    const rated: Record<string, number> = {};
+    const flowUnit = PORT_FLOW_UNIT[domain ?? ""];
+    const flow = flowUnit ? inSI("VolumetricFlowRate", "VOLUMETRICFLOWRATEUNIT") : undefined;
+    if (flowUnit && flow !== undefined) rated.flow = Math.round(fromSI(flow, flowUnit) * 1e6) / 1e6;
+    const volts = inSI("Voltage", "ELECTRICVOLTAGEUNIT");
+    if (volts !== undefined) rated.voltage = Math.round(volts * 1e6) / 1e6;
+    return { size, ...(Object.keys(rated).length > 0 ? { rated } : {}) };
+  };
+  const readPort = (pid: number): ImportPort[] => {
+    const port = file.entities.get(pid);
+    const id = port ? globalIdOf(port) : null;
+    if (!port || !id) return [];
+    // Only a local placement says where a port is: with none, or on a grid or an alignment, it has no position here.
+    const placed = geo.entity(port.args[5]);
+    const frame = placed?.type === "IFCLOCALPLACEMENT" ? world(port.args[5]) : null;
+    // Its placement's own z axis is the way it faces and its own x axis runs along its width, read only where the file writes them out.
+    const own = frame ? geo.entity(placed?.args[1]) : null;
+    const stated = (i: number): boolean => own?.type === "IFCAXIS2PLACEMENT3D" && geo.entity(own.args[i])?.type === "IFCDIRECTION";
+    const systemType = enumOf(port.args[9]);
+    // What it connects to is its own PredefinedType; a port with none (IFC2X3) may still say it by the standard set it carries.
+    const domain = PORT_CONNECTS[enumOf(port.args[8]) ?? ""] ?? portSetConnects(pid);
+    return [
+      {
+        id,
+        name: str(port.args[2]),
+        position: frame ? frame.o : null,
+        flow: enumOf(port.args[7]),
+        connectedTo: (joined.get(pid) ?? []).flatMap((j) => gid(j) ?? []),
+        direction: frame && stated(1) ? frame.z : null,
+        across: frame && stated(2) ? frame.x : null,
+        domain,
+        systemType: unset(systemType) ? null : systemType,
+        ...portFacts(pid, domain),
+      },
+    ];
   };
 
   const products: ImportProduct[] = [];
@@ -280,6 +541,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     // A user-defined kind named on the type is named in the type's ElementType.
     const objectType = str(e.args[4]) ?? (typed === "USERDEFINED" ? str(type?.args[TYPE_OWN_START - 1]) : null);
     const name = str(e.args[2]);
+    const general = generalEntitiesOf(entity);
     if (!placed) {
       const label = name ? `${name} (${sourceId})` : sourceId;
       let reason = `${label} has no placement reference in the file`;
@@ -288,7 +550,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           ? `${label} refers to #${placementRef.id}, which is not a placement`
           : `the placement of ${label} refers to #${placementRef.id}, which is missing from the file`;
       }
-      unreadable.push({ entity, count: 1, reason, classHint: { predefinedType, objectType } });
+      unreadable.push({ entity, count: 1, reason, classHint: { predefinedType, objectType, ...(general.length > 0 ? { generalEntities: general } : {}) } });
       continue;
     }
     const frame = world(placementRef);
@@ -309,18 +571,13 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     }
     const widthIndex = ownIndex(entity, "OverallWidth");
     const heightIndex = ownIndex(entity, "OverallHeight");
-    const ports: ImportPort[] = (portsOf.get(e.id) ?? []).flatMap((pid) => {
-      const port = file.entities.get(pid);
-      const id = port ? globalIdOf(port) : null;
-      if (!port || !id) return [];
-      const at = port.args[5]?.kind === "ref" ? apply(world(port.args[5]), { x: 0, y: 0, z: 0 }) : null;
-      return [{ id, name: str(port.args[2]), position: at, flow: enumOf(port.args[7]), connectedTo: (joined.get(pid) ?? []).flatMap((j) => gid(j) ?? []) }];
-    });
+    const ports = (portsOf.get(e.id) ?? []).flatMap(readPort);
     const hostId = filledHost.get(e.id);
     const openings = openingsIn.get(e.id) ?? 0;
     products.push({
       sourceId,
       entity,
+      ...(general.length > 0 ? { generalEntities: general } : {}),
       predefinedType,
       objectType,
       name,

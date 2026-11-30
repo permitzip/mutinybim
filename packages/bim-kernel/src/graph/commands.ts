@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
-import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
+import { directTouchedIdsOf, finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { TrackedReader } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
 import { draftElements, elementsOfKind } from "../store";
@@ -8,6 +8,7 @@ import { asElementId, type BimElement, type ElementId, type ModelState } from ".
 import { checkRuleWords } from "./conformance";
 import { requirementById } from "./engine";
 import { nameOf } from "./names";
+import { decisionImpactsFor, STORYBOOK_CHANGE_NOTE_KEY } from "./queries";
 import { determinationsWritable, isDeterminationRecord, readRuleRecord, requirementStatesWritable, rulesWritable } from "./records";
 import { LOCAL_SOURCE_ID, localRuleElementId } from "./sources/local";
 import {
@@ -60,9 +61,14 @@ const subjectInput = z
 const decision = {
   value: scalar,
   unit: unitCode.optional(),
+  title: words(160).optional(),
   inputs: z.array(inputRef).max(50).optional(),
   /** In the decider's own words; never code text. */
   reasoning: words(2000),
+  /** Optional anonymized engineering rationale safe for public exports/snapshots. */
+  publicNote: words(1000).optional(),
+  /** Optional org/team-scoped detail kept separate from public exports/snapshots. */
+  privateNote: words(2000).optional(),
   decidedBy: words(120),
   decidedAt: isoDate.optional(),
   edition: words(80).optional(),
@@ -100,6 +106,8 @@ export const graphCommandSchemas = [
       value: scalar.optional(),
       unit: unitCode.optional(),
       reason: z.string().trim().max(2000).optional(),
+      publicNote: words(1000).optional(),
+      privateNote: words(2000).optional(),
       by: words(120),
       at: isoDate.optional(),
     })
@@ -107,6 +115,7 @@ export const graphCommandSchemas = [
   z.object({ type: z.literal("add_local_rule"), rule: z.record(z.string(), z.unknown()) }).strict(),
   z.object({ type: z.literal("edit_local_rule"), ruleId: id, rule: z.record(z.string(), z.unknown()) }).strict(),
   z.object({ type: z.literal("delete_local_rules"), ruleIds: z.array(id).min(1).max(200) }).strict(),
+  z.object({ type: z.literal("set_strict_provenance"), enabled: z.boolean() }).strict(),
 ] as const;
 
 export const graphCommandSchema = z.discriminatedUnion("type", [...graphCommandSchemas]);
@@ -177,8 +186,11 @@ function bodyOf(subject: DeterminationBody["subject"], key: string, input: Decis
     key,
     value: input.value,
     ...(input.unit ? { unit: input.unit } : {}),
+    ...(input.title ? { title: input.title } : {}),
     inputs: input.inputs ?? [],
     reasoning: input.reasoning,
+    ...(input.publicNote ? { publicNote: input.publicNote } : {}),
+    ...(input.privateNote ? { privateNote: input.privateNote } : {}),
     decidedBy: input.decidedBy,
     ...(input.decidedAt ? { decidedAt: input.decidedAt } : {}),
     ...(input.edition ? { edition: input.edition } : {}),
@@ -264,6 +276,8 @@ function setRequirementState(model: ModelState, c: Extract<GraphCommand, { type:
     ...(c.value !== undefined ? { value: c.value } : {}),
     ...(c.unit ? { unit: c.unit } : c.status === "overridden" ? { unit: req.unit } : {}),
     reason,
+    ...(c.publicNote ? { publicNote: c.publicNote } : {}),
+    ...(c.privateNote ? { privateNote: c.privateNote } : {}),
     by: c.by,
     ...(c.at ? { at: c.at } : {}),
   };
@@ -333,6 +347,93 @@ function deleteLocalRules(model: ModelState, c: Extract<GraphCommand, { type: "d
   return done(e);
 }
 
+export interface StrictProvenanceOptions {
+  readonly overrideDeterminationIds?: readonly string[];
+  readonly supersededDeterminationIds?: readonly string[];
+}
+
+/**
+ * Enforces `model.settings.strictProvenance`: refuses edits touching any
+ * pre-existing element or system governed by an active un-superseded
+ * determination unless the determination was superseded in the same
+ * command/batch or explicitly listed in `overrideDeterminationIds`.
+ */
+export function strictProvenanceRefusal(
+  beforeModel: ModelState,
+  result: ExecuteResult,
+  options: StrictProvenanceOptions = {},
+): ExecuteResult {
+  if (!result.ok || beforeModel.settings.strictProvenance !== true) return result;
+  const touched: string[] = [];
+  const candidateIds = directTouchedIdsOf(result) ?? result.changedIds;
+  for (const eid of [...candidateIds, ...result.removedIds]) {
+    const prior = beforeModel.elements[eid];
+    if (!prior) continue;
+    if (prior.kind === "determination" || prior.kind === "rule" || prior.kind === "requirement_state") continue;
+    touched.push(eid);
+  }
+  if (touched.length === 0) return result;
+
+  const covered = new Set<string>([
+    ...(options.overrideDeterminationIds ?? []),
+    ...(options.supersededDeterminationIds ?? []),
+  ]);
+  for (const cid of result.changedIds) {
+    const afterEl = result.model.elements[cid];
+    if (afterEl && isDeterminationRecord(afterEl)) {
+      if (afterEl.determination.status === "superseded") covered.add(afterEl.id);
+      if (afterEl.determination.supersedes) covered.add(afterEl.determination.supersedes);
+    }
+  }
+
+  const blocking = decisionImpactsFor(beforeModel, touched).filter(
+    (impact) => impact.kind === "determination" && impact.key !== STORYBOOK_CHANGE_NOTE_KEY && !covered.has(impact.id),
+  );
+  if (blocking.length === 0) return result;
+
+  const listed = blocking
+    .slice(0, 3)
+    .map((d) => {
+      const el = beforeModel.elements[d.id];
+      const by = el && isDeterminationRecord(el) ? el.determination.decidedBy : "";
+      const note = d.publicNote?.trim();
+      const clippedNote = note && note.length > 160 ? `${note.slice(0, 159)}…` : note;
+      const meta = [by ? `by ${by}` : "", clippedNote ? `Note: "${clippedNote}"` : ""].filter(Boolean).join(" — ");
+      return `"${d.id}" (${d.title}${meta ? `; ${meta}` : ""})`;
+    })
+    .join(", ");
+  const more = blocking.length > 3 ? ` (+${blocking.length - 3} more)` : "";
+  return {
+    ok: false,
+    error: {
+      code: "forbidden",
+      message: `Strict provenance enforcement refused this edit: active determination ${listed}${more} governs a modified element or system. Ask the engineer before overturning a locked basis, or include a supersede_determination command (ctx.decisions.supersede) or overrideDeterminationIds in the same command/batch.`,
+      elementIds: blocking.map((d) => d.id),
+    },
+  };
+}
+
+function setStrictProvenance(model: ModelState, c: Extract<GraphCommand, { type: "set_strict_provenance" }>): ExecuteResult {
+  return {
+    ok: true,
+    model: {
+      ...model,
+      settings: {
+        ...model.settings,
+        strictProvenance: c.enabled,
+      },
+    },
+    changedIds: [],
+    removedIds: [],
+    removedConnections: [],
+    addedConnections: [],
+    readSet: {},
+    authored: [],
+    intents: [],
+    summary: [c.enabled ? "Enabled strict provenance enforcement" : "Disabled strict provenance enforcement"],
+  };
+}
+
 export function executeGraphCommand(model: ModelState, command: GraphCommand): ExecuteResult {
   return guard(() => {
     switch (command.type) {
@@ -348,6 +449,8 @@ export function executeGraphCommand(model: ModelState, command: GraphCommand): E
         return editLocalRule(model, command);
       case "delete_local_rules":
         return deleteLocalRules(model, command);
+      case "set_strict_provenance":
+        return setStrictProvenance(model, command);
     }
   });
 }

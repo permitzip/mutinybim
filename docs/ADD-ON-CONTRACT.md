@@ -9,7 +9,7 @@ For a runnable, step-by-step example, start with [Your first add-on: a planter](
 The contract lives in `@permitzip/bim-pack`. Its full, versioned reference is
 `packages/bim-pack/PACK-CONTRACT.md`; this page is the short version.
 
-> **Status.** The contract is at version 1.13.0. It is versioned and enforced
+> **Status.** The contract is at version 1.14.0. It is versioned and enforced
 > by tests, and changes within a major version are additive. Until the first
 > tagged public release it may still change; we will say so in the changelog
 > of `PACK-CONTRACT.md` when it does.
@@ -30,7 +30,7 @@ export const ACME_PACK: Pack = definePack(
     id: "acme",                 // your namespace
     name: "Acme stormwater",
     version: "0.1.0",           // your pack's semver; models pin this exact version
-    kernel: "^1.13.0",          // the contract range you wrote it for
+    kernel: "^1.14.0",          // the contract range you wrote it for
     description: "Retention vaults and a sizing check.",
   },
   [
@@ -100,6 +100,12 @@ There are many more (fitting families, pipe products, connector end types,
 route constraints, rating kinds, design limit defaults, calc sheets, finding
 sources, identity providers, lifecycle stages…). `KNOWN_POINTS` lists every
 point this release reads, and `PACK-CONTRACT.md` describes each.
+
+For IFC relationships, contract 1.14.0 accepts `{ synthetic: key }` in either
+endpoint to name a synthetic object. Use that form for generated parts: a
+real record id can equal their key. Plain strings keep the earlier lookup
+order (model record first, then synthetic object). A tagged key never falls
+back to a model record when the synthetic object is missing.
 
 ### A parameter set
 

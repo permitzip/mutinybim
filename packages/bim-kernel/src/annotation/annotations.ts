@@ -3,7 +3,10 @@ import { modelLevels, viewModelLevel } from "../levels";
 import { z } from "zod";
 import { emForCapHeight, textWidth } from "./text-layout";
 import { sizeLabel } from "../routing/rules";
+import { pipeMaterialOf } from "../routing/pipe/material-rows";
+import { systemLineCode } from "../routing/service-line-code";
 import { insulatedSizeLabel, insulationLabel } from "../routing/run-insulation";
+import { detailsLinkedToElement, formatSeeDetailRef, linkedDetailRefForView, type LinkedDetailRef } from "../drawing/detail-staleness";
 import { sectionProjector } from "../drawing/projection";
 import { modelToShared, siteOf, formatSharedFt } from "../site";
 import type { DrawingItem } from "../documents";
@@ -22,6 +25,7 @@ import { ceilingForm, ceilingHeightAtPoint, ceilingRole } from "../ceilings/read
 import { columnVerticalSpan } from "../placement/top-tie";
 import { wallBaseAtMm } from "../placement/surface-bind";
 import { partPlanOutline, type PlanOutline } from "../drawing/part-outline";
+import { verticalRunDirection } from "../routing/run-direction";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
 
@@ -106,6 +110,14 @@ export interface TagSpec {
    * the element. Absent: a straight leader, as tags drew before.
    */
   readonly elbow?: Vec2 | "auto";
+  /** Explicit normalized parameter (0..1) along a linear host segment where the leader dot attaches. */
+  readonly anchorT?: number;
+  /** Explicit leader attachment point (view-model mm), snapped onto the host symbol's outer edge for parts. */
+  readonly anchorPoint?: Vec2;
+  /** When true, appends "SEE DETAIL <num>/<sheet>" from the host's linked detail view and enables click-to-open. */
+  readonly showDetailRef?: boolean;
+  /** Optional explicit linked detail view id when the host links to more than one detail view. */
+  readonly detailViewId?: string;
 }
 
 export const LEADER_ARROWS = ["arrow", "filled_arrow", "dot", "filled_dot", "tick", "none"] as const;
@@ -140,6 +152,10 @@ export const tagSpecSchema = z
     textSizeMm: z.number().min(1.5).max(10).optional(),
     styleId: z.string().min(1).max(200).optional(),
     elbow: z.union([z.literal("auto"), vec2]).optional(),
+    anchorT: z.number().finite().min(0).max(1).optional(),
+    anchorPoint: vec2.optional(),
+    showDetailRef: z.boolean().optional(),
+    detailViewId: z.string().min(1).max(200).optional(),
   })
   .strict();
 
@@ -865,11 +881,14 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
 export const TAG_FIELDS = [
   { name: "size", label: "Size" },
   { name: "size_with_insulation", label: "Size with insulation" },
+  { name: "material", label: "Material" },
   { name: "insulation", label: "Insulation" },
   { name: "cfm", label: "Airflow (CFM)" },
   { name: "mark", label: "Mark" },
   { name: "type", label: "Type name" },
   { name: "system", label: "System name" },
+  { name: "system_code", label: "System code" },
+  { name: "direction", label: "Rise/drop direction (UP/DN)" },
   { name: "elevation", label: "Centreline height" },
   { name: "length", label: "Length" },
   { name: "name", label: "Room or space name" },
@@ -957,6 +976,8 @@ export function tagFieldValue(model: Pick<ModelState, "elements">, el: BimElemen
         return sizeLabel(el.size);
       case "size_with_insulation":
         return insulatedSizeLabel(el.size, el.insulation);
+      case "material":
+        return el.size.shape === "pipe" ? pipeMaterialOf(el.size).label : "";
       case "insulation":
         return el.insulation ? insulationLabel(el.insulation) : "";
       case "cfm":
@@ -964,6 +985,13 @@ export function tagFieldValue(model: Pick<ModelState, "elements">, el: BimElemen
       case "system": {
         const system = model.elements[el.systemId];
         return system?.kind === "mep_system" ? system.name : "";
+      }
+      case "system_code":
+        return systemLineCode(model.elements, el.systemId) ?? "";
+      case "direction": {
+        const horiz = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
+        const dz = Math.abs(el.end.z - el.start.z);
+        return horiz < 0.01 && dz >= 1800 ? verticalRunDirection(model.elements, el) : "";
       }
       case "elevation":
         return feetInches((el.start.z + el.end.z) / 2);
@@ -1087,6 +1115,32 @@ export function tagStyleName(model: Pick<ModelState, "elements">, spec: TagSpec)
   return styleOfTag(model, spec)?.name ?? null;
 }
 
+/** The linked detail view a tag points at (explicit `detailViewId`, else the host element's first linked detail). */
+export function tagLinkedDetail(model: Pick<ModelState, "elements">, spec: Pick<TagSpec, "elementId" | "detailViewId">): LinkedDetailRef | null {
+  if (spec.detailViewId) {
+    const explicit = linkedDetailRefForView(model.elements, spec.detailViewId, "element");
+    if (explicit) return explicit;
+  }
+  return detailsLinkedToElement(model, spec.elementId)[0] ?? null;
+}
+
+/** Suffix for full-storey vertical pipe stacks/risers (>= 1.8 m vertical span) matching plan auto-labels ("HWR DN", "CW UP", "ST UP/DN"). */
+function verticalRunTagSuffix(model: Pick<ModelState, "elements">, el: Extract<BimElement, { kind: "run_segment" }>): string {
+  if (el.flex) return "";
+  const horiz = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
+  const dz = Math.abs(el.end.z - el.start.z);
+  if (horiz >= 0.01 || dz < 1800) return "";
+  const code = systemLineCode(model.elements, el.systemId);
+  const dir = verticalRunDirection(model.elements, el);
+  return `${code ? ` ${code}` : ""} ${dir}`;
+}
+
+function appendDetailRefLine(model: Pick<ModelState, "elements">, spec: TagSpec, lines: string[]): string[] {
+  if (!spec.showDetailRef) return lines;
+  const ref = tagLinkedDetail(model, spec);
+  return ref ? [...lines, formatSeeDetailRef(ref)] : lines;
+}
+
 /** What a tag of this template says about an element, one string per line; null when the element is gone. */
 export function tagLines(model: Pick<ModelState, "elements">, spec: TagSpec): string[] | null {
   const el = model.elements[spec.elementId];
@@ -1094,7 +1148,7 @@ export function tagLines(model: Pick<ModelState, "elements">, spec: TagSpec): st
   const style = styleOfTag(model, spec);
   if (style) {
     const lines = renderTagStyleLines(model, el, style.lines, { units: style.units, prefix: style.prefix, suffix: style.suffix });
-    if (lines.length > 0) return lines;
+    if (lines.length > 0) return appendDetailRefLine(model, spec, lines);
     // If a mark-only style (e.g. `tst-mark-clean`) was attached to a space, room, ceiling, or run with no `mark`, fall back to the element's template text instead of printing "?".
   }
   const template = spec.template === "auto" ? autoTemplate(model, el) : spec.template;
@@ -1104,51 +1158,57 @@ export function tagLines(model: Pick<ModelState, "elements">, spec: TagSpec): st
     (partType?.kind === "part_type" ? (partType.definition.typeMark ?? "") : "");
   const param = (name: string): string => tagFieldValue(model, el, name);
   const typeName = partType?.kind === "part_type" ? partType.definition.typeName : "typeName" in el && typeof el.typeName === "string" ? el.typeName : "";
-  switch (template) {
-    case "duct_size":
-    case "pipe_size":
-      if (el.kind === "run_segment") return [el.flex ? `${sizeLabel(el.size)} FLEX` : sizeLabel(el.size)];
-      return [addOnTagText(el, model.elements) ?? (mark || "?")];
-    case "gas_pipe": {
-      // A gas segment tag: size and developed length of the piece (`1" 3 LF`); off gas pipe, a size tag.
-      const text = el.kind === "run_segment" ? fieldText(model.elements, el.id, "gas.tag") : "";
-      if (text) return [text];
-      if (el.kind === "run_segment") return [sizeLabel(el.size)];
-      return [mark || "?"];
-    }
-    case "duct_size_insulation":
-    case "pipe_size_insulation":
-      if (el.kind === "run_segment") return [insulatedSizeLabel(el.size, el.insulation)];
-      if (el.kind === "run_fitting" && el.ports[0]) return [insulatedSizeLabel(el.ports[0].size, el.insulation)];
-      return [mark || "?"];
-    case "air_terminal": {
-      const cfm = param("cfm") || param("airflow");
-      return [mark || typeName || "?", ...(cfm ? [`${cfm} CFM`] : [])];
-    }
-    case "equipment":
-      return [mark || typeName || "?"];
-    case "fixture":
-      return [mark || typeName || "?"];
-    case "mark":
-      if (el.kind === "ceiling") {
-        const form = ceilingForm(el);
-        const role = ceilingRole(el);
-        const mid = outlineCentroid(el.outline);
-        const mm = mid ? ceilingHeightAtPoint(el, mid) : el.heightMm;
-        const totalIn = Math.round(Math.abs(mm) / 25.4);
-        const ftIn = `${mm < 0 ? "-" : ""}${Math.floor(totalIn / 12)}'-${totalIn % 12}"`;
-        return [form === "open_to_structure" ? "OPEN TO STRUCTURE" : `${role.id === "ceiling" ? "" : `${role.label.toUpperCase()} `}${ftIn}`];
+  const baseLines = ((): string[] => {
+    switch (template) {
+      case "duct_size":
+      case "pipe_size":
+        if (el.kind === "run_segment") {
+          if (el.flex) return [`${sizeLabel(el.size)} FLEX`];
+          return [`${sizeLabel(el.size)}${verticalRunTagSuffix(model, el)}`];
+        }
+        return [addOnTagText(el, model.elements) ?? (mark || "?")];
+      case "gas_pipe": {
+        // A gas segment tag: size and developed length of the piece (`1" 3 LF`); off gas pipe, a size tag.
+        const text = el.kind === "run_segment" ? fieldText(model.elements, el.id, "gas.tag") : "";
+        if (text) return [text];
+        if (el.kind === "run_segment") return [sizeLabel(el.size)];
+        return [mark || "?"];
       }
-      return [mark || "?"];
-    case "fields":
-      return (spec.fields ?? ["mark"]).map((f) => param(f) || "-");
-    case "name_number": {
-      const lines = [param("name"), param("number")].filter((l) => l !== "");
-      return lines.length > 0 ? lines : [mark || "?"];
+      case "duct_size_insulation":
+      case "pipe_size_insulation":
+        if (el.kind === "run_segment") return [`${insulatedSizeLabel(el.size, el.insulation)}${verticalRunTagSuffix(model, el)}`];
+        if (el.kind === "run_fitting" && el.ports[0]) return [insulatedSizeLabel(el.ports[0].size, el.insulation)];
+        return [mark || "?"];
+      case "air_terminal": {
+        const cfm = param("cfm") || param("airflow");
+        return [mark || typeName || "?", ...(cfm ? [`${cfm} CFM`] : [])];
+      }
+      case "equipment":
+        return [mark || typeName || "?"];
+      case "fixture":
+        return [mark || typeName || "?"];
+      case "mark":
+        if (el.kind === "ceiling") {
+          const form = ceilingForm(el);
+          const role = ceilingRole(el);
+          const mid = outlineCentroid(el.outline);
+          const mm = mid ? ceilingHeightAtPoint(el, mid) : el.heightMm;
+          const totalIn = Math.round(Math.abs(mm) / 25.4);
+          const ftIn = `${mm < 0 ? "-" : ""}${Math.floor(totalIn / 12)}'-${totalIn % 12}"`;
+          return [form === "open_to_structure" ? "OPEN TO STRUCTURE" : `${role.id === "ceiling" ? "" : `${role.label.toUpperCase()} `}${ftIn}`];
+        }
+        return [mark || "?"];
+      case "fields":
+        return (spec.fields ?? ["mark"]).map((f) => param(f) || "-");
+      case "name_number": {
+        const lines = [param("name"), param("number")].filter((l) => l !== "");
+        return lines.length > 0 ? lines : [mark || "?"];
+      }
+      default:
+        return [mark || "?"];
     }
-    default:
-      return [mark || "?"];
-  }
+  })();
+  return appendDetailRefLine(model, spec, baseLines);
 }
 
 function autoTemplate(model: Pick<ModelState, "elements">, el: BimElement): TagTemplate {
@@ -1321,17 +1381,148 @@ export function tagTarget(model: Pick<ModelState, "elements">, view: ViewElement
   return anchorInView(model, view, { elementId: spec.elementId, anchor: "mid" });
 }
 
+/** Normalized [t0, t1] intervals along a single-line run segment occupied by repeating inline system codes (matches `drawSingleLineWithCode`). */
+export function inlineCodeGapsOnSegment(
+  model: Pick<ModelState, "elements">,
+  view: ViewElement | null,
+  seg: Extract<BimElement, { kind: "run_segment" }>,
+  padPaperMm = 2.0,
+): Array<readonly [number, number]> {
+  if (seg.flex || view?.props?.showLineCodes === false) return [];
+  const lineCode = systemLineCode(model.elements, seg.systemId);
+  if (!lineCode) return [];
+  const scale = view?.props?.scale ?? 48;
+  const segLen = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y);
+  if (segLen < 1) return [];
+  const paperLen = segLen / scale;
+  const textSize = 1.8;
+  const gapPaper = lineCode.length * textSize * 1.0 + 2.8;
+  if (paperLen < gapPaper + 12) return [];
+  const pitchPaper = Math.max(55, gapPaper + 24);
+  const count = Math.max(1, Math.floor((paperLen - 12) / pitchPaper));
+  const halfT = ((gapPaper / 2 + padPaperMm) * scale) / segLen;
+  const gaps: Array<readonly [number, number]> = [];
+  for (let i = 0; i < count; i++) {
+    const centerT = (i + 0.5) / count;
+    gaps.push([Math.max(0, centerT - halfT), Math.min(1, centerT + halfT)]);
+  }
+  return gaps;
+}
+
+/** Shift a normalized segment landing parameter `t` clear of any inline text gap `[t0, t1]`. */
+export function avoidInlineCodeT(t: number, gaps: ReadonlyArray<readonly [number, number]>, preferT?: number): number {
+  const clamped = Math.max(0.04, Math.min(0.96, t));
+  if (gaps.length === 0) return clamped;
+  const hit = gaps.find(([g0, g1]) => clamped >= g0 && clamped <= g1);
+  if (!hit) return clamped;
+  const [g0, g1] = hit;
+  const leftOk = g0 >= 0.05 && !gaps.some(([a, b]) => g0 - 1e-4 > a && g0 - 1e-4 < b);
+  const rightOk = g1 <= 0.95 && !gaps.some(([a, b]) => g1 + 1e-4 > a && g1 + 1e-4 < b);
+  const ref = preferT ?? clamped;
+  if (leftOk && rightOk) {
+    return Math.abs(g0 - ref) <= Math.abs(g1 - ref) ? g0 : g1;
+  }
+  if (leftOk) return g0;
+  if (rightOk) return g1;
+  return clamped;
+}
+
+/** Nearest point on a part's plan outline (used when dragging a leader dot around a part rim). */
+export function snapPointToPartRim(model: Pick<ModelState, "elements">, view: ViewElement, part: Extract<BimElement, { kind: "part" }>, targetModel: Vec2): Vec2 | null {
+  const { outline, bounds } = partPlanOutline(model as ModelState, part, {
+    scale: view.props?.scale ?? 48,
+    symbolScale: view.props?.symbolScale ?? 1,
+    detail: view.props?.detailLevel ?? "medium",
+  });
+  if (!bounds || outline.length === 0) return null;
+  const center = { x: (bounds.min.x + bounds.max.x) / 2, y: (bounds.min.y + bounds.max.y) / 2 };
+  const dx = targetModel.x - center.x;
+  const dy = targetModel.y - center.y;
+  const d = Math.hypot(dx, dy);
+  const diag = Math.hypot(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y) + 50;
+  const farTarget = d > 1e-3 ? { x: center.x + (dx / d) * Math.max(d, diag), y: center.y + (dy / d) * Math.max(d, diag) } : { x: center.x + diag, y: center.y };
+  return symbolRimPoint(outline, center, farTarget) ?? center;
+}
+
 /**
- * Smart leader attachment point in view-model mm: for a placed part in a plan
- * view, lands cleanly on the nearest outer rim of the rendered plan symbol
- * facing `towardModel` (the elbow or tag head) so leaders never cross through
- * a symbol down to its wall-face insertion point. Falls back to `tagTarget`.
+ * Smart leader attachment point in view-model mm:
+ * - For a linear run segment: honours explicit `spec.anchorT` (dragged attachment dot), else
+ *   auto-offsets default landing points cleanly away from inline system-letter gaps ("CW", "HW", "G").
+ * - For a placed part in a plan view: snaps to the outer rim of the rendered plan symbol
+ *   (honouring explicit `spec.anchorPoint` when dragged around the rim) so leaders never cross
+ *   through a symbol down to its wall-face insertion point.
  */
 export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewElement | null, spec: TagSpec, towardModel?: Vec2): Vec2 | null {
   const base = tagTarget(model, view, spec);
-  if (!base || !towardModel || !view || (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan")) return base;
+  if (!base) return null;
   const el = model.elements[spec.elementId];
-  if (el?.kind !== "part") return base;
+  if (!el || ("deleted" in el && el.deleted)) return base;
+
+  if (el.kind === "run_segment" && !el.flex) {
+    const a = anchorInView(model, view, { elementId: el.id, anchor: "start" });
+    const b = anchorInView(model, view, { elementId: el.id, anchor: "end" });
+    if (a && b) {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy;
+      if (len2 > 1) {
+        if (spec.anchorT !== undefined) {
+          const t = Math.max(0, Math.min(1, spec.anchorT));
+          return { x: a.x + dx * t, y: a.y + dy * t };
+        }
+        const rawProj = towardModel ? ((towardModel.x - a.x) * dx + (towardModel.y - a.y) * dy) / len2 : 0.5;
+        // Start from projected tag position along the segment interior when within span, else midpoint.
+        const initialT = towardModel && rawProj >= 0.08 && rawProj <= 0.92 ? rawProj : 0.5;
+        const gaps = inlineCodeGapsOnSegment(model, view, el);
+        const clearT = avoidInlineCodeT(initialT, gaps, rawProj);
+        return { x: a.x + dx * clearT, y: a.y + dy * clearT };
+      }
+      // Vertical riser segment viewed in plan (start/end coincide in XY): snap leader to the outer rim of the riser symbol.
+      const aim = spec.anchorPoint ?? towardModel;
+      if (aim && (!view || view.viewType === "floor_plan" || view.viewType === "ceiling_plan")) {
+        const scale = view?.props?.scale ?? 48;
+        const symScale = view?.props?.symbolScale ?? 1;
+        const minRim = 1.5 * scale * symScale;
+        const vx = aim.x - base.x;
+        const vy = aim.y - base.y;
+        const dist = Math.hypot(vx, vy);
+        if (dist > 1e-3) {
+          if (el.size.shape === "rect" || el.size.shape === "oval") {
+            const hw = Math.max(el.size.width / 2, minRim);
+            const hh = Math.max(el.size.height / 2, minRim);
+            const tHit = Math.min(Math.abs(vx) > 1e-6 ? hw / Math.abs(vx) : Infinity, Math.abs(vy) > 1e-6 ? hh / Math.abs(vy) : Infinity);
+            if (Number.isFinite(tHit)) return { x: base.x + vx * tHit, y: base.y + vy * tHit };
+          } else {
+            const nominal = "diameter" in el.size ? el.size.diameter : "nominalMm" in el.size ? el.size.nominalMm : el.size.tradeSizeMm;
+            const r = Math.max(nominal / 2, minRim);
+            return { x: base.x + (vx / dist) * r, y: base.y + (vy / dist) * r };
+          }
+        }
+      }
+    }
+    return base;
+  }
+
+  if (el.kind === "run_fitting") {
+    const aim = spec.anchorPoint ?? towardModel;
+    if (aim && (!view || view.viewType === "floor_plan" || view.viewType === "ceiling_plan")) {
+      const scale = view?.props?.scale ?? 48;
+      const symScale = view?.props?.symbolScale ?? 1;
+      const r = 1.5 * scale * symScale;
+      const vx = aim.x - base.x;
+      const vy = aim.y - base.y;
+      const dist = Math.hypot(vx, vy);
+      if (dist > 1e-3) return { x: base.x + (vx / dist) * r, y: base.y + (vy / dist) * r };
+    }
+    return base;
+  }
+
+  if (!view || (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan")) return base;
+  if (el.kind !== "part") return base;
+  if (spec.anchorPoint) {
+    return snapPointToPartRim(model, view, el, spec.anchorPoint) ?? base;
+  }
+  if (!towardModel) return base;
   const { outline, bounds } = partPlanOutline(model as ModelState, el, {
     scale: view.props?.scale ?? 48,
     symbolScale: view.props?.symbolScale ?? 1,
@@ -1393,7 +1584,8 @@ export function drawTag(ctx: AnnotationDrawContext, item: DrawingItem): Annotati
     if (target) {
       const to = ctx.toPaper(target);
       if (spec.elbow !== undefined) {
-        const path = elbowLeaderPath(box, to, spec.elbow === "auto" ? undefined : ctx.toPaper(spec.elbow));
+        const useOrtho = spec.anchorT !== undefined || spec.anchorPoint !== undefined;
+        const path = elbowLeaderPath(box, to, spec.elbow === "auto" ? undefined : ctx.toPaper(spec.elbow), useOrtho ? { orthogonal: true } : undefined);
         if (path) {
           for (const [a, b] of elbowLeaderSegments(path)) ctx.prims.push({ kind: "line", a, b, pen: "thin" });
           const last = path.points[path.points.length - 2] ?? path.points[0] ?? to;

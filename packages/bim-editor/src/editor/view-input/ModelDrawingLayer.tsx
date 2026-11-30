@@ -4,11 +4,13 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   asElementId,
+  avoidInlineCodeT,
   buildViewPickIndex,
   describeModelDelta,
   drawPartSymbol,
   editableLinePlacement,
   hostLineOf,
+  inlineCodeGapsOnSegment,
   isWallFaceMountable,
   joinedEndFollowers,
   modelToPaperPoint,
@@ -18,6 +20,8 @@ import {
   viewModelLevel,
   visiblePlanParts,
   type AutoPartMarkHit,
+  type Command,
+  type DrawingItem,
   type ModelState,
   type PartInstance,
   type RunPoint,
@@ -155,6 +159,17 @@ interface Props {
   readonly paperMmPerPx: number
   /** A model element was picked here (the drawing's own selection of notes and viewports clears). */
   readonly onPicked?: () => void
+  /** Called when the user clicks an auto-placed pipe/part label (cleared when clicking a regular element) so Create Similar starts Tag mode instead of Route/Place. */
+  readonly onSelectAutoMark?: (mark: AutoPartMarkHit | null) => void
+}
+
+/** Compact on-canvas distance label (full prose stays in the bottom status bar so it never blocks the drawing). */
+function compactDragBadge(hint: string): string {
+  const stopped = hint.match(/^Stopped at ([^:;]+)/)
+  if (stopped?.[1]) return `Stopped · ${stopped[1]}`
+  const dist = hint.match(/^([0-9]+'[0-9./" -]*|[0-9./]+(?:\s*(?:in|mm|ft|")))/)
+  if (dist?.[1]) return dist[1].trim()
+  return hint.length <= 24 ? hint : `${hint.slice(0, 22)}…`
 }
 
 /** Shown as a box drag starts on a drawing. */
@@ -173,10 +188,178 @@ function points(poly: readonly Vec2[], offset: Vec2 = { x: 0, y: 0 }): string {
  * middle-drag and a two-finger scroll pan. Highlights and the move preview are drawn on
  * the drawing itself, clipped to the view's frame.
  */
-export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, onPicked }: Props) {
+/**
+ * Rank 2D model pick hits so tags, dimensions, and annotations strictly win
+ * over foreground model elements, which strictly win over background room /
+ * space polygons — even when `Select: Rooms` is unlocked.
+ */
+/** Paper mm perpendicular distance within which dragging a pipe/duct/conduit tag slides smoothly along its host segment without triggering a leader. */
+export const RUN_TAG_SLIDE_THRESHOLD_MM = 7
+
+/**
+ * Project a 2D tag drag cursor (paper mm) onto a host pipe/duct/conduit segment `segStart -> segEnd` (paper mm).
+ * Allows sliding a tag smoothly to ANY parameter `t ∈ [0, 1]` along the host segment instead of
+ * pinning it rigidly to the segment midpoint (`t = 0.5`).
+ */
+export function projectTagOntoRunSegment(
+  segStart: Vec2,
+  segEnd: Vec2,
+  cursor: Vec2,
+  slideThresholdMm: number = RUN_TAG_SLIDE_THRESHOLD_MM,
+): {
+  readonly t: number
+  readonly closest: Vec2
+  readonly perpDist: number
+  readonly alongSegment: boolean
+  readonly snappedPosition: Vec2
+} {
+  const dx = segEnd.x - segStart.x
+  const dy = segEnd.y - segStart.y
+  const len2 = dx * dx + dy * dy
+  const t = len2 < 1e-6 ? 0.5 : Math.min(1, Math.max(0, ((cursor.x - segStart.x) * dx + (cursor.y - segStart.y) * dy) / len2))
+  const closest: Vec2 = { x: segStart.x + dx * t, y: segStart.y + dy * t }
+  const perpDist = Math.hypot(cursor.x - closest.x, cursor.y - closest.y)
+  const alongSegment = perpDist <= slideThresholdMm
+  return {
+    t,
+    closest,
+    perpDist,
+    alongSegment,
+    snappedPosition: alongSegment ? { x: cursor.x, y: cursor.y } : { x: cursor.x, y: cursor.y },
+  }
+}
+
+/**
+ * Compute the tag slide/reposition command when dragging a pipe, duct, or conduit tag
+ * (either an auto-mark promoted on drag or an existing `DrawingItem` tag) to `dropPaper` (paper mm).
+ * Keeps `leader: false` when sliding along ANY point on the host segment, and enables a leader only
+ * when pulled perpendicular off the host segment.
+ */
+export function computeRunTagSlideCommand(
+  model: ModelState,
+  view: ViewOnPaper,
+  hostId: string,
+  dropPaper: Vec2,
+  existingTagItem?: DrawingItem | null,
+  fallbackMark?: Pick<AutoPartMarkHit, 'text' | 'template' | 'allowLeader'>,
+  itemIdFactory: () => string = () => newElementId('tag'),
+): {
+  readonly command: Command
+  readonly label: string
+  readonly alongSegment: boolean
+  readonly t: number
+  readonly closestPaper: Vec2
+  readonly leader: boolean
+} | null {
+  const host = model.elements[hostId]
+  if (host?.kind !== 'run_segment') return null
+  const floor = (() => {
+    const lvl = model.elements[host.levelId]
+    return lvl?.kind === 'level' ? lvl.elevationMm : 0
+  })()
+  const segStartPaper = modelToPaperPoint(view, { x: host.start.x, y: host.start.y, z: floor + host.start.z })
+  const segEndPaper = modelToPaperPoint(view, { x: host.end.x, y: host.end.y, z: floor + host.end.z })
+  const proj = projectTagOntoRunSegment(segStartPaper, segEndPaper, dropPaper, RUN_TAG_SLIDE_THRESHOLD_MM)
+  const at = view.mapping.toModel(paperToDrawing(view, proj.snappedPosition))
+  if (!at) return null
+  const allowLeader = fallbackMark?.allowLeader !== false
+  const leader = allowLeader && !proj.alongSegment
+  const storedPt = { x: Math.round(at.x), y: Math.round(at.y) }
+  const isVerticalRun = Math.hypot(host.end.x - host.start.x, host.end.y - host.start.y) < 0.01
+  const clearAnchorT =
+    leader && !isVerticalRun
+      ? Math.round(avoidInlineCodeT(proj.t, inlineCodeGapsOnSegment(model, view.view, host), proj.t) * 1000) / 1000
+      : undefined
+  if (existingTagItem?.tag) {
+    const { elbow: prevElbow, anchorT: prevAnchorT, ...restTag } = existingTagItem.tag
+    const keptAnchorT = leader ? (prevAnchorT ?? clearAnchorT) : undefined
+    return {
+      command: {
+        type: 'update_drawing_item',
+        itemId: existingTagItem.id,
+        points: [storedPt],
+        tag: {
+          ...restTag,
+          leader,
+          leaderOverride: leader,
+          ...(leader ? { elbow: prevElbow ?? ('auto' as const) } : {}),
+          ...(keptAnchorT !== undefined ? { anchorT: keptAnchorT } : {}),
+        },
+      },
+      label: proj.alongSegment ? 'slide tag along run' : 'move tag with leader',
+      alongSegment: proj.alongSegment,
+      t: proj.t,
+      closestPaper: proj.closest,
+      leader,
+    }
+  }
+  // Preserve the exact visible run format (e.g. "¾\" copper HWR DN" or "1¼\" black steel") instead of
+  // falling back to `auto` which switches fuel-gas pipes to developed length ("11 LF").
+  const defaultRunTemplate = host.domain === 'pipe' ? ('pipe_size' as const) : ('duct_size' as const)
+  const promotedTemplate = fallbackMark?.template && fallbackMark.template !== 'auto' ? fallbackMark.template : defaultRunTemplate
+  return {
+    command: {
+      type: 'add_drawing_item',
+      itemId: itemIdFactory(),
+      ownerId: view.view.id,
+      shape: 'tag',
+      points: [storedPt],
+      tag: {
+        elementId: asElementId(hostId),
+        template: promotedTemplate,
+        leader,
+        leaderOverride: leader,
+        mask: true,
+        ...(leader ? { elbow: 'auto' as const } : {}),
+        ...(clearAnchorT !== undefined ? { anchorT: clearAnchorT } : {}),
+      },
+    },
+    label: proj.alongSegment ? `slide ${fallbackMark?.text ?? 'run'} tag along segment` : `move ${fallbackMark?.text ?? 'run'} tag`,
+    alongSegment: proj.alongSegment,
+    t: proj.t,
+    closestPaper: proj.closest,
+    leader,
+  }
+}
+
+export function prioritizePickIds(model: Pick<ModelState, 'elements'>, ids: readonly string[]): string[] {
+  if (ids.length <= 1) return [...ids]
+  const rank = (id: string): number => {
+    const k = model.elements[id]?.kind
+    if (!k) return 2
+    if (k === 'tag' || k === 'dimension' || k === 'drawing_item' || k.includes('tag') || k.includes('annotation') || k.includes('leader')) return 0
+    if (k === 'room' || k === 'space' || k === 'zone') return 3
+    if (k === 'wall' || k === 'grid') return 2
+    return 1
+  }
+  return ids
+    .map((id, idx) => ({ id, idx, r: rank(id) }))
+    .sort((a, b) => (a.r !== b.r ? a.r - b.r : a.idx - b.idx))
+    .map((x) => x.id)
+}
+
+export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, onPicked, onSelectAutoMark }: Props) {
   const [cache] = useState(() => new PickIndexCache())
   const index = useMemo(() => cache.get(model, view.view), [cache, model, view.view])
   const locks = useSelectionLocks()
+  const lastHintRef = useRef<string | null>(null)
+  const runDragRafRef = useRef<number | null>(null)
+  const pendingRunMoveRef = useRef<{
+    readonly p: Vec2
+    readonly shiftKey: boolean
+    readonly altKey: boolean
+    readonly ctrlOrMeta: boolean
+  } | null>(null)
+  const emitHint = (msg: string | null) => {
+    if (lastHintRef.current === msg) return
+    lastHintRef.current = msg
+    bridge.hint(msg)
+  }
+  useEffect(() => {
+    return () => {
+      if (runDragRafRef.current !== null) cancelAnimationFrame(runDragRafRef.current)
+    }
+  }, [])
   const [hover, setHover] = useState<readonly string[] | null>(null)
   const [hoverJoin, setHoverJoin] = useState<WireJoinOnPaper | null>(null)
   const [hoverHomeRun, setHoverHomeRun] = useState<{ readonly homeRun: WireHomeRunOnPaper; readonly part: WireHomeRunHitPart } | null>(null)
@@ -186,7 +369,11 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
   const [drag, setDrag] = useState<Drag | null>(null)
   const [wallEndDrag, setWallEndDrag] = useState<{ readonly wallId: string; readonly end: 'start' | 'end'; readonly at: Vec2; readonly snap: Snap | null; readonly disjoin: boolean } | null>(null)
   const overlapRef = useRef<{ stack: string[]; idx: number }>({ stack: [], idx: 0 })
-  const pickIdsAt = (p: Vec2): string[] => idsAt(index, view, p, paperMmPerPx).filter((id) => isSelectableUnderLocks(model.elements[id], locks, model))
+  const pickIdsAt = (p: Vec2): string[] =>
+    prioritizePickIds(
+      model,
+      idsAt(index, view, p, paperMmPerPx).filter((id) => isSelectableUnderLocks(model.elements[id], locks, model)),
+    )
   /** Split or Route: where the tool would act under the pointer (a tick on the duct, or the next route point). */
   const [toolMark, setToolMark] = useState<{ readonly paper: Vec2; readonly label: string } | null>(null)
   const r = view.paperRect
@@ -224,11 +411,11 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
   const joinAt = (p: Vec2) => wireJoinNear(wireJoins, p, wireTolMm)
   const homeRunAt = (p: Vec2) => wireHomeRunNear(wireHomeRuns, p, wireTolMm)
   const switchLabelAt = (p: Vec2) => wireSwitchLabelNear(switchLegLabels, p, Math.max(1.8, 7 * paperMmPerPx))
-  /** Model elements that take click/hover priority over drawn wires (devices, runs, fittings, openings, columns). Wires win over rooms, grids, and walls they cross. */
+  /** Model elements that take click/hover priority over drawn wires (tags, annotations, devices, runs, fittings, openings, columns). Wires win over rooms, spaces, grids, and walls they cross. */
   const isForegroundModelEl = (elId: string | null): boolean => {
     if (!elId) return false
     const k = model.elements[elId]?.kind
-    return k !== 'room' && k !== 'grid' && k !== 'wall'
+    return k !== 'room' && k !== 'space' && k !== 'zone' && k !== 'grid' && k !== 'wall'
   }
   const autoMarkAt = (p: Vec2): AutoPartMarkHit | null => {
     const pad = Math.max(1.0, CLICK_PX * 0.5 * paperMmPerPx)
@@ -344,7 +531,14 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       if (e.key === 'Tab' && hover && !drag) {
         e.preventDefault()
         const ov = overlapRef.current
-        if (ov.stack.length > 1) {
+        const primaryKind = ov.stack[0] ? model.elements[ov.stack[0]]?.kind : undefined
+        const isRunStack =
+          (primaryKind === 'run_segment' || primaryKind === 'run_fitting') &&
+          ov.stack.every((cid) => {
+            const k = model.elements[cid]?.kind
+            return k === 'run_segment' || k === 'run_fitting'
+          })
+        if (ov.stack.length > 1 && !isRunStack) {
           const step = e.shiftKey ? -1 : 1
           const nextIdx = (ov.idx + step + ov.stack.length) % ov.stack.length
           ov.idx = nextIdx
@@ -502,8 +696,8 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
    */
   const routeInput = (p: Vec2, free: boolean): RouteInput | null => {
     const end = openEndNear(model, view, p, snapTolerance)
-    // Off any open end, on a straight run's side: start a tap off it, or finish the route into it (the marker says "tap").
-    const side = end ? null : runSideUnder(model, view, idsAt(index, view, p, paperMmPerPx), p)
+    // Always compute the straight run under the pointer too so a nearby different-domain open end never shadows a valid tap/branch.
+    const side = runSideUnder(model, view, idsAt(index, view, p, paperMmPerPx), p)
     const snap = end || side || free ? null : snapOnPaper(model, view, p, snapTolerance, new Set())
     const paper = end ? modelToPaperPoint(view, end.at) : side ? modelToPaperPoint(view, side.at) : (snap?.paper ?? p)
     const d = paperToDrawing(view, paper)
@@ -596,10 +790,12 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
     const stack = routing || splitting || shiftBox ? [] : pickIdsAt(p)
     const ov = overlapRef.current
     const sameStack = stack.length === ov.stack.length && stack.every((x, i) => ov.stack[i] === x)
-    const id = stack[sameStack ? Math.min(ov.idx, Math.max(0, stack.length - 1)) : 0] ?? null
+    // Prefer an already-selected element in the hit stack so grabbing a selected pipe/duct/part never loses it to a nearby tee or overlapping background element.
+    const selectedInStack = stack.find((x) => bridge.selectedIds.includes(x)) ?? null
+    const id = (sameStack ? stack[Math.min(ov.idx, Math.max(0, stack.length - 1))] : null) ?? selectedInStack ?? stack[0] ?? null
     const hitKind = id ? model.elements[id]?.kind : undefined
-    // Background rooms/spaces never block dragging a box-select on empty floor.
-    const isAreaBg = hitKind === 'room' || hitKind === 'space'
+    // Background rooms/spaces and non-movable site/grading surfaces never block dragging a box-select on empty floor.
+    const isAreaBg = hitKind === 'room' || hitKind === 'space' || (typeof hitKind === 'string' && hitKind.includes('.'))
     // 2. When no foreground device/run is under the pointer, check home-run shaft & circuit/switch-leg wire spans
     //    (wins over background rooms, grids, and walls the wire crosses!).
     if (tool === 'select' && !shiftBox && !isForegroundModelEl(id)) {
@@ -710,18 +906,44 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
     }
     if (drag.kind === 'mark') {
       setDrag({ ...drag, to: p })
+      const hostEl = model.elements[drag.mark.partId]
+      if (hostEl?.kind === 'run_segment') {
+        const lvl = model.elements[hostEl.levelId]
+        const floor = lvl?.kind === 'level' ? lvl.elevationMm : 0
+        const aP = modelToPaperPoint(view, { x: hostEl.start.x, y: hostEl.start.y, z: floor + hostEl.start.z })
+        const bP = modelToPaperPoint(view, { x: hostEl.end.x, y: hostEl.end.y, z: floor + hostEl.end.z })
+        const proj = projectTagOntoRunSegment(aP, bP, p, RUN_TAG_SLIDE_THRESHOLD_MM)
+        bridge.hint(
+          proj.alongSegment
+            ? `Slide ${drag.mark.text} along segment (${Math.round(proj.t * 100)}%); pull away for a leader, Esc to cancel.`
+            : `Release to place ${drag.mark.text} tag with leader, Esc to cancel.`,
+        )
+        return
+      }
       const far = Math.hypot(p.x - drag.mark.partAt.x, p.y - drag.mark.partAt.y) > 7
       bridge.hint(far ? `Release to place ${drag.mark.text} tag with leader, Esc to cancel.` : `Release to reposition ${drag.mark.text}, Esc to cancel.`)
       return
     }
     if (drag.kind === 'run') {
-      // Ctrl / Cmd drags without snapping to run ends, elbows and parts.
-      const snap = e.ctrlKey || e.metaKey ? null : snapOnPaper(model, view, p, snapTolerance, drag.exclude)
-      const to = snap?.paper ?? p
-      const delta = runDragDelta(view, drag.from, to, e.shiftKey)
-      const hint = delta ? bridge.runDrag.preview(delta, e.altKey) : null
-      bridge.hint(drag.typed ? `Length: ${drag.typed} (Enter to make it exactly that long)` : hint)
-      setDrag({ ...drag, to, hint: hint && snap ? `${hint} (on the ${snap.label}; Ctrl for no snap)` : hint, snap })
+      // Coalesce high-frequency pointermove events to 1 preview per animation frame so 2D dragging stays smooth at 60 FPS.
+      pendingRunMoveRef.current = { p, shiftKey: e.shiftKey, altKey: e.altKey, ctrlOrMeta: e.ctrlKey || e.metaKey }
+      if (runDragRafRef.current === null) {
+        runDragRafRef.current = requestAnimationFrame(() => {
+          runDragRafRef.current = null
+          const next = pendingRunMoveRef.current
+          if (!next) return
+          pendingRunMoveRef.current = null
+          setDrag((cur) => {
+            if (!cur || cur.kind !== 'run') return cur
+            const snap = next.ctrlOrMeta ? null : snapOnPaper(model, view, next.p, snapTolerance, cur.exclude)
+            const to = snap?.paper ?? next.p
+            const delta = runDragDelta(view, cur.from, to, next.shiftKey)
+            const hint = delta ? bridge.runDrag.preview(delta, next.altKey) : null
+            emitHint(cur.typed ? `Length: ${cur.typed} (Enter to make it exactly that long)` : hint)
+            return { ...cur, to, hint: hint && snap ? `${hint} (on the ${snap.label}; Ctrl for no snap)` : hint, snap }
+          })
+        })
+      }
       return
     }
     if (Math.hypot(p.x - drag.from.x, p.y - drag.from.y) < CLICK_PX * paperMmPerPx || !drag.id) return
@@ -751,6 +973,11 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
   }
 
   const onPointerUp = (e: React.PointerEvent<SVGRectElement>) => {
+    if (runDragRafRef.current !== null) {
+      cancelAnimationFrame(runDragRafRef.current)
+      runDragRafRef.current = null
+    }
+    pendingRunMoveRef.current = null
     const d = drag
     setDrag(null)
     if (!d) return
@@ -826,6 +1053,21 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       if (Math.hypot(d.to.x - d.from.x, d.to.y - d.from.y) < CLICK_PX * paperMmPerPx) {
         bridge.select(d.mark.partId)
         onPicked?.()
+        onSelectAutoMark?.(d.mark)
+        emitHint(`Selected label "${d.mark.text}" — press C S to tag another like it, or drag to reposition as a movable tag.`)
+        return
+      }
+      onSelectAutoMark?.(null)
+      const runSlide = computeRunTagSlideCommand(model, view, d.mark.partId, d.to, null, d.mark)
+      if (runSlide) {
+        const refused = bridge.submit(runSlide.command, runSlide.label)
+        bridge.hint(
+          refused ??
+            (runSlide.alongSegment
+              ? `Slid ${d.mark.text} along the run (${Math.round(runSlide.t * 100)}%). Drag it anywhere along the run, or pull away for a leader.`
+              : `Moved ${d.mark.text} as a movable tag with leader.`),
+        )
+        if (refused) toast.error(refused)
         return
       }
       const at = view.mapping.toModel(paperToDrawing(view, d.to))
@@ -861,6 +1103,7 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       return
     }
     if (d.kind === 'press') {
+      onSelectAutoMark?.(null)
       // A tool drawing on the plan (an add-on's Wall) takes a click on empty paper as its next point.
       if (d.id === null && bridge.claimEmptyClick?.()) return
       bridge.select(d.id)
@@ -868,6 +1111,7 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       return
     }
     if (d.kind === 'box') {
+      onSelectAutoMark?.(null)
       if (Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) < CLICK_PX * paperMmPerPx) {
         bridge.hint(null)
         const id = pickIdsAt(d.a)[0] ?? null
@@ -876,7 +1120,7 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
         return
       }
       const { ids: rawIds, mode } = idsInBox(index, view, d.a, d.b)
-      const ids = rawIds.filter((id) => isSelectableUnderLocks(model.elements[id], locks))
+      const ids = rawIds.filter((id) => isSelectableUnderLocks(model.elements[id], locks, model))
       bridge.hint(bridge.selectBox(ids, mode))
       if (ids.length > 0) onPicked?.()
       return
@@ -1058,17 +1302,35 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       {drag?.kind === 'run' && drag.hint && (
         <g pointerEvents="none" data-testid="model-run-dimension">
           <line x1={drag.from.x} y1={drag.from.y} x2={drag.to.x} y2={drag.to.y} stroke={PRIMARY} strokeWidth={0.3} strokeDasharray="1 0.8" />
-          <text x={drag.to.x + 2} y={drag.to.y - 2} fontSize={2.6} fill={PRIMARY} paintOrder="stroke" stroke="white" strokeWidth={0.6}>
-            {drag.typed ? `Length: ${drag.typed}` : drag.hint}
-          </text>
+          {(() => {
+            const label = drag.typed ? `Length: ${drag.typed}` : compactDragBadge(drag.hint)
+            const w = Math.max(8, label.length * 1.25 + 2.4)
+            return (
+              <g transform={`translate(${drag.to.x + 2}, ${drag.to.y - 4.4})`}>
+                <rect x={0} y={0} width={w} height={3.4} rx={0.6} fill="#ffffff" fillOpacity={0.92} stroke={PRIMARY} strokeWidth={0.28} />
+                <text x={w / 2} y={2.4} fontSize={2.0} fontWeight="600" textAnchor="middle" fill={PRIMARY} fontFamily="Helvetica, Arial, sans-serif">
+                  {label}
+                </text>
+              </g>
+            )
+          })()}
         </g>
       )}
       {drag?.kind === 'move' && moveDelta && (
         <g pointerEvents="none" data-testid="model-move-dimension">
           <line x1={drag.from.x} y1={drag.from.y} x2={drag.from.x + (moveOffset?.x ?? 0)} y2={drag.from.y + (moveOffset?.y ?? 0)} stroke={PRIMARY} strokeWidth={0.3} />
-          <text x={drag.to.x + 2} y={drag.to.y - 2} fontSize={2.6} fill={PRIMARY} paintOrder="stroke" stroke="white" strokeWidth={0.6}>
-            {`${describeModelDelta(view.mapping, moveDelta)}. Release to move, Esc to cancel${view.mapping.kind === 'section' ? ', Alt to move both ways' : ''}.`}
-          </text>
+          {(() => {
+            const label = describeModelDelta(view.mapping, moveDelta)
+            const w = Math.max(8, label.length * 1.25 + 2.4)
+            return (
+              <g transform={`translate(${drag.to.x + 2}, ${drag.to.y - 4.4})`}>
+                <rect x={0} y={0} width={w} height={3.4} rx={0.6} fill="#ffffff" fillOpacity={0.92} stroke={PRIMARY} strokeWidth={0.28} />
+                <text x={w / 2} y={2.4} fontSize={2.0} fontWeight="600" textAnchor="middle" fill={PRIMARY} fontFamily="Helvetica, Arial, sans-serif">
+                  {label}
+                </text>
+              </g>
+            )
+          })()}
         </g>
       )}
       {hoverJoin && !drag && (
@@ -1203,9 +1465,24 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       )}
       {drag?.kind === 'mark' && (
         <g pointerEvents="none" data-testid="model-mark-preview">
-          {Math.hypot(drag.to.x - drag.mark.partAt.x, drag.to.y - drag.mark.partAt.y) > 7 && (
-            <line x1={drag.mark.partAt.x} y1={drag.mark.partAt.y} x2={drag.to.x} y2={drag.to.y} stroke={PRIMARY} strokeWidth={0.35} strokeDasharray="1.2 0.8" />
-          )}
+          {(() => {
+            const hostEl = model.elements[drag.mark.partId]
+            if (hostEl?.kind === 'run_segment') {
+              const lvl = model.elements[hostEl.levelId]
+              const floor = lvl?.kind === 'level' ? lvl.elevationMm : 0
+              const aP = modelToPaperPoint(view, { x: hostEl.start.x, y: hostEl.start.y, z: floor + hostEl.start.z })
+              const bP = modelToPaperPoint(view, { x: hostEl.end.x, y: hostEl.end.y, z: floor + hostEl.end.z })
+              const proj = projectTagOntoRunSegment(aP, bP, drag.to, RUN_TAG_SLIDE_THRESHOLD_MM)
+              return proj.alongSegment ? (
+                <circle cx={proj.closest.x} cy={proj.closest.y} r={0.9} fill={PRIMARY} data-testid="model-mark-slide-anchor" />
+              ) : (
+                <line x1={proj.closest.x} y1={proj.closest.y} x2={drag.to.x} y2={drag.to.y} stroke={PRIMARY} strokeWidth={0.35} strokeDasharray="1.2 0.8" />
+              )
+            }
+            return Math.hypot(drag.to.x - drag.mark.partAt.x, drag.to.y - drag.mark.partAt.y) > 7 ? (
+              <line x1={drag.mark.partAt.x} y1={drag.mark.partAt.y} x2={drag.to.x} y2={drag.to.y} stroke={PRIMARY} strokeWidth={0.35} strokeDasharray="1.2 0.8" />
+            ) : null
+          })()}
           <text x={drag.to.x} y={drag.to.y} fontSize={2.6} textAnchor="middle" fill={PRIMARY} paintOrder="stroke" stroke="white" strokeWidth={0.7}>
             {drag.mark.text}
           </text>

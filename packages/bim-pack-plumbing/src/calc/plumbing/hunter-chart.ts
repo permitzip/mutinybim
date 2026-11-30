@@ -1,5 +1,6 @@
 import type { ChartData, ChartKind, ModelState } from "@permitzip/bim-kernel";
 import { ASHRAE_CURVES, type CurvePoint } from "../packs/hunter/curves";
+import { FRICTION_LOSS_CHART_KIND } from "./friction-chart";
 import { waterDesignPoints } from "./system-sizing";
 
 /**
@@ -87,4 +88,4 @@ export const HUNTER_CHART_KIND: ChartKind = {
 };
 
 /** Every chart kind bim-calc offers a host to register. */
-export const BIM_CALC_CHART_KINDS: readonly ChartKind[] = [HUNTER_CHART_KIND];
+export const BIM_CALC_CHART_KINDS: readonly ChartKind[] = [HUNTER_CHART_KIND, FRICTION_LOSS_CHART_KIND];

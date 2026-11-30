@@ -112,6 +112,7 @@ export * from "./annotation/drafting-migrations";
 export * from "./schema-version";
 export * from "./annotation/detail-snaps";
 export * from "./drawing/detail-check";
+export * from "./drawing/detail-staleness";
 export { NOTE_FONT_FACES, NOTE_FONT_FILES } from "./annotation/font-metrics.generated";
 export * from "./organization/model";
 export * from "./organization/rules";
@@ -158,6 +159,7 @@ export * from "./findings";
 export * from "./elements";
 export * from "./routing/pipe/materials";
 export * from "./revision-carry";
+export { directTouchedIdsOf, recordDirectTouched } from "./command-core";
 // Contract 1.4.0: requirements graph, ceilings, quantities and cost slots.
 export * from "./graph/types";
 export * from "./graph/source";
@@ -245,3 +247,6 @@ export { lineEndCommandSchemas, isLineEndCommand, type LineEndCommand } from "./
 export { joinedEndFollowers, carryJoinedEndsOfReshape } from "./joins/carry";
 // Shared material definitions (`kernel.material` v1): 2D plan/section poché and 3D appearance.
 export * from "./materials";
+// Sheet review markups: non-printing felt-tip marker & highlighter ink on sheets (`documents:sheet_markups`).
+export * from "./annotation/markups";
+export * from "./annotation/markup-commands";

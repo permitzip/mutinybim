@@ -1,6 +1,7 @@
 import {
   BookOpenCheck,
   Plug,
+  LogOut,
   ShieldAlert,
   ChartLine,
   ImagePlus,
@@ -31,6 +32,7 @@ import {
   FileText,
   Frame,
   Gauge,
+  Grid2x2,
   Group,
   History,
   Building2,
@@ -69,6 +71,7 @@ import {
   FileBox,
   GitBranch,
   UserCheck,
+  Users,
   FilePen,
   Sparkles,
 } from 'lucide-react'
@@ -89,6 +92,7 @@ import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { calculationCommand } from './calc-sheets/calc-ribbon'
 import { riseStyleLabel, type RiseStyle } from './route-rise'
 import { placeKeynoteList } from './views-sheets/keynotes'
+import { ANGLE_SNAP_OPTIONS, SNAP_GRID_OPTIONS, angleSnapLabel, getAngleSnap, getSnapGridMm, setAngleSnap, setSnapGridMm, snapGridLabel, type AngleSnapMode } from './snap-grid'
 
 export { TOOL_SHORTCUTS, type BuildingModelTool }
 
@@ -128,6 +132,8 @@ export type RibbonSelection =
   | null
 
 export interface BuildingModelRibbonContext {
+  readonly openManageMembers?: () => void
+  readonly signOut?: () => void
   readonly tool: BuildingModelTool
   readonly chooseTool: (tool: BuildingModelTool) => void
   /** Null when editing is allowed; otherwise why not, in the operator's words. */
@@ -230,6 +236,12 @@ export interface BuildingModelRibbonContext {
   readonly coordinates: CoordinatesRibbon
   /** Create similar (C S): start the tool that makes another of the selection, set to match it (create-similar.ts). */
   readonly createSimilar?: () => void
+  /** Selected straight pipe run: start routing an elbow turn right off its open end. */
+  readonly addElbowOnRun?: () => void
+  /** Active snap grid increment selector surfaced in the Views and Modify tabs. */
+  readonly snapGrid?: { readonly mm: number; readonly set: (mm: number) => void }
+  /** Active angle snap mode (`90°`, `45°`, `Free`) surfaced in the Route and Views tabs. */
+  readonly angleSnap?: { readonly mode: AngleSnapMode; readonly set: (mode: AngleSnapMode) => void }
   /** Manage › Coordination: clashes and coordination findings (components/building-model/coordination). */
   readonly coordination?: { readonly open: () => void }
   /** Manage › Versions & sign-off (round 8b): saved versions and branches, who is responsible, change orders. Absent: not offered (tests, read-only hosts). */
@@ -524,8 +536,8 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
       ],
     },
     ...contributedTabs('ribbon-tab', ctx, select),
-    annotateTab(ctx, select),
-    modifyTab(ctx, select, modelToolReason(false)),
+    withTextShortcut(annotateTab(ctx, select)),
+    withModifySnap(modifyTab(ctx, select, modelToolReason(false)), ctx),
     {
       id: 'views',
       label: 'Views',
@@ -573,6 +585,8 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
             { id: 'view-lines', label: 'Lines and colours', icon: PenLine, description: 'Line weight for duct, pipe, walls and each linked model, hidden lines and visual style for the open view', keywords: ['line weight', 'pen', 'pen weight', 'halftone', 'linework'], disabledReason: ctx.viewGraphics ? null : 'Open a saved plan, section or 3D view to set how it draws.', run: ctx.viewGraphics?.lines, testId: 'ribbon-view-lines' },
             { id: 'view-range', label: 'What this view shows', icon: ArrowUpDown, description: 'The top, cut height, bottom and depth of the open plan, for our model and the linked models', keywords: ['cut plane', 'cut height', 'view depth', 'bottom', 'top'], disabledReason: ctx.viewGraphics?.range ? null : 'Open a saved floor or ceiling plan to set its top, cut and bottom.', run: ctx.viewGraphics?.range ?? undefined, testId: 'ribbon-view-range' },
             { id: 'view-linked', label: 'Linked model look', icon: Link2, description: 'Halftone, hide what is underneath, leave out small things, and pens for the linked models in the open view', keywords: ['halftone', 'underlay', 'linked models', 'architect', 'simplify', 'furniture'], disabledReason: ctx.viewGraphics?.linked ? null : ctx.viewGraphics ? 'This project has no linked models in view.' : 'Open a saved view to set how its linked models draw.', run: ctx.viewGraphics?.linked ?? undefined, testId: 'ribbon-view-linked' },
+            snapGridCommand(ctx, 'views'),
+            angleSnapCommand(ctx, 'views'),
           ],
         },
         {
@@ -686,6 +700,8 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
           id: 'project',
           label: 'Project',
           commands: [
+            ...(ctx.openManageMembers ? [{ id: 'manage-members', label: 'Manage members', icon: Users, description: 'Review and change who can access the model', keywords: ['people', 'role', 'access'], run: ctx.openManageMembers, testId: 'ribbon-manage-members' }] : []),
+            ...(ctx.signOut ? [{ id: 'sign-out', label: 'Sign out', icon: LogOut, description: 'End this tab’s sign-in session', keywords: ['account', 'session'], run: ctx.signOut, testId: 'ribbon-sign-out' }] : []),
             {
               id: 'part-types',
               label: 'Part types',
@@ -802,8 +818,19 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
             ...(sel.domain === 'duct' && sel.fitting
               ? [{ id: 'fitting-type', label: 'Fitting type', icon: Shapes, description: 'Choose the fitting (radius elbow, mitered, tee…) and its loss coefficient', keywords: ['elbow', 'tee', 'transition', 'coefficient', 'smacna', 'ashrae'], disabledReason: ctx.editBlocked, run: ctx.chooseFittingType }]
               : []),
-            ...(sel.domain === 'duct'
-              ? [
+            ...(sel.domain === 'pipe' && !sel.fitting && ctx.addElbowOnRun
+              ? [{ id: 'add-elbow', label: 'Add elbow', icon: CornerDownRight, description: 'Continue from an open end of this pipe run with an elbow turn (90°, 45° or vertical rise/drop)', keywords: ['elbow', 'bend', 'turn', 'fitting', 'pipe elbow'], disabledReason: ctx.editBlocked, run: ctx.addElbowOnRun, testId: 'ribbon-add-elbow' }]
+              : []),
+            ...createSimilarCommand(ctx, `Route another ${sel.domain} like this: same system, size${sel.domain === 'pipe' ? ', material and slope' : ' and insulation'}, at its height`),
+            { id: 'delete-run', label: 'Delete…', icon: Trash2, description: 'Delete it, or it and what depends on it (asks first)', shortcut: 'Del', disabledReason: ctx.editBlocked, run: ctx.deleteSelected },
+          ],
+        },
+        ...(sel.domain === 'duct'
+          ? [
+              {
+                id: 'duct-analysis',
+                label: 'Duct',
+                commands: [
                   {
                     id: 'duct-design',
                     label: 'Reducers and insulation',
@@ -817,15 +844,11 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
                       { id: 'run-insulation', label: 'Insulation', icon: Layers, description: 'Wrap or liner on this run; Make system default gives new runs on its system the same', keywords: ['wrap', 'liner', 'lining', 'insulation default', 'system default'], disabledReason: ctx.editBlocked, run: ctx.focusRunInsulation, testId: 'ribbon-run-insulation' },
                     ],
                   },
-                ]
-              : []),
-            ...(sel.domain === 'duct'
-              ? [{ id: 'pressure', label: 'Pressure', icon: Gauge, description: "Velocity, friction and loss here, and the fan's external static pressure", keywords: ['static', 'esp', 'friction', 'velocity', 'critical path'], run: ctx.showPressure }]
-              : []),
-            ...createSimilarCommand(ctx, `Route another ${sel.domain} like this: same system, size${sel.domain === 'pipe' ? ', material and slope' : ' and insulation'}, at its height`),
-            { id: 'delete-run', label: 'Delete…', icon: Trash2, description: 'Delete it, or it and what depends on it (asks first)', shortcut: 'Del', disabledReason: ctx.editBlocked, run: ctx.deleteSelected },
-          ],
-        },
+                  { id: 'pressure', label: 'Pressure', icon: Gauge, description: "Velocity, friction and loss here, and the fan's external static pressure", keywords: ['static', 'esp', 'friction', 'velocity', 'critical path'], run: ctx.showPressure },
+                ],
+              },
+            ]
+          : []),
         { id: 'done', label: 'Selection', commands: [{ id: 'deselect', label: 'Deselect', icon: X, description: 'Clear the selection', shortcut: 'Esc', run: ctx.clearSelection }] },
       ],
     })
@@ -904,12 +927,32 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
               id: 'lock-free',
               label: 'Any angle',
               icon: Compass,
-              description: 'Duct legs snap to 15°, 22.5°, 30°, 45°, 60° and 90°; press (or hold Alt / Option) to draw at any angle. The elbow is made to the angle.',
+              description:
+                ctx.routeKind === 'pipe'
+                  ? 'Snap pipe to every legal fitting angle (22½°, 30°, 45°, 90°) instead of refusing off-axis clicks; press again (or switch Angle snap) to lock to 90°/45°.'
+                  : 'Duct legs snap to the active Angle setting; press (or hold Alt / Option) to draw at any angle up to 135°. Press again to snap.',
               shortcut: 'Alt',
-              pressed: route.lock === 'free',
-              run: () => route.setLock('free'),
+              pressed: ctx.angleSnap
+                ? route.lock !== 'x' && route.lock !== 'y' && route.lock !== 'z' && ctx.angleSnap.mode === 'free'
+                : route.lock === 'free',
+              run: () => {
+                const currentAngle: AngleSnapMode = ctx.angleSnap?.mode ?? getAngleSnap()
+                const isFree = ctx.angleSnap
+                  ? route.lock !== 'x' && route.lock !== 'y' && route.lock !== 'z' && currentAngle === 'free'
+                  : route.lock === 'free'
+                if (isFree) {
+                  if (route.lock === 'free') route.setLock?.('free')
+                  if (ctx.angleSnap) ctx.angleSnap.set('45')
+                  else setAngleSnap('45')
+                } else {
+                  if (route.lock !== 'free') route.setLock?.('free')
+                  if (ctx.angleSnap) ctx.angleSnap.set('free')
+                  else setAngleSnap('free')
+                }
+              },
               testId: 'ribbon-route-lock-free',
             },
+            angleSnapCommand(ctx, 'route'),
           ],
         },
         {
@@ -1053,4 +1096,89 @@ function coordinatesGroup(ctx: BuildingModelRibbonContext): RibbonGroup {
 function createSimilarCommand(ctx: BuildingModelRibbonContext, description: string): RibbonCommand[] {
   const run = ctx.createSimilar
   return run ? [{ id: 'create-similar', label: 'Create similar', icon: CopyPlus, description, shortcut: 'C S', keywords: ['cs', 'copy', 'same', 'another like this', 'duplicate'], disabledReason: ctx.editBlocked, run, testId: 'ribbon-create-similar' }] : []
+}
+
+/** Snap grid increment picker surfaced directly in the Views and Modify ribbon tabs. */
+function snapGridCommand(ctx: BuildingModelRibbonContext, tabId: 'views' | 'modify'): RibbonCommand {
+  const currentMm = ctx.snapGrid?.mm ?? getSnapGridMm()
+  const apply = (mm: number) => (ctx.snapGrid ? ctx.snapGrid.set(mm) : setSnapGridMm(mm))
+  const labelNow = snapGridLabel(currentMm)
+  return {
+    id: `snap-grid-${tabId}`,
+    label: `Snap: ${labelNow}`,
+    icon: Grid2x2,
+    description: `Active snap increment (${labelNow}). Hold Alt while dragging or routing for free move (1 mm).`,
+    keywords: ['snap', 'grid', 'increment', 'free', 'off', 'alt', '1"', 'precision'],
+    pressed: currentMm <= 0,
+    children: SNAP_GRID_OPTIONS.map((opt) => {
+      const active = Math.abs(opt.mm - currentMm) < 0.05
+      return {
+        id: `snap-grid-${tabId}-${opt.shortLabel}`,
+        label: opt.label,
+        icon: active ? Check : Square,
+        description: opt.mm <= 0 ? 'Turn snap grid off (1 mm free move)' : `Snap drags, placements and routes to ${opt.label}`,
+        pressed: active,
+        run: () => apply(opt.mm),
+        testId: `ribbon-snap-${tabId}-${opt.shortLabel}`,
+      }
+    }),
+    testId: `ribbon-snap-grid-${tabId}`,
+  }
+}
+
+/** Angle snap selector (`90°` / `45°` / `Free`) surfaced in the Route and Views ribbon tabs. */
+function angleSnapCommand(ctx: BuildingModelRibbonContext, tabId: 'views' | 'route'): RibbonCommand {
+  const currentMode: AngleSnapMode = ctx.angleSnap?.mode ?? getAngleSnap()
+  const apply = (mode: AngleSnapMode) => (ctx.angleSnap ? ctx.angleSnap.set(mode) : setAngleSnap(mode))
+  const labelNow = angleSnapLabel(currentMode)
+  return {
+    id: `angle-snap-${tabId}`,
+    label: `Angle: ${labelNow}`,
+    icon: Compass,
+    description: `Active angle snap (${labelNow}). Switch between 90°, 45°, and Free (any angle).`,
+    keywords: ['angle', 'angle snap', 'snap', '90', '45', 'free', 'ortho', 'orthogonal', 'polar'],
+    pressed: currentMode === 'free',
+    children: ANGLE_SNAP_OPTIONS.map((opt) => {
+      const active = opt.mode === currentMode
+      return {
+        id: `angle-snap-${tabId}-${opt.mode}`,
+        label: opt.label,
+        icon: active ? Check : Square,
+        description: opt.mode === 'free' ? 'Route at any angle without angle snapping' : `Snap route headings to ${opt.shortLabel} increments`,
+        pressed: active,
+        run: () => {
+          apply(opt.mode)
+          if (tabId === 'route' && ctx.route) {
+            if (opt.mode !== 'free' && ctx.route.lock === 'free') ctx.route.setLock?.('free')
+            else if (opt.mode === 'free' && ctx.route.lock !== 'free') ctx.route.setLock?.('free')
+          }
+        },
+        testId: `ribbon-angle-${tabId}-${opt.mode}`,
+      }
+    }),
+    testId: `ribbon-angle-snap-${tabId}`,
+  }
+}
+
+/** Attach the `T` keyboard shortcut badge to Annotate › Text › Text. */
+function withTextShortcut(tab: RibbonTab): RibbonTab {
+  return {
+    ...tab,
+    groups: tab.groups.map((g) =>
+      g.id !== 'text'
+        ? g
+        : {
+            ...g,
+            commands: g.commands.map((c) => (c.id === 'draw-text' ? { ...c, shortcut: 'T' } : c)),
+          },
+    ),
+  }
+}
+
+/** Expose the Snap increment selector in Modify › Edit so engineers find it directly on the Modify tab. */
+function withModifySnap(tab: RibbonTab, ctx: BuildingModelRibbonContext): RibbonTab {
+  return {
+    ...tab,
+    groups: tab.groups.map((g) => (g.id === 'edit' ? { ...g, commands: [...g.commands, snapGridCommand(ctx, 'modify')] } : g)),
+  }
 }

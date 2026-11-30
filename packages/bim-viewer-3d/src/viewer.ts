@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, elementEntries, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName } from "@permitzip/bim-kernel";
+import { asElementId, elementEntries, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { liveDisplayOf, liveViewRangeExcludes, type CategoryView } from "./live-display";
 import { livePlanSymbols, symbolPositions, type LivePlanText } from "./live-plan-graphics";
 import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-heatmap";
@@ -39,6 +39,9 @@ import {
 import { ViewerPalette, type ViewerColors } from "./viewer-colors";
 import { matchCamera, orthoZoomFor, type Projection, type ViewCamera } from "./projection";
 import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls, type ZoomAnchorQuery } from "./navigation";
+import { cameraRouteGuide } from "./camera-route-guide";
+import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
+import { walkKeyOf } from "./walk-keys";
 import { NORMAL_REFERENCE_TONE, PICK_HIGHLIGHT_ID, baseMaterials, overlayMaterial, referenceMayWinPick, sameReferenceTone, toneMaterial, type ReferenceTone } from "./reference-tone";
 import { NO_INSETS, planFit, type FrameInsets } from "./plan-fit";
 import { CropBoxOutline, cropBoxScenePlanes, faceDragOffsetMm, gripsOnScreen, keptByPlanes, type GripOnScreen } from "./crop-box";
@@ -47,6 +50,22 @@ import { solidRotation } from "./solid-pose";
 import { nativeHiddenByLinked } from "./hover-occlusion";
 
 export type ViewMode = "3d" | "plan";
+
+/**
+ * Exclusive owner of 3D camera navigation (keyboard walk, floor-walk,
+ * route-follow, waypoint flyover, or a host-provided mode). Claiming a new
+ * mode calls `stop()` on the previous owner so two navigation modes never
+ * compete for camera controls, Escape, or projection.
+ */
+export interface CameraModeClaim {
+  readonly id: string;
+  readonly stop: () => void;
+}
+
+/** A frame longer than this (seconds) counts as one this long for a walk step. */
+const WALK_MAX_FRAME_SECONDS = 0.1;
+/** A walk moves on the ground plane: the world's up. */
+const WALK_UP = new THREE.Vector3(0, 1, 0);
 
 /** A material Fragments makes reaches a mesh within a few frames of being made. */
 const REFERENCE_MATERIAL_WATCH_FRAMES = 30;
@@ -282,6 +301,20 @@ export class ModelViewer3D {
   /** Where the 3D view was looking when plan took over (a projection switch in plan frames about it). */
   private readonly last3dTarget = new THREE.Vector3();
   private controls: PointZoomControls;
+  /** Walking (`setWalk`): whether the mode holds, the keys held for it and the speed they have eased to. */
+  private walkOn = false;
+  private readonly walk = new WalkMotion();
+  /** A key held when the window loses focus never comes up: nothing keeps walking. */
+  private readonly stopWalkOnBlur = releaseWalkOnBlur(this.walk, window);
+  private readonly walkListeners = new Set<(walking: boolean) => void>();
+  private readonly walkSpeedListeners = new Set<(scale: number) => void>();
+  private readonly walkStep = new THREE.Vector3();
+  private readonly walkForward = new THREE.Vector3();
+  private readonly walkRight = new THREE.Vector3();
+  /** Exclusive owner of 3D camera navigation (walk mode, floor-walk, flyover, or host mode). */
+  private activeCameraMode: CameraModeClaim | null = null;
+  private readonly cameraModeListeners = new Set<(mode: string | null) => void>();
+  private releaseWalkMode: (() => void) | null = null;
   /** A completed click or a wheel zoom chose the orbit point (the controls' target); false: it follows the middle of the model. */
   private orbitPointPinned = false;
   private zoomFloor = 1;
@@ -557,10 +590,14 @@ export class ModelViewer3D {
 
   private makeControls(camera: THREE.PerspectiveCamera | THREE.OrthographicCamera): PointZoomControls {
     const controls = makeCameraControls(camera, this.renderer.domElement);
+    // Plan, 3D and projection changes make fresh controls; a walk holds across them.
+    controls.walking = this.walkOn;
     controls.zoomFloor = this.zoomFloor;
     controls.zoomAnchor = this.zoomAnchorAt;
     controls.onPassThrough = () => this.emitPassThrough(true);
     controls.onZoomExtents = () => void this.frame().catch((err: unknown) => console.error("[ModelViewer3D] zoom extents failed", err));
+    // The pace wheel while walking: each notch is a step in log terms (about 1.26, up or down).
+    controls.onWalkSpeed = (direction) => this.setWalkSpeed(Math.pow(10, Math.log10(this.walk.speedScale) + direction * WALK_SPEED_WHEEL_LOG_STEP));
     // Fresh controls (plan / 3D / projection / plan-up) start with nothing to step back out of.
     this.emitPassThrough(false);
     controls.onZoomAnchor = () => {
@@ -573,6 +610,7 @@ export class ModelViewer3D {
     });
     // "sleep": the first frame with no movement after moving (a zoom or orbit has eased out, or an instant move landed).
     controls.addEventListener("sleep", () => {
+      if (this.cameraMode() === "camera-tools") return;
       for (const listener of this.cameraSettledListeners) listener();
     });
     return controls;
@@ -618,11 +656,16 @@ export class ModelViewer3D {
   setPaused(paused: boolean): void {
     if (this.paused === paused) return;
     this.paused = paused;
+    if (paused) {
+      this.releaseCameraMode();
+      this.walk.stop();
+    }
     this.syncAnimationLoop();
   }
 
   private syncAnimationLoop(): void {
     const hidden = typeof document !== "undefined" && document.hidden;
+    if (hidden) this.walk.releaseAll();
     if (this.disposed || this.paused || this.contextLost || hidden) {
       this.renderer.setAnimationLoop(null);
     } else {
@@ -634,6 +677,7 @@ export class ModelViewer3D {
   private tick() {
     if (this.disposed || this.paused || this.contextLost) return;
     const delta = this.clock.getDelta();
+    this.stepWalk(delta);
     this.controls.update(delta);
     this.renderer.info.reset();
     const hPx = this.size().height;
@@ -1390,6 +1434,11 @@ export class ModelViewer3D {
    */
   setMode(mode: ViewMode, cutElevationMm?: number) {
     if (mode === this.mode) return;
+    // Nothing to walk or drive in plan: any active 3D camera mode ends at once.
+    if (mode === "plan") {
+      this.releaseCameraMode();
+      this.walk.stop();
+    }
     const target = new THREE.Vector3();
     this.controls.getTarget(target);
     const enabled = this.controls.enabled;
@@ -1398,8 +1447,7 @@ export class ModelViewer3D {
     if (mode === "plan") {
       this.last3dTarget.copy(target);
       const work = this.authoredBox();
-      // Default Live Plan cut sits 1.5 m above the lowest authored floor (clips roofs & upper-level slabs out of the floor plan).
-      const defaultCutM = work.isEmpty() ? 1.5 : work.min.y + 1.5;
+      const defaultCutM = this.defaultPlanCutM(work);
       const cutM = cutElevationMm !== undefined ? cutElevationMm * MM : defaultCutM;
       this.cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), cutM);
       if (this.sunLight) this.sunLight.castShadow = false;
@@ -1563,6 +1611,12 @@ export class ModelViewer3D {
    */
   setProjection(projection: Projection) {
     if (projection === this.projection) return;
+    if (projection === "orthographic") {
+      this.releaseCameraMode();
+      this.walk.stop();
+      // Releasing playback may have already restored the requested projection.
+      if (projection === this.projection) return;
+    }
     const from = this.camera3d();
     this.projection = projection;
     const to = this.camera3d();
@@ -1635,15 +1689,22 @@ export class ModelViewer3D {
   }
 
   /** Move the plan cut plane (mm above project zero). Only while looking down in plan. */
+  /** Default Live Plan cut height (metres): 1.5 m above the lowest above-grade floor so buried civil utilities/footings never pull the cut underground and slice away the building. */
+  private defaultPlanCutM(work: THREE.Box3): number {
+    if (work.isEmpty()) return 1.5;
+    const baseM = work.max.y > 0.5 ? Math.max(0, work.min.y) : work.min.y;
+    return baseM + 1.5;
+  }
+
   /**
-   * The whole-model plan's cut: just above all authored work, as a fresh plan
-   * opens, so a cut left by a saved plan view (4 ft above Level 1) never hides
-   * the other levels of "All levels, looking down".
+   * The whole-model plan's cut: just above the lowest above-grade floor, as a fresh plan
+   * opens, so a cut left by a saved plan view (or deep buried utilities) never hides
+   * the building in "All levels, looking down".
    */
   resetPlanCut() {
     if (this.mode !== "plan" || !this.cutPlane) return;
     const work = this.authoredBox();
-    this.setPlanCut((work.isEmpty() ? 1.5 : work.min.y + 1.5) / MM);
+    this.setPlanCut(this.defaultPlanCutM(work) / MM);
   }
 
   /** Mark the cached directional shadow map dirty so the next frame refreshes it once. */
@@ -1846,6 +1907,153 @@ export class ModelViewer3D {
     return () => this.cameraSettledListeners.delete(listener);
   }
 
+  /**
+   * Claim exclusive ownership of 3D camera navigation (walk mode, floor-walk,
+   * route-follow, waypoint flyover, or a host-defined mode). Any previously
+   * active mode is stopped first via its `onStop` callback. Returns an
+   * idempotent release function.
+   */
+  claimCameraMode(id: string, onStop: () => void): () => void {
+    this.releaseCameraMode();
+    const release = () => {
+      if (this.activeCameraMode !== claim) return;
+      this.activeCameraMode = null;
+      this.notifyCameraMode(null);
+    };
+    const claim: CameraModeClaim = {
+      id,
+      stop: () => {
+        if (this.activeCameraMode !== claim) return;
+        this.activeCameraMode = null;
+        this.notifyCameraMode(null);
+        onStop();
+      },
+    };
+    this.activeCameraMode = claim;
+    this.notifyCameraMode(id);
+    return release;
+  }
+
+  /** The id of the currently active exclusive 3D camera navigation mode, or null for default orbit. */
+  cameraMode(): string | null {
+    return this.activeCameraMode?.id ?? null;
+  }
+
+  /** Stop whichever exclusive 3D camera navigation mode is currently active, if any. */
+  releaseCameraMode(): void {
+    this.activeCameraMode?.stop();
+  }
+
+  /** Hear when the active exclusive 3D camera navigation mode changes. Returns an unsubscribe. */
+  onCameraModeChange(listener: (mode: string | null) => void): () => void {
+    this.cameraModeListeners.add(listener);
+    return () => this.cameraModeListeners.delete(listener);
+  }
+
+  private notifyCameraMode(mode: string | null): void {
+    if (!this.cameraModeListeners) return;
+    for (const listener of this.cameraModeListeners) listener(mode);
+  }
+
+  private finishWalk(): void {
+    if (!this.walkOn) return;
+    this.walkOn = false;
+    this.releaseWalkMode = null;
+    this.controls.walking = false;
+    this.walk.releaseAll();
+    for (const listener of this.walkListeners) listener(false);
+  }
+
+  /**
+   * Walk the model with the keyboard: W A S D move the eye on the ground
+   * plane, the way the view faces; E and Q raise and lower it. While walking,
+   * a drag turns the view where the eye stands. It is a mode the host turns on
+   * and off (its Walk button, a key) and reports the keys for (`walkKey`):
+   * the letters are the host's own shortcuts the rest of the time. There is
+   * nothing to walk in plan or orthographic projection, where it stays off.
+   */
+  setWalk(on: boolean): void {
+    const next = on && this.mode === "3d" && this.projection === "perspective" && !this.paused && !this.disposed;
+    if (next === this.walkOn) return;
+    if (next) {
+      this.releaseCameraMode();
+      if (this.projection !== "perspective") return;
+      this.releaseWalkMode = this.claimCameraMode("walk", () => this.finishWalk());
+      this.walkOn = true;
+      this.controls.walking = true;
+      for (const listener of this.walkListeners) listener(true);
+      return;
+    }
+    const release = this.releaseWalkMode;
+    this.finishWalk();
+    release?.();
+  }
+
+  walking(): boolean {
+    return this.walkOn;
+  }
+
+  /**
+   * A key went down or came up (`code` is `KeyboardEvent.code`). True for one
+   * of the walk keys, which the host then keeps from its own shortcuts. Only
+   * held while the walk is on, so the host turns the walk on first.
+   */
+  walkKey(code: string, down: boolean): boolean {
+    const key = walkKeyOf(code);
+    if (!key) return false;
+    if (!this.walkOn) return true;
+    if (down) this.walk.hold(key);
+    else this.walk.release(key);
+    return true;
+  }
+
+  /** Hear when a walk starts or stops. Returns an unsubscribe. */
+  onWalkChange(listener: (walking: boolean) => void): () => void {
+    this.walkListeners.add(listener);
+    return () => this.walkListeners.delete(listener);
+  }
+
+  /**
+   * The walk's pace as a multiple of the distance-led speed (`walkSpeedFor`):
+   * 0.1 to 10, 1 by default. The scroll wheel with the right button held and
+   * the host's slider set it; it outlasts the walk itself.
+   */
+  setWalkSpeed(scale: number): void {
+    if (!Number.isFinite(scale)) return;
+    const next = THREE.MathUtils.clamp(scale, WALK_SPEED_SCALE_MIN, WALK_SPEED_SCALE_MAX);
+    if (next === this.walk.speedScale) return;
+    this.walk.speedScale = next;
+    for (const listener of this.walkSpeedListeners) listener(next);
+  }
+
+  /** The walk's pace multiplier (1 = the distance-led speed). */
+  walkSpeed(): number {
+    return this.walk.speedScale;
+  }
+
+  /** Hear when the walk's pace changes. Returns an unsubscribe. */
+  onWalkSpeedChange(listener: (scale: number) => void): () => void {
+    this.walkSpeedListeners.add(listener);
+    return () => this.walkSpeedListeners.delete(listener);
+  }
+
+  /** One frame of a walk, before the controls update: how far the held keys carry the eye and the orbit point together. */
+  private stepWalk(delta: number) {
+    // Navigation is off (an overlay is dragging a grip): the eye holds, keys held or not.
+    if (!this.controls.enabled || !Number.isFinite(delta) || delta <= 0) return;
+    // No walk on and no speed left to ease out.
+    if (!this.walkOn && this.walk.resting) return;
+    // A long frame (the tab was away, a stall) is one short step, not a leap.
+    const step = Math.min(delta, WALK_MAX_FRAME_SECONDS);
+    // The camera never rolls (its up is the world's up), so its screen-right lies on the ground plane, and facing is screen-up on that plane.
+    this.walkRight.set(1, 0, 0).applyQuaternion(this.camera().quaternion).setY(0);
+    if (this.walkRight.lengthSq() <= 1e-12) return;
+    this.walkRight.normalize();
+    this.walkForward.crossVectors(WALK_UP, this.walkRight);
+    const by = this.walk.step(step, this.walkForward, this.walkRight, this.controls.distance, this.walkStep);
+    this.controls.walkBy(by);
+  }
+
   /** Clip to a view's plan crop box (kernel mm), at every height. Null removes it. */
   setPlanCrop(crop: { min: { x: number; y: number }; max: { x: number; y: number } } | null) {
     this.sectionPlanes = crop
@@ -1931,6 +2139,54 @@ export class ModelViewer3D {
     const k = (v: THREE.Vector3) => ({ x: v.x / MM, y: -v.z / MM, z: v.y / MM });
     const ortho = this.orthoView;
     return { eye: k(camera.position), target: k(ahead), up: { x: 0, y: 0, z: 1 }, fovDeg: this.perspective.fov, orthoHeightMm: (ortho.top - ortho.bottom) / ortho.zoom / MM };
+  }
+
+  /** Drive the live camera in kernel mm. Ordinary camera updates stream fragments during playback. */
+  beginCameraMotion(route?: readonly Point3[], onStop?: () => void) {
+    if (this.disposed || this.paused || this.mode === "plan" || this.pointerClaimed() || !this.controls.enabled) return null;
+    this.releaseCameraMode();
+    this.walk.stop();
+    const previous = this.projection;
+    this.setProjection("perspective");
+    const controls = this.controls;
+    controls.stop();
+    controls.clearFallbackPivot();
+    controls.clearPassThrough();
+    this.emitPassThrough(false);
+    controls.setFocalOffset(0, 0, 0, false);
+    const releasePointer = this.claimPointer("Camera tools");
+    const guide = route?.length ? cameraRouteGuide(this.scene, route, this.palette.css("selection")) : null;
+    let lastPose: { eye: Point3; target: Point3 } | null = null;
+    let active = true;
+    const finish = () => {
+      if (!active) return;
+      active = false;
+      guide?.dispose();
+      releasePointer();
+      if (this.disposed || this.controls !== controls) return;
+      this.setProjection(previous);
+      for (const listener of this.cameraSettledListeners) listener();
+    };
+    const releaseMode = this.claimCameraMode("camera-tools", () => {
+      finish();
+      onStop?.();
+    });
+    return {
+      look: ({ eye, target }: { eye: Point3; target: Point3 }) => {
+        if (!active) return false;
+        if (lastPose && samePoint(eye, lastPose.eye, 0) && samePoint(target, lastPose.target, 0)) return true;
+        lastPose = { eye, target };
+        guide?.move(target);
+        this.orbitPointPinned = true;
+        void controls.setLookAt(...kernelToScene(eye.x, eye.y, eye.z), ...kernelToScene(target.x, target.y, target.z), false);
+        controls.update(0);
+        return true;
+      },
+      release: () => {
+        releaseMode();
+        finish();
+      },
+    };
   }
 
   /** Where the plan camera looks and how far it is zoomed; null outside plan. `setPlanCamera` puts it back. */
@@ -2738,6 +2994,11 @@ export class ModelViewer3D {
       this.planFootprintsIdle = null;
     }
     this.disposed = true;
+    this.releaseCameraMode();
+    this.cameraModeListeners.clear();
+    this.stopWalkOnBlur();
+    this.walkListeners.clear();
+    this.walkSpeedListeners.clear();
     this.surfacePicker.dispose();
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();

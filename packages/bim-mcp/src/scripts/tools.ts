@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { DEFAULT_SETTINGS, canonicalJson, elementCount, elementValues, gatedRecordFeatures, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, canonicalJson, elementCount, elementValues, executeCommand, gatedRecordFeatures, isDeterminationRecord, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import {
   CLASH_DETAIL_LEVELS,
@@ -14,10 +14,13 @@ import {
   KIT_EXAMPLES,
   KIT_RECIPES,
   kitExample,
+  analyzeScriptOutputImpacts,
   checkScriptOutput,
   checkScriptSource,
   commandFields,
+  connectorEndTypesRecipe,
   evaluateClashReport,
+  evaluateSelfClashes,
   kitUseWarnings,
   lintScript,
   parseScriptOutput,
@@ -32,14 +35,16 @@ import {
   type ModelSlice,
   type OutputCheck,
   type RawClashReportOptions,
+  type ScriptImpactReport,
   type ScriptOutput,
   type ScriptRunResult,
+  type SelfClashReport,
 } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import type { ApprovalIo, ApprovalProposal } from "../approvals";
 import { libraryPartTypesFor } from "./library-parts";
-import type { LibrarySaveResult, ModelArgs, ScriptLibrary, ScriptToolHost, ToolResult } from "../host";
+import type { LibrarySaveResult, ModelArgs, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
 import { PROJECT_SCHEMAS, type CoreSchemas } from "../schemas";
 import { editsChange, outputHash, partTypesChange, type ScriptChangeReport } from "./change-summary";
 import { KEPT_SCRIPT_KEEP_MS, SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, notePreview, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
@@ -358,6 +363,8 @@ interface Checked {
   readonly change: ScriptChangeReport;
   readonly hash: string;
   readonly clashes?: ClashReport;
+  readonly selfClashes?: SelfClashReport;
+  readonly governance?: ScriptImpactReport;
 }
 
 const DEFAULT_RUN_CLASH_TYPES = ["hard", "self", "clearance", "dedicated_space", "ceiling"] as const;
@@ -425,7 +432,31 @@ async function checked(helpers: ScriptToolHost, run: RunOnModel, clashOptions?: 
   if (output.kind === "part_types") return { output, check, change: partTypesChange(output), hash: outputHash(output) };
   const change = editsChange(run.head, output, run.slice);
   if ("refused" in change) return { refused: change.refused };
-  return { output, check, change, hash: outputHash(output), ...(clashes ? { clashes } : {}) };
+  // WS-5 automatic self-clash guard: when the script creates/edits runs or parts, surface any hard self-clashes automatically.
+  let selfClashes: SelfClashReport | undefined;
+  try {
+    const sc = evaluateSelfClashes(run.head, output, { features: run.slice.features });
+    if (sc.evaluated && sc.total > 0) selfClashes = sc;
+  } catch {
+    // Non-fatal preview enrichment; core checkScriptOutput already validated the edits.
+  }
+  // WS-6 low-token governance impacts: surface impacted prior decisions & linked detail views on preview.
+  let governance: ScriptImpactReport | undefined;
+  try {
+    const gov = analyzeScriptOutputImpacts(run.head, output, run.slice.features);
+    if (gov.decisionImpacts.length > 0 || gov.detailImpacts.length > 0) governance = gov;
+  } catch {
+    // Non-fatal preview enrichment.
+  }
+  return {
+    output,
+    check,
+    change,
+    hash: outputHash(output),
+    ...(clashes ? { clashes } : {}),
+    ...(selfClashes ? { selfClashes } : {}),
+    ...(governance ? { governance } : {}),
+  };
 }
 
 /** Loads the part geometry engine for pictures; without it the checks still run and say there is no picture. */
@@ -443,13 +474,53 @@ async function drawingEngine(helpers: ScriptToolHost): Promise<void> {
  * in the script is fixed by a replacement, and a fault of the script machine
  * (not the script's) is run once more by the id, never rewritten.
  */
-function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated: boolean, scriptId?: string) {
+function blockingDecisionsFromRefusal(message: string, head?: ModelState) {
+  if (!head || !/Strict provenance enforcement refused/i.test(message)) return undefined;
+  const ids = [...message.matchAll(/"([a-zA-Z0-9._:-]+)"/g)].map((m) => m[1]).filter((id): id is string => Boolean(id));
+  const seen = new Set<string>();
+  const out: Array<{
+    readonly id: string;
+    readonly subjectId: string;
+    readonly key: string;
+    readonly title: string;
+    readonly decidedBy: string;
+    readonly publicNote?: string;
+  }> = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    const el = head.elements[id];
+    if (!el || !isDeterminationRecord(el)) continue;
+    seen.add(id);
+    const body = el.determination;
+    const note = body.publicNote?.trim();
+    out.push({
+      id: el.id,
+      subjectId: body.subject.kind === "model" || !body.subject.id ? "model" : body.subject.id,
+      key: body.key,
+      title: body.title?.trim() || `${body.key}: ${String(body.value)}`,
+      decidedBy: body.decidedBy,
+      ...(note ? { publicNote: note.length > 220 ? `${note.slice(0, 219)}…` : note } : {}),
+    });
+    if (out.length >= 3) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated: boolean, scriptId?: string, head?: ModelState) {
   const cap = stopped.code.startsWith("cap_");
   const machine = stopped.code === "runner_error";
+  const words = runFailureWords(stopped, RUNNER_CONTRACT);
+  const blocking = blockingDecisionsFromRefusal(words, head);
   return {
     status: "stopped",
     code: stopped.code,
-    message: clip(runFailureWords(stopped, RUNNER_CONTRACT)),
+    message: clip(words),
+    ...(blocking
+      ? {
+          blocking_decisions: blocking,
+          guidance: "Review publicNote and confirm with the engineer before changing a locked design basis, or call ctx.decisions.supersede({ determinationId, value, reasoning, publicNote, decidedBy }) in the script.",
+        }
+      : {}),
     ...(cap ? { retry: "Change the script or its values first; this exact run will stop the same way and is not run again in this thread." } : {}),
     ...(repeated ? { not_run: true } : {}),
     ...(scriptId && machine ? { script_id: scriptId, retry_with: `script: { id: "${scriptId}" }` } : idPart(scriptId, true)),
@@ -459,13 +530,25 @@ function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated:
 
 function checkLines(check: OutputCheck) {
   if (check.kind === "part_types") {
-    // Types with problems first, so a cap never hides one.
-    const types = [...check.types].sort((a, b) => Number(b.problems.length > 0) - Number(a.problems.length > 0));
+    // Types with blocking problems first, then advisory warnings, so a cap never hides one.
+    const types = [...check.types].sort(
+      (a, b) =>
+        Number(b.problems.length > 0) - Number(a.problems.length > 0) ||
+        Number(b.warnings.length > 0) - Number(a.warnings.length > 0),
+    );
     const { shown, more } = capped(types, MAX_PART_LINES);
     return [
       ...shown.map((t) => {
         const problems = capped(t.problems, MAX_FINDINGS);
-        return { type_id: t.typeId, problems: problems.shown, ...(problems.more > 0 ? { more_problems: problems.more } : {}), ...(t.notes.length ? { notes: t.notes.slice(0, 5) } : {}) };
+        const warnings = capped(t.warnings, MAX_FINDINGS);
+        return {
+          type_id: t.typeId,
+          problems: problems.shown,
+          ...(problems.more > 0 ? { more_problems: problems.more } : {}),
+          ...(warnings.shown.length > 0 ? { warnings: warnings.shown } : {}),
+          ...(warnings.more > 0 ? { more_warnings: warnings.more } : {}),
+          ...(t.notes.length ? { notes: t.notes.slice(0, 5) } : {}),
+        };
       }),
       ...(more > 0 ? [{ more_types: more, message: `${more} more part types aren't listed here; define fewer types in one run to see each one's checks.` }] : []),
     ];
@@ -598,7 +681,8 @@ const SENDING_WORDS = ["script id", "script_id", "replace", "replacement", "patc
 function referenceTopic(name: string) {
   const key = name.trim().toLowerCase();
   if (key === SENDING_SCRIPTS.name.toLowerCase()) return SENDING_SCRIPTS;
-  const recipe = KIT_RECIPES.find((r) => r.name.toLowerCase() === key || r.task.toLowerCase() === key);
+  const endTypes = connectorEndTypesRecipe();
+  const recipe = [...KIT_RECIPES, endTypes].find((r) => r.name.toLowerCase() === key || r.task.toLowerCase() === key);
   if (recipe) return { kind: "recipe", name: recipe.name, task: recipe.task, summary: recipe.summary, steps: recipe.steps, uses: recipe.uses, example: recipe.example };
   const entry = KIT_ENTRIES.find((e) => e.name.toLowerCase() === key);
   return entry ? { kind: "function", name: entry.name, summary: entry.summary, signature: entry.signature, example: entry.example } : null;
@@ -632,13 +716,13 @@ const referenceIndex = (keepsScripts: boolean) => ({
     : {}),
   read_more: 'search: a topic (the two best matches whole, the rest by name). topic: one function or recipe by its exact name, whole with its example. command: one ctx.edit command\'s fields. example: one whole script.',
   prefer: "One script for a multi-step layout (connect N parts to a run, place and route equipment, a sheet per level) instead of many single tool calls: one preview, one Approve, one Undo.",
-  module: 'import { defineScript, units, routes, parts, building, equipment, documents, drafting, checks, electrical } from "@permitzip/bim-script"; export default defineScript({ kind: "part" | "layout" | "route", reads, parameters, run(ctx, values) { ... } }). Import nothing else; no fetch, files, timers, Date or Math.random.',
+  module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script"; export default defineScript({ kind: "part" | "layout" | "route", reads, parameters, run(ctx, values) { ... } }). Import nothing else; no fetch, files, timers, Date or Math.random.',
   kit: kitByNamespace(),
   /** The jobs an engineer names, each with a worked example: read one with topic (topic: "Schedules") for its steps and script. */
-  tasks: Object.fromEntries(KIT_RECIPES.map((r) => [r.task, r.name])),
+  tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
     levels: "Level arguments are level ids: building.level returns one, ctx.model.levels() lists them (reads.levels: true). The kit's helpers also take the name of exactly one level the script read; raw ctx.edit commands take only the id.",
-    parts: 'A part script (kind: "part") defines part types: parts.part(name, { type, category }) → box / cylinder / transition bodies → connector(face, { id, label, domain, systemKind, shape, width?, height?, diameter? }) → ctx.parts.define(typeId, builder.build()). Whole example: bim_script_reference({ topic: "PartBuilder.connector" }).',
+    parts: 'A part script (kind: "part") defines part types: parts.part(name, { type, category }) → box / cylinder / transition bodies → connector(face, { id, label, domain, systemKind, shape, width?, height?, diameter?, endType? }) → ctx.parts.define(typeId, builder.build()). Valid duct/pipe endType IDs: bim_script_reference({ topic: "Connector end types" }). Whole example: bim_script_reference({ topic: "PartBuilder.connector" }).',
     part_types_in_layouts: 'A layout or route script uses part types by listing their ids in reads.partTypes ("acme.rtu.*" patterns work) and placing them with equipment.place; it never calls ctx.parts.define.',
     reads: 'Read what a kit function works from: building.spaceInWalls traces walls, so read them (reads.kinds: ["wall"]) unless the script draws them first. bim_check_output warns when a call needs data the reads don\'t send.',
     see_values: "ctx.report(label, value) shows what the script read or worked out in bim_run_script's report (50 reports, 16 KB a run); a script that only reports still runs. Don't throw an error to see a value.",
@@ -898,7 +982,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
             stopped.set(stoppedKey(resolved.script.seed, values, run.slice.revision), got.stopped);
             STOPPED.set(conv, stopped);
           }
-          return json(stoppedBody(got.stopped, repeated, sid));
+          return json(stoppedBody(got.stopped, repeated, sid, run.head));
         }
         if ("refused" in got) return json({ status: "has_issues", message: clip(got.refused), ...idPart(sid, true), nothing_changed: true });
         const manifest = run.result.ok ? run.result.manifest : undefined;
@@ -909,8 +993,72 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
           return json({ status: "has_issues", message: `The script declares reads ${canonicalJson(manifest.reads)} but was run with ${canonicalJson(resolved.script.reads)}. ${how}`, ...(declared ? { script_id: declared.id } : {}), nothing_changed: true });
         }
         const report = got.output.report ? { report: got.output.report } : {};
+        const renderRequests = got.output.renders ?? [];
+        let renderedImages: readonly ScriptRenderedImage[] = [];
+        let renderNote: string | undefined;
+        if (renderRequests.length > 0 && args.model_id) {
+          if (helpers.renderImages) {
+            try {
+              // Replay from `run.head` (the exact validated snapshot) under `run.slice.features`
+              // so rendered previews match reports/checks and honor feature-gated commands (e.g. markups).
+              const featureSet = new Set(run.slice.features);
+              const targetModel = withUpgradePolicy((f) => featureSet.has(f), () => {
+                let m = run.head;
+                if (got.output.kind === "edits" && got.output.steps > 0) {
+                  const at = new Date().toISOString();
+                  for (const batch of got.output.batches) {
+                    const res = executeCommand(m, batch, { actorId: "script-preview", at });
+                    if (!res.ok) {
+                      throw new Error(`Preview replay refused: ${res.error.message}`);
+                    }
+                    m = res.model;
+                  }
+                }
+                return m;
+              });
+              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, targetModel, renderRequests);
+            } catch (err) {
+              renderNote = `Sheet/view image rendering failed: ${err instanceof Error ? err.message : String(err)}`;
+            }
+          } else {
+            renderNote = "This host has no image renderer configured for ctx.render requests.";
+          }
+        }
+        const withImages = (payload: Record<string, unknown>): ToolResult => {
+          const extraMeta: Record<string, unknown> = {
+            ...(renderedImages.length > 0
+              ? {
+                  rendered_images: renderedImages.map((im, i) => ({
+                    index: i + 1,
+                    label: im.label,
+                    kind: im.kind,
+                    target_id: im.targetId,
+                    target_name: im.targetName,
+                    revision: im.revision,
+                    width_px: im.widthPx,
+                    height_px: im.heightPx,
+                    dpi: im.dpi,
+                    region_mm: im.regionMm,
+                  })),
+                }
+              : {}),
+            ...(renderNote ? { render_note: renderNote } : {}),
+          };
+          const full = { ...payload, ...extraMeta };
+          if (renderedImages.length === 0) return json(full);
+          return {
+            content: [
+              { type: "text", text: JSON.stringify(full, null, 2) },
+              ...renderedImages.map((im) => ({ type: "image" as const, data: im.png.toString("base64"), mimeType: "image/png" })),
+            ],
+          };
+        };
         if (got.output.kind === "edits" && got.output.steps === 0) {
-          return json({ status: "reported", kind: "edits", ...report, message: "The script made no edits, so there is nothing to apply. Its reports are in report.", ...idPart(sid, false), nothing_changed: true, ms: run.result.ok ? run.result.ms : 0 });
+          const msg =
+            renderedImages.length > 0
+              ? `Rendered ${renderedImages.length} image${renderedImages.length === 1 ? "" : "s"} (attached below). The script made no edits, so there is nothing to apply.`
+              : "The script made no edits, so there is nothing to apply. Its reports are in report.";
+          return withImages({ status: "reported", kind: "edits", ...report, message: msg, ...idPart(sid, false), nothing_changed: true, ms: run.result.ok ? run.result.ms : 0 });
         }
         const tier = got.change.tier;
         const approval = tier.tier;
@@ -926,6 +1074,14 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
             changes: { creates: got.change.summary.creates, edits: got.change.summary.edits, deletes: got.change.summary.deletes },
             checks: checkLines(got.check),
             ...(got.clashes ? { clashes: got.clashes } : {}),
+            ...(got.selfClashes ? { self_clashes: got.selfClashes } : {}),
+            ...(got.governance
+              ? {
+                  decision_impacts: got.governance.decisionImpacts,
+                  detail_impacts: got.governance.detailImpacts,
+                  governance_notices: got.governance.notices,
+                }
+              : {}),
             ...report,
             approval,
             ...(tier.tier === "ask_every_time" ? { approval_reasons: tier.reasons } : {}),
@@ -933,18 +1089,23 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
             ...idPart(sid, status !== "previewed"),
             ms: run.result.ok ? run.result.ms : 0,
           };
-          if (body.status !== "previewed" || !args.model_id) return json(body);
+          if (body.status !== "previewed" || !args.model_id) return withImages(body);
           // Kept by id: the approved call names the id, and runs with what this preview ran with. Otherwise it carries the script itself.
           const byId = await notePreviewQuietly(store, kept, ran);
           const script = byId && kept ? { script: { id: kept.id } } : { script: scriptEcho(resolved.script), values, ...(args.selection ? { selection: args.selection } : {}) };
-          return json({
+          return withImages({
             ...body,
             apply_with: { tool: SCRIPT_APPLY_TOOL, args: { project_id: args.project_id, model_id: args.model_id, ...(args.level ? { level: args.level } : {}), ...(args.zone ? { zone: args.zone } : {}), base_revision: run.slice.revision, ...script, output_hash: got.hash, label: got.output.label, steps: got.output.steps, changes: body.changes, approval } },
             next: "Show the person what it does. To land it call bim_apply_output with apply_with.args unchanged; nothing changes until they click Approve, and one Undo removes it.",
           });
         }
         const parts = partLines(got.output, got.check);
-        const body = { status: got.check.ok ? "previewed" : "has_issues", kind: "part_types", types: parts.types, ...(parts.notes.length > 0 ? { notes: parts.notes } : {}), checks: checkLines(got.check), ...report, approval, ...idPart(sid, !got.check.ok), ms: run.result.ok ? run.result.ms : 0 };
+        const warningCount = got.check.kind === "part_types" ? got.check.types.reduce((sum, t) => sum + t.warnings.length, 0) : 0;
+        const notes = [
+          ...parts.notes,
+          ...(warningCount > 0 && got.check.ok ? [`${warningCount} advisory connector warning${warningCount === 1 ? "" : "s"} (listed in checks); saving is still allowed.`] : []),
+        ];
+        const body = { status: got.check.ok ? "previewed" : "has_issues", kind: "part_types", types: parts.types, ...(notes.length > 0 ? { notes } : {}), checks: checkLines(got.check), ...report, approval, ...idPart(sid, !got.check.ok), ms: run.result.ok ? run.result.ms : 0 };
         if (!got.check.ok) return json(body);
         const byId = await notePreviewQuietly(store, kept, ran);
         const script = byId && kept ? { script: { id: kept.id } } : { script: scriptEcho(resolved.script), values };
@@ -1057,11 +1218,14 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         const parts = partRows(got.output);
         if (canonicalJson(parts) !== canonicalJson(args.parts)) return json({ status: "stale_preview", message: "The parts named in this call aren't the ones the script makes, so nothing was saved.", nothing_changed: true });
         if (!got.check.ok) return json({ status: "refused", message: "The parts don't pass the kit's checks.", checks: checkLines(got.check), nothing_changed: true });
+        const advisoryWarnings = got.check.kind === "part_types" ? got.check.types.flatMap((t) => t.warnings.map((w) => `${t.typeId}: ${w}`)) : [];
+        const warningSuffix = advisoryWarnings.length > 0 ? ` (${advisoryWarnings.length} advisory connector warning${advisoryWarnings.length === 1 ? "" : "s"})` : "";
         const declined = await gate(helpers, server, extra, {
           tool: SCRIPT_SAVE_PART_TYPE_TOOL,
           projectId: args.project_id,
           ...(args.model_id ? { modelId: args.model_id } : {}),
-          summary: `save ${parts.length} part type${parts.length === 1 ? "" : "s"} (${parts.map((p) => p.name).join(", ")}) and the script version to the library`,
+          summary: `save ${parts.length} part type${parts.length === 1 ? "" : "s"} (${parts.map((p) => p.name).join(", ")}) and the script version to the library${warningSuffix}`,
+          ...(advisoryWarnings.length > 0 ? { reasons: advisoryWarnings.slice(0, MAX_FINDINGS) } : {}),
           tier: "ask_every_time",
         });
         if (declined) return declined;
@@ -1087,6 +1251,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
           library: "firm",
           ...(scriptSave ? { script: { key: script.key, version: script.version, result: scriptSave.status, approved_for_agents: false } } : {}),
           parts: saved.map((s, i) => ({ type_id: items[i]?.key, result: s.status, ...(s.status === "saved" ? { revision: s.summary.revision, because: s.because } : s.status === "refused" ? { message: s.message } : { revision: s.revision }) })),
+          ...(advisoryWarnings.length > 0 ? { warnings: advisoryWarnings.slice(0, MAX_FINDINGS) } : {}),
           message: `${saved.filter((s) => s.status === "saved").length} part type(s) saved to the firm library, ${saved.filter((s) => s.status === "up_to_date").length} already up to date.${scriptSave ? " Other agents can run the script only after a person approves this version." : ""}`,
         });
       } catch (err) {

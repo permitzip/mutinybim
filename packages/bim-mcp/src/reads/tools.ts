@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { ELEMENT_KINDS, buildClassIndex, builtinRegistry, type Discipline, type ModelState, type Registry } from "@permitzip/bim-kernel";
+import { ELEMENT_KINDS, buildClassIndex, builtinRegistry, storybookIndex, type Discipline, type ModelState, type Registry } from "@permitzip/bim-kernel";
 import { draftQuestionsEmail } from "@permitzip/bim-editor/contracts/bim/questions/draft-email";
 import { inspectNetwork, queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
 import { explain, failure, text } from "../answers";
@@ -47,7 +47,7 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
       title: "Summarize a MutinyBIM model",
       annotations: READ_ONLY_TOOL,
       description:
-        "Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.",
+        "Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), a compact Provenance Storybook index (strictProvenance flag + up to 8 active decisions with drill-down hint), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.",
       inputSchema: {
         ...target,
         ...area,
@@ -86,9 +86,30 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
               ...(branches ? { branches } : {}),
             };
           }
+          const sb = storybookIndex(model, { limit: 8, includePublicNotes: false });
+          const provenance =
+            sb.strictProvenance || sb.activeCount > 0 || sb.supersededCount > 0
+              ? {
+                  strictProvenance: sb.strictProvenance,
+                  activeCount: sb.activeCount,
+                  supersededCount: sb.supersededCount,
+                  entries: sb.entries.map((e) => ({
+                    id: e.id,
+                    subjectId: e.subjectId,
+                    key: e.key,
+                    title: e.title,
+                    hasPublicNote: e.hasPublicNote,
+                  })),
+                  ...(sb.more > 0 ? { more: sb.more } : {}),
+                  hint: sb.strictProvenance
+                    ? "Strict provenance is ON: mutating scripts must update the Storybook via ctx.note({ publicNote }) or ctx.decisions.record/supersede. Drill down incrementally with ctx.decisions.storybook({ subjectId }), why(id), or dependsOn(id)."
+                    : "Drill down incrementally with ctx.decisions.storybook({ subjectId }), why(id), or dependsOn(id).",
+                }
+              : undefined;
           return text({
             ...summarizeModel(model),
             ...branchBlock,
+            ...(provenance ? { provenance } : {}),
             notPlacedYet: notPlacedYet(model),
             ...(questions.count > 0 || args.questions ? { questions } : {}),
             ...(ask ? { question_email: draftQuestionsEmail(model, { askOf: ask, projectName }) } : {}),

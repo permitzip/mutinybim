@@ -5,7 +5,7 @@
  * and an optional quote link.
  * One Node process, no framework; see README.md.
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import os from "node:os";
@@ -18,7 +18,7 @@ import { parseBranchModelId } from "@permitzip/bim-kernel";
 import { TOOL_FAMILIES } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
-import type { SyncHub } from "@permitzip/bim-sync";
+import { readClientMessage, type SyncHub } from "@permitzip/bim-sync";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
 import { ApprovalBook, approvalTitle } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, type AssistantAuthOptions } from "./assistant-auth";
@@ -27,12 +27,15 @@ import type { OAuthProviderConfig, WebConfig } from "./config";
 import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
 import { isColorScheme, openDb, type Db, type ModelAccess, type ModelRow, type ShareRole, type UserRow } from "./db";
 import { openSupabaseStore } from "./db-supabase";
-import { esc, setWaitingApprovals, type Flash } from "./ui";
+import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { ModelStore, summarize, type StarterKind } from "./models";
+import { ModelCreator } from "./model-creation";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
 import { createLinkedHosts, LINK_STATE_PREFIX, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
-import { approvalPage, approvalsPage, assistantConsentPage, connectPage, forgotPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
-import { digest, hashPassword, pkcePair, randomToken, verifyPassword } from "./secrets";
+import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
+import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
+import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
+import { CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
 import { exchangePkceCode, googleAuthorizeUrl, requestPasswordReset, signInWithPassword, signUpWithPassword, SupabaseAuthError, updatePassword, verifyTokenHash, type SupabaseUser } from "./supabase-auth";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -72,6 +75,8 @@ export interface AppOptions {
   readonly scripts?: HostedScripts;
   /** The key linked-host passes are kept under (tests); default MUTINYBIM_WEB_LINK_KEY. null: linked hosts off. */
   readonly linkKeys?: LinkKeys | null;
+  /** Delivers the app's email (tests pass a recording mailer). Default: SMTP when MUTINYBIM_WEB_MAIL=smtp; null: none. */
+  readonly mailer?: Mailer | null;
 }
 
 /** The scripts setting as a runner: the sealed box (default), off, or this computer's own runner (loopback servers only). */
@@ -90,6 +95,8 @@ export interface App {
   readonly db: Db;
   readonly models: ModelStore;
   listen(): Promise<void>;
+  /** Waits for work the app finished after replying, such as sending email. */
+  settled(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -178,8 +185,18 @@ function safeReturn(value: string | null | undefined, fallback = "/models"): str
   return value;
 }
 
-function newModelId(): string {
-  return `m-${randomBytes(10).toString("hex")}`;
+/**
+ * For pages whose address holds a one-time token: the Referer header carries only
+ * this app's origin, never the path with the token, even to this site. Not
+ * "no-referrer", which makes browsers send `Origin: null` on the page's own form
+ * posts, so the same-site check would refuse them.
+ */
+const TOKEN_PAGE = { "referrer-policy": "strict-origin" } as const;
+
+/** An error's code or name, for logs that must not repeat its message. */
+function errorCode(err: unknown): string {
+  if (err instanceof Error) return "code" in err && (typeof err.code === "string" || typeof err.code === "number") ? String(err.code) : err.name;
+  return typeof err;
 }
 
 function baseModelOf(modelId: string): string {
@@ -210,7 +227,17 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   const models = new ModelStore(path.join(config.dataDir, "models"), (modelId) => {
     void db.touchModel(modelId).catch((err: unknown) => console.error("[mutinybim-web] touching model updated_at failed", { modelId, err }));
   });
+  const creator = new ModelCreator(db, path.join(config.dataDir, "models"));
   const throttle = new Throttle(20, 10 * 60_000);
+  const mailer = options.mailer !== undefined ? options.mailer : config.mail ? smtpMailer(config.mail) : null;
+  // A few reset emails per address per hour, so nobody can flood an inbox or keep replacing its link.
+  const resetMailLimit = new Throttle(3, 60 * 60_000);
+  // The same for confirmation emails, which a signed-in person asks for about their own address.
+  const confirmMailLimit = new Throttle(3, 60 * 60_000);
+  // Invitations: a cap per owner on making them, and per invited address on emailing them.
+  const inviteLimit = new Throttle(30, 60 * 60_000);
+  const inviteMailLimit = new Throttle(3, 60 * 60_000);
+  const afterReply = new Set<Promise<void>>();
   const ipOf = (req: IncomingMessage): string => clientIp(req, Boolean(config.trustProxy));
   const syncUrl = `${config.origin.replace(/^http/, "ws")}/sync`;
   const approvals = new ApprovalBook(db);
@@ -277,8 +304,18 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     return sessionCookie(token, SESSION_DAYS * 86_400);
   };
 
-  /** Ensures a verified Supabase Auth user has a matching local user + identity row. */
-  async function syncSupabaseUser(sbUser: SupabaseUser, options?: { readonly allowCreate?: boolean }): Promise<{ readonly user: UserRow; readonly created: boolean } | null> {
+  /**
+   * Ensures a Supabase Auth user has a matching local user + identity row.
+   * An existing account is attached by email only when this sign-in came
+   * through Google and Google reported the address verified. Supabase marks
+   * every address confirmed when its "Confirm email" setting is off, so a
+   * password sign-up proves nothing. An emailed link isn't enough either: the
+   * Supabase user behind it may carry a password someone else chose. For the
+   * same reason the Supabase user must sign in only through Google: Supabase
+   * merges a Google sign-in into an existing Supabase user with that address,
+   * which may already hold someone else's password.
+   */
+  async function syncSupabaseUser(sbUser: SupabaseUser, options?: { readonly allowCreate?: boolean; readonly provenBy?: "google" }): Promise<{ readonly user: UserRow; readonly created: boolean } | "email_in_use" | null> {
     const isGoogle = sbUser.providers.includes("google");
     const byIdentity = await db.userByIdentity("supabase", sbUser.id);
     if (byIdentity) {
@@ -286,17 +323,24 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       return { user: byIdentity, created: false };
     }
     const byEmail = await db.userByEmail(sbUser.email);
+    let created = false;
     if (byEmail) {
+      if (options?.provenBy !== "google" || !sbUser.emailConfirmed || !sbUser.googleVerifiedEmail) {
+        console.warn("[mutinybim-web] a supabase sign-in used an existing account's email; not attached", { userId: byEmail.id });
+        return "email_in_use";
+      }
       await db.linkIdentity("supabase", sbUser.id, byEmail.id);
-      if (isGoogle) await db.linkIdentity("google", sbUser.id, byEmail.id);
-      return { user: byEmail, created: false };
+    } else {
+      if (options?.allowCreate === false || !config.signupOpen) return null;
+      created = await db.createSupabaseUser({ id: sbUser.id, email: sbUser.email, displayName: sbUser.displayName });
     }
-    if (options?.allowCreate === false || !config.signupOpen) return null;
-    const created = await db.createUser({ id: sbUser.id, email: sbUser.email, displayName: sbUser.displayName, passwordHash: null });
-    await db.linkIdentity("supabase", sbUser.id, created.id);
-    if (isGoogle) await db.linkIdentity("google", sbUser.id, created.id);
-    console.log("[mutinybim-web] account synced from supabase", { userId: created.id, google: isGoogle });
-    return { user: created, created: true };
+    // A duplicate insert can lose to a different binding. Only the stored
+    // subject owner can receive this session or its Google sign-in marker.
+    const linked = await db.userByIdentity("supabase", sbUser.id);
+    if (!linked || linked.id !== (byEmail?.id ?? sbUser.id)) return "email_in_use";
+    if (isGoogle) await db.linkIdentity("google", sbUser.id, linked.id);
+    if (created) console.log("[mutinybim-web] account synced from supabase", { userId: linked.id, google: isGoogle });
+    return { user: linked, created };
   }
 
   /** A form post must come from this app's own pages (SameSite cookies plus an Origin check). */
@@ -373,9 +417,90 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   }
 
   async function modelsView(user: UserRow, flash: Flash | null, status = 200, fresh = false): Promise<{ status: number; body: string }> {
-    const [own, shared, linked] = await Promise.all([db.modelsOf(user.id), db.sharedWith(user.id), linkedModelsView(user, fresh)]);
-    return { status, body: modelsPage(config, user, own, shared, flash ?? undefined, linked) };
+    const [own, shared, linked, pending, inbox, invitations] = await Promise.all([
+      db.modelsOf(user.id), db.sharedWith(user.id), linkedModelsView(user, fresh), db.pendingCreations(user.id), db.transfers.inbox(user.id),
+      // Invitations wait for a confirmed address: until then the account may not be the inbox's owner.
+      user.email_confirmed_at ? db.invitations.inbox(user.email) : Promise.resolve([]),
+    ]);
+    return { status, body: modelsPage(config, user, own, shared, flash ?? undefined, linked, pending, inbox, invitations) };
   }
+
+  /** Runs work after the reply has gone; `settled()` and `close()` wait for it. */
+  function afterReplying(work: () => Promise<void>): void {
+    const running: Promise<void> = work()
+      .catch((err: unknown) => console.error("[mutinybim-web] work after a reply failed", { code: errorCode(err) }))
+      .finally(() => afterReply.delete(running));
+    afterReply.add(running);
+  }
+
+  /** Emails a reset link when an account uses this address and its hourly limit allows. Never logs the link. */
+  async function mailResetLink(email: string): Promise<void> {
+    const links = db.resetMail;
+    if (!mailer || !links) return;
+    const person = await db.userByEmail(email);
+    if (!person) return;
+    // Checked before a new link is made, so an over-limit request leaves the last emailed link working.
+    if (!resetMailLimit.allow(person.email)) {
+      console.log("[mutinybim-web] reset email skipped: hourly limit for this address", { userId: person.id });
+      return;
+    }
+    const token = await issuePasswordReset(links.stage, person.id);
+    const tokenHash = digest(token);
+    try {
+      await mailer.send(resetMail(config.origin, person.email, token));
+    } catch (err) {
+      links.discard(tokenHash);
+      // A transport's error can echo the message, so only its code is logged.
+      console.error("[mutinybim-web] reset email failed", { userId: person.id, code: errorCode(err) });
+      return;
+    }
+    links.delivered(tokenHash);
+    console.log("[mutinybim-web] reset email sent", { userId: person.id });
+  }
+
+  /** Emails a link that confirms the account's current address, within its hourly limit. Never logs the link. */
+  async function mailConfirmation(person: UserRow): Promise<void> {
+    if (!mailer) return;
+    if (!confirmMailLimit.allow(person.email)) {
+      console.log("[mutinybim-web] confirmation email skipped: hourly limit for this address", { userId: person.id });
+      return;
+    }
+    const token = await issueEmailConfirmation(db, person.id, person.email);
+    const tokenHash = digest(token);
+    try {
+      await mailer.send(confirmMail(config.origin, person.email, token));
+    } catch (err) {
+      await db.finishEmailConfirmationMail(tokenHash, false);
+      console.error("[mutinybim-web] confirmation email failed", { userId: person.id, code: errorCode(err) });
+      return;
+    }
+    await db.finishEmailConfirmationMail(tokenHash, true);
+    console.log("[mutinybim-web] confirmation email sent", { userId: person.id });
+  }
+
+  /** Emails an invitation link within the invited address's hourly limit. Never logs the link or the address. */
+  async function mailInvitation(invitationId: string, to: string, token: string, invite: { readonly inviter: string; readonly model: string; readonly role: InvitationRole }): Promise<void> {
+    if (!mailer) return;
+    if (!inviteMailLimit.allow(to)) {
+      console.log("[mutinybim-web] invitation email skipped: hourly limit for this address", { invitationId });
+      return;
+    }
+    try {
+      await mailer.send(invitationMail(config.origin, to, token, invite));
+      console.log("[mutinybim-web] invitation email sent", { invitationId });
+    } catch (err) {
+      console.error("[mutinybim-web] invitation email failed", { invitationId, code: errorCode(err) });
+    }
+  }
+
+  /** The owner's Share page: personal shares, open invitations and any ownership offer. */
+  async function shareView(user: UserRow, model: ModelRow, options: { email?: string; flash?: Flash; link?: { readonly email: string; readonly url: string } } = {}): Promise<string> {
+    const [shares, offer, invitations] = await Promise.all([db.sharesOf(model.id), db.transfers.outgoing(model.id), db.invitations.outgoing(model.id, user.id)]);
+    return sharePage(config, user, model, shares, { ...options, offer, invitations, mail: mailer !== null });
+  }
+
+  /** The Settings page, which knows whether this server sends email. */
+  const settings = (person: UserRow, linked: readonly string[], opts: Parameters<typeof settingsPage>[3] = {}): string => settingsPage(config, person, linked, { ...opts, mail: mailer !== null });
 
   async function handleAuthCallback(req: IncomingMessage, res: ServerResponse, url: URL, provider: OAuthProviderConfig): Promise<void> {
     const error = url.searchParams.get("error");
@@ -393,15 +518,22 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     const linking = state.return_to.startsWith("link:");
     const returnTo = safeReturn(linking ? state.return_to.slice(5) : state.return_to);
     const known = await db.userByIdentity(provider.id, person.subject);
+    async function confirmProviderEmail(user: UserRow): Promise<void> {
+      if (person.emailVerified && person.email && !user.email_confirmed_at) {
+        await db.confirmIdentityEmail(provider.id, person.subject, user.id, person.email);
+      }
+    }
     if (linking) {
       const current = await sessionUser(req);
       if (!current) return redirect(res, "/login?return_to=%2Fsettings");
-      if (known && known.id !== current.id) return html(res, 409, settingsPage(config, current, await db.identitiesOf(current.id), { flash: { kind: "error", text: `That ${provider.label.replace(/^Log in with /i, "")} account is already linked to another MutinyBIM account.` } }));
+      if (known && known.id !== current.id) return html(res, 409, settings(current, await db.identitiesOf(current.id), { flash: { kind: "error", text: `That ${provider.label.replace(/^Log in with /i, "")} account is already linked to another MutinyBIM account.` } }));
       await db.linkIdentity(provider.id, person.subject, current.id);
+      await confirmProviderEmail(current);
       console.log("[mutinybim-web] linked a sign-in", { provider: provider.id, userId: current.id });
       return redirect(res, await afterSignIn(current.id, provider, `${returnTo}${returnTo.includes("?") ? "&" : "?"}linked=${provider.id}`));
     }
     if (known) {
+      await confirmProviderEmail(known);
       console.log("[mutinybim-web] signed in", { provider: provider.id, userId: known.id });
       return redirect(res, await afterSignIn(known.id, provider, returnTo), { "set-cookie": await startSession(known.id, provider.id) });
     }
@@ -414,6 +546,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     if (!config.signupOpen) return html(res, 403, loginPage(config, { returnTo, flash: { kind: "error", text: "New accounts can't be made on this server right now." } }));
     const user = await db.createUser({ id: randomUUID(), email: person.email, displayName: person.name ?? person.email.split("@")[0] ?? "You", passwordHash: null });
     await db.linkIdentity(provider.id, person.subject, user.id);
+    await confirmProviderEmail(user);
     console.log("[mutinybim-web] account made through a sign-in provider", { provider: provider.id, userId: user.id });
     return redirect(res, await afterSignIn(user.id, provider, returnTo), { "set-cookie": await startSession(user.id, provider.id) });
   }
@@ -436,6 +569,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     const state = pkceStateKey ? await db.takeOAuthState(pkceStateKey) : null;
     let verified: { readonly user: SupabaseUser; readonly accessToken: string };
     let flow: "google" | "signup" | "recovery" | "email" = "email";
+    let viaPkce = false;
     let returnTo = "/models";
     try {
       if (code) {
@@ -443,6 +577,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           return html(res, 400, loginPage(config, { returnTo: "/models", flash: { kind: "error", text: "That sign-in link expired or was opened in a different browser. Start again." } }), { "set-cookie": clearPkce });
         }
         verified = await exchangePkceCode(sb, { code, codeVerifier: state.code_verifier }, options.fetchImpl);
+        viaPkce = true;
         returnTo = safeReturn(state.return_to);
         if (state.provider === "supabase-google") flow = "google";
         else if (state.provider === "supabase-recovery") flow = "recovery";
@@ -459,9 +594,22 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       console.error("[mutinybim-web] supabase callback verification failed", { code: err.code, status: err.status });
       return html(res, err.status, loginPage(config, { returnTo: "/models", flash: { kind: "error", text: err.words } }), { "set-cookie": clearPkce });
     }
-    const synced = await syncSupabaseUser(verified.user);
+    const synced = await syncSupabaseUser(verified.user, flow === "google" ? { provenBy: "google" } : {});
+    if (synced === "email_in_use") {
+      return html(res, 409, loginPage(config, { returnTo: "/models", flash: { kind: "error", text: "That email belongs to an existing MutinyBIM account. Log in with that account's password, or reset it." } }), { "set-cookie": clearPkce });
+    }
     if (!synced) {
       return html(res, 403, loginPage(config, { returnTo: "/models", flash: { kind: "error", text: "New accounts can't be made on this server right now." } }), { "set-cookie": clearPkce });
+    }
+    // Record a confirmed address only when the proof belongs to this browser's own sign-in: Google with no
+    // password on the Supabase user and Google's own word for this address (the proof that attaches an
+    // existing account), or a sign-up link opened in the browser that chose the password (PKCE).
+    // A link opened anywhere else may confirm a Supabase user whose password someone else chose.
+    // A local account that still holds a pre-migration password isn't confirmed this way either: whoever chose
+    // that password keeps signing in with it. Its owner confirms with a mailed link after a password log-in.
+    if (verified.user.emailConfirmed && !synced.user.password_hash
+      && ((flow === "google" && verified.user.googleVerifiedEmail) || (flow === "signup" && viaPkce))) {
+      await db.confirmIdentityEmail("supabase", verified.user.id, synced.user.id, verified.user.email);
     }
     if (flow === "recovery") {
       const cookiesOut = [
@@ -530,19 +678,27 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         const returnTo = safeReturn(form.get("return_to"));
         if (!throttle.allow(`login:${ipOf(req)}`)) return html(res, 429, loginPage(config, { email, returnTo, flash: { kind: "error", text: "Too many tries from here. Wait ten minutes, then try again." } }));
         if (config.supabase) {
+          // Pre-migration local accounts still hold an scrypt hash; the right password opens them without linking anything.
+          const localAccount = async (): Promise<UserRow | null> => {
+            const legacy = email ? await db.userByEmail(email) : null;
+            return legacy?.password_hash && (await verifyPassword(password, legacy.password_hash)) ? legacy : null;
+          };
           try {
             const signedIn = await signInWithPassword(config.supabase, { email, password }, options.fetchImpl);
             const synced = await syncSupabaseUser(signedIn.user);
+            if (synced === "email_in_use") {
+              // The Supabase user stays unattached, but whoever knows this account's own password is its owner.
+              const legacy = await localAccount();
+              if (legacy) return redirect(res, returnTo, { "set-cookie": await startSession(legacy.id, "password") });
+              return html(res, 409, loginPage(config, { email, returnTo, flash: { kind: "error", text: "That email belongs to an existing MutinyBIM account. Log in with that account's password, or reset it." } }));
+            }
             if (!synced) return html(res, 403, loginPage(config, { email, returnTo, flash: { kind: "error", text: "New accounts can't be made on this server right now." } }));
             return redirect(res, returnTo, { "set-cookie": await startSession(synced.user.id, "password") });
           } catch (err) {
             if (!(err instanceof SupabaseAuthError)) throw err;
             if (err.code === "invalid_credentials") {
-              // Seamless fallback for pre-migration local accounts that still hold an scrypt hash.
-              const legacy = email ? await db.userByEmail(email) : null;
-              if (legacy?.password_hash && (await verifyPassword(password, legacy.password_hash))) {
-                return redirect(res, returnTo, { "set-cookie": await startSession(legacy.id, "password") });
-              }
+              const legacy = await localAccount();
+              if (legacy) return redirect(res, returnTo, { "set-cookie": await startSession(legacy.id, "password") });
             }
             return html(res, err.status, loginPage(config, { email, returnTo, flash: { kind: "error", text: err.words } }));
           }
@@ -558,12 +714,19 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     }
 
     if (pathname === "/forgot") {
-      if (method === "GET") return user ? redirect(res, "/settings#password") : html(res, 200, forgotPage(config));
-      if (method === "POST" && config.supabase) {
+      const mail = mailer !== null;
+      if (method === "GET") return user ? redirect(res, "/settings#password") : html(res, 200, forgotPage(config, { mail }));
+      if (method === "POST" && (config.supabase || mail)) {
         const form = await readForm(req);
         const email = (form.get("email") ?? "").trim().toLowerCase();
-        if (!throttle.allow(`forgot:${ipOf(req)}`)) return html(res, 429, forgotPage(config, { email, flash: { kind: "error", text: "Too many reset requests from here. Wait ten minutes, then try again." } }));
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return html(res, 400, forgotPage(config, { email, flash: { kind: "error", text: "Enter a full email address, like name@example.com." } }));
+        if (!throttle.allow(`forgot:${ipOf(req)}`)) return html(res, 429, forgotPage(config, { email, mail, flash: { kind: "error", text: "Too many reset requests from here. Wait ten minutes, then try again." } }));
+        if (!EMAIL_SHAPE.test(email)) return html(res, 400, forgotPage(config, { email, mail, flash: { kind: "error", text: "Enter a full email address, like name@example.com." } }));
+        const sent = `If an account uses ${email}, we sent a password reset link. Check your inbox.`;
+        if (!config.supabase) {
+          // Reply before the lookup, so the time it takes can't tell anyone whether the account exists.
+          html(res, 200, forgotPage(config, { email, mail, flash: { kind: "ok", text: sent } }));
+          return afterReplying(() => mailResetLink(email));
+        }
         const { verifier, challenge } = pkcePair();
         const state = randomToken();
         await db.saveOAuthState({ state, provider: "supabase-recovery", codeVerifier: verifier, returnTo: "/reset-password" });
@@ -571,11 +734,11 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           await requestPasswordReset(config.supabase, { email, redirectTo: supabaseCallbackUri(), codeChallenge: challenge }, options.fetchImpl);
         } catch (err) {
           if (err instanceof SupabaseAuthError && err.status === 429) {
-            return html(res, 429, forgotPage(config, { email, flash: { kind: "error", text: err.words } }));
+            return html(res, 429, forgotPage(config, { email, mail, flash: { kind: "error", text: err.words } }));
           }
           console.error("[mutinybim-web] supabase password reset request failed", { err });
         }
-        return html(res, 200, forgotPage(config, { email, flash: { kind: "ok", text: `If an account uses ${email}, we sent a password reset link. Check your inbox.` } }), {
+        return html(res, 200, forgotPage(config, { email, mail, flash: { kind: "ok", text: sent } }), {
           "set-cookie": makeCookie(SUPABASE_PKCE_COOKIE, state, 900, "/auth/supabase/callback"),
         });
       }
@@ -606,16 +769,16 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     if (reset?.[1]) {
       const tokenHash = digest(reset[1]);
       const person = await db.userByPasswordReset(tokenHash);
-      if (method === "GET") return html(res, person ? 200 : 410, resetPage({ token: reset[1], email: person?.email ?? null }));
+      if (method === "GET") return html(res, person ? 200 : 410, resetPage({ token: reset[1], email: person?.email ?? null }), TOKEN_PAGE);
       if (method === "POST") {
-        if (!person) return html(res, 410, resetPage({ token: reset[1], email: null }));
+        if (!person) return html(res, 410, resetPage({ token: reset[1], email: null }), TOKEN_PAGE);
         const password = (await readForm(req)).get("password") ?? "";
-        if (password.length < 8) return html(res, 400, resetPage({ token: reset[1], email: person.email, flash: { kind: "error", text: "Use a password of at least 8 characters." } }));
-        await db.setPassword(person.id, await hashPassword(password));
-        await db.usePasswordReset(tokenHash);
-        await db.deleteSessionsOf(person.id);
-        console.log("[mutinybim-web] password reset with a reset link", { userId: person.id });
-        return redirect(res, "/models?reset=1", { "set-cookie": await startSession(person.id, "reset") });
+        if (password.length < 8) return html(res, 400, resetPage({ token: reset[1], email: person.email, flash: { kind: "error", text: "Use a password of at least 8 characters." } }), TOKEN_PAGE);
+        // The link is checked again where it is used up: of two uses at once, only one saves a password.
+        const redeemed = await db.redeemPasswordReset(tokenHash, await hashPassword(password));
+        if (!redeemed) return html(res, 410, resetPage({ token: reset[1], email: null }), TOKEN_PAGE);
+        console.log("[mutinybim-web] password reset with a reset link", { userId: redeemed.id });
+        return redirect(res, "/models?reset=1", { "set-cookie": await startSession(redeemed.id, "reset") });
       }
     }
 
@@ -653,6 +816,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
               });
             }
             const synced = await syncSupabaseUser({ ...signedUp.user, displayName: name });
+            if (synced === "email_in_use") return fail("An account with that email already exists. Log in instead.", 409);
             if (!synced) return fail("New accounts can't be made on this server right now.", 403);
             console.log("[mutinybim-web] account made", { userId: synced.user.id, auth: "supabase" });
             return redirect(res, "/models?welcome=1", { "set-cookie": await startSession(synced.user.id, "password") });
@@ -755,14 +919,15 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     if (user && pathname === "/models") {
       if (method === "GET") {
         const welcome = url.searchParams.get("welcome") === "1";
+        await creator.recover(user.id);
         const deleted = url.searchParams.get("deleted");
-        const flash = welcome
-          ? { kind: "ok" as const, text: `Welcome, ${user.display_name}. Make your first model below.` }
-          : deleted
-            ? { kind: "ok" as const, text: `Deleted “${deleted}”.` }
-            : url.searchParams.get("reset") === "1"
-              ? { kind: "ok" as const, text: "Your new password is saved. You were signed out everywhere else." }
-              : null;
+        const joined = url.searchParams.get("joined");
+        const flash = welcome ? { kind: "ok" as const, text: `Welcome, ${user.display_name}. Make your first model below.` }
+          : deleted ? { kind: "ok" as const, text: `Deleted “${deleted}”.` }
+          : joined ? { kind: "ok" as const, text: `Accepted. “${joined.slice(0, 120)}” is under Shared with you.` }
+          : url.searchParams.get("invitation") === "declined" ? { kind: "ok" as const, text: "Invitation declined. Nothing was shared." }
+          : url.searchParams.get("reset") === "1" ? { kind: "ok" as const, text: "Your new password is saved. You were signed out everywhere else." }
+          : null;
         const linkedId = url.searchParams.get("linked_models");
         const linkedProvider = linkedId ? linkedHosts.provider(linkedId) : null;
         const linkedSignInId = url.searchParams.get("linked");
@@ -788,16 +953,41 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           const view = await modelsView(user, { kind: "error", text: "Give the model a name." }, 400);
           return html(res, view.status, view.body);
         }
-        if ((await db.countModelsOf(user.id)) >= config.modelLimit) {
-          const view = await modelsView(user, { kind: "error", text: `A free account keeps up to ${config.modelLimit} models. Delete one to make another.` }, 409);
+        const key = form.get("creation_key") ?? randomUUID();
+        if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)) {
+          const view = await modelsView(user, { kind: "error", text: "Open My models and submit a fresh creation form." }, 400);
           return html(res, view.status, view.body);
         }
-        const id = newModelId();
-        await models.create(id, start);
-        await db.createModel({ id, ownerId: user.id, name });
-        console.log("[mutinybim-web] model made", { modelId: id, userId: user.id, start });
-        return redirect(res, `/m/${id}?view=plan`);
+        const result = await creator.create(user.id, key, name, start, config.modelLimit);
+        if (result === "quota") {
+          const unit = config.modelLimit === 1 ? "model" : "models";
+          const view = await modelsView(user, { kind: "error", text: `A free account keeps up to ${config.modelLimit} ${unit}. Free a slot to make another.` }, 409);
+          return html(res, view.status, view.body);
+        }
+        if (result === "conflict") {
+          const view = await modelsView(user, { kind: "error", text: "This form already requested a different model. Use a fresh form to make another." }, 409);
+          return html(res, view.status, view.body);
+        }
+        if (result === "busy") {
+          res.setHeader("retry-after", "1");
+          const view = await modelsView(user, { kind: "error", text: "Your model is being created. Reopen My models to see it." }, 503);
+          return html(res, view.status, view.body);
+        }
+        if (result.state === "abandoned") {
+          const view = await modelsView(user, { kind: "error", text: "The starter could not be published. Use a fresh form to create the model." }, 410);
+          return html(res, view.status, view.body);
+        }
+        return redirect(res, `/m/${result.model_id}?view=plan`);
       }
+    }
+    if (user && method === "POST" && pathname === "/models/creations/cancel") {
+      const form = await readForm(req);
+      const result = await creator.cancel(user.id, form.get("creation_key") ?? "");
+      if (result === "busy") {
+        const view = await modelsView(user, { kind: "error", text: "This model is being saved. Reopen My models to check its status." }, 409);
+        return html(res, view.status, view.body);
+      }
+      return redirect(res, "/models");
     }
     const modelAction = pathname.match(/^\/models\/([a-z0-9-]+)\/(rename|delete)$/);
     if (user && method === "POST" && modelAction?.[1]) {
@@ -808,71 +998,222 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           const view = await modelsView(user, { kind: "error", text: "A model needs a name." }, 400);
           return html(res, view.status, view.body);
         }
-        await db.renameModel(model.id, name);
+        if (!(await db.renameModel(model.id, name, user.id))) throw new Refusal(404, NOT_YOURS);
         return redirect(res, "/models");
       }
-      await db.deleteModel(model.id);
+      if (!(await db.deleteModel(model.id, user.id))) throw new Refusal(404, NOT_YOURS);
       disconnect(model.id, null);
       await models.remove(model.id);
       console.log("[mutinybim-web] model deleted", { modelId: model.id, userId: user.id });
       return redirect(res, `/models?deleted=${encodeURIComponent(model.name)}`);
     }
 
+    const offerRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/transfer$/);
+    if (user && method === "POST" && offerRoute?.[1]) {
+      const model = await ownModel(user, offerRoute[1]);
+      const form = await readForm(req);
+      const retained = form.get("retained") ?? "edit";
+      if (retained !== "edit" && retained !== "view" && retained !== "none") throw new Refusal(400, "Choose your access after the transfer.");
+      const result = await db.transfers.offer(randomUUID(), model.id, user.id, form.get("recipient") ?? "", retained);
+      if (result === "unavailable") throw new Refusal(404, NOT_YOURS);
+      if (result === "exists") throw new Refusal(409, "An offer is already open. Cancel it before sending another.");
+      if (typeof result === "string") throw new Refusal(409, "Choose someone who has a direct share on this model.");
+      return redirect(res, `/models/${model.id}/share`);
+    }
+    const receiptRoute = pathname.match(/^\/transfers\/([a-f0-9-]{36})\/receipt$/);
+    if (user && method === "GET" && receiptRoute?.[1]) {
+      const receipt = await db.transfers.forRecipient(receiptRoute[1], user.id);
+      if (receipt?.state !== "accepted" || !receipt.accepted_at) throw new Refusal(404, "This transfer receipt is unavailable.");
+      return html(res, 200, messagePage(config, user, "Ownership transfer accepted",
+        `You accepted “${receipt.model_name}” from ${receipt.sender_name} on ${formatWhen(receipt.accepted_at)}.`,
+        { href: "/models", label: "My models" }));
+    }
+    const answerRoute = pathname.match(/^\/transfers\/([a-f0-9-]{36})\/(accept|decline|cancel)$/);
+    if (user && method === "POST" && answerRoute?.[1]) {
+      const action = answerRoute[2];
+      if (action !== "accept" && action !== "decline" && action !== "cancel") throw new Refusal(404, NOT_YOURS);
+      // The database can commit even if its reply is lost. Identify the affected live sessions first.
+      const candidate = action === "accept" ? await db.transfers.forRecipient(answerRoute[1], user.id) : null;
+      let result;
+      try {
+        result = await db.transfers.respond(answerRoute[1], user.id, action, config.modelLimit);
+      } catch (err) {
+        if (candidate?.state === "open") {
+          disconnect(candidate.model_id, candidate.sender_id);
+          disconnect(candidate.model_id, candidate.recipient_id);
+        }
+        throw err;
+      }
+      if (result === "quota") {
+        const view = await modelsView(user, { kind: "error", text: "Your account has no free model slot. Free a slot and accept this offer again before it expires." }, 409);
+        return html(res, view.status, view.body);
+      }
+      if (typeof result === "string") throw new Refusal(404, "This transfer offer is unavailable.");
+      const expected = action === "accept" ? "accepted" : action === "decline" ? "declined" : "cancelled";
+      if (result.state !== expected) {
+        const message = action === "accept"
+          ? "Check My models for a newer offer. If you still need one, ask the model owner to send a new offer."
+          : "Check My models for current offers.";
+        return html(res, 409, messagePage(config, user, "Ownership offer ended", message, { href: "/models", label: "My models" }));
+      }
+      if (action === "accept") {
+        if (candidate?.state === "open") {
+          disconnect(result.model_id, result.sender_id);
+          disconnect(result.model_id, result.recipient_id);
+        }
+        return redirect(res, `/transfers/${result.id}/receipt`);
+      }
+      return redirect(res, action === "cancel" ? `/models/${result.model_id}/share` : "/models");
+    }
     const shareRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/share$/);
     if (user && shareRoute?.[1]) {
       const model = await ownModel(user, shareRoute[1]);
-      if (method === "GET") return html(res, 200, sharePage(config, user, model, await db.sharesOf(model.id)));
+      if (method === "GET") return html(res, 200, await shareView(user, model));
       if (method === "POST") {
         const form = await readForm(req);
-        const email = (form.get("email") ?? "").trim().toLowerCase();
+        const email = normalizeInviteEmail(form.get("email") ?? "");
         const role: ShareRole = form.get("role") === "view" ? "view" : "edit";
-        const fail = async (status: number, text: string) => html(res, status, sharePage(config, user, model, await db.sharesOf(model.id), { email, flash: { kind: "error", text } }));
-        const person = email ? await db.userByEmail(email) : null;
-        if (!person) return fail(404, `No MutinyBIM account here uses ${email || "that email"}. Ask them to sign up first (this app sends no invitations), then share again.`);
-        if (person.id === user.id) return fail(400, "That's you; you already own this model.");
-        const before = (await db.sharesOf(model.id)).find((s) => s.user_id === person.id);
-        await db.share({ modelId: model.id, userId: person.id, role, invitedBy: user.id });
-        if (before && before.role !== role) disconnect(model.id, person.id);
-        console.log("[mutinybim-web] model shared", { modelId: model.id, ownerId: user.id, userId: person.id, role });
-        const words = before ? `${person.display_name} can now ${role === "edit" ? "edit" : "only view"} it.` : `Shared with ${person.display_name}. They see it under “Shared with you” on My models.`;
-        return html(res, 200, sharePage(config, user, model, await db.sharesOf(model.id), { flash: { kind: "ok", text: words } }));
+        const fail = async (status: number, text: string) => html(res, status, await shareView(user, model, { email, flash: { kind: "error", text } }));
+        if (email.length > 254 || !EMAIL_SHAPE.test(email)) return fail(400, "Enter one email address, like colleague@example.com.");
+        if (email === normalizeInviteEmail(user.email)) return fail(400, "That's your own address; you already own this model.");
+        if (!inviteLimit.allow(user.id)) return fail(429, "You've sent a lot of invitations this hour. Wait a while, then try again.");
+        // Nothing here asks whether an account uses this address, so the reply is the same either way (#27).
+        const id = randomUUID();
+        const token = randomToken();
+        const saved = await db.invitations.create({ id, modelId: model.id, ownerId: user.id, email, role, tokenHash: digest(token),
+          expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000) });
+        if (!saved) throw new Refusal(404, NOT_YOURS);
+        console.log("[mutinybim-web] model invitation saved", { modelId: model.id, ownerId: user.id, invitationId: id, role });
+        if (mailer) {
+          html(res, 200, await shareView(user, model, { flash: { kind: "ok", text: `Invitation saved. We're emailing a link to ${email}. Nothing is shared until they accept.` } }));
+          return afterReplying(() => mailInvitation(id, email, token, { inviter: user.display_name, model: model.name, role }));
+        }
+        // With mail off the owner sends the link. It's shown this once; only its digest is kept.
+        return html(res, 200, await shareView(user, model, { flash: { kind: "ok", text: `Invitation saved for ${email}. Nothing is shared until they accept.` },
+          link: { email, url: `${config.origin}/invitations/${token}` } }));
       }
+    }
+    const roleRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/share\/([0-9a-f-]{36})\/role$/);
+    if (user && method === "POST" && roleRoute?.[1] && roleRoute[2]) {
+      const model = await ownModel(user, roleRoute[1]);
+      const person = (await db.sharesOf(model.id)).find((s) => s.user_id === roleRoute[2]);
+      if (!person) return html(res, 404, await shareView(user, model, { flash: { kind: "error", text: "That personal share was removed. Invite them again to give them access." } }));
+      const form = await readForm(req);
+      const role = form.get("role");
+      if (role !== "view" && role !== "edit") throw new Refusal(400, "Choose View only or Can edit.");
+      if (!(await db.changeShareRole(model.id, person.user_id, user.id, form.get("grant_id") ?? "", role))) {
+        return html(res, 409, await shareView(user, model, { flash: { kind: "error", text: "That share changed. Check the current access before editing it again." } }));
+      }
+      await refreshMemberAccess(model.id, person.user_id);
+      console.log("[mutinybim-web] model share changed", { modelId: model.id, ownerId: user.id, userId: person.user_id, role });
+      return html(res, 200, await shareView(user, model, { flash: { kind: "ok", text: `Saved ${person.display_name}’s personal share as ${role === "edit" ? "Can edit" : "View only"}.` } }));
+    }
+    const cancelInvite = pathname.match(/^\/models\/([a-z0-9-]+)\/invitations\/([0-9a-f-]{36})\/cancel$/);
+    if (user && method === "POST" && cancelInvite?.[1] && cancelInvite[2]) {
+      const model = await ownModel(user, cancelInvite[1]);
+      const cancelled = await db.invitations.cancel(cancelInvite[2], model.id, user.id);
+      if (cancelled) console.log("[mutinybim-web] model invitation cancelled", { modelId: model.id, ownerId: user.id, invitationId: cancelInvite[2] });
+      return html(res, 200, await shareView(user, model, { flash: { kind: "ok",
+        text: cancelled ? "Invitation cancelled. Its link no longer works." : "That invitation was already answered, replaced or cancelled." } }));
     }
     const unshareRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/share\/([0-9a-f-]{36})\/delete$/);
     if (user && method === "POST" && unshareRoute?.[1] && unshareRoute[2]) {
       const model = await ownModel(user, unshareRoute[1]);
       const removed = (await db.sharesOf(model.id)).find((s) => s.user_id === unshareRoute[2]);
-      await db.unshare(model.id, unshareRoute[2]);
-      disconnect(model.id, unshareRoute[2]);
+      if (!(await db.unshare(model.id, unshareRoute[2], user.id))) throw new Refusal(404, NOT_YOURS);
+      const access = await refreshMemberAccess(model.id, unshareRoute[2]);
       console.log("[mutinybim-web] model unshared", { modelId: model.id, ownerId: user.id, userId: unshareRoute[2] });
-      return html(res, 200, sharePage(config, user, model, await db.sharesOf(model.id), { flash: { kind: "ok", text: removed ? `${removed.display_name} no longer has “${model.name}”.` : "They already didn't have it." } }));
+      const remaining = access === "edit" ? "They can still edit it." : access === "view" ? "They can still view it."
+        : access === "owner" ? "They now own it." : "They no longer have access.";
+      return html(res, 200, await shareView(user, model, {
+        flash: { kind: "ok", text: removed ? `Removed ${removed.display_name}’s personal share. ${remaining}` : "There was no personal share to remove." } }));
+    }
+
+    const inviteLink = pathname.match(/^\/invitations\/([A-Za-z0-9_-]{20,80})$/);
+    if (inviteLink?.[1] && method === "GET") {
+      if (!user) return redirect(res, `/login?return_to=${encodeURIComponent(pathname)}`);
+      const card = await db.invitations.byToken(digest(inviteLink[1]));
+      // The link points at an invitation; it isn't the proof. Only the invited address, confirmed, can answer.
+      if (!card || card.email !== normalizeInviteEmail(user.email) || card.invited_by === user.id) {
+        return html(res, 404, invitationPage(user, { state: "unavailable" }), TOKEN_PAGE);
+      }
+      if (!user.email_confirmed_at) return html(res, 200, invitationPage(user, { state: "unconfirmed", mail: mailer !== null }), TOKEN_PAGE);
+      return html(res, 200, invitationPage(user, { state: "open", card }), TOKEN_PAGE);
+    }
+    const inviteAnswer = pathname.match(/^\/invitations\/([0-9a-f-]{36})\/(accept|decline)$/);
+    if (user && method === "POST" && inviteAnswer?.[1]) {
+      const action = inviteAnswer[2] === "accept" ? "accept" : "decline";
+      const card = user.email_confirmed_at ? (await db.invitations.inbox(user.email)).find((c) => c.id === inviteAnswer[1]) : undefined;
+      const answer = card ? await db.invitations.respond(card.id, user.id, action) : "unavailable";
+      if (!card || answer === "unavailable") {
+        return html(res, 410, messagePage(config, user, "Invitation unavailable",
+          "It may have been cancelled, replaced by a newer invitation, already answered or expired, or it's for a different address. Ask the model's owner to invite you again.",
+          { href: "/models", label: "My models" }));
+      }
+      console.log("[mutinybim-web] model invitation answered", { modelId: card.model_id, userId: user.id, invitationId: card.id, answer });
+      if (answer === "declined") return redirect(res, "/models?invitation=declined");
+      await refreshMemberAccess(card.model_id, user.id);
+      return redirect(res, `/models?joined=${encodeURIComponent(card.model_name)}`);
+    }
+
+    const confirmLink = pathname.match(/^\/confirm\/([A-Za-z0-9_-]{20,80})$/);
+    const requestConfirmation = pathname === "/settings/confirm-email" && method === "POST";
+    if (user && !user.email_confirmed_at && config.supabase && (confirmLink || requestConfirmation) && await db.identitySubject(user.id, "supabase")) {
+      // An inbox-only session doesn't establish who chose the account password.
+      const token = sessionToken(req);
+      const session = token && await db.session(digest(token));
+      if (!session || session.via !== "password") {
+        return html(res, 403, loginPage(config, { email: user.email, returnTo: confirmLink ? pathname : "/settings",
+          flash: { kind: "error", text: "Log in with your account password to confirm your email address. If you need a new password, log out and use Forgot your password." } }), TOKEN_PAGE);
+      }
+    }
+    if (confirmLink?.[1]) {
+      // The link confirms an address only for the account it was made for, opened while logged in to it.
+      // Otherwise whoever reads the inbox could confirm an account someone else made with that address.
+      if (!user) return redirect(res, `/login?return_to=${encodeURIComponent(pathname)}`, TOKEN_PAGE);
+      if (method === "GET") return html(res, 200, confirmEmailPage(user, { token: confirmLink[1] }), TOKEN_PAGE);
+      if (method === "POST") {
+        if (await db.redeemEmailConfirmation(digest(confirmLink[1]), user.id)) {
+          console.log("[mutinybim-web] email confirmed with a mailed link", { userId: user.id });
+          return redirect(res, "/settings?confirmed=1");
+        }
+        return html(res, 410, confirmEmailPage(user, { token: confirmLink[1], refused: true }), TOKEN_PAGE);
+      }
+    }
+    if (user && requestConfirmation) {
+      const linked = await db.identitiesOf(user.id);
+      const options = { passwordFree: await recentProviderSignIn(req), linkedModels: await linkedSwitches(user) };
+      if (!mailer) return html(res, 404, settings(user, linked, { ...options, flash: { kind: "error", text: "This server sends no email." } }));
+      if (user.email_confirmed_at) return html(res, 200, settings(user, linked, { ...options, flash: { kind: "ok", text: "Your email is already confirmed." } }));
+      html(res, 200, settings(user, linked, { ...options, flash: { kind: "ok", text: `Check ${user.email} for your confirmation link. Open the latest link within ${CONFIRM_LINK_HOURS} hours while logged in to this account.` } }));
+      return afterReplying(() => mailConfirmation(user));
     }
 
     if (user && pathname === "/settings" && method === "GET") {
       const linked = url.searchParams.get("linked");
       const provider = linked ? config.providers.find((p) => p.id === linked) : undefined;
       const linkedProvider = url.searchParams.get("linked_models") ? linkedHosts.provider(url.searchParams.get("linked_models") ?? "") : null;
-      const flash: Flash | null = provider ? { kind: "ok", text: `Linked. You can now log in with ${provider.label.replace(/^Log in with /i, "")}.` } : linkedProvider ? { kind: "ok", text: `On. Your ${linkedProvider.models.label} show on My models.` } : null;
-      return html(res, 200, settingsPage(config, user, await db.identitiesOf(user.id), { passwordFree: await recentProviderSignIn(req), flash, linkedModels: await linkedSwitches(user) }));
+      const flash: Flash | null = provider ? { kind: "ok", text: `Linked. You can now log in with ${provider.label.replace(/^Log in with /i, "")}.` } : linkedProvider ? { kind: "ok", text: `On. Your ${linkedProvider.models.label} show on My models.` } : url.searchParams.get("confirmed") === "1" && user.email_confirmed_at ? { kind: "ok", text: "Your email is confirmed." } : null;
+      return html(res, 200, settings(user, await db.identitiesOf(user.id), { passwordFree: await recentProviderSignIn(req), flash, linkedModels: await linkedSwitches(user) }));
     }
     const linkedOff = pathname.match(/^\/settings\/linked\/([a-z0-9-]+)\/off$/);
     if (user && method === "POST" && linkedOff?.[1]) {
       const provider = linkedProviderOf(linkedOff[1]);
       await linkedHosts.unlink(user, provider);
-      return html(res, 200, settingsPage(config, user, await db.identitiesOf(user.id), { flash: { kind: "ok", text: `Off. ${provider.models.label} no longer show here, and your assistants can't reach them through this app.` }, linkedModels: await linkedSwitches(user) }));
+      return html(res, 200, settings(user, await db.identitiesOf(user.id), { flash: { kind: "ok", text: `Off. ${provider.models.label} no longer show here, and your assistants can't reach them through this app.` }, linkedModels: await linkedSwitches(user) }));
     }
     if (user && pathname === "/settings/profile" && method === "POST") {
       const name = ((await readForm(req)).get("name") ?? "").trim().slice(0, 80);
-      if (!name) return html(res, 400, settingsPage(config, user, await db.identitiesOf(user.id), { flash: { kind: "error", text: "Your name can't be empty." } }));
+      if (!name) return html(res, 400, settings(user, await db.identitiesOf(user.id), { flash: { kind: "error", text: "Your name can't be empty." } }));
       await db.renameUser(user.id, name);
       const fresh = (await db.userById(user.id)) ?? user;
-      return html(res, 200, settingsPage(config, fresh, await db.identitiesOf(user.id), { flash: { kind: "ok", text: "Saved." }, linkedModels: await linkedSwitches(fresh) }));
+      return html(res, 200, settings(fresh, await db.identitiesOf(user.id), { flash: { kind: "ok", text: "Saved." }, linkedModels: await linkedSwitches(fresh) }));
     }
     if (user && pathname === "/settings/password" && method === "POST") {
       const form = await readForm(req);
       const password = form.get("password") ?? "";
       const passwordFree = await recentProviderSignIn(req);
-      const fail = async (status: number, text: string) => html(res, status, settingsPage(config, user, await db.identitiesOf(user.id), { passwordFree, flash: { kind: "error", text }, linkedModels: await linkedSwitches(user) }));
+      const fail = async (status: number, text: string) => html(res, status, settings(user, await db.identitiesOf(user.id), { passwordFree, flash: { kind: "error", text }, linkedModels: await linkedSwitches(user) }));
       if (!throttle.allow(`password:${user.id}`)) return fail(429, "Too many tries. Wait ten minutes, then try again.");
       if (password.length < 8) return fail(400, "Use a new password of at least 8 characters.");
       if (config.supabase) {
@@ -890,7 +1231,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         await db.deleteSessionsOf(user.id, token ? digest(token) : null);
         console.log("[mutinybim-web] password updated in supabase", { userId: user.id });
         const fresh = (await db.userById(user.id)) ?? user;
-        return html(res, 200, settingsPage(config, fresh, await db.identitiesOf(user.id), { flash: { kind: "ok", text: "Password saved. You were signed out on every other device." }, linkedModels: await linkedSwitches(fresh) }));
+        return html(res, 200, settings(fresh, await db.identitiesOf(user.id), { flash: { kind: "ok", text: "Password saved. You were signed out on every other device." }, linkedModels: await linkedSwitches(fresh) }));
       }
       if (user.password_hash && !passwordFree && !(await verifyPassword(form.get("current") ?? "", user.password_hash))) return fail(401, "Your current password isn't right. Forgot it? Log out, then use “Forgot your password?” on the log-in page.");
       await db.setPassword(user.id, await hashPassword(password));
@@ -898,7 +1239,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       await db.deleteSessionsOf(user.id, token ? digest(token) : null);
       console.log("[mutinybim-web] password set", { userId: user.id, recovery: passwordFree });
       const fresh = (await db.userById(user.id)) ?? user;
-      return html(res, 200, settingsPage(config, fresh, await db.identitiesOf(user.id), { flash: { kind: "ok", text: "Password saved. You were signed out on every other device." }, linkedModels: await linkedSwitches(fresh) }));
+      return html(res, 200, settings(fresh, await db.identitiesOf(user.id), { flash: { kind: "ok", text: "Password saved. You were signed out on every other device." }, linkedModels: await linkedSwitches(fresh) }));
     }
     if (user && pathname === "/settings/scheme" && method === "POST") {
       const json = (req.headers["content-type"] ?? "").startsWith("application/json");
@@ -1056,7 +1397,8 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         if ((req.url ?? "").startsWith("/api/")) return json(res, err.status, { error: err.words });
         return html(res, err.status, messagePage(config, user, err.status === 404 ? "Not found" : "That didn't work", err.words, { href: user ? "/models" : "/", label: user ? "Back to my models" : "Home" }));
       }
-      console.error("[mutinybim-web] request failed", { url: req.url, err });
+      // Paths and return URLs may contain a live confirmation or reset token.
+      console.error("[mutinybim-web] request failed", { method: req.method, route: req.url?.split(/[/?]/, 2)[1], code: errorCode(err) });
       if (res.headersSent) return res.end();
       const words = "The server hit an error it didn't expect. Try again; if it keeps happening, the server log has the details.";
       try {
@@ -1093,11 +1435,30 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   });
 
   /** Open model connections, by base model, so losing access disconnects at once. */
-  const live = new Map<string, Set<{ readonly userId: string; readonly endpoint: ModelEndpoint }>>();
+  interface LiveModelConnection { readonly base: string; readonly userId: string; readonly access: ModelAccess; active: boolean; readonly endpoint: ModelEndpoint }
+  const live = new Map<string, Set<LiveModelConnection>>();
+  function closeChanged(entry: LiveModelConnection): void {
+    if (!entry.active) return;
+    entry.active = false;
+    entry.endpoint.close(4403, "Your access to this model changed. Reopen it from My models.");
+  }
   /** Closes connections to a model: everyone's (`userId` null, the model was deleted) or one person's. They reconnect and are checked again. */
   function disconnect(baseModelId: string, userId: string | null): void {
     for (const entry of live.get(baseModelId) ?? []) {
-      if (userId === null || entry.userId === userId) entry.endpoint.close(4403, "Your access to this model changed. Reopen it from My models.");
+      if (userId === null || entry.userId === userId) closeChanged(entry);
+    }
+  }
+
+  async function refreshMemberAccess(modelId: string, userId: string): Promise<ModelAccess | null> {
+    try {
+      const access = (await db.accessTo(userId, modelId))?.access ?? null;
+      for (const entry of live.get(modelId) ?? []) {
+        if (entry.userId === userId && entry.access !== access) closeChanged(entry);
+      }
+      return access;
+    } catch (error) {
+      disconnect(modelId, userId);
+      throw error;
     }
   }
 
@@ -1109,12 +1470,24 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
    * read-only when the model was shared with them to view.
    */
   const attach: AttachModel = (person, actorId, modelFromUrl, endpoint) => {
-    const conn = { id: randomUUID(), send: (data: string) => endpoint.send(data) };
+    let entry: LiveModelConnection | null = null;
+    const conn = { id: randomUUID(), send: (data: string) => { if (entry?.active !== false) endpoint.send(data); } };
     let joined: SyncHub | null = null;
-    let entry: { readonly userId: string; readonly endpoint: ModelEndpoint } | null = null;
+    async function current(binding: LiveModelConnection): Promise<boolean> {
+      try {
+        const access = await db.accessTo(person.id, binding.base);
+        if (binding.active && access?.access === binding.access) return true;
+      } catch (err) {
+        closeChanged(binding);
+        throw err;
+      }
+      closeChanged(binding);
+      return false;
+    }
     const deny = (reason: string) => conn.send(JSON.stringify({ type: "denied", reason }));
     return {
       async receive(raw) {
+        if (entry?.active === false) return;
         if (!joined) {
           if (!raw.startsWith('{"type":"hello"')) {
             conn.send(JSON.stringify({ type: "error", message: "Say hello first: this connection has not named a model yet." }));
@@ -1132,12 +1505,16 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           }
           const hub = await models.hubFor(base, requested);
           if (!hub) return deny("That branch was closed or no longer exists. Switch back to Main.");
-          joined = hub;
-          entry = { userId: person.id, endpoint };
+          entry = { base, userId: person.id, access: found.access, active: true, endpoint };
           const set = live.get(base) ?? new Set();
           set.add(entry);
           live.set(base, set);
+          if (!(await current(entry))) return;
+          joined = hub;
           joined.join(conn, { actorId, canWrite: found.access !== "view" });
+        } else if (entry) {
+          const message = readClientMessage(raw);
+          if (message.ok && message.message.type !== "heartbeat" && message.message.type !== "presence" && !(await current(entry))) return;
         }
         await joined.handle(conn, raw);
       },
@@ -1189,6 +1566,9 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           resolve();
         });
       }),
+    async settled() {
+      while (afterReply.size > 0) await Promise.all(afterReply);
+    },
     async close() {
       for (const client of wss.clients) client.terminate();
       await assistantTools.close();
@@ -1196,6 +1576,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       // Long-lived assistant streams would hold the close open; they reconnect to the next server.
       server.closeAllConnections();
       await closed;
+      while (afterReply.size > 0) await Promise.all(afterReply);
       await models.flush();
       await db.close();
     },

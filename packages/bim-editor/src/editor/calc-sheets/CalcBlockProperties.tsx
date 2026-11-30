@@ -15,20 +15,66 @@ import {
   AlertDialogTitle,
 } from '../../ui/alert-dialog'
 import { Button } from '../../ui/button'
+import { Field, FieldLabel } from '../../ui/field'
+import { Input } from '../../ui/input'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { CalcSheetTable } from './CalcSheetTable'
 
+const WATER_CURVE_CHOICES = [
+  { id: 'model', label: 'Model default (IPC E103.3 / Hunter)' },
+  { id: 'ipc_e_valve', label: 'IPC Table E103.3 (Flushometer valve)' },
+  { id: 'ipc_e_tank', label: 'IPC Table E103.3 (Flush tank)' },
+  { id: 'ashrae_a', label: 'ASHRAE Curve A (Restaurants)' },
+  { id: 'ashrae_b', label: 'ASHRAE Curve B (Hospitals / Hotels)' },
+  { id: 'ashrae_c', label: 'ASHRAE Curve C (Apartments)' },
+  { id: 'ashrae_d', label: 'ASHRAE Curve D (Offices / Schools)' },
+] as const
+
 /**
  * Properties of a calculation on a sheet: which calculation it is, its
- * freshness (Live / Matches SD issue / Changed since SD issue), and the sheet
- * as it prints now with the governing cell marked. Removing it confirms
- * first; undo brings it back.
+ * freshness (Live / Matches SD issue / Changed since SD issue), configurable
+ * calculation inputs when supported, and the sheet as it prints now with the
+ * governing cell marked. Removing it confirms first; undo brings it back.
  */
-export function CalcBlockProperties({ item, block, model, canEdit, blockedReason, freshness, onDelete }: { readonly item: DrawingItem; readonly block: FieldBlockSpec; readonly model: ModelState; readonly canEdit: boolean; readonly blockedReason: string; readonly freshness: ReactNode; readonly onDelete: () => void }) {
+export function CalcBlockProperties({
+  item,
+  block,
+  model,
+  canEdit,
+  blockedReason,
+  freshness,
+  onEditOptions,
+  onDelete,
+}: {
+  readonly item: DrawingItem
+  readonly block: FieldBlockSpec
+  readonly model: ModelState
+  readonly canEdit: boolean
+  readonly blockedReason: string
+  readonly freshness: ReactNode
+  readonly onEditOptions?: (nextOptions: Readonly<Record<string, string | number | boolean>>, label: string) => void
+  readonly onDelete: () => void
+}) {
   const [confirm, setConfirm] = useState(false)
   const rendered = useMemo(() => renderFieldBlock(model, block), [model, block])
   const template = block.calc ? calcSheetTemplate(block.calc.template) : null
   const name = block.title ?? template?.label ?? 'Calculation'
+  const opts = (block.calc?.options ?? {}) as Readonly<Record<string, string | number | boolean>>
+  const isWaterPressureLoss = block.calc?.template === 'water_pressure_loss'
+  const updateOpt = (key: string, value: string | number | boolean | undefined, label: string) => {
+    if (!onEditOptions) return
+    const next: Record<string, string | number | boolean> = { ...opts }
+    if (value === undefined || value === '' || value === 'model') delete next[key]
+    else next[key] = value
+    onEditOptions(next, label)
+  }
+  const parseOptionalPositive = (raw: string): number | undefined => {
+    const trimmed = raw.trim()
+    if (!trimmed) return undefined
+    const n = Number(trimmed)
+    return Number.isFinite(n) && n > 0 ? n : undefined
+  }
   const remove = (
     <Button variant="outline" size="sm" disabled={!canEdit} onClick={() => setConfirm(true)} data-testid="calc-block-delete">
       <Trash2 data-icon="inline-start" />
@@ -44,6 +90,73 @@ export function CalcBlockProperties({ item, block, model, canEdit, blockedReason
         </div>
         {freshness}
       </div>
+      {isWaterPressureLoss && onEditOptions && (
+        <div className="flex flex-col gap-2 rounded-md border p-2.5" data-testid="water-calc-inputs">
+          <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Calculation Inputs</span>
+          <Field>
+            <FieldLabel htmlFor="calc-hunter-curve">Demand Curve</FieldLabel>
+            <Select
+              value={typeof opts.hunterCurve === 'string' && opts.hunterCurve ? opts.hunterCurve : 'model'}
+              onValueChange={(v) => updateOpt('hunterCurve', v, `set Hunter demand curve on ${name}`)}
+              disabled={!canEdit}
+            >
+              <SelectTrigger id="calc-hunter-curve" size="sm" data-testid="calc-hunter-curve">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {WATER_CURVE_CHOICES.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+          <div className="grid grid-cols-3 gap-1.5">
+            <Field>
+              <FieldLabel htmlFor="calc-supply-psi">Static (psi)</FieldLabel>
+              <Input
+                id="calc-supply-psi"
+                type="number"
+                step="1"
+                placeholder="Model"
+                disabled={!canEdit}
+                defaultValue={typeof opts.supplyPsi === 'number' ? String(opts.supplyPsi) : ''}
+                onBlur={(e) => updateOpt('supplyPsi', parseOptionalPositive(e.target.value), `set street static pressure on ${name}`)}
+                className="h-7 text-xs"
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="calc-max-vel">Vel. limit (fps)</FieldLabel>
+              <Input
+                id="calc-max-vel"
+                type="number"
+                step="0.5"
+                placeholder="8"
+                disabled={!canEdit}
+                defaultValue={typeof opts.maxVelocityFps === 'number' ? String(opts.maxVelocityFps) : ''}
+                onBlur={(e) => updateOpt('maxVelocityFps', parseOptionalPositive(e.target.value), `set velocity limit on ${name}`)}
+                className="h-7 text-xs"
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="calc-max-fric">Loss limit (psi)</FieldLabel>
+              <Input
+                id="calc-max-fric"
+                type="number"
+                step="1"
+                placeholder="15"
+                disabled={!canEdit}
+                defaultValue={typeof opts.maxFrictionPsi === 'number' ? String(opts.maxFrictionPsi) : ''}
+                onBlur={(e) => updateOpt('maxFrictionPsi', parseOptionalPositive(e.target.value), `set friction loss limit on ${name}`)}
+                className="h-7 text-xs"
+              />
+            </Field>
+          </div>
+        </div>
+      )}
       <CalcSheetTable text={rendered.text} caption={`${name}: inputs, table lookups and steps`} />
       <div className="flex justify-end">
         {canEdit ? (

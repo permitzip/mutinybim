@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { GitMerge, Hand, RefreshCw } from 'lucide-react'
-import { checkingContextFor, disciplineLabel, writeCheckingContext, type ModelState } from '@permitzip/bim-kernel'
+import { checkingContextFor, disciplineLabel, writeCheckingContext, type Command, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
@@ -19,6 +19,7 @@ import { useEditorHost } from '@permitzip/bim-editor/host'
 import { secureLatestEntryFrom, secureOutcomeWords, type Assurance } from '../../contracts/bim/signing/client'
 import { acceptResponsibilityFrom, decideMergePartFrom, decideRequestFrom, fetchMergesFrom, fetchResponsibilitiesFrom, takeResponsibilityFrom } from '../../contracts/bim/responsibilities/client'
 import { recordedWords, takeOutcomeWords } from '../responsibilities/signoff-words'
+import { GovernanceImpactBanner, hasGovernanceImpacts, type GovernanceDecisionImpact, type GovernanceImpactData } from './GovernanceImpactBanner'
 
 /**
  * Checklist › Merges waiting for you: responsibilities you were named for
@@ -33,6 +34,17 @@ export interface MergesWaitingProps {
   readonly labelOf?: (discipline: string) => string
   /** The open model (C10): an approval pins the code it was checked against, and each decided line says so. */
   readonly model?: ModelState | null
+  /** Optional per-proposal governance impacts (`self_clashes`, `decision_impacts`, `detail_impacts`). */
+  readonly governanceImpactsByProposal?: Readonly<Record<string, GovernanceImpactData>>
+  /** Optional standalone / BYO-AI pending merge governance impacts not attached to a server proposal row. */
+  readonly pendingGovernanceImpacts?: GovernanceImpactData | null
+  /** Handler when the reviewer clicks "Supersede prior decision" inside GovernanceImpactBanner. */
+  readonly onSupersedeDecision?: (impact: GovernanceDecisionImpact, proposalId?: string) => void | Promise<void>
+  /** Optional model command submitter for 1-click supersede directly on the open model. */
+  readonly submit?: (command: Command, undoLabel: string) => string | null
+  readonly actorName?: string
+  readonly onSelectElements?: (ids: readonly string[]) => void
+  readonly onOpenView?: (viewId: string) => void
 }
 
 type Load = { readonly state: 'loading' } | { readonly state: 'error'; readonly message: string } | { readonly state: 'ready'; readonly merges: MergesResponse; readonly named: ResponsibilitiesResponse }
@@ -166,7 +178,18 @@ function PartRow({
   )
 }
 
-export function MergesWaiting({ projectId, labelOf = disciplineLabel, model = null }: MergesWaitingProps) {
+export function MergesWaiting({
+  projectId,
+  labelOf = disciplineLabel,
+  model = null,
+  governanceImpactsByProposal,
+  pendingGovernanceImpacts = null,
+  onSupersedeDecision,
+  submit,
+  actorName,
+  onSelectElements,
+  onOpenView,
+}: MergesWaitingProps) {
   const host = useEditorHost().data
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -211,7 +234,19 @@ export function MergesWaiting({ projectId, labelOf = disciplineLabel, model = nu
     )
   if (load.state === 'error')
     return (
-      <section aria-label="Merges waiting for you" data-testid="merges-waiting">
+      <section aria-label="Merges waiting for you" data-testid="merges-waiting" className="flex flex-col gap-2">
+        {hasGovernanceImpacts(pendingGovernanceImpacts) ? (
+          <GovernanceImpactBanner
+            impacts={pendingGovernanceImpacts}
+            model={model}
+            submit={submit}
+            actorName={actorName}
+            busy={busy}
+            onSelectElements={onSelectElements}
+            onOpenView={onOpenView}
+            onSupersedeDecision={onSupersedeDecision ? (impact) => onSupersedeDecision(impact) : undefined}
+          />
+        ) : null}
         <Alert variant="destructive" data-testid="merges-waiting-error">
           <AlertTitle>Merges waiting for you didn’t load</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
@@ -244,6 +279,18 @@ export function MergesWaiting({ projectId, labelOf = disciplineLabel, model = nu
         <p role="status" className="text-xs text-muted-foreground" data-testid="merges-waiting-notice">
           {notice}
         </p>
+      ) : null}
+      {hasGovernanceImpacts(pendingGovernanceImpacts) ? (
+        <GovernanceImpactBanner
+          impacts={pendingGovernanceImpacts}
+          model={model}
+          submit={submit}
+          actorName={actorName}
+          busy={busy}
+          onSelectElements={onSelectElements}
+          onOpenView={onOpenView}
+          onSupersedeDecision={onSupersedeDecision ? (impact) => onSupersedeDecision(impact) : undefined}
+        />
       ) : null}
       {toAccept.map((r) => (
         <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm" data-testid="merges-accept-row">
@@ -303,6 +350,16 @@ export function MergesWaiting({ projectId, labelOf = disciplineLabel, model = nu
               </AlertDescription>
             </Alert>
           ) : null}
+          <GovernanceImpactBanner
+            impacts={governanceImpactsByProposal?.[p.id] ?? (p as ProposalView & GovernanceImpactData)}
+            model={model}
+            submit={submit}
+            actorName={actorName}
+            busy={busy}
+            onSelectElements={onSelectElements}
+            onOpenView={onOpenView}
+            onSupersedeDecision={onSupersedeDecision ? (impact) => onSupersedeDecision(impact, p.id) : undefined}
+          />
           <ul className="divide-y">
             {[...p.parts].sort((a, b) => Number(b.mine !== undefined) - Number(a.mine !== undefined)).map((part) => (
               <PartRow

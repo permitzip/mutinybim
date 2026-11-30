@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Separator } from '../ui/separator'
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group'
 import { MM_PER_IN } from './placement'
+import { ANGLE_SNAP_OPTIONS, SNAP_GRID_OPTIONS, isAngleSnapMode, setAngleSnap, setSnapGridMm, snapGridLabel, useAngleSnap, useSnapGridMm } from './snap-grid'
 import { DEFAULT_ROUTE_DUCT_DESIGN, type RouteDuctDesign } from './route-design'
 import { RouteSections } from './contributions/route-sections'
 import { RouteDefaultsControl } from './RouteDefaultsControl'
@@ -111,20 +112,30 @@ function systemSlopeText(c: RouteChoices, kind: SystemKind, systems: readonly Ex
   return inPerFtLabel(minSlopeFor(n, systems.find((s) => s.id === c.system && s.kind === kind)?.design?.pipe))
 }
 
-/** Elbow families the library makes for this duct shape. */
+/** Elbow families the library makes for this route's domain and shape. */
 export function elbowFamiliesFor(c: RouteChoices) {
-  return c.kind === 'duct' ? fittingFamilies().filter((f) => f.domain === 'duct' && f.fittingTypes.includes('elbow') && f.shapes.includes(c.shape)) : []
+  if (c.kind === 'duct') return fittingFamilies().filter((f) => f.domain === 'duct' && f.fittingTypes.includes('elbow') && f.shapes.includes(c.shape))
+  if (c.kind === 'pipe') return fittingFamilies().filter((f) => f.domain === 'pipe' && f.fittingTypes.includes('elbow') && f.shapes.includes('pipe'))
+  return []
 }
 
-/** Takeoff (tap, tee, wye) families for a branch of this shape. */
+/** Takeoff (tap, tee, wye) families for a branch of this domain and shape. */
 export function takeoffFamiliesFor(c: RouteChoices) {
-  return c.kind === 'duct' ? fittingFamilies().filter((f) => f.domain === 'duct' && (f.fittingTypes.includes('tap') || f.fittingTypes.includes('tee') || f.fittingTypes.includes('wye')) && f.shapes.includes(c.shape)) : []
+  if (c.kind === 'duct') return fittingFamilies().filter((f) => f.domain === 'duct' && (f.fittingTypes.includes('tap') || f.fittingTypes.includes('tee') || f.fittingTypes.includes('wye')) && f.shapes.includes(c.shape))
+  if (c.kind === 'pipe') return fittingFamilies().filter((f) => f.domain === 'pipe' && (f.fittingTypes.includes('tap') || f.fittingTypes.includes('tee') || f.fittingTypes.includes('wye')) && f.shapes.includes('pipe'))
+  return []
 }
 
 /** The fittings the route asks for over its system's defaults: the elbow and takeoff picks, or the chosen pipe type's own fittings. */
 export function routeFittings(c: RouteChoices, pipeTypes: RoutePipeTypes | null = null): Partial<Record<FittingSlot, FittingChoice>> {
   const out: Partial<Record<FittingSlot, FittingChoice>> = {}
-  if (c.kind === 'pipe') return pipeTypes?.fittings(c) ?? out
+  if (c.kind === 'pipe') {
+    const base = pipeTypes?.fittings(c) ?? {}
+    const next: Partial<Record<FittingSlot, FittingChoice>> = { ...base }
+    if (c.elbowFamily && elbowFamiliesFor(c).some((f) => f.id === c.elbowFamily)) next.pipe_elbow_90 = { family: c.elbowFamily }
+    if (c.takeoffFamily && takeoffFamiliesFor(c).some((f) => f.id === c.takeoffFamily)) next.pipe_tee = { family: c.takeoffFamily }
+    return next
+  }
   if (c.kind !== 'duct') return out
   if (c.elbowFamily && elbowFamiliesFor(c).some((f) => f.id === c.elbowFamily)) out[c.shape === 'round' ? 'elbow_round' : 'elbow_rect'] = { family: c.elbowFamily }
   if (c.takeoffFamily && takeoffFamiliesFor(c).some((f) => f.id === c.takeoffFamily)) out[c.shape === 'round' ? 'branch_round' : 'branch_rect'] = { family: c.takeoffFamily }
@@ -251,6 +262,8 @@ export interface RouteCheckLine {
 
 /** Left panel while the Route tool is on: what to route (duct or pipe), its system, size and height, on which level. */
 export function RoutePanel({ choices, onChange, systems, levels, levelId, onLevel, pointCount, finishBlocked, onFinish, onStop, myDefaults, checks, pipeTypes = null, inheritArmed = false, onInherit, onAddLevel, onUseArchitectLevels }: Props) {
+  const snapGridMm = useSnapGridMm()
+  const angleSnap = useAngleSnap()
   const set = (patch: Partial<RouteChoices>) => onChange({ ...choices, ...patch })
   const kinds = systemKindsFor(choices.kind)
   const kindNow = systemKindOfChoice(choices.system, systems, kinds)
@@ -500,6 +513,54 @@ export function RoutePanel({ choices, onChange, systems, levels, levelId, onLeve
           </Field>
         </FieldGroup>
       )}
+      <Field>
+        <FieldLabel htmlFor="bm-route-snap">Snap increment</FieldLabel>
+        <ToggleGroup
+          id="bm-route-snap"
+          type="single"
+          variant="outline"
+          size="sm"
+          className="flex flex-wrap justify-start"
+          value={snapGridLabel(snapGridMm)}
+          onValueChange={(val) => {
+            if (!val) return
+            const opt = SNAP_GRID_OPTIONS.find((o) => o.shortLabel === val)
+            if (opt) setSnapGridMm(opt.mm)
+          }}
+          aria-label="Route snap grid increment"
+          data-testid="route-snap-grid"
+        >
+          {SNAP_GRID_OPTIONS.map((opt) => (
+            <ToggleGroupItem key={opt.shortLabel} value={opt.shortLabel} className="px-2 text-xs" data-testid={`route-snap-${opt.shortLabel}`}>
+              {opt.shortLabel}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <FieldDescription>Hold Alt while dragging or routing to override temporarily to Off (1 mm free move).</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="bm-route-angle-snap">Angle snap</FieldLabel>
+        <ToggleGroup
+          id="bm-route-angle-snap"
+          type="single"
+          variant="outline"
+          size="sm"
+          className="flex flex-wrap justify-start"
+          value={angleSnap}
+          onValueChange={(val) => {
+            if (isAngleSnapMode(val)) setAngleSnap(val)
+          }}
+          aria-label="Route angle snap"
+          data-testid="route-angle-snap"
+        >
+          {ANGLE_SNAP_OPTIONS.map((opt) => (
+            <ToggleGroupItem key={opt.mode} value={opt.mode} className="px-2 text-xs" data-testid={`route-angle-snap-${opt.mode}`}>
+              {opt.shortLabel}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <FieldDescription>Snaps horizontal route turns to 90°, 45°, or Free (any angle). Hold Alt for temporary Free.</FieldDescription>
+      </Field>
       {onInherit && (
         <Field>
           <Button size="sm" variant={inheritArmed ? 'default' : 'outline'} aria-pressed={inheritArmed} onClick={onInherit} data-testid="route-inherit">
@@ -509,10 +570,14 @@ export function RoutePanel({ choices, onChange, systems, levels, levelId, onLeve
           <FieldDescription>Takes the height there, and the size, system and slope of what you click. Esc or press it again to stop.</FieldDescription>
         </Field>
       )}
-      {choices.kind === 'duct' && (
+      {(choices.kind === 'duct' || elbowFamiliesFor(choices).length > 0 || takeoffFamiliesFor(choices).length > 0) && (
         <div className="grid grid-cols-1 gap-2">
-          <FamilySelect id="bm-route-elbow" label="Elbows" value={choices.elbowFamily} families={elbowFamiliesFor(choices)} onChange={(v) => set({ elbowFamily: v })} testId="route-elbow" />
-          <FamilySelect id="bm-route-takeoff" label="Branch takeoffs" value={choices.takeoffFamily} families={takeoffFamiliesFor(choices)} onChange={(v) => set({ takeoffFamily: v })} testId="route-takeoff" />
+          {elbowFamiliesFor(choices).length > 0 && (
+            <FamilySelect id="bm-route-elbow" label="Elbows" value={choices.elbowFamily} families={elbowFamiliesFor(choices)} onChange={(v) => set({ elbowFamily: v })} testId="route-elbow" />
+          )}
+          {takeoffFamiliesFor(choices).length > 0 && (
+            <FamilySelect id="bm-route-takeoff" label="Branch takeoffs" value={choices.takeoffFamily} families={takeoffFamiliesFor(choices)} onChange={(v) => set({ takeoffFamily: v })} testId="route-takeoff" />
+          )}
         </div>
       )}
       {typeof size === 'string' && (

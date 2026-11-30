@@ -4,7 +4,7 @@
  * #66, the circuits half: a group in the file (a distribution system, a
  * circuit) that became no record is named in the import report, so nobody
  * learns later that what they exported as circuited came back loose.
- * Bringing the circuits themselves back is not in this change.
+ * A circuit that does come back is covered in import-service-links.test.ts.
  */
 import { DEFAULT_SETTINGS, asRevision, gatedRecordFeatures, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { runScript, sliceModel, type ScriptDefinition } from "@permitzip/bim-script";
@@ -45,7 +45,8 @@ describe("groups the import leaves behind are named in its report", () => {
   it("electrical-room: the report names the two circuits that weren't brought in, first", () => {
     expect(ofKind(Object.values(model.elements), "service_link")).toHaveLength(2);
     const { report } = readBack(model);
-    expect(report.notes[0]).toBe("2 circuits and feeders weren't brought in (Bedroom receptacles and Living room receptacles); anything in them that converted came in on its own, so set them up again by hand");
+    // With the reason, now that a circuit can come in: the imported board has no voltage yet, so it can't be what feeds one.
+    expect(report.notes[0]).toBe("2 circuits and feeders weren't brought in (Bedroom receptacles and Living room receptacles): LP-1 can't feed anything: it isn't distribution equipment with a readable voltage (a panel needs a voltage and phases); anything in them that converted came in on its own, so set them up again by hand");
     // The parts themselves still came in: the note is about the grouping, not about them. (Only the circuits' own
     // members are checked, so this doesn't break when another kind in the room starts to come in.)
     const converted = Object.fromEntries(report.classes.map((c) => [c.label, c.converted]));

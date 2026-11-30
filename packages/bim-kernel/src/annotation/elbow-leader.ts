@@ -21,7 +21,7 @@ export interface ElbowLeader {
   /** From the tag's edge, through the elbow when there is one, to the target. Two or three points. */
   readonly points: readonly Vec2[];
   /** Which side of the tag the leader leaves from. */
-  readonly side: "left" | "right";
+  readonly side: "left" | "right" | "top" | "bottom";
   /** The bend, when the leader has one. */
   readonly elbow: Vec2 | null;
   readonly handElbow: boolean;
@@ -55,7 +55,7 @@ function assertFinite(label: string, p: Vec2 | undefined): void {
  * `shoulderMm` and bends once, or runs straight when the target is level with
  * the tag or nearer than the shoulder. Null when the target is under the tag.
  */
-export function elbowLeaderPath(head: PaperBox, target: Vec2, elbow?: Vec2, opts?: { readonly shoulderMm?: number }): ElbowLeader | null {
+export function elbowLeaderPath(head: PaperBox, target: Vec2, elbow?: Vec2, opts?: { readonly shoulderMm?: number; readonly orthogonal?: boolean }): ElbowLeader | null {
   assertFinite("target", target);
   assertFinite("elbow", elbow);
   if (inside(head, target, MIN_LEADER_MM)) return null;
@@ -64,22 +64,46 @@ export function elbowLeaderPath(head: PaperBox, target: Vec2, elbow?: Vec2, opts
   const side: "left" | "right" = toward.x < c.x ? "left" : "right";
   const start = snapPaper({ x: side === "left" ? head.min.x : head.max.x, y: c.y });
   const end = snapPaper(target);
+  const halfW = (head.max.x - head.min.x) / 2;
+  const halfH = (head.max.y - head.min.y) / 2;
   if (elbow) {
+    // When a hand elbow sits above or below the tag box's horizontal span, attach cleanly to the top or bottom edge instead of cutting across the box corner.
+    const above = elbow.y < head.min.y - 0.5;
+    const below = elbow.y > head.max.y + 0.5;
+    if ((above || below) && elbow.x >= head.min.x && elbow.x <= head.max.x) {
+      const vSide: "top" | "bottom" = above ? "top" : "bottom";
+      const inset = Math.min(1.5, halfW * 0.4);
+      const snapCenter = Math.abs(elbow.x - c.x) <= 1.0;
+      const anchorX = snapCenter ? c.x : Math.max(head.min.x + inset, Math.min(head.max.x - inset, elbow.x));
+      const vStart = snapPaper({ x: anchorX, y: above ? head.min.y : head.max.y });
+      const e = snapPaper({ x: snapCenter ? c.x : elbow.x, y: elbow.y });
+      return { points: [vStart, e, end], side: vSide, elbow: e, handElbow: true };
+    }
     // A hand elbow within 1 mm of level with the tag snaps strictly horizontal so the landing reads crisp and square.
     const e = snapPaper({ x: elbow.x, y: Math.abs(elbow.y - c.y) <= 1.0 ? c.y : elbow.y });
     return { points: [start, e, end], side, elbow: e, handElbow: true };
   }
-  const halfW = (head.max.x - head.min.x) / 2;
-  const halfH = (head.max.y - head.min.y) / 2;
   // When placed directly above or below the target with no side offset, attach cleanly to top/bottom center.
   if (Math.abs(end.x - c.x) <= halfW * 0.55 && Math.abs(end.y - c.y) > halfH + MIN_LEADER_MM) {
+    const vSide: "top" | "bottom" = end.y > c.y ? "bottom" : "top";
     const vStart = snapPaper({ x: c.x, y: end.y > c.y ? head.max.y : head.min.y });
-    return { points: [vStart, end], side, elbow: null, handElbow: false };
+    return { points: [vStart, end], side: vSide, elbow: null, handElbow: false };
   }
   const shoulder = opts?.shoulderMm ?? SHOULDER_MM;
   const dir = side === "left" ? -1 : 1;
   const level = Math.abs(end.y - start.y) < 0.5;
   const nearer = (end.x - start.x) * dir <= shoulder;
+  if (opts?.orthogonal) {
+    if (level) return { points: [start, end], side, elbow: null, handElbow: false };
+    // Smart 90° orthogonal leader: horizontal shoulder to target.x (when ahead), then straight vertical drop into target.
+    if ((end.x - start.x) * dir >= 1.0) {
+      const e = snapPaper({ x: end.x, y: start.y });
+      return { points: [start, e, end], side, elbow: e, handElbow: false };
+    }
+    const sx = snapPaper({ x: start.x + dir * Math.max(shoulder, 1.5), y: start.y });
+    const turn = snapPaper({ x: sx.x, y: end.y });
+    return { points: [start, sx, turn, end], side, elbow: sx, handElbow: false };
+  }
   if (level || nearer || shoulder <= 0) return { points: [start, end], side, elbow: null, handElbow: false };
   const e = snapPaper({ x: start.x + dir * shoulder, y: start.y });
   return { points: [start, e, end], side, elbow: e, handElbow: false };

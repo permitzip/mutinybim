@@ -264,3 +264,14 @@ export function upFacingOutline(tris: readonly (readonly [Vec3, Vec3, Vec3])[], 
   for (const e of count.values()) if (e.n === 1) out.push(e.a[0], e.a[1], e.b[0], e.b[1]);
   return out;
 }
+
+export {
+  DEFAULT_PLAN_CROSSING_GAP_MM,
+  breakCrossingSegments,
+  breakPlanLineCrossings,
+  type BrokenSegment,
+  type CrossingBreakOptions,
+  type CrossingSegment,
+  type PlanLineCrossingOptions,
+  type PlanLinePrimitiveLike,
+} from "@permitzip/bim-kernel";

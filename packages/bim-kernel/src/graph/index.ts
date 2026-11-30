@@ -19,7 +19,19 @@ export {
 } from "./engine";
 export { anchorKeyOf, type AnchorRef as RequirementAnchorRef } from "./inputs";
 export { anchorKindTable, BUILTIN_ANCHOR_KIND_ROWS, GRAPH_ANCHOR_POINT, GRAPH_OWN_ANCHOR_KINDS, type AnchorKindTable, type GraphAnchorKindRow } from "./anchors";
-export { dependsOn, why, type DependsOnTarget, type ProposedEdit } from "./queries";
+export {
+  decisionImpactsFor,
+  dependsOn,
+  MAX_STORYBOOK_LIMIT,
+  STORYBOOK_CHANGE_NOTE_KEY,
+  storybookIndex,
+  why,
+  type DependsOnTarget,
+  type ProposedEdit,
+  type StorybookEntry,
+  type StorybookIndex,
+  type StorybookIndexOptions,
+} from "./queries";
 export { editPreviewFingerprint, previewEdit, type EditPreview, type EditPreviewChecked, type EditPreviewItem, type EditPreviewRefused, type PreviewEditOptions } from "./preview-edit";
 export { checkRequirementsSnapshot, checkRequirementsSourceRow, checkRules, checkRuleWords, looksVerbatim, verbatimSignals, type RuleFinding, type VerbatimSignals } from "./conformance";
 export {
@@ -30,11 +42,13 @@ export {
   observationsWritable,
   readObservationBody,
   isRuleRecordElement,
+  publicDeterminationElement,
   readDeterminationBody,
   readRequirementStateBody,
   readRuleRecord,
   requirementStatesWritable,
   rulesWritable,
+  stripPrivateNotes,
   DETERMINATION_RECORD_STEP,
   REQUIREMENT_STATE_RECORD_STEP,
   RULE_RECORD_STEP,
@@ -55,4 +69,4 @@ export {
   type RuleLibraryItem,
   type RuleLibraryItemBody,
 } from "./sources/local";
-export { executeGraphCommand, graphCommandSchema, graphCommandSchemas, isGraphCommand, requirementStateElementId, type GraphCommand } from "./commands";
+export { executeGraphCommand, graphCommandSchema, graphCommandSchemas, isGraphCommand, requirementStateElementId, strictProvenanceRefusal, type GraphCommand, type StrictProvenanceOptions } from "./commands";

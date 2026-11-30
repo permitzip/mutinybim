@@ -27,6 +27,8 @@ export interface CalcSheetInput {
   /** A `bim-units` unit code ("ft", "psi"). */
   readonly unit: string;
   readonly bind: CalcInputBinding;
+  /** Optional explicit engineering basis/evidence shown in the "How" column instead of generic source text. */
+  readonly basis?: string;
 }
 
 /** Which row or column of a table a value picks. `next_up`: the first heading at or above it (sizing tables read up). */
@@ -70,6 +72,8 @@ export interface CalcSheetCheck {
   readonly value: string;
   /** Which design limit applies (resolved project → firm → add-on default). */
   readonly limit: DesignLimitSelector;
+  /** Optional explicit upper bound override from sheet options (evaluated in the check value's unit). */
+  readonly maxOverride?: { readonly value: number; readonly unit: string; readonly label?: string };
 }
 
 /** A reference in our own words: a section label and an edition label, never the code book's text. */
@@ -77,6 +81,13 @@ export interface CalcSheetCitation {
   readonly section: string;
   readonly edition?: string;
   readonly note?: string;
+}
+
+/** Optional supplemental tabular breakdown rendered below the primary calculation rows (e.g. per-zone summaries). */
+export interface CalcSheetTableSection {
+  readonly title: string;
+  readonly headers: readonly string[];
+  readonly rows: ReadonlyArray<readonly string[]>;
 }
 
 export interface CalcSheetSpec {
@@ -88,6 +99,8 @@ export interface CalcSheetSpec {
   readonly steps: readonly CalcSheetStep[];
   readonly checks: readonly CalcSheetCheck[];
   readonly citations: readonly CalcSheetCitation[];
+  /** Optional supplemental tabular breakdown(s) printed with the sheet (discipline-neutral). */
+  readonly sections?: readonly CalcSheetTableSection[];
   /** Which key is the answer, and what a person calls it. */
   readonly result: { readonly key: string; readonly label: string };
 }

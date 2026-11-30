@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AuthoredWrite, ExecuteErr, ExecuteOk, ExecuteResult, IntentPredicate } from "../command-core";
+import { directTouchedIdsOf, recordDirectTouched, type AuthoredWrite, type ExecuteErr, type ExecuteOk, type ExecuteResult, type IntentPredicate } from "../command-core";
 import type { Connection, ElementId, ModelState } from "../types";
 import { strictCommands } from "../strict-commands";
 import { documentIndex, executeViewCommand, viewCommandSchemas, type ViewCommand } from "./views";
@@ -61,6 +61,7 @@ export interface StepRuns<S> {
 export function executeSteps<S extends { readonly type: string }>(model: ModelState, steps: readonly S[], run: (model: ModelState, step: S) => ExecuteResult, label: string, runs?: StepRuns<S>): ExecuteResult {
   let current = model;
   const changed = new Set<ElementId>();
+  const directChanged = new Set<ElementId>();
   const removed = new Set<ElementId>();
   const initialConnections = new Map(model.connections.map((c) => [c.id, c]));
   const removedConnections = new Map<string, Connection>();
@@ -100,12 +101,17 @@ export function executeSteps<S extends { readonly type: string }>(model: ModelSt
       for (const id of result.removedIds) {
         if (current.elements[id]) continue;
         changed.delete(id);
+        directChanged.delete(id);
         if (model.elements[id]) removed.add(id);
       }
       for (const id of result.changedIds) {
         if (!current.elements[id]) continue;
         removed.delete(id);
         changed.add(id);
+      }
+      for (const id of directTouchedIdsOf(result) ?? result.changedIds) {
+        if (!current.elements[id]) continue;
+        directChanged.add(id);
       }
       for (const c of result.removedConnections) {
         addedConnections.delete(c.id);
@@ -130,7 +136,7 @@ export function executeSteps<S extends { readonly type: string }>(model: ModelSt
       if (result.summary) summary.push(...result.summary);
     }
   }
-  return {
+  const batchResult: ExecuteOk = {
     ok: true,
     model: current,
     changedIds: [...changed],
@@ -143,4 +149,5 @@ export function executeSteps<S extends { readonly type: string }>(model: ModelSt
     summary: [`${label}: ${steps.length} step${steps.length === 1 ? "" : "s"}`, ...summary],
     ...(openIssues && openIssues.length > 0 ? { openIssues } : {}),
   };
+  return recordDirectTouched(batchResult, [...directChanged]);
 }

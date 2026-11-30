@@ -16,6 +16,7 @@ import {
   partTypeIssues,
 } from "./parts";
 import { GLOBAL_PARTITION, disciplineSchema } from "./partition";
+import { downgradeShippedBuiltinEndTypes } from "./services/write-gate";
 import { authoredFieldValue, finish, refuse, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "./command-core";
 import { elementKindTable, type ElementKindItem, type ElementKindValue } from "./registry/element-kind-point";
 import { kindRowOf, storedField, writeKindValue } from "./kinds";
@@ -203,6 +204,8 @@ export interface CommandContext {
   readonly mergeLanding?: MergeLanding;
   /** `import_elements` only: one chunk of a linked model's converted records, from the model server's own conversion (import/apply.ts). */
   readonly importLanding?: { readonly records: readonly BimElement[] };
+  /** Explicit determination ids acknowledged/overridden for this command when `model.settings.strictProvenance` is enabled. */
+  readonly overrideDeterminationIds?: readonly string[];
 }
 
 /** What one merged part writes on Main (the model server's `MainLander`). */
@@ -309,7 +312,8 @@ function partTypeFor(reader: TrackedReader, working: Record<string, BimElement>,
   const existing = reader.find(typeId);
   if (existing) {
     const type = requireKind(existing, "part_type");
-    if (command.partType && canonicalJson(command.partType) !== canonicalJson(type.definition)) {
+    const incoming = command.partType ? downgradeShippedBuiltinEndTypes(command.typeId, command.partType) : undefined;
+    if (incoming && canonicalJson(incoming) !== canonicalJson(type.definition)) {
       refuse("already_exists", `This model already has a different part type with id ${command.typeId}; ${verb} that one or use a new type id`, [typeId]);
     }
     return type;
@@ -579,8 +583,10 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
     // A sheet's viewports and notes, and a view's viewport and notes, point at it. (A load point outlives its pipe: it is flagged, not deleted.)
     if (el?.kind === "sheet" || el?.kind === "view") {
       const docs = documentIndex(model);
-      if (el.kind === "sheet") for (const vp of docs.viewportsBySheet.get(id) ?? []) out.push(vp.id);
-      else {
+      if (el.kind === "sheet") {
+        for (const vp of docs.viewportsBySheet.get(id) ?? []) out.push(vp.id);
+        for (const item of docs.markupsBySheet.get(id) ?? []) out.push(item.id);
+      } else {
         const vp = docs.viewportByView.get(id);
         if (vp) out.push(vp.id);
       }
@@ -1036,11 +1042,15 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
     const value = el ? authoredFieldValue(el, w.field) : undefined;
     if (el && value !== undefined) authored.push({ elementId: w.elementId, field: w.field, value });
   }
-  return finish(reader, working, restored, authored, fieldIntents(authored), {
+  const result = finish(reader, working, restored, authored, fieldIntents(authored), {
     removedIds: removed,
     removedConnections: target.addedConnections ?? [],
     addedConnections: target.removedConnections ?? [],
   });
+  if (result.ok && target.beforeSettings) {
+    return { ...result, model: { ...result.model, settings: target.beforeSettings } };
+  }
+  return result;
 }
 
 export function executePartCommand(model: ModelState, command: PartCommand, context: CommandContext): ExecuteResult {

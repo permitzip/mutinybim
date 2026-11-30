@@ -1,18 +1,26 @@
+import { fromSI } from "@permitzip/bim-units";
 import { activeClassRegistry } from "../registry";
-import type { Registry } from "../registry/types";
+import type { ObjectClass, Registry } from "../registry/types";
+import { fieldProviderRegistry } from "../fields/providers";
 import { activePackSet, withModelStatePacks } from "../packs/scope";
 import { elementsOfKind } from "../store";
 import type { BimElement, ElementId, Level, ModelState, ParamValue } from "../types";
-import { IFC_IMPORT_RULE_POINT, type ImportRuleContext, type ImportRuleDef } from "./rule-point";
+import { IFC_IMPORT_RULE_POINT, type ImportGroupContext, type ImportRuleContext, type ImportRuleDef, type ImportWrittenValue } from "./rule-point";
 import { reverseClassMap } from "./reverse-map";
-import { importElementId } from "./rules";
-import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportGroup, ImportProduct, ImportSource } from "./types";
+import { joinRuns, partConnectorAt } from "./joins";
+import { closeLinks } from "./links";
+import { importElementId, importedPartPortId } from "./rules";
+import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportGroup, ImportJoin, ImportPort, ImportProduct, ImportSource } from "./types";
 
 /**
  * Plan an import (round 9 I9): every product of a linked model asks the
  * reverse class map for its class and that class's rule; what converts
  * becomes new records carrying `provenance`, what doesn't stays on the
- * linked model with its reason. Pure: reads `model` (Main's head, for levels
+ * linked model with its reason. The joins the file states between converted
+ * records are then made on both sides (`joins.ts`), and the ones that can't
+ * be are listed in the report. The file's groups then ask the same map for
+ * their class and its rule, so a group's rule can name what its members
+ * became; a group that isn't brought in is named in the report. Pure: reads `model` (Main's head, for levels
  * and ids) and the pack set bound to it, writes nothing. The model server
  * lands the plan on a new branch (`import_elements`).
  */
@@ -81,6 +89,16 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     const from = "provenance" in r ? r.provenance?.ifcGlobalId : undefined;
     if (from) sourced.add(from);
   };
+  // Where each planned record is, worked out on the first replacement (a file with no joins never builds it).
+  let placeOf: Map<string, number> | null = null;
+  /** A planned record with a link added or taken off, in the place of the one with its id. */
+  const replace = (r: BimElement) => {
+    placeOf ??= new Map(records.map((have, i) => [have.id, i]));
+    const at = placeOf.get(r.id);
+    if (at === undefined) throw new Error(`[bim-kernel/import] ${r.id} isn't a planned record, so it can't be replaced`);
+    records[at] = r;
+    byId.set(r.id, r);
+  };
 
   // Levels: the file's storeys matched to Main's levels (by the storey they came from, then name, then height), new ones made.
   const levels = elementsOfKind(opts.model.elements, "level");
@@ -125,7 +143,40 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   };
 
   const groups = new Map<string, ImportGroup>(source.groups.map((g) => [g.sourceId, g]));
-  const lines = new Map<string, { classId: string | null; label: string; converted: number; linked: Map<string, number> }>();
+  // Connection points by id, read once on the first join asked for (a file with no joins never builds it).
+  let pointOwners: Map<string, ImportJoin> | null = null;
+  const joinedTo = (port: ImportPort): readonly ImportJoin[] => {
+    if (port.connectedTo.length === 0) return [];
+    if (!pointOwners) {
+      pointOwners = new Map();
+      for (const product of source.products) for (const own of product.ports) pointOwners.set(own.id, { product, port: own });
+    }
+    const owners = pointOwners;
+    return port.connectedTo.flatMap((id) => {
+      const far = owners.get(id);
+      if (!far) return [];
+      // A part's connectors have ids of their own: match by source port id first (handles co-located ports), falling back to position for add-on part rules.
+      const record = convertedRecord(far.product.sourceId);
+      if (record?.kind !== "part") return [far];
+      const known = importedPartPortId(joinedTo, far.product.sourceId, far.port.id);
+      if (known !== undefined) return [{ ...far, connector: known }];
+      const type = planned(record.typeId);
+      const level = planned(record.levelId);
+      const at = far.port.position;
+      const found = at && type?.kind === "part_type" ? partConnectorAt(record, type, level?.kind === "level" ? level.elevationMm : 0, at, opts.model.settings.connectorToleranceMm) : null;
+      return [{ ...far, connector: found?.connector.id ?? null }];
+    });
+  };
+  /** A record of the plan as it stands, or one the model already has (a level a storey matched). */
+  const planned = (id: ElementId): BimElement | undefined => byId.get(id) ?? opts.model.elements[id];
+  const convertedRecord = (sourceId: string): BimElement | null => {
+    const id = converted.get(sourceId);
+    return id ? (byId.get(id) ?? null) : null;
+  };
+  const note = (text: string) => {
+    if (notes.size < 200) notes.add(text);
+  };
+  const lines =new Map<string, { classId: string | null; label: string; converted: number; linked: Map<string, number> }>();
   const line = (key: string, classId: string | null, label: string) => {
     let l = lines.get(key);
     if (!l) {
@@ -156,10 +207,8 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       idFor: (sourceId, suffix) => importElementId(opts.sourceKey, sourceId, suffix),
       level: levelFor,
       partition: (level) => ({ level: level.name, zone: "Z1", discipline: cls.discipline }),
-      converted: (sourceId) => {
-        const id = converted.get(sourceId);
-        return id ? (byId.get(id) ?? null) : null;
-      },
+      converted: convertedRecord,
+      joinedTo,
       group: (sourceId) => groups.get(sourceId) ?? null,
       shared: <T extends BimElement>(key: string, make: () => T | string): T | string => {
         const have = shared.get(key);
@@ -171,9 +220,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       },
       values: (p) => mappedValues(registry, cls.id, p),
       provenance: (p) => ({ ifcGlobalId: p.sourceId, source: source.id }),
-      note: (text) => {
-        if (notes.size < 200) notes.add(text);
-      },
+      note,
     };
     let result;
     try {
@@ -191,27 +238,71 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     if (own) converted.set(product.sourceId, own.id);
     line(cls.id, cls.id, cls.label).converted += 1;
   }
+  joinRuns({ source, record: planned, replace, converted: convertedRecord, joinedTo, level: levelFor, note, toleranceMm: opts.model.settings.connectorToleranceMm });
+
+  // Groups, after every product: each asks for its class and that class's rule as a product does.
+  const whyLeft = new Map<string, string>();
+  let productOf: Map<string, ImportProduct> | null = null;
+  for (const group of source.groups) {
+    // A product's rule already made a record from it (a run's system).
+    if (sourced.has(group.sourceId)) continue;
+    const answer = map.chooseGroup(group);
+    if (!answer.ok) continue;
+    const { cls, rule } = answer.choice;
+    const ctx: ImportGroupContext = {
+      cls,
+      fields: answer.choice.fields,
+      options: answer.choice.options,
+      idFor: (sourceId, suffix) => importElementId(opts.sourceKey, sourceId, suffix),
+      product: (sourceId) => (productOf ??= new Map(source.products.map((p) => [p.sourceId, p]))).get(sourceId) ?? null,
+      converted: convertedRecord,
+      record: planned,
+      written: (g, command) => writtenValues(cls, g, command),
+      provenance: (g) => ({ ifcGlobalId: g.sourceId, source: source.id }),
+      note,
+    };
+    let result;
+    try {
+      result = rule.convertGroup?.(group, ctx) ?? { ok: false as const, reason: `${cls.label} can't be edited here yet` };
+    } catch (err) {
+      console.error("[bim-kernel/import] an import rule threw on a group; the group isn't brought in", { rule: rule.id, entity: group.entity, sourceId: group.sourceId, err });
+      result = { ok: false as const, reason: `the ${rule.label.toLowerCase()} rule failed on it` };
+    }
+    // A record that names others is written on them too, or not planned at all.
+    const unmade = result.ok ? closeLinks({ record: planned, replace }, result.records) : result.reason;
+    if (!result.ok || unmade !== null) {
+      whyLeft.set(group.sourceId, unmade ?? "");
+      continue;
+    }
+    for (const r of result.records) push(r);
+    const own = result.records[result.records.length - 1];
+    if (own) converted.set(group.sourceId, own.id);
+    line(cls.id, cls.id, cls.label).converted += 1;
+  }
   for (const u of source.unreadable) {
     const match = u.classHint && map.choose({ entity: u.entity, ...u.classHint });
     const cls = match?.ok ? match.choice.cls : match?.cls;
     stay(cls?.id ?? u.entity, cls?.id ?? null, cls?.label ?? entityWords(u.entity), u.reason, u.count);
   }
 
-  // Groups a class takes that no record came from: one note per class, ahead of the per-product notes, so what the file grouped isn't lost silently.
-  const leftGroups = new Map<string, { label: string; names: string[] }>();
+  // Groups a class takes that no record came from: one note per class and reason, ahead of the per-product notes, so what the file grouped isn't lost silently.
+  const leftGroups = new Map<string, { label: string; why: string; names: string[] }>();
   for (const group of source.groups) {
     if (sourced.has(group.sourceId)) continue;
     const cls = map.candidates(group)[0];
     if (!cls) continue;
-    const left = leftGroups.get(cls.id) ?? { label: cls.label, names: [] };
+    // Why its rule didn't bring it in; none when no rule converts groups of its class.
+    const why = whyLeft.get(group.sourceId) ?? "";
+    const key = `${cls.id}\n${why}`;
+    const left = leftGroups.get(key) ?? { label: cls.label, why, names: [] };
     const name = group.name?.trim() || "unnamed";
     left.names.push(name.length > GROUP_NAME_MAX ? `${name.slice(0, GROUP_NAME_MAX - 1).trimEnd()}…` : name);
-    leftGroups.set(cls.id, left);
+    leftGroups.set(key, left);
   }
-  const groupNotes = [...leftGroups.values()].map(({ label, names }) => {
+  const groupNotes = [...leftGroups.values()].map(({ label, why, names }) => {
     const one = names.length === 1;
     const shown = names.length > GROUP_NAMES_SHOWN ? [...names.slice(0, GROUP_NAMES_SHOWN), `${names.length - GROUP_NAMES_SHOWN} more`] : names;
-    return `${plural(names.length, label)} ${one ? "wasn't" : "weren't"} brought in (${list(shown)}); anything in ${one ? "it" : "them"} that converted came in on its own, so set ${one ? "it" : "them"} up again by hand`;
+    return `${plural(names.length, label)} ${one ? "wasn't" : "weren't"} brought in (${list(shown)})${why ? `: ${why}` : ""}; anything in ${one ? "it" : "them"} that converted came in on its own, so set ${one ? "it" : "them"} up again by hand`;
   });
 
   const classes: ImportClassLine[] = [...lines.values()]
@@ -232,6 +323,29 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     summary,
   };
   return { records, converted, report };
+}
+
+/**
+ * What a group's property sets give for the class's fields a command writes: a field whose IFC home is that set and
+ * property and whose writer is `command`. A quantity is read from the group's `quantities` (the reader settled its
+ * unit) into the field's unit; one whose unit the reader couldn't settle comes back null, never as a bare number.
+ */
+function writtenValues(cls: ObjectClass, group: ImportGroup, command: string): ImportWrittenValue[] {
+  const out: ImportWrittenValue[] = [];
+  for (const f of fieldProviderRegistry().fieldsFor(cls.id)) {
+    if (f.writer.kind !== "command" || f.writer.command !== command || !f.ifc || !("pset" in f.ifc)) continue;
+    const raw = group.properties?.[f.ifc.pset]?.[f.ifc.property];
+    if (raw === undefined) continue;
+    let value: ParamValue | null = null;
+    if (f.valueType === "quantity") {
+      const si = group.quantities?.[f.ifc.pset]?.[f.ifc.property];
+      // To a billionth of the field's unit: the conversion's float noise is not a different value.
+      if (si !== undefined && f.unit) value = Math.round(fromSI(si, f.unit) * 1e9) / 1e9;
+    } else if (f.valueType === "boolean") value = typeof raw === "boolean" ? raw : null;
+    else if (f.valueType === "text" || f.valueType === "choice") value = typeof raw === "string" ? raw : null;
+    out.push({ argument: f.writer.argument, label: f.label, value });
+  }
+  return out;
 }
 
 /** Values the registry maps from property sets onto the class's text, yes/no and choice fields (numbers wait for unit checks). */

@@ -6,6 +6,15 @@ import type { FrozenBlocks } from "../../bim-kernel/src/blocks/sheet-block";
 export { blockFreshnessLabel, fieldBlockTemplateProblem, LOAD_SUMMARY_TEMPLATE, LOAD_SUMMARY_TITLE } from "../../bim-kernel/src/blocks/render";
 export { blockFieldChoices, type BlockFieldChoice } from "../../bim-kernel/src/blocks/fields";
 export type { FrozenBlocks } from "../../bim-kernel/src/blocks/sheet-block";
+export {
+  expandStructuredTableBlocks,
+  parseStructuredBlockTable,
+  renderStructuredTablePrimitives,
+  type ExpandStructuredTableOptions,
+  type ParsedBlockTable,
+  type SheetObstacleRect,
+  type StructuredTableRenderOptions,
+} from "@permitzip/bim-kernel";
 
 /**
  * Live blocks frozen at issue (ROADMAP F5). The kernel renders a block and

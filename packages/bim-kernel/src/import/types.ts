@@ -73,6 +73,35 @@ export interface ImportPort {
   readonly flow: string | null;
   /** Ports it is joined to in the file (their ids). */
   readonly connectedTo: readonly string[];
+  /** The way it faces, out of the product: a unit vector in the host frame. Absent or null: the file doesn't say. */
+  readonly direction?: ImportPoint | null;
+  /** For an opening with a width: a unit vector along that width, in the host frame. Absent or null: the file doesn't say. */
+  readonly across?: ImportPoint | null;
+  /** What it connects to: a connector id of the service registry, as the reader maps the file's word. Absent or null: the file doesn't say. */
+  readonly domain?: string | null;
+  /** What it carries, in the file's own words (an IFC distribution system type), matched to a service row's IFC home. Absent or null: the file doesn't say. */
+  readonly systemType?: string | null;
+  /** The size of its opening, mm. Absent or null: the file doesn't say, or it has none. */
+  readonly size?: ImportPortSize | null;
+  /**
+   * Numbers the file gives for a connector's own optional fields, by the connector field's name and in that field's
+   * unit (the reader converts). A rule keeps the ones the connector schema takes. Absent or null: the file gives none.
+   */
+  readonly rated?: Readonly<Record<string, number>> | null;
+}
+
+/** A port's opening: a rectangle (its width and height) or a circle (its diameter), mm. */
+export type ImportPortSize = { readonly shape: "rect"; readonly width: number; readonly height: number } | { readonly shape: "round"; readonly diameter: number };
+
+/** The far side of a join the file states: a connection point and the product it is on. */
+export interface ImportJoin {
+  readonly product: ImportProduct;
+  readonly port: ImportPort;
+  /**
+   * Set when that product has become a part: the id of the part's connector that sits at this point, or null when
+   * none does (the point wasn't brought in as a connector). Absent: the product isn't a part, or hasn't converted.
+   */
+  readonly connector?: string | null;
 }
 
 export interface ImportProduct {
@@ -80,6 +109,11 @@ export interface ImportProduct {
   readonly sourceId: string;
   /** The schema's entity name (`IfcWall`). */
   readonly entity: string;
+  /**
+   * The more general entities it also is, nearest first, as far as the reader knows them. A class whose home is one
+   * of them takes the product when no class names its own entity. Absent: none.
+   */
+  readonly generalEntities?: readonly string[];
   readonly predefinedType: string | null;
   readonly objectType: string | null;
   readonly name: string | null;
@@ -114,13 +148,42 @@ export interface ImportStorey {
   readonly elevationMm: number;
 }
 
-/** A group in the file (an IFC distribution system): what it carries, in the file's own words. */
+/**
+ * What the file says of a group that is a served-from link: one of its members feeds the others. A reader fills it
+ * from wherever its format keeps these; a value the file doesn't give is null (or empty).
+ */
+export interface ImportGroupLink {
+  /** The network it belongs to, as the file names it (a network adapter's id). */
+  readonly adapter: string | null;
+  /** What kind of link the file calls it (a link role). */
+  readonly role: string | null;
+  /** The member that feeds the others, by `sourceId`. Null: the file doesn't say which one does. */
+  readonly sourceId: string | null;
+  /** The output of that member the link leaves from, in the member's own words. */
+  readonly sourcePort: string | null;
+  /** The numbered positions it takes on that member. Empty: none, or the file doesn't say. */
+  readonly positions: readonly number[];
+}
+
+/** A group in the file (an IFC distribution system, a zone): what it is, in the file's own words, and what it holds. */
 export interface ImportGroup {
   readonly sourceId: string;
   readonly entity: string;
   readonly name: string | null;
   readonly predefinedType: string | null;
   readonly objectType: string | null;
+  /** Its own property sets, by set name then property name, as a product's are. Absent: none. */
+  readonly properties?: Readonly<Record<string, Readonly<Record<string, ParamValue>>>>;
+  /**
+   * The numbers among `properties` whose unit the reader could work out from the file, in SI base units (a current
+   * in amperes, a length in metres), by set name then property name. A rule converts one to the unit of the field
+   * it fills. Absent: none.
+   */
+  readonly quantities?: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  /** What the file assigns to it, by `sourceId`, in the file's order (products, and whatever else the file groups). Absent: the reader doesn't say. */
+  readonly memberIds?: readonly string[];
+  /** Set when the file says the group is a served-from link. */
+  readonly link?: ImportGroupLink;
 }
 
 export interface ImportSource {
@@ -137,7 +200,7 @@ export interface ImportSource {
     readonly entity: string;
     readonly count: number;
     readonly reason: string;
-    readonly classHint?: Pick<ImportProduct, "predefinedType" | "objectType">;
+    readonly classHint?: Pick<ImportProduct, "predefinedType" | "objectType" | "generalEntities">;
   }[];
 }
 

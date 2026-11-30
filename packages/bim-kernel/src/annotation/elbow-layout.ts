@@ -85,5 +85,6 @@ export function tagElbowLeader(model: ModelState, view: ViewElement, item: Drawi
   const toward = spec.elbow !== "auto" ? spec.elbow : item.points[0];
   const target = tagLeaderTarget(model, view, spec, toward);
   if (!box || !target) return null;
-  return elbowLeaderPath(box, toPaper(target), spec.elbow === "auto" ? undefined : toPaper(spec.elbow));
+  const useOrtho = spec.anchorT !== undefined || spec.anchorPoint !== undefined;
+  return elbowLeaderPath(box, toPaper(target), spec.elbow === "auto" ? undefined : toPaper(spec.elbow), useOrtho ? { orthogonal: true } : undefined);
 }

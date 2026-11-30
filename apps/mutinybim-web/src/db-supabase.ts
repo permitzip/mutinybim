@@ -1,6 +1,6 @@
 /**
  * Supabase / Postgres metadata store implementing `WebStore` over PostgREST
- * and the atomic RPCs defined in `db/migrations/20261124000000_mutinybim_web_initial.sql`.
+ * and the atomic RPCs defined in `db/migrations/`.
  *
  * Uses built-in fetch with zero extra dependencies, keeping the open-source
  * app self-contained while letting hosted deployments store accounts, sessions,
@@ -16,15 +16,19 @@ import {
   toLinkedGrant,
   toLinkedModel,
   toModel,
+  toModelAccess,
+  toModelCreation,
+  toSharedModel,
   toUser,
   type AssistantCodeRow,
   type OAuthClientRow,
   type OAuthStateRow,
-  type SharedModelRow,
   type ShareRow,
   type WebStore,
 } from "./db";
 import type { Fetch } from "./oauth";
+import { invitationAnswer, invitationCard, invitationRow, normalizeInviteEmail } from "./model-invitations";
+import { transferResult, transferRow } from "./model-transfers";
 
 const REST_TIMEOUT_MS = 10_000;
 
@@ -122,6 +126,53 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
   const userById = async (id: string) => toUser(await selectOne("users", { select: "*", id: eq(id) }));
 
   return {
+    transfers: {
+      async forRecipient(id, person) {
+        const row = await selectOne("model_transfers", { select: "*", id: eq(id), recipient_id: eq(person) });
+        return row ? transferRow(row) : null;
+      },
+      async outgoing(modelId) {
+        const row = await selectOne("model_transfers", { select: "*", model_id: eq(modelId), state: eq("open"), expires_at: "gt.now" });
+        return row ? transferRow(row) : null;
+      },
+      async inbox(recipientId) {
+        return (await selectRows("model_transfers", { select: "*", recipient_id: eq(recipientId), state: eq("open"),
+          expires_at: "gt.now", order: "expires_at,id" })).map(transferRow);
+      },
+      async offer(id, modelId, sender, recipient, retained) {
+        return transferResult(await rpc("web_offer_model_transfer", { p_id: id, p_model: modelId, p_sender: sender, p_recipient: recipient, p_retained: retained }));
+      },
+      async respond(id, actor, action, limit) {
+        return transferResult(await rpc("web_respond_model_transfer", { p_id: id, p_actor: actor, p_action: action, p_limit: limit }));
+      },
+    },
+    invitations: {
+      async create(input) {
+        return (await rpc("web_create_model_invitation", { p_id: input.id, p_model: input.modelId, p_owner: input.ownerId,
+          p_email: normalizeInviteEmail(input.email), p_role: input.role, p_token_hash: input.tokenHash, p_expires_at: input.expiresAt.toISOString() })) === true;
+      },
+      async outgoing(modelId, ownerId) {
+        return (await selectRows("model_invitations", { select: "id,model_id,email,role,invited_by,created_at,expires_at",
+          model_id: eq(modelId), invited_by: eq(ownerId), state: eq("open"), order: "created_at,id" })).map(invitationRow);
+      },
+      async cancel(id, modelId, ownerId) {
+        const { data } = await request(`/rest/v1/model_invitations?${new URLSearchParams({ id: eq(id), model_id: eq(modelId), invited_by: eq(ownerId), state: eq("open"), select: "id" })}`,
+          { method: "PATCH", prefer: "return=representation", body: { state: "cancelled", answered_at: now() } });
+        return Array.isArray(data) && data.length === 1;
+      },
+      async byToken(tokenHash) {
+        const rows = await rpc("web_open_model_invitations", { p_email: null, p_token_hash: tokenHash });
+        return Array.isArray(rows) && rows[0] ? invitationCard(rows[0]) : null;
+      },
+      async inbox(email) {
+        const rows = await rpc("web_open_model_invitations", { p_email: normalizeInviteEmail(email), p_token_hash: null });
+        if (!Array.isArray(rows)) throw new Error("[mutinybim-web supabase-db] expected an invitation list");
+        return rows.map(invitationCard);
+      },
+      async respond(id, userId, action) {
+        return invitationAnswer(await rpc("web_respond_model_invitation", { p_id: id, p_user: userId, p_action: action }));
+      },
+    },
     async close() {
       // Stateless HTTPS client; nothing to tear down.
     },
@@ -136,8 +187,12 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       if (!user) throw new Error("[mutinybim-web supabase-db] the new account was not saved");
       return user;
     },
+    async createSupabaseUser({ id, email, displayName }) {
+      return (await rpc("web_create_supabase_user", { p_id: id, p_email: email, p_display_name: displayName })) === true;
+    },
     async userByEmail(email) {
-      return toUser(await selectOne("users", { select: "*", email: `ilike.${email.trim().toLowerCase()}` }));
+      const rows = await rpc("web_user_by_email", { p_email: email.trim() });
+      return toUser(Array.isArray(rows) ? rows[0] : null);
     },
     userById,
     async renameUser(id, displayName) {
@@ -158,6 +213,12 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
         prefer: "resolution=ignore-duplicates",
         body: { provider, subject, user_id: userId, created_at: now() },
       });
+    },
+    async confirmIdentityEmail(provider, subject, userId, email) {
+      await rpc("web_confirm_oidc_email", { p_provider: provider, p_subject: subject, p_user_id: userId, p_email: email });
+    },
+    async confirmEmail(userId, email) {
+      return (await rpc("web_confirm_email_by_operator", { p_user_id: userId, p_email: email })) === true;
     },
     async identitySubject(userId, provider) {
       const row = await selectOne("identities", { select: "subject", user_id: eq(userId), provider: eq(provider) });
@@ -209,8 +270,20 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       if (!isRecord(row) || typeof row.user_id !== "string") return null;
       return userById(row.user_id);
     },
-    async usePasswordReset(tokenHash) {
-      await request(`/rest/v1/password_resets?${new URLSearchParams({ token_hash: eq(tokenHash) })}`, { method: "DELETE" });
+    async redeemPasswordReset(tokenHash, passwordHash) {
+      const userId = await rpc("web_redeem_password_reset", { p_token_hash: tokenHash, p_password_hash: passwordHash });
+      return typeof userId === "string" ? userById(userId) : null;
+    },
+
+    async createEmailConfirmation(tokenHash, userId, email, expiresAt) {
+      await rpc("web_stage_email_confirmation", { p_token_hash: tokenHash, p_user_id: userId, p_email: email, p_expires_at: expiresAt.toISOString() });
+    },
+    async finishEmailConfirmationMail(tokenHash, delivered) {
+      if (delivered) await rpc("web_deliver_email_confirmation", { p_token_hash: tokenHash });
+      else await request(`/rest/v1/email_confirmations?${new URLSearchParams({ token_hash: eq(tokenHash) })}`, { method: "DELETE" });
+    },
+    async redeemEmailConfirmation(tokenHash, userId) {
+      return (await rpc("web_redeem_email_confirmation", { p_token_hash: tokenHash, p_user_id: userId })) === true;
     },
 
     async createModel(input) {
@@ -224,6 +297,21 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       if (!model) throw new Error("[mutinybim-web supabase-db] the new model was not saved");
       return model;
     },
+    async creationByKey(ownerId, key) {
+      const row = await selectOne("model_creations", { select: "*", owner_id: eq(ownerId), creation_key: eq(key) });
+      return row ? toModelCreation(row) : null;
+    },
+    async pendingCreations(ownerId) {
+      return (await selectRows("model_creations", { select: "*", owner_id: eq(ownerId), state: eq("reserved"), order: "model_id" })).map(toModelCreation);
+    },
+    async reserveCreation(input, limit) {
+      const result = await rpc("web_reserve_model_creation", { p_owner: input.owner_id, p_key: input.creation_key,
+        p_model: input.model_id, p_name: input.name, p_starter: input.starter, p_hash: input.starter_hash, p_limit: limit });
+      return result === "quota" || result === "conflict" || result === "id_used" ? result : toModelCreation(result);
+    },
+    async finishCreation(ownerId, key, state) {
+      return toModelCreation(await rpc("web_finish_model_creation", { p_owner: ownerId, p_key: key, p_state: state }));
+    },
     async modelsOf(userId) {
       return (await selectRows("models", { select: "*", owner_id: eq(userId), order: "updated_at.desc" })).flatMap((r) => toModel(r) ?? []);
     },
@@ -233,42 +321,31 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
     async countModelsOf(userId) {
       return countRows("models", { owner_id: eq(userId) });
     },
-    async renameModel(id, name) {
-      await request(`/rest/v1/models?${new URLSearchParams({ id: eq(id) })}`, { method: "PATCH", body: { name, updated_at: now() } });
+    async renameModel(id, name, ownerId) {
+      const { data } = await request(`/rest/v1/models?${new URLSearchParams({ id: eq(id), owner_id: eq(ownerId), select: "id" })}`,
+        { method: "PATCH", body: { name, updated_at: now() }, prefer: "return=representation" });
+      return Array.isArray(data) && data.length === 1;
     },
     async touchModel(id) {
       await request(`/rest/v1/models?${new URLSearchParams({ id: eq(id) })}`, { method: "PATCH", body: { updated_at: now() } });
     },
-    async deleteModel(id) {
-      await request(`/rest/v1/models?${new URLSearchParams({ id: eq(id) })}`, { method: "DELETE" });
+    async deleteModel(id, ownerId) {
+      const { data } = await request(`/rest/v1/models?${new URLSearchParams({ id: eq(id), owner_id: eq(ownerId), select: "id" })}`,
+        { method: "DELETE", prefer: "return=representation" });
+      return Array.isArray(data) && data.length === 1;
     },
 
     async accessTo(userId, modelId) {
-      const model = toModel(await selectOne("models", { select: "*", id: eq(modelId) }));
-      if (!model) return null;
-      if (model.owner_id === userId) return { model, access: "owner" };
-      const row = await selectOne("model_shares", { select: "role", model_id: eq(modelId), user_id: eq(userId) });
-      return isRecord(row) ? { model, access: shareRole(row.role) } : null;
+      return toModelAccess(await rpc("web_access_to", { p_user: userId, p_model: modelId }), userId);
     },
     async sharedWith(userId) {
-      const rows = await selectRows("model_shares", {
-        select: "role,models!inner(id,owner_id,name,created_at,updated_at,users!models_owner_id_fkey(display_name))",
-        user_id: eq(userId),
-      });
-      const out: SharedModelRow[] = [];
-      for (const r of rows) {
-        if (!isRecord(r) || !isRecord(r.models)) continue;
-        const model = toModel(r.models);
-        const owner = isRecord(r.models.users) ? r.models.users : null;
-        if (!model || !owner || typeof owner.display_name !== "string") continue;
-        out.push({ ...model, role: shareRole(r.role), owner_name: owner.display_name });
-      }
-      out.sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0));
-      return out;
+      const rows = await rpc("web_shared_with", { p_user: userId });
+      if (!Array.isArray(rows)) throw new Error("[mutinybim-web supabase-db] expected a shared model list");
+      return rows.flatMap((r) => toSharedModel(r) ?? []);
     },
     async sharesOf(modelId) {
       const rows = await selectRows("model_shares", {
-        select: "user_id,role,created_at,users!model_shares_user_id_fkey(email,display_name)",
+        select: "grant_id,user_id,role,created_at,users!model_shares_user_id_fkey(email,display_name)",
         model_id: eq(modelId),
         order: "created_at.asc",
       });
@@ -276,6 +353,7 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       for (const r of rows) {
         if (!isRecord(r) || !isRecord(r.users)) continue;
         out.push({
+          grant_id: str(r, "grant_id"),
           user_id: str(r, "user_id"),
           email: str(r.users, "email"),
           display_name: str(r.users, "display_name"),
@@ -285,15 +363,16 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       }
       return out;
     },
-    async share(input) {
-      await request("/rest/v1/model_shares?on_conflict=model_id,user_id", {
-        method: "POST",
-        prefer: "resolution=merge-duplicates",
-        body: { model_id: input.modelId, user_id: input.userId, role: input.role, invited_by: input.invitedBy, created_at: now() },
-      });
+    async changeShareRole(modelId, userId, ownerId, grantId, role) {
+      return (await rpc("web_update_model_share_role", {
+        p_model: modelId, p_user: userId, p_owner: ownerId, p_grant: grantId, p_role: role,
+      })) === true;
     },
-    async unshare(modelId, userId) {
-      await request(`/rest/v1/model_shares?${new URLSearchParams({ model_id: eq(modelId), user_id: eq(userId) })}`, { method: "DELETE" });
+    async share(input) {
+      return (await rpc("web_change_model_share", { p_model: input.modelId, p_owner: input.invitedBy, p_user: input.userId, p_role: input.role })) === true;
+    },
+    async unshare(modelId, userId, ownerId) {
+      return (await rpc("web_change_model_share", { p_model: modelId, p_owner: ownerId, p_user: userId, p_role: null })) === true;
     },
 
     async createAgentKey(input) {
