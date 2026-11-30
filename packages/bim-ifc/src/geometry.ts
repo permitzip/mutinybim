@@ -38,6 +38,13 @@ function unit(v: Vec3): Vec3 | null {
   return n < EPS ? null : { x: v.x / n, y: v.y / n, z: v.z / n };
 }
 
+/** The part of `v` square to the unit vector `z`, as a unit vector. Null when `v` lies along `z`. */
+function squareTo(v: Vec3, z: Vec3): Vec3 | null {
+  const k = v.x * z.x + v.y * z.y + v.z * z.z;
+  const s = { x: v.x - k * z.x, y: v.y - k * z.y, z: v.z - k * z.z };
+  return Math.hypot(s.x, s.y, s.z) < 1e-6 ? null : unit(s);
+}
+
 export class GeometryWriter {
   constructor(
     private readonly g: StepGraph,
@@ -98,11 +105,7 @@ export class GeometryWriter {
   facing(origin: Vec3, out: Vec3, across?: Vec3): StepRef {
     const z = unit(out);
     if (!z) return this.axis(origin);
-    const square = (v: Vec3): Vec3 | null => {
-      const k = v.x * z.x + v.y * z.y + v.z * z.z;
-      const s = { x: v.x - k * z.x, y: v.y - k * z.y, z: v.z - k * z.z };
-      return Math.hypot(s.x, s.y, s.z) < 1e-6 ? null : unit(s);
-    };
+    const square = (v: Vec3): Vec3 | null => squareTo(v, z);
     const x = (across ? square(across) : null) ?? (Math.abs(z.z) < 0.999 ? unit({ x: -z.y, y: z.x, z: 0 }) : null) ?? square({ x: 0, y: 1, z: 0 }) ?? square({ x: 1, y: 0, z: 0 });
     if (!x) return this.axis(origin);
     return this.g.add("IFCAXIS2PLACEMENT3D", [this.point(origin), this.unitDirection(z), this.unitDirection(x)]);
@@ -229,13 +232,19 @@ export class GeometryWriter {
     return this.shape(this.extrude(this.rectangle(length, thickness, { x: length / 2, y: 0 }), this.axis({ x: 0, y: 0, z: 0 }), height));
   }
 
-  /** One profile swept from `start` to `end`, as a solid. Null when it has no length or its section has no size. */
-  private sweptSolid(start: Vec3, end: Vec3, section: Section): StepRef | null {
+  /**
+   * One profile swept from `start` to `end`, as a solid. Null when it has no length or its section has no size.
+   * The profile's own x (a rectangle's width) is level and to the left of travel seen from above. A sweep too steep
+   * for that to be trusted (within about 26 degrees of plumb) lies along `across` instead, made square to the sweep;
+   * with none given it takes a fixed direction, which suits a circle and nothing that has a width of its own.
+   */
+  private sweptSolid(start: Vec3, end: Vec3, section: Section, across?: Vec3): StepRef | null {
     const d = unit({ x: end.x - start.x, y: end.y - start.y, z: end.z - start.z });
     const length = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
     if (!d || !(length > EPS)) return null;
-    const up = Math.abs(d.z) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
-    const ref = unit({ x: up.y * d.z - up.z * d.y, y: up.z * d.x - up.x * d.z, z: up.x * d.y - up.y * d.x });
+    const steep = Math.abs(d.z) > 0.9;
+    const up = steep ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
+    const ref = (steep && across ? squareTo(across, d) : null) ?? unit({ x: up.y * d.z - up.z * d.y, y: up.z * d.x - up.x * d.z, z: up.x * d.y - up.y * d.x });
     if (!ref) return null;
     let profile: StepRef;
     if ("diameter" in section) {
@@ -252,18 +261,20 @@ export class GeometryWriter {
   /**
    * A profile swept from `start` to `end` (a duct or pipe run), in the parent frame.
    * `section` is a rectangle (width, height) or a circle (diameter). Null when the run has no length.
+   * `across`: the way a rectangle's width lies (the kernel's width axis for the run). A riser or a steep run needs
+   * it: nothing else says which way a plumb duct is turned. A level or gently sloped run lies level without it.
    */
-  sweep(start: Vec3, end: Vec3, section: Section): StepRef | null {
-    const solid = this.sweptSolid(start, end, section);
+  sweep(start: Vec3, end: Vec3, section: Section, across?: Vec3): StepRef | null {
+    const solid = this.sweptSolid(start, end, section, across);
     return solid ? this.shape(solid) : null;
   }
 
   /**
    * Several swept profiles as one body (a fitting drawn as a leg to each of its ports).
-   * A leg with no length or no section is left out; null when none is left.
+   * A leg with no length or no section is left out; null when none is left. `across`: as for `sweep`.
    */
-  legs(legs: readonly { readonly start: Vec3; readonly end: Vec3; readonly section: Section }[]): StepRef | null {
-    const solids = legs.flatMap((l) => this.sweptSolid(l.start, l.end, l.section) ?? []);
+  legs(legs: readonly { readonly start: Vec3; readonly end: Vec3; readonly section: Section; readonly across?: Vec3 }[]): StepRef | null {
+    const solids = legs.flatMap((l) => this.sweptSolid(l.start, l.end, l.section, l.across) ?? []);
     return solids.length > 0 ? this.shape(...solids) : null;
   }
 }

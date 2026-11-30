@@ -367,6 +367,30 @@ describe("importIfc reads ports from any file (#65)", () => {
     ]);
   });
 
+  it("a port's size or flow in a unit the property names and this can't read is left out, not read in the project's unit", () => {
+    const { ports } = foreign((t) => {
+      const host = terminal(t, "SD-1", [5000, 4000, 2700], box(t));
+      const [named, plain] = nest(t, host, [
+        { name: "Supply air", at: [0, 0, 300], facing: [0, 0, 1], kind: DUCT_SUPPLY },
+        { name: "Return", at: [0, 0, 0], facing: [0, 0, -1], kind: DUCT_SUPPLY },
+      ]);
+      // Units only their names describe: nothing in the file says how long a "hand" is, or how much a "barrel a day".
+      const hand = t.add("IFCCONTEXTDEPENDENTUNIT", `#${t.add("IFCDIMENSIONALEXPONENTS", "1,0,0,0,0,0,0")},.LENGTHUNIT.,'hand'`);
+      const barrels = t.add("IFCCONTEXTDEPENDENTUNIT", `#${t.add("IFCDIMENSIONALEXPONENTS", "3,0,-1,0,0,0,0")},.USERDEFINED.,'barrel a day'`);
+      const set = (to: number, width: string, flow: string) => {
+        const props = [t.add("IFCPROPERTYSINGLEVALUE", `'NominalWidth',$,IFCPOSITIVELENGTHMEASURE(250.),${width}`), t.add("IFCPROPERTYSINGLEVALUE", `'VolumetricFlowRate',$,IFCVOLUMETRICFLOWRATEMEASURE(0.2),${flow}`)];
+        t.add("IFCRELDEFINESBYPROPERTIES", `${t.guid()},$,$,$,(#${to}),#${t.add("IFCPROPERTYSET", `${t.guid()},$,'Pset_DistributionPortTypeDuct',$,(${props.map((p) => `#${p}`).join(",")})`)}`);
+      };
+      set(named ?? 0, `#${hand}`, `#${barrels}`);
+      set(plain ?? 0, "$", "$");
+    });
+    const [named, plain] = ports("SD-1");
+    expect(named?.size ?? null).toBeNull();
+    expect(named?.rated ?? null).toBeNull();
+    // With no unit named, the project's applies, as before: 250 mm, and 0.2 m3/s is 423.776 cubic feet a minute.
+    expect(plain).toMatchObject({ size: { shape: "round", diameter: 250 }, rated: { flow: expect.closeTo(423.776, 2) } });
+  });
+
   it("an older port with no kind of its own keeps the flow its duct property set gives it", () => {
     const { connectors, ports, plan } = foreign((t) => {
       const host = terminal(t, "SD-1", [5000, 4000, 2700], box(t));

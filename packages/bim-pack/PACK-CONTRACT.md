@@ -346,7 +346,11 @@ recognises.
   recognition fields and options, stable ids, levels and partitions,
   already-converted hosts, what the file joins a connection point to
   (`joinedTo`), shared records, mapped property-set values, the provenance
-  every record carries (`ifcGlobalId`, `source`) and report notes.
+  every record carries (`ifcGlobalId`, `source`) and report notes;
+- `convertGroup(group, ctx)` (optional): set on a rule that converts a group
+  of the file (a system, a zone, a served-from link). A group finds its class
+  by the class's IFC home, as a product does, and is asked after every
+  product, so the rule can name the records its members became.
 
 What doesn't convert stays showing from the linked model and is listed in
 the report. Imports land on a new branch through the server-only
@@ -988,6 +992,25 @@ own words. Every name is trade-neutral.
   so an add-on's class homed on the specific entity wins. A run fitting may carry `provenance`
   (`ifcGlobalId`, `source`). `importChunks` keeps joined records in one chunk, and `withoutDropped`
   takes a dropped record's joins off what stays.
+- 1.13.0 (Nov 29 2026), additive: import rules convert the file's groups. `ImportRuleDef.convertGroup`
+  (optional) turns a group into records, or says why it wasn't brought in; a rule without it converts
+  products only, as before. A group (`ImportGroup`) now carries, all optional, its own property sets
+  (`properties`), the numbers among them whose unit the file settles, in SI base units (`quantities`),
+  what the file assigns to it (`memberIds`), and, when the file says it is a served-from link, which
+  member feeds the others, from which output and positions (`link`, `ImportGroupLink`). The rule's
+  context (`ImportGroupContext`) gives the class, stable ids, the products and the records they
+  became, the plan's records, the group's provenance, report notes, and `written(group, command)`:
+  the values the file gives for the class's fields that a command writes (`ImportWrittenValue`), each
+  in the field's unit. A group of a class no rule converts, or one its rule refuses, is named in the
+  report, with the rule's reason. The kernel's `kernel.service_link` rule uses it: a group that is a
+  served-from link comes in as a `service_link` made with `create_service_link`'s own checks, so the
+  link commands go on working on it, and the plan writes it on its source (`feeds`) and members
+  (`served`); a link the command would refuse is left out with the command's reason. `ServiceLink`
+  may carry `provenance` (`ifcGlobalId`, `source`), so a link keeps its GlobalId when it is exported
+  again. `plannedServiceLink(elements, command)` answers the link `create_service_link` would make,
+  or its refusal, and writes nothing. `importChunks` keeps a link in one chunk with its source and
+  members; `withoutDropped` takes a dropped member off a link and a dropped link's name off the
+  parts, and drops a link whose source is dropped (`linksLostWith` gives the reason for the report).
 
 ## Version plan
 

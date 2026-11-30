@@ -148,13 +148,42 @@ export interface ImportStorey {
   readonly elevationMm: number;
 }
 
-/** A group in the file (an IFC distribution system): what it carries, in the file's own words. */
+/**
+ * What the file says of a group that is a served-from link: one of its members feeds the others. A reader fills it
+ * from wherever its format keeps these; a value the file doesn't give is null (or empty).
+ */
+export interface ImportGroupLink {
+  /** The network it belongs to, as the file names it (a network adapter's id). */
+  readonly adapter: string | null;
+  /** What kind of link the file calls it (a link role). */
+  readonly role: string | null;
+  /** The member that feeds the others, by `sourceId`. Null: the file doesn't say which one does. */
+  readonly sourceId: string | null;
+  /** The output of that member the link leaves from, in the member's own words. */
+  readonly sourcePort: string | null;
+  /** The numbered positions it takes on that member. Empty: none, or the file doesn't say. */
+  readonly positions: readonly number[];
+}
+
+/** A group in the file (an IFC distribution system, a zone): what it is, in the file's own words, and what it holds. */
 export interface ImportGroup {
   readonly sourceId: string;
   readonly entity: string;
   readonly name: string | null;
   readonly predefinedType: string | null;
   readonly objectType: string | null;
+  /** Its own property sets, by set name then property name, as a product's are. Absent: none. */
+  readonly properties?: Readonly<Record<string, Readonly<Record<string, ParamValue>>>>;
+  /**
+   * The numbers among `properties` whose unit the reader could work out from the file, in SI base units (a current
+   * in amperes, a length in metres), by set name then property name. A rule converts one to the unit of the field
+   * it fills. Absent: none.
+   */
+  readonly quantities?: Readonly<Record<string, Readonly<Record<string, number>>>>;
+  /** What the file assigns to it, by `sourceId`, in the file's order (products, and whatever else the file groups). Absent: the reader doesn't say. */
+  readonly memberIds?: readonly string[];
+  /** Set when the file says the group is a served-from link. */
+  readonly link?: ImportGroupLink;
 }
 
 export interface ImportSource {

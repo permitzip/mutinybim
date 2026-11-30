@@ -51,15 +51,17 @@ export function landImportChunk(model: ModelState, records: readonly BimElement[
 function isJoined(r: BimElement): boolean {
   if (r.kind === "run_segment") return r.links.start !== undefined || r.links.end !== undefined || r.branches.length > 0;
   if (r.kind === "run_fitting") return r.host !== undefined || r.ports.some((p) => p.link !== undefined);
-  if (r.kind === "part") return r.links !== undefined && Object.keys(r.links).length > 0;
+  if (r.kind === "part") return (r.links !== undefined && Object.keys(r.links).length > 0) || (r.feeds !== undefined && r.feeds.length > 0) || (r.served !== undefined && Object.keys(r.served).length > 0);
+  if (r.kind === "service_link") return true;
   return false;
 }
 
-/** The records a record is joined to: its links, the fittings on it and the run it sits on. Each side of a join names the other. */
+/** The records a record is joined to: its links, the fittings on it, the run it sits on, and what a served-from link feeds from and serves. Each side of a join names the other. */
 function joinedIds(r: BimElement): ElementId[] {
   if (r.kind === "run_segment") return [...(r.links.start ? [r.links.start.elementId] : []), ...(r.links.end ? [r.links.end.elementId] : []), ...r.branches];
   if (r.kind === "run_fitting") return [...r.ports.flatMap((p) => (p.link ? [p.link.elementId] : [])), ...(r.host ? [r.host.segmentId] : [])];
-  if (r.kind === "part") return r.links ? Object.values(r.links).map((link) => link.elementId) : [];
+  if (r.kind === "part") return [...(r.links ? Object.values(r.links).map((link) => link.elementId) : []), ...(r.feeds ?? []), ...(r.served ? Object.values(r.served) : [])];
+  if (r.kind === "service_link") return [r.source.elementId, ...r.members.map((m) => m.elementId)];
   return [];
 }
 
@@ -163,22 +165,28 @@ export function landImport(model: ModelState, records: readonly BimElement[], op
         droppedIds.add(id);
         dropped.push({ id, reason: result.error.message });
       }
+      // A served-from link can't stay without what feeds it: it goes too, and says so.
+      for (const lost of linksLostWith(pending, droppedIds)) {
+        droppedIds.add(lost.id);
+        dropped.push(lost);
+      }
       pending = withoutDropped(pending, droppedIds);
     }
   }
   return { model: current, revisions, dropped };
 }
 
-/** The records a record can't be in the model without: its host, its type, its system, its level. */
+/** The records a record can't be in the model without: its host, its type, its system, its level, what a served-from link is fed from. */
 function neededIds(r: BimElement): ElementId[] {
   if (r.kind === "opening") return [r.hostId];
   if (r.kind === "run_segment") return [r.systemId, r.levelId];
   if (r.kind === "run_fitting") return [r.systemId, r.levelId, ...(r.host ? [r.host.segmentId] : [])];
   if (r.kind === "part") return [r.typeId, r.levelId];
+  if (r.kind === "service_link") return [r.source.elementId];
   return [];
 }
 
-/** Whether a record can't land without a dropped one (a door in a dropped wall, a branch fitting on a dropped run). */
+/** Whether a record can't land without a dropped one (a door in a dropped wall, a branch fitting on a dropped run, a served-from link fed from a dropped part). */
 export function usesDropped(r: BimElement, id: ElementId): boolean {
   return neededIds(r).includes(id);
 }
@@ -193,12 +201,34 @@ function unjoined(r: BimElement, gone: ReadonlySet<ElementId>): BimElement {
   if (r.kind === "run_fitting") {
     return { ...r, ports: r.ports.map((p) => (p.link && gone.has(p.link.elementId) ? { id: p.id, position: p.position, direction: p.direction, size: p.size } : p)) };
   }
-  if (r.kind === "part" && r.links) {
-    const { links, ...rest } = r;
-    const kept = Object.fromEntries(Object.entries(links).filter(([, link]) => !gone.has(link.elementId)));
-    return Object.keys(kept).length > 0 ? { ...rest, links: kept } : rest;
+  if (r.kind === "part") {
+    const { links, feeds, served, ...rest } = r;
+    const keptLinks = Object.fromEntries(Object.entries(links ?? {}).filter(([, link]) => !gone.has(link.elementId)));
+    const keptFeeds = (feeds ?? []).filter((id) => !gone.has(id));
+    const keptServed = Object.fromEntries(Object.entries(served ?? {}).filter(([, id]) => !gone.has(id)));
+    return {
+      ...rest,
+      ...(Object.keys(keptLinks).length > 0 ? { links: keptLinks } : {}),
+      ...(keptFeeds.length > 0 ? { feeds: keptFeeds } : {}),
+      ...(Object.keys(keptServed).length > 0 ? { served: keptServed } : {}),
+    };
   }
+  // A served-from link keeps going without a member that is gone (one whose source is gone is gone itself).
+  if (r.kind === "service_link") return { ...r, members: r.members.filter((m) => !gone.has(m.elementId)) };
   return r;
+}
+
+/**
+ * The served-from links among `records` that go because what feeds them was dropped, each with the reason in plain
+ * words, for the report: the link isn't a thing that stays on the linked model, so it is said on its own.
+ */
+export function linksLostWith(records: readonly BimElement[], dropped: ReadonlySet<ElementId>): { readonly id: ElementId; readonly reason: string }[] {
+  const out: { id: ElementId; reason: string }[] = [];
+  for (const r of records) {
+    if (r.kind !== "service_link" || dropped.has(r.id) || !dropped.has(r.source.elementId)) continue;
+    out.push({ id: r.id, reason: `${r.description || r.id} wasn't brought in: what feeds it didn't fit the model. Set it up again by hand.` });
+  }
+  return out;
 }
 
 /**
