@@ -37,13 +37,24 @@ export function renderCalcSheet(spec: CalcSheetSpec, ev: CalcSheetEvaluation, op
   // A block placed on a sheet draws its own title (bold) above the text, so it asks for none here.
   const lines: string[] = [...(opts.withTitle === false ? [] : [spec.title.toUpperCase()]), ["Line", "Value", "Unit", "How"].join(BLOCK_TABLE_SEPARATOR)];
   const row = (label: string, key: string, unit: string, how: string) => lines.push([label, num(ev.values[key]), unitText(unit), how].join(BLOCK_TABLE_SEPARATOR));
-  for (const i of spec.inputs) row(i.label, i.key, i.unit, i.bind.from === "typed" ? "typed" : i.bind.from === "field" ? "from the model" : "from another sheet");
+  for (const i of spec.inputs) {
+    const fallbackHow = i.bind.from === "typed" ? "typed" : i.bind.from === "field" ? "from the model" : "from another sheet";
+    row(i.label, i.key, i.unit, i.basis?.trim() || fallbackHow);
+  }
   const byLookup = new Map(ev.governing.map((g) => [g.lookup, g] as const));
   for (const l of spec.lookups) {
     const g = byLookup.get(l.key);
     row(l.label, l.key, l.unit, g ? governingText(g) : "not found");
   }
   for (const s of spec.steps) row(s.label, s.key, s.unit, s.formula.replace(/[{}]/g, ""));
+  if (spec.sections && spec.sections.length > 0) {
+    for (const sec of spec.sections) {
+      if (sec.headers.length < 2 || sec.rows.length === 0) continue;
+      lines.push(`Section: ${sec.title}`);
+      lines.push(sec.headers.join(BLOCK_TABLE_SEPARATOR));
+      for (const r of sec.rows) lines.push(r.join(BLOCK_TABLE_SEPARATOR));
+    }
+  }
   const resultLabel = spec.result.label;
   lines.push(`Result: ${resultLabel} = ${num(ev.values[spec.result.key])}`);
   for (const c of ev.checks) lines.push(`${c.pass === true ? "PASS" : c.pass === false ? "FAIL" : "CAN'T CHECK"}: ${c.message}`);

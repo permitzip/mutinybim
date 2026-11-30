@@ -64,6 +64,26 @@ export function elbowGripCommand(item: DrawingItem, elbow: Vec2): TagCommand | n
   return { command: { type: 'update_drawing_item', itemId: item.id, tag: { ...item.tag, elbow } }, label: 'bend the leader' }
 }
 
+/** The leader attachment dot dragged along its hosted pipe segment (`anchorT`) or element rim (`anchorPoint`), maintaining smart 90° orthogonal legs. */
+export function leaderAnchorCommand(item: DrawingItem, anchor: { readonly anchorT?: number; readonly anchorPoint?: Vec2 }): TagCommand | null {
+  if (!item.tag) return null
+  const { anchorT: _oldT, anchorPoint: _oldPt, ...rest } = item.tag
+  const nextAnchor =
+    anchor.anchorT !== undefined
+      ? { anchorT: Math.round(Math.max(0.02, Math.min(0.98, anchor.anchorT)) * 1000) / 1000 }
+      : anchor.anchorPoint
+        ? { anchorPoint: { x: Math.round(anchor.anchorPoint.x), y: Math.round(anchor.anchorPoint.y) } }
+        : {}
+  return {
+    command: {
+      type: 'update_drawing_item',
+      itemId: item.id,
+      tag: { ...rest, leader: true, elbow: 'auto', ...nextAnchor },
+    },
+    label: 'move the leader attachment point',
+  }
+}
+
 /** Right-click › Straighten leader: back to the automatic elbow. Null when there is no hand elbow to take off. */
 export function straightenLeaderCommand(item: DrawingItem): TagCommand | null {
   if (!item.tag || item.tag.elbow === undefined || item.tag.elbow === 'auto') return null

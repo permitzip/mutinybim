@@ -6,7 +6,9 @@ import type { SheetTitle } from '../../contracts/building-model/sheet-title'
 import { toast } from 'sonner'
 import { escapeLeavesField, leftFieldHint } from '../escape-step'
 import { ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
-import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_HIGHLIGHTER_OPACITY, DEFAULT_MARKER_OPACITY, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveNote, sectionMarkEndpoints, tagLines, textBlockToSvg, viewportNorthArrow, viewportTitleLayout, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewProps, type ViewFrame, type Viewport, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
+import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_HIGHLIGHTER_OPACITY, DEFAULT_MARKER_OPACITY, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveNote, sectionMarkEndpoints,  tagLines,
+  tagLinkedDetail,
+  formatSeeDetailRef, textBlockToSvg, viewportNorthArrow, viewportTitleLayout, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewProps, type ViewFrame, type Viewport, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
@@ -393,11 +395,15 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
   useEffect(() => {
     const el = paperRef.current
     if (!el || !printedPreview) return
-    const observer = new ResizeObserver(() => setPaperWidthPx(Math.round(el.clientWidth)))
+    const sync = () => setPaperWidthPx(Math.round(el.clientWidth))
+    const observer = new ResizeObserver(sync)
     observer.observe(el)
-    setPaperWidthPx(Math.round(el.clientWidth))
+    sync()
     return () => observer.disconnect()
-  }, [printedPreview])
+  }, [printedPreview, hasScene])
+  const effectivePaperWidthPx = Math.round(
+    typeof zoomControl.paperStyle.width === 'number' && zoomControl.paperStyle.width > 0 ? zoomControl.paperStyle.width : paperWidthPx,
+  )
 
   const index = useMemo(() => documentIndex(model), [model])
   const sheet = target.kind === 'sheet' ? model.elements[target.sheetId] : undefined
@@ -2332,13 +2338,14 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
           >
             <div className="absolute inset-0 select-none [&_svg]:h-full [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
             {printedPreview && drawn.scene && (
-              <div className={liveNoteId ? 'invisible pointer-events-none' : undefined}>
+              <div className={`pointer-events-none absolute inset-0 ${liveNoteId ? 'invisible' : ''}`}>
                 <PrintedPdfLayer
                   scene={drawn.scene}
                   title={printTitle}
-                  widthPx={paperWidthPx}
+                  widthPx={effectivePaperWidthPx}
                   images={sheetImages?.source ?? null}
                   viewportRef={scrollRef}
+                  paperRef={paperRef}
                   frame={`${zoomControl.paperStyle.left}:${zoomControl.paperStyle.top}:${zoomControl.paperStyle.width}`}
                 />
               </div>
@@ -2736,8 +2743,28 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                             }
                             pressItem(e, item.id)
                           }}
+                          onDoubleClick={(e) => {
+                            if (tool !== 'select' || !item.tag?.showDetailRef) return
+                            const ref = tagLinkedDetail(model, item.tag)
+                            if (!ref) return
+                            e.stopPropagation()
+                            onOpenView(ref.viewId)
+                          }}
                         >
-                          <title>{item.shape === 'text' ? item.text : item.shape === 'field_block' ? (item.block?.title ?? 'Live block') : item.tag ? 'Tag' : item.dim ? 'Dimension' : item.shape}</title>
+                          <title>
+                            {item.shape === 'text'
+                              ? item.text
+                              : item.shape === 'field_block'
+                                ? (item.block?.title ?? 'Live block')
+                                : item.tag
+                                  ? (() => {
+                                      const detailRef = item.tag.showDetailRef ? tagLinkedDetail(model, item.tag) : null
+                                      return detailRef ? `Tag (${formatSeeDetailRef(detailRef)}) — Double-click to open detail` : 'Tag'
+                                    })()
+                                  : item.dim
+                                    ? 'Dimension'
+                                    : item.shape}
+                          </title>
                         </rect>
                       </g>
                     </g>
@@ -3380,6 +3407,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
             onTagsBatch={(updates, label) => send({ type: 'batch_documents', label, commands: updates.map((u) => ({ type: 'update_drawing_item' as const, itemId: u.itemId, tag: u.tag })) }, label)}
             onOpenTagStyles={onOpenTagStyles ? (styleId) => onOpenTagStyles(styleId, selectedItem.tag?.elementId ?? null) : undefined}
             onCreateSimilar={selectedItem.tag ? () => selectedItem.tag && startTagLike(selectedItem.tag) : undefined}
+            onOpenView={onOpenView}
             onDelete={() => {
               if (send({ type: 'delete_drawing_item', itemId: selectedItem.id }, 'delete')) setSelection(null)
             }}
@@ -3655,23 +3683,211 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
     (d: FieldBlockDraft) => renderFieldBlock(model, { template: d.template, ...(d.title ? { title: d.title } : {}), ...(d.subjectId ? { subjectId: asElementId(d.subjectId) } : {}) }),
     [model],
   )
-  if (block.calc) return <CalcBlockProperties item={item} block={block} model={model} canEdit={canEdit} blockedReason={blockedReason} freshness={freshness} onDelete={onDelete} />
+  if (block.calc) {
+    return (
+      <CalcBlockProperties
+        item={item}
+        block={block}
+        model={model}
+        canEdit={canEdit}
+        blockedReason={blockedReason}
+        freshness={freshness}
+        onEditOptions={(nextOptions, label) =>
+          send(
+            {
+              type: 'edit_field_block',
+              itemId: item.id,
+              calc: {
+                template: block.calc!.template,
+                ...(Object.keys(nextOptions).length > 0 ? { options: { ...nextOptions } } : {}),
+              },
+            },
+            label,
+          )
+        }
+        onDelete={onDelete}
+      />
+    )
+  }
   if (block.table?.kind === 'legend') {
+    const leg = block.table
     const rendered = renderFieldBlock(model, block)
+    const updateLegend = (patch: Partial<typeof leg>, label: string) => {
+      const merged = { ...leg, ...patch }
+      const next = {
+        kind: 'legend' as const,
+        ...(merged.discipline ? { discipline: merged.discipline } : {}),
+        ...(merged.includeSystems !== undefined ? { includeSystems: typeof merged.includeSystems === 'boolean' ? merged.includeSystems : [...merged.includeSystems] } : {}),
+        ...(merged.includeParts !== undefined ? { includeParts: merged.includeParts } : {}),
+        ...(merged.includeCategories && merged.includeCategories.length > 0 ? { includeCategories: [...merged.includeCategories] } : {}),
+        ...(merged.excludeCategories && merged.excludeCategories.length > 0 ? { excludeCategories: [...merged.excludeCategories] } : {}),
+        ...(merged.showQuantities !== undefined ? { showQuantities: merged.showQuantities } : {}),
+        ...(merged.groupBy !== undefined ? { groupBy: merged.groupBy } : {}),
+        ...(merged.sortBy !== undefined ? { sortBy: merged.sortBy } : {}),
+        ...(merged.showDescriptions !== undefined ? { showDescriptions: merged.showDescriptions } : {}),
+        ...(merged.lineSeparator !== undefined ? { lineSeparator: merged.lineSeparator } : {}),
+        ...(merged.columns !== undefined ? { columns: merged.columns } : {}),
+        ...(merged.monochromeLines !== undefined ? { monochromeLines: merged.monochromeLines } : {}),
+      }
+      send({ type: 'edit_field_block', itemId: item.id, table: next }, label)
+    }
+    const parseCsv = (raw: string): string[] | undefined => {
+      const vals = raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      return vals.length > 0 ? vals : undefined
+    }
     return (
       <div className="flex flex-col gap-3" data-testid="legend-block-properties">
         <div className="flex flex-col gap-0.5">
           <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Live Legend</span>
           <span className="truncate text-sm font-medium">{block.title ?? 'Legend'}</span>
-          {block.table.discipline && (
-            <span className="text-xs text-muted-foreground">Discipline: {block.table.discipline}</span>
-          )}
         </div>
         {freshness}
-        <p className="text-xs text-muted-foreground">
-          Updates automatically from live model systems and placed part symbols. Drag on the sheet to reposition.
-        </p>
-        <pre className="max-h-48 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
+        <div className="flex flex-col gap-2 rounded-md border p-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="legend-discipline" className="text-muted-foreground">Discipline</label>
+            <select
+              id="legend-discipline"
+              data-testid="legend-discipline"
+              disabled={!canEdit}
+              value={leg.discipline ?? ''}
+              onChange={(e) => updateLegend({ discipline: e.target.value || undefined }, 'set legend discipline')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            >
+              <option value="">All disciplines</option>
+              <option value="architecture">Architecture</option>
+              <option value="structural">Structural</option>
+              <option value="mechanical">Mechanical</option>
+              <option value="electrical">Electrical</option>
+              <option value="plumbing">Plumbing</option>
+              <option value="civil">Civil</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="legend-group-by" className="text-muted-foreground">Group by</label>
+            <select
+              id="legend-group-by"
+              data-testid="legend-group-by"
+              disabled={!canEdit}
+              value={leg.groupBy ?? 'section'}
+              onChange={(e) => updateLegend({ groupBy: e.target.value as 'section' | 'category' | 'system' | 'none' }, 'set legend grouping')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            >
+              <option value="section">Section</option>
+              <option value="category">Category</option>
+              <option value="system">System</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="legend-sort-by" className="text-muted-foreground">Sort by</label>
+            <select
+              id="legend-sort-by"
+              data-testid="legend-sort-by"
+              disabled={!canEdit}
+              value={leg.sortBy ?? 'name'}
+              onChange={(e) => updateLegend({ sortBy: e.target.value as 'name' | 'mark' | 'category' | 'quantity' }, 'set legend sort order')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            >
+              <option value="name">Name</option>
+              <option value="mark">Mark</option>
+              <option value="category">Category</option>
+              <option value="quantity">Quantity</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="legend-separator" className="text-muted-foreground">Line separator</label>
+            <select
+              id="legend-separator"
+              data-testid="legend-separator"
+              disabled={!canEdit}
+              value={leg.lineSeparator ?? 'hairline'}
+              onChange={(e) => updateLegend({ lineSeparator: e.target.value as 'solid' | 'hairline' | 'none' }, 'set legend separator')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            >
+              <option value="hairline">Hairline</option>
+              <option value="solid">Solid</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="legend-columns" className="text-muted-foreground">Columns</label>
+            <select
+              id="legend-columns"
+              data-testid="legend-columns"
+              disabled={!canEdit}
+              value={String(leg.columns ?? 1)}
+              onChange={(e) => updateLegend({ columns: e.target.value === '2' ? 2 : 1 }, 'set legend columns')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            >
+              <option value="1">1 column</option>
+              <option value="2">2 columns</option>
+            </select>
+          </div>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={leg.includeSystems !== false}
+              onChange={(e) => updateLegend({ includeSystems: e.target.checked }, 'toggle legend systems')}
+            />
+            <span>Include system line styles</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={leg.includeParts !== false}
+              onChange={(e) => updateLegend({ includeParts: e.target.checked }, 'toggle legend symbols')}
+            />
+            <span>Include part symbols</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={leg.showQuantities === true}
+              onChange={(e) => updateLegend({ showQuantities: e.target.checked }, 'toggle legend quantities')}
+            />
+            <span>Show quantities</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={leg.showDescriptions === true}
+              onChange={(e) => updateLegend({ showDescriptions: e.target.checked }, 'toggle legend descriptions')}
+            />
+            <span>Show descriptions</span>
+          </label>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="legend-include-cats" className="text-muted-foreground">Include categories (CSV)</label>
+            <input
+              id="legend-include-cats"
+              type="text"
+              disabled={!canEdit}
+              placeholder="e.g. fixture, equipment, valve"
+              defaultValue={(leg.includeCategories ?? []).join(', ')}
+              onBlur={(e) => updateLegend({ includeCategories: parseCsv(e.target.value) }, 'set legend included categories')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="legend-exclude-cats" className="text-muted-foreground">Exclude categories (CSV)</label>
+            <input
+              id="legend-exclude-cats"
+              type="text"
+              disabled={!canEdit}
+              placeholder="e.g. furniture, casework"
+              defaultValue={(leg.excludeCategories ?? []).join(', ')}
+              onBlur={(e) => updateLegend({ excludeCategories: parseCsv(e.target.value) }, 'set legend excluded categories')}
+              className="h-7 rounded border bg-background px-1.5 text-xs"
+            />
+          </div>
+        </div>
+        <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
           {rendered.text}
         </pre>
         <Button variant="outline" size="sm" disabled={!canEdit} title={canEdit ? undefined : blockedReason} onClick={onDelete}>

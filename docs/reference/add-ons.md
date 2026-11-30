@@ -82,7 +82,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Form schedules | 2 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
-| Lint rules | 28 |
+| Lint rules | 29 |
 | Load sections | 3 |
 | Materials | 15 |
 | Measure rules | 1 |
@@ -97,7 +97,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Services | 12 |
 | Starter connection types | 47 |
 | System words | 1 |
-| Tag style presets | 6 |
+| Tag style presets | 10 |
 | View graphics | 1 |
 
 ### Mechanical

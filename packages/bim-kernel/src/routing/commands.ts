@@ -429,7 +429,7 @@ function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pip
     if (planWhy) return planWhy;
   }
   const length = len3(v);
-  if (length < minStraight) return `Leg ${i + 1} would be ${length.toFixed(0)} mm; the shortest straight piece is ${minStraight} mm`;
+  if (length < minStraight - 1e-3) return `Leg ${i + 1} would be ${length.toFixed(0)} mm; the shortest straight piece is ${minStraight} mm`;
   return null;
 }
 

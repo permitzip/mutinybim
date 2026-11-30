@@ -4006,6 +4006,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                         phaseFields={viewPhaseFields(view)}
                         onOpenTextStyles={() => setTextStylesOpen(true)}
                         elements={shownModel.elements}
+                        onSelectElement={(id) => modelEdit?.select(id)}
                         schedule={extra}
                         diagram={
                           view.props?.diagram ? (
@@ -4045,6 +4046,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       phaseFields={viewPhaseFields(inspectedView)}
                       onOpenTextStyles={() => setTextStylesOpen(true)}
                       elements={shownModel.elements}
+                      onSelectElement={(id) => modelEdit?.select(id)}
                       schedule={workflows.viewProperties(inspectedView)}
                       diagram={
                         inspectedView.props?.diagram ? (
@@ -4296,6 +4298,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     editTypeRequest={editTypeRequest}
                     onEditDefinition={editProjectPart}
                     onRouteLike={routeLike}
+                    onOpenView={(id) => openItem({ kind: 'view', id })}
                   />
                   )}
                   {workflows.properties}
@@ -4352,6 +4355,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     phaseFields={viewPhaseFields(inspectedView)}
                     crop3d={inspectedView.viewType === 'three_d' ? crop3dControls : undefined}
                     elements={model?.elements}
+                    onSelectElement={(id) => void sessionRef.current?.selectElement(id)}
                     schedule={workflows.viewProperties(inspectedView)}
                   />
                 )

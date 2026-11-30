@@ -304,7 +304,7 @@ describe("Batch 1: Browser+PDF parity for calc tables, plan crossing breaks, and
         block: {
           template: "Live Plumbing Systems & Symbols Legend",
           title: "PLUMBING LEGEND",
-          table: { kind: "legend", discipline: "plumbing" },
+          table: { kind: "legend", discipline: "plumbing", showQuantities: true },
         },
       },
     );
@@ -392,5 +392,41 @@ describe("Batch 1: Browser+PDF parity for calc tables, plan crossing breaks, and
     expect(legendTexts3.some((t) => t.includes("Storage Water Heater"))).toBe(true);
     const summary3 = renderFieldBlock(restoredWh, blkSpec);
     expect(summary3.text).toContain("Storage Water Heater (Qty 1)");
+
+    // 4. Default showQuantities is false (no count numbers), and extensible filtering/grouping/sorting/monochrome options work for any trade!
+    const customModel = run(model, {
+      type: "add_field_block",
+      itemId: "blk-legend-custom",
+      sheetId: "sheet-p001",
+      at: { x: 40, y: 260 },
+      block: {
+        template: "Filtered Monochrome Legend",
+        title: "FILTERED LEGEND",
+        table: {
+          kind: "legend",
+          discipline: "plumbing",
+          excludeCategories: ["Water Heaters"],
+          groupBy: "category",
+          sortBy: "mark",
+          showDescriptions: true,
+          lineSeparator: "solid",
+          columns: 2,
+          monochromeLines: true,
+        },
+      },
+    });
+    const customScene = buildSheetSceneFor(customModel, "sheet-p001", { projectName: "Legend Test" });
+    const customPrims = customScene.primitives.filter((p) => p.noteId === "blk-legend-custom");
+    const customTexts = customPrims.filter((p) => p.kind === "text").map((p) => (p.kind === "text" ? p.text : ""));
+    expect(customTexts).toContain("FILTERED LEGEND");
+    // Water Heaters excluded, Inline Recirculation Pump retained, no Qty column by default
+    expect(customTexts.some((t) => t.includes("Storage Water Heater"))).toBe(false);
+    expect(customTexts.some((t) => t.includes("Inline Recirculation Pump"))).toBe(true);
+    expect(customTexts).not.toContain("2");
+    expect(customTexts).not.toContain("1");
+    // Monochrome lines enforce black ink (no #1d4ed8 colour) while preserving exact dash_dot pattern!
+    const monoLines = customPrims.filter((p) => p.kind === "line" && Array.isArray(p.dash) && p.dash.length === 4);
+    expect(monoLines.length).toBeGreaterThanOrEqual(1);
+    expect(monoLines.every((p) => p.kind === "line" && p.color === undefined)).toBe(true);
   });
 });

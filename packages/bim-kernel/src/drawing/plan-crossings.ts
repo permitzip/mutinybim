@@ -8,7 +8,7 @@
  */
 
 /** Default visual gap opened across a crossed single-line segment on sheet paper (mm). */
-export const DEFAULT_PLAN_CROSSING_GAP_MM = 2.2;
+export const DEFAULT_PLAN_CROSSING_GAP_MM = 2.6;
 
 /** Input segment for 2D single-line crossing break detection (discipline-neutral). */
 export interface CrossingSegment {
@@ -46,10 +46,6 @@ export interface CrossingBreakOptions {
 
 function samePoint2(p: readonly [number, number], q: readonly [number, number], tol: number): boolean {
   return Math.abs(p[0] - q[0]) <= tol && Math.abs(p[1] - q[1]) <= tol;
-}
-
-function distToPoint2(x: number, y: number, p: readonly [number, number]): number {
-  return Math.hypot(x - p[0], y - p[1]);
 }
 
 function segmentOrientationBias(a: readonly [number, number], b: readonly [number, number]): number {
@@ -124,21 +120,9 @@ export function breakCrossingSegments(
       const wy = sj.a[1] - si.a[1];
       const t = (wx * ey - wy * ex) / den;
       const u = (wx * dy - wy * dx) / den;
-      if (t <= 0.015 || t >= 0.985 || u <= 0.015 || u >= 0.985) continue;
 
       const ix = si.a[0] + t * dx;
       const iy = si.a[1] + t * dy;
-
-      // Never cut at a T-junction or real endpoint landing on another line.
-      if (
-        distToPoint2(ix, iy, si.a) <= endKeepClear ||
-        distToPoint2(ix, iy, si.b) <= endKeepClear ||
-        distToPoint2(ix, iy, sj.a) <= endKeepClear ||
-        distToPoint2(ix, iy, sj.b) <= endKeepClear
-      ) {
-        continue;
-      }
-      if (nearJunction(ix, iy)) continue;
 
       let breakI: boolean;
       if (hasBothElev && elevDelta >= 10) {
@@ -160,15 +144,32 @@ export function breakCrossingSegments(
         }
       }
 
-      if (breakI) {
-        if (li < gap * 1.2) continue;
-        const s = t * li;
-        cuts[i]!.push([s - halfGap, s + halfGap]);
-      } else {
-        if (lj < gap * 1.2) continue;
-        const s = u * lj;
-        cuts[j]!.push([s - halfGap, s + halfGap]);
-      }
+      const sI = t * li;
+      const sJ = u * lj;
+      const lowIdx = breakI ? i : j;
+      const sLow = breakI ? sI : sJ;
+      const lLow = breakI ? li : lj;
+      const sHigh = breakI ? sJ : sI;
+      const lHigh = breakI ? lj : li;
+
+      // The crossing must lie strictly on the interior of the higher segment.
+      const highMargin = hasBothElev && elevDelta >= sameGroupElevDelta ? endTol * 0.5 : endKeepClear;
+      if (sHigh <= highMargin || sHigh >= lHigh - highMargin) continue;
+
+      const isInteriorLow = sLow >= endKeepClear && sLow <= lLow - endKeepClear;
+      // When a lower segment at a strictly different elevation starts or ends right next to a higher crossing
+      // (for example after an inline code break), trim it back by halfGap so it never visually collides like a tee.
+      const isElevSeparatedNearEnd =
+        hasBothElev &&
+        elevDelta >= 10 &&
+        ((sLow >= -halfGap + 0.05 && sLow < endKeepClear) || (sLow > lLow - endKeepClear && sLow <= lLow + halfGap - 0.05));
+
+      if (!isInteriorLow && !isElevSeparatedNearEnd) continue;
+      if (nearJunction(ix, iy)) continue;
+
+      // Keep the break only if at least one visible sub-piece survives on the lower segment.
+      if (sLow - halfGap <= minPiece && lLow - (sLow + halfGap) <= minPiece) continue;
+      cuts[lowIdx]!.push([sLow - halfGap, sLow + halfGap]);
     }
   }
 
@@ -248,6 +249,7 @@ function collectImplicitTeeJunctions(candidates: ReadonlyArray<{ readonly seg: C
       if (i === j) continue;
       const sj = candidates[j]!.seg;
       if (sj.groupId !== si.groupId) continue;
+      if (si.elevationMm !== undefined && sj.elevationMm !== undefined && Math.abs(si.elevationMm - sj.elevationMm) >= 25) continue;
       for (const ep of [sj.a, sj.b] as const) {
         const t = ((ep[0] - si.a[0]) * dx + (ep[1] - si.a[1]) * dy) / len2;
         if (t <= 0.02 || t >= 0.98) continue;
@@ -326,8 +328,14 @@ export function breakPlanLineCrossings<T extends PlanLinePrimitiveLike>(
   const replacements = new Map<number, T[]>();
   for (let ci = 0; ci < candidates.length; ci++) {
     const pieces = bySource.get(ci) ?? [];
-    if (pieces.length <= 1) continue;
     const cand = candidates[ci]!;
+    const unchanged =
+      pieces.length === 1 &&
+      Math.abs(pieces[0]!.a[0] - cand.seg.a[0]) < 1e-4 &&
+      Math.abs(pieces[0]!.a[1] - cand.seg.a[1]) < 1e-4 &&
+      Math.abs(pieces[0]!.b[0] - cand.seg.b[0]) < 1e-4 &&
+      Math.abs(pieces[0]!.b[1] - cand.seg.b[1]) < 1e-4;
+    if (unchanged) continue;
     replacements.set(
       cand.index,
       pieces.map((pc) => ({

@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { diagramSelectionIndex, evaluateDiagram, type DiagramNodeBox, type DiagramTextBox, type ModelState, type Vec2, type ViewElement } from '@permitzip/bim-kernel'
 import type { SubmitCommand } from '../views-sheets/types'
 import { pinCommand, textOffsetCommand } from './diagram-commands'
+import { snapDiagramDrag, type DiagramAlignmentGuide, type DiagramRect } from './diagram-snap'
 
 const PRIMARY = 'var(--mutiny-selection)'
 /** A press that travels less than this (paper mm) is a click. */
@@ -27,7 +28,17 @@ interface Props {
 }
 
 /** A press on a target: equipment can be dragged to a new place; a piece of pipe only selects; a block of text moves on its own. */
-type Drag = { readonly id: string; readonly name: string; readonly pipe: boolean; readonly from: Vec2; readonly to: Vec2; readonly root: SVGSVGElement; readonly textKey?: string }
+type Drag = {
+  readonly id: string
+  readonly name: string
+  readonly pipe: boolean
+  readonly from: Vec2
+  readonly to: Vec2
+  readonly root: SVGSVGElement
+  readonly textKey?: string
+  readonly rect?: DiagramRect
+  readonly free?: boolean
+}
 
 /** Paper mm under a screen point on the overlay (its viewBox is the paper). */
 function paperAt(root: SVGSVGElement, clientX: number, clientY: number): Vec2 | null {
@@ -67,8 +78,10 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
   const index = useMemo(() => (evaluation ? diagramSelectionIndex(evaluation) : null), [evaluation])
   const lit = useMemo(() => new Set(index ? index.entriesFor(selectedIds).flatMap((e) => e.boxes) : []), [index, selectedIds])
 
-  const finish = (d: Drag) => {
-    const moved = Math.hypot(d.to.x - d.from.x, d.to.y - d.from.y) >= CLICK_MM
+  const finish = (d: Drag, snappedDelta?: Vec2) => {
+    const rawDelta = { x: d.to.x - d.from.x, y: d.to.y - d.from.y }
+    const effective = snappedDelta ?? rawDelta
+    const moved = Math.hypot(effective.x, effective.y) >= CLICK_MM
     setDrag(null)
     if (!moved || (d.pipe && !d.textKey)) {
       if (!d.id) {
@@ -85,7 +98,7 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
       return
     }
     const a = toDrawing(d.from)
-    const b = toDrawing(d.to)
+    const b = toDrawing({ x: d.from.x + effective.x, y: d.from.y + effective.y })
     if (d.textKey) {
       const command = textOffsetCommand(view, d.textKey, { x: b.x - a.x, y: b.y - a.y })
       if (!command) return
@@ -99,16 +112,37 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
     if (refusal) toast.error(refusal)
   }
 
+  // Non-pipe node paper rects for horizontal/vertical alignment snapping when dragging fixtures, drip legs, or stacks.
+  const snapSiblings = useMemo<DiagramRect[]>(() => {
+    if (!evaluation) return []
+    const out: DiagramRect[] = []
+    for (const b of evaluation.boxes) {
+      if (b.pipe !== undefined) continue
+      const r = rectOf(b, toPaper)
+      out.push({ id: b.elementId, x: r.x, y: r.y, w: r.w, h: r.h })
+    }
+    return out
+  }, [evaluation, toPaper])
+
+  const snapFor = (d: Drag): { readonly delta: Vec2; readonly guides: readonly DiagramAlignmentGuide[] } => {
+    const raw = { x: d.to.x - d.from.x, y: d.to.y - d.from.y }
+    if (!d.rect || d.pipe || d.textKey) return { delta: raw, guides: [] }
+    const snapped = snapDiagramDrag(d.rect, raw, snapSiblings, { disabled: d.free === true })
+    return { delta: snapped.delta, guides: snapped.guides }
+  }
+
   // While a press is held the window follows the pointer, so a drag that leaves the box keeps going.
   useEffect(() => {
     if (!drag) return
     const onMove = (e: PointerEvent) => {
       const at = paperAt(drag.root, e.clientX, e.clientY)
-      if (at) setDrag((d) => (d ? { ...d, to: at } : d))
+      if (at) setDrag((d) => (d ? { ...d, to: at, free: e.altKey } : d))
     }
     const onUp = (e: PointerEvent) => {
       const at = paperAt(drag.root, e.clientX, e.clientY)
-      finish(at ? { ...drag, to: at } : drag)
+      const nextDrag = at ? { ...drag, to: at, free: e.altKey } : { ...drag, free: e.altKey }
+      const { delta } = snapFor(nextDrag)
+      finish(nextDrag, delta)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -188,6 +222,9 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
     )
   }
 
+  const activeSnap = drag ? snapFor(drag) : null
+  const activeGuides = activeSnap?.guides ?? []
+
   return (
     <g data-testid="diagram-layer" data-diagram-kind={evaluation.kind}>
       {boxes.map(({ b, i }, idx) => {
@@ -215,7 +252,8 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
         // The shared selection highlight, never a colour of its own per run.
         const isSelected = lit.has(i)
         const hovered = hover === i
-        const offset = !pipe && !drag?.textKey && drag?.id === b.elementId ? { x: drag.to.x - drag.from.x, y: drag.to.y - drag.from.y } : { x: 0, y: 0 }
+        const isDraggingThis = !pipe && !drag?.textKey && drag?.id === b.elementId
+        const offset = isDraggingThis && activeSnap ? activeSnap.delta : { x: 0, y: 0 }
         return (
           <rect
             key={`${b.elementId}:${i}`}
@@ -228,7 +266,7 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
             fillOpacity={isSelected ? (pipe ? 0.3 : 0.12) : hovered ? 0.08 : 0}
             stroke={isSelected || hovered ? PRIMARY : 'none'}
             strokeWidth={isSelected ? 0.6 : 0.35}
-            strokeDasharray={!pipe && !drag?.textKey && drag?.id === b.elementId ? '1.5 1' : undefined}
+            strokeDasharray={isDraggingThis ? '1.5 1' : undefined}
             style={{ cursor: canEdit && !pipe ? 'move' : 'pointer' }}
             data-testid={pipe ? `diagram-pipe-${b.elementId}` : `diagram-node-${b.elementId}`}
             data-element-id={b.elementId}
@@ -238,12 +276,28 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
             data-warning={warned.has(b.elementId) ? 'true' : 'false'}
             onPointerEnter={() => setHover(i)}
             onPointerLeave={() => setHover((h) => (h === i ? null : h))}
-            onPointerDown={(e) => startDrag(e, { id: b.elementId, name: b.name, pipe })}
+            onPointerDown={(e) => startDrag(e, { id: b.elementId, name: b.name, pipe, ...(pipe ? {} : { rect: { id: b.elementId, x: r.x, y: r.y, w: r.w, h: r.h } }) })}
           >
-            <title>{pipe ? `${b.name}: click to select it in the model` : `${b.name}: click to select, drag to move it on this diagram`}</title>
+            <title>{pipe ? `${b.name}: click to select it in the model` : `${b.name}: click to select, drag to move (snaps to neighbors; Alt for freehand)`}</title>
           </rect>
         )
       })}
+      {activeGuides.map((g, gi) => (
+        <line
+          key={`align-${g.axis}-${g.targetId}-${gi}`}
+          x1={g.a.x}
+          y1={g.a.y}
+          x2={g.b.x}
+          y2={g.b.y}
+          stroke={PRIMARY}
+          strokeOpacity={0.65}
+          strokeWidth={0.35}
+          strokeDasharray="1.5 1.2"
+          pointerEvents="none"
+          data-testid="diagram-align-guide"
+          data-axis={g.axis}
+        />
+      ))}
       {movableTexts.map(textRect)}
     </g>
   )

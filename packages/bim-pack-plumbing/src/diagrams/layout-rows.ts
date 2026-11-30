@@ -29,6 +29,9 @@ function riserOptionsOf(input: DiagramGraphLayoutInput) {
   return {
     ...labelsOf(input),
     ...(input.hints.pins ? { pins: input.hints.pins } : {}),
+    ...(input.hints.showCapacity ? { showCapacity: true } : {}),
+    ...(input.hints.highlightCriticalPath ? { highlightCriticalPath: true } : {}),
+    elements: input.elements,
   };
 }
 

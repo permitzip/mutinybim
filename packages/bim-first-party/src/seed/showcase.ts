@@ -159,9 +159,19 @@ const CIVIL_SITE_HIDE = {
   air_terminal: { visible: false },
   electrical_devices: { visible: false },
   lighting_fixtures: { visible: false },
+  opening_tags: { visible: false },
+  furniture: { visible: false },
+  casework: { visible: false },
+  walls: { halftone: true },
+  slabs: { halftone: true },
   "mep.mechanical_equipment": { visible: false },
   "mep.electrical_equipment": { visible: false },
   "mep.plumbing_fixture": { visible: false },
+  "service:domestic_hot_water": { visible: false },
+  "service:domestic_hot_water_return": { visible: false },
+  "service:natural_gas": { visible: false },
+  "service:vent": { visible: false },
+  "service:condensate": { visible: false },
 } as const;
 
 function buildShowcaseCivilLandXml(): string {
@@ -1653,6 +1663,9 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   const sanL2Header = () => findSeg(m, "san-stack", (s) => s.start.z > H1 - 600 && Math.abs(s.end.x - s.start.x) > 500);
+  const sanMainEl = m.elements[sanSeg()];
+  const sanStackBaseAtMm =
+    sanMainEl?.kind === "run_segment" ? Math.round(Math.abs(sanMainEl.start.x - 1.2 * FT)) : Math.round(18.3 * FT);
   const sanL2Z = (xMm: number) => {
     const el = m.elements[sanL2Header()];
     if (!el || el.kind !== "run_segment") return H1 - 350;
@@ -1660,6 +1673,9 @@ function buildShowcase(modelId: string): ModelState {
     return Math.round(el.start.z + t * (el.end.z - el.start.z));
   };
   m = runCmds(m, [
+    // IPC 708.1.5 stack-base cleanout (within 2 ft of base of 3" drainage stack) & IPC 708.1.4 L2 horizontal direction-change cleanout (within 3 ft of 90° bend, between WC-3 & WC-4)
+    { type: "place_run_accessory", accessoryId: "co-stack-base", segmentId: sanSeg(), atMm: sanStackBaseAtMm, family: "dwv.cleanout_wye" },
+    { type: "place_run_accessory", accessoryId: "co-stack-l2", segmentId: sanL2Header(), atMm: Math.round(2.8 * FT), family: "dwv.cleanout_wye" },
     {
       type: "route_run",
       idPrefix: "san-wc3",
@@ -1815,7 +1831,7 @@ function buildShowcase(modelId: string): ModelState {
       to: { kind: "part", partId: "lav-201", connectorId: "v" },
     },
 
-    // ---- STORM ROOF DRAINAGE (4" Roof Drain RD-1 → Vertical Cast-Iron Leader → Buried Exterior West Storm Outfall) ----
+    // ---- STORM ROOF DRAINAGE (4" Roof Drain RD-1 → Vertical Cast-Iron Leader → Buried Exterior West Storm Connection to Site Storm Trunk) ----
     {
       type: "route_run",
       idPrefix: "storm-rd1",
@@ -1829,6 +1845,7 @@ function buildShowcase(modelId: string): ModelState {
       points: [
         { x: Math.round(1.6 * FT), y: Math.round(17.5 * FT), elevationMm: -1000 },
         { x: Math.round(-10.0 * FT), y: Math.round(17.5 * FT), elevationMm: -1000 },
+        { x: Math.round(-13.0 * FT), y: Math.round(17.5 * FT), elevationMm: -1600 },
       ],
     },
 
@@ -1924,6 +1941,13 @@ function buildShowcase(modelId: string): ModelState {
           gasSizing: "longest_run",
         },
       },
+    },
+    // Match monochrome CAD plan & legend line style for Fuel Gas (black dash-dot with inline G code)
+    {
+      type: "set_system_graphics",
+      systemId: "sys-gas",
+      colour: "#111111",
+      pattern: "dash_dot",
     },
   ]);
 
@@ -3013,17 +3037,32 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-dwv-l1", sheetId: "sheet-p102", viewId: "view-plumb-dwv-l1", center: { x: 145, y: 100 } },
     { type: "place_viewport", viewportId: "vp-dwv-enlarged", sheetId: "sheet-p102", viewId: "view-plumb-dwv-enlarged", center: { x: 145, y: 270 } },
     { type: "place_viewport", viewportId: "vp-dwv-l2", sheetId: "sheet-p102", viewId: "view-plumb-dwv-l2", center: { x: 145, y: 450 } },
-    { type: "place_viewport", viewportId: "vp-riser-dwv", sheetId: "sheet-p102", viewId: "view-plumb-riser-dwv", center: { x: 560, y: 165 } },
-    { type: "place_viewport", viewportId: "vp-plumb-iso", sheetId: "sheet-p102", viewId: "view-plumb-iso", center: { x: 560, y: 460 } },
+    { type: "place_viewport", viewportId: "vp-riser-dwv", sheetId: "sheet-p102", viewId: "view-plumb-riser-dwv", center: { x: 560, y: 145 } },
+    { type: "place_viewport", viewportId: "vp-plumb-iso", sheetId: "sheet-p102", viewId: "view-plumb-iso", center: { x: 530, y: 455 } },
 
-    // ---- Sheet P-103: Fuel Gas Plan, ASPE Fuel Gas Riser, Gas Equipment & Connection Schedules, and Live IFGC Gas Sizing Calc Sheet ----
+    // ---- Sheet P-103: Level 1 & Roof Fuel Gas Plans (cleanly split so zero L2 furniture bleeds!), ASPE Fuel Gas Riser, Gas Schedules, and Live IFGC Gas Sizing Calc Sheet ----
     {
       type: "create_view",
       viewId: "view-plumb-gas-l1",
-      name: "Level 1 & Roof — Fuel Gas Plan",
+      name: "Level 1 — Fuel Gas Plan",
       viewType: "floor_plan",
       crop: { min: pt(-12 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 3 * FT) },
-      props: { level: "Level 1", scale: 96, viewTopMm: Math.round(16 * FT), viewTemplateId: "vt-plumb-gas" },
+      props: { level: "Level 1", scale: 96, viewTopMm: Math.round(10.5 * FT), viewTemplateId: "vt-plumb-gas" },
+    },
+    {
+      type: "create_view",
+      viewId: "view-plumb-gas-roof",
+      name: "Roof — Fuel Gas Plan",
+      viewType: "floor_plan",
+      crop: { min: pt(20 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 3 * FT) },
+      props: {
+        level: "Level 2",
+        scale: 96,
+        viewBottomMm: 0,
+        cutHeightMm: Math.round(4 * FT),
+        viewTopMm: Math.round(12 * FT),
+        viewTemplateId: "vt-plumb-gas",
+      },
     },
     {
       type: "create_view",
@@ -3047,16 +3086,17 @@ function buildShowcase(modelId: string): ModelState {
       props: { discipline: "plumbing", formSchedule: { kind: "gas_connections", template: builtinFormTemplate("gas_connections") } },
     },
     { type: "create_sheet", sheetId: "sheet-p103", number: "P-103", name: "FUEL GAS PLAN, RISER & SCHEDULES", discipline: "plumbing", group: "Plumbing", sortOrder: 603 },
-    { type: "place_viewport", viewportId: "vp-gas-l1", sheetId: "sheet-p103", viewId: "view-plumb-gas-l1", center: { x: 205, y: 145 } },
-    { type: "place_viewport", viewportId: "vp-riser-gas", sheetId: "sheet-p103", viewId: "view-plumb-riser-gas", center: { x: 600, y: 155 } },
-    { type: "place_viewport", viewportId: "vp-sched-gas-equip", sheetId: "sheet-p103", viewId: "view-sched-gas-equip", center: { x: 230, y: 365 } },
-    { type: "place_viewport", viewportId: "vp-sched-gas-conn", sheetId: "sheet-p103", viewId: "view-sched-gas-conn", center: { x: 230, y: 500 } },
+    { type: "place_viewport", viewportId: "vp-gas-l1", sheetId: "sheet-p103", viewId: "view-plumb-gas-l1", center: { x: 155, y: 120 } },
+    { type: "place_viewport", viewportId: "vp-gas-roof", sheetId: "sheet-p103", viewId: "view-plumb-gas-roof", center: { x: 390, y: 120 } },
+    { type: "place_viewport", viewportId: "vp-riser-gas", sheetId: "sheet-p103", viewId: "view-plumb-riser-gas", center: { x: 635, y: 150 } },
+    { type: "place_viewport", viewportId: "vp-sched-gas-equip", sheetId: "sheet-p103", viewId: "view-sched-gas-equip", center: { x: 220, y: 350 } },
+    { type: "place_viewport", viewportId: "vp-sched-gas-conn", sheetId: "sheet-p103", viewId: "view-sched-gas-conn", center: { x: 220, y: 490 } },
     {
       type: "add_field_block",
       itemId: "calc-gas-sizing",
       sheetId: "sheet-p103",
-      at: { x: 445, y: 345 },
-      textSize: 1.9,
+      at: { x: 445, y: 325 },
+      textSize: 1.85,
       block: {
         template: "IFGC Fuel Gas Pipe Sizing Calculation (2 PSI / 7\" w.c.)",
         subjectId: "sys-gas",
@@ -3189,7 +3229,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         level: "Level 1",
         scale: 96,
-        discipline: "civil",
+        visualStyle: "wireframe",
         viewBottomMm: Math.round(-12 * FT),
         viewDepthMm: 0,
         categoryOverrides: CIVIL_SITE_HIDE,

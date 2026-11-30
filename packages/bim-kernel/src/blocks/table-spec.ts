@@ -34,15 +34,37 @@ export interface GasTableSpec {
   readonly scope: GasTableScope;
 }
 
-/** Live model-driven two-column legend (active routed systems + placed part symbols), discipline-neutral. */
+/** Live model-driven legend (active routed systems + placed part symbols), discipline-neutral and fully configurable. */
+export type LegendGroupBy = "section" | "category" | "system" | "none";
+export type LegendSortBy = "name" | "mark" | "category" | "quantity";
+export type LegendLineSeparator = "solid" | "hairline" | "none";
+
 export interface LegendTableSpec {
   readonly kind: "legend";
   /** Optional discipline filter (e.g. a registered discipline id); absent includes all disciplines. */
   readonly discipline?: string;
-  /** Include the active routed systems column (default true). */
-  readonly includeSystems?: boolean;
-  /** Include the placed part symbols column (default true). */
+  /** Include active routed systems: `true` (default), `false` (hide), or an array of system ids / service kinds to include. */
+  readonly includeSystems?: boolean | readonly string[];
+  /** Include placed part symbols (default true). */
   readonly includeParts?: boolean;
+  /** Optional allowlist of part or view category ids to include in the symbol list. */
+  readonly includeCategories?: readonly string[];
+  /** Optional denylist of part or view category ids to exclude from the symbol list. */
+  readonly excludeCategories?: readonly string[];
+  /** Show live instance quantity column on placed symbols (default false). */
+  readonly showQuantities?: boolean;
+  /** Grouping mode for legend entries (default "section"). */
+  readonly groupBy?: LegendGroupBy;
+  /** Sort key within each group (default "name"). */
+  readonly sortBy?: LegendSortBy;
+  /** Show descriptive type names alongside marks/symbols (default true). */
+  readonly showDescriptions?: boolean;
+  /** Row divider style between entries (default "hairline"). */
+  readonly lineSeparator?: LegendLineSeparator;
+  /** Layout column count: 1 (stacked) or 2 (side-by-side when both sections are active). */
+  readonly columns?: 1 | 2;
+  /** Render system line samples in black ink matching monochrome drawings (default: uses explicit colour overrides only). */
+  readonly monochromeLines?: boolean;
 }
 
 export type BlockTableSpec = VentilationTableSpec | PressurizationTableSpec | GasTableSpec | KeynotesTableSpec | LegendTableSpec;
@@ -78,8 +100,17 @@ export const blockTableInputSchema = z.union([
     .object({
       kind: z.literal("legend"),
       discipline: z.string().trim().min(1).max(80).optional(),
-      includeSystems: z.boolean().optional(),
+      includeSystems: z.union([z.boolean(), z.array(z.string().trim().min(1).max(80)).max(60)]).optional(),
       includeParts: z.boolean().optional(),
+      includeCategories: z.array(z.string().trim().min(1).max(80)).max(60).optional(),
+      excludeCategories: z.array(z.string().trim().min(1).max(80)).max(60).optional(),
+      showQuantities: z.boolean().optional(),
+      groupBy: z.enum(["section", "category", "system", "none"]).optional(),
+      sortBy: z.enum(["name", "mark", "category", "quantity"]).optional(),
+      showDescriptions: z.boolean().optional(),
+      lineSeparator: z.enum(["solid", "hairline", "none"]).optional(),
+      columns: z.union([z.literal(1), z.literal(2)]).optional(),
+      monochromeLines: z.boolean().optional(),
     })
     .strict(),
 ]);
@@ -93,8 +124,17 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
     return {
       kind: "legend",
       ...(input.discipline !== undefined ? { discipline: input.discipline } : {}),
-      ...(input.includeSystems !== undefined ? { includeSystems: input.includeSystems } : {}),
+      ...(input.includeSystems !== undefined ? { includeSystems: Array.isArray(input.includeSystems) ? [...input.includeSystems] : input.includeSystems } : {}),
       ...(input.includeParts !== undefined ? { includeParts: input.includeParts } : {}),
+      ...(input.includeCategories !== undefined ? { includeCategories: [...input.includeCategories] } : {}),
+      ...(input.excludeCategories !== undefined ? { excludeCategories: [...input.excludeCategories] } : {}),
+      ...(input.showQuantities !== undefined ? { showQuantities: input.showQuantities } : {}),
+      ...(input.groupBy !== undefined ? { groupBy: input.groupBy } : {}),
+      ...(input.sortBy !== undefined ? { sortBy: input.sortBy } : {}),
+      ...(input.showDescriptions !== undefined ? { showDescriptions: input.showDescriptions } : {}),
+      ...(input.lineSeparator !== undefined ? { lineSeparator: input.lineSeparator } : {}),
+      ...(input.columns !== undefined ? { columns: input.columns } : {}),
+      ...(input.monochromeLines !== undefined ? { monochromeLines: input.monochromeLines } : {}),
     };
   }
   const s = input.scope;

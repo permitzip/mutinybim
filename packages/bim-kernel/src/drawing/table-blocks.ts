@@ -8,11 +8,19 @@ import type { Primitive, SheetItemBox, SheetScene } from "./sheet";
  * header-filled, column-aligned tables without raw delimiter strings.
  */
 
+/** Parsed supplemental subtable inside a calculation/tabular block. */
+export interface ParsedBlockSubtable {
+  readonly title: string;
+  readonly headers: readonly string[];
+  readonly rows: ReadonlyArray<readonly string[]>;
+}
+
 /** Parsed representation of a pipe-delimited calculation or tabular block (discipline-neutral). */
 export interface ParsedBlockTable {
   readonly title: string | null;
   readonly headers: readonly string[];
   readonly rows: ReadonlyArray<readonly string[]>;
+  readonly sections?: readonly ParsedBlockSubtable[];
   readonly summaryLines: readonly string[];
   readonly statusLines: ReadonlyArray<{ readonly status: "PASS" | "FAIL" | "INFO"; readonly text: string }>;
   readonly footnotes: readonly string[];
@@ -58,65 +66,124 @@ export function parseStructuredBlockTable(rawText: string, explicitTitle?: strin
   if (headers.length < 2 || headers.every((h) => h.length === 0)) return null;
 
   const rows: string[][] = [];
+  const sections: Array<{ title: string; headers: string[]; rows: string[][] }> = [];
+  let activeSection: { title: string; headers: string[]; rows: string[][] } | null = null;
   const summaryLines: string[] = [];
   const statusLines: Array<{ readonly status: "PASS" | "FAIL" | "INFO"; readonly text: string }> = [];
   const footnotes: string[] = [];
 
   for (let i = headerIdx + 1; i < rawLines.length; i++) {
     const line = rawLines[i]!;
-    if (hasDelimiter(line) && summaryLines.length === 0 && statusLines.length === 0 && footnotes.length === 0) {
+    if (/^Section:\s+/i.test(line) && summaryLines.length === 0 && statusLines.length === 0 && footnotes.length === 0) {
+      activeSection = { title: line.replace(/^Section:\s+/i, "").trim(), headers: [], rows: [] };
+      sections.push(activeSection);
+    } else if (activeSection && hasDelimiter(line) && summaryLines.length === 0 && statusLines.length === 0 && footnotes.length === 0) {
+      const cells = splitRowCells(line);
+      if (activeSection.headers.length === 0) {
+        activeSection.headers = cells;
+      } else {
+        while (cells.length < activeSection.headers.length) cells.push("");
+        activeSection.rows.push(cells.slice(0, activeSection.headers.length));
+      }
+    } else if (hasDelimiter(line) && summaryLines.length === 0 && statusLines.length === 0 && footnotes.length === 0) {
       const cells = splitRowCells(line);
       while (cells.length < headers.length) cells.push("");
       rows.push(cells.slice(0, headers.length));
     } else if (/^Result:/i.test(line)) {
+      activeSection = null;
       summaryLines.push(line);
     } else if (/^PASS:/i.test(line)) {
+      activeSection = null;
       statusLines.push({ status: "PASS", text: line });
     } else if (/^FAIL:/i.test(line)) {
+      activeSection = null;
       statusLines.push({ status: "FAIL", text: line });
     } else if (/^CAN'T CHECK:/i.test(line)) {
+      activeSection = null;
       statusLines.push({ status: "INFO", text: line });
     } else if (/^(Reference:|Needs:)/i.test(line)) {
+      activeSection = null;
       footnotes.push(line);
     } else {
+      activeSection = null;
       footnotes.push(line);
     }
   }
 
   if (rows.length === 0) return null;
-  return { title, headers, rows, summaryLines, statusLines, footnotes };
+  const validSections = sections.filter((s) => s.headers.length >= 2 && s.rows.length > 0);
+  return {
+    title,
+    headers,
+    rows,
+    ...(validSections.length > 0 ? { sections: validSections } : {}),
+    summaryLines,
+    statusLines,
+    footnotes,
+  };
 }
 
-function wrapTextToWidth(text: string, widthMm: number, textSizeMm: number): string[] {
+/**
+ * Estimates rendered paper-mm width of a Helvetica/sans-serif string whose cap height
+ * is `capHeightMm`. SVG renders `font-size = capHeightMm / 0.72` (`em ≈ 1.389 * capHeightMm`),
+ * so per-character advance widths are scaled by `1 / 0.72` plus a safety margin to guarantee
+ * zero right-edge text overflow in both browser SVG and vector PDF exports.
+ */
+export function estimateTextWidthMm(text: string, capHeightMm: number, bold = false): number {
+  const em = capHeightMm / 0.72;
+  const boldFactor = bold ? 1.07 : 1.0;
+  let units = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === " ") units += 0.30;
+    else if ("ilI|!.,;:'`".includes(ch)) units += 0.28;
+    else if ("fjrt()[]/\\-".includes(ch)) units += 0.36;
+    else if ("MW@%—–→←".includes(ch)) units += 0.90;
+    else if (ch >= "A" && ch <= "Z") units += 0.70;
+    else if (ch >= "0" && ch <= "9") units += 0.58;
+    else units += 0.56;
+  }
+  return units * em * boldFactor * 1.06;
+}
+
+function wrapTextToWidth(text: string, widthMm: number, textSizeMm: number, bold = false): string[] {
   const clean = text.trim();
   if (!clean) return [""];
-  const charW = textSizeMm * 0.56;
-  const maxChars = Math.max(4, Math.floor(widthMm / charW));
-  if (clean.length <= maxChars) return [clean];
+  const maxW = Math.max(6, widthMm);
+  if (estimateTextWidthMm(clean, textSizeMm, bold) <= maxW) return [clean];
   const words = clean.split(/\s+/);
   const lines: string[] = [];
   let cur = "";
+  const pushHardSplit = (word: string) => {
+    let chunk = "";
+    for (const ch of word) {
+      if (chunk && estimateTextWidthMm(chunk + ch, textSizeMm, bold) > maxW) {
+        lines.push(chunk);
+        chunk = ch;
+      } else {
+        chunk += ch;
+      }
+    }
+    cur = chunk;
+  };
   for (const w of words) {
     if (!cur) {
-      if (w.length <= maxChars) {
+      if (estimateTextWidthMm(w, textSizeMm, bold) <= maxW) {
         cur = w;
       } else {
-        for (let k = 0; k < w.length; k += maxChars) lines.push(w.slice(k, k + maxChars));
+        pushHardSplit(w);
       }
       continue;
     }
-    if (cur.length + 1 + w.length <= maxChars) {
-      cur = `${cur} ${w}`;
+    const candidate = `${cur} ${w}`;
+    if (estimateTextWidthMm(candidate, textSizeMm, bold) <= maxW) {
+      cur = candidate;
     } else {
       lines.push(cur);
-      if (w.length <= maxChars) {
+      if (estimateTextWidthMm(w, textSizeMm, bold) <= maxW) {
         cur = w;
       } else {
-        for (let k = 0; k < w.length; k += maxChars) {
-          const chunk = w.slice(k, k + maxChars);
-          if (k + maxChars < w.length) lines.push(chunk);
-          else cur = chunk;
-        }
+        pushHardSplit(w);
       }
     }
   }
@@ -124,27 +191,28 @@ function wrapTextToWidth(text: string, widthMm: number, textSizeMm: number): str
   return lines.length > 0 ? lines : [""];
 }
 
-function computeColumnWidths(table: ParsedBlockTable, totalWidthMm: number): number[] {
-  const cols = table.headers.length;
-  if (cols === 4) {
-    // Standard 4-column calculation layout: Line / Value / Unit / Basis
+function computeColumnWidths(headers: readonly string[], rows: ReadonlyArray<readonly string[]>, totalWidthMm: number): number[] {
+  const cols = headers.length;
+  if (cols === 4 && /^line$/i.test(headers[0] ?? "") && /^how$/i.test(headers[3] ?? "")) {
+    // Standard 4-column calculation layout: Line / Value / Unit / Basis (extra room for explicit basis evidence)
     return [
-      totalWidthMm * 0.42,
-      totalWidthMm * 0.14,
-      totalWidthMm * 0.10,
       totalWidthMm * 0.34,
+      totalWidthMm * 0.13,
+      totalWidthMm * 0.09,
+      totalWidthMm * 0.44,
     ];
   }
-  const weights = table.headers.map((h, ci) => {
-    const maxLen = Math.max(h.length, ...table.rows.map((r) => (r[ci] ?? "").length));
-    return Math.max(6, Math.min(40, maxLen));
+  const weights = headers.map((h, ci) => {
+    const longestHeaderWord = Math.max(...h.split(/\s+/).map((w) => w.length), 0);
+    const maxLen = Math.max(h.length, longestHeaderWord + 3, ...rows.map((r) => (r[ci] ?? "").length));
+    return Math.max(8, Math.min(36, maxLen));
   });
   const sum = weights.reduce((a, b) => a + b, 0) || cols;
   return weights.map((w) => (totalWidthMm * w) / sum);
 }
 
-function looksNumericColumn(table: ParsedBlockTable, colIndex: number): boolean {
-  const nonEmpty = table.rows.map((r) => (r[colIndex] ?? "").trim()).filter((v) => v.length > 0 && v !== "—");
+function looksNumericColumn(rows: ReadonlyArray<readonly string[]>, colIndex: number): boolean {
+  const nonEmpty = rows.map((r) => (r[colIndex] ?? "").trim()).filter((v) => v.length > 0 && v !== "—");
   if (nonEmpty.length === 0) return false;
   return nonEmpty.every((v) => /^[-+]?[\d,]+(?:\.\d+)?%?$/.test(v));
 }
@@ -174,7 +242,7 @@ export function renderStructuredTablePrimitives(
   const requestedWidth = opts.widthMm ?? 175;
   const maxAllowedWidth = opts.maxRightXMm !== undefined ? Math.max(85, opts.maxRightXMm - origin.x) : requestedWidth;
   const widthMm = Math.round(Math.min(requestedWidth, maxAllowedWidth) * 100) / 100;
-  const colWidths = computeColumnWidths(table, widthMm);
+  const colWidths = computeColumnWidths(table.headers, table.rows, widthMm);
   const colLefts: number[] = [];
   let accX = origin.x;
   for (const w of colWidths) {
@@ -182,7 +250,7 @@ export function renderStructuredTablePrimitives(
     accX += w;
   }
 
-  const numericCols = table.headers.map((_, i) => looksNumericColumn(table, i));
+  const numericCols = table.headers.map((_, i) => looksNumericColumn(table.rows, i));
   const unitCols = table.headers.map((h) => /^unit$/i.test(h.trim()));
   const padX = 1.6;
   const padY = 1.2;
@@ -299,11 +367,98 @@ export function renderStructuredTablePrimitives(
     prims.push({ kind: "line", a: { x: xLine, y: headerTopY }, b: { x: xLine, y: gridBottomY }, pen: "thin", ...owner });
   }
 
+  // 3b. Optional Supplemental Breakdown Subtables (e.g. per-zone summaries)
+  const subTextSize = Math.max(1.45, baseTextSize * 0.92);
+  const subStep = subTextSize * 1.46;
+  for (const sec of table.sections ?? []) {
+    const subBannerH = subTextSize + padY * 2.0;
+    rectFill(origin.x, curY, widthMm, subBannerH, 0.92);
+    prims.push({
+      kind: "text",
+      at: { x: origin.x + padX, y: curY + subBannerH / 2 },
+      text: sec.title.toUpperCase(),
+      size: subTextSize,
+      anchor: "start",
+      vAlign: "middle",
+      bold: true,
+      ...owner,
+    });
+    curY += subBannerH;
+    prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+
+    const sColWidths = computeColumnWidths(sec.headers, sec.rows, widthMm);
+    const sColLefts: number[] = [];
+    let sx = origin.x;
+    for (const w of sColWidths) {
+      sColLefts.push(sx);
+      sx += w;
+    }
+    const sNumeric = sec.headers.map((_, i) => looksNumericColumn(sec.rows, i));
+    const sHeaderTopY = curY;
+    const sHeaderWrapped = sec.headers.map((h, c) => wrapTextToWidth(h.toUpperCase(), Math.max(8, sColWidths[c]! - padX * 2), subTextSize, true));
+    const sHeaderMaxLines = Math.max(1, ...sHeaderWrapped.map((ls) => ls.length));
+    const sHeaderH = sHeaderMaxLines * subStep + padY * 1.6;
+    rectFill(origin.x, curY, widthMm, sHeaderH, 0.96);
+    for (let c = 0; c < sec.headers.length; c++) {
+      const colW = sColWidths[c]!;
+      const left = sColLefts[c]!;
+      const anchor = sNumeric[c] ? "end" : "start";
+      const tx = anchor === "end" ? left + colW - padX : left + padX;
+      const lines = sHeaderWrapped[c] ?? [""];
+      for (let li = 0; li < lines.length; li++) {
+        prims.push({
+          kind: "text",
+          at: { x: tx, y: curY + padY + subTextSize + li * subStep },
+          text: lines[li]!,
+          size: subTextSize,
+          anchor,
+          bold: true,
+          ...owner,
+        });
+      }
+    }
+    curY += sHeaderH;
+    prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "thin", ...owner });
+
+    for (let r = 0; r < sec.rows.length; r++) {
+      const row = sec.rows[r]!;
+      const wrappedCells = row.map((cell, c) => wrapTextToWidth(cell, Math.max(8, sColWidths[c]! - padX * 2), subTextSize));
+      const maxLines = Math.max(1, ...wrappedCells.map((ls) => ls.length));
+      const rowH = maxLines * subStep + padY * 1.5;
+      if (r % 2 === 1) rectFill(origin.x, curY, widthMm, rowH, 0.985);
+      for (let c = 0; c < sec.headers.length; c++) {
+        const colW = sColWidths[c]!;
+        const left = sColLefts[c]!;
+        const anchor = sNumeric[c] ? "end" : "start";
+        const tx = anchor === "end" ? left + colW - padX : left + padX;
+        const lines = wrappedCells[c] ?? [""];
+        for (let li = 0; li < lines.length; li++) {
+          const text = lines[li]!;
+          if (!text) continue;
+          prims.push({
+            kind: "text",
+            at: { x: tx, y: curY + padY + subTextSize + li * subStep },
+            text,
+            size: subTextSize,
+            anchor,
+            ...owner,
+          });
+        }
+      }
+      curY += rowH;
+      prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "thin", ...owner });
+    }
+    for (let c = 1; c < sColLefts.length; c++) {
+      const xLine = sColLefts[c]!;
+      prims.push({ kind: "line", a: { x: xLine, y: sHeaderTopY }, b: { x: xLine, y: curY }, pen: "thin", ...owner });
+    }
+  }
+
   // 4. Summary & Check Status Bands
   const footerTextSize = Math.max(1.45, baseTextSize * 0.9);
   const footerStep = footerTextSize * 1.45;
   for (const sLine of table.summaryLines) {
-    const wrapped = wrapTextToWidth(sLine, widthMm - padX * 2, baseTextSize);
+    const wrapped = wrapTextToWidth(sLine, widthMm - padX * 2, baseTextSize, true);
     const bandH = wrapped.length * lineStep + padY * 1.8;
     rectFill(origin.x, curY, widthMm, bandH, 0.94);
     wrapped.forEach((line, li) => {
@@ -322,7 +477,7 @@ export function renderStructuredTablePrimitives(
   }
 
   for (const st of table.statusLines) {
-    const wrapped = wrapTextToWidth(st.text, widthMm - padX * 2, footerTextSize);
+    const wrapped = wrapTextToWidth(st.text, widthMm - padX * 2, footerTextSize, true);
     const bandH = wrapped.length * footerStep + padY * 1.5;
     wrapped.forEach((line, li) => {
       prims.push({

@@ -200,6 +200,7 @@ const VIEW_CATEGORY_ORDER: Readonly<Record<string, number>> = {
 const LINKED_DETAIL_STALE_RULES = ALL_RULES.filter((r) => r.id === 'linked-detail-stale')
 
 export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, onRequest, onRenameView, userId, headerless = false }: Props) {
+  const [viewsOpen, setViewsOpen] = useState(true)
   const [viewGroupChoice, setViewGroupChoice] = useState<ViewGroupMode | null>(null)
   const [viewSortBy, setViewSortBy] = useState<ViewSortMode>('default')
   const index = useMemo(() => (model ? documentIndex(model) : null), [model])
@@ -373,55 +374,80 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
         </Empty>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-1 px-1" data-testid="views-browser-controls">
-            <span className="text-[11px] font-medium text-muted-foreground">Views</span>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px] text-muted-foreground" data-testid="views-group-sort-trigger">
-                  <ArrowUpDown className="mr-1 size-3" />
-                  {viewGroupBy === 'type' ? 'By type' : viewGroupBy === 'discipline' ? 'By discipline' : viewGroupBy === 'level' ? 'By level' : 'By sheet'}
+          <Collapsible open={viewsOpen} onOpenChange={setViewsOpen} data-testid="views-section">
+            <div className="flex items-center justify-between gap-1" data-testid="views-browser-controls">
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start px-1 text-xs font-medium text-muted-foreground" data-testid="views-section-toggle">
+                  {viewsOpen ? <ChevronDown data-icon="inline-start" /> : <ChevronRight data-icon="inline-start" />}
+                  Views
+                  <span className="ml-1.5 tabular-nums">{visibleViews.length}</span>
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuLabel className="text-xs">Group views by</DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  {([
-                    ['type', 'View type'],
-                    ['discipline', 'Discipline'],
-                    ['level', 'Level'],
-                    ['sheet', 'Sheet placement'],
-                  ] as const).map(([mode, label]) => (
-                    <DropdownMenuItem key={mode} onSelect={() => setViewGroupBy(mode)}>
-                      {viewGroupBy === mode ? `✓ ${label}` : label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-xs">Sort within group</DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  {([
-                    ['default', 'Order / Level'],
-                    ['name', 'Name (A–Z)'],
-                    ['discipline', 'Discipline'],
-                  ] as const).map(([mode, label]) => (
-                    <DropdownMenuItem key={mode} onSelect={() => setViewSortBy(mode)}>
-                      {viewSortBy === mode ? `✓ ${label}` : label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          {customViewGroups
-            ? customViewGroups.map((g) => (
-                <Group key={g.label} title={g.label} count={g.items.length}>
-                  {g.subgroups
-                    ? g.subgroups.map((sg) => (
-                        <div key={`${g.label}:${sg.label}`} className="flex flex-col gap-0.5 pt-1 first:pt-0">
-                          <span className="px-2 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-                            {sg.label} ({sg.items.length})
-                          </span>
-                          {sg.items.map((view) => (
+              </CollapsibleTrigger>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="sm" className="h-6 shrink-0 px-1.5 text-[11px] text-muted-foreground" data-testid="views-group-sort-trigger">
+                    <ArrowUpDown className="mr-1 size-3" />
+                    {viewGroupBy === 'type' ? 'By type' : viewGroupBy === 'discipline' ? 'By discipline' : viewGroupBy === 'level' ? 'By level' : 'By sheet'}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44">
+                  <DropdownMenuLabel className="text-xs">Group views by</DropdownMenuLabel>
+                  <DropdownMenuGroup>
+                    {([
+                      ['type', 'View type'],
+                      ['discipline', 'Discipline'],
+                      ['level', 'Level'],
+                      ['sheet', 'Sheet placement'],
+                    ] as const).map(([mode, label]) => (
+                      <DropdownMenuItem key={mode} onSelect={() => setViewGroupBy(mode)}>
+                        {viewGroupBy === mode ? `✓ ${label}` : label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs">Sort within group</DropdownMenuLabel>
+                  <DropdownMenuGroup>
+                    {([
+                      ['default', 'Order / Level'],
+                      ['name', 'Name (A–Z)'],
+                      ['discipline', 'Discipline'],
+                    ] as const).map(([mode, label]) => (
+                      <DropdownMenuItem key={mode} onSelect={() => setViewSortBy(mode)}>
+                        {viewSortBy === mode ? `✓ ${label}` : label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            <CollapsibleContent className="flex flex-col gap-1 pl-1" data-testid="views-section-content">
+              {customViewGroups
+                ? customViewGroups.map((g) => (
+                    <Group key={g.label} title={g.label} count={g.items.length}>
+                      {g.subgroups
+                        ? g.subgroups.map((sg) => (
+                            <div key={`${g.label}:${sg.label}`} className="flex flex-col gap-0.5 pt-1 first:pt-0">
+                              <span className="px-2 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                                {sg.label} ({sg.items.length})
+                              </span>
+                              {sg.items.map((view) => (
+                                <ViewRow
+                                  key={view.id}
+                                  view={view}
+                                  levelName={viewLevelLabel(model, view)}
+                                  onSheet={sheetNumberOf.get(view.id) ?? null}
+                                  staleReason={staleDetailReasons.get(view.id) ?? null}
+                                  active={open.kind === 'view' && open.id === view.id}
+                                  canEdit={canEdit}
+                                  blockedReason={blockedReason}
+                                  onOpen={() => onOpen({ kind: 'view', id: view.id })}
+                                  onRequest={onRequest}
+                                  onRenameView={onRenameView}
+                                />
+                              ))}
+                            </div>
+                          ))
+                        : g.items.map((view) => (
                             <ViewRow
                               key={view.id}
                               view={view}
@@ -436,48 +462,33 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                               onRenameView={onRenameView}
                             />
                           ))}
-                        </div>
-                      ))
-                    : g.items.map((view) => (
-                        <ViewRow
-                          key={view.id}
-                          view={view}
-                          levelName={viewLevelLabel(model, view)}
-                          onSheet={sheetNumberOf.get(view.id) ?? null}
-                          staleReason={staleDetailReasons.get(view.id) ?? null}
-                          active={open.kind === 'view' && open.id === view.id}
-                          canEdit={canEdit}
-                          blockedReason={blockedReason}
-                          onOpen={() => onOpen({ kind: 'view', id: view.id })}
-                          onRequest={onRequest}
-                          onRenameView={onRenameView}
-                        />
-                      ))}
-                </Group>
-              ))
-            : GROUPS.map((group) => {
-                const views = visibleViews.filter((v) => v.viewType === group.type).sort(sortViews)
-                if (views.length === 0) return null
-                return (
-                  <Group key={group.type} title={group.title} count={views.length}>
-                    {views.map((view) => (
-                      <ViewRow
-                        key={view.id}
-                        view={view}
-                        levelName={viewLevelLabel(model, view)}
-                        onSheet={sheetNumberOf.get(view.id) ?? null}
-                        staleReason={staleDetailReasons.get(view.id) ?? null}
-                        active={open.kind === 'view' && open.id === view.id}
-                        canEdit={canEdit}
-                        blockedReason={blockedReason}
-                        onOpen={() => onOpen({ kind: 'view', id: view.id })}
-                        onRequest={onRequest}
-                        onRenameView={onRenameView}
-                      />
-                    ))}
-                  </Group>
-                )
-              })}
+                    </Group>
+                  ))
+                : GROUPS.map((group) => {
+                    const views = visibleViews.filter((v) => v.viewType === group.type).sort(sortViews)
+                    if (views.length === 0) return null
+                    return (
+                      <Group key={group.type} title={group.title} count={views.length}>
+                        {views.map((view) => (
+                          <ViewRow
+                            key={view.id}
+                            view={view}
+                            levelName={viewLevelLabel(model, view)}
+                            onSheet={sheetNumberOf.get(view.id) ?? null}
+                            staleReason={staleDetailReasons.get(view.id) ?? null}
+                            active={open.kind === 'view' && open.id === view.id}
+                            canEdit={canEdit}
+                            blockedReason={blockedReason}
+                            onOpen={() => onOpen({ kind: 'view', id: view.id })}
+                            onRequest={onRequest}
+                            onRenameView={onRenameView}
+                          />
+                        ))}
+                      </Group>
+                    )
+                  })}
+            </CollapsibleContent>
+          </Collapsible>
           <Group title="Sheets" count={sheets.length}>
             {sheets.length === 0 ? (
               <p className="px-2 py-1 text-xs text-muted-foreground">No sheets yet. Use + to make one, then drag views onto it, or have the agent make the set.</p>

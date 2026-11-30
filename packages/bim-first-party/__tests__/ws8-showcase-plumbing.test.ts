@@ -395,4 +395,82 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     expect(staleDetails).toHaveLength(1);
     expect(staleDetails[0]?.elementIds).toContain("view-detail-wh-assembly");
   });
+
+  it("verifies Huddle fixes: C-101 underground storm/sanitary pipes, P-103 L1/Roof split & per-zone gas calc, P-102 DWV venting & cleanouts, P-101 calc wrapping & evidence, and monochrome black dash-dot gas legend", () => {
+    // 1. C-101 Civil Site: underground storm pipes (st-101/102/103) render visible lines (wireframe avoids TIN occlusion!)
+    //    AND building storm (storm-rd1) & sanitary (san-main -> MH-1) are both connected and visible.
+    const c101View = model.elements["view-civil-site"];
+    expect(c101View?.kind).toBe("view");
+    if (c101View?.kind === "view") {
+      expect(c101View.props?.visualStyle).toBe("wireframe");
+    }
+    const c101Scene = buildViewScene(model, "view-civil-site").scene;
+    const c101Lines = c101Scene.primitives.filter((p) => p.kind === "line");
+    // Storm trunk st-101 runs horizontally at paper y ≈ 220 mm from x ≈ 92..251; st-102 runs vertically at x ≈ 86 mm from y ≈ 61..213
+    expect(c101Lines.some((l) => l.kind === "line" && Math.abs(l.a.y - 220) < 4 && Math.abs(l.b.y - 220) < 4 && Math.abs(l.b.x - l.a.x) > 100)).toBe(true);
+    expect(c101Lines.some((l) => l.kind === "line" && Math.abs(l.a.x - 86) < 4 && Math.abs(l.b.x - 86) < 4 && Math.abs(l.b.y - l.a.y) > 100)).toBe(true);
+    // Building storm storm-rd1 extends to x = -13' at y = 17.5' (meeting st-102); sanitary main connects to MH-1
+    const stormSegs = elementsOfKind(model.elements, "run_segment").filter((s) => s.id.startsWith("storm-rd1"));
+    expect(Math.min(...stormSegs.flatMap((s) => [s.start.x, s.end.x]))).toBeLessThanOrEqual(-3900);
+
+    // 2. P-103 Fuel Gas: split into Level 1 Fuel Gas Plan (viewTopMm <= 3300 mm, zero L2 conference table bleed!) + Roof Fuel Gas Plan
+    const gasL1View = model.elements["view-plumb-gas-l1"];
+    const gasRoofView = model.elements["view-plumb-gas-roof"];
+    expect(gasL1View?.kind).toBe("view");
+    expect(gasRoofView?.kind).toBe("view");
+    if (gasL1View?.kind === "view") {
+      expect(gasL1View.name).toBe("Level 1 — Fuel Gas Plan");
+      expect(gasL1View.props?.viewTopMm).toBeLessThanOrEqual(3300);
+    }
+    const gasL1Texts = buildViewScene(model, "view-plumb-gas-l1").scene.primitives
+      .filter((p) => p.kind === "text")
+      .map((p) => (p.kind === "text" ? p.text : ""));
+    expect(gasL1Texts.some((t) => /conference/i.test(t))).toBe(false);
+
+    // P-103 Gas Calc includes explicit Per-Zone Pressure & Capacity Breakdown (2 PSI vs 7 in. w.c.)
+    const p103Scene = buildSheetSceneFor(model, "sheet-p103", { projectName: "MutinyBIM Showcase" });
+    const gasCalcTexts = p103Scene.primitives
+      .filter((p) => p.noteId === "calc-gas-sizing" && p.kind === "text")
+      .map((p) => (p.kind === "text" ? p.text : ""));
+    expect(gasCalcTexts.some((t) => /PER-ZONE PRESSURE/i.test(t))).toBe(true);
+    expect(gasCalcTexts.some((t) => /Z1:.*2 psi/i.test(t))).toBe(true);
+    expect(gasCalcTexts.some((t) => /Z2:.*7 in\. w\.c\./i.test(t))).toBe(true);
+
+    // 3. P-102 DWV IPC venting & cleanouts: zero unvented-fixture-trap lint findings and zero missing IPC 708.1 cleanouts!
+    const unventedHits = findings.filter((f) => f.rule === "unvented-fixture-trap");
+    expect(unventedHits).toEqual([]);
+    expect(model.elements["co-stack-base"]?.kind).toBe("run_fitting");
+    expect(model.elements["co-stack-l2"]?.kind).toBe("run_fitting");
+
+    // 4. P-101 Water Pressure Loss calc table: explicit engineering evidence (zero "from the model") and zero right-edge text overflow!
+    const p101Scene = buildSheetSceneFor(model, "sheet-p101", { projectName: "MutinyBIM Showcase" });
+    const waterCalcPrims = p101Scene.primitives.filter((p) => p.noteId === "calc-water-loss");
+    const waterCalcTexts = waterCalcPrims.filter((p) => p.kind === "text").map((p) => (p.kind === "text" ? p.text : ""));
+    expect(waterCalcTexts.some((t) => /from the model/i.test(t))).toBe(false);
+    expect(waterCalcTexts.some((t) => /MTR-1.*RPZ-1/i.test(t))).toBe(true);
+    expect(waterCalcTexts.some((t) => /Critical:/i.test(t))).toBe(true);
+    const waterBounds = p101Scene.itemBounds?.["calc-water-loss"];
+    expect(waterBounds).toBeDefined();
+    if (waterBounds) {
+      const rightEdge = waterBounds.x + waterBounds.w;
+      for (const p of waterCalcPrims) {
+        if (p.kind === "text" && p.anchor !== "end") {
+          expect(p.at.x).toBeLessThan(rightEdge);
+        }
+      }
+    }
+
+    // 5. P-001 Plumbing Legend: monochrome black dash-dot fuel gas line style & showQuantities defaults to false
+    const gasSys = model.elements["sys-gas"];
+    expect(gasSys?.kind).toBe("mep_system");
+    if (gasSys?.kind === "mep_system") {
+      expect(gasSys.graphics?.pattern).toBe("dash_dot");
+      expect(gasSys.graphics?.colour).toBe("#111111");
+    }
+    const p001Scene = buildSheetSceneFor(model, "sheet-p001", { projectName: "MutinyBIM Showcase" });
+    const legendPrims = p001Scene.primitives.filter((p) => p.noteId === "legend-plumbing");
+    const legendTexts = legendPrims.filter((p) => p.kind === "text").map((p) => (p.kind === "text" ? p.text : ""));
+    expect(legendTexts).toContain("G");
+    expect(legendTexts).not.toContain("QTY");
+  });
 });

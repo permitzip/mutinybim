@@ -55,7 +55,7 @@ function assertFinite(label: string, p: Vec2 | undefined): void {
  * `shoulderMm` and bends once, or runs straight when the target is level with
  * the tag or nearer than the shoulder. Null when the target is under the tag.
  */
-export function elbowLeaderPath(head: PaperBox, target: Vec2, elbow?: Vec2, opts?: { readonly shoulderMm?: number }): ElbowLeader | null {
+export function elbowLeaderPath(head: PaperBox, target: Vec2, elbow?: Vec2, opts?: { readonly shoulderMm?: number; readonly orthogonal?: boolean }): ElbowLeader | null {
   assertFinite("target", target);
   assertFinite("elbow", elbow);
   if (inside(head, target, MIN_LEADER_MM)) return null;
@@ -80,6 +80,17 @@ export function elbowLeaderPath(head: PaperBox, target: Vec2, elbow?: Vec2, opts
   const dir = side === "left" ? -1 : 1;
   const level = Math.abs(end.y - start.y) < 0.5;
   const nearer = (end.x - start.x) * dir <= shoulder;
+  if (opts?.orthogonal) {
+    if (level) return { points: [start, end], side, elbow: null, handElbow: false };
+    // Smart 90° orthogonal leader: horizontal shoulder to target.x (when ahead), then straight vertical drop into target.
+    if ((end.x - start.x) * dir >= 1.0) {
+      const e = snapPaper({ x: end.x, y: start.y });
+      return { points: [start, e, end], side, elbow: e, handElbow: false };
+    }
+    const sx = snapPaper({ x: start.x + dir * Math.max(shoulder, 1.5), y: start.y });
+    const turn = snapPaper({ x: sx.x, y: end.y });
+    return { points: [start, sx, turn, end], side, elbow: sx, handElbow: false };
+  }
   if (level || nearer || shoulder <= 0) return { points: [start, end], side, elbow: null, handElbow: false };
   const e = snapPaper({ x: start.x + dir * shoulder, y: start.y });
   return { points: [start, e, end], side, elbow: e, handElbow: false };

@@ -198,14 +198,96 @@ export function gasSizingSpec(model: Pick<ModelState, "elements">, request: Calc
       note: zoneDesc,
     });
   }
+  const primaryZone = zoneForSegment(network, seg.id) ?? network.zones[0] ?? null;
+  const zoneInletText = primaryZone
+    ? `${pressureLabel(primaryZone.inletInWc)} / ${pressureLabel(primaryZone.allowableDropInWc)} drop`
+    : "Zone inlet pressure";
+  const applianceSummary = network.appliances
+    .filter((a) => a.mbh > 0)
+    .map((a) => `${a.label} (${Math.round(a.mbh)} MBH)`)
+    .join(" + ");
+
+  // Build explicit Per-Zone Sizing Breakdown subtable (e.g. Zone 1: 2 PSI upstream of GR-1 vs. Zone 2: 7" W.C. downstream of GR-1)
+  const zoneRows: string[][] = [];
+  for (let zi = 0; zi < network.zones.length; zi++) {
+    const z = network.zones[zi]!;
+    const zDemandCfh = Math.round(((z.totalMbh * 1000) / network.heatingValueBtuPerCf) * 10) / 10;
+    const zLenFt = Math.max(1, Math.round(z.longestFt * 10) / 10);
+    // Find governing drawn header segment in this zone (largest pipe diameter in zone, tie-broken by carried MBH)
+    let govSeg: RunSegment | null = null;
+    let govNomIn = -1;
+    let govMbh = -1;
+    for (const s of z.segments) {
+      if (!s.elementId) continue;
+      const el = pipeSegmentOf(model.elements, s.elementId);
+      if (!el) continue;
+      const nom = nominalInOf(el.size);
+      if (nom > govNomIn + 0.01 || (Math.abs(nom - govNomIn) <= 0.01 && s.loadMbh > govMbh)) {
+        govNomIn = nom;
+        govMbh = s.loadMbh;
+        govSeg = el;
+      }
+    }
+    const zSpec = (govSeg && govSeg.size.shape === "pipe" ? specOfSize(govSeg.size) : null) ?? pipeSpec("black_steel", "sch40");
+    const drawnIn = govSeg ? Math.round(nominalInOf(govSeg.size) * 1000) / 1000 : null;
+    const drawnEntry = zSpec && drawnIn !== null ? zSpec.sizes.find((sz) => Math.abs(sz.nominalIn - drawnIn) < 0.02) : undefined;
+    const zInletPsi = z.inletInWc / IN_WC_PER_PSI;
+    const zDropPsi = z.allowableDropInWc / IN_WC_PER_PSI;
+    const zHighP = usesHighPressure({ value: zInletPsi, unit: "psi", lessThan: false });
+    const zTableLen = IFGC_FALLBACK_LENGTHS_FT.find((l) => l >= zLenFt) ?? IFGC_FALLBACK_LENGTHS_FT[IFGC_FALLBACK_LENGTHS_FT.length - 1]!;
+    const capCfh = drawnEntry
+      ? Math.max(
+          0,
+          Math.floor(
+            zHighP
+              ? highPressureCfh(drawnEntry.idMm / MM_PER_IN, zTableLen, zInletPsi, Math.max(0, zInletPsi - zDropPsi), network.gas)
+              : lowPressureCfh(drawnEntry.idMm / MM_PER_IN, zTableLen, z.allowableDropInWc, network.gas),
+          ),
+        )
+      : null;
+    const utilPct = capCfh && capCfh > 0 ? `${Math.round((zDemandCfh / capCfh) * 1000) / 10}%` : "—";
+    const sizeText = drawnIn !== null ? `${nominalLabel(drawnIn)}"` : "—";
+    zoneRows.push([
+      `Z${zi + 1}: ${z.label} (${pressureLabel(z.inletInWc)})`,
+      `${zLenFt} ft`,
+      `${Math.round(zDemandCfh).toLocaleString("en-US")} CFH`,
+      capCfh !== null ? `${capCfh.toLocaleString("en-US")} CFH (${sizeText})` : "—",
+      utilPct,
+    ]);
+  }
+
   return {
     template: GAS_SIZING_TEMPLATE_ID,
     title: `Gas pipe sizing, ${system.name}`,
     inputs: [
-      { key: "length", label: lengthLabel, unit: "ft", bind: field(lengthPath) },
-      { key: "load", label: "Design gas flow", unit: "cfh", bind: field("gas.carries_cfh") },
-      { key: "heating_value", label: "Heating value", unit: "Btu/ft3", bind: field("gas.heating_value") },
-      { key: "inlet", label: "Zone inlet pressure", unit: "in_wc", bind: field("gas.zone") },
+      {
+        key: "length",
+        label: lengthLabel,
+        unit: "ft",
+        bind: field(lengthPath),
+        basis: primaryZone ? `${primaryZone.label} (${method === "branch_length" ? "IFGC 402.4.2" : "IFGC 402.4.1"})` : "Longest developed run",
+      },
+      {
+        key: "load",
+        label: "Design gas flow",
+        unit: "cfh",
+        bind: field("gas.carries_cfh"),
+        basis: applianceSummary ? `Connected: ${applianceSummary}` : "Connected gas appliances",
+      },
+      {
+        key: "heating_value",
+        label: "Heating value",
+        unit: "Btu/ft3",
+        bind: field("gas.heating_value"),
+        basis: `${GAS_FUEL_LABEL[network.gas]} standard`,
+      },
+      {
+        key: "inlet",
+        label: "Zone inlet pressure",
+        unit: "in_wc",
+        bind: field("gas.zone"),
+        basis: zoneInletText,
+      },
     ],
     lookups: [
       {
@@ -222,6 +304,17 @@ export function gasSizingSpec(model: Pick<ModelState, "elements">, request: Calc
       { key: "margin", label: "Capacity over the load", formula: "({capacity} - {load}) / {load} * 100", unit: "%" },
       { key: "load_mbh", label: "Connected input load", formula: "{load} * {heating_value} / 1000", unit: "MBH" },
     ],
+    ...(zoneRows.length > 0
+      ? {
+          sections: [
+            {
+              title: "Per-Zone Pressure & Capacity Breakdown",
+              headers: ["Pressure Zone", "Longest Run", "Demand", "Pipe Capacity", "Util %"],
+              rows: zoneRows,
+            },
+          ],
+        }
+      : {}),
     checks: [{ key: "margin_check", label: "Main margin", value: "margin", limit: { quantity: "ratio", system: "natural_gas" } }],
     citations,
     result: { key: "size", label: "Pipe size (in)" },

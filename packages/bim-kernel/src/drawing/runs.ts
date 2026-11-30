@@ -185,6 +185,33 @@ export function systemLine(model: ModelState, systemId: string): { readonly dash
   return { dash: style?.dash ? [...style.dash] : undefined, weight: style?.weight, lineCode: systemLineCode(model.elements, systemId) };
 }
 
+const RECT_HIDDEN_DASH: readonly number[] = [1.4, 0.9];
+
+/** Five standard vertical-transition plan symbols (discipline-neutral, single-line and double-line). */
+export type RiseDropKind = "elbow_up" | "elbow_down" | "tee_up" | "tee_down" | "up_and_down";
+
+export interface RiseDropSymbolOptions {
+  readonly kind: RiseDropKind;
+  readonly center: Vec2;
+  /** Unit horizontal axis in plan: for elbows points along the incoming horizontal leg; for tees points along the passing run. */
+  readonly axis: Vec2;
+  /** True for coarse/single-line schematic; false for fine/double-line physical width. */
+  readonly singleLine: boolean;
+  /** Cross-section profile: "round" (circular/oval) or "rect" (rectangular). */
+  readonly shape: "round" | "rect";
+  /** Outer radius (round) or half-width along `widthAxis` (rect) in model mm. */
+  readonly radius: number;
+  /** Half-depth perpendicular to `widthAxis` for rectangular profiles (model mm; defaults to `radius`). */
+  readonly halfDepth?: number;
+  /** Optional width axis for rectangular profiles (defaults to `perp(axis)`). */
+  readonly widthAxis?: Vec2;
+  /** View scale (model mm per paper mm) for paper-sized dots and hidden-arc dash pitch. */
+  readonly scaleMmPerPaperMm: number;
+  readonly pen: Pen;
+  readonly line: LineFn;
+  readonly circle?: (center: Vec2, radius: number, pen: Pen) => void;
+}
+
 function circle(center: Vec2, r: number, line: LineFn, pen: Pen, circleFn?: (c: Vec2, radius: number, p: Pen) => void): void {
   if (circleFn) {
     circleFn(center, r, pen);
@@ -198,11 +225,208 @@ function circle(center: Vec2, r: number, line: LineFn, pen: Pen, circleFn?: (c: 
   }
 }
 
-function riseDot(center: Vec2, r: number, line: LineFn, pen: Pen, circleFn?: (c: Vec2, radius: number, p: Pen) => void): void {
-  const dr = r * 0.34;
-  circle(center, dr, line, pen, circleFn);
-  line({ x: center.x - dr, y: center.y }, { x: center.x + dr, y: center.y }, pen);
-  line({ x: center.x, y: center.y - dr }, { x: center.x, y: center.y + dr }, pen);
+function drawArc(center: Vec2, r: number, startRad: number, sweepRad: number, line: LineFn, pen: Pen, steps?: number): void {
+  const n = steps ?? Math.max(8, Math.ceil(Math.abs(sweepRad) / (Math.PI / 12)));
+  let prev: Vec2 = { x: center.x + r * Math.cos(startRad), y: center.y + r * Math.sin(startRad) };
+  for (let i = 1; i <= n; i++) {
+    const a = startRad + (sweepRad * i) / n;
+    const next: Vec2 = { x: center.x + r * Math.cos(a), y: center.y + r * Math.sin(a) };
+    line(prev, next, pen);
+    prev = next;
+  }
+}
+
+/** Smooth curved hidden/dashed circular arc with evenly spaced dash arcs along the circumference. */
+function drawDashedArc(center: Vec2, r: number, startRad: number, sweepRad: number, line: LineFn, pen: Pen, scaleMmPerPaperMm: number): void {
+  const arcLen = Math.abs(sweepRad) * r;
+  if (arcLen < 1e-3) return;
+  const pitch = Math.max(1e-3, 1.9 * scaleMmPerPaperMm);
+  const count = Math.max(3, Math.round(arcLen / pitch));
+  const stepAngle = sweepRad / count;
+  const duty = 0.58;
+  for (let i = 0; i < count; i++) {
+    const a0 = startRad + (i + (1 - duty) * 0.5) * stepAngle;
+    const dashSweep = stepAngle * duty;
+    drawArc(center, r, a0, dashSweep, line, pen, 2);
+  }
+}
+
+/**
+ * True solid circular center dot for single-line rise symbols.
+ * Uses a heavy-stroked concentric circle whose centerline radius (<= 0.20 mm paper)
+ * is smaller than half the heavy stroke width (0.35 mm paper), yielding a 100% solid
+ * true vector circle in SVG, Canvas, and PDF with zero crosshairs or square artifacts.
+ */
+function drawSolidDot(center: Vec2, outerR: number, scaleMmPerPaperMm: number, line: LineFn, circleFn?: (c: Vec2, radius: number, p: Pen) => void): void {
+  const rDot = Math.min(outerR * 0.18, 0.2 * scaleMmPerPaperMm);
+  if (rDot <= 1e-4) return;
+  circle(center, rDot, line, "heavy", circleFn);
+}
+
+/** Classic fine-detail S-curve (yin-yang) interior divider for round vertical rise symbols. */
+function drawSCurve(center: Vec2, r: number, axis: Vec2, line: LineFn, pen: Pen): void {
+  const u = Math.hypot(axis.x, axis.y) > 1e-6 ? unit(axis) : { x: 1, y: 0 };
+  const n = perp(u);
+  const base = Math.atan2(u.y, u.x);
+  const halfR = r * 0.5;
+  const cTop = add(center, scale(n, halfR));
+  const cBot = add(center, scale(n, -halfR));
+  drawArc(cTop, halfR, base - Math.PI / 2, Math.PI, line, pen, 10);
+  drawArc(cBot, halfR, base + Math.PI / 2, Math.PI, line, pen, 10);
+}
+
+/** Classify a vertical-transition fitting into one of the five standard rise/drop topologies, or null if purely horizontal. */
+export function classifyRiseDrop(model: ModelState, f: RunFitting): { readonly kind: RiseDropKind; readonly axis: Vec2 } | null {
+  let upCount = 0;
+  let downCount = 0;
+  const flatPorts = f.ports.filter((pt) => flatDir(pt.direction));
+  for (const pt of f.ports) {
+    if (!flatDir(pt.direction)) {
+      if (pt.direction.z > 0.5) upCount += 1;
+      else if (pt.direction.z < -0.5) downCount += 1;
+    }
+  }
+  if (upCount === 0 && downCount === 0) return null;
+
+  const hostSeg = f.host ? model.elements[f.host.segmentId] : undefined;
+  const hasHostTrunk = hostSeg?.kind === "run_segment" && !vertical(hostSeg);
+  let axis: Vec2 = { x: 1, y: 0 };
+  if (flatPorts.length > 0) {
+    axis = unit(plan(flatPorts[0]!.direction));
+  } else if (hasHostTrunk && hostSeg.kind === "run_segment") {
+    axis = unit(sub(plan(hostSeg.end), plan(hostSeg.start)));
+  }
+
+  let kind: RiseDropKind;
+  if (upCount > 0 && downCount > 0) {
+    kind = "up_and_down";
+  } else if (f.fittingType === BEND_FITTING && !hasHostTrunk && flatPorts.length <= 1) {
+    kind = upCount > 0 ? "elbow_up" : "elbow_down";
+  } else {
+    kind = upCount > 0 ? "tee_up" : "tee_down";
+  }
+  return { kind, axis };
+}
+
+/**
+ * Industry-standard plan rise/drop symbol drawer (discipline-neutral):
+ * handles all five vertical transition cases (elbow_up, elbow_down, tee_up,
+ * tee_down, up_and_down) across coarse/single-line and fine/double-line modes
+ * for both round and rectangular cross-sections.
+ */
+export function drawRiseDropSymbol(opts: RiseDropSymbolOptions): void {
+  const { kind, center, singleLine, shape, radius, scaleMmPerPaperMm, pen, line, circle: circleFn } = opts;
+  const u = Math.hypot(opts.axis.x, opts.axis.y) > 1e-6 ? unit(opts.axis) : { x: 1, y: 0 };
+  const n = perp(u);
+
+  if (shape === "rect") {
+    const rawWa = opts.widthAxis && Math.hypot(opts.widthAxis.x, opts.widthAxis.y) > 1e-6 ? unit(opts.widthAxis) : n;
+    let ha = perp(rawWa);
+    // Align ha along the incoming horizontal axis so the hidden near edge sits cleanly under the passing run.
+    if (ha.x * u.x + ha.y * u.y < 0) ha = scale(ha, -1);
+    const hw = radius;
+    const hh = opts.halfDepth ?? radius;
+    const at = (sw: number, sh: number): Vec2 => add(center, { x: rawWa.x * sw * hw + ha.x * sh * hh, y: rawWa.y * sw * hw + ha.y * sh * hh });
+    const c0 = at(-1, -1); // far-left
+    const c1 = at(1, -1); // far-right
+    const c2 = at(1, 1); // near-right (incoming side)
+    const c3 = at(-1, 1); // near-left (incoming side)
+    const dash = [...RECT_HIDDEN_DASH];
+
+    switch (kind) {
+      case "elbow_up":
+      case "tee_up": {
+        line(c0, c1, pen);
+        line(c1, c2, pen);
+        line(c2, c3, pen);
+        line(c3, c0, pen);
+        line(c0, c2, "thin");
+        // Parallel half-shading inside triangle (c0, c1, c2) so rise reads immediately vs drop.
+        for (const t of [0.25, 0.5, 0.75]) {
+          const pA = { x: c1.x + (c0.x - c1.x) * t, y: c1.y + (c0.y - c1.y) * t };
+          const pB = { x: c1.x + (c2.x - c1.x) * t, y: c1.y + (c2.y - c1.y) * t };
+          line(pA, pB, "thin");
+        }
+        return;
+      }
+      case "elbow_down": {
+        // Horizontal run passes over the turn down: near edge and X diagonals are hidden/dashed.
+        line(c0, c1, pen);
+        line(c1, c2, pen);
+        line(c2, c3, "thin", dash);
+        line(c3, c0, pen);
+        line(c0, c2, "thin", dash);
+        line(c1, c3, "thin", dash);
+        return;
+      }
+      case "tee_down": {
+        // Straight horizontal run continues uninterrupted over the drop: full hidden outline + hidden X.
+        line(c0, c1, "thin", dash);
+        line(c1, c2, "thin", dash);
+        line(c2, c3, "thin", dash);
+        line(c3, c0, "thin", dash);
+        line(c0, c2, "thin", dash);
+        line(c1, c3, "thin", dash);
+        return;
+      }
+      case "up_and_down": {
+        line(c0, c1, pen);
+        line(c1, c2, pen);
+        line(c2, c3, pen);
+        line(c3, c0, pen);
+        line(c0, c2, "thin");
+        line(c1, c3, "thin");
+        // Bisecting centerline and inner concentric rectangle identify through-riser (up & down).
+        const mL = { x: (c0.x + c3.x) / 2, y: (c0.y + c3.y) / 2 };
+        const mR = { x: (c1.x + c2.x) / 2, y: (c1.y + c2.y) / 2 };
+        line(mL, mR, "thin");
+        const s = 0.55;
+        const i0 = at(-s, -s);
+        const i1 = at(s, -s);
+        const i2 = at(s, s);
+        const i3 = at(-s, s);
+        line(i0, i1, "thin");
+        line(i1, i2, "thin");
+        line(i2, i3, "thin");
+        line(i3, i0, "thin");
+        return;
+      }
+    }
+  }
+
+  // Round / circular cross-section
+  const theta = Math.atan2(u.y, u.x);
+  switch (kind) {
+    case "elbow_up":
+    case "tee_up": {
+      circle(center, radius, line, pen, circleFn);
+      if (singleLine) {
+        drawSolidDot(center, radius, scaleMmPerPaperMm, line, circleFn);
+      } else {
+        drawSCurve(center, radius, u, line, "thin");
+      }
+      return;
+    }
+    case "elbow_down": {
+      // Pipe passes over the turn down: far half-circle is solid, incoming half-circle underneath is dashed/hidden.
+      drawArc(center, radius, theta + Math.PI / 2, Math.PI, line, pen);
+      drawDashedArc(center, radius, theta - Math.PI / 2, Math.PI, line, "thin", scaleMmPerPaperMm);
+      return;
+    }
+    case "tee_down": {
+      // Straight run passes uninterrupted over the branch down: dashed/hidden half-circle arcs on both sides.
+      drawDashedArc(center, radius, theta, Math.PI, line, "thin", scaleMmPerPaperMm);
+      drawDashedArc(center, radius, theta + Math.PI, Math.PI, line, "thin", scaleMmPerPaperMm);
+      return;
+    }
+    case "up_and_down": {
+      // Through-riser (up & down): concentric inner circle + bisecting diameter line inside full outer circle.
+      circle(center, radius, line, pen, circleFn);
+      circle(center, radius * 0.55, line, "thin", circleFn);
+      line(add(center, scale(n, -radius)), add(center, scale(n, radius)), "thin");
+      return;
+    }
+  }
 }
 
 function jointTick(origin: Vec2, dir: Vec2, offset: number, halfLen: number, line: LineFn): void {
@@ -237,6 +461,14 @@ function schematicEndTrimMm(model: ModelState, seg: RunSegment, end: "start" | "
   if (f?.kind !== "run_fitting") return 0;
   const fSingle = fittingIsSingleLine ? fittingIsSingleLine(f) : isSingleLineRun(f.domain, f.ports[0]?.size ?? seg.size, detail, singleLineBelowMm);
   if (!fSingle) return 0;
+  const rd = classifyRiseDrop(model, f);
+  if (rd) {
+    // Turning UP or through-riser (up & down): horizontal leg stops at the symbol perimeter.
+    // Turning DOWN (elbow_down / tee_down): horizontal run passes uninterrupted over the turn.
+    return rd.kind === "elbow_up" || rd.kind === "tee_up" || rd.kind === "up_and_down"
+      ? SCHEMATIC_NODE_RADIUS_MM * scaleMmPerPaperMm
+      : 0;
+  }
   if (f.fittingType === BEND_FITTING && f.ports.length >= 2) {
     const [pa, pb] = f.ports;
     if (!pa || !pb) return 0;
@@ -247,12 +479,6 @@ function schematicEndTrimMm(model: ModelState, seg: RunSegment, end: "start" | "
       if (Math.abs(da.x * db.y - da.y * db.x) > 0.05) return elbowOffsetMm(model, f, scaleMmPerPaperMm);
       return 0;
     }
-    const vPort = !flatDir(pa.direction) ? pa : !flatDir(pb.direction) ? pb : null;
-    // Turning UP (rise): pipe stops at the circle perimeter; turning DOWN (drop): pipe runs to center.
-    if (vPort && vPort.direction.z > 0.5) return SCHEMATIC_NODE_RADIUS_MM * scaleMmPerPaperMm;
-  }
-  if ((f.fittingType === "tee" || f.fittingType === BRANCH_TAP_FITTING) && f.ports.some((pt) => !flatDir(pt.direction) && pt.direction.z > 0.5)) {
-    return SCHEMATIC_NODE_RADIUS_MM * scaleMmPerPaperMm;
   }
   if (f.fittingType === "wye" && f.host && f.ports[0] && flatDir(f.ports[0].direction)) {
     // Stop the horizontal branch leg where the 45° wye lateral sweep begins so the junction reads as a true wye, not a 90° tee.
@@ -445,35 +671,33 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
   }
   drawInsulationPlan(model, seg, line);
   if (vertical(seg)) {
-    // A drop or rise, seen from above.
-    const h = singleLine ? Math.max(w / 2, SCHEMATIC_NODE_RADIUS_MM * scaleMmPerPaperMm) : Math.max(w, 50) / 2;
-    if (!singleLine && seg.domain === "duct" && seg.size.shape === "rect") {
-      // Turned the way the elbows into it turn it.
-      const wa = segmentWidthAxis(model.elements, seg);
-      const ha = { x: -wa.y, y: wa.x };
-      const hy = seg.size.height / 2;
-      const at = (sw: number, sh: number) => add(a, { x: wa.x * sw * h + ha.x * sh * hy, y: wa.y * sw * h + ha.y * sh * hy });
-      const corners = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
-      for (let i = 0; i < 4; i++) line(corners[i] ?? a, corners[(i + 1) % 4] ?? a, "medium");
-      line(corners[0] ?? a, corners[2] ?? a, "thin");
-    } else if (singleLine) {
-      // When a connected fitting owns the rise/drop transition symbol, don't overwrite a drop circle with a rise dot.
-      const ownedByFitting = [seg.links.start, seg.links.end].some((l) => {
-        const f = l ? model.elements[l.elementId] : undefined;
-        return f?.kind === "run_fitting" && f.ports.some((pt) => !flatDir(pt.direction));
-      });
-      if (!ownedByFitting) {
-        const pen = seg.domain === "duct" ? (weight ?? "medium") : singlePen;
-        circle(a, h, line, pen, opts?.circle);
-        riseDot(a, h, line, "thin", opts?.circle);
-      }
-    } else {
-      circle(a, h, line, weight ?? "medium", opts?.circle);
-      const r = h * 0.7;
-      line({ x: a.x - r, y: a.y - r }, { x: a.x + r, y: a.y + r }, "thin");
-    }
-    // Label full-storey vertical pipe stacks/risers (>= 1.8 m vertical span) cleanly on floor plans.
+    // A drop, rise, or through-riser seen from above.
+    const ownedByFitting = [seg.links.start, seg.links.end].some((l) => {
+      const f = l ? model.elements[l.elementId] : undefined;
+      return f?.kind === "run_fitting" && f.ports.some((pt) => !flatDir(pt.direction));
+    });
     const dz = Math.abs(seg.end.z - seg.start.z);
+    const h = singleLine ? Math.max(w / 2, SCHEMATIC_NODE_RADIUS_MM * scaleMmPerPaperMm) : Math.max(w, 50) / 2;
+    if (!ownedByFitting) {
+      const vertKind: RiseDropKind = dz >= 1800 ? "up_and_down" : seg.end.z < seg.start.z - 10 ? "elbow_down" : "elbow_up";
+      const isRect = seg.size.shape === "rect";
+      const wa = isRect ? segmentWidthAxis(model.elements, seg) : undefined;
+      const pen = singleLine ? (seg.domain === "duct" ? (weight ?? "medium") : singlePen) : (weight ?? "medium");
+      drawRiseDropSymbol({
+        kind: vertKind,
+        center: a,
+        axis: wa ? perp(wa) : { x: 1, y: 0 },
+        singleLine,
+        shape: isRect ? "rect" : "round",
+        radius: h,
+        ...(isRect ? { halfDepth: singleLine ? h : seg.size.height / 2, widthAxis: wa } : {}),
+        scaleMmPerPaperMm,
+        pen,
+        line,
+        circle: opts?.circle,
+      });
+    }
+    // Label full-storey vertical stacks/risers (>= 1.8 m vertical span) cleanly on floor plans.
     if (label && singleLine && dz >= 1800) {
       const code = opts?.lineCode ? ` ${opts.lineCode}` : "";
       const dir = seg.end.z < seg.start.z ? "DN" : "UP";
@@ -515,7 +739,25 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     const trimB = opts ? Math.min(runLen * 0.45, schematicEndTrimMm(model, seg, "end", scaleMmPerPaperMm, detail, singleLineBelowMm, opts.fittingIsSingleLine)) : 0;
     const pa = trimA > 0 ? add(a, scale(u, trimA)) : a;
     const pb = trimB > 0 ? add(b, scale(u, -trimB)) : b;
-    drawSingleLineWithGaps(pa, pb, singlePen, dash, line, scaleMmPerPaperMm, opts?.lineCode, opts?.inlineText, opts?.clipBounds, opts?.crossingGaps);
+    const drawLen = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+    // Hosted vertical rise tees/through-risers interrupt the passing single-line trunk; drop tees leave it continuous.
+    let gaps = opts?.crossingGaps ? [...opts.crossingGaps] : undefined;
+    if (opts && drawLen > 1e-3) {
+      const nodeR = SCHEMATIC_NODE_RADIUS_MM * scaleMmPerPaperMm;
+      for (const el of Object.values(model.elements)) {
+        if (el.kind !== "run_fitting" || el.host?.segmentId !== seg.id) continue;
+        const rd = classifyRiseDrop(model, el);
+        if (!rd || (rd.kind !== "tee_up" && rd.kind !== "up_and_down")) continue;
+        const fp = off ? add(plan(el.position), off) : plan(el.position);
+        const along = (fp.x - pa.x) * u.x + (fp.y - pa.y) * u.y;
+        if (along <= 0 || along >= drawLen) continue;
+        const tMid = along / drawLen;
+        const halfT = nodeR / drawLen;
+        if (!gaps) gaps = [];
+        gaps.push([tMid - halfT, tMid + halfT]);
+      }
+    }
+    drawSingleLineWithGaps(pa, pb, singlePen, dash, line, scaleMmPerPaperMm, opts?.lineCode, opts?.inlineText, opts?.clipBounds, gaps);
   }
   const run = Math.hypot(b.x - a.x, b.y - a.y);
   if (label && run / scaleMmPerPaperMm > 25) {
@@ -613,23 +855,45 @@ function drawSchematicFitting(
         return;
       }
       // Vertical transition elbow (horizontal run turning UP or DOWN).
-      const vPort = !flatDir(pa.direction) ? pa : !flatDir(pb.direction) ? pb : null;
+      const rd = classifyRiseDrop(model, f);
       const hPort = flatDir(pa.direction) ? pa : flatDir(pb.direction) ? pb : null;
-      circle(p, nodeR, line, pen, circleFn);
-      if (vPort && vPort.direction.z > 0.5) riseDot(p, nodeR, line, "thin", circleFn);
+      const fSize = fittingSize(model, f);
+      drawRiseDropSymbol({
+        kind: rd?.kind ?? "elbow_up",
+        center: p,
+        axis: rd?.axis ?? (hPort ? unit(plan(hPort.direction)) : { x: 1, y: 0 }),
+        singleLine: true,
+        shape: fSize?.shape === "rect" ? "rect" : "round",
+        radius: nodeR,
+        scaleMmPerPaperMm,
+        pen,
+        line,
+        circle: circleFn,
+      });
       if (hPort) jointTick(p, unit(plan(hPort.direction)), nodeR + 0.5 * scaleMmPerPaperMm, tickHalf * 0.85, line);
       return;
     }
     case "tee":
     case BRANCH_TAP_FITTING: {
-      const vPort = f.ports.find((pt) => !flatDir(pt.direction));
+      const rd = classifyRiseDrop(model, f);
       const flatPorts = f.ports.filter((pt) => flatDir(pt.direction));
-      if (vPort) {
-        circle(p, nodeR, line, pen, circleFn);
-        if (vPort.direction.z > 0.5) riseDot(p, nodeR, line, "thin", circleFn);
+      if (rd) {
+        const fSize = fittingSize(model, f);
+        drawRiseDropSymbol({
+          kind: rd.kind,
+          center: p,
+          axis: rd.axis,
+          singleLine: true,
+          shape: fSize?.shape === "rect" ? "rect" : "round",
+          radius: nodeR,
+          scaleMmPerPaperMm,
+          pen,
+          line,
+          circle: circleFn,
+        });
         for (const pt of flatPorts) {
           const pp = displayOffset ? add(plan(pt.position), displayOffset) : plan(pt.position);
-          if (Math.hypot(pp.x - p.x, pp.y - p.y) > 1) line(p, pp, pen);
+          if (Math.hypot(pp.x - p.x, pp.y - p.y) > 1 && rd.kind === "tee_down") line(p, pp, pen);
           jointTick(p, unit(plan(pt.direction)), nodeR + 0.5 * scaleMmPerPaperMm, tickHalf * 0.85, line);
         }
         return;
@@ -643,6 +907,23 @@ function drawSchematicFitting(
       return;
     }
     case "wye": {
+      const rd = classifyRiseDrop(model, f);
+      if (rd) {
+        const fSize = fittingSize(model, f);
+        drawRiseDropSymbol({
+          kind: rd.kind,
+          center: p,
+          axis: rd.axis,
+          singleLine: true,
+          shape: fSize?.shape === "rect" ? "rect" : "round",
+          radius: nodeR,
+          scaleMmPerPaperMm,
+          pen,
+          line,
+          circle: circleFn,
+        });
+        return;
+      }
       // ASPE/AIA 1D wye symbol: swept 45° lateral joining trunk in flow direction (distinct from a 90° tee).
       const flatPorts = f.ports.filter((pt) => flatDir(pt.direction));
       const hostSeg = f.host ? model.elements[f.host.segmentId] : undefined;
@@ -806,6 +1087,28 @@ export function drawRunFitting(model: ModelState, f: RunFitting, line: LineFn, v
   const singleLine = opts !== undefined ? isSingleLineRun(f.domain, fittingSize(model, f), detail, threshold) : f.domain !== "duct";
   if (singleLine && opts !== undefined) {
     drawSchematicFitting(model, f, line, scaleMmPerPaperMm, opts.singleLinePen ?? (f.domain === "duct" ? "wide" : "medium"), opts.circle, opts.displayOffset);
+    return;
+  }
+  const rd = classifyRiseDrop(model, f);
+  if (!singleLine && rd) {
+    if (f.family !== undefined) drawBody(model, f, line, vanes);
+    const fSize = fittingSize(model, f);
+    const isRect = fSize?.shape === "rect";
+    const physR = fSize ? Math.max((isRect ? fSize.width : drawnWidth(fSize)) / 2, 0.8 * scaleMmPerPaperMm) : SCHEMATIC_NODE_RADIUS_MM * scaleMmPerPaperMm;
+    const { weight } = systemLine(model, f.systemId);
+    drawRiseDropSymbol({
+      kind: rd.kind,
+      center: plan(f.position),
+      axis: rd.axis,
+      singleLine: false,
+      shape: isRect ? "rect" : "round",
+      radius: physR,
+      ...(isRect && fSize.shape === "rect" ? { halfDepth: Math.max(fSize.height / 2, 0.8 * scaleMmPerPaperMm) } : {}),
+      scaleMmPerPaperMm,
+      pen: weight ?? "medium",
+      line,
+      circle: opts?.circle,
+    });
     return;
   }
   if (!singleLine && f.family !== undefined && drawBody(model, f, line, vanes)) return;

@@ -16,6 +16,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.branch`](#routesbranch): A branch off a trunk: the kernel places the tap, tee or wye where it leaves.
 - [`routes.drop`](#routesdrop): The route, then straight down (or up) at its last point to a height above another level; the kernel cuts the riser at each floor.
 - [`routes.connectInto`](#routesconnectinto): Connects open ends (fixture connectors, run ends) into a run or the nearest one, with the system's fittings and slope.
+- [`routes.legalAngles`](#routeslegalangles): Returns the legal plan headings and discrete elbow turn angles (`allowsAnyAngle`, `turnAnglesDeg`, `planStepsDeg`, `headingsDeg`, `maxTurnDeg`) for any pipe, duct, or conduit run.
+- [`routes.planLRoute`](#routesplanlroute): Computes a clean in-plane orthogonal route (1 straight leg, 2-leg L-bend, or 3-leg Z-jog) between two plan points, optionally honoring connector exit/entry directions.
 - [`routes.setSystemGraphics`](#routessetsystemgraphics): Overrides a system's colour, line pattern, line weight, or repeating inline service code ("CW", "SAN", "G"; "" hides the code, null resets to default).
 - [`routes.fittingTypes`](#routesfittingtypes): The fitting library routing places (the model's add-ons' families included): id, what it fits, shapes, parameters, and for pipe its services and joints.
 
@@ -274,6 +276,60 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     routes.connectInto(ctx, { from: [{ elementId: "wc-1", port: "waste" }, { elementId: "lav-1", port: "waste" }], into: "nearest" });
+  },
+});
+```
+
+</details>
+
+## routes.legalAngles
+
+Returns the legal plan headings and discrete elbow turn angles (`allowsAnyAngle`, `turnAnglesDeg`, `planStepsDeg`, `headingsDeg`, `maxTurnDeg`) for any pipe, duct, or conduit run.
+
+```ts
+legalAngles(spec: RunAngleConstraintsInput): LegalRunAngles
+```
+
+Topics: route angles, elbow angles, snap, legal angles, piping, duct, conduit
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const legal = routes.legalAngles({ domain: "pipe", systemKind: "domestic_cold_water", size: routes.pipe(units.in(2), "copper") });
+    ctx.report("legal", legal);
+  },
+});
+```
+
+</details>
+
+## routes.planLRoute
+
+Computes a clean in-plane orthogonal route (1 straight leg, 2-leg L-bend, or 3-leg Z-jog) between two plan points, optionally honoring connector exit/entry directions.
+
+```ts
+planLRoute(from: { x: Measure; y: Measure }, to: { x: Measure; y: Measure }, opts?: { startDir?: { x: number; y: number }; endDir?: { x: number; y: number }; workFrameDeg?: number; minLeg?: Measure }): readonly { x: Measure; y: Measure }[] | null
+```
+
+Topics: orthogonal route, L-route, elbow, connector, routing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "route",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const legs = routes.planLRoute({ x: units.ft(0), y: units.ft(0) }, { x: units.ft(12), y: units.ft(8) }, { startDir: { x: 1, y: 0 } });
+    ctx.report("legs", legs);
   },
 });
 ```

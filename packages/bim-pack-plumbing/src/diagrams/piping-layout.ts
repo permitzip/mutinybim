@@ -1,5 +1,5 @@
 import { drainSystemKinds, oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
-import type { DiagramEdge, DiagramHints, DiagramNode, ElementId, LinePattern, OneLineItem, OneLineLayout, OneLineTextLine, Pen, PipeLabel, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
+import type { BimElement, DiagramEdge, DiagramHints, DiagramNode, ElementId, LinePattern, OneLineItem, OneLineLayout, OneLineTextLine, Pen, PipeLabel, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
 import { hasMergedDwvRoots, layoutDwvRiser } from "./dwv-riser-layout";
 import { isFuelGasKind, layoutGasRiser } from "./gas-riser-layout";
 import { isDomesticWaterKind, layoutWaterRiser } from "./water-riser-layout";
@@ -55,6 +55,12 @@ export interface PipingLayoutOptions {
   readonly labels?: readonly PipeLabel[];
   /** Per-node drag offsets (`hints.pins`) handled natively by specialized riser layouts so every incident pipe re-routes cleanly. */
   readonly pins?: DiagramHints["pins"];
+  /** Optional load / capacity annotations on riser pipes (e.g. `72 / 290 CFH`, `26.8 gpm / 52 WSFU`, `10 / 42 DFU`). */
+  readonly showCapacity?: boolean;
+  /** Optional critical-path highlight on Domestic Water Riser (most remote fixture + pressure drop). */
+  readonly highlightCriticalPath?: boolean;
+  /** Live model elements passed by the diagram evaluator for exact capacity & critical-path hydraulic lookups. */
+  readonly elements?: Readonly<Record<string, BimElement>>;
 }
 
 const COL = 15;

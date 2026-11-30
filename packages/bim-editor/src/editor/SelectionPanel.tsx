@@ -22,6 +22,7 @@ import { PART_SECTION } from './contributions/slots'
 import type { PartSectionProps } from './contributions/types'
 import { PartProperties, type SaveLabel } from './PartProperties'
 import { PartSpaceProperties } from './PartSpaceProperties'
+import { ElementLinkedDetails } from './LinkedDetailsSection'
 import { PipeLoadRow } from './schedules/PipeLoadRow'
 import { useInspectorModel } from './state/use-inspector-model'
 
@@ -84,6 +85,7 @@ export function SelectionPanel({
   onDelete,
   onEditDefinition,
   onRouteLike,
+  onOpenView,
 }: {
   projectId: string
   /** Library fields the part Inspector shows (baseline, firm, project). */
@@ -100,6 +102,8 @@ export function SelectionPanel({
   editTypeRequest: number
   onEditDefinition: (definition: PartTypeDefinition) => void
   onRouteLike: (el: RunSegment | RunFitting) => void
+  /** Jump straight to a detail view linked to the selected element. */
+  onOpenView?: (viewId: string) => void
 }) {
   const view = useInspectorModel(viewStore)
   if (selection.kind === 'reference') {
@@ -118,7 +122,7 @@ export function SelectionPanel({
     if (view)
       return (
         <>
-          <RunProperties key={`${el.id}:${el.version}`} element={el} model={view} canEdit={canEdit} onResize={(id, size) => session.resizeGroup([id], size)} onDelete={onDelete} onCommand={(c) => session.submitCommand(c)} actorName={session.actorName()} onRouteLike={() => onRouteLike(el)} projectId={projectId} />
+          <RunProperties key={`${el.id}:${el.version}`} element={el} model={view} canEdit={canEdit} onResize={(id, size) => session.resizeGroup([id], size)} onDelete={onDelete} onCommand={(c) => session.submitCommand(c)} actorName={session.actorName()} onRouteLike={() => onRouteLike(el)} projectId={projectId} onOpenView={onOpenView} />
           <PipeLoadRow key={`pipe-load-row:${el.id}:${el.version}`} model={view} element={el} canEdit={canEdit} onCommand={(c) => session.submitCommand(c)} />
           <WhySection model={view} elementId={el.id} canEdit={canEdit} blockedReason={INSPECTOR_BLOCKED} actorName={session.actorName()} submit={(c) => session.submitCommand(c)} />
         </>
@@ -191,6 +195,7 @@ export function SelectionPanel({
                 />
               )}
               <PartSpaceProperties projectId={projectId} model={view} part={el} type={definition} canEdit={canEdit} onCommand={(c) => session.submitCommand(c)} />
+              <ElementLinkedDetails model={view} elementId={el.id} onOpenView={onOpenView} />
               <WhySection model={view} elementId={el.id} canEdit={canEdit} blockedReason={INSPECTOR_BLOCKED} actorName={session.actorName()} submit={(c) => session.submitCommand(c)} />
             </>
           ) : undefined
@@ -228,6 +233,7 @@ export function SelectionPanel({
           </Item>
         ))}
       </ItemGroup>
+      {view && <ElementLinkedDetails model={view} elementId={el.id} onOpenView={onOpenView} />}
       {view && <ComputedFieldsSection model={view} element={el} />}
       {view && session && (
         <ClassificationSection

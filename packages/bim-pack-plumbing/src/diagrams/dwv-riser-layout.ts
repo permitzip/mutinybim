@@ -52,9 +52,51 @@ function parseNum(s: string | undefined): number {
   return m ? Number(m[0]) : 0;
 }
 
-function formatLoad(n: number, service: string): string {
+function parseNominalIn(sizeLabel: string | undefined): number {
+  if (!sizeLabel) return 0;
+  const s = sizeLabel
+    .replace(/½/g, ".5")
+    .replace(/¼/g, ".25")
+    .replace(/¾/g, ".75")
+    .replace(/["″]/g, "")
+    .trim();
+  const mixed = /^(\d+)[-\s]+(\d+)\/(\d+)$/.exec(s);
+  if (mixed) return Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]);
+  const frac = /^(\d+)\/(\d+)$/.exec(s);
+  if (frac) return Number(frac[1]) / Number(frac[2]);
+  const num = Number.parseFloat(s);
+  return Number.isFinite(num) ? num : 0;
+}
+
+/** IPC Table 710.1(1) / 710.1(2) DFU capacity for horizontal building drain / branch by size & slope. */
+function ipcDrainDfuCapacity(sizeLabel: string | undefined, slopeLabel: string | undefined, isMain: boolean): number | null {
+  const d = parseNominalIn(sizeLabel);
+  if (!(d > 0)) return null;
+  const isQuarter = slopeLabel ? /1\/4|0\.25|2%/i.test(slopeLabel) : false;
+  if (isMain) {
+    if (d <= 2.1) return isQuarter ? 21 : 18;
+    if (d <= 3.1) return isQuarter ? 42 : 36;
+    if (d <= 4.1) return isQuarter ? 216 : 180;
+    if (d <= 5.1) return isQuarter ? 480 : 390;
+    if (d <= 6.1) return isQuarter ? 840 : 700;
+    return 1600;
+  }
+  // Horizontal fixture branch (IPC Table 710.1(2))
+  if (d <= 1.6) return 3;
+  if (d <= 2.1) return 6;
+  if (d <= 3.1) return 20;
+  if (d <= 4.1) return 160;
+  return 360;
+}
+
+function formatLoadOrCapacity(n: number, service: string, showCapacity: boolean, sizeLabel?: string, slopeLabel?: string, isMain = false): string {
   const r = Math.round(n * 100) / 100;
-  return service === "storm" ? `${r.toLocaleString("en-US")} GPM` : `${r.toLocaleString("en-US")} DFU`;
+  if (service === "storm") return `${r.toLocaleString("en-US")} GPM`;
+  if (showCapacity) {
+    const cap = ipcDrainDfuCapacity(sizeLabel, slopeLabel, isMain);
+    if (cap !== null) return `${r.toLocaleString("en-US")} / ${cap.toLocaleString("en-US")} DFU`;
+  }
+  return `${r.toLocaleString("en-US")} DFU`;
 }
 
 function isCapOrOpen(n: DiagramNode): boolean {
@@ -327,7 +369,7 @@ function drawVtrCap(
     placedBoxes ?? [],
   );
   if (lPts.length >= 2) {
-    items.push({ shape: "polyline", points: lPts, weight: "thin", nodeId: vtrNode.id });
+    items.push({ shape: "polyline", points: lPts, weight: "thin", endDot: true, nodeId: vtrNode.id });
   }
   placedBoxes?.push({ minX: lblX - 0.5, maxX: lblX + w + 0.5, minY: lblY - h - 0.5, maxY: lblY + 0.5 });
 }
@@ -463,7 +505,7 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
         placedBoxes,
       );
       if (pts.length >= 2) {
-        items.push({ shape: "polyline", points: pts, weight: "thin", nodeId: `${baseId}:ldr:${pieceNo++}` });
+        items.push({ shape: "polyline", points: pts, weight: "thin", endDot: true, nodeId: `${baseId}:ldr:${pieceNo++}` });
       }
     }
     placedBoxes.push(chosenBox);
@@ -473,6 +515,7 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
   const showSize = labels.includes("size");
   const showLoad = labels.includes("load");
   const showSlope = labels.includes("slope");
+  const showCapacity = opts.showCapacity === true;
 
   // Collect ALL drainage roots (Sanitary, Grease Waste, Storm, Indirect Waste) and ALL sibling vent roots!
   const drainRoots = roots.filter((r) => drainSystemKinds().has(r.service));
@@ -765,17 +808,30 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
       );
     };
 
+    const pickLargerVentSize = (sIdx: number, edge: DiagramEdge | undefined) => {
+      if (!edge?.label) return;
+      const cur = ventStackSizeByStack.get(sIdx);
+      if (!cur || parseNominalIn(edge.label) > parseNominalIn(cur)) {
+        ventStackSizeByStack.set(sIdx, edge.label);
+        ventStackEdgeByStack.set(sIdx, edge);
+      }
+    };
+
     const walkVentNodes = (list: readonly DiagramNode[], ownerVentRoot: DiagramNode | null) => {
       let lastEdge: DiagramEdge | undefined;
       for (const s of list) {
         if (s.role === "device") {
           if (s.lines.length === 0 && s.feed?.label) lastEdge = s.feed;
+          if (s.children.length > 0) walkVentNodes(s.children, ownerVentRoot);
           continue;
         }
         const eff = s.feed?.label ? s.feed : (lastEdge ?? s.feed);
         lastEdge = undefined;
         if (s.role === "terminal") {
-          if (isCapOrOpen(s)) continue;
+          if (isCapOrOpen(s)) {
+            if (s.children.length > 0) walkVentNodes(s.children, ownerVentRoot);
+            continue;
+          }
           const match = matchFixture(s);
           if (match) {
             match.ventNode = s;
@@ -785,12 +841,19 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
             if (!vInfo.edge && eff) vInfo.edge = eff;
             if (!vInfo.size && eff?.label) vInfo.size = eff.label;
             if (ownerVentRoot && !ventRootByStack.has(sIdx)) ventRootByStack.set(sIdx, ownerVentRoot);
-            if (eff?.label && !ventStackSizeByStack.has(sIdx)) {
-              ventStackSizeByStack.set(sIdx, eff.label);
-              ventStackEdgeByStack.set(sIdx, eff);
-            }
+            pickLargerVentSize(sIdx, eff);
+          } else if (eff?.label && /vtr|thru roof/i.test(s.name)) {
+            for (const sIdx of stackList) pickLargerVentSize(sIdx, eff);
+          }
+          // CRITICAL: grafted vent stack nodes (e.g. THRU ROOF / vent-stack) carry upper-floor vent
+          // branches (L-3, L-4) and VTR-1 inside `s.children` — ALWAYS recurse into children!
+          if (s.children.length > 0) {
+            walkVentNodes(s.children, ownerVentRoot);
           }
           continue;
+        }
+        if (eff?.label && s.service === "vent") {
+          for (const sIdx of stackList) pickLargerVentSize(sIdx, eff);
         }
         if (s.children.length > 0) {
           walkVentNodes(s.children, ownerVentRoot);
@@ -1032,7 +1095,7 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
     // Main building drain size + DFU/GPM + slope cleanly BELOW the drain line (2 crisp lines when slope present, no dangling middot!)
     const mainLine1 = [
       showSize && mainDrainSize ? `${mainDrainSize} ${dm.code}` : "",
-      showLoad && totalLoad > 0 ? formatLoad(totalLoad, drainRoot.service) : "",
+      (showLoad || showCapacity) && totalLoad > 0 ? formatLoadOrCapacity(totalLoad, drainRoot.service, showCapacity, mainDrainSize, mainDrainSlope, true) : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -1107,7 +1170,9 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
           const brSeg = pipeSeg(`${drainRoot.id}:br:${wi}:${b}`, `L${b} ${dm.code} Branch`, sInfo?.edge, { x: leftX, y: sY }, { x: rightX, y: sY }, dm.dashed, dm.weight, dm.code);
           const brLine1 = [
             showSize && sInfo?.size ? `${sInfo.size} ${dm.code}` : "",
-            showLoad && sInfo && sInfo.loadNum > 0 ? formatLoad(sInfo.loadNum, drainRoot.service) : "",
+            (showLoad || showCapacity) && sInfo && sInfo.loadNum > 0
+              ? formatLoadOrCapacity(sInfo.loadNum, drainRoot.service, showCapacity, sInfo.size, sInfo.slope, false)
+              : "",
           ]
             .filter(Boolean)
             .join(" · ");
@@ -1203,7 +1268,9 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
         const stackLbl = [
           wing.label ? wing.label : "",
           showSize && stackInfo?.size ? `${stackInfo.size} ${dm.code}` : "",
-          showLoad && stackLoad > 0 ? formatLoad(stackLoad, drainRoot.service) : "",
+          (showLoad || showCapacity) && stackLoad > 0
+            ? formatLoadOrCapacity(stackLoad, drainRoot.service, showCapacity, stackInfo?.size, stackInfo?.slope, true)
+            : "",
         ].filter(Boolean);
         if (stackLbl.length > 0) {
           labelText(stackSeg?.nodeId ?? stackId, stackLbl, { x: sanStackX + 1.8, y: floorY(bottomBand) + 28 }, 34, undefined, { x: sanStackX, y: floorY(bottomBand) + 26 });

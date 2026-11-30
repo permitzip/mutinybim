@@ -1,5 +1,7 @@
 import { oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
 import type { DiagramEdge, DiagramNode, ElementId, OneLineItem, OneLineTextLine, Pen, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
+import { waterReportOf } from "../fields/water";
+import { hunterStyleGpm, type WaterReport } from "../routing/pipe/hydraulics";
 import {
   applyRiserCrossingBreaks,
   filterRiserLevels,
@@ -1136,7 +1138,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
         placedBoxes,
       );
       if (pts.length >= 2) {
-        items.push({ shape: "polyline", points: pts, weight: "thin", nodeId: `${baseId}:ldr:${pieceNo++}` });
+        items.push({ shape: "polyline", points: pts, weight: "thin", endDot: true, nodeId: `${baseId}:ldr:${pieceNo++}` });
       }
     }
     placedBoxes.push(chosenBox);
@@ -1183,7 +1185,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
         placedBoxes,
       );
       if (pts.length >= 2) {
-        items.push({ shape: "polyline", points: pts, weight: "thin", nodeId: `${baseId}:ldr:${pieceNo++}` });
+        items.push({ shape: "polyline", points: pts, weight: "thin", endDot: true, nodeId: `${baseId}:ldr:${pieceNo++}` });
       }
     }
     placedBoxes.push(chosenBox);
@@ -1192,6 +1194,54 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
   const labels = opts.labels ?? ["size", "load"];
   const showSize = labels.includes("size");
   const showLoad = labels.includes("load");
+  const showLength = labels.includes("length");
+  const showCapacity = opts.showCapacity === true;
+  const highlightCriticalPath = opts.highlightCriticalPath === true;
+
+  // Resolve live hydraulic water report when model elements are available (for showCapacity & highlightCriticalPath)
+  const waterReports: WaterReport[] = [];
+  if ((showCapacity || highlightCriticalPath) && opts.elements) {
+    for (const el of Object.values(opts.elements)) {
+      if (el.kind === "mep_system" && (el.systemKind === "domestic_cold_water" || el.systemKind === "domestic_hot_water")) {
+        const rep = waterReportOf(opts.elements, el.id);
+        if (rep) waterReports.push(rep);
+      }
+    }
+  }
+  const primaryWaterReport: WaterReport | null =
+    waterReports.find((r) => r.critical !== null) ?? waterReports[0] ?? null;
+
+  const formatWfuWithCapacity = (loadText: string | undefined, fallbackWsfu = 0): string => {
+    const wsfu = parseLoadNumber(loadText) || fallbackWsfu;
+    if (!(wsfu > 0)) return showLoad && loadText ? loadText : "";
+    if (!showCapacity) return showLoad ? (loadText || formatWfu(wsfu)) : "";
+    const gpm =
+      primaryWaterReport && Math.abs(wsfu - primaryWaterReport.totalFixtureUnits) < 0.5
+        ? Math.round(primaryWaterReport.peakGpm * 10) / 10
+        : Math.round(hunterStyleGpm(wsfu) * 10) / 10;
+    return `${gpm} gpm / ${Math.round(wsfu * 100) / 100} WSFU`;
+  };
+
+  const lengthSuffix = (edge: DiagramEdge | undefined): string => {
+    if (!showLength || !edge?.lengthFt) return "";
+    return `${edge.lengthFt} LF`;
+  };
+
+  /** Draws a subtle parallel rail beside a critical-path pipe so it stands out unmistakably in both color and B&W prints. */
+  const drawCriticalRail = (a: Vec2, b: Vec2, nodeId: string): void => {
+    const pa = round(a);
+    const pb = round(b);
+    const dx = pb.x - pa.x;
+    const dy = pb.y - pa.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.5) return;
+    const nx = (-dy / len) * 0.9;
+    const ny = (dx / len) * 0.9;
+    items.push(
+      { shape: "line", points: [round({ x: pa.x + nx, y: pa.y + ny }), round({ x: pb.x + nx, y: pb.y + ny })], weight: "heavy", nodeId: `${nodeId}:crit` },
+      { shape: "line", points: [round({ x: pa.x - nx, y: pa.y - ny }), round({ x: pb.x - nx, y: pb.y - ny })], weight: "thin", nodeId: `${nodeId}:crit2` },
+    );
+  };
 
   // Group sibling DHWR roots onto the primary CW/HW water root when present so the recirculation loop returns to the heater cleanly.
   const primaryRoots = roots.filter((r) => r.service !== "domestic_hot_water_return");
@@ -1305,13 +1355,44 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     nodes.push({ id: root.id, kind: root.kind, name: root.name, center: round({ x: serviceX, y: rootBaseY }), depth: 0 });
     if (!isPinned(root)) ranges[root.id] = [rootStart, items.length];
 
+    // Identify critical fixture for optional critical-path highlighting
+    let criticalFixture: MergedFixture | null = null;
+    if (highlightCriticalPath) {
+      const reportCritId = primaryWaterReport?.critical?.elementId ?? null;
+      const reportCritLabel = primaryWaterReport?.critical?.label?.toUpperCase() ?? null;
+      for (const [, flist] of Array.from(net.fixturesByBand.entries())) {
+        for (const f of flist) {
+          const primary = (f.cw ?? f.hw)!.node;
+          if ((reportCritId && primary.elementId === reportCritId) || (reportCritLabel && primary.name.toUpperCase() === reportCritLabel)) {
+            criticalFixture = f;
+            break;
+          }
+        }
+        if (criticalFixture) break;
+      }
+      if (!criticalFixture) {
+        // Fallback: pick highest (lowest band index) rightmost fixture
+        for (const b of [...sortedBands].reverse()) {
+          const flist = net.fixturesByBand.get(b) ?? [];
+          if (flist.length > 0) {
+            criticalFixture = flist[flist.length - 1]!;
+            break;
+          }
+        }
+      }
+    }
+    const criticalBand = criticalFixture ? criticalFixture.band : null;
+
     // 2. Entry pipe through inline service devices (MTR-1, RPZ-1, DCVA, PVB, AVB, Air Gap, PRV, SOV...)
     let prevPt: Vec2 = { x: rootX, y: rootY };
     let entryAnchorNodeId: string = root.id;
     const entryCode = rootIsHwrOnly ? "HWR" : rootIsHotOnly ? "HW" : "CW";
+    const entryLen = lengthSuffix(net.entryEdge);
+    const entryCap = formatWfuWithCapacity(net.cwTotalLoad);
     const entryTag = [
       showSize && net.serviceSize ? `${net.serviceSize} ${entryCode}` : showSize && net.entryEdge?.label ? net.entryEdge.label : "",
-      showLoad && net.cwTotalLoad ? net.cwTotalLoad : "",
+      entryCap,
+      entryLen,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -1326,7 +1407,17 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
         entries[dev.id] = round(prevPt);
         const dk = waterDeviceKindOf(dev);
         const gap = deviceHalfSpan(dk);
-        const seg = pipeOrtho(dev.id, dev.name, dev.feed ?? net.entryEdge, prevPt, { x: dx - gap, y: dy }, rootIsHotOnly || rootIsHwrOnly, rootIsHwrOnly ? "thin" : "medium", entryCode);
+        const seg = pipeOrtho(
+          dev.id,
+          dev.name,
+          dev.feed ?? net.entryEdge,
+          prevPt,
+          { x: dx - gap, y: dy },
+          rootIsHotOnly || rootIsHwrOnly,
+          criticalFixture ? "heavy" : rootIsHwrOnly ? "thin" : "medium",
+          entryCode,
+        );
+        if (criticalFixture && seg) drawCriticalRail(seg.pa, seg.pb, seg.nodeId);
         if (i === 0 && seg) entryAnchorNodeId = seg.nodeId;
         drawInlineDevice(items, dev, { x: dx, y: dy }, true, 1);
         placedBoxes.push({
@@ -1533,13 +1624,33 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
         }
         if (cwInfo?.hasCap) endX += 10;
         if (endX > startX) {
-          const cwHdrSeg = pipeSeg(`cw-hdr:${b}`, `L${b} CW header`, cwInfo?.edge ?? net.entryEdge, { x: startX, y: cy }, { x: endX, y: cy }, false);
+          const isCritRootMain = criticalFixture !== null && b === net.rootBand;
+          const isCritFloorHdr = criticalFixture !== null && b === criticalBand;
+          const cwHdrSeg = pipeSeg(
+            `cw-hdr:${b}`,
+            `L${b} CW header`,
+            cwInfo?.edge ?? net.entryEdge,
+            { x: startX, y: cy },
+            { x: endX, y: cy },
+            false,
+            isCritRootMain || isCritFloorHdr ? "heavy" : "medium",
+          );
+          if (isCritRootMain && cwRiserX !== null && cwHdrSeg) {
+            drawCriticalRail({ x: startX, y: cy }, { x: cwRiserX, y: cy }, cwHdrSeg.nodeId);
+          } else if (isCritFloorHdr && criticalFixture && cwHdrSeg) {
+            const cPos = livePosOf.get(criticalFixture);
+            const cDropX = cPos ? cPos.cx - (criticalFixture.hw ? 2.4 : 0) : endX;
+            const cFromX = b === net.rootBand ? startX : (cwRiserX ?? startX);
+            drawCriticalRail({ x: Math.min(cFromX, cDropX), y: cy }, { x: Math.max(cFromX, cDropX), y: cy }, cwHdrSeg.nodeId);
+          }
           const hdrSize = b === net.rootBand ? net.mainSizeAfterEntry : cwInfo?.size;
           const hdrLoad = b === net.rootBand ? net.cwTotalLoad : cwInfo?.load;
-          const hdrParts = [showSize && hdrSize ? `${hdrSize} CW` : "", showLoad && hdrLoad ? hdrLoad : ""].filter(Boolean);
+          const hdrCap = formatWfuWithCapacity(hdrLoad, b === net.rootBand ? parseLoadNumber(net.cwTotalLoad) : (cwInfo?.loadNum ?? 0));
+          const hdrLen = lengthSuffix(cwInfo?.edge ?? (b === net.rootBand ? net.entryEdge : undefined));
+          const hdrParts = [showSize && hdrSize ? `${hdrSize} CW` : "", hdrCap, hdrLen].filter(Boolean);
           if (hdrParts.length > 0) {
             const lblX = b === net.rootBand && cwRiserX !== null ? cwRiserX + 3 : startX + 3;
-            labelAbove(cwHdrSeg?.nodeId ?? `cw-hdr:${b}`, hdrParts.join(" · "), lblX, cy, 42, 1.8, { x: Math.min(endX - 4, lblX + 10), y: cy });
+            labelAbove(cwHdrSeg?.nodeId ?? `cw-hdr:${b}`, hdrParts.join(" · "), lblX, cy, showLength || showCapacity ? 48 : 42, 1.8, { x: Math.min(endX - 4, lblX + 10), y: cy });
           }
           if (cwInfo?.hasCap && cwInfo.capNode) {
             const capX = endX;
@@ -1576,7 +1687,9 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
           const hwHdrSeg = pipeSeg(`hw-hdr:${b}`, `L${b} HW header`, hwInfo?.edge ?? hwMainEdge, { x: startX, y: hy }, { x: endX, y: hy }, true);
           const hwSz = b === net.rootBand ? (net.hwTotalSize ?? hwInfo?.size) : hwInfo?.size;
           const hwLd = b === net.rootBand ? (net.hwTotalLoad ?? hwInfo?.load) : hwInfo?.load;
-          const hwParts = [showSize && hwSz ? `${hwSz} HW` : "", showLoad && hwLd ? hwLd : ""].filter(Boolean);
+          const hwCap = formatWfuWithCapacity(hwLd, hwInfo?.loadNum ?? 0);
+          const hwLen = lengthSuffix(hwInfo?.edge ?? (b === net.rootBand ? hwMainEdge : undefined));
+          const hwParts = [showSize && hwSz ? `${hwSz} HW` : "", hwCap, hwLen].filter(Boolean);
           if (hwParts.length > 0) {
             // Pick the widest clear horizontal bay along the HW header (between vertical CW drops & risers) so no vertical pipe crosses HW text!
             const hwText = hwParts.join(" · ");
@@ -1635,6 +1748,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
         entries[primary.id] = round({ x: cx, y: f.cw ? cy : hy });
 
         // Cold Water branch drop (SOLID)
+        const isCritFix = criticalFixture !== null && f === criticalFixture;
         if (f.cw) {
           const dropX = f.hw ? cx - 2.4 : cx;
           if (b === net.rootBand) rootCwDropXs.push(dropX);
@@ -1643,26 +1757,31 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
           const botPt = { x: dropX, y: fy + SYMBOL_H };
           const devs = f.cw.devices;
           let dropSegId: string = primary.id;
+          const dropPen: Pen = isCritFix ? "heavy" : "medium";
           if (devs.length > 0) {
             const step = (botPt.y - topPt.y) / (devs.length + 1);
             let curY = topPt.y;
             devs.forEach((d, di) => {
               const dy = topPt.y + step * (di + 1);
-              const seg = pipeSeg(d.id, d.name, f.cw!.edge, { x: dropX, y: curY }, { x: dropX, y: dy + 1.8 }, false);
+              const seg = pipeSeg(d.id, d.name, f.cw!.edge, { x: dropX, y: curY }, { x: dropX, y: dy + 1.8 }, false, dropPen);
               if (seg) dropSegId = seg.nodeId;
               drawInlineDevice(items, d, { x: dropX, y: dy }, false);
               curY = dy - 1.8;
             });
-            const seg = pipeSeg(primary.id, primary.name, f.cw.edge, { x: dropX, y: curY }, botPt, false);
+            const seg = pipeSeg(primary.id, primary.name, f.cw.edge, { x: dropX, y: curY }, botPt, false, dropPen);
             if (seg) dropSegId = seg.nodeId;
           } else {
-            const seg = pipeSeg(primary.id, primary.name, f.cw.edge, topPt, botPt, false);
+            const seg = pipeSeg(primary.id, primary.name, f.cw.edge, topPt, botPt, false, dropPen);
             if (seg) dropSegId = seg.nodeId;
           }
-          if (showSize && f.cw.edge?.label) {
-            // Keep CW drop size label cleanly in the upper corridor between CW and HW headers (never down on HWR!)
+          if (isCritFix) drawCriticalRail(topPt, botPt, dropSegId);
+          const cwDropLbl: string[] = [];
+          if (showSize && f.cw.edge?.label) cwDropLbl.push(f.cw.edge.label);
+          if (showLength && f.cw.edge?.lengthFt) cwDropLbl.push(`${f.cw.edge.lengthFt} LF`);
+          if (cwDropLbl.length > 0) {
+            // Keep CW drop size/length label cleanly in the upper corridor between CW and HW headers (never down on HWR!)
             const lblY = cy - 3.0;
-            labelSide(dropSegId, [f.cw.edge.label], dropX, lblY, "right", 14);
+            labelSide(dropSegId, cwDropLbl, dropX, lblY, "right", showLength ? 18 : 14);
           }
         }
 
@@ -1690,13 +1809,16 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
             const seg = pipeSeg(f.hw.node.id, primary.name, f.hw.edge, topPt, botPt, true);
             if (seg) dropSegId = seg.nodeId;
           }
-          if (showSize && f.hw.edge?.label) {
-            // Keep HW drop size label cleanly in the upper corridor strictly ABOVE the HWR return line!
-            labelSide(dropSegId, [f.hw.edge.label], dropX, hy - 3.0, "right", 14);
+          const hwDropLbl: string[] = [];
+          if (showSize && f.hw.edge?.label) hwDropLbl.push(f.hw.edge.label);
+          if (showLength && f.hw.edge?.lengthFt) hwDropLbl.push(`${f.hw.edge.lengthFt} LF`);
+          if (hwDropLbl.length > 0) {
+            // Keep HW drop size/length label cleanly in the upper corridor strictly ABOVE the HWR return line!
+            labelSide(dropSegId, hwDropLbl, dropX, hy - 3.0, "right", showLength ? 18 : 14);
           }
         }
 
-        // Single clean fixture box + bold mark + WFU cleanly below
+        // Single clean fixture box + bold mark + WFU cleanly below (double-bordered when highlighted as critical fixture)
         items.push({
           shape: "polyline",
           points: [
@@ -1706,9 +1828,44 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
             round({ x: cx - SYMBOL_W / 2, y: fy + SYMBOL_H }),
           ],
           closed: true,
-          weight: "medium",
+          weight: isCritFix ? "heavy" : "medium",
           nodeId: primary.id,
         });
+        if (isCritFix) {
+          items.push({
+            shape: "polyline",
+            points: [
+              round({ x: cx - SYMBOL_W / 2 - 1.1, y: fy - 1.1 }),
+              round({ x: cx + SYMBOL_W / 2 + 1.1, y: fy - 1.1 }),
+              round({ x: cx + SYMBOL_W / 2 + 1.1, y: fy + SYMBOL_H + 1.1 }),
+              round({ x: cx - SYMBOL_W / 2 - 1.1, y: fy + SYMBOL_H + 1.1 }),
+            ],
+            closed: true,
+            weight: "thin",
+            dashed: true,
+            nodeId: `${primary.id}:crit-frame`,
+          });
+          const dropPsi =
+            primaryWaterReport && primaryWaterReport.supplyPsi !== null && primaryWaterReport.critical
+              ? Math.round((primaryWaterReport.supplyPsi - primaryWaterReport.critical.pressure) * 100) / 100
+              : null;
+          const resPsi =
+            primaryWaterReport?.critical ? Math.round(primaryWaterReport.critical.pressure * 100) / 100 : null;
+          const critBanner =
+            dropPsi !== null && resPsi !== null
+              ? `CRITICAL PATH (${primary.name.toUpperCase()}) · ΔP ${dropPsi} PSI · RES ${resPsi} PSI`
+              : `CRITICAL PATH (${primary.name.toUpperCase()})`;
+          const bw = tightTextWidth([critBanner], 40, 86);
+          items.push({
+            shape: "text",
+            at: round({ x: Math.max(LEFT + 4, cx - bw / 2), y: cy + 9.5 }),
+            widthMm: bw,
+            lines: [{ text: critBanner, bold: true }],
+            nodeId: `crit:banner:${primary.id}`,
+            role: "note",
+            align: "center",
+          });
+        }
         const fixLines = primary.lines.slice(0, 2);
         const fixW = tightTextWidth(
           fixLines.map((l) => l.text),
@@ -1739,13 +1896,18 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       const upperInfo = net.cwFloorInfo.get(upperBands[0]!);
       const riserLoadNum = upperBands.reduce((s, b) => s + (net.cwFloorInfo.get(b)?.loadNum ?? 0), 0);
       teeDot(items, { x: cwRiserX, y: yBot }, "cw-riser");
-      const cwRiserSeg = pipeSeg("cw-riser", "CW Riser", upperInfo?.edge, { x: cwRiserX, y: yBot }, { x: cwRiserX, y: yTop }, false);
+      const isCritRiser = criticalBand !== null && criticalBand !== net.rootBand;
+      const cwRiserSeg = pipeSeg("cw-riser", "CW Riser", upperInfo?.edge, { x: cwRiserX, y: yBot }, { x: cwRiserX, y: yTop }, false, isCritRiser ? "heavy" : "medium");
+      if (isCritRiser && cwRiserSeg) drawCriticalRail({ x: cwRiserX, y: yBot }, { x: cwRiserX, y: cwHeaderY(criticalBand!) }, cwRiserSeg.nodeId);
       for (const b of cwBands.slice(1, -1)) teeDot(items, { x: cwRiserX, y: cwHeaderY(b) }, "cw-riser");
       const riserLbl: string[] = [];
       if (showSize && upperInfo?.size) riserLbl.push(`${upperInfo.size} CW`);
-      if (showLoad && riserLoadNum > 0) riserLbl.push(formatWfu(riserLoadNum));
+      const riserCap = formatWfuWithCapacity(undefined, riserLoadNum);
+      if (riserCap) riserLbl.push(riserCap);
+      const riserLen = lengthSuffix(upperInfo?.edge);
+      if (riserLen) riserLbl.push(riserLen);
       if (riserLbl.length > 0) {
-        labelSide(cwRiserSeg?.nodeId ?? "cw-riser", riserLbl, cwRiserX, floorY(cwBands[cwBands.length - 1]!) + 26, "right", 32);
+        labelSide(cwRiserSeg?.nodeId ?? "cw-riser", riserLbl, cwRiserX, floorY(cwBands[cwBands.length - 1]!) + 26, "right", showLength || showCapacity ? 36 : 32);
       }
     }
 
@@ -1761,9 +1923,12 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       for (const b of hwBands.slice(1, -1)) teeDot(items, { x: hwRiserX, y: hwHeaderY(b) }, "hw-riser");
       const riserLbl: string[] = [];
       if (showSize && upperInfo?.size) riserLbl.push(`${upperInfo.size} HW`);
-      if (showLoad && riserLoadNum > 0) riserLbl.push(formatWfu(riserLoadNum));
+      const hwRiserCap = formatWfuWithCapacity(undefined, riserLoadNum);
+      if (hwRiserCap) riserLbl.push(hwRiserCap);
+      const hwRiserLen = lengthSuffix(upperInfo?.edge);
+      if (hwRiserLen) riserLbl.push(hwRiserLen);
       if (riserLbl.length > 0) {
-        labelSide(hwRiserSeg?.nodeId ?? "hw-riser", riserLbl, hwRiserX, floorY(hwBands[hwBands.length - 1]!) + 22, "right", 32);
+        labelSide(hwRiserSeg?.nodeId ?? "hw-riser", riserLbl, hwRiserX, floorY(hwBands[hwBands.length - 1]!) + 22, "right", showLength || showCapacity ? 36 : 32);
       }
     }
 
@@ -1773,7 +1938,13 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       const hwBands = Array.from(hwBandHeaderXs.keys()).sort((a, b) => b - a);
       const topHwBand = hwBands[hwBands.length - 1] ?? net.rootBand;
       const topHwHdr = hwBandHeaderXs.get(topHwBand);
-      const hwrTag = [showSize && net.hwrSize ? `${net.hwrSize} HWR` : "HWR", showLoad && net.hwrLoad ? net.hwrLoad : ""].filter(Boolean).join(" · ");
+      const hwrTag = [
+        showSize && net.hwrSize ? `${net.hwrSize} HWR` : "HWR",
+        showLoad && net.hwrLoad ? net.hwrLoad : "",
+        lengthSuffix(net.hwrMainEdge),
+      ]
+        .filter(Boolean)
+        .join(" · ");
 
       const datumAndHeaderYs: number[] = [];
       for (let bi = 0; bi < effectiveLevels.length; bi++) {

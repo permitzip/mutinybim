@@ -155,3 +155,125 @@ export function linkedDetailImpacts(
 
   return impacts.sort((a, b) => a.viewName.localeCompare(b.viewName) || a.viewId.localeCompare(b.viewId));
 }
+
+export interface LinkedDetailRef {
+  readonly viewId: ElementId;
+  readonly viewName: string;
+  readonly sheetId: ElementId | null;
+  readonly sheetNumber: string | null;
+  readonly detailNumber: string | null;
+  /** Short drawing reference such as "1/P-501", or the view name when not yet placed on a sheet. */
+  readonly refCode: string;
+  readonly linkKind: "element" | "system";
+}
+
+export interface LinkedDetailElementRef {
+  readonly elementId: ElementId;
+  readonly label: string;
+  readonly kind: string;
+  readonly linkKind: "element" | "system";
+}
+
+/** Resolve a detail view's sheet placement ("1", "P-501") using the same numbering rule as callouts. */
+function detailSheetPlacement(elements: Elements, viewId: ElementId): { readonly sheetId: ElementId | null; readonly sheetNumber: string | null; readonly detailNumber: string | null } {
+  let vpSheetId: ElementId | null = null;
+  for (const vp of elementsOfKind(elements, "viewport")) {
+    if (!vp.deleted && vp.viewId === viewId) {
+      vpSheetId = vp.sheetId;
+      break;
+    }
+  }
+  if (!vpSheetId) return { sheetId: null, sheetNumber: null, detailNumber: null };
+  const sheet = elements[vpSheetId];
+  if (sheet?.kind !== "sheet" || sheet.deleted) return { sheetId: null, sheetNumber: null, detailNumber: null };
+  const placedIds: ElementId[] = [];
+  for (const vp of elementsOfKind(elements, "viewport")) {
+    if (vp.deleted || vp.sheetId !== sheet.id) continue;
+    const pv = elements[vp.viewId];
+    if (pv?.kind === "view" && !pv.deleted) placedIds.push(pv.id);
+  }
+  placedIds.sort((a, b) => sheet.viewIds.indexOf(a) - sheet.viewIds.indexOf(b));
+  const idx = placedIds.indexOf(viewId);
+  return {
+    sheetId: sheet.id,
+    sheetNumber: sheet.number,
+    detailNumber: idx >= 0 ? String(idx + 1) : null,
+  };
+}
+
+/** Format a tag's optional detail callout suffix: "SEE DETAIL 1/P-501" (or view name when unplaced). */
+export function formatSeeDetailRef(ref: Pick<LinkedDetailRef, "detailNumber" | "sheetNumber" | "viewName">): string {
+  if (ref.detailNumber && ref.sheetNumber) return `SEE DETAIL ${ref.detailNumber}/${ref.sheetNumber}`;
+  return `SEE DETAIL ${ref.viewName.toUpperCase()}`;
+}
+
+/** Build a `LinkedDetailRef` for a single detail view id; null when missing or deleted. */
+export function linkedDetailRefForView(elements: Elements, viewId: string, linkKind: "element" | "system" = "element"): LinkedDetailRef | null {
+  const view = elements[viewId];
+  if (view?.kind !== "view" || view.deleted) return null;
+  const placed = detailSheetPlacement(elements, view.id);
+  const refCode = placed.detailNumber && placed.sheetNumber ? `${placed.detailNumber}/${placed.sheetNumber}` : view.name;
+  return {
+    viewId: view.id,
+    viewName: view.name,
+    sheetId: placed.sheetId,
+    sheetNumber: placed.sheetNumber,
+    detailNumber: placed.detailNumber,
+    refCode,
+    linkKind,
+  };
+}
+
+/** All live detail views linked to `elementId` (directly via `linkedElementIds` or via its system in `linkedSystemIds`). */
+export function detailsLinkedToElement(model: Pick<ModelState, "elements">, elementId: string): LinkedDetailRef[] {
+  const el = model.elements[elementId];
+  if (!el || ("deleted" in el && el.deleted)) return [];
+  const sysSet = new Set<string>(systemIdsOf(el, model.elements));
+  if (el.kind === "mep_system") sysSet.add(el.id);
+  const out: LinkedDetailRef[] = [];
+  for (const view of elementsOfKind(model.elements, "view")) {
+    if (view.deleted || view.viewType !== "detail") continue;
+    const direct = (view.props?.linkedElementIds ?? []).some((id) => id === elementId);
+    const viaSystem = !direct && (view.props?.linkedSystemIds ?? []).some((sid) => sid === elementId || sysSet.has(sid));
+    if (!direct && !viaSystem) continue;
+    const ref = linkedDetailRefForView(model.elements, view.id, direct ? "element" : "system");
+    if (ref) out.push(ref);
+  }
+  return out.sort((a, b) => (a.linkKind === b.linkKind ? 0 : a.linkKind === "element" ? -1 : 1) || a.refCode.localeCompare(b.refCode, undefined, { numeric: true }) || a.viewName.localeCompare(b.viewName));
+}
+
+function readableLinkedLabel(elements: Elements, id: string): { readonly label: string; readonly kind: string } {
+  const el = elements[id];
+  if (!el || ("deleted" in el && el.deleted)) return { label: id, kind: "missing" };
+  if (el.kind === "mep_system") return { label: el.name, kind: "system" };
+  if (el.kind === "part") {
+    const pt = elements[el.typeId];
+    const typeName = pt?.kind === "part_type" ? pt.definition.typeName : "";
+    const mark = el.mark || (pt?.kind === "part_type" ? (pt.definition.typeMark ?? "") : "");
+    return { label: mark && typeName ? `${mark} — ${typeName}` : mark || typeName || el.id, kind: "part" };
+  }
+  if ("mark" in el && typeof el.mark === "string" && el.mark) return { label: el.mark, kind: el.kind };
+  if ("name" in el && typeof el.name === "string" && el.name) return { label: el.name, kind: el.kind };
+  return { label: el.id, kind: el.kind };
+}
+
+/** All model elements and systems linked to a detail view (`linkedElementIds` and `linkedSystemIds`). */
+export function elementsLinkedToDetail(model: Pick<ModelState, "elements">, viewId: string): LinkedDetailElementRef[] {
+  const view = model.elements[viewId];
+  if (view?.kind !== "view" || view.deleted) return [];
+  const out: LinkedDetailElementRef[] = [];
+  const seen = new Set<string>();
+  for (const id of view.props?.linkedElementIds ?? []) {
+    if (seen.has(`el:${id}`)) continue;
+    seen.add(`el:${id}`);
+    const info = readableLinkedLabel(model.elements, id);
+    out.push({ elementId: asElementId(id), label: info.label, kind: info.kind, linkKind: "element" });
+  }
+  for (const sid of view.props?.linkedSystemIds ?? []) {
+    if (seen.has(`sys:${sid}`)) continue;
+    seen.add(`sys:${sid}`);
+    const info = readableLinkedLabel(model.elements, sid);
+    out.push({ elementId: asElementId(sid), label: info.label, kind: info.kind, linkKind: "system" });
+  }
+  return out;
+}

@@ -1,6 +1,19 @@
-import { MODEL_FRAME, directionFromWorkFrame, directionToWorkFrame, fromWorkFrame, routeSnapHeadings, toWorkFrame, type Vec2, type WorkFrame } from '@permitzip/bim-kernel'
+import {
+  MODEL_FRAME,
+  directionFromWorkFrame,
+  directionToWorkFrame,
+  fromWorkFrame,
+  legalRunAngles,
+  routeSnapHeadings,
+  snapRouteWaypoint,
+  toWorkFrame,
+  type LegalRunAngles,
+  type RouteSnapMode,
+  type Vec2,
+  type WorkFrame,
+} from '@permitzip/bim-kernel'
 import { GRID_MM } from './placement'
-import { snapToIncrement } from './snap-grid'
+import { snapToIncrement, type AngleSnapMode } from './snap-grid'
 
 /**
  * Where the next route point goes, and which axis it is locked to.
@@ -37,16 +50,32 @@ export interface RoutePointInput {
   readonly shift: boolean
   /** The work frame the snaps follow; absent: the model's axes. */
   readonly frame?: WorkFrame
-  /** Pipe: 45° steps only (pipe fittings are made at 45° and 90°). */
+  /** Pipe: discrete fitting angles only (used when `legalAngles` is omitted). */
   readonly pipe?: boolean
+  /** Legal angle constraints computed by the kernel for the active run's domain/system/fittings. */
+  readonly legalAngles?: LegalRunAngles
+  /** Active angle snap mode (`'90'`, `'45'`, `'free'`) from the ribbon / status bar. */
+  readonly angleSnap?: AngleSnapMode
+  /** Incoming leg direction (or connector outward vector) used to guarantee legal elbow turns. */
+  readonly incomingDir?: Vec2
+  /** True when the next leg must leave straight along `incomingDir` (branch tap, part connector, fitting port). */
+  readonly mustLeaveAlongIncoming?: boolean
+  /** When to auto-insert a clean 2-leg L-bend (`'when_blocked'` by default). */
+  readonly autoLRoute?: 'off' | 'when_blocked' | 'off_axis'
+  /** Minimum straight segment length (mm) for L-route legs. */
+  readonly minLegMm?: number
   /** Active snap increment in mm (`0` = Free 1 mm; absent: default 6" `GRID_MM`). */
   readonly gridMm?: number
 }
 
 export interface RoutePointResult {
   readonly point: Vec2
+  /** Ordered plan waypoints after `prev`: 1 point normally, or `[corner, point]` for a clean 2-leg L-bend. */
+  readonly points?: readonly Vec2[]
   readonly elevationMm: number
   readonly axis: RouteAxis
+  /** True when an automatic 2-leg L-bend was inserted to keep the route legal. */
+  readonly autoBent?: boolean
 }
 
 /** The snap heading nearest `a` (radians, from the working X axis). */
@@ -67,14 +96,21 @@ function nearestHeading(a: number): number {
 
 /**
  * Snap a pointer point to the nearest snap heading from `from` (measured from the working angle), at the active `gridMm` length step (`0` = Free 1 mm).
- * `steps`: '45' keeps 45° steps only (pipe); 'free' keeps the pointer's own direction.
+ * `steps`: '90' keeps 90° orthogonal steps; '45' keeps 45° steps only (pipe); 'free' keeps the pointer's own direction.
  */
-export function angleLock(from: Vec2, raw: Vec2, angleDeg = 0, steps: 'snap' | '45' | 'free' = 'snap', gridMm: number = GRID_MM): Vec2 {
+export function angleLock(from: Vec2, raw: Vec2, angleDeg = 0, steps: 'snap' | '45' | '90' | 'free' = 'snap', gridMm: number = GRID_MM): Vec2 {
   const d = directionToWorkFrame({ angleDeg, origin: MODEL_FRAME.origin }, { x: raw.x - from.x, y: raw.y - from.y })
   const len = Math.hypot(d.x, d.y)
   if (len === 0) return from
   const raw0 = Math.atan2(d.y, d.x)
-  const a = steps === 'free' ? raw0 : steps === '45' ? Math.round(raw0 / (Math.PI / 4)) * (Math.PI / 4) : nearestHeading(raw0)
+  const a =
+    steps === 'free'
+      ? raw0
+      : steps === '90'
+        ? Math.round(raw0 / (Math.PI / 2)) * (Math.PI / 2)
+        : steps === '45'
+          ? Math.round(raw0 / (Math.PI / 4)) * (Math.PI / 4)
+          : nearestHeading(raw0)
   const ux = Math.round(Math.cos(a) * 1e9) / 1e9
   const uy = Math.round(Math.sin(a) * 1e9) / 1e9
   const rawAlong = d.x * ux + d.y * uy
@@ -104,29 +140,64 @@ export function resolveRoutePoint(input: RoutePointInput): RoutePointResult | nu
   if (wantsZ && vertical) {
     const elevationMm = snapToIncrement(vertical.elevationMm, step)
     const minStep = step <= 0 ? 1 : step / 2
-    if (Math.abs(elevationMm - prev.elevationMm) >= minStep) return { point: plan, elevationMm, axis: 'z' }
+    if (Math.abs(elevationMm - prev.elevationMm) >= minStep) return { point: plan, points: [plan], elevationMm, axis: 'z', autoBent: false }
   }
   if (!raw) return null
+  const legal = input.legalAngles ?? legalRunAngles({ domain: input.pipe ? 'pipe' : 'duct' })
   if (lock === 'x' || lock === 'y') {
+    const useFrame = legal.allowsAnyAngle ? frame : MODEL_FRAME
     // In the work frame: q is the pointer, p the last point; the locked coordinate steps on the active grid through the frame's origin.
-    const q = toWorkFrame(frame, raw)
-    const p = toWorkFrame(frame, plan)
+    const q = toWorkFrame(useFrame, raw)
+    const p = toWorkFrame(useFrame, plan)
     const minStep = step <= 0 ? 1 : step
     const along = (r: number, from: number) => (Math.abs(r - from) < minStep ? from + minStep * Math.sign(r - from || 1) : snapToIncrement(r, step))
     const local = lock === 'x' ? { x: along(q.x, p.x), y: p.y } : { x: p.x, y: along(q.y, p.y) }
-    return { point: fromWorkFrame(frame, local), elevationMm: prev.elevationMm, axis: lock }
+    const pt = fromWorkFrame(useFrame, local)
+    return { point: pt, points: [pt], elevationMm: prev.elevationMm, axis: lock, autoBent: false }
   }
-  const point = angleLock(plan, raw, frame.angleDeg, lock === 'free' ? 'free' : input.pipe ? '45' : 'snap', step)
-  return { point, elevationMm: prev.elevationMm, axis: axisOf(plan, point, frame) }
+  const mode: RouteSnapMode =
+    lock === 'free'
+      ? 'free'
+      : input.angleSnap === '90'
+        ? '90'
+        : input.angleSnap === '45'
+          ? '45'
+          : input.angleSnap === 'free'
+            ? 'free'
+            : input.pipe
+              ? '45'
+              : 'snap'
+  const solved = snapRouteWaypoint({
+    from: plan,
+    raw,
+    legal,
+    mode,
+    gridMm: step,
+    workFrameDeg: frame.angleDeg,
+    ...(input.incomingDir ? { incomingDir: input.incomingDir } : {}),
+    ...(input.mustLeaveAlongIncoming ? { mustLeaveAlongIncoming: true } : {}),
+    autoLRoute: input.autoLRoute ?? 'when_blocked',
+    ...(input.minLegMm !== undefined ? { minLegMm: input.minLegMm } : {}),
+  })
+  const last = solved.points[solved.points.length - 1] ?? plan
+  const prevForAxis = solved.points.length >= 2 ? solved.points[solved.points.length - 2]! : plan
+  const axisFrame = legal.allowsAnyAngle ? frame : MODEL_FRAME
+  return {
+    point: last,
+    points: solved.points,
+    elevationMm: prev.elevationMm,
+    axis: axisOf(prevForAxis, last, axisFrame),
+    autoBent: solved.autoBent,
+  }
 }
 
 /** What the axis lock does now, in the tool hint. */
 export function axisLockHint(lock: AxisLock): string {
   switch (lock) {
     case 'auto':
-      return 'Axis lock off: duct snaps to 15°, 22.5°, 30°, 45°, 60° and 90° from the working angle (pipe to 45°), and vertical near the last point. Hold Alt (Option) for any angle.'
+      return 'Axis lock off: snaps to the active angle increment and legal fitting angles, and vertical near the last point. Hold Alt (Option) for free angle.'
     case 'free':
-      return 'Any angle: the next leg goes where the pointer is, and its elbow is made to that angle. Press it again (or let go of Alt) to snap again.'
+      return 'Any angle: ducts route at any angle up to 135°; pipes snap to every legal fitting angle (22½°, 30°, 45°, 90°) so legs never fail. Press again (or release Alt) to return to Angle snap.'
     case 'z':
       return 'Locked to Z: move up or down to rise or drop. Press it again to unlock.'
     default:

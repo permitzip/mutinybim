@@ -15,8 +15,10 @@ import {
   calloutSyncCommands,
   defaultCamera,
   detailComponents,
+  detailsLinkedToElement,
   diagramKinds,
   elementsAabb,
+  elementsLinkedToDetail,
   enlargedPlanCommands,
   formScheduleKinds,
   frameForViewport,
@@ -43,6 +45,8 @@ import {
   type Command,
   type CropBox3d,
   type DetailLevel,
+  type LinkedDetailElementRef,
+  type LinkedDetailRef,
   type DiagramHints,
   type LookFrom,
   type ModelState,
@@ -240,6 +244,14 @@ export interface TagSpec {
   readonly styleId?: string;
   /** Leader elbow: `"auto"` for a horizontal shoulder, or an explicit plan bend point. */
   readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure };
+  /** Leader attachment position along a hosted run segment (`0..1`), avoiding inline system lettering. */
+  readonly anchorT?: number;
+  /** Explicit plan attachment point on the host element or rim for the leader dot. */
+  readonly anchorPoint?: { readonly x: Measure; readonly y: Measure };
+  /** Append a `"SEE DETAIL X/P-501"` line referencing the element's linked detail view. */
+  readonly showDetailRef?: boolean;
+  /** Explicit detail view id when `showDetailRef` is enabled and multiple details link to the element. */
+  readonly detailViewId?: string;
   readonly id?: string;
 }
 
@@ -905,12 +917,30 @@ function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string) 
 export interface PlaceLegendOptions {
   readonly id?: string;
   readonly title?: string;
-  /** Optional discipline filter (e.g. `"plumbing"`, `"mechanical"`, `"electrical"`); omit for whole model. */
+  /** Optional discipline filter (e.g. `"plumbing"`, `"mechanical"`, `"electrical"`, `"civil"`, `"structural"`, `"architecture"`); omit for whole model. */
   readonly discipline?: string;
-  /** Include active routed system line styles & inline codes (default true). */
-  readonly includeSystems?: boolean;
-  /** Include deduplicated placed part 2D symbols and live counts (default true). */
+  /** Include active routed system line styles & inline codes (`true`, `false`, or explicit list of system kinds/ids; default `true`). */
+  readonly includeSystems?: boolean | readonly string[];
+  /** Include deduplicated placed part 2D symbols (default `true`). */
   readonly includeParts?: boolean;
+  /** Optional allow-list of part categories / families / disciplines to include. */
+  readonly includeCategories?: readonly string[];
+  /** Optional deny-list of part categories / families / disciplines to exclude. */
+  readonly excludeCategories?: readonly string[];
+  /** Show live element counts in the legend (`QTY` column); default `false`. */
+  readonly showQuantities?: boolean;
+  /** How rows are grouped (`"section"` | `"category"` | `"system"` | `"none"`; default `"section"`). */
+  readonly groupBy?: "section" | "category" | "system" | "none";
+  /** Row sort order (`"name"` | `"mark"` | `"category"` | `"quantity"`; default `"name"`). */
+  readonly sortBy?: "name" | "mark" | "category" | "quantity";
+  /** Show extended descriptions / secondary metadata beneath each symbol name (default `false`). */
+  readonly showDescriptions?: boolean;
+  /** Horizontal separator style between legend rows (`"solid"` | `"hairline"` | `"none"`; default `"hairline"`). */
+  readonly lineSeparator?: "solid" | "hairline" | "none";
+  /** Number of vertical columns (`1` or `2`; default `1`). */
+  readonly columns?: 1 | 2;
+  /** Render system line-style swatches in pure monochrome black ink (default `true`). */
+  readonly monochromeLines?: boolean;
   /** Optional text cap height (default 2.0 mm). */
   readonly textSize?: Measure;
 }
@@ -1552,6 +1582,12 @@ export const documents = {
         ...(spec.textSizeMm !== undefined ? { textSizeMm: spec.textSizeMm } : {}),
         ...(spec.styleId !== undefined ? { styleId: spec.styleId } : {}),
         ...(elbow !== undefined ? { elbow } : {}),
+        ...(spec.anchorT !== undefined ? { anchorT: spec.anchorT } : {}),
+        ...(spec.anchorPoint !== undefined
+          ? { anchorPoint: { x: mm(spec.anchorPoint.x, "Tag anchor x"), y: mm(spec.anchorPoint.y, "Tag anchor y") } }
+          : {}),
+        ...(spec.showDetailRef !== undefined ? { showDetailRef: spec.showDetailRef } : {}),
+        ...(spec.detailViewId !== undefined ? { detailViewId: spec.detailViewId } : {}),
       },
     });
     return itemId;
@@ -1926,12 +1962,62 @@ export const documents = {
         table: {
           kind: "legend",
           ...(opts.discipline !== undefined ? { discipline: opts.discipline } : {}),
-          ...(opts.includeSystems !== undefined ? { includeSystems: opts.includeSystems } : {}),
+          ...(opts.includeSystems !== undefined
+            ? { includeSystems: typeof opts.includeSystems === "boolean" ? opts.includeSystems : [...opts.includeSystems] }
+            : {}),
           ...(opts.includeParts !== undefined ? { includeParts: opts.includeParts } : {}),
+          ...(opts.includeCategories !== undefined ? { includeCategories: [...opts.includeCategories] } : {}),
+          ...(opts.excludeCategories !== undefined ? { excludeCategories: [...opts.excludeCategories] } : {}),
+          ...(opts.showQuantities !== undefined ? { showQuantities: opts.showQuantities } : {}),
+          ...(opts.groupBy !== undefined ? { groupBy: opts.groupBy } : {}),
+          ...(opts.sortBy !== undefined ? { sortBy: opts.sortBy } : {}),
+          ...(opts.showDescriptions !== undefined ? { showDescriptions: opts.showDescriptions } : {}),
+          ...(opts.lineSeparator !== undefined ? { lineSeparator: opts.lineSeparator } : {}),
+          ...(opts.columns !== undefined ? { columns: opts.columns } : {}),
+          ...(opts.monochromeLines !== undefined ? { monochromeLines: opts.monochromeLines } : {}),
         },
       },
     });
     return itemId;
+  },
+  /** Updates an existing live legend's filters, grouping, sorting, quantities, or line styling without replacing it. */
+  updateLegend(
+    ctx: ScriptContext,
+    itemId: string,
+    changes: Omit<PlaceLegendOptions, "id" | "textSize">,
+  ): void {
+    const existing = onWorking(ctx, "documents.updateLegend", (m) => {
+      const el = m.elements[itemId];
+      if (!el || el.kind !== "drawing_item" || el.shape !== "field_block" || el.block?.table?.kind !== "legend") {
+        throw new Error(`No live legend drawing item "${itemId}" in the script's reads.`);
+      }
+      return el.block;
+    });
+    const cur = existing.table!;
+    if (cur.kind !== "legend") throw new Error(`Drawing item "${itemId}" is not a legend block.`);
+    const merged = { ...cur, ...changes };
+    ctx.edit({
+      type: "edit_field_block",
+      itemId,
+      ...(changes.title !== undefined ? { title: changes.title, template: changes.title } : {}),
+      table: {
+        kind: "legend",
+        ...(merged.discipline !== undefined ? { discipline: merged.discipline } : {}),
+        ...(merged.includeSystems !== undefined
+          ? { includeSystems: typeof merged.includeSystems === "boolean" ? merged.includeSystems : [...merged.includeSystems] }
+          : {}),
+        ...(merged.includeParts !== undefined ? { includeParts: merged.includeParts } : {}),
+        ...(merged.includeCategories !== undefined ? { includeCategories: [...merged.includeCategories] } : {}),
+        ...(merged.excludeCategories !== undefined ? { excludeCategories: [...merged.excludeCategories] } : {}),
+        ...(merged.showQuantities !== undefined ? { showQuantities: merged.showQuantities } : {}),
+        ...(merged.groupBy !== undefined ? { groupBy: merged.groupBy } : {}),
+        ...(merged.sortBy !== undefined ? { sortBy: merged.sortBy } : {}),
+        ...(merged.showDescriptions !== undefined ? { showDescriptions: merged.showDescriptions } : {}),
+        ...(merged.lineSeparator !== undefined ? { lineSeparator: merged.lineSeparator } : {}),
+        ...(merged.columns !== undefined ? { columns: merged.columns } : {}),
+        ...(merged.monochromeLines !== undefined ? { monochromeLines: merged.monochromeLines } : {}),
+      },
+    });
   },
   /** Places a live calculation sheet table block (rendered identically in browser and PDF) onto a sheet. */
   placeCalcBlock(
@@ -1943,8 +2029,8 @@ export const documents = {
   ): string {
     const sheetId = onWorking(ctx, "documents.placeCalcBlock", (m) => resolveSheetElement(m, sheetRef).id);
     const itemId = opts.id ?? ctx.id(`calc-${templateId}`);
-    const mergedOptions: Record<string, unknown> = {
-      ...(opts.options ?? {}),
+    const mergedOptions: Record<string, string | number | boolean> = {
+      ...((opts.options ?? {}) as Record<string, string | number | boolean>),
       ...(opts.useBuiltinFallback ? { useBuiltinFallback: true } : {}),
     };
     const hasOptions = Object.keys(mergedOptions).length > 0;
@@ -1967,6 +2053,43 @@ export const documents = {
       },
     });
     return itemId;
+  },
+  /** Updates a live calculation block's configurable options (e.g. `hunterCurve`, `supplyPsi`, `maxVelocityFps`, `maxFrictionPsi`, `useBuiltinFallback`). */
+  updateCalcBlock(
+    ctx: ScriptContext,
+    itemId: string,
+    changes: Pick<PlaceCalcBlockOptions, "title" | "subjectId" | "useBuiltinFallback" | "options">,
+  ): void {
+    const existing = onWorking(ctx, "documents.updateCalcBlock", (m) => {
+      const el = m.elements[itemId];
+      if (!el || el.kind !== "drawing_item" || el.shape !== "field_block" || !el.block?.calc) {
+        throw new Error(`No live calculation block "${itemId}" in the script's reads.`);
+      }
+      return el.block;
+    });
+    const nextOptions: Record<string, string | number | boolean> = {
+      ...((existing.calc?.options ?? {}) as Record<string, string | number | boolean>),
+      ...((changes.options ?? {}) as Record<string, string | number | boolean>),
+      ...(changes.useBuiltinFallback !== undefined ? { useBuiltinFallback: changes.useBuiltinFallback } : {}),
+    };
+    ctx.edit({
+      type: "edit_field_block",
+      itemId,
+      ...(changes.title !== undefined ? { title: changes.title } : {}),
+      ...(changes.subjectId !== undefined ? { subjectId: changes.subjectId } : {}),
+      calc: {
+        template: existing.calc!.template,
+        ...(Object.keys(nextOptions).length > 0 ? { options: nextOptions } : {}),
+      },
+    });
+  },
+  /** Returns every detail view linked to an element or system (with sheet/detail number `refCode`, e.g. `"1/P-501"`). */
+  linkedDetails(ctx: ScriptContext, elementId: string): readonly LinkedDetailRef[] {
+    return onWorking(ctx, "documents.linkedDetails", (m) => detailsLinkedToElement(m, elementId));
+  },
+  /** Returns every model element and system linked to a detail view. */
+  detailLinkedElements(ctx: ScriptContext, detailViewId: string): readonly LinkedDetailElementRef[] {
+    return onWorking(ctx, "documents.detailLinkedElements", (m) => elementsLinkedToDetail(m, detailViewId));
   },
   /**
    * Inspects the rendered paper-space bounding boxes of every viewport, expanded

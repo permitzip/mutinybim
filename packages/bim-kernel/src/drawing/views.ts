@@ -1071,68 +1071,7 @@ function drawPlan(
   // Pre-compute 2D plan-only visual offsets for vertically stacked single-line runs
   // (keeps 3D geometry strictly as-installed while keeping overlapping lines legible on plans;
   // crossing breaks are applied uniformly on paper-space single-line primitives in `drawViewBody`).
-  const runOffsets = new Map<string, Vec2>();
-  if (!ceiling && view.props?.offsetStackedRuns !== false) {
-    interface SingleRunInfo {
-      readonly el: Extract<BimElement, { kind: "run_segment" }>;
-      readonly a: Vec2;
-      readonly b: Vec2;
-      readonly u: Vec2;
-      readonly n: Vec2;
-      readonly len: number;
-      readonly z: number;
-    }
-    const singleRuns: SingleRunInfo[] = [];
-    for (const el of candidates) {
-      if (el.kind !== "run_segment" || el.flex) continue;
-      if (leftOutOfDisciplineView(view, el)) continue;
-      const dx = el.end.x - el.start.x;
-      const dy = el.end.y - el.start.y;
-      const len = Math.hypot(dx, dy);
-      if (len < 10) continue;
-      const look = elementLook(model, view, el);
-      if (!look.visible || !shownAs(el).visible) continue;
-      const effDetail = look.detailLevel ?? display.detail;
-      if (!isSingleLineRun(el.domain, el.size, effDetail, look.singleLineBelowMm)) continue;
-      const u = { x: dx / len, y: dy / len };
-      const n = { x: -u.y, y: u.x };
-      const z = (reached.get(el.id) ?? floor) + (el.start.z + el.end.z) / 2;
-      singleRuns.push({ el, a: { x: el.start.x, y: el.start.y }, b: { x: el.end.x, y: el.end.y }, u, n, len, z });
-    }
-    const offsetStepMm = 1.6 * frame.scale;
-    const stackTolMm = Math.max(85, 1.5 * frame.scale);
-    const assigned = new Set<string>();
-    for (let i = 0; i < singleRuns.length; i++) {
-      const r0 = singleRuns[i]!;
-      if (assigned.has(r0.el.id)) continue;
-      const group: SingleRunInfo[] = [r0];
-      for (let j = i + 1; j < singleRuns.length; j++) {
-        const r1 = singleRuns[j]!;
-        if (assigned.has(r1.el.id) || r1.el.systemId === r0.el.systemId) continue;
-        const dot = r0.u.x * r1.u.x + r0.u.y * r1.u.y;
-        if (Math.abs(dot) < 0.985) continue;
-        const perpDist = Math.abs((r1.a.x - r0.a.x) * r0.n.x + (r1.a.y - r0.a.y) * r0.n.y);
-        if (perpDist > stackTolMm) continue;
-        const t1a = (r1.a.x - r0.a.x) * r0.u.x + (r1.a.y - r0.a.y) * r0.u.y;
-        const t1b = (r1.b.x - r0.a.x) * r0.u.x + (r1.b.y - r0.a.y) * r0.u.y;
-        const lo = Math.max(0, Math.min(t1a, t1b));
-        const hi = Math.min(r0.len, Math.max(t1a, t1b));
-        if (hi - lo < 120) continue;
-        group.push(r1);
-      }
-      if (group.length > 1) {
-        group.sort((x, y) => y.z - x.z || x.el.systemId.localeCompare(y.el.systemId));
-        const slots = [0, 1, -1, 2, -2];
-        group.forEach((item, idx) => {
-          assigned.add(item.el.id);
-          const s = slots[idx] ?? idx;
-          if (s !== 0) {
-            runOffsets.set(item.el.id, { x: r0.n.x * s * offsetStepMm, y: r0.n.y * s * offsetStepMm });
-          }
-        });
-      }
-    }
-  }
+  const runOffsets = computePlanRunOffsets(model, view, frame, display, shownAs, candidates, ceiling, floor, reached);
   const fittingOffsetOf = (f: RunFitting): Vec2 | undefined => {
     if (f.host) {
       const o = runOffsets.get(f.host.segmentId);
@@ -3090,28 +3029,110 @@ export interface AutoPartMarkHit {
   readonly box: { readonly min: Vec2; readonly max: Vec2 };
   /** Paper point of the host element's origin/anchor, mm. */
   readonly partAt: Vec2;
-  /** Tag template to promote into on drag (default `"mark"` for parts/ceilings, `"auto"` for rooms/spaces/runs). */
-  readonly template?: "mark" | "auto";
+  /** Tag template to promote into on drag (default `"mark"` for parts/ceilings, `"pipe_size"` for pipe runs, `"auto"` for other runs/rooms/spaces). */
+  readonly template?: "mark" | "auto" | "pipe_size";
   /** Whether pulling far from `partAt` should auto-attach a leader (false for room/space/ceiling labels). */
   readonly allowLeader?: boolean;
 }
 
+/** Shared stacked-run 2D visual offset calculation so `drawView` and `planAutoPartMarks` place run labels at the exact same coordinates. */
+function computePlanRunOffsets(
+  model: ModelState,
+  view: ViewElement,
+  frame: ViewFrame,
+  display: ReturnType<typeof displayOf>,
+  shownAs: DisplayResolver,
+  candidates: readonly BimElement[],
+  ceiling: boolean,
+  floor: number,
+  reached: ReadonlyMap<string, number>,
+): Map<string, Vec2> {
+  const runOffsets = new Map<string, Vec2>();
+  if (ceiling || view.props?.offsetStackedRuns === false) return runOffsets;
+  interface SingleRunInfo {
+    readonly el: Extract<BimElement, { kind: "run_segment" }>;
+    readonly a: Vec2;
+    readonly b: Vec2;
+    readonly u: Vec2;
+    readonly n: Vec2;
+    readonly len: number;
+    readonly z: number;
+  }
+  const singleRuns: SingleRunInfo[] = [];
+  for (const el of candidates) {
+    if (el.kind !== "run_segment" || el.flex) continue;
+    if (leftOutOfDisciplineView(view, el)) continue;
+    const dx = el.end.x - el.start.x;
+    const dy = el.end.y - el.start.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 10) continue;
+    const look = elementLook(model, view, el);
+    if (!look.visible || !shownAs(el).visible) continue;
+    const effDetail = look.detailLevel ?? display.detail;
+    if (!isSingleLineRun(el.domain, el.size, effDetail, look.singleLineBelowMm)) continue;
+    const u = { x: dx / len, y: dy / len };
+    const n = { x: -u.y, y: u.x };
+    const z = (reached.get(el.id) ?? floor) + (el.start.z + el.end.z) / 2;
+    singleRuns.push({ el, a: { x: el.start.x, y: el.start.y }, b: { x: el.end.x, y: el.end.y }, u, n, len, z });
+  }
+  const offsetStepMm = 1.6 * frame.scale;
+  const stackTolMm = Math.max(85, 1.5 * frame.scale);
+  const assigned = new Set<string>();
+  for (let i = 0; i < singleRuns.length; i++) {
+    const r0 = singleRuns[i]!;
+    if (assigned.has(r0.el.id)) continue;
+    const group: SingleRunInfo[] = [r0];
+    for (let j = i + 1; j < singleRuns.length; j++) {
+      const r1 = singleRuns[j]!;
+      if (assigned.has(r1.el.id) || r1.el.systemId === r0.el.systemId) continue;
+      const dot = r0.u.x * r1.u.x + r0.u.y * r1.u.y;
+      if (Math.abs(dot) < 0.985) continue;
+      const perpDist = Math.abs((r1.a.x - r0.a.x) * r0.n.x + (r1.a.y - r0.a.y) * r0.n.y);
+      if (perpDist > stackTolMm) continue;
+      const t1a = (r1.a.x - r0.a.x) * r0.u.x + (r1.a.y - r0.a.y) * r0.u.y;
+      const t1b = (r1.b.x - r0.a.x) * r0.u.x + (r1.b.y - r0.a.y) * r0.u.y;
+      const lo = Math.max(0, Math.min(t1a, t1b));
+      const hi = Math.min(r0.len, Math.max(t1a, t1b));
+      if (hi - lo < 120) continue;
+      group.push(r1);
+    }
+    if (group.length > 1) {
+      group.sort((x, y) => y.z - x.z || x.el.systemId.localeCompare(y.el.systemId));
+      const slots = [0, 1, -1, 2, -2];
+      group.forEach((item, idx) => {
+        assigned.add(item.el.id);
+        const s = slots[idx] ?? idx;
+        if (s !== 0) {
+          runOffsets.set(item.el.id, { x: r0.n.x * s * offsetStepMm, y: r0.n.y * s * offsetStepMm });
+        }
+      });
+    }
+  }
+  return runOffsets;
+}
+
 /**
  * Paper hit boxes for every untagged part's automatic plan mark in `view`.
- * Mirrors `drawView`'s exact collision-avoiding placement so interactive canvas
- * drags grab the exact mark the engineer sees and promote it into a movable tag.
+ * Mirrors `drawView`'s exact collision-avoiding placement, stacked run offsets,
+ * and baseline text metrics so interactive hover & drag hit-boxes align cleanly
+ * with the rendered text and promote into movable tags without losing format.
  */
 export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame: ViewFrame, toPaperOverride?: (q: Vec2) => Vec2): AutoPartMarkHit[] {
   const view = resolveViewElement(model.elements, rawView);
   if (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan") return [];
   if (!categoryLook(view, "tags").visible) return [];
+  const ceilingView = view.viewType === "ceiling_plan";
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
   const own = levelElements(model, view);
-  const others = otherLevelReach(model, view).map((x) => x.el);
+  const reachedList = otherLevelReach(model, view);
+  const reached = new Map<string, number>(reachedList.map((x) => [x.el.id, x.floorMm]));
+  const others = reachedList.map((x) => x.el);
   const candidates = others.length === 0 ? own : [...own, ...others];
   const display = displayOf(model, view);
   const shownAs = organizationDisplay(model, view);
   const symScale = view.props?.symbolScale ?? 1;
+  const level = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
+  const floor = level?.elevationMm ?? view.props?.levelElevationMm ?? 0;
   const taken = new PartLabelIndex(frame.scale);
   const toPaper = toPaperOverride ?? ((q: Vec2): Vec2 => modelToPaper(frame, q));
   const p = painter([], [], [], frame, view, viewCropAndWindow(model, view).crop, []);
@@ -3125,8 +3146,57 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
     }
     markParts.push({ el, planSymbol: look.planSymbol, detail: look.detailLevel ?? display.detail });
   });
+  const runOffsets = computePlanRunOffsets(model, view, frame, display, shownAs, candidates, ceilingView, floor, reached);
+  const showCodes = view.props?.showLineCodes !== false;
   const hits: AutoPartMarkHit[] = [];
   const noop = () => {};
+  // Helper for baseline-anchored SVG text (`textIn`): visual glyphs sit above baseline `at.y`
+  // from `at.y - sizeMm` (cap top) to `at.y + sizeMm * 0.24` (descender).
+  const baselineBox = (at: Vec2, text: string, sizeMm: number, padX: number, padY: number) => {
+    const halfW = Math.max(sizeMm * 0.65, text.length * sizeMm * 0.34) + padX;
+    return {
+      min: { x: at.x - halfW, y: at.y - sizeMm * 1.04 - padY },
+      max: { x: at.x + halfW, y: at.y + sizeMm * 0.24 + padY },
+    };
+  };
+  const pushHit = (id: string, text: string, modelAt: Vec2, sizeMm: number, template: NonNullable<AutoPartMarkHit["template"]>, allowLeader: boolean) => {
+    if (!text || !inside(p, modelAt)) return;
+    const at = toPaper(modelAt);
+    hits.push({
+      partId: id,
+      text,
+      at,
+      box: baselineBox(at, text, sizeMm, 0.7, 0.45),
+      partAt: at,
+      template,
+      allowLeader,
+    });
+  };
+  // 1. Run labels FIRST (matches `drawView`'s exact `taken` order: runs populate `takenPartBoxes` before `flushParts()`).
+  for (const el of candidates) {
+    if (el.kind !== "run_segment" || taggedHere.has(el.id) || leftOutOfDisciplineView(view, el)) continue;
+    const look = elementLook(model, view, el);
+    if (!look.visible || !shownAs(el).visible) continue;
+    const effectiveDetail = look.detailLevel ?? display.detail;
+    const sys = systemLine(model, el.systemId);
+    const displayOffset = runOffsets.get(el.id);
+    const runTemplate: NonNullable<AutoPartMarkHit["template"]> = el.domain === "pipe" ? "pipe_size" : "auto";
+    drawRunSegment(
+      model,
+      el,
+      noop,
+      (at, text, size) => pushHit(el.id, text, at, size, runTemplate, true),
+      frame.scale,
+      {
+        detail: effectiveDetail,
+        singleLineBelowMm: look.singleLineBelowMm,
+        ...(showCodes && sys.lineCode ? { lineCode: sys.lineCode } : {}),
+        ...(displayOffset ? { displayOffset } : {}),
+        takenBoxes: taken,
+      },
+    );
+  }
+  // 2. Part marks SECOND (matches `drawView`'s `flushParts()`).
   for (const dp of markParts) {
     drawPartSymbol(model, dp.el, noop, noop, dp.planSymbol, dp.detail, {
       scale: frame.scale,
@@ -3135,36 +3205,17 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       takenBoxes: taken,
       onMarkPlaced: (m) => {
         const at = toPaper(m.at);
-        const halfW = Math.max(m.sizeMm * 0.6, m.text.length * m.sizeMm * 0.36) + 0.5;
-        const halfH = m.sizeMm * 0.65 + 0.4;
         hits.push({
           partId: m.partId,
           text: m.text,
           at,
-          box: { min: { x: at.x - halfW, y: at.y - halfH }, max: { x: at.x + halfW, y: at.y + halfH } },
+          box: baselineBox(at, m.text, m.sizeMm, 0.5, 0.4),
           partAt: toPaper(dp.el.position),
         });
       },
     });
   }
-  // Also make untagged room, space, ceiling, and run-size labels directly draggable into movable masked tags.
-  const pushHit = (id: string, text: string, modelAt: Vec2, sizeMm: number, template: "mark" | "auto", allowLeader: boolean) => {
-    if (!text || !inside(p, modelAt)) return;
-    const at = toPaper(modelAt);
-    const halfW = Math.max(sizeMm * 0.8, text.length * sizeMm * 0.36) + 0.8;
-    const halfH = sizeMm * 0.72 + 0.6;
-    hits.push({
-      partId: id,
-      text,
-      at,
-      box: { min: { x: at.x - halfW, y: at.y - halfH }, max: { x: at.x + halfW, y: at.y + halfH } },
-      partAt: at,
-      template,
-      allowLeader,
-    });
-  };
-  const ceilingView = view.viewType === "ceiling_plan";
-  const level = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
+  // 3. Rooms, spaces, and ceilings.
   if (level && categoryLook(view, "rooms").visible) {
     for (const space of spacesOnLevel(model.elements, level.id)) {
       if (taggedHere.has(space.id) || leftOutOfDisciplineView(view, space)) continue;
@@ -3199,20 +3250,6 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       const height = ceilingHeightAtPoint(el, mid);
       const text = form === "open_to_structure" ? "OPEN TO STRUCTURE" : `${role.id === "ceiling" ? "" : `${role.label.toUpperCase()} `}${ftInPlan(height)}`;
       pushHit(el.id, text, mid, 2.5, "mark", false);
-    } else if (el.kind === "run_segment") {
-      const effectiveDetail = look.detailLevel ?? display.detail;
-      drawRunSegment(
-        model,
-        el,
-        noop,
-        (at, text, size) => pushHit(el.id, text, at, size, "auto", true),
-        frame.scale,
-        {
-          detail: effectiveDetail,
-          singleLineBelowMm: look.singleLineBelowMm,
-          takenBoxes: taken,
-        },
-      );
     }
   }
   return hits;

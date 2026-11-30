@@ -1,5 +1,7 @@
-import { oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
+import { highPressureCfh, lowPressureCfh, usesHighPressure } from "@permitzip/bim-calc";
+import { nominalInOf, oneLineItemsExtent, oneLineTextHeight, pipeSegmentOf, pipeSpec, specOfSize } from "@permitzip/bim-kernel";
 import type { DiagramEdge, DiagramNode, OneLineItem, OneLineTextLine, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
+import { gasNetwork } from "../routing/pipe/gas-zones";
 import {
   applyRiserCrossingBreaks,
   filterRiserLevels,
@@ -82,7 +84,7 @@ function formatMbh(mbh: number): string {
 function ventCodeOf(vent: string | undefined): string {
   if (!vent) return "";
   const v = vent.toLowerCase();
-  if (v === "vent_limiter" || v === "limiter" || v === "vl" || v.includes("limiter")) return "VL";
+  if (v === "vent_limiter" || v === "limiter" || v === "vl" || v.includes("limiter")) return "VENT";
   if (v === "vent_to_outdoors" || v === "outdoors" || v === "outdoor" || v === "vto" || v.includes("outdoor")) return "VTO";
   return "";
 }
@@ -155,7 +157,7 @@ function regulatorDetails(n: DiagramNode, currentZonePressure: string): {
   const line2 = (n.lines[1]?.text ?? "").toUpperCase();
   const outletMatch = line2.match(/([\d.]+\s*(?:PSI|IN\.\s*W\.C\.))/i);
   const outlet = outletMatch ? outletMatch[1]!.toUpperCase() : "";
-  const ventCode = /\bVTO\b/i.test(line2) ? "VTO" : /\bVL\b/i.test(line2) ? "VL" : "";
+  const ventCode = /\bVTO\b/i.test(line2) ? "VTO" : /\b(VL|VENT)\b/i.test(line2) ? "VENT" : "";
   const pressureLine = outlet && currentZonePressure && currentZonePressure !== outlet ? `${currentZonePressure} → ${outlet}` : (outlet || line2);
   const mbhMatch = line2.match(/([\d,.]+\s*MBH)/i);
   const loadLine = [mbhMatch ? mbhMatch[1]!.toUpperCase() : "", ventCode].filter(Boolean).join(" · ");
@@ -228,10 +230,10 @@ function drawGasRegulatorSymbol(
         { shape: "line", points: [round({ x: c.x, y: stemTop + domeR }), round({ x: c.x, y: stemTop + domeR + 4.8 })], weight: "thin", dashed: true, nodeId: s.id },
         { shape: "text", at: round({ x: c.x + 1.2, y: stemTop + domeR + 4.6 }), widthMm: 10, lines: [{ text: "VTO", bold: true }], nodeId: s.id, role: "note" },
       );
-    } else if (info.ventCode === "VL") {
+    } else if (info.ventCode === "VENT") {
       items.push(
         { shape: "line", points: [round({ x: c.x - 1.1, y: stemTop + domeR + 0.8 }), round({ x: c.x + 1.1, y: stemTop + domeR + 0.8 })], weight: "medium", nodeId: s.id },
-        { shape: "text", at: round({ x: c.x + 2.0, y: stemTop + domeR + 3.2 }), widthMm: 8, lines: [{ text: "VL", bold: true }], nodeId: s.id, role: "note" },
+        { shape: "text", at: round({ x: c.x + 2.0, y: stemTop + domeR + 3.2 }), widthMm: 14, lines: [{ text: "VENT", bold: true }], nodeId: s.id, role: "note" },
       );
     }
     // Label cleanly below the horizontal regulator (tight width, NEVER crossed by pipes or zone divider!)
@@ -511,12 +513,71 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
     const showSize = labels.includes("size");
     const showLoad = labels.includes("load");
     const showLength = labels.includes("length");
+    const showCapacity = opts.showCapacity === true;
 
     const sourceMeta = getPlumbingNodeMeta(root)?.gasSource;
     const rootText = root.lines.map((l) => l.text).join(" ");
     const isPropane = sourceMeta ? sourceMeta.fuel === "propane" : kind === "propane" || /\bpropane\b|\blp\b/i.test(rootText);
     const heatingValue = sourceMeta?.heatingValueBtuPerCf ?? (isPropane ? 2516 : 1000);
     legendFuels.add(isPropane ? "PROPANE (LP)" : "NATURAL GAS (NG)");
+
+    // Build per-segment IFGC capacity map (CFH) when showCapacity is enabled
+    const segCapacityCfh = new Map<string, number>();
+    if (showCapacity && opts.elements) {
+      const els = opts.elements;
+      for (const el of Object.values(els)) {
+        if (el.kind !== "mep_system" || (el.systemKind !== "natural_gas" && el.systemKind !== "propane")) continue;
+        const net = gasNetwork({ elements: els }, el.id);
+        if (!net) continue;
+        for (const z of net.zones) {
+          const inletPsi = z.inletInWc / 27.68;
+          const dropPsi = z.allowableDropInWc / 27.68;
+          const highP = usesHighPressure({ value: inletPsi, unit: "psi", lessThan: false });
+          const lenFt = Math.max(10, Math.ceil(z.longestFt / 10) * 10);
+          for (const zs of z.segments) {
+            if (!zs.elementId) continue;
+            const segEl = pipeSegmentOf(els, zs.elementId);
+            if (!segEl || segEl.size.shape !== "pipe") continue;
+            const spec = specOfSize(segEl.size) ?? pipeSpec("black_steel", "sch40");
+            const nom = nominalInOf(segEl.size);
+            const sz = spec?.sizes.find((row) => Math.abs(row.nominalIn - nom) < 0.02);
+            if (!sz) continue;
+            const idIn = sz.idMm / 25.4;
+            const cap = Math.max(
+              0,
+              Math.floor(
+                highP
+                  ? highPressureCfh(idIn, lenFt, inletPsi, Math.max(0, inletPsi - dropPsi), net.gas)
+                  : lowPressureCfh(idIn, lenFt, z.allowableDropInWc, net.gas),
+              ),
+            );
+            if (cap > 0) segCapacityCfh.set(zs.elementId, cap);
+          }
+        }
+      }
+    }
+
+    const fallbackCapCfh = (edge: DiagramEdge, zonePressure: string): number | null => {
+      for (const id of edge.elementIds ?? (edge.linkId ? [edge.linkId] : [])) {
+        const cap = segCapacityCfh.get(id);
+        if (cap && cap > 0) return cap;
+      }
+      if (!edge.label) return null;
+      const clean = edge.label.replace(/½/g, ".5").replace(/¼/g, ".25").replace(/¾/g, ".75").replace(/["″]/g, "").trim();
+      const nom = Number.parseFloat(clean);
+      if (!(nom > 0)) return null;
+      const spec = pipeSpec("black_steel", "sch40");
+      const sz = spec?.sizes.find((row) => Math.abs(row.nominalIn - nom) < 0.05);
+      if (!sz) return null;
+      const lenFt = Math.max(10, edge.lengthFt ?? 50);
+      const isPsi = /PSI/i.test(zonePressure);
+      const pVal = parseNumber(zonePressure) || (isPsi ? 2 : 7);
+      const gasType = isPropane ? "propane" : "natural";
+      const cap = isPsi
+        ? highPressureCfh(sz.idMm / 25.4, lenFt, pVal, Math.max(0.5, pVal / 2), gasType)
+        : lowPressureCfh(sz.idMm / 25.4, lenFt, 0.5, gasType);
+      return cap > 0 ? Math.floor(cap) : null;
+    };
 
     const parsedInletMatch = rootText.match(/([\d.]+\s*(?:PSI|IN\.\s*W\.C\.))/i);
     const initialZonePressure = (sourceMeta?.inletLabel ?? parsedInletMatch?.[1] ?? "7 in. w.c.").toUpperCase();
@@ -566,15 +627,21 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
       return longest;
     };
 
-    const callout = (ownerId: string, edge: DiagramEdge | undefined, seg: { pa: Vec2; pb: Vec2; nodeId?: string } | null, extraMbh?: number) => {
+    const callout = (ownerId: string, edge: DiagramEdge | undefined, seg: { pa: Vec2; pb: Vec2; nodeId?: string } | null, extraMbh?: number, zonePressureForCap?: string) => {
       if (!seg || !edge) return;
       const out: string[] = [];
       if (showSize && edge.label) out.push(edge.label);
       if (showLength && edge.lengthFt) out.push(`${edge.lengthFt} LF`);
-      if (showLoad) {
+      if (showLoad || showCapacity) {
         const mbh = parseNumber(edge.load) || (extraMbh ?? 0);
-        const cfh = formatCfh(mbh, heatingValue);
-        if (cfh) out.push(cfh);
+        const cfhNum = mbh > 0 && heatingValue > 0 ? Math.round(((mbh * 1000) / heatingValue) * 10) / 10 : 0;
+        const cap = showCapacity ? fallbackCapCfh(edge, zonePressureForCap ?? initialZonePressure) : null;
+        if (showCapacity && cfhNum > 0 && cap !== null) {
+          out.push(`${cfhNum.toLocaleString("en-US")} / ${cap.toLocaleString("en-US")} CFH`);
+        } else if (showLoad) {
+          const cfh = formatCfh(mbh, heatingValue);
+          if (cfh) out.push(cfh);
+        }
       }
       if (out.length === 0) return;
 
@@ -648,7 +715,7 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
           placedBoxes,
         );
         if (lPts.length >= 2) {
-          items.push({ shape: "polyline", points: lPts, weight: "thin", nodeId: `${baseId}:ldr:${pieceNo++}` });
+          items.push({ shape: "polyline", points: lPts, weight: "thin", endDot: true, nodeId: `${baseId}:ldr:${pieceNo++}` });
         }
       }
       placedBoxes.push(chosenBox);
@@ -714,7 +781,7 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
       }
       const seg = pipeOrtho(s.id, s.name, s.feed, from, entryPt, "l_hv");
       const appMbh = parseNumber(s.lines[1]?.text);
-      if (edge) callout(s.id, edge, seg, appMbh);
+      if (edge) callout(s.id, edge, seg, appMbh, zonePressure);
 
       // Appliance box with bold mark + MBH cleanly inside
       items.push({
@@ -979,11 +1046,11 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
         if (s.role === "terminal" && !stacked) {
           const seg = pipeOrtho(s.id, s.name, effectiveEdge, cur, at, "z_horiz");
           if (isCapOrOpen(s)) {
-            callout(s.id, effectiveEdge, seg);
+            callout(s.id, effectiveEdge, seg, undefined, zonePressure);
             drawAppliance(s, at, b, null, depth, zonePressure);
           } else {
             teeDot(items, at, s.id);
-            callout(s.id, effectiveEdge, seg);
+            callout(s.id, effectiveEdge, seg, undefined, zonePressure);
             drawAppliance(s, at, b, effectiveEdge ?? null, depth, zonePressure);
           }
           cur = at;
@@ -997,7 +1064,7 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
             ? { x: liveAt.x, y: liveAt.y + (cur.y > liveAt.y ? span : -span) }
             : { x: liveAt.x - span, y: liveAt.y };
           const seg = pipeOrtho(s.id, s.name, effectiveEdge, cur, segEnd, stacked ? "z_vert" : "z_horiz");
-          callout(s.id, effectiveEdge, seg);
+          callout(s.id, effectiveEdge, seg, undefined, zonePressure);
           const prevZone = zonePressure;
           zonePressure = drawDevice(s, liveAt, at, stacked, zonePressure, depth === 0);
           if (!stacked && zonePressure && zonePressure !== prevZone) {
@@ -1008,7 +1075,7 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
         } else {
           // Branch node
           const seg = pipeOrtho(s.id, s.name, effectiveEdge, cur, at, stacked ? "z_vert" : "z_horiz");
-          callout(s.id, effectiveEdge, seg);
+          callout(s.id, effectiveEdge, seg, undefined, zonePressure);
           const off = stacked ? { x: at.x + STUB, y: at.y } : at;
           teeDot(items, at, s.id);
           nodes.push({ id: s.id, kind: s.kind, name: s.name, center: round(at), depth });
@@ -1084,7 +1151,7 @@ export function layoutGasRiser(roots: readonly DiagramNode[], levels: readonly R
 
   // ASPE Gas Riser Legend cleanly in top-right open margin (>= 7 mm clear above the top datum line!)
   const fuelLabel = Array.from(legendFuels).join(" / ") || "FUEL GAS";
-  const ventLegendLines = [{ text: "VL = VENT LIMITER" }, { text: "VTO = VENT TO OUTDOORS" }];
+  const ventLegendLines = [{ text: "VENT = INTEGRAL VENT LIMITER" }, { text: "VTO = VENT TO OUTDOORS" }];
   const legW = 47;
   const legX = extentX - (legW + 18);
   const legY = floorY(0) + (anyRegulator ? 22 : 16);

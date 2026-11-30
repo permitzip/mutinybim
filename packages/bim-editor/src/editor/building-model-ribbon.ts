@@ -927,10 +927,29 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
               id: 'lock-free',
               label: 'Any angle',
               icon: Compass,
-              description: 'Duct legs snap to 15°, 22.5°, 30°, 45°, 60° and 90°; press (or hold Alt / Option) to draw at any angle. The elbow is made to the angle.',
+              description:
+                ctx.routeKind === 'pipe'
+                  ? 'Snap pipe to every legal fitting angle (22½°, 30°, 45°, 90°) instead of refusing off-axis clicks; press again (or switch Angle snap) to lock to 90°/45°.'
+                  : 'Duct legs snap to the active Angle setting; press (or hold Alt / Option) to draw at any angle up to 135°. Press again to snap.',
               shortcut: 'Alt',
-              pressed: route.lock === 'free',
-              run: () => route.setLock('free'),
+              pressed: ctx.angleSnap
+                ? route.lock !== 'x' && route.lock !== 'y' && route.lock !== 'z' && ctx.angleSnap.mode === 'free'
+                : route.lock === 'free',
+              run: () => {
+                const currentAngle: AngleSnapMode = ctx.angleSnap?.mode ?? getAngleSnap()
+                const isFree = ctx.angleSnap
+                  ? route.lock !== 'x' && route.lock !== 'y' && route.lock !== 'z' && currentAngle === 'free'
+                  : route.lock === 'free'
+                if (isFree) {
+                  if (route.lock === 'free') route.setLock?.('free')
+                  if (ctx.angleSnap) ctx.angleSnap.set('45')
+                  else setAngleSnap('45')
+                } else {
+                  if (route.lock !== 'free') route.setLock?.('free')
+                  if (ctx.angleSnap) ctx.angleSnap.set('free')
+                  else setAngleSnap('free')
+                }
+              },
               testId: 'ribbon-route-lock-free',
             },
             angleSnapCommand(ctx, 'route'),
@@ -1127,7 +1146,13 @@ function angleSnapCommand(ctx: BuildingModelRibbonContext, tabId: 'views' | 'rou
         icon: active ? Check : Square,
         description: opt.mode === 'free' ? 'Route at any angle without angle snapping' : `Snap route headings to ${opt.shortLabel} increments`,
         pressed: active,
-        run: () => apply(opt.mode),
+        run: () => {
+          apply(opt.mode)
+          if (tabId === 'route' && ctx.route) {
+            if (opt.mode !== 'free' && ctx.route.lock === 'free') ctx.route.setLock?.('free')
+            else if (opt.mode === 'free' && ctx.route.lock !== 'free') ctx.route.setLock?.('free')
+          }
+        },
         testId: `ribbon-angle-${tabId}-${opt.mode}`,
       }
     }),

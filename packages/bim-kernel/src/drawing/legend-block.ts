@@ -1,4 +1,4 @@
-import type { LegendTableSpec } from "../blocks/table-spec";
+import type { LegendGroupBy, LegendLineSeparator, LegendSortBy, LegendTableSpec } from "../blocks/table-spec";
 import type { RenderedBlock } from "../blocks/types";
 import { activeCategoryRegistry, viewCategoryOfPartCategory } from "../categories/registry";
 import { disciplineCovers } from "../disciplines/registry";
@@ -11,24 +11,30 @@ import { activeServiceRegistry, serviceById } from "../services/registry";
 import { DEFAULT_SETTINGS, asRevision, type BimElement, type ElementId, type ModelState, type PartInstance, type Vec2 } from "../types";
 import { arcPolyline, resolvePartPlan } from "./part-outline";
 import type { Pen, Primitive } from "./sheet";
+import { estimateTextWidthMm } from "./table-blocks";
 
 type PartTypeElement = Extract<BimElement, { kind: "part_type" }>;
 
 /**
- * Live model-driven two-column Legend block (discipline-neutral).
+ * Live model-driven Legend block — 100% data-driven and discipline-neutral.
  *
- * - Left column (`SYSTEM LINE LEGEND`): active routed systems matching the
- *   requested discipline (with >= 1 placed `run_segment`), drawn with each
- *   system's exact live line pattern, colour, weight, inline service code,
- *   and name — matching floor plans 1-to-1.
- * - Right column (`SYMBOL LEGEND`): placed part instances matching the
- *   requested discipline, deduplicated by `typeId`, drawn with each type's
- *   actual 2D plan `symbol` geometry (or plan outline fallback) scaled cleanly
- *   into its legend cell, plus type description and live instance count.
+ * Supports:
+ * - `discipline`: optional registered discipline id filter (absent = whole model)
+ * - `includeSystems`: `true` (default), `false`, or explicit list of system ids / service kinds
+ * - `includeParts`: `true` (default) or `false`
+ * - `includeCategories` / `excludeCategories`: part / view / class category filters
+ * - `showQuantities`: optional live instance counts (default `false`)
+ * - `groupBy`: `"section" | "category" | "system" | "none"` (default `"section"`)
+ * - `sortBy`: `"name" | "mark" | "category" | "quantity"` (default `"name"`)
+ * - `showDescriptions`: show full type descriptions vs. compact mark/code (default `true`)
+ * - `lineSeparator`: `"solid" | "hairline" | "none"` (default `"hairline"`)
+ * - `columns`: `1 | 2` (default `2` when both sections are active, else `1`)
+ * - `monochromeLines`: black-ink line samples matching monochrome drawings (default: uses explicit colour overrides only)
  */
 
 export interface LegendSystemEntry {
   readonly systemId: ElementId;
+  readonly systemKind: string;
   readonly name: string;
   readonly serviceLabel: string;
   readonly style: SystemStyle;
@@ -41,6 +47,9 @@ export interface LegendPartEntry {
   readonly typeMark: string;
   readonly typeName: string;
   readonly family: string;
+  readonly category: string;
+  readonly categoryLabel: string;
+  readonly primaryService: string;
   readonly count: number;
   readonly samplePart: PartInstance;
   readonly partType: PartTypeElement;
@@ -59,7 +68,7 @@ function matchesDiscipline(filter: string | undefined, candidate: string | undef
   return disciplineCovers(filter, candidate);
 }
 
-function systemDiscipline(_elements: Readonly<Record<string, BimElement>>, sys: MepSystem, segmentDisciplines: ReadonlyMap<string, string>): string | undefined {
+function systemDiscipline(sys: MepSystem, segmentDisciplines: ReadonlyMap<string, string>): string | undefined {
   const svcDisc = serviceById(sys.systemKind, activeServiceRegistry())?.discipline;
   if (svcDisc && svcDisc !== "general") return svcDisc;
   const own = sys.partition?.discipline;
@@ -85,11 +94,95 @@ function partDiscipline(part: PartInstance, partType: PartTypeElement): string |
   return own;
 }
 
+function partCategoryTokens(part: PartInstance, partType: PartTypeElement): ReadonlySet<string> {
+  const tokens = new Set<string>();
+  const defCat = partType.definition.category;
+  if (defCat) tokens.add(defCat.toLowerCase());
+  const viewCat = viewCategoryOfPartCategory(defCat);
+  if (viewCat) tokens.add(viewCat.toLowerCase());
+  if (part.classId) tokens.add(part.classId.toLowerCase());
+  const clsId = PART_CATEGORY_CLASSES[defCat];
+  if (clsId) tokens.add(clsId.toLowerCase());
+  const fam = partType.definition.familyName?.trim();
+  if (fam) tokens.add(fam.toLowerCase());
+  const catLbl = partCategoryLabel(part, partType).trim();
+  if (catLbl) tokens.add(catLbl.toLowerCase());
+  return tokens;
+}
+
+function partCategoryLabel(part: PartInstance, partType: PartTypeElement): string {
+  if (part.classId) {
+    const label = activeClassRegistry().getClass(part.classId)?.label;
+    if (label) return label;
+  }
+  const viewCat = viewCategoryOfPartCategory(partType.definition.category);
+  const catLabel = activeCategoryRegistry().get(viewCat)?.label;
+  if (catLabel) return catLabel;
+  return partType.definition.category.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function partPrimaryService(partType: PartTypeElement): string {
+  const connectors = partType.definition.connectors;
+  if (connectors && connectors.length > 0) {
+    const svcReg = activeServiceRegistry();
+    for (const c of connectors) {
+      if ("systemKind" in c && typeof c.systemKind === "string" && c.systemKind) {
+        return serviceById(c.systemKind, svcReg)?.label ?? c.systemKind.replace(/_/g, " ");
+      }
+    }
+  }
+  return "General";
+}
+
+function systemsEnabled(spec: LegendTableSpec): boolean {
+  if (spec.includeSystems === false) return false;
+  if (Array.isArray(spec.includeSystems) && spec.includeSystems.length === 0) return false;
+  return true;
+}
+
+function matchesSystemFilter(filter: LegendTableSpec["includeSystems"], sys: MepSystem): boolean {
+  if (filter === undefined || filter === true) return true;
+  if (filter === false) return false;
+  const set = new Set(filter.map((v) => v.trim().toLowerCase()));
+  return set.has(sys.id.toLowerCase()) || set.has(sys.systemKind.toLowerCase()) || set.has(sys.name.trim().toLowerCase());
+}
+
+function compareSystems(a: LegendSystemEntry, b: LegendSystemEntry, sortBy: LegendSortBy): number {
+  switch (sortBy) {
+    case "mark":
+      return (a.lineCode ?? a.name).localeCompare(b.lineCode ?? b.name) || a.name.localeCompare(b.name);
+    case "category":
+      return a.serviceLabel.localeCompare(b.serviceLabel) || a.name.localeCompare(b.name);
+    case "quantity":
+      return b.segmentCount - a.segmentCount || a.name.localeCompare(b.name);
+    case "name":
+    default:
+      return a.name.localeCompare(b.name) || a.systemId.localeCompare(b.systemId);
+  }
+}
+
+function compareParts(a: LegendPartEntry, b: LegendPartEntry, sortBy: LegendSortBy): number {
+  switch (sortBy) {
+    case "mark":
+      return (a.typeMark || a.typeName).localeCompare(b.typeMark || b.typeName, "en-US", { numeric: true }) || a.typeName.localeCompare(b.typeName);
+    case "category":
+      return a.categoryLabel.localeCompare(b.categoryLabel) || a.typeName.localeCompare(b.typeName);
+    case "quantity":
+      return b.count - a.count || a.typeName.localeCompare(b.typeName);
+    case "name":
+    default:
+      return a.family.localeCompare(b.family) || a.typeMark.localeCompare(b.typeMark) || a.typeName.localeCompare(b.typeName) || a.typeId.localeCompare(b.typeId);
+  }
+}
+
 /** Collects live active routed systems and placed part types matching `spec`. */
 export function collectLegendData(model: Pick<ModelState, "elements">, spec: LegendTableSpec): LegendSnapshotData {
   const elements = model.elements;
-  const includeSystems = spec.includeSystems !== false;
+  const includeSystems = systemsEnabled(spec);
   const includeParts = spec.includeParts !== false;
+  const sortBy: LegendSortBy = spec.sortBy ?? "name";
+  const includeCatSet = spec.includeCategories && spec.includeCategories.length > 0 ? new Set(spec.includeCategories.map((c) => c.trim().toLowerCase())) : null;
+  const excludeCatSet = spec.excludeCategories && spec.excludeCategories.length > 0 ? new Set(spec.excludeCategories.map((c) => c.trim().toLowerCase())) : null;
   const deps = new Set<ElementId>();
 
   const segCountBySystem = new Map<string, number>();
@@ -116,13 +209,18 @@ export function collectLegendData(model: Pick<ModelState, "elements">, spec: Leg
       if (el.kind !== "mep_system") continue;
       const segCount = segCountBySystem.get(el.id) ?? 0;
       if (segCount < 1) continue;
-      const disc = systemDiscipline(elements, el, segDiscBySystem);
-      if (!matchesDiscipline(spec.discipline, disc)) continue;
+      if (!matchesSystemFilter(spec.includeSystems, el)) continue;
+      // When explicit system filter list is provided, allow matching systems across disciplines; otherwise apply discipline filter.
+      if (!Array.isArray(spec.includeSystems)) {
+        const disc = systemDiscipline(el, segDiscBySystem);
+        if (!matchesDiscipline(spec.discipline, disc)) continue;
+      }
       const style = systemStyle(el);
       const lineCode = systemLineCode(elements, el.id);
       const serviceLabel = serviceById(el.systemKind, svcReg)?.label ?? el.name;
       systems.push({
         systemId: el.id,
+        systemKind: el.systemKind,
         name: el.name,
         serviceLabel,
         style,
@@ -132,7 +230,7 @@ export function collectLegendData(model: Pick<ModelState, "elements">, spec: Leg
       deps.add(el.id);
       for (const sid of segIdsBySystem.get(el.id) ?? []) deps.add(sid);
     }
-    systems.sort((a, b) => a.name.localeCompare(b.name) || a.systemId.localeCompare(b.systemId));
+    systems.sort((a, b) => compareSystems(a, b, sortBy));
   }
 
   const partsByType = new Map<ElementId, { partType: PartTypeElement; samplePart: PartInstance; count: number }>();
@@ -141,8 +239,11 @@ export function collectLegendData(model: Pick<ModelState, "elements">, spec: Leg
       if (el.kind !== "part" || el.planned !== undefined) continue;
       const pt = elements[el.typeId];
       if (!pt || pt.kind !== "part_type") continue;
+      const tokens = partCategoryTokens(el, pt);
+      if (includeCatSet && !Array.from(tokens).some((t) => includeCatSet.has(t))) continue;
+      if (excludeCatSet && Array.from(tokens).some((t) => excludeCatSet.has(t))) continue;
       const disc = partDiscipline(el, pt);
-      if (!matchesDiscipline(spec.discipline, disc)) continue;
+      if (!includeCatSet && !matchesDiscipline(spec.discipline, disc)) continue;
       const existing = partsByType.get(el.typeId);
       if (existing) {
         existing.count += 1;
@@ -157,6 +258,7 @@ export function collectLegendData(model: Pick<ModelState, "elements">, spec: Leg
   const parts: LegendPartEntry[] = Array.from(partsByType.values())
     .map(({ partType, samplePart, count }) => {
       const def = partType.definition as {
+        readonly category: string;
         readonly familyName?: string;
         readonly family?: string;
         readonly typeName?: string;
@@ -181,21 +283,45 @@ export function collectLegendData(model: Pick<ModelState, "elements">, spec: Leg
         typeMark,
         typeName,
         family,
+        category: def.category,
+        categoryLabel: partCategoryLabel(samplePart, partType),
+        primaryService: partPrimaryService(partType),
         count,
         samplePart,
         partType,
       };
     })
-    .sort((a, b) => a.family.localeCompare(b.family) || a.typeMark.localeCompare(b.typeMark) || a.typeName.localeCompare(b.typeName) || a.typeId.localeCompare(b.typeId));
+    .sort((a, b) => compareParts(a, b, sortBy));
 
   return { systems, parts, dependsOn: [...deps].sort() };
+}
+
+function formatPartLabel(p: LegendPartEntry, showDescriptions: boolean): string {
+  if (!showDescriptions) {
+    return p.typeMark || p.family || p.typeName;
+  }
+  return p.typeMark && !p.typeName.toUpperCase().startsWith(p.typeMark.toUpperCase())
+    ? `${p.typeMark} — ${p.typeName}`
+    : p.typeName;
+}
+
+function effectiveSystemColor(spec: LegendTableSpec, style: SystemStyle): string | undefined {
+  if (spec.monochromeLines === true) return undefined;
+  if (spec.monochromeLines === false) return style.colour;
+  // Default: match monochrome 2D floor plans (black ink) unless the system explicitly overrode its colour
+  return style.overridden.colour ? style.colour : undefined;
 }
 
 /** Deterministic text summary of a live legend block (for issue hashing, freeze, and change-tracking). */
 export function renderLegendTable(model: Pick<ModelState, "elements">, spec: LegendTableSpec): RenderedBlock {
   const data = collectLegendData(model, spec);
+  const showSystems = systemsEnabled(spec);
+  const showParts = spec.includeParts !== false;
+  const showQuantities = spec.showQuantities === true;
+  const showDescriptions = spec.showDescriptions !== false;
   const lines: string[] = [];
-  if (spec.includeSystems !== false) {
+
+  if (showSystems) {
     lines.push("SYSTEM LINE LEGEND");
     if (data.systems.length === 0) {
       lines.push("No active routed systems.");
@@ -203,18 +329,20 @@ export function renderLegendTable(model: Pick<ModelState, "elements">, spec: Leg
       for (const s of data.systems) {
         const code = s.lineCode ? `[${s.lineCode}] ` : "";
         const weight = s.style.weight ? `, ${s.style.weight}` : "";
-        lines.push(`${code}${s.name} (${s.style.pattern}, ${s.style.colour}${weight})`);
+        const colour = effectiveSystemColor(spec, s.style) ?? "ink";
+        const label = showDescriptions ? s.name : (s.lineCode ?? s.name);
+        lines.push(`${code}${label} (${s.style.pattern}, ${colour}${weight})`);
       }
     }
   }
-  if (spec.includeParts !== false) {
+  if (showParts) {
     lines.push("SYMBOL LEGEND");
     if (data.parts.length === 0) {
       lines.push("No placed symbols.");
     } else {
       for (const p of data.parts) {
-        const markPrefix = p.typeMark ? `${p.typeMark} — ` : "";
-        lines.push(`${markPrefix}${p.typeName} (Qty ${p.count})`);
+        const label = formatPartLabel(p, showDescriptions);
+        lines.push(showQuantities ? `${label} (Qty ${p.count})` : label);
       }
     }
   }
@@ -224,16 +352,15 @@ export function renderLegendTable(model: Pick<ModelState, "elements">, spec: Leg
 function wrapLegendText(text: string, widthMm: number, textSizeMm: number): string[] {
   const clean = text.trim();
   if (!clean) return [""];
-  const charW = textSizeMm * 0.56;
-  const maxChars = Math.max(6, Math.floor(widthMm / charW));
-  if (clean.length <= maxChars) return [clean];
+  const maxW = Math.max(8, widthMm);
+  if (estimateTextWidthMm(clean, textSizeMm) <= maxW) return [clean];
   const words = clean.split(/\s+/);
   const lines: string[] = [];
   let cur = "";
   for (const w of words) {
     if (!cur) {
       cur = w;
-    } else if (cur.length + 1 + w.length <= maxChars) {
+    } else if (estimateTextWidthMm(`${cur} ${w}`, textSizeMm) <= maxW) {
       cur = `${cur} ${w}`;
     } else {
       lines.push(cur);
@@ -344,7 +471,6 @@ function renderPartSymbolInCell(
   }
 
   if (local.length === 0 || !Number.isFinite(minX)) {
-    // Minimal fallback outline when a type defines neither symbol nor body geometry
     const hw = Math.min(3.5, cellW * 0.28);
     const hh = Math.min(2.5, cellH * 0.28);
     prims.push({ kind: "rect", at: { x: cellCenter.x - hw, y: cellCenter.y - hh }, size: { x: hw * 2, y: hh * 2 }, pen: "thin", ...owner });
@@ -372,7 +498,6 @@ function renderPartSymbolInCell(
     return out;
   };
 
-  // Pass 1: mask fills, then solid fills
   for (const passFill of ["mask", "solid"] as const) {
     const grey = passFill === "mask" ? 1 : 0;
     for (const lp of local) {
@@ -386,7 +511,6 @@ function renderPartSymbolInCell(
     }
   }
 
-  // Pass 2: strokes and embedded symbol glyphs
   const legendPen = (p: Pen): Pen => (p === "heavy" || p === "wide" ? "medium" : p);
   for (const lp of local) {
     switch (lp.kind) {
@@ -437,9 +561,9 @@ export interface LegendRenderOptions {
 }
 
 /**
- * Renders a live `LegendTableSpec` field block directly into crisp two-column
- * vector primitives (`SYSTEM LINE LEGEND` on the left, `SYMBOL LEGEND` on the
- * right) with exact live system line graphics and real 2D part plan symbols.
+ * Renders a live `LegendTableSpec` field block into crisp vector primitives
+ * respecting all configured filters, grouping, sorting, quantities, separators,
+ * and column layout.
  */
 export function renderLegendBlockPrimitives(
   model: Pick<ModelState, "elements"> & Partial<Pick<ModelState, "modelId" | "revision" | "connections" | "settings">>,
@@ -448,9 +572,14 @@ export function renderLegendBlockPrimitives(
   opts: LegendRenderOptions = {},
 ): { readonly primitives: Primitive[]; readonly widthMm: number; readonly heightMm: number } {
   const origin = item.points[0] ?? { x: 25, y: 25 };
-  const showSystems = spec.includeSystems !== false;
+  const showSystems = systemsEnabled(spec);
   const showParts = spec.includeParts !== false;
-  const twoCol = showSystems && showParts;
+  const showQuantities = spec.showQuantities === true;
+  const showDescriptions = spec.showDescriptions !== false;
+  const groupBy: LegendGroupBy = spec.groupBy ?? "section";
+  const lineSeparator: LegendLineSeparator = spec.lineSeparator ?? "hairline";
+  const sepPen: Pen | null = lineSeparator === "none" ? null : lineSeparator === "solid" ? "medium" : "thin";
+  const twoCol = showSystems && showParts && spec.columns !== 1;
   const defaultWidth = twoCol ? 340 : 175;
   const requestedWidth = opts.widthMm ?? item.note?.box.width ?? defaultWidth;
   const maxAllowed = opts.maxRightXMm !== undefined ? Math.max(twoCol ? 200 : 100, opts.maxRightXMm - origin.x) : requestedWidth;
@@ -486,6 +615,29 @@ export function renderLegendBlockPrimitives(
     });
   };
 
+  const drawRowSep = (x0: number, y: number, w: number) => {
+    if (!sepPen) return;
+    prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + w, y }, pen: sepPen, ...owner });
+  };
+
+  const drawSubGroupHeader = (x0: number, y: number, w: number, label: string): number => {
+    const h = baseSize + padY * 1.8;
+    rectFill(x0, y, w, h, 0.94);
+    prims.push({
+      kind: "text",
+      at: { x: x0 + padX, y: y + h / 2 },
+      text: label.toUpperCase(),
+      size: baseSize * 0.9,
+      anchor: "start",
+      vAlign: "middle",
+      bold: true,
+      ...owner,
+    });
+    const nextY = y + h;
+    prims.push({ kind: "line", a: { x: x0, y: nextY }, b: { x: x0 + w, y: nextY }, pen: "thin", ...owner });
+    return nextY;
+  };
+
   // White backing card (height updated at the end)
   const cardIdx = prims.length;
   prims.push({
@@ -519,67 +671,19 @@ export function renderLegendBlockPrimitives(
   curY += titleH;
   prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
 
-  // 2. Column Headers
-  const headerTopY = curY;
-  const headerH = baseSize + padY * 2.4;
-  const leftW = twoCol ? Math.round(widthMm * 0.44 * 100) / 100 : showSystems ? widthMm : 0;
-  const rightW = twoCol ? Math.round((widthMm - leftW) * 100) / 100 : showParts ? widthMm : 0;
-  const rightX = origin.x + leftW;
-
-  rectFill(origin.x, curY, widthMm, headerH, 0.95);
-  if (showSystems) {
-    prims.push({
-      kind: "text",
-      at: { x: origin.x + padX, y: curY + headerH / 2 },
-      text: "SYSTEM LINE LEGEND",
-      size: baseSize,
-      anchor: "start",
-      vAlign: "middle",
-      bold: true,
-      ...owner,
-    });
-  }
-  if (showParts) {
-    prims.push({
-      kind: "text",
-      at: { x: rightX + padX, y: curY + headerH / 2 },
-      text: "SYMBOL LEGEND",
-      size: baseSize,
-      anchor: "start",
-      vAlign: "middle",
-      bold: true,
-      ...owner,
-    });
-    prims.push({
-      kind: "text",
-      at: { x: rightX + rightW - padX, y: curY + headerH / 2 },
-      text: "QTY",
-      size: baseSize * 0.9,
-      anchor: "end",
-      vAlign: "middle",
-      bold: true,
-      ...owner,
-    });
-  }
-  curY += headerH;
-  prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
-
-  const bodyTopY = curY;
-
-  // 3. Left Column: Active Routed Systems
-  let leftY = bodyTopY;
-  if (showSystems) {
+  const renderSystemsColumn = (colX: number, colW: number, startY: number): number => {
+    let y = startY;
     const sysRowH = Math.max(8.5, baseSize * 4.4);
-    const sampleX0 = origin.x + padX + 1;
-    const sampleW = Math.min(36, Math.max(24, leftW * 0.28));
+    const sampleX0 = colX + padX + 1;
+    const sampleW = Math.min(36, Math.max(24, colW * 0.28));
     const sampleX1 = sampleX0 + sampleW;
     const labelX = sampleX1 + 3.0;
-    const labelW = Math.max(24, leftW - (labelX - origin.x) - padX);
+    const labelW = Math.max(24, colW - (labelX - colX) - padX);
 
     if (data.systems.length === 0) {
       prims.push({
         kind: "text",
-        at: { x: origin.x + padX, y: leftY + sysRowH / 2 },
+        at: { x: colX + padX, y: y + sysRowH / 2 },
         text: "No active routed systems in model.",
         size: baseSize * 0.92,
         anchor: "start",
@@ -587,87 +691,94 @@ export function renderLegendBlockPrimitives(
         tone: "halftone",
         ...owner,
       });
-      leftY += sysRowH;
-    } else {
-      data.systems.forEach((sys, idx) => {
-        if (idx % 2 === 1) rectFill(origin.x, leftY, leftW, sysRowH, 0.985);
-        const midY = leftY + sysRowH / 2;
-        const pen: Pen = sys.style.weight ?? "medium";
-        const dash = sys.style.dash ? [...sys.style.dash] : undefined;
-        const color = sys.style.colour;
+      return y + sysRowH;
+    }
 
-        if (sys.lineCode) {
-          const codeSize = Math.max(1.5, baseSize * 0.88);
-          const halfGap = Math.max(3.2, sys.lineCode.length * codeSize * 0.55 + 1.4);
-          const midX = (sampleX0 + sampleX1) / 2;
-          if (midX - halfGap > sampleX0 + 1) {
-            prims.push({ kind: "line", a: { x: sampleX0, y: midY }, b: { x: midX - halfGap, y: midY }, pen, ...(dash ? { dash } : {}), color, ...owner });
-          }
-          if (sampleX1 > midX + halfGap + 1) {
-            prims.push({ kind: "line", a: { x: midX + halfGap, y: midY }, b: { x: sampleX1, y: midY }, pen, ...(dash ? { dash } : {}), color, ...owner });
-          }
-          prims.push({
-            kind: "text",
-            at: { x: midX, y: midY },
-            text: sys.lineCode,
-            size: codeSize,
-            anchor: "middle",
-            vAlign: "middle",
-            bold: true,
-            mask: true,
-            color,
-            ...owner,
-          });
-        } else {
-          prims.push({ kind: "line", a: { x: sampleX0, y: midY }, b: { x: sampleX1, y: midY }, pen, ...(dash ? { dash } : {}), color, ...owner });
+    let lastGroup = "";
+    data.systems.forEach((sys, idx) => {
+      if (groupBy === "system" && sys.serviceLabel !== lastGroup) {
+        lastGroup = sys.serviceLabel;
+        y = drawSubGroupHeader(colX, y, colW, sys.serviceLabel);
+      }
+      if (idx % 2 === 1) rectFill(colX, y, colW, sysRowH, 0.985);
+      const midY = y + sysRowH / 2;
+      const pen: Pen = sys.style.weight ?? "medium";
+      const dash = sys.style.dash ? [...sys.style.dash] : undefined;
+      const color = effectiveSystemColor(spec, sys.style);
+      const colorProp = color ? { color } : {};
+
+      if (sys.lineCode) {
+        const codeSize = Math.max(1.5, baseSize * 0.88);
+        const halfGap = Math.max(3.2, estimateTextWidthMm(sys.lineCode, codeSize, true) / 2 + 1.4);
+        const midX = (sampleX0 + sampleX1) / 2;
+        if (midX - halfGap > sampleX0 + 1) {
+          prims.push({ kind: "line", a: { x: sampleX0, y: midY }, b: { x: midX - halfGap, y: midY }, pen, ...(dash ? { dash } : {}), ...colorProp, ...owner });
         }
+        if (sampleX1 > midX + halfGap + 1) {
+          prims.push({ kind: "line", a: { x: midX + halfGap, y: midY }, b: { x: sampleX1, y: midY }, pen, ...(dash ? { dash } : {}), ...colorProp, ...owner });
+        }
+        prims.push({
+          kind: "text",
+          at: { x: midX, y: midY },
+          text: sys.lineCode,
+          size: codeSize,
+          anchor: "middle",
+          vAlign: "middle",
+          bold: true,
+          mask: true,
+          ...colorProp,
+          ...owner,
+        });
+      } else {
+        prims.push({ kind: "line", a: { x: sampleX0, y: midY }, b: { x: sampleX1, y: midY }, pen, ...(dash ? { dash } : {}), ...colorProp, ...owner });
+      }
 
-        const descLines = wrapLegendText(sys.name, labelW, baseSize);
-        if (descLines.length === 1) {
+      const displayText = showDescriptions ? sys.name : (sys.lineCode ?? sys.name);
+      const descLines = wrapLegendText(displayText, labelW, baseSize);
+      if (descLines.length === 1) {
+        prims.push({
+          kind: "text",
+          at: { x: labelX, y: midY },
+          text: descLines[0]!,
+          size: baseSize,
+          anchor: "start",
+          vAlign: "middle",
+          ...owner,
+        });
+      } else {
+        const step = baseSize * 1.35;
+        descLines.forEach((ln, li) => {
           prims.push({
             kind: "text",
-            at: { x: labelX, y: midY },
-            text: descLines[0]!,
-            size: baseSize,
+            at: { x: labelX, y: midY + (li - (descLines.length - 1) / 2) * step },
+            text: ln,
+            size: baseSize * 0.94,
             anchor: "start",
             vAlign: "middle",
             ...owner,
           });
-        } else {
-          const step = baseSize * 1.35;
-          descLines.forEach((ln, li) => {
-            prims.push({
-              kind: "text",
-              at: { x: labelX, y: midY + (li - (descLines.length - 1) / 2) * step },
-              text: ln,
-              size: baseSize * 0.94,
-              anchor: "start",
-              vAlign: "middle",
-              ...owner,
-            });
-          });
-        }
+        });
+      }
 
-        leftY += sysRowH;
-        prims.push({ kind: "line", a: { x: origin.x, y: leftY }, b: { x: origin.x + leftW, y: leftY }, pen: "thin", ...owner });
-      });
-    }
-  }
+      y += sysRowH;
+      drawRowSep(colX, y, colW);
+    });
+    return y;
+  };
 
-  // 4. Right Column: Placed Part Types with ACTUAL 2D Plan Symbols
-  let rightY = bodyTopY;
-  if (showParts) {
+  const renderPartsColumn = (colX: number, colW: number, startY: number): number => {
+    let y = startY;
     const partRowH = Math.max(10.5, baseSize * 5.2);
     const cellW = 16;
     const cellH = partRowH - 1.6;
-    const qtyColW = 12;
-    const descX = rightX + padX + cellW + 2.6;
-    const descW = Math.max(28, rightW - (descX - rightX) - qtyColW - padX);
+    const qtyColW = showQuantities ? 12 : 0;
+    const descX = colX + padX + cellW + 2.6;
+    const descW = Math.max(28, colW - (descX - colX) - qtyColW - padX);
 
     if (data.parts.length === 0) {
       prims.push({
         kind: "text",
-        at: { x: rightX + padX, y: rightY + partRowH / 2 },
+        at: { x: colX + padX, y: y + partRowH / 2 },
         text: "No placed symbols in model.",
         size: baseSize * 0.92,
         anchor: "start",
@@ -675,46 +786,59 @@ export function renderLegendBlockPrimitives(
         tone: "halftone",
         ...owner,
       });
-      rightY += partRowH;
-    } else {
-      data.parts.forEach((entry, idx) => {
-        if (idx % 2 === 1) rectFill(rightX, rightY, rightW, partRowH, 0.985);
-        const midY = rightY + partRowH / 2;
-        const symCx = rightX + padX + cellW / 2;
-        renderPartSymbolInCell(fullModel, entry, { x: symCx, y: midY }, cellW, cellH, prims, owner);
+      return y + partRowH;
+    }
 
-        const label = entry.typeMark && !entry.typeName.toUpperCase().startsWith(entry.typeMark.toUpperCase())
-          ? `${entry.typeMark} — ${entry.typeName}`
-          : entry.typeName;
-        const descLines = wrapLegendText(label, descW, baseSize);
-        if (descLines.length === 1) {
+    const orderedParts =
+      groupBy === "category"
+        ? [...data.parts].sort((a, b) => a.categoryLabel.localeCompare(b.categoryLabel) || compareParts(a, b, spec.sortBy ?? "name"))
+        : groupBy === "system"
+          ? [...data.parts].sort((a, b) => a.primaryService.localeCompare(b.primaryService) || compareParts(a, b, spec.sortBy ?? "name"))
+          : data.parts;
+
+    let lastGroup = "";
+    orderedParts.forEach((entry, idx) => {
+      const grp = groupBy === "category" ? entry.categoryLabel : groupBy === "system" ? entry.primaryService : "";
+      if (grp && grp !== lastGroup) {
+        lastGroup = grp;
+        y = drawSubGroupHeader(colX, y, colW, grp);
+      }
+      if (idx % 2 === 1) rectFill(colX, y, colW, partRowH, 0.985);
+      const midY = y + partRowH / 2;
+      const symCx = colX + padX + cellW / 2;
+      renderPartSymbolInCell(fullModel, entry, { x: symCx, y: midY }, cellW, cellH, prims, owner);
+
+      const label = formatPartLabel(entry, showDescriptions);
+      const descLines = wrapLegendText(label, descW, baseSize);
+      if (descLines.length === 1) {
+        prims.push({
+          kind: "text",
+          at: { x: descX, y: midY },
+          text: descLines[0]!,
+          size: baseSize,
+          anchor: "start",
+          vAlign: "middle",
+          ...owner,
+        });
+      } else {
+        const step = baseSize * 1.35;
+        descLines.forEach((ln, li) => {
           prims.push({
             kind: "text",
-            at: { x: descX, y: midY },
-            text: descLines[0]!,
-            size: baseSize,
+            at: { x: descX, y: midY + (li - (descLines.length - 1) / 2) * step },
+            text: ln,
+            size: baseSize * 0.94,
             anchor: "start",
             vAlign: "middle",
             ...owner,
           });
-        } else {
-          const step = baseSize * 1.35;
-          descLines.forEach((ln, li) => {
-            prims.push({
-              kind: "text",
-              at: { x: descX, y: midY + (li - (descLines.length - 1) / 2) * step },
-              text: ln,
-              size: baseSize * 0.94,
-              anchor: "start",
-              vAlign: "middle",
-              ...owner,
-            });
-          });
-        }
+        });
+      }
 
+      if (showQuantities) {
         prims.push({
           kind: "text",
-          at: { x: rightX + rightW - padX, y: midY },
+          at: { x: colX + colW - padX, y: midY },
           text: String(entry.count),
           size: baseSize * 0.95,
           anchor: "end",
@@ -722,16 +846,117 @@ export function renderLegendBlockPrimitives(
           bold: true,
           ...owner,
         });
+      }
 
-        rightY += partRowH;
-        prims.push({ kind: "line", a: { x: rightX, y: rightY }, b: { x: rightX + rightW, y: rightY }, pen: "thin", ...owner });
-      });
-    }
-  }
+      y += partRowH;
+      drawRowSep(colX, y, colW);
+    });
+    return y;
+  };
 
-  const bottomY = Math.max(leftY, rightY, bodyTopY + 10);
+  let bottomY: number;
   if (twoCol) {
+    const headerTopY = curY;
+    const headerH = baseSize + padY * 2.4;
+    const leftW = Math.round(widthMm * 0.44 * 100) / 100;
+    const rightW = Math.round((widthMm - leftW) * 100) / 100;
+    const rightX = origin.x + leftW;
+
+    if (groupBy !== "none") {
+      rectFill(origin.x, curY, widthMm, headerH, 0.95);
+      prims.push({
+        kind: "text",
+        at: { x: origin.x + padX, y: curY + headerH / 2 },
+        text: "SYSTEM LINE LEGEND",
+        size: baseSize,
+        anchor: "start",
+        vAlign: "middle",
+        bold: true,
+        ...owner,
+      });
+      prims.push({
+        kind: "text",
+        at: { x: rightX + padX, y: curY + headerH / 2 },
+        text: "SYMBOL LEGEND",
+        size: baseSize,
+        anchor: "start",
+        vAlign: "middle",
+        bold: true,
+        ...owner,
+      });
+      if (showQuantities) {
+        prims.push({
+          kind: "text",
+          at: { x: rightX + rightW - padX, y: curY + headerH / 2 },
+          text: "QTY",
+          size: baseSize * 0.9,
+          anchor: "end",
+          vAlign: "middle",
+          bold: true,
+          ...owner,
+        });
+      }
+      curY += headerH;
+      prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+    }
+
+    const leftY = renderSystemsColumn(origin.x, leftW, curY);
+    const rightY = renderPartsColumn(rightX, rightW, curY);
+    bottomY = Math.max(leftY, rightY, curY + 10);
     prims.push({ kind: "line", a: { x: rightX, y: headerTopY }, b: { x: rightX, y: bottomY }, pen: "medium", ...owner });
+  } else {
+    // Single-column stacked layout
+    const headerH = baseSize + padY * 2.4;
+    let y = curY;
+    if (showSystems) {
+      if (groupBy !== "none") {
+        rectFill(origin.x, y, widthMm, headerH, 0.95);
+        prims.push({
+          kind: "text",
+          at: { x: origin.x + padX, y: y + headerH / 2 },
+          text: "SYSTEM LINE LEGEND",
+          size: baseSize,
+          anchor: "start",
+          vAlign: "middle",
+          bold: true,
+          ...owner,
+        });
+        y += headerH;
+        prims.push({ kind: "line", a: { x: origin.x, y }, b: { x: origin.x + widthMm, y }, pen: "medium", ...owner });
+      }
+      y = renderSystemsColumn(origin.x, widthMm, y);
+    }
+    if (showParts) {
+      if (groupBy !== "none") {
+        rectFill(origin.x, y, widthMm, headerH, 0.95);
+        prims.push({
+          kind: "text",
+          at: { x: origin.x + padX, y: y + headerH / 2 },
+          text: "SYMBOL LEGEND",
+          size: baseSize,
+          anchor: "start",
+          vAlign: "middle",
+          bold: true,
+          ...owner,
+        });
+        if (showQuantities) {
+          prims.push({
+            kind: "text",
+            at: { x: origin.x + widthMm - padX, y: y + headerH / 2 },
+            text: "QTY",
+            size: baseSize * 0.9,
+            anchor: "end",
+            vAlign: "middle",
+            bold: true,
+            ...owner,
+          });
+        }
+        y += headerH;
+        prims.push({ kind: "line", a: { x: origin.x, y }, b: { x: origin.x + widthMm, y }, pen: "medium", ...owner });
+      }
+      y = renderPartsColumn(origin.x, widthMm, y);
+    }
+    bottomY = Math.max(y, curY + 10);
   }
 
   const heightMm = Math.round((bottomY - origin.y) * 100) / 100;

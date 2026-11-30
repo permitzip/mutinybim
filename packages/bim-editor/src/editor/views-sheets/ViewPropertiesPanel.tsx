@@ -50,6 +50,7 @@ import { makeLinkedDisplay } from '../linked-display/use-linked-display'
 import { CategoryGraphicsTable } from '../graphics/CategoryGraphicsTable'
 import { LayoutSection } from '../layout/LayoutSection'
 import { PROPERTIES_SURFACE } from '../layout/ResizableSideRail'
+import { DetailLinkedElements } from '../LinkedDetailsSection'
 
 const FT = 304.8
 
@@ -109,8 +110,10 @@ interface Props {
   readonly diagram?: ReactNode
   /** Open the model's Text Types dialog (font, paper height, opaque/transparent background). */
   readonly onOpenTextStyles?: () => void
-  /** Model elements (used to label individually hidden elements so they can be unhidden by name). */
+  /** Model elements (used to label individually hidden elements and linked detail elements). */
   readonly elements?: ModelState['elements']
+  /** Jump to / select a linked model element from a detail view's Linked model elements list. */
+  readonly onSelectElement?: (elementId: string) => void
 }
 
 /** The open view's own properties. Each change saves on its own and can be undone. */
@@ -196,7 +199,7 @@ const TEMPLATE_LOCK_LABELS: Readonly<Record<ViewTemplateLockKey, string>> = {
   pack_props: 'Trade graphics',
 }
 
-export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submit, references, display, onDisplay, onRename, background, hostLevelId = null, levelName = null, phaseFields, crop3d, schedule, diagram, onOpenTextStyles, elements }: Props) {
+export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submit, references, display, onDisplay, onRename, background, hostLevelId = null, levelName = null, phaseFields, crop3d, schedule, diagram, onOpenTextStyles, elements, onSelectElement }: Props) {
   const [error, setError] = useState<string | null>(null)
   const quick = useQuickViewProps(saved, setError)
   const rawView = quick.view
@@ -275,6 +278,9 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
 
       {schedule}
       {diagram}
+      {view.viewType === 'detail' && !diagram && elements && (
+        <DetailLinkedElements model={{ elements }} viewId={view.id} onSelectElement={onSelectElement} />
+      )}
       {view.viewType === 'section' && <p className="text-xs text-muted-foreground">A section opens as its drawing: the cut at the line, what is beyond it, and its levels. Show the live model to edit in it.</p>}
       {view.viewType !== 'detail' && (
         <Field>

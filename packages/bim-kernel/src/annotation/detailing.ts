@@ -41,6 +41,8 @@ export interface LineStyle {
   readonly pattern?: LinePattern;
   /** Optional tone (e.g. "halftone" for existing-phase diagram items). */
   readonly tone?: Tone;
+  /** Derived diagram leaders: draw a solid circular dot terminator at the final vertex. */
+  readonly endDot?: boolean;
 }
 
 /**
@@ -753,7 +755,20 @@ export function drawDetailItem(ctx: DetailDrawContext, item: DrawingItem): boole
     case "polyline":
     case "spline": {
       const path = itemPath(item);
-      if (path) polyLines(ctx.prims, path.map(ctx.toPaper), pen, dash, tone);
+      if (path) {
+        const paper = path.map(ctx.toPaper);
+        polyLines(ctx.prims, paper, pen, dash, tone);
+        if (item.shape === "polyline" && item.lineStyle?.endDot && paper.length >= 2) {
+          const tip = paper[paper.length - 1]!;
+          const r = 0.6;
+          ctx.prims.push({
+            kind: "fill",
+            points: Array.from({ length: 10 }, (_, i) => ({ x: tip.x + r * Math.cos((i * Math.PI) / 5), y: tip.y + r * Math.sin((i * Math.PI) / 5) })),
+            grey: 0,
+            ...(tone && tone !== "ink" ? { tone } : {}),
+          });
+        }
+      }
       return true;
     }
     case "region": {

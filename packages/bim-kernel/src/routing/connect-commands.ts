@@ -281,7 +281,10 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
   const step = Math.max(minStraight, across(branchSize));
   // A straight piece is pulled back by its end, an in-line fitting (a transition) by its corner; a part stays where it is.
   const pull = branch ? ({ elementId: branch.id, grip: branchEnd === "start" ? "start" : "end" } as const) : met.kind === "run_fitting" ? ({ elementId: met.id } as const) : null;
-  const backs = pull ? [0, 0.5, 1, 2, 3, 4].map((k) => k * step) : [0];
+  const minClearPull = r3(minStraight + across(trunk.size) / 2 + 12);
+  const backs = pull
+    ? [...new Set([0, ...[0.5, 1, 1.5, 2, 3, 4].map((k) => r3(k * step)), minClearPull])].sort((a, b) => a - b)
+    : [0];
   for (const back of backs) {
     if (back > 0 && pull) {
       const pulled = chain.attempt({ type: "drag_run", ...pull, delta: { x: r3(away.x * back), y: r3(away.y * back), z: r3(away.z * back) } });
@@ -292,6 +295,51 @@ function elbowToTee(model: ModelState, cmd: Extract<ConnectCommand, { type: "elb
     if (back > 0 && pull) {
       // Put the branch leg back before pulling it further.
       chain.attempt({ type: "drag_run", ...pull, delta: { x: r3(-away.x * back), y: r3(-away.y * back), z: r3(-away.z * back) } });
+    }
+  }
+  // Short straight branch leg (or same-size run needing a transition): replace the short segment with one continuous branch from the takeoff to its far end.
+  if (!last?.ok && branch && branch.branches.length === 0) {
+    const farPort = branchEnd === "start" ? "end" : "start";
+    const farPos = farPort === "start" ? branch.start : branch.end;
+    // Never reverse a gravity drain leg that flows away from the corner (picking the wrong side of a drain bend must stay refused).
+    const drainsAway = gravity && !cmd.face && farPos.z < branchPoint.z - 1e-3;
+    const farLink = branch.links[farPort];
+    const farEl = farLink ? chain.current.elements[farLink.elementId] : undefined;
+    const farEndpoint =
+      farLink && farEl?.kind === "part"
+        ? ({ kind: "part" as const, partId: farEl.id, connectorId: farLink.port })
+        : farLink && (farEl?.kind === "run_segment" || farEl?.kind === "run_fitting")
+          ? ({ kind: "run_end" as const, elementId: farEl.id, port: farLink.port })
+          : undefined;
+    const removed = drainsAway ? null : chain.attempt({ type: "delete_elements", ids: [branch.id], policy: "disconnect" });
+    if (removed?.ok) {
+      const common = {
+        type: "route_run" as const,
+        idPrefix: `${cmd.idPrefix}-b`,
+        levelId: trunk.levelId,
+        domain: trunk.domain,
+        size: branchSize,
+        system,
+        ...(branch.size.shape === "pipe" || branch.size.shape === "rect" || branch.size.shape === "round" || branch.size.shape === "oval" ? { insulation: branch.insulation ?? null } : {}),
+      };
+      let replaceCmd: Command;
+      if (cmd.face) {
+        const faceElev = r3(corner.z + (cmd.face === "top" ? 1 : -1) * hostHalfHeight(trunk.size));
+        replaceCmd = farEndpoint
+          ? { ...common, elevationMm: faceElev, points: [{ x: r3(corner.x), y: r3(corner.y) }], from: farEndpoint, to: onTrunk }
+          : { ...common, elevationMm: faceElev, points: [{ x: r3(corner.x), y: r3(corner.y) }, { x: r3(farPos.x), y: r3(farPos.y), elevationMm: r3(farPos.z) }], from: onTrunk };
+      } else if (gravity) {
+        replaceCmd = farEndpoint
+          ? { ...common, points: [{ x: r3(corner.x), y: r3(corner.y) }], from: farEndpoint, to: onTrunk }
+          : { ...common, elevationMm: r3(farPos.z), points: [{ x: r3(farPos.x), y: r3(farPos.y) }, { x: r3(corner.x), y: r3(corner.y) }], to: onTrunk };
+      } else {
+        const riserElev = isVertical(through.direction) ? { elevationMm: r3(branchPoint.z) } : {};
+        replaceCmd = farEndpoint
+          ? { ...common, ...riserElev, points: [{ x: r3(corner.x), y: r3(corner.y) }], from: onTrunk, to: farEndpoint }
+          : { ...common, ...riserElev, points: [{ x: r3(corner.x), y: r3(corner.y) }, { x: r3(farPos.x), y: r3(farPos.y) }], from: onTrunk };
+      }
+      const replaced = chain.attempt(replaceCmd);
+      if (replaced.ok) last = replaced;
     }
   }
   if (!last?.ok) refuse(last ? stepCode(last.error.code) : "unsupported_geometry", `The ${branchLabel} can't join as a branch there: ${last?.error.message ?? "no room for the takeoff"}`, [elbow.id, met.id]);

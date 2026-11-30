@@ -6,7 +6,7 @@
  * so the React surface stays a thin shell; created only after the surface's
  * chunk loads (three.js and That Open never reach first load).
  */
-import { FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, elementEntries, elementsOfKind, hostName, type BranchRef, type PartHost } from '@permitzip/bim-kernel'
+import { FLEX_DOMAIN, ROUTING_PLUS_EVERY_RUN_FEATURE, branchClosedMessage, elementEntries, elementsOfKind, hostName, legalRunAngles, planOrthogonalLRoute, type BranchRef, type LegalRunAngles, type PartHost } from '@permitzip/bim-kernel'
 import type { Actor, BimElement, Command, CommandRequest, Connection, DisplayContext, DuctInsulation, ElementId, FittingChoice, FittingSlot, IntakeChoice, Level, ModelState, ParamDef, ParamValue, PartInstance, PartMount, PartTypeDefinition, PartTypeElement, RouteEndpoint, RouteJoin, RunFitting, RunPoint, RunSegment, RunSize, SelectionScopeKind, SystemKind, Vec2, WorkFrame, ReferenceSnapCandidates } from '@permitzip/bim-kernel'
 import type { DesignLimitSources } from '@permitzip/bim-kernel/policy'
 import type { CommitOutcome, ConnectionStatus, Presence, SaveState, ScheduleClientPort, ServerMessage, SyncClient } from '@permitzip/bim-sync'
@@ -17,7 +17,7 @@ import type { RevitElementParameters, RevitParametersResponse, UnplacedElementsR
 import { AWAITING_WRITE_ACCESS, MODEL_VIEW_ONLY, connectionProblem, editsPausedMessage, operatorMessage, problemForDenied, type ConnectionProblem } from './operator-messages'
 import { ALIGN_SNAP_MM, GRID_MM, MM_PER_FT, MM_PER_IN, POINT_SNAP_MM, WALL_FACE_SNAP_MM, defaultHeightMm, describeElement, feetInches,  nearestLinkedWallFace,
   newElementId, partLabel, snapHint, snapPoint, snapTargets, type SnapTarget } from './placement'
-import { getAngleSnap, getSnapGridMm, snapAngleHeading, snapDragHint, snapToIncrement, type AngleSnapMode } from './snap-grid'
+import { getAngleSnap, getSnapGridMm, snapDragHint, snapToIncrement, type AngleSnapMode } from './snap-grid'
 import { linkedSnapNear } from './linked-reference/linked-reference-store'
 import { projectFamilyTable, projectPartTypesToSave } from '../contracts/bim/firm-part-versions'
 import { isStarterLevelRace, starterLevelCommand } from './levels/starter-level'
@@ -2939,6 +2939,8 @@ export class ModelSession {
   /** Set the active route angle snap mode (`90`, `45`, or `free`). */
   setAngleSnap(mode: AngleSnapMode) {
     this.angleSnap = mode
+    // Selecting 90° or 45° clears any stuck 'free' ("Any angle") lock so routing immediately honors the chosen angle snap.
+    if (mode !== 'free' && this.axisLock === 'free') this.axisLock = 'auto'
   }
 
   /** Active route angle snap mode (`90`, `45`, or `free`). */
@@ -3107,14 +3109,18 @@ export class ModelSession {
     const offset = tapOffsetFor(this.serverFeatures() ?? [], 2 * kernel.hostHalfWidth(el.size), t)
     const { branch } = kernel.hostedPoints(el, h.s, 1, undefined, h.face, offset ?? 0)
     const word = h.face === 'top' ? 'top' : 'bottom'
-    const target = this.withHeight({
+    const dirZ = h.face === 'top' ? 1 : -1
+    const stubElev = verticalStubElevationMm(branch.z, dirZ, spec.size, this.minStraight())
+    const target: RouteTarget = {
       endpoint: { kind: 'run_branch', segmentId: el.id, face: h.face, ...(offset !== undefined ? { t: offset } : {}) },
       point: { x: branch.x, y: branch.y },
-      label: '',
+      label: `the ${word} of the ${kernel.runLabel(view.elements, el)} (a new branch)`,
       systemId: el.systemId,
-    })
-    this.routing = this.startOn({ ...target, label: `the ${word} of the ${kernel.runLabel(view.elements, el)} (a new branch)` })
-    return `Branching off the ${word} of the ${kernel.runLabel(view.elements, el)}. Click the next point; Esc cancels.`
+      elevationMm: stubElev,
+      verticalEnd: { z: branch.z, dirZ },
+    }
+    this.routing = this.startOn(target)
+    return `Branching off the ${word} of the ${kernel.runLabel(view.elements, el)} (${h.face === 'top' ? 'rising' : 'dropping'} to ${feetInches(stubElev)}). Click the next point; Esc cancels.`
   }
 
   /** Start the armed route on an open end of the selected run segment so the first turn places an elbow right at that end. */
@@ -3476,8 +3482,118 @@ export class ModelSession {
     ])
   }
 
-  /** The point a free click lands on: an axis from the previous point (X, Y, 45°, or Z up and down), else the grid, the parts or the architect's model. */
-  private routePoint(clientX: number, clientY: number, spec: RouteSpec): (Vec2 & { elevationMm?: number }) | null {
+  /** Legal angle constraints for the active route spec, derived from the kernel's fitting families. */
+  private legalAnglesFor(spec: RouteSpec): LegalRunAngles {
+    return legalRunAngles({
+      domain: spec.domain,
+      systemKind: spec.system.kind,
+      size: spec.size,
+    })
+  }
+
+  /** Horizontal outward unit direction of a `run_end` port, or null for vertical / missing ports. */
+  private openEndOutward(endpoint: Extract<RouteEndpoint, { kind: 'run_end' }>): Vec2 | null {
+    const view = this.view
+    const kernel = this.kernel
+    if (!view || !kernel) return null
+    const info = kernel.portInfo(view.elements, { elementId: endpoint.elementId as ElementId, port: endpoint.port })
+    if (!info || isVerticalDirection(info.direction)) return null
+    const len = Math.hypot(info.direction.x, info.direction.y)
+    return len > 1e-6 ? { x: info.direction.x / len, y: info.direction.y / len } : null
+  }
+
+  /** Horizontal outward unit direction of a target anchor (so arrival legs enter straight along `-outward`), or null. */
+  private targetOutwardDir(target: RouteTarget, fromPt: Vec2): Vec2 | null {
+    const view = this.view
+    const kernel = this.kernel
+    if (!view || !kernel) return null
+    const ep = target.endpoint
+    if (ep.kind === 'run_branch') {
+      if (ep.face) return null
+      const host = view.elements[ep.segmentId]
+      if (host?.kind !== 'run_segment' || isVerticalSegment(host)) return null
+      const ax = host.end.x - host.start.x
+      const ay = host.end.y - host.start.y
+      const len = Math.hypot(ax, ay)
+      if (len < 1e-6) return null
+      const left = { x: -ay / len, y: ax / len }
+      const side = (fromPt.x - target.point.x) * left.x + (fromPt.y - target.point.y) * left.y >= 0 ? 1 : -1
+      return { x: left.x * side, y: left.y * side }
+    }
+    if (ep.kind === 'run_end') return this.openEndOutward(ep)
+    if (ep.kind === 'part') {
+      const part = view.elements[ep.partId]
+      if (part?.kind !== 'part') return null
+      const type = view.elements[part.typeId]
+      if (type?.kind !== 'part_type') return null
+      const conn = kernel.resolveConnectors(type.definition, part.values).find((c) => c.id === ep.connectorId)
+      if (!conn) return null
+      const w = kernel.worldConnector(part, conn)
+      if (isVerticalDirection(w.direction)) return null
+      const len = Math.hypot(w.direction.x, w.direction.y)
+      return len > 1e-6 ? { x: w.direction.x / len, y: w.direction.y / len } : null
+    }
+    return null
+  }
+
+  /** Incoming heading and straight-exit constraint for the next leg from the active route state. */
+  private routeOutgoingConstraint(spec: RouteSpec, raw: Vec2 | null): { readonly incomingDir?: Vec2; readonly mustLeaveAlongIncoming: boolean } {
+    const r = this.routing
+    const view = this.view
+    const kernel = this.kernel
+    if (!r || !view || !kernel) return { mustLeaveAlongIncoming: false }
+    if (r.points.length >= 2) {
+      const a = r.points[r.points.length - 2]!
+      const b = r.points[r.points.length - 1]!
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 1) return { incomingDir: { x: b.x - a.x, y: b.y - a.y }, mustLeaveAlongIncoming: false }
+      return { mustLeaveAlongIncoming: false }
+    }
+    if (r.points.length === 1 && r.from) {
+      const a = r.from.point
+      const b = r.points[0]!
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 1) return { incomingDir: { x: b.x - a.x, y: b.y - a.y }, mustLeaveAlongIncoming: false }
+      return { mustLeaveAlongIncoming: false }
+    }
+    if (r.points.length === 0 && r.from) {
+      const ep = r.from.endpoint
+      if (ep.kind === 'run_branch') {
+        if (ep.face) return { mustLeaveAlongIncoming: false }
+        const host = view.elements[ep.segmentId]
+        if (host?.kind !== 'run_segment' || isVerticalSegment(host)) return { mustLeaveAlongIncoming: false }
+        const ax = host.end.x - host.start.x
+        const ay = host.end.y - host.start.y
+        const len = Math.hypot(ax, ay)
+        if (len < 1e-6) return { mustLeaveAlongIncoming: false }
+        const left = { x: -ay / len, y: ax / len }
+        const side: 1 | -1 = raw
+          ? (raw.x - r.from.point.x) * left.x + (raw.y - r.from.point.y) * left.y >= 0
+            ? 1
+            : -1
+          : r.from.join?.kind === 'run_branch'
+            ? r.from.join.side
+            : 1
+        return { incomingDir: { x: left.x * side, y: left.y * side }, mustLeaveAlongIncoming: true }
+      }
+      if (ep.kind === 'part') {
+        const out = this.targetOutwardDir(r.from, raw ?? r.from.point)
+        return out ? { incomingDir: out, mustLeaveAlongIncoming: true } : { mustLeaveAlongIncoming: false }
+      }
+      if (ep.kind === 'run_end') {
+        const el = view.elements[ep.elementId]
+        const info = kernel.portInfo(view.elements, { elementId: ep.elementId as ElementId, port: ep.port })
+        if (!info || isVerticalDirection(info.direction)) return { mustLeaveAlongIncoming: false }
+        const sameSz = !info.size || kernel.sameSize(info.size, spec.size)
+        const protocol = this.client?.serverProtocolOf()
+        const everyRun = protocol ? protocol.features.includes(ROUTING_PLUS_EVERY_RUN_FEATURE) : true
+        const canTurnAtEnd = el?.kind === 'run_segment' && sameSz && everyRun
+        return { incomingDir: { x: info.direction.x, y: info.direction.y }, mustLeaveAlongIncoming: !canTurnAtEnd }
+      }
+    }
+    return { mustLeaveAlongIncoming: false }
+  }
+
+  /** Solve the next 1 or 2 (L-bend) plan/vertical waypoints from `prev` using the kernel's legal angle constraints. */
+  private routePoints(clientX: number, clientY: number, spec: RouteSpec): (Vec2 & { elevationMm?: number })[] | null {
     const viewer = this.viewer
     const levelId = this.routeLevelId(spec)
     const elevation = this.routeElevation(spec)
@@ -3489,7 +3605,7 @@ export class ModelSession {
     if (prev) {
       const step = this.effectiveSnapMm()
       const vertical = viewer.verticalPointAt(clientX, clientY, prev.x, prev.y)
-      // When continuing directly off a vertical open end, dragging along the vertical line extends straight down/up along Z cleanly.
+      // When continuing directly off a vertical open end or top/bottom face, dragging along the vertical line extends straight down/up along Z cleanly.
       const vertEnd = r && r.points.length === 0 ? r.from?.verticalEnd : undefined
       if (vertEnd && vertical) {
         const vertElev = snapToIncrement(vertical.elevationMm - floor, step)
@@ -3497,56 +3613,66 @@ export class ModelSession {
         const wantsStraightZ = this.axisLock === 'z' || this.shiftHeld || (this.axisLock === 'auto' && vertical.pixelDistance <= 28)
         if (wantsStraightZ && alongEndDir && Math.abs(vertElev - vertEnd.z) >= (step <= 0 ? 1 : step / 2)) {
           this.lastAxis = 'z'
-          return { x: prev.x, y: prev.y, elevationMm: vertElev }
+          return [{ x: prev.x, y: prev.y, elevationMm: vertElev }]
         }
       }
-      const effectiveLock: AxisLock =
-        this.axisLock === 'auto' && this.angleSnap === 'free' ? 'free' : this.axisLock
-      if (effectiveLock === 'auto' && this.angleSnap === '90' && !this.shiftHeld) {
-        if (vertical && vertical.pixelDistance <= 14) {
-          const elevationMm = snapToIncrement(vertical.elevationMm - floor, step)
-          if (Math.abs(elevationMm - this.currentRouteElevation(spec)) >= (step <= 0 ? 1 : step / 2)) {
-            this.lastAxis = 'z'
-            return { x: prev.x, y: prev.y, elevationMm }
-          }
-        }
-        if (!raw) return null
-        const snapped = snapAngleHeading(prev, raw, '90', step, this.workFrame?.angleDeg ?? 0)
-        const dx = Math.abs(snapped.x - prev.x)
-        const dy = Math.abs(snapped.y - prev.y)
-        this.lastAxis = dx >= dy ? 'x' : 'y'
-        return snapped
-      }
+      const constraint = this.routeOutgoingConstraint(spec, raw)
       const res = resolveRoutePoint({
         prev: { x: prev.x, y: prev.y, elevationMm: this.currentRouteElevation(spec) },
         raw,
         vertical: vertical ? { elevationMm: vertical.elevationMm - floor, pixelDistance: vertical.pixelDistance } : null,
-        lock: effectiveLock,
+        lock: this.axisLock,
         shift: this.shiftHeld,
-        pipe: spec.domain === 'pipe' || (effectiveLock === 'auto' && this.angleSnap === '45'),
+        pipe: spec.domain === 'pipe',
+        legalAngles: this.legalAnglesFor(spec),
+        angleSnap: this.angleSnap,
+        ...(constraint.incomingDir ? { incomingDir: constraint.incomingDir } : {}),
+        ...(constraint.mustLeaveAlongIncoming ? { mustLeaveAlongIncoming: true } : {}),
+        autoLRoute: 'when_blocked',
+        minLegMm: this.minStraight(),
         gridMm: step,
         ...(this.workFrame ? { frame: this.workFrame } : {}),
       })
       if (!res) return null
       this.lastAxis = res.axis
-      return res.axis === 'z' ? { ...res.point, elevationMm: res.elevationMm } : res.point
+      if (res.axis === 'z') return [{ ...res.point, elevationMm: res.elevationMm }]
+      return res.points && res.points.length > 0 ? [...res.points] : [res.point]
     }
     if (!raw) return null
     this.probeReference(clientX, clientY)
-    return snapPoint(raw, this.snapTargetsFor(spec.levelId, []), this.referenceNear(clientX, clientY, raw), this.workFrame ?? undefined, this.linkedNear(spec.levelId, raw), this.effectiveSnapMm()).point
+    return [snapPoint(raw, this.snapTargetsFor(spec.levelId, []), this.referenceNear(clientX, clientY, raw), this.workFrame ?? undefined, this.linkedNear(spec.levelId, raw), this.effectiveSnapMm()).point]
   }
 
-  /** The route_run command for what is drawn so far, plus the pointer's point or target. */
-  private routeCommand(spec: RouteSpec, extra: (Vec2 & { elevationMm?: number }) | null, to: RouteTarget | null, idPrefix: string): Command | null {
+  /** The final point a free click lands on: an axis from the previous point (X, Y, 45°, or Z up and down), else the grid, the parts or the architect's model. */
+  private routePoint(clientX: number, clientY: number, spec: RouteSpec): (Vec2 & { elevationMm?: number }) | null {
+    const pts = this.routePoints(clientX, clientY, spec)
+    return pts && pts.length > 0 ? pts[pts.length - 1]! : null
+  }
+
+  /** The route_run command for what is drawn so far, plus the pointer's point(s) or target. */
+  private routeCommand(
+    spec: RouteSpec,
+    extra: (Vec2 & { elevationMm?: number }) | readonly (Vec2 & { elevationMm?: number })[] | null,
+    to: RouteTarget | null,
+    idPrefix: string,
+    opts?: { readonly turnAtStart?: boolean },
+  ): Command | null {
     const r = this.routing
     const from = r?.from ?? null
     const drawn = [...(r?.points ?? [])]
-    // A vertical step stays at the last point's plan position: it is a rise or drop there.
-    if (extra && extra.elevationMm !== undefined) {
-      const last = drawn[drawn.length - 1]
-      if (last && Math.hypot(last.x - extra.x, last.y - extra.y) < 1) drawn[drawn.length - 1] = { ...last, elevationMm: extra.elevationMm }
-      else if (!last && from) drawn.push(extra)
-    } else if (extra) drawn.push(extra)
+    const extras = extra === null ? [] : Array.isArray(extra) ? extra : [extra]
+    for (const pt of extras) {
+      // A vertical step stays at the last point's plan position: it is a rise or drop there.
+      if (pt.elevationMm !== undefined) {
+        const last = drawn[drawn.length - 1]
+        if (last && Math.hypot(last.x - pt.x, last.y - pt.y) < 1) drawn[drawn.length - 1] = { ...last, elevationMm: pt.elevationMm }
+        else if (!last && from) drawn.push(pt)
+        else drawn.push(pt)
+      } else {
+        const prev = drawn[drawn.length - 1] ?? from?.point ?? null
+        if (!prev || Math.hypot(prev.x - pt.x, prev.y - pt.y) >= 1) drawn.push(pt)
+      }
+    }
     let elevationMm = r?.startElevationMm ?? spec.elevationMm
     let effectiveDrawn = drawn
     let verticalZExtension = false
@@ -3559,10 +3685,27 @@ export class ModelSession {
         spec.size,
         elevationMm,
         drawn,
+        this.minStraight(),
       )
       elevationMm = resolved.elevationMm
       effectiveDrawn = resolved.points
       verticalZExtension = resolved.extendedAlongZ
+    } else if (from?.endpoint.kind === 'run_branch' && from.endpoint.face && from.verticalEnd) {
+      const resolved = resolveVerticalOpenEndRoute(
+        {
+          position: { x: from.point.x, y: from.point.y, z: from.verticalEnd.z },
+          direction: { x: 0, y: 0, z: from.verticalEnd.dirZ },
+        },
+        spec.size,
+        elevationMm,
+        drawn,
+        this.minStraight(),
+      )
+      elevationMm = from.verticalEnd.z
+      verticalZExtension = resolved.extendedAlongZ
+      effectiveDrawn = resolved.extendedAlongZ
+        ? [{ x: from.point.x, y: from.point.y, elevationMm: resolved.elevationMm }]
+        : [{ x: from.point.x, y: from.point.y, elevationMm: resolved.elevationMm }, ...resolved.points]
     }
     const points = [...(from?.endpoint.kind === 'run_branch' ? [from.point] : []), ...effectiveDrawn]
     if (to?.endpoint.kind === 'run_branch') points.push(to.point)
@@ -3572,6 +3715,7 @@ export class ModelSession {
     const continuedSystem = continued ? this.view?.elements[continued] : undefined
     const system = continuedSystem?.kind === 'mep_system' ? { id: continuedSystem.id, kind: continuedSystem.systemKind } : spec.system
     if (!from && !to && points.length < 2) return null
+    const turnAtStart = opts?.turnAtStart ?? (from?.endpoint.kind === 'run_end' && everyRun && !verticalZExtension)
     const run = {
       idPrefix,
       levelId: this.routeLevelId(spec),
@@ -3587,7 +3731,7 @@ export class ModelSession {
       ...(spec.flow ? { flow: spec.flow } : {}),
       ...(from ? { from: from.endpoint } : {}),
       // Continued from an open end, a first leg that turns puts its elbow right on that end (Revit's "+"), when it fits.
-      ...(from?.endpoint.kind === 'run_end' && everyRun && !verticalZExtension ? { turnAtStart: true } : {}),
+      ...(turnAtStart ? { turnAtStart: true } : {}),
     }
     // Into a part's connector with flex asked for: the rigid run stops at the last point and flex finishes it, one edit.
     if (spec.lastStretchFlex && everyRun && spec.domain === FLEX_DOMAIN && to?.endpoint.kind === 'part' && (from ? points.length >= 1 : points.length >= 2)) {
@@ -3646,8 +3790,8 @@ export class ModelSession {
       return `Start on ${target.label}${transition}. Click, or press and drag to draw.`
     }
     this.showRouteStart(null, spec)
-    const point = target ? null : this.routePoint(clientX, clientY, spec)
-    return this.previewRouteWith(spec, point, target, 'Z or Shift: up and down; X / Y lock.')
+    const points = target ? null : this.routePoints(clientX, clientY, spec)
+    return this.previewRouteWith(spec, points, target, 'Z or Shift: up and down; X / Y lock.')
   }
 
   /** What the model server this model is open on advertised (none before it answers); undefined when no server is attached. */
@@ -3688,36 +3832,151 @@ export class ModelSession {
     viewer.setGhost(ghost)
   }
 
-  /** The live route preview with `point` (or finishing on `target`) as what comes next; the hint. */
-  private previewRouteWith(spec: RouteSpec, point: (Vec2 & { elevationMm?: number }) | null, target: RouteTarget | null, keys: string): string | null {
+  /**
+   * Solve and validate a route command against the kernel, with clean automatic
+   * L-route recovery (arrival into a target, leaving a short open end that has
+   * no room for `turnAtStart`, and minimum preview leg clearance) so the live
+   * preview and clicks never fail on off-axis target arrivals or short legs.
+   */
+  private decideRouteCommand(
+    kernel: KernelModule,
+    view: ModelState,
+    spec: RouteSpec,
+    extra: readonly (Vec2 & { elevationMm?: number })[] | null,
+    target: RouteTarget | null,
+    idPrefix: string,
+    forPreview: boolean,
+  ):
+    | { readonly ok: true; readonly res: Extract<ReturnType<KernelModule['executeCommand']>, { ok: true }>; readonly command: Command; readonly worked: boolean; readonly auto: Command | null }
+    | { readonly ok: false; readonly res: Extract<ReturnType<KernelModule['executeCommand']>, { ok: false }>; readonly joined: ReturnType<KernelModule['executeCommand']> | null }
+    | null {
+    const command = this.routeCommand(spec, extra, target, idPrefix)
+    if (!command) return null
+    const res = this.decideLikeServer(kernel, view, command)
+    if (res.ok) return { ok: true, res, command, worked: false, auto: null }
+
+    const r = this.routing
+    let joined: ReturnType<KernelModule['executeCommand']> | null = null
+    if (target) {
+      const auto = this.autoConnectFor(target, idPrefix)
+      joined = auto ? this.decideLikeServer(kernel, view, auto) : null
+      if (joined?.ok && auto) return { ok: true, res: joined, command: auto, worked: true, auto }
+      // Orthogonal L-route arrival into `target` (branch tap, open run end, or part connector).
+      const lastPt = r ? (r.points[r.points.length - 1] ?? r.from?.point ?? null) : null
+      if (lastPt) {
+        const endDir = this.targetOutwardDir(target, lastPt)
+        const startConstraint = r && r.points.length === 0 ? this.routeOutgoingConstraint(spec, target.point) : { incomingDir: undefined, mustLeaveAlongIncoming: false }
+        const lpts = planOrthogonalLRoute({
+          from: lastPt,
+          to: target.point,
+          ...(startConstraint.mustLeaveAlongIncoming && startConstraint.incomingDir ? { startDir: startConstraint.incomingDir } : {}),
+          ...(endDir ? { endDir } : {}),
+          gridMm: this.effectiveSnapMm(),
+          minLegMm: this.minStraight(),
+          legal: this.legalAnglesFor(spec),
+        })
+        if (lpts && lpts.length >= 2) {
+          const midPts = lpts.slice(0, -1)
+          for (const turnAtStart of [true, false]) {
+            const lCmd = this.routeCommand(spec, midPts, target, idPrefix, { turnAtStart })
+            if (!lCmd) continue
+            const lRes = this.decideLikeServer(kernel, view, lCmd)
+            if (lRes.ok) return { ok: true, res: lRes, command: lCmd, worked: false, auto: null }
+          }
+        }
+      }
+    }
+
+    // Starting on a straight open end where `turnAtStart` failed (e.g. existing segment too short for elbow right on end):
+    // fall back to leaving straight out by `minStraight` then elbowing 90°.
+    const singleLegPt =
+      !target && r && r.from?.endpoint.kind === 'run_end'
+        ? r.points.length === 0 && extra && extra.length === 1 && extra[0]?.elevationMm === undefined
+          ? extra[0]
+          : r.points.length === 1 && (!extra || extra.length === 0) && r.points[0]?.elevationMm === undefined
+            ? r.points[0]
+            : null
+        : null
+    if (singleLegPt && r?.from?.endpoint.kind === 'run_end') {
+      const outward = this.openEndOutward(r.from.endpoint)
+      if (outward) {
+        const lpts = planOrthogonalLRoute({
+          from: r.from.point,
+          to: singleLegPt,
+          startDir: outward,
+          gridMm: this.effectiveSnapMm(),
+          minLegMm: this.minStraight(),
+          legal: this.legalAnglesFor(spec),
+        })
+        if (lpts && lpts.length > 0) {
+          const saved = r.points
+          if (r.points.length === 1 && (!extra || extra.length === 0)) r.points = []
+          const lCmd = this.routeCommand(spec, lpts, null, idPrefix, { turnAtStart: false })
+          r.points = saved
+          if (lCmd) {
+            const lRes = this.decideLikeServer(kernel, view, lCmd)
+            if (lRes.ok) return { ok: true, res: lRes, command: lCmd, worked: false, auto: null }
+          }
+        }
+      }
+    }
+
+    // Preview-only: when the cursor is still within min-straight / fitting takeoff distance of `prev`,
+    // project the preview leg along its legal snapped heading to the minimum valid length so the
+    // preview stays smoothly visible while pulling away from a start point or corner.
+    if (forPreview && !target && r && extra && extra.length === 1 && extra[0] && extra[0].elevationMm === undefined && res.error.code === 'min_straight_length') {
+      const prev = r.points[r.points.length - 1] ?? r.from?.point ?? null
+      if (prev) {
+        const dx = extra[0].x - prev.x
+        const dy = extra[0].y - prev.y
+        const len = Math.hypot(dx, dy)
+        if (len > 1e-3) {
+          const minPreviewLen = Math.max(this.minStraight() * 2.5, 457.2)
+          const extPt: Vec2 = {
+            x: Math.round((prev.x + (dx / len) * minPreviewLen) * 1000) / 1000,
+            y: Math.round((prev.y + (dy / len) * minPreviewLen) * 1000) / 1000,
+          }
+          const extCmd = this.routeCommand(spec, [extPt], null, idPrefix)
+          if (extCmd) {
+            const extRes = this.decideLikeServer(kernel, view, extCmd)
+            if (extRes.ok) return { ok: true, res: extRes, command: extCmd, worked: false, auto: null }
+          }
+        }
+      }
+    }
+
+    return { ok: false, res, joined }
+  }
+
+  /** The live route preview with `points` (or finishing on `target`) as what comes next; the hint. */
+  private previewRouteWith(
+    spec: RouteSpec,
+    points: readonly (Vec2 & { elevationMm?: number })[] | null,
+    target: RouteTarget | null,
+    keys: string,
+  ): string | null {
     const kernel = this.kernel
     const view = this.view
     if (!kernel || !view) return null
-    const command = this.routeCommand(spec, point, target, 'route-preview')
-    if (!command) return 'Click the next point.'
-    let res = this.decideLikeServer(kernel, view, command)
-    let worked = false
-    let auto: Command | null = null
-    if (!res.ok) {
-      auto = this.autoConnectFor(target, 'route-preview')
-      const joined = auto ? this.decideLikeServer(kernel, view, auto) : null
-      if (!joined?.ok) {
-        // Never render a fallback ghost when the kernel explicitly refused the route:
-        // showing an unvalidated cylinder produces impossible camera-piercing geometry.
-        this.clearRoutePreview()
-        return `${res.error.message}.${joined ? ` Connecting the two ends another way didn't fit either: ${joined.error.message}.` : ''}`
-      }
-      res = joined
-      worked = true
+    const solved = this.decideRouteCommand(kernel, view, spec, points, target, 'route-preview', true)
+    if (!solved) return 'Click the next point.'
+    if (solved.ok === false) {
+      // Never render a fallback ghost when the kernel explicitly refused the route:
+      // showing an unvalidated cylinder produces impossible camera-piercing geometry.
+      this.clearRoutePreview()
+      const joinedErr = solved.joined && !solved.joined.ok ? solved.joined.error.message : null
+      return `${solved.res.error.message}.${joinedErr ? ` Connecting the two ends another way didn't fit either: ${joinedErr}.` : ''}`
     }
+    const { res, worked, auto } = solved
+    const lastPt = points && points.length > 0 ? points[points.length - 1]! : null
     this.preview = res.model
     if (this.accepted) {
       this.viewer?.setGhost(null)
       this.viewer?.setAuthored(this.accepted, this.preview)
     } else {
-      this.showRouteFallbackGhost(spec, point, target)
+      this.showRouteFallbackGhost(spec, lastPt, target)
     }
-    const what = `${this.routeSummary(res.model, res.changedIds)} at ${feetInches(point?.elevationMm ?? this.currentRouteElevation(spec))}`
+    const what = `${this.routeSummary(res.model, res.changedIds)} at ${feetInches(lastPt?.elevationMm ?? this.currentRouteElevation(spec))}`
     const readout = this.routeReadout(res.model, res.changedIds)
     const tail = readout ? ` ${readout}.` : ''
     const checks = this.checkRoute(res.model, res.changedIds)
@@ -3860,21 +4119,45 @@ export class ModelSession {
   }
 
   /**
-   * A point a drawing gives (mm above project zero; `z` only from a section).
-   * `vertical`: a section click straight above or below the last point is a
-   * rise or drop there (a riser drawn directly). Otherwise a level leg at the
-   * route's height, on the 6" grid.
+   * Plan or section point(s) a 2D drawing gives (mm above project zero; `z` only from a section).
+   * Uses the exact same legal angle snapping and L-route auto-bend pipeline as 3D routing so
+   * 2D plan and section clicks never produce illegal angles that hide the preview.
    */
-  private routeDrawingPoint(p: { readonly x: number; readonly y: number; readonly z?: number }, vertical: boolean): (Vec2 & { elevationMm?: number }) | null {
+  private routeDrawingPoints(p: { readonly x: number; readonly y: number; readonly z?: number }, vertical: boolean): (Vec2 & { elevationMm?: number })[] | null {
     const spec = this.routeSpec
-    const floor = spec ? this.levelElevation(spec.levelId) : null
+    const floor = spec ? this.levelElevation(this.routeLevelId(spec)) : null
     if (!spec || floor === null) return null
     const r = this.routing
     const prev = r ? (r.points[r.points.length - 1] ?? r.from?.point ?? null) : null
     const step = this.effectiveSnapMm()
     const onGrid = (v: number) => snapToIncrement(v, step)
-    if (vertical && prev && p.z !== undefined) return { x: prev.x, y: prev.y, elevationMm: onGrid(p.z - floor) }
-    return { x: onGrid(p.x), y: onGrid(p.y) }
+    if (vertical && prev && p.z !== undefined) {
+      this.lastAxis = 'z'
+      return [{ x: prev.x, y: prev.y, elevationMm: onGrid(p.z - floor) }]
+    }
+    if (!prev) return [{ x: onGrid(p.x), y: onGrid(p.y) }]
+    const raw: Vec2 = { x: p.x, y: p.y }
+    if (Math.hypot(raw.x - prev.x, raw.y - prev.y) < 1) return []
+    const constraint = this.routeOutgoingConstraint(spec, raw)
+    const res = resolveRoutePoint({
+      prev: { x: prev.x, y: prev.y, elevationMm: this.currentRouteElevation(spec) },
+      raw,
+      vertical: null,
+      lock: this.axisLock,
+      shift: this.shiftHeld,
+      pipe: spec.domain === 'pipe',
+      legalAngles: this.legalAnglesFor(spec),
+      angleSnap: this.angleSnap,
+      ...(constraint.incomingDir ? { incomingDir: constraint.incomingDir } : {}),
+      ...(constraint.mustLeaveAlongIncoming ? { mustLeaveAlongIncoming: true } : {}),
+      autoLRoute: 'when_blocked',
+      minLegMm: this.minStraight(),
+      gridMm: step,
+      ...(this.workFrame ? { frame: this.workFrame } : {}),
+    })
+    if (!res) return null
+    this.lastAxis = res.axis
+    return res.points && res.points.length > 0 ? [...res.points] : [res.point]
   }
 
   /** The route's last point (mm above project zero), so a drawing can draw from it and keep a section's depth; null when not routing. */
@@ -3882,7 +4165,7 @@ export class ModelSession {
     const spec = this.routeSpec
     const r = this.routing
     const last = r ? (r.points[r.points.length - 1] ?? r.from?.point) : undefined
-    const floor = spec ? this.levelElevation(spec.levelId) : null
+    const floor = spec ? this.levelElevation(this.routeLevelId(spec)) : null
     return last && spec && floor !== null ? { x: last.x, y: last.y, z: floor + this.currentRouteElevation(spec) } : null
   }
 
@@ -3893,7 +4176,10 @@ export class ModelSession {
 
   /** A drawing's pick for the Route tool: an open end to continue or finish on, else the side of a straight run (a tap off it). */
   private drawingTarget(end: { readonly elementId: string; readonly port: string } | null, side: DrawingRouteSide | null, spec: RouteSpec): RouteTarget | null {
-    if (end) return this.openEndTarget(end.elementId, end.port)
+    if (end) {
+      const open = this.openEndTarget(end.elementId, end.port)
+      if (open) return open
+    }
     const el = side ? this.view?.elements[side.segmentId] : undefined
     return el?.kind === 'run_segment' && side ? this.branchTarget(el, side.at, spec) : null
   }
@@ -3915,7 +4201,8 @@ export class ModelSession {
         ? `Tap off ${target.label}. Click to start the branch here.`
         : `Start on ${target.label}${this.transitionNote(target, spec)}. Click to continue it from here.`
     }
-    return this.previewRouteWith(spec, target ? null : this.routeDrawingPoint(p, vertical), target, 'Straight up or down from the last point in a section: a riser.')
+    const pts = target ? null : this.routeDrawingPoints(p, vertical)
+    return this.previewRouteWith(spec, pts && pts.length > 0 ? pts : null, target, 'Straight up or down from the last point in a section: a riser.')
   }
 
   /** A click with Route on a drawing: start (on an open end, a run's side, or a free point), add a point or rise, or finish on an open end or a run's side. */
@@ -3924,7 +4211,7 @@ export class ModelSession {
     if (!spec) return this.routeUnarmedReason()
     const paused = this.refusePaused()
     if (paused) return paused
-    const floor = this.levelElevation(spec.levelId)
+    const floor = this.levelElevation(this.routeLevelId(spec))
     if (floor === null) return 'Choose a level to route on.'
     const target = this.drawingTarget(end, side, spec)
     if (!this.routing) {
@@ -3932,27 +4219,33 @@ export class ModelSession {
         this.routing = this.startOn(target)
         return `Started on ${target.label}${this.transitionNote(target, spec)}. Click the next point.`
       }
-      const point = this.routeDrawingPoint(p, false)
-      if (!point) return null
-      this.routing = { from: null, points: [point], ...(p.z !== undefined ? { startElevationMm: snapToIncrement(p.z - floor, this.effectiveSnapMm()) } : {}) }
+      const pts = this.routeDrawingPoints(p, false)
+      const first = pts?.[0]
+      if (!first) return null
+      this.routing = { from: null, points: [first], ...(p.z !== undefined ? { startElevationMm: snapToIncrement(p.z - floor, this.effectiveSnapMm()) } : {}) }
       return 'Click the next point.'
     }
     if (target) return this.commitRoute(target)
-    const point = this.routeDrawingPoint(p, vertical)
-    return point ? this.addRoutePoint(point) : null
+    const pts = this.routeDrawingPoints(p, vertical)
+    return pts && pts.length > 0 ? this.addRoutePoints(pts) : null
   }
 
-  private addRoutePoint(point: Vec2 & { elevationMm?: number }): string {
+  private addRoutePoints(points: readonly (Vec2 & { elevationMm?: number })[]): string {
     const r = this.routing
     if (!r) return 'Click where the route starts first.'
-    if (point.elevationMm !== undefined) {
-      const last = r.points[r.points.length - 1]
-      if (last && Math.hypot(last.x - point.x, last.y - point.y) < 1) r.points[r.points.length - 1] = { ...last, elevationMm: point.elevationMm }
-      else r.points.push(point)
-      return `${feetInches(point.elevationMm)} at this point. Click the next point along, or Enter to finish here.`
+    let lastHint = 'Click the next point, a connector or a run to finish there, or press Enter to finish here.'
+    for (const point of points) {
+      if (point.elevationMm !== undefined) {
+        const last = r.points[r.points.length - 1]
+        if (last && Math.hypot(last.x - point.x, last.y - point.y) < 1) r.points[r.points.length - 1] = { ...last, elevationMm: point.elevationMm }
+        else r.points.push(point)
+        lastHint = `${feetInches(point.elevationMm)} at this point. Click the next point along, or Enter to finish here.`
+      } else {
+        const prev = r.points[r.points.length - 1] ?? r.from?.point ?? null
+        if (!prev || Math.hypot(prev.x - point.x, prev.y - point.y) >= 1) r.points.push(point)
+      }
     }
-    r.points.push(point)
-    return 'Click the next point, a connector or a run to finish there, or press Enter to finish here.'
+    return lastHint
   }
 
   /**
@@ -4005,8 +4298,8 @@ export class ModelSession {
       return 'Click the next point.'
     }
     if (target) return this.commitRoute(target)
-    const point = this.routePoint(clientX, clientY, spec)
-    return point ? this.addRoutePoint(point) : null
+    const points = this.routePoints(clientX, clientY, spec)
+    return points && points.length > 0 ? this.addRoutePoints(points) : null
   }
 
   /**
@@ -4050,10 +4343,13 @@ export class ModelSession {
   private commitRoute(to: RouteTarget | null): string | null {
     const spec = this.routeSpec
     if (!spec || !this.routing) return 'Nothing to finish yet: click where the route starts.'
-    const command = this.routeCommand(spec, null, to, newElementId('run'))
-    if (!command) return 'Click at least one more point before finishing.'
+    const idPrefix = newElementId('run')
+    const kernel = this.kernel
     const before = this.view
-    const together = before ? this.routeWithCrossings(before, command) : null
+    const solved = kernel && before ? this.decideRouteCommand(kernel, before, spec, null, to, idPrefix, false) : null
+    const command = solved?.ok ? solved.command : this.routeCommand(spec, null, to, idPrefix)
+    if (!command) return 'Click at least one more point before finishing.'
+    const together = before && command.type === 'route_run' ? this.routeWithCrossings(before, command) : null
     const batched = together !== null && this.submit(together.batch) === null
     let refused = batched ? null : this.submit(command)
     let landed: Command | null = refused ? null : command
@@ -4069,7 +4365,7 @@ export class ModelSession {
     this.publishRouteChecks([])
     this.redraw()
     const crossings = batched && together ? together.words : before && landed ? this.finishCrossings(before, landed) : null
-    const done = to && auto?.type === 'join_parts' ? `Joined end to end with ${to.label}.` : to ? `Routed and connected to ${to.label}.` : 'Routed.'
+    const done = to && (auto?.type === 'join_parts' || (solved?.ok && solved.auto?.type === 'join_parts')) ? `Joined end to end with ${to.label}.` : to ? `Routed and connected to ${to.label}.` : 'Routed.'
     return crossings ? `${done} ${crossings}` : done
   }
 

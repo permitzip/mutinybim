@@ -21,7 +21,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { clip, feet, feetInches, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 import { sizeGasSystem, type GasFindingCode } from "../calc/plumbing/gas-system";
-import { checkCircuitVenting, checkIslandVenting, checkStackVenting } from "../checks/venting";
+import { checkCircuitVenting, checkIslandVenting, checkStackVenting, checkTrapVenting } from "../checks/venting";
 import { wetVentCheck, wetVentStretch } from "../checks/wet-vent";
 import { drainOutletSides, plumbingSourceRole } from "../connections/plumbing/adapter";
 import { missingCleanoutFindings } from "../drainage/cleanouts";
@@ -1407,6 +1407,42 @@ export const plumbingCodeRules: readonly RuleDef[] = [
           severity: f.severity,
           elementIds: [...f.elementIds],
           at: anchor ? atElement(ctx, anchor) : atElement(ctx, el),
+          message: clip(f.message),
+          fix: { tool: "bim_route_run", hint: f.fixHint },
+        });
+      }
+    },
+  },
+  {
+    id: "unvented-fixture-trap",
+    version: 1,
+    pack: "systems",
+    severity: "error",
+    title: "Connected sanitary/waste plumbing fixture trap has no individual, wet, circuit, or stack vent (IPC 901.2 / 909.1)",
+    scope: "system",
+    run: (ctx, el) => {
+      if (el.kind !== "mep_system" || (el.systemKind !== "sanitary" && el.systemKind !== "grease_waste")) return;
+      const els = ctx.model.elements;
+      // Only emit once per fixture under the sanitary/waste system serving it
+      const systemSegIds = new Set(elementsOfKind(els, "run_segment").filter((s) => s.systemId === el.id).map((s) => s.id));
+      for (const f of checkTrapVenting(ctx.model)) {
+        const part = els[f.anchorId];
+        if (!part || part.kind !== "part") continue;
+        const def = partDef(els, part);
+        if (!def) continue;
+        const belongsHere = resolveConnectors(def, part.values).some((c) => {
+          if (c.domain !== "pipe") return false;
+          return runNeighbours(els, `${part.id}#${c.id}`).some((nb) => {
+            const nbEl = els[nb];
+            return (nbEl?.kind === "run_segment" && systemSegIds.has(nbEl.id)) || (nbEl?.kind === "run_fitting" && nbEl.systemId === el.id);
+          });
+        });
+        if (!belongsHere) continue;
+        ctx.emit({
+          rule: "unvented-fixture-trap",
+          severity: f.severity,
+          elementIds: [...f.elementIds, el.id],
+          at: atElement(ctx, part),
           message: clip(f.message),
           fix: { tool: "bim_route_run", hint: f.fixHint },
         });

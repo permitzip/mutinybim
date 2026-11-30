@@ -346,13 +346,39 @@ export function diagramTextKey(nodeId: string, role: string, ordinal: number): s
   return `${nodeId}#${role}#${ordinal}`;
 }
 
+/** Clean 90° orthogonal leader from the left/right mid-height edge (or top/bottom center) of `box` to `target`. */
+function orthoDiagramLeader(box: { readonly min: Vec2; readonly max: Vec2 }, target: Vec2, shoulderMm = 2.4): Vec2[] {
+  const c = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 };
+  const halfW = (box.max.x - box.min.x) / 2;
+  const halfH = (box.max.y - box.min.y) / 2;
+  const pt = round(target);
+  // Directly above or below: clean vertical drop from top/bottom center.
+  if (Math.abs(pt.x - c.x) <= halfW * 0.55 && Math.abs(pt.y - c.y) > halfH + 1) {
+    const start = round({ x: c.x, y: pt.y > c.y ? box.max.y : box.min.y });
+    return [start, pt];
+  }
+  const goRight = pt.x >= c.x;
+  const dir = goRight ? 1 : -1;
+  const start = round({ x: goRight ? box.max.x : box.min.x, y: c.y });
+  if (Math.abs(pt.y - start.y) < 0.5) return [start, pt];
+  // Ahead of the exit edge: single 90° elbow (horizontal shoulder to target.x, then vertical leg to target).
+  if ((pt.x - start.x) * dir >= 1.2) {
+    const bend = round({ x: pt.x, y: start.y });
+    return [start, bend, pt];
+  }
+  const sx = round({ x: start.x + dir * shoulderMm, y: start.y });
+  const turn = round({ x: sx.x, y: pt.y });
+  return [start, sx, turn, pt];
+}
+
 /**
  * Text the engineer dragged: each keyed block moves by its offset (nothing
- * else does), with a thin leader back to where the layout put it when it went
- * well away (clear of where it was). Returns the indices of moved items (they no longer count toward
- * their equipment's hit box) and every text block for picking.
+ * else does), with a crisp 90° orthogonal dot-leader grabbing the outer edge
+ * of its equipment graphic when moved well away. Returns the indices of moved
+ * items (they no longer count toward their equipment's hit box) and every text
+ * block for picking.
  */
-function applyTextOffsets(
+export function applyTextOffsets(
   items: OneLineItem[],
   offsets: DiagramHints["textOffsets"],
   elementOf: (nodeId: string) => ElementId | null,
@@ -362,8 +388,21 @@ function applyTextOffsets(
   const moved = new Set<number>();
   const texts: Array<{ key: string; index: number; elementId: ElementId | null; text: string; moved: boolean }> = [];
   const count = items.length;
-  // Pre-compute non-text geometry anchor centers per nodeId so dragged labels point to the real node/segment, never empty space.
+  // Pre-compute non-text symbol bounding boxes and geometry anchors per nodeId so dragged labels
+  // grab the outer edge of the graphic (never shooting crookedly into the middle of the box).
   const geomAnchors = new Map<string, Vec2[]>();
+  const geomBoxes = new Map<string, { min: Vec2; max: Vec2 }>();
+  const growBox = (nodeId: string, b: { min: Vec2; max: Vec2 }) => {
+    const cur = geomBoxes.get(nodeId);
+    if (!cur) {
+      geomBoxes.set(nodeId, { min: { ...b.min }, max: { ...b.max } });
+    } else {
+      geomBoxes.set(nodeId, {
+        min: { x: Math.min(cur.min.x, b.min.x), y: Math.min(cur.min.y, b.min.y) },
+        max: { x: Math.max(cur.max.x, b.max.x), y: Math.max(cur.max.y, b.max.y) },
+      });
+    }
+  };
   for (let i = 0; i < count; i++) {
     const g = items[i];
     if (!g || g.shape === "text" || g.shape === "oval") continue;
@@ -378,6 +417,7 @@ function applyTextOffsets(
     const arr = geomAnchors.get(g.nodeId) ?? [];
     arr.push(pt);
     geomAnchors.set(g.nodeId, arr);
+    growBox(g.nodeId, oneLineItemsExtent([g]));
   }
   const anchorFor = (nodeId: string, fallback: Vec2): Vec2 => {
     const exactNode = nodeCenters?.get(nodeId);
@@ -411,11 +451,26 @@ function applyTextOffsets(
     const there = oneLineItemsExtent([next]);
     // Still overlapping where it was: a leader would only run through its own words.
     if (there.min.x < home.max.x && home.min.x < there.max.x && there.min.y < home.max.y && home.min.y < there.max.y) continue;
+    const thereCentre = { x: (there.min.x + there.max.x) / 2, y: (there.min.y + there.max.y) / 2 };
     const homeCentre = { x: (home.min.x + home.max.x) / 2, y: (home.min.y + home.max.y) / 2 };
-    const realTarget = anchorFor(it.nodeId, homeCentre);
-    const from = boxEdge(there, realTarget);
-    const to = realTarget === homeCentre ? boxEdge(home, { x: (there.min.x + there.max.x) / 2, y: (there.min.y + there.max.y) / 2 }) : round(realTarget);
-    if (Math.hypot(to.x - from.x, to.y - from.y) > 1) items.push({ shape: "line", points: [from, to], weight: "thin", nodeId: `text-leader:${key}` });
+    const symBox = geomBoxes.get(it.nodeId) ?? geomBoxes.get(it.nodeId.replace(/:lbl:\d+$/, ""));
+    let to: Vec2;
+    if (symBox && (symBox.max.x - symBox.min.x > 0.25 || symBox.max.y - symBox.min.y > 0.25)) {
+      // Grab the outer edge of the symbol/equipment graphic facing the moved tag (floor-plan style).
+      const clampedX = Math.max(symBox.min.x, Math.min(symBox.max.x, thereCentre.x));
+      const clampedY = Math.max(symBox.min.y, Math.min(symBox.max.y, thereCentre.y));
+      const insideSym = thereCentre.x >= symBox.min.x && thereCentre.x <= symBox.max.x && thereCentre.y >= symBox.min.y && thereCentre.y <= symBox.max.y;
+      to = insideSym ? boxEdge(symBox, thereCentre) : round({ x: clampedX, y: clampedY });
+    } else {
+      const realTarget = anchorFor(it.nodeId, homeCentre);
+      to = realTarget === homeCentre ? boxEdge(home, thereCentre) : round(realTarget);
+    }
+    const pts = orthoDiagramLeader(there, to);
+    const startPt = pts[0];
+    const endPt = pts[pts.length - 1];
+    if (startPt && endPt && Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y) > 1) {
+      items.push({ shape: "polyline", points: pts, weight: "thin", nodeId: `text-leader:${key}`, endDot: true });
+    }
   }
   return { moved, texts };
 }
@@ -498,7 +553,7 @@ function toDrawingItems(viewId: string, items: readonly OneLineItem[], nodeVisua
           ...base(n++),
           shape: "polyline",
           points: [...item.points],
-          lineStyle: { weight: item.weight, ...(isDashed ? { pattern: "dashed" as const } : {}), ...(tone ? { tone } : {}) },
+          lineStyle: { weight: item.weight, ...(isDashed ? { pattern: "dashed" as const } : {}), ...(tone ? { tone } : {}), ...(item.endDot ? { endDot: true } : {}) },
           ...(item.closed ? { closed: true } : {}),
         });
         break;

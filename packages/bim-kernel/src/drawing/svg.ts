@@ -1,6 +1,9 @@
 import { smoothStrokeSvgPath } from "../annotation/markups";
 import { textBlockToSvg } from "../annotation/text-note";
+import { collectConnectedSolidLineChain, detectCircularFill, detectSquareJunctionDot } from "./plan-graphics";
 import { TONE_GREY, fillGrey, lineWidthMm, type SheetScene, type Tone } from "./sheet";
+
+export { collectConnectedSolidLineChain, detectCircularFill, detectSquareJunctionDot };
 
 function stroke(tone: Tone | undefined, color?: string): string {
   if (color && (!tone || tone === "ink")) return color;
@@ -56,9 +59,19 @@ export function sceneToSvg(scene: SheetScene, opts: { readonly hideNoteIds?: Rea
     }
   };
   const overlayStrokes: Array<Extract<SheetScene["primitives"][number], { kind: "stroke" }>> = [];
-  for (const p of scene.primitives) {
-    if (p.noteId && opts.hideNoteIds?.has(p.noteId)) continue;
+  const skipHidden = (prim: { readonly noteId?: string }) => Boolean(prim.noteId && opts.hideNoteIds?.has(prim.noteId));
+  for (let i = 0; i < scene.primitives.length; i++) {
+    const p = scene.primitives[i]!;
+    if (skipHidden(p)) continue;
     if (p.kind === "line") {
+      const dot = detectSquareJunctionDot(scene.primitives, i, skipHidden);
+      if (dot) {
+        parts.push(
+          `<circle cx="${dot.center.x.toFixed(2)}" cy="${dot.center.y.toFixed(2)}" r="${dot.radius.toFixed(2)}" fill="${stroke(p.tone, ink(p.color))}" stroke="none"/>`,
+        );
+        i += dot.count - 1;
+        continue;
+      }
       const dash = p.dash ? ` stroke-dasharray="${p.dash.join(" ")}"` : "";
       parts.push(
         `<line x1="${p.a.x.toFixed(2)}" y1="${p.a.y.toFixed(2)}" x2="${p.b.x.toFixed(2)}" y2="${p.b.y.toFixed(2)}" stroke="${stroke(p.tone, ink(p.color))}" stroke-width="${lineWidthMm(p)}" stroke-linecap="round"${dash}/>`,
@@ -66,7 +79,12 @@ export function sceneToSvg(scene: SheetScene, opts: { readonly hideNoteIds?: Rea
     } else if (p.kind === "fill") {
       const v = Math.round(fillGrey(p.grey, p.tone) * 255).toString(16).padStart(2, "0");
       const fill = p.color && !opts.monochrome ? p.color : `#${v}${v}${v}`;
-      parts.push(`<polygon points="${p.points.map((q) => `${q.x.toFixed(2)},${q.y.toFixed(2)}`).join(" ")}" fill="${fill}" stroke="none"/>`);
+      const circ = detectCircularFill(p.points);
+      if (circ) {
+        parts.push(`<circle cx="${circ.center.x.toFixed(2)}" cy="${circ.center.y.toFixed(2)}" r="${circ.radius.toFixed(3)}" fill="${fill}" stroke="none"/>`);
+      } else {
+        parts.push(`<polygon points="${p.points.map((q) => `${q.x.toFixed(2)},${q.y.toFixed(2)}`).join(" ")}" fill="${fill}" stroke="none"/>`);
+      }
     } else if (p.kind === "rect") {
       parts.push(
         `<rect x="${p.at.x.toFixed(2)}" y="${p.at.y.toFixed(2)}" width="${p.size.x.toFixed(2)}" height="${p.size.y.toFixed(2)}" fill="none" stroke="${ink(p.color) ?? "#000"}" stroke-width="${lineWidthMm(p)}"/>`,

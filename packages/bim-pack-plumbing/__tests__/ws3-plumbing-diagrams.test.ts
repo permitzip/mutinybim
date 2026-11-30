@@ -141,9 +141,9 @@ describe("WS-3.1 Dedicated ASPE Fuel Gas Riser", () => {
     expect(words).toContain("PROPANE, 2 PSI, 1,024.41 MBH TOTAL");
     expect(words.some((w) => /CFH TOTAL$/.test(w))).toBe(true);
 
-    // Line & Appliance Regulators with inlet -> outlet pressure transition, MBH, and VL indicator
+    // Line & Appliance Regulators with inlet -> outlet pressure transition, MBH, and VENT indicator (replaced opaque VL)
     expect(words.some((w) => w.includes("2 PSI → 11 IN. W.C."))).toBe(true);
-    expect(words.some((w) => w.includes("VL"))).toBe(true);
+    expect(words.some((w) => w.includes("VENT"))).toBe(true);
 
     // Pressure-zone banners for both 2 PSI and 11 IN. W.C. zones
     expect(words).toContain("2 PSI ZONE");
@@ -1231,5 +1231,89 @@ describe("WS-8 Batch 2 Showcase Riser Overhaul (Gas, Water & DWV)", () => {
     ).toBe(true);
     // Pinned VTR omits ranges so evaluate.ts never double-shifts it
     expect(dragged.ranges?.[vtrBase!.id]).toBeUndefined();
+  });
+
+  it("supports Water Riser showLengths, showCapacity, highlightCriticalPath, Gas/DWV showCapacity, DWV L2 venting, and IPC unvented-fixture-trap check", async () => {
+    const { createShowcaseDemoModel } = await import("@permitzip/bim-first-party/seed");
+    const { checkTrapVenting } = await import("../src/checks/venting");
+    const { missingCleanoutFindings } = await import("../src/drainage/cleanouts");
+    const model = createShowcaseDemoModel("riser-toggles-check");
+    const levels = showcaseLevels(model.elements);
+
+    // 1. Water Riser: showLengths prints LF; showCapacity prints gpm / WSFU; highlightCriticalPath emits CRITICAL PATH banner + heavy rails
+    const waterGraph = plumbingDiagramGraph(model.elements, { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"] });
+    const waterWithAll = layoutPipingRiser(waterGraph.roots, levels, {
+      labels: ["size", "load", "length"],
+      showCapacity: true,
+      highlightCriticalPath: true,
+      elements: model.elements,
+    });
+    const waterTexts = waterWithAll.items
+      .filter((i): i is Extract<OneLineItem, { shape: "text" }> => i.shape === "text")
+      .flatMap((i) => i.lines.map((l) => l.text));
+    expect(waterTexts.some((t) => /\b\d+\s*LF\b/.test(t))).toBe(true);
+    expect(waterTexts.some((t) => /gpm\s*\/\s*[\d.]+\s*WSFU/i.test(t))).toBe(true);
+    expect(waterTexts.some((t) => /^CRITICAL PATH\b/i.test(t))).toBe(true);
+    expect(waterWithAll.items.some((i) => i.shape === "line" && i.nodeId.endsWith(":crit"))).toBe(true);
+
+    // 2. Gas Riser: VENT replaces VL; showCapacity prints load / capacity CFH
+    const gasGraph = plumbingDiagramGraph(model.elements, { systemKinds: ["natural_gas"] });
+    const gasCap = layoutPipingRiser(gasGraph.roots, levels, {
+      labels: ["size", "load", "length"],
+      showCapacity: true,
+      elements: model.elements,
+    });
+    const gasTexts = gasCap.items
+      .filter((i): i is Extract<OneLineItem, { shape: "text" }> => i.shape === "text")
+      .flatMap((i) => i.lines.map((l) => l.text));
+    expect(gasTexts.some((t) => t.includes("VENT"))).toBe(true);
+    expect(gasTexts.some((t) => /\bVL\b/.test(t))).toBe(false);
+    expect(gasTexts.some((t) => /[\d,]+\s*\/\s*[\d,]+\s*CFH/i.test(t))).toBe(true);
+
+    // 3. DWV Riser: Level 2 fixtures L-3 & L-4 have dashed vent branches tying into the vertical V stack, and showCapacity prints DFU / capacity
+    const dwvGraph = plumbingDiagramGraph(model.elements, { systemKinds: ["sanitary", "vent", "storm"] });
+    const dwvCap = layoutPipingRiser(dwvGraph.roots, levels, {
+      labels: ["size", "load", "slope"],
+      showCapacity: true,
+      elements: model.elements,
+    });
+    const dwvTexts = dwvCap.items
+      .filter((i): i is Extract<OneLineItem, { shape: "text" }> => i.shape === "text")
+      .flatMap((i) => i.lines.map((l) => l.text));
+    expect(dwvTexts.some((t) => /[\d.]+\s*\/\s*[\d,]+\s*DFU/i.test(t))).toBe(true);
+    // Dashed horizontal vent branches exist on BOTH Level 1 and Level 2!
+    const ventHorizYs = new Set(
+      dwvCap.items
+        .filter((i): i is Extract<OneLineItem, { shape: "line" }> => i.shape === "line" && i.dashed === true && Math.abs(i.points[0].y - i.points[1].y) < 0.1 && Math.abs(i.points[1].x - i.points[0].x) > 5)
+        .map((i) => Math.round(i.points[0].y)),
+    );
+    expect(ventHorizYs.size).toBeGreaterThanOrEqual(2);
+
+    // 4. IPC Cleanouts (708.1) & IPC Trap Venting (901.2 / 912): Showcase passes with 0 findings; disconnecting L2 vents flags unvented_fixture_trap!
+    expect(missingCleanoutFindings(model.elements, asElementId("sys-san"))).toEqual([]);
+    expect(checkTrapVenting(model)).toEqual([]);
+    const unventedEls = { ...model.elements };
+    for (const id of Object.keys(unventedEls)) {
+      if (id.startsWith("vent-l2-east") || id.startsWith("vent-lav201")) delete unventedEls[id];
+    }
+    const unventedFindings = checkTrapVenting({ elements: unventedEls });
+    expect(unventedFindings.length).toBeGreaterThanOrEqual(4);
+    expect(unventedFindings.every((f) => f.code === "unvented_fixture_trap")).toBe(true);
+
+    // 5. Configurable Water Pressure Loss calc options (supplyPsi, hunterCurve, maxVelocityFps, maxFrictionPsi)
+    const { renderFieldBlock } = await import("@permitzip/bim-kernel");
+    const renderedCustom = renderFieldBlock(model, {
+      template: "Water pressure loss",
+      subjectId: asElementId("sys-dcw"),
+      title: "WATER PRESSURE LOSS CALCULATION",
+      calc: {
+        template: "water_pressure_loss",
+        options: { supplyPsi: 80, hunterCurve: "ashrae_d", maxVelocityFps: 2 },
+      },
+    });
+    expect(renderedCustom.text).toContain("Sheet override: 80 psi static");
+    expect(renderedCustom.text).toContain("ASHRAE Curve D");
+    expect(renderedCustom.text).toContain("FAIL: Max system velocity");
+    expect(renderedCustom.text).toContain("configured limit 2 ft/s");
   });
 });

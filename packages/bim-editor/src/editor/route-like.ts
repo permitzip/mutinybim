@@ -65,10 +65,15 @@ export function routeChoicesForPartConnector(
   const w = worldConnector(part, conn)
   const existingSystem = elementsOfKind(elements, 'mep_system').find((s) => s.domain === conn.domain && s.systemKind === conn.systemKind)
   const system = existingSystem ? existingSystem.id : `new:${conn.systemKind}`
+  const existingPipeSeg =
+    conn.domain === 'pipe' && existingSystem
+      ? elementsOfKind(elements, 'run_segment').find((s) => s.systemId === existingSystem.id && s.size.shape === 'pipe')
+      : undefined
+  const pipeMaterial = existingPipeSeg?.size.shape === 'pipe' ? existingPipeSeg.size.material : current.material
   const vertical = isVerticalDirection(w.direction)
   const size: RunSize =
     conn.domain === 'pipe'
-      ? { shape: 'pipe', nominalMm: conn.diameter ?? MM_PER_IN, material: current.material }
+      ? { shape: 'pipe', nominalMm: conn.diameter ?? MM_PER_IN, material: pipeMaterial }
       : conn.shape === 'rect' && conn.width && conn.height
         ? { shape: 'rect', width: conn.width, height: conn.height }
         : { shape: 'round', diameter: conn.diameter ?? 8 * MM_PER_IN }
@@ -83,7 +88,7 @@ export function routeChoicesForPartConnector(
   }
   const choices: RouteChoices =
     size.shape === 'pipe'
-      ? { ...base, nominalIn: inches(size.nominalMm), pipeType: '', slopeInPerFt: '' }
+      ? { ...base, nominalIn: inches(size.nominalMm), material: size.material, pipeType: '', slopeInPerFt: '' }
       : size.shape === 'rect'
         ? { ...base, shape: 'rect', widthIn: inches(size.width), heightIn: inches(size.height) }
         : { ...base, shape: 'round', diameterIn: inches(size.diameter) }

@@ -4,11 +4,13 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   asElementId,
+  avoidInlineCodeT,
   buildViewPickIndex,
   describeModelDelta,
   drawPartSymbol,
   editableLinePlacement,
   hostLineOf,
+  inlineCodeGapsOnSegment,
   isWallFaceMountable,
   joinedEndFollowers,
   modelToPaperPoint,
@@ -253,8 +255,14 @@ export function computeRunTagSlideCommand(
   const allowLeader = fallbackMark?.allowLeader !== false
   const leader = allowLeader && !proj.alongSegment
   const storedPt = { x: Math.round(at.x), y: Math.round(at.y) }
+  const isVerticalRun = Math.hypot(host.end.x - host.start.x, host.end.y - host.start.y) < 0.01
+  const clearAnchorT =
+    leader && !isVerticalRun
+      ? Math.round(avoidInlineCodeT(proj.t, inlineCodeGapsOnSegment(model, view.view, host), proj.t) * 1000) / 1000
+      : undefined
   if (existingTagItem?.tag) {
-    const { elbow: prevElbow, ...restTag } = existingTagItem.tag
+    const { elbow: prevElbow, anchorT: prevAnchorT, ...restTag } = existingTagItem.tag
+    const keptAnchorT = leader ? (prevAnchorT ?? clearAnchorT) : undefined
     return {
       command: {
         type: 'update_drawing_item',
@@ -265,6 +273,7 @@ export function computeRunTagSlideCommand(
           leader,
           leaderOverride: leader,
           ...(leader ? { elbow: prevElbow ?? ('auto' as const) } : {}),
+          ...(keptAnchorT !== undefined ? { anchorT: keptAnchorT } : {}),
         },
       },
       label: proj.alongSegment ? 'slide tag along run' : 'move tag with leader',
@@ -274,6 +283,10 @@ export function computeRunTagSlideCommand(
       leader,
     }
   }
+  // Preserve the exact visible run format (e.g. "¾\" copper HWR DN" or "1¼\" black steel") instead of
+  // falling back to `auto` which switches fuel-gas pipes to developed length ("11 LF").
+  const defaultRunTemplate = host.domain === 'pipe' ? ('pipe_size' as const) : ('duct_size' as const)
+  const promotedTemplate = fallbackMark?.template && fallbackMark.template !== 'auto' ? fallbackMark.template : defaultRunTemplate
   return {
     command: {
       type: 'add_drawing_item',
@@ -283,11 +296,12 @@ export function computeRunTagSlideCommand(
       points: [storedPt],
       tag: {
         elementId: asElementId(hostId),
-        template: fallbackMark?.template ?? 'auto',
+        template: promotedTemplate,
         leader,
         leaderOverride: leader,
         mask: true,
         ...(leader ? { elbow: 'auto' as const } : {}),
+        ...(clearAnchorT !== undefined ? { anchorT: clearAnchorT } : {}),
       },
     },
     label: proj.alongSegment ? `slide ${fallbackMark?.text ?? 'run'} tag along segment` : `move ${fallbackMark?.text ?? 'run'} tag`,
@@ -655,8 +669,8 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
    */
   const routeInput = (p: Vec2, free: boolean): RouteInput | null => {
     const end = openEndNear(model, view, p, snapTolerance)
-    // Off any open end, on a straight run's side: start a tap off it, or finish the route into it (the marker says "tap").
-    const side = end ? null : runSideUnder(model, view, idsAt(index, view, p, paperMmPerPx), p)
+    // Always compute the straight run under the pointer too so a nearby different-domain open end never shadows a valid tap/branch.
+    const side = runSideUnder(model, view, idsAt(index, view, p, paperMmPerPx), p)
     const snap = end || side || free ? null : snapOnPaper(model, view, p, snapTolerance, new Set())
     const paper = end ? modelToPaperPoint(view, end.at) : side ? modelToPaperPoint(view, side.at) : (snap?.paper ?? p)
     const d = paperToDrawing(view, paper)

@@ -9,14 +9,16 @@ import { scenePdfBytes } from './print-sheet'
 /** Longest side of a rendered bitmap, device pixels (browsers cap canvas size). */
 export const MAX_RENDER_PX = 8192
 /** Wait for edits, zoom and pan to settle before rendering a new PDF. */
-const SETTLE_MS = 350
+const SETTLE_MS = 150
 /** A render still running after this long is reported as failed (a late finish still shows). */
 export const RENDER_TIMEOUT_MS = 20_000
 /** Extra page drawn round the visible window, as a share of its size, so a short pan stays sharp. */
 const WINDOW_MARGIN = 0.25
 
-/** The last finished render: which scene the canvas shows, or which scene failed and why. */
-type Rendered = { readonly kind: 'ready'; readonly scene: SheetScene } | { readonly kind: 'failed'; readonly scene: SheetScene; readonly message: string }
+/** The last finished render: which scene and zoomed paper width the canvas was rendered for, or why it failed. */
+type Rendered =
+  | { readonly kind: 'ready'; readonly scene: SheetScene; readonly widthPx: number }
+  | { readonly kind: 'failed'; readonly scene: SheetScene; readonly message: string }
 
 /** Where on the paper the bitmap sits, as shares of the paper, so a zoom keeps it in place until the next render. */
 interface Placement {
@@ -55,23 +57,39 @@ export function printedWindow(pageW: number, pageH: number, widthPx: number, rat
     return { scale: fit, canvasW: Math.floor(pageW * fit), canvasH: Math.floor(pageH * fit), offsetX: 0, offsetY: 0, placement: { left: 0, top: 0, width: 1, height: 1 } }
   }
   const heightPx = (widthPx * pageH) / pageW
-  const mx = (visible.x1 - visible.x0) * WINDOW_MARGIN
-  const my = (visible.y1 - visible.y0) * WINDOW_MARGIN
+  const visW = visible.x1 - visible.x0
+  const visH = visible.y1 - visible.y0
+  const mx = visW * WINDOW_MARGIN
+  const my = visH * WINDOW_MARGIN
   const maxCss = MAX_RENDER_PX / ratio
   let x0 = Math.max(0, visible.x0 - mx)
+  let x1 = Math.min(widthPx, visible.x1 + mx)
+  if (x1 - x0 > maxCss) {
+    // Center the clamped tile on the visible viewport rather than clipping its right/bottom edge.
+    const cx = (visible.x0 + visible.x1) / 2
+    x0 = Math.max(0, Math.min(widthPx - maxCss, cx - maxCss / 2))
+    x1 = Math.min(widthPx, x0 + maxCss)
+  }
   let y0 = Math.max(0, visible.y0 - my)
-  const x1 = Math.min(widthPx, visible.x1 + mx, x0 + maxCss)
-  const y1 = Math.min(heightPx, visible.y1 + my, y0 + maxCss)
+  let y1 = Math.min(heightPx, visible.y1 + my)
+  if (y1 - y0 > maxCss) {
+    const cy = (visible.y0 + visible.y1) / 2
+    y0 = Math.max(0, Math.min(heightPx - maxCss, cy - maxCss / 2))
+    y1 = Math.min(heightPx, y0 + maxCss)
+  }
   x0 = Math.floor(x0)
   y0 = Math.floor(y0)
   const w = Math.max(1, Math.ceil(x1) - x0)
   const h = Math.max(1, Math.ceil(y1) - y0)
+  // Keep scale, offsets, and canvas dimensions strictly consistent if clamping hit MAX_RENDER_PX.
+  const effRatio = Math.min(ratio, MAX_RENDER_PX / Math.max(w, h))
+  const effScale = (widthPx * effRatio) / pageW
   return {
-    scale,
-    canvasW: Math.min(MAX_RENDER_PX, Math.round(w * ratio)),
-    canvasH: Math.min(MAX_RENDER_PX, Math.round(h * ratio)),
-    offsetX: -x0 * ratio,
-    offsetY: -y0 * ratio,
+    scale: effScale,
+    canvasW: Math.min(MAX_RENDER_PX, Math.max(1, Math.round(w * effRatio))),
+    canvasH: Math.min(MAX_RENDER_PX, Math.max(1, Math.round(h * effRatio))),
+    offsetX: -x0 * effRatio,
+    offsetY: -y0 * effRatio,
     placement: { left: x0 / widthPx, top: y0 / heightPx, width: w / widthPx, height: h / heightPx },
   }
 }
@@ -102,6 +120,7 @@ export function PrintedPdfLayer({
   widthPx,
   images = null,
   viewportRef,
+  paperRef,
   frame,
 }: {
   scene: SheetScene
@@ -110,6 +129,8 @@ export function PrintedPdfLayer({
   images?: SheetImageSource | null
   /** The scrolling window the paper is seen through; without it the whole page renders, capped. */
   viewportRef?: RefObject<HTMLElement | null>
+  /** The laid-out paper element whose bounding box matches the sheet (preferred over parentElement). */
+  paperRef?: RefObject<HTMLElement | null>
   /** Changes whenever the paper moves under the window (pan, zoom). */
   frame?: string
 }) {
@@ -152,7 +173,8 @@ export function PrintedPdfLayer({
             const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1
             const shown = canvasRef.current
             if (!shown || cancelled) return
-            const win = printedWindow(base.width, base.height, widthPx, ratio, visibleOnPaper(shown.parentElement, viewportRef?.current ?? null))
+            const paperEl = paperRef?.current ?? (shown.offsetParent as HTMLElement | null) ?? shown.parentElement
+            const win = printedWindow(base.width, base.height, widthPx, ratio, visibleOnPaper(paperEl, viewportRef?.current ?? null))
             const viewport = page.getViewport({ scale: win.scale, offsetX: win.offsetX, offsetY: win.offsetY })
             const whole = win.placement.width === 1 && win.placement.height === 1
             // Always double-buffer offscreen before swapping onto `shown`: resizing the live canvas directly
@@ -178,7 +200,7 @@ export function PrintedPdfLayer({
             lastWholeRef.current = whole ? { scene, widthPx } : null
             finished = true
             setPlacement(win.placement)
-            setRendered({ kind: 'ready', scene })
+            setRendered({ kind: 'ready', scene, widthPx })
           } finally {
             // pdfjs-dist v6 removed PDFDocumentProxy.destroy() in favor of loadingTask.destroy().
             if (typeof loadingTask.destroy === 'function') {
@@ -203,9 +225,10 @@ export function PrintedPdfLayer({
       // A superseded render keeps the canvas busy; the next one on it would throw "same canvas during multiple render() operations".
       task?.cancel()
     }
-  }, [scene, title, widthPx, images, viewportRef, frame])
+  }, [scene, title, widthPx, images, viewportRef, paperRef, frame])
 
-  const current = rendered?.kind === 'ready' && rendered.scene === scene
+  // Hide a stale bitmap that would be upscaled >15% while a higher-zoom tile renders so the crisp vector SVG underneath shows immediately.
+  const current = rendered?.kind === 'ready' && rendered.scene === scene && widthPx <= rendered.widthPx * 1.15
   const failed = rendered?.kind === 'failed' && rendered.scene === scene ? rendered.message : null
   const box: CSSProperties = { left: `${placement.left * 100}%`, top: `${placement.top * 100}%`, width: `${placement.width * 100}%`, height: `${placement.height * 100}%` }
   return (

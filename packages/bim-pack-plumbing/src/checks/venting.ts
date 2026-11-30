@@ -45,7 +45,7 @@ import { resolvePlumbingCodeRulesFromEntry, type ResolvedPlumbingCodeRules } fro
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-export type VentingCheckKind = "circuit_vent" | "island_vent" | "stack_vent";
+export type VentingCheckKind = "circuit_vent" | "island_vent" | "stack_vent" | "trap_vent";
 
 export type VentingFindingCode =
   | "circuit_vent_too_many_fixtures"
@@ -56,7 +56,8 @@ export type VentingFindingCode =
   | "island_vent_cleanout_missing"
   | "stack_vent_too_many_stories"
   | "stack_vent_undersized"
-  | "stack_vent_over_dfu";
+  | "stack_vent_over_dfu"
+  | "unvented_fixture_trap";
 
 export interface VentingFinding {
   readonly kind: VentingCheckKind;
@@ -140,7 +141,11 @@ function fixtureHasOwnVent(els: Elements, part: PartInstance): boolean {
   if (!def) return false;
   for (const c of resolveConnectors(def, part.values)) {
     if (c.domain !== "pipe" || serviceOf(c.systemKind) !== "vent") continue;
-    if (runNeighbours(els, `${part.id}#${c.id}`).length > 0) return true;
+    const liveVentNb = runNeighbours(els, `${part.id}#${c.id}`).some((nb) => {
+      const target = els[nb];
+      return Boolean(target && (isVentSegment(els, target) || target.kind === "run_fitting"));
+    });
+    if (liveVentNb) return true;
   }
   return false;
 }
@@ -703,12 +708,149 @@ export function checkStackVenting(model: Pick<ModelState, "elements">, rulesOver
   return findings;
 }
 
-/** Runs circuit, island, and stack venting checks together. */
+// ------------------------------------------------------------------ 4. IPC Trap Venting Compliance (IPC 901.2 / 909.1 / 912)
+
+const BATHROOM_GROUP_WET_VENT_RE = /\b(water[- ]?closet|toilet|wc|urinal|shower|tub|bathtub|floor[- ]?drain)\b/i;
+const WET_VENT_SOURCE_RE = /\b(lavator\w*|lav|hand[- ]?sink)\b/i;
+
+/**
+ * Verifies that every connected sanitary/grease plumbing fixture trap is properly vented
+ * per IPC Chapter 9:
+ *  - Individual / common dry vent attached to the fixture's vent connector (IPC 910 / 911), OR
+ *  - Horizontal bathroom-group wet vent from a dry-vented lavatory on the SAME horizontal
+ *    branch / story (IPC 912), OR
+ *  - Branch / circuit vent tapping the fixture's horizontal drainage branch (IPC 914 / 915), OR
+ *  - Compliant single-story waste/soil stack vent extending full-size upward to a vent (IPC 910 / 913).
+ *
+ * Unvented fixtures (especially upper-level fixtures draining into a soil stack with no
+ * vent branch tying into the vent stack) are flagged with `unvented_fixture_trap`.
+ */
+export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverride?: ResolvedPlumbingCodeRules): readonly VentingFinding[] {
+  const els = model.elements;
+  const rules = codeRulesFor(els, rulesOverride);
+  const code = rules.codeBasis;
+  const findings: VentingFinding[] = [];
+
+  for (const part of elementsOfKind(els, "part")) {
+    if (part.planned !== undefined) continue;
+    if (!isPlumbingFixturePart(els, part)) continue;
+    const def = partDefOf(els, part);
+    if (!def) continue;
+
+    // Must actually be connected to a sanitary or grease_waste drain (unrouted placeholders are checked separately)
+    const drainSeeds: string[] = [];
+    for (const c of resolveConnectors(def, part.values)) {
+      if (c.domain !== "pipe" || (c.systemKind !== "sanitary" && c.systemKind !== "grease_waste")) continue;
+      for (const nb of runNeighbours(els, `${part.id}#${c.id}`)) drainSeeds.push(nb);
+    }
+    if (drainSeeds.length === 0) continue;
+
+    // 1. Direct individual / common vent on this fixture
+    if (fixtureHasOwnVent(els, part)) continue;
+
+    // 2. Walk this fixture's SAME-STORY horizontal drainage branch (stop at multi-story vertical soil stacks >= 1800 mm!)
+    const seen = new Set<string>([part.id, ...drainSeeds]);
+    const queue: string[] = [...drainSeeds];
+    const sameBranchFixtures: PartInstance[] = [];
+    let hasBranchVent = false;
+    let joinedMultiStoryStack = false;
+    let hasSingleStoryStackVent = false;
+
+    while (queue.length > 0) {
+      const node = queue.shift() as string;
+      const hash = node.indexOf("#");
+      if (hash >= 0) {
+        const pid = node.slice(0, hash);
+        if (pid === part.id) continue;
+        const other = els[pid];
+        if (other?.kind === "part" && isPlumbingFixturePart(els, other)) {
+          sameBranchFixtures.push(other);
+        }
+        continue;
+      }
+      const el = els[node];
+      if (!el) continue;
+      if (el.kind === "run_segment") {
+        const ventFlag: boolean = isVentSegment(els, el);
+        if (ventFlag) {
+          hasBranchVent = true;
+          continue;
+        }
+        const drainFlag: boolean = isDrainSegment(els, el);
+        if (!drainFlag) continue;
+        if (isVertical(el)) {
+          const riseMm = Math.abs(el.end.z - el.start.z);
+          if (riseMm >= 1800) {
+            joinedMultiStoryStack = true;
+            // Check if top of this stack continues directly into a vent segment (stack vent)
+            const topZ = Math.max(worldZ(els, el.levelId, el.start.z), worldZ(els, el.levelId, el.end.z));
+            const topX = worldZ(els, el.levelId, el.start.z) >= worldZ(els, el.levelId, el.end.z) ? el.start.x : el.end.x;
+            const topY = worldZ(els, el.levelId, el.start.z) >= worldZ(els, el.levelId, el.end.z) ? el.start.y : el.end.y;
+            for (const vs of elementsOfKind(els, "run_segment")) {
+              if (!isVentSegment(els, vs)) continue;
+              const dA = Math.hypot(vs.start.x - topX, vs.start.y - topY, worldZ(els, vs.levelId, vs.start.z) - topZ);
+              const dB = Math.hypot(vs.end.x - topX, vs.end.y - topY, worldZ(els, vs.levelId, vs.end.z) - topZ);
+              if (Math.min(dA, dB) <= 600) {
+                hasSingleStoryStackVent = true;
+                break;
+              }
+            }
+            continue; // Do NOT cross into another story's fixtures!
+          }
+        }
+      } else if (el.kind !== "run_fitting") {
+        continue;
+      }
+      for (const nb of runNeighbours(els, node)) {
+        if (seen.has(nb)) continue;
+        seen.add(nb);
+        queue.push(nb);
+      }
+    }
+
+    // Direct branch / circuit vent tapping this horizontal branch
+    if (hasBranchVent) continue;
+
+    // IPC 912 horizontal wet venting: bathroom-group fixture (WC, urinal, shower/tub, FD) sharing
+    // the SAME horizontal branch on the SAME floor with a dry-vented lavatory!
+    const words = readPartText(def, part);
+    const isBathroomWetVentCandidate = BATHROOM_GROUP_WET_VENT_RE.test(words);
+    if (isBathroomWetVentCandidate) {
+      const hasSameFloorVentedLav = sameBranchFixtures.some((other) => {
+        if (other.levelId !== part.levelId) return false;
+        if (!fixtureHasOwnVent(els, other)) return false;
+        const oDef = partDefOf(els, other);
+        return oDef ? WET_VENT_SOURCE_RE.test(readPartText(oDef, other)) : false;
+      });
+      if (hasSameFloorVentedLav) continue;
+    }
+
+    // IPC 910 / 913 single-story stack venting (only when not on a multi-story unvented stack)
+    if (hasSingleStoryStackVent && !joinedMultiStoryStack) continue;
+
+    const partName = part.mark.trim() || part.id;
+    findings.push({
+      kind: "trap_vent",
+      code: "unvented_fixture_trap",
+      severity: "error",
+      elementIds: [part.id],
+      anchorId: part.id,
+      message: `${partName} drains to sanitary/waste with no vent branch, horizontal wet vent (IPC 912), or circuit vent protecting its trap (${code} / IPC 901.2 / 909.1)`,
+      cite: `${code} / IPC 901.2`,
+      fixHint: `connect ${partName}'s vent port to a branch vent header tied into the vent stack (VTR), or wet-vent via a dry-vented lavatory on the same horizontal bathroom-group branch`,
+    });
+  }
+
+  return findings;
+}
+
+/** Runs circuit, island, stack, and trap venting checks together. */
 export function checkAllPlumbingVenting(model: Pick<ModelState, "elements">, rulesOverride?: ResolvedPlumbingCodeRules): readonly VentingFinding[] {
   const rules = codeRulesFor(model.elements, rulesOverride);
   return [
     ...checkCircuitVenting(model, rules),
     ...checkIslandVenting(model, rules),
     ...checkStackVenting(model, rules),
+    ...checkTrapVenting(model, rules),
   ];
 }

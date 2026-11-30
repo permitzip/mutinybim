@@ -1,7 +1,9 @@
 import { segmentLength3 } from "../routing/geometry";
 import { slopeInPerFt } from "../routing/pipe/gravity";
+import { pipeMaterialOf } from "../routing/pipe/material-rows";
 import { pipeDims } from "../routing/pipe/specs";
 import { nominalSizeText, sizeLabel, systemRules } from "../routing/rules";
+import { systemLineCode } from "../routing/system-graphics";
 import type { RunSegment } from "../routing/types";
 import type { BimElement } from "../types";
 import type { FieldPathInfo, FieldScalar } from "./resolver";
@@ -21,13 +23,16 @@ const IN = 25.4;
 export const PIPE_FIELD_PATHS: readonly FieldPathInfo[] = [
   { path: "pipe.size", label: "Pipe nominal size", on: "pipe", example: '1½"' },
   { path: "pipe.size_full", label: "Pipe size, spec and material", on: "pipe", example: '1½" Type L Copper' },
+  { path: "pipe.material", label: "Pipe material", on: "pipe", example: "copper" },
+  { path: "pipe.system_code", label: "Pipe system code", on: "pipe", example: "CW" },
+  { path: "pipe.direction", label: "Vertical rise/drop direction (UP or DN)", on: "pipe", example: "DN" },
   { path: "pipe.length_ft", label: "Pipe length (ft)", on: "pipe", example: "93.4" },
   { path: "pipe.length_lf", label: "Pipe length, as tagged", on: "pipe", example: "94 LF" },
   { path: "pipe.slope", label: "Pipe slope (in/ft)", on: "pipe", example: '⅛"/FT' },
   { path: "pipe.invert_start", label: "Invert at the start (ft)", on: "pipe", example: "-2.17'" },
   { path: "pipe.invert_end", label: "Invert at the end (ft)", on: "pipe", example: "-2.42'" },
-  { path: "pipe.flow", label: "What the pipe carries (fixture units, gpm or MBH)", on: "pipe", example: "59 DFU" },
-  { path: "pipe.system", label: "Pipe system", on: "pipe", example: "Sanitary" },
+  { path: "pipe.flow", label: "What the pipe carries (flow or demand)", on: "pipe", example: "18 GPM" },
+  { path: "pipe.system", label: "Pipe system", on: "pipe", example: "Cold Water" },
 ];
 
 const SLOPE_TEXT: ReadonlyArray<readonly [number, string]> = [
@@ -86,6 +91,22 @@ export function resolvePipingField(elements: Elements, elementId: string, path: 
       return out(seg.size.shape === "pipe" ? Math.round((seg.size.nominalMm / IN) * 1000) / 1000 : nominalSizeText(seg.size), nominalSizeText(seg.size));
     case "size_full":
       return out(sizeLabel(seg.size), sizeLabel(seg.size));
+    case "material": {
+      if (seg.size.shape !== "pipe") return out(null, "");
+      const label = pipeMaterialOf(seg.size).label;
+      return out(label, label);
+    }
+    case "system_code": {
+      const code = systemLineCode(elements, seg.systemId) ?? "";
+      return code ? out(code, code) : out(null, "");
+    }
+    case "direction": {
+      const horiz = Math.hypot(seg.end.x - seg.start.x, seg.end.y - seg.start.y);
+      const dz = Math.abs(seg.end.z - seg.start.z);
+      if (horiz >= 0.01 || dz < 1800) return out(null, "");
+      const dir = seg.end.z < seg.start.z ? "DN" : "UP";
+      return out(dir, dir);
+    }
     case "length_ft":
       return out(Math.round(lengthFt * 10) / 10, String(Math.round(lengthFt * 10) / 10));
     case "length_lf": {
