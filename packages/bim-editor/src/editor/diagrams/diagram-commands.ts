@@ -110,7 +110,32 @@ export function textOffsetCommand(view: ViewElement, key: string, delta: { x: nu
   const old = offsets[key] ?? { dx: 0, dy: 0 }
   const round = (v: number) => Math.round(v * 10) / 10
   const next = { ...old, dx: round(old.dx + delta.x), dy: round(old.dy + delta.y) }
-  if (next.dx === 0 && next.dy === 0) delete offsets[key]
+  if (next.dx === 0 && next.dy === 0 && !next.elbow && !next.anchor) delete offsets[key]
+  else offsets[key] = next
+  return hintsCommand(view, { textOffsets: Object.keys(offsets).length > 0 ? offsets : undefined })
+}
+
+/** Set or clear (null) a diagram text block's custom leader elbow or anchor point (drawing mm). */
+export function textLeaderCommand(
+  view: ViewElement,
+  key: string,
+  patch: { readonly elbow?: { readonly x: number; readonly y: number } | null; readonly anchor?: { readonly x: number; readonly y: number } | null },
+): Command | null {
+  const offsets = { ...(view.props?.diagram?.hints?.textOffsets ?? {}) }
+  const old = offsets[key] ?? { dx: 0, dy: 0 }
+  const round = (v: number) => Math.round(v * 10) / 10
+  const next: { dx: number; dy: number; leader?: boolean; elbow?: { x: number; y: number }; anchor?: { x: number; y: number } } = {
+    dx: old.dx,
+    dy: old.dy,
+    ...(old.leader !== undefined ? { leader: old.leader } : {}),
+    ...(old.elbow ? { elbow: old.elbow } : {}),
+    ...(old.anchor ? { anchor: old.anchor } : {}),
+  }
+  if (patch.elbow === null) delete next.elbow
+  else if (patch.elbow) next.elbow = { x: round(patch.elbow.x), y: round(patch.elbow.y) }
+  if (patch.anchor === null) delete next.anchor
+  else if (patch.anchor) next.anchor = { x: round(patch.anchor.x), y: round(patch.anchor.y) }
+  if (next.dx === 0 && next.dy === 0 && !next.elbow && !next.anchor) delete offsets[key]
   else offsets[key] = next
   return hintsCommand(view, { textOffsets: Object.keys(offsets).length > 0 ? offsets : undefined })
 }

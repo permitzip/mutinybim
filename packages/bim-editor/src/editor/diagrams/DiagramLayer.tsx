@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { diagramSelectionIndex, evaluateDiagram, type DiagramNodeBox, type DiagramTextBox, type ModelState, type Vec2, type ViewElement } from '@permitzip/bim-kernel'
 import type { SubmitCommand } from '../views-sheets/types'
-import { pinCommand, textOffsetCommand } from './diagram-commands'
+import { pinCommand, textLeaderCommand, textOffsetCommand } from './diagram-commands'
 import { snapDiagramDrag, type DiagramAlignmentGuide, type DiagramRect } from './diagram-snap'
 
 const PRIMARY = 'var(--mutiny-selection)'
@@ -27,7 +27,7 @@ interface Props {
   readonly hint: (message: string) => void
 }
 
-/** A press on a target: equipment can be dragged to a new place; a piece of pipe only selects; a block of text moves on its own. */
+/** A press on a target: equipment can be dragged to a new place; a piece of pipe only selects; a block of text or its leader elbow/anchor moves on its own. */
 type Drag = {
   readonly id: string
   readonly name: string
@@ -36,6 +36,7 @@ type Drag = {
   readonly to: Vec2
   readonly root: SVGSVGElement
   readonly textKey?: string
+  readonly leaderHandle?: 'elbow' | 'anchor'
   readonly rect?: DiagramRect
   readonly free?: boolean
 }
@@ -99,6 +100,14 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
     }
     const a = toDrawing(d.from)
     const b = toDrawing({ x: d.from.x + effective.x, y: d.from.y + effective.y })
+    if (d.textKey && d.leaderHandle) {
+      const targetDrawing = toDrawing(d.to)
+      const command = textLeaderCommand(view, d.textKey, d.leaderHandle === 'elbow' ? { elbow: targetDrawing } : { anchor: targetDrawing })
+      if (!command) return
+      const refusal = submit(command, `adjust the leader ${d.leaderHandle} for "${d.name}" on ${view.name}`)
+      if (refusal) toast.error(refusal)
+      return
+    }
     if (d.textKey) {
       const command = textOffsetCommand(view, d.textKey, { x: b.x - a.x, y: b.y - a.y })
       if (!command) return
@@ -180,7 +189,7 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
     })
   }
   const movableTexts = evaluation.texts.filter((t) => t.text.trim() !== '' && !isUnselectedOwnRunCallout(t))
-  const startDrag = (e: React.PointerEvent<SVGRectElement>, d: Omit<Drag, 'from' | 'to' | 'root'>) => {
+  const startDrag = (e: React.PointerEvent<SVGElement>, d: Omit<Drag, 'from' | 'to' | 'root'>) => {
     // Left button only (a right-click opens the menu).
     if (e.button > 0) return
     e.stopPropagation()
@@ -191,34 +200,110 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
   }
   const textRect = (t: DiagramTextBox) => {
     const r = rectOf(t, toPaper)
-    const live = drag?.textKey === t.key
+    const live = drag?.textKey === t.key && !drag.leaderHandle
+    const liveElbow = drag?.textKey === t.key && drag.leaderHandle === 'elbow'
+    const liveAnchor = drag?.textKey === t.key && drag.leaderHandle === 'anchor'
     const isHovered = hoverText === t.key
     const isOwnerSelected = t.elementId !== null && (selected.has(t.elementId) || evaluation.boxes.some((b, i) => b.pipe && b.elementId === t.elementId && lit.has(i)))
     const offset = live && drag ? { x: drag.to.x - drag.from.x, y: drag.to.y - drag.from.y } : { x: 0, y: 0 }
+    const leaderStart = t.leader ? toPaper(t.leader.start) : null
+    const leaderElbow = t.leader ? (liveElbow && drag ? drag.to : toPaper(t.leader.elbow)) : null
+    const leaderEnd = t.leader ? (liveAnchor && drag ? drag.to : toPaper(t.leader.end)) : null
+    const showLeaderHandles = Boolean(canEdit && t.leader && (isHovered || isOwnerSelected || liveElbow || liveAnchor || t.moved || t.leader.customElbow || t.leader.customAnchor))
     return (
-      <rect
-        key={`text:${t.key}`}
-        x={r.x - 0.5 + offset.x}
-        y={r.y - 0.5 + offset.y}
-        width={r.w + 1}
-        height={r.h + 1}
-        rx={0.4}
-        fill={PRIMARY}
-        fillOpacity={live ? 0.12 : isHovered ? 0.08 : 0}
-        stroke={PRIMARY}
-        strokeWidth={0.35}
-        strokeDasharray="1.2 0.8"
-        strokeOpacity={live || isHovered ? 0.95 : t.moved || isOwnerSelected ? 0.55 : 0}
-        style={{ cursor: canEdit ? 'move' : 'default' }}
-        data-testid="diagram-text"
-        data-text-key={t.key}
-        data-moved={t.moved ? 'true' : 'false'}
-        onPointerEnter={() => setHoverText(t.key)}
-        onPointerLeave={() => setHoverText((cur) => (cur === t.key ? null : cur))}
-        onPointerDown={(e) => startDrag(e, { id: t.elementId ?? '', name: t.text, pipe: true, textKey: t.key })}
-      >
-        <title>{`${t.text}: drag to reposition this label on the diagram (stays live to the model)`}</title>
-      </rect>
+      <g key={`text:${t.key}`}>
+        <rect
+          x={r.x - 0.5 + offset.x}
+          y={r.y - 0.5 + offset.y}
+          width={r.w + 1}
+          height={r.h + 1}
+          rx={0.4}
+          fill={PRIMARY}
+          fillOpacity={live ? 0.12 : isHovered ? 0.08 : 0}
+          stroke={PRIMARY}
+          strokeWidth={0.35}
+          strokeDasharray="1.2 0.8"
+          strokeOpacity={live || isHovered ? 0.95 : t.moved || isOwnerSelected ? 0.55 : 0}
+          style={{ cursor: canEdit ? 'move' : 'default' }}
+          data-testid="diagram-text"
+          data-text-key={t.key}
+          data-moved={t.moved ? 'true' : 'false'}
+          onPointerEnter={() => setHoverText(t.key)}
+          onPointerLeave={() => setHoverText((cur) => (cur === t.key ? null : cur))}
+          onPointerDown={(e) => startDrag(e, { id: t.elementId ?? '', name: t.text, pipe: true, textKey: t.key })}
+        >
+          <title>{`${t.text}: drag to reposition this label on the diagram (stays live to the model)`}</title>
+        </rect>
+        {t.leader && leaderStart && leaderElbow && leaderEnd && (liveElbow || liveAnchor) ? (
+          <polyline
+            points={`${leaderStart.x},${leaderStart.y} ${leaderElbow.x},${leaderElbow.y} ${leaderEnd.x},${leaderEnd.y}`}
+            fill="none"
+            stroke={PRIMARY}
+            strokeWidth={0.45}
+            strokeDasharray="1.4 0.9"
+            pointerEvents="none"
+            data-testid="diagram-leader-preview"
+          />
+        ) : null}
+        {showLeaderHandles && leaderElbow && leaderEnd ? (
+          <>
+            {/* Draggable leader elbow grip (double-click resets to auto 90° bend) */}
+            <circle
+              cx={leaderElbow.x}
+              cy={leaderElbow.y}
+              r={liveElbow ? 1.5 : isHovered || isOwnerSelected ? 1.25 : 0.95}
+              fill={liveElbow || t.leader?.customElbow ? PRIMARY : '#fff'}
+              fillOpacity={liveElbow || isHovered || isOwnerSelected ? 0.95 : 0.7}
+              stroke={PRIMARY}
+              strokeWidth={0.4}
+              strokeOpacity={liveElbow || isHovered || isOwnerSelected ? 0.95 : 0.65}
+              style={{ cursor: 'grab' }}
+              data-testid="diagram-leader-elbow"
+              data-text-key={t.key}
+              onPointerEnter={() => setHoverText(t.key)}
+              onPointerLeave={() => setHoverText((cur) => (cur === t.key ? null : cur))}
+              onPointerDown={(e) => startDrag(e, { id: t.elementId ?? '', name: t.text, pipe: true, textKey: t.key, leaderHandle: 'elbow' })}
+              onDoubleClick={(e) => {
+                e.stopPropagation()
+                const command = textLeaderCommand(view, t.key, { elbow: null })
+                if (command) {
+                  const refusal = submit(command, `reset leader elbow for "${t.text}" on ${view.name}`)
+                  if (refusal) toast.error(refusal)
+                }
+              }}
+            >
+              <title>{`${t.text} leader elbow: drag to bend leader; double-click to reset to automatic 90°`}</title>
+            </circle>
+            {/* Draggable leader anchor dot (double-click resets to auto attachment) */}
+            <circle
+              cx={leaderEnd.x}
+              cy={leaderEnd.y}
+              r={liveAnchor ? 1.4 : isHovered || isOwnerSelected ? 1.1 : 0.8}
+              fill={liveAnchor || t.leader?.customAnchor ? PRIMARY : '#fff'}
+              fillOpacity={liveAnchor || isHovered || isOwnerSelected ? 0.95 : 0.5}
+              stroke={PRIMARY}
+              strokeWidth={0.35}
+              strokeOpacity={liveAnchor || isHovered || isOwnerSelected ? 0.95 : 0.55}
+              style={{ cursor: 'grab' }}
+              data-testid="diagram-leader-anchor"
+              data-text-key={t.key}
+              onPointerEnter={() => setHoverText(t.key)}
+              onPointerLeave={() => setHoverText((cur) => (cur === t.key ? null : cur))}
+              onPointerDown={(e) => startDrag(e, { id: t.elementId ?? '', name: t.text, pipe: true, textKey: t.key, leaderHandle: 'anchor' })}
+              onDoubleClick={(e) => {
+                e.stopPropagation()
+                const command = textLeaderCommand(view, t.key, { anchor: null })
+                if (command) {
+                  const refusal = submit(command, `reset leader anchor for "${t.text}" on ${view.name}`)
+                  if (refusal) toast.error(refusal)
+                }
+              }}
+            >
+              <title>{`${t.text} leader anchor: drag to slide attachment point; double-click to reset`}</title>
+            </circle>
+          </>
+        ) : null}
+      </g>
     )
   }
 
