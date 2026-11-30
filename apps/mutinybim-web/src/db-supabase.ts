@@ -28,6 +28,7 @@ import {
 } from "./db";
 import type { Fetch } from "./oauth";
 import { invitationAnswer, invitationCard, invitationRow, normalizeInviteEmail } from "./model-invitations";
+import { modelFileId, modelFileRow, recordedFile } from "./model-files";
 import { transferResult, transferRow } from "./model-transfers";
 
 const REST_TIMEOUT_MS = 10_000;
@@ -171,6 +172,22 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       },
       async respond(id, userId, action) {
         return invitationAnswer(await rpc("web_respond_model_invitation", { p_id: id, p_user: userId, p_action: action }));
+      },
+    },
+    files: {
+      async record(file) {
+        return recordedFile(await rpc("web_record_model_file", { p_id: modelFileId(file.storageKey), p_model: file.modelId, p_created_by: file.createdBy,
+          p_kind: file.kind, p_name: file.name, p_content_type: file.contentType, p_size_bytes: file.sizeBytes, p_sha256: file.sha256,
+          p_revision: file.revision, p_created_at: file.createdAt, p_storage_key: file.storageKey }));
+      },
+      async of(modelId) {
+        const rows = await rpc("web_model_files", { p_model: modelId, p_id: null });
+        if (!Array.isArray(rows)) throw new Error("[mutinybim-web supabase-db] expected a model file list");
+        return rows.map(modelFileRow);
+      },
+      async byId(id) {
+        const rows = await rpc("web_model_files", { p_model: null, p_id: id });
+        return Array.isArray(rows) && rows[0] ? modelFileRow(rows[0]) : null;
       },
     },
     async close() {
