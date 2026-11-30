@@ -1144,7 +1144,8 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     const filesRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files$/);
     if (user && method === "GET" && filesRoute?.[1]) {
       const { model, access } = await reachableModel(user, filesRoute[1]);
-      return html(res, 200, filesPage(config, user, model, access, await db.files.of(model.id)));
+      const files = await db.files.of(model.id);
+      return html(res, 200, filesPage(config, user, model, access, files, await fileStore.describe(files)));
     }
     const fileRoute = pathname.match(/^\/files\/(f-[0-9a-f]{32})$/);
     if (user && method === "GET" && fileRoute?.[1]) {

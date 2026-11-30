@@ -20,7 +20,7 @@ import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { localDrawingSetFiles } from "@permitzip/bim-mcp-packs/drawings/local";
 import type { DrawingSetFiles, DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
-import { modelFileId, type ModelFile, type ModelFileKind, type ModelFiles, type RecordedFile } from "./model-files";
+import { modelFileId, type ModelFile, type ModelFileDetail, type ModelFileKind, type ModelFiles, type ModelFileSheet, type RecordedFile } from "./model-files";
 
 const BASE = String.raw`projects/[^/]+/building-model`;
 const PRINT_RECORD = new RegExp(String.raw`^${BASE}/sets/([^/]+)/prints/[^/]+\.json$`);
@@ -59,6 +59,8 @@ export interface ModelFileStore {
   backfill(): Promise<BackfillResult | "done_before">;
   /** Where a file's bytes are; null when they are no longer stored. */
   open(file: Pick<ModelFile, "storage_key">): Promise<{ readonly path: string; readonly sizeBytes: number } | null>;
+  /** What each set's own record says of it (its sheets, the assistant that made it), by file id. A file whose record can't be read is left out. Never throws. */
+  describe(files: readonly Pick<ModelFile, "id" | "kind" | "model_id" | "storage_key">[]): Promise<Map<string, ModelFileDetail>>;
   /** Removes a deleted model's stored sets. Never throws: what couldn't be removed is logged. */
   removeStored(modelId: string, files: readonly Pick<ModelFile, "storage_key">[]): Promise<void>;
   downloadUrl(fileId: string): string;
@@ -112,6 +114,27 @@ function readSetRecord(relative: string, bytes: Uint8Array): SetRecord | null {
   if (print) return { kind: "printed_set", name: "Printed set", revision: modelRevision, createdAt: new Date(at).toISOString(), pdfFile };
   if (typeof name !== "string" || name.trim() === "") return null;
   return { kind: "issued_set", name: name.trim().slice(0, 200), revision: modelRevision, createdAt: new Date(at).toISOString(), pdfFile };
+}
+
+/** The most sheets of one set the Files page names. */
+const SHEETS_SHOWN = 500;
+
+/** A short line of text from a record, or null. */
+function words(value: unknown, limit: number): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value.trim().slice(0, limit) : null;
+}
+
+/** What a set's record says beyond its row. Unknown shapes are read as far as they go. */
+function detailOf(parsed: unknown): ModelFileDetail | null {
+  if (!isRecord(parsed)) return null;
+  const sheets: ModelFileSheet[] = [];
+  for (const sheet of Array.isArray(parsed.sheets) ? parsed.sheets.slice(0, SHEETS_SHOWN) : []) {
+    const number = isRecord(sheet) ? words(sheet.number, 60) : null;
+    if (!isRecord(sheet) || !number) continue;
+    const revision = typeof sheet.revision === "number" ? String(sheet.revision) : words(sheet.revision, 40);
+    sheets.push({ number, title: words(sheet.title, 200), revision });
+  }
+  return { sheets, madeWith: words(parsed.printedByName, 120) ?? words(parsed.issuedByName, 120) };
 }
 
 export function createModelFileStore(options: ModelFileStoreOptions): ModelFileStore {
@@ -178,7 +201,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
             return isSetPdf(relative) ? { downloadUrl: downloadUrl(modelFileId(keyOf(personId, relative))), expiresInSeconds: LINK_SECONDS } : files.link(relative);
           },
           async fileInProject() {
-            return { status: "not_filed", reason: "It is on the model's Files page (My models › Files), where everyone the model is shared with can download it." };
+            return { status: "not_filed", reason: "It is on the model's Files page (My models › Files), where anyone the model is shared with can download it." };
           },
         };
         return hosted;
@@ -231,6 +254,44 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
         if (isMissing(err)) return null;
         throw err;
       }
+    },
+
+    async describe(files) {
+      const details = new Map<string, ModelFileDetail>();
+      /** A record's contents when it is the one naming this file's PDF. */
+      const recordAt = async (key: string, pdfFile: string): Promise<ModelFileDetail | null> => {
+        const full = inside(key);
+        if (!full) return null;
+        const parsed: unknown = JSON.parse(await readFile(full, "utf8"));
+        return isRecord(parsed) && parsed.pdfFile === pdfFile ? detailOf(parsed) : null;
+      };
+      await Promise.all(files.map(async (file) => {
+        try {
+          const stored = STORED_SET.exec(file.storage_key);
+          if (!stored?.[1] || !stored[2] || !file.storage_key.endsWith(".pdf")) return;
+          const base = `${stored[1]}/sets/${stored[2]}`;
+          const pdfFile = file.storage_key.slice(`${stored[1]}/sets/`.length);
+          let detail: ModelFileDetail | null = null;
+          if (file.kind === "printed_set") {
+            detail = await recordAt(`${file.storage_key.slice(0, -".pdf".length)}.json`, pdfFile);
+          } else if (file.kind === "issued_set" && stored[3]) {
+            // The summary is under the model's own sets folder, or a branch's.
+            for (const folder of await names(path.join(root, base, "sets"))) {
+              if (modelOfFolder(folder) !== file.model_id) continue;
+              try {
+                detail = await recordAt(`${base}/sets/${folder}/issues/${stored[3]}.json`, pdfFile);
+              } catch (err) {
+                if (!isMissing(err)) throw err;
+              }
+              if (detail) break;
+            }
+          }
+          if (detail) details.set(file.id, detail);
+        } catch (err) {
+          if (!isMissing(err)) console.warn("[mutinybim-web] a stored set's record couldn't be read; it is listed without its sheets", { file: file.id, err });
+        }
+      }));
+      return details;
     },
 
     async removeStored(modelId, files) {

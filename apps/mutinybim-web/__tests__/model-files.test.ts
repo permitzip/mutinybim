@@ -23,7 +23,7 @@ import type { WebConfig } from "../src/config";
 import { openDb, type WebStore } from "../src/db";
 import { openSupabaseStore } from "../src/db-supabase";
 import { createModelFileStore } from "../src/model-file-store";
-import { downloadName, fileKindLabel, formatBytes, modelFileId, type NewModelFile } from "../src/model-files";
+import { downloadName, fileGroups, fileKindHint, fileKindLabel, formatBytes, modelFileId, type ModelFile, type NewModelFile } from "../src/model-files";
 import { migrateSqliteToSupabase } from "../src/migrate-sqlite";
 import type { Fetch } from "../src/oauth";
 
@@ -156,6 +156,11 @@ test("a set an assistant prints and issues is on the model's Files page, and dow
 
   const empty = await (await get(`/models/${modelId}/files`, owner)).text();
   expect(empty).toContain("No files yet");
+  // The page says where it is and leads back: My models, the model, then Files.
+  const trail = /<nav[^>]*data-testid="files-trail"[^>]*>([\s\S]*?)<\/nav>/.exec(empty)?.[1] ?? "";
+  expect(trail).toContain('href="/models"');
+  expect(trail).toContain(`href="/m/${modelId}?view=plan"`);
+  expect(trail).toMatch(/aria-current="page"[^>]*>\s*Files\s*</);
 
   const assistant = await connectAssistant(owner, SETS_FAMILY);
   const printed = answerOf(await assistant.callTool({ name: "bim_print_set_pdf", arguments: { project_id: HOSTED_PROJECT_ID, model_id: modelId, sheets: ["M-501"] } }));
@@ -180,7 +185,21 @@ test("a set an assistant prints and issues is on the model's Files page, and dow
     const html = await page.text();
     expect(html).toContain("Issued for permit");
     expect(html).toContain("Printed set");
-    expect(html).toContain("from Olive Owner’s assistant");
+    expect(html).toContain("from Olive Owner’s assistant (Test Assistant)");
+    // Issued sets come first under their own heading, then check prints; each names its sheets from its own record.
+    const text = html.replace(/<!-- -->/g, "").replace(/\s+/g, " ");
+    expect(text.indexOf("Issued sets")).toBeGreaterThan(-1);
+    expect(text.indexOf("Printed sets")).toBeGreaterThan(text.indexOf("Issued sets"));
+    expect(text.match(/data-testid="model-file-sheets"/g)).toHaveLength(2);
+    expect(text).toMatch(/1 sheet: M-501/);
+    expect(text).toMatch(/M-501<\/span> [A-Z]/);
+    // The kind label says what it means when pointed at, and doesn't share the Download button's colour.
+    expect(text).toContain("Later edits never change it.");
+    expect(text).toContain("Check prints of the saved model, for review. They are not issued.");
+    expect(text).toContain("for review. It has not been issued.");
+    const issuedLabel = /<span[^>]*title="Issued set:[^"]*"[^>]*>/.exec(text)?.[0] ?? "";
+    expect(issuedLabel).toContain("border-(--mutiny-border)");
+    expect(issuedLabel).not.toContain("bg-(--mutiny-accent)");
     expect(html.match(/href="\/files\/f-[0-9a-f]{32}"/g)).toHaveLength(2);
     const download = await get(new URL(String(printed.download_url)).pathname, cookie);
     expect([who, download.status]).toEqual([who, 200]);
@@ -240,7 +259,7 @@ test("sets stored before the table existed are listed once at start, for the mod
     { model_id: second, kind: "issued_set", name: "Issued for bid", revision: 7, created_at: "2026-11-23T09:00:00.000Z" },
   ]);
   const listed = await (await get(`/models/${first}/files`, owner)).text();
-  expect(listed).toContain("3 files, newest first.");
+  expect(listed).toContain("3 files. Issued sets first, each list newest first.");
   expect(listed.indexOf("Model Rev 5")).toBeLessThan(listed.indexOf("Model Rev 3"));
   const download = await get(`/files/${modelFileId(older)}`, owner);
   expect(Buffer.from(await download.arrayBuffer()).equals(pdf("first print"))).toBe(true);
@@ -402,4 +421,12 @@ test("a download's name, a size and a kind read plainly", () => {
   expect(downloadName("“”", { name: "…", revision: null, content_type: "text/plain" })).toBe("file");
   expect([formatBytes(512), formatBytes(2048), formatBytes(350 * 1024), formatBytes(5.5 * 1024 * 1024), formatBytes(64 * 1024 * 1024)]).toEqual(["512 B", "2.0 KB", "350 KB", "5.5 MB", "64 MB"]);
   expect([fileKindLabel("printed_set"), fileKindLabel("issued_set"), fileKindLabel("printed_sheet")]).toEqual(["Printed set", "Issued set", "printed sheet"]);
+  expect(fileKindHint({ kind: "issued_set", revision: 12 })).toBe("Issued set: drawn from a capture of the model at Rev 12 and kept as issued. Later edits never change it.");
+  expect(fileKindHint({ kind: "printed_set", revision: null })).toBe("Printed set: a check print of the saved model, for review. It has not been issued.");
+  expect(fileKindHint({ kind: "printed_sheet" as ModelFile["kind"], revision: 3 })).toBe("printed sheet");
+  // Issued sets lead, a kind from a later release gets its own group, and a kind with no file gets none.
+  const of = (id: string, kind: string) => ({ id, kind }) as unknown as ModelFile;
+  const groups = fileGroups([of("a", "printed_set"), of("b", "printed_sheet"), of("c", "issued_set"), of("d", "printed_set")]);
+  expect(groups.map((g) => [g.title, g.files.map((f) => f.id)])).toEqual([["Issued sets", ["c"]], ["Printed sets", ["a", "d"]], ["Printed sheet", ["b"]]]);
+  expect(fileGroups([of("a", "printed_set")]).map((g) => g.title)).toEqual(["Printed sets"]);
 });

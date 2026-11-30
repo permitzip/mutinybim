@@ -144,6 +144,52 @@ export function fileKindLabel(kind: string): string {
   return KIND_LABELS[kind] ?? kind.replace(/_/g, " ");
 }
 
+/** What a kind means for the person reading the list, shown when they point at its label. */
+export function fileKindHint(file: Pick<ModelFile, "kind" | "revision">): string {
+  const at = file.revision === null ? "" : ` at Rev ${file.revision}`;
+  if (file.kind === "issued_set") return `Issued set: drawn from a capture of the model${at} and kept as issued. Later edits never change it.`;
+  if (file.kind === "printed_set") return `Printed set: a check print of the saved model${at}, for review. It has not been issued.`;
+  return fileKindLabel(file.kind);
+}
+
+/** One sheet of a stored set, as its record names it. */
+export interface ModelFileSheet {
+  readonly number: string;
+  /** Issued sets record each sheet's title; printed sets record the number only. */
+  readonly title: string | null;
+  /** The sheet's revision when it was issued; null when it had none or the record doesn't say. */
+  readonly revision: string | null;
+}
+
+/** What a stored set's own record says beyond its row: its sheets, and the assistant that made it. */
+export interface ModelFileDetail {
+  readonly sheets: readonly ModelFileSheet[];
+  readonly madeWith: string | null;
+}
+
+export interface ModelFileGroup {
+  readonly kind: string;
+  readonly title: string;
+  readonly about: string;
+  readonly files: readonly ModelFile[];
+}
+
+const GROUPS: readonly { readonly kind: string; readonly title: string; readonly about: string }[] = [
+  { kind: "issued_set", title: "Issued sets", about: "The record of what went out. Each is drawn from a capture of the model and never changes." },
+  { kind: "printed_set", title: "Printed sets", about: "Check prints of the saved model, for review. They are not issued." },
+];
+
+/** A model's files by kind, issued sets first, each group in the order given (newest first). Kinds with no file are left out. */
+export function fileGroups(files: readonly ModelFile[]): ModelFileGroup[] {
+  const known = GROUPS.map((group) => ({ ...group, files: files.filter((f) => f.kind === group.kind) }));
+  const others = [...new Set(files.map((f) => f.kind))].filter((kind) => !GROUPS.some((group) => group.kind === kind)).sort();
+  const rest = others.map((kind) => {
+    const label = fileKindLabel(kind);
+    return { kind, title: `${label.charAt(0).toUpperCase()}${label.slice(1)}`, about: "", files: files.filter((f) => f.kind === kind) };
+  });
+  return [...known, ...rest].filter((group) => group.files.length > 0);
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;

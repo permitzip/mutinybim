@@ -284,7 +284,10 @@ When an assistant prints or issues a model's drawing set (`bim_print_set_pdf`,
 `model_files` table: which model it belongs to, who made it, its kind
 (`printed_set` or `issued_set`), size, SHA-256 and the model revision it was
 drawn from. The model's **Files** page (linked from **My models**) lists those
-rows, and a download is checked against the same access as the model itself:
+rows, issued sets first and then printed sets, each list newest first. Each
+set names its sheets (read from the record stored beside the PDF), and
+pointing at its kind label says what the kind means. A download is checked
+against the same access as the model itself:
 the owner, personal shares and team shares, view-only included. Anyone else
 gets the same "not here" answer as for a file that doesn't exist. The link the
 tools return (`<this app>/files/<id>`) is that same checked address, so an
