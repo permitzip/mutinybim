@@ -83,6 +83,7 @@ export * from "./routing/route-angles";
 export * from "./routing/pipe/turn-angles";
 export * from "./routing/fitting-follow";
 export * from "./routing/pipe/specs";
+export { pipeMaterialOf } from "./routing/pipe/material-rows";
 export * from "./routing/pipe/design";
 export * from "./routing/pipe/sizing-core";
 export * from "./routing/pipe/families";

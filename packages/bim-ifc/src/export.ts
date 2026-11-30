@@ -31,6 +31,7 @@ import {
   partGeometryReady,
   partMesh,
   phaseStatusAt,
+  pipeMaterialOf,
   placementOf,
   portWidthAxis,
   rawRegistryWords,
@@ -42,6 +43,7 @@ import {
   siteOf,
   spaceAreaM2,
   spaceOutlines,
+  specOfSize,
   trueNorthInPlan,
   typicalOfGroup,
   zoneBoundsOf,
@@ -787,6 +789,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
 
   // ---------------------------------------------------------------- building elements
   const products = new Map<string, Product>();
+  const pipeMaterialMembers = new Map<string, StepRef[]>();
   const contained = new Map<string, { readonly structure: StepRef; readonly structureGuid: string; readonly items: StepRef[] }>();
   const contain = (structureKey: string, structure: StepRef, structureGuid: string, item: StepRef) => {
     const c = contained.get(structureKey) ?? { structure, structureGuid, items: [] };
@@ -1000,6 +1003,12 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         const provided = cls.classId && fields.getClass(cls.classId) ? fields.field(cls.classId, path) : undefined;
         bag.put((declared ?? provided)?.ifc ?? null, { kind: "number", name: dimension, value, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" }, "MutinyBIM_Run");
       }
+      if (s.shape === "pipe" && cls.entity === "IfcPipeSegment") {
+        if (s.nominalMm > 0) bag.set("Pset_PipeSegmentTypeCommon", { kind: "number", name: "NominalDiameter", value: s.nominalMm, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" });
+        bag.set("MutinyBIM_Run", { kind: "text", name: "material", value: s.material });
+        if (s.materialId !== undefined) bag.set("MutinyBIM_Run", { kind: "text", name: "materialId", value: s.materialId });
+        if (s.spec !== undefined) bag.set("MutinyBIM_Run", { kind: "text", name: "spec", value: s.spec });
+      }
     } else if (el.kind === "run_fitting") {
       // Placed at its own point; the body is the library shape the 3D view draws, or a leg to each port when the library has none.
       const at = el.position;
@@ -1135,6 +1144,12 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       writeType(`etype:${elementType.id}|${cls.entity}`, cls.typeEntity ?? "IfcBuildingElementProxyType", cls.predefinedType, elementType.name, null, tb, extraEnums, cls.objectType).members.push(product.ref);
     }
     organizationSets(bag, el);
+    let pipeMaterialName: string | undefined;
+    if (el.kind === "run_segment" && el.size.shape === "pipe" && cls.entity === "IfcPipeSegment") {
+      const material = pipeMaterialOf(el.size);
+      const spec = specOfSize(el.size);
+      pipeMaterialName = spec?.materialId === material.id ? spec.name : material.label;
+    }
     attachSets(product.ref, product.guid, el.id, bag);
     // Nothing below can throw: an element that fails above is in no list, so leaving it out leaves no trace of it.
     const typical = typicalOfGroup(els, el.groupId);
@@ -1145,6 +1160,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       typicalMembers.set(typical.groupId, t);
     } else containIn(levelId, planned ? spaceHint : hostSpace, product.ref);
     if (groupName) push(groupMembers, groupName, product.ref);
+    if (pipeMaterialName) push(pipeMaterialMembers, pipeMaterialName, product.ref);
   };
   for (const el of elements) {
     if (NOT_EXPORTED_KINDS.has(el.kind)) {
@@ -1170,6 +1186,11 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       if (t.ref.ref > from) typeObjects.delete(key);
       else while ((t.members[t.members.length - 1]?.ref ?? 0) > from) t.members.pop();
     }
+  }
+
+  for (const [name, members] of pipeMaterialMembers) {
+    const material = g.add("IFCMATERIAL", [str255(name), $, $]);
+    g.add("IFCRELASSOCIATESMATERIAL", [str(guids.rel("IfcRelAssociatesMaterial", [name])), $, $, $, list(members), material]);
   }
 
   for (const [, t] of [...typeObjects].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

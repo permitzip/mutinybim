@@ -1,8 +1,9 @@
 /** @jest-environment node */
 import { asElementId, builtinRegistryBuilder, type RunSegment, type RunSize } from "@permitzip/bim-kernel";
-import { exportIfc, readStep } from "../src";
+import { exportIfc, importIfc, readStep } from "../src";
 import { syntheticModel, PROJECT_ID, TIME_STAMP } from "./c5i-model";
 import { ofType, ref, refs, text } from "./a13a-ifc-support";
+import { IfcText, hostModel } from "./i9-fixtures";
 
 it.each([
   [{ shape: "rect", width: 12 * 25.4, height: 8 * 25.4 }, "304.8x203.2 mm Supply Air 1", { NominalDiameterOrWidth: 304.8, NominalHeight: 203.2 }],
@@ -31,25 +32,87 @@ it.each([
   expect(ofType(file, "IFCSIUNIT").some((u) => text(u, 1) === "LENGTHUNIT" && text(u, 2) === "MILLI" && text(u, 3) === "METRE")).toBe(true);
 });
 
-it("uses the generic dimension set for a pipe without a mapped field or system", () => {
+it("exports material and nominal dimensions for a pipe with no mapped field or system", () => {
   const model = syntheticModel();
   const original = model.elements["duct-1"];
   if (original?.kind !== "run_segment") throw new Error("Missing fixture run");
-  const pipe: RunSegment = { ...original, domain: "pipe", systemId: asElementId("missing"), size: { shape: "pipe", nominalMm: 100, material: "pvc" } };
-  const out = exportIfc({ model: { ...model, elements: { ...model.elements, [pipe.id]: pipe } },
+  const pipe: RunSegment = { ...original, domain: "pipe", systemId: asElementId("missing"), size: { shape: "pipe", nominalMm: 50.8, material: "copper", spec: "type_l" } };
+  const second: RunSegment = { ...pipe, id: asElementId("second-pipe") };
+  const out = exportIfc({ model: { ...model, elements: { ...model.elements, [pipe.id]: pipe, [second.id]: second } },
     project: { id: PROJECT_ID, name: "Synthetic pipe" }, timeStamp: TIME_STAMP });
   const file = readStep(out.text);
   const entity = ofType(file, "IFCPIPESEGMENT").find((e) => text(e, 0) === out.report.globalIds[pipe.id]);
   if (!entity) throw new Error("Missing pipe");
-  expect(text(entity, 2)).toMatch(/^100 mm /);
+  expect(text(entity, 2)).toMatch(/^50.8 mm /);
   const sets = ofType(file, "IFCRELDEFINESBYPROPERTIES").filter((r) => refs(r, 4).includes(entity.id))
     .map((r) => file.entities.get(ref(r, 5)));
   expect(sets.some((set) => text(set, 2) === "Pset_DuctSegmentTypeCommon")).toBe(false);
   const dimensions = sets.find((set) => text(set, 2) === "MutinyBIM_Run");
   if (!dimensions) throw new Error("Missing pipe dimensions");
-  const property = file.entities.get(refs(dimensions, 4)[0] ?? -1);
-  expect(text(property, 0)).toBe("diameter");
-  expect(property?.args[2]).toEqual({ kind: "typed", type: "IFCPOSITIVELENGTHMEASURE", value: { kind: "number", value: 100 } });
+  const props = refs(dimensions, 4).map((id) => file.entities.get(id));
+  expect(props.find((p) => text(p, 0) === "diameter")?.args[2]).toEqual({ kind: "typed", type: "IFCPOSITIVELENGTHMEASURE", value: { kind: "number", value: 50.8 } });
+  expect(props.find((p) => text(p, 0) === "material")?.args[2]).toEqual({ kind: "typed", type: "IFCLABEL", value: { kind: "string", value: "copper" } });
+  expect(props.find((p) => text(p, 0) === "spec")?.args[2]).toEqual({ kind: "typed", type: "IFCLABEL", value: { kind: "string", value: "type_l" } });
+  const standard = sets.find((set) => text(set, 2) === "Pset_PipeSegmentTypeCommon");
+  if (!standard) throw new Error("Missing standard pipe dimensions");
+  const nominal = file.entities.get(refs(standard, 4)[0] ?? -1);
+  expect(text(nominal, 0)).toBe("NominalDiameter");
+  expect(nominal?.args[2]).toEqual({ kind: "typed", type: "IFCPOSITIVELENGTHMEASURE", value: { kind: "number", value: 50.8 } });
+  const relations = ofType(file, "IFCRELASSOCIATESMATERIAL");
+  expect(relations).toHaveLength(1);
+  const relation = relations[0]!;
+  expect(refs(relation, 4)).toHaveLength(2);
+  expect(refs(relation, 4)).toContain(entity.id);
+  const material = file.entities.get(ref(relation, 5));
+  expect(material?.type).toBe("IFCMATERIAL");
+  expect(text(material, 0)).toBe("Copper tube, type L");
+});
+
+it.each(["property", "outside diameter"])("imports a foreign copper pipe using its %s", (source) => {
+  const t = IfcText.start("ft");
+  const storey = "Level 1";
+  t.storey(storey, 0);
+  const body = t.body([t.extrude(t.circle(22.225 / 2 / 304.8), 5, t.axis3([0, 0, 0], [1, 0, 0], [0, 1, 0]))]);
+  const pipe = t.product(storey, "IFCPIPESEGMENT", "Cold-water run", [0, 0, 5], body, ".RIGIDSEGMENT.");
+  t.assign(t.system("Domestic Cold Water", "DOMESTICCOLDWATER"), [pipe]);
+  const material = t.add("IFCMATERIAL", "'Copper - Type L',$,$");
+  t.add("IFCRELASSOCIATESMATERIAL", `${t.guid()},$,$,$,(#${pipe}),#${material}`);
+  if (source === "property") {
+    // The property states a 1-inch nominal size, intentionally different from what the catalog infers from the sweep OD.
+    const nominal = t.add("IFCPROPERTYSINGLEVALUE", "'NominalDiameter',$,IFCPOSITIVELENGTHMEASURE(0.083333333333333333),$");
+    const set = t.add("IFCPROPERTYSET", `${t.guid()},$,'Pset_PipeSegmentTypeCommon',$,(#${nominal})`);
+    t.add("IFCRELDEFINESBYPROPERTIES", `${t.guid()},$,$,$,(#${pipe}),#${set}`);
+  }
+  const input = t.text();
+  expect(input).not.toContain("MutinyBIM_Run");
+  const plan = importIfc(input, { model: hostModel(), referenceId: "ref", sourceKey: "external", sourceId: "external", label: "External pipe", disciplines: ["plumbing"] });
+  const converted = plan.records.find((e) => e.kind === "run_segment");
+  const expectedNominalMm = source === "property" ? 25.4 : 19.05;
+  expect(converted?.size).toEqual({ shape: "pipe", material: "copper", spec: "type_l", nominalMm: expect.closeTo(expectedNominalMm, 8) });
+});
+
+it("imports a storm pipe with its registered pack material", () => {
+  const model = syntheticModel();
+  const run = model.elements["duct-1"];
+  const system = model.elements["sys-gw"];
+  if (run?.kind !== "run_segment" || system?.kind !== "mep_system") throw new Error("Missing fixture run or system");
+  const storm = { ...system, name: "Storm (site)", systemKind: "civil.storm" };
+  const pipe: RunSegment = { ...run, domain: "pipe", systemId: storm.id, links: {}, size: { shape: "pipe", nominalMm: 304.8, material: "pe", materialId: "civil.rcp" } };
+  const out = exportIfc({ model: { ...model, elements: { ...model.elements, [pipe.id]: pipe, [storm.id]: storm } },
+    project: { id: PROJECT_ID, name: "Storm pipe" }, timeStamp: TIME_STAMP });
+  const file = readStep(out.text);
+  expect(ofType(file, "IFCPIPESEGMENT").some((e) => text(e, 8) === "CULVERT")).toBe(true);
+  expect(ofType(file, "IFCMATERIAL").some((e) => text(e, 0) === "Reinforced concrete pipe")).toBe(true);
+  const plan = importIfc(out.text, { model: hostModel(), referenceId: "ref", sourceKey: "storm", sourceId: "storm", label: "Storm pipe", disciplines: ["civil"] });
+  const id = plan.converted.get(out.report.globalIds[pipe.id]!);
+  expect(plan.records.find((e) => e.id === id)).toMatchObject({ kind: "run_segment", domain: "pipe", size: pipe.size });
+
+  const missingMaterial = out.text.replaceAll("'civil.rcp'", "'uninstalled.rcp'");
+  const missing = importIfc(missingMaterial, { model: hostModel(), referenceId: "ref", sourceKey: "storm", sourceId: "storm", label: "Storm pipe", disciplines: ["civil"] });
+  expect(missing.converted.has(out.report.globalIds[pipe.id]!)).toBe(false);
+  expect(missing.report.classes.flatMap((c) => c.linked)).toContainEqual({
+    reason: 'no material or product in this model matches its material "uninstalled.rcp"', count: 1,
+  });
 });
 
 it.each([0, -100])("omits a nonpositive dimension (%s) from positive-length properties", (width) => {

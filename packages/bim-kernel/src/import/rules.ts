@@ -14,6 +14,7 @@ import { BUILTIN_CONNECTOR_IDS } from "../services/builtin";
 import { PART_CATEGORIES, connectorSchema, type ParamDef, type PartCategory, type PartConnector, type PartTypeDefinition } from "../parts";
 import type { ImportRuleContext, ImportRuleDef } from "./rule-point";
 import { KERNEL_LINK_IMPORT_RULES } from "./links";
+import { importedPipeSize } from "./pipe-size";
 import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { axisAligned, holedPrism, outlineArea, outlineCentre, rectangleAxis, roundPlan, straightSweep, verticalPrism } from "./shape";
 import { OUTLINE_WITH_HOLES, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
@@ -316,23 +317,29 @@ const runSegment: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
-    const domain = ctx.fields.domain;
+    const pipeEntity = p.entity === "IfcPipeSegment" || p.generalEntities?.includes("IfcPipeSegment");
+    const domain = ctx.fields.domain ?? (pipeEntity ? "pipe" : undefined);
     if (!isRunDomain(domain)) return fail(`${ctx.cls.label} doesn't say what kind of run it is`);
     const sweep = straightSweep(p.geometry);
     if (!sweep) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : "it isn't one straight piece with a constant section");
-    const size: RunSize = sweep.section.shape === "round" ? { shape: "round", diameter: round(sweep.section.diameter) } : { shape: "rect", width: round(sweep.section.width), height: round(sweep.section.height) };
+    const size: RunSize | string = sweep.section.shape === "round"
+      ? domain === "pipe" ? importedPipeSize(p, sweep.section.diameter) : { shape: "round", diameter: round(sweep.section.diameter) }
+      : { shape: "rect", width: round(sweep.section.width), height: round(sweep.section.height) };
+    if (typeof size === "string") return fail(size);
     if (!sizeFitsDomain(size, domain)) return fail("its size needs the add-on that owns these runs' sizes (nominal size and material) to come in");
     const system = systemFor(ctx, p, domain);
     if (typeof system === "string") return fail(system);
     const z = level.elevationMm;
+    // Keep the slope of a short run near its required pitch; rounding both ends to tenths can change it.
+    const coordinate = size.shape === "pipe" ? unitPart : round;
     const record: RunSegment = {
       ...base(ctx, p, level),
       kind: "run_segment",
       domain,
       systemId: system.id,
       levelId: level.id,
-      start: { x: round(sweep.start.x), y: round(sweep.start.y), z: round(sweep.start.z - z) },
-      end: { x: round(sweep.end.x), y: round(sweep.end.y), z: round(sweep.end.z - z) },
+      start: { x: coordinate(sweep.start.x), y: coordinate(sweep.start.y), z: coordinate(sweep.start.z - z) },
+      end: { x: coordinate(sweep.end.x), y: coordinate(sweep.end.y), z: coordinate(sweep.end.z - z) },
       size,
       links: {},
       branches: [],
@@ -494,8 +501,7 @@ function pointFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level, sh
     if (!end) return fail("it doesn't meet the end of a run it joins");
     ends.push({ at: end.at, away: end.away, size: end.segment.size, link: { elementId: end.segment.id, port: end.end }, run: end });
   }
-  const [a, b] = ends;
-  if (!a) return fail("the file doesn't say what its openings join");
+  if (ends.length === 0) return fail("the file doesn't say what its openings join");
   const what = shape === BEND_SHAPE ? "a bend" : shape === TRANSITION_SHAPE ? "a transition" : "an end cap";
   const openings = shape === CAP_SHAPE ? 1 : 2;
   if (ends.length !== openings) return fail(`it is written as ${what}, which has ${openings === 1 ? "one opening" : "two openings"}, but the file gives it ${ends.length}`);
@@ -503,9 +509,15 @@ function pointFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level, sh
   const run = ends.find((e) => e.run !== null)?.run;
   if (!run) return fail("it joins no run, only parts, so nothing says which system it is in");
   if (ends.some((e) => e.run !== null && e.run.segment.systemId !== run.segment.systemId)) return fail("it joins runs of different systems");
-  const { domain } = run.segment;
+  const { domain, size: runSize } = run.segment;
   if (ctx.fields.domain !== undefined && ctx.fields.domain !== domain) return fail(`${ctx.cls.label} doesn't take the kind of run it joins`);
-  if (ends.some((e) => !sizeFitsDomain(e.size, domain))) return fail("the part's connection point it joins isn't a size these runs have");
+  const sizedEnds = runSize.shape === "pipe" ? ends.map((end): FittingOpening =>
+    end.run === null && end.size.shape === "round"
+      ? { ...end, size: { ...runSize, nominalMm: end.size.diameter } }
+      : end,
+  ) : ends;
+  const [a, b] = sizedEnds;
+  if (!a || sizedEnds.some((e) => !sizeFitsDomain(e.size, domain))) return fail("the part's connection point it joins isn't a size these runs have");
   const system = systemOfRun(ctx, run);
   if (typeof system === "string") return fail(system);
   let angleDeg: number | undefined;
@@ -527,7 +539,7 @@ function pointFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level, sh
     }
   }
   const ids = openingIds(p.ports);
-  const ports: RunPort[] = ends.map((e, i) => ({ id: ids[i] ?? String(i), position: e.at, direction: e.away, size: e.size, link: e.link }));
+  const ports: RunPort[] = sizedEnds.map((e, i) => ({ id: ids[i] ?? String(i), position: e.at, direction: e.away, size: e.size, link: e.link }));
   const record: RunFitting = {
     ...fittingBase(ctx, p, level, run.segment, system),
     fittingType: shape,

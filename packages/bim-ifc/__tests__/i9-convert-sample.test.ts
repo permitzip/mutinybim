@@ -115,7 +115,7 @@ describe("i9-convert-sample", () => {
     expect(type?.definition).toMatchObject({ category: "air_terminal", typeName: "Square diffuser 600", source: { kind: "ifc", entity: "IfcAirTerminal" } });
     // The sprinkler pipe and heads stay on the linked model, each with its reason.
     const pipe = plan.report.classes.find((c) => c.classId === "mep.pipe");
-    expect(pipe?.linked[0]?.reason).toMatch(/add-on that owns these runs' sizes/);
+    expect(pipe?.linked).toEqual([{ reason: "the file doesn't say what material it is made of", count: 1 }]);
     const heads = plan.report.classes.find((c) => c.label === "Fire suppression terminals");
     expect(heads?.linked).toEqual([{ reason: "no class in this model takes it", count: 2 }]);
     expect(plan.report.notes).toEqual(expect.arrayContaining([]));
