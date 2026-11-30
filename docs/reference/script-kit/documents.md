@@ -1655,7 +1655,7 @@ export default defineScript({
 
 ## documents.diagram
 
-Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). For `one_line`, pass `hints: { faultCurrent: true, lengthMode: "shortest" | "manhattan" | "explicit", showLoads: true, minLoadRatingA: 60, phaseScope: "all" | "new" | "existing" | "demolition" }`. For `plumbing_riser` / `plumbing_isometric`, pass `hints: { systemKinds, labels: ["size", "load", "length", "slope", "invert"], showCapacity: true, highlightCriticalPath: true }`. Returns the view id.
+Creates a live diagram view derived from the model by any active pack (`"one_line"`, `"electrical_riser"`, `"controls_diagram"`, `"air_schematic"`, `"plumbing_riser"`, `"plumbing_isometric"`, …; `documents.diagramKinds(ctx)` lists all available kinds). For `one_line`, pass `hints: { faultCurrent: true, lengthMode: "shortest" | "manhattan" | "explicit", showLoads: true, minLoadRatingA: 60, phaseScope: "all" | "new" | "existing" | "demolition" }`. For `plumbing_riser` / `plumbing_isometric`, pass `hints: { systemKinds, pipeLabels: ["load", "length", "slope", "invert"], showCapacity: true, highlightCriticalPath: true }`. Returns the view id.
 
 ```ts
 diagram(ctx: ScriptContext, spec: { name: string; kind: string; hints?: DiagramHints; id?: string }): string

@@ -4409,7 +4409,50 @@ function SectionMarkerLinks({
     [views],
   )
 
-  if (sections.length === 0 && calloutHeads.length === 0 && viewportTitles.length === 0 && grids.length === 0 && levelViews.length === 0) return null
+  /** Live clickable `SEE DETAIL X/P-501` links on tags with `showDetailRef: true`: single-click from any sheet or plan jumps straight to the linked detail view (just like callout bubbles & section markers). */
+  const tagDetailLinks = useMemo(() => {
+    const index = documentIndex(model)
+    const out: Array<{
+      readonly key: string
+      readonly x: number
+      readonly y: number
+      readonly w: number
+      readonly h: number
+      readonly targetViewId: string
+      readonly label: string
+    }> = []
+    for (const { view, frame } of views) {
+      for (const item of index.itemsByOwner.get(view.id) ?? []) {
+        if (item.deleted || item.shape !== 'tag' || !item.tag?.showDetailRef || !item.points[0]) continue
+        const ref = tagLinkedDetail(model, item.tag)
+        if (!ref) continue
+        const lines = tagLines(model, item.tag) ?? []
+        if (lines.length === 0) continue
+        const size = item.tag.textSizeMm ?? 2.4
+        const lineStep = size + 1.2
+        const pad = 2.0
+        const maxLen = Math.max(...lines.map((l) => l.length), 6)
+        const totalW = Math.max(maxLen * size * 0.65 + pad * 2, 14)
+        const totalH = lines.length * lineStep + pad
+        const at = modelToPaper(frame, item.points[0])
+        // Cover the bottom "SEE DETAIL ..." line (or full tag when single-line) so clicking the detail reference jumps directly while dragging the main mark line still moves the tag.
+        const linkH = lines.length > 1 ? lineStep + 1.4 : totalH + 1.0
+        const linkY = lines.length > 1 ? at.y + totalH / 2 - linkH + 0.4 : at.y - totalH / 2 - 0.5
+        out.push({
+          key: `tag-detail:${view.id}:${item.id}`,
+          x: at.x - totalW / 2 - 0.5,
+          y: linkY,
+          w: totalW + 1.0,
+          h: linkH,
+          targetViewId: ref.viewId,
+          label: `Click to open ${formatSeeDetailRef(ref)} — ${ref.viewName}`,
+        })
+      }
+    }
+    return out
+  }, [model, views])
+
+  if (sections.length === 0 && calloutHeads.length === 0 && tagDetailLinks.length === 0 && viewportTitles.length === 0 && grids.length === 0 && levelViews.length === 0) return null
 
   return (
     <g data-testid="section-marker-links">
@@ -4685,6 +4728,28 @@ function SectionMarkerLinks({
           </g>
         )
       })}
+
+      {/* Clickable `SEE DETAIL X/P-501` links on tags with `showDetailRef: true`: single-click opens the linked detail view directly from any sheet or plan */}
+      {tagDetailLinks.map((lnk) => (
+        <rect
+          key={lnk.key}
+          x={lnk.x}
+          y={lnk.y}
+          width={lnk.w}
+          height={lnk.h}
+          rx={0.8}
+          data-testid="tag-detail-link"
+          className="cursor-pointer fill-transparent stroke-transparent hover:fill-primary/15 hover:stroke-primary/80 transition-colors"
+          strokeWidth={0.55}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || e.shiftKey) return
+            e.stopPropagation()
+            onOpenView(lnk.targetViewId)
+          }}
+        >
+          <title>{lnk.label}</title>
+        </rect>
+      ))}
 
       {/* Revit sheet viewport titles: drag title block to move anywhere on sheet, drag right-end blue dot to resize title line, click back-ref bubble to jump back */}
       {viewportTitles.map((vt) => {
