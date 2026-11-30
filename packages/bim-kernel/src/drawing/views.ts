@@ -1126,15 +1126,20 @@ function drawPlan(
     };
     // Looking up, the runs below the ceiling print screened.
     const line = lineToned(ceiling && el.kind === "run_segment" ? "halftone" : tone);
-    if (body) bodies.push(el);
     const elGraphicsCtx = look.detailLevel ? { ...graphicsCtx, detail: look.detailLevel } : graphicsCtx;
     const graphics = planGraphicsOf(el, elGraphicsCtx);
     if (graphics) {
+      // If a pack-contributed kind explicitly returns no plan graphics for this view's discipline
+      // (e.g. a site grading TIN on an MEP/arch plan), skip it completely so its 3D solid never
+      // acts as an invisible hidden-line occluder erasing under-slab or underground runs!
+      if (graphics.length === 0) continue;
+      if (body) bodies.push(el);
       const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
       const showLabel = (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id);
       drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, showLabel, look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
       continue;
     }
+    if (body) bodies.push(el);
     if (ownerNotLoaded(el)) {
       drawStoredOutline(el, lineToned("halftone"));
       continue;

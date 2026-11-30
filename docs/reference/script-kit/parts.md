@@ -7,6 +7,7 @@ Making part types: a part's bodies, connectors and parameters.
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`parts.part`](#partspart): Start one size of a custom part (equipment, a fixture, a device): declare optional `hosting` (`"wall_face"` snaps flush onto walls and auto-rotates, `"ceiling"`, `"floor"`, `"free"`), add bodies, connectors and annotative plan symbols, then build().
+- [`parts.setPlanSymbol`](#partssetplansymbol): Updates the 2D plan symbol (`definition.symbol`, plus optional `planDisplay: "symbol" | "model" | "both"`) on an existing `part_type` in the model (by type id, family/type name, or placed part id/mark) without losing 3D geometry, connectors, or placed instances.
 - [`parts.faces`](#partsfaces): The faces a connector can go on: top, bottom, front, back, left, right.
 - [`parts.rect`](#partsrect): A rectangle profile (width along the view's first axis, height along its second), centred unless center moves it; corners filleted or chamfered.
 - [`parts.circle`](#partscircle): A circle profile of a diameter, centred unless center moves it.
@@ -37,6 +38,36 @@ export default defineScript({
     const b = parts.part("Box", { type: "24", category: "generic" });
     b.box({ length: v.width, width: units.in(12), height: units.in(12) });
     ctx.parts.define("acme.box.24", b.build());
+  },
+});
+```
+
+</details>
+
+## parts.setPlanSymbol
+
+Updates the 2D plan symbol (`definition.symbol`, plus optional `planDisplay: "symbol" | "model" | "both"`) on an existing `part_type` in the model (by type id, family/type name, or placed part id/mark) without losing 3D geometry, connectors, or placed instances. Automatically updates every floor plan AND every Live Legend on every sheet.
+
+```ts
+setPlanSymbol(ctx: ScriptContext, partTypeRef: string, primitives: readonly SymbolPrimitive[], opts?: { planDisplay?: "symbol" | "model" | "both" }): { typeId: string }
+```
+
+Topics: plan symbol, symbol, legend, annotative, minPaperMm, paper units, update symbol, icon, gas meter, scale
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    parts.setPlanSymbol(ctx, "GM-1", [
+      { kind: "rect", center: [0, 0], size: [{ param: "width" }, { param: "depth" }], fill: "mask", pen: "medium", minPaperMm: 5.5 },
+      { kind: "circle", center: [0, 0], radius: 95, pen: "thin" },
+      { kind: "text", at: [0, 0], text: "GM", heightMm: 105, anchor: "middle", upright: true, mask: true, pen: "thin" },
+    ]);
   },
 });
 ```

@@ -365,7 +365,21 @@ export function moveCommandFor(view: { readonly elements: ModelState['elements']
     const k = view.elements[id]?.kind
     return k === 'part' || k === 'run_segment' || k === 'run_fitting' || k === 'equipment' || k === 'wall' || k === 'component'
   })
-  if (movable.length === 0) return 'Nothing in this selection moves on its own; legacy duct moves with its unit.'
+  if (movable.length === 0) {
+    const hasLegacyDuct = ids.some((id) => {
+      const k = view.elements[id]?.kind
+      return k === 'duct_segment' || k === 'tap'
+    })
+    if (hasLegacyDuct) return 'Nothing in this selection moves on its own; legacy duct moves with its unit.'
+    if (ids.length === 1) {
+      const kind = view.elements[ids[0]!]?.kind
+      if (typeof kind === 'string') {
+        const pretty = (kind.includes('.') ? kind.slice(kind.indexOf('.') + 1) : kind).replace(/_/g, ' ')
+        return `${pretty.charAt(0).toUpperCase()}${pretty.slice(1)} cannot be moved by dragging.`
+      }
+    }
+    return 'Nothing in this selection can be moved directly.'
+  }
   if (movable.length > 500) return `That is ${movable.length} pieces; move at most 500 at once. Select a branch or a smaller box.`
   return { type: 'move_elements', ids: movable, delta: { x: delta.x, y: delta.y }, ...(dzMm !== 0 ? { dzMm } : {}) }
 }

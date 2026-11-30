@@ -1434,7 +1434,9 @@ export function drawPartSymbol(
           }
           rawAt = { x: baseAt.x + ox * uScale, y: baseAt.y + oy * uScale };
         }
-        const sizeMm = s.units === "paper" ? s.heightMm * symScale : 2;
+        // Paper-space symbols plot at fixed paper mm (`heightMm * symScale`); model-space symbols plot
+        // proportionally to their geometry (`heightMm / viewScale`, already scaled by `minPaperMm` boost in `part-outline.ts`).
+        const sizeMm = s.units === "paper" ? s.heightMm * symScale : Math.max(0.8, Math.min(4.5, s.heightMm / viewScale));
         // SVG/PDF text `y` is the baseline; shift down by 0.35em (negative world Y) so centered glyphs ("S", "J", "OS") sit dead-center.
         const at = { x: rawAt.x, y: rawAt.y - sizeMm * 0.35 * viewScale };
         text(at, s.text, sizeMm, anchor, s.mask ? { mask: true } : undefined);

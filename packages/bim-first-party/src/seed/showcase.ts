@@ -2904,7 +2904,7 @@ function buildShowcase(modelId: string): ModelState {
       name: "Level 1 — Overall Domestic Water Plan",
       viewType: "floor_plan",
       crop: { min: pt(-12 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 3 * FT) },
-      props: { level: "Level 1", scale: 96, viewTemplateId: "vt-plumb-water" },
+      props: { level: "Level 1", scale: 96, viewBottomMm: Math.round(-4 * FT), viewDepthMm: 0, viewTemplateId: "vt-plumb-water" },
     },
     // Live L-shape P-line callout & polygonal crop on P-101 wrapping Restroom 102 + MEP Room 101 + Break Room KS-1 while excluding dry corridor/stairwell!
     {
@@ -2916,6 +2916,8 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         level: "Level 1",
         scale: 48,
+        viewBottomMm: Math.round(-4 * FT),
+        viewDepthMm: 0,
         viewTemplateId: "vt-plumb-water",
         showClearanceLabels: false,
         cropPolygon: [
@@ -2999,7 +3001,7 @@ function buildShowcase(modelId: string): ModelState {
       name: "Level 1 — Overall Sanitary, Vent & Storm Plan",
       viewType: "floor_plan",
       crop: { min: pt(-15 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 3 * FT) },
-      props: { level: "Level 1", scale: 96, viewTemplateId: "vt-plumb-dwv" },
+      props: { level: "Level 1", scale: 96, viewBottomMm: Math.round(-6 * FT), viewDepthMm: 0, viewTemplateId: "vt-plumb-dwv" },
     },
     {
       type: "create_view",
@@ -3007,7 +3009,7 @@ function buildShowcase(modelId: string): ModelState {
       name: "Enlarged L1 — DWV Core",
       viewType: "floor_plan",
       crop: { min: pt(-1 * FT, 11.5 * FT), max: pt(22 * FT, D_ALL + 1.5 * FT) },
-      props: { level: "Level 1", scale: 48, viewTemplateId: "vt-plumb-dwv" },
+      props: { level: "Level 1", scale: 48, viewBottomMm: Math.round(-6 * FT), viewDepthMm: 0, viewTemplateId: "vt-plumb-dwv" },
     },
     // Live callout box on Overall Sanitary & Vent Plan pointing to Enlarged Sanitary & Vent Wet Core
     { type: "add_drawing_item", itemId: "co-dwv-l1", ownerId: "view-plumb-dwv-l1", shape: "callout", points: [pt(-0.5 * FT, 12.0 * FT), pt(21.5 * FT, D_ALL + 1 * FT), pt(25.0 * FT, D_ALL + 2.5 * FT)], callout: { viewId: "view-plumb-dwv-enlarged", showLabel: false } },
@@ -3017,7 +3019,7 @@ function buildShowcase(modelId: string): ModelState {
       name: "Level 2 — Sanitary, Vent & Storm Plan",
       viewType: "floor_plan",
       crop: { min: pt(-2 * FT, 16.5 * FT), max: pt(21 * FT, D_ALL + 2 * FT) },
-      props: { level: "Level 2", scale: 48, viewTemplateId: "vt-plumb-dwv" },
+      props: { level: "Level 2", scale: 48, viewBottomMm: Math.round(-2 * FT), viewDepthMm: Math.round(1 * FT), viewTemplateId: "vt-plumb-dwv" },
     },
     {
       type: "create_view",
@@ -3228,6 +3230,7 @@ function buildShowcase(modelId: string): ModelState {
       crop: { min: pt(-38 * FT, -25 * FT), max: pt(82 * FT, 52 * FT) },
       props: {
         level: "Level 1",
+        discipline: "civil",
         scale: 96,
         visualStyle: "wireframe",
         viewBottomMm: Math.round(-12 * FT),

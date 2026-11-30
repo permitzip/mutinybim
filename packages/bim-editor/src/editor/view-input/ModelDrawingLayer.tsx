@@ -767,8 +767,8 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
     const selectedInStack = stack.find((x) => bridge.selectedIds.includes(x)) ?? null
     const id = (sameStack ? stack[Math.min(ov.idx, Math.max(0, stack.length - 1))] : null) ?? selectedInStack ?? stack[0] ?? null
     const hitKind = id ? model.elements[id]?.kind : undefined
-    // Background rooms/spaces never block dragging a box-select on empty floor.
-    const isAreaBg = hitKind === 'room' || hitKind === 'space'
+    // Background rooms/spaces and non-movable site/grading surfaces never block dragging a box-select on empty floor.
+    const isAreaBg = hitKind === 'room' || hitKind === 'space' || (typeof hitKind === 'string' && hitKind.includes('.'))
     // 2. When no foreground device/run is under the pointer, check home-run shaft & circuit/switch-leg wire spans
     //    (wins over background rooms, grids, and walls the wire crosses!).
     if (tool === 'select' && !shiftBox && !isForegroundModelEl(id)) {

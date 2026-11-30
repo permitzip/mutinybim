@@ -574,7 +574,7 @@ function renderPartSymbolInCell(
     | { readonly kind: "line"; readonly a: Vec2; readonly b: Vec2; readonly pen: Pen }
     | { readonly kind: "circle"; readonly c: Vec2; readonly r: number; readonly pen: Pen; readonly fill?: "mask" | "solid" }
     | { readonly kind: "poly"; readonly pts: readonly Vec2[]; readonly closed: boolean; readonly pen: Pen; readonly fill?: "mask" | "solid" }
-    | { readonly kind: "text"; readonly at: Vec2; readonly text: string; readonly anchor: "start" | "middle" | "end" };
+    | { readonly kind: "text"; readonly at: Vec2; readonly text: string; readonly anchor: "start" | "middle" | "end"; readonly heightMm: number; readonly units?: "model" | "paper"; readonly mask?: boolean };
 
   const local: LocalPrim[] = [];
   let minX = Infinity;
@@ -629,7 +629,7 @@ function renderPartSymbolInCell(
         }
         case "text": {
           grow(s.at);
-          local.push({ kind: "text", at: s.at, text: s.text, anchor: s.anchor ?? "middle" });
+          local.push({ kind: "text", at: s.at, text: s.text, anchor: s.anchor ?? "middle", heightMm: s.heightMm, ...(s.units ? { units: s.units } : {}), ...(s.mask ? { mask: true } : {}) });
           break;
         }
       }
@@ -713,14 +713,19 @@ function renderPartSymbolInCell(
         break;
       }
       case "text": {
+        const textSize =
+          lp.units === "paper"
+            ? Math.max(1.0, Math.min(1.9, lp.heightMm))
+            : Math.max(1.0, Math.min(2.1, Math.round(lp.heightMm * scaleK * 100) / 100));
         prims.push({
           kind: "text",
           at: mapPt(lp.at),
           text: lp.text,
-          size: 1.5,
+          size: textSize,
           anchor: lp.anchor,
           vAlign: "middle",
           bold: true,
+          ...(lp.mask ? { mask: true } : {}),
           ...owner,
         });
         break;

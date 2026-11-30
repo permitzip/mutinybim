@@ -512,9 +512,9 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
         },
         clearances: [{ id: "meter_read", name: "Gas Meter Read & Service", purpose: "service_access", face: "left", depth: 36 * IN, cite: "IFGC 401.8" }],
         symbol: [
-          { kind: "rect", center: [0, 0], size: [p("width"), p("depth")], fill: "mask", pen: "medium" },
+          { kind: "rect", center: [0, 0], size: [p("width"), p("depth")], fill: "mask", pen: "medium", minPaperMm: 5.5 },
           { kind: "circle", center: [0, 0], radius: 95, pen: "thin" },
-          { kind: "text", at: [0, 0], text: "GM", heightMm: 80, anchor: "middle", upright: true, pen: "thin" },
+          { kind: "text", at: [0, 0], text: "GM", heightMm: 105, anchor: "middle", upright: true, mask: true, pen: "thin" },
         ],
       };
 
@@ -846,10 +846,10 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
           out: { label: "Tempered hot water outlet", position: [0, 0, 114], direction: [0, 0, 1], systemKind: "domestic_hot_water", flowDirection: "out" },
         },
         symbol: [
-          { kind: "circle", center: [0, 0], radius: 44, fill: "mask", pen: "medium" },
+          { kind: "circle", center: [0, 0], radius: 44, fill: "mask", pen: "medium", minPaperMm: 4.5 },
           { kind: "line", from: [neg("width"), 0], to: [-44, 0], pen: "thin" },
           { kind: "line", from: [44, 0], to: [half("width"), 0], pen: "thin" },
-          { kind: "text", at: [0, 0], text: "TMV", heightMm: 36, anchor: "middle", upright: true, pen: "thin" },
+          { kind: "text", at: [0, 0], text: "TMV", heightMm: 36, anchor: "middle", upright: true, mask: true, pen: "thin" },
         ],
       };
 
@@ -883,8 +883,8 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
           out: { label: "Primer discharge", position: [0, 0, 0], direction: [0, 0, -1], flowDirection: "out" },
         },
         symbol: [
-          { kind: "circle", center: [0, 0], radius: 38, fill: "mask", pen: "medium" },
-          { kind: "text", at: [0, 0], text: "TP", heightMm: 32, anchor: "middle", upright: true, pen: "thin" },
+          { kind: "circle", center: [0, 0], radius: 38, fill: "mask", pen: "medium", minPaperMm: 4.5 },
+          { kind: "text", at: [0, 0], text: "TP", heightMm: 32, anchor: "middle", upright: true, mask: true, pen: "thin" },
         ],
       };
 
@@ -1000,10 +1000,10 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
         ],
         clearances: [{ id: "test_access", name: "PVB Testing & Air-Inlet Clearance", purpose: "service_access", face: "top", depth: 12 * IN, cite: "IPC 608.15.4" }],
         symbol: [
-          { kind: "circle", center: [0, 0], radius: 46, fill: "mask", pen: "medium" },
+          { kind: "circle", center: [0, 0], radius: 46, fill: "mask", pen: "medium", minPaperMm: 4.5 },
           { kind: "line", from: [neg("width"), 0], to: [-46, 0], pen: "thin" },
           { kind: "line", from: [46, 0], to: [half("width"), 0], pen: "thin" },
-          { kind: "text", at: [0, 0], text: "PVB", heightMm: 28, anchor: "middle", upright: true, pen: "thin" },
+          { kind: "text", at: [0, 0], text: "PVB", heightMm: 28, anchor: "middle", upright: true, mask: true, pen: "thin" },
         ],
       };
 

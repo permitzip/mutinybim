@@ -263,10 +263,17 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "PartBuilder.planSymbol",
-    summary: "Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: \"paper\"`, `minPaperMm` floors, `fill: \"mask\" | \"solid\"`, conditional `when` parameter rules (e.g. emergency battery shading), `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts.",
+    summary: "Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: \"paper\"` (pure annotative symbols like receptacles/switches), `units: \"model\"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8\" plans), `detailLevels`, `fill: \"mask\" | \"solid\"`, conditional `when` rules, `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts.",
     signature: "planSymbol(primitives: readonly SymbolPrimitive[]): PartBuilder",
     example: part(`    const b = parts.part("Wall Sensor", { type: "24V", category: "electrical_device", hosting: "wall_face" });\n    b.box({ length: units.in(3), width: units.in(1), height: units.in(4.5) });\n    b.planSymbol([{ kind: "line", from: [0, 0], to: [0, 1.4], pen: "medium", units: "paper" }, { kind: "circle", center: [0, 2.8], radius: 1.4, fill: "mask", pen: "medium", units: "paper" }, { kind: "text", at: [0, 2.8], text: "WS", heightMm: 1.5, mask: true, units: "paper" }]);\n    ctx.parts.define("acme.wall_sensor.24v", b.build());`),
     topics: ["plan symbol", "annotative", "paper units", "minPaperMm", "conditional symbol", "when", "mask", "circle", "wall_face"],
+  },
+  {
+    name: "parts.setPlanSymbol",
+    summary: "Updates the 2D plan symbol (`definition.symbol`, plus optional `planDisplay: \"symbol\" | \"model\" | \"both\"`) on an existing `part_type` in the model (by type id, family/type name, or placed part id/mark) without losing 3D geometry, connectors, or placed instances. Automatically updates every floor plan AND every Live Legend on every sheet.",
+    signature: "setPlanSymbol(ctx: ScriptContext, partTypeRef: string, primitives: readonly SymbolPrimitive[], opts?: { planDisplay?: \"symbol\" | \"model\" | \"both\" }): { typeId: string }",
+    example: layout(`    parts.setPlanSymbol(ctx, "GM-1", [\n      { kind: "rect", center: [0, 0], size: [{ param: "width" }, { param: "depth" }], fill: "mask", pen: "medium", minPaperMm: 5.5 },\n      { kind: "circle", center: [0, 0], radius: 95, pen: "thin" },\n      { kind: "text", at: [0, 0], text: "GM", heightMm: 105, anchor: "middle", upright: true, mask: true, pen: "thin" },\n    ]);`),
+    topics: ["plan symbol", "symbol", "legend", "annotative", "minPaperMm", "paper units", "update symbol", "icon", "gas meter", "scale"],
   },
   {
     name: "parts.faces",
@@ -1436,6 +1443,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "diagram(ctx: ScriptContext, spec: { name: string; kind: string; hints?: DiagramHints; id?: string }): string",
     example: layout(`    const sld = documents.diagram(ctx, { name: "E-201 One-Line Diagram", kind: "one_line", hints: { faultCurrent: true, lengthMode: "shortest", showLoads: true } });\n    const sheet = documents.sheet(ctx, { number: "E-201", name: "Electrical Diagrams", discipline: "electrical", sortOrder: 502 });\n    documents.place(ctx, sheet, sld, { x: units.mm(300), y: units.mm(300) }, 1);`),
     topics: ["diagram", "live diagram", "controls diagram", "lighting controls diagram", "one-line", "fault current", "afc", "feeder length", "riser", "isometric", "air schematic"],
+  },
+  {
+    name: "documents.setDiagramLabel",
+    summary: "Repositions a live diagram callout label (`textKey`) and/or customizes its leader `elbow` (with horizontal/vertical/45° snapping) and host-constrained `anchor` point (slides along the labeled pipe or equipment perimeter, in drawing mm). Pass `null` to reset back to automatic layout.",
+    signature: "setDiagramLabel(ctx: ScriptContext, viewRef: string, textKey: string, spec: null | { dx?: number; dy?: number; leader?: boolean; elbow?: { x: number; y: number } | null; anchor?: { x: number; y: number } | null }): void",
+    example: layout(`    const riser = documents.diagram(ctx, { name: "Water Riser", kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water"] } });\n    documents.setDiagramLabel(ctx, riser, "pipe:cw-hdr:1#lbl#0", { dx: -14, dy: 8, elbow: { x: 42, y: 120 }, anchor: { x: 60, y: 112 } });`),
+    topics: ["diagram", "diagram label", "textOffsets", "leader", "elbow", "anchor", "riser", "one-line", "callout"],
   },
   {
     name: "documents.oneLine",

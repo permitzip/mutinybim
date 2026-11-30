@@ -6,7 +6,7 @@ The builder `parts.part()` returns: boxes, extrusions, sweeps, connectors and pa
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`PartBuilder.planSymbol`](#partbuilderplansymbol): Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: "paper"`, `minPaperMm` floors, `fill: "mask" | "solid"`, conditional `when` parameter rules (e.g. emergency battery shading), `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts.
+- [`PartBuilder.planSymbol`](#partbuilderplansymbol): Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: "paper"` (pure annotative symbols like receptacles/switches), `units: "model"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8" plans), `detailLevels`, `fill: "mask" | "solid"`, conditional `when` rules, `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts.
 - [`PartBuilder.param`](#partbuilderparam): A type parameter; pass the returned dimension to a body or connector and it follows the parameter on every size.
 - [`PartBuilder.box`](#partbuilderbox): A box standing on the base.
 - [`PartBuilder.cylinder`](#partbuildercylinder): A cylinder along x, y or z (z stands on the base): a tank, a water heater, a fan.
@@ -53,7 +53,7 @@ Exact `endType` IDs declared by the active first-party add-ons (read from `conne
 
 ## PartBuilder.planSymbol
 
-Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: "paper"`, `minPaperMm` floors, `fill: "mask" | "solid"`, conditional `when` parameter rules (e.g. emergency battery shading), `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts.
+Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: "paper"` (pure annotative symbols like receptacles/switches), `units: "model"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8" plans), `detailLevels`, `fill: "mask" | "solid"`, conditional `when` rules, `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts.
 
 ```ts
 planSymbol(primitives: readonly SymbolPrimitive[]): PartBuilder

@@ -1523,6 +1523,65 @@ export const documents = {
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "detail", props: { diagram: { kind: spec.kind, ...(spec.hints ? { hints: spec.hints } : {}) } } });
     return viewId;
   },
+  /**
+   * Repositions a live diagram callout label (`textKey`) and/or sets its leader `elbow` and host-constrained `anchor` point (drawing mm).
+   * Pass `null` to reset that label and its leader back to automatic layout.
+   */
+  setDiagramLabel(
+    ctx: ScriptContext,
+    viewRef: string,
+    textKey: string,
+    spec:
+      | null
+      | {
+          readonly dx?: number;
+          readonly dy?: number;
+          readonly leader?: boolean;
+          readonly elbow?: { readonly x: number; readonly y: number } | null;
+          readonly anchor?: { readonly x: number; readonly y: number } | null;
+        },
+  ): void {
+    const { viewId, nextDiagram } = onWorking(ctx, "documents.setDiagramLabel", (m) => {
+      const views = Object.values(m.elements).filter((el): el is Extract<typeof el, { kind: "view" }> => el.kind === "view" && !el.deleted);
+      const low = viewRef.trim().toLowerCase();
+      const view = views.find((v) => v.id === viewRef) ?? views.find((v) => v.name.trim().toLowerCase() === low);
+      if (!view?.props?.diagram) throw new ScriptRunError(`Diagram view "${viewRef}" was not found or is not a live diagram.`);
+      const hints = view.props.diagram.hints ?? {};
+      const offsets = { ...(hints.textOffsets ?? {}) };
+      if (spec === null) {
+        delete offsets[textKey];
+      } else {
+        const cur = offsets[textKey] ?? { dx: 0, dy: 0 };
+        const dx = spec.dx !== undefined ? Math.round(spec.dx * 10) / 10 : cur.dx;
+        const dy = spec.dy !== undefined ? Math.round(spec.dy * 10) / 10 : cur.dy;
+        const elbow = spec.elbow === undefined ? cur.elbow : spec.elbow === null ? undefined : { x: Math.round(spec.elbow.x * 10) / 10, y: Math.round(spec.elbow.y * 10) / 10 };
+        const anchor = spec.anchor === undefined ? cur.anchor : spec.anchor === null ? undefined : { x: Math.round(spec.anchor.x * 10) / 10, y: Math.round(spec.anchor.y * 10) / 10 };
+        const leader = spec.leader !== undefined ? spec.leader : cur.leader;
+        if (Math.hypot(dx, dy) < 0.2 && elbow === undefined && anchor === undefined && leader === undefined) {
+          delete offsets[textKey];
+        } else {
+          offsets[textKey] = {
+            dx,
+            dy,
+            ...(leader !== undefined ? { leader } : {}),
+            ...(elbow ? { elbow } : {}),
+            ...(anchor ? { anchor } : {}),
+          };
+        }
+      }
+      return {
+        viewId: view.id,
+        nextDiagram: {
+          ...view.props.diagram,
+          hints: {
+            ...hints,
+            textOffsets: offsets,
+          },
+        },
+      };
+    });
+    ctx.edit({ type: "set_view_properties", viewId, props: { diagram: nextDiagram } });
+  },
   /** A one-line, riser, or live pack diagram in a new drafting view; returns the view's id. Put it on a sheet with `documents.place`. */
   oneLine(ctx: ScriptContext, spec: OneLineDiagramSpec): string {
     const viewId = spec.id ?? ctx.id("view");

@@ -50,7 +50,7 @@ function scaleSymbolPrimitive(s: ResolvedSymbol, k: number): ResolvedSymbol {
     case "polyline":
       return { ...s, points: s.points.map(sc) };
     case "text":
-      return { ...s, at: sc(s.at) };
+      return { ...s, at: sc(s.at), heightMm: s.units === "paper" ? s.heightMm : s.heightMm * k };
   }
 }
 

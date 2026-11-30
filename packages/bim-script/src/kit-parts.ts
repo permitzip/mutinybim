@@ -985,6 +985,61 @@ export const parts = {
     if (res.command) ctx.edit(res.command);
     return res.updated;
   },
+  /**
+   * Replaces the 2D plan symbol (`definition.symbol`) on an existing `part_type` in the model
+   * (resolved by part-type id, family/type name, or a placed part's id/mark).
+   * Preserves all 3D geometry, connectors, parameters, and placed instances, and automatically
+   * updates every floor plan AND every Live Legend on every sheet.
+   *
+   * Three symbol-sizing modes (matching Revit/ArchiCAD conventions):
+   * - True-to-scale (`units: "model"`, no `minPaperMm`): large equipment / 2×4 fixtures drawn 1:1.
+   * - Annotative (`units: "paper"`): receptacles, switches, small devices plotted at constant paper mm.
+   * - Hybrid floor (`units: "model"` + `minPaperMm`): mid-sized meters/valves plotted 1:1 at 1/4" and
+   *   uniformly floored (geometry + embedded text together) at 1/8" or smaller scales.
+   */
+  setPlanSymbol(
+    ctx: ScriptContext,
+    partTypeRef: string,
+    primitives: readonly SymbolPrimitive[],
+    opts: { readonly planDisplay?: "symbol" | "model" | "both" } = {},
+  ): { readonly typeId: string } {
+    const resolved = onWorking(ctx, "parts.setPlanSymbol", (model) => {
+      const low = partTypeRef.trim().toLowerCase();
+      const types = Object.values(model.elements).filter(
+        (e): e is Extract<typeof e, { kind: "part_type" }> => e.kind === "part_type",
+      );
+      let pt =
+        types.find((t) => t.id === partTypeRef) ??
+        types.find((t) => t.id.toLowerCase() === low) ??
+        types.find((t) => `${t.definition.familyName} ${t.definition.typeName}`.trim().toLowerCase() === low) ??
+        types.find((t) => t.definition.familyName.trim().toLowerCase() === low);
+      if (!pt) {
+        const placed = Object.values(model.elements).find(
+          (e): e is Extract<typeof e, { kind: "part" }> =>
+            e.kind === "part" && (e.id === partTypeRef || e.mark.trim().toLowerCase() === low),
+        );
+        if (placed) {
+          const fromPlaced = model.elements[placed.typeId];
+          if (fromPlaced?.kind === "part_type") pt = fromPlaced;
+        }
+      }
+      if (!pt) throw new Error(`Part type "${partTypeRef}" was not found in the model.`);
+      const nextDef: PartTypeDefinition = {
+        ...pt.definition,
+        symbol: [...primitives],
+        ...(opts.planDisplay && pt.definition.model
+          ? { model: { ...pt.definition.model, planDisplay: opts.planDisplay } }
+          : {}),
+      };
+      return { typeId: pt.id, definition: nextDef };
+    });
+    ctx.edit({
+      type: "save_part_types",
+      label: `Update plan symbol on ${resolved.typeId}`,
+      types: [{ typeId: resolved.typeId, definition: resolved.definition }],
+    });
+    return { typeId: resolved.typeId };
+  },
   /** Start one size of a part: `parts.part("Plenum", { type: "24x12", category: "duct_accessory" })`. */
   part: (name: string, start: PartStart): PartBuilder => new PartBuilder(name, start),
   /** A rectangle (width along the view's first axis, height along its second), centred unless `center` moves it; corners filleted or chamfered. */
