@@ -47,6 +47,13 @@ const SEPARATOR_ROW: BoundingElementRow = {
   segments: (el, _elements, levelId) => (el.kind === "space_separator" && el.levelId === levelId ? [{ elementId: el.id, start: el.start, end: el.end }] : []),
   readTypeValue: () => true,
 };
+
+function sameCorner(a: Vec2, b: Vec2): boolean {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return dx * dx + dy * dy <= SAME_POINT_MM * SAME_POINT_MM;
+}
+
 /**
  * The stretch of `a→b` (0..1 along it) inside a convex outline, or null when
  * none of it is. A point within `SAME_POINT_MM` of an edge counts as inside,
@@ -59,6 +66,9 @@ function coveredBy(a: Vec2, b: Vec2, body: readonly Vec2[]): readonly [number, n
   for (let i = 0; i < body.length; i++) {
     const p = body[i] as Vec2;
     const q = body[(i + 1) % body.length] as Vec2;
+    // A miter can cross the far end of a short wall and fold its outline.
+    // The coincident edge is still shared, even when convex clipping fails.
+    if ((sameCorner(a, p) && sameCorner(b, q)) || (sameCorner(a, q) && sameCorner(b, p))) return [0, 1];
     twiceArea += (p.x - origin.x) * (q.y - origin.y) - (q.x - origin.x) * (p.y - origin.y);
   }
   if (twiceArea === 0) return null;

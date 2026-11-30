@@ -298,4 +298,23 @@ describe("a13b rooms across a thickness step (#196)", () => {
     expect(room.areaM2).toBeCloseTo(((20 * FT - 8 * IN) * (10 * FT - 8 * IN)) / 1e6, 6);
     expect([...room.walls].sort()).toEqual(["w-1", "w-2", "w-3", "w-4"]);
   });
+
+  it.each([false, true])("a shared miter does not close a short peninsula at a shallow bend (reversed stub: %s)", (reversed) => {
+    const m = twoLevels(ID);
+    m.ok({
+      type: "create_elements", idPrefix: "w", kind: "wall", levelId: "L1", closed: true,
+      points: [{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 4000 }, { x: 0, y: 4000 }],
+      size: { thicknessMm: 200, heightMm: 3048 },
+    });
+    const join = { x: 2000, y: 2000 };
+    const bend = 5 * Math.PI / 180;
+    const tip = { x: join.x + 1000 * Math.cos(bend), y: join.y + 1000 * Math.sin(bend) };
+    drawWall(m, "pen", { x: 0, y: 2000 }, join, 200);
+    drawWall(m, "stub", reversed ? tip : join, reversed ? join : tip, 400);
+
+    const room = place(m, "s-1", "101", "Room", { x: 3500, y: 3000 });
+    expect(room.areaM2).toBeCloseTo(22.04, 6);
+    expect(room.corners).toBe(4);
+    expect([...room.walls].sort()).toEqual(["w-1", "w-2", "w-3", "w-4"]);
+  });
 });
