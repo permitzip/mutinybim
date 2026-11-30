@@ -1,6 +1,6 @@
 export * from "./define";
 export * from "./determinism";
-export * from "./slice";
+export { SLICE_FORMAT, MAX_SLICE_LIBRARY_PARTS, modelAddOns, modelSliceSchema, ScriptReadError, globMatch, sliceModel, sliceAsModel, sliceReader, type ModelSlice, type ScriptAddOn, type SliceReader } from "./slice";
 export * from "./output";
 export * from "./context";
 export * from "./check";

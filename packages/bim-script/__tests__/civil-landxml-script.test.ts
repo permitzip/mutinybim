@@ -41,7 +41,7 @@ describe("civil LandXML grading in bim-script", () => {
 
     const script = defineScript({
       kind: "layout",
-      reads: { levels: true },
+      reads: { levels: true, calc: ["civil.surface_cut_fill"] },
       parameters: {},
       run(ctx) {
         ctx.edit({ type: IMPORT_LANDXML_SURFACES, landXml: DEMO_LANDXML });

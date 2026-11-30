@@ -1,4 +1,4 @@
-import { builtinCalcRegistry, type CalcDomain, type RunRequest, type RunResult } from "@permitzip/bim-calc";
+import { fingerprint, type CalcDomain, type RunRequest, type RunResult } from "@permitzip/bim-calc";
 import {
   GRAPH_DETERMINATIONS_FEATURE,
   MAX_STORYBOOK_LIMIT,
@@ -54,7 +54,7 @@ import {
   type ScriptReport,
 } from "./output";
 import type { WorkNotes } from "./provenance";
-import { sliceAsModel, sliceReader, type ModelSlice, type SliceReader } from "./slice";
+import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceReader, type ModelSlice, type SliceReader } from "./slice";
 import { bindWorking } from "./working";
 
 /** A calculation a script can run (`ctx.calcs()`). */
@@ -68,7 +68,7 @@ export interface ScriptCalcInfo {
 }
 
 /** One calculation run from a script: the calc and its inputs, and an edition when the job names one. The model is the script's working copy. */
-export type ScriptCalcRequest = Omit<RunRequest, "model" | "projectAdoption" | "projectAdoptions">;
+export type ScriptCalcRequest = Omit<RunRequest, "model" | "modelKey" | "projectAdoption" | "projectAdoptions">;
 
 /** An add-on's read a script can run (`ctx.reads()`): a panel's loads, a rebalance plan, a duct size, a catalogue. */
 export interface ScriptReadInfo {
@@ -213,8 +213,10 @@ export interface ScriptContext {
   /**
    * Runs one calculation, on the model as this script has it so far (earlier
    * edits included). Use the answer to decide edits (sizes, slopes, breakers).
-   * Without an edition, a code calc uses its default edition: the host's
-   * adopted codes are not read from a script.
+   * A code calc can use the model's Code Study when the request leaves its
+   * edition unset. Name model-reading calcs (`readsModel` in `ctx.calcs()`) in
+   * `reads.calc` to bring the elements they need. The run stops
+   * (`ScriptReadError`) if the slice is incomplete.
    */
   calc(request: ScriptCalcRequest): RunResult;
   /** The reads the model's add-ons offer (computed answers: loads, plans, sizes, catalogues). */
@@ -235,8 +237,17 @@ export interface ScriptContext {
   readonly parts: { define(typeId: string, definition: PartTypeDefinition): void };
 }
 
-/** The calculation registry scripts run (pure: no files, no network). */
-const scriptCalcs = builtinCalcRegistry();
+/**
+ * A key for the model content a calc reads from a script's working copy: the
+ * elements of the kinds it declares (every element when it declares none), the
+ * connections among them and the settings. The working copy's id and revision
+ * don't name it: two slices of one revision, or two scripts' edits, differ.
+ */
+function calcModelKey(model: ModelState, kinds: readonly string[] | undefined): string {
+  const elements = kinds ? Object.fromEntries(Object.entries(model.elements).filter(([, el]) => kinds.includes(el.kind))) : model.elements;
+  const connections = kinds ? model.connections.filter((c) => elements[c.a.elementId] !== undefined && elements[c.b.elementId] !== undefined) : model.connections;
+  return fingerprint({ elements, connections, settings: model.settings });
+}
 
 export class ScriptRunError extends Error {
   constructor(message: string) {
@@ -470,6 +481,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       return withPackSet(input.packs, () => scriptCalcs.list()).map((c) => ({ id: c.id, title: c.title, domain: c.domain, summary: c.summary, readsModel: c.needsModel }));
     },
     calc(request) {
+      // A calc that reads the model answers from all of it or not at all: the slice was made for it
+      // (reads.calc), or the script reads every kind it declares. Else the run stops, naming what to add.
+      const info = withPackSet(input.packs, () => scriptCalcs.get(request.calc))?.info;
+      const readsModel = info?.needsModel === true;
+      const incomplete = readsModel ? calcReadIssue(input.slice, info) : null;
+      if (incomplete) throw new ScriptReadError(incomplete);
       // Derive project adopted code editions & jurisdiction from active model-level
       // determinations (`jurisdiction`, `code_of_record.*`) when not explicitly supplied.
       let jurisdiction = request.jurisdiction;
@@ -504,6 +521,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
             }
           : {}),
         model: working,
+        // The working copy's id and revision don't name its content, so the run key takes the content the calc reads.
+        ...(readsModel ? { modelKey: calcModelKey(working, info.modelKinds) } : {}),
       };
       return withPackSet(input.packs, () => scriptCalcs.run(enriched));
     },

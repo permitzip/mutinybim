@@ -203,7 +203,7 @@ Topics: plumbing, gas report, fuel gas, ifgc, pressure zones, mbh, gas sizing
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "route",
-  reads: { levels: true },
+  reads: { levels: true, calc: ["plumbing.gas_system"] },
   parameters: {},
   run(ctx) {
     const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(25), y: units.ft(4) }, mark: "GR-1" });
@@ -233,7 +233,7 @@ Topics: plumbing, water report, pressure loss, pressure report, wsfu, hunter cur
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "route",
-  reads: { levels: true },
+  reads: { levels: true, calc: ["plumbing.size_system", "plumbing.pipe_system"] },
   parameters: {},
   run(ctx) {
     const lav = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-lavatory@1", at: { x: units.ft(20), y: units.ft(4) }, mark: "L-1" });
