@@ -385,6 +385,49 @@ class Guids {
   }
 }
 
+type Edge = { readonly start: { readonly x: number; readonly y: number }; readonly end: { readonly x: number; readonly y: number } };
+
+/** Two stretches this close (mm) on one axis are told apart on the other: both lie on one face, which is rarely square to the axes to the last digit. */
+const SAME_PLACE_MM = 1;
+
+/**
+ * A room can meet one element on several separate edges: a closet recessed into one side leaves two stretches of the
+ * same wall. For each edge (given in outline order, by the element that bounds it), its place among the edges of that
+ * element, 0 first: by where the edge's middle is, west to east, then south to north. Where the edges are decides it,
+ * not where the outline starts, so a change elsewhere in the room doesn't renumber them. Outline order when the edges
+ * can't be read.
+ */
+function placeAmongStretches(elementIds: readonly string[], edges: readonly (Edge | undefined)[]): number[] {
+  const at = (i: number): { x: number; y: number } | null => {
+    const e = edges[i];
+    const x = e ? (e.start.x + e.end.x) / 2 : NaN;
+    const y = e ? (e.start.y + e.end.y) / 2 : NaN;
+    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+  };
+  const byElement = new Map<string, number[]>();
+  elementIds.forEach((id, i) => {
+    const own = byElement.get(id);
+    if (own) own.push(i);
+    else byElement.set(id, [i]);
+  });
+  const place = elementIds.map(() => 0);
+  for (const own of byElement.values()) {
+    if (own.length < 2) continue;
+    own.sort((a, b) => {
+      const p = at(a);
+      const q = at(b);
+      if (!p || !q) return a - b;
+      if (Math.abs(p.x - q.x) > SAME_PLACE_MM) return p.x - q.x;
+      if (Math.abs(p.y - q.y) > SAME_PLACE_MM) return p.y - q.y;
+      return a - b;
+    });
+    own.forEach((i, n) => {
+      place[i] = n;
+    });
+  }
+  return place;
+}
+
 interface Product {
   readonly ref: StepRef;
   readonly guid: string;
@@ -1157,20 +1200,38 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   }
 
   // ---------------------------------------------------------------- space boundaries (2nd level, from each bounded space's facts)
+  // One relationship per edge of the room. The GlobalId comes from the room and the bounding element; where one element
+  // bounds the room on several edges, the first (see `placeAmongStretches`) keeps that id, the one a room that meets each
+  // wall once has always had, and each later edge adds its place. Each edge is written on its own, so one that can't be
+  // written leaves the others in the file.
   const writeBoundaries = (sp: Space): void => {
-    if (sp.bounds.kind !== "bounded") return;
+    const bounds = sp.bounds;
     const space = spaceRefs.get(sp.id);
-    const facts = spaceBoundaryFacts(model, sp.id);
-    if (!space || !Array.isArray(facts)) return;
-    for (const f of facts) {
-      const element = products.get(f.elementId);
-      if (!element) continue;
-      const side = f.otherSide.kind === "space" ? "INTERNAL" : f.otherSide.kind === "outside" ? "EXTERNAL" : "NOTDEFINED";
-      g.add("IFCRELSPACEBOUNDARY", [str(guids.rel("IfcRelSpaceBoundary", [space.guid, element.guid])), $, $, $, space.ref, element.ref, $, en(f.virtual ? "VIRTUAL" : "PHYSICAL"), en(side)]);
-      tally("IfcRelSpaceBoundary");
-    }
+    if (bounds.kind !== "bounded" || !space) return;
+    const edges: (() => void)[] = [];
+    const plan = (): void => {
+      const facts = spaceBoundaryFacts(model, sp.id);
+      if (!Array.isArray(facts)) return;
+      // The facts are the stored edges whose element is still in the model, in the same order.
+      const stored = bounds.boundary.filter((b) => model.elements[b.elementId] !== undefined);
+      const matched = stored.length === facts.length && stored.every((b, i) => b.elementId === facts[i]?.elementId);
+      const place = placeAmongStretches(facts.map((f) => f.elementId), matched ? stored : []);
+      facts.forEach((f, i) => {
+        const element = products.get(f.elementId);
+        if (!element) return;
+        const n = place[i] ?? 0;
+        const side = f.otherSide.kind === "space" ? "INTERNAL" : f.otherSide.kind === "outside" ? "EXTERNAL" : "NOTDEFINED";
+        edges.push(() => {
+          const guid = guids.rel("IfcRelSpaceBoundary", n === 0 ? [space.guid, element.guid] : [space.guid, element.guid, `edge:${n + 1}`]);
+          g.add("IFCRELSPACEBOUNDARY", [str(guid), $, $, $, space.ref, element.ref, $, en(f.virtual ? "VIRTUAL" : "PHYSICAL"), en(side)]);
+          tally("IfcRelSpaceBoundary");
+        });
+      });
+    };
+    if (!guarded(sp, plan, "has its boundaries")) return;
+    for (const write of edges) guarded(sp, write, "has one of its boundaries");
   };
-  for (const sp of spaces) if (spaceRefs.has(sp.id)) guarded(sp, writeBoundaries, "has its boundaries");
+  for (const sp of spaces) if (spaceRefs.has(sp.id)) writeBoundaries(sp);
 
   // ---------------------------------------------------------------- grids: one IfcGrid, U and V axes with their tags
   if (grids.length > 0) {
