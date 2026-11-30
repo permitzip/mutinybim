@@ -921,6 +921,10 @@ export interface PlaceLegendOptions {
   readonly discipline?: string;
   /** Include active routed system line styles & inline codes (`true`, `false`, or explicit list of system kinds/ids; default `true`). */
   readonly includeSystems?: boolean | readonly string[];
+  /** Include run rise/drop/tee transition symbols (`true` auto-detects from active runs/fittings across pipes, ducts, and conduits; `false` hides; or pass an explicit subset of `["elbow_up", "elbow_down", "tee_up", "tee_down", "up_and_down"]`). */
+  readonly includeRiseDrop?: boolean | readonly ("elbow_up" | "elbow_down" | "tee_up" | "tee_down" | "up_and_down")[];
+  /** Line representation for rise/drop symbols (`"auto"` detects single-line vs double-line and round vs rectangular from model runs). */
+  readonly riseDropDetail?: "auto" | "single_line" | "double_line";
   /** Include deduplicated placed part 2D symbols (default `true`). */
   readonly includeParts?: boolean;
   /** Optional allow-list of part categories / families / disciplines to include. */
@@ -2040,6 +2044,10 @@ export const documents = {
           ...(opts.includeSystems !== undefined
             ? { includeSystems: typeof opts.includeSystems === "boolean" ? opts.includeSystems : [...opts.includeSystems] }
             : {}),
+          ...(opts.includeRiseDrop !== undefined
+            ? { includeRiseDrop: typeof opts.includeRiseDrop === "boolean" ? opts.includeRiseDrop : [...opts.includeRiseDrop] }
+            : {}),
+          ...(opts.riseDropDetail !== undefined ? { riseDropDetail: opts.riseDropDetail } : {}),
           ...(opts.includeParts !== undefined ? { includeParts: opts.includeParts } : {}),
           ...(opts.includeCategories !== undefined ? { includeCategories: [...opts.includeCategories] } : {}),
           ...(opts.excludeCategories !== undefined ? { excludeCategories: [...opts.excludeCategories] } : {}),
@@ -2081,6 +2089,10 @@ export const documents = {
         ...(merged.includeSystems !== undefined
           ? { includeSystems: typeof merged.includeSystems === "boolean" ? merged.includeSystems : [...merged.includeSystems] }
           : {}),
+        ...(merged.includeRiseDrop !== undefined
+          ? { includeRiseDrop: typeof merged.includeRiseDrop === "boolean" ? merged.includeRiseDrop : [...merged.includeRiseDrop] }
+          : {}),
+        ...(merged.riseDropDetail !== undefined ? { riseDropDetail: merged.riseDropDetail } : {}),
         ...(merged.includeParts !== undefined ? { includeParts: merged.includeParts } : {}),
         ...(merged.includeCategories !== undefined ? { includeCategories: [...merged.includeCategories] } : {}),
         ...(merged.excludeCategories !== undefined ? { excludeCategories: [...merged.excludeCategories] } : {}),

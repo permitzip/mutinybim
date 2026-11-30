@@ -38,6 +38,8 @@ export interface GasTableSpec {
 export type LegendGroupBy = "section" | "category" | "system" | "none";
 export type LegendSortBy = "name" | "mark" | "category" | "quantity";
 export type LegendLineSeparator = "solid" | "hairline" | "none";
+export type LegendRiseDropKind = "elbow_up" | "elbow_down" | "tee_up" | "tee_down" | "up_and_down";
+export type LegendRiseDropDetail = "auto" | "single_line" | "double_line";
 
 export interface LegendTableSpec {
   readonly kind: "legend";
@@ -45,6 +47,10 @@ export interface LegendTableSpec {
   readonly discipline?: string;
   /** Include active routed systems: `true` (default), `false` (hide), or an array of system ids / service kinds to include. */
   readonly includeSystems?: boolean | readonly string[];
+  /** Include vertical run rise/drop/tee transition symbols: `true` (default — auto-detected from active runs/fittings), `false` (hide), or an explicit list of symbol kinds. */
+  readonly includeRiseDrop?: boolean | readonly LegendRiseDropKind[];
+  /** Line representation for rise/drop symbols (`"auto"` detects single-line vs double-line and round vs rectangular from model runs). */
+  readonly riseDropDetail?: LegendRiseDropDetail;
   /** Include placed part symbols (default true). */
   readonly includeParts?: boolean;
   /** Optional allowlist of part or view category ids to include in the symbol list. */
@@ -101,6 +107,10 @@ export const blockTableInputSchema = z.union([
       kind: z.literal("legend"),
       discipline: z.string().trim().min(1).max(80).optional(),
       includeSystems: z.union([z.boolean(), z.array(z.string().trim().min(1).max(80)).max(60)]).optional(),
+      includeRiseDrop: z
+        .union([z.boolean(), z.array(z.enum(["elbow_up", "elbow_down", "tee_up", "tee_down", "up_and_down"])).max(10)])
+        .optional(),
+      riseDropDetail: z.enum(["auto", "single_line", "double_line"]).optional(),
       includeParts: z.boolean().optional(),
       includeCategories: z.array(z.string().trim().min(1).max(80)).max(60).optional(),
       excludeCategories: z.array(z.string().trim().min(1).max(80)).max(60).optional(),
@@ -125,6 +135,8 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
       kind: "legend",
       ...(input.discipline !== undefined ? { discipline: input.discipline } : {}),
       ...(input.includeSystems !== undefined ? { includeSystems: Array.isArray(input.includeSystems) ? [...input.includeSystems] : input.includeSystems } : {}),
+      ...(input.includeRiseDrop !== undefined ? { includeRiseDrop: Array.isArray(input.includeRiseDrop) ? [...input.includeRiseDrop] : input.includeRiseDrop } : {}),
+      ...(input.riseDropDetail !== undefined ? { riseDropDetail: input.riseDropDetail } : {}),
       ...(input.includeParts !== undefined ? { includeParts: input.includeParts } : {}),
       ...(input.includeCategories !== undefined ? { includeCategories: [...input.includeCategories] } : {}),
       ...(input.excludeCategories !== undefined ? { excludeCategories: [...input.excludeCategories] } : {}),

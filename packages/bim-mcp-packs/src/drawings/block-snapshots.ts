@@ -114,6 +114,8 @@ function tableInput(spec: FieldBlockSpec): BlockTableInput | null {
       kind: "legend",
       ...(t.discipline !== undefined ? { discipline: t.discipline } : {}),
       ...(t.includeSystems !== undefined ? { includeSystems: typeof t.includeSystems === "boolean" ? t.includeSystems : [...t.includeSystems] } : {}),
+      ...(t.includeRiseDrop !== undefined ? { includeRiseDrop: typeof t.includeRiseDrop === "boolean" ? t.includeRiseDrop : [...t.includeRiseDrop] } : {}),
+      ...(t.riseDropDetail !== undefined ? { riseDropDetail: t.riseDropDetail } : {}),
       ...(t.includeParts !== undefined ? { includeParts: t.includeParts } : {}),
       ...(t.includeCategories !== undefined ? { includeCategories: [...t.includeCategories] } : {}),
       ...(t.excludeCategories !== undefined ? { excludeCategories: [...t.excludeCategories] } : {}),

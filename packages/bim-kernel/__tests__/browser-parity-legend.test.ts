@@ -428,5 +428,94 @@ describe("Batch 1: Browser+PDF parity for calc tables, plan crossing breaks, and
     const monoLines = customPrims.filter((p) => p.kind === "line" && Array.isArray(p.dash) && p.dash.length === 4);
     expect(monoLines.length).toBeGreaterThanOrEqual(1);
     expect(monoLines.every((p) => p.kind === "line" && p.color === undefined)).toBe(true);
+
+    // 5. Discipline-neutral rise/drop symbols auto-load for round and rectangular runs, and respect explicit subset / opt-out!
+    const withVertAndDuct = run(
+      model,
+      {
+        type: "route_run",
+        idPrefix: "cw-rise",
+        levelId: "L1",
+        domain: "pipe",
+        size: { shape: "pipe", nominalMm: 25, material: "copper" },
+        elevationMm: 500,
+        system: { id: "sys-cw", kind: "domestic_cold_water", name: "Domestic Cold Water" },
+        points: [
+          { x: 4000, y: 1000, elevationMm: 500 },
+          { x: 5000, y: 1000, elevationMm: 500 },
+          { x: 5000, y: 1000, elevationMm: 3200 },
+          { x: 6000, y: 1000, elevationMm: 3200 },
+        ],
+      },
+      {
+        type: "route_run",
+        idPrefix: "sa-rise",
+        levelId: "L1",
+        domain: "duct",
+        size: { shape: "rect", width: 400, height: 250 },
+        elevationMm: 2800,
+        system: { id: "sys-sa", kind: "supply_air", name: "Supply Air" },
+        points: [
+          { x: 6000, y: 2000, elevationMm: 2800 },
+          { x: 7500, y: 2000, elevationMm: 2800 },
+          { x: 7500, y: 2000, elevationMm: 500 },
+          { x: 8500, y: 2000, elevationMm: 500 },
+        ],
+      },
+      {
+        type: "add_field_block",
+        itemId: "blk-legend-risedrop",
+        sheetId: "sheet-p001",
+        at: { x: 40, y: 40 },
+        block: {
+          template: "All MEP Legend",
+          title: "MEP LEGEND",
+          table: {
+            kind: "legend",
+            includeRiseDrop: ["elbow_up", "elbow_down", "tee_up", "tee_down", "up_and_down"],
+            riseDropDetail: "auto",
+            columns: 2,
+          },
+        },
+      },
+    );
+    // Verify auto-detection without explicit includeRiseDrop list finds the real pipe elbow_up AND rectangular duct elbow_down!
+    const autoRdModel = run(withVertAndDuct, {
+      type: "add_field_block",
+      itemId: "blk-legend-auto-rd",
+      sheetId: "sheet-p001",
+      at: { x: 40, y: 260 },
+      block: {
+        template: "Auto Rise/Drop Legend",
+        title: "AUTO RISE/DROP",
+        table: { kind: "legend", columns: 2 },
+      },
+    });
+    const autoRdTexts = buildSheetSceneFor(autoRdModel, "sheet-p001", { projectName: "Auto RD" })
+      .primitives.filter((p) => p.noteId === "blk-legend-auto-rd" && p.kind === "text")
+      .map((p) => (p.kind === "text" ? p.text : ""));
+    expect(autoRdTexts).toContain("RISE / DROP SYMBOLS");
+    expect(autoRdTexts.some((t) => t.includes("Turn Up / Rise (Round)"))).toBe(true);
+    expect(autoRdTexts.some((t) => t.includes("Turn Down / Drop (Rectangular)"))).toBe(true);
+
+    const rdScene = buildSheetSceneFor(withVertAndDuct, "sheet-p001", { projectName: "Legend Rise/Drop" });
+    const rdPrims = rdScene.primitives.filter((p) => p.noteId === "blk-legend-risedrop");
+    const rdTexts = rdPrims.filter((p) => p.kind === "text").map((p) => (p.kind === "text" ? p.text : ""));
+    expect(rdTexts).toContain("RISE / DROP SYMBOLS");
+    expect(rdTexts.some((t) => t.includes("Turn Up / Rise (Round)"))).toBe(true);
+    expect(rdTexts.some((t) => t.includes("Tee / Branch Down (Round)"))).toBe(true);
+    expect(rdTexts.some((t) => t.includes("Turn Up / Rise (Rectangular)"))).toBe(true);
+    expect(rdTexts.some((t) => t.includes("Through Riser (Up & Down) (Rectangular)"))).toBe(true);
+    // Opt-out via includeRiseDrop: false hides the rise/drop section cleanly
+    const hiddenRd = run(withVertAndDuct, {
+      type: "edit_field_block",
+      itemId: "blk-legend-risedrop",
+      table: { kind: "legend", includeRiseDrop: false, columns: 2 },
+    });
+    const hiddenScene = buildSheetSceneFor(hiddenRd, "sheet-p001", { projectName: "Legend No Rise/Drop" });
+    const hiddenTexts = hiddenScene.primitives
+      .filter((p) => p.noteId === "blk-legend-risedrop" && p.kind === "text")
+      .map((p) => (p.kind === "text" ? p.text : ""));
+    expect(hiddenTexts).not.toContain("RISE / DROP SYMBOLS");
   });
 });

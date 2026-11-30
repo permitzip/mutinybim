@@ -1,4 +1,4 @@
-import type { LegendGroupBy, LegendLineSeparator, LegendSortBy, LegendTableSpec } from "../blocks/table-spec";
+import type { LegendGroupBy, LegendLineSeparator, LegendRiseDropKind, LegendSortBy, LegendTableSpec } from "../blocks/table-spec";
 import type { RenderedBlock } from "../blocks/types";
 import { activeCategoryRegistry, viewCategoryOfPartCategory } from "../categories/registry";
 import { disciplineCovers } from "../disciplines/registry";
@@ -6,10 +6,11 @@ import type { DrawingItem } from "../documents";
 import { PART_CATEGORY_CLASSES } from "../registry/builtin";
 import { activeClassRegistry } from "../registry/index";
 import { systemLineCode, systemStyle, type SystemStyle } from "../routing/system-graphics";
-import type { MepSystem } from "../routing/types";
+import type { MepSystem, RunSegment } from "../routing/types";
 import { activeServiceRegistry, serviceById } from "../services/registry";
 import { DEFAULT_SETTINGS, asRevision, type BimElement, type ElementId, type ModelState, type PartInstance, type Vec2 } from "../types";
 import { arcPolyline, resolvePartPlan } from "./part-outline";
+import { classifyRiseDrop, drawRiseDropSymbol, isSingleLineRun, type RiseDropKind } from "./runs";
 import type { Pen, Primitive } from "./sheet";
 import { estimateTextWidthMm } from "./table-blocks";
 
@@ -55,10 +56,51 @@ export interface LegendPartEntry {
   readonly partType: PartTypeElement;
 }
 
+export interface LegendRiseDropEntry {
+  readonly kind: RiseDropKind;
+  readonly shape: "round" | "rect";
+  readonly singleLine: boolean;
+  readonly label: string;
+  readonly count: number;
+}
+
 export interface LegendSnapshotData {
   readonly systems: readonly LegendSystemEntry[];
+  readonly riseDrops: readonly LegendRiseDropEntry[];
   readonly parts: readonly LegendPartEntry[];
   readonly dependsOn: readonly ElementId[];
+}
+
+const RISE_DROP_ORDER: readonly RiseDropKind[] = ["elbow_up", "elbow_down", "tee_up", "tee_down", "up_and_down"];
+
+const RISE_DROP_LABELS: Readonly<Record<RiseDropKind, string>> = {
+  elbow_up: "Turn Up / Rise",
+  elbow_down: "Turn Down / Drop",
+  tee_up: "Tee / Branch Up",
+  tee_down: "Tee / Branch Down",
+  up_and_down: "Through Riser (Up & Down)",
+};
+
+function riseDropsEnabled(spec: LegendTableSpec): boolean {
+  if (spec.includeRiseDrop === false) return false;
+  if (Array.isArray(spec.includeRiseDrop)) return spec.includeRiseDrop.length > 0;
+  return spec.includeRiseDrop === true || systemsEnabled(spec);
+}
+
+function sizeIsRect(size: RunSegment["size"] | undefined): boolean {
+  return Boolean(size && "width" in size && "height" in size);
+}
+
+function resolveRiseDropSingleLine(
+  spec: LegendTableSpec,
+  domain: RunSegment["domain"],
+  size: RunSegment["size"] | undefined,
+  shape: "round" | "rect",
+): boolean {
+  if (shape === "rect") return false;
+  if (spec.riseDropDetail === "single_line") return true;
+  if (spec.riseDropDetail === "double_line") return false;
+  return isSingleLineRun(domain, size, "medium", null);
 }
 
 function matchesDiscipline(filter: string | undefined, candidate: string | undefined): boolean {
@@ -175,10 +217,11 @@ function compareParts(a: LegendPartEntry, b: LegendPartEntry, sortBy: LegendSort
   }
 }
 
-/** Collects live active routed systems and placed part types matching `spec`. */
+/** Collects live active routed systems, vertical rise/drop transitions, and placed part types matching `spec`. */
 export function collectLegendData(model: Pick<ModelState, "elements">, spec: LegendTableSpec): LegendSnapshotData {
   const elements = model.elements;
   const includeSystems = systemsEnabled(spec);
+  const includeRiseDrop = riseDropsEnabled(spec);
   const includeParts = spec.includeParts !== false;
   const sortBy: LegendSortBy = spec.sortBy ?? "name";
   const includeCatSet = spec.includeCategories && spec.includeCategories.length > 0 ? new Set(spec.includeCategories.map((c) => c.trim().toLowerCase())) : null;
@@ -189,7 +232,7 @@ export function collectLegendData(model: Pick<ModelState, "elements">, spec: Leg
   const segDiscBySystem = new Map<string, string>();
   const segIdsBySystem = new Map<string, ElementId[]>();
 
-  if (includeSystems) {
+  if (includeSystems || includeRiseDrop) {
     for (const el of Object.values(elements)) {
       if (el.kind !== "run_segment") continue;
       segCountBySystem.set(el.systemId, (segCountBySystem.get(el.systemId) ?? 0) + 1);
@@ -202,35 +245,163 @@ export function collectLegendData(model: Pick<ModelState, "elements">, spec: Leg
     }
   }
 
+  const matchedSystemIds = new Set<string>();
   const systems: LegendSystemEntry[] = [];
-  if (includeSystems) {
+  if (includeSystems || includeRiseDrop) {
     const svcReg = activeServiceRegistry();
     for (const el of Object.values(elements)) {
       if (el.kind !== "mep_system") continue;
       const segCount = segCountBySystem.get(el.id) ?? 0;
       if (segCount < 1) continue;
-      if (!matchesSystemFilter(spec.includeSystems, el)) continue;
+      if (includeSystems && !matchesSystemFilter(spec.includeSystems, el)) continue;
       // When explicit system filter list is provided, allow matching systems across disciplines; otherwise apply discipline filter.
       if (!Array.isArray(spec.includeSystems)) {
         const disc = systemDiscipline(el, segDiscBySystem);
         if (!matchesDiscipline(spec.discipline, disc)) continue;
       }
-      const style = systemStyle(el);
-      const lineCode = systemLineCode(elements, el.id);
-      const serviceLabel = serviceById(el.systemKind, svcReg)?.label ?? el.name;
-      systems.push({
-        systemId: el.id,
-        systemKind: el.systemKind,
-        name: el.name,
-        serviceLabel,
-        style,
-        lineCode,
-        segmentCount: segCount,
-      });
-      deps.add(el.id);
-      for (const sid of segIdsBySystem.get(el.id) ?? []) deps.add(sid);
+      matchedSystemIds.add(el.id);
+      if (includeSystems) {
+        const style = systemStyle(el);
+        const lineCode = systemLineCode(elements, el.id);
+        const serviceLabel = serviceById(el.systemKind, svcReg)?.label ?? el.name;
+        systems.push({
+          systemId: el.id,
+          systemKind: el.systemKind,
+          name: el.name,
+          serviceLabel,
+          style,
+          lineCode,
+          segmentCount: segCount,
+        });
+        deps.add(el.id);
+        for (const sid of segIdsBySystem.get(el.id) ?? []) deps.add(sid);
+      }
     }
     systems.sort((a, b) => compareSystems(a, b, sortBy));
+  }
+
+  // Collect vertical rise / drop / tee transition symbols across all run domains (round & rectangular).
+  const riseDrops: LegendRiseDropEntry[] = [];
+  if (includeRiseDrop) {
+    const syntheticModel: ModelState = {
+      modelId: "",
+      revision: asRevision(0),
+      connections: [],
+      settings: DEFAULT_SETTINGS,
+      elements,
+    };
+    const seen = new Map<string, { kind: RiseDropKind; shape: "round" | "rect"; singleLine: boolean; count: number }>();
+    const observedProfiles = new Map<string, { shape: "round" | "rect"; singleLine: boolean }>();
+    const addObserved = (kind: RiseDropKind, shape: "round" | "rect", singleLine: boolean, elId?: ElementId) => {
+      const k = `${kind}|${shape}|${singleLine ? "1" : "2"}`;
+      const prev = seen.get(k);
+      if (prev) prev.count += 1;
+      else seen.set(k, { kind, shape, singleLine, count: 1 });
+      observedProfiles.set(`${shape}|${singleLine ? "1" : "2"}`, { shape, singleLine });
+      if (elId) deps.add(elId);
+    };
+
+    const fittingLinkedSegIds = new Set<string>();
+    for (const el of Object.values(elements)) {
+      if (el.kind === "run_segment") {
+        if (matchedSystemIds.size > 0 && !matchedSystemIds.has(el.systemId)) continue;
+        if (matchedSystemIds.size === 0 && spec.discipline && !matchesDiscipline(spec.discipline, el.partition?.discipline)) continue;
+        const shape: "round" | "rect" = sizeIsRect(el.size) ? "rect" : "round";
+        const singleLine = resolveRiseDropSingleLine(spec, el.domain, el.size, shape);
+        observedProfiles.set(`${shape}|${singleLine ? "1" : "2"}`, { shape, singleLine });
+      }
+    }
+
+    for (const el of Object.values(elements)) {
+      if (el.kind !== "run_fitting") continue;
+      if (matchedSystemIds.size > 0 && !matchedSystemIds.has(el.systemId)) continue;
+      if (matchedSystemIds.size === 0 && spec.discipline && !matchesDiscipline(spec.discipline, el.partition?.discipline)) continue;
+      const rd = classifyRiseDrop(syntheticModel, el);
+      if (!rd) continue;
+      const sampleSize = el.ports[0]?.size;
+      const shape: "round" | "rect" = sizeIsRect(sampleSize) ? "rect" : "round";
+      const singleLine = resolveRiseDropSingleLine(spec, el.domain, sampleSize, shape);
+      addObserved(rd.kind, shape, singleLine, el.id);
+      for (const pt of el.ports) {
+        if (pt.link) fittingLinkedSegIds.add(pt.link.elementId);
+      }
+    }
+
+    // Also inspect vertical run segments for hosted tee rises/drops (vertical segment meeting a horizontal trunk mid-span)
+    // and standalone vertical risers not already represented by a transition fitting.
+    for (const el of Object.values(elements)) {
+      if (el.kind !== "run_segment") continue;
+      if (matchedSystemIds.size > 0 && !matchedSystemIds.has(el.systemId)) continue;
+      if (matchedSystemIds.size === 0 && spec.discipline && !matchesDiscipline(spec.discipline, el.partition?.discipline)) continue;
+      const horizLen = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
+      const vertLen = Math.abs(el.end.z - el.start.z);
+      if (horizLen >= 0.01 || vertLen <= 1) continue;
+      const shape: "round" | "rect" = sizeIsRect(el.size) ? "rect" : "round";
+      const singleLine = resolveRiseDropSingleLine(spec, el.domain, el.size, shape);
+
+      const startHost = el.links.start ? elements[el.links.start.elementId] : undefined;
+      const endHost = el.links.end ? elements[el.links.end.elementId] : undefined;
+      const isHorizSeg = (cand: BimElement | undefined): cand is RunSegment =>
+        Boolean(cand && cand.kind === "run_segment" && Math.hypot(cand.end.x - cand.start.x, cand.end.y - cand.start.y) >= 0.01);
+      let recordedHosted = false;
+      if (isHorizSeg(startHost)) {
+        // Vertical segment leaves horizontal trunk at `start`: rises if end.z > start.z, drops if end.z < start.z
+        addObserved(el.end.z > el.start.z ? "tee_up" : "tee_down", shape, singleLine, el.id);
+        recordedHosted = true;
+      }
+      if (isHorizSeg(endHost)) {
+        // Vertical segment arrives at horizontal trunk at `end`: rises into trunk if start.z < end.z (trunk drops), else rises
+        addObserved(el.start.z > el.end.z ? "tee_up" : "tee_down", shape, singleLine, el.id);
+        recordedHosted = true;
+      }
+      if (!recordedHosted && !fittingLinkedSegIds.has(el.id)) {
+        const kind: RiseDropKind = vertLen >= 1800 ? "up_and_down" : el.end.z > el.start.z ? "elbow_up" : "elbow_down";
+        addObserved(kind, shape, singleLine, el.id);
+      }
+    }
+
+    const explicitKinds: readonly LegendRiseDropKind[] | null = Array.isArray(spec.includeRiseDrop) ? spec.includeRiseDrop : null;
+    const rawEntries: Array<{ kind: RiseDropKind; shape: "round" | "rect"; singleLine: boolean; count: number }> = [];
+
+    if (explicitKinds) {
+      const profiles =
+        observedProfiles.size > 0
+          ? Array.from(observedProfiles.values())
+          : [{ shape: "round" as const, singleLine: spec.riseDropDetail !== "double_line" }];
+      for (const prof of profiles) {
+        for (const kind of explicitKinds) {
+          const hit = seen.get(`${kind}|${prof.shape}|${prof.singleLine ? "1" : "2"}`);
+          rawEntries.push({ kind, shape: prof.shape, singleLine: prof.singleLine, count: hit?.count ?? 0 });
+        }
+      }
+    } else {
+      for (const entry of seen.values()) rawEntries.push(entry);
+      rawEntries.sort(
+        (a, b) =>
+          (a.shape === b.shape ? 0 : a.shape === "round" ? -1 : 1) ||
+          (a.singleLine === b.singleLine ? 0 : a.singleLine ? -1 : 1) ||
+          RISE_DROP_ORDER.indexOf(a.kind) - RISE_DROP_ORDER.indexOf(b.kind),
+      );
+    }
+
+    const hasRound = rawEntries.some((e) => e.shape === "round");
+    const hasRect = rawEntries.some((e) => e.shape === "rect");
+    const hasSingleRound = rawEntries.some((e) => e.shape === "round" && e.singleLine);
+    const hasDoubleRound = rawEntries.some((e) => e.shape === "round" && !e.singleLine);
+
+    for (const e of rawEntries) {
+      const qualifiers: string[] = [];
+      if (hasRound && hasRect) qualifiers.push(e.shape === "rect" ? "Rectangular" : "Round");
+      if (e.shape === "round" && hasSingleRound && hasDoubleRound) qualifiers.push(e.singleLine ? "Single-Line" : "Double-Line");
+      const suffix = qualifiers.length > 0 ? ` (${qualifiers.join(", ")})` : "";
+      riseDrops.push({
+        kind: e.kind,
+        shape: e.shape,
+        singleLine: e.singleLine,
+        label: `${RISE_DROP_LABELS[e.kind]}${suffix}`,
+        count: e.count,
+      });
+    }
   }
 
   const partsByType = new Map<ElementId, { partType: PartTypeElement; samplePart: PartInstance; count: number }>();
@@ -293,7 +464,7 @@ export function collectLegendData(model: Pick<ModelState, "elements">, spec: Leg
     })
     .sort((a, b) => compareParts(a, b, sortBy));
 
-  return { systems, parts, dependsOn: [...deps].sort() };
+  return { systems, riseDrops, parts, dependsOn: [...deps].sort() };
 }
 
 function formatPartLabel(p: LegendPartEntry, showDescriptions: boolean): string {
@@ -316,6 +487,7 @@ function effectiveSystemColor(spec: LegendTableSpec, style: SystemStyle): string
 export function renderLegendTable(model: Pick<ModelState, "elements">, spec: LegendTableSpec): RenderedBlock {
   const data = collectLegendData(model, spec);
   const showSystems = systemsEnabled(spec);
+  const showRiseDrops = riseDropsEnabled(spec) && data.riseDrops.length > 0;
   const showParts = spec.includeParts !== false;
   const showQuantities = spec.showQuantities === true;
   const showDescriptions = spec.showDescriptions !== false;
@@ -333,6 +505,12 @@ export function renderLegendTable(model: Pick<ModelState, "elements">, spec: Leg
         const label = showDescriptions ? s.name : (s.lineCode ?? s.name);
         lines.push(`${code}${label} (${s.style.pattern}, ${colour}${weight})`);
       }
+    }
+  }
+  if (showRiseDrops) {
+    lines.push("RISE / DROP SYMBOLS");
+    for (const rd of data.riseDrops) {
+      lines.push(showQuantities && rd.count > 0 ? `${rd.label} (Qty ${rd.count})` : rd.label);
     }
   }
   if (showParts) {
@@ -551,6 +729,103 @@ function renderPartSymbolInCell(
   }
 }
 
+function renderRiseDropSample(
+  entry: LegendRiseDropEntry,
+  sampleX0: number,
+  sampleX1: number,
+  midY: number,
+  prims: Primitive[],
+  owner: { readonly noteId: ElementId },
+): void {
+  const midX = (sampleX0 + sampleX1) / 2;
+  const spanHalf = Math.min(11.5, (sampleX1 - sampleX0) * 0.42);
+  const pen: Pen = "medium";
+
+  const emitLine = (a: Vec2, b: Vec2, p: Pen, dash?: readonly number[]) => {
+    prims.push({
+      kind: "line",
+      a: { x: Math.round(a.x * 100) / 100, y: Math.round(a.y * 100) / 100 },
+      b: { x: Math.round(b.x * 100) / 100, y: Math.round(b.y * 100) / 100 },
+      pen: p,
+      ...(dash && dash.length > 0 ? { dash: [...dash] } : {}),
+      ...owner,
+    });
+  };
+  const emitCircle = (at: Vec2, r: number, p: Pen, fill?: boolean) => {
+    prims.push({
+      kind: "circle",
+      at: { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 },
+      r: Math.max(0.25, Math.round(r * 100) / 100),
+      pen: p,
+      ...(fill ? { fill: true } : {}),
+      ...owner,
+    });
+  };
+
+  if (entry.shape === "rect") {
+    const hw = 2.4;
+    const hh = 2.0;
+    const leftEdge = midX - hw;
+    const rightEdge = midX + hw;
+    const leftStubEnd = entry.kind === "elbow_down" || entry.kind === "tee_down" ? rightEdge : leftEdge;
+    // Incoming parallel horizontal walls from the left
+    emitLine({ x: midX - spanHalf, y: midY - hh }, { x: leftStubEnd, y: midY - hh }, pen);
+    emitLine({ x: midX - spanHalf, y: midY + hh }, { x: leftStubEnd, y: midY + hh }, pen);
+    if (entry.kind === "tee_up" || entry.kind === "tee_down" || entry.kind === "up_and_down") {
+      const rightStubStart = entry.kind === "tee_down" ? leftEdge : rightEdge;
+      emitLine({ x: rightStubStart, y: midY - hh }, { x: midX + spanHalf, y: midY - hh }, pen);
+      emitLine({ x: rightStubStart, y: midY + hh }, { x: midX + spanHalf, y: midY + hh }, pen);
+    }
+    drawRiseDropSymbol({
+      kind: entry.kind,
+      center: { x: midX, y: midY },
+      axis: { x: -1, y: 0 },
+      widthAxis: { x: 0, y: 1 },
+      singleLine: false,
+      shape: "rect",
+      radius: hh,
+      halfDepth: hw,
+      scaleMmPerPaperMm: 1,
+      pen,
+      line: emitLine,
+      circle: emitCircle,
+    });
+    return;
+  }
+
+  const r = entry.singleLine ? 2.1 : 2.2;
+  if (entry.singleLine) {
+    // Incoming horizontal line from left (trimmed cleanly at symbol rim for up/through, passing over for down)
+    const leftEndX = entry.kind === "elbow_down" ? midX : entry.kind === "tee_down" ? midX + spanHalf : midX - r;
+    emitLine({ x: midX - spanHalf, y: midY }, { x: leftEndX, y: midY }, pen);
+    if (entry.kind === "tee_up" || entry.kind === "up_and_down") {
+      emitLine({ x: midX + r, y: midY }, { x: midX + spanHalf, y: midY }, pen);
+    }
+  } else {
+    // Double-line round parallel walls
+    const leftEndX = entry.kind === "elbow_down" ? midX : entry.kind === "tee_down" ? midX + spanHalf : midX - r;
+    emitLine({ x: midX - spanHalf, y: midY - r }, { x: leftEndX, y: midY - r }, pen);
+    emitLine({ x: midX - spanHalf, y: midY + r }, { x: leftEndX, y: midY + r }, pen);
+    if (entry.kind === "tee_up" || entry.kind === "up_and_down") {
+      emitLine({ x: midX + r, y: midY - r }, { x: midX + spanHalf, y: midY - r }, pen);
+      emitLine({ x: midX + r, y: midY + r }, { x: midX + spanHalf, y: midY + r }, pen);
+    }
+  }
+
+  drawRiseDropSymbol({
+    kind: entry.kind,
+    center: { x: midX, y: midY },
+    axis: { x: -1, y: 0 },
+    singleLine: entry.singleLine,
+    shape: "round",
+    radius: r,
+    scaleMmPerPaperMm: 1,
+    pen,
+    line: emitLine,
+    circle: emitCircle,
+  });
+}
+
 export interface LegendRenderOptions {
   /** Requested total legend width in paper mm (defaults to 340 mm for two columns, 175 mm for single column). */
   readonly widthMm?: number;
@@ -572,14 +847,16 @@ export function renderLegendBlockPrimitives(
   opts: LegendRenderOptions = {},
 ): { readonly primitives: Primitive[]; readonly widthMm: number; readonly heightMm: number } {
   const origin = item.points[0] ?? { x: 25, y: 25 };
+  const data = collectLegendData(model, spec);
   const showSystems = systemsEnabled(spec);
+  const showRiseDrops = riseDropsEnabled(spec) && data.riseDrops.length > 0;
   const showParts = spec.includeParts !== false;
   const showQuantities = spec.showQuantities === true;
   const showDescriptions = spec.showDescriptions !== false;
   const groupBy: LegendGroupBy = spec.groupBy ?? "section";
   const lineSeparator: LegendLineSeparator = spec.lineSeparator ?? "hairline";
   const sepPen: Pen | null = lineSeparator === "none" ? null : lineSeparator === "solid" ? "medium" : "thin";
-  const twoCol = showSystems && showParts && spec.columns !== 1;
+  const twoCol = (showSystems || showRiseDrops) && showParts && spec.columns !== 1;
   const defaultWidth = twoCol ? 340 : 175;
   const requestedWidth = opts.widthMm ?? item.note?.box.width ?? defaultWidth;
   const maxAllowed = opts.maxRightXMm !== undefined ? Math.max(twoCol ? 200 : 100, opts.maxRightXMm - origin.x) : requestedWidth;
@@ -587,7 +864,6 @@ export function renderLegendBlockPrimitives(
 
   const baseSize = Math.max(1.5, Math.min(2.5, opts.textSizeMm ?? item.textSize ?? 1.9));
   const titleText = (item.block?.title?.trim() || "LEGEND").toUpperCase();
-  const data = collectLegendData(model, spec);
   const fullModel: ModelState = {
     modelId: model.modelId ?? "",
     revision: model.revision ?? asRevision(0),
@@ -766,6 +1042,64 @@ export function renderLegendBlockPrimitives(
     return y;
   };
 
+  const renderRiseDropRows = (colX: number, colW: number, startY: number): number => {
+    let y = startY;
+    const rowH = Math.max(9.0, baseSize * 4.6);
+    const sampleX0 = colX + padX + 1;
+    const sampleW = Math.min(36, Math.max(24, colW * 0.28));
+    const sampleX1 = sampleX0 + sampleW;
+    const qtyColW = showQuantities ? 12 : 0;
+    const labelX = sampleX1 + 3.0;
+    const labelW = Math.max(24, colW - (labelX - colX) - qtyColW - padX);
+
+    data.riseDrops.forEach((entry, idx) => {
+      if (idx % 2 === 1) rectFill(colX, y, colW, rowH, 0.985);
+      const midY = y + rowH / 2;
+      renderRiseDropSample(entry, sampleX0, sampleX1, midY, prims, owner);
+
+      const descLines = wrapLegendText(entry.label, labelW, baseSize);
+      if (descLines.length === 1) {
+        prims.push({
+          kind: "text",
+          at: { x: labelX, y: midY },
+          text: descLines[0]!,
+          size: baseSize,
+          anchor: "start",
+          vAlign: "middle",
+          ...owner,
+        });
+      } else {
+        const step = baseSize * 1.35;
+        descLines.forEach((ln, li) => {
+          prims.push({
+            kind: "text",
+            at: { x: labelX, y: midY + (li - (descLines.length - 1) / 2) * step },
+            text: ln,
+            size: baseSize * 0.94,
+            anchor: "start",
+            vAlign: "middle",
+            ...owner,
+          });
+        });
+      }
+      if (showQuantities && entry.count > 0) {
+        prims.push({
+          kind: "text",
+          at: { x: colX + colW - padX, y: midY },
+          text: String(entry.count),
+          size: baseSize * 0.92,
+          anchor: "end",
+          vAlign: "middle",
+          bold: true,
+          ...owner,
+        });
+      }
+      y += rowH;
+      drawRowSep(colX, y, colW);
+    });
+    return y;
+  };
+
   const renderPartsColumn = (colX: number, colW: number, startY: number): number => {
     let y = startY;
     const partRowH = Math.max(10.5, baseSize * 5.2);
@@ -867,7 +1201,7 @@ export function renderLegendBlockPrimitives(
       prims.push({
         kind: "text",
         at: { x: origin.x + padX, y: curY + headerH / 2 },
-        text: "SYSTEM LINE LEGEND",
+        text: showSystems ? "SYSTEM LINE LEGEND" : "RISE / DROP SYMBOLS",
         size: baseSize,
         anchor: "start",
         vAlign: "middle",
@@ -900,7 +1234,25 @@ export function renderLegendBlockPrimitives(
       prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
     }
 
-    const leftY = renderSystemsColumn(origin.x, leftW, curY);
+    let leftY = showSystems ? renderSystemsColumn(origin.x, leftW, curY) : curY;
+    if (showRiseDrops) {
+      if (showSystems && groupBy !== "none") {
+        rectFill(origin.x, leftY, leftW, headerH, 0.95);
+        prims.push({
+          kind: "text",
+          at: { x: origin.x + padX, y: leftY + headerH / 2 },
+          text: "RISE / DROP SYMBOLS",
+          size: baseSize,
+          anchor: "start",
+          vAlign: "middle",
+          bold: true,
+          ...owner,
+        });
+        leftY += headerH;
+        prims.push({ kind: "line", a: { x: origin.x, y: leftY }, b: { x: origin.x + leftW, y: leftY }, pen: "medium", ...owner });
+      }
+      leftY = renderRiseDropRows(origin.x, leftW, leftY);
+    }
     const rightY = renderPartsColumn(rightX, rightW, curY);
     bottomY = Math.max(leftY, rightY, curY + 10);
     prims.push({ kind: "line", a: { x: rightX, y: headerTopY }, b: { x: rightX, y: bottomY }, pen: "medium", ...owner });
@@ -925,6 +1277,24 @@ export function renderLegendBlockPrimitives(
         prims.push({ kind: "line", a: { x: origin.x, y }, b: { x: origin.x + widthMm, y }, pen: "medium", ...owner });
       }
       y = renderSystemsColumn(origin.x, widthMm, y);
+    }
+    if (showRiseDrops) {
+      if (groupBy !== "none") {
+        rectFill(origin.x, y, widthMm, headerH, 0.95);
+        prims.push({
+          kind: "text",
+          at: { x: origin.x + padX, y: y + headerH / 2 },
+          text: "RISE / DROP SYMBOLS",
+          size: baseSize,
+          anchor: "start",
+          vAlign: "middle",
+          bold: true,
+          ...owner,
+        });
+        y += headerH;
+        prims.push({ kind: "line", a: { x: origin.x, y }, b: { x: origin.x + widthMm, y }, pen: "medium", ...owner });
+      }
+      y = renderRiseDropRows(origin.x, widthMm, y);
     }
     if (showParts) {
       if (groupBy !== "none") {

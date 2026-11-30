@@ -3719,6 +3719,8 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
         kind: 'legend' as const,
         ...(merged.discipline ? { discipline: merged.discipline } : {}),
         ...(merged.includeSystems !== undefined ? { includeSystems: typeof merged.includeSystems === 'boolean' ? merged.includeSystems : [...merged.includeSystems] } : {}),
+        ...(merged.includeRiseDrop !== undefined ? { includeRiseDrop: typeof merged.includeRiseDrop === 'boolean' ? merged.includeRiseDrop : [...merged.includeRiseDrop] } : {}),
+        ...(merged.riseDropDetail !== undefined ? { riseDropDetail: merged.riseDropDetail } : {}),
         ...(merged.includeParts !== undefined ? { includeParts: merged.includeParts } : {}),
         ...(merged.includeCategories && merged.includeCategories.length > 0 ? { includeCategories: [...merged.includeCategories] } : {}),
         ...(merged.excludeCategories && merged.excludeCategories.length > 0 ? { excludeCategories: [...merged.excludeCategories] } : {}),
@@ -3840,6 +3842,34 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
             <input
               type="checkbox"
               disabled={!canEdit}
+              checked={leg.includeRiseDrop !== false}
+              onChange={(e) => updateLegend({ includeRiseDrop: e.target.checked }, 'toggle legend rise/drop symbols')}
+            />
+            <span>Include rise / drop symbols</span>
+          </label>
+          {leg.includeRiseDrop !== false ? (
+            <div className="flex items-center justify-between gap-2 pl-5">
+              <label htmlFor="legend-rise-drop-detail" className="text-muted-foreground">Rise / drop style</label>
+              <select
+                id="legend-rise-drop-detail"
+                data-testid="legend-rise-drop-detail"
+                disabled={!canEdit}
+                value={leg.riseDropDetail ?? 'auto'}
+                onChange={(e) =>
+                  updateLegend({ riseDropDetail: e.target.value as 'auto' | 'single_line' | 'double_line' }, 'set legend rise/drop style')
+                }
+                className="h-7 rounded border bg-background px-1.5 text-xs"
+              >
+                <option value="auto">Auto (from runs)</option>
+                <option value="single_line">Single-line</option>
+                <option value="double_line">Double-line</option>
+              </select>
+            </div>
+          ) : null}
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
               checked={leg.includeParts !== false}
               onChange={(e) => updateLegend({ includeParts: e.target.checked }, 'toggle legend symbols')}
             />
@@ -3858,7 +3888,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
             <input
               type="checkbox"
               disabled={!canEdit}
-              checked={leg.showDescriptions === true}
+              checked={leg.showDescriptions !== false}
               onChange={(e) => updateLegend({ showDescriptions: e.target.checked }, 'toggle legend descriptions')}
             />
             <span>Show descriptions</span>

@@ -1059,17 +1059,17 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "documents.placeLegend",
-    summary: "Places a discipline-neutral, live, model-driven legend onto a sheet with configurable `discipline`, `includeSystems`, `includeParts`, `includeCategories`, `excludeCategories`, `showQuantities` (default false), `groupBy`, `sortBy`, `showDescriptions`, `lineSeparator`, `columns`, and `monochromeLines`.",
+    summary: "Places a discipline-neutral, live, model-driven legend onto a sheet with configurable `discipline`, `includeSystems`, `includeRiseDrop` (auto-detects pipe/duct/conduit elbow up/down, tee up/down, and through-riser symbols, or accepts an explicit symbol list), `riseDropDetail` (`\"auto\" | \"single_line\" | \"double_line\"`), `includeParts`, `includeCategories`, `excludeCategories`, `showQuantities` (default false), `groupBy`, `sortBy`, `showDescriptions`, `lineSeparator`, `columns`, and `monochromeLines`.",
     signature: "placeLegend(ctx: ScriptContext, sheetRef: string, at: { x: Measure; y: Measure }, opts?: PlaceLegendOptions): string",
-    example: layout(`    const sh = documents.sheet(ctx, { number: "P-001", name: "Plumbing Legend & Notes" });\n    documents.placeLegend(ctx, sh, { x: units.mm(45), y: units.mm(245) }, { discipline: "plumbing", excludeCategories: ["civil"], showQuantities: false, groupBy: "section", sortBy: "name", monochromeLines: true, title: "PLUMBING LEGEND" });`, "{ ids: [] }"),
-    topics: ["legend", "symbol legend", "line legend", "plumbing legend", "sheet legend", "live legend", "extensible legend"],
+    example: layout(`    const sh = documents.sheet(ctx, { number: "P-001", name: "Plumbing Legend & Notes" });\n    documents.placeLegend(ctx, sh, { x: units.mm(45), y: units.mm(245) }, { discipline: "plumbing", includeRiseDrop: true, excludeCategories: ["civil"], showQuantities: false, groupBy: "section", sortBy: "name", monochromeLines: true, title: "PLUMBING LEGEND" });`, "{ ids: [] }"),
+    topics: ["legend", "symbol legend", "line legend", "rise drop", "turn up", "turn down", "tee up", "tee down", "plumbing legend", "sheet legend", "live legend", "extensible legend"],
   },
   {
     name: "documents.updateLegend",
-    summary: "Updates an existing live legend block's filters (`discipline`, `includeSystems`, `includeCategories`, `excludeCategories`), `showQuantities`, `groupBy`, `sortBy`, `showDescriptions`, `lineSeparator`, `columns`, or `monochromeLines` in place.",
+    summary: "Updates an existing live legend block's filters (`discipline`, `includeSystems`, `includeRiseDrop`, `riseDropDetail`, `includeCategories`, `excludeCategories`), `showQuantities`, `groupBy`, `sortBy`, `showDescriptions`, `lineSeparator`, `columns`, or `monochromeLines` in place.",
     signature: "updateLegend(ctx: ScriptContext, itemId: string, changes: Omit<PlaceLegendOptions, \"id\" | \"textSize\">): void",
-    example: layout(`    const sh = documents.sheet(ctx, { number: "P-001", name: "Legend" });\n    const id = documents.placeLegend(ctx, sh, { x: units.mm(45), y: units.mm(245) }, { discipline: "plumbing" });\n    documents.updateLegend(ctx, id, { showQuantities: true, sortBy: "category", lineSeparator: "solid" });`, "{ ids: [] }"),
-    topics: ["update legend", "legend settings", "legend filter", "live legend"],
+    example: layout(`    const sh = documents.sheet(ctx, { number: "P-001", name: "Legend" });\n    const id = documents.placeLegend(ctx, sh, { x: units.mm(45), y: units.mm(245) }, { discipline: "plumbing" });\n    documents.updateLegend(ctx, id, { includeRiseDrop: ["elbow_up", "elbow_down", "tee_up", "tee_down", "up_and_down"], riseDropDetail: "auto", showQuantities: true });`, "{ ids: [] }"),
+    topics: ["update legend", "legend settings", "legend filter", "rise drop", "live legend"],
   },
   {
     name: "documents.placeCalcBlock",
