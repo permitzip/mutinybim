@@ -299,4 +299,3 @@ describe("a13b rooms across a thickness step (#196)", () => {
     expect([...room.walls].sort()).toEqual(["w-1", "w-2", "w-3", "w-4"]);
   });
 });
-
