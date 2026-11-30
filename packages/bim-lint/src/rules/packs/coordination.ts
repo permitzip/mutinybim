@@ -1,5 +1,6 @@
 import { elementsOfKind, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { growAabb, measurePair, sharedCentre, type PairMeasure } from "../../geometry/convex";
+import { measureSlabPair } from "../../geometry/slab-overlap";
 import type { BodyRecord } from "../../index-state";
 import { clip, feet, inches } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
@@ -48,6 +49,13 @@ function systemOf(el: BimElement | undefined): string | null {
   return el && (el.kind === "run_segment" || el.kind === "run_fitting") ? (el.systemId as string) : null;
 }
 
+function measureNeighbor(ctx: RuleContext, body: BodyRecord, other: BodyRecord, far: number): PairMeasure {
+  const a = body.pieces();
+  const b = other.pieces();
+  const element = b.length > 1 && other.elementId !== null ? ctx.model.elements[other.elementId] : undefined;
+  return element?.kind === "slab" ? measureSlabPair(a, b, element, other.box, far) : measurePair(a, b, far);
+}
+
 /** Every body `el` comes within clearance of, measured once per element per run. */
 export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
   let byEl = cache.get(ctx);
@@ -82,7 +90,7 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     // Boxes farther apart than the clearance can't hold solids closer than it.
     if (boxGap(body.box, other.box) >= clearanceMm) continue;
     const known = ctx.measured(body.key, other.key, far);
-    const measure = known ?? measurePair(body.pieces(), other.pieces(), far);
+    const measure = known ?? measureNeighbor(ctx, body, other, far);
     if (!known) ctx.remember(body.key, other.key, far, measure);
     if (measure.kind === "gap" && measure.gapMm >= clearanceMm) continue;
     out.push({ other, measure, clearanceMm });

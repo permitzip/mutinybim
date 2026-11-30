@@ -8,6 +8,7 @@
  */
 import { commandSchema, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, elementShape, LintEngine, measurePair, prismConvex } from "../src";
+import { measureSlabPair } from "../src/geometry/slab-overlap";
 import { IndexState } from "../src/index-state";
 
 type Pt = { x: number; y: number };
@@ -32,8 +33,9 @@ const EMPTY: ModelState = { modelId: "example", revision: 0 as ModelState["revis
 interface Case {
   readonly outline: Pt[];
   readonly holes?: Pt[][];
-  /** The duct's y in plan; it runs x 1600..1900, 100 mm square, its centre 100 mm under the level. */
+  /** The duct's y in plan. By default it runs x 1600..1900, 100 mm square and 100 mm under the level. */
   readonly y: number;
+  readonly roundDuct?: { readonly startX: number; readonly endX: number; readonly z?: number };
   readonly elevation?: number;
   /** Give the slab a partition that names its level, as older records carry. */
   readonly legacy?: boolean;
@@ -57,7 +59,7 @@ function build(c: Case): ModelState {
     ...model.elements,
     slab,
     system: { ...base, id: "system", kind: "mep_system", systemKind: "supply_air", domain: "duct", name: "Air" },
-    duct: { ...base, id: "duct", kind: "run_segment", levelId: "level", systemId: "system", domain: "duct", partition: PARTITION, start: { x: 1600, y: c.y, z: -100 }, end: { x: 1900, y: c.y, z: -100 }, size: { shape: "rect", width: 100, height: 100 }, links: {}, branches: [], flow: 0 },
+    duct: { ...base, id: "duct", kind: "run_segment", levelId: "level", systemId: "system", domain: "duct", partition: PARTITION, start: { x: c.roundDuct?.startX ?? 1600, y: c.y, z: c.roundDuct?.z ?? -100 }, end: { x: c.roundDuct?.endX ?? 1900, y: c.y, z: c.roundDuct?.z ?? -100 }, size: c.roundDuct ? { shape: "round", diameter: 25 } : { shape: "rect", width: 100, height: 100 }, links: {}, branches: [], flow: 0 },
   } as unknown as ModelState["elements"];
   return { ...model, elements };
 }
@@ -92,6 +94,36 @@ describe("slab clash body: footprint, openings and level", () => {
 
   it("the same duct through the concrete beside an opening is a hard clash", () => {
     expect(slabDuctClashes(build({ outline: OUTER, holes: [HOLE], y: 500 }))).toEqual(["clash-hard"]);
+  });
+
+  it.each([999, 1000, 1001])("a round duct through the solid arm at y = %i mm stays a hard clash", (y) => {
+    expect(slabDuctClashes(build({ outline: NOTCH, y, roundDuct: { startX: 350, endX: 650 } }))).toEqual(["clash-hard"]);
+  });
+
+  it("measures the seam's overlap at the same depth as an unsplit solid", () => {
+    const model = build({ outline: NOTCH, y: 1000, roundDuct: { startX: 350, endX: 650 } });
+    const slab = model.elements.slab;
+    const duct = model.elements.duct;
+    if (slab?.kind !== "slab" || duct?.kind !== "run_segment") throw new Error("Missing test fixture");
+    const slabShape = elementShape(model.elements, slab, () => 0)!;
+    const ductShape = elementShape(model.elements, duct, () => 0)!;
+    const measured = measureSlabPair(ductShape.pieces(), slabShape.pieces(), slab, slabShape.box, 50);
+    const unsplit = measurePair(ductShape.pieces(), [prismConvex(OUTER, -200, 0)], 50);
+    if (measured.kind !== "overlap" || unsplit.kind !== "overlap") throw new Error("Expected both bodies to overlap");
+    expect(unsplit.depthMm).toBeGreaterThan(24);
+    expect(measured.depthMm).toBeCloseTo(unsplit.depthMm, 6);
+  });
+
+  it("counts the solid part of a duct that crosses the seam beside a real cut-out corner", () => {
+    expect(slabDuctClashes(build({ outline: NOTCH, y: 1000, roundDuct: { startX: 900, endX: 1100 } }))).toEqual(["clash-hard"]);
+  });
+
+  it("reports a soft clash for a duct that only enters material by half its diameter at the wall of an opening", () => {
+    expect(slabDuctClashes(build({ outline: OUTER, holes: [HOLE], y: 1000, roundDuct: { startX: 1600, endX: 1900 } }))).toEqual(["clash-soft"]);
+  });
+
+  it("reports a soft clash for shallow overlap above an internal seam", () => {
+    expect(slabDuctClashes(build({ outline: NOTCH, y: 1000, roundDuct: { startX: 350, endX: 650, z: 2 } }))).toEqual(["clash-soft"]);
   });
 
   it("a slab drawn on a level at +3,000 mm hangs from that level and clashes there", () => {
