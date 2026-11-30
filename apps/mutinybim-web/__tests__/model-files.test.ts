@@ -81,6 +81,14 @@ function rows(sql: string, ...params: string[]): Record<string, unknown>[] {
   } finally { db.close(); }
 }
 
+function write(sql: string, ...params: string[]): void {
+  const db = new DatabaseSync(path.join(dataDir, "accounts.sqlite"));
+  try {
+    db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;");
+    db.prepare(sql).run(...params);
+  } finally { db.close(); }
+}
+
 function userId(email: string): string {
   const id = rows("SELECT id FROM users WHERE email = ?", email)[0]?.id;
   if (typeof id !== "string") throw new Error(`no account for ${email}`);
@@ -151,6 +159,7 @@ test("a set an assistant prints and issues is on the model's Files page, and dow
   const owner = await signUp("owner@example.com", "Olive Owner");
   const viewer = await signUp("viewer@example.com", "Vic Viewer");
   const stranger = await signUp("stranger@example.com", "Sid Stranger");
+  const teammate = await signUp("teammate@example.com", "Tess Teammate");
   const modelId = await makeModel(owner, "Creative Studio", "sample");
   await shareByInvitation(base, dataDir, { owner, recipient: viewer, modelId, email: "viewer@example.com", role: "view" });
 
@@ -179,7 +188,14 @@ test("a set an assistant prints and issues is on the model's Files page, and dow
     { kind: "printed_set", name: "Printed set", revision: printed.revision, sha256: printed.sha256, size_bytes: printed.bytes, content_type: "application/pdf", created_by: userId("owner@example.com") },
   ]);
 
-  for (const [who, cookie] of [["the owner", owner], ["a view-only person", viewer]] as const) {
+  // A team the model is shared with to view: its member has no share of their own. The stranger's team has no grant.
+  const at = "2026-11-30T00:00:00.000Z";
+  write("INSERT INTO teams (id, name, owner_id, created_at) VALUES ('t-site', 'Site crew', ?, ?), ('t-other', 'Other crew', ?, ?)", userId("owner@example.com"), at, userId("stranger@example.com"), at);
+  write("INSERT INTO team_members (team_id, user_id, role, created_at) VALUES ('t-site', ?, 'member', ?)", userId("teammate@example.com"), at);
+  write("INSERT INTO team_shares (model_id, team_id, role, created_at) VALUES (?, 't-site', 'view', ?)", modelId, at);
+  expect(rows("SELECT 1 AS own FROM model_shares WHERE user_id = ?", userId("teammate@example.com"))).toEqual([]);
+
+  for (const [who, cookie] of [["the owner", owner], ["a view-only person", viewer], ["a view-only team member", teammate]] as const) {
     const page = await get(`/models/${modelId}/files`, cookie);
     expect([who, page.status]).toEqual([who, 200]);
     const html = await page.text();
@@ -228,6 +244,7 @@ test("a set an assistant prints and issues is on the model's Files page, and dow
   // My models links to the page for the owner and for the person it is shared with.
   expect(await (await get("/models", owner)).text()).toContain(`href="/models/${modelId}/files"`);
   expect(await (await get("/models", viewer)).text()).toContain(`href="/models/${modelId}/files"`);
+  expect(await (await get("/models", teammate)).text()).toContain(`href="/models/${modelId}/files"`);
 }, 120_000);
 
 test("sets stored before the table existed are listed once at start, for the model each belongs to", async () => {
