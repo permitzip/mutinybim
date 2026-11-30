@@ -385,20 +385,48 @@ class Guids {
   }
 }
 
-type Edge = { readonly start: { readonly x: number; readonly y: number }; readonly end: { readonly x: number; readonly y: number } };
+type Point = { readonly x: number; readonly y: number };
+type Edge = { readonly start: Point; readonly end: Point };
 
-/** Two stretches this close (mm) on one axis are told apart on the other: both lie on one face, which is rarely square to the axes to the last digit. */
-const SAME_PLACE_MM = 1;
+/** A point's two numbers off a stored record, or null. */
+function pointOf(v: unknown): Point | null {
+  if (typeof v !== "object" || v === null) return null;
+  const x: unknown = Reflect.get(v, "x");
+  const y: unknown = Reflect.get(v, "y");
+  return typeof x === "number" && typeof y === "number" ? { x, y } : null;
+}
+
+/**
+ * The direction the stretches of one element are put in order along: the element's own line when it has one, since
+ * its stretches all lie along it; else whichever of east-west and south-north their middles spread further on. It
+ * points east for a line nearer east-west and north otherwise, whichever way the line was drawn.
+ */
+function stretchAxis(line: Edge | null, middles: readonly Point[]): Point {
+  const dx = line ? line.end.x - line.start.x : NaN;
+  const dy = line ? line.end.y - line.start.y : NaN;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) {
+    const xs = middles.map((m) => m.x);
+    const ys = middles.map((m) => m.y);
+    return Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys) ? { x: 1, y: 0 } : { x: 0, y: 1 };
+  }
+  const back = Math.abs(dx) >= Math.abs(dy) ? dx < 0 : dy < 0;
+  return back ? { x: -dx, y: -dy } : { x: dx, y: dy };
+}
 
 /**
  * A room can meet one element on several separate edges: a closet recessed into one side leaves two stretches of the
  * same wall. For each edge (given in outline order, by the element that bounds it), its place among the edges of that
- * element, 0 first: by where the edge's middle is, west to east, then south to north. Where the edges are decides it,
- * not where the outline starts, so a change elsewhere in the room doesn't renumber them. Outline order when the edges
- * can't be read.
+ * element, 0 first.
+ *
+ * Each stretch gets numbers of its own and the stretches are sorted by them, so the order is the same whatever order
+ * they are given in: how far its middle is along the element's line (`stretchAxis`: west to east, or south to north),
+ * then how far across it (south to north, or west to east), then which way it runs. Nothing is compared "near enough": the exact numbers tell two
+ * stretches apart. Where the edges are decides the order, not where the outline starts, so a change elsewhere in the
+ * room doesn't renumber them. Outline order for an element with an edge that can't be read, and between two edges in
+ * exactly the same place.
  */
-function placeAmongStretches(elementIds: readonly string[], edges: readonly (Edge | undefined)[]): number[] {
-  const at = (i: number): { x: number; y: number } | null => {
+export function placeAmongStretches(elementIds: readonly string[], edges: readonly (Edge | undefined)[], lineOf: (elementId: string) => Edge | null = () => null): number[] {
+  const middle = (i: number): Point | null => {
     const e = edges[i];
     const x = e ? (e.start.x + e.end.x) / 2 : NaN;
     const y = e ? (e.start.y + e.end.y) / 2 : NaN;
@@ -411,16 +439,25 @@ function placeAmongStretches(elementIds: readonly string[], edges: readonly (Edg
     else byElement.set(id, [i]);
   });
   const place = elementIds.map(() => 0);
-  for (const own of byElement.values()) {
+  for (const [id, own] of byElement) {
     if (own.length < 2) continue;
-    own.sort((a, b) => {
-      const p = at(a);
-      const q = at(b);
-      if (!p || !q) return a - b;
-      if (Math.abs(p.x - q.x) > SAME_PLACE_MM) return p.x - q.x;
-      if (Math.abs(p.y - q.y) > SAME_PLACE_MM) return p.y - q.y;
-      return a - b;
-    });
+    const middles = own.map(middle);
+    if (middles.every((m): m is Point => m !== null)) {
+      const axis = stretchAxis(lineOf(id), middles);
+      // Across the line: north of an east-west line is further, east of a south-north one is.
+      const side = Math.abs(axis.x) >= Math.abs(axis.y) ? 1 : -1;
+      const keys = new Map<number, readonly [number, number, number]>();
+      own.forEach((i, n) => {
+        const m = middles[n] as Point;
+        const e = edges[i] as Edge;
+        keys.set(i, [m.x * axis.x + m.y * axis.y, side * (m.y * axis.x - m.x * axis.y), (e.end.x - e.start.x) * axis.x + (e.end.y - e.start.y) * axis.y]);
+      });
+      own.sort((a, b) => {
+        const p = keys.get(a) as readonly [number, number, number];
+        const q = keys.get(b) as readonly [number, number, number];
+        return p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || a - b;
+      });
+    }
     own.forEach((i, n) => {
       place[i] = n;
     });
@@ -1215,7 +1252,17 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       // The facts are the stored edges whose element is still in the model, in the same order.
       const stored = bounds.boundary.filter((b) => model.elements[b.elementId] !== undefined);
       const matched = stored.length === facts.length && stored.every((b, i) => b.elementId === facts[i]?.elementId);
-      const place = placeAmongStretches(facts.map((f) => f.elementId), matched ? stored : []);
+      // The line a bounding element is drawn on: the kernel's line for a wall or any kind with joins, else its own two ends (a separation line).
+      const lineOf = (elementId: string): Edge | null => {
+        const el = model.elements[elementId];
+        if (!el) return null;
+        const line = hostLineOf(el, els);
+        if (line) return line;
+        const start = pointOf(Reflect.get(el, "start"));
+        const end = pointOf(Reflect.get(el, "end"));
+        return start && end ? { start, end } : null;
+      };
+      const place = placeAmongStretches(facts.map((f) => f.elementId), matched ? stored : [], lineOf);
       facts.forEach((f, i) => {
         const element = products.get(f.elementId);
         if (!element) return;
