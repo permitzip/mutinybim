@@ -1254,7 +1254,8 @@ describe("WS-8 Batch 2 Showcase Riser Overhaul (Gas, Water & DWV)", () => {
     expect(waterTexts.some((t) => /\b\d+\s*LF\b/.test(t))).toBe(true);
     expect(waterTexts.some((t) => /gpm\s*\/\s*[\d.]+\s*WSFU/i.test(t))).toBe(true);
     expect(waterTexts.some((t) => /^CRITICAL PATH\b/i.test(t))).toBe(true);
-    expect(waterWithAll.items.some((i) => i.shape === "line" && i.nodeId.endsWith(":crit"))).toBe(true);
+    expect(waterWithAll.items.some((i) => i.shape === "polyline" && i.nodeId.endsWith(":crit-main") && i.points.length >= 5)).toBe(true);
+    expect(waterWithAll.items.some((i) => i.shape === "polyline" && i.nodeId.endsWith(":crit-halo") && i.points.length >= 5)).toBe(true);
 
     // 2. Gas Riser: VENT replaces VL; showCapacity prints load / capacity CFH
     const gasGraph = plumbingDiagramGraph(model.elements, { systemKinds: ["natural_gas"] });

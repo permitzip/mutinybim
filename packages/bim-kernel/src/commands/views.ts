@@ -1105,7 +1105,7 @@ export function viewContentItems(model: Pick<ModelState, "elements" | "connectio
  * crop stays where it was on paper. With `keepCenter` it keeps its centre
  * on the sheet instead (the model shifts on paper).
  */
-function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, after: Rect, view: ViewElement, write: (el: BimElement) => void, authored: AuthoredWrite[], keepCenter = false): void {
+function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, after: Rect, view: ViewElement, write: (el: BimElement) => void, authored: AuthoredWrite[], keepCenter = false, nextScale?: number): void {
   const vp = docs.viewportByView.get(view.id);
   if (!vp) return;
   reader.find(vp.id);
@@ -1115,12 +1115,13 @@ function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, af
   const deg = viewRotationDeg(siteOf(reader.model), view);
   const r = (deg * Math.PI) / 180;
   const d = { x: (a.x - b.x) * Math.cos(r) - (a.y - b.y) * Math.sin(r), y: (a.x - b.x) * Math.sin(r) + (a.y - b.y) * Math.cos(r) };
-  const size = framePaperSize(reader.model, view, after, vp.scale);
+  const scale = nextScale ?? vp.scale;
+  const size = framePaperSize(reader.model, view, after, scale);
   // A live diagram grows down and right from its top-left corner, as it is drawn (frameForViewport).
   const center = view.props?.diagram
     ? roundVec({ x: vp.center.x - vp.size.x / 2 + size.x / 2, y: vp.center.y - vp.size.y / 2 + size.y / 2 })
-    : keepCenter ? vp.center : roundVec({ x: vp.center.x + d.x / vp.scale, y: vp.center.y - d.y / vp.scale });
-  const next: Viewport = { ...vp, center, size };
+    : keepCenter ? vp.center : roundVec({ x: vp.center.x + d.x / scale, y: vp.center.y - d.y / scale });
+  const next: Viewport = { ...vp, scale, center, size };
   const paper = paperOf(sheet);
   if (!keepCenter && (center.x < 0 || center.y < 0 || center.x > paper.x || center.y > paper.y)) {
     const at = (p: Vec2) => `(${Math.round(p.x)}, ${Math.round(p.y)})`;
@@ -1132,6 +1133,7 @@ function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, af
   checkViewport(sheet, next);
   write(next);
   authored.push({ elementId: vp.id, field: F.size, value: size }, { elementId: vp.id, field: F.center, value: center });
+  if (scale !== vp.scale) authored.push({ elementId: vp.id, field: F.scale, value: scale });
 }
 
 function checkViewport(sheet: Sheet, vp: Pick<Viewport, "center" | "size" | "id">): void {
@@ -1545,7 +1547,8 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         }
         // The window a live diagram fills is what it draws from the model now, not just its own drafting.
         const items = viewContentItems(model, view);
-        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next))), next, write, authored, command.keepViewportCenter === true);
+        const syncedScale = command.props.scale !== undefined ? props.scale : undefined;
+        followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next))), next, write, authored, command.keepViewportCenter === true, syncedScale);
         break;
       }
       case "set_view_crop": {
@@ -1783,11 +1786,16 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const sheet = live(reader, vp.sheetId, "sheet", "The sheet");
         const view = live(reader, vp.viewId, "view", "The view");
         if (view.viewType === "schedule") fail("Schedules print at their own size; they have no drawing scale.", [vp.id]);
-        // Keep the same crop box: the frame grows or shrinks on paper.
+        // Keep the same crop box: the frame grows or shrinks on paper. Also sync the view's own scale so the view and sheet viewport never disagree.
         const size = framePaperSize(model, view, viewWindowIn(model, view), command.scale);
         checkViewport(sheet, { ...vp, size });
         write({ ...vp, scale: command.scale, size });
         authored.push({ elementId: vp.id, field: F.scale, value: command.scale });
+        if (view.props?.scale !== command.scale) {
+          const nextViewProps = { ...(view.props ?? {}), scale: command.scale };
+          write({ ...view, props: nextViewProps });
+          authored.push({ elementId: view.id, field: F.prop("scale"), value: canonicalJson(command.scale) });
+        }
         break;
       }
       case "set_viewport_north_arrow": {

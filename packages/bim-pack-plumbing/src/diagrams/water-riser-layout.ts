@@ -1227,20 +1227,59 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     return `${edge.lengthFt} LF`;
   };
 
-  /** Draws a subtle parallel rail beside a critical-path pipe so it stands out unmistakably in both color and B&W prints. */
-  const drawCriticalRail = (a: Vec2, b: Vec2, nodeId: string): void => {
-    const pa = round(a);
-    const pb = round(b);
-    const dx = pb.x - pa.x;
-    const dy = pb.y - pa.y;
-    const len = Math.hypot(dx, dy);
-    if (len < 0.5) return;
-    const nx = (-dy / len) * 0.9;
-    const ny = (dx / len) * 0.9;
-    items.push(
-      { shape: "line", points: [round({ x: pa.x + nx, y: pa.y + ny }), round({ x: pb.x + nx, y: pb.y + ny })], weight: "heavy", nodeId: `${nodeId}:crit` },
-      { shape: "line", points: [round({ x: pa.x - nx, y: pa.y - ny }), round({ x: pb.x - nx, y: pb.y - ny })], weight: "thin", nodeId: `${nodeId}:crit2` },
-    );
+  /** Exact mitered parallel offset for an orthogonal polyline chain (zero corner gaps or overshoots at 90° turns). */
+  const miteredOffsetPolyline = (pts: readonly Vec2[], offsetMm: number): Vec2[] => {
+    const clean: Vec2[] = [];
+    for (const p of pts) {
+      const rp = round(p);
+      const prev = clean[clean.length - 1];
+      if (!prev || Math.hypot(rp.x - prev.x, rp.y - prev.y) > 0.2) clean.push(rp);
+    }
+    if (clean.length < 2) return clean;
+    const dirs: Vec2[] = [];
+    const norms: Vec2[] = [];
+    for (let i = 0; i < clean.length - 1; i++) {
+      const a = clean[i]!;
+      const b = clean[i + 1]!;
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const ux = (b.x - a.x) / len;
+      const uy = (b.y - a.y) / len;
+      dirs.push({ x: ux, y: uy });
+      norms.push({ x: -uy, y: ux });
+    }
+    const out: Vec2[] = [];
+    out.push(round({ x: clean[0]!.x + norms[0]!.x * offsetMm, y: clean[0]!.y + norms[0]!.y * offsetMm }));
+    for (let i = 1; i < clean.length - 1; i++) {
+      const n0 = norms[i - 1]!;
+      const n1 = norms[i]!;
+      const dot = dirs[i - 1]!.x * dirs[i]!.x + dirs[i - 1]!.y * dirs[i]!.y;
+      if (Math.abs(dot) < 0.05) {
+        // Exact 90° miter intersection: p + (n0 + n1) * offsetMm
+        out.push(round({ x: clean[i]!.x + (n0.x + n1.x) * offsetMm, y: clean[i]!.y + (n0.y + n1.y) * offsetMm }));
+      } else {
+        out.push(round({ x: clean[i]!.x + n1.x * offsetMm, y: clean[i]!.y + n1.y * offsetMm }));
+      }
+    }
+    const lastN = norms[norms.length - 1]!;
+    const lastP = clean[clean.length - 1]!;
+    out.push(round({ x: lastP.x + lastN.x * offsetMm, y: lastP.y + lastN.y * offsetMm }));
+    return out;
+  };
+
+  /** Draws a clean, continuous PE-grade critical-path overlay: bold heavy mitered centerline + single crisp mitered dashed parallel indicator (no jagged corner gaps). */
+  const drawCriticalChain = (pts: readonly Vec2[], nodeId: string): void => {
+    const clean: Vec2[] = [];
+    for (const p of pts) {
+      const rp = round(p);
+      const prev = clean[clean.length - 1];
+      if (!prev || Math.hypot(rp.x - prev.x, rp.y - prev.y) > 0.2) clean.push(rp);
+    }
+    if (clean.length < 2) return;
+    items.push({ shape: "polyline", points: clean, weight: "heavy", nodeId: `${nodeId}:crit-main` });
+    const halo = miteredOffsetPolyline(clean, 1.15);
+    if (halo.length >= 2) {
+      items.push({ shape: "polyline", points: halo, weight: "thin", dashed: true, nodeId: `${nodeId}:crit-halo` });
+    }
   };
 
   // Group sibling DHWR roots onto the primary CW/HW water root when present so the recirculation loop returns to the heater cleanly.
@@ -1381,11 +1420,24 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
         }
       }
     }
-    const criticalBand = criticalFixture ? criticalFixture.band : null;
+    let critDropGeo: { readonly x: number; readonly hdrY: number; readonly fixTopY: number } | null = null;
 
     // 2. Entry pipe through inline service devices (MTR-1, RPZ-1, DCVA, PVB, AVB, Air Gap, PRV, SOV...)
     let prevPt: Vec2 = { x: rootX, y: rootY };
     let entryAnchorNodeId: string = root.id;
+    const critChains: Vec2[][] = [];
+    let activeCritChain: Vec2[] = [];
+    const pushCritPt = (pt: Vec2): void => {
+      if (!criticalFixture) return;
+      const rp = round(pt);
+      const last = activeCritChain[activeCritChain.length - 1];
+      if (!last || Math.hypot(rp.x - last.x, rp.y - last.y) > 0.2) activeCritChain.push(rp);
+    };
+    const breakCritChain = (): void => {
+      if (activeCritChain.length >= 2) critChains.push(activeCritChain);
+      activeCritChain = [];
+    };
+    pushCritPt(prevPt);
     const entryCode = rootIsHwrOnly ? "HWR" : rootIsHotOnly ? "HW" : "CW";
     const entryLen = lengthSuffix(net.entryEdge);
     const entryCap = formatWfuWithCapacity(net.cwTotalLoad);
@@ -1417,7 +1469,11 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
           criticalFixture ? "heavy" : rootIsHwrOnly ? "thin" : "medium",
           entryCode,
         );
-        if (criticalFixture && seg) drawCriticalRail(seg.pa, seg.pb, seg.nodeId);
+        if (criticalFixture && seg) {
+          pushCritPt(seg.pa);
+          pushCritPt(seg.pb);
+          breakCritChain();
+        }
         if (i === 0 && seg) entryAnchorNodeId = seg.nodeId;
         drawInlineDevice(items, dev, { x: dx, y: dy }, true, 1);
         placedBoxes.push({
@@ -1434,6 +1490,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
         nodes.push({ id: dev.id, kind: dev.kind, name: dev.name, center: round({ x: dx0, y: rootBaseY }), depth: 0 });
         if (!isPinned(dev)) ranges[dev.id] = [t0, items.length];
         prevPt = { x: dx + gap, y: dy };
+        pushCritPt(prevPt);
       });
     } else if (entryTag) {
       labelAbove(root.id, entryTag, serviceX + 2, rootBaseY, 36, 1.8);
@@ -1442,9 +1499,12 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     // Bring main line orthogonally back onto the CW/HW/HWR header elevation if the last entry device was dragged vertically.
     if (Math.abs(prevPt.y - rootBaseY) > 0.05) {
       const rejoinX = prevPt.x + 4;
-      pipeOrtho(`${root.id}:rejoin`, "Main Header", net.entryEdge, prevPt, { x: rejoinX, y: rootBaseY }, rootIsHotOnly || rootIsHwrOnly, rootIsHwrOnly ? "thin" : "medium", entryCode, "l_hv");
+      pipeOrtho(`${root.id}:rejoin`, "Main Header", net.entryEdge, prevPt, { x: rejoinX, y: rootBaseY }, rootIsHotOnly || rootIsHwrOnly, criticalFixture ? "heavy" : rootIsHwrOnly ? "thin" : "medium", entryCode, "l_hv");
+      pushCritPt({ x: rejoinX, y: prevPt.y });
       prevPt = { x: rejoinX, y: rootBaseY };
+      pushCritPt(prevPt);
     }
+    const postEntryPt = prevPt;
     let prevX = prevPt.x;
 
     // 3. Draw Water Heater(s) (WH-1 / GWH) — every attached system (CW, HW, HWR) follows WH-1 when dragged!
@@ -1470,11 +1530,11 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
 
       if (h.band === net.rootBand) {
         if (cwTapX > prevX) {
-          pipeSeg(h.node.id, h.node.name, h.cwEdge ?? net.entryEdge, { x: prevX, y: cwY }, { x: cwTapX, y: cwY }, false);
+          pipeSeg(h.node.id, h.node.name, h.cwEdge ?? net.entryEdge, { x: prevX, y: cwY }, { x: cwTapX, y: cwY }, false, criticalFixture ? "heavy" : "medium");
           prevX = cwTapX;
         } else if (cwTapX < prevX) {
           // WH-1 dragged left of upstream exit: extend header cleanly back to cover cwTapX
-          pipeSeg(h.node.id, h.node.name, h.cwEdge ?? net.entryEdge, { x: cwTapX, y: cwY }, { x: prevX, y: cwY }, false);
+          pipeSeg(h.node.id, h.node.name, h.cwEdge ?? net.entryEdge, { x: cwTapX, y: cwY }, { x: prevX, y: cwY }, false, criticalFixture ? "heavy" : "medium");
           draggedLeftCwX = Math.min(draggedLeftCwX, cwTapX);
         }
         heaterCwMaxX = Math.max(heaterCwMaxX, cwTapX);
@@ -1624,8 +1684,6 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
         }
         if (cwInfo?.hasCap) endX += 10;
         if (endX > startX) {
-          const isCritRootMain = criticalFixture !== null && b === net.rootBand;
-          const isCritFloorHdr = criticalFixture !== null && b === criticalBand;
           const cwHdrSeg = pipeSeg(
             `cw-hdr:${b}`,
             `L${b} CW header`,
@@ -1633,16 +1691,8 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
             { x: startX, y: cy },
             { x: endX, y: cy },
             false,
-            isCritRootMain || isCritFloorHdr ? "heavy" : "medium",
+            "medium",
           );
-          if (isCritRootMain && cwRiserX !== null && cwHdrSeg) {
-            drawCriticalRail({ x: startX, y: cy }, { x: cwRiserX, y: cy }, cwHdrSeg.nodeId);
-          } else if (isCritFloorHdr && criticalFixture && cwHdrSeg) {
-            const cPos = livePosOf.get(criticalFixture);
-            const cDropX = cPos ? cPos.cx - (criticalFixture.hw ? 2.4 : 0) : endX;
-            const cFromX = b === net.rootBand ? startX : (cwRiserX ?? startX);
-            drawCriticalRail({ x: Math.min(cFromX, cDropX), y: cy }, { x: Math.max(cFromX, cDropX), y: cy }, cwHdrSeg.nodeId);
-          }
           const hdrSize = b === net.rootBand ? net.mainSizeAfterEntry : cwInfo?.size;
           const hdrLoad = b === net.rootBand ? net.cwTotalLoad : cwInfo?.load;
           const hdrCap = formatWfuWithCapacity(hdrLoad, b === net.rootBand ? parseLoadNumber(net.cwTotalLoad) : (cwInfo?.loadNum ?? 0));
@@ -1774,7 +1824,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
             const seg = pipeSeg(primary.id, primary.name, f.cw.edge, topPt, botPt, false, dropPen);
             if (seg) dropSegId = seg.nodeId;
           }
-          if (isCritFix) drawCriticalRail(topPt, botPt, dropSegId);
+          if (isCritFix) critDropGeo = { x: dropX, hdrY: cy, fixTopY: botPt.y };
           const cwDropLbl: string[] = [];
           if (showSize && f.cw.edge?.label) cwDropLbl.push(f.cw.edge.label);
           if (showLength && f.cw.edge?.lengthFt) cwDropLbl.push(`${f.cw.edge.lengthFt} LF`);
@@ -1856,9 +1906,11 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
               ? `CRITICAL PATH (${primary.name.toUpperCase()}) · ΔP ${dropPsi} PSI · RES ${resPsi} PSI`
               : `CRITICAL PATH (${primary.name.toUpperCase()})`;
           const bw = tightTextWidth([critBanner], 40, 86);
+          const maxRightX = cwBandHeaderXs.get(b)?.endX ?? cx + bw / 2;
+          const bannerX = Math.max(LEFT + 4, Math.min(cx - bw / 2, maxRightX - bw + 2));
           items.push({
             shape: "text",
-            at: round({ x: Math.max(LEFT + 4, cx - bw / 2), y: cy + 9.5 }),
+            at: round({ x: bannerX, y: cy + 9.5 }),
             widthMm: bw,
             lines: [{ text: critBanner, bold: true }],
             nodeId: `crit:banner:${primary.id}`,
@@ -1896,9 +1948,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       const upperInfo = net.cwFloorInfo.get(upperBands[0]!);
       const riserLoadNum = upperBands.reduce((s, b) => s + (net.cwFloorInfo.get(b)?.loadNum ?? 0), 0);
       teeDot(items, { x: cwRiserX, y: yBot }, "cw-riser");
-      const isCritRiser = criticalBand !== null && criticalBand !== net.rootBand;
-      const cwRiserSeg = pipeSeg("cw-riser", "CW Riser", upperInfo?.edge, { x: cwRiserX, y: yBot }, { x: cwRiserX, y: yTop }, false, isCritRiser ? "heavy" : "medium");
-      if (isCritRiser && cwRiserSeg) drawCriticalRail({ x: cwRiserX, y: yBot }, { x: cwRiserX, y: cwHeaderY(criticalBand!) }, cwRiserSeg.nodeId);
+      const cwRiserSeg = pipeSeg("cw-riser", "CW Riser", upperInfo?.edge, { x: cwRiserX, y: yBot }, { x: cwRiserX, y: yTop }, false, "medium");
       for (const b of cwBands.slice(1, -1)) teeDot(items, { x: cwRiserX, y: cwHeaderY(b) }, "cw-riser");
       const riserLbl: string[] = [];
       if (showSize && upperInfo?.size) riserLbl.push(`${upperInfo.size} CW`);
@@ -1930,6 +1980,23 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       if (riserLbl.length > 0) {
         labelSide(hwRiserSeg?.nodeId ?? "hw-riser", riserLbl, hwRiserX, floorY(hwBands[hwBands.length - 1]!) + 22, "right", showLength || showCapacity ? 36 : 32);
       }
+    }
+
+    // 5b. Draw continuous mitered critical-path highlight from service entry through every inline device, main header, riser, and critical fixture drop (zero gaps, zero notched corners).
+    if (criticalFixture && critDropGeo) {
+      const cBand = criticalFixture.band;
+      const rootHdrY = cwHeaderY(net.rootBand);
+      pushCritPt(postEntryPt);
+      if (cBand !== net.rootBand && cwRiserX !== null) {
+        pushCritPt({ x: cwRiserX, y: rootHdrY });
+        pushCritPt({ x: cwRiserX, y: critDropGeo.hdrY });
+      }
+      pushCritPt({ x: critDropGeo.x, y: critDropGeo.hdrY });
+      pushCritPt({ x: critDropGeo.x, y: critDropGeo.fixTopY });
+      breakCritChain();
+      critChains.forEach((chain, ci) => {
+        drawCriticalChain(chain, `crit-path:${ci}`);
+      });
     }
 
     // 6. Draw distinct DHWR (Hot Water Return) loop: thin dashed line + solid tap dot + spaced return chevrons + RP/CV/BV symbols returning cleanly to Water Heater!
