@@ -13,6 +13,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import type { ScriptReads } from "@permitzip/bim-library";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import {
   ScriptReadError,
@@ -28,7 +29,6 @@ import {
   units,
   type ScriptContext,
   type ScriptOutput,
-  type ScriptReads,
   type ScriptRefusal,
 } from "../src";
 
