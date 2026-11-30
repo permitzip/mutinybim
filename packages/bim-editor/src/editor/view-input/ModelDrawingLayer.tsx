@@ -1069,7 +1069,7 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
         return
       }
       const { ids: rawIds, mode } = idsInBox(index, view, d.a, d.b)
-      const ids = rawIds.filter((id) => isSelectableUnderLocks(model.elements[id], locks))
+      const ids = rawIds.filter((id) => isSelectableUnderLocks(model.elements[id], locks, model))
       bridge.hint(bridge.selectBox(ids, mode))
       if (ids.length > 0) onPicked?.()
       return

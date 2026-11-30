@@ -36,6 +36,7 @@ import { useDrawnScene, type DrawingTarget } from './use-drawn-scene'
 import type { ModelEditBridge } from '../view-input/bridge'
 import { ModelDrawingLayer } from '../view-input/ModelDrawingLayer'
 import { LevelLinesLayer } from '../view-input/LevelLinesLayer'
+import { isElementLockedInModel, isSelectableUnderLocks, useSelectionLocks } from '../selection-locks'
 import { PlaceOnDrawingLayer } from '../planned/PlaceOnDrawingLayer'
 import { useTagElbows } from './tag-elbow/use-tag-elbows'
 import { SelectionContextMenu } from './SelectionContextMenu'
@@ -4191,6 +4192,7 @@ function SectionMarkerLinks({
     readonly frame: ViewFrame
     readonly view: ViewElement
   } | null>(null)
+  const selectionLocks = useSelectionLocks()
 
   const sections = useMemo(() => {
     const index = documentIndex(model)
@@ -4363,6 +4365,7 @@ function SectionMarkerLinks({
       const bMin = { x: frame.modelCenter.x - halfW, y: frame.modelCenter.y - halfH }
       const bMax = { x: frame.modelCenter.x + halfW, y: frame.modelCenter.y + halfH }
       for (const g of allGrids) {
+        if (!isSelectableUnderLocks(g, selectionLocks, model) || isElementLockedInModel(model, g)) continue
         const geo = gridBubbleEndpoints(g.start, g.end, frame.scale, bMin, bMax, (pt) => modelToPaper(frame, pt))
         if (!geo) continue
         const levelId = g.placement?.kind === 'line' ? g.placement.levelId : firstLevel
@@ -4385,7 +4388,7 @@ function SectionMarkerLinks({
       }
     }
     return out
-  }, [model, views])
+  }, [model, views, selectionLocks])
 
   const levelViews = useMemo(
     () =>

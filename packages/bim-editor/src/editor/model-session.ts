@@ -29,6 +29,7 @@ import { faceHandleSides, isDrainService, isVerticalDirection, plusSpots, sloped
 import type { FaceHandle } from './PlusHandles'
 import { riseHint, type RiseStyle } from './route-rise'
 import { currentScope, cycle, hoverTo, scopeWord, tabHint, type PreHighlight } from './tab-select'
+import { getSelectionLocks, isSelectableUnderLocks } from './selection-locks'
 
 /** How long "Connecting…" may show before the person is told why it isn't connecting. */
 export const CONNECT_TIMEOUT_MS = 10_000
@@ -1376,7 +1377,18 @@ export class ModelSession {
       }
     }
     this.setGroup(null)
-    const pick = await this.viewer.pick(clientX, clientY)
+    const rawPick = await this.viewer.pick(clientX, clientY)
+    const selLocks = getSelectionLocks()
+    const pick =
+      rawPick === null
+        ? null
+        : rawPick.source === 'native'
+          ? isSelectableUnderLocks(this.view?.elements[rawPick.elementId], selLocks, this.view ?? undefined)
+            ? rawPick
+            : null
+          : selLocks.links
+            ? rawPick
+            : null
     await this.viewer.select(pick)
     const token = ++this.selectionToken
     this.selectedId = pick?.source === 'native' ? pick.elementId : null

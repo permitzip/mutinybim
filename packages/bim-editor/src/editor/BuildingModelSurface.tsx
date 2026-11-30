@@ -4458,6 +4458,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               hasSelection={selectedIds.length > 0}
               selectionLocked={model !== null && selectedIds.length > 0 && selectedIds.every((id) => isElementPinnedInModel(model, id))}
               canEdit={canEdit}
+              lockedCategories={model ? organizationOf(model).lockedCategories : undefined}
               onLockCategory={(category, locked) => {
                 const refusal = submitWithUndo({ type: 'lock_category', category, locked }, `${locked ? 'lock' : 'unlock'} ${category.replace(/_/g, ' ')}`)
                 if (refusal) toast.error(refusal)
