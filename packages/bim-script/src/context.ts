@@ -54,6 +54,7 @@ import {
   type ScriptReport,
 } from "./output";
 import type { WorkNotes } from "./provenance";
+import { MAX_REFUSAL_ELEMENT_IDS, type ScriptRefusal } from "./refusal";
 import { sliceAsModel, sliceReader, type ModelSlice, type SliceReader } from "./slice";
 import { bindWorking } from "./working";
 
@@ -239,9 +240,12 @@ export interface ScriptContext {
 const scriptCalcs = builtinCalcRegistry();
 
 export class ScriptRunError extends Error {
-  constructor(message: string) {
+  /** What refused the step, as data, when this is a refusal (`scriptRefusalOf` reads it). The words stay in `message`. */
+  readonly refusal?: ScriptRefusal;
+  constructor(message: string, refusal?: ScriptRefusal) {
     super(message);
     this.name = "ScriptRunError";
+    if (refusal) this.refusal = refusal;
   }
 }
 
@@ -520,7 +524,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const def = withPackSet(input.packs, () => activePackSet().items(PACK_READ_POINT).find((r) => r.id === id));
       if (!def) throw new ScriptRunError(`No add-on read "${id}" on this model. ctx.reads() lists them${missingTradesWords(input.slice)}.`);
       const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}));
-      if (isRefusal(out)) throw new ScriptRunError(`${def.label}: ${out.refused}`);
+      if (isRefusal(out)) throw new ScriptRunError(`${def.label}: ${out.refused}`, { source: "read", elementIds: [], command: id });
       return out as T;
     },
     proposers() {
@@ -528,19 +532,19 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     propose(proposerId, request) {
       const answer = withPackSet(input.packs, () => runProposer(working, proposerId, request));
-      if ("refused" in answer) throw new ScriptRunError(answer.refused);
+      if ("refused" in answer) throw new ScriptRunError(answer.refused, { source: "proposer", elementIds: [], command: proposerId });
       return answer;
     },
     acceptGhosts(ghosts, words) {
       const command = acceptGhostsCommand(working, ghosts, { label: words, partIdPrefix: deterministicId(seed, counter++, "ghost") });
-      if (typeof command === "string") throw new ScriptRunError(command);
+      if (typeof command === "string") throw new ScriptRunError(command, { source: "kit", elementIds: [] });
       ctx.edit(command);
     },
     edit(command) {
       if (kind === "part") throw new ScriptRunError("A part script makes part types (ctx.parts.define), not edits.");
       const n = steps.length + 1;
       const why = stepRefusal(command);
-      if (why) throw new ScriptRunError(`Step ${n}: ${why}`);
+      if (why) throw new ScriptRunError(`Step ${n}: ${why}`, { source: "kit", elementIds: [], step: n, command: command.type });
       // Parsed as a one-step batch: the kernel's own check that it is a single edit a batch may hold.
       const one = { type: "batch_edits", commands: [command] };
       const parsed = withPackSet(input.packs, () => commandSchema.safeParse(one));
@@ -554,7 +558,16 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       ];
       const execCtx = authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : undefined;
       const result = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(working, step, execCtx)));
-      if (!result.ok) throw new ScriptRunError(`Step ${n} (${command.type}) was refused: ${result.error.message}${missingTradesWords(input.slice)}`);
+      if (!result.ok) {
+        // The kernel's code and element ids ride beside the sentence; the sentence itself is unchanged.
+        throw new ScriptRunError(`Step ${n} (${command.type}) was refused: ${result.error.message}${missingTradesWords(input.slice)}`, {
+          source: "kernel",
+          code: result.error.code,
+          elementIds: result.error.elementIds.slice(0, MAX_REFUSAL_ELEMENT_IDS),
+          step: n,
+          command: command.type,
+        });
+      }
       working = result.model;
       if (step.type === "supersede_determination") {
         supersededInRun.set(step.determinationId, step.newDeterminationId);

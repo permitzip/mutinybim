@@ -113,6 +113,20 @@ Rooms found from the walls that enclose them, one point inside each room.
 
 Uses: `building.walls`, `building.spaceInWalls`, `building.space`
 
+## A refused step
+
+Task: refusals
+
+What bim_run_script answers when a step is refused, and how to branch on the kind of refusal instead of reading the sentence.
+
+1. A refused step stops the run: bim_run_script answers { status: "stopped", code: "script_error", message, refusal, nothing_changed: true }. message is the sentence, as before. refusal is the same refusal as data: { source, code?, element_ids, step?, command? }. A mistake in the script (a typo, an error it throws, an edit that isn't a valid command) is script_error too, with no refusal.
+2. refusal.source is who refused: kernel (it decided the step and refused it; code is its refusal code), kit (a command a script can't send), read or proposer (an add-on answered in words; command is its id), reads (the script asked for something its reads don't name). Only the kernel has codes.
+3. Branch on refusal.code. already_exists: the id is taken, so use a new one (ctx.id()). element_not_found: the id is wrong or the script didn't read it. anchored_would_move, has_dependents, in_use, locked: another element stands in the way, and refusal.element_ids names it. wrong_kind, invalid_value, unsupported_geometry: the request itself has to change; message says how.
+4. refusal.element_ids are the model's ids: bim_query_elements({ ids }) reads them. not_in_model lists the ids the stopped run made itself; nothing was applied, so a read of them finds nothing. outside_reads lists elements the model has that the script didn't read: the kernel decided the step on what the script read, so "does not exist" or "is no longer there" may be about the script's reads, not the model. Add their kinds to reads.kinds and run again.
+5. Inside a script the same data is on the error: scriptRefusalOf(err) in a catch. A refused step changes nothing, so the script may branch and go on.
+
+Uses: `scriptRefusalOf`, `ctx.edit`, `ctx.id`
+
 ## Levels
 
 Task: levels

@@ -3,6 +3,7 @@ import type { ScriptManifest, ScriptValue } from "@permitzip/bim-library";
 import { runScript, type RunScriptInput } from "./context";
 import type { ScriptDefinition } from "./define";
 import type { ScriptDecisionImpact, ScriptDetailImpact, ScriptOutput } from "./output";
+import type { ScriptRefusal } from "./refusal";
 import { evaluateSelfClashes, selfClashFailureMessage, type SelfClashOptions, type SelfClashReport } from "./self-clash";
 import { sliceAsModel, type ModelSlice } from "./slice";
 
@@ -52,7 +53,7 @@ export type RunnerFailureCode =
   | "cap_time"
   /** Output larger than the cap. */
   | "cap_output"
-  /** The script threw (a refused step, a read beyond its slice, its own error): `message` says what. */
+  /** The script threw (a refused step, a read beyond its slice, its own error): `message` says what, and a refusal also carries `refusal`. */
   | "script_error"
   /** The script's routed/edited runs or parts hard-clashed while `failOnSelfClash: true` was set. */
   | "self_clash"
@@ -72,7 +73,8 @@ export type ScriptRunResult =
       readonly notices?: readonly string[];
       readonly selfClashes?: SelfClashReport;
     }
-  | { readonly ok: false; readonly code: RunnerFailureCode; readonly message: string; readonly ms: number; readonly selfClashes?: SelfClashReport };
+  /** `refusal`: when the run stopped on a refused step, who refused it, the kernel's code and the element ids, beside the unchanged `message`. A mistake in the script carries none. */
+  | { readonly ok: false; readonly code: RunnerFailureCode; readonly message: string; readonly ms: number; readonly selfClashes?: SelfClashReport; readonly refusal?: ScriptRefusal };
 
 export interface ScriptRunner {
   /** Stable id (`laptop`, `vercel-sandbox`, `acme-container`). */

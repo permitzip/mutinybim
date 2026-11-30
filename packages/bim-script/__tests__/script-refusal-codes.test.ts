@@ -1,0 +1,235 @@
+/**
+ * @jest-environment node
+ *
+ * A refused step's code and element ids reach whoever runs the script, beside
+ * the sentence (upstream #247). Before, `ScriptRunError` kept only the
+ * sentence: the kernel's `code` and `elementIds` were dropped at `ctx.edit`,
+ * so "this id already exists" and "this unit can't feed anything" could only
+ * be told apart by reading prose.
+ *
+ * Each refusal here is a real one, raised by the kernel (or the kit, or the
+ * script's own reads) on a script written with the public kit. The sentence
+ * is pinned next to the code: the words did not change.
+ */
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { SERVER_FEATURES } from "@permitzip/bim-sync";
+import {
+  ScriptReadError,
+  ScriptRunError,
+  building,
+  checkScriptOutput,
+  defineScript,
+  equipment,
+  routes,
+  runScript,
+  scriptRefusalOf,
+  sliceModel,
+  units,
+  type ScriptContext,
+  type ScriptOutput,
+  type ScriptReads,
+  type ScriptRefusal,
+} from "../src";
+
+installFirstPartyAddOns();
+
+const features = new Set<string>(SERVER_FEATURES);
+const withFeatures = <T>(fn: () => T): T => withUpgradePolicy((f) => features.has(f), fn);
+
+function modelWithLevel(): ModelState {
+  const empty: ModelState = { modelId: "refusal-codes", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const made = withFeatures(() => executeCommand(empty, { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 }));
+  if (!made.ok) throw new Error(made.error.message);
+  return made.model;
+}
+
+const READS: ScriptReads = { levels: true, kinds: ["wall", "opening", "part", "part_type", "service_link", "run_segment", "run_fitting"] };
+const RTU = "builtin:rtu-5-ton@1";
+
+interface Stopped {
+  readonly err: unknown;
+  readonly message: string;
+  readonly refusal: ScriptRefusal | undefined;
+}
+
+/** Runs `body` as a script on a one-level model and returns what stopped it. */
+async function stoppedBy(body: (ctx: ScriptContext) => void, reads: ScriptReads = READS): Promise<Stopped> {
+  const script = defineScript({ kind: "layout", reads, parameters: {}, run: (ctx) => body(ctx) });
+  const model = modelWithLevel();
+  try {
+    await withFeatures(() => runScript(script, { slice: sliceModel(model, script.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "sha256:refusal-codes" }));
+  } catch (err) {
+    return { err, message: err instanceof Error ? err.message : String(err), refusal: scriptRefusalOf(err) };
+  }
+  throw new Error("The script was expected to stop, and it ran.");
+}
+
+const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+
+describe("script-refusal-codes: a step the kernel refuses carries its code and element ids", () => {
+  it("a duplicate id: already_exists, naming the element that has the id", async () => {
+    const got = await stoppedBy((ctx) => {
+      ctx.edit({ type: "create_level", levelId: "L1", name: "Again", elevationMm: 3000 });
+    });
+    expect(got.err).toBeInstanceOf(ScriptRunError);
+    expect(got.message).toBe("Step 1 (create_level) was refused: L1 already exists; choose a new id");
+    expect(got.refusal).toEqual({ source: "kernel", code: "already_exists", elementIds: ["L1"], step: 1, command: "create_level" });
+  });
+
+  it("a source that can't feed anything: wrong_kind, naming the source", async () => {
+    let sourceId = "";
+    const got = await stoppedBy((ctx) => {
+      const source = equipment.place(ctx, { level: "L1", type: "builtin:duplex-receptacle@1", at: at(10, 10), mark: "R-1" });
+      sourceId = source.id;
+      ctx.edit({ type: "create_service_link", linkId: "ckt-1", sourceId: source.id, positions: [1, 3, 5], members: [], description: "Spare", electrical: { ratingA: 40 } });
+    });
+    expect(got.message).toBe("Step 2 (create_service_link) was refused: R-1 can't feed anything: it isn't distribution equipment with a readable voltage (a panel needs a voltage and phases)");
+    expect(got.refusal).toEqual({ source: "kernel", code: "wrong_kind", elementIds: [sourceId], step: 2, command: "create_service_link" });
+  });
+
+  it("a part with runs connected can't be rotated: anchored_would_move, naming the part", async () => {
+    let unitId = "";
+    let steps = 0;
+    const got = await stoppedBy((ctx) => {
+      const unit = equipment.place(ctx, { level: "L1", type: RTU, at: at(30, 15), height: units.ft(14), mark: "RTU-1" });
+      unitId = unit.id;
+      const counted: ScriptContext = { ...ctx, edit: (c) => (steps++, ctx.edit(c)) };
+      routes.along(counted, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sa-1", kind: "supply_air", name: "Supply air" }, height: units.ft(11), from: unit.connector("supply"), points: [at(15, 15), at(8, 15)] });
+      ctx.edit({ type: "rotate_elements", ids: [unit.id], angleDeg: 90 });
+    });
+    expect(got.message).toMatch(/^Step \d+ \(rotate_elements\) was refused: RTU-1 has runs connected to it; disconnect them before rotating it$/);
+    expect(got.refusal).toMatchObject({ source: "kernel", code: "anchored_would_move", elementIds: [unitId], command: "rotate_elements" });
+    // Steps count from 1 over everything the script sent: the placement, the route's own steps, then the rotation.
+    expect(got.refusal?.step).toBe(steps + 2);
+    expect(got.message).toContain(`Step ${got.refusal?.step} (`);
+  });
+
+  it("conduit routing isn't available: unsupported_geometry, and no element to name", async () => {
+    const got = await stoppedBy((ctx) => {
+      routes.along(ctx, { level: "L1", domain: "conduit" as "duct", size: routes.round(units.in(1)), system: { id: "pw-1", kind: "power" as "supply_air" }, height: units.ft(9), points: [at(0, 0), at(10, 0)] });
+    });
+    expect(got.message).toBe("Step 1 (route_run) was refused: Conduit routing isn't available yet; duct and pipe are");
+    expect(got.refusal).toEqual({ source: "kernel", code: "unsupported_geometry", elementIds: [], step: 1, command: "route_run" });
+  });
+
+  it("a door that doesn't fit its wall: invalid_value, naming the wall", async () => {
+    let wallId = "";
+    const got = await stoppedBy((ctx) => {
+      const walls = building.walls(ctx, { level: "L1", points: [at(0, 0), at(10, 0)], thickness: units.in(6), height: units.ft(9) });
+      wallId = walls.element(1);
+      building.door(ctx, { wall: wallId, along: units.ft(9.5), width: units.in(36) });
+    });
+    expect(got.message).toBe("Step 2 (create_hosted) was refused: The door is 914 mm wide and doesn't fit there: the wall is 3048 mm long. Move it along the wall or make it narrower");
+    expect(got.refusal).toEqual({ source: "kernel", code: "invalid_value", elementIds: [wallId], step: 2, command: "create_hosted" });
+    expect(wallId).not.toBe("");
+  });
+
+  it("a script may catch a refusal, branch on its code and go on: the refused step left no trace", async () => {
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true },
+      parameters: {},
+      run(ctx) {
+        let id = "L1";
+        try {
+          ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
+        } catch (err) {
+          if (scriptRefusalOf(err)?.code !== "already_exists") throw err;
+          id = ctx.id("level");
+          ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
+        }
+        ctx.report("roof", id);
+      },
+    });
+    const model = modelWithLevel();
+    const output: ScriptOutput = await withFeatures(() => runScript(script, { slice: sliceModel(model, script.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "sha256:refusal-codes" }));
+    expect(output).toMatchObject({ kind: "edits", steps: 1 });
+    expect(withFeatures(() => checkScriptOutput(model, output, { features: SERVER_FEATURES }))).toMatchObject({ ok: true });
+  });
+});
+
+describe("script-refusal-codes: refusals the kernel didn't make say who refused, and carry no code", () => {
+  it("the kit refusing a step before the kernel is asked: source kit, with the step", async () => {
+    const got = await stoppedBy((ctx) => {
+      ctx.edit({ type: "batch_edits", label: "nested", commands: [] } as never);
+    });
+    expect(got.message).toBe('Step 1: "batch_edits" is a batch; a script\'s steps are single edits, and the kit makes the batches.');
+    expect(got.refusal).toEqual({ source: "kit", elementIds: [], step: 1, command: "batch_edits" });
+  });
+
+  it("a read beyond the script's reads: source reads, naming the id asked for (the model may hold it)", async () => {
+    const got = await stoppedBy((ctx) => {
+      ctx.model.get("wall-not-read");
+    });
+    expect(got.err).toBeInstanceOf(ScriptReadError);
+    expect(got.message).toBe('This script read wall-not-read, which isn\'t in what it reads. Add "wall-not-read" to reads.ids, or its kind to reads.kinds.');
+    expect(got.refusal).toEqual({ source: "reads", elementIds: ["wall-not-read"] });
+  });
+
+  it("listing a kind the reads don't name: source reads, no element", async () => {
+    const got = await stoppedBy((ctx) => void ctx.model.ofKind("wall"), { levels: true });
+    expect(got.refusal).toEqual({ source: "reads", elementIds: [] });
+  });
+
+  it("a proposer's refusal: source proposer, naming the proposer", async () => {
+    const got = await stoppedBy((ctx) => {
+      ctx.propose("no.such.proposer", { typeId: "x", roomIds: [] } as never);
+    });
+    expect(got.message).toBe('Nothing on this model proposes "no.such.proposer". Its add-on isn\'t loaded here.');
+    expect(got.refusal).toEqual({ source: "proposer", elementIds: [], command: "no.such.proposer" });
+  });
+
+  it("a kit helper's own refusal has no taxonomy behind it: the sentence only, as before", async () => {
+    const got = await stoppedBy((ctx) => {
+      building.walls(ctx, { level: "No such level", points: [at(0, 0), at(10, 0)], thickness: units.in(6), height: units.ft(9) });
+    });
+    expect(got.err).toBeInstanceOf(ScriptRunError);
+    expect(got.message).toContain("isn't a level here");
+    expect(got.refusal).toBeUndefined();
+  });
+});
+
+describe("script-refusal-codes: what is not a refusal carries none", () => {
+  it("a typo in the script is the script's own error", async () => {
+    const got = await stoppedBy((ctx) => {
+      (ctx as unknown as { modle: { levels(): unknown } }).modle.levels();
+    });
+    expect(got.err).toBeInstanceOf(TypeError);
+    expect(got.refusal).toBeUndefined();
+  });
+
+  it("an error the script throws itself, and an edit that isn't a valid command", async () => {
+    const own = await stoppedBy(() => {
+      throw new Error("The model has no levels.");
+    });
+    expect(own.refusal).toBeUndefined();
+    const invalid = await stoppedBy((ctx) => {
+      ctx.edit({ type: "create_level", levelId: "L2", name: "Level 2" } as never);
+    });
+    expect(invalid.message).toContain("isn't a valid edit");
+    expect(invalid.refusal).toBeUndefined();
+  });
+
+  it("scriptRefusalOf reads by field, drops what isn't a refusal, and caps the ids", () => {
+    expect(scriptRefusalOf(undefined)).toBeUndefined();
+    expect(scriptRefusalOf(new Error("x"))).toBeUndefined();
+    expect(scriptRefusalOf({ refusal: "already_exists" })).toBeUndefined();
+    expect(scriptRefusalOf({ refusal: { source: "someone", elementIds: [] } })).toBeUndefined();
+    expect(scriptRefusalOf({ refusal: { source: "kernel", code: "wrong_kind", elementIds: ["a"], extra: 1 } })).toEqual({ source: "kernel", code: "wrong_kind", elementIds: ["a"] });
+    const many = Array.from({ length: 80 }, (_, i) => `el-${i}`);
+    expect(scriptRefusalOf(new ScriptRunError("refused", { source: "kernel", code: "in_use", elementIds: many }))?.elementIds).toHaveLength(50);
+  });
+});
+
+describe("script-refusal-codes: a batch the kernel refuses at check carries the code too", () => {
+  it("checkScriptOutput: the refused batch has code and elementIds beside the unchanged message", () => {
+    const model = modelWithLevel();
+    const output = { kind: "edits", label: "A second L1", steps: 1, batches: [{ type: "batch_edits", label: "A second L1", commands: [{ type: "create_level", levelId: "L1", name: "Again", elevationMm: 3000 }] }] };
+    const check = withFeatures(() => checkScriptOutput(model, output, { features: SERVER_FEATURES }));
+    expect(check.ok).toBe(false);
+    if (check.kind !== "edits") throw new Error("expected an edits check");
+    expect(check.batches[0]).toMatchObject({ status: "refused", code: "already_exists", elementIds: ["L1"] });
+    expect(check.batches[0]?.message).toContain("L1 already exists; choose a new id");
+  });
+});

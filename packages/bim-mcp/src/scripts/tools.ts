@@ -47,6 +47,7 @@ import { libraryPartTypesFor } from "./library-parts";
 import type { LibrarySaveResult, ModelArgs, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
 import { PROJECT_SCHEMAS, type CoreSchemas } from "../schemas";
 import { editsChange, outputHash, partTypesChange, type ScriptChangeReport } from "./change-summary";
+import { kernelRefusalBody, refusalBody, type RefusalBody, type RefusalRun } from "./refusal";
 import { KEPT_SCRIPT_KEEP_MS, SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, notePreview, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
 
@@ -414,7 +415,7 @@ function resolveRunClashOptions(raw: RunClashesInput | undefined, defaultLevel?:
 }
 
 /** The run's output, checked and summarised; a refusal in words when it doesn't check out. */
-async function checked(helpers: ScriptToolHost, run: RunOnModel, clashOptions?: RawClashReportOptions | null): Promise<Checked | { readonly stopped: Extract<ScriptRunResult, { ok: false }> } | { readonly refused: string }> {
+async function checked(helpers: ScriptToolHost, run: RunOnModel, clashOptions?: RawClashReportOptions | null): Promise<Checked | { readonly stopped: Extract<ScriptRunResult, { ok: false }> } | { readonly refused: string; readonly refusal: RefusalBody }> {
   if (!run.result.ok) return { stopped: run.result };
   const output = parseScriptOutput(run.result.output);
   if (output.kind === "part_types") await drawingEngine(helpers);
@@ -431,7 +432,7 @@ async function checked(helpers: ScriptToolHost, run: RunOnModel, clashOptions?: 
   });
   if (output.kind === "part_types") return { output, check, change: partTypesChange(output), hash: outputHash(output) };
   const change = editsChange(run.head, output, run.slice);
-  if ("refused" in change) return { refused: change.refused };
+  if ("refused" in change) return { refused: change.refused, refusal: kernelRefusalBody(change.code, change.elementIds, run.head) };
   // WS-5 automatic self-clash guard: when the script creates/edits runs or parts, surface any hard self-clashes automatically.
   let selfClashes: SelfClashReport | undefined;
   try {
@@ -506,7 +507,7 @@ function blockingDecisionsFromRefusal(message: string, head?: ModelState) {
   return out.length > 0 ? out : undefined;
 }
 
-function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated: boolean, scriptId?: string, head?: ModelState) {
+function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated: boolean, scriptId?: string, head?: ModelState, ran?: RefusalRun) {
   const cap = stopped.code.startsWith("cap_");
   const machine = stopped.code === "runner_error";
   const words = runFailureWords(stopped, RUNNER_CONTRACT);
@@ -515,6 +516,8 @@ function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated:
     status: "stopped",
     code: stopped.code,
     message: clip(words),
+    // A refused step, as data beside the sentence: who refused, the kernel's code, the element ids.
+    ...(stopped.refusal ? { refusal: refusalBody(stopped.refusal, ran) } : {}),
     ...(blocking
       ? {
           blocking_decisions: blocking,
@@ -553,7 +556,7 @@ function checkLines(check: OutputCheck) {
       ...(more > 0 ? [{ more_types: more, message: `${more} more part types aren't listed here; define fewer types in one run to see each one's checks.` }] : []),
     ];
   }
-  return check.batches.map((b) => ({ label: b.label, steps: b.steps, status: b.status, ...(b.message ? { message: clip(b.message) } : {}), reopens: b.reopens.slice(0, 5), quantity_changes: b.quantityChanges.slice(0, 8) }));
+  return check.batches.map((b) => ({ label: b.label, steps: b.steps, status: b.status, ...(b.message ? { message: clip(b.message) } : {}), ...(b.code ? { refusal: kernelRefusalBody(b.code, b.elementIds ?? []) } : {}), reopens: b.reopens.slice(0, 5), quantity_changes: b.quantityChanges.slice(0, 8) }));
 }
 
 /** Every part type a part script makes, as the call that saves them names it. */
@@ -982,9 +985,9 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
             stopped.set(stoppedKey(resolved.script.seed, values, run.slice.revision), got.stopped);
             STOPPED.set(conv, stopped);
           }
-          return json(stoppedBody(got.stopped, repeated, sid, run.head));
+          return json(stoppedBody(got.stopped, repeated, sid, run.head, run));
         }
-        if ("refused" in got) return json({ status: "has_issues", message: clip(got.refused), ...idPart(sid, true), nothing_changed: true });
+        if ("refused" in got) return json({ status: "has_issues", message: clip(got.refused), refusal: got.refusal, ...idPart(sid, true), nothing_changed: true });
         const manifest = run.result.ok ? run.result.manifest : undefined;
         if (!resolved.script.saved && manifest && canonicalJson(manifest.reads) !== canonicalJson(resolved.script.reads)) {
           // The same text kept with the reads it declares, so the next run names an id instead of sending the script again.
@@ -1162,8 +1165,8 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         if (!bound.ok) return json({ status: "refused", message: bound.message, nothing_changed: true });
         const run = await runScriptFor(helpers, extra, { ...args, selection: bound.selection }, resolved.script, bound.values);
         const got = await checked(helpers, run);
-        if ("stopped" in got) return json(stoppedBody(got.stopped, false));
-        if ("refused" in got) return json({ status: "refused", message: clip(got.refused), nothing_changed: true });
+        if ("stopped" in got) return json(stoppedBody(got.stopped, false, undefined, undefined, run));
+        if ("refused" in got) return json({ status: "refused", message: clip(got.refused), refusal: got.refusal, nothing_changed: true });
         const stale = mismatch(args, got, run);
         if (stale) return json({ status: "stale_preview", message: stale, nothing_changed: true, next: "Run bim_run_script again and show the person the new preview." });
         if (got.output.kind !== "edits") return json({ status: "refused", message: "This script makes part types; save them with bim_save_part_type.", nothing_changed: true });
@@ -1211,8 +1214,8 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         const values = bound.values;
         const run = await runScriptFor(helpers, extra, args, resolved.script, values);
         const got = await checked(helpers, run);
-        if ("stopped" in got) return json(stoppedBody(got.stopped, false));
-        if ("refused" in got) return json({ status: "refused", message: clip(got.refused), nothing_changed: true });
+        if ("stopped" in got) return json(stoppedBody(got.stopped, false, undefined, undefined, run));
+        if ("refused" in got) return json({ status: "refused", message: clip(got.refused), refusal: got.refusal, nothing_changed: true });
         if (got.output.kind !== "part_types") return json({ status: "refused", message: "This script makes edits; land them with bim_apply_output.", nothing_changed: true });
         if (got.hash !== args.output_hash) return json({ status: "stale_preview", message: "The script's output now differs from the preview, so nothing was saved.", nothing_changed: true });
         const parts = partRows(got.output);
@@ -1313,11 +1316,11 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, extra: unknown, ar
     const features = sliceFeatures(policy);
     const check = checkScriptOutput(head, output, { features });
     const change = editsChange(head, output, sliceModel(head, {}, [], features));
-    return { check, change } as const;
+    return { check, change, head } as const;
   });
   if ("stale" in verdict) return json({ status: "stale_preview", message: verdict.stale, nothing_changed: true });
   if (!verdict.check.ok) return json({ status: "refused", message: "The kernel refuses this output.", checks: checkLines(verdict.check), nothing_changed: true });
-  if ("refused" in verdict.change) return json({ status: "refused", message: verdict.change.refused, nothing_changed: true });
+  if ("refused" in verdict.change) return json({ status: "refused", message: verdict.change.refused, refusal: kernelRefusalBody(verdict.change.code, verdict.change.elementIds, verdict.head), nothing_changed: true });
   const s = verdict.change.summary;
   if (output.label !== args.label || output.steps !== args.steps || s.creates !== args.changes.creates || s.edits !== args.changes.edits || s.deletes !== args.changes.deletes) return json({ status: "refused", message: "What this call says it does isn't what the output does.", nothing_changed: true });
   const revision = args.base_revision;

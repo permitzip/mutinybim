@@ -216,6 +216,16 @@ A run that hits a cap says which one (`cap_memory`, `cap_time`,
 threw; `runner_error` means the runner failed. `runFailureWords` turns any
 failure into plain words.
 
+When the script stopped on a refused step, the result also carries `refusal`,
+beside the unchanged `message`: who refused (`source`: `kernel`, `kit`,
+`read`, `proposer` or `reads`), the kernel's refusal `code` when the kernel
+did (`already_exists`, `wrong_kind`, `invalid_value`…), the `elementIds` it
+named, and the `step` and `command`. Only the kernel has codes; the kit's
+helpers, the add-ons' reads and the proposers answer in words. A mistake in
+the script has no `refusal`. `bim_run_script` passes it to the agent as
+`refusal` (with `element_ids`), and inside a script `scriptRefusalOf(err)`
+reads it from the error a step threw.
+
 Two mistakes in a script used to look like a runner failure, and now say
 what they are (`script_error`, with the script's line when there is one):
 

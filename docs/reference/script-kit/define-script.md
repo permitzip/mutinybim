@@ -7,6 +7,7 @@ The one top-level function: a script's kind, what it reads, its parameters and i
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`defineScript`](#definescript): A script: its kind (part, layout or route), what it reads, its typed parameters and its run.
+- [`scriptRefusalOf`](#scriptrefusalof): What refused a step, as data, from the error ctx.edit (or a read) threw: { source, code?, elementIds, step?, command? }, or undefined when the error isn't a refusal. source is who refused (kernel, kit, read, proposer, reads); code is the kernel's refusal code (already_exists, element_not_found, wrong_kind, invalid_value…) and only the kernel has one.
 
 ## defineScript
 
@@ -29,6 +30,40 @@ export default defineScript({
   run(ctx) {
     ctx.label("One new level");
     ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });
+  },
+});
+```
+
+</details>
+
+## scriptRefusalOf
+
+What refused a step, as data, from the error ctx.edit (or a read) threw: { source, code?, elementIds, step?, command? }, or undefined when the error isn't a refusal. source is who refused (kernel, kit, read, proposer, reads); code is the kernel's refusal code (already_exists, element_not_found, wrong_kind, invalid_value…) and only the kernel has one. A refused step changes nothing, so a script may catch it, branch on the code and go on. A refusal the script doesn't catch stops the run, and bim_run_script's answer carries the same data in `refusal`, beside the sentence.
+
+```ts
+function scriptRefusalOf(err: unknown): ScriptRefusal | undefined
+```
+
+Topics: refused, refusal, error, catch, code, already exists, element ids, branch
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, scriptRefusalOf } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    let id = "roof";
+    try {
+      ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
+    } catch (err) {
+      if (scriptRefusalOf(err)?.code !== "already_exists") throw err;
+      id = ctx.id("level");
+      ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
+    }
+    ctx.report("Roof level id", id);
   },
 });
 ```

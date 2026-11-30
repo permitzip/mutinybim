@@ -8,11 +8,11 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SCRIPT_CHILD_FILE, childEnv, childNodeArgs, clampLimits, clipRunMessage, exitWords, type ChildLine, type ScriptRunnerLimits, type ScriptRunnerRequestFile } from "./protocol";
+import { REFUSED_STEP_CODE, SCRIPT_CHILD_FILE, childEnv, childNodeArgs, clampLimits, clipRunMessage, exitWords, type ChildLine, type ScriptRunnerLimits, type ScriptRunnerRequestFile } from "./protocol";
 
 export type SupervisedResult =
   | { readonly ok: true; readonly output: unknown; readonly manifest: unknown; readonly bytes: number; readonly ms: number }
-  | { readonly ok: false; readonly code: "cap_memory" | "cap_time" | "cap_output" | "script_error" | "runner_error"; readonly message: string; readonly ms: number };
+  | { readonly ok: false; readonly code: "cap_memory" | "cap_time" | "cap_output" | "script_error" | "runner_error"; readonly message: string; readonly ms: number; readonly refusal?: unknown };
 
 export interface SuperviseOptions {
   readonly nodePath: string;
@@ -67,7 +67,10 @@ export function superviseRun(run: ScriptRunnerRequestFile["run"], options: Super
         child.stdin.end(JSON.stringify(run));
         return;
       }
-      if (!msg.ok) return done({ ok: false, code: "script_error", message: clipRunMessage(msg.message), ms: ms() });
+      if (!msg.ok) {
+        const refused = typeof msg.refusal === "object" && msg.refusal !== null;
+        return done({ ok: false, code: refused ? REFUSED_STEP_CODE : "script_error", message: clipRunMessage(msg.message), ms: ms(), ...(refused ? { refusal: msg.refusal } : {}) });
+      }
       const bytes = Buffer.byteLength(JSON.stringify(msg.output));
       if (bytes > limits.outputBytes) return done({ ok: false, code: "cap_output", message: `${bytes} bytes`, ms: ms() });
       done({ ok: true, output: msg.output, manifest: msg.manifest, bytes, ms: ms() });

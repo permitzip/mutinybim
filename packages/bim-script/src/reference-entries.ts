@@ -57,6 +57,26 @@ const DUCTS = `    const plan = documents.planView(ctx, { level: "L1", name: "Le
 const ROOF = `    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });`;
 const RUNS = '{ levels: true, kinds: ["run_segment"] }';
 
+/** A script that branches on a refusal's code: an id the model already has gets a new one; any other refusal stops the run as before. */
+const REFUSAL_SCRIPT = `import { defineScript, scriptRefusalOf } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    let id = "roof";
+    try {
+      ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
+    } catch (err) {
+      if (scriptRefusalOf(err)?.code !== "already_exists") throw err;
+      id = ctx.id("level");
+      ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
+    }
+    ctx.report("Roof level id", id);
+  },
+});
+`;
+
 export const KIT_ENTRIES: readonly KitEntry[] = [
   {
     name: "defineScript",
@@ -64,6 +84,14 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "function defineScript<P extends Record<string, ParameterDecl>>(spec: { kind: \"part\" | \"layout\" | \"route\"; reads: ScriptReads; parameters: P; presets?: { id: string; label: string; values: Record<string, string | number | boolean> }[]; run(ctx: ScriptContext, values: ValuesOf<P>): void | Promise<void> }): ScriptDefinition",
     example: layout(`    ctx.label("One new level");\n    ctx.edit({ type: "create_level", levelId: ctx.id("level"), name: "Roof", elevationMm: 9000 });`),
     topics: ["script", "start", "parameters", "reads", "how to write"],
+  },
+  {
+    name: "scriptRefusalOf",
+    summary:
+      "What refused a step, as data, from the error ctx.edit (or a read) threw: { source, code?, elementIds, step?, command? }, or undefined when the error isn't a refusal. source is who refused (kernel, kit, read, proposer, reads); code is the kernel's refusal code (already_exists, element_not_found, wrong_kind, invalid_value…) and only the kernel has one. A refused step changes nothing, so a script may catch it, branch on the code and go on. A refusal the script doesn't catch stops the run, and bim_run_script's answer carries the same data in `refusal`, beside the sentence.",
+    signature: "function scriptRefusalOf(err: unknown): ScriptRefusal | undefined",
+    example: REFUSAL_SCRIPT,
+    topics: ["refused", "refusal", "error", "catch", "code", "already exists", "element ids", "branch"],
   },
   {
     name: "units.mm",
@@ -1881,6 +1909,21 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     uses: ["building.walls", "building.spaceInWalls", "building.space"],
     topics: ["rooms", "spaces", "rooms from walls", "find rooms", "trace rooms"],
     example: layout(`${WALLS}\n    building.spaceInWalls(ctx, { level: "L1", inside: { x: units.ft(15), y: units.ft(10) }, number: "101", name: "Office" });`),
+  },
+  {
+    name: "A refused step",
+    task: "refusals",
+    summary: "What bim_run_script answers when a step is refused, and how to branch on the kind of refusal instead of reading the sentence.",
+    steps: [
+      "A refused step stops the run: bim_run_script answers { status: \"stopped\", code: \"script_error\", message, refusal, nothing_changed: true }. message is the sentence, as before. refusal is the same refusal as data: { source, code?, element_ids, step?, command? }. A mistake in the script (a typo, an error it throws, an edit that isn't a valid command) is script_error too, with no refusal.",
+      "refusal.source is who refused: kernel (it decided the step and refused it; code is its refusal code), kit (a command a script can't send), read or proposer (an add-on answered in words; command is its id), reads (the script asked for something its reads don't name). Only the kernel has codes.",
+      "Branch on refusal.code. already_exists: the id is taken, so use a new one (ctx.id()). element_not_found: the id is wrong or the script didn't read it. anchored_would_move, has_dependents, in_use, locked: another element stands in the way, and refusal.element_ids names it. wrong_kind, invalid_value, unsupported_geometry: the request itself has to change; message says how.",
+      "refusal.element_ids are the model's ids: bim_query_elements({ ids }) reads them. not_in_model lists the ids the stopped run made itself; nothing was applied, so a read of them finds nothing. outside_reads lists elements the model has that the script didn't read: the kernel decided the step on what the script read, so \"does not exist\" or \"is no longer there\" may be about the script's reads, not the model. Add their kinds to reads.kinds and run again.",
+      "Inside a script the same data is on the error: scriptRefusalOf(err) in a catch. A refused step changes nothing, so the script may branch and go on.",
+    ],
+    uses: ["scriptRefusalOf", "ctx.edit", "ctx.id"],
+    topics: ["refused", "refusal", "refusals", "stopped", "script_error", "error code", "already exists", "element ids", "why did it stop", "branch"],
+    example: REFUSAL_SCRIPT,
   },
   {
     name: "Levels",

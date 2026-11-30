@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { BimElement, Connection, ModelSettings, ModelState, PartTypeDefinition, Revision } from "@permitzip/bim-kernel";
 import { installedFirstPartyPacks, modelPackSet, modelStatePackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
+import type { ScriptRefusal } from "./refusal";
 
 /**
  * The slice of a model a script reads (SCRIPTING-PROPOSAL §5.1): only what
@@ -89,9 +90,12 @@ export const modelSliceSchema = z.object({
 });
 
 export class ScriptReadError extends Error {
-  constructor(message: string) {
+  /** A read beyond the script's reads, as data: the model may hold what was asked for; the script's slice doesn't. */
+  readonly refusal: ScriptRefusal;
+  constructor(message: string, elementIds: readonly string[] = []) {
     super(message);
     this.name = "ScriptReadError";
+    this.refusal = { source: "reads", elementIds };
   }
 }
 
@@ -211,7 +215,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
     get(id) {
       const el = current().elements[id];
       if (el) return el;
-      throw new ScriptReadError(`This script read ${id}, which isn't in what it reads. Add "${id}" to reads.ids, or its kind to reads.kinds.`);
+      throw new ScriptReadError(`This script read ${id}, which isn't in what it reads. Add "${id}" to reads.ids, or its kind to reads.kinds.`, [id]);
     },
     find(id) {
       return current().elements[id];
