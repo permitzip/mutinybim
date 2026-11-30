@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Search, ShieldCheck } from 'lucide-react'
 import type { Command, ModelState } from '@permitzip/bim-kernel'
 import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
@@ -57,7 +57,12 @@ export function LintRulesPanel({
   const [localStrict, setLocalStrict] = useState<boolean | null>(null)
   const [strictError, setStrictError] = useState<string | null>(null)
 
-  const strictProvenance = localStrict ?? model?.settings.strictProvenance === true
+  const modelStrict = model?.settings.strictProvenance === true
+  useEffect(() => {
+    setLocalStrict(null)
+  }, [modelStrict])
+
+  const strictProvenance = localStrict ?? modelStrict
 
   const entries = useMemo(() => {
     const builtinIds = new Set(ALL_RULES.map((r) => r.id))

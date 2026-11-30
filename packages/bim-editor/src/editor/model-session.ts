@@ -106,6 +106,8 @@ export interface SessionEvents {
   onSaved?(command: Command, model: ModelState): void
   /** An edit was refused or not saved: the model's own plain reason. */
   onRefused?(message: string): void
+  /** An edit was refused specifically by `strictProvenance` enforcement, carrying the refused command and blocking determination ids so the UI can offer an EOR override / supersede flow. */
+  onProvenanceBlocked?(blocked: { readonly command: Command; readonly determinationIds: readonly string[]; readonly message: string }): void
   /** The branch this page is on was closed or merged (here or on another machine); the page stays open and edits are refused. */
   onBranchState?(branch: BranchRef): void
   /** The places the route being drawn meets an add-on's rule (a rated wall, a ceiling), in the add-on's words; empty when none or not routing. */
@@ -1328,6 +1330,17 @@ export class ModelSession {
       if (res.ok) {
         this.predictedIds.set(res.request.idempotencyKey, ids)
         this.sentKeys.add(res.request.idempotencyKey)
+      } else if (
+        res.error.code === 'forbidden' &&
+        /Strict provenance enforcement refused/i.test(res.error.message) &&
+        res.error.elementIds &&
+        res.error.elementIds.length > 0
+      ) {
+        this.events.onProvenanceBlocked?.({
+          command,
+          determinationIds: res.error.elementIds,
+          message: res.error.message,
+        })
       }
       return res
     } finally {

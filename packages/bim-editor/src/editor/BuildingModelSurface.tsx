@@ -192,6 +192,7 @@ import { movableOriginPoint, type OriginMoveMode } from './coordinates'
 import type { LevelRequest } from './levels/LevelTools'
 import { ToolHintBar } from './ToolHintBar'
 import { SelectionLocksBar } from './SelectionLocksBar'
+import { ProvenanceOverrideDialog, type ProvenanceBlockedEdit } from './checklist/ProvenanceOverrideDialog'
 import { proposedSystemName } from './system-name'
 import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
@@ -473,6 +474,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [toolHint, setToolHint] = useState<string | null>(null)
   /** The last refusal, so the hint line shows it in the warning tone while it is still the hint. */
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [provenanceBlocked, setProvenanceBlocked] = useState<ProvenanceBlockedEdit | null>(null)
   /** The origin marker (Show origin & axes), which point it sits on, and Move origin. */
   const [showOrigin, setShowOrigin] = useState(true)
   const [originPoint, setOriginPoint] = useState<OriginPoint>('project_base_point')
@@ -619,6 +621,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       onRefused: (message) => {
         setRefusal(message)
         setToolHint(message)
+      },
+      onProvenanceBlocked: (blocked) => {
+        setProvenanceBlocked(blocked)
       },
       onRouteChecks: (checks) => {
         setRouteChecks(checks)
@@ -4501,6 +4506,20 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         </ModelFromStore>
       )}
       {connectAgentOpen && <ConnectAgentDialog open onOpenChange={setConnectAgentOpen} />}
+      {provenanceBlocked && (
+        <ModelFromStore store={modelStore}>
+          {(shown) => (
+            <ProvenanceOverrideDialog
+              blocked={provenanceBlocked}
+              model={shown}
+              actorName={userName}
+              canEdit={canEdit}
+              submit={submitWithUndo}
+              onClose={() => setProvenanceBlocked(null)}
+            />
+          )}
+        </ModelFromStore>
+      )}
       {tagStylesOpen && (
         <ModelFromStore store={modelStore}>
           {(shown) => shown && <TagStylesDialog model={shown} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} initialStyleId={tagStylesOpen.styleId} sampleElementId={tagStylesOpen.sampleElementId} onClose={() => setTagStylesOpen(null)} />}

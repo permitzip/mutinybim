@@ -85,6 +85,7 @@ export function ChecklistPane({ projectId, modelId, model, canEdit, blockedReaso
       {...(questions ? { questions } : {})}
       {...(submittals ? { submittals } : {})}
       title="Checklist"
+      submit={submit}
       needs={{
         count: needsCount(requirements),
         node: (
