@@ -82,7 +82,9 @@ function place(m: Log, id: string, number: string, name: string, seed: Vec2): Ro
   m.ok({ type: "place_space_in_walls", spaceId: id, levelId: "L1", seed, number, name });
   const s = m.head.elements[id];
   if (s?.kind !== "space" || s.bounds.kind !== "bounded") throw new Error(`${id} is not a bounded space`);
-  return { areaM2: spaceAreaM2(m.head.elements, s), corners: s.bounds.outline.length, outline: s.bounds.outline, walls: s.bounds.boundary.map((b) => b.elementId) };
+  const areaM2 = spaceAreaM2(m.head.elements, s);
+  if (areaM2 === null) throw new Error(`${id} has no area`);
+  return { areaM2, corners: s.bounds.outline.length, outline: s.bounds.outline, walls: s.bounds.boundary.map((b) => b.elementId) };
 }
 
 function twoRooms(plan: Plan, m: Log = lPlan(plan)): { south: Room; north: Room } {
@@ -294,7 +296,7 @@ describe("a13b rooms across a thickness step (#196)", () => {
     const room = place(m, "s-1", "101", "Room", ft(15, 5));
     expect(room.corners).toBe(4);
     expect(room.areaM2).toBeCloseTo(((20 * FT - 8 * IN) * (10 * FT - 8 * IN)) / 1e6, 6);
-    expect(room.walls.sort()).toEqual(["w-1", "w-2", "w-3", "w-4"]);
+    expect([...room.walls].sort()).toEqual(["w-1", "w-2", "w-3", "w-4"]);
   });
 });
 
