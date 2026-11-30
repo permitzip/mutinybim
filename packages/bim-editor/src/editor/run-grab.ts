@@ -25,20 +25,39 @@ export function endZoneMm(lengthMm: number): number {
  */
 export function grabFor(elements: Readonly<Record<string, BimElement>>, el: BimElement | undefined, hit: RunPoint): RunGrab | null {
   if (!el) return null
-  if (el.kind === 'run_fitting') return el.host ? null : { id: el.id, kind: 'corner', at: el.position, axis: null }
+  if (el.kind === 'run_fitting') {
+    if (el.host) {
+      const host = elements[el.host.segmentId]
+      if (host?.kind === 'run_segment') {
+        const hd = { x: host.end.x - host.start.x, y: host.end.y - host.start.y, z: host.end.z - host.start.z }
+        const hLen = Math.hypot(hd.x, hd.y, hd.z)
+        if (hLen > 1e-6) {
+          return { id: el.id, kind: 'segment', at: el.position, axis: { x: hd.x / hLen, y: hd.y / hLen, z: hd.z / hLen } }
+        }
+      }
+      return null
+    }
+    return { id: el.id, kind: 'corner', at: el.position, axis: null }
+  }
   if (el.kind !== 'run_segment') return null
   const d = { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: el.end.z - el.start.z }
   const len = Math.hypot(d.x, d.y, d.z)
   if (len < 1e-6) return null
   const axis = { x: d.x / len, y: d.y / len, z: d.z / len }
+  const mid = { x: el.start.x + d.x / 2, y: el.start.y + d.y / 2, z: el.start.z + d.z / 2 }
   const s = (hit.x - el.start.x) * axis.x + (hit.y - el.start.y) * axis.y + (hit.z - el.start.z) * axis.z
   const zone = endZoneMm(len)
   const grip = s <= zone ? 'start' : s >= len - zone ? 'end' : null
-  if (!grip) return { id: el.id, kind: 'segment', at: { x: el.start.x + d.x / 2, y: el.start.y + d.y / 2, z: el.start.z + d.z / 2 }, axis }
+  if (!grip) return { id: el.id, kind: 'segment', at: mid, axis }
   const link = el.links[grip]
-  const other = link ? elements[link.elementId] : undefined
+  // Only a true open end gets an axial-only 'end' grip; a 2-port unhosted elbow gets a free 'corner' grip.
+  // A hosted tee, branch cross, or connected equipment part stays a whole-segment grab so dragging sideways
+  // slides along the trunk and dragging along the branch stretches the opposite movable end cleanly!
+  if (!link) return { id: el.id, kind: 'end', grip, at: grip === 'start' ? el.start : el.end, axis }
+  const other = elements[link.elementId]
   const corner = other?.kind === 'run_fitting' && !other.host && other.ports.length === 2
-  return { id: el.id, kind: corner ? 'corner' : 'end', grip, at: grip === 'start' ? el.start : el.end, axis }
+  if (corner) return { id: el.id, kind: 'corner', grip, at: grip === 'start' ? el.start : el.end, axis }
+  return { id: el.id, kind: 'segment', at: mid, axis }
 }
 
 /** True when a run grab's axis is plumb (vertical riser/drop). */

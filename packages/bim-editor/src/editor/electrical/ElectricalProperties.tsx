@@ -1,10 +1,12 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import { Cable, CircleDot, Power, ToggleLeft, Unplug, Waypoints } from 'lucide-react'
 import { faultCurrentAt, faultCurrentSummary, electricalConnections, hasPositions, isLocalDisconnectPart, panelSchedule, upstreamLinkOfPart } from '@permitzip/bim-pack-electrical'
 import { builtinPartType, serviceLinkName, type Command, type ModelState } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Checkbox } from '../../ui/checkbox'
+import { Input } from '../../ui/input'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../ui/item'
 import { Label } from '../../ui/label'
 import { Separator } from '../../ui/separator'
@@ -12,6 +14,61 @@ import type { SubmitCommand } from '../views-sheets/types'
 import { ConnectionTypePicker } from './ConnectionTypePicker'
 import { DedicatedSpaceForm } from './DedicatedSpaceForm'
 import type { ElectricalTarget } from './selection'
+
+function DisconnectNoteInput({
+  partId,
+  value,
+  disabled,
+  submit,
+}: {
+  readonly partId: string
+  readonly value: string
+  readonly disabled: boolean
+  readonly submit: SubmitCommand
+}) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => {
+    setDraft(value)
+  }, [value, partId])
+
+  const commit = () => {
+    const trimmed = draft.trim()
+    if (trimmed === value.trim()) return
+    submit(
+      {
+        type: 'set_element_values',
+        elementIds: [partId],
+        values: { 'electrical.disconnect_note': trimmed || null },
+      },
+      'update local disconnect note',
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor="electrical-disconnect-note" className="text-xs font-normal text-muted-foreground">
+        Disconnect note
+      </Label>
+      <Input
+        id="electrical-disconnect-note"
+        value={draft}
+        disabled={disabled}
+        placeholder="e.g. NEC 422.31(B) — lockable breaker in HP-1"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            commit()
+            e.currentTarget.blur()
+          }
+        }}
+        className="h-8 text-xs"
+        data-testid="electrical-props-disconnect-note"
+      />
+    </div>
+  )
+}
 
 /**
  * The Electrical section of the properties panel: what a device is on (with
@@ -111,12 +168,11 @@ export function ElectricalProperties({
       const localDisc = sourceEl?.kind === 'part' && isLocalDisconnectPart(model, sourceEl) ? sourceEl : null
       const upstreamLink = localDisc ? upstreamLinkOfPart(model, localDisc.id) : null
       const upstreamName = upstreamLink ? serviceLinkName(els, upstreamLink) : null
-      const disconnectExempt =
-        part?.kind === 'part' &&
-        (part.values['electrical.disconnect_required'] === false ||
-          part.values['electrical.local_disconnect'] === 'not_required' ||
-          part.values.disconnect_required === false ||
-          part.values.local_disconnect === 'not_required')
+      const explicitReq = part?.kind === 'part' ? (part.values['electrical.disconnect_required'] ?? part.values.disconnect_required) : undefined
+      const explicitStatus = part?.kind === 'part' ? (part.values['electrical.local_disconnect'] ?? part.values.local_disconnect) : undefined
+      const disconnectExempt = explicitReq === false || (explicitReq !== true && explicitStatus === 'not_required')
+      const disconnectNoteRaw = part?.kind === 'part' ? (part.values['electrical.disconnect_note'] ?? part.values.disconnect_note) : undefined
+      const disconnectNote = typeof disconnectNoteRaw === 'string' ? disconnectNoteRaw : ''
       const partType = part?.kind === 'part' ? els[part.typeId] : undefined
       const showDisconnectControls =
         Boolean(localDisc) ||
@@ -293,6 +349,9 @@ export function ElectricalProperties({
                   />
                   Disconnect not required (integral / lockable breaker)
                 </Label>
+              )}
+              {part?.kind === 'part' && (
+                <DisconnectNoteInput partId={part.id} value={disconnectNote} disabled={editBlocked !== null} submit={submit} />
               )}
             </div>
           )}

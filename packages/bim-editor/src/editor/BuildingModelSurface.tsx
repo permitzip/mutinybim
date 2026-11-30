@@ -4514,7 +4514,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               model={shown}
               actorName={userName}
               canEdit={canEdit}
-              submit={submitWithUndo}
+              submit={(cmd, label) => {
+                const refusal = submitWithUndo(cmd, label)
+                if (!refusal) sessionRef.current?.cancelRoute()
+                return refusal
+              }}
               onClose={() => setProvenanceBlocked(null)}
             />
           )}

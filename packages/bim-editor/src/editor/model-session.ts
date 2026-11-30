@@ -1991,23 +1991,26 @@ export class ModelSession {
       return `Dragging the ${d.label} (${snapDragHint(stepMm, strict)}). Release to save, Esc to cancel.`
     }
     const cmd = { type: 'drag_run' as const, elementId: d.id, delta: snapped.delta, ...(effectiveGrip ? { grip: effectiveGrip } : {}) }
+    // Evaluate live geometric drag preview with strictProvenance relaxed so the user sees the preview
+    // and gets the EOR Provenance Override Dialog on release instead of silent drag cancellation.
+    const pv = this.previewViewOf(view)
     const preservesVertical = (result: ReturnType<typeof kernel.executeCommand>) =>
       result.ok && (draggedEl?.kind !== 'run_segment' || isSegmentStillVertical(draggedEl, result.model.elements[d.id]))
-    let res = kernel.executeCommand(view, cmd)
+    let res = kernel.executeCommand(pv, cmd)
     let delta = snapped.delta
     let rerouted = false
     let rerouteRefusal: string | null = null
     let stopped: { message: string; canFlip: boolean } | null = null
     if ((!res.ok || !preservesVertical(res)) && !strict) {
-      const flipped = kernel.executeCommand(view, { ...cmd, reroute: true })
+      const flipped = kernel.executeCommand(pv, { ...cmd, reroute: true })
       if (flipped.ok && preservesVertical(flipped)) {
         res = flipped
         rerouted = true
       } else if (!flipped.ok) rerouteRefusal = flipped.error.message
     }
     if (!res.ok || !preservesVertical(res)) {
-      const limit = kernel.dragLimit(view, cmd)
-      const at = limit.accepted && limit.binding ? kernel.executeCommand(view, { ...cmd, delta: limit.accepted }) : null
+      const limit = kernel.dragLimit(pv, cmd)
+      const at = limit.accepted && limit.binding ? kernel.executeCommand(pv, { ...cmd, delta: limit.accepted }) : null
       if (at?.ok && preservesVertical(at) && limit.accepted && limit.binding) {
         res = at
         delta = limit.accepted
@@ -2027,8 +2030,8 @@ export class ModelSession {
     // An open end pulled onto another run's side (including a vertical riser): release taps a tee into it.
     const onto = d.kind === 'end' && effectiveGrip ? sideUnderEnd(res.model, d.id, effectiveGrip) : null
     if (onto && effectiveGrip) {
-      const tapCmd = connectEndToSideCommand(view, d.id, effectiveGrip, onto, 'stretch-preview')
-      const tap = tapCmd ? kernel.executeCommand(view, tapCmd) : null
+      const tapCmd = connectEndToSideCommand(pv, d.id, effectiveGrip, onto, 'stretch-preview')
+      const tap = tapCmd ? kernel.executeCommand(pv, tapCmd) : null
       if (tap?.ok) {
         d.connectTo = onto.id
         this.preview = tap.model
@@ -2083,7 +2086,7 @@ export class ModelSession {
       this.clearRoutePreview()
       return move
     }
-    const res = this.decideLikeServer(kernel, view, move)
+    const res = this.decideLikeServer(kernel, this.previewViewOf(view), move)
     if (!res.ok) {
       d.delta = null
       this.clearRoutePreview()
@@ -2156,9 +2159,9 @@ export class ModelSession {
     const dir = key === 'PageUp' ? { x: 0, y: 0, z: 1 } : key === 'PageDown' ? { x: 0, y: 0, z: -1 } : { ...this.screenAxis(ids, key), z: 0 }
     const before = this.nudge?.delta ?? { x: 0, y: 0, z: 0 }
     const delta = { x: before.x + dir.x * step, y: before.y + dir.y * step, z: before.z + dir.z * step }
-    const command = this.nudgeCommand(view, ids, delta)
+    const command = this.nudgeCommand(this.previewViewOf(view), ids, delta)
     if (typeof command === 'string') return command
-    const res = kernel.executeCommand(view, command)
+    const res = kernel.executeCommand(this.previewViewOf(view), command)
     if (!res.ok) return `${res.error.message}.`
     if (this.nudge) clearTimeout(this.nudge.timer)
     this.nudge = { ids: [...ids], delta, command, timer: setTimeout(() => this.flushNudge(), NUDGE_SETTLE_MS) }
@@ -2285,7 +2288,7 @@ export class ModelSession {
     const along = ((point.x - host.start.x) * axis.x + (point.y - host.start.y) * axis.y) / length
     const snapped = Math.round(along / 25.4) * 25.4
     const limit = kernel.slideLimit(view, drag.tapId, snapped)
-    const result = kernel.executeCommand(view, { type: 'slide_branch', tapId: drag.tapId, s: limit.accepted })
+    const result = kernel.executeCommand(this.previewViewOf(view), { type: 'slide_branch', tapId: drag.tapId, s: limit.accepted })
     if (result.ok && this.accepted) {
       this.preview = result.model
       this.viewer.setAuthored(this.accepted, this.preview)
@@ -3825,6 +3828,11 @@ export class ModelSession {
   }
 
   /** Decide a preview the way the server will: shapes gated on a protocol feature (a grease waste system) only when the server advertised it. */
+  /** Relax strictProvenance for live geometric drag/nudge/route previews so real commits open the EOR override dialog instead of silently dropping the drag. */
+  private previewViewOf(view: ModelState): ModelState {
+    return view.settings.strictProvenance ? { ...view, settings: { ...view.settings, strictProvenance: false } } : view
+  }
+
   private decideLikeServer(kernel: KernelModule, view: ModelState, command: Command) {
     const features = this.client?.serverProtocolOf()?.features ?? []
     return kernel.withUpgradePolicy((feature) => features.includes(feature), () => kernel.executeCommand(view, command))
@@ -3877,14 +3885,15 @@ export class ModelSession {
     | null {
     const command = this.routeCommand(spec, extra, target, idPrefix)
     if (!command) return null
-    const res = this.decideLikeServer(kernel, view, command)
+    const evalView = forPreview ? this.previewViewOf(view) : view
+    const res = this.decideLikeServer(kernel, evalView, command)
     if (res.ok) return { ok: true, res, command, worked: false, auto: null }
 
     const r = this.routing
     let joined: ReturnType<KernelModule['executeCommand']> | null = null
     if (target) {
       const auto = this.autoConnectFor(target, idPrefix)
-      joined = auto ? this.decideLikeServer(kernel, view, auto) : null
+      joined = auto ? this.decideLikeServer(kernel, evalView, auto) : null
       if (joined?.ok && auto) return { ok: true, res: joined, command: auto, worked: true, auto }
       // Orthogonal L-route arrival into `target` (branch tap, open run end, or part connector).
       const lastPt = r ? (r.points[r.points.length - 1] ?? r.from?.point ?? null) : null
@@ -3905,7 +3914,7 @@ export class ModelSession {
           for (const turnAtStart of [true, false]) {
             const lCmd = this.routeCommand(spec, midPts, target, idPrefix, { turnAtStart })
             if (!lCmd) continue
-            const lRes = this.decideLikeServer(kernel, view, lCmd)
+            const lRes = this.decideLikeServer(kernel, evalView, lCmd)
             if (lRes.ok) return { ok: true, res: lRes, command: lCmd, worked: false, auto: null }
           }
         }
@@ -3939,7 +3948,7 @@ export class ModelSession {
           const lCmd = this.routeCommand(spec, lpts, null, idPrefix, { turnAtStart: false })
           r.points = saved
           if (lCmd) {
-            const lRes = this.decideLikeServer(kernel, view, lCmd)
+            const lRes = this.decideLikeServer(kernel, evalView, lCmd)
             if (lRes.ok) return { ok: true, res: lRes, command: lCmd, worked: false, auto: null }
           }
         }
@@ -4371,14 +4380,16 @@ export class ModelSession {
     const idPrefix = newElementId('run')
     const kernel = this.kernel
     const before = this.view
-    const solved = kernel && before ? this.decideRouteCommand(kernel, before, spec, null, to, idPrefix, false) : null
+    // Solve the geometric command with strictProvenance relaxed so valid taps/L-bends are chosen,
+    // then submit against the real model so strictProvenance pops the EOR Override Dialog cleanly.
+    const solved = kernel && before ? this.decideRouteCommand(kernel, this.previewViewOf(before), spec, null, to, idPrefix, false) : null
     const command = solved?.ok ? solved.command : this.routeCommand(spec, null, to, idPrefix)
     if (!command) return 'Click at least one more point before finishing.'
     const together = before && command.type === 'route_run' ? this.routeWithCrossings(before, command) : null
     const batched = together !== null && this.submit(together.batch) === null
     let refused = batched ? null : this.submit(command)
     let landed: Command | null = refused ? null : command
-    const auto = refused ? this.autoConnectFor(to, newElementId('run')) : null
+    const auto = refused && !/Strict provenance enforcement refused/i.test(refused) ? this.autoConnectFor(to, newElementId('run')) : null
     if (auto && !this.submit(auto)) {
       refused = null
       landed = auto
@@ -4445,7 +4456,7 @@ export class ModelSession {
     const view = this.view
     const command = this.routeCommand(spec, null, null, 'route-preview')
     if (kernel && view && command) {
-      const res = kernel.executeCommand(view, command)
+      const res = kernel.executeCommand(this.previewViewOf(view), command)
       if (!res.ok) {
         r.points.splice(r.points.length - 2, 2)
         return `The offset doesn't fit: ${res.error.message}. Route around it by hand.`

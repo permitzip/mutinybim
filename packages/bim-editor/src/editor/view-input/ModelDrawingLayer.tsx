@@ -763,7 +763,9 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
     const stack = routing || splitting || shiftBox ? [] : pickIdsAt(p)
     const ov = overlapRef.current
     const sameStack = stack.length === ov.stack.length && stack.every((x, i) => ov.stack[i] === x)
-    const id = stack[sameStack ? Math.min(ov.idx, Math.max(0, stack.length - 1)) : 0] ?? null
+    // Prefer an already-selected element in the hit stack so grabbing a selected pipe/duct/part never loses it to a nearby tee or overlapping background element.
+    const selectedInStack = stack.find((x) => bridge.selectedIds.includes(x)) ?? null
+    const id = (sameStack ? stack[Math.min(ov.idx, Math.max(0, stack.length - 1))] : null) ?? selectedInStack ?? stack[0] ?? null
     const hitKind = id ? model.elements[id]?.kind : undefined
     // Background rooms/spaces never block dragging a box-select on empty floor.
     const isAreaBg = hitKind === 'room' || hitKind === 'space'

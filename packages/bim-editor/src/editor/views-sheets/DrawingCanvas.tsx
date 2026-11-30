@@ -50,7 +50,23 @@ import { FieldBlockProperties, type FieldBlockDraft } from '../blocks/FieldBlock
 import { DiagramLayer } from '../diagrams/DiagramLayer'
 import { AnnotationProperties } from './AnnotationProperties'
 import { CalloutProperties, CalloutViewDialog } from './CalloutFields'
-import { annotationBox, buildGraphicsSnapIndex, dimensionFromDrag, nearestSnap, nudgeEdits, nudgePaperStep, snapPoints, snapToGraphics, tagSpecFor, tagSpecLike, tagTargetAt, type GraphicsSnapHit, type SnapPoint } from './annotation-tools'
+import {
+  annotationBox,
+  buildGraphicsSnapIndex,
+  dimensionFromDrag,
+  nearestSnap,
+  nudgeEdits,
+  nudgePaperStep,
+  snapPoints,
+  snapToGraphics,
+  tagPreviewText,
+  tagSpecFor,
+  tagSpecLike,
+  tagTargetAt,
+  type GraphicsSnapHit,
+  type SnapPoint,
+  type TagTargetHit,
+} from './annotation-tools'
 import { linkedDimensionAnchors } from '../linked-reference/linked-dimension-anchors'
 import { useLinkedReferenceState } from '../linked-reference/use-linked-reference'
 import { DetailSelectionProperties } from './draft/DetailSelectionProperties'
@@ -497,6 +513,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
     return linkedReference.status === 'ready' ? [...own, ...linkedDimensionAnchors(linkedReference.index, model, annotatedView, toPaperPoint)] : own
   }, [model, annotatedView, items, toPaperPoint, tool, dimSelected, draftingSnapActive, linkedReference])
   const [hoverSnap, setHoverSnap] = useState<SnapPoint | null>(null)
+  const [tagHover, setTagHover] = useState<{ readonly hit: TagTargetHit; readonly head: Vec2; readonly label: string } | null>(null)
   const snapReach = SNAP_REACH_MM / Math.max(zoom, 0.25)
   /** Drawn items picked besides the selection (Shift+click), for modify operations on several. */
   const [alsoPicked, setAlsoPicked] = useState<readonly string[]>([])
@@ -843,7 +860,8 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
   )
   useEffect(() => {
     if (tool !== 'tag' && tagLike) setTagLike(null)
-  }, [tool, tagLike])
+    if (tool !== 'tag' && tool !== 'keynote' && tagHover) setTagHover(null)
+  }, [tool, tagLike, tagHover])
   useEffect(() => {
     // Switching away from Callout cancels any in-progress new-callout P-line sketch
     if (tool !== 'callout' && plineSketch && plineSketch.itemId === null) {
@@ -1303,16 +1321,21 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
       return
     }
     if (tool === 'tag') {
-      const hit = annotatedView ? tagTargetAt(model, annotatedView, toPaperPoint, at, TAG_REACH_MM / Math.max(zoom, 0.25)) : null
+      const hit = annotatedView ? tagTargetAt(model, annotatedView, toPaperPoint, at, TAG_REACH_MM / Math.max(zoom, 0.25), { tagLike }) : null
       if (!annotatedView || !hit) {
-        toast('Click on a run or a part to tag it, or inside a room or space to label it.')
+        toast(tagLike ? 'Hover over a matching pipe, riser, duct, conduit, or part to tag it.' : 'Hover over a pipe, riser, duct, conduit, or part to tag it, or inside a room/space.')
         return
       }
       // The head goes where you clicked; a leader when that's away from the element. A room or space tag sits where you clicked inside it.
-      const away = !hit.floor && Math.hypot(at.x - hit.at.x, at.y - hit.at.y) > 6
+      const away = !hit.floor && Math.hypot(at.x - hit.at.x, at.y - hit.at.y) > 4
       const head = hit.floor || away ? at : { x: hit.at.x + 6, y: hit.at.y - 4 }
+      const baseSpec = tagLike ? tagSpecLike(model, tagLike, hit.elementId, { floor: hit.floor === true }) : tagSpecFor(model, hit.elementId, away)
+      const spec: TagSpec = hit.anchorT !== undefined ? { ...baseSpec, anchorT: hit.anchorT } : baseSpec
+      if (!tagPreviewText(model, spec)) {
+        toast("That element doesn't carry fields for this tag style. Hover a matching pipe, riser, or part instead.")
+        return
+      }
       const id = newId('tag')
-      const spec = tagLike ? tagSpecLike(model, tagLike, hit.elementId, { floor: hit.floor === true }) : tagSpecFor(model, hit.elementId, away)
       if (send({ type: 'add_drawing_item', itemId: id, ownerId, shape: 'tag', points: [toStored(head)], tag: spec }, 'tag it')) setSelection({ kind: 'item', id })
       return
     }
@@ -1382,6 +1405,23 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
       const near = nearestSnap(snaps, at, snapReach)
       if (near?.ref.elementId !== hoverSnap?.ref.elementId || near?.ref.anchor !== hoverSnap?.ref.anchor) setHoverSnap(near)
     } else if (hoverSnap) setHoverSnap(null)
+    if (!drag && (tool === 'tag' || tool === 'keynote') && annotatedView && (!active || insideRect(active.rect, at))) {
+      const hit = tagTargetAt(model, annotatedView, toPaperPoint, at, TAG_REACH_MM / Math.max(zoom, 0.25), { tagLike: tool === 'tag' ? tagLike : null })
+      if (hit && !(tool === 'keynote' && hit.floor)) {
+        const away = !hit.floor && Math.hypot(at.x - hit.at.x, at.y - hit.at.y) > 4
+        const head = hit.floor || away ? at : { x: hit.at.x + 6, y: hit.at.y - 4 }
+        const baseSpec =
+          tool === 'tag'
+            ? tagLike
+              ? tagSpecLike(model, tagLike, hit.elementId, { floor: hit.floor === true })
+              : tagSpecFor(model, hit.elementId, away)
+            : tagSpecFor(model, hit.elementId, true)
+        const spec: TagSpec = hit.anchorT !== undefined ? { ...baseSpec, anchorT: hit.anchorT } : baseSpec
+        const label = tool === 'keynote' ? (cleanKey(keynoteKey) || 'Keynote') : tagPreviewText(model, spec)
+        if (label) setTagHover({ hit, head, label })
+        else if (tagHover) setTagHover(null)
+      } else if (tagHover) setTagHover(null)
+    } else if (tagHover) setTagHover(null)
     if (!drag && (plineSketch || (tool === 'callout' && calloutMode === 'pline'))) {
       const currentPts = plineSketch?.points ?? []
       const prevPt = currentPts.length > 0 ? currentPts[currentPts.length - 1]! : null
@@ -3203,6 +3243,85 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                 <g pointerEvents="none" data-testid="dimension-snap">
                   <circle cx={hoverSnap.at.x} cy={hoverSnap.at.y} r={1.4 / Math.max(zoom, 0.25)} fill="none" stroke={PRIMARY} strokeWidth={0.4 / Math.max(zoom, 0.25)} />
                   <title>{`Snaps to the ${hoverSnap.label}`}</title>
+                </g>
+              )}
+              {tagHover && (
+                <g pointerEvents="none" data-testid="tag-hover-preview" data-element-id={tagHover.hit.elementId}>
+                  {/* Highlight the exact hovered pipe/duct/conduit segment or riser/part under the cursor */}
+                  {tagHover.hit.highlight?.kind === 'segment' ? (
+                    <line
+                      x1={tagHover.hit.highlight.a.x}
+                      y1={tagHover.hit.highlight.a.y}
+                      x2={tagHover.hit.highlight.b.x}
+                      y2={tagHover.hit.highlight.b.y}
+                      stroke={PRIMARY}
+                      strokeWidth={1.3 / Math.max(zoom, 0.35)}
+                      strokeOpacity={0.55}
+                      strokeLinecap="round"
+                    />
+                  ) : tagHover.hit.highlight?.kind === 'circle' ? (
+                    <circle
+                      cx={tagHover.hit.highlight.at.x}
+                      cy={tagHover.hit.highlight.at.y}
+                      r={Math.max(tagHover.hit.highlight.r, 1.8 / Math.max(zoom, 0.35))}
+                      fill={PRIMARY}
+                      fillOpacity={0.14}
+                      stroke={PRIMARY}
+                      strokeWidth={0.5 / Math.max(zoom, 0.35)}
+                    />
+                  ) : null}
+                  {!tagHover.hit.floor && (
+                    <>
+                      <circle cx={tagHover.hit.at.x} cy={tagHover.hit.at.y} r={0.85 / Math.max(zoom, 0.35)} fill={PRIMARY} />
+                      <line
+                        x1={tagHover.hit.at.x}
+                        y1={tagHover.hit.at.y}
+                        x2={tagHover.head.x}
+                        y2={tagHover.head.y}
+                        stroke={PRIMARY}
+                        strokeWidth={0.35 / Math.max(zoom, 0.35)}
+                        strokeDasharray="1.2 0.8"
+                      />
+                    </>
+                  )}
+                  {(() => {
+                    const invZ = 1 / Math.max(zoom, 0.35)
+                    const fontSize = 2.4 * invZ
+                    const padX = 1.6 * invZ
+                    const padY = 0.9 * invZ
+                    const estW = Math.max(8 * invZ, tagHover.label.length * fontSize * 0.56 + padX * 2)
+                    const estH = fontSize + padY * 2
+                    const rx = tagHover.head.x - estW / 2
+                    const ry = tagHover.head.y - estH / 2
+                    return (
+                      <>
+                        <rect
+                          x={rx}
+                          y={ry}
+                          width={estW}
+                          height={estH}
+                          rx={0.6 * invZ}
+                          fill="#ffffff"
+                          fillOpacity={0.94}
+                          stroke={PRIMARY}
+                          strokeWidth={0.4 * invZ}
+                          strokeDasharray={`${1.2 * invZ} ${0.7 * invZ}`}
+                        />
+                        <text
+                          x={tagHover.head.x}
+                          y={tagHover.head.y}
+                          fontSize={fontSize}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fill={PRIMARY}
+                          fontWeight="600"
+                          fontFamily="Helvetica, Arial, sans-serif"
+                        >
+                          {tagHover.label}
+                        </text>
+                      </>
+                    )
+                  })()}
                 </g>
               )}
               {drag?.kind === 'note-new' && Math.abs(drag.b.x - drag.a.x) >= 5 && (

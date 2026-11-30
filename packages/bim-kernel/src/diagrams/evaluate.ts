@@ -44,18 +44,22 @@ export interface DiagramNodeBox {
   readonly pipe?: { readonly elementIds: readonly ElementId[] };
 }
 
-/** Geometry of a diagram text block's visible leader (drawing mm, y up) so editors can render draggable elbow and anchor handles. */
+/** Geometry of a diagram text block's visible leader (drawing mm, y up) so editors can render draggable elbow and host-constrained anchor handles. */
 export interface DiagramTextLeader {
   /** Where the leader leaves the text box. */
   readonly start: Vec2;
-  /** The bend/knee point (draggable). */
+  /** The bend/knee point (draggable, with horizontal/vertical/45°/straight snapping). */
   readonly elbow: Vec2;
-  /** Where the leader dot touches the pipe or equipment (draggable). */
+  /** Where the leader dot touches the pipe or equipment (draggable along the host geometry). */
   readonly end: Vec2;
   /** True when the engineer placed the elbow by hand. */
   readonly customElbow: boolean;
   /** True when the engineer placed the attachment point by hand. */
   readonly customAnchor: boolean;
+  /** Drawn host line segments (drawing mm) the anchor dot stays snapped to for pipe/run labels. */
+  readonly hostSegments?: ReadonlyArray<readonly [Vec2, Vec2]>;
+  /** Drawn host bounding box perimeter (drawing mm) the anchor dot stays snapped to for equipment/node labels. */
+  readonly hostBox?: { readonly min: Vec2; readonly max: Vec2 };
 }
 
 /** A block of diagram text a person can drag (and an agent can move by its key), with where it is drawn now. */
@@ -362,7 +366,43 @@ export function diagramTextKey(nodeId: string, role: string, ordinal: number): s
   return `${nodeId}#${role}#${ordinal}`;
 }
 
-/** Clean 90° orthogonal leader from left/right/top/bottom edge of `box` to `target`, honoring an optional hand-dragged `elbow`. */
+/** Project `p` onto the closest point on a list of host line segments (so pipe/run leader dots always stay stuck to the run). */
+function snapPointToSegments(segments: ReadonlyArray<readonly [Vec2, Vec2]>, p: Vec2): Vec2 | null {
+  let best: Vec2 | null = null;
+  let bestD = Infinity;
+  for (const [a, b] of segments) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 < 1e-6 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+    const q = { x: a.x + dx * t, y: a.y + dy * t };
+    const d = Math.hypot(p.x - q.x, p.y - q.y);
+    if (d < bestD) {
+      bestD = d;
+      best = q;
+    }
+  }
+  return best ? round(best) : null;
+}
+
+/** Project `p` onto the perimeter of a host bounding box (so equipment/node leader dots always stay stuck to the graphic rim). */
+function snapPointToBoxPerimeter(box: { readonly min: Vec2; readonly max: Vec2 }, p: Vec2): Vec2 {
+  const cx = Math.max(box.min.x, Math.min(box.max.x, p.x));
+  const cy = Math.max(box.min.y, Math.min(box.max.y, p.y));
+  const inside = p.x >= box.min.x && p.x <= box.max.x && p.y >= box.min.y && p.y <= box.max.y;
+  if (!inside) return round({ x: cx, y: cy });
+  const dL = Math.abs(p.x - box.min.x);
+  const dR = Math.abs(box.max.x - p.x);
+  const dB = Math.abs(p.y - box.min.y);
+  const dT = Math.abs(box.max.y - p.y);
+  const m = Math.min(dL, dR, dB, dT);
+  if (m === dL) return round({ x: box.min.x, y: cy });
+  if (m === dR) return round({ x: box.max.x, y: cy });
+  if (m === dB) return round({ x: cx, y: box.min.y });
+  return round({ x: cx, y: box.max.y });
+}
+
+/** Clean Revit-style elbow leader from left/right mid-height (or top/bottom center) of `box` to `target`, honoring an optional hand-dragged `elbow` with strict horizontal/vertical shoulder snapping. */
 function orthoDiagramLeader(
   box: { readonly min: Vec2; readonly max: Vec2 },
   target: Vec2,
@@ -375,18 +415,22 @@ function orthoDiagramLeader(
   const pt = round(target);
 
   if (elbow) {
-    const knee = round(elbow);
-    // Above or below the text box's horizontal span: exit cleanly out the top or bottom edge (matching floor-plan tag leaders).
-    if (knee.x >= box.min.x && knee.x <= box.max.x && (knee.y > box.max.y + 0.25 || knee.y < box.min.y - 0.25)) {
-      const topSide = knee.y > c.y;
-      const exitX = Math.abs(knee.x - c.x) <= 1.0 ? c.x : knee.x;
-      const start = round({ x: exitX, y: topSide ? box.max.y : box.min.y });
+    const raw = round(elbow);
+    // Above or below the text box's horizontal span: attach cleanly to top or bottom edge with vertical shoulder snap.
+    if (raw.x >= box.min.x && raw.x <= box.max.x && (raw.y > box.max.y + 0.5 || raw.y < box.min.y - 0.5)) {
+      const topSide = raw.y > c.y;
+      const snapX = Math.abs(raw.x - c.x) <= 2.5 ? c.x : raw.x;
+      const inset = Math.min(1.5, halfW * 0.4);
+      const startX = Math.abs(raw.x - c.x) <= 2.5 ? c.x : Math.max(box.min.x + inset, Math.min(box.max.x - inset, raw.x));
+      const start = round({ x: startX, y: topSide ? box.max.y : box.min.y });
+      const knee = round({ x: snapX, y: raw.y });
       return { points: [start, knee, pt], elbow: knee };
     }
-    const goRight = knee.x >= c.x;
-    const clampedY = Math.max(box.min.y, Math.min(box.max.y, knee.y));
-    const exitY = Math.abs(clampedY - c.y) <= 1.0 ? c.y : clampedY;
-    const start = round({ x: goRight ? box.max.x : box.min.x, y: exitY });
+    // Left or right exit: ALWAYS exit at mid-height (`c.y`) just like floor-plan `elbowLeaderPath`,
+    // and snap the elbow strictly horizontal to `c.y` within 2.5 mm so shoulders stay razor-flat.
+    const goRight = raw.x >= c.x;
+    const start = round({ x: goRight ? box.max.x : box.min.x, y: c.y });
+    const knee = round({ x: raw.x, y: Math.abs(raw.y - c.y) <= 2.5 ? c.y : raw.y });
     return { points: [start, knee, pt], elbow: knee };
   }
 
@@ -430,10 +474,17 @@ export function applyTextOffsets(
   const moved = new Set<number>();
   const texts: Array<{ key: string; index: number; elementId: ElementId | null; text: string; moved: boolean; leader?: DiagramTextLeader }> = [];
   const count = items.length;
-  // Pre-compute non-text symbol bounding boxes and geometry anchors per nodeId so dragged labels
-  // grab the outer edge of the graphic (never shooting crookedly into the middle of the box).
+  // Pre-compute non-text symbol bounding boxes, drawn pipe segments, and geometry anchors per nodeId so dragged labels
+  // grab the outer edge of the graphic AND dragged leader anchor dots stay constrained to the host pipe/equipment.
   const geomAnchors = new Map<string, Vec2[]>();
   const geomBoxes = new Map<string, { min: Vec2; max: Vec2 }>();
+  const geomSegments = new Map<string, Array<readonly [Vec2, Vec2]>>();
+  const pushSeg = (nodeId: string, a: Vec2, b: Vec2) => {
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 0.25) return;
+    const arr = geomSegments.get(nodeId) ?? [];
+    arr.push([round(a), round(b)]);
+    geomSegments.set(nodeId, arr);
+  };
   const growBox = (nodeId: string, b: { min: Vec2; max: Vec2 }) => {
     const cur = geomBoxes.get(nodeId);
     if (!cur) {
@@ -448,12 +499,21 @@ export function applyTextOffsets(
   for (let i = 0; i < count; i++) {
     const g = items[i];
     if (!g || g.shape === "text" || g.shape === "oval") continue;
+    // Skip built-in leader polylines (`:ldr:` or `endDot`) when recording host geometry.
+    if (g.shape === "polyline" && (g.endDot || g.nodeId.includes(":ldr:"))) continue;
     let pt: Vec2 | null = null;
-    if (g.shape === "line") pt = { x: (g.points[0].x + g.points[1].x) / 2, y: (g.points[0].y + g.points[1].y) / 2 };
-    else if (g.shape === "polyline" && g.points.length > 0) {
+    if (g.shape === "line") {
+      pt = { x: (g.points[0].x + g.points[1].x) / 2, y: (g.points[0].y + g.points[1].y) / 2 };
+      pushSeg(g.nodeId, g.points[0], g.points[1]);
+    } else if (g.shape === "polyline" && g.points.length > 0) {
       const sx = g.points.reduce((a, q) => a + q.x, 0) / g.points.length;
       const sy = g.points.reduce((a, q) => a + q.y, 0) / g.points.length;
       pt = { x: sx, y: sy };
+      if (!g.closed) {
+        for (let k = 0; k + 1 < g.points.length; k++) {
+          pushSeg(g.nodeId, g.points[k]!, g.points[k + 1]!);
+        }
+      }
     } else if (g.shape === "component") pt = g.at;
     if (!pt) continue;
     const arr = geomAnchors.get(g.nodeId) ?? [];
@@ -519,6 +579,15 @@ export function applyTextOffsets(
     const builtInLdr = builtInLdrIdx !== undefined ? items[builtInLdrIdx] : undefined;
     const builtInPts = builtInLdr && builtInLdr.shape === "polyline" && builtInLdr.points.length >= 2 ? builtInLdr.points : null;
 
+    const baseNodeId = it.nodeId.replace(/:lbl:\d+$/, "");
+    const hostSegments = geomSegments.get(it.nodeId) ?? geomSegments.get(baseNodeId);
+    const symBox = geomBoxes.get(it.nodeId) ?? geomBoxes.get(baseNodeId);
+    const hasSymBox = Boolean(symBox && (symBox.max.x - symBox.min.x > 0.25 || symBox.max.y - symBox.min.y > 0.25));
+    const hostConstraint = {
+      ...(hostSegments && hostSegments.length > 0 ? { hostSegments } : {}),
+      ...(!(hostSegments && hostSegments.length > 0) && hasSymBox && symBox ? { hostBox: symBox } : {}),
+    };
+
     const textEntry: { key: string; index: number; elementId: ElementId | null; text: string; moved: boolean; leader?: DiagramTextLeader } = {
       key,
       index: i,
@@ -542,6 +611,7 @@ export function applyTextOffsets(
           end: endPt,
           customElbow: false,
           customAnchor: false,
+          ...hostConstraint,
         };
       }
       continue;
@@ -561,19 +631,25 @@ export function applyTextOffsets(
     if (!hadBuiltInLeader && !off.elbow && !off.anchor && there.min.x < home.max.x && home.min.x < there.max.x && there.min.y < home.max.y && home.min.y < there.max.y) continue;
     const thereCentre = { x: (there.min.x + there.max.x) / 2, y: (there.min.y + there.max.y) / 2 };
     const homeCentre = { x: (home.min.x + home.max.x) / 2, y: (home.min.y + home.max.y) / 2 };
-    const symBox = geomBoxes.get(it.nodeId) ?? geomBoxes.get(it.nodeId.replace(/:lbl:\d+$/, ""));
     let to: Vec2;
     if (off.anchor) {
-      to = round(off.anchor);
+      // Constrain any hand-dragged anchor dot to stay strictly on the host pipe segments or equipment perimeter!
+      if (hostSegments && hostSegments.length > 0) {
+        to = snapPointToSegments(hostSegments, off.anchor) ?? round(off.anchor);
+      } else if (hasSymBox && symBox) {
+        to = snapPointToBoxPerimeter(symBox, off.anchor);
+      } else {
+        to = round(off.anchor);
+      }
     } else if (builtInPts) {
       // Preserve the exact pipe/equipment attachment point from the built-in layout leader.
       to = round(builtInPts[builtInPts.length - 1]!);
-    } else if (symBox && (symBox.max.x - symBox.min.x > 0.25 || symBox.max.y - symBox.min.y > 0.25)) {
+    } else if (hostSegments && hostSegments.length > 0) {
+      // Snap cleanly to the nearest point along the host pipe segment!
+      to = snapPointToSegments(hostSegments, thereCentre) ?? round(anchorFor(it.nodeId, homeCentre));
+    } else if (hasSymBox && symBox) {
       // Grab the outer edge of the symbol/equipment graphic facing the moved tag (floor-plan style).
-      const clampedX = Math.max(symBox.min.x, Math.min(symBox.max.x, thereCentre.x));
-      const clampedY = Math.max(symBox.min.y, Math.min(symBox.max.y, thereCentre.y));
-      const insideSym = thereCentre.x >= symBox.min.x && thereCentre.x <= symBox.max.x && thereCentre.y >= symBox.min.y && thereCentre.y <= symBox.max.y;
-      to = insideSym ? boxEdge(symBox, thereCentre) : round({ x: clampedX, y: clampedY });
+      to = snapPointToBoxPerimeter(symBox, thereCentre);
     } else {
       const realTarget = anchorFor(it.nodeId, homeCentre);
       to = realTarget === homeCentre ? boxEdge(home, thereCentre) : round(realTarget);
@@ -589,6 +665,7 @@ export function applyTextOffsets(
         end: endPt,
         customElbow: off.elbow !== undefined,
         customAnchor: off.anchor !== undefined,
+        ...hostConstraint,
       };
     }
   }

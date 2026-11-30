@@ -1227,46 +1227,7 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     return `${edge.lengthFt} LF`;
   };
 
-  /** Exact mitered parallel offset for an orthogonal polyline chain (zero corner gaps or overshoots at 90° turns). */
-  const miteredOffsetPolyline = (pts: readonly Vec2[], offsetMm: number): Vec2[] => {
-    const clean: Vec2[] = [];
-    for (const p of pts) {
-      const rp = round(p);
-      const prev = clean[clean.length - 1];
-      if (!prev || Math.hypot(rp.x - prev.x, rp.y - prev.y) > 0.2) clean.push(rp);
-    }
-    if (clean.length < 2) return clean;
-    const dirs: Vec2[] = [];
-    const norms: Vec2[] = [];
-    for (let i = 0; i < clean.length - 1; i++) {
-      const a = clean[i]!;
-      const b = clean[i + 1]!;
-      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-      const ux = (b.x - a.x) / len;
-      const uy = (b.y - a.y) / len;
-      dirs.push({ x: ux, y: uy });
-      norms.push({ x: -uy, y: ux });
-    }
-    const out: Vec2[] = [];
-    out.push(round({ x: clean[0]!.x + norms[0]!.x * offsetMm, y: clean[0]!.y + norms[0]!.y * offsetMm }));
-    for (let i = 1; i < clean.length - 1; i++) {
-      const n0 = norms[i - 1]!;
-      const n1 = norms[i]!;
-      const dot = dirs[i - 1]!.x * dirs[i]!.x + dirs[i - 1]!.y * dirs[i]!.y;
-      if (Math.abs(dot) < 0.05) {
-        // Exact 90° miter intersection: p + (n0 + n1) * offsetMm
-        out.push(round({ x: clean[i]!.x + (n0.x + n1.x) * offsetMm, y: clean[i]!.y + (n0.y + n1.y) * offsetMm }));
-      } else {
-        out.push(round({ x: clean[i]!.x + n1.x * offsetMm, y: clean[i]!.y + n1.y * offsetMm }));
-      }
-    }
-    const lastN = norms[norms.length - 1]!;
-    const lastP = clean[clean.length - 1]!;
-    out.push(round({ x: lastP.x + lastN.x * offsetMm, y: lastP.y + lastN.y * offsetMm }));
-    return out;
-  };
-
-  /** Draws a clean, continuous PE-grade critical-path overlay: bold heavy mitered centerline + single crisp mitered dashed parallel indicator (no jagged corner gaps). */
+  /** Draws a clean, continuous PE-grade critical-path overlay: bold heavy mitered solid line from entry through critical fixture. */
   const drawCriticalChain = (pts: readonly Vec2[], nodeId: string): void => {
     const clean: Vec2[] = [];
     for (const p of pts) {
@@ -1276,10 +1237,6 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     }
     if (clean.length < 2) return;
     items.push({ shape: "polyline", points: clean, weight: "heavy", nodeId: `${nodeId}:crit-main` });
-    const halo = miteredOffsetPolyline(clean, 1.15);
-    if (halo.length >= 2) {
-      items.push({ shape: "polyline", points: halo, weight: "thin", dashed: true, nodeId: `${nodeId}:crit-halo` });
-    }
   };
 
   // Group sibling DHWR roots onto the primary CW/HW water root when present so the recirculation loop returns to the heater cleanly.
@@ -1882,19 +1839,6 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
           nodeId: primary.id,
         });
         if (isCritFix) {
-          items.push({
-            shape: "polyline",
-            points: [
-              round({ x: cx - SYMBOL_W / 2 - 1.1, y: fy - 1.1 }),
-              round({ x: cx + SYMBOL_W / 2 + 1.1, y: fy - 1.1 }),
-              round({ x: cx + SYMBOL_W / 2 + 1.1, y: fy + SYMBOL_H + 1.1 }),
-              round({ x: cx - SYMBOL_W / 2 - 1.1, y: fy + SYMBOL_H + 1.1 }),
-            ],
-            closed: true,
-            weight: "thin",
-            dashed: true,
-            nodeId: `${primary.id}:crit-frame`,
-          });
           const dropPsi =
             primaryWaterReport && primaryWaterReport.supplyPsi !== null && primaryWaterReport.critical
               ? Math.round((primaryWaterReport.supplyPsi - primaryWaterReport.critical.pressure) * 100) / 100

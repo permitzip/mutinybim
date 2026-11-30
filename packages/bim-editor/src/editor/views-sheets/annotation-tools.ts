@@ -7,9 +7,11 @@ import {
   organizationOf,
   tagHasLeader,
   tagItemBox,
+  tagLines,
   tagStyleCategoryOf,
   tagStyleName,
   viewLevelElements,
+  visibleViewLevelElements,
   type AnchorName,
   type AnchorRef,
   type DimSpec,
@@ -123,32 +125,143 @@ function floorAreasInView(model: ModelState, view: ViewElement): Array<{ readonl
   return out
 }
 
+export interface TagTargetHit {
+  readonly elementId: string
+  /** Paper mm where the leader attaches (closest point along a run, riser circle center, or part insertion point). */
+  readonly at: Vec2
+  /** Normalized 0..1 position along a horizontal run segment so the tag leader lands right where the user pointed. */
+  readonly anchorT?: number
+  /** True when the hit is a room or space area rather than a run or part. */
+  readonly floor?: boolean
+  /** Paper-space geometry for live Revit-style hover highlighting on the drawing canvas. */
+  readonly highlight?:
+    | { readonly kind: 'segment'; readonly a: Vec2; readonly b: Vec2 }
+    | { readonly kind: 'circle'; readonly at: Vec2; readonly r: number }
+}
+
+export interface TagTargetOptions {
+  /** Active Create Similar tag template: preserves category preference and prevents room/floor fallback when tagging runs or parts. */
+  readonly tagLike?: TagSpec | null
+}
+
+function closestPointOnSegment(a: Vec2, b: Vec2, p: Vec2): { readonly point: Vec2; readonly t: number; readonly dist: number } {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const lenSq = dx * dx + dy * dy
+  if (lenSq < 1e-6) {
+    return { point: a, t: 0.5, dist: Math.hypot(p.x - a.x, p.y - a.y) }
+  }
+  const rawT = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq
+  const t = Math.max(0, Math.min(1, rawT))
+  const point = { x: a.x + dx * t, y: a.y + dy * t }
+  return { point, t, dist: Math.hypot(p.x - point.x, p.y - point.y) }
+}
+
 /**
- * The element a Tag click lands on: the nearest taggable element's middle
- * within reach; failing that, the space or room the click is inside (a space
- * wins over the room it sits on, as the smaller, more specific thing to label).
- * `floor` says the tag labels an area: its head goes where the person clicked.
+ * The element a Tag hover or click lands on:
+ * - Only inspects elements ACTUALLY VISIBLE in `view` (`visibleViewLevelElements`).
+ * - Matches anywhere along the full length of horizontal pipes, ducts, and conduits (setting `anchorT` right under the pointer),
+ *   vertical riser circles, and visible parts/equipment/fixtures.
+ * - When Create Similar (`tagLike`) came from a run or part, strongly prefers the same tag category and NEVER falls back
+ *   to tagging a background room/space floor behind the pipe.
  */
-export function tagTargetAt(model: ModelState, view: ViewElement, toPaper: (p: Vec2) => Vec2, at: Vec2, reachMm: number): { elementId: string; at: Vec2; floor?: boolean } | null {
-  let best: { elementId: string; at: Vec2; floor?: boolean } | null = null
-  let bestD = reachMm
-  for (const el of viewLevelElements(model, view)) {
+export function tagTargetAt(
+  model: ModelState,
+  view: ViewElement,
+  toPaper: (p: Vec2) => Vec2,
+  at: Vec2,
+  reachMm: number,
+  opts: TagTargetOptions = {},
+): TagTargetHit | null {
+  const like = opts.tagLike ?? null
+  const likeSource = like ? model.elements[like.elementId] : undefined
+  const likeCategory = likeSource ? tagStyleCategoryOf(model, likeSource) : null
+  const likeIsFloorArea = likeSource?.kind === 'room' || likeSource?.kind === 'space'
+
+  let best: TagTargetHit | null = null
+  let bestScore = Infinity
+
+  for (const el of visibleViewLevelElements(model, view)) {
     if (!TAGGABLE.has(el.kind) || ('deleted' in el && el.deleted)) continue
-    const p = anchorInView(model, view, { elementId: el.id, anchor: 'mid' })
-    if (!p) continue
-    const q = toPaper(p)
-    const d = Math.hypot(q.x - at.x, q.y - at.y)
-    if (d < bestD) {
-      best = { elementId: el.id, at: q }
-      bestD = d
+    // If Create Similar was started from a room/space tag, skip non-area elements unless none match.
+    if (likeIsFloorArea) continue
+
+    let hitAt: Vec2 | null = null
+    let dist = Infinity
+    let anchorT: number | undefined
+    let highlight: TagTargetHit['highlight']
+    let isVerticalRiser = false
+
+    if (el.kind === 'run_segment' || el.kind === 'duct_segment') {
+      const ps = anchorInView(model, view, { elementId: el.id, anchor: 'start' })
+      const pe = anchorInView(model, view, { elementId: el.id, anchor: 'end' })
+      if (ps && pe) {
+        const a = toPaper(ps)
+        const b = toPaper(pe)
+        if (Math.hypot(b.x - a.x, b.y - a.y) > 0.5) {
+          const cp = closestPointOnSegment(a, b, at)
+          hitAt = cp.point
+          dist = cp.dist
+          anchorT = Math.round(Math.max(0.05, Math.min(0.95, cp.t)) * 1000) / 1000
+          highlight = { kind: 'segment', a, b }
+        } else {
+          // Vertical riser projected as a circle on plan
+          hitAt = a
+          dist = Math.hypot(at.x - a.x, at.y - a.y)
+          highlight = { kind: 'circle', at: a, r: 2.2 }
+          isVerticalRiser = true
+        }
+      }
+    }
+
+    if (!hitAt) {
+      const p = anchorInView(model, view, { elementId: el.id, anchor: 'mid' })
+      if (!p) continue
+      const q = toPaper(p)
+      hitAt = q
+      dist = Math.hypot(q.x - at.x, q.y - at.y)
+      highlight = { kind: 'circle', at: q, r: 2.6 }
+    }
+
+    if (dist > reachMm) continue
+
+    // Scoring: exact distance in paper mm, with gentle priority for:
+    //  - same tag category as Create Similar source (e.g. pipe tag prefers pipes over overlapping fixtures)
+    //  - vertical riser when cursor is right on the riser circle (so risers remain easy to pick where a horizontal run meets them)
+    let score = dist
+    const elCategory = tagStyleCategoryOf(model, el)
+    if (likeCategory && elCategory === likeCategory) score -= 2.5
+    if (isVerticalRiser && dist <= 2.8) score -= 0.9
+
+    if (score < bestScore) {
+      bestScore = score
+      best = {
+        elementId: el.id,
+        at: hitAt,
+        ...(anchorT !== undefined ? { anchorT } : {}),
+        ...(highlight ? { highlight } : {}),
+      }
     }
   }
   if (best) return best
+
+  // Never fall back to room/space floor areas when Create Similar was started from a run or part tag.
+  if (like && !likeIsFloorArea) return null
+
   const areas = floorAreasInView(model, view).filter((a) => a.outlines.some((o) => o.length >= 3 && insidePaper(o.map(toPaper), at)))
   const pick = areas.find((a) => model.elements[a.id]?.kind === 'space') ?? areas[0]
   if (!pick) return null
   const centre = anchorInView(model, view, { elementId: pick.id, anchor: 'insertion' })
   return { elementId: pick.id, at: centre ? toPaper(centre) : at, floor: true }
+}
+
+/** True when a resolved tag spec produces usable non-empty text (never a broken `?`). */
+export function tagPreviewText(model: ModelState, spec: TagSpec): string | null {
+  const lines = tagLines(model, spec)
+  if (!lines || lines.length === 0) return null
+  const joined = lines.map((l) => l.trim()).filter(Boolean).join(' · ')
+  if (!joined || joined === '?') return null
+  return joined
 }
 
 /**

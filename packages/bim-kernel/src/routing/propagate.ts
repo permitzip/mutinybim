@@ -352,6 +352,28 @@ export class RunPropagator {
       if (!parallel(d, axis) && !perpendicular(d, axis)) {
         throw new KernelError("unsupported_geometry", `Drag the ${this.label(el)} square to it or along it, not at an angle`, [el.id]);
       }
+      // Parallel drag on a straight segment where one end is anchored (hosted tee whose trunk is square to `d`, or an anchored part)
+      // and the opposite end is movable: keep the anchored end in place and move/stretch the free/elbow end cleanly!
+      if (parallel(d, axis) && el.branches.length === 0) {
+        const isPinnedAgainst = (end: "start" | "end"): boolean => {
+          const link = el.links[end];
+          if (!link) return false;
+          const other = this.current(link.elementId);
+          if (other.kind === "part" && !this.moving.has(other.id)) return true;
+          if (other.kind === "run_fitting" && other.host && !this.moving.has(other.host.segmentId)) {
+            const hostSeg = this.current(other.host.segmentId);
+            if (hostSeg.kind === "run_segment" && !parallel(d, sub3(hostSeg.end, hostSeg.start))) return true;
+          }
+          return false;
+        };
+        const startPinned = isPinnedAgainst("start");
+        const endPinned = isPinnedAgainst("end");
+        if (startPinned !== endPinned) {
+          const movableEnd: "start" | "end" = startPinned ? "end" : "start";
+          this.drag(el.id, d, movableEnd);
+          return;
+        }
+      }
       if (perpendicular(d, axis) && el.branches.length === 0) {
         const u = segmentAxis(el);
         const ends = (["start", "end"] as const).map((end) => {

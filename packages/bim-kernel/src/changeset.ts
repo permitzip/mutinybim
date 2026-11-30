@@ -22,7 +22,7 @@ import { sharePartitionIndex } from "./partition";
 import { carryClassIndexes } from "./registry/recognition";
 import { carryRevision } from "./revision-carry";
 import { draftElements, freezeElements } from "./store";
-import { asRevision, type BimElement, type Connection, type ElementId, type ModelState, type Revision } from "./types";
+import { asRevision, type BimElement, type Connection, type ElementId, type ModelSettings, type ModelState, type Revision } from "./types";
 import { nextConnections } from "./command-core";
 import type { CommandContext } from "./part-commands";
 
@@ -94,6 +94,10 @@ export interface Changeset {
   /** Connections the change cut, and made. */
   readonly removedConnections?: readonly Connection[];
   readonly addedConnections?: readonly Connection[];
+  /** Updated model settings when the command changed `model.settings` (e.g. `set_strict_provenance`). */
+  readonly settings?: ModelSettings;
+  /** Prior model settings before the change (so undo restores them). */
+  readonly beforeSettings?: ModelSettings;
 }
 
 export interface ConflictDetail {
@@ -252,6 +256,7 @@ export function planCommit(
   }
 
   const rebased = sinceBase.length > 0;
+  const settingsChanged = exec.model.settings !== head.settings;
 
   const changeset: Changeset = {
     revision,
@@ -271,9 +276,10 @@ export function planCommit(
     ...(removedIds.length > 0 ? { removedIds } : {}),
     ...(exec.removedConnections.length > 0 ? { removedConnections: exec.removedConnections } : {}),
     ...(exec.addedConnections.length > 0 ? { addedConnections: exec.addedConnections } : {}),
+    ...(settingsChanged ? { settings: exec.model.settings, beforeSettings: head.settings } : {}),
   };
   const committed = freezeElements(elements);
-  const model: ModelState = { ...head, revision, elements: committed, connections: exec.model.connections };
+  const model: ModelState = { ...head, revision, elements: committed, connections: exec.model.connections, settings: exec.model.settings };
   // Same content as the validated, fully derived command result apart from versions.
   const touched = [...changed.map((el) => el.id), ...removedIds];
   if (model.connections === head.connections) shareNetwork(head.elements, committed, touched);
@@ -324,7 +330,7 @@ export function applyChangeset(model: ModelState, cs: Changeset): ModelState {
   sharePartitionIndex(model.elements, elements, ids);
   shareLoadIndex(model.elements, elements, ids);
   shareRequirementsEngine(model.elements, elements, ids);
-  return { ...model, revision: cs.revision, elements, connections };
+  return { ...model, revision: cs.revision, elements, connections, ...(cs.settings ? { settings: cs.settings } : {}) };
 }
 
 /**

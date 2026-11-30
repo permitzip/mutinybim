@@ -572,10 +572,7 @@ function tryAutoJogDrag(model: ModelState, cmd: DragCommand): ExecuteResult | nu
     if (!link) continue;
     const neighbor = model.elements[link.elementId];
     if (!neighbor) continue;
-    const canJog =
-      neighbor.kind === "part" ||
-      neighbor.kind === "run_segment" ||
-      (neighbor.kind === "run_fitting" && (neighbor.host !== undefined || neighbor.fittingType === "transition"));
+    const canJog = neighbor.kind === "part" || neighbor.kind === "run_segment" || neighbor.kind === "run_fitting";
     if (!canJog) continue;
     const probeCtx = newCtx(model, "jog-probe");
     const probe = new RunPropagator(probeCtx.reader, probeCtx.working, probeCtx.touched, new Set([rawEl.id]));
@@ -692,6 +689,33 @@ function tryAutoJogDrag(model: ModelState, cmd: DragCommand): ExecuteResult | nu
       ...(seg.insulation ? { insulation: seg.insulation } : {}),
     };
     const neighbor = current(ctx, link.elementId);
+    // When the blocked neighbor is an unhosted 2-port 90° elbow whose other port is perpendicular to `uJog`
+    // (e.g. a horizontal branch meeting a vertical riser elbow down to an anchored unit), re-aim that existing
+    // elbow directly into `jogSeg` instead of stacking two 90° elbows at the exact same point `pOld`!
+    const otherElbowPort =
+      neighbor.kind === "run_fitting" && !neighbor.host && neighbor.fittingType === ELBOW_FITTING_TYPE && neighbor.ports.length === 2
+        ? neighbor.ports.find((p) => p.id !== link.port)
+        : undefined;
+    if (neighbor.kind === "run_fitting" && otherElbowPort && Math.abs(dot3(otherElbowPort.direction, uJog)) < 1e-3) {
+      const reaimedElbow: RunFitting = {
+        ...neighbor,
+        ports: neighbor.ports.map((p) =>
+          p.id === link.port ? { ...p, direction: round3(uJog), link: { elementId: jogSegId, port: "start" } } : p,
+        ),
+      };
+      const jogSegDirect: RunSegment = {
+        ...jogSeg,
+        links: {
+          start: { elementId: neighbor.id, port: link.port },
+          end: { elementId: elbow2Id, port: "a" },
+        },
+      };
+      put(ctx, reaimedElbow);
+      put(ctx, jogSegDirect);
+      put(ctx, elbow2);
+      nextLinks[end] = { elementId: elbow2Id, port: "b" };
+      continue;
+    }
     const updatedNeighbor = withLink(neighbor, link.port, { elementId: elbow1Id, port: "a" });
     if (!updatedNeighbor) return null;
     put(ctx, updatedNeighbor);

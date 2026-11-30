@@ -182,7 +182,17 @@ export function PartInspector(props: PartInspectorProps) {
         : [],
     [type, library, props.profile, props.facets, props.elements, part],
   )
-  const instanceSections = sections.map((s) => ({ ...s, parameters: s.parameters.filter((p) => p.scope === 'instance') })).filter((s) => s.parameters.length > 0)
+  const hasUnifiedDisconnectCard =
+    type !== null &&
+    (type.category === 'mechanical_equipment' || type.category === 'plumbing_fixture' || type.category === 'electrical_equipment') &&
+    type.connectors.some((c) => c.domain === 'electrical')
+  const UNIFIED_ELECTRICAL_KEYS = new Set(['electrical.disconnect_required', 'electrical.local_disconnect', 'electrical.disconnect_note'])
+  const instanceSections = sections
+    .map((s) => ({
+      ...s,
+      parameters: s.parameters.filter((p) => p.scope === 'instance' && !(hasUnifiedDisconnectCard && UNIFIED_ELECTRICAL_KEYS.has(p.name))),
+    }))
+    .filter((s) => s.parameters.length > 0)
   const typeSections = sections.map((s) => ({ ...s, parameters: s.parameters.filter((p) => p.scope === 'type') })).filter((s) => s.parameters.length > 0)
   const [texts, setTexts] = useState<Record<string, string>>(() => initialTexts(part, type, sections))
   const [error, setError] = useState<string | null>(null)

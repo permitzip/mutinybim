@@ -1042,11 +1042,15 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
     const value = el ? authoredFieldValue(el, w.field) : undefined;
     if (el && value !== undefined) authored.push({ elementId: w.elementId, field: w.field, value });
   }
-  return finish(reader, working, restored, authored, fieldIntents(authored), {
+  const result = finish(reader, working, restored, authored, fieldIntents(authored), {
     removedIds: removed,
     removedConnections: target.addedConnections ?? [],
     addedConnections: target.removedConnections ?? [],
   });
+  if (result.ok && target.beforeSettings) {
+    return { ...result, model: { ...result.model, settings: target.beforeSettings } };
+  }
+  return result;
 }
 
 export function executePartCommand(model: ModelState, command: PartCommand, context: CommandContext): ExecuteResult {

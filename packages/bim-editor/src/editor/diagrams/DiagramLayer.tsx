@@ -49,6 +49,121 @@ function paperAt(root: SVGSVGElement, clientX: number, clientY: number): Vec2 | 
   return { x: vb.x + ((clientX - r.left) / r.width) * vb.width, y: vb.y + ((clientY - r.top) / r.height) * vb.height }
 }
 
+/** Project a paper point onto the closest point on a host's paper segments so a dragged leader anchor dot stays glued to its pipe/run. */
+function snapPaperToSegments(segments: ReadonlyArray<readonly [Vec2, Vec2]>, p: Vec2): Vec2 | null {
+  let best: Vec2 | null = null
+  let bestD = Infinity
+  for (const [a, b] of segments) {
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const len2 = dx * dx + dy * dy
+    const t = len2 < 1e-6 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2))
+    const q = { x: a.x + dx * t, y: a.y + dy * t }
+    const d = Math.hypot(p.x - q.x, p.y - q.y)
+    if (d < bestD) {
+      bestD = d
+      best = q
+    }
+  }
+  return best
+}
+
+/** Project a paper point onto a host box perimeter so a dragged equipment leader anchor dot stays glued to the symbol rim. */
+function snapPaperToBoxPerimeter(r: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }, p: Vec2): Vec2 {
+  const minX = r.x
+  const maxX = r.x + r.w
+  const minY = r.y
+  const maxY = r.y + r.h
+  const cx = Math.max(minX, Math.min(maxX, p.x))
+  const cy = Math.max(minY, Math.min(maxY, p.y))
+  const inside = p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY
+  if (!inside) return { x: cx, y: cy }
+  const dL = Math.abs(p.x - minX)
+  const dR = Math.abs(maxX - p.x)
+  const dT = Math.abs(p.y - minY)
+  const dB = Math.abs(maxY - p.y)
+  const m = Math.min(dL, dR, dT, dB)
+  if (m === dL) return { x: minX, y: cy }
+  if (m === dR) return { x: maxX, y: cy }
+  if (m === dT) return { x: cx, y: minY }
+  return { x: cx, y: maxY }
+}
+
+/**
+ * Revit/floor-plan-grade smart elbow snapping for diagram leaders (hold Alt for freehand):
+ * - Horizontal shoulder snap (keeps left/right exit razor-flat at tag mid-height)
+ * - 90° vertical drop snap (aligns elbow directly above/below the anchor dot)
+ * - Top/bottom vertical center exit snap (when dragging above/below the tag box)
+ * - 45° diagonal snap from the anchor dot (for clean textbook 45° pipe callout leaders)
+ */
+function snapDiagramElbowPaper(
+  box: { readonly x: number; readonly y: number; readonly w: number; readonly h: number },
+  anchor: Vec2,
+  raw: Vec2,
+  freehand: boolean,
+): { readonly start: Vec2; readonly elbow: Vec2; readonly snapped: boolean } {
+  const midX = box.x + box.w / 2
+  const midY = box.y + box.h / 2
+  const hTol = 2.6
+  const vTol = 2.2
+  const diagTol = 2.0
+
+  // Check top/bottom exit zone (above or below the tag box's horizontal span)
+  const above = raw.y < box.y - 0.5
+  const below = raw.y > box.y + box.h + 0.5
+  if ((above || below) && raw.x >= box.x && raw.x <= box.x + box.w) {
+    let x = raw.x
+    let y = raw.y
+    let snapped = false
+    if (!freehand) {
+      if (Math.abs(x - midX) <= vTol) {
+        x = midX
+        snapped = true
+      } else if (Math.abs(x - anchor.x) <= vTol) {
+        x = anchor.x
+        snapped = true
+      }
+      if (Math.abs(y - anchor.y) <= hTol) {
+        y = anchor.y
+        snapped = true
+      }
+    }
+    const start = { x: Math.abs(x - midX) <= vTol ? midX : x, y: above ? box.y : box.y + box.h }
+    return { start, elbow: { x, y }, snapped }
+  }
+
+  // Left or right horizontal exit
+  const goRight = raw.x >= midX
+  const start = { x: goRight ? box.x + box.w : box.x, y: midY }
+  let x = raw.x
+  let y = raw.y
+  let snapped = false
+  if (!freehand) {
+    // 1. Horizontal shoulder lock (strongest — keeps left/right exit crisp and flat!)
+    if (Math.abs(y - midY) <= hTol) {
+      y = midY
+      snapped = true
+    } else if (Math.abs(y - anchor.y) <= hTol) {
+      y = anchor.y
+      snapped = true
+    }
+    // 2. Vertical 90° snap directly over/under anchor dot
+    if (Math.abs(x - anchor.x) <= vTol) {
+      x = anchor.x
+      snapped = true
+    } else if (Math.abs(y - midY) < 0.01) {
+      // 3. On the horizontal shoulder: snap to a clean 45° diagonal into the anchor dot!
+      const dy = Math.abs(anchor.y - y)
+      const diagX = anchor.x + (goRight ? -dy : dy)
+      if (dy > 1.5 && Math.abs(x - diagX) <= diagTol) {
+        x = diagX
+        snapped = true
+      }
+    }
+  }
+  return { start, elbow: { x, y }, snapped }
+}
+
 function rectOf(b: Pick<DiagramNodeBox, 'min' | 'max'>, toPaper: (p: Vec2) => Vec2): { x: number; y: number; w: number; h: number } {
   const a = toPaper(b.min)
   const c = toPaper(b.max)
@@ -101,7 +216,23 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
     const a = toDrawing(d.from)
     const b = toDrawing({ x: d.from.x + effective.x, y: d.from.y + effective.y })
     if (d.textKey && d.leaderHandle) {
-      const targetDrawing = toDrawing(d.to)
+      const targetText = evaluation?.texts.find((t) => t.key === d.textKey)
+      let finalPaper = d.to
+      if (targetText?.leader) {
+        const box = rectOf(targetText, toPaper)
+        const anchorPaper = toPaper(targetText.leader.end)
+        if (d.leaderHandle === 'elbow') {
+          finalPaper = snapDiagramElbowPaper(box, anchorPaper, d.to, d.free === true).elbow
+        } else {
+          if (targetText.leader.hostSegments && targetText.leader.hostSegments.length > 0) {
+            const pSegs = targetText.leader.hostSegments.map(([sa, sb]) => [toPaper(sa), toPaper(sb)] as const)
+            finalPaper = snapPaperToSegments(pSegs, d.to) ?? d.to
+          } else if (targetText.leader.hostBox) {
+            finalPaper = snapPaperToBoxPerimeter(rectOf(targetText.leader.hostBox, toPaper), d.to)
+          }
+        }
+      }
+      const targetDrawing = toDrawing(finalPaper)
       const command = textLeaderCommand(view, d.textKey, d.leaderHandle === 'elbow' ? { elbow: targetDrawing } : { anchor: targetDrawing })
       if (!command) return
       const refusal = submit(command, `adjust the leader ${d.leaderHandle} for "${d.name}" on ${view.name}`)
@@ -206,10 +337,28 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
     const isHovered = hoverText === t.key
     const isOwnerSelected = t.elementId !== null && (selected.has(t.elementId) || evaluation.boxes.some((b, i) => b.pipe && b.elementId === t.elementId && lit.has(i)))
     const offset = live && drag ? { x: drag.to.x - drag.from.x, y: drag.to.y - drag.from.y } : { x: 0, y: 0 }
-    const leaderStart = t.leader ? toPaper(t.leader.start) : null
-    const leaderElbow = t.leader ? (liveElbow && drag ? drag.to : toPaper(t.leader.elbow)) : null
-    const leaderEnd = t.leader ? (liveAnchor && drag ? drag.to : toPaper(t.leader.end)) : null
+    const baseLeaderStart = t.leader ? toPaper(t.leader.start) : null
+    const baseLeaderElbow = t.leader ? toPaper(t.leader.elbow) : null
+    const baseLeaderEnd = t.leader ? toPaper(t.leader.end) : null
+    const snappedElbowDrag =
+      liveElbow && drag && baseLeaderEnd ? snapDiagramElbowPaper(r, baseLeaderEnd, drag.to, drag.free === true) : null
+    const snappedAnchorDrag =
+      liveAnchor && drag && t.leader
+        ? t.leader.hostSegments && t.leader.hostSegments.length > 0
+          ? (snapPaperToSegments(
+              t.leader.hostSegments.map(([sa, sb]) => [toPaper(sa), toPaper(sb)] as const),
+              drag.to,
+            ) ?? drag.to)
+          : t.leader.hostBox
+            ? snapPaperToBoxPerimeter(rectOf(t.leader.hostBox, toPaper), drag.to)
+            : drag.to
+        : null
+    const leaderStart = snappedElbowDrag ? snappedElbowDrag.start : baseLeaderStart
+    const leaderElbow = snappedElbowDrag ? snappedElbowDrag.elbow : baseLeaderElbow
+    const leaderEnd = snappedAnchorDrag ?? baseLeaderEnd
+    const canSlideAnchor = Boolean(t.leader && ((t.leader.hostSegments && t.leader.hostSegments.length > 0) || t.leader.hostBox))
     const showLeaderHandles = Boolean(canEdit && t.leader && (isHovered || isOwnerSelected || liveElbow || liveAnchor || t.moved || t.leader.customElbow || t.leader.customAnchor))
+    const gripSq = liveElbow ? 2.4 : isHovered || isOwnerSelected ? 2.0 : 1.6
     return (
       <g key={`text:${t.key}`}>
         <rect
@@ -247,13 +396,15 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
         ) : null}
         {showLeaderHandles && leaderElbow && leaderEnd ? (
           <>
-            {/* Draggable leader elbow grip (double-click resets to auto 90° bend) */}
-            <circle
-              cx={leaderElbow.x}
-              cy={leaderElbow.y}
-              r={liveElbow ? 1.5 : isHovered || isOwnerSelected ? 1.25 : 0.95}
+            {/* Square elbow grip matching floor-plan TagElbowGrip (snaps horizontal, 90° vertical, and 45°; Alt for freehand; double-click resets) */}
+            <rect
+              x={leaderElbow.x - gripSq / 2}
+              y={leaderElbow.y - gripSq / 2}
+              width={gripSq}
+              height={gripSq}
+              rx={0.25}
               fill={liveElbow || t.leader?.customElbow ? PRIMARY : '#fff'}
-              fillOpacity={liveElbow || isHovered || isOwnerSelected ? 0.95 : 0.7}
+              fillOpacity={liveElbow || isHovered || isOwnerSelected ? 0.95 : 0.75}
               stroke={PRIMARY}
               strokeWidth={0.4}
               strokeOpacity={liveElbow || isHovered || isOwnerSelected ? 0.95 : 0.65}
@@ -272,35 +423,37 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
                 }
               }}
             >
-              <title>{`${t.text} leader elbow: drag to bend leader; double-click to reset to automatic 90°`}</title>
-            </circle>
-            {/* Draggable leader anchor dot (double-click resets to auto attachment) */}
-            <circle
-              cx={leaderEnd.x}
-              cy={leaderEnd.y}
-              r={liveAnchor ? 1.4 : isHovered || isOwnerSelected ? 1.1 : 0.8}
-              fill={liveAnchor || t.leader?.customAnchor ? PRIMARY : '#fff'}
-              fillOpacity={liveAnchor || isHovered || isOwnerSelected ? 0.95 : 0.5}
-              stroke={PRIMARY}
-              strokeWidth={0.35}
-              strokeOpacity={liveAnchor || isHovered || isOwnerSelected ? 0.95 : 0.55}
-              style={{ cursor: 'grab' }}
-              data-testid="diagram-leader-anchor"
-              data-text-key={t.key}
-              onPointerEnter={() => setHoverText(t.key)}
-              onPointerLeave={() => setHoverText((cur) => (cur === t.key ? null : cur))}
-              onPointerDown={(e) => startDrag(e, { id: t.elementId ?? '', name: t.text, pipe: true, textKey: t.key, leaderHandle: 'anchor' })}
-              onDoubleClick={(e) => {
-                e.stopPropagation()
-                const command = textLeaderCommand(view, t.key, { anchor: null })
-                if (command) {
-                  const refusal = submit(command, `reset leader anchor for "${t.text}" on ${view.name}`)
-                  if (refusal) toast.error(refusal)
-                }
-              }}
-            >
-              <title>{`${t.text} leader anchor: drag to slide attachment point; double-click to reset`}</title>
-            </circle>
+              <title>{`${t.text} leader elbow: drag to bend (snaps horizontal, 90°, 45°; Alt for freehand; double-click to reset)`}</title>
+            </rect>
+            {/* Host-constrained leader anchor dot (slides smoothly along the pipe/equipment it labels; double-click resets) */}
+            {canSlideAnchor ? (
+              <circle
+                cx={leaderEnd.x}
+                cy={leaderEnd.y}
+                r={liveAnchor ? 1.35 : isHovered || isOwnerSelected ? 1.05 : 0.8}
+                fill={liveAnchor || t.leader?.customAnchor ? PRIMARY : '#fff'}
+                fillOpacity={liveAnchor || isHovered || isOwnerSelected ? 0.95 : 0.55}
+                stroke={PRIMARY}
+                strokeWidth={0.35}
+                strokeOpacity={liveAnchor || isHovered || isOwnerSelected ? 0.95 : 0.6}
+                style={{ cursor: 'grab' }}
+                data-testid="diagram-leader-anchor"
+                data-text-key={t.key}
+                onPointerEnter={() => setHoverText(t.key)}
+                onPointerLeave={() => setHoverText((cur) => (cur === t.key ? null : cur))}
+                onPointerDown={(e) => startDrag(e, { id: t.elementId ?? '', name: t.text, pipe: true, textKey: t.key, leaderHandle: 'anchor' })}
+                onDoubleClick={(e) => {
+                  e.stopPropagation()
+                  const command = textLeaderCommand(view, t.key, { anchor: null })
+                  if (command) {
+                    const refusal = submit(command, `reset leader anchor for "${t.text}" on ${view.name}`)
+                    if (refusal) toast.error(refusal)
+                  }
+                }}
+              >
+                <title>{`${t.text} leader anchor: drag to slide along its pipe or equipment (double-click to reset)`}</title>
+              </circle>
+            ) : null}
           </>
         ) : null}
       </g>

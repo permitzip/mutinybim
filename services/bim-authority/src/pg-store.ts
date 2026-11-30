@@ -21,6 +21,7 @@ import {
   type CommitDecision,
   type Connection,
   type ConnectorEnd,
+  type ModelSettings,
   type ModelState,
 } from "@permitzip/bim-kernel";
 import {
@@ -534,6 +535,10 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     const id = this.opts.modelId;
     const keys = run.commits.map((c) => c.idempotencyKey);
     const answers = run.commits.map((c) => ({ key: c.idempotencyKey, actorId: c.actorId, outcome: c.outcome }));
+    let nextSettings: ModelSettings | undefined;
+    for (const entry of logged) {
+      if (entry.c.settings) nextSettings = entry.c.settings;
+    }
     const [row] = await this.sql<{ applied: string }[]>`
       with guard as (
         select m.id from bim.models m
@@ -570,7 +575,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
         where exists (select 1 from guard)
         returning 1
       ), advance as (
-        update bim.models set revision = ${last}
+        update bim.models set revision = ${last}${nextSettings ? this.sql`, settings = ${this.sql.json(toJson(nextSettings))}` : this.sql``}
         where id = ${id} and revision = ${expected} and exists (select 1 from guard)
         returning 1
       ), answer as (
@@ -709,7 +714,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
         where exists (select 1 from guard)
         returning 1
       ), advance as (
-        update bim.models set revision = ${cs.revision}
+        update bim.models set revision = ${cs.revision}${cs.settings ? this.sql`, settings = ${this.sql.json(toJson(cs.settings))}` : this.sql``}
         where id = ${id} and revision = ${expected} and exists (select 1 from guard)
         returning 1
       ), answer as (
@@ -935,7 +940,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
           where exists (select 1 from fence)
           returning 1
         ), advance as (
-          update bim.models set revision = ${cs.revision} where id = ${id} and exists (select 1 from fence) returning 1
+          update bim.models set revision = ${cs.revision}${cs.settings ? tx`, settings = ${tx.json(toJson(cs.settings))}` : tx``} where id = ${id} and exists (select 1 from fence) returning 1
         ), answer as (
           insert into bim.command_outcomes (model_id, idempotency_key, actor_id, outcome)
           select ${id}, ${idempotencyKey}, ${cs.actor.id}, ${tx.json(toJson(outcome))}
