@@ -1,4 +1,4 @@
-import { fromSI, isLegacyParamUnit, isUnitCode, sameDimension, toSI, UNITS, type UnitCode } from "@permitzip/bim-units";
+import { convert, isLegacyParamUnit, isUnitCode, UnitError, type UnitCode } from "@permitzip/bim-units";
 import { builtinPartTypes, supersededBuiltinPartTypes } from "../library/builtin";
 import { PARAM_NAME } from "../part-dim";
 import { checkParamValue, PARAM_TEXT_DEFAULT_MAX, paramUnitBinding, type ParamDef, type PartCategory } from "../parts";
@@ -83,8 +83,13 @@ function storedValue(def: ParamDef, v: ImportValue): Stored {
       if (!to) return MISFIT;
       if (v.unit === undefined || !isUnitCode(v.unit)) return NO_UNIT;
       if (v.unit === to) return { value: v.value };
-      if (!sameDimension(UNITS[v.unit].dimension, UNITS[to].dimension)) return NO_UNIT;
-      return { value: tidy(fromSI(toSI(v.value, v.unit), to)) };
+      // Only between units that measure the same kind of thing: watts and volt-amperes share a dimension and are not each other.
+      try {
+        return { value: tidy(convert(v.value, v.unit, to)) };
+      } catch (err) {
+        if (err instanceof UnitError) return NO_UNIT;
+        throw err;
+      }
     }
     case "boolean":
       return typeof v.value === "boolean" ? { value: v.value } : MISFIT;
@@ -218,13 +223,18 @@ export function instanceParameters(products: readonly ImportProduct[], library: 
 export function instanceValues(product: ImportProduct, params: readonly ParamDef[]): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};
   if (!product.ownValues || params.length === 0) return out;
+  // Names already given a value, kept apart from `out`: a parameter may be named like something every object has.
+  const have = new Set<string>();
   for (const v of product.ownValues.values) {
     const def = params.find((p) => p.name === v.parameter.name);
     const base = def ? definitionOf(v) : null;
-    if (!def || !base || out[def.name] !== undefined) continue;
+    if (!def || !base || have.has(def.name)) continue;
     if (!sameParameter(def, base) && !(def.kind === "text" && base.kind === "choice")) continue;
     const stored = storedValue(def, v);
-    if ("value" in stored && checkParamValue(def, stored.value) === null) out[def.name] = stored.value;
+    if ("value" in stored && checkParamValue(def, stored.value) === null) {
+      out[def.name] = stored.value;
+      have.add(def.name);
+    }
   }
   return out;
 }

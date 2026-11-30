@@ -82,6 +82,25 @@ describe("i9-import-values", () => {
     expect(left).toEqual({ noUnit: 3, unnamed: 0, misfit: 0 });
   });
 
+  it("a unit of the same dimension that measures another kind of thing isn't converted: watts are not volt-amperes", () => {
+    const left = counts();
+    const read = readParameters(sets([value("apparent", "number", 1200, { unit: "W", stored: "va" }), value("real", "number", 1.2, { unit: "kW", stored: "w" }), value("share", "number", 0.925, { unit: "1", stored: "percent" }), value("each", "number", 3, { unit: "ea" })]), none, new Set(), left);
+    expect(read.values).toEqual({ real: 1200, share: 92.5 });
+    expect(read.params.map((p) => p.name)).toEqual(["real", "share"]);
+    expect(left).toEqual({ noUnit: 2, unnamed: 0, misfit: 0 });
+  });
+
+  it("a parameter named like something every object has keeps its value", () => {
+    const a = product("A", sets([value("constructor", "text", "Acme Builders"), value("serial", "text", "A-1")]));
+    const left = counts();
+    const params = instanceParameters([a], none, new Set(), left);
+    expect(params.map((p) => p.name)).toEqual(["constructor", "serial"]);
+    expect(instanceValues(a, params)).toEqual({ constructor: "Acme Builders", serial: "A-1" });
+    const type = readParameters(sets([value("constructor", "text", "Acme Builders")]), none, new Set(), left);
+    expect(Object.entries(type.values)).toEqual([["constructor", "Acme Builders"]]);
+    expect(left).toEqual(counts());
+  });
+
   it("what doesn't fit the parameter the file names isn't stored and is counted: a kind or unit nothing knows, a bad name, a value of the wrong sort, a name twice", () => {
     const left = counts();
     const read = readParameters(

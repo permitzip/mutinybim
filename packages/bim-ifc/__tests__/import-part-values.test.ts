@@ -278,6 +278,56 @@ describe("electrical-room: the panel's type values come back, and so do the circ
     expect(read(foreign).products.find((p) => p.name === "LP-1")?.properties["Acme_Panel"]).toEqual({ Finish: "Grey" });
   });
 
+  it("a length written as a positive or non-negative length is a length in the file's length unit", () => {
+    let constrained = replaced(text, "IFCPROPERTYSINGLEVALUE('Width',$,IFCLENGTHMEASURE(361.95),$)", "IFCPROPERTYSINGLEVALUE('Width',$,IFCPOSITIVELENGTHMEASURE(361.95),$)");
+    constrained = replaced(constrained, "IFCPROPERTYSINGLEVALUE('Depth',$,IFCLENGTHMEASURE(101.6),$)", "IFCPROPERTYSINGLEVALUE('Depth',$,IFCNONNEGATIVELENGTHMEASURE(101.6),$)");
+    const plan = readBack(constrained);
+    expect(typeNamed(plan.records, PANEL).definition.typeValues).toMatchObject({ width: 361.95, depth: 101.6, height: 762 });
+    expect(aboutValues(plan.report.notes)).toEqual([]);
+  });
+
+  describe("a unit the project names for a kind of measure and that can't be read", () => {
+    const oddUnit = (file: string, type: string, name: string): string => {
+      const unit = new RegExp(`#(\\d+)=IFCSIUNIT\\(\\*,\\.${type}\\.,[^;]*;`).exec(file);
+      if (!unit) throw new Error(`the export has no ${type}`);
+      const lines = file.split("\n");
+      const end = lines.findIndex((l, i) => i > 10 && l.startsWith("ENDSEC;"));
+      return [...lines.slice(0, end), "#900030=IFCDIMENSIONALEXPONENTS(0,0,0,0,0,0,0);", ...lines.slice(end)].join("\n").replace(unit[0], () => `#${unit[1]}=IFCCONTEXTDEPENDENTUNIT(#900030,.${type}.,'${name}');`);
+    };
+
+    it("is not taken for the SI unit: a voltage in an unreadable project unit isn't stored, on the type or on a connection point, and the report says so", () => {
+      const odd = oddUnit(text, "ELECTRICVOLTAGEUNIT", "statvolt");
+      const plan = readBack(odd);
+      const got = typeNamed(plan.records, PANEL).definition;
+      expect(got.typeValues["voltage"]).toBeUndefined();
+      expect(Object.keys(got.typeValues)).toHaveLength(8);
+      expect(aboutValues(plan.report.notes)).toEqual([
+        `${RECEPTACLE}: 1 value the file gives wasn't brought in as a parameter (1 is a number whose unit the file doesn't say); add it to the type by hand if you need it`,
+        `${PANEL}: 1 value the file gives wasn't brought in as a parameter (1 is a number whose unit the file doesn't say); add it to the type by hand if you need it`,
+      ]);
+      // The receptacle's connection point had 120 V from the file's port set: not in a unit nobody can read.
+      expect(typeNamed(plan.records, RECEPTACLE).definition.connectors.map((c) => c.voltage)).toEqual([undefined]);
+      expect(typeNamed(readBack(text).records, RECEPTACLE).definition.connectors.map((c) => c.voltage)).toEqual([120]);
+    });
+
+    it("a length is left unsettled by the reader, and a link's rating isn't taken for amperes", () => {
+      const panel = read(oddUnit(text, "LENGTHUNIT", "furlong")).products.find((p) => p.name === "LP-1");
+      expect(panel?.typeValues?.values.filter((v) => v.property === "Width").map(brief)).toEqual([["MutinyBIM_Parameters", "Width", 361.95, null, "width", "length", "mm"]]);
+      const amps = oddUnit(text, "ELECTRICCURRENTUNIT", "abampere").replace(/IFCPROPERTYSINGLEVALUE\('Rating',\$,IFCELECTRICCURRENTMEASURE\(20\.\),\$\)/g, "IFCPROPERTYSINGLEVALUE('Rating',$,IFCELECTRICCURRENTMEASURE(35.),$)");
+      const plan = readBack(amps);
+      expect(ofKind(plan.records, "service_link").map((l) => l.electrical)).toEqual([{ ratingA: 20 }, { ratingA: 20 }]);
+      expect(typeNamed(plan.records, PANEL).definition.typeValues["bus_rating"]).toBeUndefined();
+    });
+
+    it("a kind of measure the project names no unit for is still in the SI unit, as before", () => {
+      const unit = /#(\d+)=IFCSIUNIT\(\*,\.ELECTRICVOLTAGEUNIT\.,\$,\.VOLT\.\);/.exec(text);
+      if (!unit) throw new Error("the export has no volt unit");
+      const absent = text.replace(new RegExp(`(IFCUNITASSIGNMENT\\(\\([^)]*?)#${unit[1]},`), "$1");
+      expect(absent).not.toBe(text);
+      expect(typeNamed(readBack(absent).records, PANEL).definition.typeValues["voltage"]).toBe(208);
+    });
+  });
+
   it("values a part has of its own come back on that part, and the type holds the parameter for all of its parts", () => {
     const m = new Log(log.head);
     const panel = partMarked(Object.values(m.head.elements), "LP-1");
@@ -445,6 +495,40 @@ describe("a part type no installed add-on ships", () => {
     expect(partMarked(second.records, "TU-1").values).toEqual({ serial: "A-001", setpoint: 12.5, enabled: true });
   });
 
+  it("a number written as power is not taken for apparent power: it isn't stored, and the report says so", () => {
+    const watts = replaced(text, "IFCPROPERTYSINGLEVALUE('Apparent power',$,IFCREAL(4800.),$)", "IFCPROPERTYSINGLEVALUE('Apparent power',$,IFCPOWERMEASURE(1200.),$)");
+    const plan = importIfc(watts, { model: empty(), ...SOURCE });
+    const got = typeNamed(plan.records, "Test unit 5").definition;
+    expect(got.typeValues["apparent"]).toBeUndefined();
+    expect(got.typeParams.map((p) => p.name)).not.toContain("apparent");
+    expect(aboutValues(plan.report.notes)).toEqual(["Test unit 5: 1 value the file gives wasn't brought in as a parameter (1 is a number whose unit the file doesn't say); add it to the type by hand if you need it"]);
+  });
+
+  it.each(["IFCNORMALISEDRATIOMEASURE", "IFCRATIOMEASURE", "IFCPOSITIVERATIOMEASURE"])("a percentage written as a ratio (%s) is converted: 0.925 is 92.5 %%", (measure) => {
+    // What the export itself writes is the stored number, plain: that still comes back as it is.
+    expect(text).toContain("IFCPROPERTYSINGLEVALUE('Efficiency',$,IFCREAL(92.5),$)");
+    const ratio = replaced(text, "IFCPROPERTYSINGLEVALUE('Efficiency',$,IFCREAL(92.5),$)", `IFCPROPERTYSINGLEVALUE('Efficiency',$,${measure}(0.925),$)`);
+    const read = readIfcSource(ratio, SOURCE).products.find((p) => p.name === "TU-1")?.typeValues?.values.find((v) => v.parameter.name === "efficiency");
+    expect(read).toMatchObject({ value: 0.925, unit: "1" });
+    const plan = importIfc(ratio, { model: empty(), ...SOURCE });
+    expect(typeNamed(plan.records, "Test unit 5").definition.typeValues["efficiency"]).toBe(92.5);
+    expect(aboutValues(plan.report.notes)).toEqual([]);
+  });
+
+  it("a ratio on a parameter that isn't one isn't stored; on a bare number it is the number", () => {
+    const onVa = replaced(text, "IFCPROPERTYSINGLEVALUE('Apparent power',$,IFCREAL(4800.),$)", "IFCPROPERTYSINGLEVALUE('Apparent power',$,IFCRATIOMEASURE(0.5),$)");
+    expect(typeNamed(importIfc(onVa, { model: empty(), ...SOURCE }).records, "Test unit 5").definition.typeValues["apparent"]).toBeUndefined();
+    const onBare = replaced(text, "IFCPROPERTYSINGLEVALUE('Stages',$,IFCREAL(2.),$)", "IFCPROPERTYSINGLEVALUE('Stages',$,IFCRATIOMEASURE(2.),$)");
+    expect(typeNamed(importIfc(onBare, { model: empty(), ...SOURCE }).records, "Test unit 5").definition.typeValues["stages"]).toBe(2);
+  });
+
+  it("an angle written as a positive plane angle is an angle in the file's angle unit", () => {
+    const angle = /IFCPROPERTYSINGLEVALUE\('Tilt',\$,IFCPLANEANGLEMEASURE\(([0-9.]+)\),\$\)/.exec(text);
+    if (!angle) throw new Error("the export has no tilt");
+    const positive = replaced(text, angle[0], `IFCPROPERTYSINGLEVALUE('Tilt',$,IFCPOSITIVEPLANEANGLEMEASURE(${angle[1]}),$)`);
+    expect(typeNamed(importIfc(positive, { model: empty(), ...SOURCE }).records, "Test unit 5").definition.typeValues["tilt"]).toBe(15);
+  });
+
   describe("a number that names a unit of its own the reader can't read", () => {
     const PLAIN = "IFCPROPERTYSINGLEVALUE('Apparent power',$,IFCREAL(4800.),$)";
     const leftNote = "Test unit 5: 1 value the file gives wasn't brought in as a parameter (1 is a number whose unit the file doesn't say); add it to the type by hand if you need it";
@@ -526,15 +610,52 @@ describe("two parameters of one type that share a label", () => {
     const keys = Object.fromEntries([...text.matchAll(/IFCPROPERTYSINGLEVALUE\('([^']+)',\$,IFCLABEL\('([a-z_]+;[a-z]+;[^']*)'\),\$\)/g)].map((k) => [k[1], k[2]]));
     expect(keys).toEqual({
       Voltage: "volt_note;text;",
-      "Voltage [voltage]": "voltage;text;;Pset_ElectricalDeviceCommon;RatedVoltage",
+      "Voltage [voltage]": "voltage;text;;Pset_ElectricalDeviceCommon;RatedVoltage;Voltage",
       Maker: "manufacturer;text;;Pset_ManufacturerTypeInformation;Manufacturer",
-      "Maker [supplier]": "supplier;text;;MutinyBIM_Parameters;Maker",
+      "Maker [supplier]": "supplier;text;;MutinyBIM_Parameters;Maker;Maker",
     });
     const plan = importIfc(text, { model: empty(), ...SOURCE });
     const got = typeNamed(plan.records, "Twin labels").definition;
     expect(got.typeValues).toEqual(definition.typeValues);
     expect(byName(got.typeParams)).toEqual(byName(definition.typeParams));
     expect(partTypeIssues(got)).toEqual([]);
+    expect(aboutValues(plan.report.notes)).toEqual([]);
+  });
+});
+
+describe("a label that is already the name another parameter's key would take", () => {
+  /** `alias` is labelled exactly what the second `Maker` key would be named, and one label has the key's own separator in it. */
+  const definition: PartTypeDefinition = {
+    familyName: "Test units",
+    typeName: "Triple labels",
+    category: "mechanical_equipment",
+    typeParams: [
+      { name: "alias", label: "Maker [supplier]", kind: "text" },
+      { name: "manufacturer", label: "Maker", kind: "text" },
+      { name: "supplier", label: "Maker", kind: "text" },
+      { name: "model", label: "Model; series", kind: "text" },
+      { name: "series", label: "Model; series", kind: "text" },
+    ],
+    typeValues: { alias: "AB", manufacturer: "Acme", supplier: "Northside", model: "M-5", series: "S" },
+    instanceParams: [],
+    connectors: [],
+    geometry: [{ kind: "box", center: [0, 0, 500], size: [1000, 800, 1000] }],
+    symbol: [{ kind: "rect", center: [0, 0], size: [1000, 800] }],
+    tagFields: ["mark"],
+    source: { kind: "cut_sheet", fileName: "synthetic-unit.pdf" },
+  };
+
+  it("every key keeps a name of its own, and all the values come back under the labels they had", async () => {
+    const m = await build(rooftopUnit);
+    const level = ofKind(Object.values(m.head.elements), "level")[0];
+    if (!level) throw new Error("the example has no level");
+    expect(partTypeIssues(definition)).toEqual([]);
+    m.ok({ type: "place_part", partId: "tr-1", typeId: "test.triple", partType: definition, levelId: level.id, position: { x: 3000, y: 3000 }, mark: "TR-1" });
+    const text = exported(m.head);
+    const plan = importIfc(text, { model: empty(), ...SOURCE });
+    const got = typeNamed(plan.records, "Triple labels").definition;
+    expect(got.typeValues).toEqual(definition.typeValues);
+    expect(byName(got.typeParams)).toEqual(byName(definition.typeParams));
     expect(aboutValues(plan.report.notes)).toEqual([]);
   });
 });

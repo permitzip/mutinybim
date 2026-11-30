@@ -54,9 +54,25 @@ const MEASURE_OF_UNIT_TYPE: Readonly<Record<IfcUnitType, string>> = {
   USERDEFINED: "IFCREAL",
 };
 
-const UNIT_TYPE_OF_MEASURE: ReadonlyMap<string, IfcUnitType> = new Map(
-  (Object.entries(MEASURE_OF_UNIT_TYPE) as [IfcUnitType, string][]).filter(([type]) => type !== "USERDEFINED").map(([type, measure]) => [measure, type]),
-);
+/** Measure types the schema defines as another one with a limit on its value (a positive length is a length): each is in its base measure's unit. */
+const CONSTRAINED_MEASURES: readonly (readonly [string, IfcUnitType])[] = [
+  ["IFCPOSITIVELENGTHMEASURE", "LENGTHUNIT"],
+  ["IFCNONNEGATIVELENGTHMEASURE", "LENGTHUNIT"],
+  ["IFCPOSITIVEPLANEANGLEMEASURE", "PLANEANGLEUNIT"],
+];
+
+const UNIT_TYPE_OF_MEASURE: ReadonlyMap<string, IfcUnitType> = new Map([
+  ...(Object.entries(MEASURE_OF_UNIT_TYPE) as [IfcUnitType, string][]).filter(([type]) => type !== "USERDEFINED").map(([type, measure]): [string, IfcUnitType] => [measure, type]),
+  ...CONSTRAINED_MEASURES.map(([measure, type]): [string, IfcUnitType] => [measure, type]),
+]);
+
+/** The measure types that are a ratio: a number with no unit by definition (0.5 is a half), whatever the project's units are. */
+const RATIO_MEASURES: ReadonlySet<string> = new Set(["IFCRATIOMEASURE", "IFCNORMALISEDRATIOMEASURE", "IFCPOSITIVERATIOMEASURE"]);
+
+/** Whether a value written as this IFC measure type is a ratio. */
+export function isRatioMeasure(measure: string): boolean {
+  return RATIO_MEASURES.has(measure.toUpperCase());
+}
 
 /** The unit type a value written as this IFC measure type is in (`IFCELECTRICCURRENTMEASURE` is a current), or null when the measure names none. */
 export function unitTypeOfMeasure(measure: string): IfcUnitType | null {

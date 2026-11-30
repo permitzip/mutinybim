@@ -4,7 +4,7 @@ import { generalEntitiesOf } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
 import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../parameter-keys";
 import { UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
-import { fileUnitCode, measureOf, unitTypeOfMeasure } from "../units";
+import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../units";
 import { ifcEntityName, isInstantiableEntity, ownAttributes } from "../schema-ifc4x3";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 
@@ -382,15 +382,19 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     return out;
   };
 
-  /** SI units per one of the project's unit of a kind (the file's unit assignment). Absent from it: the SI unit itself, as IFC reads a value with no unit. */
-  const projectUnits = new Map<string, number>();
-  const projectUnit = (type: string): number => {
+  /**
+   * SI units per one of the project's unit of a kind (the file's unit assignment). Absent from it: the SI unit itself,
+   * as IFC reads a value with no unit. Null: the project names a unit of that kind and it can't be read (one only its
+   * name describes), so a number in it is in no unit this knows.
+   */
+  const projectUnits = new Map<string, number | null>();
+  const projectUnit = (type: string): number | null => {
     let factor = projectUnits.get(type);
     if (factor === undefined) {
       const project = all("IFCPROJECT")[0];
       const assignment = project ? file.entities.get(refs(project.args[8])[0] ?? -1) : undefined;
       const unit = refs(assignment?.args[0]).map((id) => file.entities.get(id)).find((u) => enumOf(u?.args[1]) === type);
-      factor = siFactor(file, unit) ?? 1;
+      factor = unit ? siFactor(file, unit) : 1;
       projectUnits.set(type, factor);
     }
     return factor;
@@ -436,8 +440,11 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       const factor = siFactor(file, own);
       return ownType && factor !== null ? fileUnitCode(ownType, factor) : null;
     }
-    return type ? fileUnitCode(type, projectUnit(type)) : null;
+    const perUnit = type ? projectUnit(type) : null;
+    return type && perUnit !== null ? fileUnitCode(type, perUnit) : null;
   };
+  /** A ratio is a number with no unit by definition, whatever the project's units are. */
+  const RATIO = { unit: "1", scale: 1 } as const;
 
   interface ReadValue {
     readonly set: string;
@@ -465,7 +472,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           const v = value(token);
           if (!key || v === null) continue;
           const named = refs(prop.args[3])[0];
-          const unit = typeof v === "number" ? unitOf(token?.kind === "typed" ? unitTypeOfMeasure(token.type) : null, named) : null;
+          const measure = token?.kind === "typed" ? token.type : null;
+          const unit = typeof v !== "number" ? null : named === undefined && measure && isRatioMeasure(measure) ? RATIO : unitOf(measure ? unitTypeOfMeasure(measure) : null, named);
           out.push({ set: name, name: key, value: v, unit, unitNamed: named !== undefined, property: true });
         }
       } else if (set.type === "IFCELEMENTQUANTITY") {
