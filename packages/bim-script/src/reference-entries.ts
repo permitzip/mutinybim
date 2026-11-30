@@ -1718,6 +1718,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["plumbing", "water report", "pressure loss", "pressure report", "wsfu", "hunter curve", "domestic water", "hydraulics"],
   },
   {
+    name: "plumbing.outfallReport",
+    summary: "Audits every gravity drainage branch reaching one or all sewer outfalls (`plumbing.outfall_audit`): slope, invert clearance (IPC 712.1), per-branch fixture flood-level rim vs. manhole rim, and IPC 715.1 backwater valve protection (excluding vents and cleanout/VTR terminals).",
+    signature: "outfallReport(ctx: ScriptContext, outfallOrOpts?: string | OutfallReportOptions, opts?: OutfallReportOptions): OutfallReport",
+    example: route(`    const audit = plumbing.outfallReport(ctx);\n    ctx.report("Sewer outfall audit", { outfalls: audit.outfalls.length, branches: audit.totalBranches, findings: audit.findingCount });`),
+    topics: ["plumbing", "outfall", "sewer", "backwater valve", "ipc 715", "ipc 712", "flood rim", "drainage", "manhole", "gravity"],
+  },
+  {
     name: "plumbing.connectCombustionVent",
     summary: "Routes combustion exhaust (flue) and optional combustion-air intake from a gas-fired water heater, boiler, or furnace to a roof or sidewall termination point.",
     signature: "connectCombustionVent(ctx: ScriptContext, spec: ConnectCombustionVentSpec): ConnectCombustionVentResult",
@@ -2147,8 +2154,8 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     summary: "Configure pipe system design (fuel gas, water flow test, DHWR, storm, drainage), place regulators/valves/backflow/cleanouts, name vertical stacks, apply pipe insulation schedules, size systems with IFGC/IPC, and route combustion vents using the `plumbing` kit.",
     steps: [
       "Route piping with `routes.along` / `routes.branch` / `routes.connectInto` and set system design via `plumbing.setSystemDesign` (fuel gas 2 psi vs 7 in. w.c., domestic water `flowTest`, `dhwr`, `rainfallInPerHr`).",
-      "Place inline regulators, shutoffs, drip legs, check/balancing valves, or backflow devices (`rpz`/`dcva`/`pvb`) with `plumbing.placeAccessory`, and run `plumbing.proposeCleanouts(ctx, { system, apply: true })` on horizontal drains.",
-      "Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack`, set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport` / `plumbing.waterReport`.",
+      "Place inline regulators, shutoffs, drip legs, check/balancing valves, backwater valves (`backwater_valve`), or backflow devices (`rpz`/`dcva`/`pvb`) with `plumbing.placeAccessory`, and run `plumbing.proposeCleanouts(ctx, { system, apply: true })` on horizontal drains.",
+      "Size the system with `plumbing.sizeSystem(ctx, { system, apply: true })`, name vertical stacks with `plumbing.manageStack`, set project pipe insulation with `plumbing.setInsulationSchedule`, and inspect `plumbing.gasReport`, `plumbing.waterReport`, and `plumbing.outfallReport`.",
       "Route gas-fired water heater/boiler exhaust and combustion air intake with `plumbing.connectCombustionVent`.",
     ],
     uses: [
@@ -2160,6 +2167,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       "plumbing.setInsulationSchedule",
       "plumbing.gasReport",
       "plumbing.waterReport",
+      "plumbing.outfallReport",
       "plumbing.connectCombustionVent",
     ],
     topics: ["plumbing", "plumbing kit", "fuel gas", "hybrid gas", "dhwr", "recirculation", "cleanouts", "stack", "pipe insulation", "combustion vent", "water report", "gas report"],

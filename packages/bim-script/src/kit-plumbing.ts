@@ -419,7 +419,8 @@ export type PlumbingAccessoryKind =
   | "rpz"
   | "dcva"
   | "pvb"
-  | "water_meter";
+  | "water_meter"
+  | "backwater_valve";
 
 export interface GasRegulatorParams {
   readonly role?: "line" | "service" | "appliance";
@@ -719,6 +720,7 @@ const INLINE_BACKFLOW_PART_MAP: Readonly<Record<string, string>> = {
   dcva: "builtin:plumbing-dcva@1",
   pvb: "builtin:plumbing-pvb@1",
   water_meter: "builtin:plumbing-water-meter@1",
+  backwater_valve: "builtin:plumbing-backwater-valve@1",
 };
 
 function parseProposalsFromDetail(detail: unknown): PlumbingPipeSizeChange[] {
@@ -2233,6 +2235,141 @@ export const plumbing = {
       ...(intake ? { intake } : {}),
     };
   },
+
+  /**
+   * Audits every gravity drainage branch reaching one or all sewer connections /
+   * gravity outfalls (`plumbing.outfall_audit`): checks pipe slope toward the
+   * outfall, invert clearance (IPC 712.1), per-branch fixture flood-level rim vs.
+   * upstream manhole cover, and IPC 715.1 backwater valve protection (including
+   * flagging above-rim branches routed through a shared valve). Vent piping and
+   * cleanout/VTR terminals are excluded.
+   */
+  outfallReport(ctx: ScriptContext, outfallOrOpts?: string | OutfallReportOptions, maybeOpts?: OutfallReportOptions): OutfallReport {
+    const opts: OutfallReportOptions =
+      typeof outfallOrOpts === "string"
+        ? { ...(maybeOpts ?? {}), outfall: outfallOrOpts }
+        : (outfallOrOpts ?? {});
+    const res = ctx.calc({
+      calc: "plumbing.outfall_audit",
+      inputs: opts.outfall ? { outfall_id: opts.outfall } : {},
+      ...(opts.plumbingEdition ? { plumbingEdition: opts.plumbingEdition } : {}),
+      ...(opts.state ? { state: opts.state } : {}),
+    });
+    const detail = res.ok ? asRecord(res.run.detail) : null;
+    const rawOutfalls = Array.isArray(detail?.outfalls) ? detail.outfalls : [];
+    const parseFindings = (raw: unknown): OutfallReportFinding[] => {
+      if (!Array.isArray(raw)) return [];
+      const list: OutfallReportFinding[] = [];
+      for (const item of raw) {
+        const rec = asRecord(item);
+        if (!rec || typeof rec.code !== "string" || typeof rec.message !== "string") continue;
+        const fixRec = asRecord(rec.fix);
+        list.push({
+          code: rec.code,
+          message: rec.message,
+          selectIds: Array.isArray(rec.selectIds) ? rec.selectIds.filter((s): s is string => typeof s === "string") : [],
+          ...(fixRec && typeof fixRec.label === "string" && typeof fixRec.places === "string" && typeof fixRec.at === "string"
+            ? { fix: { label: fixRec.label, places: fixRec.places, at: fixRec.at } }
+            : {}),
+        });
+      }
+      return list;
+    };
+
+    const outfalls: OutfallAuditSummary[] = [];
+    const allFindings: OutfallReportFinding[] = [];
+    for (const raw of rawOutfalls) {
+      const rec = asRecord(raw);
+      const oRec = asRecord(rec?.outfall);
+      if (!rec || !oRec || typeof oRec.elementId !== "string") continue;
+      const rawBranches = Array.isArray(rec.branches) ? rec.branches : [];
+      const branches: OutfallBranchAudit[] = [];
+      for (const b of rawBranches) {
+        const bRec = asRecord(b);
+        if (!bRec || typeof bRec.headSegmentId !== "string") continue;
+        branches.push({
+          headSegmentId: bRec.headSegmentId,
+          fixtureId: typeof bRec.fixtureId === "string" ? bRec.fixtureId : null,
+          fixtureMark: typeof bRec.fixtureMark === "string" ? bRec.fixtureMark : null,
+          levelId: typeof bRec.levelId === "string" ? bRec.levelId : null,
+          levelName: typeof bRec.levelName === "string" ? bRec.levelName : null,
+          floodRimMm: typeof bRec.floodRimMm === "number" ? bRec.floodRimMm : null,
+          floodRimSource: bRec.floodRimSource === "fixture_rim" || bRec.floodRimSource === "part_offset" ? bRec.floodRimSource : "floor",
+          downstreamInvertMm: typeof bRec.downstreamInvertMm === "number" ? bRec.downstreamInvertMm : null,
+          protectedByValve: bRec.protectedByValve === true,
+          findings: parseFindings(bRec.findings),
+        });
+      }
+      const findings = parseFindings(rec.findings);
+      allFindings.push(...findings);
+      outfalls.push({
+        outfallId: oRec.elementId,
+        label: typeof oRec.label === "string" ? oRec.label : oRec.elementId,
+        invertMm: typeof oRec.invertMm === "number" ? oRec.invertMm : null,
+        rimMm: typeof oRec.rimMm === "number" ? oRec.rimMm : null,
+        backwater: oRec.backwater === true,
+        branches,
+        findings,
+      });
+    }
+
+    const totalBranches = outfalls.reduce((sum, o) => sum + o.branches.length, 0);
+    const issues = res.ok ? res.run.issues.map((i) => i.message) : [res.reason];
+    return {
+      ok: res.ok && allFindings.length === 0,
+      outfalls,
+      totalBranches,
+      findingCount: allFindings.length,
+      findings: allFindings,
+      issues,
+    };
+  },
 };
+
+export interface OutfallReportOptions {
+  /** Specific gravity outfall / sewer manhole element id or mark (omit to audit all outfalls). */
+  readonly outfall?: string;
+  readonly plumbingEdition?: string;
+  readonly state?: string;
+}
+
+export interface OutfallReportFinding {
+  readonly code: string;
+  readonly message: string;
+  readonly selectIds: readonly string[];
+  readonly fix?: { readonly label: string; readonly places: string; readonly at: string };
+}
+
+export interface OutfallBranchAudit {
+  readonly headSegmentId: string;
+  readonly fixtureId: string | null;
+  readonly fixtureMark: string | null;
+  readonly levelId: string | null;
+  readonly levelName: string | null;
+  readonly floodRimMm: number | null;
+  readonly floodRimSource: "fixture_rim" | "part_offset" | "floor";
+  readonly downstreamInvertMm: number | null;
+  readonly protectedByValve: boolean;
+  readonly findings: readonly OutfallReportFinding[];
+}
+
+export interface OutfallAuditSummary {
+  readonly outfallId: string;
+  readonly label: string;
+  readonly invertMm: number | null;
+  readonly rimMm: number | null;
+  readonly backwater: boolean;
+  readonly branches: readonly OutfallBranchAudit[];
+  readonly findings: readonly OutfallReportFinding[];
+}
+
+export interface OutfallReport {
+  readonly ok: boolean;
+  readonly outfalls: readonly OutfallAuditSummary[];
+  readonly totalBranches: number;
+  readonly findingCount: number;
+  readonly findings: readonly OutfallReportFinding[];
+  readonly issues: readonly string[];
+}
 
 export type { PlanPoint };

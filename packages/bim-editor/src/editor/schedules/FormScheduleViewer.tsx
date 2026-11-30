@@ -20,6 +20,7 @@ import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
 import type { SubmitCommand } from '../views-sheets/types'
 
 export interface EditableFormBinding {
@@ -266,16 +267,18 @@ export function FormScheduleViewer({
                         data-testid={`form-header-input-${idx}`}
                       />
                     ) : binding ? (
-                      <button
+                      <Button
                         type="button"
-                        className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-right font-medium hover:bg-accent"
+                        variant="ghost"
+                        size="xs"
+                        className="h-auto px-1 py-0.5 text-right font-medium"
                         onClick={() => startEdit(editKey, binding, field.label)}
                         title={`Edit ${field.label}`}
                         data-testid={`form-header-edit-${idx}`}
                       >
                         <span>{field.value || '—'}</span>
-                        <Pencil className="size-3 text-muted-foreground" />
-                      </button>
+                        <Pencil data-icon="inline-end" className="text-muted-foreground" />
+                      </Button>
                     ) : (
                       <span className="truncate font-medium">{field.value || '—'}</span>
                     )}
@@ -286,31 +289,32 @@ export function FormScheduleViewer({
           )}
 
           <div className="overflow-x-auto rounded-md border">
-            <table className="w-full border-collapse text-xs" data-testid="form-schedule-table">
+            <Table className="text-xs" data-testid="form-schedule-table">
+              <TableCaption className="sr-only">{view.name} schedule items</TableCaption>
               {evaluated.grid.headings.length > 0 && (
-                <thead className="bg-muted/50 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                  <tr>
+                <TableHeader className="bg-muted/50 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  <TableRow>
                     {evaluated.grid.headings.map((heading, colIdx) => (
-                      <th
+                      <TableHead
                         key={`${heading}-${colIdx}`}
-                        className={`border-b px-2.5 py-2 whitespace-nowrap ${alignClass(evaluated.grid.aligns[colIdx])} ${evaluated.grid.splitAt === colIdx ? 'border-l-2 border-l-border' : ''}`}
+                        className={`h-auto px-2.5 py-2 whitespace-nowrap ${alignClass(evaluated.grid.aligns[colIdx])} ${evaluated.grid.splitAt === colIdx ? 'border-l-2 border-l-border' : ''}`}
                       >
                         {heading}
-                      </th>
+                      </TableHead>
                     ))}
-                    <th className="w-10 border-b px-2 py-2 text-right">
+                    <TableHead className="h-auto w-10 px-2 py-2 text-right">
                       <span className="sr-only">Locate</span>
-                    </th>
-                  </tr>
-                </thead>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
               )}
-              <tbody>
+              <TableBody>
                 {visibleRowIndices.length === 0 ? (
-                  <tr>
-                    <td colSpan={Math.max(1, evaluated.grid.headings.length + 1)} className="px-4 py-6 text-center text-muted-foreground">
+                  <TableRow>
+                    <TableCell colSpan={Math.max(1, evaluated.grid.headings.length + 1)} className="px-4 py-6 text-center text-muted-foreground">
                       {query.trim() ? `No rows match "${query.trim()}".` : form.emptyText || 'No items in this schedule yet.'}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ) : (
                   visibleRowIndices.map((rowIdx) => {
                     const cells = evaluated.grid.rows[rowIdx]!
@@ -318,10 +322,10 @@ export function FormScheduleViewer({
                     const singleId = rowIds.length === 1 ? rowIds[0] : undefined
                     const isSelected = selectedRow === rowIdx
                     return (
-                      <tr
+                      <TableRow
                         key={rowIdx}
                         onClick={() => setSelectedRow(rowIdx)}
-                        className={`border-b last:border-b-0 transition-colors ${isSelected ? 'bg-accent/50' : 'hover:bg-muted/30'}`}
+                        className={`transition-colors ${isSelected ? 'bg-accent/50' : 'hover:bg-muted/30'}`}
                         data-testid={`form-schedule-row-${rowIdx}`}
                       >
                         {cells.map((rawCell, colIdx) => {
@@ -333,7 +337,7 @@ export function FormScheduleViewer({
                           const isEditing = editing?.key === editKey
                           const splitBorder = evaluated.grid.splitAt === colIdx ? 'border-l-2 border-l-border' : ''
                           return (
-                            <td
+                            <TableCell
                               key={colIdx}
                               className={`px-2.5 py-1.5 ${alignClass(evaluated.grid.aligns[colIdx])} ${splitBorder}`}
                             >
@@ -351,9 +355,11 @@ export function FormScheduleViewer({
                                   data-testid={`form-cell-input-${rowIdx}-${colIdx}`}
                                 />
                               ) : binding ? (
-                                <button
+                                <Button
                                   type="button"
-                                  className="group inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 hover:bg-accent"
+                                  variant="ghost"
+                                  size="xs"
+                                  className="group h-auto max-w-full px-1 py-0.5 font-normal"
                                   onClick={(e) => {
                                     e.stopPropagation()
                                     startEdit(editKey, binding, evaluated.grid.headings[colIdx] ?? 'field')
@@ -362,8 +368,8 @@ export function FormScheduleViewer({
                                   data-testid={`form-cell-edit-${rowIdx}-${colIdx}`}
                                 >
                                   <span className="truncate">{shownText || '—'}</span>
-                                  <Pencil className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-70" />
-                                </button>
+                                  <Pencil data-icon="inline-end" className="opacity-0 transition-opacity group-hover:opacity-70" />
+                                </Button>
                               ) : link ? (
                                 <a href={link.href} target="_blank" rel="noreferrer" className="text-primary underline hover:opacity-80" onClick={(e) => e.stopPropagation()}>
                                   {link.label}
@@ -371,10 +377,10 @@ export function FormScheduleViewer({
                               ) : (
                                 <span>{shownText}</span>
                               )}
-                            </td>
+                            </TableCell>
                           )
                         })}
-                        <td className="px-2 py-1 text-right">
+                        <TableCell className="px-2 py-1 text-right">
                           {rowIds.length > 0 && (
                             <Button
                               size="icon-xs"
@@ -387,44 +393,45 @@ export function FormScheduleViewer({
                               }}
                               data-testid={`form-row-locate-${rowIdx}`}
                             >
-                              <Crosshair className="size-3.5" />
+                              <Crosshair />
                             </Button>
                           )}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     )
                   })
                 )}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
 
           {(evaluated.summary || evaluated.totals.length > 0) && (
             <div className="grid gap-4 md:grid-cols-2">
               {evaluated.summary && evaluated.summary.rows.length > 0 && (
                 <div className="overflow-x-auto rounded-md border">
-                  <table className="w-full border-collapse text-xs">
-                    <thead className="bg-muted/50 text-[11px] font-semibold text-muted-foreground uppercase">
-                      <tr>
+                  <Table className="text-xs">
+                    <TableCaption className="sr-only">{view.name} summary</TableCaption>
+                    <TableHeader className="bg-muted/50 text-[11px] font-semibold text-muted-foreground uppercase">
+                      <TableRow>
                         {evaluated.summary.headings.map((h, i) => (
-                          <th key={i} className="border-b px-2.5 py-1.5 text-left">
+                          <TableHead key={i} className="h-auto px-2.5 py-1.5 text-left">
                             {h}
-                          </th>
+                          </TableHead>
                         ))}
-                      </tr>
-                    </thead>
-                    <tbody>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {evaluated.summary.rows.map((r, ri) => (
-                        <tr key={ri} className="border-b last:border-b-0">
+                        <TableRow key={ri}>
                           {r.map((c, ci) => (
-                            <td key={ci} className="px-2.5 py-1.5">
+                            <TableCell key={ci} className="px-2.5 py-1.5">
                               {c}
-                            </td>
+                            </TableCell>
                           ))}
-                        </tr>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               )}
               {evaluated.totals.length > 0 && (

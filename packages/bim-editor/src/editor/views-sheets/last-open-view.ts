@@ -31,7 +31,6 @@ function isOpenItem(value: unknown): value is OpenItem {
 
 export function readLastOpenItem(scope: LastOpenScope): OpenItem | null {
   try {
-    if (typeof localStorage === 'undefined') return null
     const raw = localStorage.getItem(lastOpenStorageKey(scope))
     if (!raw) return null
     const parsed: unknown = JSON.parse(raw)
@@ -44,7 +43,6 @@ export function readLastOpenItem(scope: LastOpenScope): OpenItem | null {
 export function writeLastOpenItem(scope: LastOpenScope, item: OpenItem): void {
   if (!isOpenItem(item)) return
   try {
-    if (typeof localStorage === 'undefined') return
     localStorage.setItem(lastOpenStorageKey(scope), JSON.stringify(item))
   } catch {
     // Private browsing or quota errors: degrade cleanly without throwing.
@@ -53,7 +51,6 @@ export function writeLastOpenItem(scope: LastOpenScope, item: OpenItem): void {
 
 export function clearLastOpenItem(scope: LastOpenScope): void {
   try {
-    if (typeof localStorage === 'undefined') return
     localStorage.removeItem(lastOpenStorageKey(scope))
   } catch {
     // Ignore storage unavailability.

@@ -36,6 +36,7 @@ import { standardNoteParagraphs } from "@permitzip/bim-library";
 import { AIR_DEVICE_SCHEDULE, MECHANICAL_EQUIPMENT_SCHEDULE, previewAirConnect } from "@permitzip/bim-pack-mechanical";
 import {
   GAS_SIZING_TEMPLATE_ID,
+  OUTFALL_AUDIT_TEMPLATE_ID,
   PLUMBING_FIXTURE_SCHEDULE,
   PUMP_SCHEDULE,
   WATER_HEATER_SCHEDULE,
@@ -1116,8 +1117,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "et-1", typeId: expTank.id, levelId: "L1", position: pt(11.6 * FT, 18.0 * FT), offsetMm: Math.round(3.8 * FT), mark: "ET-1", values: { room: "MEP / Electrical 101" } },
     // Inline DHW recirculation pump RP-1 tucked inline on DHWR piping inside MEP Room 101 right beside WH-1 (circuited on LP-1-15)
     { type: "place_part", partId: "rp-1", typeId: recircPump.id, levelId: "L1", position: pt(12.5 * FT, 16.4 * FT), offsetMm: 560, rotationDeg: 0, mark: "RP-1", values: { room: "MEP / Electrical 101", cut_sheet: "[Bell & Gossett ecocirc E3](https://www.xylem.com/en-us/products--services/pumps-packaged-pump-systems/pumps/circulator-pumps/ecocirc-e3/)" } },
-    // Sanitary manhole MH-1 precast gray concrete rim flush with proposed grade (-305 mm at x = -10', y = 20')
-    { type: "place_part", partId: "mh-1", typeId: manhole.id, levelId: "L1", position: pt(-10.0 * FT, Y_SAN), offsetMm: -940, rotationDeg: 180, mark: "MH-1", values: { room: "Public Sewer" } },
+    // Sanitary manhole MH-1 precast gray concrete rim flush with proposed grade (-305 mm = -1'-0" at x = -10', y = 20'), verified invert -4'-6" (-1372 mm) below 4" sewer lateral entry (-3'-4")
+    { type: "place_part", partId: "mh-1", typeId: manhole.id, levelId: "L1", position: pt(-10.0 * FT, Y_SAN), offsetMm: -940, rotationDeg: 180, mark: "MH-1", values: { room: "Public Sewer", sewer_invert: Math.round(-4.5 * FT), sewer_rim: Math.round(-1.0 * FT), elevation_confidence: "verified" } },
     // Exterior Grade Cleanout flush with proposed grading surface (-251 mm at x = -3', y = 20') with riser reaching sloped 4" sanitary lateral!
     { type: "place_part", partId: "fco-1", typeId: floorCo.id, levelId: "L1", position: pt(-3.0 * FT, Y_SAN), offsetMm: -251, mark: "GCO-1", values: { room: "Exterior West", riser_height: 687 } },
     { type: "place_part", partId: "vtr-1", typeId: vtr.id, levelId: "ROOF", position: pt(9.5 * FT, Y_VENT), offsetMm: Math.round(3.5 * FT), mark: "VTR-1", values: { room: "Upper Roof" } },
@@ -3075,6 +3076,19 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-dwv-l2", sheetId: "sheet-p102", viewId: "view-plumb-dwv-l2", center: { x: 145, y: 450 } },
     { type: "place_viewport", viewportId: "vp-riser-dwv", sheetId: "sheet-p102", viewId: "view-plumb-riser-dwv", center: { x: 560, y: 145 } },
     { type: "place_viewport", viewportId: "vp-plumb-iso", sheetId: "sheet-p102", viewId: "view-plumb-iso", center: { x: 530, y: 440 } },
+    {
+      type: "add_field_block",
+      itemId: "calc-outfall-audit",
+      sheetId: "sheet-p102",
+      at: { x: 276, y: 478 },
+      textSize: 1.85,
+      block: {
+        template: "Gravity Outfall & Backwater Audit (MH-1)",
+        subjectId: "mh-1",
+        title: "GRAVITY OUTFALL & BACKWATER AUDIT",
+        calc: { template: OUTFALL_AUDIT_TEMPLATE_ID },
+      },
+    },
 
     // ---- Sheet P-103: Level 1 & Roof Fuel Gas Plans (cleanly split so zero L2 furniture bleeds!), ASPE Fuel Gas Riser, Gas Schedules, and Live IFGC Gas Sizing Calc Sheet ----
     {

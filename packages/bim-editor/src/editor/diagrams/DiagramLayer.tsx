@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { diagramSelectionIndex, evaluateDiagram, type DiagramNodeBox, type DiagramTextBox, type ModelState, type Vec2, type ViewElement } from '@permitzip/bim-kernel'
+import { Button } from '../../ui/button'
 import type { SubmitCommand } from '../views-sheets/types'
 import { pinCommand, resetTextCommand, textLeaderCommand, textOffsetCommand } from './diagram-commands'
 import { snapDiagramDrag, type DiagramAlignmentGuide, type DiagramRect } from './diagram-snap'
@@ -674,10 +675,12 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
             <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground truncate max-w-[220px]">
               Label: {labelMenu.text}
             </div>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="xs"
               role="menuitem"
-              className="flex w-full items-center rounded-sm px-2 py-1.5 text-left hover:bg-accent hover:text-accent-foreground"
+              className="w-full justify-start rounded-sm px-2 font-normal hover:bg-accent hover:text-accent-foreground"
               onClick={() => {
                 const nextShow = !labelMenu.hasLeader
                 const command = textLeaderCommand(view, labelMenu.textKey, { leader: nextShow })
@@ -689,12 +692,14 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
               }}
             >
               {labelMenu.hasLeader ? 'Hide leader' : 'Show leader'}
-            </button>
+            </Button>
             {labelMenu.customElbow && (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 role="menuitem"
-                className="flex w-full items-center rounded-sm px-2 py-1.5 text-left hover:bg-accent hover:text-accent-foreground"
+                className="w-full justify-start rounded-sm px-2 font-normal hover:bg-accent hover:text-accent-foreground"
                 onClick={() => {
                   const command = textLeaderCommand(view, labelMenu.textKey, { elbow: null })
                   setLabelMenu(null)
@@ -705,13 +710,15 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
                 }}
               >
                 Reset leader elbow
-              </button>
+              </Button>
             )}
             {labelMenu.customAnchor && (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 role="menuitem"
-                className="flex w-full items-center rounded-sm px-2 py-1.5 text-left hover:bg-accent hover:text-accent-foreground"
+                className="w-full justify-start rounded-sm px-2 font-normal hover:bg-accent hover:text-accent-foreground"
                 onClick={() => {
                   const command = textLeaderCommand(view, labelMenu.textKey, { anchor: null })
                   setLabelMenu(null)
@@ -722,13 +729,15 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
                 }}
               >
                 Reset leader anchor
-              </button>
+              </Button>
             )}
             {(labelMenu.moved || labelMenu.customElbow || labelMenu.customAnchor) && (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="xs"
                 role="menuitem"
-                className="flex w-full items-center rounded-sm px-2 py-1.5 text-left hover:bg-accent hover:text-accent-foreground"
+                className="w-full justify-start rounded-sm px-2 font-normal hover:bg-accent hover:text-accent-foreground"
                 onClick={() => {
                   const command = resetTextCommand(view, labelMenu.textKey)
                   setLabelMenu(null)
@@ -739,7 +748,7 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
                 }}
               >
                 Reset label to default
-              </button>
+              </Button>
             )}
           </div>,
           document.body,
