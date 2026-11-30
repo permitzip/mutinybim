@@ -6,7 +6,7 @@ import type { SheetTitle } from '../../contracts/building-model/sheet-title'
 import { toast } from 'sonner'
 import { escapeLeavesField, leftFieldHint } from '../escape-step'
 import { ChevronDown, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, Tag, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
-import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, chainOf, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveNote, sectionMarkEndpoints, tagLines, textBlockToSvg, viewportNorthArrow, viewportTitleLayout, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewProps, type ViewFrame, type Viewport, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
+import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, chainOf, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveNote, sectionMarkEndpoints, tagLines, textBlockToSvg, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
@@ -2921,8 +2921,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
           <ViewportProperties
             name={selectedViewport.view.name}
             scale={selectedViewport.viewport.scale}
-            showName={selectedViewport.viewport.showName !== false}
-            showScale={selectedViewport.viewport.showScale !== false}
+            title={selectedViewport.viewport.title ?? 'with_line'}
             size={selectedViewport.frame.size}
             isometric={selectedViewport.view.viewType === 'three_d'}
             canEdit={canEdit}
@@ -2931,8 +2930,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
             onEditHere={() => activate(selectedViewport.viewport.id)}
             onOpen={() => onOpenView(selectedViewport.view.id)}
             onScale={(scale) => send({ type: 'set_viewport_scale', viewportId: selectedViewport.viewport.id, scale }, 'change the viewport scale')}
-            onShowName={(show) => send({ type: 'set_viewport_title', viewportId: selectedViewport.viewport.id, showName: show }, show ? 'show the view name' : 'hide the view name')}
-            onShowScale={(show) => send({ type: 'set_viewport_title', viewportId: selectedViewport.viewport.id, showScale: show }, show ? 'show the scale' : 'hide the scale')}
+            onTitle={(title) => send({ type: 'set_viewport_title', viewportId: selectedViewport.viewport.id, title }, title === 'none' ? 'hide the viewport title' : 'change the viewport title')}
             onRemove={() => {
               if (send({ type: 'remove_viewport', viewportId: selectedViewport.viewport.id }, 'take the view off the sheet')) setSelection(null)
             }}
@@ -3300,11 +3298,18 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
   )
 }
 
+const VIEWPORT_TITLE_OPTIONS: readonly { readonly value: ViewportTitle; readonly label: string }[] = [
+  { value: 'with_line', label: 'Title with line' },
+  { value: 'no_scale', label: 'Title with line, no scale' },
+  { value: 'title_only', label: 'Title only' },
+  { value: 'number_only', label: 'Number only' },
+  { value: 'none', label: 'No title' },
+]
+
 function ViewportProperties({
   name,
   scale,
-  showName,
-  showScale,
+  title,
   size,
   isometric,
   canEdit,
@@ -3313,14 +3318,12 @@ function ViewportProperties({
   onEditHere,
   onOpen,
   onScale,
-  onShowName,
-  onShowScale,
+  onTitle,
   onRemove,
 }: {
   name: string
   scale: number
-  showName: boolean
-  showScale: boolean
+  title: ViewportTitle
   size: Vec2
   isometric: boolean
   canEdit: boolean
@@ -3329,8 +3332,7 @@ function ViewportProperties({
   onEditHere: () => void
   onOpen: () => void
   onScale: (scale: number) => void
-  onShowName: (show: boolean) => void
-  onShowScale: (show: boolean) => void
+  onTitle: (title: ViewportTitle) => void
   onRemove: () => void
 }) {
   return (
@@ -3366,13 +3368,23 @@ function ViewportProperties({
         </Select>
         <FieldDescription>{isometric ? '3D views print from their own camera, cropped to their 3D box; scale sets their size.' : canEdit ? 'The crop box stays; the frame grows or shrinks on paper.' : blockedReason}</FieldDescription>
       </Field>
-      <Field orientation="horizontal">
-        <FieldLabel htmlFor="vp-show-name">Show view name</FieldLabel>
-        <Switch id="vp-show-name" checked={showName} disabled={!canEdit} onCheckedChange={onShowName} data-testid="viewport-show-name" />
-      </Field>
-      <Field orientation="horizontal">
-        <FieldLabel htmlFor="vp-show-scale">Show scale</FieldLabel>
-        <Switch id="vp-show-scale" checked={showScale} disabled={!canEdit} onCheckedChange={onShowScale} data-testid="viewport-show-scale" />
+      <Field>
+        <FieldLabel htmlFor="vp-title">Title</FieldLabel>
+        <Select value={title} onValueChange={(value) => onTitle(value as ViewportTitle)} disabled={!canEdit}>
+          <SelectTrigger id="vp-title" size="sm" data-testid="viewport-title">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className={CLOSES_AT_ONCE}>
+            <SelectGroup>
+              {VIEWPORT_TITLE_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <FieldDescription>{canEdit ? 'The title under this view. No title prints nothing.' : blockedReason}</FieldDescription>
       </Field>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -4101,6 +4113,8 @@ function SectionMarkerLinks({
         const ndx = draggingNorth && drag ? drag.curPaper.x - drag.originPaper.x : 0
         const ndy = draggingNorth && drag ? drag.curPaper.y - drag.originPaper.y : 0
         const ruleDx = draggingRule && drag ? drag.curPaper.x - drag.originPaper.x : 0
+        const shown = viewportTitleShows(vt.viewport.title)
+        const showTitle = shown.number || shown.name || shown.scale || shown.rule
         const { hitRect, bubbleCenter, ruleStartX, ruleEndX, ruleY } = vt.layout
         const curRuleEndX = Math.max(ruleStartX + 20, ruleEndX + ruleDx)
         return (
@@ -4127,7 +4141,7 @@ function SectionMarkerLinks({
             )}
 
             {/* Draggable viewport title block */}
-            {canEdit && (
+            {canEdit && showTitle && (
               <rect
                 x={hitRect.x}
                 y={hitRect.y}
@@ -4178,7 +4192,7 @@ function SectionMarkerLinks({
             )}
 
             {/* Back-reference circle (`1 / A-101`): click jumps straight back to referencing sheet; drag moves title */}
-            {vt.backRef && (
+            {vt.backRef && shown.number && (
               <circle
                 cx={bubbleCenter.x + dx}
                 cy={bubbleCenter.y + dy}
@@ -4230,7 +4244,7 @@ function SectionMarkerLinks({
             )}
 
             {/* Right-end hollow blue Revit dot: drag horizontally to shorten or lengthen the title underline */}
-            {canEdit && (
+            {canEdit && shown.rule && (
               <circle
                 cx={curRuleEndX}
                 cy={ruleY + dy}

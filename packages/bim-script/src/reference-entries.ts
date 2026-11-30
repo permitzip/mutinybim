@@ -791,10 +791,10 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "documents.setViewportTitle",
-    summary: "Moves a placed viewport's title block on its sheet (`offset`), changes the horizontal title underline length (`ruleLength`, or `null` to reset), and shows or hides the view name (`showName`) and the scale (`showScale`). Absent switches stay on, and the detail number stays either way.",
-    signature: "setViewportTitle(ctx: ScriptContext, viewportId: string, spec: { offset?: { x: Measure; y: Measure }; ruleLength?: Measure | null; showName?: boolean; showScale?: boolean }): void",
-    example: layout(`    const s = documents.sheet(ctx, { number: "A-101", name: "Floor Plan" });\n    const v = documents.planView(ctx, { level: "L1", name: "L1 Plan" });\n    const vp = documents.place(ctx, s, v, { x: units.mm(420), y: units.mm(300) });\n    documents.setViewportTitle(ctx, vp, { offset: { x: units.mm(0), y: units.mm(12) }, ruleLength: units.mm(95), showName: true, showScale: false });`),
-    topics: ["viewport", "view title", "title line", "sheet", "layout", "view name", "scale"],
+    summary: "Moves a placed viewport's title on its sheet (`offset`), changes the underline length (`ruleLength`, or `null` to reset), or chooses the title (`title`). `with_line` is the usual title (number, name, scale, and the line). `no_scale` drops the scale, `title_only` drops the line, `number_only` keeps the detail number and the line, and `none` prints no title. Absent keeps the title the viewport already has.",
+    signature: "setViewportTitle(ctx: ScriptContext, viewportId: string, spec: { offset?: { x: Measure; y: Measure }; ruleLength?: Measure | null; title?: \"with_line\" | \"no_scale\" | \"title_only\" | \"number_only\" | \"none\" }): void",
+    example: layout(`    const s = documents.sheet(ctx, { number: "A-101", name: "Floor Plan" });\n    const v = documents.planView(ctx, { level: "L1", name: "L1 Plan" });\n    const vp = documents.place(ctx, s, v, { x: units.mm(420), y: units.mm(300) });\n    documents.setViewportTitle(ctx, vp, { offset: { x: units.mm(0), y: units.mm(12) }, ruleLength: units.mm(95), title: "no_scale" });\n    documents.setViewportTitle(ctx, vp, { title: "none" });`),
+    topics: ["viewport", "view title", "title line", "sheet", "layout", "view name", "scale", "no title"],
   },
   {
     name: "documents.setViewportNorthArrow",

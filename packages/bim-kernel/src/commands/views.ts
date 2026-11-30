@@ -31,7 +31,8 @@ import {
   VIEW_TEMPLATES_FEATURE,
   VIEW_TOP_REFS,
   VIEWPORT_NORTH_ARROW_OFFSET_FEATURE,
-  VIEWPORT_TITLE_SWITCHES_FEATURE,
+  VIEWPORT_TITLE_FEATURE,
+  VIEWPORT_TITLES,
   type DrawingItem,
   type SheetProps,
   type ViewProps,
@@ -378,7 +379,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     viewIds: z.array(id).max(500),
     props: z.object({ titleBlock: z.enum(TITLE_BLOCK_TYPES).optional(), titleBlockRow: titleBlockRowSchema.optional(), fields: fields.optional(), revisions: revisionsSchema.optional(), discipline: z.string().min(1).max(64).optional(), group: z.string().min(1).max(80).optional(), sortOrder: z.number().finite().optional() }).optional(),
   }),
-  z.object({ ...base, kind: z.literal("viewport"), sheetId: id, viewId: id, center: vec2, size: vec2, scale, northArrow: z.boolean().optional(), northArrowOffsetMm: vec2.optional(), titleOffsetMm: vec2.optional(), titleRuleMm: z.number().finite().min(20).max(600).optional(), showName: z.boolean().optional(), showScale: z.boolean().optional() }),
+  z.object({ ...base, kind: z.literal("viewport"), sheetId: id, viewId: id, center: vec2, size: vec2, scale, northArrow: z.boolean().optional(), northArrowOffsetMm: vec2.optional(), titleOffsetMm: vec2.optional(), titleRuleMm: z.number().finite().min(20).max(600).optional(), title: z.enum(VIEWPORT_TITLES).optional() }),
   z.object({
     ...base,
     kind: z.literal("drawing_item"),
@@ -508,15 +509,15 @@ export const viewCommandSchemas = [
     sortOrder: z.number().finite().nullable().optional(),
   }),
   z.object({ type: z.literal("delete_sheet"), sheetId: id }),
-  z.object({ type: z.literal("place_viewport"), viewportId: id, sheetId: id, viewId: id, center: vec2, scale: scale.optional(), northArrowOffsetMm: vec2.optional(), titleOffsetMm: vec2.optional(), titleRuleMm: z.number().finite().min(20).max(600).optional() }),
+  z.object({ type: z.literal("place_viewport"), viewportId: id, sheetId: id, viewId: id, center: vec2, scale: scale.optional(), northArrowOffsetMm: vec2.optional(), titleOffsetMm: vec2.optional(), titleRuleMm: z.number().finite().min(20).max(600).optional(), title: z.enum(VIEWPORT_TITLES).optional() }),
   z.object({ type: z.literal("move_viewport"), viewportId: id, center: vec2 }),
   /** Drag the frame's edges: the view's crop box follows at the viewport's scale. `center` moves the frame too (one edge dragged). */
   z.object({ type: z.literal("resize_viewport"), viewportId: id, size: vec2, center: vec2.optional() }),
   z.object({ type: z.literal("set_viewport_scale"), viewportId: id, scale }),
   /** Show, hide, or reposition the viewport's north arrow on its sheet (it turns itself to true north). */
   z.object({ type: z.literal("set_viewport_north_arrow"), viewportId: id, show: z.boolean().optional(), offsetMm: vec2.nullable().optional() }),
-  /** Move a placed viewport's title block on its sheet, adjust its horizontal title rule length, or show and hide the view name and the scale. */
-  z.object({ type: z.literal("set_viewport_title"), viewportId: id, titleOffsetMm: vec2.optional(), titleRuleMm: z.number().finite().min(20).max(600).nullable().optional(), showName: z.boolean().optional(), showScale: z.boolean().optional() }),
+  /** Move a placed viewport's title on its sheet, adjust its underline, or choose which title prints (`none` prints nothing). */
+  z.object({ type: z.literal("set_viewport_title"), viewportId: id, titleOffsetMm: vec2.optional(), titleRuleMm: z.number().finite().min(20).max(600).nullable().optional(), title: z.enum(VIEWPORT_TITLES).optional() }),
   z.object({ type: z.literal("remove_viewport"), viewportId: id }),
   z.object({
     type: z.literal("add_drawing_item"),
@@ -1678,6 +1679,9 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (command.northArrowOffsetMm !== undefined && !peerReads(VIEWPORT_NORTH_ARROW_OFFSET_FEATURE)) {
           fail("Viewport north-arrow offsets can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [sheet.id]);
         }
+        if (command.title !== undefined && !peerReads(VIEWPORT_TITLE_FEATURE)) {
+          fail("Viewport titles can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [sheet.id]);
+        }
         const s = view.viewType === "schedule" ? 1 : (command.scale ?? view.props?.scale ?? DEFAULT_PLAN_SCALE);
         const vp: Viewport = {
           ...NEW_META,
@@ -1691,6 +1695,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           ...(command.northArrowOffsetMm ? { northArrowOffsetMm: roundVec(command.northArrowOffsetMm) } : {}),
           ...(command.titleOffsetMm ? { titleOffsetMm: roundVec(command.titleOffsetMm) } : {}),
           ...(command.titleRuleMm !== undefined ? { titleRuleMm: round(command.titleRuleMm) } : {}),
+          ...(command.title !== undefined ? { title: command.title } : {}),
           partition: sheet.partition,
         };
         checkViewport(sheet, vp);
@@ -1772,8 +1777,8 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
       }
       case "set_viewport_title": {
         const vp = live(reader, command.viewportId, "viewport", "The viewport");
-        if ((command.showName !== undefined || command.showScale !== undefined) && !peerReads(VIEWPORT_TITLE_SWITCHES_FEATURE)) {
-          fail("Viewport name and scale switches can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [vp.id]);
+        if (command.title !== undefined && !peerReads(VIEWPORT_TITLE_FEATURE)) {
+          fail("Viewport titles can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [vp.id]);
         }
         let next = vp;
         if (command.titleOffsetMm !== undefined) {
@@ -1792,13 +1797,9 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             authored.push({ elementId: vp.id, field: F.titleRuleMm, value: canonicalJson(titleRuleMm) });
           }
         }
-        if (command.showName !== undefined) {
-          next = { ...next, showName: command.showName };
-          authored.push({ elementId: vp.id, field: F.showName, value: String(command.showName) });
-        }
-        if (command.showScale !== undefined) {
-          next = { ...next, showScale: command.showScale };
-          authored.push({ elementId: vp.id, field: F.showScale, value: String(command.showScale) });
+        if (command.title !== undefined) {
+          next = { ...next, title: command.title };
+          authored.push({ elementId: vp.id, field: F.viewportTitle, value: command.title });
         }
         write(next);
         break;
