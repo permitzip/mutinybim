@@ -422,11 +422,11 @@ export const VIEWPORT_TITLE_FEATURE = "documents:viewport_title";
  *
  * - `with_line` — detail number, view name, scale, and the underline. Printed when `title` is absent.
  * - `no_scale` — detail number, view name, and the underline.
- * - `title_only` — detail number, view name, and scale, with no underline.
+ * - `no_line` — detail number, view name, and scale, with no underline.
  * - `number_only` — the detail number and the underline.
  * - `none` — no title.
  */
-export const VIEWPORT_TITLES = ["with_line", "no_scale", "title_only", "number_only", "none"] as const;
+export const VIEWPORT_TITLES = ["with_line", "no_scale", "no_line", "number_only", "none"] as const;
 export type ViewportTitle = (typeof VIEWPORT_TITLES)[number];
 
 /** What one viewport title type prints. Absent means `with_line`. */
@@ -436,13 +436,19 @@ export function viewportTitleShows(title: ViewportTitle | undefined): { readonly
       return { number: true, name: true, scale: true, rule: true };
     case "no_scale":
       return { number: true, name: true, scale: false, rule: true };
-    case "title_only":
+    case "no_line":
       return { number: true, name: true, scale: true, rule: false };
     case "number_only":
       return { number: true, name: false, scale: false, rule: true };
     case "none":
       return { number: false, name: false, scale: false, rule: false };
   }
+}
+
+/** True when a viewport title type prints anything under the view (false for `none`). */
+export function viewportHasTitle(title: ViewportTitle | undefined): boolean {
+  const shown = viewportTitleShows(title);
+  return shown.number || shown.name || shown.scale || shown.rule;
 }
 /** Peers that store per-view hidden element lists (`ViewProps.hiddenElementIds`). */
 export const VIEW_HIDDEN_ELEMENTS_FEATURE = "views:hidden_elements";

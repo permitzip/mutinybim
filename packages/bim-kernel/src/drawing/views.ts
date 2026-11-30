@@ -16,6 +16,7 @@ import {
   resolveViewProps,
   sheetPaperSize,
   scaleLabel,
+  viewportHasTitle,
   viewportTitleShows,
   type CutPattern,
   type DetailLevel,
@@ -2736,8 +2737,8 @@ export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: She
     const scaleText = view.viewType === "three_d" ? (view.props?.camera3d ? "3D VIEW, NOT TO SCALE" : "NOT TO SCALE (ISOMETRIC)") : view.viewType === "detail" && viewport.scale === 1 ? "SCALE: NONE" : `SCALE: ${scaleLabel(viewport.scale)}`;
     const backRef = referencingSheet(model, view);
     const bubble = !!backRef && shown.number;
-    const tl = viewportTitleLayout(frame, viewport, shown.name ? view.name : "", bubble);
-    if (shown.number || shown.name || shown.scale || shown.rule) {
+    const tl = viewportTitleLayout(frame, viewport, view.name, !!backRef);
+    if (viewportHasTitle(viewport.title)) {
       if (bubble && backRef) {
         // NCS / Revit back-referenced view title: split circle (detail# / referencing sheet) + rule + title/scale.
         drawViewTitleBubble(tl.bubbleCenter, String(number), backRef.sheetNumber, prims);
