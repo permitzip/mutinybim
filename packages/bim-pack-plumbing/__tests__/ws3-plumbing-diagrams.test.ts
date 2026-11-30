@@ -1252,7 +1252,7 @@ describe("WS-8 Batch 2 Showcase Riser Overhaul (Gas, Water & DWV)", () => {
       .filter((i): i is Extract<OneLineItem, { shape: "text" }> => i.shape === "text")
       .flatMap((i) => i.lines.map((l) => l.text));
     expect(waterTexts.some((t) => /\b\d+\s*LF\b/.test(t))).toBe(true);
-    expect(waterTexts.some((t) => /gpm\s*\/\s*[\d.]+\s*WSFU/i.test(t))).toBe(true);
+    expect(waterTexts.some((t) => /[\d.]+\s*WSFU\s*\([\d.]+\s*gpm\)/i.test(t))).toBe(true);
     expect(waterTexts.some((t) => /^CRITICAL PATH\b/i.test(t))).toBe(true);
     expect(waterWithAll.items.some((i) => i.shape === "polyline" && i.nodeId.endsWith(":crit-main") && i.points.length >= 5)).toBe(true);
     expect(waterWithAll.items.some((i) => i.nodeId.endsWith(":crit-halo"))).toBe(false);

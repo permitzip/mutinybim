@@ -3,6 +3,7 @@ import type { BimElement, ElementId, ModelState, PartInstance, MepSystem, RunFit
 import { isHeaterInlet } from "../../load-points/water-heater";
 import { projectPlumbingSettings } from "./plumbing-catalog";
 import { resolvePlumbingCodeRulesFromEntry } from "./plumbing-settings";
+import { ASHRAE_CURVE_POINTS, demandCurveLabelOf, isAshraeCurveId } from "./demand-curves";
 import { gasInputOf, gasNetwork, gasSourceNode, HIGH_PRESSURE_IN_WC, IN_WC_PER_PSI, regulatorSettings, segmentBranchLengthFt, type GasNetwork } from "./gas-zones";
 import {
   buildDhwrPumpMetadata,
@@ -283,7 +284,14 @@ export interface FixtureEnd {
 export interface WaterReport extends ReportBase {
   readonly kind: "water";
   readonly unit: "psi";
-  readonly method: { readonly friction: "hazen_williams" | "darcy"; readonly fittings: "k" | "equivalent_length"; readonly demand: string; readonly waterTempF: number };
+  readonly method: {
+    readonly friction: "hazen_williams" | "darcy";
+    readonly fittings: "k" | "equivalent_length";
+    readonly demand: string;
+    readonly demandCurve?: string;
+    readonly demandCurveLabel?: string;
+    readonly waterTempF: number;
+  };
   readonly supplyPsi: number | null;
   /** World elevation of the system root (source / entry), ft above project zero. */
   readonly rootElevationFt: number;
@@ -968,7 +976,13 @@ function pressureWalk(
   const gpmLoads = design.demandMethod === "flow_is_gpm" || isDhwr || system.systemKind === "hydronic_supply" || system.systemKind === "hydronic_return";
   const table = design.demandTable?.map((p) => ({ x: p.fu, y: p.gpm })) ?? [];
   const demandMethod = gpmLoads ? "flow_is_gpm" : design.demandMethod ?? PIPE_DESIGN_DEFAULTS.demandMethod;
-  if (demandMethod === "table" && table.length === 0) warnings.push({ elementId: null, message: `${system.name} is set to use the demand table, but it is empty; the Hunter-curve-style fit is used instead (${VERIFY})` });
+  const projectSettings = projectPlumbingSettings(elements);
+  const selectedCurveId = design.demandCurve ?? projectSettings?.demandCurve ?? null;
+  const curveTable = !gpmLoads && table.length === 0 && isAshraeCurveId(selectedCurveId) ? ASHRAE_CURVE_POINTS[selectedCurveId] : null;
+  const effectiveCurveLabel = curveTable
+    ? (demandCurveLabelOf(selectedCurveId) ?? selectedCurveId!)
+    : demandCurveLabelOf(selectedCurveId);
+  if (demandMethod === "table" && table.length === 0 && !curveTable) warnings.push({ elementId: null, message: `${system.name} is set to use the demand table, but it is empty; the Hunter-curve-style fit is used instead (${VERIFY})` });
   const gasProps = gasProperties(design);
   const gasHv = gasProps.heatingValueBtuPerCf;
   const ctx: Context = {
@@ -980,7 +994,16 @@ function pressureWalk(
     rho: waterDensity(tempF),
     friction: design.frictionMethod ?? PIPE_DESIGN_DEFAULTS.frictionMethod,
     fittings: design.fittingMethod ?? PIPE_DESIGN_DEFAULTS.fittingMethod,
-    toFlow: (l: number) => (service === "gas" ? (l * 1000) / gasHv : demandMethod === "flow_is_gpm" ? l : demandMethod === "table" && table.length > 0 ? (interpolateTable(table, l) ?? 0) : hunterStyleGpm(l)),
+    toFlow: (l: number) =>
+      service === "gas"
+        ? (l * 1000) / gasHv
+        : demandMethod === "flow_is_gpm"
+          ? l
+          : demandMethod === "table" && table.length > 0
+            ? (interpolateTable(table, l) ?? 0)
+            : curveTable
+              ? (interpolateTable(curveTable, l) ?? 0)
+              : hunterStyleGpm(l),
     gas: gasProps.gas,
     gasS: gasProps.specificGravity,
     gasHv,
@@ -1483,7 +1506,9 @@ function pressureWalk(
         ? "Loads read as gpm"
         : demandMethod === "table" && table.length > 0
           ? "Demand from the firm/project fixture-unit table"
-          : `Demand from fixture units by a Hunter-curve-style fit (Q = 1.47 FU^0.735 gpm), ${VERIFY}`,
+          : curveTable
+            ? `Demand from fixture units via ${effectiveCurveLabel}`
+            : `Demand from fixture units by a Hunter-curve-style fit (Q = 1.47 FU^0.735 gpm), ${VERIFY}`,
     ...(flowTestResult
       ? [`Supply pressure ${flowTestResult.availableAtDesignPsi} psi at ${r(peak, 1)} gpm from hydrant/service flow test (${flowTestResult.staticPsi} psi static, ${flowTestResult.residualPsi} psi @ ${flowTestResult.testGpm} gpm, N^1.85 curve${flowTestResult.elevationAdjustPsi !== 0 ? `, ${flowTestResult.elevationAdjustPsi > 0 ? "+" : ""}${flowTestResult.elevationAdjustPsi} psi elevation adj` : ""})`]
       : []),
@@ -1495,7 +1520,14 @@ function pressureWalk(
     kind: "water",
     unit: "psi",
     ...b(basis),
-    method: { friction: ctx.friction, fittings: ctx.fittings, demand: demandMethod, waterTempF: tempF },
+    method: {
+      friction: ctx.friction,
+      fittings: ctx.fittings,
+      demand: demandMethod,
+      ...(selectedCurveId ? { demandCurve: selectedCurveId } : {}),
+      ...(effectiveCurveLabel ? { demandCurveLabel: effectiveCurveLabel } : {}),
+      waterTempF: tempF,
+    },
     supplyPsi: supplyKnown ? r(resolvedSupplyPsi as number, 3) : null,
     rootElevationFt: r(rootElevationFt, 2),
     segments: segs,

@@ -1118,8 +1118,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "rp-1", typeId: recircPump.id, levelId: "L1", position: pt(12.5 * FT, 16.4 * FT), offsetMm: 560, rotationDeg: 0, mark: "RP-1", values: { room: "MEP / Electrical 101", cut_sheet: "[Bell & Gossett ecocirc E3](https://www.xylem.com/en-us/products--services/pumps-packaged-pump-systems/pumps/circulator-pumps/ecocirc-e3/)" } },
     // Sanitary manhole MH-1 precast gray concrete rim flush with proposed grade (-305 mm at x = -10', y = 20')
     { type: "place_part", partId: "mh-1", typeId: manhole.id, levelId: "L1", position: pt(-10.0 * FT, Y_SAN), offsetMm: -940, rotationDeg: 180, mark: "MH-1", values: { room: "Public Sewer" } },
-    // Exterior Floor Cleanout flush with proposed grading surface (-251 mm at x = -3', y = 20') with riser reaching sloped 4" sanitary lateral!
-    { type: "place_part", partId: "fco-1", typeId: floorCo.id, levelId: "L1", position: pt(-3.0 * FT, Y_SAN), offsetMm: -251, mark: "FCO-1", values: { room: "Exterior West", riser_height: 687 } },
+    // Exterior Grade Cleanout flush with proposed grading surface (-251 mm at x = -3', y = 20') with riser reaching sloped 4" sanitary lateral!
+    { type: "place_part", partId: "fco-1", typeId: floorCo.id, levelId: "L1", position: pt(-3.0 * FT, Y_SAN), offsetMm: -251, mark: "GCO-1", values: { room: "Exterior West", riser_height: 687 } },
     { type: "place_part", partId: "vtr-1", typeId: vtr.id, levelId: "ROOF", position: pt(9.5 * FT, Y_VENT), offsetMm: Math.round(3.5 * FT), mark: "VTR-1", values: { room: "Upper Roof" } },
     // Primary 4" Cast-Iron Roof Drain on Upper West Roof routed via clean vertical storm leader out to buried exterior storm outfall
     { type: "place_part", partId: "rd-1", typeId: roofDrain.id, levelId: "ROOF", position: pt(1.6 * FT, 17.5 * FT), offsetMm: -156, mark: "RD-1", values: { room: "Upper Roof", roof_area_sqft: 952 } },
@@ -1291,7 +1291,17 @@ function buildShowcase(modelId: string): ModelState {
   const dcwL2EW = findSeg(m, "dcw-riser", (s) => Math.abs(s.start.z - (H1 + 520)) < 20 && Math.abs(s.end.x - s.start.x) > 500);
   const dcwWhTopHoriz = findSeg(m, "dcw-wh", (s) => Math.abs(s.start.z - Math.round(6.0 * FT)) < 20 && Math.abs(s.end.z - Math.round(6.0 * FT)) < 20 && Math.abs(s.end.y - s.start.y) > 200);
   m = runCmds(m, [
-    // Configure municipal hydrant flow test + design limits on sys-dcw for live Water Pressure Loss Calc Sheet & plumbing.waterReport
+    // Configure project plumbing demand curve (ASHRAE Curve D for office/studio occupancy) + municipal design limits on sys-dcw for live Water Pressure Loss Calc Sheet, Hunter's Curve & Friction Loss charts
+    {
+      type: "save_catalog_entry",
+      entry: {
+        type: "plumbing_settings",
+        name: "Project",
+        sizingMode: "check",
+        buildingType: "office",
+        demandCurve: "ashrae_d",
+      },
+    },
     {
       type: "set_system_design",
       systemId: "sys-dcw",
@@ -1299,7 +1309,7 @@ function buildShowcase(modelId: string): ModelState {
         pipe: {
           supplyPressurePsi: 65,
           minFixturePressurePsi: 25,
-          demandCurve: "ipc_e_valve",
+          demandCurve: "ashrae_d",
         },
       },
     },
@@ -1506,7 +1516,7 @@ function buildShowcase(modelId: string): ModelState {
         pipe: {
           supplyPressurePsi: 55,
           minFixturePressurePsi: 15,
-          demandCurve: "ipc_e_tank",
+          demandCurve: "ashrae_d",
         },
       },
     },
@@ -2988,10 +2998,34 @@ function buildShowcase(modelId: string): ModelState {
       at: { x: 45, y: 492 },
       textSize: 1.85,
       block: {
-        template: "Domestic Water Pressure Loss Calculation (IPC Appendix E)",
+        template: "Domestic Water Pressure Loss Calculation (ASHRAE Modified Hunter's Curve)",
         subjectId: "sys-dcw",
         title: "WATER PRESSURE LOSS CALCULATION",
         calc: { template: WATER_PRESSURE_LOSS_TEMPLATE_ID },
+      },
+    },
+    {
+      type: "add_drawing_item",
+      itemId: "fig-hunter-curve",
+      ownerId: "sheet-p101",
+      shape: "figure",
+      points: [{ x: 246, y: 424 }, { x: 398, y: 504 }],
+      figure: {
+        kind: "chart",
+        chart: "plumbing.hunter_curve",
+        title: "MODIFIED HUNTER'S CURVE",
+      },
+    },
+    {
+      type: "add_drawing_item",
+      itemId: "fig-friction-loss",
+      ownerId: "sheet-p101",
+      shape: "figure",
+      points: [{ x: 246, y: 508 }, { x: 398, y: 588 }],
+      figure: {
+        kind: "chart",
+        chart: "plumbing.friction_loss_chart",
+        title: "PIPE FRICTION LOSS (HAZEN-WILLIAMS C=130)",
       },
     },
 

@@ -1,10 +1,11 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { diagramSelectionIndex, evaluateDiagram, type DiagramNodeBox, type DiagramTextBox, type ModelState, type Vec2, type ViewElement } from '@permitzip/bim-kernel'
 import type { SubmitCommand } from '../views-sheets/types'
-import { pinCommand, textLeaderCommand, textOffsetCommand } from './diagram-commands'
+import { pinCommand, resetTextCommand, textLeaderCommand, textOffsetCommand } from './diagram-commands'
 import { snapDiagramDrag, type DiagramAlignmentGuide, type DiagramRect } from './diagram-snap'
 
 const PRIMARY = 'var(--mutiny-selection)'
@@ -91,9 +92,9 @@ function snapPaperToBoxPerimeter(r: { readonly x: number; readonly y: number; re
 
 /**
  * Revit/floor-plan-grade smart elbow snapping for diagram leaders (hold Alt for freehand):
+ * - Straight-line (collinear) snap between label edge and anchor dot (drag onto the line to straighten!)
  * - Horizontal shoulder snap (keeps left/right exit razor-flat at tag mid-height)
- * - 90° vertical drop snap (aligns elbow directly above/below the anchor dot)
- * - Top/bottom vertical center exit snap (when dragging above/below the tag box)
+ * - Full 90° L-bend snap from BOTH top/bottom (`x = midX, y = anchor.y`) AND left/right (`y = midY, x = anchor.x`)
  * - 45° diagonal snap from the anchor dot (for clean textbook 45° pipe callout leaders)
  */
 function snapDiagramElbowPaper(
@@ -101,21 +102,44 @@ function snapDiagramElbowPaper(
   anchor: Vec2,
   raw: Vec2,
   freehand: boolean,
-): { readonly start: Vec2; readonly elbow: Vec2; readonly snapped: boolean } {
+): { readonly start: Vec2; readonly elbow: Vec2; readonly snapped: boolean; readonly straight: boolean } {
   const midX = box.x + box.w / 2
   const midY = box.y + box.h / 2
-  const hTol = 2.6
-  const vTol = 2.2
-  const diagTol = 2.0
+  const hTol = 2.8
+  const vTol = 2.6
+  const diagTol = 2.2
+  const straightTol = 2.2
 
-  // Check top/bottom exit zone (above or below the tag box's horizontal span)
+  // Helper: check if `raw` sits close to the straight line from `start` to `anchor`
+  const tryStraight = (start: Vec2): { readonly start: Vec2; readonly elbow: Vec2; readonly snapped: true; readonly straight: true } | null => {
+    if (freehand) return null
+    const dx = anchor.x - start.x
+    const dy = anchor.y - start.y
+    const len = Math.hypot(dx, dy)
+    if (len < 2) return null
+    const t = ((raw.x - start.x) * dx + (raw.y - start.y) * dy) / (len * len)
+    if (t < 0.08 || t > 0.92) return null
+    const proj = { x: start.x + dx * t, y: start.y + dy * t }
+    if (Math.hypot(raw.x - proj.x, raw.y - proj.y) <= straightTol) {
+      return { start, elbow: proj, snapped: true, straight: true }
+    }
+    return null
+  }
+
+  // Check top/bottom exit zone (above or below the tag box, generous horizontal catch for 90° L-bends off top/bottom!)
   const above = raw.y < box.y - 0.5
   const below = raw.y > box.y + box.h + 0.5
-  if ((above || below) && raw.x >= box.x && raw.x <= box.x + box.w) {
+  const inTopBottomBand = (above || below) && (Math.abs(raw.x - midX) <= Math.max(box.w * 0.65, 4.5) || (raw.x >= box.x && raw.x <= box.x + box.w))
+  if (inTopBottomBand) {
+    const startCenter = { x: midX, y: above ? box.y : box.y + box.h }
+    const straightHit = tryStraight(startCenter)
+    if (straightHit) return straightHit
+
     let x = raw.x
     let y = raw.y
     let snapped = false
     if (!freehand) {
+      // Snap X to label vertical center OR directly over/under anchor
       if (Math.abs(x - midX) <= vTol) {
         x = midX
         snapped = true
@@ -123,23 +147,35 @@ function snapDiagramElbowPaper(
         x = anchor.x
         snapped = true
       }
+      // Snap Y to crisp 90° horizontal turn aligned with anchor.y!
       if (Math.abs(y - anchor.y) <= hTol) {
         y = anchor.y
         snapped = true
+      } else if (Math.abs(x - midX) < 0.01) {
+        // On vertical center drop: snap to 45° diagonal into anchor
+        const dxA = Math.abs(anchor.x - x)
+        const diagY = anchor.y + (above ? -dxA : dxA)
+        if (dxA > 1.5 && Math.abs(y - diagY) <= diagTol) {
+          y = diagY
+          snapped = true
+        }
       }
     }
-    const start = { x: Math.abs(x - midX) <= vTol ? midX : x, y: above ? box.y : box.y + box.h }
-    return { start, elbow: { x, y }, snapped }
+    const start = { x: Math.abs(x - midX) <= vTol ? midX : Math.max(box.x + 1, Math.min(box.x + box.w - 1, x)), y: above ? box.y : box.y + box.h }
+    return { start, elbow: { x, y }, snapped, straight: false }
   }
 
   // Left or right horizontal exit
   const goRight = raw.x >= midX
   const start = { x: goRight ? box.x + box.w : box.x, y: midY }
+  const straightHit = tryStraight(start)
+  if (straightHit) return straightHit
+
   let x = raw.x
   let y = raw.y
   let snapped = false
   if (!freehand) {
-    // 1. Horizontal shoulder lock (strongest — keeps left/right exit crisp and flat!)
+    // 1. Horizontal shoulder lock (keeps left/right exit crisp and flat!) or 90° aligned with anchor.y
     if (Math.abs(y - midY) <= hTol) {
       y = midY
       snapped = true
@@ -161,7 +197,7 @@ function snapDiagramElbowPaper(
       }
     }
   }
-  return { start, elbow: { x, y }, snapped }
+  return { start, elbow: { x, y }, snapped, straight: false }
 }
 
 function rectOf(b: Pick<DiagramNodeBox, 'min' | 'max'>, toPaper: (p: Vec2) => Vec2): { x: number; y: number; w: number; h: number } {
@@ -190,7 +226,30 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
   const [drag, setDrag] = useState<Drag | null>(null)
   const [hover, setHover] = useState<number | null>(null)
   const [hoverText, setHoverText] = useState<string | null>(null)
+  const [labelMenu, setLabelMenu] = useState<{
+    readonly clientX: number
+    readonly clientY: number
+    readonly textKey: string
+    readonly text: string
+    readonly hasLeader: boolean
+    readonly moved: boolean
+    readonly customElbow: boolean
+    readonly customAnchor: boolean
+  } | null>(null)
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
+  useEffect(() => {
+    if (!labelMenu) return
+    const close = () => setLabelMenu(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLabelMenu(null)
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [labelMenu])
   const index = useMemo(() => (evaluation ? diagramSelectionIndex(evaluation) : null), [evaluation])
   const lit = useMemo(() => new Set(index ? index.entriesFor(selectedIds).flatMap((e) => e.boxes) : []), [index, selectedIds])
 
@@ -218,6 +277,7 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
     if (d.textKey && d.leaderHandle) {
       const targetText = evaluation?.texts.find((t) => t.key === d.textKey)
       let finalPaper = d.to
+      let nextElbowDrawing: Vec2 | undefined
       if (targetText?.leader) {
         const box = rectOf(targetText, toPaper)
         const anchorPaper = toPaper(targetText.leader.end)
@@ -230,10 +290,30 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
           } else if (targetText.leader.hostBox) {
             finalPaper = snapPaperToBoxPerimeter(rectOf(targetText.leader.hostBox, toPaper), d.to)
           }
+          // Keep any 90°-aligned custom elbow moving smartly with the anchor dot as it slides along the pipe!
+          if (targetText.leader.customElbow) {
+            const oldAnchor = targetText.leader.end
+            const oldElbow = targetText.leader.elbow
+            const newAnchor = toDrawing(finalPaper)
+            const alignedX = Math.abs(oldElbow.x - oldAnchor.x) <= 1.5
+            const alignedY = Math.abs(oldElbow.y - oldAnchor.y) <= 1.5
+            if (alignedX || alignedY) {
+              nextElbowDrawing = {
+                x: alignedX ? newAnchor.x : oldElbow.x,
+                y: alignedY ? newAnchor.y : oldElbow.y,
+              }
+            }
+          }
         }
       }
       const targetDrawing = toDrawing(finalPaper)
-      const command = textLeaderCommand(view, d.textKey, d.leaderHandle === 'elbow' ? { elbow: targetDrawing } : { anchor: targetDrawing })
+      const command = textLeaderCommand(
+        view,
+        d.textKey,
+        d.leaderHandle === 'elbow'
+          ? { elbow: targetDrawing }
+          : { anchor: targetDrawing, ...(nextElbowDrawing ? { elbow: nextElbowDrawing } : {}) },
+      )
       if (!command) return
       const refusal = submit(command, `adjust the leader ${d.leaderHandle} for "${d.name}" on ${view.name}`)
       if (refusal) toast.error(refusal)
@@ -353,8 +433,21 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
             ? snapPaperToBoxPerimeter(rectOf(t.leader.hostBox, toPaper), drag.to)
             : drag.to
         : null
-    const leaderStart = snappedElbowDrag ? snappedElbowDrag.start : baseLeaderStart
-    const leaderElbow = snappedElbowDrag ? snappedElbowDrag.elbow : baseLeaderElbow
+    const leaderStart = snappedElbowDrag
+      ? snappedElbowDrag.start
+      : live && baseLeaderStart
+        ? { x: baseLeaderStart.x + offset.x, y: baseLeaderStart.y + offset.y }
+        : baseLeaderStart
+    const leaderElbow = snappedElbowDrag
+      ? snappedElbowDrag.elbow
+      : live && baseLeaderElbow
+        ? { x: baseLeaderElbow.x + offset.x, y: baseLeaderElbow.y + offset.y }
+        : liveAnchor && snappedAnchorDrag && baseLeaderElbow && baseLeaderEnd && t.leader?.customElbow
+          ? {
+              x: Math.abs(baseLeaderElbow.x - baseLeaderEnd.x) <= 1.5 ? snappedAnchorDrag.x : baseLeaderElbow.x,
+              y: Math.abs(baseLeaderElbow.y - baseLeaderEnd.y) <= 1.5 ? snappedAnchorDrag.y : baseLeaderElbow.y,
+            }
+          : baseLeaderElbow
     const leaderEnd = snappedAnchorDrag ?? baseLeaderEnd
     const canSlideAnchor = Boolean(t.leader && ((t.leader.hostSegments && t.leader.hostSegments.length > 0) || t.leader.hostBox))
     const showLeaderHandles = Boolean(canEdit && t.leader && (isHovered || isOwnerSelected || liveElbow || liveAnchor || t.moved || t.leader.customElbow || t.leader.customAnchor))
@@ -379,13 +472,44 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
           data-moved={t.moved ? 'true' : 'false'}
           onPointerEnter={() => setHoverText(t.key)}
           onPointerLeave={() => setHoverText((cur) => (cur === t.key ? null : cur))}
-          onPointerDown={(e) => startDrag(e, { id: t.elementId ?? '', name: t.text, pipe: true, textKey: t.key })}
+          onPointerDown={(e) => {
+            setLabelMenu(null)
+            startDrag(e, { id: t.elementId ?? '', name: t.text, pipe: true, textKey: t.key })
+          }}
+          onDoubleClick={(e) => {
+            if (!canEdit || !t.moved) return
+            e.stopPropagation()
+            const command = resetTextCommand(view, t.key)
+            if (command) {
+              const refusal = submit(command, `reset "${t.text}" to default on ${view.name}`)
+              if (refusal) toast.error(refusal)
+            }
+          }}
+          onContextMenu={(e) => {
+            if (!canEdit) return
+            e.preventDefault()
+            e.stopPropagation()
+            setLabelMenu({
+              clientX: e.clientX,
+              clientY: e.clientY,
+              textKey: t.key,
+              text: t.text,
+              hasLeader: Boolean(t.leader),
+              moved: t.moved,
+              customElbow: Boolean(t.leader?.customElbow),
+              customAnchor: Boolean(t.leader?.customAnchor),
+            })
+          }}
         >
-          <title>{`${t.text}: drag to reposition this label on the diagram (stays live to the model)`}</title>
+          <title>{`${t.text}: drag to move (drag back to clear leader, double-click to reset, right-click for leader options)`}</title>
         </rect>
-        {t.leader && leaderStart && leaderElbow && leaderEnd && (liveElbow || liveAnchor) ? (
+        {t.leader && leaderStart && leaderElbow && leaderEnd && (live || liveElbow || liveAnchor) ? (
           <polyline
-            points={`${leaderStart.x},${leaderStart.y} ${leaderElbow.x},${leaderElbow.y} ${leaderEnd.x},${leaderEnd.y}`}
+            points={
+              snappedElbowDrag?.straight
+                ? `${leaderStart.x},${leaderStart.y} ${leaderEnd.x},${leaderEnd.y}`
+                : `${leaderStart.x},${leaderStart.y} ${leaderElbow.x},${leaderElbow.y} ${leaderEnd.x},${leaderEnd.y}`
+            }
             fill="none"
             stroke={PRIMARY}
             strokeWidth={0.45}
@@ -537,6 +661,89 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
         />
       ))}
       {movableTexts.map(textRect)}
+      {labelMenu &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            data-testid="diagram-label-context-menu"
+            role="menu"
+            style={{ position: 'fixed', left: labelMenu.clientX, top: labelMenu.clientY, zIndex: 100 }}
+            className="min-w-[180px] rounded-md border border-border bg-popover p-1 text-xs text-popover-foreground shadow-md"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground truncate max-w-[220px]">
+              Label: {labelMenu.text}
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center rounded-sm px-2 py-1.5 text-left hover:bg-accent hover:text-accent-foreground"
+              onClick={() => {
+                const nextShow = !labelMenu.hasLeader
+                const command = textLeaderCommand(view, labelMenu.textKey, { leader: nextShow })
+                setLabelMenu(null)
+                if (command) {
+                  const refusal = submit(command, `${nextShow ? 'show' : 'hide'} leader for "${labelMenu.text}" on ${view.name}`)
+                  if (refusal) toast.error(refusal)
+                }
+              }}
+            >
+              {labelMenu.hasLeader ? 'Hide leader' : 'Show leader'}
+            </button>
+            {labelMenu.customElbow && (
+              <button
+                type="button"
+                role="menuitem"
+                className="flex w-full items-center rounded-sm px-2 py-1.5 text-left hover:bg-accent hover:text-accent-foreground"
+                onClick={() => {
+                  const command = textLeaderCommand(view, labelMenu.textKey, { elbow: null })
+                  setLabelMenu(null)
+                  if (command) {
+                    const refusal = submit(command, `reset leader elbow for "${labelMenu.text}" on ${view.name}`)
+                    if (refusal) toast.error(refusal)
+                  }
+                }}
+              >
+                Reset leader elbow
+              </button>
+            )}
+            {labelMenu.customAnchor && (
+              <button
+                type="button"
+                role="menuitem"
+                className="flex w-full items-center rounded-sm px-2 py-1.5 text-left hover:bg-accent hover:text-accent-foreground"
+                onClick={() => {
+                  const command = textLeaderCommand(view, labelMenu.textKey, { anchor: null })
+                  setLabelMenu(null)
+                  if (command) {
+                    const refusal = submit(command, `reset leader anchor for "${labelMenu.text}" on ${view.name}`)
+                    if (refusal) toast.error(refusal)
+                  }
+                }}
+              >
+                Reset leader anchor
+              </button>
+            )}
+            {(labelMenu.moved || labelMenu.customElbow || labelMenu.customAnchor) && (
+              <button
+                type="button"
+                role="menuitem"
+                className="flex w-full items-center rounded-sm px-2 py-1.5 text-left hover:bg-accent hover:text-accent-foreground"
+                onClick={() => {
+                  const command = resetTextCommand(view, labelMenu.textKey)
+                  setLabelMenu(null)
+                  if (command) {
+                    const refusal = submit(command, `reset "${labelMenu.text}" to default on ${view.name}`)
+                    if (refusal) toast.error(refusal)
+                  }
+                }}
+              >
+                Reset label to default
+              </button>
+            )}
+          </div>,
+          document.body,
+        )}
     </g>
   )
 }

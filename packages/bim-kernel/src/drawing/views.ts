@@ -395,17 +395,25 @@ export function viewLevelElements(model: ModelState, view: ViewElement): BimElem
   return levelElements(model, view);
 }
 
-/** Elements on `view`'s level that actually draw in `view` (honouring view templates, discipline, category/system visibility, view range, and phase filters). */
+/** Elements drawn in `view` (honouring view templates, discipline, category/system visibility, view range, reached elements from adjacent levels, and phase filters). */
 export function visibleViewLevelElements(model: ModelState, rawView: ViewElement): BimElement[] {
   const view = rawView.props?.viewTemplateId ? { ...rawView, props: resolveViewProps(model.elements, rawView).props } : rawView;
   const shownAs = organizationDisplay(model, view);
-  const outsideRange = view.viewType === "floor_plan" || view.viewType === "ceiling_plan" ? planViewRangeExcludes(model, view) : null;
+  const isPlan = view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
+  const outsideRange = isPlan ? planViewRangeExcludes(model, view) : null;
+  const others = isPlan ? otherLevelElementsInRange(model, view) : [];
+  const reached = others.length > 0 ? new Set(others.map((e) => e.id)) : null;
+  const own = levelElements(model, view);
+  const candidates = others.length === 0 ? own : [...own, ...others];
+  const seen = new Set<string>();
   const out: BimElement[] = [];
-  for (const el of levelElements(model, view)) {
+  for (const el of candidates) {
+    if (seen.has(el.id)) continue;
+    seen.add(el.id);
     if ("deleted" in el && el.deleted) continue;
     if (leftOutOfDisciplineView(view, el)) continue;
     if (!elementLook(model, view, el).visible) continue;
-    if (outsideRange?.(el)) continue;
+    if (!reached?.has(el.id) && outsideRange?.(el)) continue;
     if (!shownAs(el).visible) continue;
     out.push(el);
   }
@@ -624,8 +632,18 @@ function otherLevelReach(model: ModelState, view: Pick<ViewElement, "viewType" |
   if (!reach) return [];
   const own = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm) ?? new Set<string>();
   const others = modelLevels(model).filter((l) => !own.has(l.name));
-  let below = -Infinity;
-  for (const l of others) if (l.elevationMm <= reach.lowMm + REACH_EPS_MM && l.elevationMm > below) below = l.elevationMm;
+  let belowStory = -Infinity;
+  let belowAny = -Infinity;
+  for (const l of others) {
+    if (l.elevationMm <= reach.lowMm + REACH_EPS_MM) {
+      if (l.elevationMm > belowAny) belowAny = l.elevationMm;
+      if (isBuildingStoryLevel(l) && l.elevationMm > belowStory) belowStory = l.elevationMm;
+    }
+  }
+  // Drop to at least the nearest building story below `reach.lowMm` so an intermediate ceiling
+  // datum (e.g. L1 Ceiling at 9'-0") never blocks elements hosted on the story below (Level 1)
+  // that rise into this floor's under-slab / floor-plan range.
+  const below = belowStory > -Infinity ? belowStory : belowAny;
   const floors = new Map<string, number>();
   for (const l of others) if (l.elevationMm <= reach.highMm && l.elevationMm >= below) floors.set(l.name, l.elevationMm);
   if (floors.size === 0) return [];

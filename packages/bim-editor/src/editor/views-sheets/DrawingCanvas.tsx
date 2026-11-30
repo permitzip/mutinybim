@@ -8,7 +8,7 @@ import { escapeLeavesField, leftFieldHint } from '../escape-step'
 import { ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
 import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_HIGHLIGHTER_OPACITY, DEFAULT_MARKER_OPACITY, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveNote, sectionMarkEndpoints,  tagLines,
   tagLinkedDetail,
-  formatSeeDetailRef, textBlockToSvg, viewportNorthArrow, viewportTitleLayout, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewProps, type ViewFrame, type Viewport, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
+  formatSeeDetailRef, textBlockToSvg, viewportNorthArrow, viewportTitleLayout, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, organizationOf, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewProps, type ViewFrame, type Viewport, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
@@ -225,6 +225,8 @@ interface Props {
   readonly blockFreshness?: (itemId: string) => React.ReactNode
   /** Right-click › Create similar on a model element in this drawing; absent: the item says why it can't run. */
   readonly onCreateSimilar?: (elementId: string) => void
+  /** Notifies the host surface when an auto-placed pipe/part label is selected so the ribbon's Create similar button starts Tag mode instead of Route/Place. */
+  readonly onAutoMarkTagSimilarChange?: (fn: (() => void) | null) => void
   /** Right-click › Add view… on empty sheet paper; absent: the item says to drag one from Views and sheets. */
   readonly onAddView?: () => void
   /** A floor or ceiling plan opened on the sheet: screen ↔ plan points through the paper, so plan tools draw in it (null: none open). */
@@ -305,7 +307,7 @@ interface PlacedFrame {
 }
 
 /** Sheet editor and detail-view drafting canvas: the printed drawing underneath, interaction on top. */
-export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onEditSheet, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAddView, onPlanPointer }: Props) {
+export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onEditSheet, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer }: Props) {
   const overlayRef = useRef<SVGSVGElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const paperRef = useRef<HTMLDivElement | null>(null)
@@ -318,8 +320,12 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
     [onToolChange],
   )
   const [selection, setSelection] = useState<Selection>(null)
+  const selectionLocks = useSelectionLocks()
+  const calloutsLocked = !selectionLocks.locked && organizationOf(model).lockedCategories.has('callouts')
   /** Create similar on a tag: new tags look like this one until the Tag tool is left. */
   const [tagLike, setTagLike] = useState<TagSpec | null>(null)
+  /** Auto-placed pipe/part label most recently clicked in ModelDrawingLayer, so Create Similar tags like it instead of routing/placing. */
+  const [selectedAutoMark, setSelectedAutoMark] = useState<AutoPartMarkHit | null>(null)
   /** The Keynote tool's key (picked from a table, or typed). */
   const [keynoteKey, setKeynoteKey] = useState('')
   const [drag, setDragState] = useState<Drag | null>(null)
@@ -858,6 +864,39 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
     },
     [canEdit, blockedReason, setTool],
   )
+  const tagSpecFromAutoMark = useCallback(
+    (mark: AutoPartMarkHit): TagSpec => {
+      const host = model.elements[mark.partId]
+      if (host?.kind === 'run_segment') {
+        const tmpl = mark.template && mark.template !== 'auto' ? mark.template : host.domain === 'pipe' ? 'pipe_size' : 'duct_size'
+        return { elementId: asElementId(mark.partId), template: tmpl, leader: true, leaderOverride: true, mask: true, elbow: 'auto' }
+      }
+      const useCleanMarkStyle = (mark.template ?? 'mark') === 'mark' && host !== undefined && (host.kind === 'part' || host.kind === 'opening')
+      return {
+        elementId: asElementId(mark.partId),
+        template: mark.template ?? 'mark',
+        ...(useCleanMarkStyle ? { styleId: 'tst-mark-clean' } : {}),
+        leader: true,
+        leaderOverride: true,
+        mask: true,
+        elbow: 'auto',
+      }
+    },
+    [model.elements],
+  )
+  const activeAutoMark =
+    selectedAutoMark && modelEdit && modelEdit.selectedIds.length === 1 && modelEdit.selectedIds[0] === selectedAutoMark.partId
+      ? selectedAutoMark
+      : null
+  useEffect(() => {
+    if (!onAutoMarkTagSimilarChange) return
+    if (activeAutoMark && tool === 'select') {
+      onAutoMarkTagSimilarChange(() => startTagLike(tagSpecFromAutoMark(activeAutoMark)))
+    } else {
+      onAutoMarkTagSimilarChange(null)
+    }
+    return () => onAutoMarkTagSimilarChange(null)
+  }, [activeAutoMark, tool, onAutoMarkTagSimilarChange, startTagLike, tagSpecFromAutoMark])
   useEffect(() => {
     if (tool !== 'tag' && tagLike) setTagLike(null)
     if (tool !== 'tag' && tool !== 'keynote' && tagHover) setTagHover(null)
@@ -1096,6 +1135,11 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
               return
             }
           }
+        } else if (activeAutoMark) {
+          e.preventDefault()
+          e.stopImmediatePropagation()
+          startTagLike(tagSpecFromAutoMark(activeAutoMark))
+          return
         } else if (modelEdit && modelEdit.selectedIds.length === 1 && onCreateSimilar) {
           const elId = modelEdit.selectedIds[0]
           if (elId) {
@@ -1180,7 +1224,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [drag, setDrag, noteEdit, tool, setTool, selection, canEdit, send, active, finishEditing, items, editNote, draftInput, draft, selectedIds, selectedViewportIds, modelEdit, boundary, finishBoundary, cancelBoundary, plineSketch, finishPlineSketch, cancelPlineSketch, tracing, placing, modelView, startTagLike, blockedReason, toStored, itemHitBox, target.kind, markupBrush, hoveredItemId, tabPreview, chainLocked, onCreateSimilar])
+  }, [drag, setDrag, noteEdit, tool, setTool, selection, canEdit, send, active, finishEditing, items, editNote, draftInput, draft, selectedIds, selectedViewportIds, modelEdit, boundary, finishBoundary, cancelBoundary, plineSketch, finishPlineSketch, cancelPlineSketch, tracing, placing, modelView, startTagLike, activeAutoMark, tagSpecFromAutoMark, blockedReason, toStored, itemHitBox, target.kind, markupBrush, hoveredItemId, tabPreview, chainLocked, onCreateSimilar])
 
   /** Paper point under a pointer event on the overlay or anything in it. */
   const paperOf = (e: React.PointerEvent<SVGElement>): Vec2 | null => {
@@ -2498,7 +2542,15 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                 />
               )}
               {modelEdit && modelView && tool === 'select' && !noteEdit && !placing && !tracing && (
-                <ModelDrawingLayer model={model} view={modelView} bridge={modelEdit} paperOf={paperOf} paperMmPerPx={1 / (pxPerMm || 1)} onPicked={() => setSelection(null)} />
+                <ModelDrawingLayer
+                  model={model}
+                  view={modelView}
+                  bridge={modelEdit}
+                  paperOf={paperOf}
+                  paperMmPerPx={1 / (pxPerMm || 1)}
+                  onPicked={() => setSelection(null)}
+                  onSelectAutoMark={setSelectedAutoMark}
+                />
               )}
               {modelEdit && modelView && tool === 'select' && !noteEdit && !placing && !tracing && <LevelLinesLayer model={model} view={modelView} bridge={modelEdit} paperOf={paperOf} paperMmPerPx={1 / (pxPerMm || 1)} />}
               {(() => {
@@ -2609,6 +2661,7 @@ export function DrawingCanvas({ target, model, sheetTitle, canEdit, blockedReaso
                     )
                   }
                   if (item.shape === 'callout' && item.callout) {
+                    if (calloutsLocked) return null
                     const poly = calloutBoundaryPolygon(item)
                     if (!poly || poly.length < 3) return null
                     const paperPoly = poly.map(toPaperPoint)
@@ -4345,6 +4398,9 @@ function SectionMarkerLinks({
 
   const sections = useMemo(() => {
     const index = documentIndex(model)
+    const lockedCats = organizationOf(model).lockedCategories
+    const sectionsLocked = !selectionLocks.locked && lockedCats.has('sections')
+    const elevationsLocked = !selectionLocks.locked && lockedCats.has('elevations')
     const out: Array<{
       readonly key: string
       readonly refView: ViewElement
@@ -4362,6 +4418,8 @@ function SectionMarkerLinks({
     for (const { view, frame } of views) {
       if (view.viewType !== 'floor_plan' && view.viewType !== 'ceiling_plan') continue
       for (const refView of planReferenceViews(model, view)) {
+        if (refView.viewType === 'section' && sectionsLocked) continue
+        if (refView.viewType === 'elevation' && elevationsLocked) continue
         const cut = refView.props?.section
         const ep = sectionMarkEndpoints(cut)
         if (!cut || !ep) continue
@@ -4398,10 +4456,11 @@ function SectionMarkerLinks({
       }
     }
     return out
-  }, [model, views])
+  }, [model, views, selectionLocks])
 
   /** Live callout bubbles (`shape === 'callout'`) inside every visible view: click to jump to the target sheet/view, OR drag directly to move the callout bubble & leader. */
   const calloutHeads = useMemo(() => {
+    if (!selectionLocks.locked && organizationOf(model).lockedCategories.has('callouts')) return []
     const index = documentIndex(model)
     const out: Array<{
       readonly key: string
@@ -4443,7 +4502,7 @@ function SectionMarkerLinks({
       }
     }
     return out
-  }, [model, views])
+  }, [model, views, selectionLocks])
 
   /** Sheet viewport titles: movable on sheet, resizable horizontal rule end, and clickable back-reference bubble (`1 / A-101`). */
   const viewportTitles = useMemo(() => {

@@ -10,9 +10,14 @@ import { toggleSelectionLock, useSelectionLocks } from './selection-locks'
 import { SNAP_GRID_OPTIONS, setSnapGridMm, snapGridLabel, useSnapGridMm } from './snap-grid'
 
 const NON_LOCKABLE_VIEW_CATEGORIES: ReadonlySet<ViewCategory> = new Set(['tags', 'dimensions', 'rooms', 'opening_tags', 'insulation'])
-const LOCKABLE_CATEGORIES: ReadonlyArray<{ readonly id: string; readonly label: string }> = (Object.entries(VIEW_CATEGORY_LABELS) as [ViewCategory, string][])
-  .filter(([id]) => !NON_LOCKABLE_VIEW_CATEGORIES.has(id))
-  .map(([id, label]) => ({ id, label }))
+const LOCKABLE_CATEGORIES: ReadonlyArray<{ readonly id: string; readonly label: string }> = [
+  ...(Object.entries(VIEW_CATEGORY_LABELS) as [ViewCategory, string][])
+    .filter(([id]) => !NON_LOCKABLE_VIEW_CATEGORIES.has(id))
+    .map(([id, label]) => ({ id, label })),
+  { id: 'sections', label: 'Sections' },
+  { id: 'elevations', label: 'Elevations' },
+  { id: 'callouts', label: 'Callouts & enlarged plans' },
+]
 
 interface ViewerLightingControls {
   setSun(azimuthDeg: number, elevationDeg: number): void

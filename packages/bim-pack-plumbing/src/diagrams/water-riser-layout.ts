@@ -1,7 +1,8 @@
 import { oneLineItemsExtent, oneLineTextHeight } from "@permitzip/bim-kernel";
 import type { DiagramEdge, DiagramNode, ElementId, OneLineItem, OneLineTextLine, Pen, RiserLevel, Vec2 } from "@permitzip/bim-kernel";
 import { waterReportOf } from "../fields/water";
-import { hunterStyleGpm, type WaterReport } from "../routing/pipe/hydraulics";
+import { ASHRAE_CURVE_POINTS, isAshraeCurveId } from "../routing/pipe/demand-curves";
+import { hunterStyleGpm, interpolateTable, type WaterReport } from "../routing/pipe/hydraulics";
 import {
   applyRiserCrossingBreaks,
   filterRiserLevels,
@@ -1211,6 +1212,8 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
   const primaryWaterReport: WaterReport | null =
     waterReports.find((r) => r.critical !== null) ?? waterReports[0] ?? null;
 
+  const activeCurveId = primaryWaterReport?.method.demandCurve;
+  const activeCurveTable = isAshraeCurveId(activeCurveId) ? ASHRAE_CURVE_POINTS[activeCurveId] : null;
   const formatWfuWithCapacity = (loadText: string | undefined, fallbackWsfu = 0): string => {
     const wsfu = parseLoadNumber(loadText) || fallbackWsfu;
     if (!(wsfu > 0)) return showLoad && loadText ? loadText : "";
@@ -1218,8 +1221,10 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
     const gpm =
       primaryWaterReport && Math.abs(wsfu - primaryWaterReport.totalFixtureUnits) < 0.5
         ? Math.round(primaryWaterReport.peakGpm * 10) / 10
-        : Math.round(hunterStyleGpm(wsfu) * 10) / 10;
-    return `${gpm} gpm / ${Math.round(wsfu * 100) / 100} WSFU`;
+        : activeCurveTable
+          ? Math.round((interpolateTable(activeCurveTable, wsfu) ?? 0) * 10) / 10
+          : Math.round(hunterStyleGpm(wsfu) * 10) / 10;
+    return `${Math.round(wsfu * 100) / 100} WSFU (${gpm} gpm)`;
   };
 
   const lengthSuffix = (edge: DiagramEdge | undefined): string => {

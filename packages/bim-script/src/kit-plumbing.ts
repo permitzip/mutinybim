@@ -1937,13 +1937,23 @@ export const plumbing = {
       ...(hydraulics.ok ? hydraulics.run.issues.map((i) => ({ severity: i.severity, message: i.message })) : [{ severity: "error", message: hydraulics.reason }]),
     ];
 
+    const hydMethodRec = asRecord(hydDetail?.method);
     return {
       ok: (sizing.ok || hydraulics.ok) && issues.every((i) => i.severity !== "error"),
       systemId: sys.id,
       systemName: sys.name,
       totalWsfu,
       designGpm,
-      curve: typeof curveRec?.label === "string" ? curveRec.label : typeof curveRec?.id === "string" ? curveRec.id : null,
+      curve:
+        typeof curveRec?.label === "string"
+          ? curveRec.label
+          : typeof hydMethodRec?.demandCurveLabel === "string"
+            ? hydMethodRec.demandCurveLabel
+            : typeof curveRec?.id === "string"
+              ? curveRec.id
+              : typeof hydMethodRec?.demandCurve === "string"
+                ? hydMethodRec.demandCurve
+                : null,
       availablePsi:
         typeof sizingDetail?.availablePsi === "number"
           ? sizingDetail.availablePsi

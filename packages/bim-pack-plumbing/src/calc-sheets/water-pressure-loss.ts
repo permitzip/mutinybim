@@ -147,7 +147,9 @@ export function waterPressureLossSpec(model: Pick<ModelState, "elements">, reque
 
   const totalRunFt = report ? Math.round(report.segments.reduce((s, seg) => s + seg.lengthFt, 0)) : 0;
   const cFactor = report?.method.friction === "darcy" ? "Darcy" : "H-W C=130";
-  const curveName = curveOverride ? curveOverride.label : "IPC E103.3 / Hunter";
+  const curveName = curveOverride
+    ? curveOverride.label
+    : report?.method.demandCurveLabel ?? "IPC E103.3 / Hunter";
   const frictionBasis = report
     ? `${Math.round(report.totalFixtureUnits * 10) / 10} WSFU → ${effectiveGpm} gpm (${curveName}, ${cFactor}${totalRunFt > 0 ? `, ${totalRunFt} ft net` : ""})`
     : `${curveName} (${cFactor})`;

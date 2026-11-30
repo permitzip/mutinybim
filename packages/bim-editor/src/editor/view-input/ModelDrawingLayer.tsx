@@ -33,7 +33,6 @@ import {
 import { DRAFTING_GRID_MM, snapPoint, type Snap } from '../architecture/tools/snap'
 import { endDragHint, endDropCommand } from '../architecture/WallEndGrips'
 import { isElementLockedInModel, isSelectableUnderLocks, useSelectionLocks } from '../selection-locks'
-import { snapDragHint, useSnapGridMm } from '../snap-grid'
 import {
   WireContextMenu,
   previewWireCurve,
@@ -160,6 +159,17 @@ interface Props {
   readonly paperMmPerPx: number
   /** A model element was picked here (the drawing's own selection of notes and viewports clears). */
   readonly onPicked?: () => void
+  /** Called when the user clicks an auto-placed pipe/part label (cleared when clicking a regular element) so Create Similar starts Tag mode instead of Route/Place. */
+  readonly onSelectAutoMark?: (mark: AutoPartMarkHit | null) => void
+}
+
+/** Compact on-canvas distance label (full prose stays in the bottom status bar so it never blocks the drawing). */
+function compactDragBadge(hint: string): string {
+  const stopped = hint.match(/^Stopped at ([^:;]+)/)
+  if (stopped?.[1]) return `Stopped · ${stopped[1]}`
+  const dist = hint.match(/^([0-9]+'[0-9./" -]*|[0-9./]+(?:\s*(?:in|mm|ft|")))/)
+  if (dist?.[1]) return dist[1].trim()
+  return hint.length <= 24 ? hint : `${hint.slice(0, 22)}…`
 }
 
 /** Shown as a box drag starts on a drawing. */
@@ -328,11 +338,28 @@ export function prioritizePickIds(model: Pick<ModelState, 'elements'>, ids: read
     .map((x) => x.id)
 }
 
-export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, onPicked }: Props) {
+export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, onPicked, onSelectAutoMark }: Props) {
   const [cache] = useState(() => new PickIndexCache())
   const index = useMemo(() => cache.get(model, view.view), [cache, model, view.view])
   const locks = useSelectionLocks()
-  const snapGridMm = useSnapGridMm()
+  const lastHintRef = useRef<string | null>(null)
+  const runDragRafRef = useRef<number | null>(null)
+  const pendingRunMoveRef = useRef<{
+    readonly p: Vec2
+    readonly shiftKey: boolean
+    readonly altKey: boolean
+    readonly ctrlOrMeta: boolean
+  } | null>(null)
+  const emitHint = (msg: string | null) => {
+    if (lastHintRef.current === msg) return
+    lastHintRef.current = msg
+    bridge.hint(msg)
+  }
+  useEffect(() => {
+    return () => {
+      if (runDragRafRef.current !== null) cancelAnimationFrame(runDragRafRef.current)
+    }
+  }, [])
   const [hover, setHover] = useState<readonly string[] | null>(null)
   const [hoverJoin, setHoverJoin] = useState<WireJoinOnPaper | null>(null)
   const [hoverHomeRun, setHoverHomeRun] = useState<{ readonly homeRun: WireHomeRunOnPaper; readonly part: WireHomeRunHitPart } | null>(null)
@@ -898,13 +925,25 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       return
     }
     if (drag.kind === 'run') {
-      // Ctrl / Cmd drags without snapping to run ends, elbows and parts.
-      const snap = e.ctrlKey || e.metaKey ? null : snapOnPaper(model, view, p, snapTolerance, drag.exclude)
-      const to = snap?.paper ?? p
-      const delta = runDragDelta(view, drag.from, to, e.shiftKey)
-      const hint = delta ? bridge.runDrag.preview(delta, e.altKey) : null
-      bridge.hint(drag.typed ? `Length: ${drag.typed} (Enter to make it exactly that long)` : hint)
-      setDrag({ ...drag, to, hint: hint && snap ? `${hint} (on the ${snap.label}; Ctrl for no snap)` : hint, snap })
+      // Coalesce high-frequency pointermove events to 1 preview per animation frame so 2D dragging stays smooth at 60 FPS.
+      pendingRunMoveRef.current = { p, shiftKey: e.shiftKey, altKey: e.altKey, ctrlOrMeta: e.ctrlKey || e.metaKey }
+      if (runDragRafRef.current === null) {
+        runDragRafRef.current = requestAnimationFrame(() => {
+          runDragRafRef.current = null
+          const next = pendingRunMoveRef.current
+          if (!next) return
+          pendingRunMoveRef.current = null
+          setDrag((cur) => {
+            if (!cur || cur.kind !== 'run') return cur
+            const snap = next.ctrlOrMeta ? null : snapOnPaper(model, view, next.p, snapTolerance, cur.exclude)
+            const to = snap?.paper ?? next.p
+            const delta = runDragDelta(view, cur.from, to, next.shiftKey)
+            const hint = delta ? bridge.runDrag.preview(delta, next.altKey) : null
+            emitHint(cur.typed ? `Length: ${cur.typed} (Enter to make it exactly that long)` : hint)
+            return { ...cur, to, hint: hint && snap ? `${hint} (on the ${snap.label}; Ctrl for no snap)` : hint, snap }
+          })
+        })
+      }
       return
     }
     if (Math.hypot(p.x - drag.from.x, p.y - drag.from.y) < CLICK_PX * paperMmPerPx || !drag.id) return
@@ -934,6 +973,11 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
   }
 
   const onPointerUp = (e: React.PointerEvent<SVGRectElement>) => {
+    if (runDragRafRef.current !== null) {
+      cancelAnimationFrame(runDragRafRef.current)
+      runDragRafRef.current = null
+    }
+    pendingRunMoveRef.current = null
     const d = drag
     setDrag(null)
     if (!d) return
@@ -1009,8 +1053,11 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       if (Math.hypot(d.to.x - d.from.x, d.to.y - d.from.y) < CLICK_PX * paperMmPerPx) {
         bridge.select(d.mark.partId)
         onPicked?.()
+        onSelectAutoMark?.(d.mark)
+        emitHint(`Selected label "${d.mark.text}" — press C S to tag another like it, or drag to reposition as a movable tag.`)
         return
       }
+      onSelectAutoMark?.(null)
       const runSlide = computeRunTagSlideCommand(model, view, d.mark.partId, d.to, null, d.mark)
       if (runSlide) {
         const refused = bridge.submit(runSlide.command, runSlide.label)
@@ -1056,6 +1103,7 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       return
     }
     if (d.kind === 'press') {
+      onSelectAutoMark?.(null)
       // A tool drawing on the plan (an add-on's Wall) takes a click on empty paper as its next point.
       if (d.id === null && bridge.claimEmptyClick?.()) return
       bridge.select(d.id)
@@ -1063,6 +1111,7 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       return
     }
     if (d.kind === 'box') {
+      onSelectAutoMark?.(null)
       if (Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) < CLICK_PX * paperMmPerPx) {
         bridge.hint(null)
         const id = pickIdsAt(d.a)[0] ?? null
@@ -1253,17 +1302,35 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
       {drag?.kind === 'run' && drag.hint && (
         <g pointerEvents="none" data-testid="model-run-dimension">
           <line x1={drag.from.x} y1={drag.from.y} x2={drag.to.x} y2={drag.to.y} stroke={PRIMARY} strokeWidth={0.3} strokeDasharray="1 0.8" />
-          <text x={drag.to.x + 2} y={drag.to.y - 2} fontSize={2.6} fill={PRIMARY} paintOrder="stroke" stroke="white" strokeWidth={0.6}>
-            {drag.typed ? `Length: ${drag.typed}` : drag.hint}
-          </text>
+          {(() => {
+            const label = drag.typed ? `Length: ${drag.typed}` : compactDragBadge(drag.hint)
+            const w = Math.max(8, label.length * 1.25 + 2.4)
+            return (
+              <g transform={`translate(${drag.to.x + 2}, ${drag.to.y - 4.4})`}>
+                <rect x={0} y={0} width={w} height={3.4} rx={0.6} fill="#ffffff" fillOpacity={0.92} stroke={PRIMARY} strokeWidth={0.28} />
+                <text x={w / 2} y={2.4} fontSize={2.0} fontWeight="600" textAnchor="middle" fill={PRIMARY} fontFamily="Helvetica, Arial, sans-serif">
+                  {label}
+                </text>
+              </g>
+            )
+          })()}
         </g>
       )}
       {drag?.kind === 'move' && moveDelta && (
         <g pointerEvents="none" data-testid="model-move-dimension">
           <line x1={drag.from.x} y1={drag.from.y} x2={drag.from.x + (moveOffset?.x ?? 0)} y2={drag.from.y + (moveOffset?.y ?? 0)} stroke={PRIMARY} strokeWidth={0.3} />
-          <text x={drag.to.x + 2} y={drag.to.y - 2} fontSize={2.6} fill={PRIMARY} paintOrder="stroke" stroke="white" strokeWidth={0.6}>
-            {`${describeModelDelta(view.mapping, moveDelta)}. ${snapDragHint(snapGridMm, drag.free)}. Release to move, Esc to cancel${view.mapping.kind === 'section' ? ', Alt to move both ways' : ''}.`}
-          </text>
+          {(() => {
+            const label = describeModelDelta(view.mapping, moveDelta)
+            const w = Math.max(8, label.length * 1.25 + 2.4)
+            return (
+              <g transform={`translate(${drag.to.x + 2}, ${drag.to.y - 4.4})`}>
+                <rect x={0} y={0} width={w} height={3.4} rx={0.6} fill="#ffffff" fillOpacity={0.92} stroke={PRIMARY} strokeWidth={0.28} />
+                <text x={w / 2} y={2.4} fontSize={2.0} fontWeight="600" textAnchor="middle" fill={PRIMARY} fontFamily="Helvetica, Arial, sans-serif">
+                  {label}
+                </text>
+              </g>
+            )
+          })()}
         </g>
       )}
       {hoverJoin && !drag && (

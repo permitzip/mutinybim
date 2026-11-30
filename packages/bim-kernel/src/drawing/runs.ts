@@ -631,6 +631,52 @@ function drawSingleLineWithGaps(
   if (cur < 1 - 1e-4) drawSingleLineWithCode(lerp(cur), b, pen, dash, line, scaleMmPerPaperMm, lineCode, inlineText, clipBounds);
 }
 
+/**
+ * Classify a vertical run segment's plan direction relative to its floor plane:
+ * - `"UP/DN"` when the connected vertical column passes continuously BOTH below and above the level floor
+ * - `"DN"` when the run drops downward without continuing through both planes
+ * - `"UP"` when the run rises upward without continuing through both planes
+ */
+export function verticalRunDirection(
+  elements: Readonly<Record<string, BimElement>>,
+  seg: RunSegment,
+  viewFloorMm?: number,
+): "UP" | "DN" | "UP/DN" {
+  let minZ = Math.min(seg.start.z, seg.end.z);
+  let maxZ = Math.max(seg.start.z, seg.end.z);
+  const visited = new Set<string>([seg.id]);
+  const queue: BimElement[] = [seg];
+  let hops = 0;
+  while (queue.length > 0 && hops < 12) {
+    const cur = queue.shift()!;
+    hops++;
+    if (cur.kind === "run_segment") {
+      if (Math.hypot(cur.end.x - cur.start.x, cur.end.y - cur.start.y) >= 1) continue;
+      minZ = Math.min(minZ, cur.start.z, cur.end.z);
+      maxZ = Math.max(maxZ, cur.start.z, cur.end.z);
+      for (const link of [cur.links.start, cur.links.end]) {
+        if (!link || visited.has(link.elementId)) continue;
+        const next = elements[link.elementId];
+        if (!next || ("deleted" in next && next.deleted)) continue;
+        visited.add(next.id);
+        queue.push(next);
+      }
+    } else if (cur.kind === "run_fitting") {
+      for (const pt of cur.ports) {
+        if (Math.abs(pt.direction.z) < 0.7 || !pt.link || visited.has(pt.link.elementId)) continue;
+        const next = elements[pt.link.elementId];
+        if (!next || ("deleted" in next && next.deleted)) continue;
+        visited.add(next.id);
+        queue.push(next);
+      }
+    }
+  }
+  const lvl = elements[seg.levelId];
+  const floorMm = viewFloorMm ?? (lvl?.kind === "level" ? lvl.elevationMm : 0);
+  if (minZ < floorMm - 150 && maxZ > floorMm + 1500) return "UP/DN";
+  return seg.end.z < seg.start.z ? "DN" : "UP";
+}
+
 export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn, label: TextFn | null, scaleMmPerPaperMm: number, opts?: RunDrawOptions): void {
   const detail = opts?.detail ?? "medium";
   const singleLineBelowMm = opts?.singleLineBelowMm ?? null;
@@ -681,8 +727,9 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     });
     const dz = Math.abs(seg.end.z - seg.start.z);
     const h = singleLine ? Math.max(w / 2, SCHEMATIC_NODE_RADIUS_MM * symScaleMm) : Math.max(w, 50) / 2;
+    const vertDir = verticalRunDirection(model.elements, seg);
     if (!ownedByFitting) {
-      const vertKind: RiseDropKind = dz >= 1800 ? "up_and_down" : seg.end.z < seg.start.z - 10 ? "elbow_down" : "elbow_up";
+      const vertKind: RiseDropKind = vertDir === "UP/DN" ? "up_and_down" : vertDir === "DN" ? "elbow_down" : "elbow_up";
       const isRect = seg.size.shape === "rect";
       const wa = isRect ? segmentWidthAxis(model.elements, seg) : undefined;
       const pen = singleLine ? (seg.domain === "duct" ? (weight ?? "medium") : singlePen) : (weight ?? "medium");
@@ -703,8 +750,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     // Label full-storey vertical stacks/risers (>= 1.8 m vertical span) cleanly on floor plans.
     if (label && singleLine && dz >= 1800) {
       const code = opts?.lineCode ? ` ${opts.lineCode}` : "";
-      const dir = seg.end.z < seg.start.z ? "DN" : "UP";
-      const txt = `${sizeLabel(seg.size)}${code} ${dir}`;
+      const txt = `${sizeLabel(seg.size)}${code} ${vertDir}`;
       const tagSz = Math.min(2.2, resolveTextStyle(model, "tag")?.textSizeMm ?? 2.2);
       const baseAt = add(a, { x: h + (txt.length * 0.34 * tagSz + 2.5) * scaleMmPerPaperMm, y: 2.2 * scaleMmPerPaperMm });
       const at = opts?.takenBoxes ? placeRunLabel(baseAt, txt, tagSz, scaleMmPerPaperMm, opts.takenBoxes) : baseAt;
@@ -1436,7 +1482,7 @@ export function drawPartSymbol(
         }
         // Paper-space symbols plot at fixed paper mm (`heightMm * symScale`); model-space symbols plot
         // proportionally to their geometry (`heightMm / viewScale`, already scaled by `minPaperMm` boost in `part-outline.ts`).
-        const sizeMm = s.units === "paper" ? s.heightMm * symScale : Math.max(0.8, Math.min(4.5, s.heightMm / viewScale));
+        const sizeMm = s.units === "paper" ? s.heightMm * symScale : Math.max(0.65, Math.min(4.5, s.heightMm / viewScale));
         // SVG/PDF text `y` is the baseline; shift down by 0.35em (negative world Y) so centered glyphs ("S", "J", "OS") sit dead-center.
         const at = { x: rawAt.x, y: rawAt.y - sizeMm * 0.35 * viewScale };
         text(at, s.text, sizeMm, anchor, s.mask ? { mask: true } : undefined);

@@ -1534,13 +1534,14 @@ export const documents = {
     spec:
       | null
       | {
-          readonly dx?: number;
-          readonly dy?: number;
+          readonly dx?: number | Measure;
+          readonly dy?: number | Measure;
           readonly leader?: boolean;
-          readonly elbow?: { readonly x: number; readonly y: number } | null;
-          readonly anchor?: { readonly x: number; readonly y: number } | null;
+          readonly elbow?: { readonly x: number | Measure; readonly y: number | Measure } | null;
+          readonly anchor?: { readonly x: number | Measure; readonly y: number | Measure } | null;
         },
   ): void {
+    const toMm = (v: number | Measure): number => (typeof v === "number" ? v : measureIn(v, "mm"));
     const { viewId, nextDiagram } = onWorking(ctx, "documents.setDiagramLabel", (m) => {
       const views = Object.values(m.elements).filter((el): el is Extract<typeof el, { kind: "view" }> => el.kind === "view" && !el.deleted);
       const low = viewRef.trim().toLowerCase();
@@ -1552,10 +1553,27 @@ export const documents = {
         delete offsets[textKey];
       } else {
         const cur = offsets[textKey] ?? { dx: 0, dy: 0 };
-        const dx = spec.dx !== undefined ? Math.round(spec.dx * 10) / 10 : cur.dx;
-        const dy = spec.dy !== undefined ? Math.round(spec.dy * 10) / 10 : cur.dy;
-        const elbow = spec.elbow === undefined ? cur.elbow : spec.elbow === null ? undefined : { x: Math.round(spec.elbow.x * 10) / 10, y: Math.round(spec.elbow.y * 10) / 10 };
-        const anchor = spec.anchor === undefined ? cur.anchor : spec.anchor === null ? undefined : { x: Math.round(spec.anchor.x * 10) / 10, y: Math.round(spec.anchor.y * 10) / 10 };
+        const dx = spec.dx !== undefined ? Math.round(toMm(spec.dx) * 10) / 10 : cur.dx;
+        const dy = spec.dy !== undefined ? Math.round(toMm(spec.dy) * 10) / 10 : cur.dy;
+        const deltaX = dx - cur.dx;
+        const deltaY = dy - cur.dy;
+        const anchor = spec.anchor === undefined ? cur.anchor : spec.anchor === null ? undefined : { x: Math.round(toMm(spec.anchor.x) * 10) / 10, y: Math.round(toMm(spec.anchor.y) * 10) / 10 };
+        let elbow: { x: number; y: number } | undefined;
+        if (spec.elbow === null) {
+          elbow = undefined;
+        } else if (spec.elbow !== undefined) {
+          elbow = { x: Math.round(toMm(spec.elbow.x) * 10) / 10, y: Math.round(toMm(spec.elbow.y) * 10) / 10 };
+        } else if (cur.elbow) {
+          // Mirror interactive DiagramLayer/textOffsetCommand behavior: translate existing elbow with label moves,
+          // and slide 90°-aligned elbows when moving the anchor point without an explicit elbow override.
+          let ex = cur.elbow.x + deltaX;
+          let ey = cur.elbow.y + deltaY;
+          if (anchor && cur.anchor && deltaX === 0 && deltaY === 0) {
+            if (Math.abs(cur.elbow.x - cur.anchor.x) <= 1.5) ex = anchor.x;
+            if (Math.abs(cur.elbow.y - cur.anchor.y) <= 1.5) ey = anchor.y;
+          }
+          elbow = { x: Math.round(ex * 10) / 10, y: Math.round(ey * 10) / 10 };
+        }
         const leader = spec.leader !== undefined ? spec.leader : cur.leader;
         if (Math.hypot(dx, dy) < 0.2 && elbow === undefined && anchor === undefined && leader === undefined) {
           delete offsets[textKey];
@@ -2228,6 +2246,35 @@ export const documents = {
         ...(Object.keys(nextOptions).length > 0 ? { options: nextOptions } : {}),
       },
     });
+  },
+  /** Places a live printable sheet chart (e.g. `"plumbing.hunter_curve"` or `"plumbing.friction_loss_chart"`) on `sheet` within `[x, y, width, height]` (paper units); returns the item id. */
+  placeChart(
+    ctx: ScriptContext,
+    sheet: string,
+    chart: string,
+    box: { readonly x: Measure; readonly y: Measure; readonly width: Measure; readonly height: Measure },
+    options?: { readonly id?: string; readonly title?: string; readonly params?: Readonly<Record<string, string | number | boolean>> },
+  ): string {
+    const sheetId = onWorking(ctx, "documents.placeChart", (m) => resolveSheetElement(m, sheet).id);
+    const x = measureIn(box.x, "mm");
+    const y = measureIn(box.y, "mm");
+    const w = measureIn(box.width, "mm");
+    const h = measureIn(box.height, "mm");
+    const itemId = options?.id ?? ctx.id("fig");
+    ctx.edit({
+      type: "add_drawing_item",
+      itemId,
+      ownerId: sheetId,
+      shape: "figure",
+      points: [{ x, y }, { x: x + w, y: y + h }],
+      figure: {
+        kind: "chart",
+        chart,
+        ...(options?.title ? { title: options.title } : {}),
+        ...(options?.params && Object.keys(options.params).length > 0 ? { params: { ...options.params } } : {}),
+      },
+    });
+    return itemId;
   },
   /** Returns every detail view linked to an element or system (with sheet/detail number `refCode`, e.g. `"1/P-501"`). */
   linkedDetails(ctx: ScriptContext, elementId: string): readonly LinkedDetailRef[] {

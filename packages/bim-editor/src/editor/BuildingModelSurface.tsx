@@ -1954,6 +1954,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     [chooseTool],
   )
+  const autoMarkTagSimilarRef = useRef<(() => void) | null>(null)
   const createSimilar = useCreateSimilar({
     active: canEdit && tool === 'select' && !showDrawing,
     selected: selection?.kind === 'authored' ? selection.element : null,
@@ -3217,7 +3218,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       if (refused) toast.error(refused)
     },
     editType: () => setEditTypeRequest((n) => n + 1),
-    createSimilar,
+    createSimilar: () => {
+      if (showDrawing && autoMarkTagSimilarRef.current) {
+        autoMarkTagSimilarRef.current()
+        return
+      }
+      createSimilar()
+    },
     addElbowOnRun:
       selection?.kind === 'authored' && selection.element.kind === 'run_segment' && selection.element.domain === 'pipe'
         ? () => {
@@ -3939,6 +3946,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             <div className="absolute inset-0">
               <DrawingCanvas
                 onCreateSimilar={(id) => runCreateSimilar({ selected: shownModel.elements[id] ?? null, routeLike, placeLike: placeLikePart, onHint: setToolHint })}
+                onAutoMarkTagSimilarChange={(fn) => { autoMarkTagSimilarRef.current = fn }}
                 key={open.kind === 'sheet' ? open.id : openView?.id}
                 target={open.kind === 'sheet' ? { kind: 'sheet', sheetId: open.id } : { kind: 'detail', viewId: openView?.id ?? '' }}
                 model={shownModel}

@@ -597,10 +597,10 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "building.lockCategory",
-    summary: "Lock or unlock an entire view category across the model (e.g. lighting_fixtures, equipment) to prevent accidental or agent edits.",
+    summary: "Lock or unlock an entire view category across the model (e.g. lighting_fixtures, equipment, grids, or view markers: sections, elevations, callouts) to prevent accidental selection or agent edits.",
     signature: "lockCategory(ctx: ScriptContext, category: string, locked?: boolean): void",
-    example: layout(`building.lockCategory(ctx, "lighting_fixtures", true);`),
-    topics: ["lock", "category", "freeze", "protect"],
+    example: layout(`building.lockCategory(ctx, "lighting_fixtures", true);\n    building.lockCategory(ctx, "sections", true);`),
+    topics: ["lock", "category", "freeze", "protect", "sections", "elevations", "callouts"],
   },
   {
     name: "building.elements",
@@ -1088,9 +1088,16 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   {
     name: "documents.updateCalcBlock",
     summary: "Updates a live calculation block's configurable options (e.g. `hunterCurve`, `supplyPsi`, `maxVelocityFps`, `maxFrictionPsi`, `useBuiltinFallback`) in place.",
-    signature: "updateCalcBlock(ctx: ScriptContext, itemId: string, changes: Pick<PlaceCalcBlockOptions, \"title\" | \"subjectId\" | \"useBuiltinFallback\" | \"options\">): void",
+    signature: "updateCalcBlock(ctx: ScriptContext, itemId: string, changes: Pick<PlaceCalcBlockOptions, 'title' | 'subjectId' | 'useBuiltinFallback' | 'options'>): void",
     example: layout(`    const sh = documents.sheet(ctx, { number: "P-101", name: "Water" });\n    const id = documents.placeCalcBlock(ctx, sh, "water_pressure_loss", { x: units.mm(45), y: units.mm(45) });\n    documents.updateCalcBlock(ctx, id, { options: { supplyPsi: 70, hunterCurve: "ashrae_a", maxVelocityFps: 6 } });`, "{ ids: [] }"),
     topics: ["update calc", "calc options", "hunter curve", "water pressure loss", "gas sizing"],
+  },
+  {
+    name: "documents.placeChart",
+    summary: "Places a live printable sheet chart (e.g. `plumbing.hunter_curve` for ASHRAE Modified Hunter's Curves with modeled WSFU/GPM operating points, or `plumbing.friction_loss_chart` for Hazen-Williams pipe friction loss with velocity-limit envelope) directly on a sheet.",
+    signature: "placeChart(ctx: ScriptContext, sheet: string, chart: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, options?: { id?: string; title?: string; params?: Record<string, string | number | boolean> }): string",
+    example: layout(`    const sh = documents.sheet(ctx, { number: "P-101", name: "Water" });\n    documents.placeChart(ctx, sh, "plumbing.hunter_curve", { x: units.mm(255), y: units.mm(400), width: units.mm(150), height: units.mm(90) });\n    documents.placeChart(ctx, sh, "plumbing.friction_loss_chart", { x: units.mm(255), y: units.mm(498), width: units.mm(150), height: units.mm(90) });`, "{ ids: [] }"),
+    topics: ["chart", "figure", "hunter curve", "friction loss", "hazen williams", "plumbing chart", "sheet chart"],
   },
   {
     name: "documents.linkedDetails",

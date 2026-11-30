@@ -25,6 +25,7 @@ import { ceilingForm, ceilingHeightAtPoint, ceilingRole } from "../ceilings/read
 import { columnVerticalSpan } from "../placement/top-tie";
 import { wallBaseAtMm } from "../placement/surface-bind";
 import { partPlanOutline, type PlanOutline } from "../drawing/part-outline";
+import { verticalRunDirection } from "../drawing/runs";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
 
@@ -990,7 +991,7 @@ export function tagFieldValue(model: Pick<ModelState, "elements">, el: BimElemen
       case "direction": {
         const horiz = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
         const dz = Math.abs(el.end.z - el.start.z);
-        return horiz < 0.01 && dz >= 1800 ? (el.end.z < el.start.z ? "DN" : "UP") : "";
+        return horiz < 0.01 && dz >= 1800 ? verticalRunDirection(model.elements, el) : "";
       }
       case "elevation":
         return feetInches((el.start.z + el.end.z) / 2);
@@ -1123,14 +1124,14 @@ export function tagLinkedDetail(model: Pick<ModelState, "elements">, spec: Pick<
   return detailsLinkedToElement(model, spec.elementId)[0] ?? null;
 }
 
-/** Suffix for full-storey vertical pipe stacks/risers (>= 1.8 m vertical span) matching plan auto-labels ("HWR DN", "CW UP"). */
+/** Suffix for full-storey vertical pipe stacks/risers (>= 1.8 m vertical span) matching plan auto-labels ("HWR DN", "CW UP", "ST UP/DN"). */
 function verticalRunTagSuffix(model: Pick<ModelState, "elements">, el: Extract<BimElement, { kind: "run_segment" }>): string {
   if (el.flex) return "";
   const horiz = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
   const dz = Math.abs(el.end.z - el.start.z);
   if (horiz >= 0.01 || dz < 1800) return "";
   const code = systemLineCode(model.elements, el.systemId);
-  const dir = el.end.z < el.start.z ? "DN" : "UP";
+  const dir = verticalRunDirection(model.elements, el);
   return `${code ? ` ${code}` : ""} ${dir}`;
 }
 

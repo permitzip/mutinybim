@@ -416,21 +416,40 @@ function orthoDiagramLeader(
 
   if (elbow) {
     const raw = round(elbow);
-    // Above or below the text box's horizontal span: attach cleanly to top or bottom edge with vertical shoulder snap.
-    if (raw.x >= box.min.x && raw.x <= box.max.x && (raw.y > box.max.y + 0.5 || raw.y < box.min.y - 0.5)) {
+    const topOrBottom =
+      (raw.y > box.max.y + 0.5 || raw.y < box.min.y - 0.5) &&
+      (Math.abs(raw.x - c.x) <= Math.max(halfW * 1.15, 3.0) || (raw.x >= box.min.x && raw.x <= box.max.x));
+    let start: Vec2;
+    let knee: Vec2;
+    if (topOrBottom) {
       const topSide = raw.y > c.y;
       const snapX = Math.abs(raw.x - c.x) <= 2.5 ? c.x : raw.x;
       const inset = Math.min(1.5, halfW * 0.4);
       const startX = Math.abs(raw.x - c.x) <= 2.5 ? c.x : Math.max(box.min.x + inset, Math.min(box.max.x - inset, raw.x));
-      const start = round({ x: startX, y: topSide ? box.max.y : box.min.y });
-      const knee = round({ x: snapX, y: raw.y });
-      return { points: [start, knee, pt], elbow: knee };
+      start = round({ x: startX, y: topSide ? box.max.y : box.min.y });
+      const snapY = Math.abs(raw.y - pt.y) <= 2.5 ? pt.y : raw.y;
+      knee = round({ x: snapX, y: snapY });
+    } else {
+      // Left or right exit: exit at mid-height (`c.y`) just like floor-plan `elbowLeaderPath`,
+      // and snap the elbow strictly horizontal to `c.y` (or `pt.y`) within 2.5 mm.
+      const goRight = raw.x >= c.x;
+      start = round({ x: goRight ? box.max.x : box.min.x, y: c.y });
+      const snapY = Math.abs(raw.y - c.y) <= 2.5 ? c.y : Math.abs(raw.y - pt.y) <= 2.5 ? pt.y : raw.y;
+      const snapX = Math.abs(raw.x - pt.x) <= 2.5 ? pt.x : raw.x;
+      knee = round({ x: snapX, y: snapY });
     }
-    // Left or right exit: ALWAYS exit at mid-height (`c.y`) just like floor-plan `elbowLeaderPath`,
-    // and snap the elbow strictly horizontal to `c.y` within 2.5 mm so shoulders stay razor-flat.
-    const goRight = raw.x >= c.x;
-    const start = round({ x: goRight ? box.max.x : box.min.x, y: c.y });
-    const knee = round({ x: raw.x, y: Math.abs(raw.y - c.y) <= 2.5 ? c.y : raw.y });
+    // If the hand-placed elbow lies along the straight line from `start` to `pt`, render a clean 2-point straight leader.
+    const segDx = pt.x - start.x;
+    const segDy = pt.y - start.y;
+    const segLen = Math.hypot(segDx, segDy);
+    if (segLen > 1) {
+      const perpDist = Math.abs((knee.x - start.x) * segDy - (knee.y - start.y) * segDx) / segLen;
+      const projT = ((knee.x - start.x) * segDx + (knee.y - start.y) * segDy) / (segLen * segLen);
+      if (perpDist <= 1.2 && projT >= 0.02 && projT <= 0.98) {
+        const mid = round({ x: (start.x + pt.x) / 2, y: (start.y + pt.y) / 2 });
+        return { points: [start, pt], elbow: mid };
+      }
+    }
     return { points: [start, knee, pt], elbow: knee };
   }
 

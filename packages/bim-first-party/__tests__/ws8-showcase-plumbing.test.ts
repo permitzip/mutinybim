@@ -369,7 +369,7 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     }
     const c101Scene = buildViewScene(model, "view-civil-site").scene;
     const c101Text = c101Scene.primitives.filter((p) => p.kind === "text").map((p) => p.text);
-    for (const mark of ["CI-1", "CI-2", "SMH-1", "OF-1", "MH-1", "FCO-1", "MTR-1"]) {
+    for (const mark of ["CI-1", "CI-2", "SMH-1", "OF-1", "MH-1", "GCO-1", "MTR-1"]) {
       expect(c101Text).toContain(mark);
     }
 

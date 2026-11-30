@@ -25,7 +25,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setMaterial`](#buildingsetmaterial): Assign a registered material id (`building.materials()`) to one or more elements so both 2D plan poché and 3D textures reflect it.
 - [`building.lock`](#buildinglock): Pin / lock elements so interactive selection and drags leave them alone.
 - [`building.unlock`](#buildingunlock): Unpin / unlock previously locked elements (building, structure, parts, or MEP runs).
-- [`building.lockCategory`](#buildinglockcategory): Lock or unlock an entire view category across the model (e.g. lighting_fixtures, equipment) to prevent accidental or agent edits.
+- [`building.lockCategory`](#buildinglockcategory): Lock or unlock an entire view category across the model (e.g. lighting_fixtures, equipment, grids, or view markers: sections, elevations, callouts) to prevent accidental selection or agent edits.
 - [`building.elements`](#buildingelements): Any kind the registry draws on a line (a beam, a grid line, a pack's own kind), by its id, along the points.
 - [`building.door`](#buildingdoor): A door in a wall, its centre `along` the wall from its start; returns its id.
 - [`building.flipDoor`](#buildingflipdoor): Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
@@ -555,13 +555,13 @@ export default defineScript({
 
 ## building.lockCategory
 
-Lock or unlock an entire view category across the model (e.g. lighting_fixtures, equipment) to prevent accidental or agent edits.
+Lock or unlock an entire view category across the model (e.g. lighting_fixtures, equipment, grids, or view markers: sections, elevations, callouts) to prevent accidental selection or agent edits.
 
 ```ts
 lockCategory(ctx: ScriptContext, category: string, locked?: boolean): void
 ```
 
-Topics: lock, category, freeze, protect
+Topics: lock, category, freeze, protect, sections, elevations, callouts
 
 <details><summary>Example script</summary>
 
@@ -573,6 +573,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
 building.lockCategory(ctx, "lighting_fixtures", true);
+    building.lockCategory(ctx, "sections", true);
   },
 });
 ```

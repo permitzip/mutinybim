@@ -513,8 +513,8 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
         clearances: [{ id: "meter_read", name: "Gas Meter Read & Service", purpose: "service_access", face: "left", depth: 36 * IN, cite: "IFGC 401.8" }],
         symbol: [
           { kind: "rect", center: [0, 0], size: [p("width"), p("depth")], fill: "mask", pen: "medium", minPaperMm: 5.5 },
-          { kind: "circle", center: [0, 0], radius: 95, pen: "thin" },
-          { kind: "text", at: [0, 0], text: "GM", heightMm: 105, anchor: "middle", upright: true, mask: true, pen: "thin" },
+          { kind: "circle", center: [0, 0], radius: 120, pen: "thin" },
+          { kind: "text", at: [0, 0], text: "GM", heightMm: 86, anchor: "middle", upright: true, pen: "thin" },
         ],
       };
 
@@ -849,7 +849,7 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
           { kind: "circle", center: [0, 0], radius: 44, fill: "mask", pen: "medium", minPaperMm: 4.5 },
           { kind: "line", from: [neg("width"), 0], to: [-44, 0], pen: "thin" },
           { kind: "line", from: [44, 0], to: [half("width"), 0], pen: "thin" },
-          { kind: "text", at: [0, 0], text: "TMV", heightMm: 36, anchor: "middle", upright: true, mask: true, pen: "thin" },
+          { kind: "text", at: [0, 0], text: "TMV", heightMm: 26, anchor: "middle", upright: true, pen: "thin" },
         ],
       };
 
@@ -884,7 +884,7 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
         },
         symbol: [
           { kind: "circle", center: [0, 0], radius: 38, fill: "mask", pen: "medium", minPaperMm: 4.5 },
-          { kind: "text", at: [0, 0], text: "TP", heightMm: 32, anchor: "middle", upright: true, mask: true, pen: "thin" },
+          { kind: "text", at: [0, 0], text: "TP", heightMm: 28, anchor: "middle", upright: true, pen: "thin" },
         ],
       };
 
@@ -1003,7 +1003,7 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
           { kind: "circle", center: [0, 0], radius: 46, fill: "mask", pen: "medium", minPaperMm: 4.5 },
           { kind: "line", from: [neg("width"), 0], to: [-46, 0], pen: "thin" },
           { kind: "line", from: [46, 0], to: [half("width"), 0], pen: "thin" },
-          { kind: "text", at: [0, 0], text: "PVB", heightMm: 28, anchor: "middle", upright: true, mask: true, pen: "thin" },
+          { kind: "text", at: [0, 0], text: "PVB", heightMm: 24, anchor: "middle", upright: true, pen: "thin" },
         ],
       };
 

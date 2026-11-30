@@ -172,7 +172,7 @@ export function chartPrimitives(data: ChartData, min: Vec2, max: Vec2): Primitiv
   const w = max.x - min.x;
   const h = max.y - min.y;
   out.push({ kind: "rect", at: min, size: { x: w, y: h }, pen: "thin" });
-  const titleSize = Math.min(TITLE_MM, (w - 4) / Math.max(1, data.title.length * GLYPH_PER_CAP));
+  const titleSize = Math.min(TITLE_MM, (w - 10) / Math.max(1, data.title.length * GLYPH_PER_CAP));
   out.push({ kind: "text", at: { x: min.x + w / 2, y: min.y + TITLE_MM + 2 }, text: data.title, size: titleSize, anchor: "middle", bold: true });
   const left = min.x + LABEL_MM * 5;
   const right = max.x - 3;
@@ -214,26 +214,17 @@ export function chartPrimitives(data: ChartData, min: Vec2, max: Vec2): Primitiv
       out.push({ kind: "line", a: { x: sx(seg[0].x), y: sy(seg[0].y) }, b: { x: sx(seg[1].x), y: sy(seg[1].y) }, pen: s.emphasis ? "wide" : "thin", ...(dash ? { dash } : {}) });
     }
   });
-  const inside = (p: Vec2) => p.x >= data.x.min - 1e-9 && p.x <= data.x.max + 1e-9 && p.y >= data.y.min - 1e-9 && p.y <= data.y.max + 1e-9;
-  for (const m of data.markers) {
-    if (!inside(m.at)) continue;
-    const c = { x: sx(m.at.x), y: sy(m.at.y) };
-    out.push({ kind: "line", a: { x: c.x - 1, y: c.y - 1 }, b: { x: c.x + 1, y: c.y + 1 }, pen: "wide" });
-    out.push({ kind: "line", a: { x: c.x - 1, y: c.y + 1 }, b: { x: c.x + 1, y: c.y - 1 }, pen: "wide" });
-    // The label reads away from the nearer side so it stays inside the plot.
-    const toLeft = c.x > (left + right) / 2;
-    const room = toLeft ? c.x - left - 2 : right - c.x - 2;
-    out.push({ kind: "text", at: { x: c.x + (toLeft ? -1.5 : 1.5), y: Math.max(top + SMALL_MM, c.y - 1.5) }, text: fitText(m.label, SMALL_MM, room), size: SMALL_MM, anchor: toLeft ? "end" : "start", bold: true });
-  }
-  // Legend: inside the plot's top-left corner on a white backing, each label cut to fit.
+  // Legend: inside the plot's top-left corner on a white backing, drawn before markers so operating points & labels stay unobstructed.
   const sample = 6;
   const legendWidth = Math.min((right - left) * 0.6, sample + 2 + Math.max(0, ...data.series.map((s) => textWidth(s.label, SMALL_MM))) + 2);
   const rowH = SMALL_MM + 1.5;
   const rows = Math.max(0, Math.min(data.series.length, Math.floor((bottom - top - 4) / rowH)));
+  let legendBox: { x0: number; y0: number; x1: number; y1: number } | null = null;
   if (rows > 0) {
     const lx = left + 2;
     const ly = top + 2;
     const lh = rows * rowH + 1;
+    legendBox = { x0: lx, y0: ly, x1: lx + legendWidth, y1: ly + lh };
     out.push({ kind: "fill", points: [{ x: lx, y: ly }, { x: lx + legendWidth, y: ly }, { x: lx + legendWidth, y: ly + lh }, { x: lx, y: ly + lh }], grey: 1 });
     out.push({ kind: "rect", at: { x: lx, y: ly }, size: { x: legendWidth, y: lh }, pen: "thin" });
     data.series.slice(0, rows).forEach((s, i) => {
@@ -242,6 +233,39 @@ export function chartPrimitives(data: ChartData, min: Vec2, max: Vec2): Primitiv
       out.push({ kind: "line", a: { x: lx + 1, y }, b: { x: lx + 1 + sample, y }, pen: s.emphasis ? "wide" : "thin", ...(dash ? { dash } : {}) });
       out.push({ kind: "text", at: { x: lx + sample + 2, y: y + SMALL_MM / 2 }, text: fitText(s.label, SMALL_MM, legendWidth - sample - 3), size: SMALL_MM, anchor: "start" });
     });
+  }
+  const inside = (p: Vec2) => p.x >= data.x.min - 1e-9 && p.x <= data.x.max + 1e-9 && p.y >= data.y.min - 1e-9 && p.y <= data.y.max + 1e-9;
+  const placedLabels: Array<{ x0: number; x1: number; y: number }> = [];
+  const labelGap = SMALL_MM + 1.6;
+  for (const m of data.markers) {
+    if (!inside(m.at)) continue;
+    const c = { x: sx(m.at.x), y: sy(m.at.y) };
+    out.push({ kind: "line", a: { x: c.x - 1, y: c.y - 1 }, b: { x: c.x + 1, y: c.y + 1 }, pen: "wide" });
+    out.push({ kind: "line", a: { x: c.x - 1, y: c.y + 1 }, b: { x: c.x + 1, y: c.y - 1 }, pen: "wide" });
+    // The label reads away from the nearer side so it stays inside the plot, and nudges clear of the legend and prior marker labels.
+    const toLeft = c.x > (left + right) / 2;
+    let lx = c.x + (toLeft ? -1.5 : 1.5);
+    let ly = Math.min(bottom - 1.5, Math.max(top + SMALL_MM, c.y - 1.5));
+    if (legendBox && !toLeft && lx < legendBox.x1 + 1.5 && ly - SMALL_MM <= legendBox.y1 + 1 && ly >= legendBox.y0 - 1) {
+      // Shift just right of the legend box if there is room, otherwise drop below it
+      if (right - (legendBox.x1 + 2) >= 24) lx = legendBox.x1 + 2;
+      else ly = Math.min(bottom - 1.5, legendBox.y1 + SMALL_MM + 1.5);
+    }
+    const room = toLeft ? lx - left - 1 : right - lx - 1;
+    const label = fitText(m.label, SMALL_MM, room);
+    const lw = textWidth(label, SMALL_MM);
+    const x0 = toLeft ? lx - lw : lx;
+    const x1 = toLeft ? lx : lx + lw;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const collides = placedLabels.some((b) => x0 < b.x1 + 1.5 && x1 > b.x0 - 1.5 && Math.abs(ly - b.y) < labelGap);
+      if (!collides) break;
+      ly = Math.max(top + SMALL_MM, ly - labelGap);
+    }
+    placedLabels.push({ x0, x1, y: ly });
+    if (Math.hypot(lx - (c.x + (toLeft ? -1.5 : 1.5)), ly - (c.y - 1.5)) > 1.2) {
+      out.push({ kind: "line", a: { x: c.x, y: c.y }, b: { x: lx, y: ly - SMALL_MM * 0.35 }, pen: "thin", tone: "halftone" });
+    }
+    out.push({ kind: "text", at: { x: lx, y: ly }, text: label, size: SMALL_MM, anchor: toLeft ? "end" : "start", bold: true });
   }
   if (data.note) out.push({ kind: "text", at: { x: min.x + 2, y: max.y - 1.5 }, text: fitText(data.note, SMALL_MM * 0.8, w - 4), size: SMALL_MM * 0.8, anchor: "start", tone: "halftone" });
   return out;

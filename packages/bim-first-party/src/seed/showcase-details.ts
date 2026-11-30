@@ -592,13 +592,13 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
     { text: "PIPE SUPPORT STAND TO FLOOR\nANCHOR WITH STAINLESS STUDS", to: pt(22, 20) },
   ]);
 
-  // ── P-501 DETAIL 3: EXTERIOR FLOOR CLEANOUT (LINKED TO FCO-1) ──
+  // ── P-501 DETAIL 3: EXTERIOR GRADE CLEANOUT (LINKED TO GCO-1) ──
   const fcoScale = 12;
   const fco = new DetailBuilder("view-detail-fco", fcoScale, "dtl-fco");
   fco.commands.push({
     type: "create_view",
     viewId: fco.viewId,
-    name: "Exterior Floor Cleanout Detail",
+    name: "Exterior Grade Cleanout Detail",
     viewType: "detail",
     props: {
       scale: fcoScale,
@@ -634,7 +634,7 @@ export function appendShowcasePlumbingDetails(model: ModelState): ModelState {
 
   // Aligned margin callouts
   fco.calloutStack("left", -26, 10, 3.0, [
-    { text: 'HEAVY-DUTY RECESSED COVER (FCO-1)\nFLUSH AT FINISHED GRADE\nSET IN 18"×18"×6" CONC. COLLAR', to: pt(-4, -0.5) },
+    { text: 'HEAVY-DUTY RECESSED COVER (GCO-1)\nFLUSH AT FINISHED GRADE\nSET IN 18"×18"×6" CONC. COLLAR', to: pt(-4, -0.5) },
     { text: '4" PVC SCH 40 RISER NECK\nWITH COUNTERSUNK BRASS PLUG', to: pt(-2.25, -11) },
   ]);
   fco.calloutStack("right", 26, 10, 3.0, [
