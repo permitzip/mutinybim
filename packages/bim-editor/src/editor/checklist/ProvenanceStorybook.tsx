@@ -431,7 +431,7 @@ export function ProvenanceStorybook({ model, onSelect }: ProvenanceStorybookProp
 
                   {entry.privateNote ? (
                     <div
-                      className="rounded border border-amber-500/40 bg-amber-500/10 p-2"
+                      className="rounded border border-warning-300 bg-warning-50 p-2"
                       data-testid={`storybook-private-note-${entry.id}`}
                     >
                       <div className="mb-1 flex items-center gap-1">

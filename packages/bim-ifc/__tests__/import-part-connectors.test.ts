@@ -158,7 +158,7 @@ describe("an imported part can be connected by hand (#65)", () => {
     expect(joined?.kind === "part" ? joined.links?.supply?.elementId : null).toEqual(expect.stringContaining("by-hand"));
   });
 
-  it("electrical-room: an imported receptacle goes on a circuit; an imported panel can't feed one yet (its type's values aren't brought in)", async () => {
+  it("electrical-room: an imported receptacle goes on a circuit by hand, from the model's own panel and from the imported one", async () => {
     const model = await build(electricalRoom);
     const { text } = exportIfc({ model, project: PROJECT, timeStamp: TIME_STAMP });
     // Read back into the model it came from, beside the parts it was made from.
@@ -173,11 +173,22 @@ describe("an imported part can be connected by hand (#65)", () => {
     // Fed from the model's own panel: the receptacle's one connector is found, with the 120 V the file's port set gives it.
     const type = plan.records.find((r) => r.id === receptacle.typeId);
     expect(type?.kind === "part_type" ? type.definition.connectors : null).toMatchObject([{ id: "power", domain: "electrical", voltage: 120 }]);
+    // The file's circuits came in with the parts, so the receptacle is on one already: it comes off that first.
+    const landed = m.head.elements[receptacle.id];
+    const on = landed?.kind === "part" ? landed.served?.power : undefined;
+    if (!on) throw new Error("the imported receptacle isn't on the circuit the file puts it on");
+    m.ok({ type: "remove_link_members", linkId: on, elementIds: [receptacle.id] });
     m.ok({ type: "create_service_link", linkId: "by-hand", sourceId: ownPanel.id, members: [{ elementId: receptacle.id }] });
     const link = m.head.elements["by-hand"];
     expect(link?.kind === "service_link" ? link.members.map((x) => ({ elementId: x.elementId, connector: x.connector })) : null).toEqual([{ elementId: receptacle.id, connector: "power" }]);
-    // Feeding from the imported panel needs its voltage and phases as values of its type, which aren't brought in yet.
-    expect(m.refused({ type: "create_service_link", linkId: "from-imported", sourceId: panel.id, members: [{ elementId: receptacle.id }] })).toContain("can't feed anything");
+    // Feeding from the imported panel needs its voltage and phases as values of its type: they come back from the file.
+    const another = came.find((p) => p.mark !== "LP-1" && p.id !== receptacle.id);
+    const anotherLanded = another ? m.head.elements[another.id] : undefined;
+    const anotherOn = anotherLanded?.kind === "part" ? anotherLanded.served?.power : undefined;
+    if (!another || !anotherOn) throw new Error("a second imported receptacle on a circuit is missing");
+    m.ok({ type: "remove_link_members", linkId: anotherOn, elementIds: [another.id] });
+    m.ok({ type: "create_service_link", linkId: "from-imported", sourceId: panel.id, members: [{ elementId: another.id }] });
+    expect(m.head.elements["from-imported"]).toMatchObject({ kind: "service_link", source: { elementId: panel.id, port: "bus" } });
   });
 });
 

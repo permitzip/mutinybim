@@ -1,5 +1,6 @@
 import { BASELINE_PARAMETER_SETS } from "@permitzip/bim-library";
-import type { ParameterIfc, Registry } from "@permitzip/bim-kernel";
+import { paramUnitBinding, type ParamDef, type ParameterIfc, type Registry } from "@permitzip/bim-kernel";
+import { LEGACY_PARAM_UNITS, PARAM_UNIT_BINDINGS } from "@permitzip/bim-units";
 import { $, int, list, real, str, typed, type StepGraph, type StepRef, type StepValue } from "./step";
 import { measureOf, type UnitSet } from "./units";
 
@@ -65,6 +66,39 @@ export function baselineParameterHomes(): ParameterHome[] {
   ]);
 }
 
+/** A part parameter as a built-in baseline set stores it: what a value found at that set's IFC home is a value of. */
+export type HomedPartParameter = Pick<ParamDef, "name" | "label" | "kind" | "unit">;
+
+let baselinePartParameters: Map<string, HomedPartParameter> | null = null;
+
+/**
+ * The part parameter the built-in baseline sets write to a set and property (or quantity), or null when none does:
+ * the way back from a standard home to the parameter, for a value with no key beside it. A quantity is a number in
+ * the unit the set stores it in, under the part parameter's own unit name where it has one.
+ */
+export function baselinePartParameter(set: string, property: string): HomedPartParameter | null {
+  if (!baselinePartParameters) {
+    baselinePartParameters = new Map();
+    for (const { field, ifc } of BASELINE_PARAMETER_SETS.flatMap((s) => s.parameters)) {
+      if (field.storage.kind !== "parameter") continue;
+      const place = "qto" in ifc ? `${ifc.qto}\n${ifc.quantity}` : `${ifc.pset}\n${ifc.property}`;
+      const { name } = field.storage;
+      let parameter: HomedPartParameter | null = null;
+      if (field.valueType === "quantity") {
+        const unit = LEGACY_PARAM_UNITS.find((u) => PARAM_UNIT_BINDINGS[u].unit === field.unit) ?? field.unit;
+        parameter = { name, label: field.label, kind: "number", ...(unit !== undefined ? { unit } : {}) };
+      } else if (field.valueType === "boolean" || field.valueType === "text") parameter = { name, label: field.label, kind: field.valueType };
+      if (parameter && !baselinePartParameters.has(place)) baselinePartParameters.set(place, parameter);
+    }
+  }
+  return baselinePartParameters.get(`${set}\n${property}`) ?? null;
+}
+
+/** Whether a parameter definition is the one a baseline home gives back: its name, label, kind and the unit it stores. */
+export function isHomedPartParameter(homed: HomedPartParameter | null, p: Pick<ParamDef, "name" | "label" | "kind" | "unit">): boolean {
+  return homed !== null && homed.name === p.name && homed.label === p.label && homed.kind === p.kind && paramUnitBinding(homed.unit)?.unit === paramUnitBinding(p.unit)?.unit;
+}
+
 /** One value on its way to a property or quantity set. */
 export type PropertyInput =
   | {
@@ -84,18 +118,18 @@ export class PropertyBag {
   readonly psets = new Map<string, Map<string, PropertyInput>>();
   readonly qtos = new Map<string, Map<string, PropertyInput & { readonly kind: "number" }>>();
 
-  /** Put a value in its home, or `fallbackSet` under `fallbackName`. A later value of the same set and name wins. */
-  put(home: ParameterIfc | null, input: PropertyInput, fallbackSet = UNMAPPED_PARAMETER_SET): void {
-    if (home && "qto" in home) {
-      if (input.kind !== "number") {
-        this.pset(fallbackSet).set(input.name, input);
-        return;
-      }
+  /** Put a value in its home, or `fallbackSet` under `fallbackName`. A later value of the same set and name wins. Answers where it went. */
+  put(home: ParameterIfc | null, input: PropertyInput, fallbackSet = UNMAPPED_PARAMETER_SET): { readonly set: string; readonly name: string } {
+    if (home && "qto" in home && input.kind === "number") {
       this.qto(home.qto).set(home.quantity, { ...input, name: home.quantity });
-      return;
+      return { set: home.qto, name: home.quantity };
     }
-    if (home) this.pset(home.pset).set(home.property, { ...input, name: home.property });
-    else this.pset(fallbackSet).set(input.name, input);
+    if (home && "pset" in home) {
+      this.pset(home.pset).set(home.property, { ...input, name: home.property });
+      return { set: home.pset, name: home.property };
+    }
+    this.pset(fallbackSet).set(input.name, input);
+    return { set: fallbackSet, name: input.name };
   }
 
   set(setName: string, input: PropertyInput): void {

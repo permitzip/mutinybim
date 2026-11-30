@@ -13,8 +13,11 @@ import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
 import { Button } from '../../ui/button'
+import { Checkbox } from '../../ui/checkbox'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../ui/dropdown-menu'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
+import { Input } from '../../ui/input'
+import { Label } from '../../ui/label'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Separator } from '../../ui/separator'
 import { Switch } from '../../ui/switch'
@@ -3922,171 +3925,210 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
         {freshness}
         <div className="flex flex-col gap-2 rounded-md border p-2.5 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="legend-discipline" className="text-muted-foreground">Discipline</label>
-            <select
-              id="legend-discipline"
-              data-testid="legend-discipline"
+            <Label htmlFor="legend-discipline" className="text-xs font-normal text-muted-foreground">Discipline</Label>
+            <Select
               disabled={!canEdit}
-              value={leg.discipline ?? ''}
-              onChange={(e) => updateLegend({ discipline: e.target.value || undefined }, 'set legend discipline')}
-              className="h-7 rounded border bg-background px-1.5 text-xs"
+              value={leg.discipline ?? 'all'}
+              onValueChange={(v) => updateLegend({ discipline: v === 'all' ? undefined : v }, 'set legend discipline')}
             >
-              <option value="">All disciplines</option>
-              <option value="architecture">Architecture</option>
-              <option value="structural">Structural</option>
-              <option value="mechanical">Mechanical</option>
-              <option value="electrical">Electrical</option>
-              <option value="plumbing">Plumbing</option>
-              <option value="civil">Civil</option>
-            </select>
+              <SelectTrigger id="legend-discipline" data-testid="legend-discipline" size="sm" className="h-7 w-32 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="all">All disciplines</SelectItem>
+                  <SelectItem value="architecture">Architecture</SelectItem>
+                  <SelectItem value="structural">Structural</SelectItem>
+                  <SelectItem value="mechanical">Mechanical</SelectItem>
+                  <SelectItem value="electrical">Electrical</SelectItem>
+                  <SelectItem value="plumbing">Plumbing</SelectItem>
+                  <SelectItem value="civil">Civil</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="legend-group-by" className="text-muted-foreground">Group by</label>
-            <select
-              id="legend-group-by"
-              data-testid="legend-group-by"
+            <Label htmlFor="legend-group-by" className="text-xs font-normal text-muted-foreground">Group by</Label>
+            <Select
               disabled={!canEdit}
               value={leg.groupBy ?? 'section'}
-              onChange={(e) => updateLegend({ groupBy: e.target.value as 'section' | 'category' | 'system' | 'none' }, 'set legend grouping')}
-              className="h-7 rounded border bg-background px-1.5 text-xs"
+              onValueChange={(v) => updateLegend({ groupBy: v as 'section' | 'category' | 'system' | 'none' }, 'set legend grouping')}
             >
-              <option value="section">Section</option>
-              <option value="category">Category</option>
-              <option value="system">System</option>
-              <option value="none">None</option>
-            </select>
+              <SelectTrigger id="legend-group-by" data-testid="legend-group-by" size="sm" className="h-7 w-32 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="section">Section</SelectItem>
+                  <SelectItem value="category">Category</SelectItem>
+                  <SelectItem value="system">System</SelectItem>
+                  <SelectItem value="none">None</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="legend-sort-by" className="text-muted-foreground">Sort by</label>
-            <select
-              id="legend-sort-by"
-              data-testid="legend-sort-by"
+            <Label htmlFor="legend-sort-by" className="text-xs font-normal text-muted-foreground">Sort by</Label>
+            <Select
               disabled={!canEdit}
               value={leg.sortBy ?? 'name'}
-              onChange={(e) => updateLegend({ sortBy: e.target.value as 'name' | 'mark' | 'category' | 'quantity' }, 'set legend sort order')}
-              className="h-7 rounded border bg-background px-1.5 text-xs"
+              onValueChange={(v) => updateLegend({ sortBy: v as 'name' | 'mark' | 'category' | 'quantity' }, 'set legend sort order')}
             >
-              <option value="name">Name</option>
-              <option value="mark">Mark</option>
-              <option value="category">Category</option>
-              <option value="quantity">Quantity</option>
-            </select>
+              <SelectTrigger id="legend-sort-by" data-testid="legend-sort-by" size="sm" className="h-7 w-32 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="name">Name</SelectItem>
+                  <SelectItem value="mark">Mark</SelectItem>
+                  <SelectItem value="category">Category</SelectItem>
+                  <SelectItem value="quantity">Quantity</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="legend-separator" className="text-muted-foreground">Line separator</label>
-            <select
-              id="legend-separator"
-              data-testid="legend-separator"
+            <Label htmlFor="legend-separator" className="text-xs font-normal text-muted-foreground">Line separator</Label>
+            <Select
               disabled={!canEdit}
               value={leg.lineSeparator ?? 'hairline'}
-              onChange={(e) => updateLegend({ lineSeparator: e.target.value as 'solid' | 'hairline' | 'none' }, 'set legend separator')}
-              className="h-7 rounded border bg-background px-1.5 text-xs"
+              onValueChange={(v) => updateLegend({ lineSeparator: v as 'solid' | 'hairline' | 'none' }, 'set legend separator')}
             >
-              <option value="hairline">Hairline</option>
-              <option value="solid">Solid</option>
-              <option value="none">None</option>
-            </select>
+              <SelectTrigger id="legend-separator" data-testid="legend-separator" size="sm" className="h-7 w-32 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="hairline">Hairline</SelectItem>
+                  <SelectItem value="solid">Solid</SelectItem>
+                  <SelectItem value="none">None</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="legend-columns" className="text-muted-foreground">Columns</label>
-            <select
-              id="legend-columns"
-              data-testid="legend-columns"
+            <Label htmlFor="legend-columns" className="text-xs font-normal text-muted-foreground">Columns</Label>
+            <Select
               disabled={!canEdit}
               value={String(leg.columns ?? 1)}
-              onChange={(e) => updateLegend({ columns: e.target.value === '2' ? 2 : 1 }, 'set legend columns')}
-              className="h-7 rounded border bg-background px-1.5 text-xs"
+              onValueChange={(v) => updateLegend({ columns: v === '2' ? 2 : 1 }, 'set legend columns')}
             >
-              <option value="1">1 column</option>
-              <option value="2">2 columns</option>
-            </select>
+              <SelectTrigger id="legend-columns" data-testid="legend-columns" size="sm" className="h-7 w-32 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="1">1 column</SelectItem>
+                  <SelectItem value="2">2 columns</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </div>
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="legend-include-systems"
+              aria-label="Include system line styles"
               disabled={!canEdit}
               checked={leg.includeSystems !== false}
-              onChange={(e) => updateLegend({ includeSystems: e.target.checked }, 'toggle legend systems')}
+              onCheckedChange={(checked) => updateLegend({ includeSystems: checked === true }, 'toggle legend systems')}
             />
-            <span>Include system line styles</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
+            <Label htmlFor="legend-include-systems" className="cursor-pointer text-xs font-normal">
+              Include system line styles
+            </Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="legend-include-rise-drop"
+              aria-label="Include rise / drop symbols"
               disabled={!canEdit}
               checked={leg.includeRiseDrop !== false}
-              onChange={(e) => updateLegend({ includeRiseDrop: e.target.checked }, 'toggle legend rise/drop symbols')}
+              onCheckedChange={(checked) => updateLegend({ includeRiseDrop: checked === true }, 'toggle legend rise/drop symbols')}
             />
-            <span>Include rise / drop symbols</span>
-          </label>
+            <Label htmlFor="legend-include-rise-drop" className="cursor-pointer text-xs font-normal">
+              Include rise / drop symbols
+            </Label>
+          </div>
           {leg.includeRiseDrop !== false ? (
             <div className="flex items-center justify-between gap-2 pl-5">
-              <label htmlFor="legend-rise-drop-detail" className="text-muted-foreground">Rise / drop style</label>
-              <select
-                id="legend-rise-drop-detail"
-                data-testid="legend-rise-drop-detail"
+              <Label htmlFor="legend-rise-drop-detail" className="text-xs font-normal text-muted-foreground">Rise / drop style</Label>
+              <Select
                 disabled={!canEdit}
                 value={leg.riseDropDetail ?? 'auto'}
-                onChange={(e) =>
-                  updateLegend({ riseDropDetail: e.target.value as 'auto' | 'single_line' | 'double_line' }, 'set legend rise/drop style')
+                onValueChange={(v) =>
+                  updateLegend({ riseDropDetail: v as 'auto' | 'single_line' | 'double_line' }, 'set legend rise/drop style')
                 }
-                className="h-7 rounded border bg-background px-1.5 text-xs"
               >
-                <option value="auto">Auto (from runs)</option>
-                <option value="single_line">Single-line</option>
-                <option value="double_line">Double-line</option>
-              </select>
+                <SelectTrigger id="legend-rise-drop-detail" data-testid="legend-rise-drop-detail" size="sm" className="h-7 w-32 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="auto">Auto (from runs)</SelectItem>
+                    <SelectItem value="single_line">Single-line</SelectItem>
+                    <SelectItem value="double_line">Double-line</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
             </div>
           ) : null}
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="legend-include-parts"
+              aria-label="Include part symbols"
               disabled={!canEdit}
               checked={leg.includeParts !== false}
-              onChange={(e) => updateLegend({ includeParts: e.target.checked }, 'toggle legend symbols')}
+              onCheckedChange={(checked) => updateLegend({ includeParts: checked === true }, 'toggle legend symbols')}
             />
-            <span>Include part symbols</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
+            <Label htmlFor="legend-include-parts" className="cursor-pointer text-xs font-normal">
+              Include part symbols
+            </Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="legend-show-quantities"
+              aria-label="Show quantities"
               disabled={!canEdit}
               checked={leg.showQuantities === true}
-              onChange={(e) => updateLegend({ showQuantities: e.target.checked }, 'toggle legend quantities')}
+              onCheckedChange={(checked) => updateLegend({ showQuantities: checked === true }, 'toggle legend quantities')}
             />
-            <span>Show quantities</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
+            <Label htmlFor="legend-show-quantities" className="cursor-pointer text-xs font-normal">
+              Show quantities
+            </Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="legend-show-descriptions"
+              aria-label="Show descriptions"
               disabled={!canEdit}
               checked={leg.showDescriptions !== false}
-              onChange={(e) => updateLegend({ showDescriptions: e.target.checked }, 'toggle legend descriptions')}
+              onCheckedChange={(checked) => updateLegend({ showDescriptions: checked === true }, 'toggle legend descriptions')}
             />
-            <span>Show descriptions</span>
-          </label>
+            <Label htmlFor="legend-show-descriptions" className="cursor-pointer text-xs font-normal">
+              Show descriptions
+            </Label>
+          </div>
           <div className="flex flex-col gap-1">
-            <label htmlFor="legend-include-cats" className="text-muted-foreground">Include categories (CSV)</label>
-            <input
+            <Label htmlFor="legend-include-cats" className="text-xs font-normal text-muted-foreground">Include categories (CSV)</Label>
+            <Input
               id="legend-include-cats"
               type="text"
               disabled={!canEdit}
               placeholder="e.g. fixture, equipment, valve"
               defaultValue={(leg.includeCategories ?? []).join(', ')}
               onBlur={(e) => updateLegend({ includeCategories: parseCsv(e.target.value) }, 'set legend included categories')}
-              className="h-7 rounded border bg-background px-1.5 text-xs"
+              className="h-7 text-xs"
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label htmlFor="legend-exclude-cats" className="text-muted-foreground">Exclude categories (CSV)</label>
-            <input
+            <Label htmlFor="legend-exclude-cats" className="text-xs font-normal text-muted-foreground">Exclude categories (CSV)</Label>
+            <Input
               id="legend-exclude-cats"
               type="text"
               disabled={!canEdit}
               placeholder="e.g. furniture, casework"
               defaultValue={(leg.excludeCategories ?? []).join(', ')}
               onBlur={(e) => updateLegend({ excludeCategories: parseCsv(e.target.value) }, 'set legend excluded categories')}
-              className="h-7 rounded border bg-background px-1.5 text-xs"
+              className="h-7 text-xs"
             />
           </div>
         </div>

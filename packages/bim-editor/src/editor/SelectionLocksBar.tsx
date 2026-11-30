@@ -259,10 +259,10 @@ export function SelectionLocksBar({
                   data-testid={isLocked ? `unlock-cat-${cat.id}` : `lock-cat-${cat.id}`}
                 >
                   <span className="flex items-center gap-1.5 truncate">
-                    {isLocked ? <Lock className="size-3 text-amber-500" /> : <Unlock className="size-3 text-muted-foreground/50" />}
+                    {isLocked ? <Lock className="size-3 text-warning-600" /> : <Unlock className="size-3 text-muted-foreground/50" />}
                     <span className={isLocked ? 'font-medium' : ''}>{cat.label}</span>
                   </span>
-                  <span className={isLocked ? 'text-[11px] font-medium text-amber-500' : 'text-[11px] text-muted-foreground'}>
+                  <span className={isLocked ? 'text-[11px] font-medium text-warning-600' : 'text-[11px] text-muted-foreground'}>
                     {isLocked ? 'Locked' : 'Unlocked'}
                   </span>
                 </DropdownMenuItem>

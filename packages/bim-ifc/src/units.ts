@@ -54,9 +54,25 @@ const MEASURE_OF_UNIT_TYPE: Readonly<Record<IfcUnitType, string>> = {
   USERDEFINED: "IFCREAL",
 };
 
-const UNIT_TYPE_OF_MEASURE: ReadonlyMap<string, IfcUnitType> = new Map(
-  (Object.entries(MEASURE_OF_UNIT_TYPE) as [IfcUnitType, string][]).filter(([type]) => type !== "USERDEFINED").map(([type, measure]) => [measure, type]),
-);
+/** Measure types the schema defines as another one with a limit on its value (a positive length is a length): each is in its base measure's unit. */
+const CONSTRAINED_MEASURES: readonly (readonly [string, IfcUnitType])[] = [
+  ["IFCPOSITIVELENGTHMEASURE", "LENGTHUNIT"],
+  ["IFCNONNEGATIVELENGTHMEASURE", "LENGTHUNIT"],
+  ["IFCPOSITIVEPLANEANGLEMEASURE", "PLANEANGLEUNIT"],
+];
+
+const UNIT_TYPE_OF_MEASURE: ReadonlyMap<string, IfcUnitType> = new Map([
+  ...(Object.entries(MEASURE_OF_UNIT_TYPE) as [IfcUnitType, string][]).filter(([type]) => type !== "USERDEFINED").map(([type, measure]): [string, IfcUnitType] => [measure, type]),
+  ...CONSTRAINED_MEASURES.map(([measure, type]): [string, IfcUnitType] => [measure, type]),
+]);
+
+/** The measure types that are a ratio: a number with no unit by definition (0.5 is a half), whatever the project's units are. */
+const RATIO_MEASURES: ReadonlySet<string> = new Set(["IFCRATIOMEASURE", "IFCNORMALISEDRATIOMEASURE", "IFCPOSITIVERATIOMEASURE"]);
+
+/** Whether a value written as this IFC measure type is a ratio. */
+export function isRatioMeasure(measure: string): boolean {
+  return RATIO_MEASURES.has(measure.toUpperCase());
+}
 
 /** The unit type a value written as this IFC measure type is in (`IFCELECTRICCURRENTMEASURE` is a current), or null when the measure names none. */
 export function unitTypeOfMeasure(measure: string): IfcUnitType | null {
@@ -101,6 +117,32 @@ export function measureOf(value: number, storedUnit: string | undefined): IfcMea
   const target = cachedProjectUnit(ref.type);
   if (!target) return { measure: "IFCREAL", value, unitType: null };
   return { measure: MEASURE_OF_UNIT_TYPE[ref.type], value: fromSI(toSI(value, storedUnit), target), unitType: ref.type };
+}
+
+const FILE_UNITS = new Map<string, { readonly unit: UnitCode; readonly scale: number } | null>();
+
+/**
+ * A unit of a file as a bim-units unit: of this IFC unit type, `siPerUnit` SI units each (a foot is 0.3048). The
+ * unit of exactly that size when bim-units has one, so a number in it crosses unchanged (`scale` 1); else the
+ * type's own unit here, with the factor a number in the file's unit is multiplied by. Null: bim-units has no unit
+ * of the type. Temperatures are left out: their units differ by more than a factor.
+ */
+export function fileUnitCode(type: string, siPerUnit: number): { readonly unit: UnitCode; readonly scale: number } | null {
+  const key = `${type}|${siPerUnit}`;
+  const had = FILE_UNITS.get(key);
+  if (had !== undefined) return had;
+  let found: { unit: UnitCode; scale: number } | null = null;
+  if (type !== "THERMODYNAMICTEMPERATUREUNIT" && siPerUnit > 0 && Number.isFinite(siPerUnit)) {
+    const ofType = Object.values(UNITS).filter((u) => u.ifc?.type === type && u.offset === 0);
+    const own = cachedProjectUnit(type as IfcUnitType);
+    const exact = (code: UnitCode): boolean => Math.abs(UNITS[code].factor - siPerUnit) <= 1e-9 * siPerUnit;
+    const same = own && exact(own) ? own : ofType.find((u) => exact(u.code))?.code;
+    const base = own ?? ofType[0]?.code;
+    if (same) found = { unit: same, scale: 1 };
+    else if (base && ofType.length > 0) found = { unit: base, scale: siPerUnit / UNITS[base].factor };
+  }
+  FILE_UNITS.set(key, found);
+  return found;
 }
 
 /** Collects the unit types values were written in, then writes the project's IfcUnitAssignment. */

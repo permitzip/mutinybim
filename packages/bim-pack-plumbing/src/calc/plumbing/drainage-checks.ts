@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { asElementId, elementsOfKind, outfallOf } from "@permitzip/bim-kernel";
 // Not re-exported from the kernel's package root yet (k0 owns src/index.ts); the patch is an internal design note.
-import { backwaterVerdict, gravityDrainCapacity, gravityLimit, gravityVerdict, pumpAgainstInflow, smallestGravityDrain, type GravityCapacityTable } from "../../drainage";
+import { backwaterVerdict, gravityDrainCapacity, gravityLimit, gravityVerdict, outfallAuditAt, pumpAgainstInflow, smallestGravityDrain, type GravityCapacityTable, type OutfallAuditReport } from "../../drainage";
 import { ipcCite, isIpcEdition, type IpcEdition, methodCite, defineCalc, round, ipcTables } from "@permitzip/bim-calc";
 import type { CalcIssue, CalcStep, CalcValue, Citation, CodeEdition } from "@permitzip/bim-calc";
 
@@ -254,4 +255,95 @@ export const sewagePumpCalc = defineCalc({
   },
 });
 
-export const DRAINAGE_CALCS = [buildingSewerCalc, sewagePumpCalc] as const;
+// ------------------------------------------------------------------ outfall audit
+
+const outfallAuditInput = z
+  .object({
+    outfall_id: z.string().min(1).optional().describe("Specific gravity outfall / sewer manhole element id or mark; omit to audit every gravity outfall in the model."),
+  })
+  .strict();
+
+export interface OutfallAuditCalcDetail {
+  readonly outfalls: readonly OutfallAuditReport[];
+}
+
+export const outfallAuditCalc = defineCalc({
+  id: "plumbing.outfall_audit",
+  version: "1.0.0",
+  domain: "plumbing",
+  title: "Gravity outfall multi-branch audit (slope, invert, flood-level rim & IPC 715.1 backwater)",
+  summary: "Audits every fixture and open-ended gravity drainage branch reaching each sewer connection / gravity outfall: verifies slope toward outfall, invert clearance (IPC 712.1), per-branch flood-level rim vs. upstream manhole cover, and IPC 715.1 backwater valve protection (including rejecting above-rim branches routed through a shared valve). Excludes vent piping and non-fixture terminals (cleanouts, VTRs).",
+  codeFamily: "ipc",
+  needsModel: true,
+  input: outfallAuditInput,
+  example: {},
+  run: (input, ctx) => {
+    const ed = ipcOf(ctx.code);
+    const model = ctx.model;
+    if (!model) {
+      return {
+        values: [],
+        steps: [],
+        issues: [{ severity: "error", message: "plumbing.outfall_audit requires a model.", cite: [GIVEN] }],
+        detail: { outfalls: [] } satisfies OutfallAuditCalcDetail,
+      };
+    }
+    const elements = model.elements;
+    const candidateIds: string[] = [];
+    if (input.outfall_id) {
+      const q = input.outfall_id.trim();
+      const exact = elements[q];
+      if (exact && outfallOf(exact, elements)) {
+        candidateIds.push(exact.id);
+      } else {
+        const lower = q.toLowerCase();
+        for (const p of elementsOfKind(elements, "part")) {
+          if (outfallOf(p, elements) && (p.id.toLowerCase() === lower || p.mark.trim().toLowerCase() === lower)) {
+            candidateIds.push(p.id);
+            break;
+          }
+        }
+      }
+    } else {
+      for (const p of elementsOfKind(elements, "part")) {
+        if (outfallOf(p, elements)) candidateIds.push(p.id);
+      }
+    }
+
+    const outfalls: OutfallAuditReport[] = [];
+    const steps: CalcStep[] = [];
+    const issues: CalcIssue[] = [];
+    const subdrainCite = [drainageCite(ed, "subdrain")];
+    const backwaterCite = [drainageCite(ed, "backwater")];
+
+    for (const id of candidateIds) {
+      const report = outfallAuditAt(model, asElementId(id));
+      if (!report.outfall) continue;
+      outfalls.push(report);
+      const o = report.outfall;
+      steps.push({
+        label: o.label,
+        detail: `${report.branches.length} drainage branch${report.branches.length === 1 ? "" : "es"} checked; ${report.findings.length} finding${report.findings.length === 1 ? "" : "s"}`,
+        cite: o.backwater ? [...subdrainCite, ...backwaterCite] : subdrainCite,
+      });
+      for (const f of report.findings) {
+        issues.push({
+          severity: f.code === "below_invert" || f.code === "runs_uphill" ? "error" : f.code === "backwater_required" || f.code === "through_backwater_above_rim" ? "warning" : "info",
+          message: f.message,
+          cite: f.code === "backwater_required" || f.code === "through_backwater_above_rim" || f.code === "rim_missing" ? backwaterCite : subdrainCite,
+        });
+      }
+    }
+
+    const totalBranches = outfalls.reduce((sum, o) => sum + o.branches.length, 0);
+    const totalFindings = outfalls.reduce((sum, o) => sum + o.findings.length, 0);
+    const values: CalcValue[] = [
+      { key: "outfalls_checked", label: "Gravity outfalls checked", value: outfalls.length, unit: null, cite: subdrainCite },
+      { key: "branches_checked", label: "Drainage branches checked", value: totalBranches, unit: null, cite: subdrainCite },
+      { key: "finding_count", label: "Total findings", value: totalFindings, unit: null, cite: backwaterCite },
+    ];
+    return { values, steps, issues, detail: { outfalls } satisfies OutfallAuditCalcDetail };
+  },
+});
+
+export const DRAINAGE_CALCS = [buildingSewerCalc, sewagePumpCalc, outfallAuditCalc] as const;

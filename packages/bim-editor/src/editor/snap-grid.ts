@@ -70,7 +70,6 @@ export function snapToIncrement(value: number, stepMm: number): number {
 /** Read a user's persisted snap increment from `localStorage`, defaulting to 1" (25.4 mm). */
 export function readSnapGridMm(userId?: string): number {
   try {
-    if (typeof localStorage === 'undefined') return DEFAULT_SNAP_GRID_MM
     const raw = localStorage.getItem(storageKey(userId))
     if (raw === null) return DEFAULT_SNAP_GRID_MM
     const parsed = Number(raw)
@@ -84,7 +83,6 @@ export function readSnapGridMm(userId?: string): number {
 export function writeSnapGridMm(mm: number, userId?: string): void {
   if (!isValidSnapMm(mm)) return
   try {
-    if (typeof localStorage === 'undefined') return
     localStorage.setItem(storageKey(userId), String(mm))
   } catch {
     // Private browsing or unavailable storage: keep in-memory state only.
@@ -228,7 +226,6 @@ export function snapAngleHeading(
 
 export function readAngleSnap(userId?: string): AngleSnapMode {
   try {
-    if (typeof localStorage === 'undefined') return DEFAULT_ANGLE_SNAP
     const raw = localStorage.getItem(angleStorageKey(userId))
     return isAngleSnapMode(raw) ? raw : DEFAULT_ANGLE_SNAP
   } catch {
@@ -239,7 +236,6 @@ export function readAngleSnap(userId?: string): AngleSnapMode {
 export function writeAngleSnap(mode: AngleSnapMode, userId?: string): void {
   if (!isAngleSnapMode(mode)) return
   try {
-    if (typeof localStorage === 'undefined') return
     localStorage.setItem(angleStorageKey(userId), mode)
   } catch {
     // Private browsing or unavailable storage: keep in-memory state only.
