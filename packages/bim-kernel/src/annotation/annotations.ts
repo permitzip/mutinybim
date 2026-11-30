@@ -1476,6 +1476,42 @@ export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewE
         const clearT = avoidInlineCodeT(initialT, gaps, rawProj);
         return { x: a.x + dx * clearT, y: a.y + dy * clearT };
       }
+      // Vertical riser segment viewed in plan (start/end coincide in XY): snap leader to the outer rim of the riser symbol.
+      const aim = spec.anchorPoint ?? towardModel;
+      if (aim && (!view || view.viewType === "floor_plan" || view.viewType === "ceiling_plan")) {
+        const scale = view?.props?.scale ?? 48;
+        const symScale = view?.props?.symbolScale ?? 1;
+        const minRim = 1.5 * scale * symScale;
+        const vx = aim.x - base.x;
+        const vy = aim.y - base.y;
+        const dist = Math.hypot(vx, vy);
+        if (dist > 1e-3) {
+          if (el.size.shape === "rect" || el.size.shape === "oval") {
+            const hw = Math.max(el.size.width / 2, minRim);
+            const hh = Math.max(el.size.height / 2, minRim);
+            const tHit = Math.min(Math.abs(vx) > 1e-6 ? hw / Math.abs(vx) : Infinity, Math.abs(vy) > 1e-6 ? hh / Math.abs(vy) : Infinity);
+            if (Number.isFinite(tHit)) return { x: base.x + vx * tHit, y: base.y + vy * tHit };
+          } else {
+            const nominal = "diameter" in el.size ? el.size.diameter : "nominalMm" in el.size ? el.size.nominalMm : el.size.tradeSizeMm;
+            const r = Math.max(nominal / 2, minRim);
+            return { x: base.x + (vx / dist) * r, y: base.y + (vy / dist) * r };
+          }
+        }
+      }
+    }
+    return base;
+  }
+
+  if (el.kind === "run_fitting") {
+    const aim = spec.anchorPoint ?? towardModel;
+    if (aim && (!view || view.viewType === "floor_plan" || view.viewType === "ceiling_plan")) {
+      const scale = view?.props?.scale ?? 48;
+      const symScale = view?.props?.symbolScale ?? 1;
+      const r = 1.5 * scale * symScale;
+      const vx = aim.x - base.x;
+      const vy = aim.y - base.y;
+      const dist = Math.hypot(vx, vy);
+      if (dist > 1e-3) return { x: base.x + (vx / dist) * r, y: base.y + (vy / dist) * r };
     }
     return base;
   }

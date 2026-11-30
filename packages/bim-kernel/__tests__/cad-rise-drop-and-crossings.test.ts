@@ -197,6 +197,16 @@ describe("CAD / Revit rise & drop symbols (all 5 topologies, coarse & fine, roun
     expect(capUp.lines).toHaveLength(1);
     expect(capUp.lines[0]!.b.x).toBeCloseTo(2000 - 1.5 * scale, 2);
 
+    // View symbolScale (e.g. 75% or 200%) scales schematic fitting & rise/drop symbols and segment trim cleanly
+    const capBig = capture();
+    drawRunSegment(m, segUp, capBig.line, null, scale, { detail: "coarse", circle: capBig.circle, symbolScale: 2 });
+    expect(capBig.lines[0]!.b.x).toBeCloseTo(2000 - 1.5 * scale * 2, 2);
+    const fitSmall = capture();
+    drawRunFitting(m, fElbowUp, fitSmall.line, false, scale, { detail: "coarse", circle: fitSmall.circle, symbolScale: 0.75 });
+    const fitBig = capture();
+    drawRunFitting(m, fElbowUp, fitBig.line, false, scale, { detail: "coarse", circle: fitBig.circle, symbolScale: 2 });
+    expect(fitBig.circles[0]!.r).toBeCloseTo(fitSmall.circles[0]!.r * (2 / 0.75), 2);
+
     const capDown = capture();
     drawRunSegment(m, segDown, capDown.line, null, scale, { detail: "coarse", circle: capDown.circle });
     expect(capDown.lines).toHaveLength(1);

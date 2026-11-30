@@ -1773,6 +1773,81 @@ export const documents = {
     }
     ctx.edit({ type: "set_view_properties", viewId: view.id, props: { circuitGraphics: { ...cur, hints } } as ViewProps });
   },
+  /**
+   * Updates an existing tag in place: reassign its host `element`, swap or clear its
+   * `styleId` (`null` clears), change `template`/`fields`, move `at`/`elbow`/`anchorT`/`anchorPoint`,
+   * or toggle `leader`, `mask`, `textSizeMm`, and `showDetailRef` (`SEE DETAIL`).
+   */
+  updateTag(
+    ctx: ScriptContext,
+    tagId: string,
+    changes: {
+      readonly element?: string;
+      readonly at?: { readonly x: Measure; readonly y: Measure };
+      readonly template?: TagSpecOf["template"];
+      readonly fields?: readonly string[] | null;
+      readonly styleId?: string | null;
+      readonly leader?: boolean;
+      readonly leaderOverride?: boolean | null;
+      readonly mask?: boolean | null;
+      readonly textSizeMm?: number | null;
+      readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure } | null;
+      readonly anchorT?: number | null;
+      readonly anchorPoint?: { readonly x: Measure; readonly y: Measure } | null;
+      readonly showDetailRef?: boolean;
+      readonly detailViewId?: string | null;
+    },
+  ): void {
+    const existing = onWorking(ctx, "documents.updateTag", (m) => {
+      const el = m.elements[tagId];
+      if (!el || el.kind !== "drawing_item" || el.shape !== "tag" || !el.tag) {
+        throw new ScriptRunError(`No tag "${tagId}" on this model.`);
+      }
+      return el;
+    });
+    const cur = existing.tag!;
+    const nextTag: Record<string, unknown> = {
+      ...cur,
+      ...(changes.element !== undefined ? { elementId: changes.element } : {}),
+      ...(changes.template !== undefined ? { template: changes.template } : {}),
+      ...(changes.leader !== undefined ? { leader: changes.leader } : {}),
+      ...(changes.showDetailRef !== undefined ? { showDetailRef: changes.showDetailRef } : {}),
+    };
+    if (changes.fields === null) delete nextTag.fields;
+    else if (changes.fields !== undefined) nextTag.fields = [...changes.fields];
+    if (changes.styleId === null) delete nextTag.styleId;
+    else if (changes.styleId !== undefined) nextTag.styleId = changes.styleId;
+    if (changes.leaderOverride === null) delete nextTag.leaderOverride;
+    else if (changes.leaderOverride !== undefined) nextTag.leaderOverride = changes.leaderOverride;
+    if (changes.mask === null) delete nextTag.mask;
+    else if (changes.mask !== undefined) nextTag.mask = changes.mask;
+    if (changes.textSizeMm === null) delete nextTag.textSizeMm;
+    else if (changes.textSizeMm !== undefined) nextTag.textSizeMm = changes.textSizeMm;
+    if (changes.elbow === null) delete nextTag.elbow;
+    else if (changes.elbow === "auto") nextTag.elbow = "auto";
+    else if (changes.elbow !== undefined) nextTag.elbow = { x: mm(changes.elbow.x, "Tag elbow x"), y: mm(changes.elbow.y, "Tag elbow y") };
+    if (changes.anchorT === null) delete nextTag.anchorT;
+    else if (changes.anchorT !== undefined) nextTag.anchorT = changes.anchorT;
+    if (changes.anchorPoint === null) delete nextTag.anchorPoint;
+    else if (changes.anchorPoint !== undefined) nextTag.anchorPoint = { x: mm(changes.anchorPoint.x, "Tag anchor x"), y: mm(changes.anchorPoint.y, "Tag anchor y") };
+    if (changes.detailViewId === null) delete nextTag.detailViewId;
+    else if (changes.detailViewId !== undefined) nextTag.detailViewId = changes.detailViewId;
+
+    ctx.edit({
+      type: "update_drawing_item",
+      itemId: tagId,
+      ...(changes.at ? { points: [{ x: mm(changes.at.x, "Tag x"), y: mm(changes.at.y, "Tag y") }] } : {}),
+      tag: nextTag as Extract<Command, { type: "update_drawing_item" }>["tag"],
+    });
+  },
+  /** Batch-assigns (or clears with `null`) a named Tag Style across one or more existing tags. */
+  assignTagStyle(ctx: ScriptContext, tagIds: string | readonly string[], styleId: string | null): number {
+    const ids = typeof tagIds === "string" ? [tagIds] : tagIds;
+    for (const id of ids) {
+      documents.updateTag(ctx, id, { styleId });
+    }
+    return ids.length;
+  },
   /** Moves an existing tag in a plan view to `at` (and optionally toggles its leader). */
   moveTag(ctx: ScriptContext, tagId: string, at: { readonly x: Measure; readonly y: Measure }, opts?: { readonly leader?: boolean }): void {
     const existing = onWorking(ctx, "documents.moveTag", (m) => {

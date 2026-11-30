@@ -395,6 +395,23 @@ export function viewLevelElements(model: ModelState, view: ViewElement): BimElem
   return levelElements(model, view);
 }
 
+/** Elements on `view`'s level that actually draw in `view` (honouring view templates, discipline, category/system visibility, view range, and phase filters). */
+export function visibleViewLevelElements(model: ModelState, rawView: ViewElement): BimElement[] {
+  const view = rawView.props?.viewTemplateId ? { ...rawView, props: resolveViewProps(model.elements, rawView).props } : rawView;
+  const shownAs = organizationDisplay(model, view);
+  const outsideRange = view.viewType === "floor_plan" || view.viewType === "ceiling_plan" ? planViewRangeExcludes(model, view) : null;
+  const out: BimElement[] = [];
+  for (const el of levelElements(model, view)) {
+    if ("deleted" in el && el.deleted) continue;
+    if (leftOutOfDisciplineView(view, el)) continue;
+    if (!elementLook(model, view, el).visible) continue;
+    if (outsideRange?.(el)) continue;
+    if (!shownAs(el).visible) continue;
+    out.push(el);
+  }
+  return out;
+}
+
 function levelElements(model: ModelState, view: ViewElement): BimElement[] {
   const names = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm);
   if (!names) return elementValues(model.elements);
@@ -1267,6 +1284,7 @@ function drawPlan(
           circle: (c, r, pen) => circleIn(p, c, r, projectionPen(pen), tone),
           ...(displayOffset ? { displayOffset } : {}),
           takenBoxes: takenPartBoxes,
+          symbolScale: symScale,
         });
         drawLoadPoints(model, el.id, line, (at, text, size) => textIn(p, at, text, size, "middle", tone), frame.scale);
         break;
@@ -1283,6 +1301,7 @@ function drawPlan(
           singleLinePen: el.domain === "duct" ? "wide" : "medium",
           circle: (c, r, pen) => circleIn(p, c, r, projectionPen(pen), tone),
           ...(displayOffset ? { displayOffset } : {}),
+          symbolScale: symScale,
         });
         drawLoadPoints(model, el.id, line, (at, text, size) => textIn(p, at, text, size, "middle", tone), frame.scale);
         break;
@@ -3193,6 +3212,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
         ...(showCodes && sys.lineCode ? { lineCode: sys.lineCode } : {}),
         ...(displayOffset ? { displayOffset } : {}),
         takenBoxes: taken,
+        symbolScale: symScale,
       },
     );
   }

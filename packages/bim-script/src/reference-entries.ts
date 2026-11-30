@@ -855,6 +855,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["tag", "tags", "label", "mark", "annotate", "see detail", "leader anchor"],
   },
   {
+    name: "documents.updateTag",
+    summary: "Reconfigures or reassigns an existing tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).",
+    signature: "updateTag(ctx: ScriptContext, tagId: string, changes: { element?: string; at?: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[] | null; styleId?: string | null; leader?: boolean; leaderOverride?: boolean | null; mask?: boolean | null; textSizeMm?: number | null; elbow?: \"auto\" | { x: Measure; y: Measure } | null; anchorT?: number | null; anchorPoint?: { x: Measure; y: Measure } | null; showDetailRef?: boolean; detailViewId?: string | null }): void",
+    example: layout(`${WALLS}\n${PLAN}\n    const t = documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) } });\n    documents.updateTag(ctx, t, { showDetailRef: true, leader: true, elbow: "auto" });`),
+    topics: ["update tag", "reassign tag", "tag style", "see detail", "leader anchor", "retarget tag"],
+  },
+  {
+    name: "documents.assignTagStyle",
+    summary: "Batch-assigns (or clears with `null`) a named Tag Style across one or many existing tags in a single script.",
+    signature: "assignTagStyle(ctx: ScriptContext, tagIds: string | readonly string[], styleId: string | null): number",
+    example: layout(`${WALLS}\n${PLAN}\n    const style = documents.tagStyle(ctx, { name: "Pipe size + dir", lines: ["{pipe.size} {system_code} {direction}"], appliesTo: ["pipe"] });\n    const t = documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) } });\n    documents.assignTagStyle(ctx, [t], style);`),
+    topics: ["assign tag style", "batch retag", "tag style", "reassign tags"],
+  },
+  {
     name: "documents.moveTag",
     summary: "Moves an existing tag in a plan view to a clear position (and optionally toggles its leader).",
     signature: "moveTag(ctx: ScriptContext, tagId: string, at: { x: Measure; y: Measure }, opts?: { leader?: boolean }): void",

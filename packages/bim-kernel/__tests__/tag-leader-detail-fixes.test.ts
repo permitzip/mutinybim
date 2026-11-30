@@ -15,6 +15,7 @@ import {
   tagLeaderTarget,
   tagLines,
   tagLinkedDetail,
+  tagSituation,
   type BimElement,
   type DrawingItem,
   type ModelState,
@@ -23,6 +24,7 @@ import {
   type RunSegment,
   type ViewElement,
   type ViewFrame,
+  type ViewTemplateElement,
 } from "../src";
 
 function makeModel(modelId: string): { model: ModelState; elements: Record<string, BimElement> } {
@@ -314,6 +316,19 @@ describe("Tag drag format/UP-DN preservation, leader gap avoidance, and detail l
       { x: 1800, y: 4600 },
     );
     expect(customTarget).toEqual({ x: 600, y: 4000 });
+
+    // Vertical riser pipe leader snaps to the outer rim of the riser symbol (never dead center)
+    const { hwrRiser } = baseModel();
+    const riserTarget = tagLeaderTarget(
+      model,
+      planView,
+      { elementId: hwrRiser.id, template: "pipe_size", leader: true },
+      { x: 3000, y: 2000 },
+    );
+    expect(riserTarget).not.toBeNull();
+    const expectedR = 1.5 * (planView.props?.scale ?? 48); // 72 mm at 1/4" = 1'-0"
+    expect(riserTarget!.x).toBeCloseTo(2000 + expectedR, 2);
+    expect(riserTarget!.y).toBeCloseTo(2000, 2);
   });
 
   test("elbowLeaderPath orthogonal mode produces strictly 90-degree horizontal/vertical leader legs", () => {
@@ -423,5 +438,63 @@ describe("Tag drag format/UP-DN preservation, leader gap avoidance, and detail l
       const b = leaderItem!.points[i + 1]!;
       expect(Math.abs(a.x - b.x) < 1e-3 || Math.abs(a.y - b.y) < 1e-3).toBe(true);
     }
+  });
+
+  test("tagSituation ignores elements hidden by the view's template or discipline filter", () => {
+    const { model, hwrRiser, planView } = baseModel();
+    const ductRun: RunSegment = {
+      ...hwrRiser,
+      id: asElementId("duct-hidden-1"),
+      domain: "duct",
+      start: { x: 2500, y: 2000, z: 2700 },
+      end: { x: 3500, y: 2000, z: 2700 },
+      size: { shape: "rect", width: 400, height: 250 },
+      links: {},
+    };
+    const tpl: ViewTemplateElement = {
+      id: asElementId("vt-pipes-only"),
+      kind: "view_template",
+      name: "Pipes Only",
+      locks: ["category_overrides"],
+      props: {
+        categoryOverrides: {
+          duct: { visible: false },
+        },
+      },
+      version: 1,
+      authoredRev: hwrRiser.authoredRev,
+    };
+    const filteredView: ViewElement = {
+      ...planView,
+      props: { ...planView.props, viewTemplateId: tpl.id },
+    };
+    const nextModel = {
+      ...model,
+      elements: {
+        ...model.elements,
+        [ductRun.id]: ductRun,
+        [tpl.id]: tpl,
+        [filteredView.id]: filteredView,
+      },
+    };
+    const tagItem: DrawingItem = {
+      id: asElementId("tag-over-hidden-duct"),
+      kind: "drawing_item",
+      ownerId: filteredView.id,
+      shape: "text",
+      points: [{ x: 3000, y: 2000 }],
+      text: "",
+      tag: { elementId: hwrRiser.id, template: "pipe_size", leader: true },
+      version: 1,
+      authoredRev: hwrRiser.authoredRev,
+    };
+    // With the template hiding ducts, the tag sitting over the hidden duct reports 0 crossed lines
+    const sitHidden = tagSituation(nextModel, filteredView.id, tagItem);
+    expect(sitHidden?.crossesLines).toBe(0);
+    expect(sitHidden?.clear).toBe(true);
+    // Without the template, the visible duct crosses the tag
+    const modelVisible = { ...nextModel, elements: { ...nextModel.elements, [planView.id]: planView } };
+    const sitVisible = tagSituation(modelVisible, planView.id, tagItem);
+    expect(sitVisible?.crossesLines).toBeGreaterThan(0);
   });
 });

@@ -1447,8 +1447,7 @@ export class ModelViewer3D {
     if (mode === "plan") {
       this.last3dTarget.copy(target);
       const work = this.authoredBox();
-      // Default Live Plan cut sits 1.5 m above the lowest authored floor (clips roofs & upper-level slabs out of the floor plan).
-      const defaultCutM = work.isEmpty() ? 1.5 : work.min.y + 1.5;
+      const defaultCutM = this.defaultPlanCutM(work);
       const cutM = cutElevationMm !== undefined ? cutElevationMm * MM : defaultCutM;
       this.cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), cutM);
       if (this.sunLight) this.sunLight.castShadow = false;
@@ -1690,15 +1689,22 @@ export class ModelViewer3D {
   }
 
   /** Move the plan cut plane (mm above project zero). Only while looking down in plan. */
+  /** Default Live Plan cut height (metres): 1.5 m above the lowest above-grade floor so buried civil utilities/footings never pull the cut underground and slice away the building. */
+  private defaultPlanCutM(work: THREE.Box3): number {
+    if (work.isEmpty()) return 1.5;
+    const baseM = work.max.y > 0.5 ? Math.max(0, work.min.y) : work.min.y;
+    return baseM + 1.5;
+  }
+
   /**
-   * The whole-model plan's cut: just above all authored work, as a fresh plan
-   * opens, so a cut left by a saved plan view (4 ft above Level 1) never hides
-   * the other levels of "All levels, looking down".
+   * The whole-model plan's cut: just above the lowest above-grade floor, as a fresh plan
+   * opens, so a cut left by a saved plan view (or deep buried utilities) never hides
+   * the building in "All levels, looking down".
    */
   resetPlanCut() {
     if (this.mode !== "plan" || !this.cutPlane) return;
     const work = this.authoredBox();
-    this.setPlanCut((work.isEmpty() ? 1.5 : work.min.y + 1.5) / MM);
+    this.setPlanCut(this.defaultPlanCutM(work) / MM);
   }
 
   /** Mark the cached directional shadow map dirty so the next frame refreshes it once. */

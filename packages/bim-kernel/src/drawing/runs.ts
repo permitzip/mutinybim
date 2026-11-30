@@ -148,6 +148,8 @@ export interface RunDrawOptions {
   readonly circle?: (center: Vec2, radius: number, pen: Pen) => void;
   /** Optional shared obstacle index so run labels avoid colliding with marks and symbols. */
   readonly takenBoxes?: PartLabelIndex;
+  /** Annotative symbol scale multiplier (`ViewProps.symbolScale`, default `1`): scales schematic fitting ticks, elbow radii, and rise/drop symbols uniformly across all run trades. */
+  readonly symbolScale?: number;
 }
 
 const plan = (p: { x: number; y: number }): Vec2 => ({ x: p.x, y: p.y });
@@ -633,6 +635,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
   const detail = opts?.detail ?? "medium";
   const singleLineBelowMm = opts?.singleLineBelowMm ?? null;
   const singleLine = isSingleLineRun(seg.domain, seg.size, detail, singleLineBelowMm);
+  const symScaleMm = scaleMmPerPaperMm * (opts?.symbolScale ?? 1);
   const w = singleLine ? sizeWidth(seg.size) : drawnWidth(seg.size);
   const { dash, weight } = systemLine(model, seg.systemId);
   const singlePen = weight ?? opts?.singleLinePen ?? "wide";
@@ -677,7 +680,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
       return f?.kind === "run_fitting" && f.ports.some((pt) => !flatDir(pt.direction));
     });
     const dz = Math.abs(seg.end.z - seg.start.z);
-    const h = singleLine ? Math.max(w / 2, SCHEMATIC_NODE_RADIUS_MM * scaleMmPerPaperMm) : Math.max(w, 50) / 2;
+    const h = singleLine ? Math.max(w / 2, SCHEMATIC_NODE_RADIUS_MM * symScaleMm) : Math.max(w, 50) / 2;
     if (!ownedByFitting) {
       const vertKind: RiseDropKind = dz >= 1800 ? "up_and_down" : seg.end.z < seg.start.z - 10 ? "elbow_down" : "elbow_up";
       const isRect = seg.size.shape === "rect";
@@ -691,7 +694,7 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
         shape: isRect ? "rect" : "round",
         radius: h,
         ...(isRect ? { halfDepth: singleLine ? h : seg.size.height / 2, widthAxis: wa } : {}),
-        scaleMmPerPaperMm,
+        scaleMmPerPaperMm: symScaleMm,
         pen,
         line,
         circle: opts?.circle,
@@ -735,15 +738,15 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     if (!seg.links.end) line(add(b, scale(n, w / 2)), add(b, scale(n, -w / 2)), "medium");
   } else {
     const runLen = Math.hypot(b.x - a.x, b.y - a.y);
-    const trimA = opts ? Math.min(runLen * 0.45, schematicEndTrimMm(model, seg, "start", scaleMmPerPaperMm, detail, singleLineBelowMm, opts.fittingIsSingleLine)) : 0;
-    const trimB = opts ? Math.min(runLen * 0.45, schematicEndTrimMm(model, seg, "end", scaleMmPerPaperMm, detail, singleLineBelowMm, opts.fittingIsSingleLine)) : 0;
+    const trimA = opts ? Math.min(runLen * 0.45, schematicEndTrimMm(model, seg, "start", symScaleMm, detail, singleLineBelowMm, opts.fittingIsSingleLine)) : 0;
+    const trimB = opts ? Math.min(runLen * 0.45, schematicEndTrimMm(model, seg, "end", symScaleMm, detail, singleLineBelowMm, opts.fittingIsSingleLine)) : 0;
     const pa = trimA > 0 ? add(a, scale(u, trimA)) : a;
     const pb = trimB > 0 ? add(b, scale(u, -trimB)) : b;
     const drawLen = Math.hypot(pb.x - pa.x, pb.y - pa.y);
     // Hosted vertical rise tees/through-risers interrupt the passing single-line trunk; drop tees leave it continuous.
     let gaps = opts?.crossingGaps ? [...opts.crossingGaps] : undefined;
     if (opts && drawLen > 1e-3) {
-      const nodeR = SCHEMATIC_NODE_RADIUS_MM * scaleMmPerPaperMm;
+      const nodeR = SCHEMATIC_NODE_RADIUS_MM * symScaleMm;
       for (const el of Object.values(model.elements)) {
         if (el.kind !== "run_fitting" || el.host?.segmentId !== seg.id) continue;
         const rd = classifyRiseDrop(model, el);
@@ -1053,10 +1056,11 @@ function fittingSize(model: ModelState, f: RunFitting): RunSegment["size"] | und
   return undefined;
 }
 
-export function drawRunFitting(model: ModelState, f: RunFitting, line: LineFn, vanes = true, scaleMmPerPaperMm = 48, opts?: Pick<RunDrawOptions, "detail" | "singleLineBelowMm" | "singleLinePen" | "circle" | "displayOffset">): void {
+export function drawRunFitting(model: ModelState, f: RunFitting, line: LineFn, vanes = true, scaleMmPerPaperMm = 48, opts?: Pick<RunDrawOptions, "detail" | "singleLineBelowMm" | "singleLinePen" | "circle" | "displayOffset" | "symbolScale">): void {
   drawInsulationPlan(model, f, line);
   const detail = opts?.detail ?? (vanes ? "fine" : "medium");
   const threshold = opts?.singleLineBelowMm ?? null;
+  const symScaleMm = scaleMmPerPaperMm * (opts?.symbolScale ?? 1);
   // Transition straddling a singleLineBelowMm threshold: one side is double-line and the other single-line regardless of port order.
   if (opts !== undefined && f.fittingType === "transition" && f.ports.length >= 2) {
     const [pa, pb] = f.ports;
@@ -1086,7 +1090,7 @@ export function drawRunFitting(model: ModelState, f: RunFitting, line: LineFn, v
   }
   const singleLine = opts !== undefined ? isSingleLineRun(f.domain, fittingSize(model, f), detail, threshold) : f.domain !== "duct";
   if (singleLine && opts !== undefined) {
-    drawSchematicFitting(model, f, line, scaleMmPerPaperMm, opts.singleLinePen ?? (f.domain === "duct" ? "wide" : "medium"), opts.circle, opts.displayOffset);
+    drawSchematicFitting(model, f, line, symScaleMm, opts.singleLinePen ?? (f.domain === "duct" ? "wide" : "medium"), opts.circle, opts.displayOffset);
     return;
   }
   const rd = classifyRiseDrop(model, f);
