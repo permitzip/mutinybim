@@ -663,6 +663,7 @@ export const SHOWCASE_WC_COMMERCIAL: { readonly id: string; readonly definition:
       len("connection_size", "Waste connection"),
       len("cw_connection_size", "Cold water connection"),
       len("vent_size", "Vent connection"),
+      len("rim_height", "Flood-level rim height"),
     ],
     typeValues: {
       manufacturer: "Kohler",
@@ -675,6 +676,7 @@ export const SHOWCASE_WC_COMMERCIAL: { readonly id: string; readonly definition:
       connection_size: 3 * IN,
       cw_connection_size: 1 * IN,
       vent_size: 2 * IN,
+      rim_height: 16.5 * IN,
     },
     instanceParams: [txt("room", "Room"), bool("accessible", "ADA Accessible", true)],
     connectors: [
@@ -743,6 +745,7 @@ export const SHOWCASE_LAV_UNDERMOUNT: { readonly id: string; readonly definition
       len("cw_connection_size", "Cold water connection"),
       len("hw_connection_size", "Hot water connection"),
       len("vent_size", "Vent connection"),
+      len("rim_height", "Flood-level rim height"),
     ],
     typeValues: {
       manufacturer: "Kohler",
@@ -756,6 +759,7 @@ export const SHOWCASE_LAV_UNDERMOUNT: { readonly id: string; readonly definition
       cw_connection_size: 0.5 * IN,
       hw_connection_size: 0.5 * IN,
       vent_size: 1.5 * IN,
+      rim_height: 34 * IN,
     },
     instanceParams: [txt("room", "Room")],
     connectors: [
@@ -815,6 +819,7 @@ export const SHOWCASE_SINK_KITCHENETTE: { readonly id: string; readonly definiti
       len("cw_connection_size", "Cold water connection"),
       len("hw_connection_size", "Hot water connection"),
       len("vent_size", "Vent connection"),
+      len("rim_height", "Flood-level rim height"),
     ],
     typeValues: {
       manufacturer: "Elkay",
@@ -828,6 +833,7 @@ export const SHOWCASE_SINK_KITCHENETTE: { readonly id: string; readonly definiti
       cw_connection_size: 0.5 * IN,
       hw_connection_size: 0.5 * IN,
       vent_size: 1.5 * IN,
+      rim_height: 36 * IN,
     },
     instanceParams: [txt("room", "Room")],
     connectors: [

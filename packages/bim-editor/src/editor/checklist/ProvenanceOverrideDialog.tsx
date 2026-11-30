@@ -193,7 +193,7 @@ export function ProvenanceOverrideDialog({
       <DialogContent className="sm:max-w-lg" data-testid="provenance-override-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <ShieldAlert className="size-4 text-amber-500" aria-hidden />
+            <ShieldAlert className="size-4 text-warning-600" aria-hidden />
             Governed by active engineering decision
           </DialogTitle>
           <DialogDescription>
@@ -203,7 +203,7 @@ export function ProvenanceOverrideDialog({
 
         <div className="flex max-h-44 flex-col gap-2 overflow-y-auto">
           {blockingDecisions.map((d) => (
-            <div key={d.id} className="rounded-md border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs">
+            <div key={d.id} className="rounded-md border border-warning-300 bg-warning-50 p-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-semibold text-foreground">{d.title}</span>
                 <Badge variant="outline" className="text-[10px]">

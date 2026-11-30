@@ -411,6 +411,9 @@ Contract version: **1.14.0**
 - `type ImportProduct`
 - `type ImportRuleContext`
 - `type ImportRuleDef`
+- `type ImportValue`
+- `type ImportValueParameter`
+- `type ImportValueSets`
 - `type ImportWrittenValue`
 - `IncrementalTotals`
 - `insertPartOnRun`

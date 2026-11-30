@@ -8,11 +8,10 @@
  * its GlobalId. One the command would refuse stays in the report with the
  * command's reason.
  *
- * Today an imported board has no type values (part parameter values are a
- * later step), so the command refuses it as a source and the electrical-room
- * circuits stay in the report: that is tested as it is. The rest is tested
- * with the board's voltage, phases and circuit count put on its type by a
- * wrapping rule, which is what that later step will read from the file.
+ * An imported board's type values come back from the file (#135 step 5), so
+ * the electrical-room circuits come back on a plain import. The tests written
+ * before that put the board's voltage, phases and circuit count on its type
+ * with a wrapping rule; they still do, and still say what they said.
  */
 import {
   DEFAULT_SETTINGS,
@@ -119,13 +118,10 @@ describe("served-from links come back from the file's groups", () => {
     text = exported(model);
   });
 
-  it("electrical-room as it imports today: the board can't feed anything yet, so both circuits stay in the report with that reason and nothing half-made is planned", () => {
+  it("electrical-room on a plain import: the board's values come back from the file, so both circuits do, with no wrapping rule", () => {
     const { report, records } = readBack(text);
-    expect(links(records)).toEqual([]);
-    expect(parts(records).filter((p) => p.feeds !== undefined || p.served !== undefined)).toEqual([]);
-    expect(aboutGroups(report.notes)).toEqual([
-      "2 circuits and feeders weren't brought in (Bedroom receptacles and Living room receptacles): LP-1 can't feed anything: it isn't distribution equipment with a readable voltage (a panel needs a voltage and phases); anything in them that converted came in on its own, so set them up again by hand",
-    ]);
+    expect(links(records).map((l) => l.description).sort()).toEqual(["Bedroom receptacles", "Living room receptacles"]);
+    expect(aboutGroups(report.notes)).toEqual([]);
     expect(landImport(empty(), records).dropped).toEqual([]);
   });
 
@@ -249,7 +245,8 @@ describe("served-from links come back from the file's groups", () => {
     });
 
     it("with nothing in the group able to feed the others, the link stays in the report with that reason", () => {
-      const plan = readBack(foreign());
+      // The board's values under another tool's names too: nothing says they are its parameters, so it has none.
+      const plan = readBack(foreign().replace(/'MutinyBIM_ParameterKeys'/g, "'OtherTool_Keys'").replace(/'Pset_ElectricalDeviceCommon'/g, "'OtherTool_Electrical'"));
       expect(links(plan.records)).toEqual([]);
       expect(aboutGroups(plan.report.notes)).toEqual([
         "2 circuits and feeders weren't brought in (Bedroom receptacles and Living room receptacles): the file doesn't say which of the things in it feeds the others, and none of them can feed anything as they came in; anything in them that converted came in on its own, so set them up again by hand",

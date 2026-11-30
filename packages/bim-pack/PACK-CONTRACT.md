@@ -345,8 +345,9 @@ recognises.
   on the linked model. `ctx` (`ImportRuleContext`) gives the class, its
   recognition fields and options, stable ids, levels and partitions,
   already-converted hosts, what the file joins a connection point to
-  (`joinedTo`), shared records, mapped property-set values, the provenance
-  every record carries (`ifcGlobalId`, `source`) and report notes;
+  (`joinedTo`), the products that share a product's type (`sameType`),
+  shared records, mapped property-set values, the provenance every record
+  carries (`ifcGlobalId`, `source`) and report notes;
 - `convertGroup(group, ctx)` (optional): set on a rule that converts a group
   of the file (a system, a zone, a served-from link). A group finds its class
   by the class's IFC home, as a product does, and is asked after every
@@ -1035,6 +1036,23 @@ own words. Every name is trade-neutral.
   Rows using legacy string endpoints keep record-first lookup. A pack using these additions declares
   `kernel: "^1.14.0"`; an older host rejects that requirement. No model record
   or protocol feature changes.
+- 1.14.0 (Nov 30 2026), additive: import rules read the values a file names a parameter for. A product
+  (`ImportProduct`) may carry `typeValues` (the values on its type object) and `ownValues` (the values
+  on the product itself), kept apart; `properties` still merges the two as before. Each is an
+  `ImportValueSets`: the values the file names a parameter for (`ImportValue`: the set and property it
+  is in, the value, for a number the `@permitzip/bim-units` unit code the file settles for it, and the
+  parameter, `ImportValueParameter`: its stored name, kind, unit and label), and a count of the
+  property values it names none for. A number with no `unit` is one whose unit the file doesn't
+  settle: a rule never takes it for one in any unit. `ImportRuleContext.sameType(product)` answers
+  every product of the file that has the product's type, so a rule that makes one record per type
+  can make it hold what all of them need. The kernel's `kernel.part` rule uses both: the part type it
+  makes has the type parameters and values the file names, and the instance parameters any product
+  of the type has a value for; each part keeps its own values; a parameter's choices, limits and
+  default come from the built-in part type of the same name and category when one is installed,
+  and a choice with none on offer comes in as text. A number is converted to the unit its parameter
+  stores. A value the file names a parameter for and that still isn't brought in is counted in one
+  report note per type, by reason; values the file names no parameter for are counted in one note
+  for the whole file.
 
 ## Version plan
 

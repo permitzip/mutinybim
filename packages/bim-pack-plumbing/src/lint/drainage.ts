@@ -35,6 +35,7 @@ const SEWER_WALK_SEVERITY: Readonly<Record<OutfallWalkFindingCode, "error" | "wa
   below_invert: "error",
   runs_uphill: "error",
   backwater_required: "warning",
+  through_backwater_above_rim: "warning",
 };
 
 const BUILDING_DRAIN: GravityCapacityTable = { rows: ipcTables.TABLE_710_1_1, slopes: ipcTables.TABLE_710_1_1_SLOPES };
@@ -289,7 +290,9 @@ export const drainageRules: readonly RuleDef[] = [
           message: clip(f.message),
           fix: f.fix
             ? { tool: "bim_place_part", hint: clip(`${f.fix.label}: the starter ${f.fix.places === "ejector" ? "sewage ejector" : "backwater valve"} on pipe ${f.fix.at}, then connect it`, 120) }
-            : { tool: "bim_set_parameters", hint: f.code === "runs_uphill" ? "slope the pipe down toward the sewer connection (bim_set_slope)" : `type ${el.id}'s ${f.code === "rim_missing" ? "rim (upstream manhole cover)" : "invert"} in Properties` },
+            : f.code === "through_backwater_above_rim"
+              ? { tool: "bim_route_run", hint: "route this above-rim branch to join the building drain downstream of the backwater valve" }
+              : { tool: "bim_set_parameters", hint: f.code === "runs_uphill" ? "slope the pipe down toward the sewer connection (bim_set_slope)" : `type ${el.id}'s ${f.code === "rim_missing" ? "rim (upstream manhole cover)" : "invert"} in Properties` },
         });
       }
     },

@@ -94,6 +94,7 @@ describe("a14 ifc import roof and stair", () => {
       partition: () => GLOBAL_PARTITION,
       converted: () => null,
       joinedTo: () => [],
+      sameType: (p) => [p],
       group: () => null,
       shared: (_key, make) => make(),
       values: () => ({}),

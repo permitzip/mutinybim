@@ -197,6 +197,8 @@ export class RunPropagator {
   /** Where the far end of `seg` goes when its `end` moves by `d`: the next leg stretches if it can, else the piece moves square to itself. */
   private farShift(seg: RunSegment, end: string, d: RunPoint): RunPoint {
     const u = segmentAxis(seg);
+    // Pure axial stretch/shrink: the far end stays put (avoids sub-micron round3 dust pushing into anchored parts on sloped or diagonal runs).
+    if (parallel(d, u)) return { x: 0, y: 0, z: 0 };
     const square = sub3(d, scale3(u, dot3(d, u)));
     const a = this.legAxisBeyond(end === "start" ? seg.links.end : seg.links.start);
     if (!a || len3(square) < EPS) return square;

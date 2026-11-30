@@ -12,12 +12,13 @@ import { calcSheetRowProblems, calcSheetTemplates } from "@permitzip/bim-kernel/
 import { PLUMBING_CALC_SHEET_TEMPLATES } from "../src";
 
 describe("p12-calc-templates-listed", () => {
-  it("lists the three plumbing sheets in order, under Plumbing", () => {
+  it("lists the plumbing sheets in order, under Plumbing", () => {
     const mine = calcSheetTemplates().filter((t) => t.discipline === "plumbing");
     expect(mine.map((t) => [t.id, t.label, t.subjectKinds])).toEqual([
       ["gas_sizing", "Gas sizing", ["run_segment"]],
       ["water_pressure_loss", "Water pressure loss", ["mep_system", "run_segment"]],
       ["grease_interceptor", "Grease interceptor", ["part"]],
+      ["outfall_audit", "Gravity outfall & backwater audit", ["part"]],
     ]);
     expect(calcSheetRowProblems(PLUMBING_CALC_SHEET_TEMPLATES)).toEqual([]);
   });

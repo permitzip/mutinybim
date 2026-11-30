@@ -9,7 +9,7 @@ import { Button } from '../../ui/button'
 
 /**
  * Governance impact banner for pending agent/script merges across standalone
- * MutinyBIM, BYO-AI (Grok/OpenAI/Anthropic), and Polygnotos hosts.
+ * MutinyBIM, BYO-AI (Grok/OpenAI/Anthropic), and the host app.
  *
  * Surfaces three independent governance checks on a pending merge:
  *   1. `self_clashes`     — hard/soft self-clashes introduced by the change

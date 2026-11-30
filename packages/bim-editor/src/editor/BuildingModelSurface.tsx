@@ -690,7 +690,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const requestedSheet = requested.kind === 'sheet' ? index?.sheets.find((s) => s.id === requested.id) ?? null : null
   /** The open view or sheet was removed (by someone else, or deleted here): show the 3D model; undo brings it back open. */
   const vanished = index !== null && ((requested.kind === 'view' && !requestedView) || (requested.kind === 'sheet' && !requestedSheet))
-  const open: OpenItem = vanished ? { kind: 'model', mode: '3d' } : requested
+  const open: OpenItem = useMemo(() => (vanished ? { kind: 'model', mode: '3d' } : requested), [vanished, requested])
   const openView = vanished ? null : requestedView
   const openSheet = vanished ? null : requestedSheet
   const sheetImages = useSheetImagesFrom(host.data.sheetImages, projectId, documentsModel)

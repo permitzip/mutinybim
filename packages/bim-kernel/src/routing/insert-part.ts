@@ -3,7 +3,9 @@ import type { PackRefusal } from "../packs/points";
 import { resolveConnectors, type PartTypeDefinition, type ResolvedConnector } from "../parts";
 import type { ElementId, ModelState } from "../types";
 import { straightPiece } from "./fittings/geometry";
+import { resolveFitting } from "./fittings/library";
 import { add3, connectorAccepts, dot3, len3, p3, round3, scale3, segmentAxis, sub3 } from "./geometry";
+import { hostedHalfLength } from "./pipe/geometry";
 import { sizeLabel } from "./rules";
 import { runLabel } from "./run-label";
 import { branchClearance } from "./validate";
@@ -113,26 +115,139 @@ export function insertPartOnRun(model: ModelState, request: InsertPartOnRun): re
   if (model.elements[partId] || model.elements[tailId]) return { refused: `${partId} already exists; choose a new id prefix` };
 
   const u = segmentAxis(seg);
+  const isSloped = Math.abs(u.z) > 1e-4 && Math.abs(u.z) < 0.99;
+  const typeId = request.partDefinitionId;
+  const placeCmd = (part: ReturnType<Placement["at"]>): EditBatchCommand["commands"][number] => ({
+    type: "place_part",
+    partId,
+    typeId,
+    ...(inModel?.kind === "part_type" ? {} : { partType: definition }),
+    levelId: seg.levelId,
+    position: part.position,
+    offsetMm: part.offsetMm,
+    rotationDeg: part.rotationDeg,
+    ...(seg.partition ? { zone: seg.partition.zone } : {}),
+    ...(request.mark ? { mark: request.mark } : {}),
+  });
+
+  if (isSloped && seg.domain === "pipe") {
+    // A level or stepped-invert inline part on a sloped pipe keeps connected parts
+    // and hosted branches stationary by placing the part on the lower cut end and
+    // pitching only a branch-free spool on the uphill side to meet the part's exact
+    // connector coordinates (XY and Z).
+    const fallsToEnd = u.z < 0;
+    const uHorizLen = Math.hypot(u.x, u.y);
+    const uHoriz = unit(p3(u.x, u.y, 0));
+    const horizSpanMm = Math.hypot(
+      placed.far.position[0] - placed.near.position[0],
+      placed.far.position[1] - placed.near.position[1],
+    );
+    const sDelta = uHorizLen > 1e-6 ? horizSpanMm / uHorizLen : placed.lengthMm;
+    const sysEl = model.elements[seg.systemId];
+    const system = sysEl?.kind === "mep_system" ? sysEl : undefined;
+    const branchEdge = (limit: number): number | null => {
+      let best: number | null = null;
+      for (const id of seg.branches) {
+        const b = model.elements[id];
+        if (b?.kind !== "run_fitting" || !b.host) continue;
+        if (fallsToEnd ? b.host.s <= limit : b.host.s >= limit) {
+          const rf = system ? resolveFitting(system, b) : null;
+          const bodyHalf = rf?.family.pipe ? hostedHalfLength(model.elements, b, rf) + 2 : 0;
+          const edge = fallsToEnd ? b.host.s + Math.max(clear, bodyHalf) : b.host.s - Math.max(clear, bodyHalf);
+          if (best === null || (fallsToEnd ? edge > best : edge < best)) best = edge;
+        }
+      }
+      return best;
+    };
+
+    const farPoint = round3(add3(seg.start, scale3(u, to)));
+    const nearPoint = round3(add3(seg.start, scale3(u, from)));
+    const part = fallsToEnd
+      ? placed.at(farPoint)
+      : placed.at(round3(add3(nearPoint, scale3(uHoriz, horizSpanMm))));
+    const nearWorld = part.connector(placed.near);
+    const farWorld = part.connector(placed.far);
+    const tol = model.settings.connectorToleranceMm;
+
+    if (fallsToEnd) {
+      const targetS = to - sDelta;
+      const axialEnd = round3(add3(seg.start, scale3(u, targetS)));
+      const needPitch = Math.abs(axialEnd.z - nearWorld.z) > tol;
+      const nearestUphillEdge = branchEdge(targetS);
+      // Only isolate a pitched spool when the uphill side has branches or a connected start that must stay put.
+      // An unbranched open-start run (e.g. placing a stepped inline part before connecting branches)
+      // translates cleanly via the standard path while preserving its exact original slope.
+      const mustIsolateSpool = needPitch && (nearestUphillEdge !== null || seg.links.start !== undefined);
+      if (mustIsolateSpool) {
+        const pullBackAlongAxis = round3(scale3(u, -sDelta));
+        const spoolStartS = nearestUphillEdge !== null ? nearestUphillEdge : Math.max(nearRoom, targetS - Math.max(min, 1200));
+        const spoolLen = targetS - spoolStartS;
+        if (spoolLen < min) {
+          return { refused: `Leave at least ${feet(min + clear)} clear on the uphill side of the ${partName} so the sloped ${name} can meet it without moving connected branches` };
+        }
+        const spoolId = `${prefix}-sp-s1`;
+        if (model.elements[spoolId]) return { refused: `${spoolId} already exists; choose a new id prefix` };
+        const spoolStartZ = seg.start.z + u.z * spoolStartS;
+        const dropMm = spoolStartZ - nearWorld.z;
+        const planLenMm = spoolLen * uHorizLen;
+        const targetSlopeInPerFt = Math.round(((dropMm / planLenMm) * 12) * 1e6) / 1e6;
+        if (targetSlopeInPerFt >= 0 && targetSlopeInPerFt <= 0.52) {
+          const steps: EditBatchCommand["commands"] = [
+            { type: "split_run", idPrefix: `${prefix}-sp`, segmentId: seg.id, atMm: Math.round(spoolStartS * 1000) / 1000 },
+            { type: "split_run", idPrefix: `${prefix}-cut`, segmentId: spoolId, atMm: Math.round((to - spoolStartS) * 1000) / 1000 },
+            { type: "disconnect_run", elementId: spoolId, port: "end" },
+            { type: "drag_run", elementId: spoolId, delta: pullBackAlongAxis, grip: "end" },
+            { type: "set_slope", segmentId: spoolId, inPerFt: targetSlopeInPerFt, flow: "toward_end", keep: "upstream" },
+            placeCmd(part),
+            { type: "connect_runs", a: { elementId: spoolId, port: "end" }, b: { elementId: partId, port: placed.near.id } },
+            { type: "connect_runs", a: { elementId: partId, port: placed.far.id }, b: { elementId: tailId, port: "start" } },
+          ];
+          return [{ type: "batch_edits", label: `Put a ${partName} on the ${name} at ${feet(at)}`, commands: steps }];
+        }
+      }
+    } else {
+      // Pipe slopes downhill toward start (u.z > 0): isolate a downhill spool when downstream/uphill has branches or a connected end.
+      const targetS = from + sDelta;
+      const axialStart = round3(add3(seg.start, scale3(u, targetS)));
+      const needPitch = Math.abs(axialStart.z - farWorld.z) > tol;
+      const nearestUphillEdge = branchEdge(targetS);
+      const mustIsolateSpool = needPitch && (nearestUphillEdge !== null || seg.links.end !== undefined);
+      if (mustIsolateSpool) {
+        const pullForwardAlongAxis = round3(scale3(u, sDelta));
+        const spoolEndS = nearestUphillEdge !== null ? nearestUphillEdge : Math.min(total - farRoom, targetS + Math.max(min, 1200));
+        const spoolLen = spoolEndS - targetS;
+        if (spoolLen < min) {
+          return { refused: `Leave at least ${feet(min + clear)} clear on the uphill side of the ${partName} so the sloped ${name} can meet it without moving connected branches` };
+        }
+        const spoolEndZ = seg.start.z + u.z * spoolEndS;
+        const dropMm = spoolEndZ - farWorld.z;
+        const planLenMm = spoolLen * uHorizLen;
+        const targetSlopeInPerFt = Math.round(((dropMm / planLenMm) * 12) * 1e6) / 1e6;
+        if (targetSlopeInPerFt >= 0 && targetSlopeInPerFt <= 0.52) {
+          const steps: EditBatchCommand["commands"] = [
+            { type: "split_run", idPrefix: `${prefix}-sp`, segmentId: seg.id, atMm: Math.round(spoolEndS * 1000) / 1000 },
+            { type: "split_run", idPrefix: `${prefix}-cut`, segmentId: seg.id, atMm: Math.round(from * 1000) / 1000 },
+            { type: "disconnect_run", elementId: seg.id, port: "end" },
+            { type: "drag_run", elementId: tailId, delta: pullForwardAlongAxis, grip: "start" },
+            { type: "set_slope", segmentId: tailId, inPerFt: targetSlopeInPerFt, flow: "toward_start", keep: "upstream" },
+            placeCmd(part),
+            { type: "connect_runs", a: { elementId: seg.id, port: "end" }, b: { elementId: partId, port: placed.near.id } },
+            { type: "connect_runs", a: { elementId: partId, port: placed.far.id }, b: { elementId: tailId, port: "start" } },
+          ];
+          return [{ type: "batch_edits", label: `Put a ${partName} on the ${name} at ${feet(at)}`, commands: steps }];
+        }
+      }
+    }
+  }
+
   const farPoint = round3(add3(seg.start, scale3(u, to)));
   const part = placed.at(farPoint);
   const nearWorld = part.connector(placed.near);
   const pullBack = round3(sub3(nearWorld, add3(seg.start, scale3(u, to))));
-  const typeId = request.partDefinitionId;
   const steps: EditBatchCommand["commands"] = [
     { type: "split_run", idPrefix: `${prefix}-cut`, segmentId: seg.id, atMm: Math.round(to * 1000) / 1000 },
     { type: "disconnect_run", elementId: seg.id, port: "end" },
-    {
-      type: "place_part",
-      partId,
-      typeId,
-      ...(inModel?.kind === "part_type" ? {} : { partType: definition }),
-      levelId: seg.levelId,
-      position: part.position,
-      offsetMm: part.offsetMm,
-      rotationDeg: part.rotationDeg,
-      ...(seg.partition ? { zone: seg.partition.zone } : {}),
-      ...(request.mark ? { mark: request.mark } : {}),
-    },
+    placeCmd(part),
     { type: "drag_run", elementId: seg.id, delta: pullBack, grip: "end" },
     { type: "connect_runs", a: { elementId: seg.id, port: "end" }, b: { elementId: partId, port: placed.near.id } },
     { type: "connect_runs", a: { elementId: partId, port: placed.far.id }, b: { elementId: tailId, port: "start" } },

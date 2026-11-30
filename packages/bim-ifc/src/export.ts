@@ -72,7 +72,8 @@ import { GeometryWriter, type Section, type Vec3 } from "./geometry";
 import { sortGridAxes } from "./grid-axes";
 import { derivedIfcGuid, isIfcGuid, isUuid, projectNamespace, relationshipIfcGuid, uuidToIfcGuid } from "./guid";
 import { PROXY, primaryClass, resolveIfcClass, type ResolvedIfcClass } from "./mapping";
-import { ParameterHomes, PropertyBag, baselineParameterHomes, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
+import { putParameterKey } from "./parameter-keys";
+import { ParameterHomes, PropertyBag, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
 import { ownAttributes, predefinedTypes, statedEnumMembers, type StatedEnumAttribute } from "./schema-ifc4x3";
 import { $, bool, en, int, list, opt, real, str, serializeStep, StepGraph, StepValueError, type StepRef, type StepValue } from "./step";
 import { UnitSet } from "./units";
@@ -383,6 +384,86 @@ class Guids {
     if (this.open) this.recorded.push(el.id);
     return guid;
   }
+}
+
+type Point = { readonly x: number; readonly y: number };
+type Edge = { readonly start: Point; readonly end: Point };
+
+/** A point's two numbers off a stored record, or null. */
+function pointOf(v: unknown): Point | null {
+  if (typeof v !== "object" || v === null) return null;
+  const x: unknown = Reflect.get(v, "x");
+  const y: unknown = Reflect.get(v, "y");
+  return typeof x === "number" && typeof y === "number" ? { x, y } : null;
+}
+
+/**
+ * The direction the stretches of one element are put in order along: the element's own line when it has one, since
+ * its stretches all lie along it; else whichever of east-west and south-north their middles spread further on. It
+ * points east for a line nearer east-west and north otherwise, whichever way the line was drawn.
+ */
+function stretchAxis(line: Edge | null, middles: readonly Point[]): Point {
+  const dx = line ? line.end.x - line.start.x : NaN;
+  const dy = line ? line.end.y - line.start.y : NaN;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) {
+    const xs = middles.map((m) => m.x);
+    const ys = middles.map((m) => m.y);
+    return Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys) ? { x: 1, y: 0 } : { x: 0, y: 1 };
+  }
+  const back = Math.abs(dx) >= Math.abs(dy) ? dx < 0 : dy < 0;
+  return back ? { x: -dx, y: -dy } : { x: dx, y: dy };
+}
+
+/**
+ * A room can meet one element on several separate edges: a closet recessed into one side leaves two stretches of the
+ * same wall. For each edge (given in outline order, by the element that bounds it), its place among the edges of that
+ * element, 0 first.
+ *
+ * Each stretch gets numbers of its own and the stretches are sorted by them, so the order is the same whatever order
+ * they are given in: how far its middle is along the element's line (`stretchAxis`: west to east, or south to north),
+ * then how far across it (south to north, or west to east), then which way it runs. Nothing is compared "near enough": the exact numbers tell two
+ * stretches apart. Where the edges are decides the order, not where the outline starts, so a change elsewhere in the
+ * room doesn't renumber them. Outline order for an element with an edge that can't be read, and between two edges in
+ * exactly the same place.
+ */
+export function placeAmongStretches(elementIds: readonly string[], edges: readonly (Edge | undefined)[], lineOf: (elementId: string) => Edge | null = () => null): number[] {
+  const middle = (i: number): Point | null => {
+    const e = edges[i];
+    const x = e ? (e.start.x + e.end.x) / 2 : NaN;
+    const y = e ? (e.start.y + e.end.y) / 2 : NaN;
+    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+  };
+  const byElement = new Map<string, number[]>();
+  elementIds.forEach((id, i) => {
+    const own = byElement.get(id);
+    if (own) own.push(i);
+    else byElement.set(id, [i]);
+  });
+  const place = elementIds.map(() => 0);
+  for (const [id, own] of byElement) {
+    if (own.length < 2) continue;
+    const middles = own.map(middle);
+    if (middles.every((m): m is Point => m !== null)) {
+      const axis = stretchAxis(lineOf(id), middles);
+      // Across the line: north of an east-west line is further, east of a south-north one is.
+      const side = Math.abs(axis.x) >= Math.abs(axis.y) ? 1 : -1;
+      const keys = new Map<number, readonly [number, number, number]>();
+      own.forEach((i, n) => {
+        const m = middles[n] as Point;
+        const e = edges[i] as Edge;
+        keys.set(i, [m.x * axis.x + m.y * axis.y, side * (m.y * axis.x - m.x * axis.y), (e.end.x - e.start.x) * axis.x + (e.end.y - e.start.y) * axis.y]);
+      });
+      own.sort((a, b) => {
+        const p = keys.get(a) as readonly [number, number, number];
+        const q = keys.get(b) as readonly [number, number, number];
+        return p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || a - b;
+      });
+    }
+    own.forEach((i, n) => {
+      place[i] = n;
+    });
+  }
+  return place;
 }
 
 interface Product {
@@ -796,7 +877,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const home = homes.find([q.key, `param.${p.name}`]);
       const input: PropertyInput =
         typeof v === "number" ? (q.valueType === "quantity" ? { kind: "number", name: p.label, value: v, ...(q.storedUnit ? { unit: q.storedUnit } : {}) } : { kind: "number", name: p.label, value: v }) : typeof v === "boolean" ? { kind: "bool", name: p.label, value: v } : { kind: "text", name: p.label, value: v };
-      bag.put(home, input);
+      const at = bag.put(home, input);
+      // A value under its label alone doesn't say which parameter it is of, so its key goes beside it. One in a standard home the reader maps back to this same parameter needs none.
+      if (at.set === UNMAPPED_PARAMETER_SET || !isHomedPartParameter(baselinePartParameter(at.set, at.name), p)) putParameterKey(bag, at, { name: p.name, kind: p.kind, ...(p.unit !== undefined ? { unit: p.unit } : {}), label: p.label });
     }
   };
 
@@ -1157,20 +1240,48 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   }
 
   // ---------------------------------------------------------------- space boundaries (2nd level, from each bounded space's facts)
+  // One relationship per edge of the room. The GlobalId comes from the room and the bounding element; where one element
+  // bounds the room on several edges, the first (see `placeAmongStretches`) keeps that id, the one a room that meets each
+  // wall once has always had, and each later edge adds its place. Each edge is written on its own, so one that can't be
+  // written leaves the others in the file.
   const writeBoundaries = (sp: Space): void => {
-    if (sp.bounds.kind !== "bounded") return;
+    const bounds = sp.bounds;
     const space = spaceRefs.get(sp.id);
-    const facts = spaceBoundaryFacts(model, sp.id);
-    if (!space || !Array.isArray(facts)) return;
-    for (const f of facts) {
-      const element = products.get(f.elementId);
-      if (!element) continue;
-      const side = f.otherSide.kind === "space" ? "INTERNAL" : f.otherSide.kind === "outside" ? "EXTERNAL" : "NOTDEFINED";
-      g.add("IFCRELSPACEBOUNDARY", [str(guids.rel("IfcRelSpaceBoundary", [space.guid, element.guid])), $, $, $, space.ref, element.ref, $, en(f.virtual ? "VIRTUAL" : "PHYSICAL"), en(side)]);
-      tally("IfcRelSpaceBoundary");
-    }
+    if (bounds.kind !== "bounded" || !space) return;
+    const edges: (() => void)[] = [];
+    const plan = (): void => {
+      const facts = spaceBoundaryFacts(model, sp.id);
+      if (!Array.isArray(facts)) return;
+      // The facts are the stored edges whose element is still in the model, in the same order.
+      const stored = bounds.boundary.filter((b) => model.elements[b.elementId] !== undefined);
+      const matched = stored.length === facts.length && stored.every((b, i) => b.elementId === facts[i]?.elementId);
+      // The line a bounding element is drawn on: the kernel's line for a wall or any kind with joins, else its own two ends (a separation line).
+      const lineOf = (elementId: string): Edge | null => {
+        const el = model.elements[elementId];
+        if (!el) return null;
+        const line = hostLineOf(el, els);
+        if (line) return line;
+        const start = pointOf(Reflect.get(el, "start"));
+        const end = pointOf(Reflect.get(el, "end"));
+        return start && end ? { start, end } : null;
+      };
+      const place = placeAmongStretches(facts.map((f) => f.elementId), matched ? stored : [], lineOf);
+      facts.forEach((f, i) => {
+        const element = products.get(f.elementId);
+        if (!element) return;
+        const n = place[i] ?? 0;
+        const side = f.otherSide.kind === "space" ? "INTERNAL" : f.otherSide.kind === "outside" ? "EXTERNAL" : "NOTDEFINED";
+        edges.push(() => {
+          const guid = guids.rel("IfcRelSpaceBoundary", n === 0 ? [space.guid, element.guid] : [space.guid, element.guid, `edge:${n + 1}`]);
+          g.add("IFCRELSPACEBOUNDARY", [str(guid), $, $, $, space.ref, element.ref, $, en(f.virtual ? "VIRTUAL" : "PHYSICAL"), en(side)]);
+          tally("IfcRelSpaceBoundary");
+        });
+      });
+    };
+    if (!guarded(sp, plan, "has its boundaries")) return;
+    for (const write of edges) guarded(sp, write, "has one of its boundaries");
   };
-  for (const sp of spaces) if (spaceRefs.has(sp.id)) guarded(sp, writeBoundaries, "has its boundaries");
+  for (const sp of spaces) if (spaceRefs.has(sp.id)) writeBoundaries(sp);
 
   // ---------------------------------------------------------------- grids: one IfcGrid, U and V axes with their tags
   if (grids.length > 0) {
