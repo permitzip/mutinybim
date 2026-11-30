@@ -939,7 +939,7 @@ describe('WS-7b Batch 3 (5): Undo history survives view/sheet switches after del
   })
 
   test('persisted undo stack retains delete_elements revisions across view switches and session reloads, isolated by model/actor', () => {
-    writePersistedUndoHistory('model-showcase', 'kenny', {
+    writePersistedUndoHistory('model-showcase', 'avery', {
       undoStack: [
         { revision: 12, label: 'delete WH-1', seq: 1 },
         { revision: 13, label: 'delete WH-2', seq: 2 },
@@ -949,7 +949,7 @@ describe('WS-7b Batch 3 (5): Undo history survives view/sheet switches after del
     })
 
     // Simulate switching views/sheets or re-attaching session on the same model
-    const restored = readPersistedUndoHistory('model-showcase', 'kenny')
+    const restored = readPersistedUndoHistory('model-showcase', 'avery')
     expect(restored.undoStack).toEqual([
       { revision: 12, label: 'delete WH-1', seq: 1 },
       { revision: 13, label: 'delete WH-2', seq: 2 },
@@ -957,10 +957,10 @@ describe('WS-7b Batch 3 (5): Undo history survives view/sheet switches after del
     expect(restored.undoSeq).toBe(2)
 
     // Different branch/model stays isolated
-    expect(readPersistedUndoHistory('model-showcase~branch-2', 'kenny').undoStack).toEqual([])
+    expect(readPersistedUndoHistory('model-showcase~branch-2', 'avery').undoStack).toEqual([])
 
-    clearPersistedUndoHistory('model-showcase', 'kenny')
-    expect(readPersistedUndoHistory('model-showcase', 'kenny').undoStack).toEqual([])
+    clearPersistedUndoHistory('model-showcase', 'avery')
+    expect(readPersistedUndoHistory('model-showcase', 'avery').undoStack).toEqual([])
   })
 })
 
