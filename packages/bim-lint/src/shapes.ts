@@ -24,6 +24,7 @@ import {
   type RunPoint,
   type RunSize,
 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, isConvexRing } from "./geometry/area-pieces";
 import { aabbOfPoints, boxConvex, hullConvex, loftConvex, p3, prismConvex, type Aabb, type Convex, type P3 } from "./geometry/convex";
 
 type Elements = ModelState["elements"];
@@ -68,6 +69,22 @@ const cross3 = (a: RunPoint, b: RunPoint): RunPoint => ({ x: a.y * b.z - a.z * b
 export function levelElevation(elements: Elements, levelId: string): number {
   const level = elements[levelId];
   return level?.kind === "level" ? level.elevationMm : ASSUMED_FLOOR_FALLBACK;
+}
+
+/**
+ * The floor an element drawn on a level stands on, mm above project zero:
+ * the level its placement is on (by id), as the kernel reads it (`levelOf`).
+ * A record with no level of its own (an older one, a traced one) is on the
+ * level its partition names. When neither is a level of the model the floor
+ * is assumed at project zero and `layer` is that name, so the body is only
+ * compared with others that assume the same.
+ */
+export function placedFloor(elements: Elements, el: { readonly placement?: { readonly levelId?: string }; readonly partition?: { readonly level: string } }, levelElevationByName: (name: string) => number | null): { readonly floorMm: number; readonly layer: string | null } {
+  const placed = el.placement?.levelId ? elements[el.placement.levelId] : undefined;
+  if (placed?.kind === "level") return { floorMm: placed.elevationMm, layer: null };
+  const name = el.partition?.level ?? "";
+  const named = levelElevationByName(name);
+  return named === null ? { floorMm: ASSUMED_FLOOR_FALLBACK, layer: name } : { floorMm: named, layer: null };
 }
 
 /** A ring of a run's cross-section at `center`, facing along `along`. */
@@ -376,12 +393,26 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(piece.points), pieces: () => [piece] };
     }
     case "slab": {
-      if (el.outline.length < 3) return null;
-      const named = levelElevationByName(el.partition?.level ?? "");
-      const top = named ?? 0;
-      const hull = convexHull2(el.outline);
-      const piece = prismConvex(hull, top - el.thickness, top);
-      return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(piece.points), pieces: () => [piece] };
+      const outline = el.outline;
+      if (outline.length < 3) return null;
+      // Its top is its level's floor and its thickness hangs below, as the kernel's slab face, sections and the 3D view place it.
+      const { floorMm: top, layer } = placedFloor(elements, el, levelElevationByName);
+      const bottom = top - el.thickness;
+      const holes = el.placement?.kind === "area" ? (el.placement.holes ?? []).filter((h) => h.length >= 3) : [];
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const q of outline) {
+        if (q.x < x0) x0 = q.x;
+        if (q.y < y0) y0 = q.y;
+        if (q.x > x1) x1 = q.x;
+        if (q.y > y1) y1 = q.y;
+      }
+      return {
+        role: "structure",
+        ...(layer === null ? {} : { layer }),
+        box: { min: p3(x0, y0, bottom), max: p3(x1, y1, top) },
+        // A footprint with no cut-out and no opening is its own hull: one piece. Any other is split, never hulled (a hull fills the cut-out and the opening).
+        pieces: () => (holes.length === 0 && isConvexRing(outline) ? [prismConvex(convexHull2(outline), bottom, top)] : areaConvexPieces(outline, holes).map((piece) => prismConvex(piece, bottom, top))),
+      };
     }
     default:
       return null;
