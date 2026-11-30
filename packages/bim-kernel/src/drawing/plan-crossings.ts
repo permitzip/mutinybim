@@ -281,7 +281,7 @@ export function breakPlanLineCrossings<T extends PlanLinePrimitiveLike>(
   for (let i = 0; i < primitives.length; i++) {
     const p = primitives[i];
     if (!p || p.kind !== "line" || !p.a || !p.b) continue;
-    // Never break halftone/screened backgrounds, black architectural outlines, borders, or gridlines.
+    // Never break halftone/screened backgrounds, black background outlines, borders, or gridlines.
     if (p.tone === "halftone" || p.tone === "screened") continue;
     if (p.runGroup === undefined && !p.color) continue;
     const len = Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y);

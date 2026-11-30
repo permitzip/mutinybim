@@ -7,6 +7,7 @@ import { fittingBody, segmentWidthAxis, straightPiece, type Ring } from "../rout
 import { drawnWidth } from "../routing/pipe/geometry";
 import { sizeLabel, sizeWidth } from "../routing/rules";
 import type { BimElement, ModelState, PartInstance, RunFitting, RunSegment, Vec2 } from "../types";
+import { elementsOfKind } from "../store";
 import type { Pen } from "./sheet";
 import { drawInsulationPlan } from "./insulation";
 import { styleOfSystemId, systemLineCode } from "../routing/system-graphics";
@@ -631,51 +632,8 @@ function drawSingleLineWithGaps(
   if (cur < 1 - 1e-4) drawSingleLineWithCode(lerp(cur), b, pen, dash, line, scaleMmPerPaperMm, lineCode, inlineText, clipBounds);
 }
 
-/**
- * Classify a vertical run segment's plan direction relative to its floor plane:
- * - `"UP/DN"` when the connected vertical column passes continuously BOTH below and above the level floor
- * - `"DN"` when the run drops downward without continuing through both planes
- * - `"UP"` when the run rises upward without continuing through both planes
- */
-export function verticalRunDirection(
-  elements: Readonly<Record<string, BimElement>>,
-  seg: RunSegment,
-  viewFloorMm?: number,
-): "UP" | "DN" | "UP/DN" {
-  let minZ = Math.min(seg.start.z, seg.end.z);
-  let maxZ = Math.max(seg.start.z, seg.end.z);
-  const visited = new Set<string>([seg.id]);
-  const queue: BimElement[] = [seg];
-  let hops = 0;
-  while (queue.length > 0 && hops < 12) {
-    const cur = queue.shift()!;
-    hops++;
-    if (cur.kind === "run_segment") {
-      if (Math.hypot(cur.end.x - cur.start.x, cur.end.y - cur.start.y) >= 1) continue;
-      minZ = Math.min(minZ, cur.start.z, cur.end.z);
-      maxZ = Math.max(maxZ, cur.start.z, cur.end.z);
-      for (const link of [cur.links.start, cur.links.end]) {
-        if (!link || visited.has(link.elementId)) continue;
-        const next = elements[link.elementId];
-        if (!next || ("deleted" in next && next.deleted)) continue;
-        visited.add(next.id);
-        queue.push(next);
-      }
-    } else if (cur.kind === "run_fitting") {
-      for (const pt of cur.ports) {
-        if (Math.abs(pt.direction.z) < 0.7 || !pt.link || visited.has(pt.link.elementId)) continue;
-        const next = elements[pt.link.elementId];
-        if (!next || ("deleted" in next && next.deleted)) continue;
-        visited.add(next.id);
-        queue.push(next);
-      }
-    }
-  }
-  const lvl = elements[seg.levelId];
-  const floorMm = viewFloorMm ?? (lvl?.kind === "level" ? lvl.elevationMm : 0);
-  if (minZ < floorMm - 150 && maxZ > floorMm + 1500) return "UP/DN";
-  return seg.end.z < seg.start.z ? "DN" : "UP";
-}
+import { verticalRunDirection } from "../routing/run-direction";
+export { verticalRunDirection };
 
 export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn, label: TextFn | null, scaleMmPerPaperMm: number, opts?: RunDrawOptions): void {
   const detail = opts?.detail ?? "medium";
@@ -793,8 +751,8 @@ export function drawRunSegment(model: ModelState, seg: RunSegment, line: LineFn,
     let gaps = opts?.crossingGaps ? [...opts.crossingGaps] : undefined;
     if (opts && drawLen > 1e-3) {
       const nodeR = SCHEMATIC_NODE_RADIUS_MM * symScaleMm;
-      for (const el of Object.values(model.elements)) {
-        if (el.kind !== "run_fitting" || el.host?.segmentId !== seg.id) continue;
+      for (const el of elementsOfKind(model.elements, "run_fitting")) {
+        if (el.host?.segmentId !== seg.id) continue;
         const rd = classifyRiseDrop(model, el);
         if (!rd || (rd.kind !== "tee_up" && rd.kind !== "up_and_down")) continue;
         const fp = off ? add(plan(el.position), off) : plan(el.position);

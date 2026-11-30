@@ -3,7 +3,7 @@ import { slopeInPerFt } from "../routing/pipe/gravity";
 import { pipeMaterialOf } from "../routing/pipe/material-rows";
 import { pipeDims } from "../routing/pipe/specs";
 import { nominalSizeText, sizeLabel, systemRules } from "../routing/rules";
-import { systemLineCode } from "../routing/system-graphics";
+import { systemLineCode } from "../routing/service-line-code";
 import type { RunSegment } from "../routing/types";
 import type { BimElement } from "../types";
 import type { FieldPathInfo, FieldScalar } from "./resolver";

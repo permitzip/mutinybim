@@ -4,7 +4,7 @@ import { z } from "zod";
 import { emForCapHeight, textWidth } from "./text-layout";
 import { sizeLabel } from "../routing/rules";
 import { pipeMaterialOf } from "../routing/pipe/material-rows";
-import { systemLineCode } from "../routing/system-graphics";
+import { systemLineCode } from "../routing/service-line-code";
 import { insulatedSizeLabel, insulationLabel } from "../routing/run-insulation";
 import { detailsLinkedToElement, formatSeeDetailRef, linkedDetailRefForView, type LinkedDetailRef } from "../drawing/detail-staleness";
 import { sectionProjector } from "../drawing/projection";
@@ -25,7 +25,7 @@ import { ceilingForm, ceilingHeightAtPoint, ceilingRole } from "../ceilings/read
 import { columnVerticalSpan } from "../placement/top-tie";
 import { wallBaseAtMm } from "../placement/surface-bind";
 import { partPlanOutline, type PlanOutline } from "../drawing/part-outline";
-import { verticalRunDirection } from "../drawing/runs";
+import { verticalRunDirection } from "../routing/run-direction";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
 

@@ -36,13 +36,14 @@ const ADDED_CIVIL = ["civil.inlet_overloaded", "civil.slope_below_minimum"];
 /** WS-6 (#210) kernel-neutral governance lint rules: stale linked details and equipment requirements drift. */
 const ADDED_WS6 = ["linked-detail-stale", "equipment-requirements-drift"];
 
-/** Plumbing DWV & venting rules added alongside WS-2/WS-3 (IPC 708, 910, 912, 913, 914, 916). */
+/** Plumbing DWV & venting rules added alongside WS-2/WS-3 (IPC 708, 901, 909, 910, 912, 913, 914, 916). */
 const ADDED_PLUMBING_DWV_VENTS = [
   "cleanout-required-missing",
   "wet-vent-sizing",
   "circuit-vent-check",
   "island-vent-check",
   "stack-vent-check",
+  "unvented-fixture-trap",
 ];
 
 describe("c6x-lint-order", () => {

@@ -11,7 +11,7 @@
  * donut totals (the host fixture tests); the 7903 82 kW = 342 A
  * study is loads-7303-electrical. Both unchanged.
  */
-import { paramValue, type ModelState } from "../src";
+import { paramValue, SERVICES_REGISTRY_FEATURE, type ModelState, withUpgradePolicy } from "../src";
 import { plumbingStarterTypes } from "@permitzip/bim-pack-plumbing";
 import { plumbingSourceRole, type PlumbingSourceRole } from "@permitzip/bim-pack-plumbing";
 import { compare } from "./r5s-old-plumbing-adapter";
@@ -20,15 +20,20 @@ import { stackRisers } from "./fixtures/stack-risers";
 
 /** Every starter plumbing part placed once, plus the drainage roles (sewer connection, pump, valve). */
 function everyStarterPart(): ModelState {
-  const b = new DrainageBuilding();
-  b.manhole({ invertFt: -8 });
-  let x = 0;
-  for (const entry of plumbingStarterTypes("test")) {
-    const id = `p-${entry.id.replace(/[^a-z0-9]+/gi, "-")}`;
-    b.ok({ type: "place_part", partId: id, typeId: entry.id, partType: entry.definition, levelId: "lvl-1", position: { x, y: 0 }, mark: id });
-    x += 6 * FT;
-  }
-  return b.head;
+  return withUpgradePolicy(
+    (f) => f === SERVICES_REGISTRY_FEATURE,
+    () => {
+      const b = new DrainageBuilding();
+      b.manhole({ invertFt: -8 });
+      let x = 0;
+      for (const entry of plumbingStarterTypes("test")) {
+        const id = `p-${entry.id.replace(/[^a-z0-9]+/gi, "-")}`;
+        b.ok({ type: "place_part", partId: id, typeId: entry.id, partType: entry.definition, levelId: "lvl-1", position: { x, y: 0 }, mark: id });
+        x += 6 * FT;
+      }
+      return b.head;
+    },
+  );
 }
 
 describe("plumbing adapter: registry-driven answers equal the round-4 answers", () => {
