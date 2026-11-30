@@ -7,9 +7,7 @@
  * so "this id already exists" and "this unit can't feed anything" could only
  * be told apart by reading prose.
  *
- * Each refusal here is a real one, raised by the kernel (or the kit, or the
- * script's own reads) on a script written with the public kit. The sentence
- * is pinned next to the code: the words did not change.
+ * The public kit exposes the kernel's refusal and keeps its original words.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
@@ -74,7 +72,7 @@ describe("script-refusal-codes: a step the kernel refuses carries its code and e
     });
     expect(got.err).toBeInstanceOf(ScriptRunError);
     expect(got.message).toBe("Step 1 (create_level) was refused: L1 already exists; choose a new id");
-    expect(got.refusal).toEqual({ source: "kernel", code: "already_exists", elementIds: ["L1"], step: 1, command: "create_level" });
+    expect(got.refusal).toEqual({ kernel_code: "already_exists", element_ids: ["L1"] });
   });
 
   it("a source that can't feed anything: wrong_kind, naming the source", async () => {
@@ -85,7 +83,7 @@ describe("script-refusal-codes: a step the kernel refuses carries its code and e
       ctx.edit({ type: "create_service_link", linkId: "ckt-1", sourceId: source.id, positions: [1, 3, 5], members: [], description: "Spare", electrical: { ratingA: 40 } });
     });
     expect(got.message).toBe("Step 2 (create_service_link) was refused: R-1 can't feed anything: it isn't distribution equipment with a readable voltage (a panel needs a voltage and phases)");
-    expect(got.refusal).toEqual({ source: "kernel", code: "wrong_kind", elementIds: [sourceId], step: 2, command: "create_service_link" });
+    expect(got.refusal).toEqual({ kernel_code: "wrong_kind", element_ids: [sourceId] });
   });
 
   it("a part with runs connected can't be rotated: anchored_would_move, naming the part", async () => {
@@ -99,10 +97,9 @@ describe("script-refusal-codes: a step the kernel refuses carries its code and e
       ctx.edit({ type: "rotate_elements", ids: [unit.id], angleDeg: 90 });
     });
     expect(got.message).toMatch(/^Step \d+ \(rotate_elements\) was refused: RTU-1 has runs connected to it; disconnect them before rotating it$/);
-    expect(got.refusal).toMatchObject({ source: "kernel", code: "anchored_would_move", elementIds: [unitId], command: "rotate_elements" });
+    expect(got.refusal).toEqual({ kernel_code: "anchored_would_move", element_ids: [unitId] });
     // Steps count from 1 over everything the script sent: the placement, the route's own steps, then the rotation.
-    expect(got.refusal?.step).toBe(steps + 2);
-    expect(got.message).toContain(`Step ${got.refusal?.step} (`);
+    expect(got.message).toContain(`Step ${steps + 2} (`);
   });
 
   it("conduit routing isn't available: unsupported_geometry, and no element to name", async () => {
@@ -110,7 +107,7 @@ describe("script-refusal-codes: a step the kernel refuses carries its code and e
       routes.along(ctx, { level: "L1", domain: "conduit" as "duct", size: routes.round(units.in(1)), system: { id: "pw-1", kind: "power" as "supply_air" }, height: units.ft(9), points: [at(0, 0), at(10, 0)] });
     });
     expect(got.message).toBe("Step 1 (route_run) was refused: Conduit routing isn't available yet; duct and pipe are");
-    expect(got.refusal).toEqual({ source: "kernel", code: "unsupported_geometry", elementIds: [], step: 1, command: "route_run" });
+    expect(got.refusal).toEqual({ kernel_code: "unsupported_geometry", element_ids: [] });
   });
 
   it("a door that doesn't fit its wall: invalid_value, naming the wall", async () => {
@@ -121,7 +118,7 @@ describe("script-refusal-codes: a step the kernel refuses carries its code and e
       building.door(ctx, { wall: wallId, along: units.ft(9.5), width: units.in(36) });
     });
     expect(got.message).toBe("Step 2 (create_hosted) was refused: The door is 914 mm wide and doesn't fit there: the wall is 3048 mm long. Move it along the wall or make it narrower");
-    expect(got.refusal).toEqual({ source: "kernel", code: "invalid_value", elementIds: [wallId], step: 2, command: "create_hosted" });
+    expect(got.refusal).toEqual({ kernel_code: "invalid_value", element_ids: [wallId] });
     expect(wallId).not.toBe("");
   });
 
@@ -135,7 +132,7 @@ describe("script-refusal-codes: a step the kernel refuses carries its code and e
         try {
           ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
         } catch (err) {
-          if (scriptRefusalOf(err)?.code !== "already_exists") throw err;
+          if (scriptRefusalOf(err)?.kernel_code !== "already_exists") throw err;
           id = ctx.id("level");
           ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
         }
@@ -149,35 +146,35 @@ describe("script-refusal-codes: a step the kernel refuses carries its code and e
   });
 });
 
-describe("script-refusal-codes: refusals the kernel didn't make say who refused, and carry no code", () => {
-  it("the kit refusing a step before the kernel is asked: source kit, with the step", async () => {
+describe("script-refusal-codes: kit errors keep their messages", () => {
+  it("rejects a nested batch at the kit boundary", async () => {
     const got = await stoppedBy((ctx) => {
       ctx.edit({ type: "batch_edits", label: "nested", commands: [] } as never);
     });
     expect(got.message).toBe('Step 1: "batch_edits" is a batch; a script\'s steps are single edits, and the kit makes the batches.');
-    expect(got.refusal).toEqual({ source: "kit", elementIds: [], step: 1, command: "batch_edits" });
+    expect(got.refusal).toBeUndefined();
   });
 
-  it("a read beyond the script's reads: source reads, naming the id asked for (the model may hold it)", async () => {
+  it("names the requested ID in the message for a read outside the slice", async () => {
     const got = await stoppedBy((ctx) => {
       ctx.model.get("wall-not-read");
     });
     expect(got.err).toBeInstanceOf(ScriptReadError);
     expect(got.message).toBe('This script read wall-not-read, which isn\'t in what it reads. Add "wall-not-read" to reads.ids, or its kind to reads.kinds.');
-    expect(got.refusal).toEqual({ source: "reads", elementIds: ["wall-not-read"] });
+    expect(got.refusal).toBeUndefined();
   });
 
-  it("listing a kind the reads don't name: source reads, no element", async () => {
+  it("rejects listing a kind the script did not declare", async () => {
     const got = await stoppedBy((ctx) => void ctx.model.ofKind("wall"), { levels: true });
-    expect(got.refusal).toEqual({ source: "reads", elementIds: [] });
+    expect(got.refusal).toBeUndefined();
   });
 
-  it("a proposer's refusal: source proposer, naming the proposer", async () => {
+  it("names the proposer when it is unavailable", async () => {
     const got = await stoppedBy((ctx) => {
       ctx.propose("no.such.proposer", { typeId: "x", roomIds: [] } as never);
     });
     expect(got.message).toBe('Nothing on this model proposes "no.such.proposer". Its add-on isn\'t loaded here.');
-    expect(got.refusal).toEqual({ source: "proposer", elementIds: [], command: "no.such.proposer" });
+    expect(got.refusal).toBeUndefined();
   });
 
   it("a kit helper's own refusal has no taxonomy behind it: the sentence only, as before", async () => {
@@ -211,25 +208,25 @@ describe("script-refusal-codes: what is not a refusal carries none", () => {
     expect(invalid.refusal).toBeUndefined();
   });
 
-  it("scriptRefusalOf reads by field, drops what isn't a refusal, and caps the ids", () => {
+  it("only recognises errors marked by a kernel refusal", () => {
     expect(scriptRefusalOf(undefined)).toBeUndefined();
     expect(scriptRefusalOf(new Error("x"))).toBeUndefined();
-    expect(scriptRefusalOf({ refusal: "already_exists" })).toBeUndefined();
-    expect(scriptRefusalOf({ refusal: { source: "someone", elementIds: [] } })).toBeUndefined();
-    expect(scriptRefusalOf({ refusal: { source: "kernel", code: "wrong_kind", elementIds: ["a"], extra: 1 } })).toEqual({ source: "kernel", code: "wrong_kind", elementIds: ["a"] });
-    const many = Array.from({ length: 80 }, (_, i) => `el-${i}`);
-    expect(scriptRefusalOf(new ScriptRunError("refused", { source: "kernel", code: "in_use", elementIds: many }))?.elementIds).toHaveLength(50);
+    const fields = { kernel_code: "already_exists", element_ids: ["L1"] };
+    expect(scriptRefusalOf(fields)).toBeUndefined();
+    expect(scriptRefusalOf(Object.assign(new ScriptRunError("refused"), fields))).toBeUndefined();
   });
 });
 
 describe("script-refusal-codes: a batch the kernel refuses at check carries the code too", () => {
-  it("checkScriptOutput: the refused batch has code and elementIds beside the unchanged message", () => {
+  it("checkScriptOutput gives the refused batch the code and IDs beside the message", () => {
     const model = modelWithLevel();
     const output = { kind: "edits", label: "A second L1", steps: 1, batches: [{ type: "batch_edits", label: "A second L1", commands: [{ type: "create_level", levelId: "L1", name: "Again", elevationMm: 3000 }] }] };
     const check = withFeatures(() => checkScriptOutput(model, output, { features: SERVER_FEATURES }));
     expect(check.ok).toBe(false);
     if (check.kind !== "edits") throw new Error("expected an edits check");
-    expect(check.batches[0]).toMatchObject({ status: "refused", code: "already_exists", elementIds: ["L1"] });
-    expect(check.batches[0]?.message).toContain("L1 already exists; choose a new id");
+    const batch = check.batches[0];
+    expect(batch).toMatchObject({ status: "refused", kernel_code: "already_exists", element_ids: ["L1"] });
+    if (batch?.status !== "refused") throw new Error("expected a batch refusal");
+    expect(batch.message).toContain("L1 already exists; choose a new id");
   });
 });

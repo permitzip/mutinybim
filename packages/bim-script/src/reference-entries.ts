@@ -68,7 +68,7 @@ export default defineScript({
     try {
       ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
     } catch (err) {
-      if (scriptRefusalOf(err)?.code !== "already_exists") throw err;
+      if (scriptRefusalOf(err)?.kernel_code !== "already_exists") throw err;
       id = ctx.id("level");
       ctx.edit({ type: "create_level", levelId: id, name: "Roof", elevationMm: 9000 });
     }
@@ -88,7 +88,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   {
     name: "scriptRefusalOf",
     summary:
-      "What refused a step, as data, from the error ctx.edit (or a read) threw: { source, code?, elementIds, step?, command? }, or undefined when the error isn't a refusal. source is who refused (kernel, kit, read, proposer, reads); code is the kernel's refusal code (already_exists, element_not_found, wrong_kind, invalid_value…) and only the kernel has one. A refused step changes nothing, so a script may catch it, branch on the code and go on. A refusal the script doesn't catch stops the run, and bim_run_script's answer carries the same data in `refusal`, beside the sentence.",
+      "Returns { kernel_code, element_ids } from an error thrown when the kernel refuses ctx.edit, or undefined for other errors. A script can catch a refused edit and branch on its kernel_code. If the refusal stops the script, bim_run_script returns step_refused with the same fields beside the message.",
     signature: "function scriptRefusalOf(err: unknown): ScriptRefusal | undefined",
     example: REFUSAL_SCRIPT,
     topics: ["refused", "refusal", "error", "catch", "code", "already exists", "element ids", "branch"],
@@ -1913,16 +1913,16 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "A refused step",
     task: "refusals",
-    summary: "What bim_run_script answers when a step is refused, and how to branch on the kind of refusal instead of reading the sentence.",
+    summary: "Read a kernel refusal from bim_run_script or catch it inside the script.",
     steps: [
-      "A refused step stops the run: bim_run_script answers { status: \"stopped\", code: \"script_error\", message, refusal, nothing_changed: true }. message is the sentence, as before. refusal is the same refusal as data: { source, code?, element_ids, step?, command? }. A mistake in the script (a typo, an error it throws, an edit that isn't a valid command) is script_error too, with no refusal.",
-      "refusal.source is who refused: kernel (it decided the step and refused it; code is its refusal code), kit (a command a script can't send), read or proposer (an add-on answered in words; command is its id), reads (the script asked for something its reads don't name). Only the kernel has codes.",
-      "Branch on refusal.code. already_exists: the id is taken, so use a new one (ctx.id()). element_not_found: the id is wrong or the script didn't read it. anchored_would_move, has_dependents, in_use, locked: another element stands in the way, and refusal.element_ids names it. wrong_kind, invalid_value, unsupported_geometry: the request itself has to change; message says how.",
-      "refusal.element_ids are the model's ids: bim_query_elements({ ids }) reads them. not_in_model lists the ids the stopped run made itself; nothing was applied, so a read of them finds nothing. outside_reads lists elements the model has that the script didn't read: the kernel decided the step on what the script read, so \"does not exist\" or \"is no longer there\" may be about the script's reads, not the model. Add their kinds to reads.kinds and run again.",
-      "Inside a script the same data is on the error: scriptRefusalOf(err) in a catch. A refused step changes nothing, so the script may branch and go on.",
+      "An uncaught kernel refusal stops the run. bim_run_script returns { status: \"stopped\", code: \"step_refused\", message, kernel_code, element_ids, nothing_changed: true }. Syntax, runtime and kit helper errors use script_error.",
+      "Branch on kernel_code. With already_exists, choose a fresh ID with ctx.id(). With element_not_found, check the ID and the script's reads. For wrong_kind, invalid_value or unsupported_geometry, read the message to see what the request needs.",
+      "element_ids names the elements the kernel reported. Use bim_query_elements({ ids }) to inspect those that exist on the model. A stopped script may name an ID it generated during the run, since the edits have yet to be applied.",
+      "A refusal during full-model preflight appears as has_issues with the same fields. When bim_check_output returns a refused batch, that batch also includes kernel_code and element_ids.",
+      "Inside a script, call scriptRefusalOf(err) in a catch. A refused edit leaves the script's model unchanged, so the script can recover and continue.",
     ],
     uses: ["scriptRefusalOf", "ctx.edit", "ctx.id"],
-    topics: ["refused", "refusal", "refusals", "stopped", "script_error", "error code", "already exists", "element ids", "why did it stop", "branch"],
+    topics: ["refused", "refusal", "refusals", "stopped", "step_refused", "kernel_code", "script_error", "error code", "already exists", "element ids", "why did it stop", "branch"],
     example: REFUSAL_SCRIPT,
   },
   {

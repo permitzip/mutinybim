@@ -53,7 +53,9 @@ export type RunnerFailureCode =
   | "cap_time"
   /** Output larger than the cap. */
   | "cap_output"
-  /** The script threw (a refused step, a read beyond its slice, its own error): `message` says what, and a refusal also carries `refusal`. */
+  /** The kernel refused an edit; `kernel_code` and `element_ids` give its details. */
+  | "step_refused"
+  /** The script threw; `message` says what happened. */
   | "script_error"
   /** The script's routed/edited runs or parts hard-clashed while `failOnSelfClash: true` was set. */
   | "self_clash"
@@ -73,8 +75,8 @@ export type ScriptRunResult =
       readonly notices?: readonly string[];
       readonly selfClashes?: SelfClashReport;
     }
-  /** `refusal`: when the run stopped on a refused step, who refused it, the kernel's code and the element ids, beside the unchanged `message`. A mistake in the script carries none. */
-  | { readonly ok: false; readonly code: RunnerFailureCode; readonly message: string; readonly ms: number; readonly selfClashes?: SelfClashReport; readonly refusal?: ScriptRefusal };
+  | ({ readonly ok: false; readonly message: string; readonly ms: number; readonly selfClashes?: SelfClashReport } &
+      (({ readonly code: "step_refused" } & ScriptRefusal) | { readonly code: Exclude<RunnerFailureCode, "step_refused"> }));
 
 export interface ScriptRunner {
   /** Stable id (`laptop`, `vercel-sandbox`, `acme-container`). */
@@ -283,6 +285,7 @@ export function runFailureWords(result: Extract<ScriptRunResult, { ok: false }>,
       return `The script ran longer than ${Math.round(limits.wallMs / 1000)} s, so it was stopped. Running it again unchanged will stop the same way.`;
     case "cap_output":
       return `The script's output was over ${Math.round(limits.outputBytes / 1024)} KB, so it was not kept. Split the work into smaller runs.`;
+    case "step_refused":
     case "script_error":
       return `The script stopped: ${result.message}`;
     case "self_clash":

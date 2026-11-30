@@ -383,8 +383,8 @@ export type ScheduleCategory = "mechanical_equipment" | "air_terminal" | "duct_a
 export type TagTemplate = NonNullable<Extract<EditCommand, { type: "add_drawing_item" }>["tag"]>["template"];
 export type TitleBlock = NonNullable<Extract<EditCommand, { type: "create_sheet" }>["titleBlock"]>;
 export type ScheduleEditStep = Extract<EditCommand, { type: "edit_schedule" }>["steps"][number];
-/** What refused a step, as data (scriptRefusalOf). Only the kernel has a code; every other source answers in words alone. */
-export interface ScriptRefusal { readonly source: "kernel" | "kit" | "read" | "proposer" | "reads"; readonly code?: string; readonly elementIds: readonly string[]; readonly step?: number; readonly command?: string }
+/** The kernel's refusal code and named element IDs (scriptRefusalOf). */
+export interface ScriptRefusal { readonly kernel_code: string; readonly element_ids: readonly string[] }
 /** A device an add-on's proposer would place (not in the model yet), with the requirement it meets. Positions are plan mm. */
 export interface GhostPlacement { readonly key: string; readonly roomId: string; readonly hostId?: string; readonly typeId: string; readonly position: { readonly x: number; readonly y: number }; readonly levelId?: string; readonly heightMm: number; readonly rotationDeg: number; readonly requirementId?: string; readonly reason: string; readonly cite?: string }
 export interface ProposerRequest { readonly typeId: string; readonly roomIds: readonly string[]; readonly options?: Readonly<Record<string, unknown>> }

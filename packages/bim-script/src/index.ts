@@ -1,6 +1,6 @@
 export * from "./define";
 export * from "./determinism";
-export * from "./refusal";
+export { scriptRefusalOf, scriptRefusalSchema, type ScriptRefusal } from "./refusal";
 export * from "./slice";
 export * from "./output";
 export * from "./context";

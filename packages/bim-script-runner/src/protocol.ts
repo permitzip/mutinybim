@@ -74,22 +74,11 @@ export function childEnv(): Record<string, string> {
   return {};
 }
 
-/**
- * Lines the child prints on stdout. `refusal`: the kit's `ScriptRefusal` when
- * the run stopped on a refused step (the kernel's code and element ids),
- * passed through unread here; the host checks its shape (`RUNNER_RESULT_SCHEMA`).
- */
-export type ChildLine = { readonly ready: true; readonly heapLimitMb: number } | { readonly ok: true; readonly output: unknown; readonly manifest: unknown } | { readonly ok: false; readonly message: string; readonly refusal?: unknown };
-
-/**
- * The result code of a run that stopped on a refused step. Today it is the
- * same code as any other error in the script (`script_error`), with the
- * refusal beside it as data, so nothing that reads results has to change.
- * Giving refusals a code of their own is this one line, plus the new name in
- * the kit's `RunnerFailureCode`, in `RUNNER_RESULT_SCHEMA` and in
- * `runFailureWords`.
- */
-export const REFUSED_STEP_CODE = "script_error" as const;
+/** Lines the child prints on stdout. The host checks the result shape. */
+export type ChildLine =
+  | { readonly ready: true; readonly heapLimitMb: number }
+  | { readonly ok: true; readonly output: unknown; readonly manifest: unknown }
+  | { readonly ok: false; readonly message: string; readonly kernel_code?: string; readonly element_ids?: readonly string[] };
 
 /** The longest failure message a run result carries (the host's result schema takes 4,000 characters; longer ones were refused whole). */
 export const RUN_MESSAGE_MAX = 3500;

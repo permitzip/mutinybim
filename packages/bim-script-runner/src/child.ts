@@ -89,10 +89,9 @@ export function scriptErrorWords(err: unknown): string {
   return `${scriptLineOf(err)}${errorField(err, "message") || String(err)}`;
 }
 
-/** A stopped run's line: the words as before, and the refusal as data when the error is one (a refused step, a read beyond the script's reads). */
+/** A stopped run's line, with the kernel's details when it refused an edit. */
 export function stoppedLine(err: unknown, words = scriptErrorWords(err)): Extract<ChildLine, { ok: false }> {
-  const refusal = kit.scriptRefusalOf(err);
-  return { ok: false, message: words, ...(refusal ? { refusal } : {}) };
+  return { ok: false, message: words, ...kit.scriptRefusalOf(err) };
 }
 
 function main(): void {

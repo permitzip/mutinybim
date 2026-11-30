@@ -14,6 +14,7 @@ import {
   type PartView,
 } from "@permitzip/bim-kernel";
 import { parseScriptOutput, type ScriptOutput } from "./output";
+import { kernelRefusalFields, type ScriptRefusal } from "./refusal";
 
 /**
  * The kit's checks (SCRIPTING-PROPOSAL §5.1), the same on a laptop, in a
@@ -43,20 +44,15 @@ export interface CheckOptions {
   readonly pictures?: boolean;
 }
 
-export interface BatchCheck {
+export type BatchCheck = {
   readonly label: string;
   readonly steps: number;
-  readonly status: "checked" | "refused";
-  readonly message?: string;
-  /** A refused batch: the kernel's refusal code and the elements it named, beside `message`. */
-  readonly code?: string;
-  readonly elementIds?: readonly string[];
   readonly reopens: readonly { readonly what: string; readonly because: string }[];
   readonly quantityChanges: readonly string[];
   readonly lint: readonly LintFinding[];
   /** Round 8's preflight fingerprint: an Approve card re-asks when the head no longer gives it. */
   readonly fingerprint: string;
-}
+} & ({ readonly status: "checked"; readonly message?: never } | ({ readonly status: "refused"; readonly message: string } & ScriptRefusal));
 
 export interface PartCheck {
   readonly typeId: string;
@@ -90,7 +86,7 @@ function checkIn(model: ModelState, raw: unknown, options: CheckOptions): Output
   for (const [index, batch] of output.batches.entries()) {
     const preview = previewEdit(head, batch, { label: batch.label });
     if (preview.status === "refused") {
-      batches.push({ label: batch.label, steps: batch.commands.length, status: "refused", message: preview.message, code: preview.code, elementIds: preview.elementIds, reopens: [], quantityChanges: [], lint: [], fingerprint: preview.fingerprint });
+      batches.push({ label: batch.label, steps: batch.commands.length, status: "refused", message: preview.message, ...kernelRefusalFields(preview), reopens: [], quantityChanges: [], lint: [], fingerprint: preview.fingerprint });
       return { kind: "edits", ok: false, steps: output.steps, batches };
     }
     // The next batch (or lint / post-edit clash check) needs the head after this one; the last batch without them doesn't.
@@ -100,7 +96,7 @@ function checkIn(model: ModelState, raw: unknown, options: CheckOptions): Output
     }
     const applied = executeCommand(head, batch);
     if (!applied.ok) {
-      batches.push({ label: batch.label, steps: batch.commands.length, status: "refused", message: applied.error.message, code: applied.error.code, elementIds: [...applied.error.elementIds], reopens: [], quantityChanges: [], lint: [], fingerprint: preview.fingerprint });
+      batches.push({ label: batch.label, steps: batch.commands.length, status: "refused", message: applied.error.message, ...kernelRefusalFields(applied.error), reopens: [], quantityChanges: [], lint: [], fingerprint: preview.fingerprint });
       return { kind: "edits", ok: false, steps: output.steps, batches };
     }
     for (const id of applied.changedIds) touched.add(id);

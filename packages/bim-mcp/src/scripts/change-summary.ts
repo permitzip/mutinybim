@@ -32,8 +32,8 @@ export function partTypesChange(output: Extract<ScriptOutput, { kind: "part_type
 /** A batch the kernel refuses on the head: its words, and beside them its code and the elements it named. */
 export interface ScriptChangeRefusal {
   readonly refused: string;
-  readonly code: string;
-  readonly elementIds: readonly string[];
+  readonly kernel_code: string;
+  readonly element_ids: readonly string[];
 }
 
 /** The kernel's words (with its code and element ids) when a batch doesn't apply on `head` (the check says the same). */
@@ -43,7 +43,7 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
   const changed = new Set<string>();
   for (const batch of output.batches) {
     const applied = withUpgradePolicy((f) => features.has(f), () => executeCommand(model, batch));
-    if (!applied.ok) return { refused: applied.error.message, code: applied.error.code, elementIds: [...applied.error.elementIds] };
+    if (!applied.ok) return { refused: applied.error.message, kernel_code: applied.error.code, element_ids: [...applied.error.elementIds] };
     for (const id of applied.changedIds) changed.add(id);
     for (const id of applied.removedIds) changed.add(id);
     model = applied.model;
