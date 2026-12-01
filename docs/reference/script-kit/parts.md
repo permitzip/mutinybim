@@ -63,10 +63,11 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    parts.setPlanSymbol(ctx, "GM-1", [
+    const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(10), y: units.ft(6) }, mark: "GR-1" });
+    parts.setPlanSymbol(ctx, range.id, [
       { kind: "rect", center: [0, 0], size: [{ param: "width" }, { param: "depth" }], fill: "mask", pen: "medium", minPaperMm: 5.5 },
       { kind: "circle", center: [0, 0], radius: 95, pen: "thin" },
-      { kind: "text", at: [0, 0], text: "GM", heightMm: 105, anchor: "middle", upright: true, mask: true, pen: "thin" },
+      { kind: "text", at: [0, 0], text: "GR", heightMm: 105, anchor: "middle", upright: true, mask: true, pen: "thin" },
     ]);
   },
 });

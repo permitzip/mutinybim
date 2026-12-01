@@ -65,8 +65,8 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(30), y: units.ft(4) }, mark: "GR-1" });
-    const main = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(0.5), "black_steel"), system: { id: "gas-1", kind: "natural_gas", name: "Fuel Gas" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });
+    const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(15), y: units.ft(4) }, mark: "GR-1" });
+    const main = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "black_steel"), system: { id: "gas-1", kind: "natural_gas", name: "Fuel Gas" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });
     routes.connectInto(ctx, { from: [{ elementId: range.id, port: "g" }], into: main.segment(1) });
     plumbing.setSystemDesign(ctx, "gas-1", { fuel: "natural_gas", inletPressureInWc: 7, allowableDropInWc: 0.5, gasSizing: "longest_length" });
     const sized = plumbing.sizeSystem(ctx, { system: "gas-1", apply: true, fuelGasEdition: "2021" });
@@ -206,7 +206,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(25), y: units.ft(4) }, mark: "GR-1" });
+    const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(15), y: units.ft(4) }, mark: "GR-1" });
     const main = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "black_steel"), system: { id: "gas-1", kind: "natural_gas", name: "Fuel Gas" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(25), y: units.ft(0) }] });
     routes.connectInto(ctx, { from: [{ elementId: range.id, port: "g" }], into: main.segment(1) });
     const report = plumbing.gasReport(ctx, "gas-1", { fuelGasEdition: "2021" });
@@ -236,7 +236,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const lav = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-lavatory@1", at: { x: units.ft(20), y: units.ft(4) }, mark: "L-1" });
+    const lav = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-lavatory@1", at: { x: units.ft(10), y: units.ft(4) }, mark: "L-1" });
     const main = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "dcw-1", kind: "domestic_cold_water", name: "Domestic Cold Water" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
     routes.connectInto(ctx, { from: [{ elementId: lav.id, port: "cw" }], into: main.segment(1) });
     plumbing.setSystemDesign(ctx, "dcw-1", { demandCurve: "ashrae_d", staticPressurePsi: 60, fixedLossesPsi: 12, minFixturePressurePsi: 15 });
@@ -315,7 +315,16 @@ Topics: plumbing, code, rules, ipc, upc, cleanout, vent, velocity, slope, settin
 <details><summary>Example script</summary>
 
 ```ts
-const rules = plumbing.getCodeRules(ctx);
+import { defineScript, plumbing } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const rules = plumbing.getCodeRules(ctx);
+    ctx.report("Code rules", { codeBasis: rules.codeBasis, configured: rules.configured });
+  },
+});
 ```
 
 </details>
@@ -333,7 +342,16 @@ Topics: plumbing, code, rules, ipc, upc, cleanout, vent, wet, circuit, island, s
 <details><summary>Example script</summary>
 
 ```ts
-plumbing.configureCodeRules(ctx, { codeBasis: "UPC 2021", cleanouts: { maxSpacingFt: 100, maxDirectionChangeDeg: 135 }, water: { maxHotVelocityFps: 5 } });
+import { defineScript, plumbing } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const rules = plumbing.configureCodeRules(ctx, { codeBasis: "UPC 2021", cleanouts: { maxSpacingFt: 100, maxDirectionChangeDeg: 135 }, water: { maxHotVelocityFps: 5 } });
+    ctx.report("Code rules", { codeBasis: rules.codeBasis, configured: rules.configured });
+  },
+});
 ```
 
 </details>
