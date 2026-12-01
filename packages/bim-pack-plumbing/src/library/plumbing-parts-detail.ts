@@ -51,7 +51,7 @@ export interface CustomPartProfile {
 }
 
 const BACKFLOW_KIND_PARAM: ParamDef = choice("backflow_kind", "Backflow preventer type", ["rpz", "dcva", "pvb"]);
-const PRESSURE_DROP_PARAM: ParamDef = num("pressure_drop_psi", "Design pressure drop (psi)", "psi");
+const PRESSURE_DROP_PARAM: ParamDef = num("pressure_drop_psi", "Design pressure drop", "psi");
 
 /** Default first-party MEP material id for starter parts without a bespoke geometry profile. */
 export function defaultPlumbingMaterialId(slug: string): string {
@@ -238,7 +238,7 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
           num("pump_rated_gpm", "Rated flow", "gpm"),
           num("pump_rated_head_ft", "Rated head (ft)", "none"),
           num("pump_shutoff_head_ft", "Shutoff head (ft)", "none"),
-          num("motor_hp", "Motor HP", "hp"),
+          num("motor_hp", "Motor power", "hp"),
           num("voltage", "Voltage", "v"),
         ],
         extraValues: {
@@ -278,7 +278,7 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
         materialId: "plumbing_gas.cast_iron_dwv",
         extraParams: [
           num("rated_gpm", "Rated flow capacity", "gpm"),
-          num("grease_capacity_lb", "Grease retention capacity (lb)", "lb"),
+          num("grease_capacity_lb", "Grease retention capacity", "lb"),
           num("liquid_capacity_gal", "Liquid capacity (gal)", "none"),
         ],
         extraValues: {
@@ -484,7 +484,7 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
           txt("plumbing_source", "Plumbing source role"),
           num("capacity_cfh", "Rated capacity (CFH)", "none"),
           num("pressure_drop_in_wc", "Meter pressure drop (in. w.c.)", "in_wc"),
-          num("operating_pressure_psi", "Max operating pressure (psi)", "psi"),
+          num("operating_pressure_psi", "Max operating pressure", "psi"),
         ],
         extraValues: {
           plumbing_source: "gas_meter",
@@ -587,8 +587,8 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
           num("pump_rated_gpm", "Rated flow", "gpm"),
           num("pump_rated_head_ft", "Rated head (ft)", "none"),
           num("pump_shutoff_head_ft", "Shutoff head (ft)", "none"),
-          num("pump_boost_psi", "Design boost pressure (psi)", "psi"),
-          num("motor_hp", "Motor HP (per pump)", "hp"),
+          num("pump_boost_psi", "Design boost pressure", "psi"),
+          num("motor_hp", "Motor power (per pump)", "hp"),
           num("voltage", "Voltage", "v"),
         ],
         extraValues: {
@@ -642,7 +642,7 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
         materialId: "plumbing_gas.equipment_enamel_blue",
         extraParams: [
           num("capacity_gal", "Storage volume (gal)", "none"),
-          num("working_pressure_psi", "ASME working pressure (psi)", "psi"),
+          num("working_pressure_psi", "ASME working pressure", "psi"),
           num("insulation_r_value", "Jacket insulation R-value", "none"),
           len("hwr_connection_size", "Hot water return connection size"),
           len("drain_size", "Drain valve connection size"),
@@ -726,7 +726,7 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
           num("capacity_kilograins", "Exchange capacity (kilograins)", "none"),
           num("service_flow_gpm", "Service flow rate", "gpm"),
           PRESSURE_DROP_PARAM,
-          num("salt_capacity_lb", "Brine tank salt capacity (lb)", "lb"),
+          num("salt_capacity_lb", "Brine tank salt capacity", "lb"),
           len("drain_size", "Backwash drain connection size"),
         ],
         extraValues: {
@@ -895,7 +895,7 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
           num("pump_rated_gpm", "Rated flow", "gpm"),
           num("pump_rated_head_ft", "Rated head (ft)", "none"),
           num("pump_shutoff_head_ft", "Shutoff head (ft)", "none"),
-          num("motor_hp", "Motor HP", "hp"),
+          num("motor_hp", "Motor power", "hp"),
           num("voltage", "Voltage", "v"),
           num("basin_volume_gal", "Basin capacity (gal)", "none"),
         ],
@@ -1050,7 +1050,7 @@ export function customPartProfile(slug: string): CustomPartProfile | null {
     case "expansion-tank":
       return {
         materialId: "plumbing_gas.equipment_enamel_grey",
-        extraParams: [num("volume_gal", "Tank volume (gal)", "none"), num("precharge_psi", "Factory air precharge (psi)", "psi")],
+        extraParams: [num("volume_gal", "Tank volume (gal)", "none"), num("precharge_psi", "Factory air precharge", "psi")],
         extraValues: { volume_gal: 5, precharge_psi: 40 },
         geometry: [
           // Lower domed steel head

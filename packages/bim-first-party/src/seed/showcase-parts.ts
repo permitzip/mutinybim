@@ -1237,8 +1237,8 @@ export const SHOWCASE_GAS_SERVICE_REGULATOR: { readonly id: string; readonly def
       txt("manufacturer", "Manufacturer"),
       txt("model", "Model"),
       txt("material_id", "Material"),
-      num("inlet_pressure_psi", "Utility inlet pressure (psi)", "psi"),
-      num("outlet_pressure_psi", "Delivery outlet pressure (psi)", "psi"),
+      num("inlet_pressure_psi", "Utility inlet pressure", "psi"),
+      num("outlet_pressure_psi", "Delivery outlet pressure", "psi"),
       txt("service_stage", "Pressure regulation stage"),
     ],
     typeValues: {
