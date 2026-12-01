@@ -248,15 +248,25 @@ describe("container-runner", () => {
       expect(calls()).toEqual(["image", "run"]);
     });
 
+    it("a request whose serializing throws something that isn't an error still gets words", async () => {
+      const settings = Object.assign({}, DEFAULT_SETTINGS, {
+        toJSON: () => {
+          throw Object.create(null);
+        },
+      });
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 0"), workDir: join(dir, "work") });
+      expect(await runner.run({ ...REQUEST, slice: { ...EMPTY, settings } })).toMatchObject({ ok: false, code: "runner_error", message: "the script's request can't be written as JSON (something that isn't an error)" });
+    });
+
     it("writes the request readable by the container's user whatever the host's umask", async () => {
       const before = process.umask(0o077);
       try {
-        const runner = new ContainerScriptRunner({ cliPath: fakeCli(`stat -c %a ${MOUNTED} > '${join(dir, "mode")}'; echo nope`), workDir: join(dir, "work") });
+        const runner = new ContainerScriptRunner({ cliPath: fakeCli(`ls -l ${MOUNTED} > '${join(dir, "mode")}'; echo nope`), workDir: join(dir, "work") });
         await runner.run(REQUEST);
       } finally {
         process.umask(before);
       }
-      expect(readFileSync(join(dir, "mode"), "utf8").trim()).toBe("644");
+      expect(readFileSync(join(dir, "mode"), "utf8")).toMatch(/^-rw-r--r--/);
     });
 
     it("an image removed since it was checked is checked again before the next run", async () => {

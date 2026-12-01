@@ -256,8 +256,13 @@ type Answer = { readonly kind: "line"; readonly line: string } | { readonly kind
 /** A request written for one run: the private folder holding it, or why it couldn't be written. */
 type RequestFile = { readonly ok: true; readonly folder: string; readonly file: string } | { readonly ok: false; readonly reason: string };
 
-/** A thrown error's own words; errors from Node's fs fail `instanceof Error` across realms, as under Jest. */
-const THROWN = z.object({ message: z.string() });
+/**
+ * A thrown value's own words: an error's message, or a thrown string. Errors
+ * from Node's fs fail `instanceof Error` across realms (as under Jest), and
+ * `String()` itself throws on some values, so anything else gets fixed words.
+ */
+const THROWN_WORDS = z.union([z.object({ message: z.string() }).transform((thrown) => thrown.message), z.string()]);
+const UNREADABLE_THROW = "something that isn't an error";
 
 /** Docker's and Podman's words for a container that is already gone. */
 const ALREADY_GONE = /No such container|no container with (name|ID)|is already in progress/i;
@@ -345,7 +350,7 @@ export class ContainerScriptRunner implements ScriptRunner {
     try {
       content = serialize();
     } catch (caught) {
-      return { ok: false, reason: `the script's request can't be written as JSON (${THROWN.safeParse(caught).data?.message ?? String(caught)})` };
+      return { ok: false, reason: `the script's request can't be written as JSON (${THROWN_WORDS.safeParse(caught).data ?? UNREADABLE_THROW})` };
     }
     let folder: string | null = null;
     try {
@@ -362,7 +367,7 @@ export class ContainerScriptRunner implements ScriptRunner {
       return { ok: true, folder, file };
     } catch (caught) {
       if (folder) this.removeRequest(folder);
-      return { ok: false, reason: `the script's request couldn't be written to the work folder ${settings.workBase} (${THROWN.safeParse(caught).data?.message ?? String(caught)})` };
+      return { ok: false, reason: `the script's request couldn't be written to the work folder ${settings.workBase} (${THROWN_WORDS.safeParse(caught).data ?? UNREADABLE_THROW})` };
     }
   }
 
@@ -381,17 +386,18 @@ export class ContainerScriptRunner implements ScriptRunner {
       let out = "";
       let err = "";
       const timer = setTimeout(() => child.kill("SIGKILL"), PROBE_WAIT_MS);
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk: string) => {
-        if (out.length < 4096) out += chunk;
-      });
-      child.stderr.setEncoding("utf8");
-      child.stderr.on("data", (chunk: string) => {
-        if (err.length < 4096) err += chunk;
-      });
+      // First, and stdio only when it exists: a spawn that fails (no such command, out of file descriptors) has none, and reports here.
       child.on("error", (e) => {
         clearTimeout(timer);
         resolve({ ok: false, message: e.message });
+      });
+      child.stdout?.setEncoding("utf8");
+      child.stdout?.on("data", (chunk: string) => {
+        if (out.length < 4096) out += chunk;
+      });
+      child.stderr?.setEncoding("utf8");
+      child.stderr?.on("data", (chunk: string) => {
+        if (err.length < 4096) err += chunk;
       });
       child.on("close", (code, signal) => {
         clearTimeout(timer);
@@ -413,16 +419,16 @@ export class ContainerScriptRunner implements ScriptRunner {
       rm.kill("SIGKILL");
       console.error("[script-runner] a script container couldn't be removed in time", { name, waitedMs: REMOVE_WAIT_MS });
     }, REMOVE_WAIT_MS).unref();
-    rm.unref();
-    // The pipe holds the host's process open as well as the process does.
-    if (rm.stderr instanceof Socket) rm.stderr.unref();
-    rm.stderr.setEncoding("utf8");
-    rm.stderr.on("data", (chunk: string) => {
-      if (err.length < 1024) err += chunk;
-    });
     rm.on("error", (e) => {
       clearTimeout(timer);
       console.error("[script-runner] a script container couldn't be removed", { name, err: e.message });
+    });
+    rm.unref();
+    // The pipe holds the host's process open as well as the process does.
+    if (rm.stderr instanceof Socket) rm.stderr.unref();
+    rm.stderr?.setEncoding("utf8");
+    rm.stderr?.on("data", (chunk: string) => {
+      if (err.length < 1024) err += chunk;
     });
     rm.on("close", (code) => {
       clearTimeout(timer);
@@ -465,21 +471,22 @@ export class ContainerScriptRunner implements ScriptRunner {
         resolve(answer);
       };
       const timer = setTimeout(() => done({ kind: "none", message: `no answer within ${Math.round(waitMs / 1000)} s`, code: null }), waitMs);
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk: string) => {
+      // First, and stdio only when it exists: a spawn that fails (no such command, out of file descriptors) has none, and reports here.
+      child.on("error", (e) => {
+        closed = true;
+        done({ kind: "none", message: e.message, code: null });
+      });
+      child.stdout?.setEncoding("utf8");
+      child.stdout?.on("data", (chunk: string) => {
         if (settled) return;
         out += chunk;
         if (out.length > maxAnswer) return done({ kind: "none", message: "the answer was too large", code: null });
         const nl = out.indexOf("\n");
         if (nl >= 0) done({ kind: "line", line: out.slice(0, nl) });
       });
-      child.stderr.setEncoding("utf8");
-      child.stderr.on("data", (chunk: string) => {
+      child.stderr?.setEncoding("utf8");
+      child.stderr?.on("data", (chunk: string) => {
         if (err.length < 4096) err += chunk.slice(0, 4096 - err.length);
-      });
-      child.on("error", (e) => {
-        closed = true;
-        done({ kind: "none", message: e.message, code: null });
       });
       child.on("close", (code, signal) => {
         closed = true;
@@ -500,6 +507,8 @@ export class ContainerScriptRunner implements ScriptRunner {
     if (!this.settings.ok || !this.imageId) return { ok: false, code: "runner_error", message: "the script container hasn't been checked", ms: ms() };
     const { settings } = this.settings;
     const imageId = this.imageId;
+    // The check this run went by: a late failure resets only that one, never a newer check another run has made since.
+    const checked = this.probed;
     const file: ScriptRunnerRequestFile = { v: 1, limits: this.limits, run: { source: request.source, scriptHash: request.scriptHash, values: request.values, slice: request.slice } };
     const written = this.writeRequest(settings, () => JSON.stringify(file));
     if (!written.ok) return { ok: false, code: "runner_error", message: written.reason, ms: ms() };
@@ -511,7 +520,7 @@ export class ContainerScriptRunner implements ScriptRunner {
         // 125: the container command itself failed. The image checked was removed (a rebuild, then a prune): check the tag again before the next run,
         // unless another run has already checked a newer one.
         if (answer.code === 125 && NO_IMAGE.test(answer.message)) {
-          if (this.imageId === imageId) {
+          if (this.probed === checked) {
             this.probed = null;
             this.imageId = null;
           }

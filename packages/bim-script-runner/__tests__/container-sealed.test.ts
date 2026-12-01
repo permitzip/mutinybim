@@ -16,7 +16,7 @@
  * instead of skipping.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -70,7 +70,9 @@ describe("container-sealed", () => {
     /** Runs the check in a container started with these arguments; its report. */
     function probeWith(edit: (args: string[]) => string[]): ContainerProbeReport {
       const requestFile = join(dir, `probe-${Math.random().toString(36).slice(2)}.json`);
-      writeFileSync(requestFile, "{}", { mode: 0o644 });
+      writeFileSync(requestFile, "{}");
+      // Readable to the container's user whatever this machine's umask.
+      chmodSync(requestFile, 0o644);
       const args = edit(containerArgs({ image: IMAGE, requestFile, name: `mutinybim-script-test-${Math.random().toString(36).slice(2)}`, limits: RUNNER_CONTRACT }));
       const out = spawnSync("docker", [...args, "-e", CONTAINER_PROBE_SOURCE], { encoding: "utf8", timeout: 60_000 });
       const report = CONTAINER_PROBE_REPORT_SCHEMA.safeParse(JSON.parse(out.stdout.split("\n")[0] ?? ""));
