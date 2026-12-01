@@ -21,14 +21,14 @@ const EXTRA_PLUMBING_ENTRIES: readonly KitEntry[] = [
     summary: "Return the active project/jurisdiction plumbing code rule thresholds (cleanouts, wet/circuit/island/stack venting, water velocities & PRV, drainage slopes).",
     topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "velocity", "slope", "settings", "jurisdiction"],
     signature: "getCodeRules(ctx: ScriptContext): PlumbingCodeRulesResolved",
-    example: `const rules = plumbing.getCodeRules(ctx);`,
+    example: `import { defineScript, plumbing } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    const rules = plumbing.getCodeRules(ctx);\n    ctx.report("Code rules", { codeBasis: rules.codeBasis, configured: rules.configured });\n  },\n});\n`,
   },
   {
     name: "plumbing.configureCodeRules",
     summary: "Configure project/jurisdiction plumbing code rule overrides on the `plumbing_settings` catalog entry (non-IPC/UPC or firm standards).",
     topics: ["plumbing", "code", "rules", "ipc", "upc", "cleanout", "vent", "wet", "circuit", "island", "stack", "velocity", "slope", "settings", "jurisdiction", "configure"],
     signature: "configureCodeRules(ctx: ScriptContext, spec: PlumbingCodeRulesSpec): PlumbingCodeRulesResolved",
-    example: `plumbing.configureCodeRules(ctx, { codeBasis: "UPC 2021", cleanouts: { maxSpacingFt: 100, maxDirectionChangeDeg: 135 }, water: { maxHotVelocityFps: 5 } });`,
+    example: `import { defineScript, plumbing } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    const rules = plumbing.configureCodeRules(ctx, { codeBasis: "UPC 2021", cleanouts: { maxSpacingFt: 100, maxDirectionChangeDeg: 135 }, water: { maxHotVelocityFps: 5 } });\n    ctx.report("Code rules", { codeBasis: rules.codeBasis, configured: rules.configured });\n  },\n});\n`,
   },
 ];
 
@@ -382,6 +382,7 @@ export interface CalcRun { readonly calc: { readonly id: string; readonly title:
 export type ScheduleCategory = "mechanical_equipment" | "air_terminal" | "duct_accessory" | "pipe_accessory" | "plumbing_fixture" | "electrical_equipment" | "electrical_device" | "lighting_fixture" | "generic" | "sheet_list" | "duct" | "pipe";
 export type TagTemplate = NonNullable<Extract<EditCommand, { type: "add_drawing_item" }>["tag"]>["template"];
 export type TitleBlock = NonNullable<Extract<EditCommand, { type: "create_sheet" }>["titleBlock"]>;
+export type ViewportTitle = NonNullable<Extract<EditCommand, { type: "set_viewport_title" }>["title"]>;
 export type ScheduleEditStep = Extract<EditCommand, { type: "edit_schedule" }>["steps"][number];
 /** A device an add-on's proposer would place (not in the model yet), with the requirement it meets. Positions are plan mm. */
 export interface GhostPlacement { readonly key: string; readonly roomId: string; readonly hostId?: string; readonly typeId: string; readonly position: { readonly x: number; readonly y: number }; readonly levelId?: string; readonly heightMm: number; readonly rotationDeg: number; readonly requirementId?: string; readonly reason: string; readonly cite?: string }
@@ -406,7 +407,7 @@ export interface StarterType { readonly id: string; readonly definition: PartTyp
 /** A coordination finding: the rule, the elements, where, and what to do. */
 export interface Finding { readonly id: string; readonly rule: string; readonly severity: string; readonly elementIds: readonly string[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
-export interface ScriptReads { levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[] }
+export interface ScriptReads { levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; calc?: string[] }
 export type ParameterDecl =
   | { type: "quantity"; kind: string; unit: string; label: string; default?: Measure | number; min?: Measure | number; max?: Measure | number }
   | { type: "number"; label: string; default?: number; min?: number; max?: number; integer?: boolean }
@@ -980,10 +981,81 @@ export interface ConnectDiffusersResult {
   readonly idPrefix: string; readonly connectedCount: number;
   readonly terminals: readonly { readonly elementId: string; readonly port: string; readonly cfm?: number }[];
 }
+export type NodeRef = { readonly kind: string; readonly id: string };
+export interface InputRef { readonly label?: string; readonly key?: string; readonly value?: number | string | boolean; readonly unit?: string; readonly source?: string }
+export interface ProposedEdit { readonly removedIds?: readonly string[]; readonly changedIds?: readonly string[]; readonly after?: Readonly<Record<string, unknown>>; readonly label?: string }
+export interface StorybookEntry {
+  readonly id: string; readonly subjectId: string; readonly key: string; readonly title: string; readonly value: string;
+  readonly status: string; readonly decidedBy: string; readonly decidedAt: string; readonly hasPublicNote: boolean;
+  readonly publicNote?: string; readonly supersedes?: string; readonly supersededBy?: string;
+}
+export interface StorybookIndex {
+  readonly strictProvenance: boolean; readonly activeCount: number; readonly supersededCount: number;
+  readonly total: number; readonly returned: number; readonly more: number; readonly entries: readonly StorybookEntry[];
+}
+export interface DecisionImpactSummary {
+  readonly kind: string; readonly id: string; readonly key?: string; readonly title: string; readonly value?: string;
+  readonly status?: string; readonly subjectId?: string; readonly publicNote?: string;
+}
+export interface ScriptDetailImpact { readonly viewId: string; readonly viewName: string; readonly reasons: readonly string[] }
+export interface RankedAnswer { readonly items: readonly unknown[]; readonly more?: number }
+export interface DependsOnAnswer { readonly items: readonly unknown[]; readonly more?: number }
+export interface RecordDecisionInput {
+  readonly determinationId?: string;
+  readonly subject: { readonly kind: "space" | "zone" | "element" | "model"; readonly id?: string };
+  readonly key: string; readonly value: number | string | boolean; readonly unit?: string; readonly title?: string;
+  readonly inputs?: readonly InputRef[]; readonly reasoning: string; readonly publicNote?: string; readonly privateNote?: string;
+  readonly decidedBy: string; readonly decidedAt?: string; readonly edition?: string;
+  readonly confidence?: "high" | "medium" | "low"; readonly status?: "draft" | "recorded";
+}
+export interface SupersedeDecisionInput {
+  readonly determinationId: string; readonly newDeterminationId?: string; readonly value: number | string | boolean;
+  readonly unit?: string; readonly title?: string; readonly inputs?: readonly InputRef[]; readonly reasoning: string;
+  readonly publicNote?: string; readonly privateNote?: string; readonly decidedBy: string; readonly decidedAt?: string;
+  readonly edition?: string; readonly confidence?: "high" | "medium" | "low";
+}
+export interface DecisionQueryFilter {
+  readonly elementIds?: readonly string[]; readonly subjectId?: string; readonly key?: string;
+  readonly includeModelWide?: boolean; readonly limit?: number;
+}
+export interface ScriptWhyResult { readonly target: NodeRef; readonly requirements: RankedAnswer; readonly storybook: readonly StorybookEntry[] }
+export interface ScriptDependsOnResult {
+  readonly targetIds: readonly string[]; readonly requirements: DependsOnAnswer;
+  readonly decisions: readonly DecisionImpactSummary[]; readonly detailImpacts: readonly ScriptDetailImpact[];
+  readonly serviceLinks: readonly string[];
+}
+export interface PlaceCalcBlockOptions {
+  readonly id?: string; readonly subjectId?: string; readonly title?: string; readonly caption?: string;
+  readonly useBuiltinFallback?: boolean; readonly options?: Readonly<Record<string, unknown>>; readonly textSize?: Measure;
+}
 `;
 
 function member(e: KitEntry): string {
   return `  /** ${e.summary} */\n  ${e.signature};`;
+}
+
+function ctxMembers(entries: readonly KitEntry[]): string {
+  const direct: string[] = [];
+  const nested = new Map<string, { summary: string; signature: string }[]>();
+  for (const e of entries) {
+    const rest = e.name.slice("ctx.".length);
+    const dot = rest.indexOf(".");
+    if (dot >= 0) {
+      const sub = rest.slice(0, dot);
+      if (e.signature.startsWith(`${sub}.`)) {
+        const list = nested.get(sub) ?? [];
+        list.push({ summary: e.summary, signature: e.signature.slice(sub.length + 1) });
+        nested.set(sub, list);
+        continue;
+      }
+    }
+    direct.push(member(e));
+  }
+  for (const [sub, items] of nested) {
+    const body = items.map((i) => `    /** ${i.summary} */\n    ${i.signature};`).join("\n");
+    direct.push(`  readonly ${sub}: {\n${body}\n  };`);
+  }
+  return direct.join("\n");
 }
 
 /** The kit as TypeScript declarations (`declare module "@permitzip/bim-script"`), the commands generated from the kernel's schemas. */
@@ -1008,7 +1080,7 @@ export function kitDeclarations(): string {
     "/** Every single edit `ctx.edit` takes: the kernel's commands and the add-ons' in force. */",
     `export type EditCommand =\n${commands.join("\n")};`,
     KIT_PRELUDE,
-    `export interface ScriptContext {\n  readonly kind: "part" | "layout" | "route";\n${ctx.map(member).join("\n")}\n}`,
+    `export interface ScriptContext {\n  readonly kind: "part" | "layout" | "route";\n${ctxMembers(ctx)}\n}`,
     `export interface PartBuilder {\n${builder.map(member).join("\n")}\n}`,
     ...top.map((e) => `/** ${e.summary} */\nexport declare ${e.signature};`),
     ...namespaces.map(([ns, entries]) => `export declare const ${ns}: {\n${entries.map(member).join("\n")}\n};`),

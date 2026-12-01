@@ -13,6 +13,7 @@ import {
   partitionOf,
   resolveFitting,
   runLabel,
+  scaleLabel,
   sizeLabel,
   systemRules,
   validateModel,
@@ -216,6 +217,17 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
     }
     case "tag":
       return { text: el.text, target: el.targetId };
+    case "viewport": {
+      const sheet = model.elements[el.sheetId];
+      const view = model.elements[el.viewId];
+      return {
+        sheet: sheet?.kind === "sheet" ? `${sheet.number} (${sheet.id})` : el.sheetId,
+        view: view?.kind === "view" ? `${view.name} (${view.id})` : el.viewId,
+        scale: scaleLabel(el.scale),
+        title: el.title ?? "with_line",
+        ...(el.northArrow !== undefined ? { north_arrow: el.northArrow } : {}),
+      };
+    }
     case "load_point": {
       const ct = el.connectionType ? connectionTypeOf(model.elements, el.connectionType) : null;
       return {
