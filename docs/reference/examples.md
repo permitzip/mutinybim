@@ -784,7 +784,8 @@ const SITE_LANDXML = `<?xml version="1.0"?>
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  // The cut and fill calc reads the model: naming it here brings the grading surfaces it needs.
+  reads: { levels: true, calc: ["civil.surface_cut_fill"] },
   parameters: {},
   run(ctx) {
     ctx.label("Civil site grading: import Existing and Proposed LandXML TINs, compute prismoidal cut/fill, and create sheet C-101");
@@ -842,7 +843,8 @@ const inch = units.in;
 export default defineScript({
   kind: "layout",
   parameters: {},
-  reads: { levels: true },
+  // plumbing.sizeSystem and plumbing.gasReport run a calc that reads the model: naming it here brings all it needs.
+  reads: { levels: true, calc: ["plumbing.gas_system"] },
   notes: { publicNote: "Laid out hybrid 2 PSI to 7 in. w.c. fuel gas distribution with line regulator, IFGC 402.4 sizing, and gas riser sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
@@ -1110,7 +1112,8 @@ const inch = units.in;
 export default defineScript({
   kind: "layout",
   parameters: {},
-  reads: { levels: true, kinds: ["sheet", "view", "part_type"] },
+  // plumbing.sizeSystem and plumbing.waterReport run calcs that read the model: naming them here brings all they need.
+  reads: { levels: true, kinds: ["sheet", "view", "part_type"], calc: ["plumbing.size_system", "plumbing.pipe_system"] },
   notes: { publicNote: "Laid out domestic cold/hot water & DHWR recirculation loop with RPZ, IPC sizing, pressure loss calc, and riser sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
@@ -1430,7 +1433,8 @@ const inch = units.in;
 export default defineScript({
   kind: "layout",
   parameters: {},
-  reads: { levels: true, kinds: ["sheet", "view", "part_type"] },
+  // plumbing.sizeSystem runs a calc that reads the model: naming it here brings all it needs.
+  reads: { levels: true, kinds: ["sheet", "view", "part_type"], calc: ["plumbing.size_system"] },
   notes: { publicNote: "Laid out commercial kitchen sanitary & grease DWV, IPC 708 cleanouts, riser diagram, and plumbing sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });

@@ -4,7 +4,7 @@ import { asElementId, draftElements, finish, guard, refuse, TrackedReader, type 
 import { defineCalc, type PackCommandDef } from "@permitzip/bim-pack/runtime";
 import { TIN_PRISMOIDAL_VOLUME } from "./citations";
 import { importLandXml } from "./landxml";
-import { gradingSurfaceRecord, readGradingSurfaces, type GradingSurface } from "./surfaces";
+import { GRADING_SURFACE_KIND, gradingSurfaceRecord, readGradingSurfaces, type GradingSurface } from "./surfaces";
 import { cutFillBetween } from "./tin-volume";
 
 /**
@@ -99,6 +99,8 @@ export const SURFACE_CUT_FILL_CALC = defineCalc({
   summary: "Cut, fill and net between an existing TIN and a proposed TIN over the ground both cover. Prismoidal volume on the composite triangles: plan area times the mean of the three corner height differences. Reports cubic yards and cubic metres.",
   codeFamily: null,
   needsModel: true,
+  // It reads the grading surfaces and nothing else (`readGradingSurfaces`), so a script's slice needs only these.
+  modelKinds: [GRADING_SURFACE_KIND],
   input: surfaceCutFillInput,
   example: { existingId: "gs-existing", proposedId: "gs-proposed" },
   run(input, ctx) {

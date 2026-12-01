@@ -183,6 +183,13 @@ export interface ImportProduct {
   /** Overall width and height the file states (doors and windows carry them). */
   readonly overall: { readonly width: number | null; readonly height: number | null };
   readonly material: string | null;
+  /** Sizing stated separately from the geometry of a run. The diameter is nominal, in model millimetres. */
+  readonly runSizing?: {
+    readonly nominalMm?: number;
+    readonly material?: string;
+    readonly materialId?: string;
+    readonly spec?: string;
+  };
   readonly ports: readonly ImportPort[];
 }
 

@@ -17,6 +17,8 @@ export interface CalcInfo {
   readonly summary: string;
   readonly codeFamily: string | null;
   readonly needsModel: boolean;
+  /** All the element kinds it reads from the model, when it declares a complete list. */
+  readonly modelKinds?: readonly string[];
   readonly example: unknown;
   /** JSON Schema of the raw input. */
   readonly inputSchema: unknown;
@@ -36,7 +38,18 @@ export function defineCalc<S extends z.ZodType, D>(plugin: CalcPlugin<S, D>): Re
     console.error(`[bim-calc] ${plugin.id}: input schema could not be expressed as JSON Schema; listing it without one`, err);
   }
   return {
-    info: { id: plugin.id, version: plugin.version, domain: plugin.domain, title: plugin.title, summary: plugin.summary, codeFamily: plugin.codeFamily, needsModel: plugin.needsModel, example: plugin.example, inputSchema: schema },
+    info: {
+      id: plugin.id,
+      version: plugin.version,
+      domain: plugin.domain,
+      title: plugin.title,
+      summary: plugin.summary,
+      codeFamily: plugin.codeFamily,
+      needsModel: plugin.needsModel,
+      ...(plugin.needsModel && plugin.modelKinds ? { modelKinds: [...plugin.modelKinds] } : {}),
+      example: plugin.example,
+      inputSchema: schema,
+    },
     execute(raw, ctx) {
       const parsed = plugin.input.safeParse(raw);
       if (!parsed.success) {
@@ -70,6 +83,12 @@ export interface RunRequest {
   readonly projectAdoptions?: { readonly plumbing?: ProjectCodeAdoption | null; readonly fuel_gas?: ProjectCodeAdoption | null };
   readonly criteria?: DesignCriteria;
   readonly model?: ModelState | null;
+  /**
+   * Names the content of `model` when its id and revision don't: part of a
+   * model, or a working copy with edits not saved yet (a script's). It goes
+   * into the run key, so two runs on different content have different keys.
+   */
+  readonly modelKey?: string;
 }
 
 const NO_CALCS: ReadonlyMap<string, RegisteredCalc> = new Map();
@@ -165,7 +184,7 @@ export class CalcRegistry {
     const citations = dedupe([...steps.flatMap((s) => s.cite), ...result.output.values.flatMap((v) => v.cite), ...result.output.issues.flatMap((i) => i.cite)]);
     const code = resolved.code ? { family: resolved.code.family, edition: resolved.code.edition, packVersion: resolved.code.packVersion } : null;
     const keyCode = resolved.code && resolved.code.family !== "nec" ? { ...code, adoptedAs: resolved.code.code } : code;
-    const model = request.model ? { modelId: request.model.modelId, revision: request.model.revision } : null;
+    const model = request.model ? { modelId: request.model.modelId, revision: request.model.revision, ...(request.modelKey !== undefined ? { content: request.modelKey } : {}) } : null;
     return {
       ok: true,
       run: {
