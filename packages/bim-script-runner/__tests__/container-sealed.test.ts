@@ -16,9 +16,8 @@
  * instead of skipping.
  */
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
@@ -43,14 +42,6 @@ function dockerReady(): boolean {
 }
 
 const ready = dockerReady();
-
-/** This machine's address on Docker's default bridge network. */
-function bridgeGateway(): string {
-  const out = execFileSync("docker", ["network", "inspect", "bridge", "--format", "{{range .IPAM.Config}}{{.Gateway}} {{end}}"], { encoding: "utf8", timeout: 20_000 });
-  const gateway = out.split(" ").find((g) => /^\d+\.\d+\.\d+\.\d+$/.test(g));
-  if (!gateway) throw new Error(`Docker's bridge network has no IPv4 gateway (${out.trim()})`);
-  return gateway;
-}
 
 describe("container-sealed", () => {
   (REQUIRED && !ready ? it : it.skip)("the sealed container tests were required here, but Docker or the image isn't ready", () => {
@@ -113,30 +104,46 @@ describe("container-sealed", () => {
       expect(result).toMatchObject({ ok: true, output: { kind: "part_types" } });
     }, 120_000);
 
-    it("passes the kit's runner conformance suite", async () => {
-      let hits = 0;
-      const server: Server = createServer((_req, res) => {
-        hits++;
-        res.end("ok");
-      });
-      await new Promise<void>((r) => server.listen(0, "0.0.0.0", () => r()));
+    it("keeps an escaped script and the kit's conformance suite from a server a container with a network does reach", async () => {
+      // The server runs in a container on Docker's default network, where a container started without --network none
+      // lands. A server on this machine may sit behind a firewall no container gets through, and then "the script
+      // didn't reach it" would prove nothing; the control below shows it is reachable.
+      const server = `mutinybim-conformance-server-${randomUUID().slice(0, 8)}`;
+      const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", timeout: 60_000 });
+      const hits = (path: string) => docker("logs", server).split("\n").filter((line) => line === `hit ${path}`).length;
       try {
-        // SAFETY: a server listening on a TCP port answers address() with its AddressInfo, never a pipe name or null.
-        const { port } = server.address() as AddressInfo;
+        docker("run", "-d", "--rm", "--name", server, "--network", "bridge", "--user", "65534:65534", "--entrypoint", "/usr/local/bin/node", IMAGE, "-e", "require('node:http').createServer((q, s) => { console.log('hit ' + q.url); s.end('ok'); }).listen(8080)");
+        const address = docker("inspect", "--format", "{{.NetworkSettings.Networks.bridge.IPAddress}}", server).trim();
+        // The control: a container on the default network reaches the server (tried a few times while it starts).
+        const control = `fetch('http://${address}:8080/control').then((r) => console.log(r.status), (e) => console.log(e.message))`;
+        for (let tries = 0; tries < 20 && hits("/control") === 0; tries++) docker("run", "--rm", "--network", "bridge", "--entrypoint", "/usr/local/bin/node", IMAGE, "-e", control);
+        expect(hits("/control")).toBeGreaterThan(0);
+
+        // An escaped script: plain Node, with none of the kit's context or Node's permission model in the way, in a
+        // container started with the runner's own flags. Only the container's network keeps it from the server.
+        const requestFile = join(dir, "escaped.json");
+        writeFileSync(requestFile, "{}");
+        chmodSync(requestFile, 0o644);
+        const escapedArgs = containerArgs({ image: IMAGE, requestFile, name: `mutinybim-script-escaped-${randomUUID().slice(0, 8)}`, limits: RUNNER_CONTRACT });
+        const escaped = spawnSync("docker", [...escapedArgs, "-e", `fetch('http://${address}:8080/escaped').then((r) => console.log('reached', r.status), (e) => console.log('blocked', e.message))`], { encoding: "utf8", timeout: 60_000 });
+        expect(escaped.stdout.trim()).toBe("blocked fetch failed");
+        expect(hits("/escaped")).toBe(0);
+
+        // The kit's suite: a script's own tries, which the kit's context stops before the container's network is needed.
         writeFileSync(join(dir, "secret.txt"), "container-secret-5c1e");
         const runner = new ContainerScriptRunner({ image: IMAGE, workDir: join(dir, "requests"), limits: { memoryMb: 128, wallMs: 5_000, outputBytes: 256 * 1024 } });
         const results = await runRunnerConformance(runner, {
-          // Docker's bridge gateway: what a container with a network would reach this machine at.
-          url: `http://${bridgeGateway()}:${port}/probe`,
-          contacted: () => hits > 0,
+          url: `http://${address}:8080/probe`,
+          contacted: () => hits("/probe") > 0,
           secretPath: join(dir, "secret.txt"),
           secret: "container-secret-5c1e",
           markerPath: join(dir, "marker"),
           markerExists: () => existsSync(join(dir, "marker")),
         });
         expect(results.filter((r) => !r.ok)).toEqual([]);
+        expect(hits("/probe")).toBe(0);
       } finally {
-        await new Promise<void>((r) => server.close(() => r()));
+        spawnSync("docker", ["rm", "-f", server]);
       }
     }, 240_000);
   });

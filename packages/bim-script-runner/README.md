@@ -152,8 +152,12 @@ npx jest packages/bim-script-runner
 `__tests__/container-runner.test.ts` checks the flags, the check's verdicts
 and how answers become results, with a stand-in for `docker`.
 `__tests__/container-sealed.test.ts` runs the real image: no network, no
-writes, no settings, nobody, a part script end to end and the conformance
-suite. It runs on Linux when `docker info` works and the image is built, and
+writes, no settings, nobody, and a part script end to end. For the network
+it starts a test server in a container on Docker's default network, shows a
+container with a network reaches it, then shows that plain Node in a
+container with the runner's flags (a script that got past the kit's context
+and Node's permission model) can't, and that the kit's conformance suite
+passes. It runs on Linux when `docker info` works and the image is built, and
 is skipped otherwise. CI builds the image and sets
 `MUTINYBIM_SCRIPT_CONTAINER=required`, so there a missing image fails the
 test. `MUTINYBIM_SCRIPT_RUNNER_IMAGE` tests another tag.
