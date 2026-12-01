@@ -251,8 +251,11 @@ Node's permission model, an empty environment and the caps, on your own
 computer (the tool server uses it; Node cannot deny a process the network,
 so it is for your own scripts only), and the same two bundled files run on a
 sealed machine with a deny-all network for a host that runs other people's
-scripts. The kit's `runScript` still runs a script in the current process,
-for tests.
+scripts. `ContainerScriptRunner` is that sealed machine on any computer with
+Docker: a fresh container per run with no network, a read-only file system,
+user nobody and an empty environment, checked before the first run
+(`packages/bim-script-runner/README.md`). The kit's `runScript` still runs a
+script in the current process, for tests.
 
 ## Provenance
 

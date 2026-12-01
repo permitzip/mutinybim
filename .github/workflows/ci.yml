@@ -175,6 +175,42 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  script-runner:
+    name: Script runner container (Docker build, sealed run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI_JOB_KEY: script-runner
+      CI_JOB_NAME: Script runner container (Docker build, sealed run)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install
+        run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
+      - name: Docker build (not pushed)
+        run: $REPORT --kind lines --name "Docker build" -- docker build --progress=plain -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .
+      # No network, no writes, no settings, nobody; a part script end to end; the kit's conformance suite.
+      - name: Sealed container test
+        env:
+          MUTINYBIM_SCRIPT_CONTAINER: required
+        run: |
+          $REPORT --kind jest --name "Sealed container test" --json "$RUNNER_TEMP/ci-artifacts/jest-results.json" -- \
+            npx jest packages/bim-script-runner/__tests__/container-sealed.test.ts \
+              --json --testLocationInResults --outputFile="$RUNNER_TEMP/ci-artifacts/jest-results.json"
+      - name: Upload the full log
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-logs-${{ env.CI_JOB_KEY }}
+          path: ${{ runner.temp }}/ci-artifacts
+          retention-days: 14
+          if-no-files-found: ignore
+
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
@@ -276,7 +312,7 @@ jobs:
 
   summary:
     name: CI summary
-    needs: [lint, typecheck, test, model-server, secret-scan]
+    needs: [lint, typecheck, test, model-server, script-runner, secret-scan]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

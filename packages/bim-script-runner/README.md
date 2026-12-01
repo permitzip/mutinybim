@@ -1,0 +1,134 @@
+# @permitzip/bim-script-runner
+
+Runs one MutinyBIM script in a fresh process with the kit's caps (1 GB of
+memory, 30 s, 2 MB of output) and prints one result. It bundles to two files
+(`src/build.ts`):
+
+- `script-runner.cjs`: reads one request file, starts the script as a fresh
+  child process with an empty environment and Node's permission model, and
+  prints one JSON line;
+- `script-child.cjs`: the kit, kernel and add-ons, which runs the script.
+
+Three ways to run them:
+
+| Runner | Where | For |
+| --- | --- | --- |
+| `LocalScriptRunner` | A fresh Node process on this computer | Your own scripts only. Node can't deny a process the network. |
+| `ContainerScriptRunner` | A fresh sealed container per run (Docker or Podman) | Any host that runs other people's scripts. |
+| The hosted app's box (`apps/mutinybim-web/src/script-sandbox.ts`) | bubblewrap on the hosted server | The hosted app. |
+
+`LocalScriptRunner` and `ContainerScriptRunner` implement `ScriptRunner` from
+`@permitzip/bim-script`. The container runner's tests run the kit's
+conformance suite (`runRunnerConformance`) against it.
+
+## The sealed container
+
+### Build the image
+
+From the root of the checkout:
+
+```bash
+docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .
+```
+
+The image is `node:22-bookworm-slim` with npm, npx, corepack and yarn removed,
+plus the two runner files in `/runner`, owned by root and read-only. It runs
+as user 65534 (nobody). Nothing else from MutinyBIM goes in: the build stage
+that bundles the files is thrown away.
+
+Rebuild it whenever the kit, kernel or an add-on changes: the image carries
+its own copy of them.
+
+### Run scripts in it
+
+```ts
+import { ContainerScriptRunner } from "@permitzip/bim-script-runner/container";
+
+const runner = new ContainerScriptRunner({
+  image: "mutinybim-script-runner", // the default
+  cliPath: "docker",                // or "podman", or a full path
+});
+
+const ready = await runner.availability();
+if (!ready.ok) throw new Error(`scripts are off: ${ready.reason}`);
+const result = await runner.run({ source, scriptHash, values, slice });
+```
+
+Each run writes the request to a file in a private folder (`workDir`,
+default a fresh temporary folder), starts a new container with that file
+mounted read-only, reads the one result line, and removes the file. The
+account running it needs to be able to use `docker` (or `podman`) without
+sudo. The image is never pulled: `--pull never` runs only the copy built on
+this machine. CI tests it with Docker; Podman takes the same flags but isn't
+tested there.
+
+### What seals it
+
+`containerArgs()` builds the `docker run` arguments, and a test checks every
+flag:
+
+| Flag | Effect |
+| --- | --- |
+| `--network none` | Only the loopback interface. Nothing inside can reach the internet, the host or other containers. |
+| `--read-only`, `--tmpfs /tmp:…,noexec,size=16m` | The root file system can't be written. /tmp is small, in memory and can't run programs. |
+| `-v <request>:/request.json:ro` | The one mount: the run's request, read-only. |
+| `--user 65534:65534` | Nobody. |
+| `--cap-drop ALL`, `--security-opt no-new-privileges` | No Linux capabilities, and none can be gained. |
+| `--entrypoint /usr/bin/env … -i` | An empty environment. Docker would otherwise set PATH, HOSTNAME and HOME. |
+| `--memory`, `--memory-swap` | The whole container: the script's cap plus 512 MB for the runner, no swap. |
+| `--pids-limit 64` | Processes and threads. |
+| `--ulimit cpu=…,nofile=256,core=0` | CPU seconds (the wall-clock cap plus 15 s), open files, no core dumps. |
+| `--pull never` | Only the image built here runs. |
+
+Inside the container the runner adds Node's permission model (no file
+writes, no child processes, no worker threads, no addons) and runs the
+script in a context holding only the kit.
+
+### The check before the first run
+
+`availability()` starts one container with the same flags and runs a short
+check in it. Scripts are refused, with the reason in words, if the container:
+
+- has a network interface other than loopback, or reaches 1.1.1.1;
+- can write to `/`, `/usr`, `/runner` or the request file;
+- sees any environment variable;
+- runs as root or as the user running `docker`;
+- keeps any Linux capability, or can gain privileges;
+- can't see the runner or read its request.
+
+A failed check is tried again after five minutes. A missing image, a missing
+`docker` command and a daemon this account can't reach each say what to do.
+
+### Limits and results
+
+| What happened | `code` |
+| --- | --- |
+| The script used more than its memory cap (V8 stopped it), or the kernel killed it or the whole container for memory | `cap_memory` |
+| The script ran past the wall-clock cap | `cap_time` |
+| The output was larger than the output cap | `cap_output` |
+| The kernel refused an edit | `step_refused` |
+| The script threw | `script_error` |
+| The container didn't start, didn't answer within the wall-clock cap plus 20 s, or answered with something that isn't a result | `runner_error` |
+
+A container that doesn't answer in time, or answers with more than the
+output cap plus 64 KB, is stopped with `docker kill`.
+
+Each run starts a new container, which adds about a second to a run. The
+runner doesn't queue runs: a host that serves many people limits how many
+run at once and how many each person may have waiting, as the hosted app's
+box does.
+
+### Tests
+
+```bash
+npx jest packages/bim-script-runner
+```
+
+`__tests__/container-runner.test.ts` checks the flags, the check's verdicts
+and how answers become results, with a stand-in for `docker`.
+`__tests__/container-sealed.test.ts` runs the real image: no network, no
+writes, no settings, nobody, a part script end to end and the conformance
+suite. It runs on Linux when `docker info` works and the image is built, and
+is skipped otherwise. CI builds the image and sets
+`MUTINYBIM_SCRIPT_CONTAINER=required`, so there a missing image fails the
+test. `MUTINYBIM_SCRIPT_RUNNER_IMAGE` tests another tag.
