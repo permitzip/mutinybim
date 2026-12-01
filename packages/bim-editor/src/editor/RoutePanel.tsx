@@ -17,7 +17,7 @@ import type { RouteDefaultsApi } from './use-route-defaults'
 import { SLOPE_CHOICES, systemKindOfChoice } from './route-slope'
 import { CLOSES_AT_ONCE } from './menu-close'
 import { AddLevel } from './PartsPanel'
-import { RISE_STYLES, isRiseStyle, riseStyleLabel, riseStylesFor } from './route-rise'
+import { RISE_STYLES, isRiseStyle, riseStyleLabel, riseStylesFor, type RiseStyle } from './route-rise'
 import {
   DEFAULT_ROUTE,
   elbowFamiliesFor,
