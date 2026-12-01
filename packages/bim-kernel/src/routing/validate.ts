@@ -9,6 +9,7 @@ import { hasSides, onItsSide } from "./orientation";
 import { planHeadingOk } from "./route-angles";
 import { isSlopeAt, planStepsFor, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
 import { isPitchedOrLevel } from "./pipe/gravity";
+import { MAX_PITCH_IN_PER_FT } from "./pipe/design";
 import { pipeRoutingIssues } from "./pipe/run-checks";
 import type { MepSystem, PortRef, RunFitting, RunSegment } from "./types";
 import { heightFrameOf, portInfoIn } from "./levels-across";
@@ -18,8 +19,8 @@ type Elements = Readonly<Record<string, BimElement>>;
 
 export { runLabel };
 
-/** Elbow turn tolerance on pipe: the pitch limit (1" per ft, 4.8°) plus half a degree. */
-export const PIPE_TURN_TOLERANCE_DEG = (Math.atan(1 / 12) * 180) / Math.PI + 0.5;
+/** Elbow turn tolerance on pipe: the pitch limit plus half a degree (still < 11.25° so 22½°/45°/90° turns stay disjoint). */
+export const PIPE_TURN_TOLERANCE_DEG = (Math.atan(MAX_PITCH_IN_PER_FT / 12) * 180) / Math.PI + 0.5;
 
 export interface RunIssue {
   readonly code: KernelErrorCode;

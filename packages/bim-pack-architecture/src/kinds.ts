@@ -65,6 +65,8 @@ export interface StairRecord {
   readonly widthMm: number;
   /** Risers asked for. Absent: the fewest that keep each riser at most `MAX_RISER_MM`. */
   readonly risers?: number;
+  /** Risers in Flight 1 for two-flight stairs (L-shape, U-shape, or straight with landing). Absent: equal split (`Math.ceil(risers / 2)`). */
+  readonly flight1Risers?: number;
   /** Stair configuration: straight, 90° quarter-turn L-shape with landing, or 180° U-shape switchback (high-rise core). */
   readonly form?: StairForm;
   /** Turn direction at the landing when climbing (`left` = CCW, `right` = CW). Default: `right`. */
@@ -109,6 +111,8 @@ export interface StairLayout {
 
 const STAIR_FORM_SET = new Set<string>(["straight", "l_shape", "u_shape"]);
 const STAIR_TURN_SET = new Set<string>(["left", "right"]);
+const STAIR_WIDTH_SHADOW_KEYS = new Set<string>(["width", "widthMm", "width_mm", "stair.width", "architecture.width", "architecture.width_mm"]);
+const STAIR_FLIGHT1_SHADOW_KEYS = new Set<string>(["flight1Risers", "flight1_risers", "flightRisers", "flight_risers"]);
 
 const isVec = (v: unknown): v is Vec2 => typeof v === "object" && v !== null && typeof (v as { x?: unknown }).x === "number" && typeof (v as { y?: unknown }).y === "number";
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -130,8 +134,9 @@ export function asRoof(el: BimElement): RoofRecord | null {
 export function asStair(el: BimElement): StairRecord | null {
   const r: Record<string, unknown> = { ...el };
   if (r.kind !== STAIR_KIND || typeof r.levelId !== "string" || !isVec(r.start) || !isVec(r.end) || num(r.widthMm) === null) return null;
-  const risers = num(r.risers);
   const vals = typeof r.values === "object" && r.values !== null ? (r.values as Record<string, unknown>) : undefined;
+  const risers = num(vals?.["architecture.risers"]) ?? num(r.risers);
+  const flight1Risers = num(vals?.["architecture.flight1_risers"]) ?? num(r.flight1Risers);
   const rawForm = typeof vals?.["architecture.stair_form"] === "string" ? String(vals["architecture.stair_form"]).toLowerCase() : typeof r.form === "string" ? r.form.toLowerCase() : undefined;
   const form = rawForm && STAIR_FORM_SET.has(rawForm) ? (rawForm as StairForm) : undefined;
   const rawTurn = typeof vals?.["architecture.stair_turn"] === "string" ? String(vals["architecture.stair_turn"]).toLowerCase() : typeof r.turn === "string" ? r.turn.toLowerCase() : undefined;
@@ -147,6 +152,7 @@ export function asStair(el: BimElement): StairRecord | null {
     widthMm: num(r.widthMm) ?? 0,
     ...(typeof r.topLevelId === "string" ? { topLevelId: r.topLevelId } : {}),
     ...(risers !== null && risers >= 2 ? { risers: Math.round(risers) } : {}),
+    ...(flight1Risers !== null && flight1Risers >= 2 ? { flight1Risers: Math.round(flight1Risers) } : {}),
     ...(form ? { form } : {}),
     ...(turn ? { turn } : {}),
     ...(landingDepthMm !== null && landingDepthMm > 0 ? { landingDepthMm } : {}),
@@ -234,8 +240,9 @@ export function stairLayout(s: StairRecord, g: StairGeometry, z0: number): Stair
     return { form, flights: [flight], landings: [], walkPath: [s.start, s.end] };
   }
 
-  // Shared two-flight split (exact equal risers across Flight 1 + landing + Flight 2)
-  const r1 = Math.max(2, Math.ceil(g.risers / 2));
+  // Two-flight split: explicit flight1Risers when given (clamped to >= 2 risers per flight), else equal halves
+  const defaultR1 = Math.max(2, Math.ceil(g.risers / 2));
+  const r1 = s.flight1Risers !== undefined && g.risers >= 4 ? Math.min(g.risers - 2, Math.max(2, Math.round(s.flight1Risers))) : defaultR1;
   const r2 = Math.max(2, g.risers - r1);
   const t1 = Math.max(1, r1 - 1);
   const t2 = Math.max(1, r2 - 1);
@@ -702,6 +709,7 @@ export const STAIR_KIND_ROW: ElementKindItem = {
       { name: "widthMm", form: "number" },
       { name: "topLevelId", form: "id", optional: true },
       { name: "risers", form: "number", optional: true },
+      { name: "flight1Risers", form: "number", optional: true },
       { name: "form", form: "string", optional: true },
       { name: "turn", form: "string", optional: true },
       { name: "landingDepthMm", form: "number", optional: true },
@@ -709,18 +717,67 @@ export const STAIR_KIND_ROW: ElementKindItem = {
     ],
     points: (el) => { const s = asStair(el); return s ? [s.start, s.end] : []; },
   },
+  validateValues(el, incoming, elements) {
+    for (const k of Object.keys(incoming)) {
+      if (k === "risers") return 'Use "architecture.risers" (not bare "risers") on a stair so geometry updates';
+      if (STAIR_FLIGHT1_SHADOW_KEYS.has(k)) return `Use "architecture.flight1_risers" (not "${k}") on a stair to set Flight 1's riser count`;
+      if (STAIR_WIDTH_SHADOW_KEYS.has(k)) return `${k} is a geometry field on a stair, not a stored value — set_element_values will not resize it; recreate the stair with the new width`;
+    }
+    const inRisers = incoming["architecture.risers"];
+    if (inRisers !== undefined && inRisers !== null && (typeof inRisers !== "number" || !Number.isFinite(inRisers) || !Number.isInteger(inRisers) || inRisers < 2)) {
+      return "architecture.risers must be a whole number of at least 2";
+    }
+    const inFlight1 = incoming["architecture.flight1_risers"];
+    if (inFlight1 !== undefined && inFlight1 !== null && (typeof inFlight1 !== "number" || !Number.isFinite(inFlight1) || !Number.isInteger(inFlight1) || inFlight1 < 2)) {
+      return "architecture.flight1_risers must be a whole number of at least 2";
+    }
+    const raw = el as BimElement & { readonly values?: Readonly<Record<string, unknown>> };
+    const merged: Record<string, unknown> = { ...(raw.values ?? {}) };
+    for (const [k, v] of Object.entries(incoming)) {
+      if (v === null) delete merged[k];
+      else merged[k] = v;
+    }
+    const next = asStair({ ...el, values: merged } as unknown as BimElement);
+    if (!next) return null;
+    if (
+      next.flight1Risers !== undefined &&
+      (inFlight1 !== undefined || inRisers !== undefined || incoming["architecture.stair_form"] !== undefined || incoming["architecture.landing_depth_mm"] !== undefined)
+    ) {
+      const twoFlight = next.form === "l_shape" || next.form === "u_shape" || (next.landingDepthMm !== undefined && next.landingDepthMm > 0);
+      if (!twoFlight) return "architecture.flight1_risers applies to two-flight stairs (l_shape, u_shape, or straight with a landing)";
+      const geom = stairGeometry(next, elements);
+      const total = geom?.risers ?? next.risers;
+      if (total !== undefined && next.flight1Risers > total - 2) {
+        return `architecture.flight1_risers (${next.flight1Risers}) must leave at least 2 risers for Flight 2 (total risers: ${total})`;
+      }
+    }
+    return null;
+  },
   create: {
     placements: ["line"],
     make(input, elements) {
       if (input.placement.kind !== "line") return { refused: "A stair is drawn as a run: click its foot, then its top" };
       const top = typeof input.values?.["architecture.top_level"] === "string" ? String(input.values["architecture.top_level"]) : undefined;
-      const risers = num(input.values?.["architecture.risers"]);
+      const rawRisersVal = input.values?.["architecture.risers"];
+      const risers = num(rawRisersVal);
+      if (rawRisersVal !== undefined && (risers === null || !Number.isInteger(risers) || risers < 2)) {
+        return { refused: "architecture.risers must be a whole number of at least 2" };
+      }
+      const rawFlight1Val = input.values?.["architecture.flight1_risers"];
+      const flight1Risers = num(rawFlight1Val);
+      if (rawFlight1Val !== undefined && (flight1Risers === null || !Number.isInteger(flight1Risers) || flight1Risers < 2)) {
+        return { refused: "architecture.flight1_risers must be a whole number of at least 2" };
+      }
       const rawForm = typeof input.values?.["architecture.stair_form"] === "string" ? String(input.values["architecture.stair_form"]).toLowerCase() : undefined;
       const form = rawForm && STAIR_FORM_SET.has(rawForm) ? (rawForm as StairForm) : undefined;
       const rawTurn = typeof input.values?.["architecture.stair_turn"] === "string" ? String(input.values["architecture.stair_turn"]).toLowerCase() : undefined;
       const turn = rawTurn && STAIR_TURN_SET.has(rawTurn) ? (rawTurn as StairTurn) : undefined;
       const landingDepthMm = num(input.values?.["architecture.landing_depth_mm"]);
       const wellGapMm = num(input.values?.["architecture.well_gap_mm"]);
+      const twoFlight = form === "l_shape" || form === "u_shape" || (landingDepthMm !== null && landingDepthMm > 0);
+      if (flight1Risers !== null && !twoFlight) {
+        return { refused: "architecture.flight1_risers applies to two-flight stairs (l_shape, u_shape, or straight with a landing)" };
+      }
       const rawStair: StairRecord = {
         id: input.id,
         kind: STAIR_KIND,
@@ -730,6 +787,7 @@ export const STAIR_KIND_ROW: ElementKindItem = {
         widthMm: input.size?.widthMm ?? DEFAULT_STAIR_WIDTH_MM,
         ...(top !== undefined ? { topLevelId: top } : {}),
         ...(risers !== null ? { risers: Math.round(risers) } : {}),
+        ...(flight1Risers !== null ? { flight1Risers: Math.round(flight1Risers) } : {}),
         ...(form ? { form } : {}),
         ...(turn ? { turn } : {}),
         ...(landingDepthMm !== null && landingDepthMm > 0 ? { landingDepthMm } : {}),
@@ -737,6 +795,9 @@ export const STAIR_KIND_ROW: ElementKindItem = {
       };
       const geom = stairGeometry(rawStair, elements);
       if (!geom) return { refused: "A stair rises to the level above, and this level has none; add a level above or pick the level it rises to" };
+      if (flight1Risers !== null && flight1Risers > geom.risers - 2) {
+        return { refused: `architecture.flight1_risers (${flight1Risers}) must leave at least 2 risers for Flight 2 (total risers: ${geom.risers})` };
+      }
       // IBC / IRC code guard: for straight single-flight stairs, extend run if tread < 240 mm (L/U stairs size each flight automatically in stairLayout).
       let end = input.placement.end;
       if ((!form || form === "straight") && !(landingDepthMm && landingDepthMm > 0) && geom.runMm > 1 && geom.treadMm < 240) {

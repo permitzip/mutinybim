@@ -173,4 +173,30 @@ describe("stair form and flight metadata in IFC", () => {
     expect(aggregated.sort((a, b) => a - b)).toEqual(flights.map((f) => f.id).sort((a, b) => a - b));
   });
 
+  it("exports unequal two-flight U-stair splits (14 + 9 and 11 + 12) with exact per-flight risers and uniform riser height", () => {
+    const m = twoLevels("unequal-u");
+    m.ok({
+      type: "create_element",
+      elementId: "stair-1",
+      kind: "architecture.stair",
+      levelId: "L1",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } },
+      values: { "architecture.stair_form": "u_shape", "architecture.stair_turn": "right", "architecture.risers": 23, "architecture.flight1_risers": 14 },
+    });
+    const { flights } = exported(m.head);
+    expect(flights).toHaveLength(2);
+    expect(flights.map((f) => [num(f, 8), num(f, 9)])).toEqual([[14, 13], [9, 8]]);
+    expect(num(flights[0]!, 10)).toBeCloseTo(4000 / 23, 3);
+    expect(num(flights[1]!, 10)).toBeCloseTo(4000 / 23, 3);
+
+    // Updating architecture.risers and architecture.flight1_risers via set_element_values changes geometry and IFC export.
+    m.ok({
+      type: "set_element_values",
+      elementIds: ["stair-1"],
+      values: { "architecture.risers": 23, "architecture.flight1_risers": 11 },
+    });
+    const updated = exported(m.head);
+    expect(updated.flights.map((f) => [num(f, 8), num(f, 9)])).toEqual([[11, 10], [12, 11]]);
+  });
+
 });

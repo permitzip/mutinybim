@@ -35,7 +35,7 @@ import { RunPropagator, linkAt } from "./propagate";
 import { systemRules, connectorDomainOf, domainWord, fittingLabel, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { PIPE_TURN_TOLERANCE_DEG, partLabelOf, runLabel } from "./validate";
 import { pitchNodes } from "./pipe/commands";
-import { inPerFtLabel, isGravity, minSlopeFor } from "./pipe/design";
+import { inPerFtLabel, isGravity, MAX_PITCH_IN_PER_FT, minSlopeFor } from "./pipe/design";
 import { branchOrientation, isPitchedOrLevel, turnOrientation } from "./pipe/gravity";
 import { FITTING_SLOTS, RUN_DOMAINS, runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 import { runInsulationSchema, insulationIssue, type RunInsulation } from "./run-insulation";
@@ -99,8 +99,8 @@ export const routingCommandSchemas = [
     capEnd: z.boolean().optional(),
     /** Fittings this route places, per slot, over the system's defaults (the elbow or takeoff chosen while drawing). */
     fittings: z.partialRecord(z.enum(FITTING_SLOTS), z.object({ family: z.string().min(1).max(80), params: z.record(z.string().min(1).max(40), z.union([z.number().finite(), z.string().max(40)])).optional() })).optional(),
-    /** Gravity drains: inches of fall per foot on level legs. Absent: the system's minimum for the size. */
-    slopeInPerFt: z.number().finite().min(0).max(1).optional(),
+    /** Gravity drains: inches of fall per foot on level legs (up to MAX_PITCH_IN_PER_FT). Absent: the system's minimum for the size. */
+    slopeInPerFt: z.number().finite().min(0).max(MAX_PITCH_IN_PER_FT).optional(),
     /** Gravity drains: which way the water runs. Absent: into the trunk for a branch, else from the first point to the last. */
     flow: z.enum(["with_points", "against_points"]).optional(),
     /** Duct: wrap or liner on every piece routed; null for bare duct. Absent: the system's default (a new system's choice becomes its default). */
@@ -424,8 +424,8 @@ interface LegIssue {
 
 function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pipeAngles?: readonly number[], riseSlopes?: readonly number[], units: UnitSystem = DEFAULT_UNIT_SYSTEM): LegIssue | null {
   const geometry = (message: string): LegIssue => ({ code: "unsupported_geometry", message });
-  // Pipe may be pitched off level up to 1" per ft (a sloped drain).
-  const flat = Math.abs(v.z) < 0.01 || (pipe && Math.abs(v.z) <= Math.hypot(v.x, v.y) / 12 + 0.01);
+  // Pipe may be pitched off level up to MAX_PITCH_IN_PER_FT (a sloped drain).
+  const flat = Math.abs(v.z) < 0.01 || (pipe && Math.abs(v.z) <= (Math.hypot(v.x, v.y) * MAX_PITCH_IN_PER_FT) / 12 + 0.01);
   const plumb = Math.hypot(v.x, v.y) < 0.01;
   const slopes = riseSlopes ?? (pipe && pipeAngles ? pipeAngles.filter((a) => a < 90) : [45]);
   if (!flat && !plumb && !isSlope45(v) && !isSlopeAt(v, slopes)) {

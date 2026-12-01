@@ -3,6 +3,7 @@ import type { BimElement, ElementId, PartInstance } from "../types";
 import { add3, dot3, hostedPoints, len3, round3, scale3, segmentAxis, sub3, unit3 } from "./geometry";
 import { straightPiece } from "./fittings/geometry";
 import { bentFlex } from "./flex";
+import { MAX_PITCH_IN_PER_FT } from "./pipe/design";
 import { partLabelOf, runLabel } from "./validate";
 import type { PortRef, RunFitting, RunPoint, RunSegment } from "./types";
 
@@ -18,8 +19,8 @@ function perpendicular(d: RunPoint, axis: RunPoint): boolean {
   return Math.abs(dot3(unit3(d), unit3(axis))) < EPS;
 }
 
-/** Sloped pipe (a drain pitched up to 1" per ft) moves whole under a push square to its plan run, keeping its slope. */
-const PITCH_SIN = Math.sin(Math.atan(1 / 12)) + 1e-6;
+/** Sloped pipe (a drain pitched up to MAX_PITCH_IN_PER_FT) moves whole under a push square to its plan run, keeping its slope. */
+const PITCH_SIN = Math.sin(Math.atan(MAX_PITCH_IN_PER_FT / 12)) + 1e-6;
 function nearlySquare(seg: RunSegment, d: RunPoint, axis: RunPoint): boolean {
   return seg.domain === "pipe" && Math.abs(dot3(unit3(d), unit3(axis))) <= PITCH_SIN;
 }

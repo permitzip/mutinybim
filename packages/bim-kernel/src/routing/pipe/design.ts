@@ -89,6 +89,9 @@ export interface PipeDesign {
   readonly demandCurve?: PipeDemandCurve | null;
 }
 
+/** Pitched legs steeper than this (2"/ft, 16.7% grade, ~9.5°) are not "horizontal": drop them with a 1/16 or 1/8 bend instead. Kept below half of 22½° so elbow turn tolerances never overlap. */
+export const MAX_PITCH_IN_PER_FT = 2;
+
 const allowance = z.union([z.boolean(), z.object({ minIn: z.number().positive().max(48).optional(), maxIn: z.number().positive().max(48).optional() })]);
 const fu = z.number().finite().min(0).max(100_000);
 
@@ -107,11 +110,11 @@ export const pipeDesignSchema = z.object({
     .array(z.object({ fixture: z.string().trim().min(1).max(120), wsfu: fu.optional(), dfu: fu.optional(), mbh: z.number().finite().min(0).max(100_000).optional() }))
     .max(500)
     .optional(),
-  slopes: z.array(z.object({ maxNominalIn: z.number().positive().max(1000), inPerFt: z.number().finite().min(0).max(1) })).min(1).max(20).optional(),
+  slopes: z.array(z.object({ maxNominalIn: z.number().positive().max(1000), inPerFt: z.number().finite().min(0).max(MAX_PITCH_IN_PER_FT) })).min(1).max(20).optional(),
   fillRatio: z.number().finite().min(0.1).max(1).optional(),
   manningN: z.number().finite().min(0.005).max(0.03).optional(),
   drainFlowTable: z.array(z.object({ dfu: fu, gpm: z.number().finite().min(0).max(100_000) })).max(200).optional(),
-  capacityTable: z.array(z.object({ nominalIn: z.number().positive().max(48), inPerFt: z.number().finite().min(0).max(1).optional(), maxDfu: fu })).max(500).optional(),
+  capacityTable: z.array(z.object({ nominalIn: z.number().positive().max(48), inPerFt: z.number().finite().min(0).max(MAX_PITCH_IN_PER_FT).optional(), maxDfu: fu })).max(500).optional(),
   directionRules: z.array(z.object({ family: z.string().min(1).max(80), hv: allowance.optional(), vh: allowance.optional(), hh: allowance.optional() })).max(100).optional(),
   rainfallInPerHr: z.number().finite().positive().max(20).optional(),
   gasEquation: z.enum(["spitzglass", "mueller"]).optional(),
@@ -148,9 +151,6 @@ export const PIPE_DESIGN_DEFAULTS = {
   sizingMode: "check",
 } as const;
 
-/** Pitched legs steeper than this (1"/ft) are not "horizontal": drop them with a 1/8 bend instead. */
-export const MAX_PITCH_IN_PER_FT = 1;
-
 export type PipeServiceOf = PipeService | "vent";
 
 /** What a system carries, for fitting choice, rules and hydraulics. */
@@ -177,7 +177,7 @@ export function minSlopeFor(nominalIn: number, design: PipeDesign | undefined): 
 
 export function inPerFtLabel(v: number): string {
   const eighths = Math.round(v * 8 * 1000) / 1000;
-  const named: Readonly<Record<string, string>> = { "1": "1/8", "2": "1/4", "4": "1/2", "8": "1", "0.5": "1/16", "3": "3/8" };
+  const named: Readonly<Record<string, string>> = { "1": "1/8", "2": "1/4", "4": "1/2", "8": "1", "16": "2", "0.5": "1/16", "3": "3/8" };
   return `${named[String(eighths)] ?? String(Math.round(v * 1000) / 1000)}" per ft`;
 }
 

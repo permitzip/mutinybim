@@ -905,6 +905,7 @@ function stairHandrailSolid(el: BimElement, floor: number, model: ModelState): S
     readonly levelId?: string;
     readonly topLevelId?: string;
     readonly risers?: number;
+    readonly flight1Risers?: number;
     readonly form?: string;
     readonly turn?: string;
     readonly landingDepthMm?: number;
@@ -935,14 +936,18 @@ function stairHandrailSolid(el: BimElement, floor: number, model: ModelState): S
   const nT: Vec2 = { x: nL.x * turnSign, y: nL.y * turnSign };
   const add = (p: Vec2, v: Vec2, k = 1): Vec2 => ({ x: p.x + v.x * k, y: p.y + v.y * k });
 
-  const risers = typeof r.risers === "number" && r.risers >= 2 ? Math.round(r.risers) : Math.max(2, Math.ceil(rise / 178));
+  const rawRisers = typeof r.values?.["architecture.risers"] === "number" ? r.values["architecture.risers"] : r.risers;
+  const risers = typeof rawRisers === "number" && rawRisers >= 2 ? Math.round(rawRisers) : Math.max(2, Math.ceil(rise / 178));
+  const rawFlight1 = typeof r.values?.["architecture.flight1_risers"] === "number" ? r.values["architecture.flight1_risers"] : r.flight1Risers;
+  const flight1Risers = typeof rawFlight1 === "number" && rawFlight1 >= 2 ? Math.round(rawFlight1) : undefined;
   const flights: Array<{ start: Vec2; u: Vec2; n: Vec2; run: number; z0: number; z1: number }> = [];
   const railEdges: Array<{ a: Vec2; b: Vec2; z: number }> = [];
 
   if (rawForm === "straight" && !(landingDepthMm && landingDepthMm > 0)) {
     flights.push({ start: r.start, u, n: nL, run: dist, z0, z1: zTop });
   } else {
-    const r1 = Math.max(2, Math.ceil(risers / 2));
+    const defaultR1 = Math.max(2, Math.ceil(risers / 2));
+    const r1 = flight1Risers !== undefined && risers >= 4 ? Math.min(risers - 2, Math.max(2, flight1Risers)) : defaultR1;
     const r2 = Math.max(2, risers - r1);
     const t1 = Math.max(1, r1 - 1);
     const t2 = Math.max(1, r2 - 1);

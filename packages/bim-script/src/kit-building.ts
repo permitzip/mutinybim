@@ -797,7 +797,7 @@ export const building = {
     ctx.edit(command);
     return command.elementId;
   },
-  /** A stair (`architecture.stair`) climbing from `from` to `to` — supports straight runs, 90° L-shape, and 180° U-shape switchbacks with landings; returns its id. */
+  /** A stair (`architecture.stair`) climbing from `from` to `to` — supports straight runs, 90° L-shape, and 180° U-shape switchbacks with landings (including unequal two-flight splits via `flightRisers: [r1, r2]` or `flight1Risers`); returns its id. */
   stair(
     ctx: ScriptContext,
     spec: {
@@ -807,6 +807,10 @@ export const building = {
       readonly width?: Measure;
       readonly topLevel?: string;
       readonly risers?: number;
+      /** Explicit two-flight riser split `[flight1, flight2]` (e.g. `[14, 9]`); sets total risers and Flight 1 risers together. */
+      readonly flightRisers?: readonly [number, number];
+      /** Risers in Flight 1 for a two-flight stair; Flight 2 takes the remainder. */
+      readonly flight1Risers?: number;
       readonly form?: "straight" | "l_shape" | "u_shape";
       readonly turn?: "left" | "right";
       readonly landingDepth?: Measure;
@@ -818,11 +822,28 @@ export const building = {
     const size = sizeMm({ width: spec.width });
     const landingDepthMm = spec.landingDepth !== undefined ? mm(spec.landingDepth, "Stair landing depth") : undefined;
     const wellGapMm = spec.wellGap !== undefined ? mm(spec.wellGap, "Stair well gap") : undefined;
+    let totalRisers = spec.risers;
+    let flight1Risers = spec.flight1Risers;
+    if (spec.flightRisers !== undefined) {
+      const [r1, r2] = spec.flightRisers;
+      if (!Number.isInteger(r1) || !Number.isInteger(r2) || r1 < 2 || r2 < 2) {
+        throw new Error("Stair flightRisers must be two whole numbers of at least 2 (e.g. [14, 9])");
+      }
+      if (totalRisers !== undefined && totalRisers !== r1 + r2) {
+        throw new Error(`Stair risers (${totalRisers}) does not match flightRisers sum (${r1} + ${r2} = ${r1 + r2})`);
+      }
+      if (flight1Risers !== undefined && flight1Risers !== r1) {
+        throw new Error(`Stair flight1Risers (${flight1Risers}) conflicts with flightRisers[0] (${r1})`);
+      }
+      totalRisers = r1 + r2;
+      flight1Risers = r1;
+    }
     const mergedValues =
-      spec.topLevel || spec.risers !== undefined || spec.form || spec.turn || landingDepthMm !== undefined || wellGapMm !== undefined || spec.material
+      spec.topLevel || totalRisers !== undefined || flight1Risers !== undefined || spec.form || spec.turn || landingDepthMm !== undefined || wellGapMm !== undefined || spec.material
         ? {
             ...(spec.topLevel ? { "architecture.top_level": levelOf(ctx, spec.topLevel) } : {}),
-            ...(spec.risers !== undefined ? { "architecture.risers": spec.risers } : {}),
+            ...(totalRisers !== undefined ? { "architecture.risers": totalRisers } : {}),
+            ...(flight1Risers !== undefined ? { "architecture.flight1_risers": flight1Risers } : {}),
             ...(spec.form ? { "architecture.stair_form": spec.form.toLowerCase() } : {}),
             ...(spec.turn ? { "architecture.stair_turn": spec.turn.toLowerCase() } : {}),
             ...(landingDepthMm !== undefined ? { "architecture.landing_depth_mm": landingDepthMm } : {}),

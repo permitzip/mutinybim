@@ -302,6 +302,46 @@ describe("routing drainage: slope, flow direction and the fitting each change of
     expect(validateModel(steep)).toEqual([]);
   });
 
+  it("allows steep gravity laterals up to 2 in/ft (16.7% grade, e.g. 10.7% site sanitary service) and rejects steeper than 2 in/ft", () => {
+    let model = emptyModel();
+    const slope107 = 0.107 * 12; // 1.284 in/ft (10.7% grade)
+    model = commit(model, {
+      type: "route_run",
+      idPrefix: "svc",
+      levelId: "lvl-1",
+      domain: "pipe",
+      size: pvc(4),
+      elevationMm: -2 * FT,
+      slopeInPerFt: slope107,
+      flow: "with_points",
+      system: SAN,
+      points: [{ x: 0, y: 0 }, { x: 0, y: 0, elevationMm: -5 * FT }, { x: 30 * FT, y: 0, elevationMm: -5 * FT }],
+    });
+    const lateral = seg(model, "svc-s2");
+    expect(slopeInPerFt(lateral)).toBeCloseTo(slope107, 4);
+    expect(lateral.start.z - lateral.end.z).toBeCloseTo(30 * FT * 0.107, 0);
+    expect(validateModel(model)).toEqual([]);
+
+    const steeper = commit(model, { type: "set_slope", segmentId: "svc-s2", inPerFt: 2 });
+    expect(slopeInPerFt(seg(steeper, "svc-s2"))).toBeCloseTo(2, 4);
+    expect(validateModel(steeper)).toEqual([]);
+
+    expect(
+      refusal(model, {
+        type: "route_run",
+        idPrefix: "bad",
+        levelId: "lvl-1",
+        domain: "pipe",
+        size: pvc(4),
+        elevationMm: -2 * FT,
+        slopeInPerFt: 2.5,
+        flow: "with_points",
+        system: SAN,
+        points: [{ x: 0, y: 10 * FT }, { x: 20 * FT, y: 10 * FT }],
+      }),
+    ).toBeTruthy();
+  });
+
   it("flow direction is enforced: a branch sloped away from the run it drains into is refused", () => {
     const arm = Object.values(m.elements).find((e): e is RunSegment => e.kind === "run_segment" && e.id.startsWith("wcb") && Math.abs(e.start.z - e.end.z) < 100 && Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y) > 100);
     if (!arm) throw new Error("fixture");

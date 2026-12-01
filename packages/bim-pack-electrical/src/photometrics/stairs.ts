@@ -142,6 +142,7 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
       readonly end?: Vec2;
       readonly widthMm?: number;
       readonly risers?: number;
+      readonly flight1Risers?: number;
       readonly form?: string;
       readonly turn?: string;
       readonly landingDepthMm?: number;
@@ -190,7 +191,10 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
     const rawWellGap = vals?.["architecture.well_gap_mm"] ?? raw.wellGapMm;
     const wellGap = typeof rawWellGap === "number" && rawWellGap >= 0 ? rawWellGap : 150;
 
-    const risers = typeof raw.risers === "number" && raw.risers >= 2 ? Math.round(raw.risers) : Math.max(2, Math.ceil(heightMm / MAX_RISER_MM));
+    const rawRisers = typeof vals?.["architecture.risers"] === "number" ? vals["architecture.risers"] : raw.risers;
+    const risers = typeof rawRisers === "number" && rawRisers >= 2 ? Math.round(rawRisers) : Math.max(2, Math.ceil(heightMm / MAX_RISER_MM));
+    const rawFlight1 = typeof vals?.["architecture.flight1_risers"] === "number" ? vals["architecture.flight1_risers"] : raw.flight1Risers;
+    const flight1Risers = typeof rawFlight1 === "number" && rawFlight1 >= 2 ? Math.round(rawFlight1) : undefined;
     const treads = Math.max(1, risers - 1);
 
     const flights: ResolvedStairFlight[] = [];
@@ -201,7 +205,8 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
         makeFlight(0, start, end, u, nL, w, dist, z0, z1, risers, treads, heightMm / risers, dist / treads),
       );
     } else {
-      const r1 = Math.max(2, Math.ceil(risers / 2));
+      const defaultR1 = Math.max(2, Math.ceil(risers / 2));
+      const r1 = flight1Risers !== undefined && risers >= 4 ? Math.min(risers - 2, Math.max(2, flight1Risers)) : defaultR1;
       const r2 = Math.max(2, risers - r1);
       const t1 = Math.max(1, r1 - 1);
       const t2 = Math.max(1, r2 - 1);
