@@ -1296,6 +1296,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["provenance", "storybook", "publicNote", "work note", "strictProvenance", "decision log"],
   },
   {
+    name: "ctx.decisions",
+    summary: "Typed decision-provenance & knowledge-graph helpers (`record`, `supersede`, `query`, `storybook`, `why`, `dependsOn`) for reading and recording engineering determinations in the model's Provenance Storybook.",
+    signature: "readonly decisions: { record(...); supersede(...); query(...); storybook(...); why(...); dependsOn(...) }",
+    example: layout(`    const story = ctx.decisions.storybook({ limit: 8 });\n    ctx.report("storybook", { active: story.activeCount, more: story.more, entries: story.entries });`),
+    topics: ["decisions", "provenance", "storybook", "knowledge graph", "why", "dependsOn", "record determination"],
+  },
+  {
     name: "ctx.decisions.storybook",
     summary: "Progressive, token-bounded reader for the model's Provenance Storybook (public-safe, never exposes `privateNote`, capped at <= 25 chapters). Filter by `subjectId`, `elementIds`, or `key` to drill down incrementally from `bim_model_summary.provenance`.",
     signature: "decisions.storybook(filter?: { subjectId?: string; elementIds?: readonly string[]; key?: string; includeSuperseded?: boolean; includePublicNotes?: boolean; limit?: number }): StorybookIndex",

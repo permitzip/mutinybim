@@ -1037,6 +1037,7 @@ function member(e: KitEntry): string {
 function ctxMembers(entries: readonly KitEntry[]): string {
   const direct: string[] = [];
   const nested = new Map<string, { summary: string; signature: string }[]>();
+  const directEntries: { rest: string; entry: KitEntry }[] = [];
   for (const e of entries) {
     const rest = e.name.slice("ctx.".length);
     const dot = rest.indexOf(".");
@@ -1049,7 +1050,11 @@ function ctxMembers(entries: readonly KitEntry[]): string {
         continue;
       }
     }
-    direct.push(member(e));
+    directEntries.push({ rest, entry: e });
+  }
+  for (const { rest, entry } of directEntries) {
+    if (nested.has(rest)) continue;
+    direct.push(member(entry));
   }
   for (const [sub, items] of nested) {
     const body = items.map((i) => `    /** ${i.summary} */\n    ${i.signature};`).join("\n");
