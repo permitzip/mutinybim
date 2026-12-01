@@ -4,7 +4,8 @@ export type ShowcaseMarkupCommand = Extract<Command, { type: "add_sheet_markup" 
 
 /**
  * Seeded sheet review markups for the MutinyBIM showcase model (`createShowcaseDemoModel`).
- * Saved from live showcase rev 595 (19 strokes).
+ * Saved from live showcase rev 595 (19 strokes). Five open strokes carry a written reviewer
+ * `note` naming the one change it asks for, so an agent reading the sheet knows what to do.
  */
 export const SHOWCASE_SHEET_MARKUPS: readonly ShowcaseMarkupCommand[] = [
   {
@@ -31,7 +32,8 @@ export const SHOWCASE_SHEET_MARKUPS: readonly ShowcaseMarkupCommand[] = [
       "widthMm": 2.4,
       "status": "open",
       "author": "local-you",
-      "createdAt": "2026-11-26T00:34:51.415Z"
+      "createdAt": "2026-11-26T00:34:51.415Z",
+      "note": "This last stretch of the return main only carries the 700 CFM from RG-2. Downsize it from 16x12 to 12x10."
     }
   },
   {
@@ -124,7 +126,8 @@ export const SHOWCASE_SHEET_MARKUPS: readonly ShowcaseMarkupCommand[] = [
       "widthMm": 2.4,
       "status": "open",
       "author": "local-you",
-      "createdAt": "2026-11-26T00:34:57.165Z"
+      "createdAt": "2026-11-26T00:34:57.165Z",
+      "note": "This return grille has no mark. Give it the mark RG-2 so it can be tagged and scheduled."
     }
   },
   {
@@ -170,7 +173,8 @@ export const SHOWCASE_SHEET_MARKUPS: readonly ShowcaseMarkupCommand[] = [
       "widthMm": 2.4,
       "status": "open",
       "author": "local-you",
-      "createdAt": "2026-11-26T00:35:13.278Z"
+      "createdAt": "2026-11-26T00:35:13.278Z",
+      "note": "Retitle M-101 to LEVEL 1 MECHANICAL HVAC PLAN & SCHEDULES so it names the level like the other plan sheets."
     }
   },
   {
@@ -476,7 +480,8 @@ export const SHOWCASE_SHEET_MARKUPS: readonly ShowcaseMarkupCommand[] = [
       "widthMm": 2.4,
       "status": "open",
       "author": "local-you",
-      "createdAt": "2026-11-26T00:33:54.886Z"
+      "createdAt": "2026-11-26T00:33:54.886Z",
+      "note": "Emergency downlight F1-9 sits about 8\" east of exit door D105. Move it west so it is centered on the door."
     }
   },
   {
@@ -538,7 +543,8 @@ export const SHOWCASE_SHEET_MARKUPS: readonly ShowcaseMarkupCommand[] = [
       "widthMm": 2.4,
       "status": "open",
       "author": "local-you",
-      "createdAt": "2026-11-26T00:33:57.111Z"
+      "createdAt": "2026-11-26T00:33:57.111Z",
+      "note": "EX-2, 2'-4\" north of F1-10, is a combo exit sign with its own emergency heads. Change F1-10 to a standard F1 downlight with no battery pack."
     }
   },
   {
