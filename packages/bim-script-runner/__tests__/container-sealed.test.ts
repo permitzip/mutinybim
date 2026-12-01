@@ -2,10 +2,12 @@
  * @jest-environment node
  *
  * The sealed container for real: the image built from
- * packages/bim-script-runner/Dockerfile has no network, writes nothing,
- * sees no setting and runs as nobody with no capabilities; the check catches
- * a container that has a network or sees settings; a part script runs end
- * to end; and the runner passes the kit's conformance suite.
+ * packages/bim-script-runner/Dockerfile has no network, writes nowhere but
+ * /tmp, sees no setting, runs as nobody with no capabilities and runs under
+ * its process and memory caps; the check catches a container with a
+ * network, one that sees settings, one with a writable root and one with
+ * /dev/shm; a part script runs end to end; and the runner passes the kit's
+ * conformance suite.
  *
  * Runs on Linux when `docker info` works and the image is built
  * (`docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .`);
@@ -20,12 +22,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { KIT_ENTRIES, RUNNER_CONTRACT, SLICE_FORMAT, runRunnerConformance, type ModelSlice } from "@permitzip/bim-script";
-import { CONTAINER_PROBE_SOURCE, ContainerScriptRunner, DEFAULT_SCRIPT_RUNNER_IMAGE, containerArgs, containerProbeProblem, isContainerProbeReport, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
+import { CONTAINER_PROBE_SOURCE, ContainerScriptRunner, DEFAULT_SCRIPT_RUNNER_IMAGE, containerArgs, containerMemoryMb, containerProbeProblem, isContainerProbeReport, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
 
 const IMAGE = process.env.MUTINYBIM_SCRIPT_RUNNER_IMAGE ?? DEFAULT_SCRIPT_RUNNER_IMAGE;
 const REQUIRED = process.env.MUTINYBIM_SCRIPT_CONTAINER === "required";
 const EMPTY: ModelSlice = { format: SLICE_FORMAT, version: 1, modelId: "none", revision: 0, reads: {}, selection: [], elements: {}, connections: [], settings: DEFAULT_SETTINGS, features: [] };
 const PART = KIT_ENTRIES.find((e) => e.name === "PartBuilder.connector")?.example ?? "";
+const CAPS = { pids: 64, memoryMb: containerMemoryMb(RUNNER_CONTRACT) };
 
 function dockerReady(): boolean {
   if (process.platform !== "linux") return false;
@@ -39,6 +42,14 @@ function dockerReady(): boolean {
 }
 
 const ready = dockerReady();
+
+/** This machine's address on Docker's default bridge network. */
+function bridgeGateway(): string {
+  const out = execFileSync("docker", ["network", "inspect", "bridge", "--format", "{{range .IPAM.Config}}{{.Gateway}} {{end}}"], { encoding: "utf8", timeout: 20_000 });
+  const gateway = out.split(" ").find((g) => /^\d+\.\d+\.\d+\.\d+$/.test(g));
+  if (!gateway) throw new Error(`Docker's bridge network has no IPv4 gateway (${out.trim()})`);
+  return gateway;
+}
 
 describe("container-sealed", () => {
   (REQUIRED && !ready ? it : it.skip)("the sealed container tests were required here, but Docker or the image isn't ready", () => {
@@ -66,15 +77,21 @@ describe("container-sealed", () => {
       return report;
     }
 
-    it("has no network, writes nothing, sees no setting, and runs as nobody with no capabilities", () => {
+    it("has no network, writes nowhere but /tmp, sees no setting, runs as nobody with no capabilities, under its caps", () => {
       const report = probeWith((args) => args);
-      expect(report).toEqual({ interfaces: [], uid: 65534, env: [], wrote: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true });
-      expect(containerProbeProblem(report, typeof process.getuid === "function" ? process.getuid() : null)).toBeNull();
+      expect(report).toEqual({ interfaces: [], uid: 65534, env: [], wrote: [], writableMounts: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true, pidsMax: "64", memoryMax: String(CAPS.memoryMb * 1024 * 1024) });
+      expect(containerProbeProblem(report, typeof process.getuid === "function" ? process.getuid() : null, CAPS)).toBeNull();
     }, 90_000);
 
-    it("the check catches a container with a network, or one that sees settings", () => {
+    it("the check catches a container with a network, a writable root, a /dev/shm, or one that sees settings", () => {
       const networked = probeWith((args) => args.map((a, i) => (args[i - 1] === "--network" ? "bridge" : a)));
-      expect(containerProbeProblem(networked, null)).toMatch(/internet|has a network/);
+      expect(containerProbeProblem(networked, null, CAPS)).toMatch(/internet|has a network/);
+      const writableRoot = probeWith((args) => args.filter((a) => a !== "--read-only"));
+      expect(writableRoot.writableMounts).toContain("/");
+      expect(containerProbeProblem(writableRoot, null, CAPS)).toContain("writable mounts");
+      const withShm = probeWith((args) => args.filter((a, i) => a !== "--ipc" && args[i - 1] !== "--ipc"));
+      expect(withShm.wrote).toContain("/dev/shm");
+      expect(containerProbeProblem(withShm, null, CAPS)).toContain("/dev/shm");
       // node as the entrypoint, without env -i: Docker's PATH, HOSTNAME and HOME come through.
       const withEnv = probeWith((args) => {
         const out = [...args];
@@ -82,8 +99,8 @@ describe("container-sealed", () => {
         return out.slice(0, -2);
       });
       expect(withEnv.env.length).toBeGreaterThan(0);
-      expect(containerProbeProblem(withEnv, null)).toContain("sees settings");
-    }, 90_000);
+      expect(containerProbeProblem(withEnv, null, CAPS)).toContain("sees settings");
+    }, 120_000);
 
     it("is available, and runs a part script end to end", async () => {
       const runner = new ContainerScriptRunner({ image: IMAGE, workDir: join(dir, "requests") });
@@ -107,7 +124,7 @@ describe("container-sealed", () => {
         const runner = new ContainerScriptRunner({ image: IMAGE, workDir: join(dir, "requests"), limits: { memoryMb: 128, wallMs: 5_000, outputBytes: 256 * 1024 } });
         const results = await runRunnerConformance(runner, {
           // Docker's bridge gateway: what a container with a network would reach this machine at.
-          url: `http://172.17.0.1:${port}/probe`,
+          url: `http://${bridgeGateway()}:${port}/probe`,
           contacted: () => hits > 0,
           secretPath: join(dir, "secret.txt"),
           secret: "container-secret-5c1e",

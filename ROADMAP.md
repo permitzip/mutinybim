@@ -45,10 +45,9 @@ In this repository today:
   get open implementations behind the host contract.
 - **Linked-reference math.** Alignment, georeferencing, placement and IFC
   conversion for linked models, as an open package.
-- **A sealed script runner you can run yourself.** The runner files from
-  `packages/bim-script-runner` in a container with a deny-all network, for
-  hosting other people's scripts. (The local runner, a fresh capped process
-  for your own scripts, ships today.)
+- **A published script runner image.** `ContainerScriptRunner` and its
+  Dockerfile run other people's scripts in a sealed container today, from an
+  image you build; next, a published image so a host doesn't have to.
 - **Model server sign-in for any provider,** with built-in member roles
   (viewer, editor, manager), so the server runs on its own. The local stack's
   sign-in moves onto it.

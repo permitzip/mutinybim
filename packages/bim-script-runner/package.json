@@ -25,7 +25,6 @@
   },
   "files": [
     "src",
-    "Dockerfile",
     "README.md",
     "LICENSE"
   ],

@@ -54,13 +54,19 @@ if (!ready.ok) throw new Error(`scripts are off: ${ready.reason}`);
 const result = await runner.run({ source, scriptHash, values, slice });
 ```
 
-Each run writes the request to a file in a private folder (`workDir`,
-default a fresh temporary folder), starts a new container with that file
-mounted read-only, reads the one result line, and removes the file. The
-account running it needs to be able to use `docker` (or `podman`) without
-sudo. The image is never pulled: `--pull never` runs only the copy built on
-this machine. CI tests it with Docker; Podman takes the same flags but isn't
-tested there.
+Each run writes the request to a file, starts a new container with that
+file mounted read-only, reads the one result line, and removes the file.
+Request files go in a folder the runner makes for itself inside `workDir`
+(default: the system's temporary folder), readable only by the account
+running it. The account needs to be able to use `docker` without sudo.
+
+The image is never pulled. The check before the first run notes the image's
+ID, and every run starts that ID, so a rebuilt tag takes effect with a new
+runner (restart the host), never in the middle of one.
+
+CI tests the runner with Docker. Podman takes the same flags through
+`cliPath`, but it isn't tested, and with `--read-only` it adds writable
+mounts of its own, which the check refuses.
 
 ### What seals it
 
@@ -71,7 +77,8 @@ flag:
 | --- | --- |
 | `--network none` | Only the loopback interface. Nothing inside can reach the internet, the host or other containers. |
 | `--read-only`, `--tmpfs /tmp:…,noexec,size=16m` | The root file system can't be written. /tmp is small, in memory and can't run programs. |
-| `-v <request>:/request.json:ro` | The one mount: the run's request, read-only. |
+| `--ipc none` | No /dev/shm (Docker otherwise mounts a writable 64 MB one) and no shared memory with other containers. |
+| `--mount type=bind,…,target=/request.json,readonly` | The one mount: the run's request, read-only. If the file is missing the run fails, instead of Docker making a root-owned folder in its place. |
 | `--user 65534:65534` | Nobody. |
 | `--cap-drop ALL`, `--security-opt no-new-privileges` | No Linux capabilities, and none can be gained. |
 | `--entrypoint /usr/bin/env … -i` | An empty environment. Docker would otherwise set PATH, HOSTNAME and HOME. |
@@ -79,6 +86,7 @@ flag:
 | `--pids-limit 64` | Processes and threads. |
 | `--ulimit cpu=…,nofile=256,core=0` | CPU seconds (the wall-clock cap plus 15 s), open files, no core dumps. |
 | `--pull never` | Only the image built here runs. |
+| `--log-driver none` | The daemon keeps no copy of what the script printed (the person's model output). |
 
 Inside the container the runner adds Node's permission model (no file
 writes, no child processes, no worker threads, no addons) and runs the
@@ -90,10 +98,14 @@ script in a context holding only the kit.
 check in it. Scripts are refused, with the reason in words, if the container:
 
 - has a network interface other than loopback, or reaches 1.1.1.1;
-- can write to `/`, `/usr`, `/runner` or the request file;
+- has a writable mount other than /tmp (the root and the request included),
+  or can write a file anywhere it tries: the usual folders, /dev/shm and
+  every mount;
 - sees any environment variable;
 - runs as root or as the user running `docker`;
 - keeps any Linux capability, or can gain privileges;
+- runs with a higher process or memory limit than it was started with (the
+  kernel's own numbers, from the container's cgroup);
 - can't see the runner or read its request.
 
 A failed check is tried again after five minutes. A missing image, a missing
@@ -111,7 +123,8 @@ A failed check is tried again after five minutes. A missing image, a missing
 | The container didn't start, didn't answer within the wall-clock cap plus 20 s, or answered with something that isn't a result | `runner_error` |
 
 A container that doesn't answer in time, or answers with more than the
-output cap plus 64 KB, is stopped with `docker kill`.
+output cap plus 64 KB, is stopped with `docker kill`. So is one that answers
+and hasn't exited 5 s later.
 
 Each run starts a new container, which adds about a second to a run. The
 runner doesn't queue runs: a host that serves many people limits how many
@@ -132,3 +145,6 @@ suite. It runs on Linux when `docker info` works and the image is built, and
 is skipped otherwise. CI builds the image and sets
 `MUTINYBIM_SCRIPT_CONTAINER=required`, so there a missing image fails the
 test. `MUTINYBIM_SCRIPT_RUNNER_IMAGE` tests another tag.
+
+The test runs whatever image is tagged on your machine. After you change the
+kit, the kernel or an add-on, rebuild the image before you trust its result.

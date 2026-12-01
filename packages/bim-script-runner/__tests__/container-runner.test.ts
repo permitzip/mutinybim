@@ -2,12 +2,13 @@
  * @jest-environment node
  *
  * The sealed container runner without Docker: every flag that seals the
- * container (no network, read-only, nobody, no capabilities, an empty
- * environment, the caps), the check that refuses a container that isn't
- * sealed, and how a run's answer becomes a result, through a stand-in for
- * the docker command. The real container runs in container-sealed.test.ts.
+ * container (no network, read-only, no /dev/shm, nobody, no capabilities, an
+ * empty environment, no log, the caps), the check that refuses a container
+ * that isn't sealed, and how a run's answer becomes a result, through a
+ * stand-in for the docker command. The real container runs in
+ * container-sealed.test.ts.
  */
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
@@ -15,8 +16,10 @@ import { RUNNER_CONTRACT, SLICE_FORMAT, type ModelSlice } from "@permitzip/bim-s
 import { ContainerScriptRunner, containerArgs, containerMemoryMb, containerProbeProblem, containerStartWords, isContainerProbeReport, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
 
 const EMPTY: ModelSlice = { format: SLICE_FORMAT, version: 1, modelId: "none", revision: 0, reads: {}, selection: [], elements: {}, connections: [], settings: DEFAULT_SETTINGS, features: [] };
-const SEALED: ContainerProbeReport = { interfaces: [], uid: 65534, env: [], wrote: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true };
+const CAPS = { pids: 64, memoryMb: containerMemoryMb(RUNNER_CONTRACT) };
+const SEALED: ContainerProbeReport = { interfaces: [], uid: 65534, env: [], wrote: [], writableMounts: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true, pidsMax: "64", memoryMax: String(CAPS.memoryMb * 1024 * 1024) };
 const REQUEST = { source: "", scriptHash: "sha256:container-test", values: {}, slice: EMPTY };
+const IMAGE_ID = `sha256:${"ab".repeat(32)}`;
 
 /** The value after each occurrence of a flag. */
 const after = (args: readonly string[], flag: string) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []));
@@ -34,12 +37,15 @@ describe("container-runner", () => {
     expect(args).not.toContain("--privileged");
     // Only this machine's build runs, never one pulled from a registry.
     expect(after(args, "--pull")).toEqual(["never"]);
-    // One writable place, in memory, small and not executable.
+    // The one writable place, in memory, small and not executable; no /dev/shm.
     expect(after(args, "--tmpfs")).toEqual(["/tmp:rw,noexec,nosuid,nodev,size=16m"]);
-    // The one mount: the request, read-only.
-    expect(after(args, "-v")).toEqual(["/work/run-1.json:/request.json:ro"]);
+    expect(after(args, "--ipc")).toEqual(["none"]);
+    // The one mount: the request, read-only, and an error (not a new folder) when it is missing.
+    expect(after(args, "--mount")).toEqual(["type=bind,source=/work/run-1.json,target=/request.json,readonly"]);
+    expect(args).not.toContain("-v");
     expect(args).not.toContain("--volume");
-    expect(args).not.toContain("--mount");
+    // The daemon keeps no copy of the person's output.
+    expect(after(args, "--log-driver")).toEqual(["none"]);
     // Nothing of the host's environment: no -e, no --env-file, and node starts under env -i.
     expect(args.filter((a) => a === "-e" || a.startsWith("--env"))).toEqual([]);
     expect(after(args, "--entrypoint")).toEqual(["/usr/bin/env"]);
@@ -61,26 +67,39 @@ describe("container-runner", () => {
     expect(after(args, "--ulimit")[0]).toBe("cpu=20:20");
   });
 
+  it("refuses a process cap that isn't one, and a work folder --mount can't hold", () => {
+    expect(() => new ContainerScriptRunner({ pidsLimit: -1 })).toThrow("pidsLimit must be a whole number from 1 to 4096 (it is -1)");
+    expect(() => new ContainerScriptRunner({ pidsLimit: 1.5 })).toThrow("pidsLimit");
+    expect(() => new ContainerScriptRunner({ workDir: "/srv/runs,readonly=false" })).toThrow("can't hold a comma");
+  });
+
   it("refuses a container that isn't sealed, and says why in words", () => {
-    expect(containerProbeProblem(SEALED, 1000)).toBeNull();
-    expect(containerProbeProblem({ ...SEALED, reached: true }, 1000)).toBe("the script container reached the internet");
-    expect(containerProbeProblem({ ...SEALED, interfaces: ["eth0"] }, 1000)).toBe("the script container has a network (eth0)");
-    expect(containerProbeProblem({ ...SEALED, wrote: ["/usr"] }, 1000)).toBe("the script container could write to /usr");
-    expect(containerProbeProblem({ ...SEALED, env: ["PATH", "HOSTNAME"] }, 1000)).toBe("the script container sees settings (PATH, HOSTNAME)");
-    expect(containerProbeProblem({ ...SEALED, uid: 0 }, 1000)).toBe("the script container runs as a real user (uid 0)");
-    expect(containerProbeProblem({ ...SEALED, uid: 1000 }, 1000)).toBe("the script container runs as a real user (uid 1000)");
-    expect(containerProbeProblem({ ...SEALED, capEff: "00000000a80425fb" }, 1000)).toContain("keeps Linux capabilities");
-    expect(containerProbeProblem({ ...SEALED, noNewPrivs: false }, 1000)).toContain("no-new-privileges");
-    expect(containerProbeProblem({ ...SEALED, runner: false }, 1000)).toContain("can't see the runner");
-    expect(containerProbeProblem({ ...SEALED, request: false }, 1000)).toContain("can't read its request file");
+    expect(containerProbeProblem(SEALED, 1000, CAPS)).toBeNull();
+    expect(containerProbeProblem({ ...SEALED, reached: true }, 1000, CAPS)).toBe("the script container reached the internet");
+    expect(containerProbeProblem({ ...SEALED, interfaces: ["eth0"] }, 1000, CAPS)).toBe("the script container has a network (eth0)");
+    expect(containerProbeProblem({ ...SEALED, writableMounts: ["/", "/dev/shm"] }, 1000, CAPS)).toBe("the script container has writable mounts (/, /dev/shm)");
+    expect(containerProbeProblem({ ...SEALED, wrote: ["/var/tmp"] }, 1000, CAPS)).toBe("the script container could write to /var/tmp");
+    expect(containerProbeProblem({ ...SEALED, env: ["PATH", "HOSTNAME"] }, 1000, CAPS)).toBe("the script container sees settings (PATH, HOSTNAME)");
+    expect(containerProbeProblem({ ...SEALED, uid: 0 }, 1000, CAPS)).toBe("the script container runs as a real user (uid 0)");
+    expect(containerProbeProblem({ ...SEALED, uid: 1000 }, 1000, CAPS)).toBe("the script container runs as a real user (uid 1000)");
+    expect(containerProbeProblem({ ...SEALED, capEff: "00000000a80425fb" }, 1000, CAPS)).toContain("keeps Linux capabilities");
+    expect(containerProbeProblem({ ...SEALED, noNewPrivs: false }, 1000, CAPS)).toContain("no-new-privileges");
+    expect(containerProbeProblem({ ...SEALED, pidsMax: "max" }, 1000, CAPS)).toBe("the script container has no process cap of 64 (the kernel says max)");
+    expect(containerProbeProblem({ ...SEALED, pidsMax: "38150" }, 1000, CAPS)).toContain("no process cap");
+    expect(containerProbeProblem({ ...SEALED, memoryMax: "" }, 1000, CAPS)).toBe("the script container has no memory cap of 1536 MB (the kernel says nothing)");
+    expect(containerProbeProblem({ ...SEALED, memoryMax: "max" }, 1000, CAPS)).toContain("no memory cap");
+    expect(containerProbeProblem({ ...SEALED, runner: false }, 1000, CAPS)).toContain("can't see the runner");
+    expect(containerProbeProblem({ ...SEALED, request: false }, 1000, CAPS)).toContain("can't read its request file");
     expect(isContainerProbeReport(SEALED)).toBe(true);
     expect(isContainerProbeReport({ ...SEALED, wrote: false })).toBe(false);
+    expect(isContainerProbeReport({ ...SEALED, pidsMax: 64 })).toBe(false);
     expect(isContainerProbeReport(null)).toBe(false);
   });
 
   it("says what to do when the container can't start", () => {
     expect(containerStartWords("docker", "img", "spawn docker ENOENT")).toContain("docker isn't installed");
     expect(containerStartWords("docker", "img", "the script container exited 125: Unable to find image 'img:latest' locally")).toContain("docker build -f packages/bim-script-runner/Dockerfile -t img .");
+    expect(containerStartWords("/usr/bin/podman", "img", "podman image inspect exited 125: Error: img: image not known")).toContain("podman build -f packages/bim-script-runner/Dockerfile -t img .");
     expect(containerStartWords("docker", "img", "the script container exited 1: permission denied while trying to connect to the docker API at unix:///var/run/docker.sock")).toContain("can't reach its daemon");
     expect(containerStartWords("podman", "img", "the script container exited 3: something else")).toBe("the script container didn't start (the script container exited 3: something else)");
   });
@@ -94,7 +113,7 @@ describe("container-runner", () => {
       rmSync(dir, { recursive: true, force: true });
     });
 
-    /** A docker command that answers the check with `probe` and a run with `run` (shell). Every call is logged. */
+    /** A docker command that gives the image's ID, answers the check with `probe` and a run with `run` (shell). Every call is logged. */
     function fakeCli(run: string, probe = JSON.stringify(SEALED)): string {
       const file = join(dir, "docker");
       const log = join(dir, "calls.log");
@@ -102,6 +121,8 @@ describe("container-runner", () => {
         "#!/bin/sh",
         `echo "$1" >> '${log}'`,
         'if [ "$1" = kill ]; then exit 0; fi',
+        `if [ "$1" = image ]; then echo '${IMAGE_ID}'; exit 0; fi`,
+        `printf '%s\\n' "$@" > '${join(dir, "last-args")}'`,
         `for a in "$@"; do if [ "$a" = -e ]; then printf '%s\\n' '${probe}'; exit 0; fi; done`,
         run,
         "",
@@ -110,6 +131,9 @@ describe("container-runner", () => {
       return file;
     }
     const calls = () => (existsSync(join(dir, "calls.log")) ? readFileSync(join(dir, "calls.log"), "utf8").trim().split("\n") : []);
+    const waitForKill = async () => {
+      for (let i = 0; i < 160 && !calls().includes("kill"); i++) await new Promise((r) => setTimeout(r, 50));
+    };
 
     it("a container the kernel killed for memory is the memory cap", async () => {
       const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 137"), workDir: join(dir, "work") });
@@ -122,14 +146,36 @@ describe("container-runner", () => {
       expect(await runner.run(REQUEST)).toEqual({ ok: false, code: "cap_memory", message: "the script used more memory than this container allows", ms: 40 });
     });
 
-    it("passes a script's own error through, and the request file is gone after the run", async () => {
+    it("runs the image it checked by ID, passes a script's own error through, and the request file is gone after the run", async () => {
       const line = JSON.stringify({ ok: false, code: "script_error", message: "Line 3: the duct has no size", ms: 12 });
-      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`cat "$(echo "$@" | sed -n 's/.* -v \\([^:]*\\):.*/\\1/p')" > '${join(dir, "seen.json")}'; printf '%s\\n' '${line}'`), workDir: join(dir, "work") });
+      const source = `"$(printf '%s\\n' "$@" | sed -n 's/^type=bind,source=\\([^,]*\\),.*/\\1/p')"`;
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`cat ${source} > '${join(dir, "seen.json")}'; printf '%s\\n' '${line}'`), workDir: join(dir, "work") });
       expect(await runner.run(REQUEST)).toEqual({ ok: false, code: "script_error", message: "Line 3: the duct has no size", ms: 12 });
       const seen = JSON.parse(readFileSync(join(dir, "seen.json"), "utf8")) as { v: number; limits: unknown; run: { scriptHash: string } };
       expect(seen).toMatchObject({ v: 1, limits: RUNNER_CONTRACT, run: { scriptHash: "sha256:container-test" } });
-      expect(readFileSync(join(dir, "calls.log"), "utf8")).not.toContain("kill");
-      expect(readdirSync(join(dir, "work"))).toEqual([]);
+      expect(readFileSync(join(dir, "last-args"), "utf8").split("\n")).toContain(IMAGE_ID);
+      expect(calls()).toEqual(["image", "run", "run"]);
+      const [runs] = readdirSync(join(dir, "work"));
+      expect(readdirSync(join(dir, "work", runs ?? ""))).toEqual([]);
+    });
+
+    it("keeps request files in a folder of their own, even when the work folder is open to others", async () => {
+      const work = join(dir, "shared");
+      mkdirSync(work, { mode: 0o755 });
+      chmodSync(work, 0o755);
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`printf '%s\\n' "$(dirname "$(printf '%s\\n' "$@" | sed -n 's/^type=bind,source=\\([^,]*\\),.*/\\1/p')")" > '${join(dir, "folder")}'; echo nope`), workDir: work });
+      await runner.run(REQUEST);
+      const folder = readFileSync(join(dir, "folder"), "utf8").trim();
+      expect(folder.startsWith(`${work}/mutinybim-container-runs-`)).toBe(true);
+      expect(statSync(folder).mode & 0o777).toBe(0o700);
+      expect(statSync(work).mode & 0o777).toBe(0o755);
+    });
+
+    it("a work folder that can't be made is a reason in words, not a crash", async () => {
+      writeFileSync(join(dir, "file"), "");
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 0"), workDir: join(dir, "file", "work") });
+      expect(await runner.availability()).toEqual({ ok: false, reason: expect.stringContaining("the script container couldn't be tried (ENOTDIR: not a directory") });
+      expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("ENOTDIR") });
     });
 
     it("an answer that isn't a run result is the runner's error", async () => {
@@ -138,18 +184,27 @@ describe("container-runner", () => {
     });
 
     it("an answer past the output cap is cut off and the container stopped", async () => {
-      const runner = new ContainerScriptRunner({ cliPath: fakeCli("head -c 200000 /dev/zero | tr '\\0' x; sleep 5"), workDir: join(dir, "work"), limits: { memoryMb: 256, wallMs: 5_000, outputBytes: 1024 } });
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli("head -c 200000 /dev/zero | tr '\\0' x; exec sleep 5", JSON.stringify({ ...SEALED, memoryMax: String(768 * 1024 * 1024) })), workDir: join(dir, "work"), limits: { memoryMb: 256, wallMs: 5_000, outputBytes: 1024 } });
       expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: "the answer was too large" });
       // The container is stopped by name, a moment after the answer.
-      for (let i = 0; i < 40 && !calls().includes("kill"); i++) await new Promise((r) => setTimeout(r, 50));
+      await waitForKill();
       expect(calls()).toContain("kill");
     });
+
+    it("a container that answers and then doesn't exit is stopped a few seconds later", async () => {
+      const line = JSON.stringify({ ok: false, code: "script_error", message: "Line 1: no", ms: 3 });
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`printf '%s\\n' '${line}'; exec sleep 30`), workDir: join(dir, "work") });
+      expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "script_error" });
+      expect(calls()).not.toContain("kill");
+      await waitForKill();
+      expect(calls()).toContain("kill");
+    }, 20_000);
 
     it("refuses every run when the container isn't sealed, and checks once", async () => {
       const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 0", JSON.stringify({ ...SEALED, env: ["PATH"] })), workDir: join(dir, "work") });
       expect(await runner.availability()).toEqual({ ok: false, reason: "the script container sees settings (PATH)" });
       expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: "the script container sees settings (PATH)" });
-      expect(calls()).toEqual(["run"]);
+      expect(calls()).toEqual(["image", "run"]);
     });
 
     it("checks again a few minutes after a failed check", async () => {
@@ -159,15 +214,15 @@ describe("container-runner", () => {
       expect(await runner.availability()).toEqual({ ok: false, reason: "the script container's check printed something unexpected" });
       clock.mockReturnValue(now + 60_000);
       await runner.availability();
-      expect(calls()).toHaveLength(1);
+      expect(calls()).toEqual(["image", "run"]);
       clock.mockReturnValue(now + 6 * 60_000);
       await runner.availability();
-      expect(calls()).toHaveLength(2);
+      expect(calls()).toEqual(["image", "run", "image", "run"]);
     });
 
     it("an image that isn't built says how to build it", async () => {
       const cli = join(dir, "docker");
-      writeFileSync(cli, "#!/bin/sh\necho \"Unable to find image 'mutinybim-script-runner:latest' locally\" >&2\nexit 125\n");
+      writeFileSync(cli, "#!/bin/sh\necho \"Error response from daemon: No such image: mutinybim-script-runner\" >&2\nexit 1\n");
       chmodSync(cli, 0o755);
       const runner = new ContainerScriptRunner({ cliPath: cli, workDir: join(dir, "work") });
       expect(await runner.availability()).toEqual({ ok: false, reason: expect.stringContaining("docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .") });
