@@ -95,7 +95,12 @@ model, and reading past it is a plain error that names what to add.
 | `kinds: [...]` | Every element of these kinds (`ctx.model.ofKind(kind)`). |
 | `ids: [...]` or `"selection"` | These elements, or the person's selection (`ctx.model.selection()`). |
 | `partTypes: [...]` | Part types matching these patterns, `*` as a wildcard (`ctx.model.partTypes()`). |
-| `fields`, `rows`, `calc`, `footprint` | Field values, schedule rows, calculations and level outlines (newer reads; see the kit reference). |
+| `calc: [...]` | Every element needed by these model-reading calculations, or the whole model for a calculation whose required kinds are unknown. |
+| `fields`, `rows`, `footprint` | Field values, schedule rows and level outlines (newer reads; see the kit reference). |
+
+Use `ctx.calcs()` to find which calculations read the model, then add their
+IDs to `reads.calc`. If the slice is missing what a calculation needs,
+`ctx.calc()` stops the run and explains what to add.
 
 `ctx.model.get(id)` returns an element or errors; `ctx.model.find(id)`
 returns it or `undefined`. Elements the script's own edits made are always

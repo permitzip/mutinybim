@@ -813,14 +813,14 @@ Topics: assign tag style, batch retag, tag style, reassign tags
 ```ts
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
-  kind: "layout",
+  kind: "route",
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const run = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(2), "copper"), system: { id: "dcw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
     const style = documents.tagStyle(ctx, { name: "Pipe size + dir", lines: ["{pipe.size} {system_code} {direction}"], appliesTo: ["pipe"] });
-    const t = documents.tag(ctx, { view: plan, element: walls.element(1), at: { x: units.ft(10), y: units.ft(-3) } });
+    const t = documents.tag(ctx, { view: plan, element: run.segment(1), at: { x: units.ft(10), y: units.ft(-3) } });
     documents.assignTagStyle(ctx, [t], style);
   },
 });

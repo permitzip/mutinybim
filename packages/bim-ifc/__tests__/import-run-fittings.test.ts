@@ -11,11 +11,12 @@
  * model with its reason, and a join that can't be made is listed in the
  * report.
  */
-import { DEFAULT_SETTINGS, GLOBAL_PARTITION, KERNEL_IMPORT_RULES, asRevision, gatedRecordFeatures, importChunks, landImport, planIfcImport, validateModel, type BimElement, type IfcImportPlan, type ImportPort, type ImportProduct, type ImportRuleDef, type ImportSource, type MepSystem, type ModelState, type PortRef, type RunSegment } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asRevision, gatedRecordFeatures, importChunks, landImport, planIfcImport, validateModel, type BimElement, type IfcImportPlan, type ImportPort, type ImportProduct, type ImportSource, type ModelState, type PortRef, type RunSegment } from "@permitzip/bim-kernel";
 import { building, defineScript, equipment, parts, routes, runScript, sliceModel, units, type ScriptDefinition } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { exportIfc, importIfc, readIfcSource } from "../src";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
+import waterRecirc from "../../bim-script/examples/domestic-water-recirc-pressure-loss";
 import plumbingRiser from "../../bim-script/examples/plumbing-riser";
 import rooftopUnit from "../../bim-script/examples/rooftop-unit";
 import { IfcText, hostModel } from "./i9-fixtures";
@@ -405,47 +406,10 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
   });
 
   describe("plumbing-riser: a drain with a wye for each fixture arm", () => {
-    it("as the file is read today: the pipes stay linked (their material isn't in the file), so the fittings on them do too", async () => {
+    it("pipes, bends and wyes come back from the actual IFC file, each wye on its trunk", async () => {
       const model = (await build(plumbingRiser)).head;
-      const { plan, fittings, segments } = roundTrip(model);
+      const { plan, twin, twinRef, fittings, segments } = roundTrip(model);
       expect([segments.length, fittings.length]).toEqual([22, 18]);
-      expect(plan.report.classes).toEqual([
-        { classId: "mep.plumbing_fixture", label: "Plumbing fixtures", converted: 8, linked: [] },
-        { classId: "mep.run_fitting", label: "Fittings", converted: 0, linked: [{ reason: "something it joins stays on the linked model", count: 18 }] },
-        { classId: "mep.pipe", label: "Pipe", converted: 0, linked: [{ reason: "its size needs the add-on that owns these runs' sizes (nominal size and material) to come in", count: 22 }] },
-      ]);
-      expect(plan.report.notes).toEqual([
-        "1 system wasn't brought in (Sanitary); anything in it that converted came in on its own, so set it up again by hand",
-        "8 joins in the file weren't made (one side stayed on the linked model); the end that came in is open there",
-      ]);
-      expect(plan.report.summary).toBe("Converted 8 plumbing fixtures. Left 18 fittings and 22 pipes as the linked model.");
-    });
-
-    it("once its pipes come in (here through a stand-in rule that takes each pipe's size from the model it was written from), every bend and wye comes back, each wye on its trunk where it was", async () => {
-      const model = (await build(plumbingRiser)).head;
-      const out = exportIfc({ model, project: PROJECT, timeStamp: TIME_STAMP });
-      const wasId = new Map(Object.entries(out.report.globalIds).map(([id, guid]) => [guid, id]));
-      const kernel = KERNEL_IMPORT_RULES.find((r) => r.id === "kernel.run_segment");
-      if (!kernel) throw new Error("fixture: the run segment rule");
-      // The file gives a pipe's diameter only; a pipe here is a nominal size of a material. Until an import rule reads that, this stands in for it.
-      const pipes: ImportRuleDef = {
-        ...kernel,
-        convert(p, ctx) {
-          const was = model.elements[wasId.get(p.sourceId) ?? ""];
-          if (ctx.fields.domain !== "pipe" || was?.kind !== "run_segment") return kernel.convert(p, ctx);
-          const level = ctx.level(p);
-          const groupId = p.groupIds.find((id) => ctx.group(id) !== null);
-          const wasSystem = model.elements[was.systemId];
-          if (!level || !groupId || wasSystem?.kind !== "mep_system") return { ok: false, reason: "fixture: its level or system" };
-          const system = ctx.shared<MepSystem>(`system:${groupId}`, () => ({ id: ctx.idFor(groupId), kind: "mep_system", version: 0, authoredRev: {}, partition: { ...GLOBAL_PARTITION, discipline: ctx.cls.discipline }, name: wasSystem.name, systemKind: wasSystem.systemKind, domain: "pipe", provenance: { ifcGlobalId: groupId, source: ctx.provenance(p).source } }));
-          if (typeof system === "string") return { ok: false, reason: system };
-          const record: RunSegment = { id: ctx.idFor(p.sourceId), version: 0, authoredRev: {}, partition: ctx.partition(level), provenance: ctx.provenance(p), kind: "run_segment", domain: "pipe", systemId: system.id, levelId: level.id, start: was.start, end: was.end, size: was.size, links: {}, branches: [], flow: 0 };
-          return { ok: true, records: [record] };
-        },
-      };
-      const plan = planIfcImport(readIfcSource(out.text, READ), { model: empty(), ...PLAN, rules: KERNEL_IMPORT_RULES.map((r) => (r === kernel ? pipes : r)) });
-      const { twin, twinRef, fittings, segments } = twins(model, out.report.globalIds, plan);
-
       expect(plan.report.classes.map((c) => [c.classId, c.converted, c.linked])).toEqual([["mep.pipe", 22, []], ["mep.run_fitting", 18, []], ["mep.plumbing_fixture", 8, []]]);
       // Every join in the file is made, the fixtures' too: nothing to report.
       expect(plan.report.notes).toEqual([]);
@@ -468,6 +432,8 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
       for (const seg of segments) {
         const got = twin(seg.id);
         if (got?.kind !== "run_segment") throw new Error(`${seg.id} did not come back`);
+        if (got.size.shape !== "pipe" || seg.size.shape !== "pipe") throw new Error("Expected pipe sizes");
+        expect(got.size).toEqual({ ...seg.size, nominalMm: expect.closeTo(seg.size.nominalMm, 8) });
         for (const end of ["start", "end"] as const) {
           const link = seg.links[end];
           // A fixture's connector takes its id from its name in the file ("Waste" for the model's "w"), so only what it joins is compared; that each side names the other is checked below.
@@ -484,6 +450,25 @@ describe("importIfc: run fittings and the joins through them (#59, #66)", () => 
         expect(runIssues(landed.model)).toEqual([]);
       }
     });
+  });
+
+  it("keeps pipe fittings linked to part connectors and gives their openings the joined pipe material", async () => {
+    const model = (await build(waterRecirc)).head;
+    const { plan, twin, fittings } = roundTrip(model);
+    const onParts = fittings.filter((fitting) =>
+      (fitting.fittingType === "elbow" || fitting.fittingType === "transition") &&
+      fitting.ports.some((port) => port.link && model.elements[port.link.elementId]?.kind === "part"));
+    expect(onParts.length).toBeGreaterThan(0);
+    for (const fitting of onParts) {
+      const got = twin(fitting.id);
+      if (got?.kind !== "run_fitting") throw new Error(`${fitting.id} did not come back`);
+      const partEnd = fitting.ports.find((port) => port.link && model.elements[port.link.elementId]?.kind === "part");
+      const importedPart = partEnd?.link && twin(partEnd.link.elementId);
+      const port = got.ports.find((p) => p.link?.elementId === importedPart?.id);
+      expect(importedPart?.kind).toBe("part");
+      expect(port?.size).toMatchObject({ shape: "pipe", material: "copper" });
+    }
+    expectLinksMutual(plan.records);
   });
 
   it("joins a file from another tool: ports and port joins, no MutinyBIM property sets", () => {

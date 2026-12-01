@@ -5,10 +5,12 @@ import {
   activeClassRegistry,
   activeServiceRegistry,
   classSolidsOf,
+  drawnWidth,
   fieldProviderRegistry,
   hostLineOf,
   hostVoidsOf,
   ifcRelationRowsFor,
+  kindNatureOf,
   kindRowOf,
   spaceBoundaryFacts,
   withPackParameters,
@@ -31,6 +33,7 @@ import {
   partGeometryReady,
   partMesh,
   phaseStatusAt,
+  pipeMaterialOf,
   placementOf,
   portWidthAxis,
   rawRegistryWords,
@@ -42,6 +45,7 @@ import {
   siteOf,
   spaceAreaM2,
   spaceOutlines,
+  specOfSize,
   trueNorthInPlan,
   typicalOfGroup,
   zoneBoundsOf,
@@ -142,7 +146,7 @@ export interface IfcExportReport {
   readonly counts: IfcExportCounts;
   /** Building elements by IFC entity. */
   readonly byEntity: Readonly<Record<string, number>>;
-  /** Kernel records not written (drawings, views, definitions), by kind. */
+  /** Records not written as building elements (drawings, views, types, decisions, intents, kinds no row names), by kind. */
   readonly skipped: Readonly<Record<string, number>>;
   /** Plain words: proxies and why, adjusted predefined types, duplicate imported ids. */
   readonly warnings: readonly string[];
@@ -156,10 +160,22 @@ export interface IfcExportResult {
   readonly report: IfcExportReport;
 }
 
-/** Records that are drawings, definitions or settings, never IFC products. */
-const NOT_EXPORTED_KINDS = new Set(["part_type", "element_type", "view", "sheet", "tag", "dimension", "viewport", "drawing_item", "drawing_underlay", "question", "service_catalog", "mounting_plane"]);
 /** Records the exporter writes in their own way (spatial tree, groups, ports). */
 const STRUCTURE_KINDS = new Set(["organization", "site", "level", "space", "room", "zone", "mep_system", "service_link", "load_point"]);
+/** Physical kinds that are drawing aids, not built things: a work plane parts are hosted on. */
+const DRAWING_AID_KINDS = new Set(["mounting_plane"]);
+
+/**
+ * True when a record of `kind` is a building element the file can hold: its kind row calls it physical.
+ * A document (a view, a sheet, a view template), a record (a type, a decision, a question) or an intent (a site
+ * constraint, a program area) is never an IFC product, and neither is a kind no row names: nothing says what
+ * it is or where it sits. New record kinds are left out by their row, with no list here to keep up.
+ */
+function isProductKind(kind: string): boolean {
+  if (DRAWING_AID_KINDS.has(kind)) return false;
+  const row = kindRowOf(kind);
+  return row !== undefined && kindNatureOf(row) === "physical";
+}
 
 /** A ceiling's board, drawn up from its height: the thickness the 3D view draws (the kernel states none). */
 const CEILING_BOARD_MM = 20;
@@ -167,6 +183,11 @@ const CEILING_BOARD_MM = 20;
 /** A run's section as a swept profile: a rectangle for rect and oval duct, a circle for round duct, pipe and conduit. */
 function sectionOf(s: RunSize): Section {
   return s.shape === "rect" || s.shape === "oval" ? { width: s.width, height: s.height } : s.shape === "round" ? { diameter: s.diameter } : s.shape === "pipe" ? { diameter: s.nominalMm } : { diameter: s.tradeSizeMm };
+}
+
+/** The section a run's body is swept with: as the 3D view draws it, so a pipe at its outside diameter, not its nominal size. */
+function bodySectionOf(s: RunSize): Section {
+  return s.shape === "pipe" ? { diameter: drawnWidth(s) } : sectionOf(s);
 }
 
 const hasFlatSides = (size: RunSize | undefined): boolean => size?.shape === "rect" || size?.shape === "oval";
@@ -787,6 +808,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
 
   // ---------------------------------------------------------------- building elements
   const products = new Map<string, Product>();
+  const pipeMaterialMembers = new Map<string, StepRef[]>();
   const contained = new Map<string, { readonly structure: StepRef; readonly structureGuid: string; readonly items: StepRef[] }>();
   const contain = (structureKey: string, structure: StepRef, structureGuid: string, item: StepRef) => {
     const c = contained.get(structureKey) ?? { structure, structureGuid, items: [] };
@@ -992,13 +1014,19 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const shapeName = s.shape === "oval" || s.shape === "round" ? ` ${s.shape}` : "";
       const name = `${dimensions}${shapeName} ${systemName || cls.classLabel || el.domain}`;
       // A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
-      product = writeElement(el, cls, name, null, placement, geo.sweep(el.start, el.end, section, hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined));
+      product = writeElement(el, cls, name, null, placement, geo.sweep(el.start, el.end, bodySectionOf(s), hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined));
       for (const [dimension, value] of Object.entries(section)) {
         if (!(value > 0)) continue;
         const path = `run.${dimension}`;
         const declared = cls.classId ? registry.field(cls.classId, path) : undefined;
         const provided = cls.classId && fields.getClass(cls.classId) ? fields.field(cls.classId, path) : undefined;
         bag.put((declared ?? provided)?.ifc ?? null, { kind: "number", name: dimension, value, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" }, "MutinyBIM_Run");
+      }
+      if (s.shape === "pipe" && cls.entity === "IfcPipeSegment") {
+        if (s.nominalMm > 0) bag.set("Pset_PipeSegmentTypeCommon", { kind: "number", name: "NominalDiameter", value: s.nominalMm, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" });
+        bag.set("MutinyBIM_Run", { kind: "text", name: "material", value: s.material });
+        if (s.materialId !== undefined) bag.set("MutinyBIM_Run", { kind: "text", name: "materialId", value: s.materialId });
+        if (s.spec !== undefined) bag.set("MutinyBIM_Run", { kind: "text", name: "spec", value: s.spec });
       }
     } else if (el.kind === "run_fitting") {
       // Placed at its own point; the body is the library shape the 3D view draws, or a leg to each port when the library has none.
@@ -1019,7 +1047,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       // A plumb leg with flat sides lies the way the fitting's port there does.
       const trunk = el.host ? els[el.host.segmentId] : undefined;
       const trunkAlong = trunk?.kind === "run_segment" ? { x: trunk.end.x - trunk.start.x, y: trunk.end.y - trunk.start.y, z: trunk.end.z - trunk.start.z } : undefined;
-      body ??= geo.legs(sized.map((port) => ({ start: { x: 0, y: 0, z: 0 }, end: { x: port.position.x - at.x, y: port.position.y - at.y, z: port.position.z - at.z }, section: sectionOf(port.size), across: widthAxisOf(el.id, () => fittingWidthAt(els, el, port, trunkAlong)) })));
+      body ??= geo.legs(sized.map((port) => ({ start: { x: 0, y: 0, z: 0 }, end: { x: port.position.x - at.x, y: port.position.y - at.y, z: port.position.z - at.z }, section: bodySectionOf(port.size), across: widthAxisOf(el.id, () => fittingWidthAt(els, el, port, trunkAlong)) })));
       if (!body) warn(unresolved ? `${el.id}: its fitting shape did not resolve and it has no ports with length, so it has no body in the file` : `${el.id}: its fitting has no library body and no ports with length, so it has no body in the file`);
       else if (unresolved) warn(`${el.id}: its fitting shape did not resolve, so it is written as a leg to each port`);
       product = writeElement(el, cls, stringField(el, "mark") ?? stringField(el, "label"), stringField(el, "mark"), placement, body);
@@ -1107,7 +1135,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         const down = (q: Vec3): Vec3 => ({ x: q.x, y: q.y, z: q.z - floorMm });
         try {
           const shape = solidFace(el, { elements: els, floorMm });
-          if (shape?.form === "run") body = geo.sweep(down(shape.a), down(shape.b), sectionOf(shape.size));
+          if (shape?.form === "run") body = geo.sweep(down(shape.a), down(shape.b), bodySectionOf(shape.size));
           else if (shape) body = geo.blocks((shape.form === "prisms" ? shape.blocks : [shape]).map((b) => ({ ...b, z0: b.z0 - floorMm, z1: b.z1 - floorMm })));
         } catch (err) {
           console.error("[bim-ifc] a kind's body did not resolve; exported without a body", { elementId: el.id, kind: el.kind, err });
@@ -1135,6 +1163,12 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       writeType(`etype:${elementType.id}|${cls.entity}`, cls.typeEntity ?? "IfcBuildingElementProxyType", cls.predefinedType, elementType.name, null, tb, extraEnums, cls.objectType).members.push(product.ref);
     }
     organizationSets(bag, el);
+    let pipeMaterialName: string | undefined;
+    if (el.kind === "run_segment" && el.size.shape === "pipe" && cls.entity === "IfcPipeSegment") {
+      const material = pipeMaterialOf(el.size);
+      const spec = specOfSize(el.size);
+      pipeMaterialName = spec?.materialId === material.id ? spec.name : material.label;
+    }
     attachSets(product.ref, product.guid, el.id, bag);
     // Nothing below can throw: an element that fails above is in no list, so leaving it out leaves no trace of it.
     const typical = typicalOfGroup(els, el.groupId);
@@ -1145,15 +1179,19 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       typicalMembers.set(typical.groupId, t);
     } else containIn(levelId, planned ? spaceHint : hostSpace, product.ref);
     if (groupName) push(groupMembers, groupName, product.ref);
+    if (pipeMaterialName) push(pipeMaterialMembers, pipeMaterialName, product.ref);
   };
+  const productKinds = new Map<string, boolean>();
   for (const el of elements) {
-    if (NOT_EXPORTED_KINDS.has(el.kind)) {
-      skipped[el.kind] = (skipped[el.kind] ?? 0) + 1;
-      continue;
-    }
     if (STRUCTURE_KINDS.has(el.kind)) continue;
     if (el.kind === "grid") {
       grids.push(el);
+      continue;
+    }
+    let written = productKinds.get(el.kind);
+    if (written === undefined) productKinds.set(el.kind, (written = isProductKind(el.kind)));
+    if (!written) {
+      skipped[el.kind] = (skipped[el.kind] ?? 0) + 1;
       continue;
     }
     const from = g.size;
@@ -1170,6 +1208,11 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       if (t.ref.ref > from) typeObjects.delete(key);
       else while ((t.members[t.members.length - 1]?.ref ?? 0) > from) t.members.pop();
     }
+  }
+
+  for (const [name, members] of pipeMaterialMembers) {
+    const material = g.add("IFCMATERIAL", [str255(name), $, $]);
+    g.add("IFCRELASSOCIATESMATERIAL", [str(guids.rel("IfcRelAssociatesMaterial", [name])), $, $, $, list(members), material]);
   }
 
   for (const [, t] of [...typeObjects].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

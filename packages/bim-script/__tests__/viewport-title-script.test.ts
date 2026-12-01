@@ -26,13 +26,8 @@ function baseModel(): ModelState {
 }
 
 function typeCheckAgainstKit(code: string): string[] {
-  // Strip any unrelated dotted `ctx.decisions.*` method lines emitted into ScriptContext on main so this test isolates viewport-title declarations.
-  const dts = kitDeclarations()
-    .split("\n")
-    .filter((line) => !/^\s+decisions\.[a-zA-Z0-9_]+\(/.test(line))
-    .join("\n");
   const files = new Map<string, string>([
-    ["/kit/bim-script.d.ts", dts],
+    ["/kit/bim-script.d.ts", kitDeclarations()],
     ["/script.ts", code],
   ]);
   const options: ts.CompilerOptions = {

@@ -1,6 +1,6 @@
 import type { ViewType } from "../documents";
-import { elementsOfKind } from "../store";
-import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
+import { elementValues, elementsOfKind } from "../store";
+import { asElementId, type BimElement, type ElementId, type ModelState, type ViewElement } from "../types";
 
 /**
  * Drafting / detail view staleness alerts when linked model elements or
@@ -276,4 +276,132 @@ export function elementsLinkedToDetail(model: Pick<ModelState, "elements">, view
     out.push({ elementId: asElementId(sid), label: info.label, kind: info.kind, linkKind: "system" });
   }
   return out;
+}
+
+export interface LinkedDetailStaleness {
+  readonly viewId: ElementId;
+  readonly elementIds: readonly ElementId[];
+  readonly missingIds: readonly string[];
+  readonly changedElementIds: readonly string[];
+  readonly changedSystemIds: readonly string[];
+  readonly message: string;
+}
+
+export interface LinkedDetailStalenessOptions {
+  /** Element ids modified in the current diff (optional). */
+  readonly changedIds?: ReadonlySet<string>;
+  /** Previous model snapshot before the current diff (optional). */
+  readonly previous?: Pick<ModelState, "elements"> | null;
+}
+
+function elementMaxRevision(el: BimElement): number {
+  let max = 0;
+  for (const rev of Object.values(el.authoredRev ?? {})) {
+    if (typeof rev === "number" && Number.isFinite(rev) && rev > max) max = rev;
+  }
+  if (max === 0 && typeof el.version === "number" && el.version > 0 && Object.keys(el.authoredRev ?? {}).length === 0) {
+    return el.version;
+  }
+  return max;
+}
+
+function elementChangedSince(el: BimElement, reviewedRev: number, changed: ReadonlySet<string>): boolean {
+  if (changed.has(el.id)) return true;
+  return elementMaxRevision(el) > reviewedRev;
+}
+
+function elementBelongsToSystem(el: BimElement, systemId: string, elements: Elements): boolean {
+  if (el.id === systemId) return true;
+  return systemIdsOf(el, elements).includes(systemId);
+}
+
+/**
+ * Checks whether a single drafting/detail view is stale relative to its
+ * `linkedElementIds`, `linkedSystemIds`, and `lastReviewedRevision`.
+ * Shared by the `linked-detail-stale` lint rule and the Project Browser UI so
+ * the UI reads staleness directly from the kernel without loading `bim-lint`.
+ */
+export function linkedDetailStaleness(
+  model: ModelState,
+  view: ViewElement,
+  options: LinkedDetailStalenessOptions = {},
+): LinkedDetailStaleness | null {
+  if (view.deleted || view.viewType !== "detail") return null;
+  const linkedElements = view.props?.linkedElementIds ?? [];
+  const linkedSystems = view.props?.linkedSystemIds ?? [];
+  if (linkedElements.length === 0 && linkedSystems.length === 0) return null;
+
+  const changed = options.changedIds ?? new Set<string>();
+  const reviewedRev = view.props?.lastReviewedRevision;
+  const missingIds: string[] = [];
+  const changedElementIds: string[] = [];
+  const changedSystemIds: string[] = [];
+
+  for (const lid of linkedElements) {
+    const target = model.elements[lid];
+    if (!target || ("deleted" in target && target.deleted)) {
+      missingIds.push(lid);
+    } else if (reviewedRev !== undefined && elementChangedSince(target, reviewedRev, changed)) {
+      changedElementIds.push(lid);
+    } else if (reviewedRev === undefined && changed.has(lid)) {
+      changedElementIds.push(lid);
+    }
+  }
+
+  if (linkedSystems.length > 0) {
+    const allElements = reviewedRev !== undefined || changed.size > 0 ? elementValues(model.elements) : [];
+    for (const sid of linkedSystems) {
+      const direct = model.elements[sid];
+      if (direct && "deleted" in direct && direct.deleted) {
+        missingIds.push(sid);
+        continue;
+      }
+      if (!direct && options.previous?.elements[sid]) {
+        missingIds.push(sid);
+        continue;
+      }
+      if (reviewedRev !== undefined) {
+        const stale = allElements.some(
+          (candidate) => elementBelongsToSystem(candidate, sid, model.elements) && elementChangedSince(candidate, reviewedRev, changed),
+        );
+        if (stale) changedSystemIds.push(sid);
+      } else if (changed.size > 0) {
+        const impacts = linkedDetailImpacts(model, [...changed]);
+        const hit = impacts.find((imp) => imp.viewId === view.id && imp.matchedSystemIds.includes(asElementId(sid)));
+        if (hit) changedSystemIds.push(sid);
+      }
+    }
+  }
+
+  if (missingIds.length === 0 && changedElementIds.length === 0 && changedSystemIds.length === 0) return null;
+
+  const parts: string[] = [];
+  if (missingIds.length > 0) {
+    parts.push(`${missingIds.length} linked target${missingIds.length === 1 ? "" : "s"} deleted (${missingIds.slice(0, 3).join(", ")})`);
+  }
+  if (changedElementIds.length > 0) {
+    parts.push(
+      `${changedElementIds.length} linked element${changedElementIds.length === 1 ? "" : "s"} changed${reviewedRev !== undefined ? ` since rev ${reviewedRev}` : ""}`,
+    );
+  }
+  if (changedSystemIds.length > 0) {
+    parts.push(
+      `${changedSystemIds.length} linked system${changedSystemIds.length === 1 ? "" : "s"} changed${reviewedRev !== undefined ? ` since rev ${reviewedRev}` : ""}`,
+    );
+  }
+
+  const elementIds: ElementId[] = [
+    view.id,
+    ...changedElementIds.filter((id) => model.elements[id] !== undefined).map(asElementId),
+    ...changedSystemIds.filter((id) => model.elements[id] !== undefined).map(asElementId),
+  ];
+
+  return {
+    viewId: view.id,
+    elementIds,
+    missingIds,
+    changedElementIds,
+    changedSystemIds,
+    message: `Detail "${view.name}" may be stale: ${parts.join("; ")}`,
+  };
 }

@@ -287,10 +287,10 @@ describe("served-from links come back from the file's groups", () => {
 });
 
 describe("systems the examples group stay as they were", () => {
-  it("rooftop-unit and plumbing-riser: the same systems come in, and the report says the same of the rest", async () => {
+  it("imports the rooftop-unit and plumbing-riser systems", async () => {
     for (const [name, def, systems, notes] of [
       ["rooftop-unit", rooftopUnit, 2, []],
-      ["plumbing-riser", plumbingRiser, 0, ["1 system wasn't brought in (Sanitary); anything in it that converted came in on its own, so set it up again by hand"]],
+      ["plumbing-riser", plumbingRiser, 1, []],
     ] as const) {
       const model = await build(def);
       const plan = importIfc(exported(model), { model: empty(), referenceId: "ref", sourceKey: "rt", sourceId: "rt", label: "Round trip", disciplines: ["mechanical"] });

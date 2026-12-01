@@ -400,6 +400,35 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     return factor;
   };
 
+  /** Diameter properties on the pipe or its type, with the pipe's own property taking precedence. */
+  const runNominalMm = (id: number, type: ReadEntity | undefined): number | undefined => {
+    let standard: number | undefined;
+    let privateSize: number | undefined;
+    for (const setId of [...refs(type?.args[5]), ...(psetsOf.get(id) ?? [])]) {
+      const set = file.entities.get(setId);
+      if (set?.type !== "IFCPROPERTYSET") continue;
+      const name = str(set.args[2]);
+      if (name !== "Pset_PipeSegmentTypeCommon" && name !== "MutinyBIM_Run") continue;
+      const key = name === "Pset_PipeSegmentTypeCommon" ? "NominalDiameter" : "diameter";
+      for (const propId of refs(set.args[4])) {
+        const prop = file.entities.get(propId);
+        if (prop?.type !== "IFCPROPERTYSINGLEVALUE" || str(prop.args[0]) !== key) continue;
+        const token = prop.args[2];
+        const v = value(token);
+        const named = refs(prop.args[3])[0];
+        const unit = named === undefined ? undefined : file.entities.get(named);
+        const isLength = token?.kind === "typed" && unitTypeOfMeasure(token.type) === "LENGTHUNIT";
+        const plain = token?.kind === "number" || (token?.kind === "typed" && token.type === "IFCREAL");
+        const factor = named === undefined ? (isLength ? projectUnit("LENGTHUNIT") : null)
+          : (isLength || plain) && enumOf(unit?.args[1]) === "LENGTHUNIT" ? siFactor(file, unit) : null;
+        const mm = typeof v === "number" && factor !== null && v > 0 && factor > 0 ? Number((v * factor * 1000).toPrecision(15)) : undefined;
+        if (name === "Pset_PipeSegmentTypeCommon") standard = mm;
+        else privateSize = mm;
+      }
+    }
+    return standard ?? privateSize;
+  };
+
   /**
    * The numbers in a group's property sets whose unit the file settles, in SI base units: the unit the property
    * names, else the project's unit for the measure the value is written as. A plain number with neither is left
@@ -711,6 +740,16 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const openings = openingsIn.get(e.id) ?? 0;
     const typeSets = type ? typeValues(type) : null;
     const ownSets = valueSets(psetsOf.get(e.id) ?? []);
+    const sets = properties(e.id, type);
+    const pipe = entity === "IfcPipeSegment" || general.includes("IfcPipeSegment");
+    const nominalMm = pipe ? runNominalMm(e.id, type) : undefined;
+    const storedRun = pipe ? sets.MutinyBIM_Run : undefined;
+    const runSizing = nominalMm !== undefined || storedRun ? {
+      ...(nominalMm !== undefined ? { nominalMm } : {}),
+      ...(typeof storedRun?.material === "string" ? { material: storedRun.material } : {}),
+      ...(typeof storedRun?.materialId === "string" ? { materialId: storedRun.materialId } : {}),
+      ...(typeof storedRun?.spec === "string" ? { spec: storedRun.spec } : {}),
+    } : undefined;
     products.push({
       sourceId,
       entity,
@@ -728,7 +767,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       groupIds: groupsOf.get(e.id) ?? [],
       geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.holed ? OUTLINE_WITH_HOLES : null) },
       placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
-      properties: properties(e.id, type),
+      properties: sets,
       ...(typeSets ? { typeValues: typeSets } : {}),
       ...(ownSets ? { ownValues: ownSets } : {}),
       overall: {
@@ -736,6 +775,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
         height: heightIndex !== null ? numberOf(e.args[heightIndex], scale) : null,
       },
       material: materialOf.get(e.id) ?? (type ? (materialOf.get(type.id) ?? null) : null),
+      ...(runSizing ? { runSizing } : {}),
       ports,
     });
   }

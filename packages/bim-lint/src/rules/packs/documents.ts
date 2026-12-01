@@ -1,9 +1,8 @@
 import {
   buildSheetSceneFor,
   documentIndex,
-  elementValues,
   evaluateSchedule,
-  linkedDetailImpacts,
+  linkedDetailStaleness,
   normalizeLevelName,
   scheduleEmptyRow,
   sheetPaper,
@@ -50,46 +49,6 @@ function sheetTexts(model: ModelState, sheet: Sheet, projectName: string): strin
   // The title block alone: a model holding only the sheet draws its border, title block and nothing else.
   const scene = buildSheetSceneFor({ ...model, elements: { [sheet.id]: sheet } }, sheet.id, { projectName });
   return scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text.toUpperCase().trim()] : []));
-}
-
-function elementMaxRevision(el: BimElement): number {
-  let max = 0;
-  for (const rev of Object.values(el.authoredRev ?? {})) {
-    if (typeof rev === "number" && Number.isFinite(rev) && rev > max) max = rev;
-  }
-  if (max === 0 && typeof el.version === "number" && el.version > 0 && Object.keys(el.authoredRev ?? {}).length === 0) {
-    return el.version;
-  }
-  return max;
-}
-
-function elementChangedSince(el: BimElement, reviewedRev: number, changed: ReadonlySet<string>): boolean {
-  if (changed.has(el.id)) return true;
-  return elementMaxRevision(el) > reviewedRev;
-}
-
-function elementBelongsToSystem(el: BimElement, systemId: string, elements: ModelState["elements"]): boolean {
-  if (el.id === systemId) return true;
-  if ("systemId" in el && typeof el.systemId === "string" && el.systemId === systemId) return true;
-  if (el.kind === "service_link") {
-    return el.adapter === systemId || el.trade === systemId || el.source.elementId === systemId;
-  }
-  if (el.kind === "load_point") {
-    return el.service === systemId || el.servedBy === systemId;
-  }
-  if (el.kind === "part") {
-    for (const ref of Object.values(el.links ?? {})) {
-      const target = elements[ref.elementId];
-      if (target && "systemId" in target && typeof target.systemId === "string" && target.systemId === systemId) return true;
-    }
-    for (const linkId of Object.values(el.served ?? {})) {
-      const link = elements[linkId];
-      if (link?.kind === "service_link" && (link.adapter === systemId || link.trade === systemId || link.source.elementId === systemId)) {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 export const documentRules: readonly RuleDef[] = [
@@ -268,68 +227,15 @@ export const documentRules: readonly RuleDef[] = [
     scope: "document",
     kinds: ["view"],
     run: (ctx, el: BimElement) => {
-      if (el.kind !== "view" || el.deleted || el.viewType !== "detail") return;
-      const linkedElements = el.props?.linkedElementIds ?? [];
-      const linkedSystems = el.props?.linkedSystemIds ?? [];
-      if (linkedElements.length === 0 && linkedSystems.length === 0) return;
-
-      const reviewedRev = el.props?.lastReviewedRevision;
-      const missingIds: string[] = [];
-      const changedElementIds: string[] = [];
-      const changedSystemIds: string[] = [];
-
-      for (const lid of linkedElements) {
-        const target = ctx.model.elements[lid];
-        if (!target || ("deleted" in target && target.deleted)) {
-          missingIds.push(lid);
-        } else if (reviewedRev !== undefined && elementChangedSince(target, reviewedRev, ctx.changed)) {
-          changedElementIds.push(lid);
-        } else if (reviewedRev === undefined && ctx.changed.has(lid)) {
-          changedElementIds.push(lid);
-        }
-      }
-
-      if (linkedSystems.length > 0) {
-        const allElements = reviewedRev !== undefined || ctx.changed.size > 0 ? elementValues(ctx.model.elements) : [];
-        for (const sid of linkedSystems) {
-          const direct = ctx.model.elements[sid];
-          if (direct && "deleted" in direct && direct.deleted) {
-            missingIds.push(sid);
-            continue;
-          }
-          if (!direct && ctx.previous?.elements[sid]) {
-            missingIds.push(sid);
-            continue;
-          }
-          if (reviewedRev !== undefined) {
-            const stale = allElements.some((candidate) => elementBelongsToSystem(candidate, sid, ctx.model.elements) && elementChangedSince(candidate, reviewedRev, ctx.changed));
-            if (stale) changedSystemIds.push(sid);
-          } else if (ctx.changed.size > 0) {
-            const impacts = linkedDetailImpacts(ctx.model, [...ctx.changed]);
-            const hit = impacts.find((imp) => imp.viewId === el.id && imp.matchedSystemIds.includes(sid));
-            if (hit) changedSystemIds.push(sid);
-          }
-        }
-      }
-
-      if (missingIds.length === 0 && changedElementIds.length === 0 && changedSystemIds.length === 0) return;
-
-      const parts: string[] = [];
-      if (missingIds.length > 0) parts.push(`${missingIds.length} linked target${missingIds.length === 1 ? "" : "s"} deleted (${missingIds.slice(0, 3).join(", ")})`);
-      if (changedElementIds.length > 0) parts.push(`${changedElementIds.length} linked element${changedElementIds.length === 1 ? "" : "s"} changed${reviewedRev !== undefined ? ` since rev ${reviewedRev}` : ""}`);
-      if (changedSystemIds.length > 0) parts.push(`${changedSystemIds.length} linked system${changedSystemIds.length === 1 ? "" : "s"} changed${reviewedRev !== undefined ? ` since rev ${reviewedRev}` : ""}`);
-
-      const elementIds = [
-        el.id,
-        ...changedElementIds.filter((id) => ctx.model.elements[id] !== undefined),
-        ...changedSystemIds.filter((id) => ctx.model.elements[id] !== undefined),
-      ];
+      if (el.kind !== "view") return;
+      const stale = linkedDetailStaleness(ctx.model, el, { changedIds: ctx.changed, previous: ctx.previous });
+      if (!stale) return;
       ctx.emit({
         rule: "linked-detail-stale",
         severity: "warning",
-        elementIds,
+        elementIds: [...stale.elementIds],
         at: noAt(),
-        message: clip(`Detail "${el.name}" may be stale: ${parts.join("; ")}`),
+        message: clip(stale.message),
         fix: { tool: "bim_run_script", hint: "review the linked detail and update lastReviewedRevision once verified" },
       });
     },

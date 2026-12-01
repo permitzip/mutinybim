@@ -54,7 +54,8 @@ const SITE_LANDXML = `<?xml version="1.0"?>
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  // The cut and fill calc reads the model: naming it here brings the grading surfaces it needs.
+  reads: { levels: true, calc: ["civil.surface_cut_fill"] },
   parameters: {},
   run(ctx) {
     ctx.label("Civil site grading: import Existing and Proposed LandXML TINs, compute prismoidal cut/fill, and create sheet C-101");

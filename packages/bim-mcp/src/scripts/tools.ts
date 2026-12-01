@@ -512,22 +512,26 @@ function blockingDecisionsFromRefusal(message: string, head?: ModelState) {
   return out.length > 0 ? out : undefined;
 }
 
+function blockingDecisionFields(message: string, head?: ModelState) {
+  const blocking = blockingDecisionsFromRefusal(message, head);
+  return blocking
+    ? {
+        blocking_decisions: blocking,
+        guidance: "Review publicNote and confirm with the engineer before changing a locked design basis, or call ctx.decisions.supersede({ determinationId, value, reasoning, publicNote, decidedBy }) in the script.",
+      }
+    : {};
+}
+
 function stoppedBody(stopped: Extract<ScriptRunResult, { ok: false }>, repeated: boolean, scriptId?: string, head?: ModelState) {
   const cap = stopped.code.startsWith("cap_");
   const machine = stopped.code === "runner_error";
   const words = runFailureWords(stopped, RUNNER_CONTRACT);
-  const blocking = blockingDecisionsFromRefusal(words, head);
   return {
     status: "stopped",
     code: stopped.code,
     message: clip(words),
     ...(stopped.code === "step_refused" ? { kernel_code: stopped.kernel_code, element_ids: stopped.element_ids } : {}),
-    ...(blocking
-      ? {
-          blocking_decisions: blocking,
-          guidance: "Review publicNote and confirm with the engineer before changing a locked design basis, or call ctx.decisions.supersede({ determinationId, value, reasoning, publicNote, decidedBy }) in the script.",
-        }
-      : {}),
+    ...blockingDecisionFields(words, head),
     ...(cap ? { retry: "Change the script or its values first; this exact run will stop the same way and is not run again in this thread." } : {}),
     ...(repeated ? { not_run: true } : {}),
     ...(scriptId && machine ? { script_id: scriptId, retry_with: `script: { id: "${scriptId}" }` } : idPart(scriptId, true)),
@@ -731,7 +735,8 @@ const referenceIndex = (keepsScripts: boolean) => ({
     levels: "Level arguments are level ids: building.level returns one, ctx.model.levels() lists them (reads.levels: true). The kit's helpers also take the name of exactly one level the script read; raw ctx.edit commands take only the id.",
     parts: 'A part script (kind: "part") defines part types: parts.part(name, { type, category }) → box / cylinder / transition bodies → connector(face, { id, label, domain, systemKind, shape, width?, height?, diameter?, endType? }) → ctx.parts.define(typeId, builder.build()). Valid duct/pipe endType IDs: bim_script_reference({ topic: "Connector end types" }). Whole example: bim_script_reference({ topic: "PartBuilder.connector" }).',
     part_types_in_layouts: 'A layout or route script uses part types by listing their ids in reads.partTypes ("acme.rtu.*" patterns work) and placing them with equipment.place; it never calls ctx.parts.define.',
-    reads: 'Read what a kit function works from: building.spaceInWalls traces walls, so read them (reads.kinds: ["wall"]) unless the script draws them first. bim_check_output warns when a call needs data the reads don\'t send.',
+    reads: 'Read what a kit function works from: building.spaceInWalls traces walls, so read them (reads.kinds: ["wall"]) unless the script draws them first; editing connected equipment also needs its connected run_segment/run_fitting/mep_system kinds. bim_check_output warns when a call needs data the reads don\'t send.',
+    provenance: 'When strictProvenance is enabled on a model, every mutating script must record its rationale via ctx.note({ publicNote, privateNote? }) (or defineScript({ notes: { publicNote } })) or ctx.decisions.record(...) / supersede(...). If a refusal returns blocking_decisions, review publicNote and confirm with the engineer before calling ctx.decisions.supersede(...); privateNote stays org-scoped and is stripped from public output. Worked example: bim_script_reference({ topic: "Provenance, locked decisions and detail staleness" }).',
     see_values: "ctx.report(label, value) shows what the script read or worked out in bim_run_script's report (50 reports, 16 KB a run); a script that only reports still runs. Don't throw an error to see a value.",
     units: 'units.* values are measures, not numbers: give them to kit helpers (building.walls, building.ceiling, equipment.place). A raw ctx.edit command takes plain millimetres: units.in_(length, "mm").',
     await: "Put await in front of every async call and return from run() when the edits are made: a promise nothing resolves ends the run with no result.",
@@ -993,7 +998,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
           }
           return json(stoppedBody(got.stopped, repeated, sid, run.head));
         }
-        if ("refused" in got) return json({ status: "has_issues", message: clip(got.refused), kernel_code: got.kernel_code, element_ids: got.element_ids, ...idPart(sid, true), nothing_changed: true });
+        if ("refused" in got) return json({ status: "has_issues", message: clip(got.refused), kernel_code: got.kernel_code, element_ids: got.element_ids, ...blockingDecisionFields(got.refused, run.head), ...idPart(sid, true), nothing_changed: true });
         const manifest = run.result.ok ? run.result.manifest : undefined;
         if (!resolved.script.saved && manifest && canonicalJson(manifest.reads) !== canonicalJson(resolved.script.reads)) {
           // The same text kept with the reads it declares, so the next run names an id instead of sending the script again.
@@ -1171,8 +1176,8 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         if (!bound.ok) return json({ status: "refused", message: bound.message, nothing_changed: true });
         const run = await runScriptFor(helpers, extra, { ...args, selection: bound.selection }, resolved.script, bound.values);
         const got = await checked(helpers, run);
-        if ("stopped" in got) return json(stoppedBody(got.stopped, false));
-        if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, element_ids: got.element_ids, nothing_changed: true });
+        if ("stopped" in got) return json(stoppedBody(got.stopped, false, undefined, run.head));
+        if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, element_ids: got.element_ids, ...blockingDecisionFields(got.refused, run.head), nothing_changed: true });
         const stale = mismatch(args, got, run);
         if (stale) return json({ status: "stale_preview", message: stale, nothing_changed: true, next: "Run bim_run_script again and show the person the new preview." });
         if (got.output.kind !== "edits") return json({ status: "refused", message: "This script makes part types; save them with bim_save_part_type.", nothing_changed: true });
@@ -1220,8 +1225,8 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         const values = bound.values;
         const run = await runScriptFor(helpers, extra, args, resolved.script, values);
         const got = await checked(helpers, run);
-        if ("stopped" in got) return json(stoppedBody(got.stopped, false));
-        if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, element_ids: got.element_ids, nothing_changed: true });
+        if ("stopped" in got) return json(stoppedBody(got.stopped, false, undefined, run.head));
+        if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, element_ids: got.element_ids, ...blockingDecisionFields(got.refused, run.head), nothing_changed: true });
         if (got.output.kind !== "part_types") return json({ status: "refused", message: "This script makes edits; land them with bim_apply_output.", nothing_changed: true });
         if (got.hash !== args.output_hash) return json({ status: "stale_preview", message: "The script's output now differs from the preview, so nothing was saved.", nothing_changed: true });
         const parts = partRows(got.output);
@@ -1322,14 +1327,16 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, extra: unknown, ar
     const features = sliceFeatures(policy);
     const check = checkScriptOutput(head, output, { features });
     const change = editsChange(head, output, sliceModel(head, {}, [], features));
-    return { check, change } as const;
+    return { head, check, change } as const;
   });
   if ("stale" in verdict) return json({ status: "stale_preview", message: verdict.stale, nothing_changed: true });
   if (!verdict.check.ok) {
+    const checks = checkLines(verdict.check);
     const refused = refusedBatch(verdict.check);
-    return json({ status: "refused", message: "The kernel refuses this output.", checks: checkLines(verdict.check), ...(refused ? { kernel_code: refused.kernel_code, element_ids: refused.element_ids } : {}), nothing_changed: true });
+    const refusalText = checks.map((c) => ("message" in c && typeof c.message === "string" ? c.message : "")).join("\n");
+    return json({ status: "refused", message: "The kernel refuses this output.", checks, ...(refused ? { kernel_code: refused.kernel_code, element_ids: refused.element_ids } : {}), ...blockingDecisionFields(refusalText, verdict.head), nothing_changed: true });
   }
-  if ("refused" in verdict.change) return json({ status: "refused", message: verdict.change.refused, kernel_code: verdict.change.kernel_code, element_ids: verdict.change.element_ids, nothing_changed: true });
+  if ("refused" in verdict.change) return json({ status: "refused", message: verdict.change.refused, kernel_code: verdict.change.kernel_code, element_ids: verdict.change.element_ids, ...blockingDecisionFields(verdict.change.refused, verdict.head), nothing_changed: true });
   const s = verdict.change.summary;
   if (output.label !== args.label || output.steps !== args.steps || s.creates !== args.changes.creates || s.edits !== args.changes.edits || s.deletes !== args.changes.deletes) return json({ status: "refused", message: "What this call says it does isn't what the output does.", nothing_changed: true });
   const revision = args.base_revision;

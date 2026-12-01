@@ -7,7 +7,7 @@ import { isRelationshipField } from "../fields/resolver";
 import type { ScheduleCategory, ScheduleColumn, ScheduleDefinition } from "../documents";
 import { SCHEDULE_CATEGORY_LABELS } from "./definition";
 import { BASE_FIELDS, DUCT_FIELDS, elementRecord, isDeleted, lastRevision, PANEL_FIELDS, PIPE_FIELDS, POWERED_FIELDS, SHEET_FIELDS, withRelationshipFields, type Record_ } from "./records";
-import { formatScheduleCell, parseScheduleCellLink, type DocumentUrlResolver } from "./cell-links";
+import { formatScheduleCell, isCutSheetColumn, parseScheduleCellLink, type DocumentUrlResolver, type ScheduleCellLinkOptions } from "./cell-links";
 
 export {
   formatScheduleCell,
@@ -353,29 +353,58 @@ export function layoutScheduleTable(evaluated: EvaluatedSchedule, opts: Schedule
   const rowHeight = Math.max(4, textSize * 2.6);
   const titleHeight = rowHeight * 1.3;
   const resolveDocumentUrl = opts.resolveDocumentUrl;
+  const cutSheetCols = evaluated.headings.map((heading, j) => isCutSheetColumn(evaluated.columnKeys?.[j], heading));
+  const colLinkOpts: ScheduleCellLinkOptions[] = evaluated.headings.map((heading, j) => ({
+    columnKey: evaluated.columnKeys?.[j],
+    heading,
+    resolveDocumentUrl,
+    isCutSheetCol: cutSheetCols[j],
+  }));
   // Format each body cell once so column measurement, line wrapping, and link href emission stay in lockstep.
-  const formattedRows = evaluated.rows.map((cells, r) => {
+  // Fast-path ordinary non-link cells without allocating per-cell options or wrapper objects.
+  const formattedRows: (readonly string[])[] = new Array(evaluated.rows.length);
+  let sparseHrefs: ((string | undefined)[] | undefined)[] | null = null;
+  for (let r = 0; r < evaluated.rows.length; r++) {
+    const cells = evaluated.rows[r]!;
     const style = evaluated.rowStyles?.[r];
-    if (style === "group") return [{ text: cells.join(""), href: undefined }];
-    return cells.map((cell, j) =>
-      formatScheduleCell(cell, {
-        columnKey: evaluated.columnKeys?.[j],
-        heading: evaluated.headings[j],
-        resolveDocumentUrl,
-      }),
-    );
-  });
+    if (style === "group") {
+      formattedRows[r] = [cells.join("")];
+      continue;
+    }
+    let rowTexts: string[] | null = null;
+    let rowHrefs: (string | undefined)[] | null = null;
+    for (let j = 0; j < cells.length; j++) {
+      const cell = cells[j]!;
+      if (!cutSheetCols[j] && !cell.includes(":") && !cell.includes("|") && !cell.includes("](")) {
+        continue;
+      }
+      const fmt = formatScheduleCell(cell, colLinkOpts[j]);
+      if (fmt.text !== cell) {
+        if (!rowTexts) rowTexts = cells.slice();
+        rowTexts[j] = fmt.text;
+      }
+      if (fmt.href !== undefined) {
+        if (!rowHrefs) rowHrefs = new Array(cells.length);
+        rowHrefs[j] = fmt.href;
+      }
+    }
+    formattedRows[r] = rowTexts ?? cells;
+    if (rowHrefs) {
+      if (!sparseHrefs) sparseHrefs = new Array(evaluated.rows.length);
+      sparseHrefs[r] = rowHrefs;
+    }
+  }
   const columnWidths = evaluated.headings.map((heading, i) => {
     const fixed = opts.widthsMm?.[i];
     if (fixed !== undefined) return fixed;
     // Most cells repeat (types, levels); measure each distinct value once.
     const seen = new Set<string>();
     let longest = measure(heading, textSize, true);
-    for (const [r, formatted] of formattedRows.entries()) {
+    for (let r = 0; r < formattedRows.length; r++) {
       const style = evaluated.rowStyles?.[r];
       if (style === "group") continue;
       const bold = style === "footer" || style === "total";
-      const display = formatted[i]?.text ?? "";
+      const display = formattedRows[r]?.[i] ?? "";
       const key = bold ? `\u0001${display}` : display;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -393,25 +422,31 @@ export function layoutScheduleTable(evaluated: EvaluatedSchedule, opts: Schedule
   const lineCount = Math.max(1, ...headingLines.map((l) => l.length));
   const headingHeight = rowHeight + (lineCount - 1) * textSize * 1.4;
   const lead = textSize * 1.38;
-  const cellLines: string[][][] = [];
-  const cellHrefs: (string | undefined)[][] = [];
-  const rowHeights: number[] = [];
-  formattedRows.forEach((formatted, r) => {
+  const cellLines: string[][][] = new Array(formattedRows.length);
+  const cellHrefs: (string | undefined)[][] = sparseHrefs
+    ? formattedRows.map((_, r) => sparseHrefs![r] ?? [])
+    : [];
+  const rowHeights: number[] = new Array(formattedRows.length);
+  for (let r = 0; r < formattedRows.length; r++) {
+    const formatted = formattedRows[r]!;
     const style = evaluated.rowStyles?.[r];
     if (style === "group") {
-      const wrapped = wrapCellText(formatted[0]?.text ?? "", width, textSize, true);
-      cellLines.push([wrapped]);
-      cellHrefs.push([undefined]);
-      rowHeights.push(rowHeight + (wrapped.length - 1) * lead);
-      return;
+      const wrapped = wrapCellText(formatted[0] ?? "", width, textSize, true);
+      cellLines[r] = [wrapped];
+      rowHeights[r] = rowHeight + (wrapped.length - 1) * lead;
+      continue;
     }
     const bold = style === "footer" || style === "total";
-    const rowWrapped = formatted.map((cell, j) => wrapCellText(cell.text, widths[j] ?? MIN_COL_MM, textSize, bold));
-    const maxL = Math.max(1, ...rowWrapped.map((l) => l.length));
-    cellLines.push(rowWrapped);
-    cellHrefs.push(formatted.map((cell) => cell.href));
-    rowHeights.push(rowHeight + (maxL - 1) * lead);
-  });
+    const rowWrapped: string[][] = new Array(formatted.length);
+    let maxL = 1;
+    for (let j = 0; j < formatted.length; j++) {
+      const lines = wrapCellText(formatted[j]!, widths[j] ?? MIN_COL_MM, textSize, bold);
+      rowWrapped[j] = lines;
+      if (lines.length > maxL) maxL = lines.length;
+    }
+    cellLines[r] = rowWrapped;
+    rowHeights[r] = rowHeight + (maxL - 1) * lead;
+  }
   const bodyH = rowHeights.length > 0 ? rowHeights.reduce((a, b) => a + b, 0) : placeholder ? rowHeight : 0;
   const height = Math.max(25.4, titleHeight + headingHeight + bodyH);
   return { evaluated, placeholder, headingLines, headingHeight, columnWidths: widths, titleHeight, rowHeight, rowHeights, cellLines, cellHrefs, textSize, size: { x: Math.round(width * 100) / 100, y: Math.round(height * 100) / 100 } };

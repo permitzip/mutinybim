@@ -4,6 +4,7 @@ import type { PackSet } from "../../packs/set";
 import { lineLevelId } from "../../joins/rows";
 import { lineJoinsOf } from "../../joins/solve";
 import type { BimElement, ElementId, Vec2 } from "../../types";
+import { SAME_POINT_MM } from "./face-walk";
 
 /**
  * Bounding elements (contract 1.11.0, `kernel.bounding_element` v1).
@@ -46,7 +47,82 @@ const SEPARATOR_ROW: BoundingElementRow = {
   segments: (el, _elements, levelId) => (el.kind === "space_separator" && el.levelId === levelId ? [{ elementId: el.id, start: el.start, end: el.end }] : []),
   readTypeValue: () => true,
 };
-/** A wall's two finish faces on its level, trimmed where it meets other walls (`kernel.line_join`); its own line when nothing joins it. */
+
+function sameCorner(a: Vec2, b: Vec2): boolean {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return dx * dx + dy * dy <= SAME_POINT_MM * SAME_POINT_MM;
+}
+
+/**
+ * The stretch of `a→b` (0..1 along it) inside a convex outline, or null when
+ * none of it is. A point within `SAME_POINT_MM` of an edge counts as inside,
+ * so a cut lying along another body's edge is covered by it; the stretch's
+ * ends are where the cut crosses the edges themselves.
+ */
+function coveredBy(a: Vec2, b: Vec2, body: readonly Vec2[]): readonly [number, number] | null {
+  const origin = body[0] as Vec2;
+  let twiceArea = 0;
+  for (let i = 0; i < body.length; i++) {
+    const p = body[i] as Vec2;
+    const q = body[(i + 1) % body.length] as Vec2;
+    // A miter can cross the far end of a short wall and fold its outline.
+    // The coincident edge is still shared, even when convex clipping fails.
+    if ((sameCorner(a, p) && sameCorner(b, q)) || (sameCorner(a, q) && sameCorner(b, p))) return [0, 1];
+    twiceArea += (p.x - origin.x) * (q.y - origin.y) - (q.x - origin.x) * (p.y - origin.y);
+  }
+  if (twiceArea === 0) return null;
+  const turn = twiceArea > 0 ? 1 : -1;
+  let from = 0;
+  let to = 1;
+  for (let i = 0; i < body.length; i++) {
+    const p = body[i] as Vec2;
+    const q = body[(i + 1) % body.length] as Vec2;
+    const len = Math.hypot(q.x - p.x, q.y - p.y);
+    if (len === 0) continue;
+    // How far outside this edge each end of the cut is (negative: inside).
+    const outA = (-turn * ((q.x - p.x) * (a.y - p.y) - (q.y - p.y) * (a.x - p.x))) / len;
+    const outB = (-turn * ((q.x - p.x) * (b.y - p.y) - (q.y - p.y) * (b.x - p.x))) / len;
+    if (outA > SAME_POINT_MM && outB > SAME_POINT_MM) return null;
+    if (outA <= SAME_POINT_MM && outB <= SAME_POINT_MM) continue;
+    const t = Math.min(1, Math.max(0, outA / (outA - outB)));
+    if (outA > SAME_POINT_MM) from = Math.max(from, t);
+    else to = Math.min(to, t);
+  }
+  return to > from ? [from, to] : null;
+}
+
+/**
+ * A joined end is a face of the wall too, wherever the walls it meets leave it
+ * bare: the step where a wall carries on in line at another thickness, the
+ * notch at a slight bend. Without these pieces the side faces of the two
+ * walls never meet there, and the rooms either side run together. An end
+ * that sits against (or inside) the walls it meets gives nothing, and so does
+ * a free end: a wall stub bounds no room.
+ */
+function bareEnd(id: ElementId, a: Vec2, b: Vec2, bodies: readonly (readonly Vec2[])[]): BoundarySegment[] {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  if (length <= SAME_POINT_MM) return [];
+  const covered = bodies.flatMap((body) => {
+    const c = coveredBy(a, b, body);
+    return c ? [c] : [];
+  });
+  covered.sort((x, y) => x[0] - y[0]);
+  const at = (t: number): Vec2 => (t <= 0 ? a : t >= 1 ? b : { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const out: BoundarySegment[] = [];
+  let open = 0;
+  for (const [from, to] of [...covered, [1, 1] as const]) {
+    if ((from - open) * length > SAME_POINT_MM) out.push({ elementId: id, start: at(open), end: at(from) });
+    open = Math.max(open, to);
+  }
+  return out;
+}
+
+/**
+ * A wall's finish faces on its level, trimmed where it meets other walls
+ * (`kernel.line_join`): its two sides, and the bare part of each joined end.
+ * Its own line's two sides when nothing joins it.
+ */
 function wallFaces(el: BimElement, elements: Elements, levelId: ElementId): BoundarySegment[] {
   if (el.kind !== "wall") return [];
   const j = lineJoinsOf(elements, el.id);
@@ -54,10 +130,19 @@ function wallFaces(el: BimElement, elements: Elements, levelId: ElementId): Boun
     if (j.levelId !== levelId) return [];
     const [sl, el2, er, sr] = j.outline;
     if (!sl || !el2 || !er || !sr) return [];
-    return [
+    const out: BoundarySegment[] = [
       { elementId: el.id, start: sl, end: el2 },
       { elementId: el.id, start: sr, end: er },
     ];
+    for (const cleanup of j.cleanups) {
+      if (cleanup.style === "free") continue;
+      const bodies = cleanup.with.flatMap((id) => {
+        const body = lineJoinsOf(elements, id)?.outline;
+        return body && body.length >= 3 ? [body] : [];
+      });
+      out.push(...(cleanup.end === "start" ? bareEnd(el.id, sl, sr, bodies) : bareEnd(el.id, el2, er, bodies)));
+    }
+    return out;
   }
   if (lineLevelId(el, elements) !== levelId) return [];
   const len = Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y);
