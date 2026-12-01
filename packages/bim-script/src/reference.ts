@@ -381,6 +381,25 @@ export interface CalcValue { readonly key: string; readonly label: string; reado
 export interface CalcRun { readonly calc: { readonly id: string; readonly title: string }; readonly values: readonly CalcValue[]; readonly issues: readonly unknown[] }
 export type ScheduleCategory = "mechanical_equipment" | "air_terminal" | "duct_accessory" | "pipe_accessory" | "plumbing_fixture" | "electrical_equipment" | "electrical_device" | "lighting_fixture" | "generic" | "sheet_list" | "duct" | "pipe";
 export type TagTemplate = NonNullable<Extract<EditCommand, { type: "add_drawing_item" }>["tag"]>["template"];
+export type PinnedSpaceUse = NonNullable<Extract<EditCommand, { type: "create_space" }>["spaces"][number]["use"]>;
+export type SpaceUseInput = string | PinnedSpaceUse;
+export interface SpaceUseSummary { readonly id: string; readonly name: string; readonly category: string; readonly occupantsPer1000Ft2?: number }
+export interface SpaceEditSpec { readonly number?: string; readonly name?: string; readonly level?: string; readonly outline?: readonly PlanPoint[]; readonly use?: SpaceUseInput | null; readonly occupants?: number | null; readonly ceilingHeight?: Measure | null; readonly slabToSlab?: Measure | null; readonly note?: string | null }
+export type CreateTagStyleFields = Omit<Extract<EditCommand, { type: "create_tag_style" }>, "type" | "styleId">;
+export type TagStyleSpec = (CreateTagStyleFields & { readonly preset?: undefined; readonly id?: string }) | (Partial<CreateTagStyleFields> & { readonly preset: string; readonly id?: string });
+export interface TagStylePresetSummary {
+  readonly id: string; readonly name: string; readonly trade: "general" | "mechanical" | "plumbing" | "electrical" | "gas" | "fire"; readonly description: string;
+  readonly lines: readonly string[]; readonly textSizeMm?: number; readonly leader?: boolean; readonly box?: CreateTagStyleFields["box"];
+  readonly orientation?: CreateTagStyleFields["orientation"]; readonly units?: CreateTagStyleFields["units"]; readonly leaderEnd?: CreateTagStyleFields["leaderEnd"];
+  readonly prefix?: string; readonly suffix?: string; readonly appliesTo?: CreateTagStyleFields["appliesTo"]; readonly arrow?: CreateTagStyleFields["arrow"];
+}
+export interface TagFieldCatalog { readonly common: readonly { readonly name: string; readonly label: string }[]; readonly available: readonly string[] }
+export interface TagStyleSummary {
+  readonly id: string; readonly name: string; readonly lines: readonly string[]; readonly textSizeMm: number; readonly leader: boolean;
+  readonly box: CreateTagStyleFields["box"]; readonly orientation: CreateTagStyleFields["orientation"]; readonly units: CreateTagStyleFields["units"];
+  readonly leaderEnd?: CreateTagStyleFields["leaderEnd"]; readonly prefix?: string; readonly suffix?: string; readonly appliesTo?: CreateTagStyleFields["appliesTo"];
+  readonly defaultFor: NonNullable<CreateTagStyleFields["defaultFor"]>; readonly arrow?: CreateTagStyleFields["arrow"]; readonly mask?: boolean; readonly textStyleId?: string;
+}
 export type TitleBlock = NonNullable<Extract<EditCommand, { type: "create_sheet" }>["titleBlock"]>;
 export type ViewportTitle = NonNullable<Extract<EditCommand, { type: "set_viewport_title" }>["title"]>;
 export type ScheduleEditStep = Extract<EditCommand, { type: "edit_schedule" }>["steps"][number];

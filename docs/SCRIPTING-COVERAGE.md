@@ -84,9 +84,9 @@ The `core` family is the catalogue's core pack less the four reads already in th
 | `bim_add_note` | ctx.edit: `create_text_note` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_edit_annotation` | ctx.edit: `update_drawing_item`, `delete_drawing_item`, `move_text_note`, `delete_text_note` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_set_tag_text` | ctx.edit: `set_tag_text` | covered | script covers it → retirement candidate (maintainer's call) |
-| `bim_list_tag_styles` | `bim_query_elements` (tag styles) | covered | script covers it → retirement candidate (maintainer's call) |
-| `bim_save_tag_style` | ctx.edit: `create_tag_style`, `update_tag_style`, `delete_tag_style` | covered | script covers it → retirement candidate (maintainer's call) |
-| `bim_apply_tag_style` | ctx.edit: `update_drawing_item` | covered | script covers it → retirement candidate (maintainer's call) |
+| `bim_list_tag_styles` | `documents.tagStyles(ctx)`, `documents.tagStylePresets(ctx)`, `documents.tagFields(ctx)` (or `bim_query_elements` `kind: "organization"`) | covered | script covers it → retirement candidate (maintainer's call) |
+| `bim_save_tag_style` | `documents.tagStyle(ctx, { preset } \| { name, lines })`, `documents.setTagStyle`, `documents.deleteTagStyle` | covered | script covers it → retirement candidate (maintainer's call) |
+| `bim_apply_tag_style` | `documents.assignTagStyle(ctx, tagIds, styleId)` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_list_detail_components` | `documents.detailLibrary(ctx)` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_draw_detail` | ctx.edit: `add_drawing_item` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_modify_detail` | ctx.edit: `update_drawing_item` | covered | trim, extend and fillet geometry is computed by the script itself; script covers it → retirement candidate (maintainer's call) |

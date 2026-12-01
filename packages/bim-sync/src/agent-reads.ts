@@ -39,7 +39,9 @@ import {
   loadPointQuantities,
   anchorWords,
   loadAnchorOf,
+  pinnedUse,
   runEndOf,
+  spaceBasis,
 } from "@permitzip/bim-kernel";
 
 /**
@@ -242,6 +244,46 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
         ...(ct ? {} : el.connectionType ? { missing_type: true } : {}),
         ...(loadPointHostState(model.elements, el) !== "ok" ? { host: loadPointHostState(model.elements, el) } : {}),
       };
+    }
+    case "space": {
+      const level = el.levelId ? model.elements[el.levelId] : undefined;
+      const basis = spaceBasis(model.elements, el);
+      const use = pinnedUse(el);
+      return {
+        number: el.number,
+        name: el.name,
+        ...(level?.kind === "level" ? { level: level.name } : el.levelId ? { level: el.levelId } : {}),
+        ...(basis.areaM2 !== null ? { area_ft2: Math.round(basis.areaM2 * 10.7639104167) } : {}),
+        ...(basis.occupants !== null
+          ? { occupants: basis.occupants, occupants_from: basis.occupantsBasis === "typed" ? "typed" : "use default" }
+          : {}),
+        ...(use ? { use: use.name, use_id: use.useId } : {}),
+      };
+    }
+    case "organization": {
+      if (el.entry.type === "tag_style") {
+        return {
+          entry_type: "tag_style",
+          name: el.entry.name,
+          lines: el.entry.lines.join(" / "),
+          box: el.entry.box,
+          ...(el.entry.orientation ? { orientation: el.entry.orientation } : {}),
+          ...(el.entry.units ? { units: el.entry.units } : {}),
+          leader: el.entry.leader,
+          ...(el.entry.appliesTo?.length ? { applies_to: el.entry.appliesTo.join(", ") } : {}),
+          ...(el.entry.defaultFor.length ? { default_for: el.entry.defaultFor.join(", ") } : {}),
+        };
+      }
+      if (el.entry.type === "text_style") {
+        return {
+          entry_type: "text_style",
+          name: el.entry.name,
+          text_size_mm: el.entry.textSizeMm,
+          background: el.entry.background,
+          ...(el.entry.defaultFor.length ? { default_for: el.entry.defaultFor.join(", ") } : {}),
+        };
+      }
+      return { entry_type: el.entry.type };
     }
     case "service_catalog":
       return el.entry.type === "connection_type"

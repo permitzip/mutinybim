@@ -16,9 +16,11 @@ import { registerBimToolPacks, type BimToolPacksHost } from "./compose";
  * and saved pictures are files under `dir`; schedules, firm parts, lint
  * settings and route defaults live in memory; what needs a hosted MutinyBIM
  * (Autodesk linking, branches, reading pictures with AI, a project's adopted
- * codes) answers in plain words that it isn't available here.
+ * codes) answers in plain words that it isn't available here. A host that keeps
+ * some of this elsewhere (a hosted app recording stored sets in its database)
+ * passes those services in `overrides`; the rest stay local.
  */
-export function localToolPacksHost(local: { readonly caller: ResolveBimCaller; readonly runId: string; readonly person: string }, dir: string): BimToolPacksHost {
+export function localToolPacksHost(local: { readonly caller: ResolveBimCaller; readonly runId: string; readonly person: string }, dir: string, overrides: Partial<BimToolPacksHost> = {}): BimToolPacksHost {
   mkdirSync(dir, { recursive: true });
   const firmParts = memoryFirmParts();
   return {
@@ -38,6 +40,7 @@ export function localToolPacksHost(local: { readonly caller: ResolveBimCaller; r
     linkedSurfaces: noLinkedSurfaces,
     routeDefaults: memoryRouteDefaults().store,
     firmParts: async () => firmParts,
+    ...overrides,
   };
 }
 
@@ -50,8 +53,8 @@ function namesOf(register: (server: McpServer) => void): string[] {
 }
 
 /** All the add-on families as one tool pack for the tool server, registered after the core. */
-export function localToolPacks(local: { readonly caller: ResolveBimCaller; readonly runId: string; readonly person: string }, dir: string): BimToolPack {
-  const host = localToolPacksHost(local, dir);
+export function localToolPacks(local: { readonly caller: ResolveBimCaller; readonly runId: string; readonly person: string }, dir: string, overrides: Partial<BimToolPacksHost> = {}): BimToolPack {
+  const host = localToolPacksHost(local, dir, overrides);
   return {
     id: "mutinybim-packs",
     purpose: "every MutinyBIM tool family beyond the core: parts, routing and fittings, electrical and plumbing, views, sheets and drafting, schedules, coordination",

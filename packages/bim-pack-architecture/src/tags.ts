@@ -27,4 +27,9 @@ export const ARCHITECTURE_TAG_PRESETS: readonly TagStylePresetRow[] = [
     rank: 5,
     preset: { id: "general.space_name", trade: "general", name: "Space name and number", description: "The space's name over its number in a rounded box.", lines: ["{name}", "{number}"], box: "rounded", appliesTo: ["space"] },
   },
+  {
+    id: "general.space_occupancy",
+    rank: 5,
+    preset: { id: "general.space_occupancy", trade: "general", name: "Space name, number and occupancy", description: "The space's name and number, with its occupant count under them.", lines: ["{name}", "{number}", "{occupants}"], box: "rounded", appliesTo: ["space"] },
+  },
 ];

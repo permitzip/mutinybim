@@ -121,7 +121,7 @@ single calls. Use a family's single tools for one or two edits.
   `plumbing_gas.flare`, `mechanical.brazed`, … — search `endType` in
   `bim_script_reference` for the full list).
 - `building.level`, `building.walls`, `building.floor`, `building.door`,
-  `building.window`, `building.space`, `building.spaceInWalls`,
+  `building.window`, `building.space` (supports `use` catalog id or `PinnedSpaceUse` and `occupants`), `building.spaceInWalls` (also supports `use` and `occupants`), `building.spaceUses`, `building.editSpace`,
   `building.ceiling` (outline, height, and optional real-scale ACT `grid`: `{ preset: "2x4" | "2x2" }` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`),
   `building.ceilingTileCenter` (snaps 2'×4' troffers to full tile centers and 2'×2' HVAC diffusers/grilles via `{ deviceWidth: units.in(24), deviceDepth: units.in(24) }` inside 2'×4' bays).
 - **Level arguments are level ids** (from `building.level` or
@@ -141,7 +141,8 @@ single calls. Use a family's single tools for one or two edits.
 - `routes.along` (with `slope: { rise, per }` for drains), `routes.branch`,
   `routes.drop`, `routes.connectInto`; sizes `routes.rect / round / oval / pipe`.
 - `documents.sheet`, `planView`, `ceilingView`, `duplicateView`, `place` (a
-  view on a sheet), `editSchedule`. There is no sheet set function: number
+  view on a sheet), `editSchedule`, `tagStylePresets`, `tagFields`, `tagStyles`,
+  `tagStyle` (`{ preset: "general.space_occupancy", defaultFor: ["space"] }` or custom lines with `{occupants}` / `{area}` / `{cfm}`), `setTagStyle`, `deleteTagStyle`, `tag`, `autoTag`, `assignTagStyle`. There is no sheet set function: number
   the sheets in print order; the person picks the sheets when printing or
   issuing.
 - Anything else: `ctx.edit(command)` with any model command; its fields come

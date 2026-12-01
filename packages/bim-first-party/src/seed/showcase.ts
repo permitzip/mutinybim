@@ -1,9 +1,11 @@
 import {
   builtinFormTemplate,
   builtinPartType,
+  createTagStyleFromPreset,
   DEFAULT_SETTINGS,
   elementValues,
   executeCommand,
+  tagStylePreset,
   TILE_2FT_MM,
   TILE_4FT_MM,
   withUpgradePolicy,
@@ -13,6 +15,7 @@ import {
   type Vec2,
   type ViewElement,
 } from "@permitzip/bim-kernel";
+import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { DOOR_SCHEDULE, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE } from "@permitzip/bim-pack-architecture";
 import {
   CIVIL_CLASS,
@@ -32,7 +35,7 @@ import {
 } from "@permitzip/bim-pack-civil";
 import { LIGHTING_FIXTURE_SCHEDULE } from "@permitzip/bim-pack-electrical";
 import { to } from "@permitzip/bim-units";
-import { standardNoteParagraphs } from "@permitzip/bim-library";
+import { spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import { AIR_DEVICE_SCHEDULE, MECHANICAL_EQUIPMENT_SCHEDULE, previewAirConnect } from "@permitzip/bim-pack-mechanical";
 import {
   GAS_SIZING_TEMPLATE_ID,
@@ -810,20 +813,32 @@ function buildShowcase(modelId: string): ModelState {
     ...opening("win-203", "L2", "w-l2-w", "window", 10 * FT, 8 * FT, 5.5 * FT, "W203", { "architecture.window_partitioning": "TRIPLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(2.5 * FT) }),
     ...opening("win-204", "L2", "w-l2-n", "window", 9 * FT, 6 * FT, 3 * FT, "W204", { "architecture.window_partitioning": "DOUBLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(6.5 * FT) }),
 
-    // Program Spaces (L1 + L2)
+    // Program Spaces (L1 + L2) — pinned built-in space uses + typed overrides to exercise
+    // both typed occupancy and use-default density in `{occupants}` space tags & schedules.
     {
       type: "create_space",
-      spaces: [
-        { spaceId: "sp-101", levelId: "L1", number: "101", name: "MEP / ELECTRICAL", outline: [pt(0, 0), pt(W_WEST, 0), pt(W_WEST, Y_WET), pt(0, Y_WET)] },
-        { spaceId: "sp-102", levelId: "L1", number: "102", name: "RESTROOM", outline: [pt(0, Y_WET), pt(W_WEST, Y_WET), pt(W_WEST, D_ALL), pt(0, D_ALL)] },
-        { spaceId: "sp-103", levelId: "L1", number: "103", name: "RECEPTION & BREAK", outline: [pt(W_WEST, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(W_WEST, D_ALL)] },
-        { spaceId: "sp-104", levelId: "L1", number: "104", name: "DESIGN STUDIO", outline: [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, 20.5 * FT), pt(47 * FT, 20.5 * FT), pt(47 * FT, D_ALL), pt(W_MAIN, D_ALL)] },
-        { spaceId: "sp-105", levelId: "L1", number: "105", name: "PRINT / PLOTTER", outline: [pt(47 * FT, 20.5 * FT), pt(W_ALL, 20.5 * FT), pt(W_ALL, D_ALL), pt(47 * FT, D_ALL)] },
-        { spaceId: "sp-201", levelId: "L2", number: "201", name: "CONFERENCE", outline: [pt(0, 0), pt(W_WEST, 0), pt(W_WEST, Y_WET), pt(0, Y_WET)] },
-        { spaceId: "sp-202", levelId: "L2", number: "202", name: "RESTROOM", outline: [pt(0, Y_WET), pt(W_WEST, Y_WET), pt(W_WEST, D_ALL), pt(0, D_ALL)] },
-        { spaceId: "sp-203", levelId: "L2", number: "203", name: "MEZZANINE LOFT", outline: [pt(W_WEST, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(W_WEST, D_ALL)] },
-        { spaceId: "sp-204", levelId: "L2", number: "204", name: "BALCONY TERRACE", outline: [pt(W_WEST, -5.0 * FT), pt(W_MAIN, -5.0 * FT), pt(W_MAIN, 0), pt(W_WEST, 0)] },
-      ],
+      spaces: (() => {
+        const { catalog } = spaceUseCatalog();
+        const targets = spaceUseRateTargets();
+        const useOf = (useId: string) => {
+          const row = catalog.get(useId);
+          if (!row) throw new Error(`Missing built-in space use ${useId}`);
+          const pinned = pinSpaceUse(catalog.libraryId, row, targets);
+          if (typeof pinned === "string") throw new Error(pinned);
+          return pinnedUseForCommand(pinned);
+        };
+        return [
+          { spaceId: "sp-101", levelId: "L1", number: "101", name: "MEP / ELECTRICAL", use: useOf("storage"), outline: [pt(0, 0), pt(W_WEST, 0), pt(W_WEST, Y_WET), pt(0, Y_WET)] },
+          { spaceId: "sp-102", levelId: "L1", number: "102", name: "RESTROOM", use: useOf("toilet_public"), outline: [pt(0, Y_WET), pt(W_WEST, Y_WET), pt(W_WEST, D_ALL), pt(0, D_ALL)] },
+          { spaceId: "sp-103", levelId: "L1", number: "103", name: "RECEPTION & BREAK", use: useOf("office_space"), outline: [pt(W_WEST, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(W_WEST, D_ALL)] },
+          { spaceId: "sp-104", levelId: "L1", number: "104", name: "DESIGN STUDIO", use: useOf("office_space"), occupants: 12, outline: [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, 20.5 * FT), pt(47 * FT, 20.5 * FT), pt(47 * FT, D_ALL), pt(W_MAIN, D_ALL)] },
+          { spaceId: "sp-105", levelId: "L1", number: "105", name: "PRINT / PLOTTER", use: useOf("office_space"), outline: [pt(47 * FT, 20.5 * FT), pt(W_ALL, 20.5 * FT), pt(W_ALL, D_ALL), pt(47 * FT, D_ALL)] },
+          { spaceId: "sp-201", levelId: "L2", number: "201", name: "CONFERENCE", use: useOf("conference_meeting"), outline: [pt(0, 0), pt(W_WEST, 0), pt(W_WEST, Y_WET), pt(0, Y_WET)] },
+          { spaceId: "sp-202", levelId: "L2", number: "202", name: "RESTROOM", use: useOf("toilet_public"), outline: [pt(0, Y_WET), pt(W_WEST, Y_WET), pt(W_WEST, D_ALL), pt(0, D_ALL)] },
+          { spaceId: "sp-203", levelId: "L2", number: "203", name: "MEZZANINE LOFT", use: useOf("office_space"), outline: [pt(W_WEST, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(W_WEST, D_ALL)] },
+          { spaceId: "sp-204", levelId: "L2", number: "204", name: "BALCONY TERRACE", occupants: 6, outline: [pt(W_WEST, -5.0 * FT), pt(W_MAIN, -5.0 * FT), pt(W_MAIN, 0), pt(W_WEST, 0)] },
+        ];
+      })(),
     },
   ]);
 
@@ -2361,9 +2376,30 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
 
+    // ---- Starter Space Occupancy Tag Style (Architecture preset `general.space_occupancy`) ----
+    (() => {
+      const occPreset = tagStylePreset("general.space_occupancy");
+      if (!occPreset) throw new Error("Missing Architecture starter preset general.space_occupancy");
+      return {
+        ...createTagStyleFromPreset(occPreset, "tst-space-occupancy", []),
+        defaultFor: ["space" as const],
+        mask: true,
+      };
+    })(),
+
     // ---- Architectural Views & Sheets (A-101 .. A-302) ----
     { type: "create_view", viewId: "view-plan-l1", name: "Level 1 — Floor Plan", viewType: "floor_plan", crop: { min: pt(-11 * FT, -11 * FT), max: pt(W_ALL + 11 * FT, D_ALL + 11 * FT) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan" } },
     { type: "create_view", viewId: "view-plan-l2", name: "Level 2 — Floor Plan", viewType: "floor_plan", crop: { min: pt(-4 * FT, -7 * FT), max: pt(W_ALL + 4 * FT, D_ALL + 4 * FT) }, props: { level: "Level 2", scale: 64, viewTemplateId: "vt-arch-plan" } },
+    // Space occupancy tags on Level 1 & Level 2 Architectural Plans using `general.space_occupancy`
+    { type: "add_drawing_item", itemId: "tag-sp-101-l1", ownerId: "view-plan-l1", shape: "tag", points: [pt(9.0 * FT, 8.0 * FT)], tag: { elementId: "sp-101", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
+    { type: "add_drawing_item", itemId: "tag-sp-102-l1", ownerId: "view-plan-l1", shape: "tag", points: [pt(12.2 * FT, 25.4 * FT)], tag: { elementId: "sp-102", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
+    { type: "add_drawing_item", itemId: "tag-sp-103-l1", ownerId: "view-plan-l1", shape: "tag", points: [pt(26.8 * FT, 5.2 * FT)], tag: { elementId: "sp-103", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
+    { type: "add_drawing_item", itemId: "tag-sp-104-l1", ownerId: "view-plan-l1", shape: "tag", points: [pt(41.0 * FT, 13.0 * FT)], tag: { elementId: "sp-104", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
+    { type: "add_drawing_item", itemId: "tag-sp-105-l1", ownerId: "view-plan-l1", shape: "tag", points: [pt(51.5 * FT, 24.5 * FT)], tag: { elementId: "sp-105", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
+    { type: "add_drawing_item", itemId: "tag-sp-201-l2", ownerId: "view-plan-l2", shape: "tag", points: [pt(9.0 * FT, 15.5 * FT)], tag: { elementId: "sp-201", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
+    { type: "add_drawing_item", itemId: "tag-sp-202-l2", ownerId: "view-plan-l2", shape: "tag", points: [pt(12.2 * FT, 25.4 * FT)], tag: { elementId: "sp-202", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
+    { type: "add_drawing_item", itemId: "tag-sp-203-l2", ownerId: "view-plan-l2", shape: "tag", points: [pt(27.5 * FT, 6.5 * FT)], tag: { elementId: "sp-203", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
+    { type: "add_drawing_item", itemId: "tag-sp-204-l2", ownerId: "view-plan-l2", shape: "tag", points: [pt(26.0 * FT, -2.5 * FT)], tag: { elementId: "sp-204", template: "fields", leader: false, mask: true, styleId: "tst-space-occupancy" } },
     { type: "create_view", viewId: "view-enlarged-rr", name: "Enlarged Restroom 202", viewType: "floor_plan", crop: { min: pt(-1 * FT, 19.5 * FT), max: pt(19 * FT, 29 * FT) }, props: { level: "Level 2", scale: 24, viewTemplateId: "vt-arch-plan" } },
     // Live parametric enlarged-plan callout box on Level 2 Floor Plan referencing Enlarged Restroom 202 (2 / A-102)
     { type: "add_drawing_item", itemId: "co-rr-l2", ownerId: "view-plan-l2", shape: "callout", points: [pt(-0.5 * FT, 19.5 * FT), pt(18.5 * FT, 28.5 * FT), pt(-3.0 * FT, 29.8 * FT)], callout: { viewId: "view-enlarged-rr", showLabel: false } },
@@ -2463,7 +2499,9 @@ function buildShowcase(modelId: string): ModelState {
             { kind: "field", id: "number", heading: "NO.", path: "number" },
             { kind: "field", id: "name", heading: "ROOM NAME", path: "name" },
             { kind: "field", id: "level", heading: "LEVEL", path: "level" },
+            { kind: "field", id: "space_use", heading: "USE", path: "space_use" },
             { kind: "field", id: "area", heading: "AREA", path: "area" },
+            { kind: "field", id: "occupants", heading: "OCCUPANTS", path: "occupants" },
           ],
           sort: [{ path: "number", direction: "asc" }],
         },

@@ -44,6 +44,8 @@ import { canonicalJson, parseBranchModelId, type Command } from "@permitzip/bim-
 import { approvalIoFromRequest, createBimToolServer, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, type ApprovalGate, type CoreSchemas, type BimToolHost, type ResolveBimCaller, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
+import type { DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
+import { localDrawingSetToolsHost } from "@permitzip/bim-mcp-packs/drawings/local";
 import type { AgentEditResult, AgentSocketFactory } from "@permitzip/bim-sync";
 import { agentActorId } from "@permitzip/bim-sync";
 import { APPROVAL_WAIT_MS, type ApprovalBook, type LandingOutcome, type PendingApproval } from "./assistant-approvals";
@@ -80,6 +82,8 @@ export interface AssistantToolsOptions {
   readonly approvalWaitMs?: number;
   /** Models on linked hosts (absent: none). */
   readonly linked?: LinkedHosts;
+  /** Where a person's printed and issued sets go (absent: plain files under their folder, listed nowhere). */
+  readonly setFiles?: (personId: string) => DrawingSetFilesFor;
   /** Client IP lookup (uses Fly-Client-IP behind a trusted proxy). */
   readonly clientIp?: (req: IncomingMessage) => string;
 }
@@ -711,13 +715,16 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         return { content: [{ type: "text" as const, text: `${await modelsLine(person)}${linkedNow ? ` ${linkedNow}` : ""} Call again with one of these model ids. New models are made under My models at ${origin}/models.` }] };
       }) as never;
     };
+    const filesDir = path.join(options.dataDir, "assistant-files", person.id);
+    // Sets go through the app's own store, which lists them on the model's Files page; everything else stays as local files.
+    const packsHost = options.setFiles ? { drawingSet: localDrawingSetToolsHost(filesDir, { setFiles: options.setFiles(person.id) }) } : {};
     made = createBimToolServer({
       host,
       schemas: HOSTED_SCHEMAS,
       runsWhere: options.scripts.where,
       instructions,
       families: [...new Set([family, ...turnedOn].filter((f) => f.length > 0))],
-      packs: [localToolPacks(host, path.join(options.dataDir, "assistant-files", person.id))],
+      packs: [localToolPacks(host, filesDir, packsHost)],
       aroundTool: withModelList,
     });
     return made;

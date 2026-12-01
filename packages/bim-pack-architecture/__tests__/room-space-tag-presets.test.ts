@@ -3,11 +3,12 @@
  *
  * Starter tag types for rooms and spaces (issue #39): each Architecture preset
  * makes a style whose tag, placed on a sample room or space, prints the
- * expected text. Occupancy is not covered: rooms store no occupant count and
- * tags have no reader for a space's occupants yet.
+ * expected text. Space occupancy reads the shared tag-field reader: a space's
+ * typed occupant count, else its use's default density. Rooms store no
+ * occupant count, so {occupants} prints nothing on a room.
  *
- * Fails without the change: `general.room_area` and `general.space_name` are
- * not registered, so `tagStylePreset` returns null.
+ * Fails without the change: `general.space_occupancy` is not registered and
+ * `tagFieldValue` has no occupants reader, so `tagStylePreset` returns null.
  */
 import {
   DEFAULT_SETTINGS,
@@ -15,6 +16,7 @@ import {
   commandSchema,
   createTagStyleFromPreset,
   executeCommand,
+  tagFieldValue,
   tagLines,
   tagStylePreset,
   type DrawingItem,
@@ -52,6 +54,9 @@ function sample(): ModelState {
   let m: ModelState = { modelId: "room-space-tags", revision: 0 as ModelState["revision"], elements: { [room.id]: room, [storedRoom.id]: storedRoom }, connections: [], settings: DEFAULT_SETTINGS };
   m = run(m, { type: "create_level", levelId: "lvl-1", name: "L1", elevationMm: 0 });
   m = run(m, { type: "create_space", spaces: [{ spaceId: "sp-1", number: "102", name: "Classroom", levelId: "lvl-1", outline: rect(30 * FT, 0, 30 * FT, 20 * FT) }] });
+  m = run(m, { type: "create_space", spaces: [{ spaceId: "sp-2", number: "103", name: "Bullpen", levelId: "lvl-1", outline: rect(0, 40 * FT, 20 * FT, 10 * FT), occupants: 24 }] });
+  // 600 SF x 0.2 occupants/m2 from the pinned use: 11.148 rounds up to 12.
+  m = run(m, { type: "create_space", spaces: [{ spaceId: "sp-3", number: "104", name: "Cafeteria", levelId: "lvl-1", outline: rect(30 * FT, 40 * FT, 30 * FT, 20 * FT), use: { libraryId: "test-library", useId: "cafeteria", name: "Cafeteria", occupantsPerM2: 0.2 } }] });
   return m;
 }
 
@@ -90,6 +95,23 @@ describe("starter tag presets for rooms and spaces", () => {
 
   it("space name, number and area", () => {
     expect(tagText(base, "general.space", "sp-1")).toEqual(["Classroom", "102", "600 SF"]);
+  });
+
+  it("space occupancy prints the typed occupant count", () => {
+    expect(tagText(base, "general.space_occupancy", "sp-2")).toEqual(["Bullpen", "103", "24"]);
+  });
+
+  it("space occupancy falls back to the use's default density", () => {
+    expect(tagText(base, "general.space_occupancy", "sp-3")).toEqual(["Cafeteria", "104", "12"]);
+  });
+
+  it("space occupancy drops its line when the space has no count and no use density", () => {
+    expect(tagText(base, "general.space_occupancy", "sp-1")).toEqual(["Classroom", "102"]);
+  });
+
+  it("occupancy stays off room tags: a room stores no occupant count", () => {
+    // The picker refuses a space-only style on a room, so check the field reader itself.
+    expect(tagFieldValue(base, room, "occupants")).toBe("");
   });
 
   it("area follows the style's units: square metres when metric", () => {

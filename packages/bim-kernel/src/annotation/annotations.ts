@@ -21,6 +21,7 @@ import { paramNamed } from "../parts";
 import { addOnMarkedPoint, addOnRun, addOnTagCategory, addOnTagText, isAddOnRecord } from "./addon-kinds";
 import { tagFieldAliases } from "./tag-types";
 import { outlineAreaMm2, spaceAreaM2, spaceOutlines } from "../spaces/space-geometry";
+import { designOccupants } from "../spaces/space-use";
 import { ceilingForm, ceilingHeightAtPoint, ceilingRole } from "../ceilings/read";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { wallBaseAtMm } from "../placement/surface-bind";
@@ -894,6 +895,7 @@ export const TAG_FIELDS = [
   { name: "name", label: "Room or space name" },
   { name: "number", label: "Room or space number" },
   { name: "area", label: "Floor area" },
+  { name: "occupants", label: "Space occupants" },
 ] as const;
 
 /** A floor area as a tag prints it: square feet beside imperial lengths, else square metres. */
@@ -959,6 +961,12 @@ export function tagFieldValue(model: Pick<ModelState, "elements">, el: BimElemen
     if (name === "area") {
       const m2 = el.kind === "room" ? (Number.isFinite(el.areaSqM) && el.areaSqM > 0 ? el.areaSqM : outlineAreaMm2(el.outline) / 1_000_000) : spaceAreaM2(model.elements, el);
       return m2 === null ? "" : tagAreaText(m2, opts.units);
+    }
+    // Spaces only: the shared space-use reader prints the typed count, else the use's default density. Rooms store no occupant count.
+    if (name === "occupants") {
+      if (el.kind !== "space") return "";
+      const occupants = designOccupants(el, spaceAreaM2(model.elements, el));
+      return occupants === null ? "" : String(occupants.value);
     }
   }
   if (name === "mark") return mark;
