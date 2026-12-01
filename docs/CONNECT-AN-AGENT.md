@@ -120,10 +120,15 @@ sealed machine with a deny-all network. `ContainerScriptRunner`
 (`@permitzip/bim-script-runner/container`) does that on any machine with
 Docker: each run gets a fresh container with no network, a read-only file
 system, user nobody, no capabilities and an empty environment. Before the first run it checks the container and refuses
-scripts, saying why, if any of that doesn't hold. Build the image with
-`docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .`
-from the checkout; [the runner's README](../packages/bim-script-runner/README.md)
-covers running it and its limits.
+scripts, saying why, if any of that doesn't hold. Build the image from the
+checkout:
+
+```bash
+docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .
+```
+
+[The runner's README](../packages/bim-script-runner/README.md) covers
+running it and its limits.
 
 ### Connect your assistant
 

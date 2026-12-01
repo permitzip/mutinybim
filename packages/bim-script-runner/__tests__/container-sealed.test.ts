@@ -18,11 +18,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { KIT_ENTRIES, RUNNER_CONTRACT, SLICE_FORMAT, runRunnerConformance, type ModelSlice } from "@permitzip/bim-script";
-import { CONTAINER_PROBE_SOURCE, ContainerScriptRunner, DEFAULT_SCRIPT_RUNNER_IMAGE, containerArgs, containerMemoryMb, containerProbeProblem, isContainerProbeReport, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
+import { CONTAINER_PROBE_REPORT_SCHEMA, CONTAINER_PROBE_SOURCE, ContainerScriptRunner, DEFAULT_SCRIPT_RUNNER_IMAGE, containerArgs, containerMemoryMb, containerProbeProblem, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
 
 const IMAGE = process.env.MUTINYBIM_SCRIPT_RUNNER_IMAGE ?? DEFAULT_SCRIPT_RUNNER_IMAGE;
 const REQUIRED = process.env.MUTINYBIM_SCRIPT_CONTAINER === "required";
@@ -72,15 +73,15 @@ describe("container-sealed", () => {
       writeFileSync(requestFile, "{}", { mode: 0o644 });
       const args = edit(containerArgs({ image: IMAGE, requestFile, name: `mutinybim-script-test-${Math.random().toString(36).slice(2)}`, limits: RUNNER_CONTRACT }));
       const out = spawnSync("docker", [...args, "-e", CONTAINER_PROBE_SOURCE], { encoding: "utf8", timeout: 60_000 });
-      const report: unknown = JSON.parse(out.stdout.split("\n")[0] ?? "");
-      if (!isContainerProbeReport(report)) throw new Error(`the check printed ${out.stdout.slice(0, 300)} ${out.stderr.slice(0, 300)}`);
-      return report;
+      const report = CONTAINER_PROBE_REPORT_SCHEMA.safeParse(JSON.parse(out.stdout.split("\n")[0] ?? ""));
+      if (!report.success) throw new Error(`the check printed ${out.stdout.slice(0, 300)} ${out.stderr.slice(0, 300)}`);
+      return report.data;
     }
 
     it("has no network, writes nowhere but /tmp, sees no setting, runs as nobody with no capabilities, under its caps", () => {
       const report = probeWith((args) => args);
-      expect(report).toEqual({ interfaces: [], uid: 65534, env: [], wrote: [], writableMounts: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true, pidsMax: "64", memoryMax: String(CAPS.memoryMb * 1024 * 1024) });
-      expect(containerProbeProblem(report, typeof process.getuid === "function" ? process.getuid() : null, CAPS)).toBeNull();
+      expect(report).toEqual({ interfaces: [], uid: 65534, env: [], wrote: [], mountTable: true, writableMounts: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true, pidsMax: "64", memoryMax: String(CAPS.memoryMb * 1024 * 1024) });
+      expect(containerProbeProblem(report, process.getuid?.() ?? null, CAPS)).toBeNull();
     }, 90_000);
 
     it("the check catches a container with a network, a writable root, a /dev/shm, or one that sees settings", () => {
@@ -118,8 +119,8 @@ describe("container-sealed", () => {
       });
       await new Promise<void>((r) => server.listen(0, "0.0.0.0", () => r()));
       try {
-        const address = server.address();
-        const port = typeof address === "object" && address ? address.port : 0;
+        // SAFETY: a server listening on a TCP port answers address() with its AddressInfo, never a pipe name or null.
+        const { port } = server.address() as AddressInfo;
         writeFileSync(join(dir, "secret.txt"), "container-secret-5c1e");
         const runner = new ContainerScriptRunner({ image: IMAGE, workDir: join(dir, "requests"), limits: { memoryMb: 128, wallMs: 5_000, outputBytes: 256 * 1024 } });
         const results = await runRunnerConformance(runner, {

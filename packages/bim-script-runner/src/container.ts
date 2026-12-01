@@ -9,8 +9,9 @@
  * - Nothing of the host's: a read-only root file system holding Node and the
  *   runner (root-owned, read-only), a small /tmp in memory, no /dev/shm, and
  *   the one request file, mounted read-only. Docker still mounts its own
- *   /etc/hostname, /etc/hosts and /etc/resolv.conf, read-only. The image is
- *   pinned by its ID when it is checked and never pulled.
+ *   /etc/hostname, /etc/hosts and /etc/resolv.conf, read-only, and a
+ *   /dev/mqueue private to the container. The image is pinned by its ID when
+ *   it is checked and never pulled.
  * - Nobody: user 65534, every capability dropped, no new privileges, and an
  *   empty environment (`env -i`; Docker sets PATH, HOSTNAME and HOME
  *   otherwise). Docker keeps no log of what it prints.
@@ -31,6 +32,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { z } from "zod";
 import { RUNNER_CONTRACT, type RunnerLimits, type ScriptRunRequest, type ScriptRunResult, type ScriptRunner } from "@permitzip/bim-script";
 import { SCRIPT_CHILD_FILE, SCRIPT_RUNNER_FILE, type ScriptRunnerRequestFile } from "./protocol";
 import { RUNNER_RESULT_SCHEMA, toScriptRunResult } from "./result";
@@ -39,6 +41,7 @@ import { RUNNER_RESULT_SCHEMA, toScriptRunResult } from "./result";
 export const DEFAULT_SCRIPT_RUNNER_IMAGE = "mutinybim-script-runner";
 /** Where the image keeps the runner's two files. */
 export const CONTAINER_RUNNER_DIR = "/runner";
+/** Where the run's request file is mounted, read-only. */
 export const CONTAINER_REQUEST = "/request.json";
 /** Node in the official node images. */
 export const CONTAINER_NODE = "/usr/local/bin/node";
@@ -47,26 +50,53 @@ const NOBODY = "65534:65534";
 const MEMORY_HEADROOM_MB = 512;
 /** Processes and threads in the container: the supervisor and the child use about 25. */
 const DEFAULT_PIDS_LIMIT = 64;
+const MAX_PIDS_LIMIT = 4096;
 const PROBE_WAIT_MS = 30_000;
-const PROBE_RETRY_MS = 5 * 60_000;
+const DEFAULT_RECHECK_AFTER_MS = 5 * 60_000;
 /** Starting a container takes longer than starting a process. */
 const START_ALLOWANCE_MS = 20_000;
-/** After the answer, the container has this long to exit on its own before it is stopped. */
+/** After the answer, the container has this long to exit on its own before it is removed. */
 const EXIT_GRACE_MS = 5_000;
-const MAX_PIDS_LIMIT = 4096;
+/** How long `docker rm -f` may take before it is given up on (and said so). */
+const REMOVE_WAIT_MS = 15_000;
+/** Characters `--mount` reads as its own (it is a list of comma-separated fields). */
+const MOUNT_UNSAFE = /[,"\n]/;
 
+/** Whether scripts can run in the container, and if not, why, in words. */
 export type ContainerRunnerAvailability = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
+/** How a host sets the runner up. Every field has a default. */
 export interface ContainerScriptRunnerOptions {
   /** The image built from packages/bim-script-runner/Dockerfile (default `mutinybim-script-runner`). */
   readonly image?: string;
   /** The container command: `docker` (default) or `podman`, on PATH or as a path. */
   readonly cliPath?: string;
-  /** Request files go in a private folder made inside this one, one per run, removed after it (default: the system's temporary folder). */
+  /** Each run's request goes in a private folder made inside this one and removed after the run (default: the system's temporary folder). */
   readonly workDir?: string;
+  /** The run's caps, no larger than the kit's `RUNNER_CONTRACT` (default: the contract). */
   readonly limits?: RunnerLimits;
   /** Processes and threads one container may hold: a whole number from 1 to 4096 (default 64). */
   readonly pidsLimit?: number;
+  /** How long a failed check stands before the container is tried again (default 5 minutes). */
+  readonly recheckAfterMs?: number;
+}
+
+/** The options a runner works with, once checked. */
+interface RunnerSettings {
+  readonly image: string;
+  readonly cli: string;
+  readonly workBase: string;
+  readonly pidsLimit: number;
+  readonly recheckAfterMs: number;
+}
+
+/** The options with their defaults filled in, or why they can't be used. */
+function settingsFrom(options: ContainerScriptRunnerOptions): { readonly ok: true; readonly settings: RunnerSettings } | { readonly ok: false; readonly reason: string } {
+  const pidsLimit = options.pidsLimit ?? DEFAULT_PIDS_LIMIT;
+  if (!Number.isInteger(pidsLimit) || pidsLimit < 1 || pidsLimit > MAX_PIDS_LIMIT) return { ok: false, reason: `the script container's process cap must be a whole number from 1 to ${MAX_PIDS_LIMIT} (it is ${pidsLimit})` };
+  const recheckAfterMs = options.recheckAfterMs ?? DEFAULT_RECHECK_AFTER_MS;
+  if (!Number.isFinite(recheckAfterMs) || recheckAfterMs < 0) return { ok: false, reason: `the wait before the script container is checked again must be 0 ms or more (it is ${recheckAfterMs})` };
+  return { ok: true, settings: { image: options.image ?? DEFAULT_SCRIPT_RUNNER_IMAGE, cli: options.cliPath ?? "docker", workBase: options.workDir ? resolve(options.workDir) : tmpdir(), pidsLimit, recheckAfterMs } };
 }
 
 /** The whole container's memory cap in MB: the script's cap plus room for the supervisor. */
@@ -94,6 +124,8 @@ export function containerArgs(input: { readonly image: string; readonly requestF
     "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m",
     // No /dev/shm (Docker otherwise mounts a writable 64 MB one) and a private IPC namespace.
     "--ipc", "none",
+    // The container's own cgroup files, which the check reads its caps from, whatever the daemon's default.
+    "--cgroupns", "private",
     "--cap-drop", "ALL",
     "--security-opt", "no-new-privileges",
     "--user", NOBODY,
@@ -126,7 +158,8 @@ export function containerArgs(input: { readonly image: string; readonly requestF
 export const CONTAINER_PROBE_SOURCE = [
   "const os = require('node:os'), fs = require('node:fs'), net = require('node:net');",
   "const read = (...files) => { for (const f of files) { try { return fs.readFileSync(f, 'utf8').trim(); } catch {} } return ''; };",
-  "const mounts = read('/proc/self/mounts').split('\\n').filter(Boolean).map((l) => { const [, target = '', , opts = ''] = l.split(' '); return { target: target.replace(/\\\\(\\d{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8))), rw: opts.split(',').includes('rw') }; });",
+  "const table = read('/proc/self/mounts');",
+  "const mounts = table.split('\\n').filter(Boolean).map((l) => { const [, target = '', , opts = ''] = l.split(' '); return { target: target.replace(/\\\\(\\d{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8))), rw: opts.split(',').includes('rw') }; });",
   "const skip = (t) => t === '/tmp' || t === '/dev' || t === '/dev/pts' || t === '/dev/mqueue' || t === '/proc' || t.startsWith('/proc/') || t === '/sys' || t.startsWith('/sys/');",
   "const writableMounts = mounts.filter((m) => m.rw && !skip(m.target)).map((m) => m.target);",
   "const places = [...new Set(['/', '/usr', '/runner', '/etc', '/home', '/run', '/var/tmp', '/dev', '/dev/shm', ...mounts.map((m) => m.target).filter((t) => !skip(t))])];",
@@ -135,40 +168,46 @@ export const CONTAINER_PROBE_SOURCE = [
   "let request = false; try { request = fs.readFileSync('/request.json', 'utf8') === '{}'; } catch {}",
   `const runner = ['${SCRIPT_RUNNER_FILE}', '${SCRIPT_CHILD_FILE}'].every((f) => fs.existsSync('${CONTAINER_RUNNER_DIR}/' + f));`,
   "const pidsMax = read('/sys/fs/cgroup/pids.max', '/sys/fs/cgroup/pids/pids.max'), memoryMax = read('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes');",
-  "const report = (reached) => process.stdout.write(JSON.stringify({ interfaces: Object.keys(os.networkInterfaces()).filter((n) => n !== 'lo'), uid: process.getuid(), env: Object.keys(process.env), wrote, writableMounts, reached, runner, request, capEff: (/^CapEff:\\s*([0-9a-f]+)/m.exec(status) || [])[1] || '', noNewPrivs: /^NoNewPrivs:\\s*1/m.test(status), pidsMax, memoryMax }) + '\\n');",
+  "const report = (reached) => process.stdout.write(JSON.stringify({ interfaces: Object.keys(os.networkInterfaces()).filter((n) => n !== 'lo'), uid: process.getuid(), env: Object.keys(process.env), wrote, mountTable: mounts.length > 0, writableMounts, reached, runner, request, capEff: (/^CapEff:\\s*([0-9a-f]+)/m.exec(status) || [])[1] || '', noNewPrivs: /^NoNewPrivs:\\s*1/m.test(status), pidsMax, memoryMax }) + '\\n');",
   "const s = net.connect({ host: '1.1.1.1', port: 53, timeout: 3000 });",
   "s.on('connect', () => { s.destroy(); report(true); }); s.on('error', () => report(false)); s.on('timeout', () => { s.destroy(); report(false); });",
 ].join(" ");
 
-export interface ContainerProbeReport {
-  readonly interfaces: readonly string[];
-  readonly uid: number;
-  readonly env: readonly string[];
+/** The check's one line, as the host reads it back. */
+export const CONTAINER_PROBE_REPORT_SCHEMA = z.object({
+  /** Network interfaces other than loopback. */
+  interfaces: z.array(z.string()),
+  uid: z.number().int(),
+  /** The names of the environment variables the container sees. */
+  env: z.array(z.string()),
   /** Places the check could write a file (it tries the usual folders and every mount but /tmp). */
-  readonly wrote: readonly string[];
+  wrote: z.array(z.string()),
+  /** Whether the check could read the mount table at all. */
+  mountTable: z.boolean(),
   /** Mounts other than /tmp, /dev, /proc and /sys that aren't read-only (the root and the request among them). */
-  readonly writableMounts: readonly string[];
-  readonly reached: boolean;
-  readonly runner: boolean;
-  readonly request: boolean;
+  writableMounts: z.array(z.string()),
+  /** Whether a connection to 1.1.1.1 got through. */
+  reached: z.boolean(),
+  /** Whether the runner's two files are in the image. */
+  runner: z.boolean(),
+  /** Whether the request file could be read. */
+  request: z.boolean(),
   /** The effective capabilities, as /proc/self/status gives them (hex). */
-  readonly capEff: string;
-  readonly noNewPrivs: boolean;
-  /** The container's cgroup limits as the kernel holds them ("max" or "" when there is none). */
-  readonly pidsMax: string;
-  readonly memoryMax: string;
-}
+  capEff: z.string(),
+  noNewPrivs: z.boolean(),
+  /** The container's cgroup limits as the kernel holds them ("max", or "" when there is none). */
+  pidsMax: z.string(),
+  memoryMax: z.string(),
+});
 
-export function isContainerProbeReport(value: unknown): value is ContainerProbeReport {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  const strings = (a: unknown) => Array.isArray(a) && a.every((x) => typeof x === "string");
-  return strings(v.interfaces) && typeof v.uid === "number" && strings(v.env) && strings(v.wrote) && strings(v.writableMounts) && typeof v.reached === "boolean" && typeof v.runner === "boolean" && typeof v.request === "boolean" && typeof v.capEff === "string" && typeof v.noNewPrivs === "boolean" && typeof v.pidsMax === "string" && typeof v.memoryMax === "string";
-}
+/** What the check found in the container. */
+export type ContainerProbeReport = z.infer<typeof CONTAINER_PROBE_REPORT_SCHEMA>;
 
 /** The caps the container was started with, which the check holds the kernel's numbers to. */
 export interface ContainerCaps {
+  /** `--pids-limit`. */
   readonly pids: number;
+  /** `--memory`, in MB. */
   readonly memoryMb: number;
 }
 
@@ -176,72 +215,76 @@ export interface ContainerCaps {
 export function containerProbeProblem(report: ContainerProbeReport, hostUid: number | null, caps: ContainerCaps): string | null {
   if (report.reached) return "the script container reached the internet";
   if (report.interfaces.length > 0) return `the script container has a network (${report.interfaces.join(", ")})`;
+  if (!report.mountTable) return "the script container's check couldn't read its mount table, so it can't tell what is writable";
   if (report.writableMounts.length > 0) return `the script container has writable mounts (${report.writableMounts.join(", ")})`;
   if (report.wrote.length > 0) return `the script container could write to ${report.wrote.join(", ")}`;
   if (report.env.length > 0) return `the script container sees settings (${report.env.join(", ")})`;
-  if (report.uid === 0 || (hostUid !== null && report.uid === hostUid)) return `the script container runs as a real user (uid ${report.uid})`;
+  if (report.uid === 0 || report.uid === hostUid) return `the script container runs as a real user (uid ${report.uid})`;
   if (!/^0+$/.test(report.capEff)) return `the script container keeps Linux capabilities (${report.capEff || "unknown"})`;
   if (!report.noNewPrivs) return "the script container can gain privileges (no-new-privileges is off)";
-  const pids = Number(report.pidsMax);
-  if (!/^\d+$/.test(report.pidsMax) || pids > caps.pids) return `the script container has no process cap of ${caps.pids} (the kernel says ${report.pidsMax || "nothing"})`;
-  const memory = Number(report.memoryMax);
-  if (!/^\d+$/.test(report.memoryMax) || memory > caps.memoryMb * 1024 * 1024) return `the script container has no memory cap of ${caps.memoryMb} MB (the kernel says ${report.memoryMax || "nothing"})`;
+  if (!/^\d+$/.test(report.pidsMax) || Number(report.pidsMax) > caps.pids) return `the script container has no process cap of ${caps.pids} (the kernel says ${report.pidsMax || "nothing"})`;
+  if (!/^\d+$/.test(report.memoryMax) || Number(report.memoryMax) > caps.memoryMb * 1024 * 1024) return `the script container has no memory cap of ${caps.memoryMb} MB (the kernel says ${report.memoryMax || "nothing"})`;
   if (!report.runner) return `the script container can't see the runner (${CONTAINER_RUNNER_DIR}/${SCRIPT_RUNNER_FILE})`;
   if (!report.request) return "the script container can't read its request file (it is mounted read-only from the work folder; check that the folder is on a disk the container engine can mount)";
   return null;
 }
 
+/** Docker's and Podman's words for an image that isn't there. */
+const NO_IMAGE = /No such image|Unable to find image|image not known|pull access denied/i;
+
 /** Words for a container command that failed before the container said anything. */
 export function containerStartWords(cli: string, image: string, message: string): string {
   if (/ENOENT/.test(message)) return `${cli} isn't installed or isn't on PATH (${message})`;
-  if (/No such image|Unable to find image|image not known|pull access denied/i.test(message)) return `the script runner image isn't built (${image}): build it from the checkout with ${basename(cli)} build -f packages/bim-script-runner/Dockerfile -t ${image} .`;
+  if (NO_IMAGE.test(message)) return `the script runner image isn't built (${image}): build it from the checkout with ${basename(cli)} build -f packages/bim-script-runner/Dockerfile -t ${image} .`;
   if (/permission denied|Cannot connect to the Docker daemon|Is the docker daemon running|connect: no such file/i.test(message)) return `${cli} can't reach its daemon from this account (${message.slice(0, 300)})`;
   return `the script container didn't start (${message.slice(0, 300)})`;
 }
 
+/** What a container printed: its first line, or why there wasn't one. */
 type Answer = { readonly kind: "line"; readonly line: string } | { readonly kind: "none"; readonly message: string; readonly code: number | null };
 
-/** An error's own words (errors from Node's fs fail `instanceof Error` across realms, as under Jest). */
-function messageOf(err: unknown): string {
-  return typeof err === "object" && err !== null && typeof (err as { message?: unknown }).message === "string" ? (err as { message: string }).message : String(err);
-}
+/** A request written for one run: the private folder holding it, or why it couldn't be written. */
+type RequestFile = { readonly ok: true; readonly folder: string; readonly file: string } | { readonly ok: false; readonly reason: string };
+
+/** A thrown error's own words; errors from Node's fs fail `instanceof Error` across realms, as under Jest. */
+const THROWN = z.object({ message: z.string() });
 
 /** Docker's and Podman's words for a container that is already gone. */
-const ALREADY_GONE = /No such container|is not running|no container with (name|ID)/i;
+const ALREADY_GONE = /No such container|no container with (name|ID)/i;
 
+/**
+ * Runs each script in a fresh sealed container (see the top of this file).
+ * Check `availability()` before offering scripts; `run()` refuses in words
+ * when the container isn't sealed.
+ */
 export class ContainerScriptRunner implements ScriptRunner {
+  /** The runner's id in results and logs. */
   readonly id = "container";
+  /** The caps each run gets. */
   readonly limits: RunnerLimits;
-  private readonly image: string;
-  private readonly cli: string;
-  private readonly pidsLimit: number;
-  private readonly workBase: string;
-  private workDir: string | null = null;
+  private readonly settings: { readonly ok: true; readonly settings: RunnerSettings } | { readonly ok: false; readonly reason: string };
   /** The image's ID when the check passed: every run starts that image, not whatever the tag names later. */
   private imageId: string | null = null;
   private probed: { readonly at: number; readonly answer: ContainerRunnerAvailability } | null = null;
   private probing: Promise<ContainerRunnerAvailability> | null = null;
 
+  /** Takes the host's options; options it can't use become the reason `availability()` gives. */
   constructor(options: ContainerScriptRunnerOptions = {}) {
     this.limits = options.limits ?? RUNNER_CONTRACT;
-    this.image = options.image ?? DEFAULT_SCRIPT_RUNNER_IMAGE;
-    this.cli = options.cliPath ?? "docker";
-    this.pidsLimit = options.pidsLimit ?? DEFAULT_PIDS_LIMIT;
-    if (!Number.isInteger(this.pidsLimit) || this.pidsLimit < 1 || this.pidsLimit > MAX_PIDS_LIMIT) throw new Error(`pidsLimit must be a whole number from 1 to ${MAX_PIDS_LIMIT} (it is ${this.pidsLimit})`);
-    this.workBase = options.workDir ? resolve(options.workDir) : tmpdir();
-    // --mount reads its value as comma-separated fields.
-    if (/[,"\n]/.test(this.workBase)) throw new Error(`the work folder's path can't hold a comma, a quote or a line break (it is ${this.workBase})`);
+    this.settings = settingsFrom(options);
   }
 
-  /** Whether scripts can run here, tried once (and again after a few minutes when it failed). */
+  /** Whether scripts can run here, tried once (and again after `recheckAfterMs` when it failed). */
   availability(): Promise<ContainerRunnerAvailability> {
+    if (!this.settings.ok) return Promise.resolve({ ok: false, reason: this.settings.reason });
+    const { image, recheckAfterMs } = this.settings.settings;
     const cached = this.probed;
-    if (cached && (cached.answer.ok || Date.now() - cached.at < PROBE_RETRY_MS)) return Promise.resolve(cached.answer);
-    this.probing ??= this.probe()
+    if (cached && (cached.answer.ok || Date.now() - cached.at < recheckAfterMs)) return Promise.resolve(cached.answer);
+    this.probing ??= this.probe(this.settings.settings)
       .then((answer) => {
         this.probed = { at: Date.now(), answer };
-        if (!answer.ok) console.error("[script-runner] scripts are off: the script container can't be used", { image: this.image, reason: answer.reason });
-        else console.log(`[script-runner] the script container (${this.image}, ${this.imageId}) is sealed; scripts run in it`);
+        if (!answer.ok) console.error("[script-runner] scripts are off: the script container can't be used", { image, reason: answer.reason });
+        else console.log(`[script-runner] the script container (${image}, ${this.imageId}) is sealed; scripts run in it`);
         return answer;
       })
       .finally(() => {
@@ -250,64 +293,74 @@ export class ContainerScriptRunner implements ScriptRunner {
     return this.probing;
   }
 
-  private async probe(): Promise<ContainerRunnerAvailability> {
+  private async probe(settings: RunnerSettings): Promise<ContainerRunnerAvailability> {
     this.imageId = null;
-    const inspected = await this.cliOutput(["image", "inspect", "--format", "{{.Id}}", this.image]);
-    const id = inspected.ok ? inspected.out.trim().split("\n")[0] ?? "" : "";
-    if (!inspected.ok || !/^(sha256:)?[0-9a-f]{12,}$/.test(id)) return { ok: false, reason: containerStartWords(this.cli, this.image, inspected.ok ? `the image's ID is ${JSON.stringify(id.slice(0, 80))}` : inspected.message) };
-    let requestFile: string | null = null;
+    const inspected = await this.cliOutput(settings.cli, ["image", "inspect", "--format", "{{.Id}}", settings.image]);
+    if (!inspected.ok) return { ok: false, reason: containerStartWords(settings.cli, settings.image, inspected.message) };
+    const id = inspected.out.trim().split("\n")[0] ?? "";
+    if (!/^(sha256:)?[0-9a-f]{12,}$/.test(id)) return { ok: false, reason: containerStartWords(settings.cli, settings.image, `the image's ID is ${JSON.stringify(id.slice(0, 80))}`) };
+    const request = this.writeRequest(settings, "{}");
+    if (!request.ok) return { ok: false, reason: request.reason };
     try {
-      requestFile = this.requestFile("probe", "{}");
-      const answer = await this.container(id, requestFile, ["-e", CONTAINER_PROBE_SOURCE], PROBE_WAIT_MS);
-      if (answer.kind !== "line") return { ok: false, reason: containerStartWords(this.cli, this.image, answer.message) };
-      let report: unknown;
+      const answer = await this.container(settings, id, request.file, ["-e", CONTAINER_PROBE_SOURCE], PROBE_WAIT_MS);
+      if (answer.kind !== "line") return { ok: false, reason: containerStartWords(settings.cli, settings.image, answer.message) };
+      let parsed: unknown;
       try {
-        report = JSON.parse(answer.line);
+        parsed = JSON.parse(answer.line);
       } catch (err) {
         console.error("[script-runner] the script container's check printed something that isn't JSON", { err });
         return { ok: false, reason: "the script container's check printed something unexpected" };
       }
-      if (!isContainerProbeReport(report)) return { ok: false, reason: "the script container's check printed something unexpected" };
-      const problem = containerProbeProblem(report, typeof process.getuid === "function" ? process.getuid() : null, { pids: this.pidsLimit, memoryMb: containerMemoryMb(this.limits) });
+      const report = CONTAINER_PROBE_REPORT_SCHEMA.safeParse(parsed);
+      if (!report.success) return { ok: false, reason: "the script container's check printed something unexpected" };
+      const problem = containerProbeProblem(report.data, process.getuid?.() ?? null, { pids: settings.pidsLimit, memoryMb: containerMemoryMb(this.limits) });
       if (problem) return { ok: false, reason: problem };
       this.imageId = id;
       return { ok: true };
-    } catch (err) {
-      return { ok: false, reason: `the script container couldn't be tried (${messageOf(err)})` };
     } finally {
-      if (requestFile) this.removeRequest(requestFile);
+      this.removeRequest(request.folder);
     }
   }
 
   /**
-   * One request file, in a folder made for this runner inside the work
-   * folder: this account's alone (0700, whatever the work folder's own
-   * mode). The file is readable by others (0644) because the container's
+   * Writes one run's request in a folder of its own inside the work folder:
+   * this account's alone (0700, whatever the work folder's mode), made fresh
+   * for each run, so a temporary-folder cleaner can't take it away between
+   * runs. The file is readable by others (0644) because the container's
    * user, 65534, reads it through its own mount, which doesn't pass through
    * the folder.
    */
-  private requestFile(label: string, content: string): string {
-    if (!this.workDir) {
-      mkdirSync(this.workBase, { recursive: true });
-      this.workDir = realpathSync(mkdtempSync(join(this.workBase, "mutinybim-container-runs-")));
+  private writeRequest(settings: RunnerSettings, content: string): RequestFile {
+    let folder: string | null = null;
+    try {
+      mkdirSync(settings.workBase, { recursive: true });
+      folder = realpathSync(mkdtempSync(join(settings.workBase, "mutinybim-script-")));
+      const file = join(folder, "request.json");
+      if (MOUNT_UNSAFE.test(file)) {
+        this.removeRequest(folder);
+        return { ok: false, reason: `the script's request can't be mounted from ${folder}: the container engine reads a comma, a quote or a line break in that path as its own; use a work folder whose path has none` };
+      }
+      writeFileSync(file, content, { mode: 0o644 });
+      return { ok: true, folder, file };
+    } catch (caught) {
+      if (folder) this.removeRequest(folder);
+      const thrown = THROWN.safeParse(caught);
+      return { ok: false, reason: `the script's request couldn't be written to the work folder ${settings.workBase} (${thrown.success ? thrown.data.message : String(caught)})` };
     }
-    const file = join(this.workDir, `${label}-${randomUUID()}.json`);
-    writeFileSync(file, content, { mode: 0o644 });
-    return file;
   }
 
-  private removeRequest(file: string): void {
+  private removeRequest(folder: string): void {
     try {
-      rmSync(file, { force: true });
+      rmSync(folder, { recursive: true, force: true });
     } catch (err) {
-      console.error("[script-runner] a request file couldn't be removed", { file, err });
+      console.error("[script-runner] a request folder couldn't be removed", { folder, err });
     }
   }
 
   /** Runs the container command once and collects what it prints (a short command: `image inspect`). */
-  private cliOutput(args: readonly string[]): Promise<{ readonly ok: true; readonly out: string } | { readonly ok: false; readonly message: string }> {
+  private cliOutput(cli: string, args: readonly string[]): Promise<{ readonly ok: true; readonly out: string } | { readonly ok: false; readonly message: string }> {
     return new Promise((resolve) => {
-      const child = spawn(this.cli, args, { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(cli, args, { stdio: ["ignore", "pipe", "pipe"] });
       let out = "";
       let err = "";
       const timer = setTimeout(() => child.kill("SIGKILL"), PROBE_WAIT_MS);
@@ -325,51 +378,67 @@ export class ContainerScriptRunner implements ScriptRunner {
       });
       child.on("close", (code, signal) => {
         clearTimeout(timer);
-        resolve(code === 0 ? { ok: true, out } : { ok: false, message: `${basename(this.cli)} ${args.slice(0, 2).join(" ")} exited ${code ?? signal}${err ? `: ${err.trim().slice(0, 300)}` : ""}` });
+        resolve(code === 0 ? { ok: true, out } : { ok: false, message: `${basename(cli)} ${args.slice(0, 2).join(" ")} exited ${code ?? signal}${err ? `: ${err.trim().slice(0, 300)}` : ""}` });
       });
     });
   }
 
-  /** Stops a container by name (--rm then removes it); says so when that fails for a reason other than it being gone already. */
-  private stop(name: string): void {
-    const kill = spawn(this.cli, ["kill", name], { stdio: ["ignore", "ignore", "pipe"] });
+  /**
+   * Removes a container by name, running or not (`rm -f` also takes one
+   * that was created and never started). Says so when that fails for a
+   * reason other than it being gone already, or takes too long; never keeps
+   * the host's process alive.
+   */
+  private remove(cli: string, name: string): void {
+    const rm = spawn(cli, ["rm", "-f", name], { stdio: ["ignore", "ignore", "pipe"] });
     let err = "";
-    kill.stderr.setEncoding("utf8");
-    kill.stderr.on("data", (chunk: string) => {
+    const timer = setTimeout(() => {
+      rm.kill("SIGKILL");
+      console.error("[script-runner] a script container couldn't be removed in time", { name, waitedMs: REMOVE_WAIT_MS });
+    }, REMOVE_WAIT_MS).unref();
+    rm.unref();
+    rm.stderr.setEncoding("utf8");
+    rm.stderr.on("data", (chunk: string) => {
       if (err.length < 1024) err += chunk;
     });
-    kill.on("error", (e) => console.error("[script-runner] a script container couldn't be stopped", { name, err: e.message }));
-    kill.on("close", (code) => {
-      if (code !== 0 && !ALREADY_GONE.test(err)) console.error("[script-runner] a script container couldn't be stopped", { name, code, err: err.trim().slice(0, 300) });
+    rm.on("error", (e) => {
+      clearTimeout(timer);
+      console.error("[script-runner] a script container couldn't be removed", { name, err: e.message });
+    });
+    rm.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0 && !ALREADY_GONE.test(err)) console.error("[script-runner] a script container couldn't be removed", { name, code, err: err.trim().slice(0, 300) });
     });
   }
 
   /** Runs node in a fresh container with these arguments; the first line it prints, or why there wasn't one. */
-  private container(image: string, requestFile: string, nodeArgs: readonly string[], waitMs: number): Promise<Answer> {
+  private container(settings: RunnerSettings, image: string, requestFile: string, nodeArgs: readonly string[], waitMs: number): Promise<Answer> {
     const name = `mutinybim-script-${randomUUID()}`;
-    const args = [...containerArgs({ image, requestFile, name, limits: this.limits, pidsLimit: this.pidsLimit }), ...nodeArgs];
+    const args = [...containerArgs({ image, requestFile, name, limits: this.limits, pidsLimit: settings.pidsLimit }), ...nodeArgs];
     // The supervisor prints one line; anything much bigger is not a result.
     const maxAnswer = this.limits.outputBytes + 64 * 1024;
     return new Promise((resolve) => {
       // The container command's own environment (DOCKER_HOST, its config); the container gets none of it.
-      const child = spawn(this.cli, args, { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(settings.cli, args, { stdio: ["ignore", "pipe", "pipe"] });
       let out = "";
       let err = "";
       let settled = false;
+      let answered = false;
       let closed = false;
       let grace: ReturnType<typeof setTimeout> | undefined;
       const halt = () => {
         child.kill("SIGKILL");
-        // Killing the command leaves its container running; stop it by name.
-        this.stop(name);
+        // Killing the command leaves its container running; remove it by name.
+        this.remove(settings.cli, name);
       };
       const done = (answer: Answer) => {
         if (settled) return;
         settled = true;
+        answered = answer.kind === "line";
         clearTimeout(timer);
         if (!closed) {
-          // An answer: the container ends on its own; stop it if it hasn't shortly after. No answer: stop it now.
-          if (answer.kind === "line") grace = setTimeout(halt, EXIT_GRACE_MS).unref();
+          // An answer: the container ends on its own; remove it if it hasn't shortly after. No answer: remove it now.
+          if (answered) grace = setTimeout(halt, EXIT_GRACE_MS).unref();
           else halt();
         }
         resolve(answer);
@@ -394,29 +463,36 @@ export class ContainerScriptRunner implements ScriptRunner {
       child.on("close", (code, signal) => {
         closed = true;
         clearTimeout(grace);
+        // The command ended oddly after the answer (killed, or the daemon failed): it may have left its container running.
+        if (answered && code !== 0) this.remove(settings.cli, name);
         done({ kind: "none", message: `the script container exited ${code ?? signal}${err ? `: ${err.trim().slice(0, 300)}` : ""}`, code });
       });
     });
   }
 
+  /** Runs one script in a fresh container; refused in words when the container isn't sealed. */
   async run(request: ScriptRunRequest): Promise<ScriptRunResult> {
     const started = performance.now();
     const ms = () => Math.round(performance.now() - started);
     const ready = await this.availability();
-    if (!ready.ok || !this.imageId) return { ok: false, code: "runner_error", message: ready.ok ? "the script container hasn't been checked" : ready.reason, ms: ms() };
+    if (!ready.ok) return { ok: false, code: "runner_error", message: ready.reason, ms: ms() };
+    if (!this.settings.ok || !this.imageId) return { ok: false, code: "runner_error", message: "the script container hasn't been checked", ms: ms() };
+    const { settings } = this.settings;
+    const imageId = this.imageId;
     const file: ScriptRunnerRequestFile = { v: 1, limits: this.limits, run: { source: request.source, scriptHash: request.scriptHash, values: request.values, slice: request.slice } };
-    let requestFile: string;
+    const written = this.writeRequest(settings, JSON.stringify(file));
+    if (!written.ok) return { ok: false, code: "runner_error", message: written.reason, ms: ms() };
     try {
-      requestFile = this.requestFile("run", JSON.stringify(file));
-    } catch (err) {
-      console.error("[script-runner] the request file couldn't be written", { workDir: this.workBase, err });
-      return { ok: false, code: "runner_error", message: `the script's request couldn't be written to the work folder ${this.workBase} (${messageOf(err)})`, ms: ms() };
-    }
-    try {
-      const answer = await this.container(this.imageId, requestFile, [`${CONTAINER_RUNNER_DIR}/${SCRIPT_RUNNER_FILE}`, CONTAINER_REQUEST], this.limits.wallMs + START_ALLOWANCE_MS);
+      const answer = await this.container(settings, imageId, written.file, [`${CONTAINER_RUNNER_DIR}/${SCRIPT_RUNNER_FILE}`, CONTAINER_REQUEST], this.limits.wallMs + START_ALLOWANCE_MS);
       if (answer.kind !== "line") {
         // 137: the kernel killed the supervisor itself (128 + SIGKILL), the container's memory cap.
         if (answer.code === 137) return { ok: false, code: "cap_memory", message: "the script used more memory than this container allows", ms: ms() };
+        if (NO_IMAGE.test(answer.message)) {
+          // The image checked was removed (a rebuild, then a prune): check the tag again before the next run.
+          this.probed = null;
+          this.imageId = null;
+          return { ok: false, code: "runner_error", message: `the script runner image that was checked (${imageId}) is gone; the image ${settings.image} is checked again before the next run`, ms: ms() };
+        }
         return { ok: false, code: "runner_error", message: answer.message, ms: ms() };
       }
       let parsed: unknown;
@@ -432,7 +508,7 @@ export class ContainerScriptRunner implements ScriptRunner {
       if (!line.data.ok && line.data.code === "runner_error" && /exited SIGKILL/.test(line.data.message)) return { ok: false, code: "cap_memory", message: "the script used more memory than this container allows", ms: line.data.ms };
       return toScriptRunResult(line.data, ms);
     } finally {
-      this.removeRequest(requestFile);
+      this.removeRequest(written.folder);
     }
   }
 }

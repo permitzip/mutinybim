@@ -10,14 +10,14 @@
  */
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { RUNNER_CONTRACT, SLICE_FORMAT, type ModelSlice } from "@permitzip/bim-script";
-import { ContainerScriptRunner, containerArgs, containerMemoryMb, containerProbeProblem, containerStartWords, isContainerProbeReport, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
+import { CONTAINER_PROBE_REPORT_SCHEMA, ContainerScriptRunner, containerArgs, containerMemoryMb, containerProbeProblem, containerStartWords, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
 
 const EMPTY: ModelSlice = { format: SLICE_FORMAT, version: 1, modelId: "none", revision: 0, reads: {}, selection: [], elements: {}, connections: [], settings: DEFAULT_SETTINGS, features: [] };
 const CAPS = { pids: 64, memoryMb: containerMemoryMb(RUNNER_CONTRACT) };
-const SEALED: ContainerProbeReport = { interfaces: [], uid: 65534, env: [], wrote: [], writableMounts: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true, pidsMax: "64", memoryMax: String(CAPS.memoryMb * 1024 * 1024) };
+const SEALED: ContainerProbeReport = { interfaces: [], uid: 65534, env: [], wrote: [], mountTable: true, writableMounts: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true, pidsMax: "64", memoryMax: String(CAPS.memoryMb * 1024 * 1024) };
 const REQUEST = { source: "", scriptHash: "sha256:container-test", values: {}, slice: EMPTY };
 const IMAGE_ID = `sha256:${"ab".repeat(32)}`;
 
@@ -26,7 +26,7 @@ const after = (args: readonly string[], flag: string) => args.flatMap((a, i) => 
 
 describe("container-runner", () => {
   it("seals the container: no network, read-only, nobody, no capabilities, an empty environment, the caps", () => {
-    const args = containerArgs({ image: "mutinybim-script-runner", requestFile: "/work/run-1.json", name: "mutinybim-script-1", limits: RUNNER_CONTRACT });
+    const args = containerArgs({ image: "mutinybim-script-runner", requestFile: "/work/run-1/request.json", name: "mutinybim-script-1", limits: RUNNER_CONTRACT });
     expect(args.slice(0, 2)).toEqual(["run", "--rm"]);
     expect(after(args, "--network")).toEqual(["none"]);
     expect(args).toContain("--read-only");
@@ -40,8 +40,10 @@ describe("container-runner", () => {
     // The one writable place, in memory, small and not executable; no /dev/shm.
     expect(after(args, "--tmpfs")).toEqual(["/tmp:rw,noexec,nosuid,nodev,size=16m"]);
     expect(after(args, "--ipc")).toEqual(["none"]);
+    // The container's own cgroup files, where the check reads its caps.
+    expect(after(args, "--cgroupns")).toEqual(["private"]);
     // The one mount: the request, read-only, and an error (not a new folder) when it is missing.
-    expect(after(args, "--mount")).toEqual(["type=bind,source=/work/run-1.json,target=/request.json,readonly"]);
+    expect(after(args, "--mount")).toEqual(["type=bind,source=/work/run-1/request.json,target=/request.json,readonly"]);
     expect(args).not.toContain("-v");
     expect(args).not.toContain("--volume");
     // The daemon keeps no copy of the person's output.
@@ -67,16 +69,19 @@ describe("container-runner", () => {
     expect(after(args, "--ulimit")[0]).toBe("cpu=20:20");
   });
 
-  it("refuses a process cap that isn't one, and a work folder --mount can't hold", () => {
-    expect(() => new ContainerScriptRunner({ pidsLimit: -1 })).toThrow("pidsLimit must be a whole number from 1 to 4096 (it is -1)");
-    expect(() => new ContainerScriptRunner({ pidsLimit: 1.5 })).toThrow("pidsLimit");
-    expect(() => new ContainerScriptRunner({ workDir: "/srv/runs,readonly=false" })).toThrow("can't hold a comma");
+  it("refuses options it can't use, in words, without starting anything", async () => {
+    expect(await new ContainerScriptRunner({ pidsLimit: -1 }).availability()).toEqual({ ok: false, reason: "the script container's process cap must be a whole number from 1 to 4096 (it is -1)" });
+    expect(await new ContainerScriptRunner({ pidsLimit: 1.5 }).availability()).toMatchObject({ ok: false, reason: expect.stringContaining("process cap") });
+    expect(await new ContainerScriptRunner({ recheckAfterMs: -1 }).availability()).toMatchObject({ ok: false, reason: expect.stringContaining("checked again") });
+    expect(await new ContainerScriptRunner({ pidsLimit: 0 }).run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("process cap") });
   });
 
   it("refuses a container that isn't sealed, and says why in words", () => {
     expect(containerProbeProblem(SEALED, 1000, CAPS)).toBeNull();
+    expect(containerProbeProblem(SEALED, null, CAPS)).toBeNull();
     expect(containerProbeProblem({ ...SEALED, reached: true }, 1000, CAPS)).toBe("the script container reached the internet");
     expect(containerProbeProblem({ ...SEALED, interfaces: ["eth0"] }, 1000, CAPS)).toBe("the script container has a network (eth0)");
+    expect(containerProbeProblem({ ...SEALED, mountTable: false }, 1000, CAPS)).toContain("couldn't read its mount table");
     expect(containerProbeProblem({ ...SEALED, writableMounts: ["/", "/dev/shm"] }, 1000, CAPS)).toBe("the script container has writable mounts (/, /dev/shm)");
     expect(containerProbeProblem({ ...SEALED, wrote: ["/var/tmp"] }, 1000, CAPS)).toBe("the script container could write to /var/tmp");
     expect(containerProbeProblem({ ...SEALED, env: ["PATH", "HOSTNAME"] }, 1000, CAPS)).toBe("the script container sees settings (PATH, HOSTNAME)");
@@ -90,10 +95,14 @@ describe("container-runner", () => {
     expect(containerProbeProblem({ ...SEALED, memoryMax: "max" }, 1000, CAPS)).toContain("no memory cap");
     expect(containerProbeProblem({ ...SEALED, runner: false }, 1000, CAPS)).toContain("can't see the runner");
     expect(containerProbeProblem({ ...SEALED, request: false }, 1000, CAPS)).toContain("can't read its request file");
-    expect(isContainerProbeReport(SEALED)).toBe(true);
-    expect(isContainerProbeReport({ ...SEALED, wrote: false })).toBe(false);
-    expect(isContainerProbeReport({ ...SEALED, pidsMax: 64 })).toBe(false);
-    expect(isContainerProbeReport(null)).toBe(false);
+  });
+
+  it("reads the check's line only when it has every field, of the right kind", () => {
+    expect(CONTAINER_PROBE_REPORT_SCHEMA.safeParse(SEALED).success).toBe(true);
+    expect(CONTAINER_PROBE_REPORT_SCHEMA.safeParse({ ...SEALED, wrote: false }).success).toBe(false);
+    expect(CONTAINER_PROBE_REPORT_SCHEMA.safeParse({ ...SEALED, pidsMax: 64 }).success).toBe(false);
+    expect(CONTAINER_PROBE_REPORT_SCHEMA.safeParse(Object.fromEntries(Object.entries(SEALED).filter(([field]) => field !== "mountTable"))).success).toBe(false);
+    expect(CONTAINER_PROBE_REPORT_SCHEMA.safeParse(null).success).toBe(false);
   });
 
   it("says what to do when the container can't start", () => {
@@ -120,7 +129,7 @@ describe("container-runner", () => {
       writeFileSync(file, [
         "#!/bin/sh",
         `echo "$1" >> '${log}'`,
-        'if [ "$1" = kill ]; then exit 0; fi',
+        'if [ "$1" = rm ]; then exit 0; fi',
         `if [ "$1" = image ]; then echo '${IMAGE_ID}'; exit 0; fi`,
         `printf '%s\\n' "$@" > '${join(dir, "last-args")}'`,
         `for a in "$@"; do if [ "$a" = -e ]; then printf '%s\\n' '${probe}'; exit 0; fi; done`,
@@ -130,9 +139,11 @@ describe("container-runner", () => {
       chmodSync(file, 0o755);
       return file;
     }
+    /** The shell words for the request file's path, read from the --mount argument. */
+    const MOUNTED = `"$(printf '%s\\n' "$@" | sed -n 's/^type=bind,source=\\([^,]*\\),.*/\\1/p')"`;
     const calls = () => (existsSync(join(dir, "calls.log")) ? readFileSync(join(dir, "calls.log"), "utf8").trim().split("\n") : []);
-    const waitForKill = async () => {
-      for (let i = 0; i < 160 && !calls().includes("kill"); i++) await new Promise((r) => setTimeout(r, 50));
+    const waitForRemove = async () => {
+      for (let i = 0; i < 160 && !calls().includes("rm"); i++) await new Promise((r) => setTimeout(r, 50));
     };
 
     it("a container the kernel killed for memory is the memory cap", async () => {
@@ -146,36 +157,50 @@ describe("container-runner", () => {
       expect(await runner.run(REQUEST)).toEqual({ ok: false, code: "cap_memory", message: "the script used more memory than this container allows", ms: 40 });
     });
 
-    it("runs the image it checked by ID, passes a script's own error through, and the request file is gone after the run", async () => {
+    it("runs the image it checked by ID, passes a script's own error through, and leaves nothing in the work folder", async () => {
       const line = JSON.stringify({ ok: false, code: "script_error", message: "Line 3: the duct has no size", ms: 12 });
-      const source = `"$(printf '%s\\n' "$@" | sed -n 's/^type=bind,source=\\([^,]*\\),.*/\\1/p')"`;
-      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`cat ${source} > '${join(dir, "seen.json")}'; printf '%s\\n' '${line}'`), workDir: join(dir, "work") });
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`cat ${MOUNTED} > '${join(dir, "seen.json")}'; printf '%s\\n' '${line}'`), workDir: join(dir, "work") });
       expect(await runner.run(REQUEST)).toEqual({ ok: false, code: "script_error", message: "Line 3: the duct has no size", ms: 12 });
-      const seen = JSON.parse(readFileSync(join(dir, "seen.json"), "utf8")) as { v: number; limits: unknown; run: { scriptHash: string } };
+      const seen: unknown = JSON.parse(readFileSync(join(dir, "seen.json"), "utf8"));
       expect(seen).toMatchObject({ v: 1, limits: RUNNER_CONTRACT, run: { scriptHash: "sha256:container-test" } });
       expect(readFileSync(join(dir, "last-args"), "utf8").split("\n")).toContain(IMAGE_ID);
       expect(calls()).toEqual(["image", "run", "run"]);
-      const [runs] = readdirSync(join(dir, "work"));
-      expect(readdirSync(join(dir, "work", runs ?? ""))).toEqual([]);
+      expect(readdirSync(join(dir, "work"))).toEqual([]);
     });
 
-    it("keeps request files in a folder of their own, even when the work folder is open to others", async () => {
+    it("keeps each request in a folder of its own, even when the work folder is open to others", async () => {
       const work = join(dir, "shared");
       mkdirSync(work, { mode: 0o755 });
       chmodSync(work, 0o755);
-      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`printf '%s\\n' "$(dirname "$(printf '%s\\n' "$@" | sed -n 's/^type=bind,source=\\([^,]*\\),.*/\\1/p')")" > '${join(dir, "folder")}'; echo nope`), workDir: work });
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`printf '%s\\n' ${MOUNTED} > '${join(dir, "mounted")}'; ls -ld "$(dirname ${MOUNTED})" > '${join(dir, "mode")}'; echo nope`), workDir: work });
       await runner.run(REQUEST);
-      const folder = readFileSync(join(dir, "folder"), "utf8").trim();
-      expect(folder.startsWith(`${work}/mutinybim-container-runs-`)).toBe(true);
-      expect(statSync(folder).mode & 0o777).toBe(0o700);
+      const folder = dirname(readFileSync(join(dir, "mounted"), "utf8").trim());
+      expect(folder.startsWith(`${work}/mutinybim-script-`)).toBe(true);
+      expect(readFileSync(join(dir, "mode"), "utf8")).toMatch(/^drwx------/);
       expect(statSync(work).mode & 0o777).toBe(0o755);
+      expect(existsSync(folder)).toBe(false);
     });
 
-    it("a work folder that can't be made is a reason in words, not a crash", async () => {
+    it("keeps working after a temporary-folder cleaner empties the work folder", async () => {
+      const line = JSON.stringify({ ok: false, code: "script_error", message: "Line 1: no", ms: 3 });
+      const work = join(dir, "work");
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`printf '%s\\n' '${line}'`), workDir: work });
+      expect(await runner.run(REQUEST)).toMatchObject({ code: "script_error" });
+      rmSync(work, { recursive: true, force: true });
+      expect(await runner.run(REQUEST)).toMatchObject({ code: "script_error" });
+    });
+
+    it("a work folder that can't be written is a reason in words, not a crash", async () => {
       writeFileSync(join(dir, "file"), "");
       const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 0"), workDir: join(dir, "file", "work") });
-      expect(await runner.availability()).toEqual({ ok: false, reason: expect.stringContaining("the script container couldn't be tried (ENOTDIR: not a directory") });
+      expect(await runner.availability()).toEqual({ ok: false, reason: expect.stringContaining(`couldn't be written to the work folder ${join(dir, "file", "work")} (ENOTDIR: not a directory`) });
       expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("ENOTDIR") });
+    });
+
+    it("a work folder whose path --mount can't hold is refused in words", async () => {
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 0"), workDir: join(dir, "runs,readonly=false") });
+      expect(await runner.availability()).toEqual({ ok: false, reason: expect.stringContaining("reads a comma, a quote or a line break in that path as its own") });
+      expect(calls()).toEqual(["image"]);
     });
 
     it("an answer that isn't a run result is the runner's error", async () => {
@@ -183,22 +208,36 @@ describe("container-runner", () => {
       expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: "the script container's answer isn't a run result" });
     });
 
-    it("an answer past the output cap is cut off and the container stopped", async () => {
+    it("an answer past the output cap is cut off and the container removed", async () => {
       const runner = new ContainerScriptRunner({ cliPath: fakeCli("head -c 200000 /dev/zero | tr '\\0' x; exec sleep 5", JSON.stringify({ ...SEALED, memoryMax: String(768 * 1024 * 1024) })), workDir: join(dir, "work"), limits: { memoryMb: 256, wallMs: 5_000, outputBytes: 1024 } });
       expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: "the answer was too large" });
-      // The container is stopped by name, a moment after the answer.
-      await waitForKill();
-      expect(calls()).toContain("kill");
+      await waitForRemove();
+      expect(calls()).toContain("rm");
     });
 
-    it("a container that answers and then doesn't exit is stopped a few seconds later", async () => {
+    it("a container that answers and then doesn't exit is removed a few seconds later", async () => {
       const line = JSON.stringify({ ok: false, code: "script_error", message: "Line 1: no", ms: 3 });
       const runner = new ContainerScriptRunner({ cliPath: fakeCli(`printf '%s\\n' '${line}'; exec sleep 30`), workDir: join(dir, "work") });
       expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "script_error" });
-      expect(calls()).not.toContain("kill");
-      await waitForKill();
-      expect(calls()).toContain("kill");
+      expect(calls()).not.toContain("rm");
+      await waitForRemove();
+      expect(calls()).toContain("rm");
     }, 20_000);
+
+    it("a container command that fails after the answer may have left its container running, so it is removed", async () => {
+      const line = JSON.stringify({ ok: false, code: "script_error", message: "Line 1: no", ms: 3 });
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`printf '%s\\n' '${line}'; sleep 0.2; exit 1`), workDir: join(dir, "work") });
+      expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "script_error" });
+      await waitForRemove();
+      expect(calls()).toContain("rm");
+    });
+
+    it("an image removed since it was checked is checked again before the next run", async () => {
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`echo "Error response from daemon: No such image: ${IMAGE_ID}" >&2; exit 125`), workDir: join(dir, "work") });
+      expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("is checked again before the next run") });
+      await runner.availability();
+      expect(calls()).toEqual(["image", "run", "run", "image", "run"]);
+    });
 
     it("refuses every run when the container isn't sealed, and checks once", async () => {
       const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 0", JSON.stringify({ ...SEALED, env: ["PATH"] })), workDir: join(dir, "work") });
@@ -207,17 +246,15 @@ describe("container-runner", () => {
       expect(calls()).toEqual(["image", "run"]);
     });
 
-    it("checks again a few minutes after a failed check", async () => {
-      const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 0", "not json"), workDir: join(dir, "work") });
-      const now = Date.now();
-      const clock = jest.spyOn(Date, "now").mockReturnValue(now);
-      expect(await runner.availability()).toEqual({ ok: false, reason: "the script container's check printed something unexpected" });
-      clock.mockReturnValue(now + 60_000);
-      await runner.availability();
+    it("a failed check stands for recheckAfterMs, then the container is tried again", async () => {
+      const waits = new ContainerScriptRunner({ cliPath: fakeCli("exit 0", "not json"), workDir: join(dir, "work"), recheckAfterMs: 60_000 });
+      expect(await waits.availability()).toEqual({ ok: false, reason: "the script container's check printed something unexpected" });
+      await waits.availability();
       expect(calls()).toEqual(["image", "run"]);
-      clock.mockReturnValue(now + 6 * 60_000);
-      await runner.availability();
-      expect(calls()).toEqual(["image", "run", "image", "run"]);
+      const retries = new ContainerScriptRunner({ cliPath: fakeCli("exit 0", "not json"), workDir: join(dir, "work"), recheckAfterMs: 0 });
+      await retries.availability();
+      await retries.availability();
+      expect(calls()).toEqual(["image", "run", "image", "run", "image", "run"]);
     });
 
     it("an image that isn't built says how to build it", async () => {

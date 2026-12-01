@@ -14,7 +14,7 @@ Three ways to run them:
 | Runner | Where | For |
 | --- | --- | --- |
 | `LocalScriptRunner` | A fresh Node process on this computer | Your own scripts only. Node can't deny a process the network. |
-| `ContainerScriptRunner` | A fresh sealed container per run (Docker or Podman) | Any host that runs other people's scripts. |
+| `ContainerScriptRunner` | A fresh sealed container per run (Docker) | Any host that runs other people's scripts. |
 | The hosted app's box (`apps/mutinybim-web/src/script-sandbox.ts`) | bubblewrap on the hosted server | The hosted app. |
 
 `LocalScriptRunner` and `ContainerScriptRunner` implement `ScriptRunner` from
@@ -56,13 +56,19 @@ const result = await runner.run({ source, scriptHash, values, slice });
 
 Each run writes the request to a file, starts a new container with that
 file mounted read-only, reads the one result line, and removes the file.
-Request files go in a folder the runner makes for itself inside `workDir`
-(default: the system's temporary folder), readable only by the account
-running it. The account needs to be able to use `docker` without sudo.
+The file goes in a folder made for that run inside `workDir` (default: the
+system's temporary folder), readable only by the account running it, and
+removed with it. The account needs to be able to use `docker` without sudo.
+
+Options the runner can't use (a `pidsLimit` outside 1 to 4096, a work
+folder whose path holds a comma) don't throw: `availability()` gives the
+reason, and every run is refused with it.
 
 The image is never pulled. The check before the first run notes the image's
 ID, and every run starts that ID, so a rebuilt tag takes effect with a new
-runner (restart the host), never in the middle of one.
+runner (restart the host), never in the middle of one. If that image is
+removed (a rebuild, then a prune), the run that finds it gone says so, and
+the tag is checked again before the next run.
 
 CI tests the runner with Docker. Podman takes the same flags through
 `cliPath`, but it isn't tested, and with `--read-only` it adds writable
@@ -77,7 +83,8 @@ flag:
 | --- | --- |
 | `--network none` | Only the loopback interface. Nothing inside can reach the internet, the host or other containers. |
 | `--read-only`, `--tmpfs /tmp:…,noexec,size=16m` | The root file system can't be written. /tmp is small, in memory and can't run programs. |
-| `--ipc none` | No /dev/shm (Docker otherwise mounts a writable 64 MB one) and no shared memory with other containers. |
+| `--ipc none` | No /dev/shm (Docker otherwise mounts a writable 64 MB one) and no shared memory with other containers. Docker still mounts a /dev/mqueue of the container's own; Node can't put data in it, and it goes with the container. |
+| `--cgroupns private` | The container's own cgroup files, where the check reads its process and memory caps, whatever the daemon's default. |
 | `--mount type=bind,…,target=/request.json,readonly` | The one mount: the run's request, read-only. If the file is missing the run fails, instead of Docker making a root-owned folder in its place. |
 | `--user 65534:65534` | Nobody. |
 | `--cap-drop ALL`, `--security-opt no-new-privileges` | No Linux capabilities, and none can be gained. |
@@ -98,9 +105,9 @@ script in a context holding only the kit.
 check in it. Scripts are refused, with the reason in words, if the container:
 
 - has a network interface other than loopback, or reaches 1.1.1.1;
-- has a writable mount other than /tmp (the root and the request included),
-  or can write a file anywhere it tries: the usual folders, /dev/shm and
-  every mount;
+- can't read its mount table, has a writable mount other than /tmp (the
+  root and the request included), or can write a file anywhere it tries:
+  the usual folders, /dev/shm and every mount;
 - sees any environment variable;
 - runs as root or as the user running `docker`;
 - keeps any Linux capability, or can gain privileges;
@@ -108,7 +115,8 @@ check in it. Scripts are refused, with the reason in words, if the container:
   kernel's own numbers, from the container's cgroup);
 - can't see the runner or read its request.
 
-A failed check is tried again after five minutes. A missing image, a missing
+A failed check is tried again after `recheckAfterMs` (default five
+minutes). A missing image, a missing
 `docker` command and a daemon this account can't reach each say what to do.
 
 ### Limits and results
@@ -123,8 +131,11 @@ A failed check is tried again after five minutes. A missing image, a missing
 | The container didn't start, didn't answer within the wall-clock cap plus 20 s, or answered with something that isn't a result | `runner_error` |
 
 A container that doesn't answer in time, or answers with more than the
-output cap plus 64 KB, is stopped with `docker kill`. So is one that answers
-and hasn't exited 5 s later.
+output cap plus 64 KB, is removed with `docker rm -f`, which also takes one
+that was created and never started. So is one that answers and hasn't exited
+5 s later, and one whose `docker run` fails after it answered. A removal
+that fails, or takes over 15 s, is logged, and never keeps the host's process
+running.
 
 Each run starts a new container, which adds about a second to a run. The
 runner doesn't queue runs: a host that serves many people limits how many
