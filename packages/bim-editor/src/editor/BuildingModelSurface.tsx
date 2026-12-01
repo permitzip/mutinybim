@@ -4004,7 +4004,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   const vpLevelId = viewModelLevel(shownModel, view.props?.level, view.props?.levelElevationMm)?.id ?? null
                   return (
                     <>
-                      {extra}
                       <ViewProperties
                         view={view}
                         canEdit={canEdit}
