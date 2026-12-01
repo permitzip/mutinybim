@@ -62,14 +62,15 @@ Topics: plumbing, size pipes, pipe sizing, gas sizing, water sizing, drain sizin
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "route",
-  reads: { levels: true },
+  reads: { levels: true, calc: ["plumbing.gas_system"] },
   parameters: {},
   run(ctx) {
-    const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(30), y: units.ft(4) }, mark: "GR-1" });
-    const main = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(0.5), "black_steel"), system: { id: "gas-1", kind: "natural_gas", name: "Fuel Gas" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });
+    const range = equipment.place(ctx, { level: "L1", type: "builtin:plumbing-gas-range@1", at: { x: units.ft(28), y: units.ft(4) }, mark: "GR-1" });
+    const main = routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "black_steel"), system: { id: "gas-1", kind: "natural_gas", name: "Fuel Gas" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(10) }, { x: units.ft(40), y: units.ft(10) }] });
     routes.connectInto(ctx, { from: [{ elementId: range.id, port: "g" }], into: main.segment(1) });
     plumbing.setSystemDesign(ctx, "gas-1", { fuel: "natural_gas", inletPressureInWc: 7, allowableDropInWc: 0.5, gasSizing: "longest_length" });
     const sized = plumbing.sizeSystem(ctx, { system: "gas-1", apply: true, fuelGasEdition: "2021" });
+    if (!sized.ok) throw new Error(sized.reason ?? "Gas sizing failed.");
     ctx.report("Gas sizing", { applied: sized.applied, changes: sized.changes.length });
   },
 });

@@ -75,6 +75,13 @@ interface Egress {
   readonly runKey: string;
 }
 
+function egressResult(ctx: ScriptContext): Egress {
+  const result = ctx.calc({ calc: EGRESS, inputs: INPUTS });
+  if (!result.ok) throw new Error(result.reason);
+  const detail = result.run.detail as { emergencyFixtureCount: number; paths: readonly unknown[] };
+  return { fixtures: detail.emergencyFixtureCount, paths: detail.paths.length, runKey: result.run.runKey };
+}
+
 /** A script that runs the egress calc (after `before`, when given) and reports the fixture count and the run key. */
 function egressScript(reads: ScriptReads, before?: (ctx: ScriptContext) => void): ScriptDefinition {
   return defineScript({
@@ -83,10 +90,7 @@ function egressScript(reads: ScriptReads, before?: (ctx: ScriptContext) => void)
     parameters: {},
     run(ctx) {
       before?.(ctx);
-      const result = ctx.calc({ calc: EGRESS, inputs: INPUTS });
-      if (!result.ok) throw new Error(result.reason);
-      const detail = result.run.detail as { emergencyFixtureCount: number; paths: readonly unknown[] };
-      ctx.report("result", { fixtures: detail.emergencyFixtureCount, paths: detail.paths.length, runKey: result.run.runKey });
+      ctx.report("result", egressResult(ctx));
     },
   });
 }
@@ -190,6 +194,30 @@ describe("ctx.calc on a slice of the model (#225)", () => {
       const after = await egress(model, reads, (ctx) => placeLight(ctx, "light-2", true));
       expect(after.fixtures).toBe(2);
       expect(after.runKey).not.toBe(before.runKey);
+    });
+
+    it("reuses keys until a successful edit and matches a first call on the updated state", async () => {
+      const script = defineScript({
+        kind: "layout",
+        reads,
+        parameters: {},
+        run(ctx) {
+          ctx.report("before", egressResult(ctx));
+          ctx.report("before again", egressResult(ctx));
+          placeLight(ctx, "light-2", true);
+          ctx.report("after", egressResult(ctx));
+          ctx.report("after again", egressResult(ctx));
+        },
+      });
+      const output = await execute(model, script);
+      const firstCallAfterEdit = await egress(model, reads, (ctx) => placeLight(ctx, "light-2", true));
+      const [before, beforeAgain, after, afterAgain] = output.report?.map(({ value }) => value as Egress) ?? [];
+      expect(before).toMatchObject({ fixtures: 1 });
+      expect(beforeAgain).toEqual(before);
+      expect(after).toEqual(firstCallAfterEdit);
+      expect(after).toMatchObject({ fixtures: 2 });
+      expect(after?.runKey).not.toBe(before?.runKey);
+      expect(afterAgain).toEqual(after);
     });
   });
 });

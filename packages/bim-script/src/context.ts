@@ -1,4 +1,4 @@
-import { fingerprint, type CalcDomain, type RunRequest, type RunResult } from "@permitzip/bim-calc";
+import type { CalcDomain, RunRequest, RunResult } from "@permitzip/bim-calc";
 import {
   GRAPH_DETERMINATIONS_FEATURE,
   MAX_STORYBOOK_LIMIT,
@@ -37,6 +37,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { FIRST_PARTY_PACK_IDS, PACK_READ_POINT, activePackSet, firstPartyPackName, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { scriptSourceIssues, type ScriptKind, type ScriptValue } from "@permitzip/bim-library";
+import { CalcModelKey } from "./calc-model-key";
 import type { ScriptDefinition } from "./define";
 import { deterministicId, seededRandom, type RunSeed } from "./determinism";
 import {
@@ -237,18 +238,6 @@ export interface ScriptContext {
   readonly parts: { define(typeId: string, definition: PartTypeDefinition): void };
 }
 
-/**
- * A key for the model content a calc reads from a script's working copy: the
- * elements of the kinds it declares (every element when it declares none), the
- * connections among them and the settings. The working copy's id and revision
- * don't name it: two slices of one revision, or two scripts' edits, differ.
- */
-function calcModelKey(model: ModelState, kinds: readonly string[] | undefined): string {
-  const elements = kinds ? Object.fromEntries(Object.entries(model.elements).filter(([, el]) => kinds.includes(el.kind))) : model.elements;
-  const connections = kinds ? model.connections.filter((c) => elements[c.a.elementId] !== undefined && elements[c.b.elementId] !== undefined) : model.connections;
-  return fingerprint({ elements, connections, settings: model.settings });
-}
-
 export class ScriptRunError extends Error {
   constructor(message: string) {
     super(message);
@@ -294,6 +283,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   let counter = 0;
   const initialModel: ModelState = sliceAsModel(input.slice);
   let working: ModelState = initialModel;
+  const calcKeys = new Map<string, CalcModelKey>();
   const steps: EditStep[] = [];
   const touched = new Set<string>();
   const modifiedOrDeleted = new Set<string>();
@@ -493,8 +483,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       let plumbingAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
       let fuelGasAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
       let electricalAdopt: { codeName: string; edition: string; status: "confirmed" | "unconfirmed" } | undefined;
-      for (const el of Object.values(working.elements)) {
-        if (el.kind !== "determination") continue;
+      for (const el of elementsOfKind(working.elements, "determination")) {
         const det = el.determination;
         if (!det || det.status === "superseded" || det.status === "rejected") continue;
         if (typeof det.key !== "string") continue;
@@ -507,6 +496,16 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         } else if (det.key === "code_of_record.electrical" && !electricalAdopt && typeof det.edition === "string" && det.edition.trim()) {
           electricalAdopt = { codeName: String(det.value || "NEC"), edition: det.edition.trim(), status: "confirmed" };
         }
+      }
+      let modelKey: string | undefined;
+      if (readsModel) {
+        const scope = info.modelKinds ? JSON.stringify([...new Set(info.modelKinds)].sort()) : "*";
+        let key = calcKeys.get(scope);
+        if (!key) {
+          key = new CalcModelKey(working, info.modelKinds);
+          calcKeys.set(scope, key);
+        }
+        modelKey = key.current(working);
       }
       const enriched = {
         ...request,
@@ -522,7 +521,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           : {}),
         model: working,
         // The working copy's id and revision don't name its content, so the run key takes the content the calc reads.
-        ...(readsModel ? { modelKey: calcModelKey(working, info.modelKinds) } : {}),
+        ...(modelKey !== undefined ? { modelKey } : {}),
       };
       return withPackSet(input.packs, () => scriptCalcs.run(enriched));
     },
@@ -574,6 +573,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const execCtx = authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : undefined;
       const result = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(working, step, execCtx)));
       if (!result.ok) throw new ScriptRunError(`Step ${n} (${command.type}) was refused: ${result.error.message}${missingTradesWords(input.slice)}`);
+      for (const key of calcKeys.values()) key.advance(working, result);
       working = result.model;
       if (step.type === "supersede_determination") {
         supersededInRun.set(step.determinationId, step.newDeterminationId);
