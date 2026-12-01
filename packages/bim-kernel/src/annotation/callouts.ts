@@ -1,7 +1,7 @@
 import { categoryOverridesWritable } from "../categories/feature";
 import { BUILDING_VIEW_DISCIPLINE } from "../categories/registry";
 import { documentIndex, type ViewCommand } from "../commands/views";
-import type { CalloutSpec, DrawingItem, ViewProps } from "../documents";
+import { viewportTitleShows, type CalloutSpec, type DrawingItem, type ViewProps, type ViewportTitle } from "../documents";
 import { cleanPolygon, isAxisAlignedRectPolygon, polygonBounds } from "../drawing/polygon-clip";
 import type { Primitive } from "../drawing/sheet";
 import { normalizeLevelName, viewLevelNames } from "../levels";
@@ -678,10 +678,13 @@ export interface ViewportTitleLayout {
 
 export function viewportTitleLayout(
   frame: { readonly center: Vec2; readonly size: Vec2 },
-  viewport: { readonly titleOffsetMm?: Vec2; readonly titleRuleMm?: number },
+  viewport: { readonly titleOffsetMm?: Vec2; readonly titleRuleMm?: number; readonly title?: ViewportTitle },
   viewName: string,
   hasBackRef: boolean,
 ): ViewportTitleLayout {
+  const shown = viewportTitleShows(viewport.title);
+  const bubble = hasBackRef && shown.number;
+  const shownName = shown.name ? viewName : "";
   const ox = viewport.titleOffsetMm?.x ?? 0;
   const oy = viewport.titleOffsetMm?.y ?? 0;
   const left = frame.center.x - frame.size.x / 2 + ox;
@@ -689,12 +692,12 @@ export function viewportTitleLayout(
   const ruleY = titleY + 1.5;
   const defaultRuleLen = Math.min(frame.size.x, 120);
   const bubbleCenter = { x: left + HEAD_RADIUS_MM, y: ruleY };
-  const textX = hasBackRef ? left + HEAD_RADIUS_MM * 2 + 2.5 : left;
-  const ruleStartX = hasBackRef ? left + HEAD_RADIUS_MM * 2 : left;
-  const autoRuleEnd = hasBackRef ? Math.max(left + defaultRuleLen, textX + Math.max(viewName.length * 2.2, 48)) : Math.max(left + defaultRuleLen, left + Math.max((viewName.length + 3) * 2.2, 48));
+  const textX = bubble ? left + HEAD_RADIUS_MM * 2 + 2.5 : left;
+  const ruleStartX = bubble ? left + HEAD_RADIUS_MM * 2 : left;
+  const autoRuleEnd = bubble ? Math.max(left + defaultRuleLen, textX + Math.max(shownName.length * 2.2, 48)) : Math.max(left + defaultRuleLen, left + Math.max((shownName.length + 3) * 2.2, 48));
   const ruleEndX = viewport.titleRuleMm !== undefined ? ruleStartX + Math.max(20, viewport.titleRuleMm) : autoRuleEnd;
-  const hitTop = hasBackRef ? ruleY - HEAD_RADIUS_MM - 1 : titleY - 4.5;
-  const hitBot = hasBackRef ? ruleY + HEAD_RADIUS_MM + 1 : titleY + 7.5;
+  const hitTop = bubble ? ruleY - HEAD_RADIUS_MM - 1 : titleY - 4.5;
+  const hitBot = bubble ? ruleY + HEAD_RADIUS_MM + 1 : shown.scale ? titleY + 7.5 : ruleY + 2;
   return {
     left,
     titleY,
