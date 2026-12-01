@@ -5,6 +5,7 @@ import {
   LINE_PATTERNS,
   LINE_WEIGHTS_2D,
   ONE_LINE_TEXT_MM,
+  TAG_FIELDS,
   autoDimensionCommand,
   boxAroundAabb,
   boxForRegion,
@@ -13,6 +14,7 @@ import {
   builtinFormTemplate,
   cameraLookingFrom,
   calloutSyncCommands,
+  createTagStyleFromPreset,
   defaultCamera,
   detailComponents,
   detailsLinkedToElement,
@@ -30,6 +32,7 @@ import {
   normalizeBox,
   oneLineCommands,
   oneLineCropCommand,
+  organizationOf,
   planAutoTags,
   planAutoTopDescription,
   planReachRange,
@@ -37,6 +40,9 @@ import {
   resolveViewProps,
   sheetLayoutCommand,
   sheetViewports,
+  tagFieldNames,
+  tagStylePreset,
+  tagStylePresets,
   viewCamera3d,
   viewCropBox3d,
   workingAngleOf,
@@ -58,6 +64,7 @@ import {
   type ScheduleGroup,
   type ScheduleSort,
   type StoredDiagramKind,
+  type TagStylePreset,
   type View3dCamera,
   type ViewElement,
   type ViewProjection,
@@ -305,15 +312,44 @@ export interface DimensionSpec {
 }
 type CreateTagStyle = Extract<Command, { type: "create_tag_style" }>;
 type UpdateTagStyle = Extract<Command, { type: "update_tag_style" }>;
+type CreateTagStyleFields = Omit<CreateTagStyle, "type" | "styleId">;
 
 /**
- * A tag style: its lines (field templates such as `"{pipe.size}"`), box,
- * orientation, the categories it applies to, and `arrow` — `"down_slope"`
- * points downhill along a sloped run on the view's paper, `"up_slope"` uphill.
+ * A tag style: either a custom look (`name` + `lines`, box, orientation, appliesTo,
+ * arrow) or a starter preset (`preset: "general.space_occupancy"` etc. from
+ * `documents.tagStylePresets(ctx)`, with optional overrides such as `name` or `defaultFor`).
  */
-export type TagStyleSpec = Omit<CreateTagStyle, "type" | "styleId"> & { readonly id?: string };
+export type TagStyleSpec =
+  | (CreateTagStyleFields & { readonly preset?: undefined; readonly id?: string })
+  | (Partial<CreateTagStyleFields> & { readonly preset: string; readonly id?: string });
 /** Changes to a tag style; `arrow: "none"` removes its arrow, `""` clears a prefix or suffix. */
-export type TagStyleChanges = Omit<UpdateTagStyle, "type" | "styleId">
+export type TagStyleChanges = Omit<UpdateTagStyle, "type" | "styleId">;
+/** One starter tag style preset registered by an active add-on. */
+export type TagStylePresetSummary = TagStylePreset;
+/** Common tag fields and every field/parameter path a tag style can read in this model. */
+export interface TagFieldCatalog {
+  readonly common: readonly { readonly name: string; readonly label: string }[];
+  readonly available: readonly string[];
+}
+/** Summary of an existing tag style in the model. */
+export interface TagStyleSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly lines: readonly string[];
+  readonly textSizeMm: number;
+  readonly leader: boolean;
+  readonly box: CreateTagStyle["box"];
+  readonly orientation: CreateTagStyle["orientation"];
+  readonly units: CreateTagStyle["units"];
+  readonly leaderEnd?: CreateTagStyle["leaderEnd"];
+  readonly prefix?: string;
+  readonly suffix?: string;
+  readonly appliesTo?: CreateTagStyle["appliesTo"];
+  readonly defaultFor: NonNullable<CreateTagStyle["defaultFor"]>;
+  readonly arrow?: CreateTagStyle["arrow"];
+  readonly mask?: boolean;
+  readonly textStyleId?: string;
+}
 
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
@@ -1700,16 +1736,75 @@ export const documents = {
     });
     return itemId;
   },
-  /** A new tag style (a drain slope tag with a downhill arrow, a duct size tag); returns its id. */
+  /** Starter tag style presets registered by the model's active add-ons (e.g. `general.space_occupancy`, `mechanical.duct_size_cfm`). */
+  tagStylePresets(ctx: ScriptContext): readonly TagStylePresetSummary[] {
+    return onWorking(ctx, "documents.tagStylePresets", () => tagStylePresets());
+  },
+  /** Tag fields a tag style line can print (`{name}`, `{number}`, `{area}`, `{occupants}`, `{cfm}`, field paths, and part parameters). */
+  tagFields(ctx: ScriptContext): TagFieldCatalog {
+    return onWorking(ctx, "documents.tagFields", (model) => ({
+      common: TAG_FIELDS.map((f) => ({ name: f.name, label: f.label })),
+      available: tagFieldNames(model),
+    }));
+  },
+  /** Existing project tag styles in the model. */
+  tagStyles(ctx: ScriptContext): readonly TagStyleSummary[] {
+    return onWorking(ctx, "documents.tagStyles", (model) =>
+      organizationOf(model).tagStyles.map(({ id, entry }) => ({
+        id,
+        name: entry.name,
+        lines: [...entry.lines],
+        textSizeMm: entry.textSizeMm,
+        leader: entry.leader,
+        box: entry.box,
+        orientation: entry.orientation,
+        units: entry.units,
+        ...(entry.leaderEnd ? { leaderEnd: entry.leaderEnd } : {}),
+        ...(entry.prefix ? { prefix: entry.prefix } : {}),
+        ...(entry.suffix ? { suffix: entry.suffix } : {}),
+        ...(entry.appliesTo ? { appliesTo: [...entry.appliesTo] } : {}),
+        defaultFor: [...entry.defaultFor],
+        ...(entry.arrow ? { arrow: entry.arrow } : {}),
+        ...(entry.mask !== undefined ? { mask: entry.mask } : {}),
+        ...(entry.textStyleId ? { textStyleId: entry.textStyleId } : {}),
+      })),
+    );
+  },
+  /** A new tag style, either from a starter `preset` (`documents.tagStylePresets(ctx)`) or custom `name` + `lines`; returns its id. */
   tagStyle(ctx: ScriptContext, spec: TagStyleSpec): string {
-    const { id, ...style } = spec;
-    const styleId = id ?? ctx.id("tag-style");
+    const styleId = spec.id ?? ctx.id("tag-style");
+    if (typeof spec.preset === "string") {
+      const { id: _id, preset: presetId, ...rawOverrides } = spec;
+      const overrides = Object.fromEntries(Object.entries(rawOverrides).filter(([, v]) => v !== undefined)) as Partial<CreateTagStyleFields>;
+      const command = onWorking(ctx, "documents.tagStyle", (model) => {
+        const preset = tagStylePreset(presetId);
+        if (!preset) {
+          const available = tagStylePresets().map((p) => p.id);
+          throw new ScriptRunError(
+            `No tag style preset "${presetId}".${available.length > 0 ? ` Available: ${available.join(", ")}.` : " No presets are registered on this model."}`,
+          );
+        }
+        const base = createTagStyleFromPreset(
+          preset,
+          styleId,
+          organizationOf(model).tagStyles.map((t) => t.entry.name),
+        );
+        return { ...base, ...overrides };
+      });
+      ctx.edit(command);
+      return styleId;
+    }
+    const { id: _id, preset: _preset, ...style } = spec as CreateTagStyleFields & { readonly id?: string; readonly preset?: undefined };
     ctx.edit({ type: "create_tag_style", styleId, ...style });
     return styleId;
   },
   /** Changes a tag style's look: lines, box, orientation, applies-to, mask, textStyleId or its arrow (`"none"` removes it). */
   setTagStyle(ctx: ScriptContext, styleId: string, changes: TagStyleChanges): void {
     ctx.edit({ type: "update_tag_style", styleId, ...changes });
+  },
+  /** Deletes an unused project tag style by id. */
+  deleteTagStyle(ctx: ScriptContext, styleId: string): void {
+    ctx.edit({ type: "delete_tag_style", styleId });
   },
   /** Creates a model-wide Text Type (font, cap height on paper, bold/italic/uppercase, opaque or transparent background, default roles); returns its id. */
   textStyle(ctx: ScriptContext, spec: TextStyleSpec): string {

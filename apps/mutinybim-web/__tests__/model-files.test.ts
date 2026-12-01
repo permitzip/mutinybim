@@ -1,0 +1,449 @@
+/**
+ * @jest-environment node
+ *
+ * A model's stored files (#30): printed and issued sets get a row when the
+ * tool families store them, the model's Files page lists them for everyone
+ * who can open the model (view-only included) and nobody else, a download is
+ * the stored bytes, sets stored before the table existed are listed once at
+ * start, and deleting a model deletes its files.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { toolFamily } from "@permitzip/bim-mcp";
+import { shareByInvitation } from "../__fixtures__/invitation";
+import { createApp, type App } from "../src/app";
+import { HOSTED_PROJECT_ID } from "../src/assistant-tools";
+import type { WebConfig } from "../src/config";
+import { openDb, type WebStore } from "../src/db";
+import { openSupabaseStore } from "../src/db-supabase";
+import { createModelFileStore } from "../src/model-file-store";
+import { downloadName, fileGroups, fileKindHint, fileKindLabel, formatBytes, modelFileId, type ModelFile, type NewModelFile } from "../src/model-files";
+import { migrateSqliteToSupabase } from "../src/migrate-sqlite";
+import type { Fetch } from "../src/oauth";
+
+let dataDir = "";
+let app: App | null = null;
+let base = "";
+const REDIRECT = "https://assistant.example/oauth/callback";
+const SETS_FAMILY = toolFamily("bim_print_set_pdf") ?? "";
+const BUILDING = `projects/${HOSTED_PROJECT_ID}/building-model`;
+
+async function start(): Promise<App> {
+  const config = (port: number): WebConfig => ({ port, host: "127.0.0.1", origin: `http://127.0.0.1:${port}`, dataDir, modelLimit: 5, signupOpen: true, providers: [], quote: null, secure: false });
+  const probe = createApp(config(0), { editor: false });
+  await probe.listen();
+  const port = (probe.server.address() as AddressInfo).port;
+  await probe.close();
+  app = createApp(config(port), { editor: false, approvalWaitMs: 4_000 });
+  await app.listen();
+  base = `http://127.0.0.1:${port}`;
+  return app;
+}
+
+async function stop(): Promise<void> {
+  await app?.close();
+  app = null;
+}
+
+function post(pathname: string, form: Record<string, string>, cookie = ""): Promise<Response> {
+  return fetch(`${base}${pathname}`, { method: "POST", redirect: "manual", headers: { origin: base, cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form).toString() });
+}
+
+function get(pathname: string, cookie = ""): Promise<Response> {
+  return fetch(`${base}${pathname}`, { redirect: "manual", headers: { cookie } });
+}
+
+async function signUp(email: string, name: string): Promise<string> {
+  const response = await post("/signup", { name, email, password: "correct-horse" });
+  expect(response.status).toBe(303);
+  const cookie = (response.headers.get("set-cookie") ?? "").match(/mutinybim_session=[^;]+/)?.[0];
+  if (!cookie) throw new Error("no session cookie");
+  return cookie;
+}
+
+async function makeModel(cookie: string, name: string, start: "blank" | "sample" = "blank"): Promise<string> {
+  const response = await post("/models", { name, start }, cookie);
+  const id = response.headers.get("location")?.match(/\/m\/([a-z0-9-]+)/)?.[1];
+  if (!id) throw new Error("no model id");
+  return id;
+}
+
+function rows(sql: string, ...params: string[]): Record<string, unknown>[] {
+  const db = new DatabaseSync(path.join(dataDir, "accounts.sqlite"));
+  try {
+    return db.prepare(sql).all(...params) as Record<string, unknown>[];
+  } finally { db.close(); }
+}
+
+function write(sql: string, ...params: string[]): void {
+  const db = new DatabaseSync(path.join(dataDir, "accounts.sqlite"));
+  try {
+    db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;");
+    db.prepare(sql).run(...params);
+  } finally { db.close(); }
+}
+
+function userId(email: string): string {
+  const id = rows("SELECT id FROM users WHERE email = ?", email)[0]?.id;
+  if (typeof id !== "string") throw new Error(`no account for ${email}`);
+  return id;
+}
+
+/** The sign-in an assistant does (register, the person allows, the code for tokens), then its connection to one family. */
+async function connectAssistant(cookie: string, family: string): Promise<Client> {
+  const registered = (await (await fetch(`${base}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ client_name: "Test Assistant", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"] }) })).json()) as { client_id: string };
+  const verifier = randomBytes(32).toString("base64url");
+  const resource = `${base}/mcp`;
+  const params = new URLSearchParams({ response_type: "code", client_id: registered.client_id, redirect_uri: REDIRECT,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", state: "s-1", scope: "models", resource });
+  const allowed = await post("/oauth/authorize", { request: params.toString(), decision: "allow" }, cookie);
+  const code = new URL(allowed.headers.get("location") ?? "").searchParams.get("code") ?? "";
+  const tokens = (await (await fetch(`${base}/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: registered.client_id, code_verifier: verifier, resource }).toString() })).json()) as { access_token: string };
+  const client = new Client({ name: "test-assistant", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`/packs/${family}/mcp`, base), { requestInit: { headers: { authorization: `Bearer ${tokens.access_token}` } } }));
+  return client;
+}
+
+function answerOf(result: unknown): Record<string, unknown> {
+  const content = (result as { content?: { text?: string }[] }).content ?? [];
+  return JSON.parse(content.map((c) => c.text ?? "").join("\n")) as Record<string, unknown>;
+}
+
+const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const pdf = (words: string) => Buffer.from(`%PDF-1.7\n% ${words}\n%%EOF\n`);
+const setsDir = (personId: string) => path.join(dataDir, "assistant-files", personId, "sets");
+
+/** A printed set as the tool families store it: the PDF, then the record that names it. */
+async function storePrint(personId: string, modelId: string, print: { stamp: string; revision: number; bytes: Buffer; folder?: string }): Promise<string> {
+  const stem = `${BUILDING}/sets/${print.folder ?? modelId}/prints/${print.stamp.replace(/[:.]/g, "-")}-rev${print.revision}-${sha(print.bytes).slice(0, 12)}`;
+  await mkdir(path.dirname(path.join(setsDir(personId), stem)), { recursive: true });
+  await writeFile(path.join(setsDir(personId), `${stem}.pdf`), print.bytes);
+  await writeFile(path.join(setsDir(personId), `${stem}.json`), JSON.stringify({ kind: "set_print", modelId, modelRevision: print.revision, pdfFile: `${stem}.pdf`,
+    pdfSha256: sha(print.bytes), sheets: [], printedBy: personId, printedByName: "Test Assistant", printedAt: print.stamp }));
+  return `${personId}/sets/${stem}.pdf`;
+}
+
+/** An issued set as the tool families store it: its own folder, then the summary under the model's sets folder. */
+async function storeIssue(personId: string, modelId: string, issue: { issueId: string; name: string; stamp: string; revision: number; bytes: Buffer }): Promise<string> {
+  const pdfFile = `${BUILDING}/issues/${issue.issueId}/set.pdf`;
+  await mkdir(path.join(setsDir(personId), BUILDING, "issues", issue.issueId), { recursive: true });
+  await writeFile(path.join(setsDir(personId), pdfFile), issue.bytes);
+  await writeFile(path.join(setsDir(personId), BUILDING, "issues", issue.issueId, "manifest.json"), "{}");
+  await mkdir(path.join(setsDir(personId), BUILDING, "sets", modelId, "issues"), { recursive: true });
+  await writeFile(path.join(setsDir(personId), BUILDING, "sets", modelId, "issues", `${issue.issueId}.json`), JSON.stringify({ issueId: issue.issueId, name: issue.name,
+    modelRevision: issue.revision, issuedAt: issue.stamp, issuedBy: personId, issuedByName: "Test Assistant", pdfFile, sheets: [] }));
+  return `${personId}/sets/${pdfFile}`;
+}
+
+const exists = (file: string) => stat(file).then(() => true, () => false);
+
+beforeEach(async () => {
+  dataDir = await mkdtemp(path.join(os.tmpdir(), "mutinybim-web-files-"));
+});
+
+afterEach(async () => {
+  await stop();
+  await rm(dataDir, { recursive: true, force: true });
+});
+
+test("a set an assistant prints and issues is on the model's Files page, and downloads as the stored bytes for everyone the model is shared with", async () => {
+  await start();
+  const owner = await signUp("owner@example.com", "Olive Owner");
+  const viewer = await signUp("viewer@example.com", "Vic Viewer");
+  const stranger = await signUp("stranger@example.com", "Sid Stranger");
+  const teammate = await signUp("teammate@example.com", "Tess Teammate");
+  const modelId = await makeModel(owner, "Creative Studio", "sample");
+  await shareByInvitation(base, dataDir, { owner, recipient: viewer, modelId, email: "viewer@example.com", role: "view" });
+
+  const empty = await (await get(`/models/${modelId}/files`, owner)).text();
+  expect(empty).toContain("No files yet");
+  // The page says where it is and leads back: My models, the model, then Files.
+  const trail = /<nav[^>]*data-testid="files-trail"[^>]*>([\s\S]*?)<\/nav>/.exec(empty)?.[1] ?? "";
+  expect(trail).toContain('href="/models"');
+  expect(trail).toContain(`href="/m/${modelId}?view=plan"`);
+  expect(trail).toMatch(/aria-current="page"[^>]*>\s*Files\s*</);
+
+  const assistant = await connectAssistant(owner, SETS_FAMILY);
+  const printed = answerOf(await assistant.callTool({ name: "bim_print_set_pdf", arguments: { project_id: HOSTED_PROJECT_ID, model_id: modelId, sheets: ["M-501"] } }));
+  expect(printed).toMatchObject({ status: "printed", sheets: [expect.objectContaining({ number: "M-501" })] });
+  const issued = answerOf(await assistant.callTool({ name: "bim_issue_set", arguments: { project_id: HOSTED_PROJECT_ID, model_id: modelId, name: "Issued for permit", expected_revision: printed.revision, sheets: ["M-501"] } }));
+  expect(issued).toMatchObject({ status: "issued", filed: { status: "not_filed", reason: expect.stringContaining("Files page") } });
+  await assistant.close();
+
+  // The links the tools hand back are this app's own, not paths on the server's disk.
+  expect(printed.download_url).toMatch(new RegExp(`^${base}/files/f-[0-9a-f]{32}$`));
+  expect(issued.download_url).toMatch(new RegExp(`^${base}/files/f-[0-9a-f]{32}$`));
+
+  const saved = rows("SELECT kind, name, revision, sha256, size_bytes, content_type, created_by FROM model_files WHERE model_id = ? ORDER BY kind", modelId);
+  expect(saved).toEqual([
+    { kind: "issued_set", name: "Issued for permit", revision: issued.revision, sha256: issued.pdf_sha256, size_bytes: expect.any(Number), content_type: "application/pdf", created_by: userId("owner@example.com") },
+    { kind: "printed_set", name: "Printed set", revision: printed.revision, sha256: printed.sha256, size_bytes: printed.bytes, content_type: "application/pdf", created_by: userId("owner@example.com") },
+  ]);
+
+  // A team the model is shared with to view: its member has no share of their own. The stranger's team has no grant.
+  const at = "2026-11-30T00:00:00.000Z";
+  write("INSERT INTO teams (id, name, owner_id, created_at) VALUES ('t-site', 'Site crew', ?, ?), ('t-other', 'Other crew', ?, ?)", userId("owner@example.com"), at, userId("stranger@example.com"), at);
+  write("INSERT INTO team_members (team_id, user_id, role, created_at) VALUES ('t-site', ?, 'member', ?)", userId("teammate@example.com"), at);
+  write("INSERT INTO team_shares (model_id, team_id, role, created_at) VALUES (?, 't-site', 'view', ?)", modelId, at);
+  expect(rows("SELECT 1 AS own FROM model_shares WHERE user_id = ?", userId("teammate@example.com"))).toEqual([]);
+
+  for (const [who, cookie] of [["the owner", owner], ["a view-only person", viewer], ["a view-only team member", teammate]] as const) {
+    const page = await get(`/models/${modelId}/files`, cookie);
+    expect([who, page.status]).toEqual([who, 200]);
+    const html = await page.text();
+    expect(html).toContain("Issued for permit");
+    expect(html).toContain("Printed set");
+    expect(html).toContain("from Olive Owner’s assistant (Test Assistant)");
+    // Issued sets come first under their own heading, then check prints; each names its sheets from its own record.
+    const text = html.replace(/<!-- -->/g, "").replace(/\s+/g, " ");
+    expect(text.indexOf("Issued sets")).toBeGreaterThan(-1);
+    expect(text.indexOf("Printed sets")).toBeGreaterThan(text.indexOf("Issued sets"));
+    expect(text.match(/data-testid="model-file-sheets"/g)).toHaveLength(2);
+    expect(text).toMatch(/1 sheet: M-501/);
+    expect(text).toMatch(/M-501<\/span> [A-Z]/);
+    // The kind label says what it means when pointed at, and doesn't share the Download button's colour.
+    expect(text).toContain("Later edits never change it.");
+    expect(text).toContain("Check prints of the saved model, for review. They are not issued.");
+    expect(text).toContain("for review. It has not been issued.");
+    const issuedLabel = /<span[^>]*title="Issued set:[^"]*"[^>]*>/.exec(text)?.[0] ?? "";
+    expect(issuedLabel).toContain("border-(--mutiny-border)");
+    expect(issuedLabel).not.toContain("bg-(--mutiny-accent)");
+    expect(html.match(/href="\/files\/f-[0-9a-f]{32}"/g)).toHaveLength(2);
+    const download = await get(new URL(String(printed.download_url)).pathname, cookie);
+    expect([who, download.status]).toEqual([who, 200]);
+    expect(download.headers.get("content-type")).toBe("application/pdf");
+    expect(download.headers.get("content-disposition")).toBe(`attachment; filename="Creative-Studio-Printed-set-rev${String(printed.revision)}.pdf"`);
+    expect(download.headers.get("x-content-type-options")).toBe("nosniff");
+    const bytes = new Uint8Array(await download.arrayBuffer());
+    expect(bytes.byteLength).toBe(printed.bytes);
+    expect(sha(bytes)).toBe(printed.sha256);
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
+  }
+  const issuedDownload = await get(new URL(String(issued.download_url)).pathname, viewer);
+  expect(sha(new Uint8Array(await issuedDownload.arrayBuffer()))).toBe(issued.pdf_sha256);
+
+  // Someone the model isn't shared with gets the same answer as for a file that never existed.
+  expect((await get(`/models/${modelId}/files`, stranger)).status).toBe(404);
+  const refused = await get(new URL(String(printed.download_url)).pathname, stranger);
+  const unknown = await get(`/files/${modelFileId("nobody/sets/nothing.pdf")}`, stranger);
+  expect([refused.status, unknown.status]).toEqual([404, 404]);
+  expect((await refused.text()).replace(/\s+/g, " ")).toContain("That file isn&#x27;t here.");
+  expect(await unknown.text()).not.toContain("%PDF-");
+  const signedOut = await get(new URL(String(printed.download_url)).pathname);
+  expect(signedOut.status).toBe(303);
+  expect(signedOut.headers.get("location")).toMatch(/^\/login\?return_to=%2Ffiles%2Ff-/);
+
+  // My models links to the page for the owner and for the person it is shared with.
+  expect(await (await get("/models", owner)).text()).toContain(`href="/models/${modelId}/files"`);
+  expect(await (await get("/models", viewer)).text()).toContain(`href="/models/${modelId}/files"`);
+  expect(await (await get("/models", teammate)).text()).toContain(`href="/models/${modelId}/files"`);
+}, 120_000);
+
+test("sets stored before the table existed are listed once at start, for the model each belongs to", async () => {
+  await start();
+  const owner = await signUp("owner@example.com", "Olive Owner");
+  const first = await makeModel(owner, "East plant");
+  const second = await makeModel(owner, "West plant");
+  const person = userId("owner@example.com");
+  await stop();
+
+  const older = await storePrint(person, first, { stamp: "2026-11-20T09:00:00.000Z", revision: 3, bytes: pdf("first print") });
+  await storePrint(person, first, { stamp: "2026-11-21T09:00:00.000Z", revision: 4, bytes: pdf("second print") });
+  // A branch's sets folder (`<model>~<branch>` with the separator replaced) belongs to its model.
+  await storePrint(person, `${first}~b-1`, { stamp: "2026-11-22T09:00:00.000Z", revision: 5, bytes: pdf("branch print"), folder: `${first}_b-1` });
+  const issue = await storeIssue(person, second, { issueId: "11111111-2222-4333-8444-555555555555", name: "Issued for bid", stamp: "2026-11-23T09:00:00.000Z", revision: 7, bytes: pdf("the issue") });
+  // Left out: a set of a model that is gone, a record whose PDF is missing, and a record that points outside the sets folders.
+  await storePrint(person, "m-00000000000000000000", { stamp: "2026-11-24T09:00:00.000Z", revision: 1, bytes: pdf("orphan") });
+  const lost = await storePrint(person, first, { stamp: "2026-11-25T09:00:00.000Z", revision: 6, bytes: pdf("lost") });
+  await rm(path.join(dataDir, "assistant-files", lost));
+  await writeFile(path.join(setsDir(person), BUILDING, "sets", first, "prints", "escape.json"), JSON.stringify({ kind: "set_print", modelId: first, modelRevision: 1,
+    pdfFile: "../../../../accounts.sqlite", pdfSha256: "x", sheets: [], printedBy: person, printedAt: "2026-11-26T09:00:00.000Z" }));
+
+  const running = await start();
+  await running.settled();
+  expect(rows("SELECT model_id, kind, name, revision, created_at FROM model_files ORDER BY created_at")).toEqual([
+    { model_id: first, kind: "printed_set", name: "Printed set", revision: 3, created_at: "2026-11-20T09:00:00.000Z" },
+    { model_id: first, kind: "printed_set", name: "Printed set", revision: 4, created_at: "2026-11-21T09:00:00.000Z" },
+    { model_id: first, kind: "printed_set", name: "Printed set", revision: 5, created_at: "2026-11-22T09:00:00.000Z" },
+    { model_id: second, kind: "issued_set", name: "Issued for bid", revision: 7, created_at: "2026-11-23T09:00:00.000Z" },
+  ]);
+  const listed = await (await get(`/models/${first}/files`, owner)).text();
+  expect(listed).toContain("3 files. Issued sets first, each list newest first.");
+  expect(listed.indexOf("Model Rev 5")).toBeLessThan(listed.indexOf("Model Rev 3"));
+  const download = await get(`/files/${modelFileId(older)}`, owner);
+  expect(Buffer.from(await download.arrayBuffer()).equals(pdf("first print"))).toBe(true);
+  expect(Buffer.from(await (await get(`/files/${modelFileId(issue)}`, owner)).arrayBuffer()).equals(pdf("the issue"))).toBe(true);
+
+  // Done once: a later start doesn't read the folders again, and listing the same sets twice saves nothing new.
+  await stop();
+  await storePrint(person, first, { stamp: "2026-11-27T09:00:00.000Z", revision: 8, bytes: pdf("written by hand later") });
+  const again = await start();
+  await again.settled();
+  expect(rows("SELECT count(*) AS n FROM model_files")).toEqual([{ n: 4 }]);
+  await rm(path.join(dataDir, "assistant-files", ".model-files-backfilled-v1"));
+  const store = createModelFileStore({ root: path.join(dataDir, "assistant-files"), files: again.db.files, origin: base });
+  expect(await store.backfill()).toEqual({ found: 8, saved: 1, failed: 0 });
+  expect(await store.backfill()).toBe("done_before");
+});
+
+test("deleting a model deletes its files' rows and contents and leaves another model's alone", async () => {
+  await start();
+  const owner = await signUp("owner@example.com", "Olive Owner");
+  const doomed = await makeModel(owner, "East plant");
+  const kept = await makeModel(owner, "West plant");
+  const person = userId("owner@example.com");
+  await stop();
+  const print = await storePrint(person, doomed, { stamp: "2026-11-20T09:00:00.000Z", revision: 3, bytes: pdf("doomed print") });
+  await storePrint(person, `${doomed}~b-1`, { stamp: "2026-11-20T10:00:00.000Z", revision: 4, bytes: pdf("doomed branch print"), folder: `${doomed}_b-1` });
+  const issue = await storeIssue(person, doomed, { issueId: "11111111-2222-4333-8444-555555555555", name: "Issued for bid", stamp: "2026-11-21T09:00:00.000Z", revision: 5, bytes: pdf("doomed issue") });
+  const keptPrint = await storePrint(person, kept, { stamp: "2026-11-22T09:00:00.000Z", revision: 2, bytes: pdf("kept print") });
+  const keptIssue = await storeIssue(person, kept, { issueId: "99999999-2222-4333-8444-555555555555", name: "Issued for permit", stamp: "2026-11-23T09:00:00.000Z", revision: 2, bytes: pdf("kept issue") });
+  const running = await start();
+  await running.settled();
+  expect(rows("SELECT count(*) AS n FROM model_files")).toEqual([{ n: 5 }]);
+
+  expect((await post(`/models/${doomed}/delete`, {}, owner)).status).toBe(303);
+  expect(rows("SELECT model_id FROM model_files ORDER BY created_at")).toEqual([{ model_id: kept }, { model_id: kept }]);
+  const files = path.join(dataDir, "assistant-files");
+  expect(await exists(path.join(files, print))).toBe(false);
+  expect(await exists(path.join(files, issue))).toBe(false);
+  expect(await exists(path.dirname(path.join(files, issue)))).toBe(false);
+  expect((await readdir(path.join(setsDir(person), BUILDING, "sets"))).sort()).toEqual([kept]);
+  expect((await readdir(path.join(setsDir(person), BUILDING, "issues"))).sort()).toEqual(["99999999-2222-4333-8444-555555555555"]);
+  expect((await get(`/files/${modelFileId(print)}`, owner)).status).toBe(404);
+  expect((await get(`/files/${modelFileId(keptPrint)}`, owner)).status).toBe(200);
+  expect((await get(`/files/${modelFileId(keptIssue)}`, owner)).status).toBe(200);
+
+  // A listed file whose contents went missing says so instead of failing.
+  await rm(path.join(files, keptPrint));
+  const gone = await get(`/files/${modelFileId(keptPrint)}`, owner);
+  expect(gone.status).toBe(404);
+  expect(await gone.text()).toContain("no longer stored on this server");
+});
+
+describe("the hosted set store", () => {
+  async function store(): Promise<{ db: WebStore; sets: ReturnType<ReturnType<ReturnType<typeof createModelFileStore>["setFilesFor"]>>; files: ReturnType<typeof createModelFileStore> }> {
+    const db = openDb(path.join(dataDir, "accounts.sqlite"));
+    await db.createUser({ id: "alex", email: "alex@example.test", displayName: "Alex", passwordHash: null });
+    await db.createModel({ id: "m-plantroom", ownerId: "alex", name: "Plant room" });
+    const files = createModelFileStore({ root: path.join(dataDir, "assistant-files"), files: db.files, origin: "https://app.example.test" });
+    return { db, files, sets: files.setFilesFor("alex")({} as never, HOSTED_PROJECT_ID) };
+  }
+
+  test("records a set when its record lands, once, and links its PDF to the app", async () => {
+    const { db, sets, files } = await store();
+    try {
+      const stem = `${BUILDING}/sets/m-plantroom/prints/2026-11-30T10-00-00-000Z-rev2-abc`;
+      const bytes = pdf("a print");
+      const stored = await sets.put(`${stem}.pdf`, bytes, "application/pdf");
+      const id = modelFileId(`alex/sets/${stem}.pdf`);
+      expect(stored).toEqual({ existed: false, downloadUrl: `https://app.example.test/files/${id}`, expiresInSeconds: 86_400 });
+      // Nothing is listed until the record that names the PDF is stored, as the tools read a print.
+      expect(await db.files.of("m-plantroom")).toEqual([]);
+      const record = new TextEncoder().encode(JSON.stringify({ kind: "set_print", modelId: "m-plantroom", modelRevision: 2, pdfFile: `${stem}.pdf`, pdfSha256: sha(bytes),
+        sheets: [], printedBy: "alex", printedAt: "2026-11-30T10:00:00.000Z" }));
+      expect((await sets.put(`${stem}.json`, record, "application/json")).downloadUrl).toMatch(/^file:\/\//);
+      expect(await db.files.of("m-plantroom")).toEqual([{ id, model_id: "m-plantroom", created_by: "alex", created_by_name: "Alex", kind: "printed_set", name: "Printed set",
+        content_type: "application/pdf", size_bytes: bytes.byteLength, sha256: sha(bytes), revision: 2, created_at: "2026-11-30T10:00:00.000Z", storage_key: `alex/sets/${stem}.pdf` }]);
+      // A retried tool call stores the same paths again and changes nothing.
+      expect((await sets.put(`${stem}.pdf`, bytes, "application/pdf")).existed).toBe(true);
+      await sets.put(`${stem}.json`, record, "application/json");
+      expect(await db.files.of("m-plantroom")).toHaveLength(1);
+      expect(await sets.link(`${stem}.pdf`)).toEqual({ downloadUrl: `https://app.example.test/files/${id}`, expiresInSeconds: 86_400 });
+      expect((await sets.link(`${stem}.json`)).downloadUrl).toMatch(/^file:\/\//);
+      expect(await sets.list(`${BUILDING}/sets/m-plantroom/prints`, 10)).toHaveLength(2);
+      expect(new TextDecoder().decode((await sets.read(`${stem}.pdf`)) ?? new Uint8Array())).toContain("a print");
+      expect(await sets.fileInProject({ storagePath: `${stem}.pdf`, name: "x", sizeBytes: 1, sha256: "x", userId: "alex" })).toMatchObject({ status: "not_filed" });
+      expect(await files.open({ storage_key: `alex/sets/${stem}.pdf` })).toEqual({ path: path.join(dataDir, "assistant-files", "alex", "sets", `${stem}.pdf`), sizeBytes: bytes.byteLength });
+      expect(await files.open({ storage_key: "../accounts.sqlite" })).toBeNull();
+      expect(await files.open({ storage_key: "alex/sets/nothing.pdf" })).toBeNull();
+    } finally { await db.close(); }
+  });
+
+  test("the store keeps a row once, without a maker when the account is gone, never for a missing model, and drops it with its model", async () => {
+    const { db } = await store();
+    try {
+      const file: NewModelFile = { modelId: "m-plantroom", createdBy: "nobody", kind: "issued_set", name: "Issued for permit", contentType: "application/pdf", sizeBytes: 12, sha256: "abc",
+        revision: 4, createdAt: "2026-11-30T10:00:00.000Z", storageKey: "nobody/sets/x.pdf" };
+      expect(await db.files.record(file)).toBe("saved");
+      expect(await db.files.record({ ...file, name: "Changed" })).toBe("exists");
+      expect(await db.files.record({ ...file, modelId: "m-missing", storageKey: "nobody/sets/y.pdf" })).toBe("no_model");
+      expect(await db.files.byId(modelFileId("nobody/sets/x.pdf"))).toMatchObject({ name: "Issued for permit", created_by: null, created_by_name: null });
+      expect(await db.files.byId(modelFileId("nobody/sets/y.pdf"))).toBeNull();
+      await db.deleteModel("m-plantroom", "alex");
+      expect(await db.files.byId(modelFileId("nobody/sets/x.pdf"))).toBeNull();
+    } finally { await db.close(); }
+  });
+});
+
+test("the Supabase store records and lists files through RPCs", async () => {
+  const seen: { path: string; body: unknown }[] = [];
+  const row = { id: "f-1", model_id: "plant", created_by: "alex", created_by_name: "Alex", kind: "issued_set", name: "Issued for permit", content_type: "application/pdf",
+    size_bytes: 2048, sha256: "abc", revision: 4, created_at: "2026-11-30T10:00:00+00:00", storage_key: "alex/sets/x.pdf" };
+  const store = openSupabaseStore({ url: "https://example-project.supabase.co", secretKey: "test-secret", fetchImpl: async (input, init) => {
+    const url = new URL(String(input));
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null;
+    seen.push({ path: url.pathname, body });
+    if (url.pathname === "/rest/v1/rpc/web_record_model_file") return Response.json(body?.p_model === "plant" ? "saved" : "no_model");
+    if (url.pathname === "/rest/v1/rpc/web_model_files") return Response.json(body?.p_model === "plant" || body?.p_id === "f-1" ? [row] : []);
+    return Response.json([]);
+  } });
+  const file: NewModelFile = { modelId: "plant", createdBy: "alex", kind: "issued_set", name: "Issued for permit", contentType: "application/pdf", sizeBytes: 2048, sha256: "abc",
+    revision: 4, createdAt: "2026-11-30T10:00:00.000Z", storageKey: "alex/sets/x.pdf" };
+  expect(await store.files.record(file)).toBe("saved");
+  expect(await store.files.record({ ...file, modelId: "gone" })).toBe("no_model");
+  expect(await store.files.of("plant")).toEqual([row]);
+  expect(await store.files.byId("f-1")).toEqual(row);
+  expect(await store.files.byId("f-2")).toBeNull();
+  expect(seen[0]).toEqual({ path: "/rest/v1/rpc/web_record_model_file", body: { p_id: modelFileId("alex/sets/x.pdf"), p_model: "plant", p_created_by: "alex", p_kind: "issued_set",
+    p_name: "Issued for permit", p_content_type: "application/pdf", p_size_bytes: 2048, p_sha256: "abc", p_revision: 4, p_created_at: "2026-11-30T10:00:00.000Z", p_storage_key: "alex/sets/x.pdf" } });
+  expect(seen.slice(2).map((s) => s.body)).toEqual([{ p_model: "plant", p_id: null }, { p_model: null, p_id: "f-1" }, { p_model: null, p_id: "f-2" }]);
+});
+
+test("the copier carries file rows to Postgres with the maker's remapped account", async () => {
+  const sqlitePath = path.join(dataDir, "accounts.sqlite");
+  const sqlite = openDb(sqlitePath);
+  await sqlite.createUser({ id: "local-ada", email: "ada@example.com", displayName: "Ada", passwordHash: null });
+  await sqlite.createModel({ id: "mdl-1", ownerId: "local-ada", name: "Studio" });
+  await sqlite.files.record({ modelId: "mdl-1", createdBy: "local-ada", kind: "printed_set", name: "Printed set", contentType: "application/pdf", sizeBytes: 9, sha256: "abc",
+    revision: 1, createdAt: "2026-11-30T10:00:00.000Z", storageKey: "local-ada/sets/x.pdf" });
+  await sqlite.close();
+  const posted: { path: string; body: unknown }[] = [];
+  const fetchImpl: Fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/rest/v1/users" && (init?.method ?? "GET") === "GET") return Response.json([{ id: "pg-ada", email: "ada@example.com", password_hash: null }]);
+    posted.push({ path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
+    return new Response(null, { status: 204 });
+  };
+  const summary = await migrateSqliteToSupabase({ sqlitePath, supabaseUrl: "https://example-project.supabase.co", secretKey: "test-secret", fetchImpl });
+  expect(summary.tables.model_files).toBe(1);
+  // The contents stay under the folder of the account that made them, so the key is copied as it is.
+  expect(posted.find((p) => p.path === "/rest/v1/model_files")?.body).toEqual([
+    { id: modelFileId("local-ada/sets/x.pdf"), model_id: "mdl-1", created_by: "pg-ada", kind: "printed_set", name: "Printed set", content_type: "application/pdf", size_bytes: 9,
+      sha256: "abc", revision: 1, created_at: "2026-11-30T10:00:00.000Z", storage_key: "local-ada/sets/x.pdf" },
+  ]);
+});
+
+test("a download's name, a size and a kind read plainly", () => {
+  expect(downloadName("Sample Warehouse", { name: "Issued for permit", revision: 12, content_type: "application/pdf" })).toBe("Sample-Warehouse-Issued-for-permit-rev12.pdf");
+  expect(downloadName("Café \"A\"\r\nx: y/../z", { name: "Set; rm -rf", revision: null, content_type: "application/pdf" })).toBe("Cafe-Ax-y..z-Set-rm--rf.pdf");
+  expect(downloadName("“”", { name: "…", revision: null, content_type: "text/plain" })).toBe("file");
+  expect([formatBytes(512), formatBytes(2048), formatBytes(350 * 1024), formatBytes(5.5 * 1024 * 1024), formatBytes(64 * 1024 * 1024)]).toEqual(["512 B", "2.0 KB", "350 KB", "5.5 MB", "64 MB"]);
+  expect([fileKindLabel("printed_set"), fileKindLabel("issued_set"), fileKindLabel("printed_sheet")]).toEqual(["Printed set", "Issued set", "printed sheet"]);
+  expect(fileKindHint({ kind: "issued_set", revision: 12 })).toBe("Issued set: drawn from a capture of the model at Rev 12 and kept as issued. Later edits never change it.");
+  expect(fileKindHint({ kind: "printed_set", revision: null })).toBe("Printed set: a check print of the saved model, for review. It has not been issued.");
+  expect(fileKindHint({ kind: "printed_sheet" as ModelFile["kind"], revision: 3 })).toBe("printed sheet");
+  // Issued sets lead, a kind from a later release gets its own group, and a kind with no file gets none.
+  const of = (id: string, kind: string) => ({ id, kind }) as unknown as ModelFile;
+  const groups = fileGroups([of("a", "printed_set"), of("b", "printed_sheet"), of("c", "issued_set"), of("d", "printed_set")]);
+  expect(groups.map((g) => [g.title, g.files.map((f) => f.id)])).toEqual([["Issued sets", ["c"]], ["Printed sets", ["a", "d"]], ["Printed sheet", ["b"]]]);
+  expect(fileGroups([of("a", "printed_set")]).map((g) => g.title)).toEqual(["Printed sets"]);
+});

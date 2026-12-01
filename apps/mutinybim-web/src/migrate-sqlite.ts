@@ -8,7 +8,7 @@
  * and `MUTINYBIM_WEB_SUPABASE_SECRET_KEY`. Finish all copy passes before enabling writes
  * on Postgres. A later pass can restore a share deleted on the destination.
  * If a user email already exists in Postgres under a different UUID (e.g. from an earlier
- * OAuth sign-in), foreign keys on copied models, identities, shares, keys, scripts and
+ * OAuth sign-in), foreign keys on copied models, identities, shares, files, keys, scripts and
  * grants are remapped to the existing Postgres user id. Email confirmation follows the
  * original user id and address, and an existing destination confirmation is preserved.
  */
@@ -234,6 +234,11 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
     // Invitations keep their link digests, so a link sent before the move still opens the same invitation.
     counts.model_invitations = await upsertBatch("model_invitations", "id", readTable(sqlite, "model_invitations").map((r) => ({
       ...r, invited_by: remap(userIdMap, r.invited_by), answered_by: r.answered_by === null ? null : remap(userIdMap, r.answered_by),
+    })));
+
+    // Rows only: the files themselves stay where they are in the data folder, under the folder of the account that made them.
+    counts.model_files = await upsertBatch("model_files", "id", readTable(sqlite, "model_files").map((r) => ({
+      ...r, created_by: r.created_by === null ? null : remap(userIdMap, r.created_by),
     })));
 
     counts.teams = await upsertBatch("teams", "id", readTable(sqlite, "teams").map((r) => ({

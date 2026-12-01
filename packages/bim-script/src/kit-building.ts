@@ -2,6 +2,7 @@ import {
   BOUNDING_ELEMENT_POINT,
   MATERIAL_ID_KEY,
   OPENING_SILL_KEY,
+  SPACES_PARAMETER_RATES_FEATURE,
   TILE_2FT_MM,
   TILE_4FT_MM,
   allMaterials,
@@ -24,16 +25,19 @@ import {
   type LevelSyncPlan,
   type MaterialLayer,
   type PartHost,
+  type PinnedSpaceUse,
   type SurfacesAtResult,
   type SyncStorey,
   type Wall,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
+import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { existingLevel, levelOf } from "./levels";
 import { ScriptReadError } from "./slice";
-import { onWorking, onWorkingIfAny } from "./working";
+import { hasSliceFeature, onWorking, onWorkingIfAny } from "./working";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -46,6 +50,7 @@ import { onWorking, onWorkingIfAny } from "./working";
 type CreateElements = Extract<Command, { type: "create_elements" }>;
 type CreateHosted = Extract<Command, { type: "create_hosted" }>;
 type CreateSpace = Extract<Command, { type: "create_space" }>;
+type EditSpace = Extract<Command, { type: "edit_space" }>;
 type CreateElement = Extract<Command, { type: "create_element" }>;
 type PlacePart = Extract<Command, { type: "place_part" }>;
 type CreateLevel = Extract<Command, { type: "create_level" }>;
@@ -444,6 +449,16 @@ function resolveDoorSpecValues(spec: DoorSpec): { readonly values: Values; reado
   return { values: extra, side };
 }
 
+/** Space use: either a catalog id/name (`"office_space"`, `"conference_meeting"`) or an explicit pinned space use. */
+export type SpaceUseInput = string | PinnedSpaceUse;
+
+export interface SpaceUseSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly category: string;
+  readonly occupantsPer1000Ft2?: number;
+}
+
 export interface SpaceSpec {
   readonly level: string;
   readonly number: string;
@@ -452,7 +467,23 @@ export interface SpaceSpec {
   readonly outline?: readonly PlanPoint[];
   readonly ceilingHeight?: Measure;
   readonly occupants?: number;
+  /** Built-in/pack space-use id (`"office_space"`, `"conference_meeting"`, …) or explicit `PinnedSpaceUse`. */
+  readonly use?: SpaceUseInput;
   readonly id?: string;
+}
+
+export interface SpaceEditSpec {
+  readonly number?: string;
+  readonly name?: string;
+  readonly level?: string;
+  readonly outline?: readonly PlanPoint[];
+  /** Space-use id/name, explicit `PinnedSpaceUse`, or `null` to clear. */
+  readonly use?: SpaceUseInput | null;
+  /** Explicit occupant count, or `null` to fall back to the space use's default density. */
+  readonly occupants?: number | null;
+  readonly ceilingHeight?: Measure | null;
+  readonly slabToSlab?: Measure | null;
+  readonly note?: string | null;
 }
 
 export interface LevelSpec {
@@ -470,7 +501,39 @@ export interface SpaceInWallsSpec {
   readonly inside: PlanPoint;
   readonly number?: string;
   readonly name?: string;
+  /** Built-in/pack space-use id (`"office_space"`, `"conference_meeting"`, …) or explicit `PinnedSpaceUse`. */
+  readonly use?: SpaceUseInput;
+  /** Explicit occupant count override (applied right after tracing the walls). */
+  readonly occupants?: number;
   readonly id?: string;
+}
+
+function resolveSpaceUse(ctx: ScriptContext, input: SpaceUseInput): PinnedSpaceUse {
+  const allowParamRates = hasSliceFeature(ctx, SPACES_PARAMETER_RATES_FEATURE);
+  if (typeof input !== "string") {
+    if (!allowParamRates && input.parameterRates) {
+      const { parameterRates: _drop, ...rest } = input;
+      return rest;
+    }
+    return input;
+  }
+  const key = input.trim().toLowerCase();
+  const catalog = onWorkingIfAny(ctx, () => spaceUseCatalog().catalog) ?? spaceUseCatalog().catalog;
+  const row = catalog.rows.find((r) => r.id.toLowerCase() === key) ?? catalog.rows.find((r) => r.name.toLowerCase() === key);
+  if (!row) {
+    throw new ScriptRunError(
+      `No space use "${input}". Available: ${catalog.rows.map((r) => r.id).join(", ")}.`,
+    );
+  }
+  const targets = onWorkingIfAny(ctx, () => spaceUseRateTargets()) ?? spaceUseRateTargets();
+  const pinned = pinSpaceUse(catalog.libraryId, row, targets);
+  if (typeof pinned === "string") throw new ScriptRunError(pinned);
+  const cmd = pinnedUseForCommand(pinned);
+  if (!allowParamRates && cmd.parameterRates) {
+    const { parameterRates: _drop, ...rest } = cmd;
+    return rest;
+  }
+  return cmd;
 }
 
 /** Where to look: an element (a part's base), or a point on a level. */
@@ -628,6 +691,7 @@ export const building = {
         `building.spaceInWalls traces what bounds the room around the point, but you didn't read ${unread.map((r) => `${r.label.toLowerCase()}s`).join(" or ")}, so this run has none. Add "${first?.kind ?? "wall"}" to reads.kinds${unread.length > 1 ? ` (and ${unread.slice(1).map((r) => `"${r.kind}"`).join(", ")} if those bound it)` : ""}, or draw the walls in the script first.`,
       );
     }
+    const use = spec.use !== undefined ? resolveSpaceUse(ctx, spec.use) : undefined;
     const command: SpaceInWalls = {
       type: "place_space_in_walls",
       spaceId: spec.id ?? ctx.id("space"),
@@ -635,8 +699,12 @@ export const building = {
       seed: planMm(spec.inside, "Point inside the room"),
       ...(spec.number ? { number: spec.number } : {}),
       ...(spec.name ? { name: spec.name } : {}),
+      ...(use ? { use } : {}),
     };
     ctx.edit(command);
+    if (spec.occupants !== undefined) {
+      ctx.edit({ type: "edit_space", spaceId: command.spaceId, occupants: spec.occupants });
+    }
     return command.spaceId;
   },
   /** Walls along the points (one wall per leg). `closed` joins the last point to the first; `top` runs their tops to a level, the structure above, a ceiling or a roof, `base` stands them on the slab below. */
@@ -1131,9 +1199,21 @@ export const building = {
     if (spec.partitioning) extra["architecture.window_partitioning"] = normalizeWindowPartitioning(spec.partitioning);
     return opening(ctx, "window", spec, extra);
   },
-  /** A space (room) on a level, with its number and name; returns its id. */
+  /** Available built-in and add-on space uses (with default occupant density per 1,000 ft² where defined). */
+  spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[] {
+    return onWorking(ctx, "building.spaceUses", () =>
+      spaceUseCatalog().catalog.rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        category: r.category,
+        ...(r.occupantsPer1000Ft2 ? { occupantsPer1000Ft2: r.occupantsPer1000Ft2.value } : {}),
+      })),
+    );
+  },
+  /** A space (room) on a level, with its number, name, optional space use and occupants; returns its id. */
   space(ctx: ScriptContext, spec: SpaceSpec): string {
     const spaceId = spec.id ?? ctx.id("space");
+    const use = spec.use !== undefined ? resolveSpaceUse(ctx, spec.use) : undefined;
     const space: CreateSpace["spaces"][number] = {
       spaceId,
       number: spec.number,
@@ -1142,9 +1222,28 @@ export const building = {
       ...(spec.outline ? { outline: spec.outline.map((p, i) => planMm(p, `Outline point ${i + 1}`)) } : {}),
       ...(spec.ceilingHeight ? { ceilingHeightMm: mm(spec.ceilingHeight, "Ceiling height") } : {}),
       ...(spec.occupants !== undefined ? { occupants: spec.occupants } : {}),
+      ...(use ? { use } : {}),
     };
     ctx.edit({ type: "create_space", spaces: [space] });
     return spaceId;
+  },
+  /** Edits an existing space's number, name, level, outline, pinned use (`null` clears), occupants (`null` reverts to use default), heights, or note. */
+  editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void {
+    const use = changes.use === undefined ? undefined : changes.use === null ? null : resolveSpaceUse(ctx, changes.use);
+    const command: EditSpace = {
+      type: "edit_space",
+      spaceId,
+      ...(changes.number !== undefined ? { number: changes.number } : {}),
+      ...(changes.name !== undefined ? { name: changes.name } : {}),
+      ...(changes.level !== undefined ? { levelId: levelOf(ctx, changes.level) } : {}),
+      ...(changes.outline !== undefined ? { outline: changes.outline.map((p, i) => planMm(p, `Outline point ${i + 1}`)) } : {}),
+      ...(use !== undefined ? { use } : {}),
+      ...(changes.occupants !== undefined ? { occupants: changes.occupants } : {}),
+      ...(changes.ceilingHeight !== undefined ? { ceilingHeightMm: changes.ceilingHeight === null ? null : mm(changes.ceilingHeight, "Ceiling height") } : {}),
+      ...(changes.slabToSlab !== undefined ? { slabToSlabMm: changes.slabToSlab === null ? null : mm(changes.slabToSlab, "Slab to slab") } : {}),
+      ...(changes.note !== undefined ? { note: changes.note } : {}),
+    };
+    ctx.edit(command);
   },
   /** A ceiling at a height above its level, flat or sloped; returns its id. Pass `grid` for a real-scale configurable ACT tile grid (`2x4`, `2x2`, or custom pitch/origin/rotation). */
   ceiling(ctx: ScriptContext, spec: CeilingSpec): string {

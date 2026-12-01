@@ -9,9 +9,10 @@ import { randomUUID } from "node:crypto";
 import { Badge, Button, buttonVariants, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator } from "@permitzip/bim-ui";
 import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
 import { approvalTitle, type PendingApproval } from "./assistant-approvals";
-import type { AgentKeyRow, AssistantGrantRow, LinkedModelRow, ModelCreation, ModelRow, SharedModelRow, ShareRow, UserRow } from "./db";
+import type { AgentKeyRow, AssistantGrantRow, LinkedModelRow, ModelAccess, ModelCreation, ModelRow, SharedModelRow, ShareRow, UserRow } from "./db";
 import type { LinkedProvider, LinkedView } from "./linked-hosts";
 import type { ModelSummary } from "./models";
+import { fileGroups, fileKindHint, fileKindLabel, formatBytes, type ModelFile, type ModelFileDetail } from "./model-files";
 import { INVITATION_DAYS, type Invitation, type InvitationCard } from "./model-invitations";
 import type { Transfer } from "./model-transfers";
 import { formatWhen, page, waitingApprovalsOf, type Flash, type FrameUser } from "./ui";
@@ -527,6 +528,9 @@ function OwnModel({ m }: { m: ModelRow }) {
         <Button asChild size="sm" variant="outline">
           <a href={`/models/${m.id}/share`}>Share</a>
         </Button>
+        <Button asChild size="sm" variant="outline">
+          <a href={`/models/${m.id}/files`}>Files</a>
+        </Button>
         <details className="group relative">
           <summary data-slot="button" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "cursor-pointer list-none")}>
             Rename
@@ -538,7 +542,7 @@ function OwnModel({ m }: { m: ModelRow }) {
             </Button>
           </form>
         </details>
-        <ConfirmForm action={`/models/${m.id}/delete`} question={`Delete “${m.name}”? People editing it are disconnected and lose access. This can't be undone from here.`}>
+        <ConfirmForm action={`/models/${m.id}/delete`} question={`Delete “${m.name}”? People editing it are disconnected and lose access, and its printed and issued sets are deleted. This can't be undone from here.`}>
           <Button type="submit" size="sm" variant="ghost" className="text-(--mutiny-danger)">
             Delete
           </Button>
@@ -731,6 +735,9 @@ export function modelsPage(config: WebConfig, user: UserRow, models: readonly Mo
                   <Button asChild size="sm" variant="outline">
                     <a href={`/m/${m.id}?view=plan`}>Open</a>
                   </Button>
+                  <Button asChild size="sm" variant="outline">
+                    <a href={`/models/${m.id}/files`}>Files</a>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -793,6 +800,107 @@ export function modelsPage(config: WebConfig, user: UserRow, models: readonly Mo
       )}
     </>,
     { title: "My models", user: frameUser(user), quote: config.quote, current: "models", flash: flash ?? null, scripts: ["/static/confirm.js"] },
+  );
+}
+
+/** A model's stored files (#30): its printed and issued sets, for everyone who can open the model. */
+export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, access: ModelAccess, files: readonly ModelFile[], details: ReadonlyMap<string, ModelFileDetail> = new Map()): string {
+  return page(
+    <>
+      <div className="flex flex-col gap-3">
+        <nav aria-label="Where you are" className="flex flex-wrap items-center gap-2 text-sm text-(--mutiny-muted)" data-testid="files-trail">
+          <a href="/models">My models</a>
+          <span aria-hidden="true">›</span>
+          <a href={`/m/${model.id}?view=plan`} className="max-w-64 truncate">
+            {model.name}
+          </a>
+          <span aria-hidden="true">›</span>
+          <span aria-current="page" className="font-semibold text-(--mutiny-text)">
+            Files
+          </span>
+        </nav>
+        <PageTitle lede={access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{model.name}”</PageTitle>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Drawing sets</CardTitle>
+          <CardDescription>{files.length === 0 ? "Nothing stored yet." : `${files.length} ${files.length === 1 ? "file" : "files"}. Issued sets first, each list newest first.`}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {files.length === 0 ? (
+            <ModelEmpty title="No files yet">
+              Sheets you draw in the editor stay in the model. A set is listed here once it is printed or issued, which an assistant connected to your account does for you. See <a href="/connect">Connect an assistant</a>.
+            </ModelEmpty>
+          ) : (
+            <div className="flex flex-col gap-6" data-testid="model-files">
+              {fileGroups(files).map((group) => (
+                <section key={group.kind} className="flex flex-col gap-2" data-testid="model-file-group">
+                  <div className="flex flex-col">
+                    <h3 className="text-base font-semibold">
+                      {group.title} <span className="font-normal text-(--mutiny-muted)">({group.files.length})</span>
+                    </h3>
+                    {group.about ? <p className="text-xs text-(--mutiny-muted)">{group.about}</p> : null}
+                  </div>
+                  <ul className="flex flex-col gap-2">
+                    {group.files.map((f) => {
+                      const detail = details.get(f.id);
+                      const sheets = detail?.sheets ?? [];
+                      return (
+                        <li key={f.id} className="flex flex-col gap-2 rounded-(--mutiny-radius) border border-(--mutiny-border) bg-(--mutiny-field) px-3 py-2.5" data-testid="model-file">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <div className="flex min-w-0 flex-1 flex-col">
+                              <span className="truncate font-semibold">{f.name}</span>
+                              <span className="text-xs text-(--mutiny-muted)">
+                                {f.revision === null ? "" : `Model Rev ${f.revision} · `}
+                                <span title={`SHA-256 ${f.sha256}`}>{formatBytes(f.size_bytes)}</span>
+                                {f.created_by_name ? ` · from ${f.created_by_name}’s assistant` : ""}
+                                {f.created_by_name && detail?.madeWith ? ` (${detail.madeWith})` : ""} · {formatWhen(f.created_at)}
+                              </span>
+                            </div>
+                            <Badge variant={f.kind === "issued_set" ? "outline" : "secondary"} className="cursor-help" title={fileKindHint(f)}>
+                              {fileKindLabel(f.kind)}
+                            </Badge>
+                            <Button asChild size="sm">
+                              <a href={`/files/${f.id}`} download>
+                                Download
+                              </a>
+                            </Button>
+                          </div>
+                          {sheets.length > 0 ? (
+                            <details className="text-xs text-(--mutiny-muted)" data-testid="model-file-sheets">
+                              <summary className="cursor-pointer">
+                                {sheets.length} {sheets.length === 1 ? "sheet" : "sheets"}: {sheets[0]?.number}
+                                {sheets.length > 1 ? ` to ${sheets[sheets.length - 1]?.number}` : ""}
+                              </summary>
+                              <ul className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
+                                {sheets.map((sheet, index) => (
+                                  <li key={`${sheet.number}-${index}`} className="truncate">
+                                    <span className="font-semibold text-(--mutiny-text)">{sheet.number}</span>
+                                    {sheet.title ? ` ${sheet.title}` : ""}
+                                    {sheet.revision ? ` (Rev ${sheet.revision})` : ""}
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+        </CardContent>
+        <CardFooter className="flex flex-wrap items-center gap-3">
+          <Button asChild size="sm" variant="outline">
+            <a href={`/m/${model.id}?view=plan`}>Open the model</a>
+          </Button>
+          <a href="/models">Back to my models</a>
+        </CardFooter>
+      </Card>
+    </>,
+    { title: `Files of ${model.name}`, user: frameUser(user), quote: config.quote, current: "models" },
   );
 }
 

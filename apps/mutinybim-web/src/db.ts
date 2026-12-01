@@ -1,7 +1,8 @@
 /**
  * The hosted app's own records: people, how they sign in, sessions, the
- * models they own, who else each model is shared with, one-time password
- * reset links and the keys their outside assistants connect with. One
+ * models they own, who else each model is shared with, the files each model
+ * has stored, one-time password reset links and the keys their outside
+ * assistants connect with. One
  * SQLite file (node:sqlite, no extra dependency). Model contents live beside
  * it as snapshot files (models.ts), not in this database.
  *
@@ -17,6 +18,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { occupiedSlots, sqliteTransfers, SQLITE_TRANSFER_SCHEMA, type Transfers } from "./model-transfers";
 import { sqliteInvitations, SQLITE_INVITATION_SCHEMA, type Invitations } from "./model-invitations";
+import { sqliteModelFiles, SQLITE_MODEL_FILES_SCHEMA, type ModelFiles } from "./model-files";
 import { SQLITE_MODEL_ACCESS, SQLITE_SHARED_MODELS, SQLITE_TEAM_SCHEMA } from "./team-access";
 
 export interface UserRow {
@@ -397,6 +399,7 @@ CREATE TABLE IF NOT EXISTS linked_offers (
 export interface WebStore {
   readonly transfers: Transfers;
   readonly invitations: Invitations;
+  readonly files: ModelFiles;
   close(): Promise<void>;
 
   createUser(input: { id: string; email: string; displayName: string; passwordHash: string | null }): Promise<UserRow>;
@@ -765,6 +768,7 @@ export function openDb(file: string): WebStore {
     }
     // Needs the models and users tables only, so it doesn't take an upgrade number.
     db.exec(SQLITE_INVITATION_SCHEMA);
+    db.exec(SQLITE_MODEL_FILES_SCHEMA);
   });
 
   function creationByKey(ownerId: string, key: string): ModelCreation | null {
@@ -792,6 +796,7 @@ export function openDb(file: string): WebStore {
   return {
     transfers: sqliteTransfers(db, writeTransaction),
     invitations: sqliteInvitations(db, writeTransaction),
+    files: sqliteModelFiles(db, writeTransaction),
     async close() {
       db.close();
     },

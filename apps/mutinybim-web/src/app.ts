@@ -6,10 +6,12 @@
  * One Node process, no framework; see README.md.
  */
 import { randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
@@ -30,9 +32,11 @@ import { openSupabaseStore } from "./db-supabase";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { ModelStore, summarize, type StarterKind } from "./models";
 import { ModelCreator } from "./model-creation";
+import { createModelFileStore } from "./model-file-store";
+import { downloadName } from "./model-files";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
 import { createLinkedHosts, LINK_STATE_PREFIX, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
-import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
+import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, filesPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
 import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
 import { CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
@@ -228,6 +232,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     void db.touchModel(modelId).catch((err: unknown) => console.error("[mutinybim-web] touching model updated_at failed", { modelId, err }));
   });
   const creator = new ModelCreator(db, path.join(config.dataDir, "models"));
+  const fileStore = createModelFileStore({ root: path.join(config.dataDir, "assistant-files"), files: db.files, origin: config.origin });
   const throttle = new Throttle(20, 10 * 60_000);
   const mailer = options.mailer !== undefined ? options.mailer : config.mail ? smtpMailer(config.mail) : null;
   // A few reset emails per address per hour, so nobody can flood an inbox or keep replacing its link.
@@ -351,6 +356,8 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   };
 
   const NOT_YOURS = "That model isn't in your account or shared with you. It may have been deleted, or its owner stopped sharing it.";
+  // The same words whether the file never existed or its model isn't the person's to see.
+  const NO_FILE = "That file isn't here. It may have been deleted with its model, or the model is no longer shared with you.";
   /** A model the person owns or that was shared with them. */
   const reachableModel = async (user: UserRow, modelId: string): Promise<{ readonly model: ModelRow; readonly access: ModelAccess }> => {
     const found = await db.accessTo(user.id, modelId);
@@ -911,7 +918,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     // Everything below needs a signed-in person.
     if (!user) {
       if (pathname.startsWith("/api/")) return json(res, 401, { error: "You are signed out. Log in again." });
-      if (method === "GET" && (pathname.startsWith("/m/") || pathname.startsWith("/models/") || ["/models", "/settings", "/connect", "/quote", "/approvals"].includes(pathname) || pathname.startsWith("/approvals/") || pathname === "/oauth/authorize")) {
+      if (method === "GET" && (pathname.startsWith("/m/") || pathname.startsWith("/models/") || pathname.startsWith("/files/") || ["/models", "/settings", "/connect", "/quote", "/approvals"].includes(pathname) || pathname.startsWith("/approvals/") || pathname === "/oauth/authorize")) {
         return redirect(res, `/login?return_to=${encodeURIComponent(pathname + url.search)}`);
       }
     }
@@ -1001,10 +1008,14 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         if (!(await db.renameModel(model.id, name, user.id))) throw new Refusal(404, NOT_YOURS);
         return redirect(res, "/models");
       }
+      // Read before the delete takes the rows with it: they say where the model's stored files are.
+      const stored = await db.files.of(model.id);
       if (!(await db.deleteModel(model.id, user.id))) throw new Refusal(404, NOT_YOURS);
       disconnect(model.id, null);
+      // Before the model's own file is set aside: this never throws, so the files go even if that fails.
+      await fileStore.removeStored(model.id, stored);
       await models.remove(model.id);
-      console.log("[mutinybim-web] model deleted", { modelId: model.id, userId: user.id });
+      console.log("[mutinybim-web] model deleted", { modelId: model.id, userId: user.id, files: stored.length });
       return redirect(res, `/models?deleted=${encodeURIComponent(model.name)}`);
     }
 
@@ -1127,6 +1138,37 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         : access === "owner" ? "They now own it." : "They no longer have access.";
       return html(res, 200, await shareView(user, model, {
         flash: { kind: "ok", text: removed ? `Removed ${removed.display_name}’s personal share. ${remaining}` : "There was no personal share to remove." } }));
+    }
+
+    // A model's stored files (#30): anyone who can open the model can list and download them, view-only included.
+    const filesRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files$/);
+    if (user && method === "GET" && filesRoute?.[1]) {
+      const { model, access } = await reachableModel(user, filesRoute[1]);
+      const files = await db.files.of(model.id);
+      return html(res, 200, filesPage(config, user, model, access, files, await fileStore.describe(files)));
+    }
+    const fileRoute = pathname.match(/^\/files\/(f-[0-9a-f]{32})$/);
+    if (user && method === "GET" && fileRoute?.[1]) {
+      const file = await db.files.byId(fileRoute[1]);
+      const found = file ? await db.accessTo(user.id, file.model_id) : null;
+      if (!file || !found) throw new Refusal(404, NO_FILE);
+      const stored = await fileStore.open(file);
+      if (!stored) {
+        console.error("[mutinybim-web] a listed file's contents are missing from the data folder", { fileId: file.id, modelId: file.model_id });
+        throw new Refusal(404, "That file's contents are no longer stored on this server. Print or issue the set again.");
+      }
+      res.writeHead(200, {
+        "content-type": file.content_type,
+        "content-length": String(stored.sizeBytes),
+        "content-disposition": `attachment; filename="${downloadName(found.model.name, file)}"`,
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+      });
+      // Someone cancelling a download isn't an error.
+      await pipeline(createReadStream(stored.path), res).catch((err: unknown) => {
+        if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
+      });
+      return;
     }
 
     const inviteLink = pathname.match(/^\/invitations\/([A-Za-z0-9_-]{20,80})$/);
@@ -1526,7 +1568,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   };
 
   const hostedScripts = options.scripts ?? scriptsFor(config);
-  const assistantTools = createAssistantTools({ auth: assistantAuth, db, dataDir: config.dataDir, approvals, attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf, ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}) });
+  const assistantTools = createAssistantTools({ auth: assistantAuth, db, dataDir: config.dataDir, approvals, attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf, setFiles: (personId) => fileStore.setFilesFor(personId), ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}) });
 
   async function connectView(user: UserRow, newKey: string | null, flash?: Flash): Promise<string> {
     const linkedLabels: string[] = [];
@@ -1563,6 +1605,11 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           editor?.warm();
           // Tries the script box once at start, so the log says whether scripts run here.
           void hostedScripts.availability();
+          // Sets stored before the files table existed get their rows once, off the request path.
+          afterReplying(async () => {
+            const result = await fileStore.backfill();
+            if (result !== "done_before" && result.found > 0) console.log("[mutinybim-web] stored sets listed for their models' Files pages", result);
+          });
           resolve();
         });
       }),
