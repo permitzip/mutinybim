@@ -35,8 +35,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.moveTag`](#documentsmovetag): Moves an existing tag in a plan view to a clear position (and optionally toggles its leader).
 - [`documents.planLabels`](#documentsplanlabels): Returns every rendered text label on a plan view (paper mm coordinates and bounding boxes) plus any overlapping pairs, so scripts can verify legibility and move colliding tags.
 - [`documents.dimension`](#documentsdimension): A dimension between two points in a view, tied to elements with refs so it follows them; returns its id.
-- [`documents.tagStyle`](#documentstagstyle): A new tag style: field lines, box, orientation, what it applies to, and an arrow along the run (`arrow: "down_slope"` points downhill on the view's paper, `"up_slope"` uphill; level pipe shows none); returns its id.
+- [`documents.tagStylePresets`](#documentstagstylepresets): Lists starter tag style presets registered by active add-ons (`general.space_occupancy`, `general.space`, `general.room_area`, `mechanical.duct_size_cfm`, `plumbing.pipe_size`, `electrical.circuit`, …).
+- [`documents.tagFields`](#documentstagfields): Lists the built-in tag fields (`{name}`, `{number}`, `{area}`, `{occupants}`, `{cfm}`, `{size}`, `{mark}`, …) plus every field path and part parameter a tag style line can print in this model.
+- [`documents.tagStyles`](#documentstagstyles): Lists the project's existing tag styles (`id`, `name`, `lines`, `box`, `appliesTo`, `defaultFor`, `units`, `arrow`) so scripts can reuse or update them.
+- [`documents.tagStyle`](#documentstagstyle): Creates a project tag style either from a starter `preset` (e.g. `{ preset: "general.space_occupancy", defaultFor: ["space"] }` from `documents.tagStylePresets(ctx)`, with optional overrides) or custom `name` + `lines` (supports `{name}`, `{number}`, `{area}`, `{occupants}`, `{pipe.slope}`, etc., box shape, orientation, `appliesTo`, `defaultFor`, and `arrow`); returns its id.
 - [`documents.setTagStyle`](#documentssettagstyle): Changes a tag style's look: lines, box, orientation, applies-to, mask, textStyleId or its arrow (`arrow: "none"` removes it).
+- [`documents.deleteTagStyle`](#documentsdeletetagstyle): Deletes an unused project tag style by id.
 - [`documents.textStyle`](#documentstextstyle): Creates a model-wide Text Type (font family, paper cap height, bold/italic/uppercase, opaque or transparent background mask, default drawing roles) so part marks, circuit labels, tags, dimensions and room labels stay unified and readable over crossing lines.
 - [`documents.setTextStyle`](#documentssettextstyle): Updates an existing model-wide Text Type (size, font family, bold/italic/uppercase, opaque background mask, color, or default drawing roles).
 - [`documents.deleteTextStyle`](#documentsdeletetextstyle): Deletes a model-wide Text Type by id.
@@ -914,15 +918,15 @@ export default defineScript({
 
 </details>
 
-## documents.tagStyle
+## documents.tagStylePresets
 
-A new tag style: field lines, box, orientation, what it applies to, and an arrow along the run (`arrow: "down_slope"` points downhill on the view's paper, `"up_slope"` uphill; level pipe shows none); returns its id.
+Lists starter tag style presets registered by active add-ons (`general.space_occupancy`, `general.space`, `general.room_area`, `mechanical.duct_size_cfm`, `plumbing.pipe_size`, `electrical.circuit`, …). Pass any preset's `id` to `documents.tagStyle(ctx, { preset })`.
 
 ```ts
-tagStyle(ctx: ScriptContext, spec: Omit<Extract<EditCommand, { type: "create_tag_style" }>, "type" | "styleId"> & { id?: string }): string
+tagStylePresets(ctx: ScriptContext): readonly TagStylePresetSummary[]
 ```
 
-Topics: tag style, slope arrow, downhill arrow, drain slope tag, tag, arrow
+Topics: tag style, tag presets, starter tag, space occupancy tag, room tag, preset
 
 <details><summary>Example script</summary>
 
@@ -933,7 +937,90 @@ export default defineScript({
   reads: {},
   parameters: {},
   run(ctx) {
-    documents.tagStyle(ctx, { name: "Drain slope", lines: ["[{pipe.slope}]"], box: "none", orientation: "along", appliesTo: ["pipe"], arrow: "down_slope" });
+    const presets = documents.tagStylePresets(ctx);
+    ctx.report("Tag presets", presets.map((p) => p.id));
+  },
+});
+```
+
+</details>
+
+## documents.tagFields
+
+Lists the built-in tag fields (`{name}`, `{number}`, `{area}`, `{occupants}`, `{cfm}`, `{size}`, `{mark}`, …) plus every field path and part parameter a tag style line can print in this model.
+
+```ts
+tagFields(ctx: ScriptContext): TagFieldCatalog
+```
+
+Topics: tag fields, tag style, occupants, space occupancy, area, template fields
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const fields = documents.tagFields(ctx);
+    ctx.report("Common tag fields", fields.common.map((f) => f.name));
+  },
+});
+```
+
+</details>
+
+## documents.tagStyles
+
+Lists the project's existing tag styles (`id`, `name`, `lines`, `box`, `appliesTo`, `defaultFor`, `units`, `arrow`) so scripts can reuse or update them.
+
+```ts
+tagStyles(ctx: ScriptContext): readonly TagStyleSummary[]
+```
+
+Topics: tag styles, list tag styles, tag style, reuse tag style
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const styles = documents.tagStyles(ctx);
+    ctx.report("Tag styles", styles.map((s) => s.name));
+  },
+});
+```
+
+</details>
+
+## documents.tagStyle
+
+Creates a project tag style either from a starter `preset` (e.g. `{ preset: "general.space_occupancy", defaultFor: ["space"] }` from `documents.tagStylePresets(ctx)`, with optional overrides) or custom `name` + `lines` (supports `{name}`, `{number}`, `{area}`, `{occupants}`, `{pipe.slope}`, etc., box shape, orientation, `appliesTo`, `defaultFor`, and `arrow`); returns its id.
+
+```ts
+tagStyle(ctx: ScriptContext, spec: TagStyleSpec): string
+```
+
+Topics: tag style, tag preset, space occupancy, occupants, slope arrow, downhill arrow, drain slope tag, tag, arrow
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const occPreset = documents.tagStylePresets(ctx).find((p) => p.id === "general.space_occupancy");
+    const style = occPreset ? documents.tagStyle(ctx, { preset: occPreset.id, defaultFor: ["space"] }) : documents.tagStyle(ctx, { name: "Space occupancy", lines: ["{name}", "{number}", "{occupants}"], box: "rounded", appliesTo: ["space"], defaultFor: ["space"] });
+    ctx.report("Space tag style", style);
   },
 });
 ```
@@ -961,6 +1048,33 @@ export default defineScript({
   run(ctx) {
     const style = documents.tagStyle(ctx, { name: "Drain size and slope", lines: ["{pipe.size}[ @ {pipe.slope}]"], appliesTo: ["pipe"] });
     documents.setTagStyle(ctx, style, { arrow: "down_slope" });
+  },
+});
+```
+
+</details>
+
+## documents.deleteTagStyle
+
+Deletes an unused project tag style by id.
+
+```ts
+deleteTagStyle(ctx: ScriptContext, styleId: string): void
+```
+
+Topics: tag style, delete tag style, remove tag style
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const style = documents.tagStyle(ctx, { name: "Temp tag style", lines: ["{mark}"] });
+    documents.deleteTagStyle(ctx, style);
   },
 });
 ```

@@ -709,5 +709,58 @@ describe("createShowcaseDemoModel", () => {
     // 6. L2 Architectural Plan renders the L1→L2 stair (`DN` + treads) even with non-story L1_CLG datum between L1 and L2
     const l2Svg = sceneToSvg(buildViewScene(model, "view-plan-l2").scene);
     expect(l2Svg).toContain(">DN<");
+
+    // 7. Showcase demonstrates `general.space_occupancy` preset, pinned space uses, typed overrides, and room schedule occupancy
+    const occStyle = model.elements["tst-space-occupancy"];
+    expect(occStyle?.kind).toBe("organization");
+    if (occStyle?.kind === "organization" && occStyle.entry.type === "tag_style") {
+      expect(occStyle.entry.lines).toEqual(["{name}", "{number}", "{occupants}"]);
+      expect(occStyle.entry.box).toBe("rounded");
+      expect(occStyle.entry.defaultFor).toContain("space");
+    }
+    const studioTag = model.elements["tag-sp-104-l1"];
+    const confTag = model.elements["tag-sp-201-l2"];
+    const storageTag = model.elements["tag-sp-101-l1"];
+    const terraceTag = model.elements["tag-sp-204-l2"];
+    expect(studioTag?.kind === "drawing_item" && studioTag.tag ? tagLines(model, studioTag.tag) : []).toEqual([
+      "DESIGN STUDIO",
+      "104",
+      "12",
+    ]);
+    expect(confTag?.kind === "drawing_item" && confTag.tag ? tagLines(model, confTag.tag) : []).toEqual([
+      "CONFERENCE",
+      "201",
+      "19", // 378 ft² × 50 occ / 1000 ft² = 18.9 → ceil 19
+    ]);
+    expect(terraceTag?.kind === "drawing_item" && terraceTag.tag ? tagLines(model, terraceTag.tag) : []).toEqual([
+      "BALCONY TERRACE",
+      "204",
+      "6",
+    ]);
+    // Storage space has no default density and no typed override → `{occupants}` line drops cleanly
+    expect(storageTag?.kind === "drawing_item" && storageTag.tag ? tagLines(model, storageTag.tag) : []).toEqual([
+      "MEP / ELECTRICAL",
+      "101",
+    ]);
+
+    const l1Svg = sceneToSvg(buildViewScene(model, "view-plan-l1").scene);
+    expect(l1Svg).toContain(">DESIGN STUDIO<");
+    expect(l1Svg).toContain(">12<");
+    expect(l2Svg).toContain(">CONFERENCE<");
+    expect(l2Svg).toContain(">19<");
+
+    const roomSched = model.elements["view-sched-rooms"];
+    expect(roomSched?.kind).toBe("view");
+    if (roomSched?.kind === "view" && roomSched.props?.scheduleV2) {
+      const paper = scheduleV2Paper(model, roomSched.props.scheduleV2);
+      expect(paper.kind).toBe("list");
+      if (paper.kind === "list") {
+        expect(paper.table.evaluated.headings).toEqual(["NO.", "ROOM NAME", "LEVEL", "USE", "AREA", "OCCUPANTS"]);
+        const studioRow = paper.table.evaluated.rows.find((r) => r[0] === "104");
+        const confRow = paper.table.evaluated.rows.find((r) => r[0] === "201");
+        expect(studioRow?.[5]).toContain("12");
+        expect(confRow?.[5]).toContain("19");
+      }
+    }
   });
 });
