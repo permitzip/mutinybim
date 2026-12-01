@@ -192,11 +192,16 @@ export class Sequencer {
     return { revision: model.revision, model, canonical: canonicalJson(model) };
   }
 
-  private upgradePolicy: UpgradePolicy = () => false;
+  private _upgradePolicy: UpgradePolicy = () => false;
 
   /** Which gated record upgrades may write while deciding (the hub: features every connected peer reads). */
   setUpgradePolicy(policy: UpgradePolicy): void {
-    this.upgradePolicy = policy;
+    this._upgradePolicy = policy;
+  }
+
+  /** The branch's current upgrade policy (which gated record upgrades connected peers read). */
+  upgradePolicy(): UpgradePolicy {
+    return this._upgradePolicy;
   }
 
   private writeGate: WriteGate = () => null;
@@ -214,7 +219,7 @@ export class Sequencer {
     return (head: ModelState, sinceBase: readonly Changeset[]): CommitDecision => {
       const refusal = server.readOnlyReason ?? this.writeGate();
       if (refusal !== null) return { ok: false, error: { code: "forbidden", message: refusal, elementIds: [] } };
-      return decideWithUpgrades(request.command, this.upgradePolicy, () =>
+      return decideWithUpgrades(request.command, this._upgradePolicy, () =>
         planCommit(head, sinceBase, request, undefined, earlier ? mergeHistory(earlier, sinceBase) : sinceBase, server),
       );
     };

@@ -67,4 +67,11 @@ describe("import-lands-what-it-can", () => {
     expect(out).toEqual(records.map((r) => r.id).sort());
     expect(none.dropped.find((d) => d.id === walls[0]?.id)?.reason).toMatch(/^imp\.a\.w1 wasn't brought in: the model went on refusing the part of the import it was in \(the last reason: /);
   });
+
+  it("records dependents removed at the start of later chunks", () => {
+    const chunked = landImport(model, [{ ...taken, version: 0, provenance }, ...orphans], { size: 1 });
+    expect(chunked.revisions).toBe(0);
+    expect(chunked.dropped.map((d) => d.id)).toEqual([taken.id]);
+    expect(chunked.dependents).toEqual(orphans.map((d) => ({ id: d.id, reason: `${d.id} wasn't brought in: it needs imp.a.sys2, which didn't fit the model. It stays on the linked model.` })));
+  });
 });

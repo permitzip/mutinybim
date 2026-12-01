@@ -10,7 +10,7 @@
  *
  * Fails on main: the import is refused and its branch closed.
  */
-import { type Actor, type ModelState } from "@permitzip/bim-kernel";
+import { PARTS_UNIT_CODES_FEATURE, type Actor, type ImportSource, type ModelState, type UpgradePolicy } from "@permitzip/bim-kernel";
 import { InMemoryBranchHost } from "@permitzip/bim-sync";
 import { readIfcSource } from "@permitzip/bim-ifc";
 import { IfcText, hostModel } from "../../../../packages/bim-ifc/__tests__/i9-fixtures";
@@ -34,13 +34,45 @@ function ductsAndWalls(): string {
   return t.text();
 }
 
-function depsFor(host: InMemoryBranchHost): ImportLandDeps {
+function shortWallWithDoor(): string {
+  const t = IfcText.start("mm");
+  t.storey("Level 1", 0);
+  const w = t.wall("Level 1", "Short Wall", [0, 0], 50, 50, 3000);
+  t.door("Level 1", w, [0, 0], 25, 40, 2100, "D-1");
+  return t.text();
+}
+
+function shortWallAndGatedPart(): ImportSource {
+  const t = IfcText.start("mm");
+  t.storey("Level 1", 0);
+  t.wall("Level 1", "Short Wall", [0, 0], 50, 50, 3000);
+  t.product("Level 1", "IFCAIRTERMINAL", "Diffuser 1", [2000, 2000, 0], t.body([t.extrude(t.rect(400, 400), 200)]), ".DIFFUSER.");
+  const base = readIfcSource(t.text(), { sourceId: "ver-gated-1", label: "Gated", disciplines: ["architecture", "mechanical"] });
+  return {
+    ...base,
+    products: base.products.map((p) =>
+      p.entity === "IfcAirTerminal"
+        ? {
+            ...p,
+            typeValues: {
+              values: [{ set: "Pset_AirTerminalTypeCommon", property: "Flow", kind: "number" as const, value: 0.05, unit: "m3/s" as const, parameter: { name: "flow_cfs", kind: "number" as const, unit: "cfs", label: "Flow" } }],
+              skipped: 0,
+              unnamed: 0,
+            },
+          }
+        : p,
+    ),
+  };
+}
+
+function depsFor(host: InMemoryBranchHost, upgradePolicy?: UpgradePolicy): ImportLandDeps {
   return {
     createBranch: (input) => host.registry.create({ baseModelId: "site-1", ...input }),
     closeBranch: async (id) => void (await host.registry.close(id, "test")),
     openBranch: async (id) => {
       const served = await host.open(id);
       if (!served) throw new Error(`branch ${id} not served`);
+      if (upgradePolicy) served.sequencer.setUpgradePolicy(upgradePolicy);
       return served.sequencer;
     },
   };
@@ -62,5 +94,43 @@ describe("import-lands-what-it-can on the model server", () => {
     // The six ducts stay on the linked model, with the branch's own reason.
     expect(result.report.notes).toContainEqual(expect.stringMatching(/^6 converted items didn't fit the model and stay on the linked model \(.*isn't level, straight up and down, or at a .* slope/));
     expect(result.report.summary).toMatch(/6 more stay linked because the model refused them\.$/);
+  });
+
+  it("probes refusals under the sequencer's upgrade policy so supported gated records still land", async () => {
+    const main: ModelState = { ...hostModel(), modelId: "site-1" };
+    const host = await InMemoryBranchHost.start(main);
+    const source = shortWallAndGatedPart();
+    const result = await landImportOnBranch(
+      depsFor(host, (feature) => feature === PARTS_UNIT_CODES_FEATURE),
+      { main: await host.main.store.head(), source, referenceId: "ref-gated", sourceKey: "v1", branchName: "Proposal: gated", actor: rao },
+    );
+    if (result.status !== "done") throw new Error(`expected done, got ${result.status}`);
+    const head = await (await host.open(result.branch.modelId))?.store.head();
+    const imported = Object.values(head?.elements ?? {}).filter((e) => e.id.startsWith("imp."));
+    expect(imported.filter((e) => e.kind === "part_type")).toHaveLength(1);
+    expect(imported.filter((e) => e.kind === "part")).toHaveLength(1);
+    expect(imported.filter((e) => e.kind === "wall")).toHaveLength(0);
+    expect(result.landed).toBe(2);
+    expect(result.report.converted).toBe(1);
+  });
+
+  it("counts dependents dropped at the start of later chunks in the report", async () => {
+    const main: ModelState = { ...hostModel(), modelId: "site-1" };
+    const host = await InMemoryBranchHost.start(main);
+    const source = readIfcSource(shortWallWithDoor(), { sourceId: "ver-chunk-1", label: "Short wall + door", disciplines: ["architecture"] });
+    const result = await landImportOnBranch(depsFor(host), {
+      main: await host.main.store.head(),
+      source,
+      referenceId: "ref-chunk",
+      sourceKey: "v1",
+      branchName: "Proposal: chunked",
+      actor: rao,
+      chunkSize: 1,
+    });
+    if (result.status !== "done") throw new Error(`expected done, got ${result.status}`);
+    expect(result.landed).toBe(0);
+    expect(result.report.converted).toBe(0);
+    expect(result.report.notes).toContainEqual(expect.stringMatching(/^2 converted items didn't fit the model and stay on the linked model/));
+    expect(result.report.notes).toContainEqual(expect.stringMatching(/^1 of them needs something that didn't fit/));
   });
 });

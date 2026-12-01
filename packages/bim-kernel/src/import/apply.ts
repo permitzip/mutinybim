@@ -247,7 +247,16 @@ export function landImport(model: ModelState, records: readonly BimElement[], op
   const droppedIds = new Set<ElementId>();
   const retries = opts.retries ?? IMPORT_RETRIES;
   for (const chunk of importChunks(records, opts.size)) {
-    let pending = withoutDropped(chunk, droppedIds);
+    for (const lost of linksLostWith(chunk, droppedIds)) {
+      droppedIds.add(lost.id);
+      dropped.push(lost);
+    }
+    const initial = settleDropped(chunk, droppedIds);
+    for (const need of initial.needing) {
+      droppedIds.add(need.id);
+      dependents.push(need);
+    }
+    let pending = initial.kept;
     for (let attempt = 0; pending.length > 0; attempt++) {
       const result = landChunk(current, pending);
       if (result.ok) {
@@ -270,7 +279,10 @@ export function landImport(model: ModelState, records: readonly BimElement[], op
         dropped.push(lost);
       }
       const settled = settleDropped(pending, droppedIds);
-      dependents.push(...settled.needing);
+      for (const need of settled.needing) {
+        droppedIds.add(need.id);
+        dependents.push(need);
+      }
       pending = settled.kept;
     }
   }
