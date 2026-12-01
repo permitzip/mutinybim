@@ -1,5 +1,5 @@
 /**
- * Upstream guardrail mirroring Polygnotos' `d15-kit-reference`:
+ * Upstream guardrail mirroring the host app's `d15-kit-reference`:
  * every entry/recipe example in `@permitzip/bim-script` must pass `lintScript`,
  * type-check cleanly against `kitDeclarations()` with strict TypeScript, and
  * execute + pass `checkScriptOutput` with the current `PROTOCOL_FEATURES`.

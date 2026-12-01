@@ -100,12 +100,43 @@ ${colorConfig
   )
 }
 
+type ChartTooltipPayloadItem = {
+  type?: string
+  color?: string
+  name?: string | number
+  value?: string | number | ReadonlyArray<string | number>
+  dataKey?: string | number | ((obj: unknown) => unknown)
+  payload?: Record<string, unknown> & { fill?: string }
+}
+
+type ChartLegendPayloadItem = {
+  type?: string
+  value?: string
+  color?: string
+  dataKey?: string | number | ((obj: unknown) => unknown)
+  payload?: Record<string, unknown>
+}
+
 const ChartTooltip = RechartsPrimitive.Tooltip
 
 const ChartTooltipContent = React.forwardRef<
   HTMLDivElement,
-  React.ComponentProps<typeof RechartsPrimitive.Tooltip> &
+  Omit<React.ComponentProps<typeof RechartsPrimitive.Tooltip>, "formatter" | "labelFormatter"> &
     React.ComponentProps<"div"> & {
+      active?: boolean
+      payload?: ReadonlyArray<ChartTooltipPayloadItem>
+      label?: unknown
+      labelFormatter?: (
+        label: React.ReactNode,
+        payload: ReadonlyArray<ChartTooltipPayloadItem>
+      ) => React.ReactNode
+      formatter?: (
+        value: NonNullable<ChartTooltipPayloadItem["value"]>,
+        name: NonNullable<ChartTooltipPayloadItem["name"]>,
+        item: ChartTooltipPayloadItem,
+        index: number,
+        payload: ChartTooltipPayloadItem["payload"]
+      ) => React.ReactNode
       hideLabel?: boolean
       hideIndicator?: boolean
       indicator?: "line" | "dot" | "dashed"
@@ -190,11 +221,11 @@ const ChartTooltipContent = React.forwardRef<
             .map((item, index) => {
               const key = `${nameKey || item.name || item.dataKey || "value"}`
               const itemConfig = getPayloadConfigFromPayload(config, item, key)
-              const indicatorColor = color || item.payload.fill || item.color
+              const indicatorColor = color || item.payload?.fill || item.color
 
               return (
                 <div
-                  key={item.dataKey}
+                  key={typeof item.dataKey === "string" || typeof item.dataKey === "number" ? item.dataKey : index}
                   className={cn(
                     "flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground",
                     indicator === "dot" && "items-center"
@@ -262,11 +293,12 @@ const ChartLegend = RechartsPrimitive.Legend
 
 const ChartLegendContent = React.forwardRef<
   HTMLDivElement,
-  React.ComponentProps<"div"> &
-    Pick<RechartsPrimitive.LegendProps, "payload" | "verticalAlign"> & {
-      hideIcon?: boolean
-      nameKey?: string
-    }
+  React.ComponentProps<"div"> & {
+    payload?: ReadonlyArray<ChartLegendPayloadItem>
+    verticalAlign?: "top" | "bottom" | "middle"
+    hideIcon?: boolean
+    nameKey?: string
+  }
 >(
   (
     { className, hideIcon = false, payload, verticalAlign = "bottom", nameKey },
@@ -289,13 +321,13 @@ const ChartLegendContent = React.forwardRef<
       >
         {payload
           .filter((item) => item.type !== "none")
-          .map((item) => {
+          .map((item, index) => {
             const key = `${nameKey || item.dataKey || "value"}`
             const itemConfig = getPayloadConfigFromPayload(config, item, key)
 
             return (
               <div
-                key={item.value}
+                key={item.value ?? (typeof item.dataKey === "string" || typeof item.dataKey === "number" ? item.dataKey : index)}
                 className={cn(
                   "flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground"
                 )}

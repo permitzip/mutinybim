@@ -69,6 +69,7 @@ const ConstructionStagesDialog = dynamic(() => import('./construction/Constructi
 const EquipmentListDialog = dynamic(() => import('./equipment-list/EquipmentListDialog').then((m) => m.EquipmentListDialog), { ssr: false })
 const AddonsPreview = dynamic(() => import('./settings/AddonsPreview').then((m) => m.AddonsPreview), { ssr: false })
 const TagStylesDialog = dynamic(() => import('./organization/TagStylesDialog').then((m) => m.TagStylesDialog), { ssr: false })
+const ProvenanceOverrideDialog = dynamic(() => import('./checklist/ProvenanceOverrideDialog').then((m) => m.ProvenanceOverrideDialog), { ssr: false })
 const TextStylesDialog = dynamic(() => import('./organization/TextStylesDialog').then((m) => m.TextStylesDialog), { ssr: false })
 const ManageGroupsDialog = dynamic(() => import('./organization/ManageGroupsDialog').then((m) => m.ManageGroupsDialog), { ssr: false })
 const ManageMembersDialog = dynamic(() => import('./membership/ManageMembersDialog').then((m) => m.ManageMembersDialog), { ssr: false })
@@ -124,7 +125,7 @@ const CropBox3dOverlay = dynamic(() => import('./views-sheets/CropBox3dOverlay')
 })
 import type { SaveLabel } from './PartProperties'
 import { LoadingLine } from './LoadingLine'
-import { DEFAULT_ROUTE, routeFittings, routeSize, systemKindsFor, type ExistingSystem, type RouteChoices } from './RoutePanel'
+import { DEFAULT_ROUTE, routeFittings, routeSize, systemKindsFor, type ExistingSystem, type RouteChoices } from './route-config'
 import { choicesWithDefaults } from './route-defaults'
 import { useRouteDefaultsFrom } from './use-route-defaults'
 import { routeInsulationChoice } from './route-design'
@@ -132,7 +133,7 @@ import { axisLockHint, type AxisLock } from './route-axis'
 import { MM_PER_FT, describeElement, feetInches, newElementId } from './placement'
 import { routeChoicesForPartConnector, routeChoicesLike } from './route-like'
 import { isVerticalDirection, verticalStubElevationMm } from './plus-tee'
-import { isElementPinnedInModel, resolve3dPinCommands } from './views-sheets/SelectionContextMenu'
+import { isElementPinnedInModel, resolve3dPinCommands } from './views-sheets/pin-commands'
 import { ANGLE_SNAP_OPTIONS, angleSnapLabel, setAngleSnap, setSnapGridMm, useAngleSnap, useSnapGridMm } from './snap-grid'
 import { getSelectionLocks, setSelectionLocks } from './selection-locks'
 import { readLastOpenItem, writeLastOpenItem } from './views-sheets/last-open-view'
@@ -192,7 +193,7 @@ import { movableOriginPoint, type OriginMoveMode } from './coordinates'
 import type { LevelRequest } from './levels/LevelTools'
 import { ToolHintBar } from './ToolHintBar'
 import { SelectionLocksBar } from './SelectionLocksBar'
-import { ProvenanceOverrideDialog, type ProvenanceBlockedEdit } from './checklist/ProvenanceOverrideDialog'
+import type { ProvenanceBlockedEdit } from './checklist/ProvenanceOverrideDialog'
 import { proposedSystemName } from './system-name'
 import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
