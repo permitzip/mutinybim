@@ -19,36 +19,17 @@ import { CLOSES_AT_ONCE } from './menu-close'
 import { AddLevel } from './PartsPanel'
 import { RISE_STYLES, isRiseStyle, riseStyleLabel, riseStylesFor, type RiseStyle } from './route-rise'
 import {
-  DEFAULT_ROUTE,
   elbowFamiliesFor,
   pipeMaterialChoices,
-  routeFittings,
   routeSize,
   systemKindsFor,
   takeoffFamiliesFor,
-  type DuctShape,
   type ExistingSystem,
   type RouteChoices,
-  type RouteKind,
-  type RoutePipeTypeOption,
   type RoutePipeTypes,
 } from './route-config'
 
-export {
-  DEFAULT_ROUTE,
-  elbowFamiliesFor,
-  pipeMaterialChoices,
-  routeFittings,
-  routeSize,
-  systemKindsFor,
-  takeoffFamiliesFor,
-  type DuctShape,
-  type ExistingSystem,
-  type RouteChoices,
-  type RouteKind,
-  type RoutePipeTypeOption,
-  type RoutePipeTypes,
-}
+export * from './route-config'
 
 const SYSTEM_DEFAULT = 'default'
 const BY_MATERIAL = '__by_material__'
@@ -109,7 +90,7 @@ export interface RouteCheckLine {
   readonly message: string
 }
 
-/** Left panel while the Route tool is on: what to route (duct or pipe), its system, size and height, on which level. */
+/** Left drawer while the Route tool is on: what to route, its system, size and height, on which level. */
 export function RoutePanel({ choices, onChange, systems, levels, levelId, onLevel, pointCount, finishBlocked, onFinish, onStop, myDefaults, checks, pipeTypes = null, inheritArmed = false, onInherit, onAddLevel, onUseArchitectLevels }: Props) {
   const snapGridMm = useSnapGridMm()
   const angleSnap = useAngleSnap()

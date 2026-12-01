@@ -31,12 +31,12 @@ import type { RailSectionProps } from './contributions/types'
 import { NewViewOrSheetMenu, ViewsSheetsPanel } from './views-sheets/ViewsSheetsPanel'
 import { ChecklistRailButton } from './checklist/ChecklistRailButton'
 
-// Off the page's first download (`ui.first_chunk.kb`): the linked-models list (and its link, import and IFC dialogs), rooms list, parts panel and route panel load on demand.
+// Off the page's first download (`ui.first_chunk.kb`): the linked-models list (and its link, import and IFC dialogs), rooms list, parts and route drawers load on demand.
 const LinkedModels = dynamic(() => import('./LinkedModelsPanel').then((m) => m.LinkedModelsPanel), { ssr: false, loading: () => <LoadingLine label="Loading linked models…" /> })
 const RoomsAndSpaces = dynamic(() => import('./spaces/SpacesPanel').then((m) => m.SpacesPanel), { ssr: false, loading: () => <LoadingLine label="Loading rooms and spaces…" /> })
 const NotPlacedYetPanel = dynamic(() => import('./planned/NotPlacedYetPanel').then((m) => m.NotPlacedYetPanel), { ssr: false, loading: () => <LoadingLine label="Loading not placed yet…" /> })
 const PartsPanel = dynamic(() => import('./PartsPanel').then((m) => m.PartsPanel), { ssr: false, loading: () => <LoadingLine label="Loading parts…" /> })
-const RoutePanel = dynamic(() => import('./RoutePanel').then((m) => m.RoutePanel), { ssr: false, loading: () => <LoadingLine label="Loading route panel…" /> })
+const RoutePanel = dynamic(() => import('./RoutePanel').then((m) => m.RoutePanel), { ssr: false, loading: () => <LoadingLine label="Loading route…" /> })
 const LinkedModelDisplaySelect = dynamic(() => import('./linked-display/LinkedModelDisplayControls').then((m) => m.LinkedModelDisplaySelect), { ssr: false, loading: () => <LoadingLine label="Loading display choices…" /> })
 
 /** The rail's saved layout (`bim_ui_layout_prefs.surface`). */
