@@ -147,7 +147,7 @@ function rowHeightsFor(
   });
 }
 
-/** Unchanged panel grids reuse their measured row heights across edits. */
+/** Unchanged form grids reuse their measured row heights across edits. */
 const measuredGridHeights = new WeakMap<
   FormGrid,
   { readonly rowH: number; readonly t: number; readonly keysSig: string; readonly widthsSig: string; readonly heights: readonly number[] }
