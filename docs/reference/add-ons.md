@@ -173,7 +173,7 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Plan graphics by class | 2 |
 | Starter element types | 7 |
 | Surface faces | 1 |
-| Tag style presets | 4 |
+| Tag style presets | 5 |
 
 ### Structural
 

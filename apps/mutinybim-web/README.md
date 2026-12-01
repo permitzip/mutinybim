@@ -28,8 +28,9 @@ account in a private window and share the model with it to edit together.
 | `/` | Reads what this is; signs up or logs in. |
 | `/signup`, `/login` | Email and password, or a configured sign-in provider ("Log in with …"). |
 | `/forgot`, `/reset/<link>` | Getting back in without email: a linked sign-in, or a one-time link from the operator. |
-| `/models` | Their models and the ones shared with them; makes one (blank or the sample); renames; deletes (asks first). |
+| `/models` | Their models and the ones shared with them; makes one (blank or the sample); renames; deletes (asks first, and deletes the model's stored files with it). |
 | `/models/<model>/share` | The owner shares with an existing account by email, to view or to edit; changes or removes it (asks first). |
+| `/models/<model>/files` | The model's printed and issued drawing sets, newest first, each with a Download button. Anyone who can open the model sees the page and can download, view-only included. |
 | `/m/<model>` | The editor. The bar above it has the way back, the theme toggle, **Ask AI** and **Connect an assistant**; "View only" on a model shared to view. |
 | `/settings` | Their name; password; linking a sign-in provider; **Your AI**: their own provider key, kept only in their browser. |
 | `/connect` | The address to paste into Claude, ChatGPT, Grok or Cursor (`<this app>/mcp`), the assistants they have signed in (and Sign out), and agent keys for a tool server on their own computer. |
@@ -159,7 +160,7 @@ Set `MUTINYBIM_WEB_SUPABASE_URL` and `MUTINYBIM_WEB_SUPABASE_PUBLISHABLE_KEY` to
 
 1. If Postgres stores the app's accounts, apply each unapplied SQL file in `apps/mutinybim-web/db/migrations/` in filename order before updating the app.
    The handover migration adds the shared quota check, creation reservations and ownership offers. The next migration, `20261126000000_team_model_access.sql`, adds team grants and the queries used to open and list models.
-   The sign-in code uses the account lookup and creation functions in `20261126040000_supabase_user_identity.sql`. SQLite handles the update automatically.
+   The sign-in code uses the account lookup and creation functions in `20261126040000_supabase_user_identity.sql`. The Files page reads and writes through `20261130000000_model_files.sql`. SQLite handles the update automatically.
 2. In Supabase Auth → URL Configuration, add `<MUTINYBIM_WEB_ORIGIN>/auth/supabase/callback` to **Redirect URLs**.
 3. Keep **Confirm email** on (Supabase Auth → Sign In / Providers → Email). With it off, Supabase treats every address as confirmed at sign-up.
 4. In Supabase Auth → Providers → Google, enable Google and add your Google OAuth Client ID and Client Secret (with Google's authorized redirect URI set to `https://<project-ref>.supabase.co/auth/v1/callback`).
@@ -276,6 +277,31 @@ can free a slot and accept the same offer before it expires. The model ID,
 history and other people's shares stay with the model. Removing the
 recipient's share ends the offer.
 
+## Stored files
+
+When an assistant prints or issues a model's drawing set (`bim_print_set_pdf`,
+`bim_issue_set`), the PDF is stored in the data folder and gets a row in the
+`model_files` table: which model it belongs to, who made it, its kind
+(`printed_set` or `issued_set`), size, SHA-256 and the model revision it was
+drawn from. The model's **Files** page (linked from **My models**) lists those
+rows, issued sets first and then printed sets, each list newest first. Each
+set names its sheets (read from the record stored beside the PDF), and
+pointing at its kind label says what the kind means. A download is checked
+against the same access as the model itself:
+the owner, personal shares and team shares, view-only included. Anyone else
+gets the same "not here" answer as for a file that doesn't exist. The link the
+tools return (`<this app>/files/<id>`) is that same checked address, so an
+assistant can hand it to the person.
+
+- The contents stay on disk under `<data>/assistant-files/<account>/sets/`, in
+  the folders the tool families use. Only the row is in the database, so a
+  deployment on Postgres still keeps the data folder.
+- Sets stored before the table existed are listed once, at the first start
+  with this version. The log line `stored sets listed for their models' Files
+  pages` gives the count.
+- Deleting a model deletes its rows and its stored sets. The model's own
+  snapshot is still only set aside, as before.
+
 ## Getting back in
 
 With `MUTINYBIM_WEB_MAIL` off (the default), the app sends no email, so it
@@ -375,8 +401,10 @@ Operator commands run as the app's user:
 - Local sign-up leaves the address unconfirmed. When SMTP is enabled, the account holder can request a confirmation link in Settings; otherwise the operator confirms it with `npm run web:confirm-email`.
 - A tool call that was waiting for the person when the server restarted
   ends; the request stays on the approvals page and lands if approved.
-- Files the tool families write (printed sheets, issued sets) are kept under
-  the data folder per person; the app has no page to download them yet.
+- The Files page lists printed and issued sets. A single printed sheet or
+  view (`bim_print_sheet_pdf`, `bim_print_view_pdf`) is still kept under the
+  data folder per person with no page to download it: its path doesn't say
+  which model it came from.
 
 ## Files
 
@@ -393,6 +421,8 @@ Operator commands run as the app's user:
 | `src/assistant-approvals.ts` | Asking the person before a change lands (kept in the database). |
 | `src/script-sandbox.ts` | The sealed script box and its queue. |
 | `src/models.ts` | Serving and saving models (bim-sync's in-memory host, saved whole to one file per model). |
+| `src/model-files.ts` | The `model_files` table: one row per stored file of a model (SQLite; the Postgres side is in `db/migrations/`). |
+| `src/model-file-store.ts` | Where printed and issued sets are stored: writes the row when a set lands, lists earlier sets once, removes a deleted model's sets. |
 | `src/oauth.ts` | "Log in with …" (OAuth 2.1 with PKCE, dynamic registration, UserInfo). |
 | `src/linked-hosts.ts` | Linked hosts: the narrow pass (kept encrypted), the host's list, and assistants' calls sent to the host's tool server. |
 | `src/secrets.ts` | Password hashing, random tokens and their digests. |
