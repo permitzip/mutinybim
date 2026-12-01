@@ -327,7 +327,7 @@ export function listViewsAndSheets(model: ModelState) {
       title_block: s.props?.titleBlock ?? "arch_d_mutinybim",
       fields: s.props?.fields ?? {},
       revisions: s.props?.revisions ?? [],
-      viewports: (index.viewportsBySheet.get(s.id) ?? []).map((vp) => ({ id: vp.id, view_id: vp.viewId, scale: scaleLabel(vp.scale), center_mm: vp.center, size_mm: vp.size })),
+      viewports: (index.viewportsBySheet.get(s.id) ?? []).map((vp) => ({ id: vp.id, view_id: vp.viewId, scale: scaleLabel(vp.scale), center_mm: vp.center, size_mm: vp.size, title: vp.title ?? "with_line" })),
       notes: (index.itemsByOwner.get(s.id) ?? []).filter((i) => i.shape === "text").map(noteSummary),
       drawing: drawingSummary(index.itemsByOwner.get(s.id) ?? []),
       blocks: blockSummary(model, index.itemsByOwner.get(s.id) ?? []),

@@ -64,6 +64,7 @@ import {
   type ViewTemplateElement,
   type ViewTemplateLockKey,
   type ViewType,
+  type ViewportTitle,
   type VisualStyle,
 } from "@permitzip/bim-kernel";
 import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
@@ -1385,9 +1386,17 @@ export const documents = {
     viewId: string,
     at: SheetPoint,
     scale?: number,
-    title?: { readonly offset?: { readonly x: Measure; readonly y: Measure }; readonly ruleLength?: Measure; readonly northArrowOffset?: { readonly x: Measure; readonly y: Measure } },
+    title?:
+      | ViewportTitle
+      | {
+          readonly offset?: { readonly x: Measure; readonly y: Measure };
+          readonly ruleLength?: Measure;
+          readonly northArrowOffset?: { readonly x: Measure; readonly y: Measure };
+          readonly title?: ViewportTitle;
+        },
   ): string {
     const viewportId = ctx.id("vp");
+    const opts = typeof title === "string" ? { title } : title;
     ctx.edit({
       type: "place_viewport",
       viewportId,
@@ -1395,23 +1404,25 @@ export const documents = {
       viewId,
       center: { x: mm(at.x, "Viewport x"), y: mm(at.y, "Viewport y") },
       ...(scale ? { scale } : {}),
-      ...(title?.northArrowOffset ? { northArrowOffsetMm: { x: mm(title.northArrowOffset.x, "North arrow offset x"), y: mm(title.northArrowOffset.y, "North arrow offset y") } } : {}),
-      ...(title?.offset ? { titleOffsetMm: { x: mm(title.offset.x, "Title offset x"), y: mm(title.offset.y, "Title offset y") } } : {}),
-      ...(title?.ruleLength ? { titleRuleMm: mm(title.ruleLength, "Title rule length") } : {}),
+      ...(opts?.northArrowOffset ? { northArrowOffsetMm: { x: mm(opts.northArrowOffset.x, "North arrow offset x"), y: mm(opts.northArrowOffset.y, "North arrow offset y") } } : {}),
+      ...(opts?.offset ? { titleOffsetMm: { x: mm(opts.offset.x, "Title offset x"), y: mm(opts.offset.y, "Title offset y") } } : {}),
+      ...(opts?.ruleLength ? { titleRuleMm: mm(opts.ruleLength, "Title rule length") } : {}),
+      ...(opts?.title !== undefined ? { title: opts.title } : {}),
     });
     return viewportId;
   },
-  /** Moves a placed viewport's title block on its sheet and/or changes its title horizontal rule length (Revit viewport title grips). */
+  /** Moves a placed viewport's title on its sheet, changes its underline, or chooses which title prints. `none` prints no title. */
   setViewportTitle(
     ctx: ScriptContext,
     viewportId: string,
-    spec: { readonly offset?: { readonly x: Measure; readonly y: Measure }; readonly ruleLength?: Measure | null },
+    spec: { readonly offset?: { readonly x: Measure; readonly y: Measure }; readonly ruleLength?: Measure | null; readonly title?: ViewportTitle },
   ): void {
     ctx.edit({
       type: "set_viewport_title",
       viewportId,
       ...(spec.offset ? { titleOffsetMm: { x: mm(spec.offset.x, "Title offset x"), y: mm(spec.offset.y, "Title offset y") } } : {}),
       ...(spec.ruleLength !== undefined ? { titleRuleMm: spec.ruleLength === null ? null : mm(spec.ruleLength, "Title rule length") } : {}),
+      ...(spec.title !== undefined ? { title: spec.title } : {}),
     });
   },
   /** Shows, hides, or repositions a placed viewport's north arrow on its sheet. */
