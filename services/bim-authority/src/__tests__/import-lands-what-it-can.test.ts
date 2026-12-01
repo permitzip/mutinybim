@@ -1,0 +1,66 @@
+/**
+ * @jest-environment node
+ *
+ * import-lands-what-it-can on the model server (#258 item 8): a linked
+ * model with several records the branch refuses, each on its own, used up
+ * the server's three retries, and the import stopped with its branch closed.
+ * The server now sets aside every record the branch would refuse at once and
+ * lands the rest; each refused record stays on the linked model with the
+ * reason in the report.
+ *
+ * Fails on main: the import is refused and its branch closed.
+ */
+import { type Actor, type ModelState } from "@permitzip/bim-kernel";
+import { InMemoryBranchHost } from "@permitzip/bim-sync";
+import { readIfcSource } from "@permitzip/bim-ifc";
+import { IfcText, hostModel } from "../../../../packages/bim-ifc/__tests__/i9-fixtures";
+import { landImportOnBranch, type ImportLandDeps } from "../import";
+
+const rao: Actor = { id: "user-rao", name: "J. Rao", kind: "human" };
+
+/** Walls, one level duct and six round ducts that each rise at an angle routing doesn't take (as a flex duct read back as one straight piece does). */
+function ductsAndWalls(): string {
+  const t = IfcText.start("mm");
+  t.storey("Level 1", 0);
+  for (let i = 0; i < 4; i++) t.wall("Level 1", `Wall ${i + 1}`, [0, i * 2000], 6000, 200, 3000);
+  const supply = t.system("Supply Air 1", "AIRCONDITIONING");
+  const level = t.product("Level 1", "IFCDUCTSEGMENT", "Duct 0", [0, 10_000, 2800], t.body([t.extrude(t.circle(100), 3000, t.axis3([0, 0, 0], [1, 0, 0], [0, 1, 0]))]), ".RIGIDSEGMENT.");
+  const sloped = Array.from({ length: 6 }, (_, i) => {
+    const rise = 0.15 + i * 0.01;
+    const n = Math.hypot(1, rise);
+    return t.product("Level 1", "IFCDUCTSEGMENT", `Flex ${i + 1}`, [i * 4000, 14_000, 2800], t.body([t.extrude(t.circle(100), 3000, t.axis3([0, 0, 0], [1 / n, 0, rise / n], [0, 1, 0]))]), ".FLEXIBLESEGMENT.");
+  });
+  t.assign(supply, [level, ...sloped]);
+  return t.text();
+}
+
+function depsFor(host: InMemoryBranchHost): ImportLandDeps {
+  return {
+    createBranch: (input) => host.registry.create({ baseModelId: "site-1", ...input }),
+    closeBranch: async (id) => void (await host.registry.close(id, "test")),
+    openBranch: async (id) => {
+      const served = await host.open(id);
+      if (!served) throw new Error(`branch ${id} not served`);
+      return served.sequencer;
+    },
+  };
+}
+
+describe("import-lands-what-it-can on the model server", () => {
+  it("sets aside every record the branch refuses, in one more round, and lands the rest", async () => {
+    const main: ModelState = { ...hostModel(), modelId: "site-1" };
+    const host = await InMemoryBranchHost.start(main);
+    const source = readIfcSource(ductsAndWalls(), { sourceId: "ver-mech-1", label: "Ducts", disciplines: ["architecture", "mechanical"] });
+    const result = await landImportOnBranch(depsFor(host), { main: await host.main.store.head(), source, referenceId: "ref-mech", sourceKey: "v1", branchName: "Proposal: ducts", actor: rao });
+    if (result.status !== "done") throw new Error(`expected done, got ${result.status}`);
+    expect(result.revisions).toBe(1);
+    const head = await (await host.open(result.branch.modelId))?.store.head();
+    const imported = Object.values(head?.elements ?? {}).filter((e) => e.id.startsWith("imp."));
+    expect(imported.filter((e) => e.kind === "wall")).toHaveLength(4);
+    expect(imported.filter((e) => e.kind === "run_segment")).toHaveLength(1);
+    expect(result.landed).toBe(imported.length);
+    // The six ducts stay on the linked model, with the branch's own reason.
+    expect(result.report.notes).toContainEqual(expect.stringMatching(/^6 converted items didn't fit the model and stay on the linked model \(.*isn't level, straight up and down, or at a .* slope/));
+    expect(result.report.summary).toMatch(/6 more stay linked because the model refused them\.$/);
+  });
+});

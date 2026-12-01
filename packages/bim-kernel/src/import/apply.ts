@@ -1,7 +1,10 @@
-import { finish, type ExecuteResult } from "../command-core";
-import { TrackedReader } from "../model";
+import { finish, runEditHooks, type ExecuteResult } from "../command-core";
+import { recomputeDerivedAfter } from "../derived";
+import { KernelError, TrackedReader } from "../model";
+import { stampNewElements } from "../organization/rules";
 import { draftElements } from "../store";
 import type { BimElement, ElementId, ModelState } from "../types";
+import { validateModel } from "../validate";
 
 /**
  * Landing an import on a branch (round 9 I9). The model server applies a
@@ -131,49 +134,152 @@ export function importChunks(records: readonly BimElement[], size: number = IMPO
   return out;
 }
 
+export interface ImportSetAside {
+  readonly id: ElementId;
+  readonly reason: string;
+}
+
 export interface LandedImport {
   readonly model: ModelState;
   readonly revisions: number;
   /** Records a chunk refused (an issue the model won't accept), dropped so the rest lands; each stays on the linked model. */
-  readonly dropped: readonly { readonly id: ElementId; readonly reason: string }[];
+  readonly dropped: readonly ImportSetAside[];
+  /** Records that can't land because something they need was dropped (a door in a dropped wall); each stays on the linked model, and the reason names what it needs. */
+  readonly dependents: readonly ImportSetAside[];
+}
+
+/** Refused rounds a chunk gets after its first before what is left of it is set aside: each round sets aside every record the model refuses, not one. */
+export const IMPORT_RETRIES = 3;
+
+/**
+ * Every record of `records` the model would refuse if they landed on `model`
+ * together, each with the reason, found in one pass (an id already in the
+ * model or given twice, a record that doesn't say where it came from, a check
+ * an edit hook makes, an issue the landed records would raise). A chunk
+ * refuses at its first problem; landing sets all of these aside at once, so
+ * the rounds a chunk takes don't grow with how many records are refused.
+ * Writes nothing; the chunk as landed stays the judge.
+ */
+export function importRefusals(model: ModelState, records: readonly BimElement[]): ImportSetAside[] {
+  const out: ImportSetAside[] = [];
+  const refused = new Set<ElementId>();
+  const refuse = (id: ElementId, reason: string) => {
+    if (refused.has(id)) return;
+    refused.add(id);
+    out.push({ id, reason });
+  };
+  const seen = new Set<ElementId>();
+  for (const r of records) {
+    if (model.elements[r.id] || seen.has(r.id)) refuse(r.id, `${r.id} is already in this model; an import only adds. Nothing changed.`);
+    else if (r.kind !== "part_type" && r.kind !== "level" && typeof provenanceOf(r) !== "object") refuse(r.id, `${r.id} doesn't say which linked model it came from. Nothing changed.`);
+    seen.add(r.id);
+  }
+  // The rest is checked as it would land: without what is refused so far, what can't land without it, and the joins to them.
+  let kept = landable(records, refused);
+  let working = draftElements(model.elements);
+  const before = refused.size;
+  for (const r of kept) {
+    working[r.id] = r;
+    // One record at a time, so a check that refuses one record names each record it refuses, not just the first.
+    try {
+      runEditHooks(model, working, [r.id]);
+    } catch (err) {
+      if (!(err instanceof KernelError)) throw err;
+      // The record isn't in the model (one that was is refused above): take it back out.
+      delete working[r.id];
+      refuse(r.id, err.message);
+    }
+  }
+  if (refused.size > before) {
+    kept = landable(records, refused);
+    working = draftElements(model.elements);
+    for (const r of kept) working[r.id] = r;
+    try {
+      runEditHooks(model, working, kept.map((r) => r.id));
+    } catch (err) {
+      // A check that refuses now refused nothing alone: the landing names it next round.
+      if (err instanceof KernelError) return out;
+      throw err;
+    }
+  }
+  if (kept.length === 0) return out;
+  const touched = kept.map((r) => r.id);
+  stampNewElements(model, working, touched);
+  const derived = recomputeDerivedAfter(model, working, touched);
+  const mine = new Set(touched);
+  for (const issue of validateModel(derived.model)) {
+    for (const id of issue.elementIds) if (mine.has(id)) refuse(id, issue.message);
+  }
+  return out;
+}
+
+/** The records that would land once `refused` are set aside: without them, a served-from link fed from one, what can't land without them, and the joins to all of those. */
+function landable(records: readonly BimElement[], refused: ReadonlySet<ElementId>): BimElement[] {
+  if (refused.size === 0) return [...records];
+  const gone = new Set(refused);
+  for (const lost of linksLostWith(records, gone)) gone.add(lost.id);
+  return withoutDropped(records, gone);
+}
+
+/** A chunk landed, with a kernel refusal thrown by a check answered as a refused result, as the model server's command guard does. */
+function landChunk(model: ModelState, records: readonly BimElement[]): ExecuteResult {
+  try {
+    return landImportChunk(model, records);
+  } catch (err) {
+    if (err instanceof KernelError) return { ok: false, error: { code: err.code, message: err.message, elementIds: err.elementIds } };
+    throw err;
+  }
 }
 
 /**
  * Land every chunk on `model` in memory (tests, drills and the perf row; the
  * model server does the same through its sequencer). A chunk refused for
- * named records lands without them, up to `retries` times.
+ * named records lands without every record the model would refuse
+ * (`importRefusals`), and without what can't land without them. After
+ * `retries` refused rounds, what is left of the chunk is set aside, so a
+ * chunk takes at most `retries + 1` rounds whatever is refused.
  */
 export function landImport(model: ModelState, records: readonly BimElement[], opts: { readonly size?: number; readonly retries?: number } = {}): LandedImport {
   let current = model;
   let revisions = 0;
-  const dropped: Array<{ id: ElementId; reason: string }> = [];
+  const dropped: ImportSetAside[] = [];
+  const dependents: ImportSetAside[] = [];
   const droppedIds = new Set<ElementId>();
+  const retries = opts.retries ?? IMPORT_RETRIES;
   for (const chunk of importChunks(records, opts.size)) {
     let pending = withoutDropped(chunk, droppedIds);
-    for (let attempt = 0; attempt <= (opts.retries ?? 3) && pending.length > 0; attempt++) {
-      const result = landImportChunk(current, pending);
+    for (let attempt = 0; pending.length > 0; attempt++) {
+      const result = landChunk(current, pending);
       if (result.ok) {
         current = result.model;
         revisions += 1;
-        pending = [];
         break;
       }
-      const named = new Set(result.error.elementIds);
-      if (named.size === 0 || ![...named].some((id) => pending.some((r) => r.id === id))) throw new Error(`[bim-kernel/import] a chunk was refused: ${result.error.message}`);
-      for (const id of named) {
-        if (droppedIds.has(id) || !pending.some((r) => r.id === id)) continue;
+      const inChunk = new Set(pending.map((r) => r.id));
+      const named = result.error.elementIds.filter((id) => inChunk.has(id));
+      if (named.length === 0) throw new Error(`[bim-kernel/import] a chunk was refused: ${result.error.message}`);
+      const setAside = attempt < retries ? [...named.map((id) => ({ id, reason: result.error.message })), ...importRefusals(current, pending)] : keptRefusing(pending, result.error.message);
+      for (const { id, reason } of setAside) {
+        if (droppedIds.has(id) || !inChunk.has(id)) continue;
         droppedIds.add(id);
-        dropped.push({ id, reason: result.error.message });
+        dropped.push({ id, reason });
       }
       // A served-from link can't stay without what feeds it: it goes too, and says so.
       for (const lost of linksLostWith(pending, droppedIds)) {
         droppedIds.add(lost.id);
         dropped.push(lost);
       }
-      pending = withoutDropped(pending, droppedIds);
+      const settled = settleDropped(pending, droppedIds);
+      dependents.push(...settled.needing);
+      pending = settled.kept;
     }
   }
-  return { model: current, revisions, dropped };
+  return { model: current, revisions, dependents, dropped };
+}
+
+/** What is left of a chunk the model went on refusing after every round: set aside whole, each record with why. */
+export function keptRefusing(records: readonly BimElement[], lastReason: string): ImportSetAside[] {
+  return records.map((r) => ({ id: r.id, reason: `${r.id} wasn't brought in: the model went on refusing the part of the import it was in (the last reason: ${lastReason})` }));
 }
 
 /** The records a record can't be in the model without: its host, its type, its system, its level, what a served-from link is fed from. */
@@ -238,17 +344,29 @@ export function linksLostWith(records: readonly BimElement[], dropped: ReadonlyS
  * naming a record that isn't there.
  */
 export function withoutDropped(records: readonly BimElement[], dropped: ReadonlySet<ElementId>): BimElement[] {
-  if (dropped.size === 0) return [...records];
+  return settleDropped(records, dropped).kept;
+}
+
+/**
+ * `withoutDropped`, and the records it left out because something they need
+ * is gone (not the dropped records themselves), each with a reason that
+ * names what it needs.
+ */
+export function settleDropped(records: readonly BimElement[], dropped: ReadonlySet<ElementId>): { readonly kept: BimElement[]; readonly needing: ImportSetAside[] } {
+  if (dropped.size === 0) return { kept: [...records], needing: [] };
   const gone = new Set(dropped);
+  const needing: ImportSetAside[] = [];
   let kept = records.filter((r) => !gone.has(r.id));
   for (;;) {
     const next = kept.filter((r) => {
-      if (!neededIds(r).some((id) => gone.has(id))) return true;
+      const need = neededIds(r).find((id) => gone.has(id));
+      if (need === undefined) return true;
       gone.add(r.id);
+      needing.push({ id: r.id, reason: `${r.id} wasn't brought in: it needs ${need}, which didn't fit the model. It stays on the linked model.` });
       return false;
     });
     if (next.length === kept.length) break;
     kept = next;
   }
-  return kept.map((r) => unjoined(r, gone));
+  return { kept: kept.map((r) => unjoined(r, gone)), needing };
 }
