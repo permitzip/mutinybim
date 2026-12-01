@@ -27,7 +27,7 @@
  * setting, runs as root, keeps privileges or runs without its process and
  * memory caps, scripts are refused rather than run unsealed.
  */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { Socket } from "node:net";
@@ -264,6 +264,20 @@ type RequestFile = { readonly ok: true; readonly folder: string; readonly file: 
 const THROWN_WORDS = z.union([z.object({ message: z.string() }).transform((thrown) => thrown.message), z.string()]);
 const UNREADABLE_THROW = "something that isn't an error";
 
+/**
+ * Starts the container command, or says why it couldn't. `spawn` reports
+ * some failures on the child's error event (EMFILE, ENOENT) and throws others
+ * at once (ENOTDIR, a NUL byte in an argument); this gives the thrown ones
+ * words too, so no caller rejects or ends the host's process.
+ */
+function startCommand(cli: string, args: readonly string[], stdio: StdioOptions): { readonly ok: true; readonly child: ChildProcess } | { readonly ok: false; readonly message: string } {
+  try {
+    return { ok: true, child: spawn(cli, args, { stdio }) };
+  } catch (caught) {
+    return { ok: false, message: `${basename(cli)} couldn't be started (${THROWN_WORDS.safeParse(caught).data ?? UNREADABLE_THROW})` };
+  }
+}
+
 /** Docker's and Podman's words for a container that is already gone. */
 const ALREADY_GONE = /No such container|no container with (name|ID)|is already in progress/i;
 
@@ -382,7 +396,9 @@ export class ContainerScriptRunner implements ScriptRunner {
   /** Runs the container command once and collects what it prints (a short command: `image inspect`). */
   private cliOutput(cli: string, args: readonly string[]): Promise<{ readonly ok: true; readonly out: string } | { readonly ok: false; readonly message: string }> {
     return new Promise((resolve) => {
-      const child = spawn(cli, args, { stdio: ["ignore", "pipe", "pipe"] });
+      const started = startCommand(cli, args, ["ignore", "pipe", "pipe"]);
+      if (!started.ok) return resolve({ ok: false, message: started.message });
+      const { child } = started;
       let out = "";
       let err = "";
       const timer = setTimeout(() => child.kill("SIGKILL"), PROBE_WAIT_MS);
@@ -413,7 +429,12 @@ export class ContainerScriptRunner implements ScriptRunner {
    * the host's process alive.
    */
   private remove(cli: string, name: string): void {
-    const rm = spawn(cli, ["rm", "-f", name], { stdio: ["ignore", "ignore", "pipe"] });
+    const started = startCommand(cli, ["rm", "-f", name], ["ignore", "ignore", "pipe"]);
+    if (!started.ok) {
+      console.error("[script-runner] a script container couldn't be removed", { name, err: started.message });
+      return;
+    }
+    const rm = started.child;
     let err = "";
     const timer = setTimeout(() => {
       rm.kill("SIGKILL");
@@ -444,7 +465,9 @@ export class ContainerScriptRunner implements ScriptRunner {
     const maxAnswer = this.limits.outputBytes + 64 * 1024;
     return new Promise((resolve) => {
       // The container command's own environment (DOCKER_HOST, its config); the container gets none of it.
-      const child = spawn(settings.cli, args, { stdio: ["ignore", "pipe", "pipe"] });
+      const started = startCommand(settings.cli, args, ["ignore", "pipe", "pipe"]);
+      if (!started.ok) return resolve({ kind: "none", message: started.message, code: null });
+      const { child } = started;
       let out = "";
       let err = "";
       let settled = false;
@@ -520,11 +543,13 @@ export class ContainerScriptRunner implements ScriptRunner {
         // 125: the container command itself failed. The image checked was removed (a rebuild, then a prune): check the tag again before the next run,
         // unless another run has already checked a newer one.
         if (answer.code === 125 && NO_IMAGE.test(answer.message)) {
-          if (this.probed === checked) {
+          const current = this.probed === checked;
+          if (current) {
             this.probed = null;
             this.imageId = null;
           }
-          return { ok: false, code: "runner_error", message: `the script runner image that was checked (${imageId}) is gone; the image ${settings.image} is checked again before the next run`, ms: ms() };
+          const next = current ? `the image ${settings.image} is checked again before the next run` : "the image has been checked again since, and the next run uses that one";
+          return { ok: false, code: "runner_error", message: `the script runner image this run started (${imageId}) is gone; ${next}`, ms: ms() };
         }
         return { ok: false, code: "runner_error", message: answer.message, ms: ms() };
       }

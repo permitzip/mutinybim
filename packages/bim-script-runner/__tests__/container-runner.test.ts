@@ -8,7 +8,7 @@
  * stand-in for the docker command. The real container runs in
  * container-sealed.test.ts.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
@@ -178,7 +178,8 @@ describe("container-runner", () => {
       const runner = new ContainerScriptRunner({ cliPath: fakeCli(`printf '%s\\n' ${MOUNTED} > '${join(dir, "mounted")}'; ls -ld "$(dirname ${MOUNTED})" > '${join(dir, "mode")}'; echo nope`), workDir: work });
       await runner.run(REQUEST);
       const folder = dirname(readFileSync(join(dir, "mounted"), "utf8").trim());
-      expect(folder.startsWith(`${work}/mutinybim-script-`)).toBe(true);
+      // The runner mounts the resolved path (the system's temporary folder is a symlink on macOS).
+      expect(folder.startsWith(`${realpathSync(work)}/mutinybim-script-`)).toBe(true);
       expect(readFileSync(join(dir, "mode"), "utf8")).toMatch(/^drwx------/);
       expect(statSync(work).mode & 0o777).toBe(0o755);
       expect(existsSync(folder)).toBe(false);
@@ -276,7 +277,10 @@ describe("container-runner", () => {
       expect(calls()).toEqual(["image", "run", "run", "image", "run"]);
     });
 
-    it("a run that fails late on the old image doesn't throw away a newer check", async () => {
+    it.each([
+      ["a rebuilt image", `sha256:${"cd".repeat(32)}`],
+      ["the same image, restored", IMAGE_ID],
+    ])("a run that fails late on the old image doesn't throw away a newer check (%s)", async (_case, newId) => {
       // Whichever run takes the "slow" file fails a second later; both say the old image is gone.
       writeFileSync(join(dir, "slow"), "");
       const runner = new ContainerScriptRunner({ cliPath: fakeCli(`mv '${join(dir, "slow")}' '${join(dir, "slow.taken")}' 2>/dev/null && sleep 1; echo "Error response from daemon: No such image: ${IMAGE_ID}" >&2; exit 125`), workDir: join(dir, "work") });
@@ -284,9 +288,9 @@ describe("container-runner", () => {
       const late = runner.run(REQUEST);
       const early = runner.run(REQUEST);
       expect(await early).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("is gone") });
-      writeFileSync(join(dir, "image-id"), `sha256:${"cd".repeat(32)}\n`);
+      writeFileSync(join(dir, "image-id"), `${newId}\n`);
       expect(await runner.availability()).toEqual({ ok: true });
-      expect(await late).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("is gone") });
+      expect(await late).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("has been checked again since, and the next run uses that one") });
       await runner.availability();
       expect(calls().filter((call) => call === "image")).toEqual(["image", "image"]);
     });
@@ -315,6 +319,15 @@ describe("container-runner", () => {
       chmodSync(cli, 0o755);
       const runner = new ContainerScriptRunner({ cliPath: cli, workDir: join(dir, "work") });
       expect(await runner.availability()).toEqual({ ok: false, reason: expect.stringContaining("docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .") });
+    });
+
+    it("a container command that can't even be started is a reason in words, not a rejected promise", async () => {
+      const notADirectory = join(dir, "file");
+      writeFileSync(notADirectory, "");
+      expect(await new ContainerScriptRunner({ cliPath: join(notADirectory, "docker"), workDir: join(dir, "work") }).availability()).toMatchObject({ ok: false, reason: expect.stringContaining("ENOTDIR") });
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 0"), image: "mutinybim-script-runner\u0000", workDir: join(dir, "work") });
+      expect(await runner.availability()).toMatchObject({ ok: false, reason: expect.stringContaining("couldn't be started") });
+      expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("couldn't be started") });
     });
 
     it("no docker command says so", async () => {
