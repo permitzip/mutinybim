@@ -3,7 +3,7 @@ import type { Primitive } from "../../drawing/sheet";
 import type { ModelState, Vec2 } from "../../types";
 import { evaluateFormSchedule, type EvaluatedForm, type FormAlign, type FormGrid } from "./evaluate";
 import type { FormScheduleDefinition } from "./types";
-import { formatScheduleCell, type DocumentUrlResolver } from "../cell-links";
+import { formatScheduleCell, isCutSheetColumn, type DocumentUrlResolver } from "../cell-links";
 import { scheduleEmptyRow } from "../schedule";
 
 export interface FormTableOptions {
@@ -63,10 +63,11 @@ function widthsFor(
     if (f !== undefined) return f;
     const seen = new Set<string>();
     const columnKey = columnKeys?.[i];
+    const isCutSheetCol = isCutSheetColumn(columnKey, h);
     let longest = measure(h, size, true);
     for (const r of rows) {
       const raw = r[i] ?? "";
-      const c = raw ? formatScheduleCell(raw, { columnKey, heading: h, resolveDocumentUrl }).text : "";
+      const c = raw ? formatScheduleCell(raw, { columnKey, heading: h, resolveDocumentUrl, isCutSheetCol }).text : "";
       if (seen.has(c)) continue;
       seen.add(c);
       longest = Math.max(longest, measure(c, size, false));
@@ -76,16 +77,21 @@ function widthsFor(
 }
 
 /** A panel's grid is reused while its circuits are unchanged (evaluate.ts), and so are its measured widths. */
-const measuredGrids = new WeakMap<FormGrid, { readonly size: number; readonly widths: readonly number[] }>();
+const measuredGrids = new WeakMap<FormGrid, { readonly size: number; readonly keysSig: string; readonly widths: readonly number[] }>();
+
+function columnKeysSignature(columnKeys?: readonly (string | null)[]): string {
+  if (!columnKeys || columnKeys.length === 0) return "";
+  return columnKeys.map((k) => k ?? "").join("\u0001");
+}
 
 function measuredGridWidths(grid: FormGrid, size: number, columnKeys?: readonly (string | null)[], resolveDocumentUrl?: DocumentUrlResolver): readonly number[] {
-  const canCache = !resolveDocumentUrl && !(columnKeys && columnKeys.some(Boolean));
-  if (canCache) {
+  const keysSig = columnKeysSignature(columnKeys);
+  if (!resolveDocumentUrl) {
     const known = measuredGrids.get(grid);
-    if (known && known.size === size) return known.widths;
+    if (known && known.size === size && known.keysSig === keysSig) return known.widths;
   }
   const widths = widthsFor(grid.headings, grid.rows, grid.widths, size, columnKeys, resolveDocumentUrl);
-  if (canCache) measuredGrids.set(grid, { size, widths });
+  if (!resolveDocumentUrl) measuredGrids.set(grid, { size, keysSig, widths });
   return widths;
 }
 
@@ -125,19 +131,45 @@ function rowHeightsFor(
   resolveDocumentUrl?: DocumentUrlResolver,
 ): readonly number[] {
   const lead = t * 1.38;
+  const cutSheetCols = headings.map((h, j) => isCutSheetColumn(columnKeys?.[j], h));
   const all = [headings, ...rows];
   return all.map((cells, i) => {
     const bold = i === 0;
     let maxL = 1;
     cells.forEach((c, j) => {
       if (!c) return;
-      const shown = i === 0 ? c : formatScheduleCell(c, { columnKey: columnKeys?.[j], heading: headings[j], resolveDocumentUrl }).text;
+      const shown = i === 0 ? c : formatScheduleCell(c, { columnKey: columnKeys?.[j], heading: headings[j], resolveDocumentUrl, isCutSheetCol: cutSheetCols[j] ?? false }).text;
       if (!shown) return;
       const lines = wrapFormCell(shown, widths[j] ?? MIN_COL_MM, t, bold);
       if (lines.length > maxL) maxL = lines.length;
     });
     return rowH + (maxL - 1) * lead;
   });
+}
+
+/** Unchanged panel grids reuse their measured row heights across edits. */
+const measuredGridHeights = new WeakMap<
+  FormGrid,
+  { readonly rowH: number; readonly t: number; readonly keysSig: string; readonly widthsSig: string; readonly heights: readonly number[] }
+>();
+
+function measuredGridRowHeights(
+  grid: FormGrid,
+  widths: readonly number[],
+  rowH: number,
+  t: number,
+  columnKeys?: readonly (string | null)[],
+  resolveDocumentUrl?: DocumentUrlResolver,
+): readonly number[] {
+  const keysSig = columnKeysSignature(columnKeys);
+  const widthsSig = widths.join(",");
+  if (!resolveDocumentUrl) {
+    const known = measuredGridHeights.get(grid);
+    if (known && known.rowH === rowH && known.t === t && known.keysSig === keysSig && known.widthsSig === widthsSig) return known.heights;
+  }
+  const heights = rowHeightsFor(grid.headings, grid.rows, widths, rowH, t, columnKeys, resolveDocumentUrl);
+  if (!resolveDocumentUrl) measuredGridHeights.set(grid, { rowH, t, keysSig, widthsSig, heights });
+  return heights;
 }
 
 export interface FormTable {
@@ -193,7 +225,7 @@ export function formTable(model: Pick<ModelState, "elements">, def: FormSchedule
   // A list with nothing to list says so; a panel's slot grid always has its slots.
   const placeholder = def.template.body.layout === "rows" && form.grid.headings.length > 0 && form.grid.rows.length === 0 && !form.problem ? scheduleEmptyRow(def.emptyText) : null;
   const totalsRows = form.totals.length;
-  const gridRowHeights = form.grid.headings.length > 0 ? rowHeightsFor(form.grid.headings, form.grid.rows, gridWidths, rowHeight, t, gridColumnKeys, resolveDocumentUrl) : [];
+  const gridRowHeights = form.grid.headings.length > 0 ? measuredGridRowHeights(form.grid, gridWidths, rowHeight, t, gridColumnKeys, resolveDocumentUrl) : [];
   const summaryRowHeights = form.summary ? rowHeightsFor(form.summary.headings, form.summary.rows, summaryWidths, rowHeight, t, undefined, resolveDocumentUrl) : [];
   const summaryH = sum(summaryRowHeights);
   const totalsH = totalsRows * rowHeight;
@@ -248,6 +280,7 @@ function table(
   const w = sum(widths);
   const lines = [headings, ...rows];
   const rowHs = rowHeightsFor(headings, rows, widths, rowH, t, columnKeys, resolveDocumentUrl);
+  const cutSheetCols = headings.map((h, j) => isCutSheetColumn(columnKeys?.[j], h));
   const lead = t * 1.38;
   let y = y0;
   lines.forEach((cells, i) => {
@@ -259,7 +292,7 @@ function table(
       if (c) {
         const align: FormAlign = i === 0 ? "center" : (aligns[j] ?? "center");
         const bold = i === 0;
-        const formatted = i === 0 ? { text: c } : formatScheduleCell(c, { columnKey: columnKeys?.[j], heading: headings[j], resolveDocumentUrl });
+        const formatted = i === 0 ? { text: c } : formatScheduleCell(c, { columnKey: columnKeys?.[j], heading: headings[j], resolveDocumentUrl, isCutSheetCol: cutSheetCols[j] ?? false });
         const wrapped = formatted.text ? wrapFormCell(formatted.text, cw, t, bold) : [];
         const firstY = y + rh / 2 + t / 2 - ((wrapped.length - 1) * lead) / 2;
         const anchor = align === "left" ? "start" : align === "right" ? "end" : "middle";

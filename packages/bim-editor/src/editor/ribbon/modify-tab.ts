@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react'
 import type { RibbonCommand, RibbonGroup, RibbonTab } from './types'
-import { MODIFY_LABEL, PICK_ELEMENT_OPS, type ModifyOpName } from '../views-sheets/draft/draft-input'
+import { MODIFY_LABEL, PICK_ELEMENT_OPS, type ModifyOpName } from '../views-sheets/draft/draft-defaults'
 import type { BuildingModelRibbonContext } from '../building-model-ribbon'
 import { TOOL_SHORTCUTS } from './tool-shortcuts'
 

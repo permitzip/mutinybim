@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { DEFAULT_DRAFT_SETTINGS, DEFAULT_MODIFY_PARAMS, type DraftPending, type DraftSettings, type ModifyParams } from './draft-input'
+import { DEFAULT_DRAFT_SETTINGS, DEFAULT_MODIFY_PARAMS, type DraftPending, type DraftSettings, type ModifyParams } from './draft-defaults'
 
 /**
  * Draft state the ribbon and the drawing canvas share: tool settings (line
