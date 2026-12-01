@@ -5,6 +5,7 @@ import {
   activeClassRegistry,
   activeServiceRegistry,
   classSolidsOf,
+  drawnWidth,
   fieldProviderRegistry,
   hostLineOf,
   hostVoidsOf,
@@ -167,6 +168,11 @@ const CEILING_BOARD_MM = 20;
 /** A run's section as a swept profile: a rectangle for rect and oval duct, a circle for round duct, pipe and conduit. */
 function sectionOf(s: RunSize): Section {
   return s.shape === "rect" || s.shape === "oval" ? { width: s.width, height: s.height } : s.shape === "round" ? { diameter: s.diameter } : s.shape === "pipe" ? { diameter: s.nominalMm } : { diameter: s.tradeSizeMm };
+}
+
+/** The section a run's body is swept with: as the 3D view draws it, so a pipe at its outside diameter, not its nominal size. */
+function bodySectionOf(s: RunSize): Section {
+  return s.shape === "pipe" ? { diameter: drawnWidth(s) } : sectionOf(s);
 }
 
 const hasFlatSides = (size: RunSize | undefined): boolean => size?.shape === "rect" || size?.shape === "oval";
@@ -992,7 +998,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const shapeName = s.shape === "oval" || s.shape === "round" ? ` ${s.shape}` : "";
       const name = `${dimensions}${shapeName} ${systemName || cls.classLabel || el.domain}`;
       // A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
-      product = writeElement(el, cls, name, null, placement, geo.sweep(el.start, el.end, section, hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined));
+      product = writeElement(el, cls, name, null, placement, geo.sweep(el.start, el.end, bodySectionOf(s), hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined));
       for (const [dimension, value] of Object.entries(section)) {
         if (!(value > 0)) continue;
         const path = `run.${dimension}`;
@@ -1019,7 +1025,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       // A plumb leg with flat sides lies the way the fitting's port there does.
       const trunk = el.host ? els[el.host.segmentId] : undefined;
       const trunkAlong = trunk?.kind === "run_segment" ? { x: trunk.end.x - trunk.start.x, y: trunk.end.y - trunk.start.y, z: trunk.end.z - trunk.start.z } : undefined;
-      body ??= geo.legs(sized.map((port) => ({ start: { x: 0, y: 0, z: 0 }, end: { x: port.position.x - at.x, y: port.position.y - at.y, z: port.position.z - at.z }, section: sectionOf(port.size), across: widthAxisOf(el.id, () => fittingWidthAt(els, el, port, trunkAlong)) })));
+      body ??= geo.legs(sized.map((port) => ({ start: { x: 0, y: 0, z: 0 }, end: { x: port.position.x - at.x, y: port.position.y - at.y, z: port.position.z - at.z }, section: bodySectionOf(port.size), across: widthAxisOf(el.id, () => fittingWidthAt(els, el, port, trunkAlong)) })));
       if (!body) warn(unresolved ? `${el.id}: its fitting shape did not resolve and it has no ports with length, so it has no body in the file` : `${el.id}: its fitting has no library body and no ports with length, so it has no body in the file`);
       else if (unresolved) warn(`${el.id}: its fitting shape did not resolve, so it is written as a leg to each port`);
       product = writeElement(el, cls, stringField(el, "mark") ?? stringField(el, "label"), stringField(el, "mark"), placement, body);
@@ -1107,7 +1113,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         const down = (q: Vec3): Vec3 => ({ x: q.x, y: q.y, z: q.z - floorMm });
         try {
           const shape = solidFace(el, { elements: els, floorMm });
-          if (shape?.form === "run") body = geo.sweep(down(shape.a), down(shape.b), sectionOf(shape.size));
+          if (shape?.form === "run") body = geo.sweep(down(shape.a), down(shape.b), bodySectionOf(shape.size));
           else if (shape) body = geo.blocks((shape.form === "prisms" ? shape.blocks : [shape]).map((b) => ({ ...b, z0: b.z0 - floorMm, z1: b.z1 - floorMm })));
         } catch (err) {
           console.error("[bim-ifc] a kind's body did not resolve; exported without a body", { elementId: el.id, kind: el.kind, err });
