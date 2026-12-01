@@ -1,3 +1,4 @@
+import { stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -87,7 +88,7 @@ export type ScriptToolHelpers = ScriptToolHost;
  * - Answers stay short: long lists and messages are capped and say so.
  */
 
-const json = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }] });
+const json = (value: unknown): ToolResult => ({ content: [{ type: "text", text: stringifyToolJson(value) }] });
 const failure = (message: string): ToolResult => ({ content: [{ type: "text", text: message }], isError: true });
 
 const FIRM_SCOPE = "firm";
@@ -832,9 +833,10 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
               ...(nearTopics.length ? { near_topics: nearTopics } : {}),
             });
           }
-          // The one-line fields say everything for most commands; the full schema rides along only when a line had to cut a nested shape short.
+          // The one-line fields say everything for most commands; when a nested shape had to be shortened,
+          // attach the concise TypeScript type instead of a raw JSON Schema tree to keep context tight.
           const cut = found.fields.some((f) => f.includes("{…}") || /: unknown\b/.test(f));
-          return json({ command: found.type, from: found.from, fields: found.fields, ...(cut ? { schema: found.schema } : {}) });
+          return json({ command: found.type, from: found.from, fields: found.fields, ...(cut ? { type_shape: found.typeShape } : {}) });
         }
         if (args.topic) {
           const found = referenceTopic(args.topic);
@@ -1062,7 +1064,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
           if (renderedImages.length === 0) return json(full);
           return {
             content: [
-              { type: "text", text: JSON.stringify(full, null, 2) },
+              { type: "text", text: stringifyToolJson(full) },
               ...renderedImages.map((im) => ({ type: "image" as const, data: im.png.toString("base64"), mimeType: "image/png" })),
             ],
           };
@@ -1090,11 +1092,19 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
             ...(got.clashes ? { clashes: got.clashes } : {}),
             ...(got.selfClashes ? { self_clashes: got.selfClashes } : {}),
             ...(got.governance
-              ? {
-                  decision_impacts: got.governance.decisionImpacts,
-                  detail_impacts: got.governance.detailImpacts,
-                  governance_notices: got.governance.notices,
-                }
+              ? (() => {
+                  const decisions = capped(got.governance.decisionImpacts, MAX_FINDINGS);
+                  const details = capped(got.governance.detailImpacts, MAX_FINDINGS);
+                  const notices = capped(got.governance.notices, MAX_FINDINGS);
+                  return {
+                    decision_impacts: decisions.shown,
+                    ...(decisions.more > 0 ? { more_decision_impacts: decisions.more } : {}),
+                    detail_impacts: details.shown,
+                    ...(details.more > 0 ? { more_detail_impacts: details.more } : {}),
+                    governance_notices: notices.shown,
+                    ...(notices.more > 0 ? { more_governance_notices: notices.more } : {}),
+                  };
+                })()
               : {}),
             ...report,
             approval,

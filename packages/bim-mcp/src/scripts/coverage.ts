@@ -1,4 +1,5 @@
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { stringifyToolJson } from "../answers";
 
 /**
  * The 138 non-core legacy MCP tools that `@permitzip/bim-script` already covers,
@@ -245,7 +246,7 @@ export function appendLegacyToolNudge<T>(toolName: string, result: T): T {
         const record = parsed as Record<string, unknown>;
         return {
           ...result,
-          content: [{ ...first, text: JSON.stringify({ ...record, deprecation_note: nudge }, null, 2) }],
+          content: [{ ...first, text: stringifyToolJson({ ...record, deprecation_note: nudge }) }],
         };
       }
     } catch {

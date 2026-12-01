@@ -118,7 +118,7 @@ function wrap(t: string): string {
 }
 
 /** A command's fields in one line each, short enough for a tool answer. */
-export function commandFields(type: string): { readonly type: string; readonly from: string; readonly fields: readonly string[]; readonly schema: Json } | null {
+export function commandFields(type: string): { readonly type: string; readonly from: string; readonly fields: readonly string[]; readonly typeShape: string; readonly schema: Json } | null {
   const entry = scriptCommands().find((c) => c.type === type);
   if (!entry) return null;
   const schema = jsonSchemaOf(entry.schema);
@@ -127,7 +127,7 @@ export function commandFields(type: string): { readonly type: string; readonly f
   const fields = Object.entries(props)
     .filter(([k]) => k !== "type")
     .map(([k, v]) => `${k}${required.has(k) ? "" : "?"}: ${brief(v)}${isJson(v) && typeof v.description === "string" ? ` (${v.description})` : ""}`);
-  return { type, from: entry.from, fields, schema };
+  return { type, from: entry.from, fields, typeShape: jsonSchemaToTs(schema), schema };
 }
 
 function brief(j: unknown, depth = 0): string {

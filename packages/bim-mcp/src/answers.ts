@@ -2,8 +2,21 @@ import { AgentSessionError, type AgentEditResult } from "@permitzip/bim-sync";
 
 /** How every MutinyBIM tool answers: JSON an agent reads, and plain lines it can repeat verbatim. */
 
+/**
+ * Payloads larger than this switch from indented (`null, 2`) to compact JSON
+ * to avoid burning 35–53% of agent context on indentation whitespace.
+ */
+export const COMPACT_JSON_THRESHOLD_CHARS = 4_000;
+
+export function stringifyToolJson(value: unknown, compactThreshold = COMPACT_JSON_THRESHOLD_CHARS): string {
+  const compact = JSON.stringify(value);
+  if (compact === undefined) return "null";
+  if (compact.length > compactThreshold) return compact;
+  return JSON.stringify(value, null, 2);
+}
+
 export function text(value: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(withRefusalShape(value), null, 2) }] };
+  return { content: [{ type: "text" as const, text: stringifyToolJson(withRefusalShape(value)) }] };
 }
 
 const REFUSED = new Set<unknown>(["refused", "would_refuse", "would_be_refused", "conflict"]);

@@ -67,7 +67,14 @@ describe("script-sent-once", () => {
     const c = new Client({ name: "sent-once", version: "1.0.0" });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(b), c.connect(a)]);
-    return { call: async (name: string, args: Body) => answerOf(await c.callTool({ name, arguments: args })), close: () => c.close() };
+    return {
+      call: async (name: string, args: Body) => answerOf(await c.callTool({ name, arguments: args })),
+      callRaw: async (name: string, args: Body) => {
+        const res = (await c.callTool({ name, arguments: args })) as { content?: { text?: string }[] };
+        return res.content?.[0]?.text ?? "";
+      },
+      close: () => c.close(),
+    };
   }
 
   const levelNine = async (modelId = "demo") => (await models.head(modelId))?.elements["level-9"];
@@ -302,7 +309,21 @@ describe("script-sent-once", () => {
     const command = await c.call("bim_script_reference", { command: "create_level" });
     const fields = command.fields as string[];
     expect(fields.length).toBeGreaterThan(0);
-    if (!fields.some((f) => f.includes("{…}") || /: unknown\b/.test(f))) expect(command).not.toHaveProperty("schema");
+    if (!fields.some((f) => f.includes("{…}") || /: unknown\b/.test(f))) {
+      expect(command).not.toHaveProperty("schema");
+      expect(command).not.toHaveProperty("type_shape");
+    }
+
+    // Wire-size context budget: index & nested command shapes serialize compactly and never dump raw JSON Schema.
+    const indexWire = await c.callRaw("bim_script_reference", {});
+    expect(indexWire.length).toBeLessThan(10_000);
+    expect(indexWire).not.toContain("\n  ");
+
+    const nestedWire = await c.callRaw("bim_script_reference", { command: "route_run" });
+    expect(nestedWire.length).toBeLessThan(5_000);
+    const nestedParsed = JSON.parse(nestedWire) as Body;
+    expect(nestedParsed).not.toHaveProperty("schema");
+    expect(typeof nestedParsed.type_shape).toBe("string");
     await c.close();
 
     const none = await connect({ ...localHost(), previews: undefined });
