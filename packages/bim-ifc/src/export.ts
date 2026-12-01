@@ -9,6 +9,7 @@ import {
   hostLineOf,
   hostVoidsOf,
   ifcRelationRowsFor,
+  kindNatureOf,
   kindRowOf,
   spaceBoundaryFacts,
   withPackParameters,
@@ -142,7 +143,7 @@ export interface IfcExportReport {
   readonly counts: IfcExportCounts;
   /** Building elements by IFC entity. */
   readonly byEntity: Readonly<Record<string, number>>;
-  /** Kernel records not written (drawings, views, definitions), by kind. */
+  /** Records not written as building elements (drawings, views, types, decisions, intents, kinds no row names), by kind. */
   readonly skipped: Readonly<Record<string, number>>;
   /** Plain words: proxies and why, adjusted predefined types, duplicate imported ids. */
   readonly warnings: readonly string[];
@@ -156,10 +157,22 @@ export interface IfcExportResult {
   readonly report: IfcExportReport;
 }
 
-/** Records that are drawings, definitions or settings, never IFC products. */
-const NOT_EXPORTED_KINDS = new Set(["part_type", "element_type", "view", "sheet", "tag", "dimension", "viewport", "drawing_item", "drawing_underlay", "question", "service_catalog", "mounting_plane"]);
 /** Records the exporter writes in their own way (spatial tree, groups, ports). */
 const STRUCTURE_KINDS = new Set(["organization", "site", "level", "space", "room", "zone", "mep_system", "service_link", "load_point"]);
+/** Physical kinds that are drawing aids, not built things: a work plane parts are hosted on. */
+const DRAWING_AID_KINDS = new Set(["mounting_plane"]);
+
+/**
+ * True when a record of `kind` is a building element the file can hold: its kind row calls it physical.
+ * A document (a view, a sheet, a view template), a record (a type, a decision, a question) or an intent (a site
+ * constraint, a program area) is never an IFC product, and neither is a kind no row names: nothing says what
+ * it is or where it sits. New record kinds are left out by their row, with no list here to keep up.
+ */
+function isProductKind(kind: string): boolean {
+  if (DRAWING_AID_KINDS.has(kind)) return false;
+  const row = kindRowOf(kind);
+  return row !== undefined && kindNatureOf(row) === "physical";
+}
 
 /** A ceiling's board, drawn up from its height: the thickness the 3D view draws (the kernel states none). */
 const CEILING_BOARD_MM = 20;
@@ -1146,14 +1159,17 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     } else containIn(levelId, planned ? spaceHint : hostSpace, product.ref);
     if (groupName) push(groupMembers, groupName, product.ref);
   };
+  const productKinds = new Map<string, boolean>();
   for (const el of elements) {
-    if (NOT_EXPORTED_KINDS.has(el.kind)) {
-      skipped[el.kind] = (skipped[el.kind] ?? 0) + 1;
-      continue;
-    }
     if (STRUCTURE_KINDS.has(el.kind)) continue;
     if (el.kind === "grid") {
       grids.push(el);
+      continue;
+    }
+    let written = productKinds.get(el.kind);
+    if (written === undefined) productKinds.set(el.kind, (written = isProductKind(el.kind)));
+    if (!written) {
+      skipped[el.kind] = (skipped[el.kind] ?? 0) + 1;
       continue;
     }
     const from = g.size;
