@@ -1,6 +1,6 @@
 import { convert } from "@permitzip/bim-units";
 import { documentIndex, viewportFrameSize } from "../commands/views";
-import { STANDARD_SCALES, PAPER_SIZES, sheetPaperSize } from "../documents";
+import { STANDARD_SCALES, PAPER_SIZES, sheetPaperSize, viewportHasTitle } from "../documents";
 import { titleBlockDrawingArea } from "../drawing/title-block-definition";
 import type { ModelState, Sheet, Vec2, ViewElement } from "../types";
 import type { BatchCommand } from "../commands/batch";
@@ -26,6 +26,8 @@ export interface LayoutItem {
   readonly viewId: string;
   readonly name: string;
   readonly isSchedule: boolean;
+  /** False when the viewport prints no title (`title: "none"` or schedule); absent means true for non-schedules. */
+  readonly hasTitle?: boolean;
   readonly scale: number;
   /** Frame size at `scale`, paper mm. */
   readonly size: Vec2;
@@ -115,16 +117,23 @@ export function storedViewportOverhangs(model: Pick<ModelState, "elements">, ids
   return out;
 }
 
-function band(item: Pick<LayoutItem, "isSchedule">): number {
-  return item.isSchedule ? 0 : VIEW_TITLE_BAND_MM;
+function band(item: Pick<LayoutItem, "isSchedule" | "hasTitle">): number {
+  return item.isSchedule || item.hasTitle === false ? 0 : VIEW_TITLE_BAND_MM;
 }
 
 /** The largest standard drawing (smallest scale number, not larger than `current`) whose frame fits `room`. */
-export function fitScale(model: Pick<ModelState, "elements" | "connections">, view: ViewElement, current: number, room: Vec2, minScale = 192): number | null {
+export function fitScale(
+  model: Pick<ModelState, "elements" | "connections">,
+  view: ViewElement,
+  current: number,
+  room: Vec2,
+  minScale = 192,
+  titleBandMm = VIEW_TITLE_BAND_MM,
+): number | null {
   const candidates = STANDARD_SCALES.map((s) => s.scale).filter((s) => s >= current && s <= Math.max(minScale, current)).sort((a, b) => a - b);
   for (const s of candidates) {
     const size = viewportFrameSize(model, view, s);
-    if (size.x <= room.x && size.y + VIEW_TITLE_BAND_MM <= room.y) return s;
+    if (size.x <= room.x && size.y + titleBandMm <= room.y) return s;
   }
   return null;
 }
@@ -135,7 +144,16 @@ function items(model: ModelState, sheet: Sheet, order: readonly string[] | undef
   for (const vp of vps) {
     const view = model.elements[vp.viewId];
     if (view?.kind !== "view" || view.deleted) continue;
-    out.push({ viewportId: vp.id, viewId: view.id, name: view.name, isSchedule: view.viewType === "schedule", scale: vp.scale, size: viewportFrameSize(model, view, vp.scale) });
+    const isSchedule = view.viewType === "schedule";
+    out.push({
+      viewportId: vp.id,
+      viewId: view.id,
+      name: view.name,
+      isSchedule,
+      hasTitle: !isSchedule && viewportHasTitle(vp.title),
+      scale: vp.scale,
+      size: viewportFrameSize(model, view, vp.scale),
+    });
   }
   const rank = (i: LayoutItem) => {
     const explicit = order?.indexOf(i.viewportId) ?? -1;
@@ -162,7 +180,7 @@ export function layoutSheet(model: ModelState, sheetId: string, opts: SheetLayou
     // A live diagram, like a schedule, prints at its own size: no scale to fit.
     const ownSize = it.isSchedule || (view?.kind === "view" && Boolean(view.props?.diagram));
     if (tooBig && opts.fitScales && !ownSize && view?.kind === "view") {
-      const s = fitScale(model, view, it.scale, room, opts.minScale);
+      const s = fitScale(model, view, it.scale, room, opts.minScale, band(it));
       if (s !== null) it = { ...it, scale: s, size: viewportFrameSize(model, view, s) };
     }
     if (it.size.x > room.x || it.size.y + band(it) > room.y) {
