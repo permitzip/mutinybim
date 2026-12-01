@@ -60,9 +60,10 @@ The file goes in a folder made for that run inside `workDir` (default: the
 system's temporary folder), readable only by the account running it, and
 removed with it. The account needs to be able to use `docker` without sudo.
 
-Options the runner can't use (a `pidsLimit` outside 1 to 4096, a work
-folder whose path holds a comma) don't throw: `availability()` gives the
-reason, and every run is refused with it.
+Options the runner can't use don't throw: `availability()` gives the
+reason, and every run is refused with it. That covers an empty `cliPath` or
+`image`, `limits` above the kit's contract, a `pidsLimit` outside 1 to 4096,
+and a work folder whose path holds a comma.
 
 The image is never pulled. The check before the first run notes the image's
 ID, and every run starts that ID, so a rebuilt tag takes effect with a new
@@ -116,8 +117,8 @@ check in it. Scripts are refused, with the reason in words, if the container:
 - can't see the runner or read its request.
 
 A failed check is tried again after `recheckAfterMs` (default five
-minutes). A missing image, a missing
-`docker` command and a daemon this account can't reach each say what to do.
+minutes). A missing image, a missing `docker` command and a daemon this
+account can't reach each say what to do.
 
 ### Limits and results
 

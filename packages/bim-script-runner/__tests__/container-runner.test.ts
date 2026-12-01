@@ -74,6 +74,9 @@ describe("container-runner", () => {
     expect(await new ContainerScriptRunner({ pidsLimit: 1.5 }).availability()).toMatchObject({ ok: false, reason: expect.stringContaining("process cap") });
     expect(await new ContainerScriptRunner({ recheckAfterMs: -1 }).availability()).toMatchObject({ ok: false, reason: expect.stringContaining("checked again") });
     expect(await new ContainerScriptRunner({ pidsLimit: 0 }).run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("process cap") });
+    expect(await new ContainerScriptRunner({ cliPath: "" }).availability()).toEqual({ ok: false, reason: "the container command is empty: give cliPath as docker, podman or a full path" });
+    expect(await new ContainerScriptRunner({ image: " " }).availability()).toMatchObject({ ok: false, reason: expect.stringContaining("image's name is empty") });
+    expect(await new ContainerScriptRunner({ limits: { ...RUNNER_CONTRACT, memoryMb: 4096 } }).availability()).toEqual({ ok: false, reason: "the run's limits must be above 0 and no larger than the kit's contract (memoryMb 4096, at most 1024)" });
   });
 
   it("refuses a container that isn't sealed, and says why in words", () => {
@@ -130,7 +133,7 @@ describe("container-runner", () => {
         "#!/bin/sh",
         `echo "$1" >> '${log}'`,
         'if [ "$1" = rm ]; then exit 0; fi',
-        `if [ "$1" = image ]; then echo '${IMAGE_ID}'; exit 0; fi`,
+        `if [ "$1" = image ]; then cat '${join(dir, "image-id")}' 2>/dev/null || echo '${IMAGE_ID}'; exit 0; fi`,
         `printf '%s\\n' "$@" > '${join(dir, "last-args")}'`,
         `for a in "$@"; do if [ "$a" = -e ]; then printf '%s\\n' '${probe}'; exit 0; fi; done`,
         run,
@@ -221,7 +224,9 @@ describe("container-runner", () => {
       expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "script_error" });
       expect(calls()).not.toContain("rm");
       await waitForRemove();
-      expect(calls()).toContain("rm");
+      // Once: stopping the command after the grace doesn't count as it failing on its own.
+      await new Promise((r) => setTimeout(r, 500));
+      expect(calls().filter((call) => call === "rm")).toEqual(["rm"]);
     }, 20_000);
 
     it("a container command that fails after the answer may have left its container running, so it is removed", async () => {
@@ -232,11 +237,48 @@ describe("container-runner", () => {
       expect(calls()).toContain("rm");
     });
 
+    it("a request that can't be written as JSON is the runner's error, not a rejected run", async () => {
+      const settings = Object.assign({}, DEFAULT_SETTINGS, {
+        toJSON: () => {
+          throw new Error("this value can't be written");
+        },
+      });
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 0"), workDir: join(dir, "work") });
+      expect(await runner.run({ ...REQUEST, slice: { ...EMPTY, settings } })).toMatchObject({ ok: false, code: "runner_error", message: "the script's request can't be written as JSON (this value can't be written)" });
+      expect(calls()).toEqual(["image", "run"]);
+    });
+
+    it("writes the request readable by the container's user whatever the host's umask", async () => {
+      const before = process.umask(0o077);
+      try {
+        const runner = new ContainerScriptRunner({ cliPath: fakeCli(`stat -c %a ${MOUNTED} > '${join(dir, "mode")}'; echo nope`), workDir: join(dir, "work") });
+        await runner.run(REQUEST);
+      } finally {
+        process.umask(before);
+      }
+      expect(readFileSync(join(dir, "mode"), "utf8").trim()).toBe("644");
+    });
+
     it("an image removed since it was checked is checked again before the next run", async () => {
       const runner = new ContainerScriptRunner({ cliPath: fakeCli(`echo "Error response from daemon: No such image: ${IMAGE_ID}" >&2; exit 125`), workDir: join(dir, "work") });
       expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("is checked again before the next run") });
       await runner.availability();
       expect(calls()).toEqual(["image", "run", "run", "image", "run"]);
+    });
+
+    it("a run that fails late on the old image doesn't throw away a newer check", async () => {
+      // Whichever run takes the "slow" file fails a second later; both say the old image is gone.
+      writeFileSync(join(dir, "slow"), "");
+      const runner = new ContainerScriptRunner({ cliPath: fakeCli(`mv '${join(dir, "slow")}' '${join(dir, "slow.taken")}' 2>/dev/null && sleep 1; echo "Error response from daemon: No such image: ${IMAGE_ID}" >&2; exit 125`), workDir: join(dir, "work") });
+      expect(await runner.availability()).toEqual({ ok: true });
+      const late = runner.run(REQUEST);
+      const early = runner.run(REQUEST);
+      expect(await early).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("is gone") });
+      writeFileSync(join(dir, "image-id"), `sha256:${"cd".repeat(32)}\n`);
+      expect(await runner.availability()).toEqual({ ok: true });
+      expect(await late).toMatchObject({ ok: false, code: "runner_error", message: expect.stringContaining("is gone") });
+      await runner.availability();
+      expect(calls().filter((call) => call === "image")).toEqual(["image", "image"]);
     });
 
     it("refuses every run when the container isn't sealed, and checks once", async () => {
