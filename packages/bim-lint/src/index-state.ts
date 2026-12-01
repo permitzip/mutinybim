@@ -1,6 +1,6 @@
 import { elementsOfKind, elementValues, modelLevels, normalizeLevelName, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { aabbOfPoints, boxConvex, p3, prismConvex, type Aabb, type Convex, type PairMeasure } from "./geometry/convex";
-import { convexHull2, elementName, elementShape, levelElevation, type BodyRole } from "./shapes";
+import { convexHull2, elementName, elementShape, levelElevation, placedFloor, type BodyRole } from "./shapes";
 import { UniformGrid } from "./spatial/grid";
 import type { LinkedElement, LinkedKind, LinkedModelIndex, LinkedRef } from "./types";
 
@@ -57,7 +57,7 @@ const KIND_CODE = new Map<BodyKind, number>(KINDS.map((k, i) => [k, i]));
 const PIECE_CACHE_MAX = 4096;
 /** Kinds whose body height comes from their level id (`elementShape`). */
 const LEVEL_ID_KINDS = ["run_segment", "run_fitting", "part"] as const;
-/** Kinds whose body or surface height comes from their partition's level name (`elementShape`, `putSurface`). */
+/** Kinds whose body or surface can take its height from the partition's level name. */
 const LEVEL_NAME_KINDS = ["duct_segment", "equipment", "wall", "column", "slab", "room"] as const;
 const PAIR_CACHE_MAX = 200_000;
 
@@ -464,7 +464,7 @@ export class IndexState {
 
   /**
    * Elements not among `ids` whose body or surface height a level edit
-   * changes: runs and parts on a level id whose elevation moved, and
+   * changes: runs, parts and slabs on a level id whose elevation moved, and
    * elements whose partition's level name now resolves to another height.
    * Read from the kind index over the kinds that take a height from a level.
    */
@@ -473,8 +473,9 @@ export class IndexState {
     for (const id of ids) {
       const a = prev[id];
       const b = next[id];
-      if (a?.kind !== "level" && b?.kind !== "level") continue;
-      if (levelElevation(prev, id) !== levelElevation(next, id)) movedIds.add(id);
+      const oldElevation = a?.kind === "level" ? a.elevationMm : null;
+      const newElevation = b?.kind === "level" ? b.elevationMm : null;
+      if (oldElevation !== newElevation) movedIds.add(id);
     }
     const resolved = new Map<string, boolean>();
     const nameMoved = (name: string): boolean => {
@@ -492,7 +493,8 @@ export class IndexState {
     for (const el of elementsOfKind(next, ...LEVEL_NAME_KINDS)) {
       if (changed.has(el.id)) continue;
       const name = el.partition?.level;
-      if (name && nameMoved(name)) out.push(el);
+      const slabLevel = el.kind === "slab" ? el.placement?.levelId : undefined;
+      if ((slabLevel && movedIds.has(slabLevel)) || (name && nameMoved(name))) out.push(el);
     }
     return out;
   }
@@ -570,14 +572,13 @@ export class IndexState {
     if (!NATIVE_SURFACE_KINDS.has(el.kind)) return;
     const id = el.id as string;
     const levelName = el.partition?.level ?? null;
-    const floor = levelName ? this.elevationOfLevel(levelName) : null;
     if (el.kind === "slab" && el.outline.length >= 3) {
-      const top = floor ?? 0;
+      const top = placedFloor(this.elements, el, (name) => this.elevationOfLevel(name)).floorMm;
       this.setSurface({ key: id, elementId: id, linked: null, name: "slab", kind: "slab", outline: el.outline, bottom: top - el.thickness, top, level: levelName });
       return;
     }
     if (el.kind === "room" && el.outline.length >= 3) {
-      const bottom = floor ?? 0;
+      const bottom = levelName ? (this.elevationOfLevel(levelName) ?? 0) : 0;
       this.setSurface({ key: id, elementId: id, linked: null, name: `room ${[el.number, el.name].filter(Boolean).join(" ")}`.trim(), kind: "room", outline: el.outline, bottom, top: bottom + ROOM_HEIGHT_MM, level: levelName });
       return;
     }

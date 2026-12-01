@@ -23,7 +23,8 @@ const inch = units.in;
 export default defineScript({
   kind: "layout",
   parameters: {},
-  reads: { levels: true },
+  // plumbing.sizeSystem and plumbing.gasReport run a calc that reads the model: naming it here brings all it needs.
+  reads: { levels: true, calc: ["plumbing.gas_system"] },
   notes: { publicNote: "Laid out hybrid 2 PSI to 7 in. w.c. fuel gas distribution with line regulator, IFGC 402.4 sizing, and gas riser sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });

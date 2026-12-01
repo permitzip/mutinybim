@@ -524,7 +524,7 @@ describe("sewer walk checks every branch (PR #224 + IPC 715.1 & DWV alignment)",
     const script = defineScript({
       kind: "edits",
       parameters: {},
-      reads: { kinds: ["level", "part", "part_type", "run_segment", "run_fitting", "mep_system"] },
+      reads: { kinds: ["level", "part", "part_type", "run_segment", "run_fitting", "mep_system"], calc: ["plumbing.outfall_audit"] },
       run(ctx) {
         const report = plumbing.outfallReport(ctx, "MH-1");
         ctx.report("MH-1 audit", {
@@ -562,7 +562,7 @@ describe("sewer walk checks every branch (PR #224 + IPC 715.1 & DWV alignment)",
     const script = defineScript({
       kind: "edits",
       parameters: {},
-      reads: { kinds: ["level", "part", "part_type", "run_segment", "run_fitting", "mep_system"] },
+      reads: { kinds: ["level", "part", "part_type", "run_segment", "run_fitting", "mep_system"], calc: ["plumbing.outfall_audit"] },
       run(ctx) {
         ctx.note({ publicNote: "Splice inline backwater valve on below-rim basement branch per IPC 715.1." });
         const before = plumbing.outfallReport(ctx, "MH-1", { plumbingEdition: "2021" });
@@ -610,7 +610,7 @@ describe("sewer walk checks every branch (PR #224 + IPC 715.1 & DWV alignment)",
     const script = defineScript({
       kind: "edits",
       parameters: {},
-      reads: { kinds: ["level", "part", "part_type", "run_segment", "run_fitting", "mep_system", "determination"] },
+      reads: { kinds: ["level", "part", "part_type", "run_segment", "run_fitting", "mep_system", "determination"], calc: ["plumbing.outfall_audit"] },
       run(ctx) {
         ctx.note({ publicNote: "Splice 4 in backwater valve onto sloped 4 in building sewer downstream of all branches and verify above-rim warning." });
         const bwv = plumbing.placeAccessory(ctx, {

@@ -33,6 +33,8 @@ export interface ScheduleCellLinkOptions {
   readonly heading?: string | null;
   /** Optional host-provided resolver for logical document references. */
   readonly resolveDocumentUrl?: DocumentUrlResolver;
+  /** Optional precomputed result of `isCutSheetColumn(columnKey, heading)` to avoid repeated regex checks per cell. */
+  readonly isCutSheetCol?: boolean;
 }
 
 export interface FormattedScheduleCell {
@@ -61,8 +63,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const CANDIDATE_SLUG = /^[A-Za-z0-9._/@~-]+$/;
 const PATH_TRAVERSAL = /(?:^|\/)\.\.(?:\/|$)/;
 
+const HTTP_OR_HTTPS_PREFIX = /^https?:\/\//i;
+
 /** True when `raw` starts with a known dangerous URI scheme (even with whitespace/control-char obfuscation). */
 export function isUnsafeUriScheme(raw: string): boolean {
+  if (!raw.includes(":")) return false;
   const collapsed = raw.replace(STRIP_CONTROL_AND_SPACE, "");
   return UNSAFE_URI_SCHEME.test(collapsed);
 }
@@ -74,8 +79,7 @@ export function isUnsafeUriScheme(raw: string): boolean {
  */
 export function sanitizeScheduleHref(raw: string): string | null {
   const trimmed = raw.trim();
-  if (!trimmed || HAS_CONTROL_OR_SPACE.test(trimmed)) return null;
-  if (isUnsafeUriScheme(trimmed)) return null;
+  if (trimmed.length < 8 || !HTTP_OR_HTTPS_PREFIX.test(trimmed) || HAS_CONTROL_OR_SPACE.test(trimmed)) return null;
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
@@ -191,10 +195,11 @@ function cleanLabel(rawLabel: string): string {
  * printable label and sanitized target `href`.
  */
 export function parseScheduleCellLink(raw: string, opts?: ScheduleCellLinkOptions): ParsedScheduleCellLink | null {
+  const cutSheetCol = opts?.isCutSheetCol ?? isCutSheetColumn(opts?.columnKey, opts?.heading);
+  if (!cutSheetCol && !raw.includes(":") && !raw.includes("|") && !raw.includes("](")) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  const cutSheetCol = isCutSheetColumn(opts?.columnKey, opts?.heading);
   const explicit = splitExplicitLink(trimmed);
   if (explicit) {
     const { target } = explicit;
@@ -241,6 +246,10 @@ export function parseScheduleCellLink(raw: string, opts?: ScheduleCellLinkOption
  *   their clean label with no `href`.
  */
 export function formatScheduleCell(raw: string, opts?: ScheduleCellLinkOptions): FormattedScheduleCell {
+  const cutSheetCol = opts?.isCutSheetCol ?? isCutSheetColumn(opts?.columnKey, opts?.heading);
+  if (!cutSheetCol && !raw.includes(":") && !raw.includes("|") && !raw.includes("](")) {
+    return { text: raw };
+  }
   const link = parseScheduleCellLink(raw, opts);
   if (link) return { text: link.label, href: link.href };
 
@@ -255,7 +264,7 @@ export function formatScheduleCell(raw: string, opts?: ScheduleCellLinkOptions):
       hasUnsupportedTargetScheme(target) ||
       isPrefixedDocumentRef(target) ||
       isUnambiguousDocumentPath(target) ||
-      (isCutSheetColumn(opts?.columnKey, opts?.heading) && isCandidateRelativeSlug(target))
+      (cutSheetCol && isCandidateRelativeSlug(target))
     ) {
       return { text: cleanLabel(label) };
     }

@@ -3939,7 +3939,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
               <SelectTrigger id="legend-discipline" data-testid="legend-discipline" size="sm" className="h-7 w-32 text-xs">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className={CLOSES_AT_ONCE}>
                 <SelectGroup>
                   <SelectItem value="all">All disciplines</SelectItem>
                   <SelectItem value="architecture">Architecture</SelectItem>
@@ -3962,7 +3962,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
               <SelectTrigger id="legend-group-by" data-testid="legend-group-by" size="sm" className="h-7 w-32 text-xs">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className={CLOSES_AT_ONCE}>
                 <SelectGroup>
                   <SelectItem value="section">Section</SelectItem>
                   <SelectItem value="category">Category</SelectItem>
@@ -3982,7 +3982,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
               <SelectTrigger id="legend-sort-by" data-testid="legend-sort-by" size="sm" className="h-7 w-32 text-xs">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className={CLOSES_AT_ONCE}>
                 <SelectGroup>
                   <SelectItem value="name">Name</SelectItem>
                   <SelectItem value="mark">Mark</SelectItem>
@@ -4002,7 +4002,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
               <SelectTrigger id="legend-separator" data-testid="legend-separator" size="sm" className="h-7 w-32 text-xs">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className={CLOSES_AT_ONCE}>
                 <SelectGroup>
                   <SelectItem value="hairline">Hairline</SelectItem>
                   <SelectItem value="solid">Solid</SelectItem>
@@ -4021,7 +4021,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
               <SelectTrigger id="legend-columns" data-testid="legend-columns" size="sm" className="h-7 w-32 text-xs">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className={CLOSES_AT_ONCE}>
                 <SelectGroup>
                   <SelectItem value="1">1 column</SelectItem>
                   <SelectItem value="2">2 columns</SelectItem>
@@ -4066,7 +4066,7 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
                 <SelectTrigger id="legend-rise-drop-detail" data-testid="legend-rise-drop-detail" size="sm" className="h-7 w-32 text-xs">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className={CLOSES_AT_ONCE}>
                   <SelectGroup>
                     <SelectItem value="auto">Auto (from runs)</SelectItem>
                     <SelectItem value="single_line">Single-line</SelectItem>

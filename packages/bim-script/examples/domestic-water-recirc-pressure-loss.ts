@@ -23,7 +23,8 @@ const inch = units.in;
 export default defineScript({
   kind: "layout",
   parameters: {},
-  reads: { levels: true, kinds: ["sheet", "view", "part_type"] },
+  // plumbing.sizeSystem and plumbing.waterReport run calcs that read the model: naming them here brings all they need.
+  reads: { levels: true, kinds: ["sheet", "view", "part_type"], calc: ["plumbing.size_system", "plumbing.pipe_system"] },
   notes: { publicNote: "Laid out domestic cold/hot water & DHWR recirculation loop with RPZ, IPC sizing, pressure loss calc, and riser sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });

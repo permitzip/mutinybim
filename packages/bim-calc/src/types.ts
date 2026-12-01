@@ -113,6 +113,13 @@ export interface CalcPlugin<S extends z.ZodType, D> {
   /** The code pack family it needs ("nec"), or null for method-based calcs. */
   readonly codeFamily: string | null;
   readonly needsModel: boolean;
+  /**
+   * Every element kind it reads from the model, when the list is known to be
+   * complete ("civil.grading_surface"). Leave it out otherwise: the calc may
+   * then read anything, and a caller that holds part of a model (a script's
+   * slice) gives it the whole model or refuses to run it.
+   */
+  readonly modelKinds?: readonly string[];
   readonly input: S;
   /** A worked input an agent can copy (the raw form, before defaults). */
   readonly example: z.input<S>;
@@ -130,6 +137,6 @@ export interface CalcRun {
   /** Every citation the run used, once each, in first-use order. */
   readonly citations: readonly Citation[];
   readonly detail: unknown;
-  /** Fingerprint of inputs + plugin version + pack edition/version + criteria version. */
+  /** Fingerprint of inputs + plugin version + pack edition/version + criteria version + the model's id and revision (and its content key, when the caller gave one). */
   readonly runKey: string;
 }

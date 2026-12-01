@@ -27,7 +27,8 @@ const inch = units.in;
 export default defineScript({
   kind: "layout",
   parameters: {},
-  reads: { levels: true, kinds: ["sheet", "view", "part_type"] },
+  // plumbing.sizeSystem runs a calc that reads the model: naming it here brings all it needs.
+  reads: { levels: true, kinds: ["sheet", "view", "part_type"], calc: ["plumbing.size_system"] },
   notes: { publicNote: "Laid out commercial kitchen sanitary & grease DWV, IPC 708 cleanouts, riser diagram, and plumbing sheet." },
   run(ctx) {
     const L1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });

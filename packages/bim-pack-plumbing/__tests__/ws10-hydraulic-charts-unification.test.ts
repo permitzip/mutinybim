@@ -140,7 +140,7 @@ describe("Hydraulic charts & Hunter curve unification (kernel, plumbing pack, bi
     const curveDef = defineScript({
       kind: "edits",
       parameters: {},
-      reads: { kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type", "service_catalog", "level", "space"] },
+      reads: { calc: ["plumbing.size_system"], kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type", "service_catalog", "level", "space"] },
       run(ctx) {
         ctx.note({ publicNote: "Evaluate restaurant occupancy (ASHRAE Curve A) vs office (ASHRAE Curve D)." });
         const before = plumbing.waterReport(ctx, "sys-dcw");

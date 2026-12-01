@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
 import type { BimElement, Connection, ModelSettings, ModelState, PartTypeDefinition, Revision } from "@permitzip/bim-kernel";
-import { installedFirstPartyPacks, modelPackSet, modelStatePackSet } from "@permitzip/bim-kernel/packs";
+import { installedFirstPartyPacks, modelPackSet, modelStatePackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 
 /**
@@ -45,7 +46,20 @@ export interface ModelSlice {
    * own library. Absent: built-in and model part types only.
    */
   readonly partLibrary?: Readonly<Record<string, PartTypeDefinition>>;
+  /**
+   * The calculations of `reads.calc` that read the model and that this slice
+   * holds everything for: every element of the kinds the calc declares, or the
+   * whole model when it declares none. `ctx.calc` refuses a model-reading calc
+   * that isn't here (unless the script's own `reads.kinds` cover the calc's
+   * kinds), so a calc never answers from part of a model. Absent: none.
+   */
+  readonly calcs?: readonly string[];
+  /** Every element and connection of this snapshot was sent. Older slices omit this proof. */
+  readonly complete?: true;
 }
+
+/** The calculation registry scripts run (pure: no files, no network). */
+export const scriptCalcs = builtinCalcRegistry();
 
 /** At most this many library part types ride in one slice. */
 export const MAX_SLICE_LIBRARY_PARTS = 500;
@@ -86,6 +100,8 @@ export const modelSliceSchema = z.object({
     .record(z.string().min(1).max(200), z.custom<PartTypeDefinition>((v) => typeof v === "object" && v !== null && typeof (v as { typeName?: unknown }).typeName === "string"))
     .refine((r) => Object.keys(r).length <= MAX_SLICE_LIBRARY_PARTS, `A slice carries at most ${MAX_SLICE_LIBRARY_PARTS} library part types`)
     .optional(),
+  calcs: z.array(z.string().min(1).max(120)).max(50).optional(),
+  complete: z.literal(true).optional(),
 });
 
 export class ScriptReadError extends Error {
@@ -109,13 +125,52 @@ function inReads(el: BimElement, reads: ScriptReads, ids: ReadonlySet<string>): 
   return false;
 }
 
-/** The slice of `model` that `reads` names (one pass over the elements). */
+/** The calcs `reads.calc` names that read the model, each once, under the model's add-ons (an id no calc has, or a calc that reads no model, asks nothing of the slice). */
+function modelCalcs(model: ModelState, reads: ScriptReads): CalcInfo[] {
+  const ids = [...new Set(reads.calc ?? [])];
+  if (ids.length === 0) return [];
+  return withPackSet(modelStatePackSet(model), () =>
+    ids.flatMap((id) => {
+      const info = scriptCalcs.get(id)?.info;
+      return info?.needsModel ? [info] : [];
+    }),
+  );
+}
+
+/**
+ * Why `calc` (one that reads the model) can't run on this slice, in words
+ * that name what to add to `reads`; null when the slice holds all the calc
+ * reads: it was made for the calc (`slice.calcs`), or the script reads every
+ * kind the calc declares.
+ */
+export function calcReadIssue(slice: ModelSlice, calc: Pick<CalcInfo, "id" | "modelKinds">): string | null {
+  if (slice.complete || slice.calcs?.includes(calc.id)) return null;
+  const reads = slice.reads;
+  const missing = calc.modelKinds?.filter((kind) => !reads.kinds?.includes(kind) && !(kind === "level" && reads.levels));
+  if (missing?.length === 0) return null;
+  const name = `The calculation ${calc.id}`;
+  if (reads.calc?.includes(calc.id)) return `${name} reads the model, but the slice sent for this run doesn't confirm it has what the calculation needs. Build the slice again with a current host and run the script again.`;
+  if (missing) return `${name} reads the model's ${calc.modelKinds?.join(", ")} elements, and this script's reads don't bring them all. Add "${calc.id}" to reads.calc, or ${missing.map((kind) => `"${kind}"`).join(", ")} to reads.kinds.`;
+  return `${name} reads the model, and this script's reads bring only part of it. Add "${calc.id}" to reads.calc.`;
+}
+
+/**
+ * The slice of `model` that `reads` names (one pass over the elements). A
+ * model-reading calc in `reads.calc` adds every element of the kinds it
+ * declares, or the whole model when it declares none.
+ */
 export function sliceModel(model: ModelState, reads: ScriptReads, selection: readonly string[] = [], features: readonly string[] = [], library: Readonly<Record<string, PartTypeDefinition>> = {}): ModelSlice {
   const ids = new Set<string>(reads.ids === "selection" ? selection : (reads.ids ?? []));
+  const calcs = modelCalcs(model, reads);
+  const whole = calcs.some((c) => c.modelKinds === undefined);
+  const calcKinds = new Set(calcs.flatMap((c) => c.modelKinds ?? []));
   const elements: Record<string, BimElement> = {};
+  let modelElementCount = 0;
   for (const id in model.elements) {
     const el = model.elements[id];
-    if (el && inReads(el, reads, ids)) elements[id] = el;
+    if (!el) continue;
+    modelElementCount++;
+    if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids)) elements[id] = el;
   }
   // Auto-hydrate referenced `part_type` elements whenever parts or run elements are in the slice,
   // so kernel edits (`resize_stretch`, `set_pipe_sizes`, `place_run_accessory`, etc.) never fail
@@ -166,14 +221,29 @@ export function sliceModel(model: ModelState, reads: ScriptReads, selection: rea
       elements[el.id] = el;
     }
   }
-  const connections = model.connections.filter((c) => elements[c.a.elementId] !== undefined && elements[c.b.elementId] !== undefined);
+  const connections = whole ? [...model.connections] : model.connections.filter((c) => elements[c.a.elementId] !== undefined && elements[c.b.elementId] !== undefined);
   const partLibrary: Record<string, PartTypeDefinition> = {};
   for (const [typeId, definition] of Object.entries(library)) {
     if (model.elements[typeId] || !reads.partTypes?.some((p) => globMatch(p, typeId))) continue;
     if (Object.keys(partLibrary).length >= MAX_SLICE_LIBRARY_PARTS) break;
     partLibrary[typeId] = definition;
   }
-  return { format: SLICE_FORMAT, version: 1, modelId: model.modelId, revision: Number(model.revision), reads, selection: [...selection], elements, connections, settings: model.settings, features: [...features], addOns: modelAddOns(model), ...(Object.keys(partLibrary).length > 0 ? { partLibrary } : {}) };
+  return {
+    format: SLICE_FORMAT,
+    version: 1,
+    modelId: model.modelId,
+    revision: Number(model.revision),
+    reads,
+    selection: [...selection],
+    elements,
+    connections,
+    settings: model.settings,
+    features: [...features],
+    addOns: modelAddOns(model),
+    ...(Object.keys(partLibrary).length > 0 ? { partLibrary } : {}),
+    ...(calcs.length > 0 ? { calcs: calcs.map((c) => c.id) } : {}),
+    ...(Object.keys(elements).length === modelElementCount && connections.length === model.connections.length ? { complete: true } : {}),
+  };
 }
 
 /** The slice as a model the kernel's commands run on. */

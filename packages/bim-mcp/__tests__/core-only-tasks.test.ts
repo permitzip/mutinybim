@@ -12,10 +12,11 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, executeCommand, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { KIT_RECIPES } from "@permitzip/bim-script";
+import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { KIT_ENTRIES, KIT_RECIPES } from "@permitzip/bim-script";
 import { CORE_TOOLS, LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
 import { LOCAL_RUNS_WHERE, createLocalHost, startInMemoryModelServer, type LocalModelServer } from "@permitzip/bim-mcp/local";
+import { declaredReads } from "../src/examples";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 type Body = Record<string, unknown>;
@@ -86,11 +87,11 @@ describe("core-only-tasks: an agent with only the core tools does each job with 
   });
 
   /** Seeds a fresh model, runs the script (preview), applies it, and returns the model after. */
-  async function apply(source: string): Promise<ModelState | undefined> {
+  async function apply(source: string, seed: (modelId: string) => ModelState = twoLevels): Promise<ModelState | undefined> {
     const modelId = `task-${++n}`;
-    await models.seed(twoLevels(modelId));
+    await models.seed(seed(modelId));
     const call = async (name: string, args: Body) => bodyOf(await client.callTool({ name, arguments: args }));
-    const preview = await call("bim_run_script", { model_id: modelId, script: { source, reads: { levels: true } } });
+    const preview = await call("bim_run_script", { model_id: modelId, script: { source, reads: declaredReads(source) } });
     if (preview.status !== "previewed") throw new Error(JSON.stringify(preview).slice(0, 800));
     expect(preview).toMatchObject({ status: "previewed", kind: "edits" });
     const applied = await call("bim_apply_output", (preview.apply_with as { args: Body }).args);
@@ -152,6 +153,26 @@ describe("core-only-tasks: an agent with only the core tools does each job with 
     expect((pipe?.start.z ?? 0) - (pipe?.end.z ?? 0)).toBeCloseTo(127, 0);
     // 4 in, the size the plumbing code calc gave for 88 DFU.
     expect(pipe?.size.nominalMm).toBeCloseTo(101.6, 1);
+  }, 120_000);
+
+  it.each([
+    ["plumbing.sizeSystem", KIT_ENTRIES.find((entry) => entry.name === "plumbing.sizeSystem")?.example ?? ""],
+    ["Commercial plumbing and fuel gas kit", recipe("Commercial plumbing and fuel gas kit")],
+  ])("runs the %s example on a model with an unrelated wall", async (_reference, source) => {
+    const m = await apply(source, (id) => {
+      const made = withUpgradePolicy(() => true, () => executeCommand(twoLevels(id), {
+        type: "create_elements",
+        idPrefix: "existing-wall",
+        levelId: "L1",
+        kind: "wall",
+        points: [{ x: 0, y: -4000 }, { x: 4000, y: -4000 }],
+        size: { thicknessMm: 200, heightMm: 3000 },
+      }));
+      if (!made.ok) throw new Error(made.error.message);
+      return made.model;
+    });
+    expect(elementsOf(m, "wall")).toHaveLength(1);
+    expect(elementsOf(m, "run_segment").length).toBeGreaterThan(0);
   }, 120_000);
 
   it("tags elements in a plan view", async () => {

@@ -84,7 +84,7 @@ Topics: mechanical, hvac, air balance, pressurization, makeup air, outdoor air, 
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
 export default defineScript({
   kind: "route",
-  reads: { levels: true },
+  reads: { levels: true, calc: ["mech.pressurization"] },
   parameters: {},
   run(ctx) {
     equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@2", at: { x: units.ft(10), y: units.ft(10) }, mark: "RTU-1" });
