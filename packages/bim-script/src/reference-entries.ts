@@ -2227,4 +2227,27 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     topics: ["schedule", "schedule columns", "schedule formula", "formula syntax", "curly braces", "documents.schedule", "schedule error", "aggregate"],
     example: layout(`${UNIT}\n    const fields = documents.scheduleFields(ctx, ["arch.room"])[0]?.fields.map((f) => f.path) ?? [];\n    const sched = documents.schedule(ctx, { name: "Room Area Schedule", classes: ["arch.room"], columns: ["number", "name", { id: "area", kind: "field", path: "area", heading: "Area", total: true }, { id: "area_double", kind: "formula", expression: "{area} * 2", heading: "2x Area" }], sort: ["number"], totals: true });\n    ctx.report("Schedule", { sched, fieldCount: fields.length });`),
   },
+  {
+    name: "Provenance, locked decisions and detail staleness",
+    task: "provenance and decisions",
+    summary: "Inspect prior design decisions and blast radius before editing, attach client-safe publicNote vs. org-scoped privateNote, supersede locked decisions only after engineer confirmation, and react to linked detail staleness.",
+    steps: [
+      "Read determinations, views, sheets, and viewports alongside model elements (`reads: { levels: true, kinds: [\"part\", \"determination\", \"view\", \"sheet\", \"viewport\"] }`).",
+      "Inspect why an element or system is designed as-is with `ctx.decisions.why(id)` / `ctx.decisions.storybook()` and check blast radius (governed decisions, linked details, service links) with `ctx.decisions.dependsOn(id)` or `documents.linkedDetails(ctx, id)`.",
+      "When `strictProvenance` is enabled, attach a rationale to every mutating script with `ctx.note({ publicNote, privateNote? })` or `ctx.decisions.record(...)` / `supersede(...)`. Keep client-facing rationale in `publicNote`; keep internal QA notes in `privateNote` (stripped from public output).",
+      "If `bim_run_script` stops with `blocking_decisions`, surface the locked decision's `publicNote` and confirm with the engineer before calling `ctx.decisions.supersede({ determinationId, value, reasoning, publicNote, decidedBy })` in the same script as the edit.",
+      "When a preview reports `detail_impacts`, review the flagged detail views (`linkedElementIds`), update their callouts/linework if needed, and advance `lastReviewedRevision` via `set_view_properties`.",
+    ],
+    uses: [
+      "ctx.decisions.why",
+      "ctx.decisions.dependsOn",
+      "ctx.decisions.storybook",
+      "ctx.decisions.record",
+      "ctx.decisions.supersede",
+      "ctx.note",
+      "documents.linkedDetails",
+    ],
+    topics: ["provenance", "strictProvenance", "decision", "determination", "supersede", "blocking_decisions", "publicNote", "privateNote", "storybook", "detail staleness", "detail_impacts", "linkedDetails"],
+    example: layout(`    const part = parts.part("Water Heater", { type: "50 gal", category: "mechanical_equipment" });\n    part.cylinder({ diameter: units.in(22), length: units.in(58), axis: "z" });\n    ctx.edit({ type: "save_part_types", label: "Water heater type", types: [{ typeId: "example.wh.50", definition: part.build() }] });\n    const wh = equipment.place(ctx, { level: "L1", type: "example.wh.50", at: { x: units.ft(6), y: units.ft(6) }, mark: "WH-1" });\n    const detId = ctx.decisions.record({ subject: { kind: "element", id: wh.id }, key: "sizing_basis", value: "50 gal electric", title: "WH-1 capacity basis", reasoning: "Sized for fixture peak demand.", publicNote: "50 gal electric basis per fixture demand.", privateNote: "Internal QA: confirm submittal clearance.", decidedBy: "K. Engineer, PE", confidence: "high" });\n    ctx.note({ publicNote: "Placed WH-1 and recorded initial sizing basis.", privateNote: "Internal QA: follow up on electrical feed." });\n    ctx.report("Provenance", { detId, whyCount: ctx.decisions.why(wh.id).storybook.length, linkedDetails: documents.linkedDetails(ctx, wh.id) });\n    ctx.label("Place WH-1 with decision provenance");`, '{ levels: true, kinds: ["part", "determination", "view", "sheet", "viewport"] }'),
+  },
 ];
