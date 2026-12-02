@@ -984,6 +984,43 @@ export interface ClashReport {
   readonly by_rule: Readonly<Record<string, number>>;
   readonly findings?: readonly unknown[];
 }
+export interface GroupedLintOptions {
+  readonly ruleset?: "default" | "coordination" | "documents" | "issue";
+  readonly skipRules?: readonly string[];
+}
+export interface LintFindingSample {
+  readonly id: string;
+  readonly severity: "error" | "warning" | "info";
+  readonly elements: readonly string[];
+  readonly message: string;
+}
+export interface LintFindingGroup {
+  readonly rule: string;
+  readonly level: string;
+  readonly count: number;
+  readonly bySeverity: Readonly<Record<"error" | "warning" | "info", number>>;
+  readonly sample?: LintFindingSample;
+}
+export type LintRuleCheck =
+  | { readonly rule: string; readonly status: "checked"; readonly subjects: number }
+  | { readonly rule: string; readonly status: "skipped"; readonly reason: "disabled" | "outside_ruleset" | "no_targets" }
+  | { readonly rule: string; readonly status: "unsupported"; readonly reason: string };
+export interface GroupedLintReport {
+  readonly ruleset: "default" | "coordination" | "documents" | "issue";
+  readonly modelCoverage: "complete_native_model" | "script_slice_only";
+  readonly linkedModels: "excluded";
+  readonly total: number;
+  readonly groups: readonly LintFindingGroup[];
+  readonly omittedGroups: number;
+  readonly omittedFindings: number;
+  readonly coverage: {
+    readonly checked: number;
+    readonly skipped: number;
+    readonly unsupported: number;
+    readonly rules: readonly LintRuleCheck[];
+    readonly omittedRules: number;
+  };
+}
 export type DetailLineStyleId = "thin" | "medium" | "wide" | "heavy" | "hidden" | "overhead" | "dashed" | "match" | "center" | "phantom" | "dotted";
 export type LineWeight2D = "thin" | "medium" | "wide" | "heavy";
 export type LinePattern2D = "solid" | "dashed" | "hidden" | "center" | "phantom" | "dotted";

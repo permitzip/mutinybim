@@ -2,7 +2,9 @@ import { LintEngine, readLintConfig, type Finding, type Ruleset, type Severity }
 import { elementValues, type ModelState } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
-import { onWorkingWithTouched } from "./working";
+import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
+export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
 
 /**
  * `checks`: the coordination check (clashes, clearances, documents) on the
@@ -222,5 +224,9 @@ export const checks = {
   clashReport(ctx: ScriptContext, spec: ClashReportSpec = {}): ClashReport {
     const raw = toRawOptions(spec);
     return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds));
+  },
+  /** Bounded findings grouped by rule and level, with actual rule coverage on the native model the script read. */
+  groupedClashReport(ctx: ScriptContext, spec: GroupedLintOptions = {}): GroupedLintReport {
+    return onWorking(ctx, "checks.groupedClashReport", (model) => evaluateGroupedLint(model, spec, sliceOf(ctx)?.complete === true));
   },
 };
