@@ -109,9 +109,9 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 3 |
-| Block tables | 2 |
+| Block tables | 4 |
 | Built-in part types | 9 |
-| Calculations | 5 |
+| Calculations | 11 |
 | Commands | 6 |
 | Connector end types | 4 |
 | Connector faces | 1 |
@@ -137,6 +137,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Symbols | 12 |
 | Tag field aliases | 1 |
 | Tag style presets | 4 |
+| View graphics | 1 |
 
 ### Fire protection
 

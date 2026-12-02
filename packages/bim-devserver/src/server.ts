@@ -36,6 +36,7 @@ import { captureSnapshot, issueFromSnapshot, renderSheetPdf } from "@permitzip/b
 import { InMemoryBranchHost, type SyncHub } from "@permitzip/bim-sync";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { AnalyticalDesignDaySolver, compileModelToEpJson, HttpThermalSolver, validateEpJsonDocument } from "../../bim-pack-thermal/src";
 import { buildSampleMarketGas } from "../../bim-kernel/__tests__/fixtures/sample-market-gas";
 import { createEditorDemo, type EditorDemo } from "../../bim-editor/demo/server";
 import { createElectricalDemoModel } from "./electrical-demo";
@@ -356,6 +357,39 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
   if (req.method === "POST" && url.pathname === "/debug/drop-next-broadcast") {
     hub.dropNextBroadcasts(1);
     return send(res, 200, "application/json", JSON.stringify({ ok: true }));
+  }
+  if (req.method === "POST" && url.pathname === "/api/thermal/run") {
+    const targetModelId = url.searchParams.get("model") ?? mainModelId;
+    const served = await models.open(targetModelId);
+    if (!served) return send(res, 404, "application/json", JSON.stringify({ error: "No such model or branch here." }));
+    const head = await served.sequencer.head();
+    const compiled = compileModelToEpJson(head);
+    const validation = validateEpJsonDocument(compiled.epJson);
+    if (!validation.ok) {
+      return send(res, 422, "application/json", JSON.stringify({ ok: false, engine: "epjson_compiler", errors: validation.errors, warnings: compiled.warnings }));
+    }
+    let remoteUrl = process.env.THERMAL_WORKER_URL?.trim();
+    if (!remoteUrl) {
+      // Auto-detect a locally running services/thermal-worker container on :8090 if healthy.
+      try {
+        const probe = await fetch("http://127.0.0.1:8090/health", { signal: AbortSignal.timeout(300) });
+        if (probe.ok) {
+          const info = (await probe.json()) as { energyPlusAvailable?: boolean };
+          if (info.energyPlusAvailable) remoteUrl = "http://127.0.0.1:8090";
+        }
+      } catch {
+        // No local thermal worker running on :8090 — fall back to built-in ASHRAE design-day reference.
+      }
+    }
+    if (remoteUrl) {
+      const httpSolver = new HttpThermalSolver({ endpoint: remoteUrl, ...(process.env.THERMAL_WORKER_API_KEY ? { apiKey: process.env.THERMAL_WORKER_API_KEY } : {}) });
+      const solved = await httpSolver.solve({ model: head });
+      return send(res, solved.status === "succeeded" ? 200 : 502, "application/json", JSON.stringify({ ok: solved.status === "succeeded", mode: "http_worker", result: solved, counts: compiled.counts }));
+    }
+
+    const refSolver = new AnalyticalDesignDaySolver();
+    const solved = await refSolver.solve({ model: head });
+    return send(res, 200, "application/json", JSON.stringify({ ok: solved.status === "succeeded", mode: "ashrae_design_day_reference", result: solved, counts: compiled.counts, note: "Native EnergyPlus binary not found on host; set THERMAL_WORKER_URL=http://127.0.0.1:8090 (services/thermal-worker) for native EnergyPlus 26.1.0 execution." }));
   }
   if (req.method === "GET" && url.pathname === "/debug/head") {
     const served = await models.open(url.searchParams.get("model") ?? mainModelId);

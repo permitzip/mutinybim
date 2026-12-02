@@ -2,7 +2,7 @@
 
 # Edit commands (ctx.edit)
 
-Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 218 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
+Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 219 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
 
 | Command | From |
 | --- | --- |
@@ -183,6 +183,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_run_insulation`](#set_run_insulation) | add-on |
 | [`set_sheet_properties`](#set_sheet_properties) | kernel |
 | [`set_site_crs`](#set_site_crs) | kernel |
+| [`set_site_location`](#set_site_location) | kernel |
 | [`set_slope`](#set_slope) | kernel |
 | [`set_stack_checks`](#set_stack_checks) | add-on |
 | [`set_stage_plan`](#set_stage_plan) | kernel |
@@ -278,7 +279,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - itemId: string
 - sheetId: string
 - at: { x: number; y: number }
-- block: { template: string; subjectId?: string; title?: string; table?: { kind: "ventilation"|"pressurization"|"gas"; scope: {…} | {…} | {…} } | { kind: "keynotes"; sheetId: string; table: {…} } | { kind: "legend"; discipline?: string; includeSystems?: boolean | string[]; includeRiseDrop?: boolean | "elbow_up"|"elbow_down"|"tee_up"|"tee_down"|"up_and_down"[]; riseDropDetail?: "auto"|"single_line"|"double_line"; includeParts?: boolean; includeCategories?: string[]; excludeCategories?: string[]; showQuantities?: boolean; groupBy?: "section"|"category"|"system"|"none"; sortBy?: "name"|"mark"|"category"|"quantity"; showDescriptions?: boolean; lineSeparator?: "solid"|"hairline"|"none"; columns?: 1 | 2; monochromeLines?: boolean }; calc?: { template: string; options?: object } }
+- block: { template: string; subjectId?: string; title?: string; table?: { kind: "ventilation"|"pressurization"|"mech.thermal_loads_table"|"mech.psychrometric_coil_table"|"gas"; scope: {…} | {…} | {…} } | { kind: "keynotes"; sheetId: string; table: {…} } | { kind: "legend"; discipline?: string; includeSystems?: boolean | string[]; includeRiseDrop?: boolean | "elbow_up"|"elbow_down"|"tee_up"|"tee_down"|"up_and_down"[]; riseDropDetail?: "auto"|"single_line"|"double_line"; includeParts?: boolean; includeCategories?: string[]; excludeCategories?: string[]; showQuantities?: boolean; groupBy?: "section"|"category"|"system"|"none"; sortBy?: "name"|"mark"|"category"|"quantity"; showDescriptions?: boolean; lineSeparator?: "solid"|"hairline"|"none"; columns?: 1 | 2; monochromeLines?: boolean }; calc?: { template: string; options?: object } }
 - textSize?: number
 
 ## add_link_members
@@ -802,7 +803,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - template?: string
 - title?: string | null
 - subjectId?: string | null
-- table?: { kind: "ventilation"|"pressurization"|"gas"; scope: { kind: "model" } | { kind: "level"; levelId: string } | { kind: "zone"; zoneId: string } } | { kind: "keynotes"; sheetId: string; table: { id: string; revision: number; name: string; keynotes: {…}[] } } | { kind: "legend"; discipline?: string; includeSystems?: boolean | string[]; includeRiseDrop?: boolean | "elbow_up"|"elbow_down"|"tee_up"|"tee_down"|"up_and_down"[]; riseDropDetail?: "auto"|"single_line"|"double_line"; includeParts?: boolean; includeCategories?: string[]; excludeCategories?: string[]; showQuantities?: boolean; groupBy?: "section"|"category"|"system"|"none"; sortBy?: "name"|"mark"|"category"|"quantity"; showDescriptions?: boolean; lineSeparator?: "solid"|"hairline"|"none"; columns?: 1 | 2; monochromeLines?: boolean } | null
+- table?: { kind: "ventilation"|"pressurization"|"mech.thermal_loads_table"|"mech.psychrometric_coil_table"|"gas"; scope: { kind: "model" } | { kind: "level"; levelId: string } | { kind: "zone"; zoneId: string } } | { kind: "keynotes"; sheetId: string; table: { id: string; revision: number; name: string; keynotes: {…}[] } } | { kind: "legend"; discipline?: string; includeSystems?: boolean | string[]; includeRiseDrop?: boolean | "elbow_up"|"elbow_down"|"tee_up"|"tee_down"|"up_and_down"[]; riseDropDetail?: "auto"|"single_line"|"double_line"; includeParts?: boolean; includeCategories?: string[]; excludeCategories?: string[]; showQuantities?: boolean; groupBy?: "section"|"category"|"system"|"none"; sortBy?: "name"|"mark"|"category"|"quantity"; showDescriptions?: boolean; lineSeparator?: "solid"|"hairline"|"none"; columns?: 1 | 2; monochromeLines?: boolean } | null
 - calc?: { template: string; options?: object } | null
 
 ## edit_load_point
@@ -1538,6 +1539,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - linearUnit?: "m"|"ft"|"ftUS" | null
 - gridScaleFactor?: number | null
 - benchmarks?: { id: string; name: string; elevationMm: number; eastingMm?: number; northingMm?: number; description?: string }[] | null
+
+## set_site_location
+
+- location?: { latitudeDeg: number; longitudeDeg: number; elevationMm?: number; timeZoneOffsetHours?: number; label?: string } | null
+- climate?: { climateZone?: string; weatherAssetRef?: string; stationId?: string; stationName?: string; source?: string } | null
+- designConditions?: { id: string; label: string; season: string; basis?: string; dryBulbC: number; wetBulbC?: number; dewPointC?: number; enthalpyKJPerKg?: number; relativeHumidity?: number; dailyRangeC?: number; month?: number; day?: number; windSpeedMPerS?: number; windDirectionDeg?: number; skyClearness?: number }[] | null
 
 ## set_slope
 

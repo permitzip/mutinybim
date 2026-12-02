@@ -8,10 +8,10 @@ Generated from the code on every change, for people and for agents. For guides a
 
 - [Example scripts](examples.md): 9 whole scripts to copy
 - [Recipes](recipes.md): 45 worked tasks
-- Script kit: 276 functions
+- Script kit: 283 functions
   - [ctx: the script context](script-kit/ctx.md): 24 functions
   - [units](script-kit/units.md): 10 functions
-  - [building](script-kit/building.md): 38 functions
+  - [building](script-kit/building.md): 42 functions
   - [routes](script-kit/routes.md): 14 functions
   - [equipment](script-kit/equipment.md): 3 functions
   - [parts](script-kit/parts.md): 9 functions
@@ -22,11 +22,11 @@ Generated from the code on every change, for people and for agents. For guides a
   - [checks](script-kit/checks.md): 2 functions
   - [electrical](script-kit/electrical.md): 9 functions
   - [plumbing](script-kit/plumbing.md): 12 functions
-  - [mechanical](script-kit/mechanical.md): 6 functions
+  - [mechanical](script-kit/mechanical.md): 9 functions
   - [civil](script-kit/civil.md): 13 functions
   - [defineScript](script-kit/define-script.md): 2 functions
-- [Edit commands](commands.md): 218 commands `ctx.edit` takes
-- [Calcs](calcs.md): 39 calculations `ctx.calc` runs
+- [Edit commands](commands.md): 219 commands `ctx.edit` takes
+- [Calcs](calcs.md): 45 calculations `ctx.calc` runs
 - [Pack reads](reads.md): 19 reads `ctx.read` runs
 - TypeScript declarations: the whole kit as one `script-kit.d.ts`, for an agent or editor that type-checks scripts. The docs site builds it; `kitDeclarations()` in `@permitzip/bim-script` returns it.
 
