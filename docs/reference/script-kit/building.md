@@ -44,6 +44,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.surfacesAt`](#buildingsurfacesat): The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm).
 - [`building.levelSyncPlan`](#buildinglevelsyncplan): What matching the model's levels to a linked model's storeys would do (add, update, match, unchanged), changing nothing.
 - [`building.syncLevels`](#buildingsynclevels): Makes the model's levels match a linked model's storeys as one edit: levels already at that height are matched and keep their names, new storeys become levels.
+- [`building.roomAssemblyProvenance`](#buildingroomassemblyprovenance): Read a native space's plan area, level datum and stated heights, plus elevations and authored material or layer-set references of named floor, ceiling and overhead slab records at one point inside it.
 
 ## building.walls
 
@@ -1070,6 +1071,41 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     building.syncLevels(ctx, { reference: "arch-link", storeys: [{ storeyId: "s3", name: "Level 3", elevation: units.ft(26) }] });
+  },
+});
+```
+
+</details>
+
+## building.roomAssemblyProvenance
+
+Read a native space's plan area, level datum and stated heights, plus elevations and authored material or layer-set references of named floor, ceiling and overhead slab records at one point inside it. Read the source and level IDs, and the type IDs for inherited values. Slabs are section context, not room ownership. Only a ceiling with this space as its stored host and covering the point is measured. Absent, unread and detached sources are distinct. No linked geometry, room-wide assembly, offset or sloped slab, or inferred room finish.
+
+```ts
+roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport
+```
+
+Topics: room assembly, ceiling height, floor slab, structure above, room materials, source provenance, room finish
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const lower = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const upper = building.level(ctx, { name: "Upper floor", elevation: units.m(3.3) });
+    const at = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });
+    const outline = [at(0, 0), at(5, 0), at(5, 4), at(0, 4)];
+    const spaceId = building.space(ctx, { level: lower, name: "Meeting room", number: "101", outline, ceilingHeight: units.m(2.6) });
+    const floorSlabId = building.floor(ctx, { level: lower, points: outline, thickness: units.m(0.18) });
+    const structureSlabId = building.floor(ctx, { level: upper, points: outline, thickness: units.m(0.30) });
+    const ceilingId = building.ceiling(ctx, { level: lower, space: spaceId, outline, height: units.m(2.7), material: "architecture.act_ceiling" });
+    // The statement is 2.6 m above the level, the ceiling is drawn at 2.7 m, and the slab underside is at 3.0 m.
+    ctx.report("Room assembly at the probe", building.roomAssemblyProvenance(ctx, { spaceId, at: at(2, 2), floorSlabId, ceilingId, structureSlabId }));
   },
 });
 ```
