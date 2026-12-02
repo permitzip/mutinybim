@@ -87,8 +87,9 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     if (isSurfaceKind(other, ctx) && (isPart || body.plumb)) continue;
     const isStructure = other.kind === "architecture" || other.kind === "structure" || (other.kind === "linked_obstacle" && other.linkedKind !== "mep");
     const clearanceMm = isStructure ? structure : soft;
-    // Boxes farther apart than the clearance can't hold solids closer than it.
-    if (boxGap(body.box, other.box) >= clearanceMm) continue;
+    // Boxes farther apart than the clearance can't hold solids closer than it (overlapping boxes have gap 0 and must still be tested when clearance is 0).
+    const gap = boxGap(body.box, other.box);
+    if (gap > 0 && gap >= clearanceMm) continue;
     const known = ctx.measured(body.key, other.key, far);
     const measure = known ?? measureNeighbor(ctx, body, other, far);
     if (!known) ctx.remember(body.key, other.key, far, measure);

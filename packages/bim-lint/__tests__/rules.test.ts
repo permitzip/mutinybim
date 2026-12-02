@@ -36,6 +36,16 @@ describe("coordination", () => {
     expect(hits[0]).toMatch(/(Supply|Return) Air 1 .* passes 12 in\. into (Supply|Return) Air 1/);
   });
 
+  it("clash-hard with the clearances set to 0: ducts that pass through each other are still a clash", () => {
+    // The settings allow a clearance of 0. Boxes that overlap are 0 apart, which is not "further than the clearance".
+    const m = new Model();
+    m.duct("sa", SUPPLY, [[10, 10], [50, 10]], 9);
+    m.duct("ra", RETURN, [[30, 0], [30, 30]], 9);
+    const hits = rulesFired(m.head, [], { soft_clearance_in: 0, structure_clearance_in: 0 }).get("clash-hard") ?? [];
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatch(/passes 12 in\. into/);
+  });
+
   it("near miss: the return dropped 2 ft passes under with room to spare (no hard, no soft)", () => {
     const m = new Model();
     m.duct("sa", SUPPLY, [[10, 10], [50, 10]], 9);
