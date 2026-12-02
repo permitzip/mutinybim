@@ -206,6 +206,26 @@ refused and names the field; sending `apply_with.args` unchanged lands it.
 This exact sequence runs in CI
 (`packages/bim-mcp/__tests__/oss-local-end-to-end.test.ts`).
 
+### Bring the editor selection to an assistant
+
+Select one or more native model elements and choose **Ask assistant about
+selection** in Properties. The editor makes an unsent draft with the exact IDs,
+saved revision, branch, project, model, and active view. It includes no geometry,
+screenshots or element properties. Copy the draft into your connected assistant,
+or open an unsent composer when your host offers one. Add your request before sending.
+
+The draft supplies `selection_context` to `bim_run_script`. A script with
+`reads: { ids: "selection" }` can read those records with
+`ctx.model.selection()`. The server refuses a missing or mismatched selection
+and won't switch to a newer revision or another branch for you. If the receipt
+is stale, reattach the selection in the editor. Older model servers can still
+show the preview, but can't apply a pinned edit.
+
+The receipt shows which selected IDs the preview would change. A report-only
+result changes nothing. An edit still needs approval through the normal
+`apply_with.args` flow. Once a pinned preview is approved, it won't rebase
+onto a newer model revision.
+
 ### A script is sent once
 
 An assistant pays for every character it sends and reads, on every step. So

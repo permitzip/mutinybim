@@ -211,10 +211,10 @@ function commandDetails(command: Command): string[] {
 /** Requests the person approved on the approvals page while the tool call now running waited; settled when that call ends. */
 const approvedInCall = new AsyncLocalStorage<Set<string>>();
 
-const NOT_APPLIED_STATUSES = new Set(["refused", "conflict", "not_approved", "stale_preview", "has_issues", "stopped"]);
+const NOT_APPLIED_STATUSES = new Set(["refused", "conflict", "not_approved", "stale_preview", "has_issues", "stopped", "not_saved_yet"]);
 
 /** Why a tool call's answer says nothing landed, or null when it landed. */
-function notApplied(result: unknown): string | null {
+function notApplied(result: unknown): { readonly reason: string; readonly unconfirmed?: true } | null {
   if (typeof result !== "object" || result === null) return null;
   const answer = result as { readonly content?: readonly { type: string; text?: string }[]; readonly isError?: boolean };
   const text = (answer.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join(" ");
@@ -232,7 +232,7 @@ function notApplied(result: unknown): string | null {
   const refused = answer.isError === true || said?.nothing_changed === true || (typeof status === "string" && NOT_APPLIED_STATUSES.has(status));
   if (!refused) return null;
   const why = typeof message === "string" ? message : text;
-  return why.slice(0, 400) || "the model didn't take it";
+  return { reason: why.slice(0, 400) || "the model didn't take it", ...(status === "not_saved_yet" ? { unconfirmed: true } : {}) };
 }
 
 function editOutcome(result: AgentEditResult): LandingOutcome {
@@ -412,14 +412,15 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
    * otherwise the approvals page (shown by the assistant as a link when it
    * can open links), waiting a little under a minute.
    */
-  async function askPerson(server: McpServer, extraValue: unknown, person: UserRow, clientName: string, spec: { readonly modelId: string; readonly modelName: string; readonly summary: string; readonly details: readonly string[]; readonly kind: PendingApproval["kind"]; readonly key: string | null }): Promise<{ readonly answer: "approved"; readonly item?: PendingApproval } | { readonly answer: "declined" } | { readonly answer: "waiting"; readonly item: PendingApproval }> {
+  async function askPerson(server: McpServer, extraValue: unknown, person: UserRow, clientName: string, spec: { readonly modelId: string; readonly modelName: string; readonly summary: string; readonly details: readonly string[]; readonly kind: PendingApproval["kind"]; readonly key: string | null; readonly includeDetailsInPrompt?: boolean }): Promise<{ readonly answer: "approved"; readonly item?: PendingApproval } | { readonly answer: "declined" } | { readonly answer: "waiting"; readonly item: PendingApproval }> {
     const extra = asExtra(extraValue);
     const elicitation = server.server.getClientCapabilities()?.elicitation;
     const canForm = Boolean(elicitation) && (Boolean(elicitation?.form) || !elicitation?.url);
     if (canForm) {
       try {
         const askedAt = Date.now();
-        const said = await approvalIoFromRequest(extraValue).confirm(`MutinyBIM: ${clientName} wants to make this change in “${spec.modelName}”: ${spec.summary}.\nApprove?`);
+        const details = spec.includeDetailsInPrompt ? `${spec.details.join("\n")}\n` : "";
+        const said = await approvalIoFromRequest(extraValue).confirm(`MutinyBIM: ${clientName} wants to make this change in “${spec.modelName}”: ${spec.summary}.\n${details}Approve?`);
         if (said === "approved") return { answer: "approved" };
         // A "no" faster than anyone can read came from the assistant, not the person (some never show the box): ask on the approvals page.
         if (said === "declined" && Date.now() - askedAt >= INSTANT_DECLINE_MS) return { answer: "declined" };
@@ -539,9 +540,14 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (modelId && !found) return { approved: false, message: `Not applied: ${NOT_YOURS}` };
         if (found?.access === "view") return { approved: false, message: `Not applied: ${viewOnlyWords(found.model.name)}` };
         const where = found ? found.model.name : LIBRARY_NAME;
-        const key = createHash("sha256").update(canonicalJson({ tool: proposal.tool, modelId, summary: proposal.summary, reasons: proposal.reasons ?? [] })).digest("hex");
-        if (await approvals.takeApprovedRetry(person.id, key)) return { approved: true, by: "person" };
-        const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: where, summary: proposal.summary, details: proposal.reasons ?? [], kind: "retry", key });
+        const key = createHash("sha256").update(canonicalJson({ tool: proposal.tool, modelId, summary: proposal.summary, reasons: proposal.reasons ?? [], ...(proposal.previewBinding ? { previewBinding: proposal.previewBinding } : {}) })).digest("hex");
+        const inCall = proposal.previewBinding ? approvedInCall.getStore() : undefined;
+        const retry = await approvals.takeApprovedRetry(person.id, key, inCall !== undefined);
+        if (retry) {
+          inCall?.add(retry.id);
+          return { approved: true, by: "person" };
+        }
+        const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: where, summary: proposal.summary, details: proposal.reasons ?? [], kind: "retry", key, includeDetailsInPrompt: Boolean(proposal.previewBinding) });
         if (asked.answer === "approved") return { approved: true, by: "person" };
         if (asked.answer === "declined") return { approved: false, message: `Not applied: ${person.display_name} declined it. Nothing changed.` };
         return { approved: false, message: `Not applied yet: waiting for ${person.display_name} to approve it at ${origin}/approvals/${asked.item.id}. Tell them to open that link and press Approve, then send exactly the same request again. Nothing changed.` };
@@ -694,8 +700,13 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       // A change approved on the approvals page while this call waited is marked applied (or not) when the call ends.
       const inner = async (args: unknown, extra: unknown): Promise<unknown> => {
         const approved = new Set<string>();
-        const settle = async (why: string | null) => {
-          for (const id of approved) await approvals.settle(person.id, id, why === null, why === null ? "Approved and applied by your assistant." : `Approved, but it wasn't applied: ${why.replace(/\.$/, "")}. Ask your assistant again.`);
+        const settle = async (why: ReturnType<typeof notApplied>) => {
+          const words = why === null
+            ? "Approved and applied by your assistant."
+            : why.unconfirmed
+              ? "Approved, but the model server hasn't confirmed it yet. Check the model before asking again."
+              : `Approved, but it wasn't applied: ${why.reason.replace(/\.$/, "")}. Ask your assistant again.`;
+          for (const id of approved) await approvals.settle(person.id, id, why === null, words);
         };
         try {
           const result: unknown = await approvedInCall.run(approved, () => (routed as (a: unknown, e: unknown) => unknown)(args, extra));
@@ -703,7 +714,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           return result;
         } catch (err) {
           if (approved.size > 0) console.error("[mutinybim-web] a tool call failed after its change was approved", { tool: name, userId: person.id, err });
-          await settle(err instanceof Error ? err.message : String(err));
+          await settle({ reason: err instanceof Error ? err.message : String(err) });
           throw err;
         }
       };

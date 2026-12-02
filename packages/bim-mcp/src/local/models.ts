@@ -1,5 +1,5 @@
 import type { Interest } from "@permitzip/bim-kernel";
-import { AgentSession, agentActor } from "@permitzip/bim-sync";
+import { AgentSession, PROTOCOL_FEATURES, agentActor } from "@permitzip/bim-sync";
 import { editResultBody, explain, failure, text } from "../answers";
 import { editIdempotencyKey, type ResolveBimCaller } from "../caller";
 import { approvalIoFromRequest, type ApprovalGate } from "../approvals";
@@ -66,6 +66,10 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
             if (!built.ok) {
               if (built.code) return { ...text({ status: "refused", code: built.code, message: built.message, element_ids: built.elementIds ?? [], model_id: args.model_id }), isError: true };
               return failure(built.message);
+            }
+            if (built.command.type === "batch_edits" && built.command.expectedRevision !== undefined &&
+                !s.upgradePolicy()(PROTOCOL_FEATURES.exactBatchRevision)) {
+              return text({ status: "refused", code: "selection_context_unsupported", message: "This model server cannot apply an edit pinned to a saved revision yet. Nothing changed.", nothing_changed: true });
             }
             const result = await s.edit(built.command, { idempotencyKey, baseRevision: base });
             return text({ ...editResultBody(result, args.model_id), command: built.command.type });

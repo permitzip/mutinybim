@@ -169,6 +169,8 @@ export interface EditorHostCapabilities {
   readonly hostName: string;
   /** Where a person connects storage or an AI, in words ("Settings › Integrations"); null when the host has no such place. */
   readonly connectHint: string | null;
+  /** The script tools' workspace id when it is different from the editor's project reference. */
+  readonly agentProjectId?: string;
 }
 
 /** Everything the editor asks of its host. */

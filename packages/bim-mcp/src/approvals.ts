@@ -24,6 +24,8 @@ export interface ApprovalProposal {
   readonly summary: string;
   readonly tier: "session_allowed" | "ask_every_time";
   readonly reasons?: readonly string[];
+  /** Binds a deferred approval to the same pinned preview, even when two previews have the same title and counts. */
+  readonly previewBinding?: string;
 }
 
 export type ApprovalDecision = { readonly approved: true; readonly by: string } | { readonly approved: false; readonly message: string };

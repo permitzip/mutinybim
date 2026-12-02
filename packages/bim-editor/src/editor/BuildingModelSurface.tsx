@@ -92,6 +92,7 @@ const CodesOfRecordDialog = dynamic(() => import('./code-change/CodesOfRecordDia
 const MessageUnitsDialog = dynamic(() => import('./organization/MessageUnitsDialog').then((m) => m.MessageUnitsDialog), { ssr: false })
 const SheetCodeChangeBanner = dynamic(() => import('./code-change/SheetCodeChangeBanner').then((m) => m.SheetCodeChangeBanner), { ssr: false })
 const ConnectAgentDialog = dynamic(() => import('./connect-agent/ConnectAgentDialog').then((m) => m.ConnectAgentDialog), { ssr: false })
+const AssistantSelectionDialog = dynamic(() => import('./connect-agent/AssistantSelectionDialog').then((m) => m.AssistantSelectionDialog), { ssr: false })
 const ViewProperties = dynamic(() => import('./views-sheets/ViewPropertiesPanel').then((m) => m.ViewPropertiesPanel), { ssr: false, loading: () => <LoadingLine label="Loading view properties…" /> })
 // Round 11 R11-pre: the diagram properties panel loads when a diagram is first open (`ui.first_chunk.kb`).
 const DiagramProperties = dynamic(() => import('./diagrams/DiagramProperties').then((m) => m.DiagramProperties), { ssr: false, loading: () => <LoadingLine label="Loading diagram properties…" /> })
@@ -155,6 +156,8 @@ import { clipOf, copiedHint, currentClip, pasteBlocked, pasteIds, pasteNear, rem
 import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
 import type { PrintChoice } from './views-sheets/ViewsSheetsDialogs'
 import { DrawingSetRequests } from './views-sheets/DrawingSetRequests'
+import { captureAssistantSelection } from './connect-agent/selection-context'
+import { ASSISTANT_SELECTION_MAX, checkAssistantSelection, type AssistantSelectionContext } from '@permitzip/bim-kernel'
 import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properties-cover'
 import type { ViewDisplay } from './views-sheets/ViewPropertiesPanel'
@@ -448,6 +451,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [referenceList, setReferenceList] = useState<ReferenceInfo[] | null>(null)
   const [linkOpen, setLinkOpen] = useState(false)
   const [connectAgentOpen, setConnectAgentOpen] = useState(false)
+  const [assistantSelection, setAssistantSelection] = useState<AssistantSelectionContext | null>(null)
   const [canLink, setCanLink] = useState(false)
   const [unplaced, setUnplaced] = useState<ReadonlyMap<string, UnplacedState>>(new Map())
   const [tool, setTool] = useState<BuildingModelTool>('select')
@@ -956,6 +960,34 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const syncChannel = sessionChrome.channel
   const socketLive = connection === 'live' || connection === 'degraded'
   const authorityModelId = config?.authority?.modelId ?? null
+  const assistantProjectId = hostCapabilities.agentProjectId ?? projectId
+  const assistantViewBlocked = !socketLive || !authorityModelId ? 'Wait for the model to connect before attaching a selection.' : save.pending > 0 ? 'Wait for your edits to finish saving before attaching a selection.' : null
+  const assistantSelectionBlocked = selectedIds.length > ASSISTANT_SELECTION_MAX
+    ? `Select at most ${ASSISTANT_SELECTION_MAX} model elements to attach.`
+    : assistantViewBlocked
+  const openAssistantSelection = () => {
+    const session = sessionRef.current
+    const shown = session?.confirmedModel()
+    if (!shown || !authorityModelId || assistantSelectionBlocked || (session?.syncChannel()?.pendingCount() ?? 0) > 0) {
+      toast.error(assistantSelectionBlocked ?? 'Wait for the model and your edits to finish saving, then attach the selection.')
+      return
+    }
+    const got = captureAssistantSelection({
+      model: shown, projectId: assistantProjectId, modelId: authorityModelId,
+      branchId: pageBranch ?? parseBranchModelId(projectId)?.branchId ?? null, open, ids: selectedIds,
+    })
+    if ('error' in got) toast.error(got.error)
+    else setAssistantSelection(got.context)
+  }
+  const assistantReceiptBlocked = (receipt: AssistantSelectionContext): string | null => {
+    const session = sessionRef.current
+    const shown = session?.confirmedModel()
+    if (!shown || !authorityModelId || assistantViewBlocked || (session?.syncChannel()?.pendingCount() ?? 0) > 0)
+      return assistantViewBlocked ?? 'Wait for the model and your edits to finish saving, then attach the selection again.'
+    if (authorityModelId !== receipt.model_id || (pageBranch ?? parseBranchModelId(projectId)?.branchId ?? null) !== receipt.branch_id)
+      return 'The open model or branch changed. Close this draft and attach the selection again.'
+    return checkAssistantSelection(receipt, assistantProjectId, shown)?.message ?? null
+  }
   const versions = useVersions({ channel: syncChannel, connected: socketLive, projectId, modelId: authorityModelId })
   const versionEntries = versions.state.status === 'ready' ? versions.state.entries : null
   const [historyDialog, setHistoryDialog] = useState<'versions' | 'responsibilities' | 'change_orders' | 'propose_merge' | 'copies' | null>(null)
@@ -4273,6 +4305,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       <X />
                     </Button>
                   </div>
+                  {selectedIds.length > 0 && (
+                    <>
+                      <Button type="button" size="sm" variant="outline" disabled={assistantSelectionBlocked !== null} onClick={openAssistantSelection}>
+                        Ask assistant about selection
+                      </Button>
+                      {assistantSelectionBlocked ? <p className="text-xs text-muted-foreground">{assistantSelectionBlocked}</p> : null}
+                    </>
+                  )}
                   {selection.kind === 'authored' && (
                     <ModelFromStore store={modelStore}>
                       {(shown) =>
@@ -4527,6 +4567,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         </ModelFromStore>
       )}
       {connectAgentOpen && <ConnectAgentDialog open onOpenChange={setConnectAgentOpen} />}
+      {assistantSelection && (
+        <AssistantSelectionDialog
+          context={assistantSelection}
+          blocked={() => assistantReceiptBlocked(assistantSelection)}
+          onClose={() => setAssistantSelection(null)}
+          draft={host.agent?.seedComposer ? (text) => host.agent?.seedComposer?.({ text, modelRef: projectId }) : undefined}
+        />
+      )}
       {provenanceBlocked && (
         <ModelFromStore store={modelStore}>
           {(shown) => (

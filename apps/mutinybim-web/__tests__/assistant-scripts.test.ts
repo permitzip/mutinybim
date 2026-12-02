@@ -217,6 +217,51 @@ test("a layout script: preview changes nothing, apply waits for the person on th
   await viewer.close();
 }, 120_000);
 
+test("a deferred approval belongs to one exact selection preview and is marked applied only on its successful retry", async () => {
+  const cookie = await signUp("sam@example.com", "Sam Example");
+  const model_id = "selection-demo";
+  const owner = await app?.db.userByEmail("sam@example.com");
+  if (!owner || !app) throw new Error("no owner");
+  // This fixture tests the assistant, not the hosted model publication journal.
+  await app.models.create(model_id, "blank");
+  await app.db.createModel({ id: model_id, ownerId: owner.id, name: "Sample Warehouse" });
+  const client = await connect(await signInAssistant(cookie));
+  const script = { source: LEVEL_SCRIPT("level-2", "Level 2", 4000), reads: { levels: true } };
+  const head = await app?.models.head(model_id);
+  if (!head) throw new Error("no model");
+  const level = Object.values(head.elements).find((e) => e.kind === "level");
+  if (!level) throw new Error("no level");
+  const context = { version: 1, project_id: HOSTED_PROJECT_ID, model_id, branch_id: null, revision: head.revision, element_ids: [level.id] };
+  const run = (kind: "plan" | "3d") => call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id, script, selection_context: { ...context, view: { kind } } });
+  const waiting = async () => {
+    const response = await fetch(`${base}/api/hosted/approvals/waiting`, { headers: { cookie } });
+    const result = await response.json() as { waiting: Array<{ id: string }> };
+    return result.waiting.map((item) => item.id);
+  };
+  try {
+    const first = await run("plan");
+    const other = await run("3d");
+    expect(first).toMatchObject({ status: "previewed", nothing_changed: true });
+    expect(other).toMatchObject({ status: "previewed", nothing_changed: true });
+    const firstArgs = (first.apply_with as { args: Body }).args;
+    const otherArgs = (other.apply_with as { args: Body }).args;
+    expect(otherArgs.output_hash).not.toBe(firstArgs.output_hash);
+    expect(await call(client, "bim_apply_output", firstArgs)).toMatchObject({ status: "not_approved" });
+    const [id] = await waiting();
+    expect(id).toBeDefined();
+    expect(await (await fetch(`${base}/approvals/${id}`, { headers: { cookie } })).text()).toContain("Selection attached at Rev");
+    await post(`/approvals/${id}`, { decision: "approve" }, cookie);
+    expect(await call(client, "bim_apply_output", otherArgs)).toMatchObject({ status: "not_approved" });
+    expect((await app?.models.head(model_id))?.revision).toBe(head.revision);
+    const [otherId] = await waiting();
+    expect(otherId).toBeDefined();
+    expect(otherId).not.toBe(id);
+    expect(await call(client, "bim_apply_output", firstArgs)).toMatchObject({ status: "saved" });
+    expect(await (await fetch(`${base}/approvals/${id}`, { headers: { cookie } })).text()).toContain("Approved and applied by your assistant.");
+    expect((await app?.models.head(model_id))?.revision).toBe(head.revision + 1);
+  } finally { await client.close(); }
+}, 120_000);
+
 test("after a restart the assistant's session carries on, with its family on, and an approval still lands", async () => {
   const sam = await signUp("sam@example.com", "Sam Example");
   const modelId = await makeModel(sam, "Sample Warehouse");

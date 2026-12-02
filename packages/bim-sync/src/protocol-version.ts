@@ -37,6 +37,8 @@ export const PROTOCOL_VERSION = 2;
 export const PROTOCOL_FEATURES = {
   /** The client reads copy-specific write permission in welcome and on a live grant change. */
   modelWriteAccess: "model:write_access",
+  /** The authority checks an edit batch's expectedRevision against the commit head. */
+  exactBatchRevision: "commands:exact-batch-revision",
   /** Served only by an authority that lets a reader check an earlier save without executing a command. */
   saveReceipts: "model:save_receipts",
   /** Unknown or unreadable messages are answered with an `error` carrying `code` (never dropped). */
@@ -287,10 +289,10 @@ export const SERVER_FEATURES: readonly string[] = [PROTOCOL_FEATURES.unknownMess
 
 /** This client's protocol: the release's features plus every gated record shape its kernel registered (it reads them). */
 export function clientProtocol(extra: readonly string[] = []): Protocol {
-  return { version: PROTOCOL_VERSION, features: [...new Set([...CLIENT_FEATURES, ...gatedRecordFeatures(), ...extra])] };
+  return { version: PROTOCOL_VERSION, features: [...new Set([...CLIENT_FEATURES, PROTOCOL_FEATURES.exactBatchRevision, ...gatedRecordFeatures(), ...extra])] };
 }
 
 /** This server's protocol: the release's features plus every gated record shape its kernel registered (it stores and forwards them). */
 export function serverProtocol(extra: readonly string[] = []): Protocol {
-  return { version: PROTOCOL_VERSION, features: [...new Set([...SERVER_FEATURES, ...gatedRecordFeatures(), ...extra])] };
+  return { version: PROTOCOL_VERSION, features: [...new Set([...SERVER_FEATURES, PROTOCOL_FEATURES.exactBatchRevision, ...gatedRecordFeatures(), ...extra])] };
 }

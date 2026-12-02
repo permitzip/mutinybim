@@ -369,6 +369,8 @@ export const editBatchCommandSchemas = [
     commands: z.array(editStepSchema).min(1).max(MAX_EDIT_BATCH_STEPS),
     /** Optional determination ids explicitly overridden by this batch when `strictProvenance` is enabled. */
     overrideDeterminationIds: z.array(z.string().min(1).max(200)).max(200).optional(),
+    /** For an exact saved-revision preview: refuse rather than rebasing this batch onto a newer head. */
+    expectedRevision: z.number().int().min(0).optional(),
   }),
 ] as const;
 
@@ -465,6 +467,9 @@ const packCommandRuns: StepRuns<EditStep> = {
 };
 
 function executeEditBatch(model: ModelState, command: EditBatchCommand, context: CommandContext = {}): ExecuteResult {
+  if (command.expectedRevision !== undefined && command.expectedRevision !== model.revision) {
+    return { ok: false, error: { code: "conflict", message: `The model is at Rev ${model.revision}; this edit was previewed at Rev ${command.expectedRevision}. Preview it again before applying.`, elementIds: [] } };
+  }
   const steps = command.commands;
   const undoAt = steps.findIndex((step) => step.type === "undo");
   if (undoAt >= 0) return { ok: false, error: { code: "invalid_value", message: `Step ${undoAt + 1} of ${steps.length} is an undo; undo the batch's revision on its own instead`, elementIds: [] } };

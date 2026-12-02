@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { canonicalJson } from "@permitzip/bim-kernel";
+import { assistantSelectionContextSchema, canonicalJson, type AssistantSelectionContext } from "@permitzip/bim-kernel";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 
 /**
@@ -46,6 +46,7 @@ export interface KeptPreview {
   readonly zone: string | null;
   readonly values: KeptValues;
   readonly selection: readonly string[] | null;
+  readonly selectionContext?: AssistantSelectionContext;
   readonly outputHash: string;
   /** Milliseconds since 1970. */
   readonly at: number;
@@ -88,11 +89,13 @@ function isValues(value: unknown): value is KeptValues {
 
 function parsePreview(value: unknown): KeptPreview | null {
   if (!isRecord(value)) return null;
-  const { projectId, modelId, level, zone, values, selection, outputHash, at } = value;
+  const { projectId, modelId, level, zone, values, selection, selectionContext, outputHash, at } = value;
   if (typeof projectId !== "string" || typeof outputHash !== "string" || typeof at !== "number" || !isValues(values)) return null;
   const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
   const ids = Array.isArray(selection) ? selection.filter((s): s is string => typeof s === "string") : null;
-  return { projectId, modelId: text(modelId), level: text(level), zone: text(zone), values, selection: ids, outputHash, at };
+  const pinned = selectionContext === undefined ? undefined : assistantSelectionContextSchema.safeParse(selectionContext);
+  if (pinned && !pinned.success) return null;
+  return { projectId, modelId: text(modelId), level: text(level), zone: text(zone), values, selection: ids, ...(pinned?.success ? { selectionContext: pinned.data } : {}), outputHash, at };
 }
 
 /** A record read back from a durable store (JSON), or null when it isn't one. */

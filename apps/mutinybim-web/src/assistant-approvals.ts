@@ -264,16 +264,22 @@ export class ApprovalBook {
   }
 
   /** A retry of a request the person already approved on the page: used once. */
-  async takeApprovedRetry(userId: string, key: string): Promise<boolean> {
+  async takeApprovedRetry(userId: string, key: string, followLanding = false): Promise<PendingApproval | null> {
     for (const item of await this.of(userId)) {
       // One the assistant's waiting call is applying right now is not a retry to take: it would land twice.
       if (item.kind === "retry" && item.key === key && item.state === "approved" && !this.applying.has(item.id)) {
-        await this.save({ ...item, state: "landed", outcome: "Approved and sent again by your assistant." });
-        this.changed(userId);
-        return true;
+        if (followLanding) {
+          // A pinned preview can still race another edit after it was approved.
+          // Consume the approval now, but say it landed only when the model confirms it.
+          this.applying.add(item.id);
+        } else {
+          await this.save({ ...item, state: "landed", outcome: "Approved and sent again by your assistant." });
+          this.changed(userId);
+        }
+        return item;
       }
     }
-    return false;
+    return null;
   }
 
   /** A retry the person hasn't answered yet (so a second call doesn't add a second request). */
