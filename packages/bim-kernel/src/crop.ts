@@ -1,6 +1,7 @@
 import { detailItemBounds } from "./annotation/detailing";
 import { noteCornersInModel } from "./annotation/text-note";
 import { DEFAULT_DETAIL_SCALE, type DrawingItem, type ViewProps } from "./documents";
+import { profileLayoutMetrics } from "./drawing/profile-view";
 import { boxOverRect, cameraWindow } from "./view3d";
 import { distance, round, roundVec } from "./geometry";
 import { levelContentExtent, type Rect } from "./view-extents";
@@ -49,8 +50,8 @@ export function viewCrop(view: ViewElement): Rect {
 }
 
 export function cropIsOn(view: ViewElement): boolean {
-  // A schedule is always as big as its rows; a live diagram as big as what it draws (a stored crop never clips it).
-  return view.viewType !== "schedule" && !view.props?.diagram && view.props?.cropView !== false;
+  // A schedule is always as big as its rows; a profile view follows its station/elevation bounds; a live diagram as big as what it draws (a stored crop never clips it).
+  return view.viewType !== "schedule" && view.viewType !== "profile" && !view.props?.diagram && view.props?.cropView !== false;
 }
 
 /** Extent of a detail view's drawn lines, notes and dimensions, with a margin; null when nothing is drawn. */
@@ -97,12 +98,26 @@ export function sectionDefaultCrop(view: Pick<ViewElement, "props">): Rect {
   return { min: { x: 0, y: round(floor - 0.5 * FT) }, max: { x: round(len), y: round(floor + 30 * FT) } };
 }
 
+/** A profile view's crop in its own drawing frame (sized so paper width/height match `profileLayoutMetrics` at `horizontalScale`). */
+export function profileDefaultCrop(view: Pick<ViewElement, "props">): Rect {
+  const spec = view.props?.profile;
+  if (!spec) return { min: { x: 0, y: 0 }, max: { x: 60 * FT, y: 30 * FT } };
+  const m = profileLayoutMetrics(spec);
+  const hScale = Math.max(1e-6, spec.horizontalScale);
+  return {
+    min: { x: 0, y: 0 },
+    max: { x: round(m.totalWidthMm * hScale), y: round(m.totalHeightMm * hScale) },
+  };
+}
+
 /** The crop that fits the view's content: what "Fit crop to content" sets and what a view with crop off shows. */
 export function fitCrop(model: Pick<ModelState, "elements"> & Partial<Pick<ModelState, "connections">>, view: Pick<ViewElement, "viewType" | "props">, items: readonly DrawingItem[]): Rect {
   switch (view.viewType) {
     case "section":
     case "elevation":
       return sectionDefaultCrop(view);
+    case "profile":
+      return profileDefaultCrop(view);
     case "detail":
       // A live diagram is drawn at its own size: a paper margin, not a foot of model.
       if (view.props?.diagram) return drawnContentExtent(items, 1, 8) ?? DEFAULT_DETAIL_CROP;

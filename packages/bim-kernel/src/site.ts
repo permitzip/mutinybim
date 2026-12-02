@@ -34,6 +34,48 @@ export interface SharedCoordinates {
   readonly elevation: number;
 }
 
+/** Protocol feature gate for storing projected CRS, datum, grid-scale and benchmark metadata on `SiteElement`. */
+export const SITE_CRS_FEATURE = "site:crs";
+
+/** Supported linear units for a site's projected coordinate reference system. */
+export const SITE_LINEAR_UNITS = ["m", "ft", "ftUS"] as const;
+export type SiteLinearUnit = (typeof SITE_LINEAR_UNITS)[number];
+
+/** A surveyed elevation or horizontal reference benchmark tied to the site datum. */
+export interface SiteBenchmark {
+  readonly id: string;
+  readonly name: string;
+  /** Elevation in millimetres above the site's vertical datum. */
+  readonly elevationMm: number;
+  /** Optional projected easting in millimetres. */
+  readonly eastingMm?: number;
+  /** Optional projected northing in millimetres. */
+  readonly northingMm?: number;
+  readonly description?: string;
+}
+
+/**
+ * Projected coordinate reference system, datum and grid-factor metadata for the
+ * shared site. When `gridScaleFactor` is set, `siteMapConversion()` emits it as
+ * the `IfcMapConversion` scale; absent leaves the scale at 1.
+ */
+export interface SiteCrs {
+  /** Authority code such as "EPSG:2283". */
+  readonly crsCode?: string;
+  /** Human-readable projection label (e.g. "NAD83 / Virginia North (ftUS)"). */
+  readonly crsLabel?: string;
+  /** Horizontal geodetic datum (e.g. "NAD83", "WGS84"). */
+  readonly horizontalDatum?: string;
+  /** Vertical datum (e.g. "NAVD88", "NGVD29"). */
+  readonly verticalDatum?: string;
+  /** Linear unit of the projected coordinate system. */
+  readonly linearUnit?: SiteLinearUnit;
+  /** Combined grid scale factor (> 0). Absent: 1. */
+  readonly gridScaleFactor?: number;
+  /** Named elevation and coordinate reference benchmarks on the site. */
+  readonly benchmarks?: readonly SiteBenchmark[];
+}
+
 export interface SiteElement extends ModelElementBase {
   readonly kind: "site";
   /** Project base point, model mm. Authored. */
@@ -51,6 +93,8 @@ export interface SiteElement extends ModelElementBase {
    * it never changes any point's shared coordinates. Authored.
    */
   readonly workingAngleDeg?: number;
+  /** Projected coordinate reference system, datum, grid scale factor and benchmarks. Authored (`site:crs`). */
+  readonly crs?: SiteCrs;
 }
 
 /** The model's one site element. */
@@ -76,7 +120,7 @@ export const DEFAULT_SITE: Omit<SiteElement, "id" | "version" | "authoredRev" | 
   surveyPoint: INTERNAL_ORIGIN,
 };
 
-export type SiteFrame = Pick<SiteElement, "basePoint" | "basePointShared" | "trueNorthDeg" | "surveyPoint" | "workingAngleDeg">;
+export type SiteFrame = Pick<SiteElement, "basePoint" | "basePointShared" | "trueNorthDeg" | "surveyPoint" | "workingAngleDeg" | "crs">;
 
 /** The site as it stands: the model's site element, or the default when there is none. */
 export function siteOf(model: { readonly elements: Readonly<Record<string, { readonly kind: string }>> }): SiteFrame {
@@ -186,12 +230,12 @@ export interface SiteMapConversion {
   /** cos θ and sin θ: the file's +X in the shared frame. */
   readonly xAxisAbscissa: number;
   readonly xAxisOrdinate: number;
-  readonly scale: 1;
+  readonly scale: number;
 }
 
 export function siteMapConversion(site: SiteFrame): SiteMapConversion {
   const m = siteMatrixMetres(site);
-  return { eastings: m[0][3], northings: m[1][3], orthogonalHeight: m[2][3], xAxisAbscissa: m[0][0], xAxisOrdinate: m[1][0], scale: 1 };
+  return { eastings: m[0][3], northings: m[1][3], orthogonalHeight: m[2][3], xAxisAbscissa: m[0][0], xAxisOrdinate: m[1][0], scale: site.crs?.gridScaleFactor ?? 1 };
 }
 
 const FT_MM = 304.8;

@@ -3,7 +3,7 @@ import { DEFAULT_UNIT_SYSTEM, lengthText, type UnitSystem } from "../../display-
  * The gravity regime (KERNEL-FOUNDATION §3.5): a network that flows downhill
  * to a boundary, with fixed-elevation nodes and pumped segments. One walk for
  * every network that drains by gravity; the adapter that builds the network
- * supplies the slope rules, so nothing here knows a trade, a code or a pipe.
+ * supplies the slope rules, so nothing here knows a trade, a code or a run type.
  *
  * - A node may be **fixed**: its invert (the low point of the flow) is known
  *   (a structure's measured invert, an outfall, a connection to a main). A
@@ -37,6 +37,12 @@ export interface GravityEdge {
   readonly lengthMm: number;
   /** Lifted by a pump: no slope check, and `from` starts a new grade. */
   readonly pumped?: boolean;
+  /** Explicit upstream invert in mm when this edge leaves `from` at a distinct elevation. */
+  readonly upstreamInvertMm?: number;
+  /** Explicit downstream invert in mm when this edge enters `to` at a distinct elevation. */
+  readonly downstreamInvertMm?: number;
+  /** Outer diameter (or vertical envelope) of this edge's run segment in mm, when known. */
+  readonly outerDiameterMm?: number;
 }
 
 export interface GravityNetwork {
@@ -51,7 +57,7 @@ export interface GravitySlopeRules {
   /** The most fall per unit run, or null for no limit. */
   maxSlope?(edge: GravityEdge): number | null;
   /** Fall taken across a node between the edge arriving and the edge leaving (a drop in a structure). Absent: 0. */
-  dropAcrossMm?(node: GravityNode): number;
+  dropAcrossMm?(node: GravityNode, inEdge?: GravityEdge, outEdge?: GravityEdge): number;
 }
 
 export type GravityEdgeStatus =
@@ -182,6 +188,7 @@ export function walkGravity(net: GravityNetwork, rules: GravitySlopeRules, touch
         top.expanded = true;
         onPath.add(top.id);
         for (const e of incoming) {
+          if (e.downstreamInvertMm !== undefined || e.upstreamInvertMm !== undefined) continue;
           if (onPath.has(e.from)) {
             problems.push(`The network loops back on itself at ${e.from}; a gravity network can't drain in a circle`);
             continue;
@@ -192,11 +199,17 @@ export function walkGravity(net: GravityNetwork, rules: GravitySlopeRules, touch
       }
       stack.pop();
       onPath.delete(top.id);
+      const outEdge = ix.down.get(top.id);
       let best: number | null = null;
       for (const e of incoming) {
-        const a = above.get(e.from) ?? null;
-        if (a === null || !n) continue;
-        const v = a - (rules.dropAcrossMm?.(n) ?? 0) - rules.minSlope(e) * e.lengthMm;
+        if (!n) continue;
+        if (e.downstreamInvertMm !== undefined) {
+          if (best === null || e.downstreamInvertMm < best) best = e.downstreamInvertMm;
+          continue;
+        }
+        const a = e.upstreamInvertMm ?? (above.get(e.from) ?? null);
+        if (a === null) continue;
+        const v = a - (rules.dropAcrossMm?.(n, e, outEdge) ?? 0) - rules.minSlope(e) * e.lengthMm;
         if (best === null || v < best) best = v;
       }
       above.set(top.id, best);
@@ -224,6 +237,11 @@ export function walkGravity(net: GravityNetwork, rules: GravitySlopeRules, touch
         break;
       }
       const e = ix.down.get(at);
+      if (n && e?.upstreamInvertMm !== undefined) {
+        base = e.upstreamInvertMm;
+        invert.set(at, base);
+        break;
+      }
       if (n && e?.pumped) {
         // A pump's inlet starts a new grade from what drains into it.
         base = fromAbove(at);
@@ -234,6 +252,12 @@ export function walkGravity(net: GravityNetwork, rules: GravitySlopeRules, touch
         // An open end: nothing fixed to fall to.
         base = null;
         invert.set(at, null);
+        break;
+      }
+      if (e.downstreamInvertMm !== undefined) {
+        // An explicit downstream invert anchors this edge's grade directly.
+        base = e.downstreamInvertMm + rules.minSlope(e) * e.lengthMm;
+        invert.set(at, base);
         break;
       }
       if (resolving.has(at)) {
@@ -256,11 +280,14 @@ export function walkGravity(net: GravityNetwork, rules: GravitySlopeRules, touch
         base = null;
         continue;
       }
-      base = base + (rules.dropAcrossMm?.(below) ?? 0) + rules.minSlope(link.edge) * link.edge.lengthMm;
+      const drop = rules.dropAcrossMm?.(below, link.edge, ix.down.get(below.id)) ?? 0;
+      base = base + drop + rules.minSlope(link.edge) * link.edge.lengthMm;
       invert.set(link.id, base);
     }
     return invert.get(start) ?? null;
   };
+
+  const isFixedNode = (id: string): boolean => ix.node.get(id)?.invertMm !== undefined || ix.down.get(id)?.upstreamInvertMm !== undefined;
 
   // What to report: each touched node's run down to its boundary, and what drains into it up to fixed or pumped nodes.
   const reportEdges = new Set<GravityEdge>();
@@ -284,10 +311,10 @@ export function walkGravity(net: GravityNetwork, rules: GravitySlopeRules, touch
       reportNodes.add(e.to);
       // An unfixed pump inlet takes its invert from everything draining into it: those branches move too.
       if (e.pumped) {
-        if (ix.node.get(at)?.invertMm === undefined && at !== id) upSeeds.push(at);
+        if (!isFixedNode(at) && at !== id) upSeeds.push(at);
         break;
       }
-      if (ix.node.get(e.to)?.invertMm !== undefined) break;
+      if (isFixedNode(e.to)) break;
       at = e.to;
     }
   }
@@ -301,8 +328,9 @@ export function walkGravity(net: GravityNetwork, rules: GravitySlopeRules, touch
     for (const e of ix.up.get(n) ?? []) {
       reportEdges.add(e);
       reportNodes.add(e.from);
-      // A fixed node above keeps its own grade; one pumped into this node starts its own.
-      if (ix.node.get(e.from)?.invertMm === undefined && !e.pumped) stack.push(e.from);
+      // A fixed node above keeps its own grade; one pumped into this node starts its own;
+      // an edge anchored by explicit inverts insulates upstream derived nodes from downstream moves.
+      if (!isFixedNode(e.from) && e.upstreamInvertMm === undefined && e.downstreamInvertMm === undefined && !e.pumped) stack.push(e.from);
     }
   }
 
@@ -312,10 +340,18 @@ export function walkGravity(net: GravityNetwork, rules: GravitySlopeRules, touch
     const fromNode = ix.node.get(e.from);
     const toNode = ix.node.get(e.to);
     if (!fromNode || !toNode) continue;
-    const down = invertOf(e.to);
-    const upInv = invertOf(e.from);
+    const outEdge = ix.down.get(toNode.id);
+    const nodeDown = invertOf(e.to);
+    const nodeOutInv = outEdge?.upstreamInvertMm ?? nodeDown;
+    const down = e.downstreamInvertMm !== undefined ? e.downstreamInvertMm : nodeDown;
+    const upInv = e.upstreamInvertMm !== undefined ? e.upstreamInvertMm : invertOf(e.from);
+    if (!e.pumped && e.downstreamInvertMm !== undefined && nodeOutInv !== null && e.downstreamInvertMm + EPS_MM < nodeOutInv) {
+      problems.push(
+        `Segment ${e.id} enters ${e.to} at ${len(e.downstreamInvertMm)}, below ${e.to}'s outgoing invert (${len(nodeOutInv)}); raise ${e.id}'s downstream invert or lower ${e.to}`,
+      );
+    }
     const minSlope = e.pumped ? null : rules.minSlope(e);
-    const drop = rules.dropAcrossMm?.(toNode) ?? 0;
+    const drop = e.downstreamInvertMm !== undefined ? 0 : (rules.dropAcrossMm?.(toNode, e, outEdge) ?? 0);
     const fall = upInv !== null && down !== null ? upInv - down - drop : null;
     const slope = fall !== null && e.lengthMm > 0 ? fall / e.lengthMm : null;
     if (e.pumped) {
@@ -355,7 +391,7 @@ export function walkGravity(net: GravityNetwork, rules: GravitySlopeRules, touch
   for (const n of net.nodes) {
     if (!reportNodes.has(n.id)) continue;
     const inv = invertOf(n.id);
-    nodes.push({ nodeId: n.id, invertMm: inv, fixed: n.invertMm !== undefined, depthMm: inv !== null && n.topMm !== undefined ? n.topMm - inv : null });
+    nodes.push({ nodeId: n.id, invertMm: inv, fixed: isFixedNode(n.id), depthMm: inv !== null && n.topMm !== undefined ? n.topMm - inv : null });
   }
   return { edges, nodes, problems: [...new Set(problems)], visitedNodes: invert.size + above.size };
 }

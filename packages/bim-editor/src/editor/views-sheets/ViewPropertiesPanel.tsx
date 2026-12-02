@@ -256,7 +256,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
     <div className="flex flex-col gap-2" data-testid="view-properties">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col">
-          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{VIEW_TYPE_LABEL[view.viewType]}</span>
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{view.viewType === 'profile' ? 'Profile' : VIEW_TYPE_LABEL[view.viewType]}</span>
           <span className="truncate text-sm font-medium">{view.name}</span>
           {props.level && view.viewType !== 'detail' && <span className="text-xs text-muted-foreground" data-testid="view-properties-level">Level {levelName ?? props.level}</span>}
         </div>

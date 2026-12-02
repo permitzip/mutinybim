@@ -12,6 +12,9 @@ export * from "./batch";
 export * from "./network";
 export * from "./solve";
 export * from "./regimes";
+export * from "./crossings";
+export * from "./cover-depth";
+export * from "./handoff";
 // Connector end types and integrity checks (round 9 J9).
 export * from "./end-types";
 export * from "./integrity";

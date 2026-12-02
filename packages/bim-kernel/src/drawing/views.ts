@@ -13,6 +13,7 @@ import {
   DEFAULT_ANNOTATION_CROP_OFFSET_MM,
   DEFAULT_DETAIL_SCALE,
   DEFAULT_PLAN_SCALE,
+  dualScaleLabel,
   resolveViewElement,
   resolveViewProps,
   sheetPaperSize,
@@ -62,6 +63,7 @@ import {
 import { DEFAULT_PLAN_CROSSING_GAP_MM, breakPlanLineCrossings } from "./plan-crossings";
 import { expandStructuredTableBlocks, type SheetObstacleRect } from "./table-blocks";
 import { renderLegendBlockPrimitives } from "./legend-block";
+import { drawProfileView } from "./profile-view";
 
 export * from "./plan-crossings";
 export * from "./table-blocks";
@@ -164,6 +166,7 @@ export function turnedFrame(center: Vec2, window: Rect, scale: number, rotationD
 }
 
 export function viewScale(view: ViewElement): number {
+  if (view.viewType === "profile") return view.props?.profile?.horizontalScale ?? view.props?.scale ?? 600;
   return view.props?.scale ?? (view.viewType === "detail" ? DEFAULT_DETAIL_SCALE : DEFAULT_PLAN_SCALE);
 }
 
@@ -2549,6 +2552,9 @@ function drawViewBody(prims: Primitive[], tags: TagPlacement[], model: ModelStat
     case "schedule":
       drawScheduleView(body, model, view.props, { x: frame.center.x - frame.size.x / 2, y: frame.center.y - frame.size.y / 2 });
       break;
+    case "profile":
+      if (view.props?.profile) body.push(...drawProfileView(view.props.profile, frame));
+      break;
   }
   // Plans, sections and elevations carry their own notes, dimensions and tags, drawn over the model at paper size.
   if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan" || view.viewType === "section" || view.viewType === "elevation") {
@@ -2674,7 +2680,7 @@ export function sheetDependsOn(model: ModelState, sheetId: string): (elementId: 
       allLevels = true;
       continue;
     }
-    if (view.viewType === "detail") continue;
+    if (view.viewType === "detail" || view.viewType === "profile") continue;
     if (view.viewType === "schedule") {
       // A schedule lists elements on every level (or every sheet).
       if (view.props?.schedule?.category === "sheet_list") sheetList = true;
@@ -2735,7 +2741,16 @@ export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: She
     // A schedule carries its own title row.
     if (view.viewType === "schedule") continue;
     const shown = viewportTitleShows(viewport.title);
-    const scaleText = view.viewType === "three_d" ? (view.props?.camera3d ? "3D VIEW, NOT TO SCALE" : "NOT TO SCALE (ISOMETRIC)") : view.viewType === "detail" && viewport.scale === 1 ? "SCALE: NONE" : `SCALE: ${scaleLabel(viewport.scale)}`;
+    const scaleText =
+      view.viewType === "three_d"
+        ? view.props?.camera3d
+          ? "3D VIEW, NOT TO SCALE"
+          : "NOT TO SCALE (ISOMETRIC)"
+        : view.viewType === "profile" && view.props?.profile
+          ? `SCALE: ${dualScaleLabel(view.props.profile.horizontalScale, view.props.profile.verticalScale, view.props.profile.stationStyle === "metric" ? "metric" : "imperial")}`
+          : view.viewType === "detail" && viewport.scale === 1
+            ? "SCALE: NONE"
+            : `SCALE: ${scaleLabel(viewport.scale)}`;
     const backRef = referencingSheet(model, view);
     const bubble = !!backRef && shown.number;
     const tl = viewportTitleLayout(frame, viewport, view.name, !!backRef);

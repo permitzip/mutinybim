@@ -1169,7 +1169,16 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         try {
           const shape = solidFace(el, { elements: els, floorMm, whole: true });
           if (shape?.form === "run") body = geo.sweep(down(shape.a), down(shape.b), bodySectionOf(shape.size));
-          else if (shape) body = geo.blocks((shape.form === "prisms" ? shape.blocks : [shape]).map((b) => ({ ...b, z0: b.z0 - floorMm, z1: b.z1 - floorMm })));
+          else if (shape?.form === "mesh") {
+            const vertexCount = Math.floor(shape.positionsMm.length / 3);
+            const shifted = new Float64Array(vertexCount * 3);
+            for (let i = 0; i < shifted.length; i += 3) {
+              shifted[i] = shape.positionsMm[i] ?? 0;
+              shifted[i + 1] = shape.positionsMm[i + 1] ?? 0;
+              shifted[i + 2] = (shape.positionsMm[i + 2] ?? 0) - floorMm;
+            }
+            body = geo.mesh(shifted, shape.indices, false);
+          } else if (shape) body = geo.blocks((shape.form === "prisms" ? shape.blocks : [shape]).map((b) => ({ ...b, z0: b.z0 - floorMm, z1: b.z1 - floorMm })));
         } catch (err) {
           console.error("[bim-ifc] a kind's body did not resolve; exported without a body", { elementId: el.id, kind: el.kind, err });
         }

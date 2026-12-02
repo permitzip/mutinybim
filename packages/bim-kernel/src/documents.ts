@@ -23,7 +23,76 @@ import type { TitleBlockRow } from "./drawing/title-block-definition";
  * is in paper millimetres, origin top-left, y down.
  */
 
-export type ViewType = "floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "schedule" | "detail";
+export type ViewType = "floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "schedule" | "detail" | "profile";
+
+/** Peers that store and render station-elevation profile views with differential horizontal/vertical scales. */
+export const VIEW_PROFILE_FEATURE = "views:profile";
+
+/** A polyline series plotted on a profile view (existing grade, proposed grade, or overlay curve). */
+export interface ProfileSeries {
+  readonly id: string;
+  readonly label: string;
+  readonly points: readonly { readonly stationMm: number; readonly elevationMm: number }[];
+  readonly style?: "solid" | "dashed" | "halftone";
+  readonly pen?: LineWeight;
+}
+
+/** A vertical shaft or node marker plotted at a station on a profile view. */
+export interface ProfileStructureMarker {
+  readonly id: string;
+  readonly label: string;
+  readonly stationMm: number;
+  readonly topMm: number;
+  readonly bottomMm: number;
+  readonly widthMm?: number;
+  readonly inverts?: readonly { readonly label: string; readonly elevationMm: number }[];
+}
+
+/** A sloped run segment plotted between two stations on a profile view (drawn with crown and invert lines). */
+export interface ProfileRunSegment {
+  readonly id: string;
+  readonly label?: string;
+  readonly startStationMm: number;
+  readonly startInvertMm: number;
+  readonly endStationMm: number;
+  readonly endInvertMm: number;
+  readonly diameterMm: number;
+  readonly slopeLabel?: string;
+}
+
+/** A transverse crossing run shown as a vertically exaggerated ellipse on a profile view. */
+export interface ProfileCrossingMarker {
+  readonly id: string;
+  readonly label: string;
+  readonly stationMm: number;
+  readonly elevationMm: number;
+  readonly diameterMm: number;
+}
+
+/** One horizontal tabular data band printed beneath a profile view's station axis. */
+export interface ProfileBandRow {
+  readonly label: string;
+  readonly values: readonly { readonly stationMm: number; readonly text: string }[];
+}
+
+/** Configuration and plotted data for a station-elevation profile view with differential H:V scaling. */
+export interface ProfileViewSpec {
+  readonly horizontalScale: number;
+  readonly verticalScale: number;
+  readonly startStationMm: number;
+  readonly endStationMm: number;
+  readonly minElevationMm: number;
+  readonly maxElevationMm: number;
+  readonly stationMajorStepMm?: number;
+  readonly elevationMajorStepMm?: number;
+  readonly stationStyle?: "us_feet" | "metric";
+  readonly alignmentId?: string;
+  readonly series?: readonly ProfileSeries[];
+  readonly structures?: readonly ProfileStructureMarker[];
+  readonly runs?: readonly ProfileRunSegment[];
+  readonly crossings?: readonly ProfileCrossingMarker[];
+  readonly bands?: readonly ProfileBandRow[];
+}
 
 /** Vertical orthographic views (sections and elevations share the same projection plane and far clip). */
 export function isVerticalView(viewType: ViewType): boolean {
@@ -135,7 +204,7 @@ export type ViewTemplateLockKey = (typeof VIEW_TEMPLATE_LOCK_KEYS)[number];
 /** Reusable view settings stored on a `view_template` (including any pack-registered `ViewGraphicsHints`). */
 export type ViewTemplateProps = Omit<
   ViewProps,
-  "level" | "levelElevationMm" | "section" | "cropView" | "cropPolygon" | "showCropBox" | "camera3d" | "cropBox3d" | "workingFor" | "schedule" | "formSchedule" | "scheduleV2" | "diagram" | "viewTemplateId" | "linkedElementIds" | "linkedSystemIds" | "lastReviewedRevision"
+  "level" | "levelElevationMm" | "section" | "profile" | "cropView" | "cropPolygon" | "showCropBox" | "camera3d" | "cropBox3d" | "workingFor" | "schedule" | "formSchedule" | "scheduleV2" | "diagram" | "viewTemplateId" | "linkedElementIds" | "linkedSystemIds" | "lastReviewedRevision"
 >;
 
 /** A saved, reusable view template bound live to any number of views via `ViewProps.viewTemplateId`. */
@@ -361,6 +430,8 @@ export interface ViewProps extends ViewGraphicsHints {
   /** Sections: how cut duct and pipe are filled. Absent: cross. */
   readonly cutPattern?: CutPattern;
   readonly section?: SectionCut;
+  /** Profile views only: station-elevation plot definition and differential H:V scales. */
+  readonly profile?: ProfileViewSpec;
   /** Crop view: only what is inside the crop box (or `cropPolygon` when set) draws and prints. Absent: on. Off: the view shows all its content. */
   readonly cropView?: boolean;
   /** Optional closed polygonal crop boundary (model mm, >= 3 vertices) for custom L-shape / P-line enlarged plan crops; falls back to rectangular `cropMin`/`cropMax` when absent. */
@@ -629,6 +700,41 @@ export const STANDARD_SCALES: ReadonlyArray<{ readonly scale: number; readonly l
   { scale: 4, label: '3" = 1\'-0"' },
 ];
 
+/** Common engineering scales offered in pickers, as model units per paper unit. */
+export const ENGINEERING_SCALES: ReadonlyArray<{ readonly scale: number; readonly label: string }> = [
+  { scale: 120, label: '1" = 10\'' },
+  { scale: 240, label: '1" = 20\'' },
+  { scale: 360, label: '1" = 30\'' },
+  { scale: 480, label: '1" = 40\'' },
+  { scale: 600, label: '1" = 50\'' },
+  { scale: 720, label: '1" = 60\'' },
+  { scale: 1200, label: '1" = 100\'' },
+  { scale: 2400, label: '1" = 200\'' },
+  { scale: 6000, label: '1" = 500\'' },
+  { scale: 24000, label: '1" = 2000\'' },
+];
+
+/** Format a single scale using engineering notation (`1" = 50'`, `1" = 5'`) or metric ratio (`1:500`). */
+export function engineeringScaleLabel(scale: number, unitSystem?: "imperial" | "metric"): string {
+  if (unitSystem === "metric") return `1:${Number(scale.toFixed(2))}`;
+  const match = ENGINEERING_SCALES.find((s) => Math.abs(s.scale - scale) < 1e-9);
+  if (match) return match.label;
+  const feetPerInch = scale / 12;
+  if (feetPerInch >= 1 && Math.abs(feetPerInch - Math.round(feetPerInch)) < 1e-6) {
+    return `1" = ${Math.round(feetPerInch)}'`;
+  }
+  return `1:${Number(scale.toFixed(2))}`;
+}
+
+/** Format differential horizontal and vertical scales (e.g. `1" = 50' H, 1" = 5' V`). */
+export function dualScaleLabel(hScale: number, vScale: number, unitSystem?: "imperial" | "metric"): string {
+  return `${engineeringScaleLabel(hScale, unitSystem)} H, ${engineeringScaleLabel(vScale, unitSystem)} V`;
+}
+
 export function scaleLabel(scale: number): string {
-  return STANDARD_SCALES.find((s) => Math.abs(s.scale - scale) < 1e-9)?.label ?? `1:${Number(scale.toFixed(2))}`;
+  return (
+    STANDARD_SCALES.find((s) => Math.abs(s.scale - scale) < 1e-9)?.label ??
+    ENGINEERING_SCALES.find((s) => Math.abs(s.scale - scale) < 1e-9)?.label ??
+    `1:${Number(scale.toFixed(2))}`
+  );
 }

@@ -322,10 +322,22 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number)
   }
 }
 
-/** A row's solid shape as pieces: a run lofted end to end, a prism as one box piece. */
+/** A row's solid shape as pieces: a run lofted end to end, a prism as one box piece, or an indexed world triangle mesh. */
 function solidOfShape(owner: string, shape: KindSolidShape): ElementSolid | null {
   if (shape.form === "prism") return { owner, category: shape.category, role: shape.role, pieces: [prism(shape.outline, shape.z0, shape.z1)] };
   if (shape.form === "prisms") return { owner, category: shape.category, role: shape.role, pieces: shape.blocks.map((b) => prism(b.outline, b.z0, b.z1, b.tilt0, b.tilt1)) };
+  if (shape.form === "mesh") {
+    const vertexCount = Math.floor(shape.positionsMm.length / 3);
+    const triCount = Math.floor(shape.indices.length / 3);
+    if (vertexCount < 3 || triCount < 1) return null;
+    const posLen = vertexCount * 3;
+    const idxLen = triCount * 3;
+    const positions = new Float64Array(posLen);
+    for (let i = 0; i < posLen; i++) positions[i] = shape.positionsMm[i] ?? 0;
+    const indices = new Uint32Array(idxLen);
+    for (let i = 0; i < idxLen; i++) indices[i] = shape.indices[i] ?? 0;
+    return { owner, category: shape.category, role: shape.role, pieces: [], mesh: { positions, indices, edges: meshEdges(positions, indices) } };
+  }
   const along = sub3(shape.b, shape.a);
   if (len3(along) < 1e-6) return null;
   return { owner, category: shape.category, role: shape.role, pieces: [loft(sizeRing(shape.a, along, shape.size), sizeRing(shape.b, along, shape.size), true, true)], centerline: [[shape.a, shape.b]], sizeMm: shape.sizeMm };
@@ -336,8 +348,15 @@ function solidOfParts(owner: string, parts: readonly ClassSolidPart[]): ElementS
   const first = parts[0];
   if (!first) return null;
   const pieces: Piece[] = [];
-  for (const part of parts) pieces.push(...(solidOfShape(owner, part.shape)?.pieces ?? []));
-  return pieces.length > 0 ? { owner, category: first.shape.category, role: first.shape.role, pieces } : null;
+  let mesh: WorldMesh | undefined;
+  for (const part of parts) {
+    const s = solidOfShape(owner, part.shape);
+    if (!s) continue;
+    pieces.push(...s.pieces);
+    if (s.mesh && !mesh) mesh = s.mesh;
+  }
+  if (pieces.length === 0 && !mesh) return null;
+  return { owner, category: first.shape.category, role: first.shape.role, pieces, ...(mesh ? { mesh } : {}) };
 }
 
 /**

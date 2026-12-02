@@ -5,7 +5,7 @@ import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import type { BimElement, ConnectorEnd, ElementId, ModelSettings, ParamValue, Vec2 } from "../types";
 import type { ObjectClass } from "./types";
-import { kindRowFaceProblems, type KindPickShapeFace, type KindPlanGraphicsFace, type KindSectionGraphicsFace, type KindCreateFace, type KindSolidFace, type KindSymbolFace, type KindTagTextFace } from "./kind-row-faces";
+import { kindRowFaceProblems, type KindPickShapeFace, type KindPlanGraphicsFace, type KindSectionGraphicsFace, type KindCreateFace, type KindSolidFace, type KindSurfaceQueryFace, type KindSymbolFace, type KindTagTextFace } from "./kind-row-faces";
 
 /**
  * Element kinds an add-on owns (contract 1.7.0, `kernel.element_kind` v1).
@@ -198,6 +198,8 @@ export interface ElementKindItem {
   readonly spansLevels?: boolean;
   /** Contract 1.11.0: its body for sections, 3D views and plan hiding (registry/kind-row-faces.ts). */
   readonly solid?: KindSolidFace;
+  /** Optional elevation/slope query evaluator for queryable surfaces (terrain, grading, ground meshes). */
+  readonly surfaceQuery?: KindSurfaceQueryFace;
   /**
    * Contract 1.14.0: the IFC occurrence subtype derived from one record.
    * Used only when `entity` matches its resolved class's IFC entity; a

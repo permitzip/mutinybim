@@ -84,6 +84,7 @@ const GROUPS: ReadonlyArray<{ type: ViewElement['viewType']; title: string }> = 
   { type: 'ceiling_plan', title: 'Ceiling plans' },
   { type: 'section', title: 'Sections' },
   { type: 'elevation', title: 'Elevations' },
+  { type: 'profile', title: 'Profiles' },
   { type: 'three_d', title: '3D views' },
   { type: 'detail', title: 'Detail views' },
   { type: 'schedule', title: 'Schedules' },
@@ -621,6 +622,7 @@ function ViewRow({
   const [renaming, setRenaming] = useState(false)
   const [draftName, setDraftName] = useState(view.name)
   const draggable = canEdit && onSheet === null && !renaming
+  const viewTypeLabel = view.viewType === 'profile' ? 'Profile' : VIEW_TYPE_LABEL[view.viewType]
 
   const beginInlineRename = () => {
     if (!canEdit) return
@@ -688,10 +690,10 @@ function ViewRow({
           </TooltipTrigger>
           <TooltipContent>
             {onSheet
-              ? `${VIEW_TYPE_LABEL[view.viewType]}. On sheet ${onSheet}.${canEdit ? ' Double-click to rename.' : ''}`
+              ? `${viewTypeLabel}. On sheet ${onSheet}.${canEdit ? ' Double-click to rename.' : ''}`
               : canEdit
-                ? `${VIEW_TYPE_LABEL[view.viewType]}. Open it, double-click to rename, or drag it onto an open sheet.`
-                : VIEW_TYPE_LABEL[view.viewType]}
+                ? `${viewTypeLabel}. Open it, double-click to rename, or drag it onto an open sheet.`
+                : viewTypeLabel}
           </TooltipContent>
         </Tooltip>
       )}

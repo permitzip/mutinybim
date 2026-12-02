@@ -9,6 +9,7 @@ export * from "./money";
 export * from "./parse";
 export * from "./profiles";
 export * from "./quantity";
+export * from "./survey";
 export * from "./types";
 export * from "./units";
 export { numberIn } from "./number-in";

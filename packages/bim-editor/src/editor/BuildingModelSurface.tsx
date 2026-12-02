@@ -2572,7 +2572,15 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   )
   const backSheet = returnSheet && open.kind === 'view' ? (index?.sheets.find((s) => s.id === returnSheet) ?? null) : null
   const openTitle =
-    open.kind === 'model' ? (open.mode === 'plan' ? 'Top-down plan' : '3D model') : openSheet ? `${openSheet.number} · ${openSheet.title}` : openView ? `${openView.name} · ${VIEW_TYPE_LABEL[openView.viewType]}` : ''
+    open.kind === 'model'
+      ? open.mode === 'plan'
+        ? 'Top-down plan'
+        : '3D model'
+      : openSheet
+        ? `${openSheet.number} · ${openSheet.title}`
+        : openView
+          ? `${openView.name} · ${openView.viewType === 'profile' ? 'Profile' : VIEW_TYPE_LABEL[openView.viewType]}`
+          : ''
 
   useEffect(() => {
     viewerColorsRef.current = mutinyTheme.viewer

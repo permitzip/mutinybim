@@ -46,6 +46,14 @@ example.
 - Making "all tools" the default anywhere.
 - Growing the core pack past 10 tools.
 
+## Every feature PR: Showcase + Script API + Local Devserver/MCP Verification
+
+Every feature pull request in MutinyBIM must ship as one cohesive vertical slice:
+
+1. **In the Showcase project:** Demonstrate the new feature live in the Showcase model (`packages/bim-first-party/src/seed/showcase.ts`, served by `npm run demo`) so reviewers can inspect it immediately on localhost.
+2. **Unified with `@permitzip/bim-script`:** Expose every user-facing capability through `@permitzip/bim-script` (`KIT_PRELUDE`, `reference-entries.ts`, a runnable example under `packages/bim-script/examples/`, and regenerated `docs/reference/` + `llms.txt` via `npm run docs`), keeping the core MCP pack at ≤ 10 tools.
+3. **Verified locally via dev server + local dev MCP:** Before marking work ready, start `bim-devserver` (`BIM_DEV_MODEL=showcase`) and the local MCP server (`node packages/bim-mcp/bin/mutinybim-mcp.mjs --http --model-server ws://127.0.0.1:<port>/sync --model showcase-demo --approve auto`), and exercise the new scripting API end-to-end through `bim_script_reference`, `bim_run_script`, `bim_apply_output`, and read/check tools so you prove the live scripting surface behaves as expected.
+
 ## Every screen uses the shared theme and components
 
 MutinyBIM has one look, defined once in `packages/bim-ui`:

@@ -1,4 +1,5 @@
-import type { RunFitting, RunSegment } from "../../routing/types";
+import { elementsOfKind } from "../../store";
+import type { RunFitting, RunSegment, RunSize } from "../../routing/types";
 import type { BimElement, PartInstance } from "../../types";
 import type { GravityEdge, GravityNetwork, GravityNode } from "./gravity";
 
@@ -14,19 +15,39 @@ import type { GravityEdge, GravityNetwork, GravityNode } from "./gravity";
  * - Edges: each segment, by its plan length, oriented downhill: toward the
  *   outfalls when given, else from its higher end to its lower (start to end
  *   when level). A segment whose values carry `flow.pumped: true` is a pumped
- *   edge.
- * - A branch fitting hosted on a trunk (a tap, a wye) is a node on the trunk:
- *   an extra edge from it to the trunk's downstream end, over the rest of the
- *   trunk, under the trunk's id.
+ *   edge. Neutral keys `gravity.start_invert_mm` and `gravity.end_invert_mm`
+ *   carry per-end inverts when a segment connects into a multi-port structure
+ *   at a distinct elevation.
+ * - A branch fitting hosted on a trunk is a node on the trunk: an extra edge
+ *   from it to the trunk's downstream end, over the rest of the trunk, under
+ *   the trunk's id.
  */
 
 /** The kernel-read key that marks a run segment as lifted by a pump (`values`, element-core; a boolean). */
 export const PUMPED_SEGMENT_KEY = "flow.pumped";
 
+/** Neutral `values` key for an explicit invert elevation at a run segment's `start` end, in mm. */
+export const START_INVERT_KEY = "gravity.start_invert_mm";
+
+/** Neutral `values` key for an explicit invert elevation at a run segment's `end` end, in mm. */
+export const END_INVERT_KEY = "gravity.end_invert_mm";
+
+/** Neutral `values` key for an explicit vertical offset applied to a run segment's 3D endpoints, in mm. */
+export const VERTICAL_OFFSET_KEY = "routing.vertical_offset_mm";
+
+/** Neutral `values` key for an explicit outer diameter (or vertical envelope) override on a run segment, in mm. */
+export const OUTER_DIAMETER_KEY = "geometry.outer_diameter_mm";
+
 type Elements = Readonly<Record<string, BimElement>>;
 
+/** Per-end invert elevations for a gravity edge, aligned with its flow direction (mm). */
+export interface GravityEdgeInverts {
+  readonly upstreamMm?: number;
+  readonly downstreamMm?: number;
+}
+
 export interface GravityModelOptions {
-  /** System kinds whose segments are in the network (a built-in drain, a pack's `civil.storm`). */
+  /** System kinds whose segments are in the network (a built-in drain or a pack's gravity service). */
   readonly systemKinds: readonly string[];
   /** A part's known invert, model elevation in mm (a structure's measured invert value), or undefined to derive it. */
   readonly fixedInvertMm?: (part: PartInstance, elements: Elements) => number | undefined;
@@ -34,6 +55,14 @@ export interface GravityModelOptions {
   readonly topMm?: (part: PartInstance, elements: Elements) => number | undefined;
   /** Element ids (parts or fittings) the network drains to. Absent: each segment runs from its higher end to its lower. */
   readonly outfalls?: readonly string[];
+  /**
+   * Explicit per-end inverts for a run segment (mm, oriented upstream → downstream).
+   * Omitted fields fall back to `values["gravity.start_invert_mm"]` and
+   * `values["gravity.end_invert_mm"]` aligned with edge orientation.
+   */
+  readonly edgeInvertsMm?: (segment: RunSegment, elements: Elements) => GravityEdgeInverts | undefined;
+  /** Explicit outer diameter (vertical envelope) override for a run segment, in mm. */
+  readonly outerDiameterMm?: (segment: RunSegment, elements: Elements) => number | undefined;
 }
 
 export interface GravityModelNetwork {
@@ -42,6 +71,66 @@ export interface GravityModelNetwork {
   readonly segmentOf: ReadonlyMap<string, string>;
   /** The node a part, a fitting or a segment end is. */
   nodeOf(elementId: string, port?: "start" | "end"): string | null;
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** Vertical offset carried on a run segment's `values` under `VERTICAL_OFFSET_KEY` (0 when absent). */
+export function segmentVerticalOffsetMm(segment: RunSegment): number {
+  return finiteNumber(segment.values?.[VERTICAL_OFFSET_KEY]) ?? 0;
+}
+
+/** Vertical envelope (outer diameter or height) of a run size, in mm. */
+export function runSizeOuterDiameterMm(size: RunSize): number {
+  if ("diameter" in size) return size.diameter;
+  if ("height" in size) return size.height;
+  if ("nominalMm" in size) return size.nominalMm;
+  if ("tradeSizeMm" in size) return size.tradeSizeMm;
+  return 0;
+}
+
+/** Plan width (horizontal envelope) of a run size, in mm. */
+export function runSizePlanWidthMm(size: RunSize): number {
+  if ("width" in size) return size.width;
+  return runSizeOuterDiameterMm(size);
+}
+
+/** Outer diameter (vertical envelope) of a run segment, reading `OUTER_DIAMETER_KEY` before its size. */
+export function segmentOuterDiameterMm(segment: RunSegment): number {
+  const override = finiteNumber(segment.values?.[OUTER_DIAMETER_KEY]);
+  return override !== undefined && override > 0 ? override : runSizeOuterDiameterMm(segment.size);
+}
+
+/** Plan width (horizontal envelope) of a run segment, reading `OUTER_DIAMETER_KEY` before its size. */
+export function segmentPlanWidthMm(segment: RunSegment): number {
+  const override = finiteNumber(segment.values?.[OUTER_DIAMETER_KEY]);
+  return override !== undefined && override > 0 ? override : runSizePlanWidthMm(segment.size);
+}
+
+/** Elevation of the level a run segment is hosted on, in mm (0 when the level record is absent). */
+export function segmentLevelElevationMm(elements: Elements, segment: RunSegment): number {
+  const level = elements[segment.levelId];
+  return level?.kind === "level" ? level.elevationMm : 0;
+}
+
+/**
+ * Centerline Z elevation of a run segment at normalized parameter `t` in [0, 1], in mm.
+ * Uses explicit `gravity.start_invert_mm` / `gravity.end_invert_mm` (plus half outer diameter)
+ * when both are present; otherwise interpolates `start.z` → `end.z` shifted by the level
+ * elevation and any `routing.vertical_offset_mm`.
+ */
+export function segmentCenterlineZMm(segment: RunSegment, t: number, elements?: Elements, outerDiameterMm?: number): number {
+  const startInv = finiteNumber(segment.values?.[START_INVERT_KEY]);
+  const endInv = finiteNumber(segment.values?.[END_INVERT_KEY]);
+  if (startInv !== undefined && endInv !== undefined) {
+    const od = outerDiameterMm ?? segmentOuterDiameterMm(segment);
+    return startInv + t * (endInv - startInv) + od / 2;
+  }
+  const levelZ = elements ? segmentLevelElevationMm(elements, segment) : 0;
+  const vOff = segmentVerticalOffsetMm(segment);
+  return levelZ + vOff + segment.start.z + t * (segment.end.z - segment.start.z);
 }
 
 function systemKindOf(elements: Elements, seg: RunSegment): string | null {
@@ -55,13 +144,11 @@ const plan = (a: { x: number; y: number }, b: { x: number; y: number }): number 
 export function gravityNetworkOf(elements: Elements, opts: GravityModelOptions): GravityModelNetwork {
   const kinds = new Set(opts.systemKinds);
   const segments: RunSegment[] = [];
-  const fittings: RunFitting[] = [];
-  for (const el of Object.values(elements)) {
-    if (el.kind === "run_segment") {
-      const k = systemKindOf(elements, el);
-      if (k !== null && kinds.has(k)) segments.push(el);
-    } else if (el.kind === "run_fitting") fittings.push(el);
+  for (const el of elementsOfKind(elements, "run_segment")) {
+    const k = systemKindOf(elements, el);
+    if (k !== null && kinds.has(k)) segments.push(el);
   }
+  const fittings: readonly RunFitting[] = elementsOfKind(elements, "run_fitting");
   const segIds = new Set(segments.map((s) => s.id));
 
   // Union-find over node keys: a segment end linked to another segment's end is one node.
@@ -122,13 +209,36 @@ export function gravityNetworkOf(elements: Elements, opts: GravityModelOptions):
   const edges: GravityEdge[] = [];
   const segmentOf = new Map<string, string>();
   const downEnd = new Map<string, "start" | "end">();
+  const edgeBySegId = new Map<string, GravityEdge>();
   for (const e of ends) {
     const da = dist.get(e.a);
     const db = dist.get(e.b);
-    const startHigher = e.seg.start.z >= e.seg.end.z;
+    const rawStartInv = finiteNumber(e.seg.values?.[START_INVERT_KEY]);
+    const rawEndInv = finiteNumber(e.seg.values?.[END_INVERT_KEY]);
+    const startHigher =
+      e.seg.start.z !== e.seg.end.z
+        ? e.seg.start.z >= e.seg.end.z
+        : rawStartInv !== undefined && rawEndInv !== undefined
+          ? rawStartInv >= rawEndInv
+          : true;
     const towardEnd = da !== undefined && db !== undefined ? db <= da : startHigher;
     const pumped = e.seg.values?.[PUMPED_SEGMENT_KEY] === true;
-    edges.push({ id: e.seg.id, from: towardEnd ? e.a : e.b, to: towardEnd ? e.b : e.a, lengthMm: plan(e.seg.start, e.seg.end), ...(pumped ? { pumped: true } : {}) });
+    const customInv = opts.edgeInvertsMm?.(e.seg, elements);
+    const upstreamInvertMm = customInv?.upstreamMm ?? (towardEnd ? rawStartInv : rawEndInv);
+    const downstreamInvertMm = customInv?.downstreamMm ?? (towardEnd ? rawEndInv : rawStartInv);
+    const od = opts.outerDiameterMm?.(e.seg, elements) ?? segmentOuterDiameterMm(e.seg);
+    const built: GravityEdge = {
+      id: e.seg.id,
+      from: towardEnd ? e.a : e.b,
+      to: towardEnd ? e.b : e.a,
+      lengthMm: plan(e.seg.start, e.seg.end),
+      ...(pumped ? { pumped: true } : {}),
+      ...(upstreamInvertMm !== undefined ? { upstreamInvertMm } : {}),
+      ...(downstreamInvertMm !== undefined ? { downstreamInvertMm } : {}),
+      ...(od > 0 ? { outerDiameterMm: od } : {}),
+    };
+    edges.push(built);
+    edgeBySegId.set(e.seg.id, built);
     segmentOf.set(e.seg.id, e.seg.id);
     downEnd.set(e.seg.id, towardEnd ? "end" : "start");
   }
@@ -140,7 +250,15 @@ export function gravityNetworkOf(elements: Elements, opts: GravityModelOptions):
     const toEnd = downEnd.get(host.seg.id) === "end";
     const rest = toEnd ? Math.max(0, length - f.host.s) : Math.max(0, f.host.s);
     const id = `${host.seg.id}~${f.id}`;
-    edges.push({ id, from: node(f.id), to: toEnd ? host.b : host.a, lengthMm: rest });
+    const hostEdge = edgeBySegId.get(host.seg.id);
+    edges.push({
+      id,
+      from: node(f.id),
+      to: toEnd ? host.b : host.a,
+      lengthMm: rest,
+      ...(hostEdge?.downstreamInvertMm !== undefined ? { downstreamInvertMm: hostEdge.downstreamInvertMm } : {}),
+      ...(hostEdge?.outerDiameterMm !== undefined ? { outerDiameterMm: hostEdge.outerDiameterMm } : {}),
+    });
     segmentOf.set(id, host.seg.id);
   }
 

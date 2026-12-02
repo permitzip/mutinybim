@@ -163,7 +163,8 @@ Every calculation must:
    - every commit is signed off;
    - CI is green (typecheck, tests, lint);
    - you added or updated tests that fail without your change;
-   - you named any performance budget your change touches.
+   - you named any performance budget your change touches;
+   - feature pull requests wire the capability into the Showcase project (`npm run demo`), unify it with `@permitzip/bim-script` (plus `npm run docs`), and exercise the script API against a locally running `bim-devserver` and local `mutinybim-mcp` server to verify end-to-end behavior.
 5. A code owner must approve. The core maintainers own the kernel, sync, the
    model server, CI and lint config. Discipline leads co-own their add-on. See
    [GOVERNANCE.md](GOVERNANCE.md).

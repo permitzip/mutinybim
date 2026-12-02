@@ -1,17 +1,23 @@
 import { z } from "zod";
+import { canonicalJson } from "../canonical";
+import { peerReads } from "../elements/feature";
 import { round } from "../geometry";
 import { TrackedReader } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
 import { draftElements } from "../store";
 import {
   DEFAULT_SITE,
+  SITE_CRS_FEATURE,
   SITE_ID,
+  SITE_LINEAR_UNITS,
   bearingDeg,
   modelToShared,
   normalizeAngleDeg,
   sharedToModel,
   siteOf,
   type SharedCoordinates,
+  type SiteBenchmark,
+  type SiteCrs,
   type SiteElement,
   type SiteFrame,
   type SitePoint,
@@ -47,6 +53,29 @@ const shared = z.object({ eastWest: coord, northSouth: coord, elevation: coord }
 const vec2 = z.object({ x: coord, y: coord });
 const mode = z.enum(["move_point", "relocate_project"]);
 
+const siteBenchmarkSchema = z
+  .object({
+    id: z.string().trim().min(1).max(120),
+    name: z.string().trim().min(1).max(200),
+    elevationMm: coord,
+    eastingMm: coord.optional(),
+    northingMm: coord.optional(),
+    description: z.string().trim().max(400).optional(),
+  })
+  .strict();
+
+const siteCrsFields = {
+  crsCode: z.string().trim().min(1).max(120).nullable().optional(),
+  crsLabel: z.string().trim().min(1).max(240).nullable().optional(),
+  horizontalDatum: z.string().trim().min(1).max(120).nullable().optional(),
+  verticalDatum: z.string().trim().min(1).max(120).nullable().optional(),
+  linearUnit: z.enum(SITE_LINEAR_UNITS).nullable().optional(),
+  gridScaleFactor: z.number().finite().positive().nullable().optional(),
+  benchmarks: z.array(siteBenchmarkSchema).max(200).nullable().optional(),
+} as const;
+
+const siteCrsInputSchema = z.object(siteCrsFields).strict();
+
 export const siteCommandSchemas = [
   z.object({
     type: z.literal("set_project_origin"),
@@ -80,6 +109,12 @@ export const siteCommandSchemas = [
     /** The survey point's new shared coordinates (relocate_project only). */
     shared: shared.optional(),
   }),
+  z.object({
+    type: z.literal("set_site_crs"),
+    /** Full or partial CRS patch, or null to clear the site CRS metadata. */
+    crs: siteCrsInputSchema.nullable().optional(),
+    ...siteCrsFields,
+  }),
 ] as const;
 
 export type SiteCommand = z.infer<(typeof siteCommandSchemas)[number]>;
@@ -101,6 +136,46 @@ function surveyFollowsSite(before: SiteFrame, after: Omit<SiteFrame, "surveyPoin
   return roundPoint(sharedToModel({ ...after, surveyPoint: before.surveyPoint }, modelToShared(before, before.surveyPoint)));
 }
 
+type SiteCrsPatch = z.infer<typeof siteCrsInputSchema>;
+
+function normalizeBenchmarks(list: readonly z.infer<typeof siteBenchmarkSchema>[]): readonly SiteBenchmark[] {
+  const seen = new Set<string>();
+  const out: SiteBenchmark[] = [];
+  for (const b of list) {
+    if (seen.has(b.id)) refuse("invalid_value", `Duplicate benchmark id "${b.id}": each site benchmark needs a unique id`);
+    seen.add(b.id);
+    out.push({
+      id: b.id,
+      name: b.name,
+      elevationMm: round(b.elevationMm),
+      ...(b.eastingMm !== undefined ? { eastingMm: round(b.eastingMm) } : {}),
+      ...(b.northingMm !== undefined ? { northingMm: round(b.northingMm) } : {}),
+      ...(b.description !== undefined && b.description !== "" ? { description: b.description } : {}),
+    });
+  }
+  return out;
+}
+
+function mergeSiteCrs(before: SiteCrs | undefined, patch: SiteCrsPatch): SiteCrs | undefined {
+  const crsCode = patch.crsCode === undefined ? before?.crsCode : patch.crsCode === null ? undefined : patch.crsCode;
+  const crsLabel = patch.crsLabel === undefined ? before?.crsLabel : patch.crsLabel === null ? undefined : patch.crsLabel;
+  const horizontalDatum = patch.horizontalDatum === undefined ? before?.horizontalDatum : patch.horizontalDatum === null ? undefined : patch.horizontalDatum;
+  const verticalDatum = patch.verticalDatum === undefined ? before?.verticalDatum : patch.verticalDatum === null ? undefined : patch.verticalDatum;
+  const linearUnit = patch.linearUnit === undefined ? before?.linearUnit : patch.linearUnit === null ? undefined : patch.linearUnit;
+  const gridScaleFactor = patch.gridScaleFactor === undefined ? before?.gridScaleFactor : patch.gridScaleFactor === null ? undefined : patch.gridScaleFactor;
+  const benchmarks = patch.benchmarks === undefined ? before?.benchmarks : patch.benchmarks === null ? undefined : normalizeBenchmarks(patch.benchmarks);
+  const next: SiteCrs = {
+    ...(crsCode !== undefined ? { crsCode } : {}),
+    ...(crsLabel !== undefined ? { crsLabel } : {}),
+    ...(horizontalDatum !== undefined ? { horizontalDatum } : {}),
+    ...(verticalDatum !== undefined ? { verticalDatum } : {}),
+    ...(linearUnit !== undefined ? { linearUnit } : {}),
+    ...(gridScaleFactor !== undefined ? { gridScaleFactor } : {}),
+    ...(benchmarks !== undefined ? { benchmarks } : {}),
+  };
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
 export function executeSiteCommand(model: ModelState, command: SiteCommand): ExecuteResult {
   return guard(() => {
     const reader = new TrackedReader(model);
@@ -119,7 +194,7 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
         } else {
           if (!command.position && !command.shared) refuse("invalid_value", "Give the project base point's new coordinates or its new position");
           const moved = { basePoint: roundPoint(command.position ?? before.basePoint), basePointShared: roundShared(command.shared ?? before.basePointShared), trueNorthDeg: before.trueNorthDeg };
-          next = { ...moved, surveyPoint: surveyFollowsSite(before, moved) };
+          next = { ...before, ...moved, surveyPoint: surveyFollowsSite(before, moved) };
         }
         break;
       }
@@ -137,7 +212,7 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
           deg = command.angleDeg;
         }
         const turned = { basePoint: before.basePoint, basePointShared: before.basePointShared, trueNorthDeg: normalizeAngleDeg(deg) };
-        next = { ...turned, surveyPoint: surveyFollowsSite(before, turned) };
+        next = { ...before, ...turned, surveyPoint: surveyFollowsSite(before, turned) };
         break;
       }
       case "set_working_angle": {
@@ -176,6 +251,48 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
         }
         break;
       }
+      case "set_site_crs": {
+        if (!peerReads(SITE_CRS_FEATURE)) {
+          refuse(
+            "invalid_value",
+            "Site coordinate reference system settings can't be saved yet: the model server this model is open on is an older version. Try again once the server is updated",
+            [id],
+          );
+        }
+        const topPatch: SiteCrsPatch = {
+          ...(command.crsCode !== undefined ? { crsCode: command.crsCode } : {}),
+          ...(command.crsLabel !== undefined ? { crsLabel: command.crsLabel } : {}),
+          ...(command.horizontalDatum !== undefined ? { horizontalDatum: command.horizontalDatum } : {}),
+          ...(command.verticalDatum !== undefined ? { verticalDatum: command.verticalDatum } : {}),
+          ...(command.linearUnit !== undefined ? { linearUnit: command.linearUnit } : {}),
+          ...(command.gridScaleFactor !== undefined ? { gridScaleFactor: command.gridScaleFactor } : {}),
+          ...(command.benchmarks !== undefined ? { benchmarks: command.benchmarks } : {}),
+        };
+        const hasTopPatch = Object.keys(topPatch).length > 0;
+        if (command.crs !== undefined && hasTopPatch) {
+          refuse("invalid_value", "Give either a crs object or top-level CRS fields, not both", [id]);
+        }
+        if (command.crs === undefined && !hasTopPatch) {
+          refuse("invalid_value", "Give at least one coordinate reference system field to update, or pass crs: null to clear it", [id]);
+        }
+        if (command.crs === null) {
+          const { crs: _removed, ...rest } = before;
+          next = rest;
+        } else {
+          const patch = command.crs ?? topPatch;
+          if (Object.keys(patch).length === 0) {
+            refuse("invalid_value", "Give at least one coordinate reference system field to update, or pass crs: null to clear it", [id]);
+          }
+          const merged = mergeSiteCrs(before.crs, patch);
+          if (merged === undefined) {
+            const { crs: _removed, ...rest } = before;
+            next = rest;
+          } else {
+            next = { ...before, crs: merged };
+          }
+        }
+        break;
+      }
     }
     const authored: AuthoredWrite[] = [];
     if (!samePoint(next.basePoint, before.basePoint)) authored.push({ elementId: id, field: "basePoint", value: next.basePoint });
@@ -183,11 +300,26 @@ export function executeSiteCommand(model: ModelState, command: SiteCommand): Exe
     if (next.trueNorthDeg !== before.trueNorthDeg) authored.push({ elementId: id, field: "trueNorthDeg", value: next.trueNorthDeg });
     if (!samePoint(next.surveyPoint, before.surveyPoint)) authored.push({ elementId: id, field: "surveyPoint", value: next.surveyPoint });
     if ((next.workingAngleDeg ?? 0) !== (before.workingAngleDeg ?? 0)) authored.push({ elementId: id, field: "workingAngleDeg", value: next.workingAngleDeg ?? 0 });
-    if (authored.length === 0) refuse("invalid_value", command.type === "set_working_angle" ? "Nothing would change: the working angle is already that" : "Nothing would change: the coordinates are already that");
+    const nextCrsJson = canonicalJson(next.crs ?? null);
+    if (nextCrsJson !== canonicalJson(before.crs ?? null)) authored.push({ elementId: id, field: "crs", value: nextCrsJson });
+    if (authored.length === 0) {
+      const msg =
+        command.type === "set_working_angle"
+          ? "Nothing would change: the working angle is already that"
+          : command.type === "set_site_crs"
+            ? "Nothing would change: the site coordinate reference system is already that"
+            : "Nothing would change: the coordinates are already that";
+      refuse("invalid_value", msg);
+    }
     const working = draftElements(model.elements);
-    const site: SiteElement = existing?.kind === "site"
-      ? { ...existing, ...next }
-      : { ...DEFAULT_SITE, ...next, id, version: 0, authoredRev: {}, partition: GLOBAL_PARTITION };
+    let site: SiteElement =
+      existing?.kind === "site"
+        ? { ...existing, ...next }
+        : { ...DEFAULT_SITE, ...next, id, version: 0, authoredRev: {}, partition: GLOBAL_PARTITION };
+    if (next.crs === undefined && "crs" in site) {
+      const { crs: _cleared, ...withoutCrs } = site;
+      site = withoutCrs;
+    }
     working[id] = site;
     return finish(reader, working, [id], authored, () => authored.map((a) => ({ kind: "field_equals" as const, elementId: a.elementId, field: a.field, value: a.value })));
   });

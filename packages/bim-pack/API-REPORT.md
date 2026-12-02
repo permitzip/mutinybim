@@ -129,6 +129,7 @@ Contract version: **1.14.0**
 - `type AnyPartModel`
 - `anyPartModelSchema`
 - `type ApprovalRule`
+- `arcCurveSummary`
 - `type AssemblyStub`
 - `assemblyStubs`
 - `bandWords`
@@ -262,6 +263,11 @@ Contract version: **1.14.0**
 - `type Contribution`
 - `copyStageSet`
 - `type CouplingCarry`
+- `type CoverDepthOptions`
+- `type CrossingClearanceRules`
+- `type CrossingClearanceViolation`
+- `type CrossingProfileProjection`
+- `crossingProfileProjections`
 - `type CrossingRule`
 - `DATUM_POINT`
 - `datumRow`
@@ -318,22 +324,29 @@ Contract version: **1.14.0**
 - `DISCIPLINES_REGISTRY_FEATURE`
 - `dispositionFromLintAcceptance`
 - `DOCUMENTS_SHEET_SETS_FEATURE`
+- `drawGraphicScaleBar`
 - `DRAWN_SOURCE_POINT`
 - `type DrawnSourceCheck`
 - `type DrawnSourceRow`
+- `dualScaleLabel`
 - `ELECTRICAL_MANIFEST`
 - `ELEMENT_KIND_POINT`
 - `type ElementKindIssue`
 - `type ElementKindItem`
 - `type ElementKindShapeFace`
 - `type ElementKindValue`
+- `END_INVERT_KEY`
 - `type EndCleanup`
 - `endCleanupsOf`
 - `type EndTypeJoin`
+- `ENGINEERING_SCALES`
+- `engineeringScaleLabel`
 - `type ErasedContribution`
 - `evaluateCalcSheet`
+- `evaluateCrossingClearances`
 - `type EvaluatedForm`
 - `evaluateParameterRates`
+- `evaluateRunCoverDepth`
 - `type ExecuteResult`
 - `type ExtensionPoint`
 - `faceOfSide`
@@ -353,6 +366,7 @@ Contract version: **1.14.0**
 - `type FindingDisposition`
 - `type FindingRef`
 - `findingSourceRowProblems`
+- `findRunCrossings`
 - `FIRE_PROTECTION_MANIFEST`
 - `FIRST_PARTY_MANIFESTS`
 - `FIRST_PARTY_PACK_IDS`
@@ -376,11 +390,13 @@ Contract version: **1.14.0**
 - `type GoverningCell`
 - `GRAPH_ANCHOR_POINT`
 - `GRAVITY_OUTFALL_POINT`
+- `type GravityEdgeInverts`
 - `type GravityModelNetwork`
 - `type GravityModelOptions`
 - `gravityNetworkOf`
 - `type GravityOutfall`
 - `type GravityOutfallRow`
+- `hatchPolygonPrimitives`
 - `headingNumber`
 - `headlineKindValue`
 - `type HistoryAgainstCheckpoint`
@@ -416,6 +432,7 @@ Contract version: **1.14.0**
 - `type ImportValueSets`
 - `type ImportWrittenValue`
 - `IncrementalTotals`
+- `inlineTextLinePrimitives`
 - `insertPartOnRun`
 - `type InsertPartOnRun`
 - `installedFirstPartyPacks`
@@ -457,6 +474,7 @@ Contract version: **1.14.0**
 - `type KindSectionGraphicsFace`
 - `kindShapeAccepts`
 - `type KindShapeField`
+- `type KindSurfaceQueryFace`
 - `type KindSymbol`
 - `type KindSymbolFace`
 - `type KindTagTextFace`
@@ -550,6 +568,7 @@ Contract version: **1.14.0**
 - `type NetworkWalkContext`
 - `type ObjectClass`
 - `OUTDOOR_AIR_READER_POINT`
+- `OUTER_DIAMETER_KEY`
 - `outfallOf`
 - `outsideBand`
 - `type Pack`
@@ -624,9 +643,16 @@ Contract version: **1.14.0**
 - `type PressureTargetRow`
 - `type PressureTargetSource`
 - `PREVIEW_CALC_POINT`
+- `type ProfileBandRow`
+- `type ProfileCrossingMarker`
+- `type ProfileRunSegment`
+- `type ProfileSeries`
+- `type ProfileStructureMarker`
+- `type ProfileViewSpec`
 - `proposeIntakeRows`
 - `PUMPED_SEGMENT_KEY`
 - `quantityRecordMonoid`
+- `querySurfaceElevation`
 - `QUESTION_FORWARD_PERSON_FEATURE`
 - `questionAddresseePeople`
 - `type QuestionForward`
@@ -650,6 +676,7 @@ Contract version: **1.14.0**
 - `type ResolvedField`
 - `resolveElementMaterial`
 - `resolvePackPins`
+- `resolveServiceHandoffs`
 - `type Responsibility`
 - `RESPONSIBILITY_FEATURE`
 - `type ResponsibilityScope`
@@ -669,23 +696,30 @@ Contract version: **1.14.0**
 - `type RuleDef`
 - `type RuleScope`
 - `type RuleVersionRef`
+- `type RunCoverDepthResult`
+- `type RunCrossing`
+- `type RunCrossingOptions`
 - `runPackCalc`
 - `runPackConformance`
 - `runPackLint`
 - `runPackNetwork`
 - `type RunRequest`
 - `type RunResult`
+- `sampleSurfaceAlongPath`
 - `satisfies`
 - `type ScheduleEditStep`
 - `SCHEDULES_EDIT_STEPS_FEATURE`
 - `type SectionGraphic`
 - `type SectionGraphicsContext`
+- `segmentBearingDistance`
 - `separatorsOnLevel`
 - `SERVES_RULE_POINT`
 - `type ServesRuleDef`
 - `SERVICE_LINE_CODE_POINT`
 - `SERVICE_POINT`
 - `type ServiceDef`
+- `type ServiceHandoff`
+- `type ServiceHandoffOptions`
 - `type ServiceLineCodeDef`
 - `serviceNetworkTotals`
 - `type ServiceNetworkTotals`
@@ -696,6 +730,11 @@ Contract version: **1.14.0**
 - `signKeyLogCheckpoint`
 - `SIGNOFFS_CHECKING_CONTEXT_FEATURE`
 - `SIGNOFFS_DISPOSITIONS_FEATURE`
+- `SITE_CRS_FEATURE`
+- `type SiteBenchmark`
+- `type SiteCrs`
+- `siteOf`
+- `slopeArrowPrimitives`
 - `SOLID_LOOKS`
 - `type SolidLook`
 - `solveNetwork`
@@ -721,17 +760,24 @@ Contract version: **1.14.0**
 - `type SpaceUseRateTarget`
 - `type SpaceUseRateValue`
 - `type SpaceUseRow`
+- `spotElevationPrimitives`
 - `STAGE_SET_POINT`
 - `stageProblems`
+- `START_INVERT_KEY`
 - `STARTER_CONNECTION_TYPE_POINT`
 - `STARTER_ELEMENT_TYPE_POINT`
 - `type StarterElementTypeRow`
 - `sumMonoid`
 - `SURFACE_FACE_POINT`
 - `SURFACE_FACE_ROLES`
+- `type SurfaceBoundsMm`
+- `type SurfaceEvaluator`
 - `type SurfaceFaceRole`
 - `surfaceFaceRow`
 - `type SurfaceFaceRow`
+- `type SurfaceQueryOptions`
+- `type SurfaceSample`
+- `type SurfaceSlope`
 - `SYMBOL_POINT`
 - `type SymbolDef`
 - `SYSTEM_LABEL_POINT`
@@ -748,6 +794,7 @@ Contract version: **1.14.0**
 - `type TagStylePresetRow`
 - `type TapPlacement`
 - `type TradeAdapter`
+- `transferQuantitiesAcrossHandoffs`
 - `type TranslateAuthoredWrite`
 - `type TranslateContext`
 - `type TranslateFace`
@@ -761,7 +808,9 @@ Contract version: **1.14.0**
 - `VALUES_BASIS_FEATURE`
 - `type VentilationReader`
 - `verifyKeyLogCheckpoint`
+- `VERTICAL_OFFSET_KEY`
 - `VIEW_GRAPHICS_POINT`
+- `VIEW_PROFILE_FEATURE`
 - `type ViewGraphicsContext`
 - `type ViewGraphicsRow`
 - `viewGraphicsRows`

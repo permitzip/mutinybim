@@ -32,9 +32,10 @@ function fraction(num: string | undefined, den: string | undefined): number {
 function lengthSpecial(text: string, profile: DisplayProfile | undefined): number | null {
   const station = STATION.exec(text);
   if (station) {
-    const metric = profile ? ["m", "km", "mm", "cm"].includes(displayUnit("length", profile)) : false;
+    const lengthUnit = profile ? displayUnit("length", profile) : "ft";
+    const metric = ["m", "km", "mm", "cm"].includes(lengthUnit);
     const value = Number(station[2]) * (metric ? 1000 : 100) + Number(station[3]);
-    const si = toSI(value, metric ? "m" : "ft");
+    const si = toSI(value, metric ? "m" : lengthUnit === "ftUS" ? "ftUS" : "ft");
     return station[1] === "-" ? -si : si;
   }
   const fi = FEET_INCHES.exec(text);

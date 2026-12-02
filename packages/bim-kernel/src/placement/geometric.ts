@@ -65,9 +65,10 @@ export interface LinePlacement {
 /**
  * What a bound face is: `structure` is the underside of the lowest slab, deck
  * or roof over the line; `ceiling` a ceiling's underside; `roof` a roof's
- * underside; `floor` the top of the surface the line stands on.
+ * underside; `floor` the top of the surface the line stands on; `terrain` a
+ * queryable ground surface registered via `ElementKindItem.surfaceQuery`.
  */
-export const SURFACE_BIND_TARGETS = ["structure", "ceiling", "roof", "floor"] as const;
+export const SURFACE_BIND_TARGETS = ["structure", "ceiling", "roof", "floor", "terrain"] as const;
 export type SurfaceBindTarget = (typeof SURFACE_BIND_TARGETS)[number];
 
 /** A top or base bound to a surface (`placement/surface-bind.ts` resolves it; `kernel.surface_face` rows say what each kind offers). */

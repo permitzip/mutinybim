@@ -157,6 +157,8 @@ export function authoredFieldValue(el: BimElement, field: string): AuthoredValue
       return el.kind === "site" ? el.surveyPoint : undefined;
     case "workingAngleDeg":
       return el.kind === "site" ? (el.workingAngleDeg ?? 0) : undefined;
+    case "crs":
+      return el.kind === "site" ? canonicalJson(el.crs ?? null) : undefined;
     case "service":
       return el.kind === "service_link" ? serviceFingerprint(el) : undefined;
     case "catalog":

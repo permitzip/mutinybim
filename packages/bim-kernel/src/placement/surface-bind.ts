@@ -3,6 +3,7 @@ import { surfaceFaceRow } from "../surfaces/faces";
 import { surfacesAt, type SurfaceAt, type SurfaceOrigin } from "../surfaces/surfaces-at";
 import type { BimElement, ElementId, ModelState, Vec2, WallBodyPoint } from "../types";
 import type { LinePlacement, SurfaceBinding } from "./geometric";
+import { querySurfaceElevation } from "./terrain-query";
 import { topTieRow } from "./top-tie";
 
 /**
@@ -71,6 +72,8 @@ export function surfaceBindingWords(b: SurfaceBinding): string {
       return "the underside of a roof";
     case "floor":
       return "the top of the floor under it";
+    case "terrain":
+      return "the terrain surface";
   }
 }
 
@@ -94,6 +97,16 @@ function originKey(o: SurfaceOrigin): string {
 /** One binding's face at a plan point, or null when there is none there. `probeMm`: the height it is looked for from (the base, for a top). */
 function faceHit(model: ModelState, levelId: ElementId, b: SurfaceBinding, p: Vec2, probeMm: number): Hit | null {
   const offset = b.offsetMm ?? 0;
+  if (b.to === "terrain") {
+    const sample = querySurfaceElevation(
+      model.elements,
+      p.x,
+      p.y,
+      b.elementId !== undefined ? { elementId: b.elementId, includeSlope: false } : { includeSlope: false },
+    );
+    if (!sample) return null;
+    return { z: sample.elevationMm + offset, source: `terrain:${sample.elementId}`, id: sample.elementId };
+  }
   if (b.elementId !== undefined) {
     const el = model.elements[b.elementId];
     const row = el ? surfaceFaceRow(el.kind) : null;
@@ -178,13 +191,13 @@ export function resolveBoundBody(model: ModelState, el: BimElement): BoundBody |
     let base: Hit;
     if (p.baseSurface) {
       const hit = firstHit(p.baseSurface, s, z0);
-      if (!hit) return `There is nothing for ${name} to stand on at ${where(s)}: ${surfaceBindingWords(p.baseSurface)} wasn't found there. Draw the floor first, or stand it on its level`;
+      if (!hit) return `There is nothing for ${name} to stand on at ${where(s)}: ${surfaceBindingWords(p.baseSurface)} wasn't found there. Draw the ${p.baseSurface.to === "terrain" ? "terrain surface" : "floor"} first, or stand it on its level`;
       base = hit;
     } else base = { z: z0 + p.startOffsetMm, source: "", id: null };
     let top: Hit;
     if (p.topSurface) {
       const hit = firstHit(p.topSurface, s, base.z);
-      if (!hit) return `There is no ${p.topSurface.to === "structure" ? "slab, deck or roof" : p.topSurface.to === "ceiling" ? "ceiling" : p.topSurface.to === "roof" ? "roof" : "floor"} over ${name} at ${where(s)}, so its top can't run to ${surfaceBindingWords(p.topSurface)}. Draw it first, or run the wall up to a level`;
+      if (!hit) return `There is no ${p.topSurface.to === "structure" ? "slab, deck or roof" : p.topSurface.to === "ceiling" ? "ceiling" : p.topSurface.to === "roof" ? "roof" : p.topSurface.to === "terrain" ? "terrain surface" : "floor"} over ${name} at ${where(s)}, so its top can't run to ${surfaceBindingWords(p.topSurface)}. Draw it first, or run the wall up to a level`;
       top = hit;
     } else if (topLevel?.kind === "level") top = { z: topLevel.elevationMm + (p.topOffsetMm ?? 0), source: `level:${topLevel.id}`, id: null };
     else top = { z: base.z + fixedHeight, source: "", id: null };
@@ -197,15 +210,32 @@ export function resolveBoundBody(model: ModelState, el: BimElement): BoundBody |
   const last = sample(length);
   if (typeof last === "string") return { ok: false, reason: last };
   const samples: Sample[] = [first];
-  // Halve a stretch whose two ends read different faces until the change is pinned down.
+  const isTerrainHit = (h: Hit): boolean => h.source.startsWith("terrain:");
+  // Halve a stretch whose two ends read different faces (or non-linear terrain) until the change is pinned down.
   const refine = (a: Sample, b: Sample, depth: number): string | null => {
-    const same = a.base.source === b.base.source && a.top.source === b.top.source;
-    if (same || b.at - a.at <= SURFACE_STEP_MM || depth > 24) {
+    if (b.at - a.at <= SURFACE_STEP_MM || depth > 24) {
+      samples.push(b);
+      return null;
+    }
+    const sameSource = a.base.source === b.base.source && a.top.source === b.top.source;
+    const terrain = isTerrainHit(a.base) || isTerrainHit(b.base) || isTerrainHit(a.top) || isTerrainHit(b.top);
+    if (sameSource && !terrain) {
       samples.push(b);
       return null;
     }
     const mid = sample((a.at + b.at) / 2);
     if (typeof mid === "string") return mid;
+    if (
+      sameSource &&
+      terrain &&
+      mid.base.source === a.base.source &&
+      mid.top.source === a.top.source &&
+      Math.abs(mid.base.z - (a.base.z + b.base.z) / 2) <= SAME_MM &&
+      Math.abs(mid.top.z - (a.top.z + b.top.z) / 2) <= SAME_MM
+    ) {
+      samples.push(b);
+      return null;
+    }
     return refine(a, mid, depth + 1) ?? refine(mid, b, depth + 1);
   };
   const middle = sample(length / 2);

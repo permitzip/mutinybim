@@ -28,6 +28,7 @@ import {
   TITLE_BLOCK_TYPES,
   VIEW_CATEGORIES,
   VIEW_HIDDEN_ELEMENTS_FEATURE,
+  VIEW_PROFILE_FEATURE,
   VIEW_RANGE_AND_BROWSER_FEATURE,
   VIEW_TEMPLATE_LOCK_KEYS,
   VIEW_TEMPLATES_FEATURE,
@@ -111,7 +112,7 @@ const MIN_VIEWPORT_PAPER_MM = 10;
 const id = z.string().min(1).max(200);
 const vec2 = z.object({ x: z.number().finite(), y: z.number().finite() });
 const name = z.string().trim().min(1).max(120);
-const scale = z.number().positive().max(10000);
+const scale = z.number().positive().max(100000);
 
 const sectionSchema = z.object({
   start: vec2,
@@ -124,6 +125,85 @@ const sectionSchema = z.object({
   referencingViewId: id.optional(),
   showInDisciplines: z.array(z.string().min(1).max(64)).max(20).readonly().optional(),
 });
+
+const profileSeriesSchema = z
+  .object({
+    id,
+    label: z.string().trim().min(1).max(120),
+    points: z.array(z.object({ stationMm: z.number().finite(), elevationMm: z.number().finite() }).strict()).max(2000).readonly(),
+    style: z.enum(["solid", "dashed", "halftone"]).optional(),
+    pen: z.enum(LINE_WEIGHTS).optional(),
+  })
+  .strict();
+
+const profileStructureSchema = z
+  .object({
+    id,
+    label: z.string().trim().min(1).max(120),
+    stationMm: z.number().finite(),
+    topMm: z.number().finite(),
+    bottomMm: z.number().finite(),
+    widthMm: z.number().positive().max(50000).optional(),
+    inverts: z
+      .array(z.object({ label: z.string().trim().min(1).max(60), elevationMm: z.number().finite() }).strict())
+      .max(20)
+      .readonly()
+      .optional(),
+  })
+  .strict();
+
+const profileRunSchema = z
+  .object({
+    id,
+    label: z.string().trim().min(1).max(120).optional(),
+    startStationMm: z.number().finite(),
+    startInvertMm: z.number().finite(),
+    endStationMm: z.number().finite(),
+    endInvertMm: z.number().finite(),
+    diameterMm: z.number().nonnegative().max(20000),
+    slopeLabel: z.string().trim().min(1).max(40).optional(),
+  })
+  .strict();
+
+const profileCrossingSchema = z
+  .object({
+    id,
+    label: z.string().trim().min(1).max(120),
+    stationMm: z.number().finite(),
+    elevationMm: z.number().finite(),
+    diameterMm: z.number().positive().max(20000),
+  })
+  .strict();
+
+const profileBandSchema = z
+  .object({
+    label: z.string().trim().min(1).max(80),
+    values: z
+      .array(z.object({ stationMm: z.number().finite(), text: z.string().trim().max(40) }).strict())
+      .max(500)
+      .readonly(),
+  })
+  .strict();
+
+const profileViewSpecSchema = z
+  .object({
+    horizontalScale: scale,
+    verticalScale: scale,
+    startStationMm: z.number().finite(),
+    endStationMm: z.number().finite(),
+    minElevationMm: z.number().finite(),
+    maxElevationMm: z.number().finite(),
+    stationMajorStepMm: z.number().positive().max(10_000_000).optional(),
+    elevationMajorStepMm: z.number().positive().max(1_000_000).optional(),
+    stationStyle: z.enum(["us_feet", "metric"]).optional(),
+    alignmentId: id.optional(),
+    series: z.array(profileSeriesSchema).max(50).readonly().optional(),
+    structures: z.array(profileStructureSchema).max(500).readonly().optional(),
+    runs: z.array(profileRunSchema).max(500).readonly().optional(),
+    crossings: z.array(profileCrossingSchema).max(500).readonly().optional(),
+    bands: z.array(profileBandSchema).max(20).readonly().optional(),
+  })
+  .strict();
 
 
 const scheduleField = z.string().trim().min(1).max(80);
@@ -290,6 +370,7 @@ const viewPropsPatchObject = z
     categoryOverrides: z.record(categoryIdSchema, categoryOverrideSchema).refine((o) => Object.keys(o).length <= MAX_CATEGORY_OVERRIDES, `A view can set at most ${MAX_CATEGORY_OVERRIDES} categories.`),
     cutPattern: z.enum(CUT_PATTERNS),
     section: sectionSchema,
+    profile: profileViewSpecSchema,
     cropView: z.boolean(),
     /** Optional closed polygonal crop boundary (model mm, >= 3 vertices); null resets to the plain rectangle. */
     cropPolygon: z.array(vec2).min(3).max(200).nullable(),
@@ -364,7 +445,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     ...base,
     kind: z.literal("view"),
     name,
-    viewType: z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "schedule", "detail"]),
+    viewType: z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "schedule", "detail", "profile"]),
     cropMin: vec2,
     cropMax: vec2,
     props: viewPropsPatchObject.extend({ discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite(), viewTemplateId: id.transform(asElementId), cropPolygon: z.array(vec2).min(3).max(200).readonly(), linkedElementIds: z.array(id.transform(asElementId)).max(500).readonly(), linkedSystemIds: z.array(id.transform(asElementId)).max(200).readonly(), lastReviewedRevision: z.number().int().min(0), ...view3dPropsShape }).partial().optional(),
@@ -374,7 +455,7 @@ const documentRecord = z.discriminatedUnion("kind", [
     kind: z.literal("view_template"),
     name,
     description: z.string().max(400).optional(),
-    viewTypes: z.array(z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "detail", "schedule"])).max(7).optional(),
+    viewTypes: z.array(z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "detail", "schedule", "profile"])).max(8).optional(),
     locks: z.array(z.enum(VIEW_TEMPLATE_LOCK_KEYS)).max(VIEW_TEMPLATE_LOCK_KEYS.length),
     props: viewPropsPatchObject.extend({ discipline: disciplineSchema, workingAngleDeg: z.number().finite().min(-45).max(45), viewBottomMm: z.number().finite().min(-30000).max(30000), viewTopMm: z.number().finite().min(-30000).max(60000), viewTopRef: z.enum(VIEW_TOP_REFS), browserGroup: z.string().trim().min(1).max(80), sortOrder: z.number().finite() }).partial(),
     sourceLibraryId: z.string().min(1).max(200).optional(),
@@ -423,7 +504,7 @@ export function toDocumentRecord(el: BimElement): DocumentRecord | null {
   return parsed.success ? parsed.data : null;
 }
 
-const viewTemplateTypeEnum = z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "detail", "schedule"]);
+const viewTemplateTypeEnum = z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "detail", "schedule", "profile"]);
 const viewTemplateLockEnum = z.enum(VIEW_TEMPLATE_LOCK_KEYS);
 
 export const viewCommandSchemas = [
@@ -432,7 +513,7 @@ export const viewCommandSchemas = [
     viewTemplateId: id,
     name,
     description: z.string().max(400).optional(),
-    viewTypes: z.array(viewTemplateTypeEnum).max(7).optional(),
+    viewTypes: z.array(viewTemplateTypeEnum).max(8).optional(),
     locks: z.array(viewTemplateLockEnum).max(VIEW_TEMPLATE_LOCK_KEYS.length),
     props: viewPropsPatch,
     sourceLibraryId: z.string().min(1).max(200).optional(),
@@ -442,7 +523,7 @@ export const viewCommandSchemas = [
     viewTemplateId: id,
     name: name.optional(),
     description: z.string().max(400).nullable().optional(),
-    viewTypes: z.array(viewTemplateTypeEnum).max(7).nullable().optional(),
+    viewTypes: z.array(viewTemplateTypeEnum).max(8).nullable().optional(),
     locks: z.array(viewTemplateLockEnum).max(VIEW_TEMPLATE_LOCK_KEYS.length).optional(),
     props: viewPropsPatch.optional(),
   }),
@@ -454,7 +535,7 @@ export const viewCommandSchemas = [
     type: z.literal("create_view"),
     viewId: id,
     name,
-    viewType: z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "detail", "schedule"]),
+    viewType: z.enum(["floor_plan", "ceiling_plan", "section", "elevation", "three_d", "detail", "schedule", "profile"]),
     crop: crop.optional(),
     props: viewPropsPatch.optional(),
   }),
@@ -938,13 +1019,15 @@ function defaultViewProps(viewType: ViewElement["viewType"], patch: z.infer<type
   const defaults: ViewProps =
     viewType === "schedule"
       ? { scale: 1, cropView: false }
-      : viewType === "detail" && patch?.diagram
-      ? { scale: 1, cropView: false }
-      : viewType === "detail"
-      ? { scale: DEFAULT_DETAIL_SCALE }
-      : viewType === "floor_plan" || viewType === "ceiling_plan"
-        ? { scale: DEFAULT_PLAN_SCALE, cutHeightMm: viewType === "ceiling_plan" ? 2743.2 : DEFAULT_CUT_HEIGHT_MM, viewDepthMm: 0, detailLevel: "medium" }
-        : { scale: DEFAULT_PLAN_SCALE, detailLevel: "medium" };
+      : viewType === "profile"
+        ? { scale: patch?.profile?.horizontalScale ?? 600, cropView: false }
+        : viewType === "detail" && patch?.diagram
+          ? { scale: 1, cropView: false }
+          : viewType === "detail"
+            ? { scale: DEFAULT_DETAIL_SCALE }
+            : viewType === "floor_plan" || viewType === "ceiling_plan"
+              ? { scale: DEFAULT_PLAN_SCALE, cutHeightMm: viewType === "ceiling_plan" ? 2743.2 : DEFAULT_CUT_HEIGHT_MM, viewDepthMm: 0, detailLevel: "medium" }
+              : { scale: DEFAULT_PLAN_SCALE, detailLevel: "medium" };
   return patch ? mergeProps(defaults, patch) : defaults;
 }
 
@@ -997,6 +1080,16 @@ function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId:
   }
   if (props.viewTemplateId !== undefined && !peerReads(VIEW_TEMPLATES_FEATURE)) {
     fail("View templates can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
+  }
+  if ((viewType === "profile" || props.profile !== undefined) && !peerReads(VIEW_PROFILE_FEATURE)) {
+    fail("Profile views can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
+  }
+  if (viewType === "profile") {
+    if (!props.profile) fail("A profile view needs a profile spec (horizontal/vertical scales and station/elevation bounds).", [viewId]);
+    if (props.profile.endStationMm <= props.profile.startStationMm) fail("A profile view's end station must be greater than its start station.", [viewId]);
+    if (props.profile.maxElevationMm <= props.profile.minElevationMm) fail("A profile view's max elevation must be greater than its min elevation.", [viewId]);
+  } else if (props.profile) {
+    fail("Only profile views take a profile spec.", [viewId]);
   }
   if (!isPlan && (props.viewBottomMm !== undefined || props.viewTopMm !== undefined || props.viewTopRef !== undefined)) fail("Only plans have a top and bottom to what they show. A section's reach is its far clip depth.", [viewId]);
   if (isPlan && props.viewTopMm !== undefined && (!props.viewTopRef || props.viewTopRef === "associated_level") && props.viewTopMm < (props.cutHeightMm ?? DEFAULT_CUT_HEIGHT_MM)) fail(`The top of the view must be at or above the cut height (${lengthText(props.cutHeightMm ?? DEFAULT_CUT_HEIGHT_MM, units, { round: "up" })}).`, [viewId]);
@@ -1523,7 +1616,11 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             fail(`View template "${tpl.name}" does not apply to ${view.viewType} views.`, [view.id, tpl.id]);
           }
         }
-        const props = withCanonicalLevel(model, mergeProps(view.props, command.props));
+        const mergedProps = withCanonicalLevel(model, mergeProps(view.props, command.props));
+        const props =
+          view.viewType === "profile" && command.props.profile && command.props.scale === undefined
+            ? { ...mergedProps, scale: command.props.profile.horizontalScale }
+            : mergedProps;
         checkProps(view.viewType, props, view.id, unitSystemOf(model));
         const organizationProblem = viewOrganizationProblem(model, command.props);
         if (organizationProblem) fail(organizationProblem, [view.id], "element_not_found");
@@ -1547,9 +1644,15 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         for (const key of [...Object.keys(command.props), ...replacedScheduleKinds(view.props, command.props)]) {
           authored.push({ elementId: view.id, field: F.prop(key), value: canonicalJson(propValue(props, key)) });
         }
+        if (view.viewType === "profile" && command.props.profile && command.props.scale === undefined && props.scale !== view.props?.scale) {
+          authored.push({ elementId: view.id, field: F.prop("scale"), value: canonicalJson(props.scale) });
+        }
         // The window a live diagram fills is what it draws from the model now, not just its own drafting.
         const items = viewContentItems(model, view);
-        const syncedScale = command.props.scale !== undefined ? props.scale : undefined;
+        const syncedScale =
+          command.props.scale !== undefined || (view.viewType === "profile" && command.props.profile !== undefined)
+            ? props.scale
+            : undefined;
         followCrop(reader, docs(), viewWindow(view, effectiveCrop(model, view, items)), viewWindow(next, effectiveCrop(model, next, viewContentItems(model, next))), next, write, authored, command.keepViewportCenter === true, syncedScale);
         break;
       }

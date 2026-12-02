@@ -166,7 +166,8 @@ function build(kind: Kind, profile: DisplayProfile, override?: DisplayOverride):
     }
     case "station": {
       const metric = d.unit === "m" || d.unit === "km" || d.unit === "mm" || d.unit === "cm";
-      const stationM = metric ? 1000 : 100 * UNITS.ft.factor;
+      const footFactor = d.unit === "ftUS" ? UNITS.ftUS.factor : UNITS.ft.factor;
+      const stationM = metric ? 1000 : 100 * footFactor;
       const inStation = metric ? 1000 : 100;
       const pad = metric ? 3 : 2;
       const digits = precision.kind === "decimals" ? precision.digits : 2;
