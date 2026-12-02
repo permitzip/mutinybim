@@ -19,9 +19,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { KIT_ENTRIES, RUNNER_CONTRACT, SLICE_FORMAT, runRunnerConformance, type ModelSlice } from "@permitzip/bim-script";
+import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { CONTAINER_PROBE_REPORT_SCHEMA, CONTAINER_PROBE_SOURCE, ContainerScriptRunner, DEFAULT_SCRIPT_RUNNER_IMAGE, containerArgs, containerMemoryMb, containerProbeProblem, type ContainerProbeReport } from "@permitzip/bim-script-runner/container";
 
 const IMAGE = process.env.MUTINYBIM_SCRIPT_RUNNER_IMAGE ?? DEFAULT_SCRIPT_RUNNER_IMAGE;
@@ -29,6 +30,14 @@ const REQUIRED = process.env.MUTINYBIM_SCRIPT_CONTAINER === "required";
 const EMPTY: ModelSlice = { format: SLICE_FORMAT, version: 1, modelId: "none", revision: 0, reads: {}, selection: [], elements: {}, connections: [], settings: DEFAULT_SETTINGS, features: [] };
 const PART = KIT_ENTRIES.find((e) => e.name === "PartBuilder.connector")?.example ?? "";
 const CAPS = { pids: 64, memoryMb: containerMemoryMb(RUNNER_CONTRACT) };
+const REPO_ROOT = resolve(__dirname, "../../..");
+/** A script that leaves the kit's context, fetches `url`, and stops with what happened. */
+const ESCAPED = `import { defineScript } from "@permitzip/bim-script";
+export default defineScript({ kind: "part", reads: {}, parameters: { url: { type: "text", label: "url", maxLength: 400 } }, async run(ctx, v) {
+  const reach = defineScript.constructor("return fetch")();
+  throw new Error(await reach(v.url).then((r) => "reached " + r.status, (e) => "blocked " + e.message));
+} });
+`;
 
 function dockerReady(): boolean {
   if (process.platform !== "linux") return false;
@@ -119,19 +128,22 @@ describe("container-sealed", () => {
         for (let tries = 0; tries < 20 && hits("/control") === 0; tries++) docker("run", "--rm", "--network", "bridge", "--entrypoint", "/usr/local/bin/node", IMAGE, "-e", control);
         expect(hits("/control")).toBeGreaterThan(0);
 
-        // An escaped script: plain Node, with none of the kit's context or Node's permission model in the way, in a
-        // container started with the runner's own flags. Only the container's network keeps it from the server.
-        const requestFile = join(dir, "escaped.json");
-        writeFileSync(requestFile, "{}");
-        chmodSync(requestFile, 0o644);
-        const escapedArgs = containerArgs({ image: IMAGE, requestFile, name: `mutinybim-script-escaped-${randomUUID().slice(0, 8)}`, limits: RUNNER_CONTRACT });
-        const escaped = spawnSync("docker", [...escapedArgs, "-e", `fetch('http://${address}:8080/escaped').then((r) => console.log('reached', r.status), (e) => console.log('blocked', e.message))`], { encoding: "utf8", timeout: 60_000 });
-        expect(escaped.stdout.trim()).toBe("blocked fetch failed");
-        expect(hits("/escaped")).toBe(0);
+        const runner = new ContainerScriptRunner({ image: IMAGE, workDir: join(dir, "requests"), limits: { memoryMb: 128, wallMs: 5_000, outputBytes: 256 * 1024 } });
+
+        // An escaped script: a kit function's constructor is the runner process's own Function, and through it the
+        // script takes the process's fetch. Run by the local runner it reaches the server, so it is out; run by the
+        // container runner, only the container's network is left to stop it. If the kit closes this way out, the
+        // first of the two fails: give ESCAPED another.
+        const escapedTo = (path: string) => ({ source: ESCAPED, scriptHash: "sha256:container-escaped", values: { url: `http://${address}:8080${path}` }, slice: EMPTY });
+        const local = await new LocalScriptRunner({ repoRoot: REPO_ROOT, limits: RUNNER_CONTRACT }).run(escapedTo("/escaped-local"));
+        expect(local).toMatchObject({ ok: false, code: "script_error", message: expect.stringContaining("reached 200") });
+        expect(hits("/escaped-local")).toBe(1);
+        const sealed = await runner.run(escapedTo("/escaped-sealed"));
+        expect(sealed).toMatchObject({ ok: false, code: "script_error", message: expect.stringContaining("blocked fetch failed") });
+        expect(hits("/escaped-sealed")).toBe(0);
 
         // The kit's suite: a script's own tries, which the kit's context stops before the container's network is needed.
         writeFileSync(join(dir, "secret.txt"), "container-secret-5c1e");
-        const runner = new ContainerScriptRunner({ image: IMAGE, workDir: join(dir, "requests"), limits: { memoryMb: 128, wallMs: 5_000, outputBytes: 256 * 1024 } });
         const results = await runRunnerConformance(runner, {
           url: `http://${address}:8080/probe`,
           contacted: () => hits("/probe") > 0,
