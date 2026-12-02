@@ -151,6 +151,7 @@ export * from "./placement";
 export * from "./requirements";
 export * from "./balance";
 export * from "./spaces";
+export { previewWallGapRepair, type WallGapEnd, type WallGapRepairPreview } from "./spaces/wall-gap-repair";
 export * from "./surfaces";
 export * from "./blocks";
 export * from "./questions";

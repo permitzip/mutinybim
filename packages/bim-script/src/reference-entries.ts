@@ -736,6 +736,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["rooms from walls", "find rooms", "room", "space", "trace rooms", "enclosure", "occupancy", "space use"],
   },
   {
+    name: "building.wallGapRepairPreview",
+    summary: "Finds one short straight wall-end extension that closes the room around the picked point, or explains why it cannot suggest one. Returns both wall ends, the measured gap, model records it would change, related records to review, and the existing move_line_end command. It never writes. Requires a complete model read so a partial slice cannot hide nearby walls or affected openings and spaces. See the wall-gap-review example.",
+    signature: "wallGapRepairPreview(ctx: ScriptContext, spec: { level: string; inside: PlanPoint }): WallGapRepairPreview",
+    example: layout('    const review = building.wallGapRepairPreview(ctx, { level: "L1", inside: { x: units.ft(9), y: units.ft(6) } });\n    ctx.report("Wall gap repair", review);'),
+    topics: ["wall gap", "open room", "repair wall end", "room from walls"],
+  },
+  {
     name: "building.ceiling",
     summary: "A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure) with optional real-scale ACT `grid` (`preset: \"2x4\" | \"2x2\"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id.",
     signature: "ceiling(ctx: ScriptContext, spec: { level: string; outline: readonly PlanPoint[]; height: Measure; space?: string; form?: \"flat\" | \"sloped\" | \"cloud\" | \"soffit\" | \"open_to_structure\"; grid?: CeilingGridSpec; holes?: readonly (readonly PlanPoint[])[]; slope?: { directionDeg: number; pitch: number }; reference?: PlanPoint; typeId?: string; material?: string; id?: string }): string",

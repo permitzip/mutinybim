@@ -750,6 +750,27 @@ export interface OneLineNode { readonly id: string; readonly kind: string; reado
 export interface SurfaceAt { readonly role: string; readonly elevationMm: number; readonly aboveFloorMm: number | null; readonly source: unknown }
 export interface SurfacesAt { readonly point: { readonly x: number; readonly y: number }; readonly probeMm: number; readonly level: { readonly id: string; readonly name: string; readonly elevationMm: number } | null; readonly floor: SurfaceAt | null; readonly ceiling: SurfaceAt | null; readonly roof: SurfaceAt | null; readonly structureAbove: SurfaceAt | null; readonly notes: readonly string[] }
 export interface LevelSyncPlan { readonly rows: readonly { readonly storeyId: string; readonly storeyName: string; readonly elevationMm: number; readonly action: "add" | "update" | "match" | "unchanged"; readonly levelId: string; readonly name: string }[]; readonly orphaned: readonly { readonly levelId: string; readonly name: string; readonly elevationMm: number }[]; readonly changes: boolean }
+/** One free end on the plan; coordinates are model millimetres. */
+export interface WallGapEnd {
+  readonly wallId: string;
+  readonly label: string;
+  readonly end: "start" | "end";
+  readonly at: { readonly x: number; readonly y: number };
+  readonly fixed: { readonly x: number; readonly y: number };
+}
+/** A verified wall extension and the scope to review, or why one cannot be offered. Never writes. */
+export type WallGapRepairPreview =
+  | {
+      readonly ok: true;
+      readonly from: WallGapEnd;
+      readonly target: WallGapEnd;
+      readonly gap: Measure;
+      readonly changedIds: readonly string[];
+      readonly reviewIds: readonly string[];
+      readonly outline: readonly { readonly x: number; readonly y: number }[];
+      readonly command: Extract<EditCommand, { type: "move_line_end" }>;
+    }
+  | { readonly ok: false; readonly message: string };
 export interface FittingFamily { readonly id: string; readonly name: string; readonly domain: string; readonly fittingTypes: readonly string[]; readonly shapes: readonly string[]; readonly description: string }
 export interface StarterType { readonly id: string; readonly definition: PartTypeDefinition }
 /** A coordination finding: the rule, the elements, where, and what to do. */

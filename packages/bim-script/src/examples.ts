@@ -22,6 +22,12 @@ export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
+    name: "wall-gap-review",
+    title: "Review a short wall gap",
+    builds: "Draws an open room with a short wall-end gap and reports one verified extension, leaving the walls as drawn for review.",
+    topics: ["walls", "room from walls", "wall gap", "repair preview", "architecture"],
+  },
+  {
     name: "small-office",
     title: "Small office",
     builds: "Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.",

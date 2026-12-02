@@ -15,6 +15,7 @@ import {
   lengthText,
   nearestWallFace,
   planLevelSync,
+  previewWallGapRepair,
   querySurfaceElevation,
   siteOf,
   surfacesAt,
@@ -36,6 +37,7 @@ import {
   type SurfacesAtResult,
   type SyncStorey,
   type Wall,
+  type WallGapRepairPreview,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
@@ -44,7 +46,7 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { existingLevel, levelOf } from "./levels";
 import { ScriptReadError } from "./slice";
-import { hasSliceFeature, onWorking, onWorkingIfAny } from "./working";
+import { hasSliceFeature, onWorking, onWorkingIfAny, sliceOf } from "./working";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -787,6 +789,15 @@ export const building = {
       ctx.edit({ type: "edit_space", spaceId: command.spaceId, occupants: spec.occupants });
     }
     return command.spaceId;
+  },
+  /** One short straight wall extension that closes the room at the point, or why none can be offered. Never writes. */
+  wallGapRepairPreview(ctx: ScriptContext, spec: Pick<SpaceInWallsSpec, "level" | "inside">): WallGapRepairPreview {
+    // A partial slice could hide a second candidate, a hosted opening or a
+    // room that opens when the wall moves. Don't infer uniqueness from it.
+    if (sliceOf(ctx)?.complete !== true) {
+      return { ok: false, message: "This run reads only part of the model. Include all model elements and connections before checking for a wall-gap repair." };
+    }
+    return onWorking(ctx, "building.wallGapRepairPreview", (model) => previewWallGapRepair(model, asElementId(levelOf(ctx, spec.level)), planMm(spec.inside, "Point inside the room")));
   },
   /** Walls along the points (one wall per leg). `closed` joins the last point to the first; `top` runs their tops to a level, the structure above, a ceiling or a roof, `base` stands them on the slab below. */
   walls(ctx: ScriptContext, spec: ChainSpec): ChainHandle {
