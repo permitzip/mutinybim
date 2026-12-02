@@ -14,6 +14,7 @@ import {
   KIT_ENTRIES,
   KIT_EXAMPLES,
   KIT_RECIPES,
+  RECIPE_STAGES,
   kitExample,
   analyzeScriptOutputImpacts,
   checkScriptOutput,
@@ -30,6 +31,7 @@ import {
   parseScriptOutput,
   partTypeItemsFromRun,
   readsWarnings,
+  recipesForStage,
   runFailureWords,
   searchReference,
   sliceAsModel,
@@ -38,6 +40,7 @@ import {
   type ModelSlice,
   type OutputCheck,
   type RawClashReportOptions,
+  type RecipeStage,
   type ScriptImpactReport,
   type ScriptOutput,
   type ScriptRunResult,
@@ -744,6 +747,25 @@ function referenceTopic(name: string) {
   return entry ? { kind: "function", name: entry.name, summary: entry.summary, signature: entry.signature, example: entry.example } : null;
 }
 
+function workflowRecipes(stage: RecipeStage, blocked: string | null) {
+  return {
+    stage,
+    recipes: recipesForStage(stage).map((recipe) => ({
+      name: recipe.name,
+      task: recipe.task,
+      summary: recipe.summary,
+      capability: recipe.access === "app"
+        ? { status: "app_step", reason: "A person completes this in the app. A script cannot do it." }
+        : blocked
+          ? { status: "script_unavailable", reason: blocked }
+          : recipe.needsModelContent
+            ? { status: "needs_model_content", reason: "Check that the model has the records named in the worked example before using it." }
+            : { status: "script_runner_ready", reason: "This host can run scripts. Project permissions and model requirements are not checked by this reference." },
+    })),
+    read_more: 'Use bim_script_reference({ topic: "<recipe name>" }) for the full worked example.',
+  };
+}
+
 /**
  * What a search returns: the best FULL_HITS functions and recipes whole
  * (each carries a complete example script), the rest by name and one line,
@@ -772,7 +794,7 @@ const referenceIndex = (keepsScripts: boolean) => ({
   ...(keepsScripts
     ? { send_once: `Send a script's text once. Every answer about it carries script_id: next send script: { id }, and to fix an error script: { id, replace: [{ old: "<exact text>", new: "<fixed text>" }] }. apply_with.args already names the id. Worked example: bim_script_reference({ topic: "${SENDING_SCRIPTS.name}" }).` }
     : {}),
-  read_more: 'search: a topic (the two best matches whole, the rest by name). topic: one function or recipe by its exact name, whole with its example. command: one ctx.edit command\'s fields. example: one whole script.',
+  read_more: 'search: a topic (the two best matches whole, the rest by name). stage: recipes grouped by work (setup, model, check, document, exchange). topic: one function or recipe by its exact name, whole with its example. command: one ctx.edit command\'s fields. example: one whole script.',
   prefer: "One script for a multi-step layout (connect N parts to a run, place and route equipment, a sheet per level) instead of many single tool calls: one preview, one Approve, one Undo.",
   module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script"; export default defineScript({ kind: "part" | "layout" | "route", reads, parameters, run(ctx, values) { ... } }). Import nothing else; no fetch, files, timers, Date or Math.random.',
   kit: kitByNamespace(),
@@ -830,10 +852,11 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
       title: "Script kit reference",
       annotations: READ_ONLY_TOOL,
       description:
-        'Start here before writing a MutinyBIM script; read the index once per thread. No arguments: whether scripts can run here, the example scripts, the workflow, the kit\'s functions by name. search: a topic ("rooftop unit", "drain slope", "sheet per level"). topic: one function or recipe by name, whole. example: one whole example script ("rooftop-unit", "small-office", "plumbing-riser", "electrical-room"). command: one ctx.edit command\'s fields. library: list or read saved scripts.',
+          'Start here before writing a MutinyBIM script; read the index once per thread. No arguments: whether scripts can run here, the example scripts, the workflow, the kit\'s functions by name. search: a topic ("rooftop unit", "drain slope", "sheet per level"). stage: recipes grouped by work (setup, model, check, document, exchange) with availability and prerequisites. topic: one function or recipe by name, whole. example: one whole example script ("rooftop-unit", "small-office", "plumbing-riser", "electrical-room"). command: one ctx.edit command\'s fields. library: list or read saved scripts.',
       inputSchema: {
         example: z.string().min(1).max(80).optional(),
         search: z.string().min(1).max(200).optional(),
+          stage: z.enum(RECIPE_STAGES).optional(),
         topic: z.string().min(1).max(120).optional(),
         command: z.string().min(1).max(80).optional(),
         library: z.enum(["list", "read"]).optional(),
@@ -843,6 +866,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
     },
     async (args, extra) => {
       try {
+          if (args.stage) return json(workflowRecipes(args.stage, await machineWords(helpers, extra)));
         if (args.example) {
           const x = kitExample(args.example);
           if (!x) {

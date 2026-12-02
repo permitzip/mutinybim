@@ -3,7 +3,7 @@ import { COMMAND_POINT, commandSchema, connectorEndTypeTable, type ConnectorEndT
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { KIT_EXAMPLES, KIT_EXAMPLES_PATH } from "./examples";
 import { stepRefusal } from "./output";
-import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
+import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_RECIPES, RECIPE_STAGES, type KitEntry, type KitRecipe, type RecipeStage } from "./reference-entries";
 
 /**
  * The kit's reference, generated: the kit's functions (`reference-entries`),
@@ -34,7 +34,12 @@ const EXTRA_PLUMBING_ENTRIES: readonly KitEntry[] = [
 
 export const KIT_ENTRIES: readonly KitEntry[] = [...BASE_KIT_ENTRIES, ...EXTRA_PLUMBING_ENTRIES];
 
-export { KIT_RECIPES, type KitEntry, type KitRecipe };
+export { KIT_RECIPES, RECIPE_STAGES, type KitEntry, type KitRecipe, type RecipeStage };
+
+/** Index only. Use topic for the full worked example. Host and model availability are separate. */
+export function recipesForStage(stage: RecipeStage): readonly KitRecipe[] {
+  return [...KIT_RECIPES, ...(stage === "model" ? [connectorEndTypesRecipe()] : [])].filter((recipe) => recipe.stage === stage);
+}
 
 type Json = Record<string, unknown>;
 
@@ -251,6 +256,7 @@ export function connectorEndTypesRecipe(): KitRecipe {
   return {
     name: "Connector end types",
     task: "connector end types",
+    stage: "model",
     summary:
       summaryParts.length > 0
         ? `Exact connector endType IDs declared by active add-ons — ${summaryParts.join("; ")}. Electrical connectors use shape: "none" with no endType.`
@@ -1683,6 +1689,8 @@ export function referenceMarkdown(): string {
     "## Recipes",
     "",
   ];
+  out.push("Browse recipes by workflow with `bim_script_reference({ stage: \"document\" })`.", "",
+    ...RECIPE_STAGES.map((stage) => `- **${stage}** — ${recipesForStage(stage).map((recipe) => recipe.name).join(", ")}`), "");
   for (const r of [...KIT_RECIPES, connectorEndTypesRecipe()]) out.push(`### ${r.name}`, "", r.summary, "", ...r.steps.map((s, i) => `${i + 1}. ${s}`), "", `Uses: ${r.uses.map((u) => `\`${u}\``).join(", ")}`, "");
   out.push("## Kit functions", "");
   for (const e of KIT_ENTRIES) out.push(`### \`${e.name}\``, "", e.summary, "", "```ts", e.signature, "```", "", "```ts", e.example.trimEnd(), "```", "");

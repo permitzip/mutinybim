@@ -34,8 +34,8 @@ describe("reference-did-you-mean", () => {
   });
   afterEach(() => models.close());
 
-  async function reference(args: Body): Promise<Body> {
-    const server = createBimToolServer({ host: createLocalHost({ server: models, repoRoot: REPO_ROOT, runner: idleRunner, approve: "auto" }), schemas: LOCAL_SCHEMAS });
+  async function reference(args: Body, scripts = true): Promise<Body> {
+    const server = createBimToolServer({ host: createLocalHost({ server: models, repoRoot: REPO_ROOT, runner: idleRunner, approve: "auto", scripts }), schemas: LOCAL_SCHEMAS });
     const c = new Client({ name: "did-you-mean", version: "1.0.0" });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(b), c.connect(a)]);
@@ -87,5 +87,28 @@ describe("reference-did-you-mean", () => {
     const first = (answer.hits as { name: string; summary: string }[])[0];
     expect(first?.name).toBe("IFC export and import (app steps)");
     expect(first?.summary).toContain("IFC 4.3");
+  });
+
+  it("finds recipes by stage without returning all their scripts", async () => {
+    const answer = await reference({ stage: "document" });
+    expect(answer).toMatchObject({
+      stage: "document",
+      recipes: expect.arrayContaining([expect.objectContaining({ name: "Sheets per level", capability: expect.objectContaining({ status: "script_runner_ready" }) })]),
+    });
+    const recipes = answer.recipes as Body[];
+    expect(recipes.every((recipe) => recipe.example === undefined && recipe.name !== "Walls, doors and windows")).toBe(true);
+    expect(await reference({ topic: "Sheets per level" })).toMatchObject({ kind: "recipe", example: expect.stringContaining("defineScript") });
+  });
+
+  it("distinguishes an app action, a disabled runner and a model prerequisite", async () => {
+    const exchange = await reference({ stage: "exchange" }, false);
+    expect(exchange.recipes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "IFC export and import (app steps)", capability: expect.objectContaining({ status: "app_step" }) }),
+      expect.objectContaining({ name: "Imports", capability: expect.objectContaining({ status: "script_unavailable", reason: expect.stringContaining("--no-scripts") }) }),
+    ]));
+    const model = await reference({ stage: "model" });
+    expect(model.recipes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "Rooftop unit", capability: expect.objectContaining({ status: "needs_model_content" }) }),
+    ]));
   });
 });

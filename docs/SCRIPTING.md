@@ -1,5 +1,12 @@
 # Scripting
 
+Use `bim_script_reference({ stage: "document" })` to find recipes by the
+work you are doing. The groups are `setup`, `model`, `check`, `document`,
+and `exchange`. The index distinguishes app steps from scripts, says when
+this host cannot run scripts, and points out recipes that need existing model
+records. A running script host is not approval to edit the model. Ask for the
+full worked example with `bim_script_reference({ topic: "<recipe name>" })`.
+
 The scripting kit (`packages/bim-script`, `@permitzip/bim-script`) lets a
 person or an AI assistant write a small TypeScript program that makes model
 edits or part types. Scripts are how agents do repetitive or parametric work:

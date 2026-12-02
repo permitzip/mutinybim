@@ -21,10 +21,16 @@ export interface KitEntry {
 }
 
 /** A worked task: which entries, in which order, and the script shape. */
+export const RECIPE_STAGES = ["setup", "model", "check", "document", "exchange"] as const;
+export type RecipeStage = typeof RECIPE_STAGES[number];
+
 export interface KitRecipe {
   readonly name: string;
   /** The job as an engineer names it ("sheets", "pipe routing"); the reference's task index. */
   readonly task: string;
+  readonly stage: RecipeStage;
+  /** Steps the person takes in the app, not an available script capability. */
+  readonly access?: "app";
   readonly summary: string;
   readonly steps: readonly string[];
   readonly uses: readonly string[];
@@ -1920,6 +1926,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Part definition",
     task: "parts",
+    stage: "model",
     example: part(`${BOX}\n    ctx.parts.define("acme.box.24", b.build());`),
     summary: "The part-type definition a part script returns (what PartBuilder.build() makes and bim_save_part_type saves); never write one by hand, build it.",
     steps: [
@@ -1934,6 +1941,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Rooftop unit",
     task: "equipment",
+    stage: "model",
     example: route(`    const rtu = equipment.place(ctx, { level: "L1", type: "starter.rtu", at: { x: units.ft(20), y: units.ft(20) }, mark: "RTU-1" });\n    routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "sa-1", kind: "supply_air" }, from: rtu.connector("supply"), points: [{ x: units.ft(20), y: units.ft(5) }] });\n    routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "ra-1", kind: "return_air" }, from: rtu.connector("return"), points: [{ x: units.ft(28), y: units.ft(20) }] });`),
     needsModelContent: true,
     summary: "Make an RTU part type, save it, then place it on the roof and duct it.",
@@ -1947,6 +1955,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Water heater",
     task: "equipment",
+    stage: "model",
     example: route(`    const wh = equipment.place(ctx, { level: "L1", type: "starter.water_heater", at: { x: units.ft(5), y: units.ft(5) }, mark: "WH-1" });\n    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(0.75), "copper"), system: { id: "dhw-1", kind: "domestic_hot_water" }, from: wh.connector("hot"), points: [{ x: units.ft(15), y: units.ft(5) }] });`),
     needsModelContent: true,
     summary: "A tank water heater with cold, hot and gas connectors, placed and piped.",
@@ -1957,6 +1966,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Electrical panel and panel schedule",
     task: "electrical",
+    stage: "document",
     example: layout(`${CIRCUITED}\n    const loads = ctx.read<{ connectedVa: number; perPhase: readonly { phase: string; va: number }[] }>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });\n    ctx.label(\`LP-1: \${Math.round(loads.connectedVa)} VA (\${loads.perPhase.map((p) => \`\${p.phase} \${Math.round(p.va)}\`).join(", ")})\`);`),
     summary: "A panelboard, receptacles by code spacing, circuits from a room template, and the panel's loads per phase, in one script.",
     steps: [
@@ -1972,6 +1982,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Drains with slope",
     task: "pipe routing",
+    stage: "model",
     example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(1), slope: { rise: units.in(0.25), per: units.ft(1) }, flow: "with_points", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });`),
     summary: "Sanitary or storm piping that falls along its run, or many fixtures connected into a main at once.",
     steps: ["One route script: routes.along with slope { rise, per } (absent: the system's minimum); routes.connectInto for many fixtures at once."],
@@ -1981,6 +1992,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Walls, doors and windows",
     task: "walls",
+    stage: "model",
     example: layout(`${WALLS}\n    building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), height: units.in(84), mark: "101" });\n    building.window(ctx, { wall: walls.element(2), along: units.ft(10), width: units.in(48), height: units.in(48) });`),
     summary: "A building outline with openings and rooms in one layout script.",
     steps: ["building.walls closed, building.door / building.window on walls.element(n), building.floor, building.space per room."],
@@ -1990,6 +2002,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Sheets per level",
     task: "sheets",
+    stage: "document",
     example: layout(`    const sheets = ctx.model.levels().map((level, i) => {\n      const sheet = documents.sheet(ctx, { number: \`M-10\${i + 1}\`, name: \`Mechanical plan, \${level.name}\` });\n      const plan = documents.planView(ctx, { level: level.id, name: \`\${level.name} - Mechanical\`, discipline: "mechanical", scale: 48 });\n      documents.place(ctx, sheet, plan, { x: units.mm(400), y: units.mm(300) });\n      return sheet;\n    });\n    ctx.label(\`\${sheets.length} mechanical sheets\`);`),
     summary: "One sheet per level with its plan, schedules on a schedule sheet, numbered in print order; a person picks the sheets when printing and issuing.",
     steps: ["ctx.model.levels(); per level documents.sheet (numbered in print order: M-101, M-102) + documents.planView + documents.place."],
@@ -1999,6 +2012,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "One script for many steps",
     task: "many edits",
+    stage: "model",
     example: layout(`    for (const n of [3, 4, 5]) building.level(ctx, { name: \`Level \${n}\`, elevation: units.ft(12 * (n - 1)) });\n    ctx.label("Levels 3 to 5");`),
     summary: "Prefer one script over many single tool calls: a layout of dozens of edits is one preview, one Approve and one Undo.",
     steps: ["Read what you need once (reads), loop in the script, ctx.label the result; preview with bim_run_script."],
@@ -2008,6 +2022,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Schedules",
     task: "schedules",
+    stage: "document",
     summary: "A schedule of one category's elements with chosen columns, placed on a schedule sheet.",
     steps: ["documents.schedule with the category and columns; documents.place it on a sheet; later changes (sort, totals, renamed columns) with documents.editSchedule."],
     uses: ["documents.schedule", "documents.sheet", "documents.place", "documents.editSchedule"],
@@ -2017,6 +2032,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Rooms from walls",
     task: "rooms and spaces",
+    stage: "model",
     summary: "Rooms found from the walls that enclose them, one point inside each room.",
     steps: ["building.walls (closed, or meeting other walls), then building.spaceInWalls with a point inside each room; an open room is refused in words."],
     uses: ["building.walls", "building.spaceInWalls", "building.space"],
@@ -2026,6 +2042,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "A refused step",
     task: "refusals",
+    stage: "check",
     summary: "Read a kernel refusal from bim_run_script or catch it inside the script.",
     steps: [
       "An uncaught kernel refusal stops the run. bim_run_script returns { status: \"stopped\", code: \"step_refused\", message, kernel_code, element_ids, nothing_changed: true }. Syntax, runtime and kit helper errors use script_error.",
@@ -2041,6 +2058,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Levels",
     task: "levels",
+    stage: "setup",
     summary: "New levels at elevations, or one above the highest level the model has.",
     steps: ["ctx.model.levels() to read what exists; building.level for each new one."],
     uses: ["ctx.model", "building.level"],
@@ -2050,6 +2068,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Duct routing",
     task: "duct routing",
+    stage: "model",
     summary: "A supply main with a branch, sized from a duct friction calculation.",
     steps: ["ctx.calc mech.duct_friction to check a size; routes.along for the main; routes.branch off it; routes.drop for a riser."],
     uses: ["ctx.calc", "routes.along", "routes.branch", "routes.rect", "routes.round"],
@@ -2059,6 +2078,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Cap an open duct or pipe end",
     task: "cap an open end",
+    stage: "model",
     summary: "Close the far end of a duct or pipe run with a cap: `capEnd: true` on the route that draws it (routes.along, routes.branch, routes.drop). The kernel places the system's cap fitting (duct: duct.cap.flat, the End cap).",
     steps: [
       "Draw the run with `capEnd: true`; its last point gets a cap. A branch: routes.branch({ …, capEnd: true }).",
@@ -2073,6 +2093,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Pipe routing",
     task: "pipe routing",
+    stage: "model",
     summary: "A drain sized by the plumbing code, then routed with its slope.",
     steps: ["ctx.calc plumbing.size_drain (name the edition); routes.along with routes.pipe at that size and the slope; routes.connectInto for many fixtures at once."],
     uses: ["ctx.calc", "routes.along", "routes.pipe", "routes.connectInto"],
@@ -2082,6 +2103,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Tags",
     task: "tags",
+    stage: "document",
     summary: "Tags on elements in a plan view.",
     steps: ["A plan view (documents.planView, or one the model has); documents.autoTag tags every duct, pipe, terminal or fixture clear of the others; documents.tag places one where you say."],
     uses: ["documents.planView", "documents.autoTag", "documents.tag"],
@@ -2091,6 +2113,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Dimensions",
     task: "dimensions",
+    stage: "document",
     summary: "A dimension tied to the elements it measures, so it follows them when they move.",
     steps: ["A plan view; documents.autoDimension for every run, wall or grid line (each, or one chain); documents.dimension for one between two points, with refs to the elements' ends."],
     uses: ["documents.planView", "documents.autoDimension", "documents.dimension"],
@@ -2100,6 +2123,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Checks and lint",
     task: "lint and checks",
+    stage: "check",
     summary: "Find what is wrong with bim_validation_issues (a core read), then fix it in one script; a calculation can check a design before it is drawn.",
     steps: [
       "bim_validation_issues lists the model's own checks (a run not connected to equipment, a missing size, a slope below the minimum). It doesn't list an open duct or pipe end: to close one, route it with `capEnd: true` (bim_script_reference({ search: \"cap\" })).",
@@ -2114,6 +2138,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Imports",
     task: "imports",
+    stage: "exchange",
     summary: "A plan PDF or image placed under a level to trace over; bringing in an outside model is a host step.",
     steps: [
       "ctx.edit place_underlay with a file the host app stores (its provider and ref), then calibrate_underlay, then trace walls or spaces over it.",
@@ -2126,6 +2151,8 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "IFC export and import (app steps)",
     task: "ifc export",
+    stage: "exchange",
+    access: "app",
     summary: "IFC export and import are steps the person takes in the app, not script calls: a script can't write or read a file. Export IFC writes the last saved model as IFC 4.3 (IFC4X3_ADD2) only; there is no IFC2X3 or IFC4 output.",
     steps: [
       "Make and apply the model changes with a script first: Export IFC writes the last saved model, so a preview that wasn't applied isn't in the file.",
@@ -2140,6 +2167,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Calculations",
     task: "calculations",
+    stage: "check",
     summary: "Run an engineering calculation from a script and act on the answer.",
     steps: ["ctx.calcs() lists them; ctx.calc runs one on the model the script has (name the code edition); read run.values by key and use them in edits; ctx.label says what was decided."],
     uses: ["ctx.calcs", "ctx.calc", "ctx.label"],
@@ -2149,6 +2177,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Receptacles by code spacing",
     task: "receptacles",
+    stage: "model",
     summary: "Receptacles in rooms by NEC 210.52 wall spacing (or a density preset), each with its clause, placed as one edit.",
     steps: ["Rooms (building.room, or the model's); ctx.propose(\"electrical.receptacles\", { typeId, roomIds, options: { mode: \"dwelling\", edition } }); read proposal.summary (passes or not); ctx.acceptGhosts with the ghosts to keep. Circuiting is a separate step."],
     uses: ["building.room", "ctx.propose", "ctx.acceptGhosts"],
@@ -2158,6 +2187,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Room and space schedules",
     task: "room schedules",
+    stage: "document",
     summary: "A schedule of rooms, spaces or zones (any class) with fields, totals, sorting and grouping, on a sheet.",
     steps: ["documents.scheduleFields(ctx, [\"gen.space\"]) lists the fields; documents.schedule with classes and columns (totals: true adds the grand total); documents.place it on a sheet."],
     uses: ["documents.scheduleFields", "documents.schedule", "documents.place"],
@@ -2167,6 +2197,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Read a schedule's numbers",
     task: "schedule values",
+    stage: "document",
     summary: "A schedule's rows and totals as numbers, to decide edits (sizes, counts, what is missing).",
     steps: ["documents.scheduleRows(ctx, schedule) on any list schedule: cells by column id (SI), totals, row count. Panel and feeder forms: ctx.read(\"electrical.loads\")."],
     uses: ["documents.scheduleRows"],
@@ -2176,6 +2207,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Rebalance a panel",
     task: "panel rebalancing",
+    stage: "model",
     summary: "Move circuits between slots so the panel's phases carry even loads, as one edit.",
     steps: ["ctx.read(\"electrical.rebalance_plan\", { panel }) returns the moves, before and after VA per phase, and the command (null when nothing helps); ctx.editSteps(plan.command) sends it."],
     uses: ["ctx.read", "ctx.editSteps"],
@@ -2185,6 +2217,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Room circuit templates",
     task: "circuit templates",
+    stage: "model",
     summary: "A firm's room convention (bedroom on one circuit, living room on another) applied to dwelling units on the panels you name.",
     steps: ["Save the template (save_catalog_entry, type circuit_template) or use the model's; ctx.read(\"electrical.circuit_template_plan\", { template, units: [{ panel, rooms }] }); ctx.editSteps(plan.command). The script names each unit's panel: nothing picks one."],
     uses: ["ctx.edit", "ctx.read", "ctx.editSteps"],
@@ -2194,6 +2227,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Tag and dimension a plan",
     task: "annotate a plan",
+    stage: "document",
     summary: "Every duct tagged clear of the others and the walls dimensioned, in one script.",
     steps: ["documents.autoTag(ctx, { view, categories }) then documents.autoDimension(ctx, { view, elements, mode })."],
     uses: ["documents.autoTag", "documents.autoDimension"],
@@ -2203,6 +2237,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Pack sheets",
     task: "sheet layout",
+    stage: "document",
     summary: "Views placed on a sheet and arranged to fit its drawing area.",
     steps: ["documents.place each view (anywhere), then documents.packSheet(ctx, sheet, { mode, fitScales })."],
     uses: ["documents.place", "documents.packSheet"],
@@ -2212,6 +2247,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "One-line diagram",
     task: "one-line",
+    stage: "document",
     summary: "An electrical one-line drawn from a distribution you describe, or a live one-line or riser from the model, on a sheet.",
     steps: ["documents.oneLine(ctx, { name, diagram }) or { name, live: \"one_line\" }; documents.place it at scale 1."],
     uses: ["documents.oneLine", "documents.place"],
@@ -2221,6 +2257,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Size ducts from airflow",
     task: "duct sizing",
+    stage: "check",
     summary: "The duct size a system's friction, velocity and aspect limits call for, used to route or resize.",
     steps: ["ctx.read(\"mechanical.duct_size\", { cfm, shape, height_mm }) or { element_id } for a routed segment; route or resize with the suggested size (mm)."],
     uses: ["ctx.read", "routes.along"],
@@ -2230,6 +2267,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Clash check",
     task: "coordination",
+    stage: "check",
     summary: "Route, check for clashes and adjust in one script.",
     steps: ["checks.clashes(ctx) after the routes: each finding names the elements and where; move one with ctx.edit (or route it at another height) and check again."],
     uses: ["checks.clashes", "routes.along"],
@@ -2239,6 +2277,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Levels from a linked model",
     task: "linked levels",
+    stage: "setup",
     summary: "The model's levels matched to a linked architectural model's storeys.",
     steps: ["Give the storeys (the host's link lists them; a script takes them as values); building.levelSyncPlan previews; building.syncLevels applies."],
     uses: ["building.levelSyncPlan", "building.syncLevels"],
@@ -2248,6 +2287,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Catalogues",
     task: "catalogues",
+    stage: "setup",
     summary: "What the libraries hold: starter part types, fitting families, detail components, and the electrical and plumbing catalogues.",
     steps: ["parts.starterTypes, routes.fittingTypes, documents.detailLibrary; ctx.read(\"electrical.catalog\") and ctx.read(\"bim_plumbing_catalog\") for the add-ons'. The firm's saved library is the host's."],
     uses: ["parts.starterTypes", "routes.fittingTypes", "documents.detailLibrary", "ctx.read"],
@@ -2257,6 +2297,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Ceiling and floor heights",
     task: "surfaces",
+    stage: "model",
     summary: "The floor, ceiling, roof and structure over a point, to set a run's or a unit's height.",
     steps: ["building.surfacesAt(ctx, { at, level }) or { element }; use ceiling or structureAbove elevationMm to pick a height."],
     uses: ["building.surfacesAt", "routes.along"],
@@ -2266,6 +2307,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Photometrics, daylight and egress lighting",
     task: "photometrics",
+    stage: "check",
     summary: "Assign IES LM-63 profiles and emergency drivers to luminaires, verify normal illuminance (4-bounce patch radiosity + task surfaces + ASHRAE 90.1 LPD), run CIE Daylight Factor or NFPA 101/IBC 90-minute egress compliance, turn on plan iso-contours, or export LBNL Radiance .rad/.ies files.",
     steps: [
       "Attach built-in or custom IES LM-63 files and emergency battery metadata with electrical.setLuminaireIes.",
@@ -2280,6 +2322,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "CAD drafting detail views",
     task: "drafting details",
+    stage: "document",
     summary: "Author permit-ready 2D CAD mechanical/architectural details with proper lineweight hierarchy, halftone/screened material hatches, trade detail components, break lines, real CAD dimensions, margin-aligned callout stacks with horizontal-shoulder filled-arrow leaders, tight crop fitting, and automated overlap QA.",
     steps: [
       "Create a drafting view with drafting.view (e.g. scale: 16 for 3/4\" = 1'-0\") and inspect available symbols/hatches with drafting.catalog.",
@@ -2308,6 +2351,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Sheet review markups",
     task: "sheet markups",
+    stage: "document",
     summary: "Find every sheet with human felt-tip marker redlines, render the sheet PNG images (full sheet + zoomed crop) directly in bim_run_script, read exact model coordinates for every overlapped viewport, and yellow-line markups as addressed once modeled.",
     steps: [
       "Read sheets, viewports, views, and drawing_items (reads: { levels: true, kinds: [\"sheet\", \"viewport\", \"view\", \"drawing_item\"] }).",
@@ -2321,6 +2365,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Civil LandXML grading and cut/fill",
     task: "civil grading",
+    stage: "model",
     summary: "Import existing and proposed LandXML 1.2 TIN surfaces into a civil-enabled model and compute prismoidal cut, fill, net earthwork, and overlap area in cubic yards and cubic metres.",
     steps: [
       "Record projected CRS/datum/grid factor with `building.setSiteCrs` (supporting `ftUS` US survey feet and survey benchmarks).",
@@ -2335,6 +2380,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Commercial plumbing and fuel gas kit",
     task: "plumbing kit",
+    stage: "model",
     summary: "Configure pipe system design (fuel gas, water flow test, DHWR, storm, drainage), place regulators/valves/backflow/cleanouts, name vertical stacks, apply pipe insulation schedules, size systems with IFGC/IPC, and route combustion vents using the `plumbing` kit.",
     steps: [
       "Route piping with `routes.along` / `routes.branch` / `routes.connectInto` and set system design via `plumbing.setSystemDesign` (fuel gas 2 psi vs 7 in. w.c., domestic water `flowTest`, `dhwr`, `rainfallInPerHr`).",
@@ -2360,6 +2406,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Mechanical HVAC kit",
     task: "mechanical kit",
+    stage: "model",
     summary: "Configure duct system criteria, connect ceiling diffusers with CFM, size ductwork, insert inline fire/smoke/volume dampers or fans, and audit building pressurization & fan ESP using the `mechanical` kit.",
     steps: [
       "Route duct trunks with `routes.along` and configure duct design/insulation/equal-friction criteria with `mechanical.setSystemDesign`.",
@@ -2380,6 +2427,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Under-slab plumbing plan views (viewBottom vs viewDepth)",
     task: "under-slab views",
+    stage: "document",
     summary: "Show below-slab sanitary, grease, and storm drains cleanly on a floor plan without triggering `viewDepthMm >= 0` validation errors.",
     steps: [
       "`viewBottom` is a SIGNED height relative to the view's level: pass a negative length (e.g. `viewBottom: units.ft(-4)`) to reach 4 ft below finished floor.",
@@ -2393,6 +2441,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Schedule column and formula syntax (documents.schedule)",
     task: "schedule columns",
+    stage: "document",
     summary: "Write valid `documents.schedule` columns and formula expressions on the first try without schema or formula compiler errors.",
     steps: [
       "Inspect exact class IDs and field paths first with `documents.scheduleFields(ctx)` (lists all classes) and `documents.scheduleFields(ctx, [\"mep.plumbing_fixture\"])` (lists that class's fields and relationships).",
@@ -2407,6 +2456,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Provenance, locked decisions and detail staleness",
     task: "provenance and decisions",
+    stage: "check",
     summary: "Inspect prior design decisions and blast radius before editing, attach client-safe publicNote vs. org-scoped privateNote, supersede locked decisions only after engineer confirmation, and react to linked detail staleness.",
     steps: [
       "Read determinations, views, sheets, and viewports alongside model elements (`reads: { levels: true, kinds: [\"part\", \"determination\", \"view\", \"sheet\", \"viewport\"] }`).",

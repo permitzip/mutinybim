@@ -12,9 +12,9 @@ Turn it on: `/mcp` (the default list).
 
 ### bim_script_reference
 
-Start here before writing a MutinyBIM script; read the index once per thread. No arguments: whether scripts can run here, the example scripts, the workflow, the kit's functions by name. search: a topic ("rooftop unit", "drain slope", "sheet per level"). topic: one function or recipe by name, whole. example: one whole example script ("rooftop-unit", "small-office", "plumbing-riser", "electrical-room"). command: one ctx.edit command's fields. library: list or read saved scripts.
+Start here before writing a MutinyBIM script; read the index once per thread. No arguments: whether scripts can run here, the example scripts, the workflow, the kit's functions by name. search: a topic ("rooftop unit", "drain slope", "sheet per level"). stage: recipes grouped by work (setup, model, check, document, exchange) with availability and prerequisites. topic: one function or recipe by name, whole. example: one whole example script ("rooftop-unit", "small-office", "plumbing-riser", "electrical-room"). command: one ctx.edit command's fields. library: list or read saved scripts.
 
-Input: `example`?, `search`?, `topic`?, `command`?, `library`?, `key`?, `version`?
+Input: `example`?, `search`?, `stage`?, `topic`?, `command`?, `library`?, `key`?, `version`?
 
 ### bim_check_output
 
