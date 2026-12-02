@@ -1,7 +1,10 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { createElement } from 'react'
 import { asElementId, asRevision, buildSheetSceneFor, carryRevision, commandSchema, DEFAULT_SETTINGS, draftElements, executeCommand, freezeElements, lineJoinsOf, withUpgradePolicy, type DrawingItem, type ModelState } from '@permitzip/bim-kernel'
 import type { BranchChannel } from '../src/editor/branches/useBranches'
-import { appliedRevision, fadeAppliedMarkups, NO_REVIEW_LINES, outlinePath, projectRedlineChange, type RedlineHistory } from '../src/editor/views-sheets/redline-review'
+import { appliedRevision, fadeAppliedMarkups, NO_REVIEW_LINES, outlinePath, projectRedlineChange, redlineReviewRequest, selectedRedlineForRequest, type RedlineHistory } from '../src/editor/views-sheets/redline-review'
+import { projectRedlineSolids } from '../src/editor/views-sheets/redline-review-3d'
+import { RedlineReview3D } from '../src/editor/views-sheets/RedlineReview3D'
 import { useRedlineReview } from '../src/editor/views-sheets/use-redline-review'
 
 function run(model: ModelState, raw: Record<string, unknown>, revision = model.revision + 1): ModelState {
@@ -124,6 +127,10 @@ it('carries the join index into historical variants without scanning 50,000 wall
     reads = 0
     expect(projectRedlineChange(model, 'sh1', ['reviewed'], revisionProof).before).toHaveLength(4)
     expect(reads).toBe(0)
+    expect(projectRedlineSolids(model, 'sh1', ['reviewed'], {
+      ...revisionProof, after: { ...history.after, manual: f.accepted.elements.manual ?? null },
+    })?.before).toHaveLength(1)
+    expect(reads).toBe(0)
   }
 })
 
@@ -179,4 +186,101 @@ it.each(['missing', 'oversized', 'truncated'])('omits the overlay for %s history
   await act(async () => { await request.mock.results[0]?.value })
   expect(request).toHaveBeenCalledTimes(1)
   expect(result.current).toBe(NO_REVIEW_LINES)
+})
+
+it('draws the exact two saved shapes of only the named target in 3D', () => {
+  const f = fixture()
+  const solids = projectRedlineSolids(f.model, 'sh1', ['reviewed'], proof(f))
+  expect(solids?.targetCount).toBe(1)
+  expect(solids?.before).toEqual([expect.objectContaining({ elementId: 'reviewed', center: [2, 1.5, -0] })])
+  expect(solids?.after).toEqual([expect.objectContaining({ elementId: 'reviewed', center: [2, 1.5, -1.5] })])
+  expect(f.model.elements.reviewed).toBe(f.accepted.elements.reviewed)
+})
+
+it('does not draw a false historical join or reuse a live elevation that changed since apply', () => {
+  const joined = fixture(true)
+  expect(projectRedlineSolids(joined.model, 'sh1', ['reviewed'], proof(joined))).toBeNull()
+  expect(projectRedlineSolids(joined.model, 'sh1', ['reviewed', 'neighbor'], proof(joined))?.targetCount).toBe(2)
+
+  const flat = fixture()
+  const level = flat.model.elements.l1
+  if (level?.kind !== 'level') throw new Error('test needs a level')
+  const elevated = { ...flat.model, revision: asRevision(flat.model.revision + 1), elements: { ...flat.model.elements, l1: { ...level, elevationMm: 1200 } } }
+  const history = proof(flat)
+  const stale = {
+    ...history, changed: [...history.changed, level.id], verifiedThrough: elevated.revision,
+    before: { ...history.before, l1: level }, after: { ...history.after, l1: level },
+  }
+  expect(projectRedlineSolids(elevated, 'sh1', ['reviewed'], stale)).toBeNull()
+  expect(projectRedlineSolids(elevated, 'sh1', ['reviewed'], { ...stale, after: history.after })).toBeNull()
+})
+
+it('compares created and removed targets without inventing a missing side', () => {
+  const f = fixture()
+  const history = proof(f)
+  expect(projectRedlineSolids(f.model, 'sh1', ['reviewed'], { ...history, before: { ...history.before, reviewed: null } })).toEqual({ before: [], after: [expect.objectContaining({ elementId: 'reviewed' })], targetCount: 1 })
+  const draft = draftElements(f.model.elements)
+  delete draft.reviewed
+  const removed = { ...f.model, elements: freezeElements(draft) }
+  expect(projectRedlineSolids(removed, 'sh1', ['reviewed'], { ...history, after: { ...history.after, reviewed: null } })).toEqual({ before: [expect.objectContaining({ elementId: 'reviewed' })], after: [], targetCount: 1 })
+})
+
+it('pins a named accepted stroke to its exact sheet, model, applied revision and targets', () => {
+  const f = fixture()
+  const request = redlineReviewRequest(f.model, 'sh1', f.item)
+  expect(request).toEqual({ modelId: 'redline-demo', sheetId: 'sh1', itemId: 'review', at: f.at, ids: ['reviewed'] })
+  if (!request) throw new Error('expected a request')
+  expect(redlineReviewRequest(f.model, 'other-sheet', f.item)).toBeNull()
+  expect(redlineReviewRequest(f.model, 'sh1', f.model.elements.manual as DrawingItem)).toBeNull()
+  expect(selectedRedlineForRequest(f.model, request)).toBe(f.item)
+  expect(selectedRedlineForRequest(f.model, { ...request, ids: ['unrelated'] })).toBeNull()
+  expect(selectedRedlineForRequest(f.model, { ...request, at: f.at + 1 })).toBeNull()
+  expect(selectedRedlineForRequest({ ...f.model, modelId: 'other-model' }, request)).toBeNull()
+})
+
+it('loads bounded applied context for 3D, toggles without refetching, and clears on navigating away', async () => {
+  const f = fixture()
+  const review = redlineReviewRequest(f.model, 'sh1', f.item)
+  if (!review) throw new Error('expected an accepted redline')
+  const request = jest.fn(async (msg: Parameters<BranchChannel['request']>[0]): ReturnType<BranchChannel['request']> => {
+    if (msg.type === 'changed_between') return { type: 'changed_between_result', requestId: 'review', ids: f.changed, truncated: false }
+    if (msg.type !== 'state_at') throw new Error('expected a read-only history request')
+    const source = msg.revision === f.at ? f.accepted : f.before
+    return { type: 'state_at_result', requestId: 'review', revision: source.revision, elements: Object.fromEntries(msg.ids.map((id) => [id, source.elements[id] ?? null])) }
+  })
+  const channel: BranchChannel = { request, branch: () => null, branchesAvailable: () => true }
+  const viewer = { setRedlineComparison: jest.fn(), setRedlineComparisonSide: jest.fn() }
+  const back = jest.fn()
+  const { unmount } = render(createElement(RedlineReview3D, { model: f.model, request: review, channel, viewer, onBack: back }))
+  expect(screen.getByText('Checking the saved geometry…')).toBeTruthy()
+  await waitFor(() => expect(viewer.setRedlineComparison).toHaveBeenLastCalledWith(expect.objectContaining({ targetCount: 1 })))
+  expect(request.mock.calls.map(([msg]) => msg)).toEqual([
+    { type: 'changed_between', from: f.at - 1, to: f.model.revision },
+    { type: 'state_at', revision: f.at - 1, ids: f.changed },
+    { type: 'state_at', revision: f.at, ids: f.changed },
+  ])
+  const loads = viewer.setRedlineComparison.mock.calls.length
+  fireEvent.click(screen.getByRole('button', { name: 'Previous outline' }))
+  expect(viewer.setRedlineComparisonSide).toHaveBeenLastCalledWith('before')
+  fireEvent.click(screen.getByRole('button', { name: 'Applied outline' }))
+  expect(viewer.setRedlineComparisonSide).toHaveBeenLastCalledWith('after')
+  expect(viewer.setRedlineComparison).toHaveBeenCalledTimes(loads)
+  expect(request).toHaveBeenCalledTimes(3)
+  fireEvent.click(screen.getByRole('button', { name: 'Back to sheet' }))
+  expect(back).toHaveBeenCalledTimes(1)
+  unmount()
+  expect(viewer.setRedlineComparison).toHaveBeenLastCalledWith(null)
+})
+
+it('explains unavailable history without offering a misleading comparison', async () => {
+  const f = fixture()
+  const review = redlineReviewRequest(f.model, 'sh1', f.item)
+  if (!review) throw new Error('expected an accepted redline')
+  const request = jest.fn(async (): ReturnType<BranchChannel['request']> => ({ type: 'request_refused', requestId: 'r', reason: 'Version history is not available.' }))
+  const channel: BranchChannel = { request, branch: () => null, branchesAvailable: () => true }
+  const viewer = { setRedlineComparison: jest.fn(), setRedlineComparisonSide: jest.fn() }
+  render(createElement(RedlineReview3D, { model: f.model, request: review, channel, viewer, onBack: jest.fn() }))
+  await waitFor(() => expect(screen.getByText(/could not be verified/)).toBeTruthy())
+  expect(viewer.setRedlineComparison).toHaveBeenLastCalledWith(null)
+  expect(screen.queryByRole('button', { name: 'Previous outline' })).toBeNull()
 })

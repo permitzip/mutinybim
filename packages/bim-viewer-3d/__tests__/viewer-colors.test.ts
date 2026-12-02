@@ -37,6 +37,20 @@ describe("3D view colors come from the theme", () => {
     expect(hex(palette.edge.color)).toBe(DEFAULT_VIEWER_COLORS.edges);
   });
 
+  it("keeps dashed previous and solid applied outlines legible when the theme changes", () => {
+    const palette = new ViewerPalette({ hover: "#224488", selectionOutline: "#996600" });
+    const { redlineBefore, redlineAfter } = palette;
+    expect(hex(redlineBefore.color)).toBe("#224488");
+    expect(hex(redlineAfter.color)).toBe("#996600");
+    expect(redlineBefore).toBeInstanceOf(THREE.LineDashedMaterial);
+    expect(redlineAfter).not.toBeInstanceOf(THREE.LineDashedMaterial);
+    expect(redlineBefore.depthTest).toBe(false);
+    expect(redlineAfter.depthTest).toBe(false);
+    palette.apply({ hover: "#99ccff", selectionOutline: "#ffee88" });
+    expect(hex(redlineBefore.color)).toBe("#99ccff");
+    expect(hex(redlineAfter.color)).toBe("#ffee88");
+  });
+
   it("logs and keeps the default for a color it can't read", () => {
     const spy = jest.spyOn(console, "error").mockImplementation(() => {});
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});

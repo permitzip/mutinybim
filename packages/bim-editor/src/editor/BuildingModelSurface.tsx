@@ -60,6 +60,7 @@ const ChecklistPane = dynamic(() => import('./checklist/ChecklistPane').then((m)
 const DivergenceBadge = dynamic(() => import('./submittals/DivergenceBadge').then((m) => m.DivergenceBadge), { ssr: false })
 // Sheets and detail views only: the model view never needs the drawing canvas on first load.
 const DrawingCanvas = dynamic(() => import('./views-sheets/DrawingCanvas').then((m) => m.DrawingCanvas), { ssr: false })
+const RedlineReview3D = dynamic(() => import('./views-sheets/RedlineReview3D').then((m) => m.RedlineReview3D), { ssr: false })
 const ResponsibilitiesDialog = dynamic(() => import('./responsibilities/ResponsibilitiesDialog').then((m) => m.ResponsibilitiesDialog), { ssr: false })
 const ChangeOrdersDialog = dynamic(() => import('./change-orders/ChangeOrdersDialog').then((m) => m.ChangeOrdersDialog), { ssr: false })
 const ProposeMergeDialog = dynamic(() => import('./merge/ProposeMergeDialog').then((m) => m.ProposeMergeDialog), { ssr: false })
@@ -138,6 +139,7 @@ import { isElementPinnedInModel, resolve3dPinCommands } from './views-sheets/pin
 import { ANGLE_SNAP_OPTIONS, angleSnapLabel, setAngleSnap, setSnapGridMm, useAngleSnap, useSnapGridMm } from './snap-grid'
 import { getSelectionLocks, setSelectionLocks } from './selection-locks'
 import { readLastOpenItem, writeLastOpenItem } from './views-sheets/last-open-view'
+import type { RedlineReviewRequest } from './views-sheets/redline-review'
 import { routeSlope, slopeChoiceOf } from './route-slope'
 import type { ClickHandler, InheritPick } from './model-session'
 import type { DrawingTool } from './views-sheets/DrawingCanvas'
@@ -455,6 +457,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [placeLevel, setPlaceLevel] = useState<string | null>(null)
   /** The sheet a view was opened from by double-clicking it there (the way back). */
   const [returnSheet, setReturnSheet] = useState<string | null>(null)
+  const [redlineReview, setRedlineReview] = useState<RedlineReviewRequest | null>(null)
   /** The plan or section opened for editing in place on the open sheet (double-click), null when none. */
   const [sheetModelView, setSheetModelView] = useState<string | null>(null)
   /** That view's screen ↔ plan points through the sheet's paper, when it is a floor or ceiling plan (plan tools draw in it). */
@@ -859,7 +862,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [cameraKey, showDrawing, viewer, currentModel, cameraMemory.loaded])
 
   // Remember where this person is in a 3D view each time the camera rests (saved per person, per view, in the database).
-  const cameraRememberKey = cameraMemoryKey(open, openView, showDrawing)
+  const cameraRememberKey = redlineReview ? null : cameraMemoryKey(open, openView, showDrawing)
   const rememberCamera = cameraMemory.remember
   useEffect(() => {
     if (!viewer || !cameraRememberKey || !cameraMemory.loaded) return
@@ -1008,10 +1011,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   }, [])
 
   const openItem = useCallback(
-    (item: OpenItem, display?: ViewDisplay) => {
+    (item: OpenItem, display?: ViewDisplay, remember = true) => {
       const from = requested.kind === 'view' ? index?.views.find((v) => v.id === requested.id) : undefined
       setOpen(item)
-      writeLastOpenItem({ projectId, modelId: authorityModelId, userId }, item)
+      if (remember) writeLastOpenItem({ projectId, modelId: authorityModelId, userId }, item)
+      setRedlineReview(null)
       const view = item.kind === 'view' ? index?.views.find((v) => v.id === item.id) : undefined
       displayChosenRef.current = display !== undefined
       setViewDisplay(display ?? (view ? viewDisplayPrefs.displayFor(view) : 'model'))
@@ -3922,6 +3926,19 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onProjectionChange={changeProjection}
             />
           )}
+          {redlineReview && live3dOpen && (
+            <ModelFromStore store={modelStore}>
+              {(shown) => (
+                <RedlineReview3D
+                  model={shown === sessionRef.current?.confirmedModel() ? shown : null}
+                  request={redlineReview}
+                  viewer={viewer}
+                  channel={syncChannel}
+                  onBack={() => openItem({ kind: 'sheet', id: redlineReview.sheetId }, 'drawing', false)}
+                />
+              )}
+            </ModelFromStore>
+          )}
           {showDrawing && open.kind === 'sheet' && openSheet && (
             <ModelFromStore store={modelStore}>
               {(shownModel) =>
@@ -3962,6 +3979,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 target={open.kind === 'sheet' ? { kind: 'sheet', sheetId: open.id } : { kind: 'detail', viewId: openView?.id ?? '' }}
                 model={shownModel}
                 historyChannel={syncChannel}
+                onCompareRedline3D={(request) => {
+                  openItem({ kind: 'model', mode: '3d' }, 'model', false)
+                  chooseTool('select')
+                  setRedlineReview(request)
+                }}
                 sheetTitle={sheetTitle}
                 canEdit={canEdit}
                 blockedReason={blockedReason}
