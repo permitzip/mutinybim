@@ -1,9 +1,19 @@
-import { to } from "@permitzip/bim-units";
-import type { ModelState, PackReadDef } from "@permitzip/bim-pack/runtime";
+import { qty, to } from "@permitzip/bim-units";
+import {
+  evaluateCrossingClearances,
+  evaluateRunCoverDepth,
+  findRunCrossings,
+  querySurfaceElevation,
+  resolveServiceHandoffs,
+  siteOf,
+  type ModelState,
+  type PackReadDef,
+} from "@permitzip/bim-pack/runtime";
 import { inletOverloadFindings, slopeFindings } from "./checks";
-import { solveStormNetwork, stormOptionsIn } from "./network";
 import { unitSystemOf } from "@permitzip/bim-kernel";
-import { gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
+import { CIVIL_STORM_SERVICE } from "./ids";
+import { solveStormNetwork, stormOptionsIn } from "./network";
+import { GRADING_SURFACE_KIND, gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
 
 /**
  * Pure model reads contributed by the Civil add-on (`PACK_READ_POINT`),
@@ -167,4 +177,85 @@ export const CIVIL_GRADING_SURFACES_READ: PackReadDef = {
   },
 };
 
-export const CIVIL_PACK_READS: readonly PackReadDef[] = [CIVIL_STORM_NETWORK_READ, CIVIL_GRADING_SURFACES_READ];
+export const CIVIL_SITE_DIAGNOSTICS_READ: PackReadDef = {
+  id: "civil.site_diagnostics",
+  label: "Civil site CRS, terrain cover depth along runs, 3D utility crossings, and cross-service handoffs",
+  run(model: ModelState, input: unknown) {
+    const opts = typeof input === "object" && input !== null ? (input as { minCoverFt?: unknown; minVerticalClearanceIn?: unknown; minHorizontalClearanceFt?: unknown }) : {};
+    const minCoverFt = typeof opts.minCoverFt === "number" && Number.isFinite(opts.minCoverFt) ? opts.minCoverFt : 2.5;
+    const minVerticalIn = typeof opts.minVerticalClearanceIn === "number" && Number.isFinite(opts.minVerticalClearanceIn) ? opts.minVerticalClearanceIn : 18;
+    const minHorizontalFt = typeof opts.minHorizontalClearanceFt === "number" && Number.isFinite(opts.minHorizontalClearanceFt) ? opts.minHorizontalClearanceFt : 10;
+
+    const site = siteOf(model);
+    const { surfaces } = readGradingSurfaces(model.elements);
+    const proposedIds = new Set(surfaces.filter((s) => s.role === "proposed").map((s) => s.id));
+    const surfaceElevationAt = (xMm: number, yMm: number): number | null => {
+      const sample = querySurfaceElevation(model.elements, xMm, yMm, {
+        kinds: [GRADING_SURFACE_KIND],
+        ...(proposedIds.size > 0 ? { filter: (el) => proposedIds.has(el.id) } : {}),
+      });
+      return sample ? sample.elevationMm : null;
+    };
+
+    const solved = solveStormNetwork(model.elements);
+    const coverChecks = solved.site.pipes.map((p) => {
+      const seg = model.elements[p.id];
+      if (!seg || seg.kind !== "run_segment") return null;
+      const res = evaluateRunCoverDepth(seg, surfaceElevationAt, {
+        minCoverMm: to(qty("length", minCoverFt, "ft"), "mm"),
+      });
+      return {
+        segmentId: p.id,
+        length_ft: round(res.lengthMm / 304.8, 2),
+        min_cover_ft: res.minCoverMm === null ? null : round(res.minCoverMm / 304.8, 2),
+        max_cover_ft: res.maxCoverMm === null ? null : round(res.maxCoverMm / 304.8, 2),
+        min_trench_ft: res.minTrenchDepthMm === null ? null : round(res.minTrenchDepthMm / 304.8, 2),
+        max_trench_ft: res.maxTrenchDepthMm === null ? null : round(res.maxTrenchDepthMm / 304.8, 2),
+        meets_min_cover: res.meetsMinCover,
+      };
+    }).filter((row): row is NonNullable<typeof row> => row !== null);
+
+    const minVerticalMm = to(qty("length", minVerticalIn, "in"), "mm");
+    const minHorizontalMm = to(qty("length", minHorizontalFt, "ft"), "mm");
+    const crossings = findRunCrossings(model.elements, {
+      systemKindsA: [CIVIL_STORM_SERVICE],
+      includeSameSystem: false,
+      minHorizontalClearanceMm: minHorizontalMm,
+    });
+    const violations = evaluateCrossingClearances(crossings, { minVerticalMm, minHorizontalMm });
+    const handoffs = resolveServiceHandoffs(model.elements);
+
+    return {
+      crs: site.crs ?? null,
+      proposed_surface_ids: [...proposedIds],
+      min_cover_threshold_ft: minCoverFt,
+      cover_checks: coverChecks,
+      crossings: crossings.map((c) => ({
+        kind: c.kind,
+        segmentAId: c.segmentAId,
+        segmentBId: c.segmentBId,
+        systemKindA: c.systemKindA,
+        systemKindB: c.systemKindB,
+        station_a_ft: round(c.stationAMm / 304.8, 2),
+        vertical_clearance_in: round(c.verticalClearanceMm / 25.4, 2),
+        horizontal_clearance_ft: round(c.horizontalClearanceMm / 304.8, 2),
+        above: c.above,
+      })),
+      crossing_violations: violations.map((v) => ({
+        kind: v.kind,
+        segmentAId: v.crossing.segmentAId,
+        segmentBId: v.crossing.segmentBId,
+        message: v.message,
+      })),
+      handoffs: handoffs.map((h) => ({
+        linkId: h.linkId,
+        fromElementId: h.fromElementId,
+        fromSystemKind: h.fromSystemKind,
+        toElementId: h.toElementId,
+        toSystemKind: h.toSystemKind,
+      })),
+    };
+  },
+};
+
+export const CIVIL_PACK_READS: readonly PackReadDef[] = [CIVIL_STORM_NETWORK_READ, CIVIL_GRADING_SURFACES_READ, CIVIL_SITE_DIAGNOSTICS_READ];

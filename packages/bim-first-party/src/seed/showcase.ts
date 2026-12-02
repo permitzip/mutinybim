@@ -4,7 +4,10 @@ import {
   createTagStyleFromPreset,
   DEFAULT_SETTINGS,
   elementValues,
+  END_INVERT_KEY,
   executeCommand,
+  querySurfaceElevation,
+  START_INVERT_KEY,
   tagStylePreset,
   TILE_2FT_MM,
   TILE_4FT_MM,
@@ -3272,11 +3275,30 @@ function buildShowcase(modelId: string): ModelState {
 
   m = runCmds(m, [
     { type: IMPORT_LANDXML_SURFACES, landXml: buildShowcaseCivilLandXml(), levelId: "L1" } as unknown as Command,
+  ]);
+
+  const grading = readGradingSurfaces(m.elements);
+  const existingTin = grading.surfaces.find((s) => s.role === "existing");
+  const proposedTin = grading.surfaces.find((s) => s.role === "proposed");
+  if (!existingTin || !proposedTin) throw new Error("showcase: missing Civil LandXML grading surfaces");
+
+  const proposedGradeMm = (xFt: number, yFt: number, fallbackFt: number): number => {
+    const hit = querySurfaceElevation(m.elements, xFt * FT, yFt * FT, { elementId: proposedTin.id as never });
+    return Math.round(hit ? hit.elevationMm : fallbackFt * FT);
+  };
+  const ci1RimMm = proposedGradeMm(40, -14, -1.33);
+  const ci2RimMm = proposedGradeMm(-14, 38, -0.91);
+  const smh1RimMm = proposedGradeMm(-14, -14, -1.77);
+  const of1RimMm = proposedGradeMm(-32, -14, -2.20);
+  // 3D cylinder center Z is offsetMm (-1900) + barrel_height/2 - 600, so top sits at offsetMm - 600 + barrel_height; solve barrel_height so 3D rim sits flush with proposed grade.
+  const barrelHeightForRim = (rimMm: number) => Math.max(1200, Math.round(rimMm - (-1900 - 600)));
+
+  m = runCmds(m, [
     // Exterior precast gray concrete storm structures with rims dead-flush with proposed TIN grade and level -1600 mm pipe connections straight into barrels!
-    { type: "place_part", partId: "ci-1", typeId: "civil-inlet-grate", levelId: "L1", position: pt(40 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "CI-1", values: { barrel_height: 2094 } },
-    { type: "place_part", partId: "ci-2", typeId: "civil-inlet-grate", levelId: "L1", position: pt(-14 * FT, 38 * FT), offsetMm: -1900, rotationDeg: 90, mark: "CI-2", values: { barrel_height: 2224 } },
-    { type: "place_part", partId: "smh-1", typeId: "civil-manhole-48", levelId: "L1", position: pt(-14 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "SMH-1", values: { barrel_height: 1921 } },
-    { type: "place_part", partId: "of-1", typeId: "civil-outfall-hw", levelId: "L1", position: pt(-32 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "OF-1", values: { barrel_height: 1795 } },
+    { type: "place_part", partId: "ci-1", typeId: "civil-inlet-grate", levelId: "L1", discipline: "civil", position: pt(40 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "CI-1", values: { barrel_height: barrelHeightForRim(ci1RimMm) } },
+    { type: "place_part", partId: "ci-2", typeId: "civil-inlet-grate", levelId: "L1", discipline: "civil", position: pt(-14 * FT, 38 * FT), offsetMm: -1900, rotationDeg: 90, mark: "CI-2", values: { barrel_height: barrelHeightForRim(ci2RimMm) } },
+    { type: "place_part", partId: "smh-1", typeId: "civil-manhole-48", levelId: "L1", discipline: "civil", position: pt(-14 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "SMH-1", values: { barrel_height: barrelHeightForRim(smh1RimMm) } },
+    { type: "place_part", partId: "of-1", typeId: "civil-outfall-hw", levelId: "L1", discipline: "civil", position: pt(-32 * FT, -14 * FT), offsetMm: -1900, rotationDeg: 0, mark: "OF-1", values: { barrel_height: barrelHeightForRim(of1RimMm) } },
     // Reinforced concrete storm pipes routed connector-to-connector on sys-storm with positive gravity slope (>= 0.55% min)
     { type: "route_run", idPrefix: "st-101", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "ci-1", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_e" } },
     { type: "route_run", idPrefix: "st-102", levelId: "L1", domain: "pipe", size: rcpSize(15), system: stormSys, points: [], slopeInPerFt: 0.125, from: { kind: "part", partId: "ci-2", connectorId: "out" }, to: { kind: "part", partId: "smh-1", connectorId: "in_n" } },
@@ -3285,9 +3307,9 @@ function buildShowcase(modelId: string): ModelState {
     { type: "set_element_class", elementIds: ["smh-1"], classId: CIVIL_CLASS.manhole },
     { type: "set_element_class", elementIds: ["of-1"], classId: CIVIL_CLASS.outfall },
     { type: "set_element_class", elementIds: ["sys-storm"], classId: CIVIL_CLASS.stormSystem },
-    { type: "set_element_values", elementIds: ["ci-1"], values: { [CIVIL_PARAM.rimElevation]: Math.round(-1.33 * FT), [CIVIL_PARAM.invertElevation]: Math.round(-4.40 * FT), [CIVIL_PARAM.inletCapacity]: 2.5 } },
-    { type: "set_element_values", elementIds: ["ci-2"], values: { [CIVIL_PARAM.rimElevation]: Math.round(-0.91 * FT), [CIVIL_PARAM.invertElevation]: Math.round(-4.45 * FT), [CIVIL_PARAM.inletCapacity]: 2.5 } },
-    { type: "set_element_values", elementIds: ["smh-1"], values: { [CIVIL_PARAM.rimElevation]: Math.round(-1.90 * FT), [CIVIL_PARAM.invertElevation]: Math.round(-4.95 * FT) } },
+    { type: "set_element_values", elementIds: ["ci-1"], values: { [CIVIL_PARAM.rimElevation]: ci1RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-4.40 * FT), [CIVIL_PARAM.inletCapacity]: 2.5 } },
+    { type: "set_element_values", elementIds: ["ci-2"], values: { [CIVIL_PARAM.rimElevation]: ci2RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-4.45 * FT), [CIVIL_PARAM.inletCapacity]: 2.5 } },
+    { type: "set_element_values", elementIds: ["smh-1"], values: { [CIVIL_PARAM.rimElevation]: smh1RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-4.95 * FT) } },
     { type: "set_element_values", elementIds: ["of-1"], values: { [CIVIL_PARAM.invertElevation]: Math.round(-5.25 * FT) } },
     { type: "set_element_values", elementIds: ["sys-storm"], values: { [CIVIL_PARAM.designIntensity]: 4.0, [CIVIL_PARAM.minSlope]: 0.5 } },
     { type: "create_zone", zoneId: "catchment-c1", name: "C-1 South Apron & Roof", purpose: "drainage_catchment", outline: { levelId: "L1", outline: [pt(0, -22 * FT), pt(76 * FT, -22 * FT), pt(76 * FT, 28 * FT), pt(0, 28 * FT)] }, servedBy: "ci-1" },
@@ -3295,17 +3317,62 @@ function buildShowcase(modelId: string): ModelState {
     { type: "set_element_class", elementIds: ["catchment-c1", "catchment-c2"], classId: CIVIL_CLASS.catchment },
     { type: "set_element_values", elementIds: ["catchment-c1"], values: { [CIVIL_PARAM.surface]: "paved" } },
     { type: "set_element_values", elementIds: ["catchment-c2"], values: { [CIVIL_PARAM.surface]: "lawn_heavy_average" } },
+    // Geodetic CRS, vertical datum, US survey feet, combined grid scale factor, and synthetic benchmark (Issue #312).
+    {
+      type: "set_site_crs",
+      crs: {
+        crsCode: "EPSG:2283",
+        crsLabel: "NAD83 / State Plane North (ftUS)",
+        horizontalDatum: "NAD83",
+        verticalDatum: "NAVD88",
+        linearUnit: "ftUS",
+        gridScaleFactor: 0.99995,
+        benchmarks: [
+          {
+            id: "bm-1",
+            name: "BM-1",
+            elevationMm: Math.round(100.0 * FT),
+            description: "Synthetic site control monument (NAVD88)",
+          },
+        ],
+      },
+    },
+    // Multi-port per-pipe end inverts on storm runs (Issue #314): SMH-1 receives CI-1 at -4.85' and CI-2 at -4.75', discharging at -4.95'.
+    { type: "set_element_values", elementIds: ["st-101-s1"], values: { [START_INVERT_KEY]: Math.round(-4.40 * FT), [END_INVERT_KEY]: Math.round(-4.85 * FT) } },
+    { type: "set_element_values", elementIds: ["st-102-s1"], values: { [START_INVERT_KEY]: Math.round(-4.45 * FT), [END_INVERT_KEY]: Math.round(-4.75 * FT) } },
+    { type: "set_element_values", elementIds: ["st-103-s1"], values: { [START_INVERT_KEY]: Math.round(-4.95 * FT), [END_INVERT_KEY]: Math.round(-5.25 * FT) } },
   ]);
 
-  const grading = readGradingSurfaces(m.elements);
-  const existingTin = grading.surfaces.find((s) => s.role === "existing");
-  const proposedTin = grading.surfaces.find((s) => s.role === "proposed");
-  if (!existingTin || !proposedTin) throw new Error("showcase: missing Civil LandXML grading surfaces");
   const earthwork = cutFillBetween(existingTin, proposedTin);
   const cutYd3 = to(earthwork.cut, "yd3");
   const fillYd3 = to(earthwork.fill, "yd3");
   const netYd3 = to(earthwork.net, "yd3");
   const overlapFt2 = to(earthwork.overlapArea, "ft2");
+
+  // Sample real Existing Grade and Proposed Grade elevations along Storm Line A (CI-1 at STA 0+10 / x=40' -> SMH-1 at STA 0+64 / x=-14' -> OF-1 at STA 0+82 / x=-32', y=-14')
+  // and Storm Branch B (CI-2 at STA 0+10 / y=38' -> SMH-1 at STA 0+62 / y=-14', x=-14') via kernel `querySurfaceElevation`.
+  // Lead-in/lead-out padding keeps every structure barrel strictly inside the profile grid, and band elevations sample at exact major grid stations.
+  const sampleProfileLine = (
+    surfaceId: string,
+    stationsFt: readonly number[],
+    xyAtStationFt: (staFt: number) => { readonly x: number; readonly y: number },
+    fallbackElevFt: number,
+  ) =>
+    stationsFt.map((staFt) => {
+      const p = xyAtStationFt(staFt);
+      const hit = querySurfaceElevation(m.elements, p.x * FT, p.y * FT, { elementId: surfaceId as never });
+      return { stationMm: Math.round(staFt * FT), elevationMm: Math.round(hit ? hit.elevationMm : fallbackElevFt * FT) };
+    });
+
+  const lineABandStations = [0, 20, 40, 60, 80, 100] as const;
+  const lineAXy = (staFt: number) => ({ x: Math.max(-36, Math.min(80, 50 - staFt)), y: -14 });
+  const lineAEg = sampleProfileLine(existingTin.id, lineABandStations, lineAXy, -1.5);
+  const lineAFg = sampleProfileLine(proposedTin.id, lineABandStations, lineAXy, -1.6);
+
+  const lineBBandStations = [0, 20, 40, 60, 80] as const;
+  const lineBXy = (staFt: number) => ({ x: -14, y: Math.max(-22, Math.min(50, 48 - staFt)) });
+  const lineBEg = sampleProfileLine(existingTin.id, lineBBandStations, lineBXy, -1.2);
+  const lineBFg = sampleProfileLine(proposedTin.id, lineBBandStations, lineBXy, -1.4);
 
   m = runCmds(m, [
     {
@@ -3345,7 +3412,125 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: `Existing Grade (${existingTin.id}) vs. Proposed Pad (${proposedTin.id}) — Overlap: ${overlapFt2.toFixed(0)} ft²` }] },
         { runs: [{ text: `CUT: ${cutYd3.toFixed(1)} yd³   |   FILL: ${fillYd3.toFixed(1)} yd³   |   NET (FILL − CUT): ${netYd3 >= 0 ? "+" : ""}${netYd3.toFixed(1)} yd³` }] },
         { runs: [{ text: "DESIGN STORM: 4.0 in/h (Rational Method), Min Pipe Slope: 0.50%, ASTM C76 Class III RCP." }] },
+        { runs: [{ text: "DATUM & CRS: NAD83 / State Plane North (ftUS, EPSG:2283, Grid Factor 0.99995) | NAVD88 | BM-1 EL = 100.00'." }] },
         { runs: [{ text: "NOTE: Preliminary engine takeoff — requires review by a licensed civil engineer prior to permit or bid." }] },
+      ],
+    },
+    // Sheet C-301: Civil Storm & Utility Profiles with differential H:V scaling (1" = 10' H, 1" = 2' V), multi-invert SMH-1, 10-yr HGL, and crossing ellipse (Issues #312/#313/#314).
+    {
+      type: "create_view",
+      viewId: "view-civil-profile-main",
+      name: "Storm Line A Profile (CI-1 to SMH-1 to OF-1)",
+      viewType: "profile",
+      props: {
+        discipline: "civil",
+        scale: 120,
+        profile: {
+          horizontalScale: 120,
+          verticalScale: 24,
+          startStationMm: 0,
+          endStationMm: Math.round(100 * FT),
+          minElevationMm: Math.round(-7 * FT),
+          maxElevationMm: Math.round(1 * FT),
+          stationMajorStepMm: Math.round(20 * FT),
+          elevationMajorStepMm: Math.round(2 * FT),
+          stationStyle: "us_feet",
+          series: [
+            { id: "eg-main", label: "EXISTING GRADE", style: "dashed", points: lineAEg },
+            { id: "fg-main", label: "PROPOSED GRADE", style: "solid", points: lineAFg },
+            {
+              id: "hgl-10yr",
+              label: "10-YR HGL",
+              style: "halftone",
+              points: [
+                { stationMm: Math.round(10 * FT), elevationMm: Math.round(-2.80 * FT) },
+                { stationMm: Math.round(64 * FT), elevationMm: Math.round(-3.25 * FT) },
+                { stationMm: Math.round(82 * FT), elevationMm: Math.round(-3.55 * FT) },
+              ],
+            },
+          ],
+          structures: [
+            { id: "ci-1", label: "CI-1", stationMm: Math.round(10 * FT), topMm: ci1RimMm, bottomMm: Math.round(-4.50 * FT), widthMm: Math.round(4 * FT), inverts: [{ label: "INV OUT (15\")", elevationMm: Math.round(-4.40 * FT) }] },
+            {
+              id: "smh-1",
+              label: "SMH-1",
+              stationMm: Math.round(64 * FT),
+              topMm: smh1RimMm,
+              bottomMm: Math.round(-5.10 * FT),
+              widthMm: Math.round(4 * FT),
+              inverts: [
+                { label: "INV IN E (15\")", elevationMm: Math.round(-4.85 * FT) },
+                { label: "INV IN N (15\")", elevationMm: Math.round(-4.75 * FT) },
+                { label: "INV OUT (18\")", elevationMm: Math.round(-4.95 * FT) },
+              ],
+            },
+            { id: "of-1", label: "OF-1", stationMm: Math.round(82 * FT), topMm: of1RimMm, bottomMm: Math.round(-5.35 * FT), widthMm: Math.round(4 * FT), inverts: [{ label: "INV IN (18\")", elevationMm: Math.round(-5.25 * FT) }] },
+          ],
+          runs: [
+            { id: "st-101", label: "54 LF 15\" RCP CL III", startStationMm: Math.round(10 * FT), startInvertMm: Math.round(-4.40 * FT), endStationMm: Math.round(64 * FT), endInvertMm: Math.round(-4.85 * FT), diameterMm: Math.round(15 * IN), slopeLabel: "0.83%" },
+            { id: "st-103", label: "18' 18\" RCP", startStationMm: Math.round(64 * FT), startInvertMm: Math.round(-4.95 * FT), endStationMm: Math.round(82 * FT), endInvertMm: Math.round(-5.25 * FT), diameterMm: Math.round(18 * IN), slopeLabel: "1.67%" },
+          ],
+          crossings: [
+            { id: "xing-san-1", label: "4\" SANITARY CROSSING", stationMm: Math.round(42 * FT), elevationMm: Math.round(-2.60 * FT), diameterMm: Math.round(4 * IN) },
+          ],
+          bands: [
+            { label: "PROPOSED", values: lineAFg.map((pt) => ({ stationMm: pt.stationMm, text: (pt.elevationMm / FT).toFixed(2) })) },
+            { label: "EXISTING", values: lineAEg.map((pt) => ({ stationMm: pt.stationMm, text: (pt.elevationMm / FT).toFixed(2) })) },
+          ],
+        },
+      },
+    },
+    {
+      type: "create_view",
+      viewId: "view-civil-profile-branch",
+      name: "Storm Branch B Profile (CI-2 to SMH-1)",
+      viewType: "profile",
+      props: {
+        discipline: "civil",
+        scale: 120,
+        profile: {
+          horizontalScale: 120,
+          verticalScale: 24,
+          startStationMm: 0,
+          endStationMm: Math.round(80 * FT),
+          minElevationMm: Math.round(-7 * FT),
+          maxElevationMm: Math.round(1 * FT),
+          stationMajorStepMm: Math.round(20 * FT),
+          elevationMajorStepMm: Math.round(2 * FT),
+          stationStyle: "us_feet",
+          series: [
+            { id: "eg-branch", label: "EXISTING GRADE", style: "dashed", points: lineBEg },
+            { id: "fg-branch", label: "PROPOSED GRADE", style: "solid", points: lineBFg },
+          ],
+          structures: [
+            { id: "ci-2", label: "CI-2", stationMm: Math.round(10 * FT), topMm: ci2RimMm, bottomMm: Math.round(-4.55 * FT), widthMm: Math.round(4 * FT), inverts: [{ label: "INV OUT (15\")", elevationMm: Math.round(-4.45 * FT) }] },
+            { id: "smh-1-b", label: "SMH-1", stationMm: Math.round(62 * FT), topMm: smh1RimMm, bottomMm: Math.round(-5.10 * FT), widthMm: Math.round(4 * FT), inverts: [{ label: "INV IN N (15\")", elevationMm: Math.round(-4.75 * FT) }, { label: "INV OUT (18\")", elevationMm: Math.round(-4.95 * FT) }] },
+          ],
+          runs: [
+            { id: "st-102", label: "52 LF 15\" RCP CL III", startStationMm: Math.round(10 * FT), startInvertMm: Math.round(-4.45 * FT), endStationMm: Math.round(62 * FT), endInvertMm: Math.round(-4.75 * FT), diameterMm: Math.round(15 * IN), slopeLabel: "0.58%" },
+          ],
+          bands: [
+            { label: "PROPOSED", values: lineBFg.map((pt) => ({ stationMm: pt.stationMm, text: (pt.elevationMm / FT).toFixed(2) })) },
+            { label: "EXISTING", values: lineBEg.map((pt) => ({ stationMm: pt.stationMm, text: (pt.elevationMm / FT).toFixed(2) })) },
+          ],
+        },
+      },
+    },
+    { type: "create_sheet", sheetId: "sheet-c301", number: "C-301", name: "CIVIL STORM & UTILITY PROFILES", discipline: "civil", group: "Civil", sortOrder: 51 },
+    { type: "place_viewport", viewportId: "vp-civil-profile-main", sheetId: "sheet-c301", viewId: "view-civil-profile-main", center: { x: 245, y: 175 } },
+    { type: "place_viewport", viewportId: "vp-civil-profile-branch", sheetId: "sheet-c301", viewId: "view-civil-profile-branch", center: { x: 615, y: 175 } },
+    {
+      type: "create_text_note",
+      itemId: "note-c301-profiles",
+      ownerId: "sheet-c301",
+      at: { x: 60, y: 365 },
+      width: 680,
+      paragraphs: [
+        { runs: [{ text: "CIVIL STORM & UTILITY PROFILE NOTES (PHASE 1 KERNEL FOUNDATIONS)", bold: true }] },
+        { runs: [{ text: "1. HORIZONTAL DATUM: NAD83 / State Plane North (US Survey Feet, EPSG:2283, Combined Grid Factor 0.99995). VERTICAL DATUM: NAVD88 (BM-1 EL = 100.00')." }] },
+        { runs: [{ text: "2. PROFILE SCALES: 1\" = 10' HORIZONTAL, 1\" = 2' VERTICAL (5X VERTICAL EXAGGERATION). EXISTING & PROPOSED GRADE LINES SAMPLED LIVE FROM LANDXML TIN SURFACES." }] },
+        { runs: [{ text: "3. MULTI-PORT STRUCTURE INVERTS: SMH-1 CARRIES SEPARATE INV IN E (-4.85'), INV IN N (-4.75'), AND INV OUT (-4.95') WITH 0.10' BENCHING DROP." }] },
+        { runs: [{ text: "4. CROSSING CLEARANCE: 4\" SANITARY LATERAL CROSSING AT STA 0+42 MAINTAINING VERTICAL SEPARATION ABOVE 15\" RCP CROWN." }] },
       ],
     },
   ]);

@@ -37,6 +37,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.spaceInWalls`](#buildingspaceinwalls): A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id.
 - [`building.ceiling`](#buildingceiling): A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id.
 - [`building.ceilingTileCenter`](#buildingceilingtilecenter): Snaps a plan point to the exact center of the nearest real-scale ACT ceiling tile cell (full cell for 2'×4' LED troffers, or pass `{ deviceWidth: units.in(24), deviceDepth: units.in(24) }` for 2'×2' HVAC diffusers/grilles seated squarely inside half of a 2'×4' bay).
+- [`building.setSiteCrs`](#buildingsetsitecrs): Sets projected CRS (`crsCode`, `crsLabel`), horizontal/vertical datum (`NAD83`/`NAVD88`), linear unit (`m`/`ft`/`ftUS`), combined grid-to-ground scale factor, and survey benchmarks on the project site.
+- [`building.siteCrs`](#buildingsitecrs): Reads the project site's projected CRS, horizontal/vertical datum, grid scale factor, and benchmarks (`null` when unset).
+- [`building.surfaceElevation`](#buildingsurfaceelevation): Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
 - [`building.room`](#buildingroom): A room (number, name, outline) on a level: what receptacle spacing, room schedules and room circuit templates read.
 - [`building.surfacesAt`](#buildingsurfacesat): The floor or roof under an element or point, the ceiling and roof over it, and the structure above, each with its elevation and height above the floor (mm).
 - [`building.levelSyncPlan`](#buildinglevelsyncplan): What matching the model's levels to a linked model's storeys would do (add, update, match, unchanged), changing nothing.
@@ -878,6 +881,86 @@ export default defineScript({
     const trofferAt = building.ceilingTileCenter(ctx, grid, { x: units.ft(8), y: units.ft(6) });
     const diffuserAt = building.ceilingTileCenter(ctx, grid, { x: units.ft(14), y: units.ft(6) }, { deviceWidth: units.in(24), deviceDepth: units.in(24) });
     ctx.report("Tile centers", `troffer=${trofferAt.x.value}mm diffuser=${diffuserAt.x.value}mm`);
+  },
+});
+```
+
+</details>
+
+## building.setSiteCrs
+
+Sets projected CRS (`crsCode`, `crsLabel`), horizontal/vertical datum (`NAD83`/`NAVD88`), linear unit (`m`/`ft`/`ftUS`), combined grid-to-ground scale factor, and survey benchmarks on the project site. Pass `null` to clear.
+
+```ts
+setSiteCrs(ctx: ScriptContext, spec: SiteCrsSpec | null): void
+```
+
+Topics: site, crs, datum, nad83, navd88, ftus, grid factor, benchmark, georeferencing, civil, survey
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    building.setSiteCrs(ctx, { crsCode: "EPSG:2283", crsLabel: "NAD83 / State Plane North (ftUS)", horizontalDatum: "NAD83", verticalDatum: "NAVD88", linearUnit: "ftUS", gridScaleFactor: 0.99995, benchmarks: [{ id: "bm-1", name: "BM-1", elevation: units.ft(100) }] });
+  },
+});
+```
+
+</details>
+
+## building.siteCrs
+
+Reads the project site's projected CRS, horizontal/vertical datum, grid scale factor, and benchmarks (`null` when unset).
+
+```ts
+siteCrs(ctx: ScriptContext): SiteCrs | null
+```
+
+Topics: site, crs, datum, read site, benchmark, civil
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site"] },
+  parameters: {},
+  run(ctx) {
+    building.setSiteCrs(ctx, { crsCode: "EPSG:2283", horizontalDatum: "NAD83", verticalDatum: "NAVD88", linearUnit: "ftUS" });
+    ctx.report("Site CRS", building.siteCrs(ctx));
+  },
+});
+```
+
+</details>
+
+## building.surfaceElevation
+
+Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
+
+```ts
+surfaceElevation(ctx: ScriptContext, spec: SurfaceElevationSpec): SurfaceSample | null
+```
+
+Topics: terrain, surface, elevation, slope, spot elevation, grading, civil
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["civil.grading_surface"] },
+  parameters: {},
+  run(ctx) {
+    const sample = building.surfaceElevation(ctx, { x: units.ft(40), y: units.ft(50) });
+    ctx.report("Ground sample", sample);
   },
 });
 ```

@@ -390,11 +390,26 @@ describe("grading surfaces in the model", () => {
     expect(GRADING_SURFACE_KIND_ROW.tagText?.(existing, head.elements)).toBe(`${exSurface.name} (existing)`);
     expect(GRADING_SURFACE_KIND_ROW.pickShape?.(proposed, head.elements)?.form).toBe("outline");
 
-    // 3D solid: proposed renders tilted prisms; existing yields to proposed so they don't Z-fight.
+    // 3D solid: proposed renders an indexed 3D triangle mesh (no 320-face prism cap); existing yields to proposed so they don't Z-fight.
     const propSolid = GRADING_SURFACE_KIND_ROW.solid?.(proposed, { elements: head.elements, floorMm: 0 });
-    expect(propSolid?.form).toBe("prisms");
-    if (propSolid?.form === "prisms") expect(propSolid.blocks.length).toBeGreaterThan(0);
+    expect(propSolid?.form).toBe("mesh");
+    if (propSolid?.form === "mesh") {
+      expect(propSolid.positionsMm.length).toBeGreaterThan(0);
+      expect(propSolid.indices.length).toBeGreaterThan(0);
+      expect(propSolid.indices.length % 3).toBe(0);
+    }
     expect(GRADING_SURFACE_KIND_ROW.solid?.(existing, { elements: head.elements, floorMm: 0 })).toBeNull();
+
+    // Surface query: proposed surface answers elevationAt & slopeAt inside its bounds.
+    const evaluator = GRADING_SURFACE_KIND_ROW.surfaceQuery?.(proposed, head.elements);
+    expect(evaluator).not.toBeNull();
+    if (evaluator) {
+      const b = evaluator.boundsMm();
+      const midX = (b.minX + b.maxX) / 2;
+      const midY = (b.minY + b.maxY) / 2;
+      expect(evaluator.elevationAt(midX, midY)).not.toBeNull();
+      expect(evaluator.slopeAt?.(midX, midY)).not.toBeNull();
+    }
 
     // 2D planGraphics: draws contours on civil/general plans, hides on architectural/RCP plans.
     const baseCtx = { elements: head.elements, scale: 120, levelId: "L1", detail: "medium" as const, drawing: "view" as const, lookingUp: false, connectedTo: () => null };

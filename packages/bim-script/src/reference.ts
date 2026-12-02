@@ -1531,6 +1531,63 @@ export interface PlaceCalcBlockOptions {
   readonly id?: string; readonly subjectId?: string; readonly title?: string; readonly caption?: string;
   readonly useBuiltinFallback?: boolean; readonly options?: Readonly<Record<string, unknown>>; readonly textSize?: Measure;
 }
+export interface SlopeRatioFormatOptions { readonly decimals?: number; readonly separator?: string; readonly suffix?: string }
+export interface BearingDmsFormatOptions { readonly secondsDecimals?: number; readonly compact?: boolean }
+export interface SiteCrsBenchmarkSpec {
+  readonly id: string; readonly name: string; readonly elevation: Measure;
+  readonly easting?: Measure; readonly northing?: Measure; readonly description?: string;
+}
+export interface SiteCrsSpec {
+  readonly crsCode?: string; readonly crsLabel?: string;
+  readonly horizontalDatum?: string; readonly verticalDatum?: string;
+  readonly linearUnit?: "m" | "ft" | "ftUS"; readonly gridScaleFactor?: number;
+  readonly benchmarks?: readonly SiteCrsBenchmarkSpec[];
+}
+export interface SiteCrs {
+  readonly crsCode?: string; readonly crsLabel?: string;
+  readonly horizontalDatum?: string; readonly verticalDatum?: string;
+  readonly linearUnit?: "m" | "ft" | "ftUS"; readonly gridScaleFactor?: number;
+  readonly benchmarks?: readonly {
+    readonly id: string; readonly name: string; readonly elevationMm: number;
+    readonly eastingMm?: number; readonly northingMm?: number; readonly description?: string;
+  }[];
+}
+export interface SurfaceElevationSpec { readonly x: Measure; readonly y: Measure; readonly surfaceId?: string }
+export interface SurfaceSample {
+  readonly elevationMm: number; readonly surfaceId: string;
+  readonly slope?: { readonly dx: number; readonly dy: number; readonly grade: number; readonly aspectDeg: number };
+}
+export interface ProfileViewInputSpec {
+  readonly id?: string; readonly name: string; readonly discipline?: string;
+  readonly horizontalScale: number; readonly verticalScale: number;
+  readonly startStation: Measure; readonly endStation: Measure;
+  readonly minElevation: Measure; readonly maxElevation: Measure;
+  readonly stationMajorStep?: Measure; readonly elevationMajorStep?: Measure;
+  readonly stationStyle?: "us_feet" | "metric"; readonly alignmentId?: string;
+  readonly series?: readonly {
+    readonly id: string; readonly label: string;
+    readonly points: readonly { readonly station: Measure; readonly elevation: Measure }[];
+    readonly style?: "solid" | "dashed" | "halftone"; readonly pen?: "thin" | "medium" | "wide" | "heavy";
+  }[];
+  readonly structures?: readonly {
+    readonly id: string; readonly label: string; readonly station: Measure;
+    readonly top: Measure; readonly bottom: Measure; readonly width?: Measure;
+    readonly inverts?: readonly { readonly label: string; readonly elevation: Measure }[];
+  }[];
+  readonly runs?: readonly {
+    readonly id: string; readonly label?: string;
+    readonly startStation: Measure; readonly startInvert: Measure;
+    readonly endStation: Measure; readonly endInvert: Measure;
+    readonly diameter: Measure; readonly slopeLabel?: string;
+  }[];
+  readonly crossings?: readonly {
+    readonly id: string; readonly label: string; readonly station: Measure;
+    readonly elevation: Measure; readonly diameter: Measure;
+  }[];
+  readonly bands?: readonly {
+    readonly label: string; readonly values: readonly { readonly station: Measure; readonly text: string }[];
+  }[];
+}
 `;
 
 function member(e: KitEntry): string {

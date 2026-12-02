@@ -215,9 +215,9 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 | Element classes | 8 |
 | Element kinds | 1 |
 | Field providers | 1 |
-| Lint rules | 2 |
+| Lint rules | 3 |
 | Network adapters | 1 |
-| Pack reads | 2 |
+| Pack reads | 3 |
 | Parameter sets | 4 |
 | Pipe materials | 1 |
 | Services | 1 |

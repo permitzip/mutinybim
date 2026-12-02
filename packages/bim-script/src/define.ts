@@ -1,5 +1,5 @@
 import { scriptManifestSchema, valueIssues, type ScriptKind, type ScriptManifest, type ScriptParameter, type ScriptPreset, type ScriptReads, type ScriptValue } from "@permitzip/bim-library";
-import { measure, measureIn, type Kind, type Measure, type UnitCode } from "@permitzip/bim-units";
+import { formatBearingDms, formatSlopeRatio, measure, measureIn, type BearingDmsFormatOptions, type Kind, type Measure, type SlopeRatioFormatOptions, type UnitCode } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import type { ScriptResult } from "./output";
 import type { WorkNotes } from "./provenance";
@@ -12,15 +12,23 @@ import type { WorkNotes } from "./provenance";
  * `values.spacing` as a `Measure` and never meets a bare number with no unit.
  */
 
-/** Quantities in the units people write: `units.ft(12)`, `units.in(18)`. */
+/** Quantities in the units people write: `units.ft(12)`, `units.ftUS(100)`, `units.in(18)`. */
 export const units = {
   mm: (v: number): Measure => measure("length", v, "mm"),
   m: (v: number): Measure => measure("length", v, "m"),
   in: (v: number): Measure => measure("length", v, "in"),
   ft: (v: number): Measure => measure("length", v, "ft"),
+  /** US survey feet (exact 1200/3937 m). */
+  ftUS: (v: number): Measure => measure("length", v, "ftUS"),
+  /** Acre-feet (stormwater / detention storage volume). */
+  acFt: (v: number): Measure => measure("volume", v, "ac_ft"),
   of: (kind: Kind, value: number, unit: UnitCode): Measure => measure(kind, value, unit),
   /** A measure's value in a unit (`units.in_(m, "mm")`). */
   in_: (m: Measure, unit: UnitCode): number => measureIn(m, unit),
+  /** Formats a rise/run slope as `H:V` (e.g. `0.25` -> `"4:1"`). */
+  formatSlopeRatio: (slope: number, opts?: SlopeRatioFormatOptions): string => formatSlopeRatio(slope, opts),
+  /** Formats an azimuth in degrees clockwise from north as a quadrant DMS bearing (e.g. `N 88°14'22" E`). */
+  formatBearingDms: (azimuthDeg: number, opts?: BearingDmsFormatOptions): string => formatBearingDms(azimuthDeg, opts),
 };
 
 type Bound = Measure | number;

@@ -30,8 +30,8 @@ const ADDED_PLUMBING_WS2 = [
 /** Electrical photometrics, emergency egress & equipment disconnect rules (IES LM-63 / NFPA 101 / IBC §1008.3.5 / NEC 440.14). */
 const ADDED_PHOTOMETRICS = ["photometrics-normal-illuminance", "photometrics-egress-compliance", "equipment-missing-disconnect"];
 
-/** Civil storm drainage rules (first-party Civil add-on, run last after Structural). */
-const ADDED_CIVIL = ["civil.inlet_overloaded", "civil.slope_below_minimum"];
+/** Civil storm drainage & site grading rules (first-party Civil add-on, run last after Structural). */
+const ADDED_CIVIL = ["civil.inlet_overloaded", "civil.slope_below_minimum", "civil.rim_grade_mismatch"];
 
 /** WS-6 (#210) kernel-neutral governance lint rules: stale linked details and equipment requirements drift. */
 const ADDED_WS6 = ["linked-detail-stale", "equipment-requirements-drift"];
@@ -73,7 +73,7 @@ describe("c6x-lint-order", () => {
     const ids = activeLintRules().map((r) => r.id);
     const tempering = ids.indexOf("makeup-air-tempering-unknown");
     expect(ids.slice(tempering + 1, tempering + 3)).toEqual(["duct-rated-crossing", "duct-ceiling-clearance"]);
-    expect(ids.slice(-3)).toEqual(["struct.footing_unsupported", "civil.inlet_overloaded", "civil.slope_below_minimum"]);
+    expect(ids.slice(-4)).toEqual(["struct.footing_unsupported", "civil.inlet_overloaded", "civil.slope_below_minimum", "civil.rim_grade_mismatch"]);
   });
 
   it("ranks never decrease along the run", () => {

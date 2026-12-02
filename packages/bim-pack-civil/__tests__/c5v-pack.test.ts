@@ -19,7 +19,7 @@ import { activeClassRegistry } from "@permitzip/bim-kernel/registry";
 import { isWalkedService, serviceById } from "@permitzip/bim-kernel/services";
 import { CIVIL_PACK } from "../src/pack";
 import { CIVIL_STORM_NETWORK_READ } from "../src/pack-reads";
-import { CIVIL_SET, syntheticSiteModel } from "./fixtures/synthetic-site";
+import { CIVIL_SET, commit, syntheticSiteModel } from "./fixtures/synthetic-site";
 
 const set = PackSet.create(FIRST_PARTY_PACKS);
 
@@ -51,7 +51,7 @@ describe("civil pack contract", () => {
     expect(inside.storm && isWalkedService(inside.storm)).toBe(true);
     expect(inside.network).toEqual(["civil.runoff"]);
     expect(inside.rcp).toBe("pe");
-    expect(inside.rules).toEqual(["civil.inlet_overloaded", "civil.slope_below_minimum"]);
+    expect(inside.rules).toEqual(["civil.inlet_overloaded", "civil.slope_below_minimum", "civil.rim_grade_mismatch"]);
     expect(inside.calcs).toEqual(["civil.rational_runoff", "civil.manning_full_capacity", "civil.surface_cut_fill"]);
     expect(inside.fieldProviders).toEqual(["civil.site"]);
     expect(inside.schedules).toEqual([
@@ -60,7 +60,7 @@ describe("civil pack contract", () => {
       "civil:schedule_template:storm_catchment_schedule",
       "civil:schedule_template:grading_surface_schedule",
     ]);
-    expect(inside.reads).toEqual(["civil.storm_network", "civil.grading_surfaces"]);
+    expect(inside.reads).toEqual(["civil.storm_network", "civil.grading_surfaces", "civil.site_diagnostics"]);
 
     // First-party: Civil is always active beside Electrical, Architecture and Structural.
     expect(activePackSet().has("civil")).toBe(true);
@@ -134,5 +134,39 @@ describe("civil pack contract", () => {
     expect(pipe.run.values.find((v) => v.key === "full_velocity")).toMatchObject({ unit: "ft/s" });
     const alwaysOn = runPackCalc(PackSet.create([]), { calc: "civil.rational_runoff", inputs: { area_ft2: 1, surface: "paved", intensity_in_per_h: 1 } });
     expect(alwaysOn.ok).toBe(true);
+  });
+
+  it("flags buried or proud storm manhole/inlet rims against proposed grading surfaces (civil.rim_grade_mismatch)", () => {
+    const landXml = `<?xml version="1.0"?>
+<LandXML version="1.2">
+  <Units><Imperial linearUnit="foot"/></Units>
+  <Surfaces>
+    <Surface name="Proposed Grade">
+      <Definition surfType="TIN">
+        <Pnts>
+          <P id="1">-100 -100 98.0</P>
+          <P id="2">-100 500 98.0</P>
+          <P id="3">500 500 98.0</P>
+          <P id="4">500 -100 98.0</P>
+        </Pnts>
+        <Faces><F>1 2 3</F><F>1 3 4</F></Faces>
+      </Definition>
+    </Surface>
+  </Surfaces>
+</LandXML>`;
+    const withTin = commit(model, { type: "civil.import_landxml_surfaces", landXml, levelId: "lvl-site", roles: { "Proposed Grade": "proposed" } });
+    // I1 (rim 100 ft -> 2 ft proud above 98 ft proposed grade) and MH1 (rim 97 ft -> 1 ft buried below 98 ft) must both flag; OF1 (outfall) is skipped.
+    const buried = commit(withTin, { type: "set_element_values", elementIds: ["MH1"], values: { "civil.rim_elevation": Math.round(97 * 304.8) } });
+    const mismatch = runPackLint(buried, CIVIL_SET).filter((f) => f.rule === "civil.rim_grade_mismatch");
+    expect(mismatch.map((f) => f.elementIds[0]).sort()).toEqual(["I1", "I2", "MH1"]);
+    const mhFinding = mismatch.find((f) => f.elementIds[0] === "MH1");
+    expect(mhFinding?.message).toContain("below proposed grade");
+    const i1Finding = mismatch.find((f) => f.elementIds[0] === "I1");
+    expect(i1Finding?.message).toContain("above proposed grade");
+
+    // Snapping MH1 rim flush to 98.0 ft clears its finding.
+    const flushed = commit(buried, { type: "set_element_values", elementIds: ["MH1"], values: { "civil.rim_elevation": Math.round(98 * 304.8) } });
+    const after = runPackLint(flushed, CIVIL_SET).filter((f) => f.rule === "civil.rim_grade_mismatch");
+    expect(after.some((f) => f.elementIds[0] === "MH1")).toBe(false);
   });
 });

@@ -228,7 +228,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all 26 Arch D sheets cleanly (including Civil C-101 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
+  it("renders all 27 Arch D sheets cleanly (including Civil C-101/C-301 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -239,6 +239,7 @@ describe("createShowcaseDemoModel", () => {
       "A-301",
       "A-302",
       "C-101",
+      "C-301",
       "E-001",
       "E-101",
       "E-102",
@@ -293,6 +294,18 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("CI-1");
         expect(plainSvg).toContain("SMH-1");
         expect(plainSvg).toContain("OF-1");
+      }
+      if (sh.number === "C-301") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("STORM LINE A PROFILE");
+        expect(plainSvg).toContain("STORM BRANCH B PROFILE");
+        expect(plainSvg).toContain("SCALE: 1&quot; = 10' H, 1&quot; = 2' V");
+        expect(plainSvg).toContain("CI-1");
+        expect(plainSvg).toContain("SMH-1");
+        expect(plainSvg).toContain("OF-1");
+        expect(plainSvg).toContain("SANITARY CROSSING");
+        expect(plainSvg).toContain("EPSG:2283");
+        expect(plainSvg).not.toContain("INV INV");
       }
       if (sh.number === "E-201") {
         expect(svg.replace(/\u00a0/g, " ")).toContain("AFC 42 KA");

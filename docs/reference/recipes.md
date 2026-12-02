@@ -412,11 +412,11 @@ Task: civil grading
 
 Import existing and proposed LandXML 1.2 TIN surfaces into a civil-enabled model and compute prismoidal cut, fill, net earthwork, and overlap area in cubic yards and cubic metres.
 
-1. Send `civil.import_landxml_surfaces` through `ctx.edit` with the LandXML 1.2 XML string (and optional `roles` map by surface name); each TIN lands as a `civil.grading_surface` element (`gs-<slug>`).
-2. Call `ctx.calc({ calc: "civil.surface_cut_fill", inputs: { existingId, proposedId } })` to compute prismoidal cut, fill, net (`fill - cut`), and overlap area in `yd3`/`m3` and `ft2`/`m2`.
-3. Report the earthwork quantities and any review/overlap issues with `ctx.report`.
+1. Record projected CRS/datum/grid factor with `building.setSiteCrs` (supporting `ftUS` US survey feet and survey benchmarks).
+2. Send `civil.import_landxml_surfaces` through `ctx.edit` with the LandXML 1.2 XML string (and optional `roles` map by surface name); each TIN lands as a `civil.grading_surface` element (`gs-<slug>`) with GPU 3D mesh rendering and live `building.surfaceElevation` queries.
+3. Call `ctx.calc({ calc: "civil.surface_cut_fill", inputs: { existingId, proposedId } })` for prismoidal cut/fill/net earthwork, `ctx.read("civil.site_diagnostics")` for cover depth and 3D utility crossings, and `documents.profileView` for differential H:V storm/utility profiles.
 
-Uses: `ctx.edit`, `ctx.calc`, `ctx.report`
+Uses: `building.setSiteCrs`, `building.surfaceElevation`, `documents.profileView`, `ctx.edit`, `ctx.calc`, `ctx.read`, `ctx.report`
 
 ## Commercial plumbing and fuel gas kit
 

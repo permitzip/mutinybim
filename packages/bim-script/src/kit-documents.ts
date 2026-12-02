@@ -62,6 +62,12 @@ import {
   type LookFrom,
   type ModelState,
   type OneLineSpec,
+  type ProfileBandRow,
+  type ProfileCrossingMarker,
+  type ProfileRunSegment,
+  type ProfileSeries,
+  type ProfileStructureMarker,
+  type ProfileViewSpec,
   type ScheduleColumnDef,
   type ScheduleDefinition,
   type ScheduleDefinitionV2,
@@ -387,6 +393,75 @@ export interface Camera3dSpec {
   readonly orthoHeight?: Measure;
   /** Projection for live 3D viewing (`"perspective"` or `"orthographic"`). */
   readonly projection?: ViewProjection;
+}
+
+/** One ground, design-grade, or hydraulic grade curve on a station-elevation profile view. */
+export interface ProfileSeriesInput {
+  readonly id: string;
+  readonly label: string;
+  readonly points: readonly { readonly station: Measure; readonly elevation: Measure }[];
+  readonly style?: "solid" | "dashed" | "halftone";
+  readonly pen?: ProfileSeries["pen"];
+}
+
+/** One structure/node shaft on a station-elevation profile view with rim and optional multi-port inverts. */
+export interface ProfileStructureInput {
+  readonly id: string;
+  readonly label: string;
+  readonly station: Measure;
+  readonly top: Measure;
+  readonly bottom: Measure;
+  readonly width?: Measure;
+  readonly inverts?: readonly { readonly label: string; readonly elevation: Measure }[];
+}
+
+/** One sloped gravity or pressure run segment on a station-elevation profile view. */
+export interface ProfileRunInput {
+  readonly id: string;
+  readonly label?: string;
+  readonly startStation: Measure;
+  readonly startInvert: Measure;
+  readonly endStation: Measure;
+  readonly endInvert: Measure;
+  readonly diameter: Measure;
+  readonly slopeLabel?: string;
+}
+
+/** One projected utility crossing ellipse on a station-elevation profile view. */
+export interface ProfileCrossingInput {
+  readonly id: string;
+  readonly label: string;
+  readonly station: Measure;
+  readonly elevation: Measure;
+  readonly diameter: Measure;
+}
+
+/** One tabular station data band along the bottom of a profile view. */
+export interface ProfileBandInput {
+  readonly label: string;
+  readonly values: readonly { readonly station: Measure; readonly text: string }[];
+}
+
+/** Station-elevation profile view specification with independent horizontal and vertical scales (e.g. `1" = 50' H, 1" = 5' V` -> `horizontalScale: 600, verticalScale: 60`). */
+export interface ProfileViewInputSpec {
+  readonly name: string;
+  readonly horizontalScale: number;
+  readonly verticalScale: number;
+  readonly startStation: Measure;
+  readonly endStation: Measure;
+  readonly minElevation: Measure;
+  readonly maxElevation: Measure;
+  readonly stationMajorStep?: Measure;
+  readonly elevationMajorStep?: Measure;
+  readonly stationStyle?: "us_feet" | "metric";
+  readonly alignmentId?: string;
+  readonly series?: readonly ProfileSeriesInput[];
+  readonly structures?: readonly ProfileStructureInput[];
+  readonly runs?: readonly ProfileRunInput[];
+  readonly crossings?: readonly ProfileCrossingInput[];
+  readonly bands?: readonly ProfileBandInput[];
+  readonly discipline?: ViewProps["discipline"];
+  readonly id?: string;
 }
 
 /** A saved 3D view with optional camera (`fovDeg`, `lookFrom`, `eye`/`target`), projection, and 3D crop box. */
@@ -1124,6 +1199,114 @@ export const documents = {
   /** A 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0"). Alias for `drafting.view`. Returns the view's id. */
   detailView(ctx: ScriptContext, spec: DetailViewSpec): string {
     return drafting.view(ctx, spec);
+  },
+  /** A station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`). Returns the view's id. */
+  profileView(ctx: ScriptContext, spec: ProfileViewInputSpec): string {
+    const viewId = spec.id ?? ctx.id("view");
+    const profile: ProfileViewSpec = {
+      horizontalScale: spec.horizontalScale,
+      verticalScale: spec.verticalScale,
+      startStationMm: mm(spec.startStation, "Profile startStation"),
+      endStationMm: mm(spec.endStation, "Profile endStation"),
+      minElevationMm: mm(spec.minElevation, "Profile minElevation"),
+      maxElevationMm: mm(spec.maxElevation, "Profile maxElevation"),
+      ...(spec.stationMajorStep ? { stationMajorStepMm: mm(spec.stationMajorStep, "Profile stationMajorStep") } : {}),
+      ...(spec.elevationMajorStep ? { elevationMajorStepMm: mm(spec.elevationMajorStep, "Profile elevationMajorStep") } : {}),
+      ...(spec.stationStyle ? { stationStyle: spec.stationStyle } : {}),
+      ...(spec.alignmentId ? { alignmentId: spec.alignmentId } : {}),
+      ...(spec.series
+        ? {
+            series: spec.series.map(
+              (s): ProfileSeries => ({
+                id: s.id,
+                label: s.label,
+                points: s.points.map((pt, i) => ({
+                  stationMm: mm(pt.station, `Series ${s.id} point ${i + 1} station`),
+                  elevationMm: mm(pt.elevation, `Series ${s.id} point ${i + 1} elevation`),
+                })),
+                ...(s.style ? { style: s.style } : {}),
+                ...(s.pen ? { pen: s.pen } : {}),
+              }),
+            ),
+          }
+        : {}),
+      ...(spec.structures
+        ? {
+            structures: spec.structures.map(
+              (st): ProfileStructureMarker => ({
+                id: st.id,
+                label: st.label,
+                stationMm: mm(st.station, `Structure ${st.id} station`),
+                topMm: mm(st.top, `Structure ${st.id} top`),
+                bottomMm: mm(st.bottom, `Structure ${st.id} bottom`),
+                ...(st.width ? { widthMm: mm(st.width, `Structure ${st.id} width`) } : {}),
+                ...(st.inverts
+                  ? {
+                      inverts: st.inverts.map((inv) => ({
+                        label: inv.label,
+                        elevationMm: mm(inv.elevation, `Structure ${st.id} invert ${inv.label}`),
+                      })),
+                    }
+                  : {}),
+              }),
+            ),
+          }
+        : {}),
+      ...(spec.runs
+        ? {
+            runs: spec.runs.map(
+              (r): ProfileRunSegment => ({
+                id: r.id,
+                ...(r.label ? { label: r.label } : {}),
+                startStationMm: mm(r.startStation, `Run ${r.id} startStation`),
+                startInvertMm: mm(r.startInvert, `Run ${r.id} startInvert`),
+                endStationMm: mm(r.endStation, `Run ${r.id} endStation`),
+                endInvertMm: mm(r.endInvert, `Run ${r.id} endInvert`),
+                diameterMm: mm(r.diameter, `Run ${r.id} diameter`),
+                ...(r.slopeLabel ? { slopeLabel: r.slopeLabel } : {}),
+              }),
+            ),
+          }
+        : {}),
+      ...(spec.crossings
+        ? {
+            crossings: spec.crossings.map(
+              (c): ProfileCrossingMarker => ({
+                id: c.id,
+                label: c.label,
+                stationMm: mm(c.station, `Crossing ${c.id} station`),
+                elevationMm: mm(c.elevation, `Crossing ${c.id} elevation`),
+                diameterMm: mm(c.diameter, `Crossing ${c.id} diameter`),
+              }),
+            ),
+          }
+        : {}),
+      ...(spec.bands
+        ? {
+            bands: spec.bands.map(
+              (b): ProfileBandRow => ({
+                label: b.label,
+                values: b.values.map((v, i) => ({
+                  stationMm: mm(v.station, `Band ${b.label} value ${i + 1} station`),
+                  text: v.text,
+                })),
+              }),
+            ),
+          }
+        : {}),
+    };
+    ctx.edit({
+      type: "create_view",
+      viewId,
+      name: spec.name,
+      viewType: "profile",
+      props: {
+        scale: spec.horizontalScale,
+        ...(spec.discipline ? { discipline: spec.discipline } : {}),
+        profile,
+      },
+    });
+    return viewId;
   },
   /** A saved 3D view with its 3D crop box, projection, and camera (`lookFrom` preset or explicit `eye`/`target`, `fovDeg` 5–120°, `orthoHeight`). Returns the view's id. */
   view3d(ctx: ScriptContext, spec: View3dSpec): string {

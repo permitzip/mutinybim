@@ -76,6 +76,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.formKinds`](#documentsformkinds): The form schedule kinds the model's add-ons offer (panel, switchboard, feeder, connection_types, equipment_connections, lighting_controls…) and whether each is the schedule of one element.
 - [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls…) with the add-on's built-in form, filled live from the model; rules (a load read's rules.id) prints code demand factors.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
+- [`documents.profileView`](#documentsprofileview): Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands.
 
 ## documents.sheet
 
@@ -2053,6 +2054,34 @@ export default defineScript({
     const detail = documents.detailView(ctx, { name: "M-501 Mechanical Details", scale: 16, discipline: "mechanical" });
     drafting.rect(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, width: units.in(36), height: units.in(18), lineStyle: "wide" });
     drafting.fitCrop(ctx, detail);
+  },
+});
+```
+
+</details>
+
+## documents.profileView
+
+Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands. Returns the view's id.
+
+```ts
+profileView(ctx: ScriptContext, spec: ProfileViewInputSpec): string
+```
+
+Topics: profile view, storm profile, utility profile, hgl, station, elevation, vertical exaggeration, crossing, civil
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const prof = documents.profileView(ctx, { name: "Storm Line A Profile", discipline: "civil", horizontalScale: 600, verticalScale: 60, startStation: units.ft(0), endStation: units.ft(100), minElevation: units.ft(90), maxElevation: units.ft(104), series: [{ id: "fg", label: "PROPOSED GRADE", style: "solid", points: [{ station: units.ft(0), elevation: units.ft(100) }, { station: units.ft(100), elevation: units.ft(99) }] }], runs: [{ id: "st-1", label: "15\" RCP", startStation: units.ft(10), startInvert: units.ft(95.6), endStation: units.ft(90), endInvert: units.ft(94.8), diameter: units.in(15), slopeLabel: "1.00%" }] });
+    const sh = documents.sheet(ctx, { number: "C-301", name: "Storm Sewer Profile", discipline: "civil" });
+    documents.place(ctx, sh, prof, { x: units.mm(360), y: units.mm(280) });
   },
 });
 ```

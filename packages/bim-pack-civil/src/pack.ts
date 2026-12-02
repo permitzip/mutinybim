@@ -5,7 +5,7 @@ import { CIVIL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { IMPORT_LANDXML_SURFACES_COMMAND, SURFACE_CUT_FILL_CALC } from "./grading-command";
 import { GRADING_SURFACE_KIND_ROW } from "./surfaces";
 import { MANNING_CAPACITY_EXAMPLE, manningCapacityInput, RATIONAL_RUNOFF_EXAMPLE, rationalRunoffInput, runManningCapacity, runRationalRunoff } from "./calcs";
-import { inletOverloadFindings, INLET_OVERLOADED_RULE, slopeFindings, SLOPE_BELOW_MINIMUM_RULE, type CivilFinding } from "./checks";
+import { inletOverloadFindings, INLET_OVERLOADED_RULE, rimGradeFindings, RIM_GRADE_MISMATCH_RULE, slopeFindings, SLOPE_BELOW_MINIMUM_RULE, type CivilFinding } from "./checks";
 import { CIVIL_CLASSES, CIVIL_PIPE_MATERIALS, CIVIL_STORM_SERVICE_ROW } from "./classes";
 import { CIVIL_FIELD_PROVIDER } from "./fields";
 import { CIVIL_CLASS, CIVIL_PACK_ID, CIVIL_PARAM } from "./ids";
@@ -43,7 +43,7 @@ function lintedOf(model: Pick<ModelState, "elements" | "settings">): Linted {
   if (hit && hit.net.units === units) return hit;
   const net = solveStormNetwork(elements, stormOptionsIn(units));
   const findings = new Map<string, CivilFinding[]>();
-  for (const f of [...inletOverloadFindings(net), ...slopeFindings(net)]) {
+  for (const f of [...inletOverloadFindings(net), ...slopeFindings(net), ...rimGradeFindings(net, elements)]) {
     const id = f.elementIds[0];
     if (id === undefined) continue;
     const list = findings.get(id);
@@ -94,6 +94,23 @@ export const SLOPE_BELOW_MINIMUM: RuleDef = {
   },
 };
 
+export const RIM_GRADE_MISMATCH: RuleDef = {
+  id: RIM_GRADE_MISMATCH_RULE,
+  version: 1,
+  pack: CIVIL_PACK_ID,
+  severity: "warning",
+  title: "Storm structure rim does not match proposed grade",
+  scope: "element",
+  kinds: ["part"],
+  run(ctx, el) {
+    if (el.kind !== "part" || (el.classId !== CIVIL_CLASS.manhole && el.classId !== CIVIL_CLASS.stormInlet)) return;
+    const { findings } = lintedOf(ctx.model);
+    const rim = el.values[CIVIL_PARAM.rimElevation];
+    const at = { x: el.position.x, y: el.position.y, z: typeof rim === "number" ? rim : 0 };
+    for (const f of findings.get(el.id) ?? []) if (f.rule === RIM_GRADE_MISMATCH_RULE) emit(ctx, el, f, at);
+  },
+};
+
 export const RATIONAL_RUNOFF_CALC = defineCalc({
   id: "civil.rational_runoff",
   version: "1.0.0",
@@ -128,7 +145,7 @@ export const CIVIL_PACK: Pack = definePack(CIVIL_MANIFEST, [
   contribute(FIELD_PROVIDER_POINT, [{ id: "civil.site", provider: CIVIL_FIELD_PROVIDER, rank: 10 }]),
   contribute(PARAMETER_SET_POINT, CIVIL_PARAMETER_SETS),
   contribute(PIPE_MATERIAL_POINT, CIVIL_PIPE_MATERIALS),
-  contribute(LINT_RULE_POINT, [INLET_OVERLOADED, SLOPE_BELOW_MINIMUM]),
+  contribute(LINT_RULE_POINT, [INLET_OVERLOADED, SLOPE_BELOW_MINIMUM, RIM_GRADE_MISMATCH]),
   contribute(CALC_POINT, [RATIONAL_RUNOFF_CALC, MANNING_CAPACITY_CALC, SURFACE_CUT_FILL_CALC]),
   contribute(COMMAND_POINT, [IMPORT_LANDXML_SURFACES_COMMAND]),
   contribute(LIBRARY_ROWS_POINT, CIVIL_SCHEDULE_TEMPLATES),

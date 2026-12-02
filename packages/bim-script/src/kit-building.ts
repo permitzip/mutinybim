@@ -15,6 +15,8 @@ import {
   lengthText,
   nearestWallFace,
   planLevelSync,
+  querySurfaceElevation,
+  siteOf,
   surfacesAt,
   unitSystemOf,
   wallFaceFrame,
@@ -28,6 +30,9 @@ import {
   type MaterialLayer,
   type PartHost,
   type PinnedSpaceUse,
+  type SiteCrs,
+  type SiteLinearUnit,
+  type SurfaceSample,
   type SurfacesAtResult,
   type SyncStorey,
   type Wall,
@@ -640,7 +645,81 @@ export interface RoomSpec {
   readonly id?: string;
 }
 
+/** A survey benchmark recorded on the project site CRS. */
+export interface SiteBenchmarkSpec {
+  readonly id: string;
+  readonly name: string;
+  readonly elevation: Measure;
+  readonly easting?: Measure;
+  readonly northing?: Measure;
+  readonly description?: string;
+}
+
+/** Projected coordinate reference system, horizontal/vertical datum, linear unit, grid factor, and benchmarks on the site. */
+export interface SiteCrsSpec {
+  readonly crsCode?: string;
+  readonly crsLabel?: string;
+  readonly horizontalDatum?: string;
+  readonly verticalDatum?: string;
+  readonly linearUnit?: SiteLinearUnit;
+  readonly gridScaleFactor?: number;
+  readonly benchmarks?: readonly SiteBenchmarkSpec[];
+}
+
+/** Query elevation and slope at a plan point across registered terrain/grading surfaces. */
+export interface SurfaceElevationSpec {
+  readonly x: Measure;
+  readonly y: Measure;
+  readonly elementId?: string;
+  readonly kinds?: readonly string[];
+  readonly pick?: "highest" | "lowest" | "first";
+}
+
 export const building = {
+  /** Sets projected CRS, horizontal/vertical datum, linear unit (`m`, `ft`, `ftUS`), grid scale factor, and survey benchmarks on the project site. Pass `null` to clear. */
+  setSiteCrs(ctx: ScriptContext, spec: SiteCrsSpec | null): void {
+    if (spec === null) {
+      ctx.edit({ type: "set_site_crs", crs: null });
+      return;
+    }
+    const crs: SiteCrs = {
+      ...(spec.crsCode !== undefined ? { crsCode: spec.crsCode } : {}),
+      ...(spec.crsLabel !== undefined ? { crsLabel: spec.crsLabel } : {}),
+      ...(spec.horizontalDatum !== undefined ? { horizontalDatum: spec.horizontalDatum } : {}),
+      ...(spec.verticalDatum !== undefined ? { verticalDatum: spec.verticalDatum } : {}),
+      ...(spec.linearUnit !== undefined ? { linearUnit: spec.linearUnit } : {}),
+      ...(spec.gridScaleFactor !== undefined ? { gridScaleFactor: spec.gridScaleFactor } : {}),
+      ...(spec.benchmarks !== undefined
+        ? {
+            benchmarks: spec.benchmarks.map((b) => ({
+              id: b.id,
+              name: b.name,
+              elevationMm: mm(b.elevation, `Benchmark ${b.name} elevation`),
+              ...(b.easting !== undefined ? { eastingMm: mm(b.easting, `Benchmark ${b.name} easting`) } : {}),
+              ...(b.northing !== undefined ? { northingMm: mm(b.northing, `Benchmark ${b.name} northing`) } : {}),
+              ...(b.description !== undefined ? { description: b.description } : {}),
+            })),
+          }
+        : {}),
+    };
+    ctx.edit({ type: "set_site_crs", crs });
+  },
+  /** Reads the project site's projected CRS, datum, grid scale factor, and benchmarks (`null` if unset). */
+  siteCrs(ctx: ScriptContext): SiteCrs | null {
+    return onWorking(ctx, "building.siteCrs", (model) => siteOf(model).crs ?? null);
+  },
+  /** Samples elevation and slope at `(x, y)` on registered terrain/grading surfaces (`null` outside coverage). */
+  surfaceElevation(ctx: ScriptContext, spec: SurfaceElevationSpec): SurfaceSample | null {
+    const xMm = mm(spec.x, "Surface query x");
+    const yMm = mm(spec.y, "Surface query y");
+    return onWorking(ctx, "building.surfaceElevation", (model) =>
+      querySurfaceElevation(model.elements, xMm, yMm, {
+        ...(spec.elementId !== undefined ? { elementId: asElementId(spec.elementId) } : {}),
+        ...(spec.kinds !== undefined ? { kinds: spec.kinds } : {}),
+        ...(spec.pick !== undefined ? { pick: spec.pick } : {}),
+      }),
+    );
+  },
   /** A room (number, name, outline) on a level, as the architect's room: what receptacle spacing, room schedules and room templates read. Returns its id. */
   room(ctx: ScriptContext, spec: RoomSpec): string {
     const roomId = spec.id ?? ctx.id("room");
