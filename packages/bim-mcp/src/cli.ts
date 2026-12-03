@@ -116,13 +116,19 @@ export interface Started {
 /** Builds the add-on packs for a local host (the bin entry passes `localToolPacks` from @permitzip/bim-mcp-packs). */
 export type LocalPacksFactory = (host: LocalHost, filesDir: string) => readonly BimToolPack[];
 
-export async function startCli(options: CliOptions, repoRoot: string, packsFor?: LocalPacksFactory): Promise<Started> {
+/** A model server the caller already made and seeded (`mutiny mcp` gives one that saves to a model file), and how the log names it. */
+export interface GivenModelServer {
+  readonly server: LocalModelServer;
+  readonly where: string;
+}
+
+export async function startCli(options: CliOptions, repoRoot: string, packsFor?: LocalPacksFactory, given?: GivenModelServer): Promise<Started> {
   // The kernel carries no trade: duct, pipe and wire are first-party add-ons, installed before any model is decided.
   installFirstPartyAddOns();
-  const server = options.modelServer ? remoteModelServer(options.modelServer, options.models) : startInMemoryModelServer();
-  if (!options.modelServer) for (const id of options.models) await server.seed(starterModel(id));
+  const server = given ? given.server : options.modelServer ? remoteModelServer(options.modelServer, options.models) : startInMemoryModelServer();
+  if (!given && !options.modelServer) for (const id of options.models) await server.seed(starterModel(id));
   const host = createLocalHost({ server, repoRoot, approve: options.approve, readOnly: options.readOnly, scripts: options.scripts });
-  const where = options.modelServer ? `the model server at ${redactAddress(options.modelServer)}` : "an in-memory model server (nothing is kept after it stops)";
+  const where = given ? given.where : options.modelServer ? `the model server at ${redactAddress(options.modelServer)}` : "an in-memory model server (nothing is kept after it stops)";
   const instructions =
     `Models here: ${options.models.join(", ")} (on ${where}); project_id may be left out. ` +
     `Scripts run ${LOCAL_RUNS_WHERE}. ` +

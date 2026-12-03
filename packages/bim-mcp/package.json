@@ -15,6 +15,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./local": "./src/local/index.ts",
+    "./examples": "./src/examples.ts",
     "./scripts/tier": "./src/scripts/tier.ts"
   },
   "bin": {
