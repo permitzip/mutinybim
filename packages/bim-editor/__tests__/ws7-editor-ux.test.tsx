@@ -587,7 +587,7 @@ describe('WS-7 Step 5: Discipline picker in NewViewDialog, double-click rename, 
     )
   })
 
-  test('ViewsSheetsPanel single click highlights a view, and double-click opens it', () => {
+  test('ViewsSheetsPanel click opens a view, and does not start a rename', () => {
     let m = modelWithLevel()
     m = run(m, {
       type: 'create_view',
@@ -614,10 +614,6 @@ describe('WS-7 Step 5: Discipline picker in NewViewDialog, double-click rename, 
 
     const row = screen.getByTestId('view-row-v-plan-1')
     fireEvent.click(within(row).getByText('L1 Mechanical Plan'))
-    expect(onOpen).not.toHaveBeenCalled()
-    expect(row).toHaveAttribute('data-picked', 'true')
-
-    fireEvent.doubleClick(within(row).getByText('L1 Mechanical Plan'))
     expect(onOpen).toHaveBeenCalledWith({ kind: 'view', id: 'v-plan-1' })
     expect(screen.queryByTestId('view-rename-input-v-plan-1')).not.toBeInTheDocument()
   })

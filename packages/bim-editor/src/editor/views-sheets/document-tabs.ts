@@ -61,18 +61,25 @@ export function sameTabList(a: readonly OpenItem[], b: readonly OpenItem[]): boo
   return a.length === b.length && a.every((item, i) => sameOpen(item, b[i]!))
 }
 
+const PLAN_TAB: OpenItem = { kind: 'model', mode: 'plan' }
+
 /**
- * What to put back when the model opens. A saved strip comes back, on the
- * last-open item when that item is still in it. With no strip, the plan
- * opening stays the plan; any other opening returns to the last-open item.
+ * What to put back when the model opens. A plan opening keeps the plan on
+ * screen and brings a saved strip back around it. Any other opening returns
+ * to the last-open item, or to the last saved tab when that item is gone.
  */
 export function restoredTabSession(
   savedTabs: readonly OpenItem[],
   lastOpen: OpenItem | null,
   preferPlan: boolean,
 ): { readonly tabs: readonly OpenItem[]; readonly active: OpenItem } | null {
+  if (preferPlan) {
+    if (savedTabs.length === 0) return null
+    const tabs = savedTabs.some((item) => sameOpen(item, PLAN_TAB)) ? savedTabs : [...savedTabs, PLAN_TAB]
+    return { tabs, active: PLAN_TAB }
+  }
   if (savedTabs.length === 0) {
-    if (preferPlan || lastOpen === null) return null
+    if (lastOpen === null) return null
     return { tabs: [lastOpen], active: lastOpen }
   }
   const active = lastOpen !== null && savedTabs.some((item) => sameOpen(item, lastOpen)) ? lastOpen : savedTabs[savedTabs.length - 1]!

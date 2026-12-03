@@ -42,7 +42,7 @@ describe('document tab bar', () => {
 })
 
 describe('views and sheets browser', () => {
-  test('a single click does not open, and a double-click opens a sheet or the 3D model', () => {
+  test('a click opens a sheet or the plan in a tab', () => {
     const onOpen = jest.fn()
     render(
       <TooltipProvider>
@@ -50,14 +50,10 @@ describe('views and sheets browser', () => {
       </TooltipProvider>,
     )
 
-    const sheet = screen.getByTestId('sheet-row-M1.01')
-    fireEvent.click(within(sheet).getByText('M1.01'))
-    expect(onOpen).not.toHaveBeenCalled()
-    expect(sheet).toHaveAttribute('data-picked', 'true')
-    fireEvent.doubleClick(within(sheet).getByText('M1.01'))
+    fireEvent.click(within(screen.getByTestId('sheet-row-M1.01')).getByText('M1.01'))
     expect(onOpen).toHaveBeenCalledWith({ kind: 'sheet', id: 's-m101' })
 
-    fireEvent.doubleClick(screen.getByTestId('open-row-plan'))
+    fireEvent.click(screen.getByTestId('open-row-plan'))
     expect(onOpen).toHaveBeenCalledWith({ kind: 'model', mode: 'plan' })
   })
 })

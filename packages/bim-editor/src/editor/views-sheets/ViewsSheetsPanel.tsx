@@ -200,9 +200,6 @@ const VIEW_CATEGORY_ORDER: Readonly<Record<string, number>> = {
 
 export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, onRequest, onRenameView, userId, headerless = false }: Props) {
   const [viewsOpen, setViewsOpen] = useState(true)
-  /** A row clicked once, so it can be told apart from the sheet or view on screen. Double-click opens that one in a tab. */
-  const [picked, setPicked] = useState<OpenItem | null>(null)
-  const pickedOnly = (item: OpenItem) => picked !== null && sameOpen(picked, item) && !sameOpen(open, item)
   const [viewGroupChoice, setViewGroupChoice] = useState<ViewGroupMode | null>(null)
   const [viewSortBy, setViewSortBy] = useState<ViewSortMode>('default')
   const index = useMemo(() => (model ? documentIndex(model) : null), [model])
@@ -351,8 +348,8 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
       )}
 
       <ItemGroup className="gap-0.5">
-        <OpenRow label="3D model" description="Everything, live" testId="open-row-3d" active={sameOpen(open, { kind: 'model', mode: '3d' })} picked={pickedOnly({ kind: 'model', mode: '3d' })} onPick={() => setPicked({ kind: 'model', mode: '3d' })} onOpen={() => onOpen({ kind: 'model', mode: '3d' })} />
-        <OpenRow label="Top-down plan" description="All levels, looking down" testId="open-row-plan" active={sameOpen(open, { kind: 'model', mode: 'plan' })} picked={pickedOnly({ kind: 'model', mode: 'plan' })} onPick={() => setPicked({ kind: 'model', mode: 'plan' })} onOpen={() => onOpen({ kind: 'model', mode: 'plan' })} />
+        <OpenRow label="3D model" description="Everything, live" testId="open-row-3d" active={sameOpen(open, { kind: 'model', mode: '3d' })} onOpen={() => onOpen({ kind: 'model', mode: '3d' })} />
+        <OpenRow label="Top-down plan" description="All levels, looking down" testId="open-row-plan" active={sameOpen(open, { kind: 'model', mode: 'plan' })} onOpen={() => onOpen({ kind: 'model', mode: 'plan' })} />
       </ItemGroup>
 
       {!model ? (
@@ -428,10 +425,8 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                                   onSheet={sheetNumberOf.get(view.id) ?? null}
                                   staleReason={staleDetailReasons.get(view.id) ?? null}
                                   active={open.kind === 'view' && open.id === view.id}
-                                  picked={pickedOnly({ kind: 'view', id: view.id })}
                                   canEdit={canEdit}
                                   blockedReason={blockedReason}
-                                  onPick={() => setPicked({ kind: 'view', id: view.id })}
                                   onOpen={() => onOpen({ kind: 'view', id: view.id })}
                                   onRequest={onRequest}
                                   onRenameView={onRenameView}
@@ -447,10 +442,8 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                               onSheet={sheetNumberOf.get(view.id) ?? null}
                               staleReason={staleDetailReasons.get(view.id) ?? null}
                               active={open.kind === 'view' && open.id === view.id}
-                              picked={pickedOnly({ kind: 'view', id: view.id })}
                               canEdit={canEdit}
                               blockedReason={blockedReason}
-                              onPick={() => setPicked({ kind: 'view', id: view.id })}
                               onOpen={() => onOpen({ kind: 'view', id: view.id })}
                               onRequest={onRequest}
                               onRenameView={onRenameView}
@@ -471,10 +464,8 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                             onSheet={sheetNumberOf.get(view.id) ?? null}
                             staleReason={staleDetailReasons.get(view.id) ?? null}
                             active={open.kind === 'view' && open.id === view.id}
-                            picked={pickedOnly({ kind: 'view', id: view.id })}
                             canEdit={canEdit}
                             blockedReason={blockedReason}
-                            onPick={() => setPicked({ kind: 'view', id: view.id })}
                             onOpen={() => onOpen({ kind: 'view', id: view.id })}
                             onRequest={onRequest}
                             onRenameView={onRenameView}
@@ -498,10 +489,8 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                         sheet={sheet}
                         viewCount={index?.viewportsBySheet.get(sheet.id)?.length ?? 0}
                         active={open.kind === 'sheet' && open.id === sheet.id}
-                        picked={pickedOnly({ kind: 'sheet', id: sheet.id })}
                         canEdit={canEdit}
                         blockedReason={blockedReason}
-                        onPick={() => setPicked({ kind: 'sheet', id: sheet.id })}
                         onOpen={() => onOpen({ kind: 'sheet', id: sheet.id })}
                         onRequest={onRequest}
                       />
@@ -516,10 +505,8 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                   sheet={sheet}
                   viewCount={index?.viewportsBySheet.get(sheet.id)?.length ?? 0}
                   active={open.kind === 'sheet' && open.id === sheet.id}
-                  picked={pickedOnly({ kind: 'sheet', id: sheet.id })}
                   canEdit={canEdit}
                   blockedReason={blockedReason}
-                  onPick={() => setPicked({ kind: 'sheet', id: sheet.id })}
                   onOpen={() => onOpen({ kind: 'sheet', id: sheet.id })}
                   onRequest={onRequest}
                 />
@@ -597,10 +584,10 @@ function Group({ title, count, children }: { title: string; count: number; child
   )
 }
 
-function OpenRow({ label, description, active, picked, onPick, onOpen, testId }: { label: string; description: string; active: boolean; picked: boolean; onPick: () => void; onOpen: () => void; testId: string }) {
+function OpenRow({ label, description, active, onOpen, testId }: { label: string; description: string; active: boolean; onOpen: () => void; testId: string }) {
   return (
-    <Item asChild size="xs" variant={active ? 'muted' : 'default'} className={picked ? 'bg-muted' : undefined}>
-      <Button variant="ghost" className="h-auto justify-start" aria-current={active ? 'page' : undefined} title="Double-click to open it in a tab" data-testid={testId} data-picked={picked ? 'true' : 'false'} onClick={onPick} onDoubleClick={onOpen}>
+    <Item asChild size="xs" variant={active ? 'muted' : 'default'}>
+      <Button variant="ghost" className="h-auto justify-start" aria-current={active ? 'page' : undefined} title="Open in a tab" data-testid={testId} onClick={onOpen}>
         <ItemContent>
           <ItemTitle className="text-xs">{label}</ItemTitle>
           <ItemDescription className="text-xs">{description}</ItemDescription>
@@ -616,10 +603,8 @@ function ViewRow({
   onSheet,
   staleReason,
   active,
-  picked,
   canEdit,
   blockedReason,
-  onPick,
   onOpen,
   onRequest,
   onRenameView,
@@ -629,10 +614,8 @@ function ViewRow({
   onSheet: string | null
   staleReason: string | null
   active: boolean
-  picked: boolean
   canEdit: boolean
   blockedReason: string
-  onPick: () => void
   onOpen: () => void
   onRequest: (request: PanelRequest) => void
   onRenameView?: (view: ViewElement, name: string) => string | null
@@ -660,7 +643,7 @@ function ViewRow({
   }
 
   return (
-    <Item size="xs" variant={active ? 'muted' : 'default'} className={picked ? 'flex-nowrap gap-1 bg-muted py-0.5 pl-2 pr-0.5' : 'flex-nowrap gap-1 py-0.5 pl-2 pr-0.5'} data-testid={`view-row-${view.id}`} data-picked={picked ? 'true' : 'false'}>
+    <Item size="xs" variant={active ? 'muted' : 'default'} className="flex-nowrap gap-1 py-0.5 pl-2 pr-0.5" data-testid={`view-row-${view.id}`}>
       {renaming ? (
         <Input
           value={draftName}
@@ -690,11 +673,7 @@ function ViewRow({
               size="sm"
               className="min-w-0 flex-1 justify-start px-1 font-normal"
               aria-current={active ? 'page' : undefined}
-              onClick={onPick}
-              onDoubleClick={(e) => {
-                e.stopPropagation()
-                onOpen()
-              }}
+              onClick={onOpen}
               draggable={draggable}
               onDragStart={(e) => {
                 e.dataTransfer.setData(VIEW_DRAG_TYPE, view.id)
@@ -707,10 +686,10 @@ function ViewRow({
           </TooltipTrigger>
           <TooltipContent>
             {onSheet
-              ? `${viewTypeLabel}. On sheet ${onSheet}. Double-click to open it in a tab.${canEdit ? ' Rename it from the menu.' : ''}`
+              ? `${viewTypeLabel}. On sheet ${onSheet}. Click to open it in a tab.${canEdit ? ' Rename it from the menu.' : ''}`
               : canEdit
-                ? `${viewTypeLabel}. Double-click to open it in a tab. Rename it from the menu, or drag it onto an open sheet.`
-                : `${viewTypeLabel}. Double-click to open it in a tab.`}
+                ? `${viewTypeLabel}. Click to open it in a tab. Rename it from the menu, or drag it onto an open sheet.`
+                : `${viewTypeLabel}. Click to open it in a tab.`}
           </TooltipContent>
         </Tooltip>
       )}
@@ -753,26 +732,22 @@ function SheetRow({
   sheet,
   viewCount,
   active,
-  picked,
   canEdit,
   blockedReason,
-  onPick,
   onOpen,
   onRequest,
 }: {
   sheet: Sheet
   viewCount: number
   active: boolean
-  picked: boolean
   canEdit: boolean
   blockedReason: string
-  onPick: () => void
   onOpen: () => void
   onRequest: (request: PanelRequest) => void
 }) {
   return (
-    <Item size="xs" variant={active ? 'muted' : 'default'} className={picked ? 'flex-nowrap gap-1 bg-muted py-0.5 pl-2 pr-0.5' : 'flex-nowrap gap-1 py-0.5 pl-2 pr-0.5'} data-testid={`sheet-row-${sheet.number}`} data-picked={picked ? 'true' : 'false'}>
-      <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start px-1 font-normal" aria-current={active ? 'page' : undefined} title="Double-click to open it in a tab" onClick={onPick} onDoubleClick={onOpen}>
+    <Item size="xs" variant={active ? 'muted' : 'default'} className="flex-nowrap gap-1 py-0.5 pl-2 pr-0.5" data-testid={`sheet-row-${sheet.number}`}>
+      <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start px-1 font-normal" aria-current={active ? 'page' : undefined} title="Open in a tab" onClick={onOpen}>
         <span className="shrink-0 font-medium">{sheet.number}</span>
         <span className="truncate text-muted-foreground">{sheet.title}</span>
       </Button>

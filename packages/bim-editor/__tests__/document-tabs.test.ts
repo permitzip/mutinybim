@@ -43,11 +43,12 @@ describe('document tabs', () => {
     expect(retainOpenTabs([], null, model)).toEqual([model])
   })
 
-  test('a saved strip comes back on the plan opening, and an empty one leaves the plan alone', () => {
-    expect(restoredTabSession([sheet, level1], level1, true)).toEqual({ tabs: [sheet, level1], active: level1 })
-    expect(restoredTabSession([sheet, level1], plan, true)).toEqual({ tabs: [sheet, level1], active: level1 })
+  test('a plan opening keeps the plan in front and brings a saved strip back around it', () => {
+    expect(restoredTabSession([sheet, level1], level1, true)).toEqual({ tabs: [sheet, level1, plan], active: plan })
+    expect(restoredTabSession([sheet, plan, level1], level1, true)).toEqual({ tabs: [sheet, plan, level1], active: plan })
     expect(restoredTabSession([], level1, true)).toBeNull()
     expect(restoredTabSession([], level1, false)).toEqual({ tabs: [level1], active: level1 })
+    expect(restoredTabSession([sheet, level1], level1, false)).toEqual({ tabs: [sheet, level1], active: level1 })
   })
 
   test('a sheet tab is its number, and a view tab is its name', () => {

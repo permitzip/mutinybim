@@ -1050,7 +1050,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     [index, viewDisplayPrefs, requested, projectId, authorityModelId, userId],
   )
 
-  // Restore open tabs once the document index arrives. A link to one view skips this. The plan opening stays the plan when nothing was left open.
+  // Restore open tabs once the document index arrives. A link to one view skips this. A plan opening stays on the plan and brings a saved strip back around it.
   const restoredOpenScopeRef = useRef<string | null>(null)
   useEffect(() => {
     if (!index || openViewId) return
