@@ -120,4 +120,69 @@ describe("a door or window is tested by what its class body puts out of the wall
       }
     });
   });
+
+  it("excludes the in-wall portion of a protruding track so an in-wall duct reports only the wall once", () => {
+    const THROUGH_WALL_TRACK = definePack({ id: "zztw", name: "ZZ through-wall track (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [
+      contribute(CLASS_POINT, [{ id: "zztw.door", label: "Overhead doors with wall-centreline track (test)", parent: "arch.door", discipline: "architecture" }]),
+      contribute(CLASS_SOLIDS_POINT, [
+        {
+          classId: "zztw.door",
+          label: "Track starting at wall centreline and counterbalance above wall",
+          solids(el, ctx) {
+            if (el.kind !== "opening") return null;
+            const v = hostVoidsOf(ctx.elements, el.hostId).find((x) => x.elementId === el.id);
+            if (!v) return null;
+            const xs = v.profile.map((p) => p.x);
+            const ys = v.profile.map((p) => p.y);
+            const [a, b, lo] = [Math.min(...xs), Math.max(...xs), Math.min(...ys)];
+            // Track starts at y=0 (wall centreline, inside the 200 mm wall) and extends 4 ft into the room.
+            const track: Vec2[] = [{ x: a, y: 0 }, { x: a + 60, y: 0 }, { x: a + 60, y: TRACK_REACH_MM }, { x: a, y: TRACK_REACH_MM }];
+            // Hood sits above the 12 ft wall (12'-6" to 13'-6"), centred over the wall thickness.
+            const hood: Vec2[] = [{ x: a, y: -80 }, { x: b, y: -80 }, { x: b, y: 80 }, { x: a, y: 80 }];
+            const at = ctx.floorMm + lo;
+            return [
+              { shape: { form: "prism", outline: track, z0: at + 7.5 * FT, z1: at + 8.5 * FT, category: "equipment", role: "equipment" } },
+              { shape: { form: "prism", outline: hood, z0: at + 12.5 * FT, z1: at + 13.5 * FT, category: "equipment", role: "equipment" } },
+            ] satisfies ClassSolidPart[];
+          },
+        },
+      ]),
+    ]);
+
+    withPackSet(PackSet.create([THROUGH_WALL_TRACK]), () => {
+      // Paired case 1: 2 in. duct centred 50 mm off wall centreline, strictly inside the 200 mm wall.
+      // Must report ONE hard clash (against the wall only, never duplicated against door D1).
+      const mIn = withUpgradePolicy(() => true, () => {
+        const m = new Model();
+        m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "lvl-1", size: { thicknessMm: 200, heightMm: 12 * FT }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 40 * FT, y: 0 } } });
+        m.ok({ type: "create_hosted", elementId: "d1", kind: "opening", openingType: "door", mark: "D1", hostId: "w", s: 20 * FT, side: 1, size: { widthMm: 10 * FT, heightMm: 7 * FT } });
+        m.ok({ type: "set_element_class", elementIds: ["d1"], classId: "zztw.door" });
+        m.duct("sa", SUPPLY, [[5, 50 / FT], [35, 50 / FT]], 8, { shape: "rect", width: 2 * IN, height: 2 * IN });
+        return m;
+      });
+      expect(hardClashes(mIn.head).map((c) => c.ids)).toEqual([["sa-s1", "w"]]);
+
+      // Paired case 2: same duct moved 2 ft into the room hits the protruding track — ONE clash against door D1 only.
+      const mOut = withUpgradePolicy(() => true, () => {
+        const m = new Model();
+        m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "lvl-1", size: { thicknessMm: 200, heightMm: 12 * FT }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 40 * FT, y: 0 } } });
+        m.ok({ type: "create_hosted", elementId: "d1", kind: "opening", openingType: "door", mark: "D1", hostId: "w", s: 20 * FT, side: 1, size: { widthMm: 10 * FT, heightMm: 7 * FT } });
+        m.ok({ type: "set_element_class", elementIds: ["d1"], classId: "zztw.door" });
+        m.duct("sa", SUPPLY, [[5, 2], [35, 2]], 8, { shape: "rect", width: 2 * IN, height: 2 * IN });
+        return m;
+      });
+      expect(hardClashes(mOut.head).map((c) => c.ids)).toEqual([["d1", "sa-s1"]]);
+
+      // Paired case 3: duct running above the wall at 13 ft still clashes with the hood above the wall top.
+      const mAbove = withUpgradePolicy(() => true, () => {
+        const m = new Model();
+        m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "lvl-1", size: { thicknessMm: 200, heightMm: 12 * FT }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 40 * FT, y: 0 } } });
+        m.ok({ type: "create_hosted", elementId: "d1", kind: "opening", openingType: "door", mark: "D1", hostId: "w", s: 20 * FT, side: 1, size: { widthMm: 10 * FT, heightMm: 7 * FT } });
+        m.ok({ type: "set_element_class", elementIds: ["d1"], classId: "zztw.door" });
+        m.duct("sa", SUPPLY, [[5, 0], [35, 0]], 13, { shape: "rect", width: 6 * IN, height: 6 * IN });
+        return m;
+      });
+      expect(hardClashes(mAbove.head).map((c) => c.ids)).toEqual([["d1", "sa-s1"]]);
+    });
+  });
 });

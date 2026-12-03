@@ -303,6 +303,108 @@ function partWithinWall(part: ClassSolidPart, w: WallBody): boolean {
   return false;
 }
 
+interface WallLocalPoint {
+  readonly u: number;
+  readonly v: number;
+}
+
+/** Sutherland-Hodgman clip of a 2D polygon against the half-plane `signedDist(p) >= 0`. */
+function clipHalfPlane(poly: readonly WallLocalPoint[], signedDist: (p: WallLocalPoint) => number): WallLocalPoint[] {
+  if (poly.length < 3) return [];
+  const out: WallLocalPoint[] = [];
+  let prev = poly[poly.length - 1]!;
+  let prevD = signedDist(prev);
+  for (const cur of poly) {
+    const curD = signedDist(cur);
+    const prevIn = prevD >= -1e-6;
+    const curIn = curD >= -1e-6;
+    if (prevIn !== curIn) {
+      const denom = prevD - curD;
+      const t = Math.abs(denom) > 1e-12 ? prevD / denom : 0;
+      out.push({ u: prev.u + (cur.u - prev.u) * t, v: prev.v + (cur.v - prev.v) * t });
+    }
+    if (curIn) out.push(cur);
+    prev = cur;
+    prevD = curD;
+  }
+  return out;
+}
+
+function localArea2(poly: readonly WallLocalPoint[]): number {
+  let sum = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    sum += a.u * b.v - b.u * a.v;
+  }
+  return Math.abs(sum) / 2;
+}
+
+function localToWorld(poly: readonly WallLocalPoint[], w: WallBody): Array<{ x: number; y: number }> {
+  return poly.map((q) => ({
+    x: w.start.x + q.u * w.u.x - q.v * w.u.y,
+    y: w.start.y + q.u * w.u.y + q.v * w.u.x,
+  }));
+}
+
+/**
+ * Splits a prism against the host wall box `[0, w.length] x [-w.half, w.half] x [w.baseZ, w.topZ]`
+ * so only the portion strictly outside the host wall becomes the opening's clash body.
+ * Prevents double-reporting a duct inside the wall against both the wall and a protruding track.
+ */
+function prismOutsideWall(outline: readonly { readonly x: number; readonly y: number }[], z0: number, z1: number, w: WallBody, out: Convex[]): void {
+  if (outline.length < 3 || z1 - z0 <= 1e-3) return;
+  const local: WallLocalPoint[] = outline.map((q) => {
+    const rx = q.x - w.start.x;
+    const ry = q.y - w.start.y;
+    return { u: rx * w.u.x + ry * w.u.y, v: ry * w.u.x - rx * w.u.y };
+  });
+  const push = (poly: readonly WallLocalPoint[], lo: number, hi: number) => {
+    if (poly.length >= 3 && hi - lo > 1e-3 && localArea2(poly) > 1) {
+      out.push(prismConvex(localToWorld(poly, w), lo, hi));
+    }
+  };
+  push(clipHalfPlane(local, (q) => q.v - w.half), z0, z1);
+  push(clipHalfPlane(local, (q) => -w.half - q.v), z0, z1);
+  const mid = clipHalfPlane(
+    clipHalfPlane(local, (q) => q.v + w.half),
+    (q) => w.half - q.v,
+  );
+  if (mid.length >= 3 && localArea2(mid) > 1) {
+    if (z1 > w.topZ + 1e-3) push(mid, Math.max(z0, w.topZ), z1);
+    if (z0 < w.baseZ - 1e-3) push(mid, z0, Math.min(z1, w.baseZ));
+    const za = Math.max(z0, w.baseZ);
+    const zb = Math.min(z1, w.topZ);
+    if (zb > za + 1e-3) {
+      push(clipHalfPlane(mid, (q) => -q.u), za, zb);
+      push(clipHalfPlane(mid, (q) => q.u - w.length), za, zb);
+    }
+  }
+}
+
+function classSolidConvexesOutsideWall(parts: readonly ClassSolidPart[], w: WallBody): Convex[] {
+  const out: Convex[] = [];
+  for (const part of parts) {
+    if (partWithinWall(part, w)) continue;
+    const s = part.shape;
+    if (s.form === "prism" && s.outline.length >= 3) {
+      prismOutsideWall(s.outline, s.z0, s.z1, w, out);
+    } else if (s.form === "prisms") {
+      for (const b of s.blocks) {
+        if (b.outline.length < 3) continue;
+        if (b.tilt0 || b.tilt1) {
+          const r0 = b.outline.map((q) => p3(q.x, q.y, tiltedZAt(b.z0, b.tilt0, q)));
+          const r1 = b.outline.map((q) => p3(q.x, q.y, tiltedZAt(b.z1, b.tilt1, q)));
+          out.push(loftConvex(r0, r1));
+        } else {
+          prismOutsideWall(b.outline, b.z0, b.z1, w, out);
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /** The element as a body, or null when it has no body the lint tests (annotations, documents, systems). */
 export function elementShape(elements: Elements, el: BimElement, levelElevationByName: (name: string) => number | null): ElementShape | null {
   switch (el.kind) {
@@ -399,7 +501,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       if (!w) return null;
       const classParts = classSolidsOf(el, { elements, floorMm: w.floor }, activeClassRegistry());
       if (!classParts || classParts.length === 0) return null;
-      const pieces = classSolidConvexes(classParts.filter((part) => !partWithinWall(part, w)));
+      const pieces = classSolidConvexesOutsideWall(classParts, w);
       if (pieces.length === 0) return null;
       return { role: "architecture", ...w.layer, box: aabbOfPoints(pieces.flatMap((c) => c.points)), pieces: () => pieces };
     }
