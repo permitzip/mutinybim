@@ -86,7 +86,7 @@ export function PlumbingSystemsDialog({ open, onOpenChange, tab, model, editBloc
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl" data-testid="plumbing-systems-dialog">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl" data-testid="plumbing-systems-dialog">
         <DialogHeader>
           <DialogTitle>Plumbing systems</DialogTitle>
           <DialogDescription>How each pipe system looks on screen and in print, and whether pipe sizes are only checked or applied as you model.</DialogDescription>
