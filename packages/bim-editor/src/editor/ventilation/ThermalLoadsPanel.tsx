@@ -1528,11 +1528,13 @@ export function ThermalLoadsPanel({
           {snapshot.envelope.totalIssueCount > 0 ? (
             <div className="flex flex-col gap-1" data-testid="thermal-envelope-findings">
               {snapshot.envelope.nonConvexSpaces.map((item) => (
-                <button
+                <Button
                   key={`nonconvex:${item.spaceId}`}
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => selectElement(item.spaceId)}
-                  className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-auto w-full justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-xs font-normal hover:bg-muted/60"
                   data-testid={`thermal-finding-nonconvex-${item.spaceId}`}
                 >
                   <span className="min-w-0 truncate">
@@ -1545,15 +1547,17 @@ export function ThermalLoadsPanel({
                   <Badge variant="outline" className="shrink-0 text-[10px] text-warning-700">
                     Non-convex
                   </Badge>
-                </button>
+                </Button>
               ))}
 
               {snapshot.envelope.unclosedSpaces.map((item) => (
-                <button
+                <Button
                   key={`unclosed:${item.spaceId}`}
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => selectElement(item.spaceId)}
-                  className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-auto w-full justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-xs font-normal hover:bg-muted/60"
                   data-testid={`thermal-finding-unclosed-${item.spaceId}`}
                 >
                   <span className="min-w-0 truncate">
@@ -1566,15 +1570,17 @@ export function ThermalLoadsPanel({
                   <Badge variant="destructive" className="shrink-0 text-[10px]">
                     Unclosed
                   </Badge>
-                </button>
+                </Button>
               ))}
 
               {snapshot.envelope.ambiguousHeightSpaces.map((item) => (
-                <button
+                <Button
                   key={`height:${item.spaceId}`}
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => selectElement(item.spaceId)}
-                  className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-auto w-full justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-xs font-normal hover:bg-muted/60"
                   data-testid={`thermal-finding-height-${item.spaceId}`}
                 >
                   <span className="min-w-0 truncate">
@@ -1587,15 +1593,17 @@ export function ThermalLoadsPanel({
                   <Badge variant="outline" className="shrink-0 text-[10px] text-warning-700">
                     Ambiguous height
                   </Badge>
-                </button>
+                </Button>
               ))}
 
               {snapshot.envelope.legacyThermalValues.map((item) => (
-                <button
+                <Button
                   key={`legacy:${item.elementId}:${item.field}`}
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => selectElement(item.elementId)}
-                  className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-auto w-full justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-xs font-normal hover:bg-muted/60"
                   data-testid={`thermal-finding-legacy-${item.elementId}-${item.field}`}
                 >
                   <span className="min-w-0 truncate">
@@ -1608,15 +1616,17 @@ export function ThermalLoadsPanel({
                   <Badge variant="outline" className="shrink-0 text-[10px] text-warning-700">
                     Legacy U-value
                   </Badge>
-                </button>
+                </Button>
               ))}
 
               {snapshot.envelope.openingGeometryIssues.map((item) => (
-                <button
+                <Button
                   key={`opening:${item.elementId}`}
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => selectElement(item.elementId)}
-                  className="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-auto w-full justify-between gap-2 rounded-md border border-border bg-card px-2 py-1.5 text-left text-xs font-normal hover:bg-muted/60"
                   data-testid={`thermal-finding-opening-${item.elementId}`}
                 >
                   <span className="min-w-0 truncate">
@@ -1629,7 +1639,7 @@ export function ThermalLoadsPanel({
                   <Badge variant="destructive" className="shrink-0 text-[10px]">
                     Opening
                   </Badge>
-                </button>
+                </Button>
               ))}
             </div>
           ) : null}
@@ -1780,13 +1790,15 @@ export function ThermalLoadsPanel({
                       return (
                         <TableRow key={row.spaceId} data-testid={`thermal-space-row-${row.spaceId}`}>
                           <TableCell className="max-w-[125px] px-1.5 py-1.5 align-top text-xs">
-                            <button
+                            <Button
                               type="button"
+                              variant="link"
+                              size="sm"
                               onClick={() => selectElement(row.spaceId)}
-                              className="block max-w-full truncate text-left font-medium hover:underline"
+                              className="h-auto max-w-full justify-start truncate p-0 text-left text-xs font-medium text-foreground"
                             >
                               {row.label}
-                            </button>
+                            </Button>
                             <span className="block text-[10px] tabular-nums text-muted-foreground">
                               {FMT_INT.format(row.floorAreaFt2)} ft²
                             </span>
@@ -1834,13 +1846,15 @@ export function ThermalLoadsPanel({
                     data-testid={`thermal-multizone-${unitId}`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <button
+                      <Button
                         type="button"
+                        variant="link"
+                        size="sm"
                         onClick={() => selectElement(unitId)}
-                        className="truncate font-medium hover:underline"
+                        className="h-auto truncate p-0 text-xs font-medium text-foreground"
                       >
                         {result.systemLabel}
-                      </button>
+                      </Button>
                       <Badge
                         variant={result.unitComparison === 'short' ? 'destructive' : 'outline'}
                         className={result.unitComparison === 'meets' ? 'text-[10px] text-success-700' : 'text-[10px]'}
