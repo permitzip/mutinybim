@@ -19,13 +19,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.stormNetwork`](#civilstormnetwork): Reads storm drainage network runoff, Manning full-flow pipe capacity, and upstream/downstream structure trace (`civil.storm_network`).
 - [`civil.siteDiagnostics`](#civilsitediagnostics): Reads storm pipe cover depths against grading surfaces and 3D utility crossing clearances (`civil.site_diagnostics`).
 - [`civil.placeInletChart`](#civilplaceinletchart): Places a live printable FHWA HEC-22 Inlet Capacity Curve chart (`civil.inlet_capacity_curve`) onto a sheet.
-- [`civil.fireFlow`](#civilfireflow): Computes ISO / IFC Appendix B required fire flow ($F = 18 C \sqrt{A}$), sprinkler reduction, minimum floor, duration, and storage volume (`civil.fire_flow`).
-- [`civil.utilityDemand`](#civilutilitydemand): Computes commercial potable water (avg/peak-day/peak-hour) and sanitary sewer (avg/peak Harmon) GPD demand from explicit uses or live model spaces (`civil.utility_demand`).
-- [`civil.pressureHydraulics`](#civilpressurehydraulics): Computes Hazen-Williams pressurized main head loss, velocity, residual pressure, and AWWA M41 concrete thrust block & restrained joint length (`civil.pressure_hydraulics`).
-- [`civil.sanitaryHydraulics`](#civilsanitaryhydraulics): Checks gravity sanitary sewer Ten States minimum slope, Manning partial-flow depth ratio ($d/D$), and 2.0 fps self-cleansing velocity (`civil.sanitary_hydraulics`).
-- [`civil.siteUtilities`](#civilsiteutilities): Reads site utility pipes, appurtenances, cover depth checks, water-sewer separation crossings, building-to-site handoffs, and quantity takeoffs (`civil.site_utilities`).
-- [`civil.importLandXmlPipeNetworks`](#civilimportlandxmlpipenetworks): Imports LandXML 1.2 `<PipeNetworks>` (structures, pipes, inverts, sizes, materials) and optional `<Alignments>` into native civil utility networks (`civil.import_landxml_pipe_networks`).
-- [`civil.exportLandXml`](#civilexportlandxml): Exports native civil pipe networks, structures, grading TIN surfaces, and alignments to a valid LandXML 1.2 XML document (`civil.export_landxml`).
+- [`civil.fireFlow`](#civilfireflow): ISO/IFC Appendix B fire flow, duration & storage (`civil.fire_flow`).
+- [`civil.utilityDemand`](#civilutilitydemand): Potable water & Harmon sanitary GPD/GPM demand (`civil.utility_demand`).
+- [`civil.pressureHydraulics`](#civilpressurehydraulics): Hazen-Williams head loss, residual PSI & AWWA M41 thrust (`civil.pressure_hydraulics`).
+- [`civil.sanitaryHydraulics`](#civilsanitaryhydraulics): Ten States sanitary slope, Manning partial flow & velocity (`civil.sanitary_hydraulics`).
+- [`civil.siteUtilities`](#civilsiteutilities): Reads site utility pipes, appurtenances, cover, separation & handoffs (`civil.site_utilities`).
+- [`civil.importLandXmlPipeNetworks`](#civilimportlandxmlpipenetworks): Imports LandXML 1.2 `<PipeNetworks>` & `<Alignments>` (`civil.import_landxml_pipe_networks`).
+- [`civil.exportLandXml`](#civilexportlandxml): Exports civil pipe networks, surfaces & alignments to LandXML 1.2 (`civil.export_landxml`).
 
 ## civil.importLandXml
 
@@ -384,7 +384,7 @@ export default defineScript({
 
 ## civil.fireFlow
 
-Computes ISO / IFC Appendix B required fire flow ($F = 18 C \sqrt{A}$), sprinkler reduction, minimum floor, duration, and storage volume (`civil.fire_flow`).
+ISO/IFC Appendix B fire flow, duration & storage (`civil.fire_flow`).
 
 ```ts
 fireFlow(ctx: ScriptContext, spec: CivilFireFlowSpec): RunResult
@@ -411,7 +411,7 @@ export default defineScript({
 
 ## civil.utilityDemand
 
-Computes commercial potable water (avg/peak-day/peak-hour) and sanitary sewer (avg/peak Harmon) GPD demand from explicit uses or live model spaces (`civil.utility_demand`).
+Potable water & Harmon sanitary GPD/GPM demand (`civil.utility_demand`).
 
 ```ts
 utilityDemand(ctx: ScriptContext, spec: CivilUtilityDemandSpec): RunResult
@@ -438,7 +438,7 @@ export default defineScript({
 
 ## civil.pressureHydraulics
 
-Computes Hazen-Williams pressurized main head loss, velocity, residual pressure, and AWWA M41 concrete thrust block & restrained joint length (`civil.pressure_hydraulics`).
+Hazen-Williams head loss, residual PSI & AWWA M41 thrust (`civil.pressure_hydraulics`).
 
 ```ts
 pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult
@@ -465,7 +465,7 @@ export default defineScript({
 
 ## civil.sanitaryHydraulics
 
-Checks gravity sanitary sewer Ten States minimum slope, Manning partial-flow depth ratio ($d/D$), and 2.0 fps self-cleansing velocity (`civil.sanitary_hydraulics`).
+Ten States sanitary slope, Manning partial flow & velocity (`civil.sanitary_hydraulics`).
 
 ```ts
 sanitaryHydraulics(ctx: ScriptContext, spec: CivilSanitaryHydraulicsSpec): RunResult
@@ -492,7 +492,7 @@ export default defineScript({
 
 ## civil.siteUtilities
 
-Reads site utility pipes, appurtenances, cover depth checks, water-sewer separation crossings, building-to-site handoffs, and quantity takeoffs (`civil.site_utilities`).
+Reads site utility pipes, appurtenances, cover, separation & handoffs (`civil.site_utilities`).
 
 ```ts
 siteUtilities(ctx: ScriptContext, options?: CivilSiteUtilitiesSpec): unknown
@@ -519,7 +519,7 @@ export default defineScript({
 
 ## civil.importLandXmlPipeNetworks
 
-Imports LandXML 1.2 `<PipeNetworks>` (structures, pipes, inverts, sizes, materials) and optional `<Alignments>` into native civil utility networks (`civil.import_landxml_pipe_networks`).
+Imports LandXML 1.2 `<PipeNetworks>` & `<Alignments>` (`civil.import_landxml_pipe_networks`).
 
 ```ts
 importLandXmlPipeNetworks(ctx: ScriptContext, spec: CivilImportLandXmlPipeNetworksSpec): void
@@ -546,7 +546,7 @@ export default defineScript({
 
 ## civil.exportLandXml
 
-Exports native civil pipe networks, structures, grading TIN surfaces, and alignments to a valid LandXML 1.2 XML document (`civil.export_landxml`).
+Exports civil pipe networks, surfaces & alignments to LandXML 1.2 (`civil.export_landxml`).
 
 ```ts
 exportLandXml(ctx: ScriptContext, options?: CivilExportLandXmlSpec): unknown

@@ -5,9 +5,11 @@ import {
   draftElements,
   finish,
   guard,
+  lengthText,
   partTypeDefinitionSchema,
   refuse,
   TrackedReader,
+  unitSystemOf,
   type BimElement,
   type Component,
   type ElementId,
@@ -2382,9 +2384,10 @@ function executeImportPipeNetworks(model: ModelState, command: PackCommand): Exe
       const pEnd: RunPoint = { x: round3(endStruct.xMm), y: round3(endStruct.yMm), z: DEFAULT_PIPE_Z_MM };
       const planDist = Math.hypot(pEnd.x - pStart.x, pEnd.y - pStart.y);
       if (planDist < model.settings.minStraightMm) {
+        const displayUnits = unitSystemOf(model);
         refuse(
           "min_straight_length",
-          `Pipe "${pipe.name}" between "${pipe.refStart}" and "${pipe.refEnd}" is ${planDist.toFixed(1)} mm long, shorter than the minimum straight length (${model.settings.minStraightMm} mm).`,
+          `Pipe "${pipe.name}" between "${pipe.refStart}" and "${pipe.refEnd}" is ${lengthText(planDist, displayUnits)} long, shorter than the minimum straight length (${lengthText(model.settings.minStraightMm, displayUnits)}).`,
           [startPartId, endPartId],
         );
       }

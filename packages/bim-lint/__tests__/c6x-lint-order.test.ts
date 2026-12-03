@@ -44,6 +44,10 @@ const ADDED_CIVIL = [
   "civil.hgl_surcharge",
   "civil.velocity_out_of_range",
   "civil.pipe_undersized",
+  "civil.water_sewer_separation",
+  "civil.pipe_insufficient_cover",
+  "civil.sanitary_min_slope_velocity",
+  "civil.water_velocity_pressure",
 ];
 
 /** WS-6 (#210) kernel-neutral governance lint rules: stale linked details and equipment requirements drift. */
