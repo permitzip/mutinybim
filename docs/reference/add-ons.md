@@ -93,8 +93,8 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Pipe run checks | 1 |
 | Proposers | 1 |
 | Serves relationships | 1 |
-| Service inline codes | 9 |
-| Services | 12 |
+| Service inline codes | 12 |
+| Services | 15 |
 | Starter connection types | 47 |
 | System words | 1 |
 | Tag style presets | 10 |

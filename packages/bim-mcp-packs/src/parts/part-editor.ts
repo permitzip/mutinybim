@@ -11,6 +11,7 @@ import {
   partDefinitionFieldsSchema,
   partGroupName,
   partMesh,
+  partConnectorServiceProblems,
   partTypeIssues,
   partViewLinework,
   partViewSvg,
@@ -117,7 +118,7 @@ export function registerBimPartEditorTools(server: McpServer): void {
       }
       try {
         const def = partDefinition(args.part_name, fields.data);
-        const issues = partTypeIssues(def);
+        const issues = [...partTypeIssues(def), ...partConnectorServiceProblems(def)];
         if (issues.length > 0) return json({ status: "has_issues", issues: issues.map((i) => `${i.field}: ${i.message}`), next: "Fix these and check again." });
         await initPartGeometry();
         const types = definitionTypes(def);

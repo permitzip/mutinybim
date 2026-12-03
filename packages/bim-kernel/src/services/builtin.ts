@@ -44,6 +44,9 @@ export const REGISTRY_SYSTEM_KIND_IDS = [
   "chilled_water_return",
   "heating_water_supply",
   "heating_water_return",
+  "compressed_air",
+  "vacuum",
+  "process_water",
 ] as const;
 
 /** The system kind view of the built-in rows: the legacy kinds in their order, then the registry's. */

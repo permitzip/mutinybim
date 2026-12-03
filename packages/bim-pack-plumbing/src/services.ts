@@ -26,6 +26,17 @@ export const PLUMBING_SERVICE_ROWS: readonly ServiceRow[] = [
   { id: "indirect_waste", label: "Indirect waste", discipline: "plumbing", medium: "liquid", regime: "gravity", connector: "pipe", adapter: "plumbing", quantities: ["load.dfu"], asSystem: true, asLoad: false, ifc: dist("USERDEFINED", "IndirectWaste"), graphics: { colour: "#a1795a", pattern: "dashed" }, feature: SERVICES_REGISTRY_FEATURE, pipeFamily: "drainage", flowUnit: "DFU", solver: "dfu" },
 ];
 
+/**
+ * Specialty commercial/industrial process piping services contributed alongside
+ * the frozen Round-13 plumbing rows (`SERVICES_REGISTRY_FEATURE`, stand-in
+ * `"other"` on older peers).
+ */
+export const PLUMBING_PROCESS_SERVICE_ROWS: readonly ServiceRow[] = [
+  { id: "compressed_air", label: "Compressed air", discipline: "plumbing", medium: "gas", regime: "pressure", connector: "pipe", quantities: [], asSystem: true, asLoad: false, ifc: dist("COMPRESSEDAIR"), graphics: { colour: "#00838f", pattern: "dash_dot" }, feature: SERVICES_REGISTRY_FEATURE, flowUnit: "" },
+  { id: "vacuum", label: "Vacuum", discipline: "plumbing", medium: "air", regime: "pressure", connector: "pipe", quantities: [], asSystem: true, asLoad: false, ifc: dist("VACUUM"), graphics: { colour: "#6a1b9a", pattern: "dashed" }, feature: SERVICES_REGISTRY_FEATURE, flowUnit: "" },
+  { id: "process_water", label: "Process water", discipline: "plumbing", medium: "liquid", regime: "pressure", connector: "pipe", quantities: ["load.gpm_fixed"], asSystem: true, asLoad: false, ifc: dist("USERDEFINED", "ProcessWater"), graphics: { colour: "#00695c", pattern: "dash_dot_dot" }, feature: SERVICES_REGISTRY_FEATURE, pipeFamily: "water", flowUnit: "GPM" },
+];
+
 /** Default repeating inline schematic codes for plumbing and gas services. */
 export const PLUMBING_SERVICE_LINE_CODES: readonly ServiceLineCodeDef[] = [
   { id: "plumbing_gas.domestic_cold_water", serviceId: "domestic_cold_water", lineCode: "CW" },
@@ -37,6 +48,9 @@ export const PLUMBING_SERVICE_LINE_CODES: readonly ServiceLineCodeDef[] = [
   { id: "plumbing_gas.natural_gas", serviceId: "natural_gas", lineCode: "G" },
   { id: "plumbing_gas.grease_waste", serviceId: "grease_waste", lineCode: "GW" },
   { id: "plumbing_gas.indirect_waste", serviceId: "indirect_waste", lineCode: "IW" },
+  { id: "plumbing_gas.compressed_air", serviceId: "compressed_air", lineCode: "CA" },
+  { id: "plumbing_gas.vacuum", serviceId: "vacuum", lineCode: "VAC" },
+  { id: "plumbing_gas.process_water", serviceId: "process_water", lineCode: "PW" },
 ];
 
 /**

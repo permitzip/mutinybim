@@ -69,9 +69,11 @@ const r9 = JSON.parse(readFileSync(path.join(STORED, "pipe-catalogue-r9.json"), 
 describe("p12-old-models-open-identically", () => {
   beforeAll(() => installFirstPartyPacks([PLUMBING_GAS_PACK]));
 
-  // Families added after round 11 (new rows; every round 11 row stays byte for byte, in order).
+  // Families and system kinds added after round 11 (new rows; every round 11 row stays byte for byte, in order).
   const ADDED_AFTER_R11 = new Set(["dwv.sixth_bend", "pipe.water.elbow_22"]);
+  const ADDED_KINDS_AFTER_R11 = new Set(["compressed_air", "vacuum", "process_water"]);
   const pipeFamilies = (): FittingFamily[] => fittingFamilies().filter((f) => f.domain === "pipe" && !ADDED_AFTER_R11.has(f.id));
+  const r11Kinds = SYSTEM_KINDS.filter((k) => !ADDED_KINDS_AFTER_R11.has(k));
 
   it("every round 11 pipe family is an add-on row, byte for byte, in the same order", () => {
     expect(JSON.stringify(pipeFamilies())).toBe(JSON.stringify(r11.families));
@@ -92,7 +94,7 @@ describe("p12-old-models-open-identically", () => {
     expect(serviceOf("hydronic_supply")).toBeNull();
     installFirstPartyPacks([PLUMBING_GAS_PACK, MECHANICAL_PACK]);
     expect(serviceOf("hydronic_supply")).toBe("water");
-    const now = matrices({ families: pipeFamilies(), choice: pipeDefaultChoice, mismatch: pipeFamilyMismatch, label: pipeFittingLabel, kinds: SYSTEM_KINDS, slots: FITTING_SLOTS, materials: PIPE_MATERIALS, serviceOf });
+    const now = matrices({ families: pipeFamilies(), choice: pipeDefaultChoice, mismatch: pipeFamilyMismatch, label: pipeFittingLabel, kinds: r11Kinds, slots: FITTING_SLOTS, materials: PIPE_MATERIALS, serviceOf });
     expect(Object.keys(now.choices).length).toBe(r11.choicesCount);
     expect(Object.keys(now.mismatch).length).toBe(r11.mismatchCount);
     expect(now.labels).toEqual(r11.labels);

@@ -25,6 +25,7 @@ import { PLUMBING_GAS_CONTRIBUTIONS, PLUMBING_GAS_PACK, PLUMBING_SERVICE_ROWS } 
 import { ROUND13_SERVICE_ROWS, round13ServiceJson } from "../../bim-kernel/__tests__/fixtures/k14-round13-stand-ins";
 
 const PLUMBING_IDS = ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return", "sanitary", "vent", "storm", "natural_gas", "cold_water", "hot_water", "gas", "grease_waste", "indirect_waste"];
+const PROCESS_IDS = ["compressed_air", "vacuum", "process_water"];
 
 describe("p12-services-from-addons", () => {
   it("each Plumbing and gas row equals round 13's row byte for byte", () => {
@@ -38,13 +39,13 @@ describe("p12-services-from-addons", () => {
     const ours = new Set(["other", ...PLUMBING_IDS]);
     const round13 = ROUND13_SERVICE_ROWS.filter((r) => ours.has(r.id));
     const now = activeServiceRegistry();
-    expect(now.rows.map((r) => r.id)).toEqual(round13.map((r) => r.id));
-    expect(systemKindIds()).toEqual(round13.filter((r) => r.asSystem).map((r) => r.id));
+    expect(now.rows.map((r) => r.id)).toEqual([...round13.map((r) => r.id), ...PROCESS_IDS]);
+    expect(systemKindIds()).toEqual([...round13.filter((r) => r.asSystem).map((r) => r.id), ...PROCESS_IDS]);
     expect(loadServiceIds()).toEqual(["cold_water", "hot_water", "sanitary", "grease_waste", "gas"]);
     // The point lists every row once: the kernel's Other, then the add-on's own.
     const ids = activePackSet().items(SERVICE_POINT).map((r) => r.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(["other", ...PLUMBING_IDS]);
+    expect(ids).toEqual(["other", ...PLUMBING_IDS, ...PROCESS_IDS]);
   });
 
   it("holds no other trade's rows: the kernel's stand-in list is gone (round 14)", () => {
