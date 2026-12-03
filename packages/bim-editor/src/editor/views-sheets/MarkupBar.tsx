@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, Eraser, Highlighter, PenTool, Sparkles } from 'lucide-react'
+import { Check, Eraser, Highlighter, PenTool, Sparkles, Trash2 } from 'lucide-react'
 import { MARKUP_WIDTH_PRESETS } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Separator } from '../../ui/separator'
@@ -12,19 +12,24 @@ interface Props {
   readonly onChange: (next: MarkupBrushState) => void
   readonly onDone: () => void
   readonly openCount: number
+  /** Total markups on the sheet (open + yellow-lined). Defaults to `openCount`. */
+  readonly totalCount?: number
+  readonly canEdit?: boolean
+  readonly onClearAll?: () => void
 }
 
 /**
- * Compact Slack-huddle-style floating bar for sheet review markups:
+ * Compact floating bar for sheet review markups:
  * Felt-tip Marker or Highlighter, ink colour, thickness, optional Smart Shapes,
- * Eraser, and Done.
+ * Eraser, Clear all, and Done.
  */
-export function MarkupBar({ brush, onChange, onDone, openCount }: Props) {
+export function MarkupBar({ brush, onChange, onDone, openCount, totalCount, canEdit = true, onClearAll }: Props) {
   const widths = MARKUP_WIDTH_PRESETS[brush.tool]
+  const clearableCount = totalCount ?? openCount
 
   return (
     <div
-      className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-full border bg-background/95 px-2.5 py-1 shadow-md backdrop-blur"
+      className="pointer-events-auto flex max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-1 rounded-2xl border bg-background/95 px-2 py-1 shadow-md backdrop-blur"
       data-testid="sheet-markup-bar"
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -35,7 +40,7 @@ export function MarkupBar({ brush, onChange, onDone, openCount }: Props) {
               type="button"
               variant={!brush.eraser && brush.tool === 'marker' ? 'secondary' : 'ghost'}
               size="sm"
-              className="h-7 rounded-full px-2.5 text-xs"
+              className="h-7 whitespace-nowrap rounded-full px-2 text-xs"
               aria-pressed={!brush.eraser && brush.tool === 'marker'}
               data-testid="markup-tool-marker"
               onClick={() => onChange(switchMarkupTool(brush, 'marker'))}
@@ -52,7 +57,7 @@ export function MarkupBar({ brush, onChange, onDone, openCount }: Props) {
               type="button"
               variant={!brush.eraser && brush.tool === 'highlighter' ? 'secondary' : 'ghost'}
               size="sm"
-              className="h-7 rounded-full px-2.5 text-xs"
+              className="h-7 whitespace-nowrap rounded-full px-2 text-xs"
               aria-pressed={!brush.eraser && brush.tool === 'highlighter'}
               data-testid="markup-tool-highlighter"
               onClick={() => onChange(switchMarkupTool(brush, 'highlighter'))}
@@ -67,7 +72,7 @@ export function MarkupBar({ brush, onChange, onDone, openCount }: Props) {
 
       <Separator orientation="vertical" className="h-4" />
 
-      <div className="flex items-center gap-1" role="group" aria-label="Ink colour">
+      <div className="flex items-center gap-0.5" role="group" aria-label="Ink colour">
         {MARKUP_COLOR_SWATCHES.map((swatch, idx) => {
           const active = !brush.eraser && brush.color.toLowerCase() === swatch.color.toLowerCase()
           return (
@@ -81,7 +86,7 @@ export function MarkupBar({ brush, onChange, onDone, openCount }: Props) {
                   aria-pressed={active}
                   data-testid={`markup-color-${swatch.color.slice(1)}`}
                   onClick={() => onChange({ ...brush, color: swatch.color, eraser: false })}
-                  className={`size-5 rounded-full border p-0 transition-transform hover:bg-transparent ${active ? 'scale-110 ring-2 ring-foreground ring-offset-1 ring-offset-background' : 'border-black/20 hover:scale-105'}`}
+                  className={`size-4.5 rounded-full border p-0 transition-transform hover:bg-transparent ${active ? 'scale-110 ring-2 ring-foreground ring-offset-1 ring-offset-background' : 'border-black/20 hover:scale-105'}`}
                   style={{ backgroundColor: swatch.color }}
                 />
               </TooltipTrigger>
@@ -104,7 +109,7 @@ export function MarkupBar({ brush, onChange, onDone, openCount }: Props) {
                   type="button"
                   variant={active ? 'secondary' : 'ghost'}
                   size="icon-sm"
-                  className="size-7 rounded-full"
+                  className="size-6 rounded-full"
                   aria-label={`${preset.label} (${preset.widthMm} mm)`}
                   aria-pressed={active}
                   data-testid={`markup-width-${preset.id}`}
@@ -135,7 +140,7 @@ export function MarkupBar({ brush, onChange, onDone, openCount }: Props) {
             type="button"
             variant={brush.smartShapes ? 'secondary' : 'ghost'}
             size="sm"
-            className="h-7 rounded-full px-2 text-xs"
+            className="h-7 whitespace-nowrap rounded-full px-2 text-xs"
             aria-pressed={brush.smartShapes}
             data-testid="markup-smart-shapes"
             onClick={() => onChange({ ...brush, smartShapes: !brush.smartShapes, eraser: false })}
@@ -153,7 +158,7 @@ export function MarkupBar({ brush, onChange, onDone, openCount }: Props) {
             type="button"
             variant={brush.eraser ? 'secondary' : 'ghost'}
             size="sm"
-            className="h-7 rounded-full px-2 text-xs"
+            className="h-7 whitespace-nowrap rounded-full px-2 text-xs"
             aria-pressed={brush.eraser}
             data-testid="markup-tool-eraser"
             onClick={() => onChange({ ...brush, eraser: !brush.eraser })}
@@ -165,6 +170,26 @@ export function MarkupBar({ brush, onChange, onDone, openCount }: Props) {
         <TooltipContent>Click or drag across markup strokes to erase them (E)</TooltipContent>
       </Tooltip>
 
+      {onClearAll && clearableCount > 0 && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!canEdit}
+              className="h-7 whitespace-nowrap rounded-full px-2 text-xs text-destructive hover:text-destructive"
+              data-testid="markup-clear-all"
+              onClick={onClearAll}
+            >
+              <Trash2 className="size-3.5" />
+              Clear all
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Clear all review markups on this sheet (Ctrl+Z to undo)</TooltipContent>
+        </Tooltip>
+      )}
+
       <Separator orientation="vertical" className="h-4" />
 
       <Tooltip>
@@ -173,7 +198,7 @@ export function MarkupBar({ brush, onChange, onDone, openCount }: Props) {
             type="button"
             variant="default"
             size="sm"
-            className="h-7 rounded-full px-2.5 text-xs"
+            className="h-7 whitespace-nowrap rounded-full px-2 text-xs"
             data-testid="markup-done"
             onClick={onDone}
           >

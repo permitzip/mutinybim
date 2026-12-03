@@ -1032,6 +1032,35 @@ function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string) 
   }
 }
 
+/** Options for placing a keynote (Plan Reference Note) tag on an element in a view. */
+export interface KeynoteTagSpec {
+  readonly id?: string;
+  readonly view: string;
+  readonly element: string;
+  /** Optional keynote key ("M1", "P2", "E4"): when given, assigns the keynote to the element before placing the tag. */
+  readonly key?: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly leader?: boolean;
+  readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure };
+  readonly mask?: boolean;
+  readonly textSizeMm?: number;
+}
+
+/** Options for placing a live sheet Keynote List (Plan Reference Notes table) onto a sheet. */
+export interface KeynoteListOptions {
+  readonly id?: string;
+  /** Table heading on the sheet (default `"PLAN REFERENCE NOTES (KEYNOTES)"`). */
+  readonly title?: string;
+  /** Optional snapshot table id (default `"project:keynotes"`). */
+  readonly tableId?: string;
+  /** Optional table name shown in unresolved-key diagnostics (default matches `title`). */
+  readonly tableName?: string;
+  /** Keynote dictionary rows; only keys carried by elements visible on this sheet's placed views are listed. */
+  readonly keynotes: readonly { readonly key: string; readonly text: string; readonly group?: string }[];
+  /** Optional text cap height (default 2.0 mm). */
+  readonly textSize?: Measure;
+}
+
 /** Options for placing a live, model-driven legend table (`table: { kind: "legend" }`) onto a sheet. */
 export interface PlaceLegendOptions {
   readonly id?: string;
@@ -2408,6 +2437,61 @@ export const documents = {
   /** Gives elements a keynote (its key, "P1"): a keynote tag on a view prints it and the sheet's keynote list words it. */
   keynote(ctx: ScriptContext, elementIds: readonly string[], key: string): void {
     ctx.edit({ type: "set_element_values", elementIds: [...elementIds], values: { [KEYNOTE_FIELD]: key } });
+  },
+  /** Places a keynote (Plan Reference Note) tag on an element in a view, optionally assigning `spec.key` first; returns the tag id. */
+  keynoteTag(ctx: ScriptContext, spec: KeynoteTagSpec): string {
+    if (spec.key !== undefined) {
+      documents.keynote(ctx, [spec.element], spec.key);
+    }
+    return documents.tag(ctx, {
+      id: spec.id ?? ctx.id("ktag"),
+      view: spec.view,
+      element: spec.element,
+      at: spec.at,
+      template: "fields",
+      fields: [KEYNOTE_FIELD],
+      leader: spec.leader ?? true,
+      ...(spec.elbow !== undefined ? { elbow: spec.elbow } : {}),
+      ...(spec.mask !== undefined ? { mask: spec.mask } : {}),
+      ...(spec.textSizeMm !== undefined ? { textSizeMm: spec.textSizeMm } : {}),
+    });
+  },
+  /** Places a live sheet Keynote List (Plan Reference Notes table) onto a sheet; automatically lists only keys present on views placed on that sheet. */
+  keynoteList(
+    ctx: ScriptContext,
+    sheetRef: string,
+    at: { readonly x: Measure; readonly y: Measure },
+    opts: KeynoteListOptions,
+  ): string {
+    const sheetId = onWorking(ctx, "documents.keynoteList", (m) => resolveSheetElement(m, sheetRef).id);
+    const itemId = opts.id ?? ctx.id("keynotes");
+    const title = opts.title ?? "PLAN REFERENCE NOTES (KEYNOTES)";
+    ctx.edit({
+      type: "add_field_block",
+      itemId,
+      sheetId,
+      at: { x: measureIn(at.x, "mm"), y: measureIn(at.y, "mm") },
+      ...(opts.textSize !== undefined ? { textSize: measureIn(opts.textSize, "mm") } : { textSize: 2.0 }),
+      block: {
+        template: title,
+        title,
+        table: {
+          kind: "keynotes",
+          sheetId,
+          table: {
+            id: opts.tableId ?? "project:keynotes",
+            revision: 1,
+            name: opts.tableName ?? title,
+            keynotes: opts.keynotes.map((k) => ({
+              key: k.key,
+              text: k.text,
+              ...(k.group !== undefined ? { group: k.group } : {}),
+            })),
+          },
+        },
+      },
+    });
+    return itemId;
   },
   /** Lists the reusable standard general-notes & specification sets available by discipline so scripts never rewrite boilerplate from scratch. */
   listStandardNoteSets(discipline?: string): readonly StandardNoteSetSummary[] {

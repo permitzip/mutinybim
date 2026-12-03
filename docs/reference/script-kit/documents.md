@@ -29,7 +29,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setViewportNorthArrow`](#documentssetviewportnortharrow): Shows, hides, or repositions a placed viewport's north arrow on its sheet (`offset`, or `null` to reset to the default corner).
 - [`documents.editSchedule`](#documentseditschedule): Edits a list schedule view in one undo step: add, move, remove or rename columns, filter, sort, group, totals (an equipment schedule's sort, a fixture schedule's DFU total).
 - [`documents.schedule`](#documentsschedule): A schedule view; returns its id.
-- [`documents.tag`](#documentstag): A tag on one element in a plan view (its mark, size or the right text for its kind), with a leader, optional segment attachment fraction (`anchorT`) / `anchorPoint` avoiding inline codes, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id.
+- [`documents.tag`](#documentstag): A tag on one element in a plan view (stored as `kind: "drawing_item"`, `shape: "tag"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional segment attachment fraction (`anchorT`) / `anchorPoint` avoiding inline codes, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id.
 - [`documents.updateTag`](#documentsupdatetag): Reconfigures or reassigns an existing tag in place: swap its `styleId` (`null` clears), change `template`/`fields`, retarget `element`, move `at`/`elbow`/`anchorT`/`anchorPoint`, or toggle `leader`, `mask`, and `showDetailRef` (`SEE DETAIL`).
 - [`documents.assignTagStyle`](#documentsassigntagstyle): Batch-assigns (or clears with `null`) a named Tag Style across one or many existing tags in a single script.
 - [`documents.moveTag`](#documentsmovetag): Moves an existing tag in a plan view to a clear position (and optionally toggles its leader).
@@ -50,7 +50,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setMwbcGroup`](#documentssetmwbcgroup): Groups (or splits with `null`) branch circuits on the same panel into a shared-neutral Multi-Wire Branch Circuit (MWBC, NEC 210.4) drawn as one multi-arrowhead combined home run with shared neutral hash marks.
 - [`documents.setWirePath`](#documentssetwirepath): Pins one or more spline/orthogonal control vertices on a circuit or switch-leg wire span (`hintKey` is the link id or `"switch:<leg>"`). 1 point draws a smooth arc, 2+ points draw a Catmull-Rom spline, and `null` resets to automatic routing.
 - [`documents.setHomeRun`](#documentssethomerun): Aims, resizes, curves, re-attaches, or moves the label of a circuit's home run arrow using offsets relative to its host device so the home run still follows when the device moves.
-- [`documents.keynote`](#documentskeynote): Gives elements a keynote by its key ("P1", "M3"); a keynote tag on a view prints the key and the sheet's keynote list (Sheets › Live table › Keynote list) gives its words from the keynote tables in force.
+- [`documents.keynote`](#documentskeynote): Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key ("P1", "M1"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views.
+- [`documents.keynoteTag`](#documentskeynotetag): Places a keynote (Plan Reference Note) tag on an element in a view — optionally assigning `key` first — stored as `kind: "drawing_item"` (`shape: "tag"`, `fields: ["keynote"]`) and automatically removed if its target element is deleted.
+- [`documents.keynoteList`](#documentskeynotelist): Places a live sheet Keynote List (Plan Reference Notes table) onto a sheet; automatically prints only the keys carried by elements visible on that sheet's placed views, worded from `opts.keynotes`.
 - [`documents.listStandardNoteSets`](#documentsliststandardnotesets): Lists reusable discipline general-notes and specification sets (electrical-general, electrical-demolition, mechanical-general, plumbing-general, fire-protection-general, architectural-general, structural-steel-concrete) so scripts pull standard notes instead of regenerating boilerplate.
 - [`documents.placeStandardNotes`](#documentsplacestandardnotes): Places a formatted, numbered standard general-notes block from the reusable library onto a sheet or view, with optional custom title, extra project-specific notes, or excluded starter note numbers.
 - [`documents.placeLegend`](#documentsplacelegend): Places a discipline-neutral, live, model-driven legend onto a sheet with configurable `discipline`, `includeSystems`, `includeRiseDrop` (auto-detects pipe/duct/conduit elbow up/down, tee up/down, and through-riser symbols, or accepts an explicit symbol list), `riseDropDetail` (`"auto" | "single_line" | "double_line"`), `includeParts`, `includeCategories`, `excludeCategories`, `showQuantities` (default false), `groupBy`, `sortBy`, `showDescriptions`, `lineSeparator`, `columns`, and `monochromeLines`.
@@ -748,7 +750,7 @@ export default defineScript({
 
 ## documents.tag
 
-A tag on one element in a plan view (its mark, size or the right text for its kind), with a leader, optional segment attachment fraction (`anchorT`) / `anchorPoint` avoiding inline codes, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id.
+A tag on one element in a plan view (stored as `kind: "drawing_item"`, `shape: "tag"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional segment attachment fraction (`anchorT`) / `anchorPoint` avoiding inline codes, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id.
 
 ```ts
 tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: "auto" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; id?: string }): string
@@ -1333,13 +1335,13 @@ export default defineScript({
 
 ## documents.keynote
 
-Gives elements a keynote by its key ("P1", "M3"); a keynote tag on a view prints the key and the sheet's keynote list (Sheets › Live table › Keynote list) gives its words from the keynote tables in force.
+Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key ("P1", "M1"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views.
 
 ```ts
 keynote(ctx: ScriptContext, elementIds: readonly string[], key: string): void
 ```
 
-Topics: keynote, key note, general note, legend, note number
+Topics: keynote, key note, plan reference note, general note, legend, note number
 
 <details><summary>Example script</summary>
 
@@ -1351,6 +1353,65 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     documents.keynote(ctx, ["duct-1", "duct-2"], "M1");
+  },
+});
+```
+
+</details>
+
+## documents.keynoteTag
+
+Places a keynote (Plan Reference Note) tag on an element in a view — optionally assigning `key` first — stored as `kind: "drawing_item"` (`shape: "tag"`, `fields: ["keynote"]`) and automatically removed if its target element is deleted.
+
+```ts
+keynoteTag(ctx: ScriptContext, spec: KeynoteTagSpec): string
+```
+
+Topics: keynote, keynote tag, plan reference note, tag, callout, annotation
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }], closed: true, thickness: units.in(6), height: units.ft(9) });
+    building.walls(ctx, { level: "L1", points: [{ x: units.ft(14), y: units.ft(0) }, { x: units.ft(14), y: units.ft(14) }], thickness: units.in(4), height: units.ft(9) });
+    const bedroom = building.room(ctx, { level: "L1", number: "101", name: "Bedroom", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(14), y: units.ft(0) }, { x: units.ft(14), y: units.ft(14) }, { x: units.ft(0), y: units.ft(14) }] });
+    const living = building.room(ctx, { level: "L1", number: "102", name: "Living room", outline: [{ x: units.ft(14), y: units.ft(0) }, { x: units.ft(32), y: units.ft(0) }, { x: units.ft(32), y: units.ft(14) }, { x: units.ft(14), y: units.ft(14) }] });
+    const plan = documents.planView(ctx, { name: "L1 Mechanical Plan", level: "L1", scale: 48 });
+    const rtu = equipment.place(ctx, { level: "L1", type: "builtin:rtu-5-ton@1", at: { x: units.ft(12), y: units.ft(8) }, mark: "RTU-1" });
+    documents.keynoteTag(ctx, { view: plan, element: rtu.id, key: "M1", at: { x: units.ft(15), y: units.ft(10) } });
+  },
+});
+```
+
+</details>
+
+## documents.keynoteList
+
+Places a live sheet Keynote List (Plan Reference Notes table) onto a sheet; automatically prints only the keys carried by elements visible on that sheet's placed views, worded from `opts.keynotes`.
+
+```ts
+keynoteList(ctx: ScriptContext, sheetRef: string, at: { x: Measure; y: Measure }, opts: KeynoteListOptions): string
+```
+
+Topics: keynote, keynote list, plan reference notes, sheet notes, live table, legend
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { ids: [] },
+  parameters: {},
+  run(ctx) {
+    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
+    documents.keynoteList(ctx, sh, { x: units.mm(45), y: units.mm(375) }, { title: "PLAN REFERENCE NOTES (KEYNOTES)", keynotes: [{ key: "M1", text: "Provide isolation damper and balancing test port.", group: "Ductwork" }] });
   },
 });
 ```

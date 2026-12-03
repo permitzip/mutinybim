@@ -236,14 +236,20 @@ function legacyRecordCell(el: BimElement, elements: Elements, path: string, live
   return text === undefined || text === "" ? null : text;
 }
 
+/** Identity aliases accepted on v1 schedules so v1 sheet printing and v2 schedule reads agree on `type_name` and `type_mark`. */
+const V1_IDENTITY_ALIASES: Readonly<Record<string, string>> = {
+  type_name: "TYPE NAME",
+  type_mark: "TYPE MARK",
+};
+
 /** True when a v1 column names a built-in field (mark, level, cfm, a duct or sheet value, a live electrical path), not a part parameter. */
 export function isV1BuiltinField(path: string): boolean {
-  return path in LEGACY_BASE_FIELDS || path in LEGACY_SHEET_FIELDS || path in LEGACY_DUCT_FIELDS || path in LEGACY_PIPE_FIELDS || path in LEGACY_QUANTITIES || isRelationshipField(path);
+  return path in LEGACY_BASE_FIELDS || path in V1_IDENTITY_ALIASES || path in LEGACY_SHEET_FIELDS || path in LEGACY_DUCT_FIELDS || path in LEGACY_PIPE_FIELDS || path in LEGACY_QUANTITIES || isRelationshipField(path);
 }
 
 /** The v1 reader for a path, or null when the v1 vocabulary doesn't know it. */
 export function legacyReader(path: string, elements: Elements): PathReader | null {
-  const base = LEGACY_BASE_FIELDS[path] ?? LEGACY_SHEET_FIELDS[path] ?? LEGACY_DUCT_FIELDS[path] ?? LEGACY_PIPE_FIELDS[path];
+  const base = LEGACY_BASE_FIELDS[path] ?? V1_IDENTITY_ALIASES[path] ?? LEGACY_SHEET_FIELDS[path] ?? LEGACY_DUCT_FIELDS[path] ?? LEGACY_PIPE_FIELDS[path];
   const quantity = LEGACY_QUANTITIES[path];
   if (quantity || base !== undefined) {
     const type: FieldType = quantity

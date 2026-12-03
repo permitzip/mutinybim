@@ -143,10 +143,12 @@ single calls. Use a family's single tools for one or two edits.
 - `routes.along` (with `slope: { rise, per }` for drains), `routes.branch`,
   `routes.drop`, `routes.connectInto`; sizes `routes.rect / round / oval / pipe`.
 - `documents.sheet`, `planView`, `ceilingView`, `duplicateView`, `place` (a
-  view on a sheet), `editSchedule`, `tagStylePresets`, `tagFields`, `tagStyles`,
-  `tagStyle` (`{ preset: "general.space_occupancy", defaultFor: ["space"] }` or custom lines with `{occupants}` / `{area}` / `{cfm}`), `setTagStyle`, `deleteTagStyle`, `tag`, `autoTag`, `assignTagStyle`. There is no sheet set function: number
+  view on a sheet), `diagram`, `schedule`, `formSchedule`, `editSchedule`, `tagStylePresets`, `tagFields`, `tagStyles`,
+  `tagStyle` (`{ preset: "general.space_occupancy", defaultFor: ["space"] }` or custom lines with `{occupants}` / `{area}` / `{cfm}`), `setTagStyle`, `deleteTagStyle`, `tag`, `autoTag`, `assignTagStyle`. Tags placed in views are stored as `kind: "drawing_item"` (`shape: "tag"`, `tag.elementId`), not `kind: "tag"`. There is no sheet set function: number
   the sheets in print order; the person picks the sheets when printing or
   issuing.
+- **Provenance Storybook (`ctx.note` & `ctx.decisions`):** On every mutating script, call `ctx.note({ publicNote: "..." })` so the model's Provenance Storybook (**Manage → Checklist → Storybook**) records what changed and why. For governing engineering or code decisions (code basis, equipment sizing, shaft/damper strategy, service configuration), record an explicit determination with `ctx.decisions.record({ subject, key, value, reasoning, publicNote, decidedBy })` (and inspect prior chapters with `ctx.decisions.storybook()` / `ctx.decisions.why()`).
+- **Use native live diagrams and schedules:** Always build schematics and schedules with MutinyBIM's native live objects (`documents.diagram` for `one_line`, `air_schematic`, `plumbing_riser`, `plumbing_isometric`, `lighting_controls`; `documents.schedule` / `documents.formSchedule` for equipment, panel, switchboard, feeder, and lighting-control schedules) rather than hand-drawing static `detail` drafting views or floating text tables, unless the person explicitly asks for an annotative detail. Static linework disconnects the sheet from live calculations and model edits.
 - Anything else: `ctx.edit(command)` with any model command; its fields come
   from `bim_script_reference({ command })`. Circuits and loads are the
   add-ons' commands; search for them.

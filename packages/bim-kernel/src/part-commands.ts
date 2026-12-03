@@ -634,6 +634,19 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
     const h = holders(removed);
     if (h.size > 0) for (const member of membersOf(model, h)) if (!removed.has(member)) blocking.add(member);
   }
+  // Annotations pointing at a deleted target cannot outlive it (otherwise they render as orphaned "?").
+  // They follow the target out on any non-blocking delete rather than blocking removal on refuse/disconnect.
+  if (blocking.size === 0) {
+    const docs = documentIndex(model);
+    for (const id of [...removed]) {
+      for (const tag of docs.tagsByElement.get(id) ?? []) {
+        if (!removed.has(tag.id)) {
+          removed.add(tag.id);
+          reader.get(tag.id);
+        }
+      }
+    }
+  }
   const connections = new Map<string, Connection>();
   for (const id of removed) for (const c of net.connectionsOf(id)) connections.set(c.id, c);
   return { removed, connections: [...connections.values()], blocking: [...blocking] };

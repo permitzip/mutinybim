@@ -8,7 +8,7 @@ import { escapeLeavesField, leftFieldHint } from '../escape-step'
 import { ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
 import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_HIGHLIGHTER_OPACITY, DEFAULT_MARKER_OPACITY, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveNote, sectionMarkEndpoints,  tagLines,
   tagLinkedDetail,
-  formatSeeDetailRef, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, organizationOf, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
+  formatSeeDetailRef, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
@@ -239,6 +239,29 @@ interface Props {
   readonly onAddView?: () => void
   /** A floor or ceiling plan opened on the sheet: screen ↔ plan points through the paper, so plan tools draw in it (null: none open). */
   readonly onPlanPointer?: (pointer: PlanPointer | null) => void
+  /** Suppress the default bottom hint bar when the host surface is already displaying a transient hint/warning at bottom-3. */
+  readonly suppressHint?: boolean
+}
+
+type ModelNudgeKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'PageUp' | 'PageDown'
+
+function isModelNudgeKey(key: string): key is ModelNudgeKey {
+  return key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight' || key === 'PageUp' || key === 'PageDown'
+}
+
+/** Unit 3D model direction for an arrow / PageUp / PageDown nudge on a 2D drawing view (respecting working_angle and section/elevation projection). */
+export function drawingModelNudgeAxis(view: ViewOnPaper, key: ModelNudgeKey): RunPoint {
+  if (key === 'PageUp') return { x: 0, y: 0, z: 1 }
+  if (key === 'PageDown') return { x: 0, y: 0, z: -1 }
+  const paperStep: Vec2 =
+    key === 'ArrowRight' ? { x: 1, y: 0 }
+    : key === 'ArrowLeft' ? { x: -1, y: 0 }
+    : key === 'ArrowDown' ? { x: 0, y: 1 }
+    : { x: 0, y: -1 }
+  const d = paperDeltaToModel(view, { x: 0, y: 0 }, paperStep)
+  if (!d) return { x: paperStep.x, y: -paperStep.y, z: 0 }
+  const len = Math.hypot(d.x, d.y, d.z)
+  return len > 1e-6 ? { x: d.x / len, y: d.y / len, z: d.z / len } : { x: paperStep.x, y: -paperStep.y, z: 0 }
 }
 
 /** Detailing: drawn the same on a sheet, in a detail view and over a plan or section. */
@@ -315,7 +338,7 @@ interface PlacedFrame {
 }
 
 /** Sheet editor and detail-view drafting canvas: the printed drawing underneath, interaction on top. */
-export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onEditSheet, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer }: Props) {
+export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onEditSheet, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer, suppressHint = false }: Props) {
   const overlayRef = useRef<SVGSVGElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const paperRef = useRef<HTMLDivElement | null>(null)
@@ -1173,6 +1196,28 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
         else send({ type: 'batch_documents', label: `Nudge ${edits.commands.length} items`, commands: edits.commands }, 'nudge them')
         return
       }
+      if (
+        plainKey &&
+        !e.defaultPrevented &&
+        tool === 'select' &&
+        modelEdit &&
+        modelEdit.tool === 'select' &&
+        modelEdit.selectedIds.length > 0 &&
+        modelView &&
+        (!selection || selection.kind === 'viewport') &&
+        isModelNudgeKey(e.key)
+      ) {
+        e.preventDefault()
+        if (!canEdit) {
+          toast.error(blockedReason)
+          return
+        }
+        if (modelEdit.nudge) {
+          const axis = drawingModelNudgeAxis(modelView, e.key)
+          modelEdit.hint(modelEdit.nudge(modelEdit.selectedIds, e.key, e.shiftKey, axis))
+        }
+        return
+      }
       if (e.key === 'Escape' && draftInput.cancel()) return
       if (e.key === 'F8') {
         e.preventDefault()
@@ -1195,6 +1240,7 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
         }
         if (drag) setDrag(null)
         else if (tool !== 'select') setTool('select')
+        else if (modelEdit?.cancelNudge?.()) modelEdit.hint('Nudge cancelled; back where it was.')
         else if (modelEdit && modelEdit.selectedIds.length > 0) modelEdit.select(null)
         else if (selection && selection.kind !== 'viewport') {
           setSelection(null)
@@ -2338,6 +2384,12 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
               onChange={setMarkupBrush}
               onDone={() => setTool('select')}
               openCount={openMarkupCount}
+              totalCount={sheetMarkups.length}
+              canEdit={canEdit}
+              onClearAll={() => {
+                send({ type: 'clear_sheet_markups', sheetId: target.sheetId }, 'clear all sheet markups')
+                setSelection(null)
+              }}
             />
           ) : (
             <DraftOptionsBar
@@ -3443,7 +3495,7 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
         </div>
         </div>
         {tool === 'keynote' ? <KeynotePicker value={keynoteKey} onChange={setKeynoteKey} /> : null}
-        {toolHint && <ToolHintBar text={toolHint} testId="drawing-tool-hint" />}
+        {toolHint && !suppressHint && <ToolHintBar text={toolHint} testId="drawing-tool-hint" />}
         {calloutDraft && (
           <CalloutViewDialog
             model={model}

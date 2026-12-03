@@ -104,7 +104,14 @@ export function elementRecord(model: Pick<ModelState, "elements">, el: BimElemen
     const type = model.elements[el.typeId];
     if (type?.kind !== "part_type") return null;
     const def = type.definition;
-    const values: Record<string, string> = { mark: el.mark, family: def.familyName, type: def.typeName, level: levels.get(el.levelId) ?? "" };
+    const values: Record<string, string> = {
+      mark: el.mark,
+      family: def.familyName,
+      type: def.typeName,
+      type_name: def.typeName,
+      ...(def.typeMark ? { type_mark: def.typeMark } : {}),
+      level: levels.get(el.levelId) ?? "",
+    };
     const numbers: Record<string, number> = {};
     paramRecord(def.typeParams, def.typeValues, values, numbers);
     paramRecord(def.instanceParams, el.values, values, numbers);
@@ -121,7 +128,8 @@ export function elementRecord(model: Pick<ModelState, "elements">, el: BimElemen
   if (row?.scheduleListing !== undefined) {
     // The kind's headline value (its add-on's row) keeps its stored column key.
     const own = headlineKindValue(el, table)?.value ?? 0;
-    return { ids: [el.id], values: { mark: textOf(el, "mark"), family: row.scheduleFamily ?? row.label, type: textOf(el, "typeName"), level, cfm: String(Math.round(own)) }, numbers: { cfm: own } };
+    const typeName = textOf(el, "typeName");
+    return { ids: [el.id], values: { mark: textOf(el, "mark"), family: row.scheduleFamily ?? row.label, type: typeName, type_name: typeName, level, cfm: String(Math.round(own)) }, numbers: { cfm: own } };
   }
   if (el.kind === "run_segment") return el.domain === "pipe" ? pipeRecord(model, el, levels) : ductRecord(model, el, levels);
   return null;
