@@ -701,6 +701,18 @@ export type RunSize = Extract<EditCommand, { type: "route_run" }>["size"];
 export type PipeMaterial = Extract<RunSize, { shape: "pipe" }>["material"];
 export type RouteEnd = NonNullable<Extract<EditCommand, { type: "route_run" }>["from"]>;
 export type PartTypeDefinition = Extract<EditCommand, { type: "save_part_types" }> extends { types: (infer T)[] } ? (T extends { definition: infer D } ? D : never) : never;
+export interface PartTypeReloadSpec { readonly typeId: string; readonly partId: string; readonly replacement: PartTypeDefinition }
+export type PartReloadRows<T> = { readonly total: number; readonly rows: readonly T[] };
+export type PartReloadPoint = { readonly x: Measure; readonly y: Measure; readonly z: Measure };
+export type PartReloadImpact = { readonly scope: "selected_instance"; readonly modelId: string; readonly revision: number; readonly typeId: string; readonly partId: string } & (
+  { readonly status: "not_checked"; readonly reason: string } | {
+    readonly status: "review"; readonly typeVersion: number; readonly partVersion: number;
+    readonly defaults: PartReloadRows<{ readonly id: string; readonly label: string; readonly before: string; readonly after: string }>;
+    readonly overrides: PartReloadRows<{ readonly id: string; readonly label: string; readonly stored: string; readonly status: "retained" | "no_parameter" | "not_declared" | "now_computed" | "incompatible" }>;
+    readonly connectors: PartReloadRows<{ readonly id: string; readonly label: string; readonly change: "added" | "removed" | "moved" | "changed"; readonly before?: PartReloadPoint; readonly after?: PartReloadPoint; readonly changedFields?: readonly string[] }> | { readonly notChecked: string };
+    readonly references: PartReloadRows<{ readonly id: string; readonly kind: "route" | "served_by" | "feeds"; readonly port?: string; readonly status: "read" | "not_read" | "not_confirmed" }>;
+    readonly connectedRun?: { readonly connectorId: string; readonly reason: string };
+  });
 export type PartCategory = PartTypeDefinition["category"];
 /** One value a calculation returns (by key: "size_in", "velocity_fpm"). */
 export interface CalcValue { readonly key: string; readonly label: string; readonly value: number | string | boolean | null; readonly unit: string | null }

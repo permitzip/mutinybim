@@ -318,6 +318,24 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["system graphics", "line pattern", "line weight", "line code", "schematic", "colour", "piping style"],
   },
   {
+    name: "parts.previewTypeReload",
+    summary: "Review one explicitly selected instance before replacing its current project part type with a supplied native library definition. Reports changed defaults, which stored instance overrides still apply, resolved connector changes and known route/service references. Unread or unconfirmed links are marked and the native connected-run refusal is shown when known. This is selected-instance evidence, not a whole-model save verdict, and stages nothing.",
+    signature: "previewTypeReload(ctx: ScriptContext, spec: PartTypeReloadSpec): PartReloadImpact",
+    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const make = (setting: number, length: number) => {
+      const b = parts.part("Review demo box", { type: "Standard", category: "generic" });
+      b.instanceParam("setting", { label: "Setting", kind: "number", default: setting });
+      b.box({ length: units.mm(length), width: units.mm(400), height: units.mm(400) });
+      b.connector("front", { id: "in", label: "Inlet", domain: "duct", systemKind: "supply_air", shape: "round", diameter: units.mm(200) });
+      return b.build();
+    };
+    const typeId = "demo.reload.box";
+    ctx.edit({ type: "save_part_types", types: [{ typeId, definition: make(10, 800) }] });
+    const part = equipment.place(ctx, { level, type: typeId, at: { x: units.mm(0), y: units.mm(0) }, values: { setting: 15 } });
+    ctx.report("Review one instance before a library reload", parts.previewTypeReload(ctx, { typeId, partId: part.id, replacement: make(20, 1000) }));`, '{ levels: true, kinds: ["part", "part_type"] }'),
+    topics: ["part library", "reload", "new definition", "instance override", "connector", "preview"],
+  },
+  {
     name: "parts.part",
     summary: "Start one size of a custom part (equipment, a fixture, a device): declare optional `hosting` (`\"wall_face\"` snaps flush onto walls and auto-rotates, `\"ceiling\"`, `\"floor\"`, `\"free\"`), add bodies, connectors and annotative plan symbols, then build().",
     signature: "part(name: string, start: { type: string; category: PartCategory; description?: string; hosting?: \"free\" | \"wall_face\" | \"ceiling\" | \"floor\"; tagFields?: string[] }): PartBuilder",

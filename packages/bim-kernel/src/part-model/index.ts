@@ -6,6 +6,7 @@ export { PartGeometryUnavailableError, PartModelError, partConvexPieces, partGeo
 export { ImportedBodyStore, importedBody, setImportedBodySource, type ImportedBodySource } from "./bodies";
 export { MAX_RESOLVED_STEPS, modelDims2, resolvePartModel2 } from "./resolve-2";
 export * from "./commands";
+export { previewPartReloadImpact, type PartReloadImpact } from "./reload-impact";
 export * from "./types-table";
 export { connectorPlacementWarnings, partConnectorWarnings, type PlacedConnectorFrame, type PlacementBox } from "./connector-placement";
 export { exampleFloorDrain, exampleRooftopUnit, rectangleOnPlanes } from "./examples";
