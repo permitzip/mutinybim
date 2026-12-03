@@ -2119,10 +2119,10 @@ export default defineScript({
 
 ## documents.formSchedule
 
-A form schedule view (panel, switchboard, feeder, lighting_controls…) with the add-on's built-in form, filled live from the model; rules (a load read's rules.id) prints code demand factors, and optional `graphics` (`SheetTableGraphics`) controls border, dividers, headerFill, zebraStripe, and titleAlign. Returns its id; put it on a sheet with documents.place.
+A form schedule view (panel, switchboard, feeder, lighting_controls…) with the add-on's built-in form, filled live from the model; rules (a load read's rules.id) prints code demand factors, and optional `graphics` (`SheetTableGraphics`) controls border, dividers, headerFill, zebraStripe, and titleAlign. Returns its id; put it on a sheet with documents.place. Leave name off and a schedule of one element is named for that element.
 
 ```ts
-formSchedule(ctx: ScriptContext, spec: { kind: string; name: string; element?: string; rules?: string; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; id?: string }): string
+formSchedule(ctx: ScriptContext, spec: { kind: string; name?: string; element?: string; rules?: string; graphics?: { readonly border?: "box" | "header_only" | "none"; readonly rowDivider?: "solid" | "hairline" | "none"; readonly columnDivider?: "solid" | "hairline" | "none"; readonly headerFill?: "none" | "light" | "solid"; readonly zebraStripe?: boolean; readonly titleAlign?: "left" | "center"; readonly textSizeMm?: number; readonly maxWidthMm?: number; readonly columns?: 1 | 2; readonly cellPaddingMm?: number }; id?: string }): string
 ```
 
 Topics: panel schedule, form schedule, switchboard schedule, lighting controls schedule, controls schedule, schedule a panel, table graphics

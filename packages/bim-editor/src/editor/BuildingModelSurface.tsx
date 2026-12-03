@@ -37,7 +37,6 @@ import { ModelSession, isNudgeKey, type CatalogEntry, type PlusHandle, type Prop
 import { LayoutPrefsProviderFrom } from '@permitzip/bim-editor/editor/layout/LayoutPrefsProvider'
 import { SurfaceRail, type SurfaceRailProps } from './SurfaceRail'
 import { ModelStore, selectElement, shallowArrayEqual, type ModelSelector } from './model-store'
-import { useFollowBoundScheduleNames } from './schedules/use-follow-schedule-names'
 import { createModelForIdsSelector, createSurfaceChromeSelector } from './surface-selectors-chrome'
 import { createCatalogSelector, createSystemsSelector, sameCounts, selectAddons, selectModelLevelNames, selectPlannedCounts, selectSite } from './state/surface-selectors'
 import { useModelSelector } from './use-model-selector'
@@ -1008,7 +1007,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (!session) return "Live editing isn't connected, so changes can't be saved."
     return session.submitCommand(command, label)
   }, [])
-  useFollowBoundScheduleNames(modelStore, canEdit, addOnsReady, submit)
 
   /** Undo your newest edit, whether a part, ductwork, view or sheet change (Ctrl+Z does the same). */
   const undo = useCallback(() => {

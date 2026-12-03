@@ -5,8 +5,8 @@
  * schedule title, which is filled in live, already said the new one. These
  * helpers rename a view that still wears the generated name.
  *
- * A name someone typed does not match the add-on's pattern and is left as
- * they wrote it.
+ * A view is renamed only when the name it stores is still that subject's
+ * previous name. A name someone typed is left as they wrote it.
  */
 import type { BimElement, ElementId, ViewElement } from "../types";
 import { elementsOfKind } from "../store";
@@ -28,14 +28,12 @@ export function generatedBoundScheduleName(kind: string, equipmentName: string):
 }
 
 /**
- * Schedule views bound to a subject whose stored name still follows the
- * generated pattern, but names a subject that is no longer called that.
- * `onlyElementId` limits the scan to views of that one part (a parameter
- * edit). Views are taken in id order and given the same "name", "name 2"
- * sequence a new schedule uses, so two subjects that end up with one name
- * do not collide.
+ * Schedule views of one subject whose stored name still carries `previousName`,
+ * the name that subject had before this edit. A name someone typed, whose
+ * token is not that previous name, is left alone. Views are taken in id order
+ * and given the same "name", "name 2" sequence a new schedule uses.
  */
-export function boundScheduleViewRenames(elements: Readonly<Record<string, BimElement>>, onlyElementId?: string): readonly BoundScheduleViewRename[] {
+export function boundScheduleViewRenames(elements: Readonly<Record<string, BimElement>>, onlyElementId: string, previousName: string): readonly BoundScheduleViewRename[] {
   const views = elementsOfKind(elements, "view")
     .filter((view) => !view.deleted)
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -44,10 +42,11 @@ export function boundScheduleViewRenames(elements: Readonly<Record<string, BimEl
   for (const view of views) {
     if (view.viewType !== "schedule") continue;
     const bound = bindingOf(view);
-    if (!bound || (onlyElementId !== undefined && bound.elementId !== onlyElementId)) continue;
+    if (!bound || bound.elementId !== onlyElementId) continue;
     if (!isBoundFormKind(bound.kind)) continue;
     const token = formScheduleRow(bound.kind)?.viewName?.equipmentIn(view.name) ?? null;
-    if (!token) continue;
+    const was = previousName.trim();
+    if (!token || !was || token.toLowerCase() !== was.toLowerCase()) continue;
     const equipment = fieldText(elements, bound.elementId, "name").trim();
     if (!equipment || token.toLowerCase() === equipment.toLowerCase()) continue;
     const base = generatedBoundScheduleName(bound.kind, equipment);
@@ -90,6 +89,5 @@ function uniqueAgainst(base: string, taken: Set<string>): string | null {
     const next = fits(`${base} ${n}`);
     if (next && !taken.has(next.toLowerCase())) return next;
   }
-  const stamped = fits(`${base} ${Date.now()}`);
-  return stamped && !taken.has(stamped.toLowerCase()) ? stamped : null;
+  return null;
 }

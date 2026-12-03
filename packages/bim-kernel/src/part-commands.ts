@@ -49,6 +49,7 @@ import { isKernelElementKind } from "./registry/element-kinds";
 import { MAX_CURB_MM, PARTS_WALL_FACE_HOST_FEATURE, partHostSchema, partsHostedOn, resolveMovedWallFacePart, wallFaceFrame } from "./spatial";
 import { peerReads } from "./elements/feature";
 import { documentIndex } from "./commands/views";
+import { fieldText } from "./fields/resolver";
 import { DOCUMENT_FIELDS } from "./document-fields";
 import { boundScheduleViewRenames } from "./schedules/bound-view-name";
 import { PART_MOUNTS, type PartMount } from "./part-mount";
@@ -723,10 +724,12 @@ function mergeValues(
  * Views list and the schedule stay one name. A view someone named by hand is
  * not one of these and is left alone.
  */
-function renameBoundScheduleViews(reader: TrackedReader, working: Record<string, BimElement>, elementId: ElementId, authored: AuthoredWrite[]): { ids: ElementId[]; summary: string[] } {
+function renameBoundScheduleViews(reader: TrackedReader, working: Record<string, BimElement>, elementId: ElementId, previousName: string, authored: AuthoredWrite[]): { ids: ElementId[]; summary: string[] } {
+  const nextName = fieldText(working, elementId, "name").trim();
+  if (!previousName || !nextName || previousName.toLowerCase() === nextName.toLowerCase()) return { ids: [], summary: [] };
   const ids: ElementId[] = [];
   const summary: string[] = [];
-  for (const step of boundScheduleViewRenames(working, elementId)) {
+  for (const step of boundScheduleViewRenames(working, elementId, previousName)) {
     const seen = reader.find(step.viewId);
     const view = working[step.viewId];
     if (seen?.kind !== "view" || view?.kind !== "view" || view.deleted) continue;
@@ -791,13 +794,14 @@ function setParameters(model: ModelState, command: Extract<PartCommand, { type: 
         next = Object.keys(intakes).length > 0 ? { ...rest, intakes } : rest;
         authored.push({ elementId: el.id, field: "intakes", value: canonicalJson(next.intakes ?? null) });
       }
+      const previousName = fieldText(model.elements, el.id, "name").trim();
       working[el.id] = next;
       for (const name of Object.keys(changes)) {
         const v = values[name];
         if (v !== undefined) authored.push({ elementId: el.id, field: `values.${name}`, value: v });
       }
       if (command.mark !== undefined) authored.push({ elementId: el.id, field: "mark", value: command.mark });
-      const followed = renameBoundScheduleViews(reader, working, el.id, authored);
+      const followed = renameBoundScheduleViews(reader, working, el.id, previousName, authored);
       return finish(reader, working, [el.id, ...followed.ids], authored, fieldIntents(authored), followed.summary.length > 0 ? { summary: followed.summary } : {});
     }
     default: {

@@ -6,6 +6,7 @@
 import { boundScheduleViewRenames, builtinFormTemplate, type Command } from "@permitzip/bim-kernel";
 import { bindModelPacks, PackSet, unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { ELECTRICAL_PACK } from "@permitzip/bim-pack-electrical";
+import { defineScript, documents, runScript, sliceModel } from "@permitzip/bim-script";
 import { Building, type Building as BuildingModel } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const MODEL = "e1";
@@ -73,12 +74,14 @@ describe("a schedule view follows its equipment", () => {
     expect(viewName(b, "v-ndp")).toBe("Panel P1 schedule 2");
   });
 
-  it("follows a switchboard the same way, without the Panel prefix", () => {
+  it("follows a switchboard the same way, without the Panel prefix, and leaves a name someone typed", () => {
     const b = new Building();
     b.place("sw", "switchboard", { panel_name: "MDP" });
     b.ok(schedule("v-sw", "MDP schedule", "sw", "switchboard"));
+    b.ok(schedule("v-hand", "Main Service Distribution schedule", "sw", "switchboard"));
     b.ok({ type: "set_parameters", id: "sw", scope: "instance", values: { panel_name: "GEAR" } });
     expect(viewName(b, "v-sw")).toBe("GEAR schedule");
+    expect(viewName(b, "v-hand")).toBe("Main Service Distribution schedule");
   });
 
   it("follows the mark when that is the name the schedule shows", () => {
@@ -105,11 +108,35 @@ describe("a schedule view follows its equipment", () => {
     expect(viewName(b, "v-ndp")).toBe("Panel NDP-1 schedule");
   });
 
-  it("reports a view that is already stale, which is what opening the model catches up", () => {
+  it("renames only a view still named for the previous equipment name, not one that is merely stale", () => {
     const b = new Building();
     b.place("ndp", "panel208", { panel_name: "P1" });
     b.ok(schedule("v-ndp", "Panel NDP-1 schedule", "ndp", "panel"));
-    const plan = withModelPacks(MODEL, () => boundScheduleViewRenames(b.head.elements));
+    b.ok({ type: "set_parameters", id: "ndp", scope: "instance", values: { fed_from: "D-P1" } });
+    expect(viewName(b, "v-ndp")).toBe("Panel NDP-1 schedule");
+    const plan = withModelPacks(MODEL, () => boundScheduleViewRenames(b.head.elements, "ndp", "NDP-1"));
     expect(plan).toEqual([{ viewId: "v-ndp", name: "Panel P1 schedule" }]);
+    expect(withModelPacks(MODEL, () => boundScheduleViewRenames(b.head.elements, "ndp", "P1"))).toEqual([]);
+  });
+
+  it("names a panel schedule for the panel when a script leaves the name off", async () => {
+    const b = new Building();
+    b.place("ndp", "panel208", { panel_name: "NDP-1" });
+    b.ok(schedule("v-taken", "Panel NDP-1 schedule", "ndp", "panel"));
+    const script = defineScript({
+      kind: "layout",
+      reads: { kinds: ["part", "part_type", "view"] },
+      parameters: {},
+      run(ctx) {
+        documents.formSchedule(ctx, { id: "v-auto", kind: "panel", element: "ndp" });
+        documents.formSchedule(ctx, { id: "v-given", kind: "panel", name: "Kitchen panels", element: "ndp" });
+      },
+    });
+    const out = await runScript(script, { slice: sliceModel(b.head, script.manifest.reads), values: {}, scriptHash: "panel-schedule-name" });
+    expect(out.kind).toBe("edits");
+    if (out.kind !== "edits") return;
+    for (const batch of out.batches) b.ok(batch);
+    expect(viewName(b, "v-auto")).toBe("Panel NDP-1 schedule 2");
+    expect(viewName(b, "v-given")).toBe("Kitchen panels");
   });
 });
