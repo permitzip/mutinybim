@@ -1083,6 +1083,7 @@ export function ThermalLoadsPanel({
   canEdit,
   levelId = null,
   levelName = null,
+  projectId = null,
   onCommand,
   onSelectElement,
   onSelectSpace,
@@ -1227,7 +1228,9 @@ export function ThermalLoadsPanel({
         await onRunSolver(model)
       } else if (typeof fetch === 'function') {
         try {
-          const resp = await fetch(`/api/thermal/run?model=${encodeURIComponent(model.modelId)}`, { method: 'POST' })
+          const qs = new URLSearchParams({ model: model.modelId })
+          if (projectId) qs.set('projectId', projectId)
+          const resp = await fetch(`/api/thermal/run?${qs.toString()}`, { method: 'POST' })
           if (resp.ok) {
             const payload = (await resp.json()) as {
               mode?: string
