@@ -56,3 +56,39 @@ export function clearLastOpenItem(scope: LastOpenScope): void {
     // Ignore storage unavailability.
   }
 }
+
+/** Open sheets and views for this project, kept beside the last-open item. At most a screenful. */
+const TABS_PREFIX = 'mutinybim:open-tabs:v1:'
+const MAX_OPEN_TABS = 24
+
+export function openTabsStorageKey(scope: LastOpenScope): string {
+  const proj = scope.projectId.trim() || 'default'
+  const model = scope.modelId?.trim() || 'default'
+  const user = scope.userId?.trim() || 'default'
+  return `${TABS_PREFIX}${proj}:${model}:${user}`
+}
+
+function isOpenItemList(value: unknown): value is OpenItem[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= MAX_OPEN_TABS && value.every(isOpenItem)
+}
+
+export function readOpenTabs(scope: LastOpenScope): OpenItem[] | null {
+  try {
+    const raw = localStorage.getItem(openTabsStorageKey(scope))
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    return isOpenItemList(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export function writeOpenTabs(scope: LastOpenScope, tabs: readonly OpenItem[]): void {
+  const clean = tabs.filter(isOpenItem).slice(-MAX_OPEN_TABS)
+  if (clean.length === 0) return
+  try {
+    localStorage.setItem(openTabsStorageKey(scope), JSON.stringify(clean))
+  } catch {
+    // Private browsing or quota errors: degrade cleanly without throwing.
+  }
+}

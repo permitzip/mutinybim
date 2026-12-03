@@ -32,6 +32,10 @@ export interface BranchHeaderProps {
   readonly onPersonChose?: (branchId: string | null) => void
   /** Beside the picker on a branch: Propose merge to Main. */
   readonly trailing?: ReactNode
+  /** Width of the browser under this band, so the picker lines up with it. Omit while that browser is collapsed to a strip. */
+  readonly railWidth?: number
+  /** The open sheets and views, filling the rest of the band above the drawing. */
+  readonly children?: ReactNode
 }
 
 /**
@@ -50,7 +54,7 @@ export function addressHere(pathname: string, search: URLSearchParams): string {
  * a branch writes `?branch=` into the page address, which the Building Model
  * reads to connect, and which the thread's workspace bookmark keeps for its agent.
  */
-export function BranchHeader({ channel, connected, canEdit, revision, versions, startFrom, onPersonChose, trailing }: BranchHeaderProps) {
+export function BranchHeader({ channel, connected, canEdit, revision, versions, startFrom, onPersonChose, trailing, railWidth, children }: BranchHeaderProps) {
   const { router, pathname, searchParams: search } = useEditorNavigation()
   const { state, reload, create, close } = useBranches(channel, connected)
   const current = channel?.branch() ?? null
@@ -75,22 +79,29 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
   )
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-      <BranchPicker
-        current={current}
-        state={state}
-        onOpen={open}
-        onRetry={reload}
-        cantStartReason={canEdit ? null : CANT_START_BRANCHES}
-        onNewBranch={() => {
-          setFromKey(undefined)
-          setNewOpen(true)
-        }}
-      />
-      {current ? trailing : null}
+    <div className="flex flex-col border-b border-border" data-testid="building-model-branches">
+      <div className="flex min-w-0 items-end">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-r border-border px-2 py-1" style={railWidth === undefined ? undefined : { width: railWidth }}>
+          <BranchPicker
+            current={current}
+            state={state}
+            onOpen={open}
+            onRetry={reload}
+            cantStartReason={canEdit ? null : CANT_START_BRANCHES}
+            onNewBranch={() => {
+              setFromKey(undefined)
+              setNewOpen(true)
+            }}
+          />
+          {current ? trailing : null}
+        </div>
+        {children}
       </div>
-      {current ? <BranchBanner branch={current} onBackToMain={() => open(null)} {...(canEdit ? { onClose: () => setClosing(current) } : {})} /> : null}
+      {current ? (
+        <div className="border-t border-border px-3 py-1.5">
+          <BranchBanner branch={current} onBackToMain={() => open(null)} {...(canEdit ? { onClose: () => setClosing(current) } : {})} />
+        </div>
+      ) : null}
       <NewBranchDialog
         open={newOpen}
         onOpenChange={setNewOpen}
