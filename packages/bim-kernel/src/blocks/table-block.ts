@@ -2,7 +2,8 @@ import { defineExtensionPoint } from "../packs/contract";
 import { firstPartyStoredOwner } from "../packs/first-party/manifests";
 import { activePackSet } from "../packs/scope";
 import { packNotLoadedMessage } from "../packs/set";
-import type { ElementId, ModelState, ViewElement } from "../types";
+import { elementsOfKind } from "../store";
+import type { ElementId, ModelState } from "../types";
 import type { BlockTableKind, BlockTableSpec } from "./table-spec";
 import type { RenderedBlock } from "./types";
 import { renderKeynotesTable } from "../annotation/keynotes";
@@ -75,10 +76,7 @@ export function resolveBlockTableScheduleView(
 ): { readonly viewId: ElementId; readonly name: string; readonly label: string } | null {
   const hint = blockTableEditableSchedule(kind);
   if (!hint || hint.matchNames.length === 0) return null;
-  const schedules: ViewElement[] = [];
-  for (const el of Object.values(model.elements)) {
-    if (el && el.kind === "view" && !el.deleted && el.viewType === "schedule") schedules.push(el);
-  }
+  const schedules = elementsOfKind(model.elements, "view").filter((v) => !v.deleted && v.viewType === "schedule");
   for (const targetName of hint.matchNames) {
     const want = targetName.trim().toLowerCase();
     const match = schedules.find((v) => v.name.trim().toLowerCase() === want);
