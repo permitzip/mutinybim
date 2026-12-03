@@ -189,7 +189,7 @@ export function evaluateLandscaping(
 
     const sizeLabel =
       caliperIn !== null
-        ? `${caliperIn}" Cal.`
+        ? `${caliperIn}" caliper`
         : heightFt !== null
           ? `${heightFt}' Ht.`
           : container;

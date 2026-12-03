@@ -1,11 +1,13 @@
 'use client'
 
 import { type ViewElement, type ViewPropsPatch } from '@permitzip/bim-kernel'
-import type { PhotometricsOverlayMode, PhotometricsViewProps } from '@permitzip/bim-pack-electrical'
 import { Checkbox } from '../../ui/checkbox'
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '../../ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
+
+type PhotometricsOverlayMode = 'off' | 'normal' | 'egress' | 'site'
+type PhotometricsViewProps = NonNullable<NonNullable<ViewElement['props']>['photometrics']>
 
 const MODES: ReadonlyArray<{ readonly value: PhotometricsOverlayMode; readonly label: string; readonly hint: string }> = [
   { value: 'off', label: 'Off', hint: 'No photometric grid or contours on this plan.' },
