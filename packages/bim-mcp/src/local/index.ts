@@ -1,5 +1,6 @@
 /** The open local host: one person, their own computer, their own agent. */
 export { createLocalHost, LOCAL_RUNS_WHERE, type LocalHost, type LocalHostOptions } from "./host";
+export { localScriptFileExporter } from "./export-files";
 export { MemoryScriptLibrary } from "./library";
 export { remoteModelServer, startInMemoryModelServer, type InMemoryModelServerOptions, type LocalModelServer } from "./model-server";
 export { LOCAL_AGENT_NAME, localCaller, localModelAccess, READ_ONLY_REFUSAL, type LocalModelAccessOptions } from "./models";

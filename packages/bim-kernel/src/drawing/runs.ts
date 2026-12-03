@@ -1200,11 +1200,34 @@ function drawPartModelPlan(model: ModelState, part: PartInstance, line: LineFn):
 const MARK_SIZE_MM = 2.5;
 const CLEARANCE_TEXT_MM = 1.8;
 
+const UNIT_CIRCLE_CACHE = new Map<number, { readonly cos: Float64Array; readonly sin: Float64Array }>();
+
+function unitCircle(steps: number): { readonly cos: Float64Array; readonly sin: Float64Array } {
+  let entry = UNIT_CIRCLE_CACHE.get(steps);
+  if (!entry) {
+    const cos = new Float64Array(steps);
+    const sin = new Float64Array(steps);
+    const step = (Math.PI * 2) / steps;
+    for (let i = 0; i < steps; i++) {
+      const a = i * step;
+      cos[i] = Math.cos(a);
+      sin[i] = Math.sin(a);
+    }
+    entry = { cos, sin };
+    UNIT_CIRCLE_CACHE.set(steps, entry);
+  }
+  return entry;
+}
+
 function circlePolygon(center: Vec2, r: number, steps = 20): Vec2[] {
-  return Array.from({ length: steps }, (_, i) => {
-    const a = (i / steps) * Math.PI * 2;
-    return { x: center.x + r * Math.cos(a), y: center.y + r * Math.sin(a) };
-  });
+  const { cos, sin } = unitCircle(steps);
+  const cx = center.x;
+  const cy = center.y;
+  const out = new Array<Vec2>(steps);
+  for (let i = 0; i < steps; i++) {
+    out[i] = { x: cx + r * cos[i]!, y: cy + r * sin[i]! };
+  }
+  return out;
 }
 
 function boxesOverlap(a: PartLabelBox, b: PartLabelBox): boolean {

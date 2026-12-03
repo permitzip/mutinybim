@@ -16,7 +16,6 @@ export { registerBimScriptTools, approvalIo, SEALED_MACHINE_WORDS, type ScriptTo
 export { renderScriptRequests } from "./scripts/render-images";
 export {
   exportScriptRequests,
-  localScriptFileExporter,
   type ExportArtifactToPersist,
   type ExportScriptRequestsOptions,
   type PersistedExportLocation,
