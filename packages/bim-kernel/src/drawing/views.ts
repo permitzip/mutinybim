@@ -63,11 +63,15 @@ import {
 import { DEFAULT_PLAN_CROSSING_GAP_MM, breakPlanLineCrossings } from "./plan-crossings";
 import { expandStructuredTableBlocks, type SheetObstacleRect } from "./table-blocks";
 import { renderLegendBlockPrimitives } from "./legend-block";
+import { renderKeynotesBlockPrimitives } from "./keynote-block";
+import type { SheetTableGraphics } from "./table-graphics";
 import { drawProfileView } from "./profile-view";
 
 export * from "./plan-crossings";
 export * from "./table-blocks";
 export * from "./legend-block";
+export * from "./table-graphics";
+export * from "./keynote-block";
 import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { drawScheduleView } from "../schedules/view";
 import { drawDimension, drawTag, type AnnotationDrawContext } from "../annotation/annotations";
@@ -2790,8 +2794,15 @@ export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: She
 
   const images: SheetImage[] = [];
   const itemBounds: Record<string, SheetItemBox> = {};
+  const graphicsByItemId: Record<string, SheetTableGraphics> = {};
   const docIndex = documentIndex(model);
-  drawSheetItems(prims, docIndex.itemsByOwner.get(sheet.id) ?? [], blocks, model, images, paper, itemBounds, viewportObstacles, opts.frozenBlocks);
+  const sheetItems = docIndex.itemsByOwner.get(sheet.id) ?? [];
+  for (const it of sheetItems) {
+    if (it.shape === "field_block" && it.block?.graphics) {
+      graphicsByItemId[it.id] = it.block.graphics;
+    }
+  }
+  drawSheetItems(prims, sheetItems, blocks, model, images, paper, itemBounds, viewportObstacles, opts.frozenBlocks);
 
   // Expand pipe-delimited calculation/tabular blocks into crisp bordered tables in the shared scene so browser SVG and PDF export match 1-to-1.
   const expanded = expandStructuredTableBlocks(
@@ -2806,7 +2817,7 @@ export function buildSheetSceneFor(model: ModelState, sheetId: string, opts: She
       textBlocks: blocks,
       ...(Object.keys(itemBounds).length > 0 ? { itemBounds } : {}),
     },
-    { obstacles: viewportObstacles },
+    { obstacles: viewportObstacles, ...(Object.keys(graphicsByItemId).length > 0 ? { graphicsByItemId } : {}) },
   );
   const finalPrims: Primitive[] = [...expanded.primitives];
   const finalBlocks: readonly TextBlock[] = expanded.textBlocks ?? [];
@@ -2983,6 +2994,22 @@ function drawSheetItems(
             }
           }
           const rendered = renderLegendBlockPrimitives(model, item, item.block.table, { maxRightXMm });
+          prims.push(...rendered.primitives);
+          itemBounds[item.id] = { x: a.x, y: a.y, w: rendered.widthMm, h: rendered.heightMm };
+          break;
+        }
+        if (item.block?.table?.kind === "keynotes") {
+          let maxRightXMm = sheetMaxRightX;
+          for (const obs of obstacles) {
+            if (obs.minX > a.x + 70 && obs.minY < a.y + 260 && obs.maxY > a.y - 5) {
+              maxRightXMm = Math.min(maxRightXMm, obs.minX - 6);
+            }
+          }
+          const frozenEntry = frozen?.[item.id];
+          const rendered = renderKeynotesBlockPrimitives(model, item, item.block.table, {
+            maxRightXMm,
+            ...(frozenEntry ? { frozenText: frozenEntry.text } : {}),
+          });
           prims.push(...rendered.primitives);
           itemBounds[item.id] = { x: a.x, y: a.y, w: rendered.widthMm, h: rendered.heightMm };
           break;

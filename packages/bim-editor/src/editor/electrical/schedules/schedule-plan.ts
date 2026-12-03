@@ -49,7 +49,15 @@ export function ruleChoiceOf(rules: string | undefined): RuleChoice {
 
 /** The definition with `rules` set, or dropped for connected loads only. */
 export function withRules(def: FormScheduleDefinition, rule: RuleChoice): FormScheduleDefinition {
-  const rest: FormScheduleDefinition = { kind: def.kind, template: def.template, ...(def.elementId ? { elementId: def.elementId } : {}), ...(def.textSizeMm !== undefined ? { textSizeMm: def.textSizeMm } : {}), ...(def.templateSource ? { templateSource: def.templateSource } : {}) }
+  const rest: FormScheduleDefinition = {
+    kind: def.kind,
+    template: def.template,
+    ...(def.elementId ? { elementId: def.elementId } : {}),
+    ...(def.textSizeMm !== undefined ? { textSizeMm: def.textSizeMm } : {}),
+    ...(def.emptyText !== undefined ? { emptyText: def.emptyText } : {}),
+    ...(def.templateSource ? { templateSource: def.templateSource } : {}),
+    ...(def.graphics ? { graphics: def.graphics } : {}),
+  }
   return rule === 'none' ? rest : { ...rest, rules: rule }
 }
 

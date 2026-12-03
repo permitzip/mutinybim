@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { TrackedReader } from "../model";
 import { asElementId, type ElementId } from "../types";
 import type { KeynotesTableSpec } from "../annotation/keynotes";
+import { cleanSheetTableGraphics, keynoteBadgeShapeSchema, sheetTableGraphicsSchema, type SheetTableGraphics } from "../drawing/table-graphics";
 /**
  * Computed tables on a field block (r2-ventilation §4): a field block is one
  * subject's text template and can't repeat a line per space or per fan, so a
@@ -91,6 +92,8 @@ export interface LegendTableSpec {
   readonly columns?: 1 | 2;
   /** Render system line samples in black ink matching monochrome drawings (default: uses explicit colour overrides only). */
   readonly monochromeLines?: boolean;
+  /** Optional shared sheet table graphics overrides. */
+  readonly graphics?: SheetTableGraphics;
 }
 
 export type BlockTableSpec =
@@ -137,7 +140,17 @@ export const blockTableKindSchema = z.enum([...scopedTableKind.options, "keynote
 export const blockTableInputSchema = z.union([
   z.object({ kind: scopedTableKind, scope }).strict(),
   /** A sheet's keynote list: the keynotes on its placed views, worded by the keynote table it was given (copied). */
-  z.object({ kind: z.literal("keynotes"), sheetId: id, table: keynoteTable }).strict(),
+  z
+    .object({
+      kind: z.literal("keynotes"),
+      sheetId: id,
+      table: keynoteTable,
+      keyBadge: keynoteBadgeShapeSchema.optional(),
+      showGroups: z.boolean().optional(),
+      showColumnHeaders: z.boolean().optional(),
+      graphics: sheetTableGraphicsSchema.optional(),
+    })
+    .strict(),
   /** Live model-driven legend: active routed systems and placed part symbols for a discipline or the whole model. */
   z
     .object({
@@ -158,6 +171,7 @@ export const blockTableInputSchema = z.union([
       lineSeparator: z.enum(["solid", "hairline", "none"]).optional(),
       columns: z.union([z.literal(1), z.literal(2)]).optional(),
       monochromeLines: z.boolean().optional(),
+      graphics: sheetTableGraphicsSchema.optional(),
     })
     .strict(),
 ]);
@@ -166,8 +180,20 @@ export type BlockTableInput = z.infer<typeof blockTableInputSchema>;
 
 /** The kernel's spec from the command's plain form. */
 export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
-  if (input.kind === "keynotes") return { kind: "keynotes", sheetId: asElementId(input.sheetId), table: input.table };
+  if (input.kind === "keynotes") {
+    const graphics = cleanSheetTableGraphics(input.graphics);
+    return {
+      kind: "keynotes",
+      sheetId: asElementId(input.sheetId),
+      table: input.table,
+      ...(input.keyBadge !== undefined ? { keyBadge: input.keyBadge } : {}),
+      ...(input.showGroups !== undefined ? { showGroups: input.showGroups } : {}),
+      ...(input.showColumnHeaders !== undefined ? { showColumnHeaders: input.showColumnHeaders } : {}),
+      ...(graphics ? { graphics } : {}),
+    };
+  }
   if (input.kind === "legend") {
+    const graphics = cleanSheetTableGraphics(input.graphics);
     return {
       kind: "legend",
       ...(input.discipline !== undefined ? { discipline: input.discipline } : {}),
@@ -184,6 +210,7 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
       ...(input.lineSeparator !== undefined ? { lineSeparator: input.lineSeparator } : {}),
       ...(input.columns !== undefined ? { columns: input.columns } : {}),
       ...(input.monochromeLines !== undefined ? { monochromeLines: input.monochromeLines } : {}),
+      ...(graphics ? { graphics } : {}),
     };
   }
   const s = input.scope;

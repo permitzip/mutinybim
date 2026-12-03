@@ -413,7 +413,7 @@ export const CIVIL_FIELD_PROVIDER: FieldProvider = {
     derivedText("civil.plant_size_label", "Install size", [SITE_LAYOUT_CLASS.plant], "Landscaping", (el) => {
       if (el.kind !== "part") return null;
       const cal = el.values?.[SITE_LAYOUT_PARAM.plantCaliperIn];
-      if (typeof cal === "number" && Number.isFinite(cal)) return `${cal}" Cal.`;
+      if (typeof cal === "number" && Number.isFinite(cal)) return `${cal}" caliper`;
       const ht = el.values?.[SITE_LAYOUT_PARAM.plantHeightFt];
       if (typeof ht === "number" && Number.isFinite(ht)) return `${ht}' Ht.`;
       const cont = el.values?.[SITE_LAYOUT_PARAM.plantContainer];

@@ -81,6 +81,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Air handler in a room with fine GLB/OBJ exports (isolated unit + room).",
     topics: ["export", "export 3d", "3d export", "exportmodel", "3d", "glb", "gltf", "obj", "stl", "sketchup", "blender", "rhino", "cad", "mesh", "part"],
   },
+  {
+    name: "sheet-table-graphics",
+    title: "Sheet table graphics (keynotes, schedules & legends)",
+    builds: "A mechanical sheet M-101 demonstrating unified SheetTableGraphics across Plan Reference Notes (hex key badges, column headers, groups, zebra striping), an equipment schedule, and a live model legend.",
+    topics: ["table graphics", "keynotes", "plan reference notes", "keynote badge", "schedule", "legend", "borders", "zebra stripe", "sheets"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: KIT_EXAMPLE_SOURCES[a.name] ?? "" }));

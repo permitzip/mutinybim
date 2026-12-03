@@ -1,5 +1,16 @@
 import type { TextBlock } from "../annotation/text-note";
 import type { Primitive, SheetItemBox, SheetScene } from "./sheet";
+import {
+  pushTableFillRect,
+  pushTableOuterBorder,
+  resolveTableDividerPen,
+  resolveTableHeaderGrey,
+  type SheetTableBorder,
+  type SheetTableDivider,
+  type SheetTableGraphics,
+  type SheetTableHeaderFill,
+  type SheetTableTitleAlign,
+} from "./table-graphics";
 
 /**
  * Shared discipline-neutral structured table expansion for pipe-delimited
@@ -250,6 +261,8 @@ export interface StructuredTableRenderOptions {
   readonly maxRightXMm?: number;
   /** Optional owning item id attached to emitted primitives for selection and live dragging. */
   readonly itemId?: string;
+  /** Optional shared sheet table graphics overrides. */
+  readonly graphics?: SheetTableGraphics;
 }
 
 /**
@@ -262,8 +275,21 @@ export function renderStructuredTablePrimitives(
   origin: { readonly x: number; readonly y: number },
   opts: StructuredTableRenderOptions = {},
 ): { readonly primitives: Primitive[]; readonly widthMm: number; readonly heightMm: number } {
-  const baseTextSize = Math.max(1.5, Math.min(2.6, opts.textSizeMm ?? 1.9));
-  const requestedWidth = opts.widthMm ?? 175;
+  const g = opts.graphics;
+  const border: SheetTableBorder = g?.border ?? "box";
+  const rowDivider: SheetTableDivider = g?.rowDivider ?? "hairline";
+  const columnDivider: SheetTableDivider = g?.columnDivider ?? "hairline";
+  const headerFill: SheetTableHeaderFill = g?.headerFill ?? "light";
+  const zebraStripe = g?.zebraStripe !== false;
+  const titleAlign: SheetTableTitleAlign = g?.titleAlign ?? "left";
+  const rowPen = resolveTableDividerPen(rowDivider);
+  const colPen = resolveTableDividerPen(columnDivider);
+  const titleGrey = resolveTableHeaderGrey(headerFill, "title");
+  const hdrGrey = resolveTableHeaderGrey(headerFill, "header");
+  const subBannerGrey = resolveTableHeaderGrey(headerFill, "group");
+
+  const baseTextSize = Math.max(1.2, Math.min(6, g?.textSizeMm ?? opts.textSizeMm ?? 1.9));
+  const requestedWidth = g?.maxWidthMm ?? opts.widthMm ?? 175;
   const maxAllowedWidth = opts.maxRightXMm !== undefined ? Math.max(85, opts.maxRightXMm - origin.x) : requestedWidth;
   const widthMm = Math.round(Math.min(requestedWidth, maxAllowedWidth) * 100) / 100;
   const colWidths = computeColumnWidths(table.headers, table.rows, widthMm, baseTextSize);
@@ -276,39 +302,19 @@ export function renderStructuredTablePrimitives(
 
   const numericCols = table.headers.map((_, i) => looksNumericColumn(table.rows, i));
   const unitCols = table.headers.map((h) => /^unit$/i.test(h.trim()));
-  const padX = 1.6;
-  const padY = 1.2;
+  const padX = Math.max(0.6, Math.min(6, g?.cellPaddingMm ?? 1.6));
+  const padY = Math.max(0.6, padX * 0.75);
   const lineStep = baseTextSize * 1.48;
   const prims: Primitive[] = [];
   const owner = opts.itemId ? { noteId: opts.itemId } : {};
 
   const rectFill = (x0: number, y0: number, w: number, h: number, grey: number) => {
-    prims.push({
-      kind: "fill",
-      points: [
-        { x: x0, y: y0 },
-        { x: x0 + w, y: y0 },
-        { x: x0 + w, y: y0 + h },
-        { x: x0, y: y0 + h },
-      ],
-      grey,
-      ...owner,
-    });
+    pushTableFillRect(prims, x0, y0, w, h, grey, opts.itemId);
   };
 
   // Opaque white card backing so structured tables always read crisply on top of paper.
   const startFillIdx = prims.length;
-  prims.push({
-    kind: "fill",
-    points: [
-      { x: origin.x, y: origin.y },
-      { x: origin.x + widthMm, y: origin.y },
-      { x: origin.x + widthMm, y: origin.y + 10 },
-      { x: origin.x, y: origin.y + 10 },
-    ],
-    grey: 1,
-    ...owner,
-  });
+  rectFill(origin.x, origin.y, widthMm, 10, 1);
 
   let curY = origin.y;
 
@@ -316,19 +322,23 @@ export function renderStructuredTablePrimitives(
   if (table.title) {
     const titleSize = baseTextSize * 1.12;
     const titleH = titleSize + padY * 2.4;
-    rectFill(origin.x, curY, widthMm, titleH, 0.9);
+    if (titleGrey !== null) rectFill(origin.x, curY, widthMm, titleH, titleGrey);
+    const titleAnchor = titleAlign === "center" ? "middle" : "start";
+    const titleX = titleAlign === "center" ? origin.x + widthMm / 2 : origin.x + padX;
     prims.push({
       kind: "text",
-      at: { x: origin.x + padX, y: curY + titleH / 2 },
+      at: { x: titleX, y: curY + titleH / 2 },
       text: table.title.toUpperCase(),
       size: titleSize,
-      anchor: "start",
+      anchor: titleAnchor,
       vAlign: "middle",
       bold: true,
       ...owner,
     });
     curY += titleH;
-    prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+    if (border !== "none" || rowDivider !== "none") {
+      prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+    }
   }
 
   // 2. Column Header Row (wrapped to column width so wide schedules never collide across headers)
@@ -336,7 +346,7 @@ export function renderStructuredTablePrimitives(
   const headerWrapped = table.headers.map((h, c) => wrapTextToWidth(h.toUpperCase(), Math.max(8, colWidths[c]! - padX * 2), baseTextSize, true));
   const headerMaxLines = Math.max(1, ...headerWrapped.map((ls) => ls.length));
   const headerH = headerMaxLines * lineStep + padY * 1.8;
-  rectFill(origin.x, curY, widthMm, headerH, 0.95);
+  if (hdrGrey !== null) rectFill(origin.x, curY, widthMm, headerH, hdrGrey);
   for (let c = 0; c < table.headers.length; c++) {
     const colW = colWidths[c]!;
     const left = colLefts[c]!;
@@ -360,7 +370,10 @@ export function renderStructuredTablePrimitives(
     }
   }
   curY += headerH;
-  prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+  const headerBottomY = curY;
+  if (border !== "none" || rowDivider !== "none") {
+    prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+  }
 
   // 3. Body Data Rows
   for (let r = 0; r < table.rows.length; r++) {
@@ -368,7 +381,7 @@ export function renderStructuredTablePrimitives(
     const wrappedCells = row.map((cell, c) => wrapTextToWidth(cell, Math.max(8, colWidths[c]! - padX * 2), baseTextSize));
     const maxLines = Math.max(1, ...wrappedCells.map((ls) => ls.length));
     const rowH = maxLines * lineStep + padY * 1.6;
-    if (r % 2 === 1) rectFill(origin.x, curY, widthMm, rowH, 0.985);
+    if (zebraStripe && r % 2 === 1) rectFill(origin.x, curY, widthMm, rowH, 0.985);
     for (let c = 0; c < table.headers.length; c++) {
       const colW = colWidths[c]!;
       const left = colLefts[c]!;
@@ -389,14 +402,18 @@ export function renderStructuredTablePrimitives(
       }
     }
     curY += rowH;
-    prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "thin", ...owner });
+    if (rowPen) {
+      prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: rowPen, ...owner });
+    }
   }
 
   // Vertical column dividers spanning header + data rows
   const gridBottomY = curY;
-  for (let c = 1; c < colLefts.length; c++) {
-    const xLine = colLefts[c]!;
-    prims.push({ kind: "line", a: { x: xLine, y: headerTopY }, b: { x: xLine, y: gridBottomY }, pen: "thin", ...owner });
+  if (colPen) {
+    for (let c = 1; c < colLefts.length; c++) {
+      const xLine = colLefts[c]!;
+      prims.push({ kind: "line", a: { x: xLine, y: headerTopY }, b: { x: xLine, y: gridBottomY }, pen: colPen, ...owner });
+    }
   }
 
   // 3b. Optional Supplemental Breakdown Subtables (e.g. per-zone summaries)
@@ -404,7 +421,7 @@ export function renderStructuredTablePrimitives(
   const subStep = subTextSize * 1.46;
   for (const sec of table.sections ?? []) {
     const subBannerH = subTextSize + padY * 2.0;
-    rectFill(origin.x, curY, widthMm, subBannerH, 0.92);
+    if (subBannerGrey !== null) rectFill(origin.x, curY, widthMm, subBannerH, subBannerGrey);
     prims.push({
       kind: "text",
       at: { x: origin.x + padX, y: curY + subBannerH / 2 },
@@ -416,7 +433,9 @@ export function renderStructuredTablePrimitives(
       ...owner,
     });
     curY += subBannerH;
-    prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+    if (border !== "none" || rowDivider !== "none") {
+      prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+    }
 
     const sColWidths = computeColumnWidths(sec.headers, sec.rows, widthMm);
     const sColLefts: number[] = [];
@@ -430,7 +449,7 @@ export function renderStructuredTablePrimitives(
     const sHeaderWrapped = sec.headers.map((h, c) => wrapTextToWidth(h.toUpperCase(), Math.max(8, sColWidths[c]! - padX * 2), subTextSize, true));
     const sHeaderMaxLines = Math.max(1, ...sHeaderWrapped.map((ls) => ls.length));
     const sHeaderH = sHeaderMaxLines * subStep + padY * 1.6;
-    rectFill(origin.x, curY, widthMm, sHeaderH, 0.96);
+    if (hdrGrey !== null) rectFill(origin.x, curY, widthMm, sHeaderH, hdrGrey);
     for (let c = 0; c < sec.headers.length; c++) {
       const colW = sColWidths[c]!;
       const left = sColLefts[c]!;
@@ -450,14 +469,16 @@ export function renderStructuredTablePrimitives(
       }
     }
     curY += sHeaderH;
-    prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "thin", ...owner });
+    if (rowPen) {
+      prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: rowPen, ...owner });
+    }
 
     for (let r = 0; r < sec.rows.length; r++) {
       const row = sec.rows[r]!;
       const wrappedCells = row.map((cell, c) => wrapTextToWidth(cell, Math.max(8, sColWidths[c]! - padX * 2), subTextSize));
       const maxLines = Math.max(1, ...wrappedCells.map((ls) => ls.length));
       const rowH = maxLines * subStep + padY * 1.5;
-      if (r % 2 === 1) rectFill(origin.x, curY, widthMm, rowH, 0.985);
+      if (zebraStripe && r % 2 === 1) rectFill(origin.x, curY, widthMm, rowH, 0.985);
       for (let c = 0; c < sec.headers.length; c++) {
         const colW = sColWidths[c]!;
         const left = sColLefts[c]!;
@@ -478,11 +499,15 @@ export function renderStructuredTablePrimitives(
         }
       }
       curY += rowH;
-      prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "thin", ...owner });
+      if (rowPen) {
+        prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: rowPen, ...owner });
+      }
     }
-    for (let c = 1; c < sColLefts.length; c++) {
-      const xLine = sColLefts[c]!;
-      prims.push({ kind: "line", a: { x: xLine, y: sHeaderTopY }, b: { x: xLine, y: curY }, pen: "thin", ...owner });
+    if (colPen) {
+      for (let c = 1; c < sColLefts.length; c++) {
+        const xLine = sColLefts[c]!;
+        prims.push({ kind: "line", a: { x: xLine, y: sHeaderTopY }, b: { x: xLine, y: curY }, pen: colPen, ...owner });
+      }
     }
   }
 
@@ -558,7 +583,11 @@ export function renderStructuredTablePrimitives(
     grey: 1,
     ...owner,
   };
-  prims.push({ kind: "rect", at: { x: origin.x, y: origin.y }, size: { x: widthMm, y: heightMm }, pen: "medium", ...owner });
+  pushTableOuterBorder(prims, origin.x, origin.y, widthMm, heightMm, border, {
+    pen: "medium",
+    headerBottomY,
+    noteId: opts.itemId,
+  });
 
   return { primitives: prims, widthMm, heightMm };
 }
@@ -587,6 +616,8 @@ function textBlockRawLines(block: TextBlock): { readonly firstBoldTitle: string 
 export interface ExpandStructuredTableOptions {
   /** Optional sheet obstacles (placed viewports and schedules) to clamp table right edges clear of. */
   readonly obstacles?: readonly SheetObstacleRect[];
+  /** Optional per-item shared `SheetTableGraphics` overrides (from `FieldBlockSpec.graphics`). */
+  readonly graphicsByItemId?: Readonly<Record<string, SheetTableGraphics>>;
 }
 
 /**
@@ -642,11 +673,13 @@ export function expandStructuredTableBlocks(scene: SheetScene, opts: ExpandStruc
       }
     }
 
+    const itemGraphics = opts.graphicsByItemId?.[block.itemId];
     const rendered = renderStructuredTablePrimitives(parsed, block.origin, {
       widthMm: targetWidth,
       textSizeMm: baseSize,
       maxRightXMm,
       itemId: block.itemId,
+      ...(itemGraphics ? { graphics: itemGraphics } : {}),
     });
     addedPrimitives.push(...rendered.primitives);
     nextBounds[block.itemId] = {

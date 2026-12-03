@@ -1,4 +1,5 @@
 import type { Precision, UnitCode } from "@permitzip/bim-units";
+import type { SheetTableGraphics } from "../drawing/table-graphics";
 import { PART_CATEGORY_LABELS } from "../parts";
 import type { FormScheduleDefinition } from "./forms/types";
 
@@ -72,6 +73,8 @@ export interface ScheduleDefinition {
   readonly textSizeMm?: number;
   /** The row an empty schedule prints under its headings. Absent: "NONE"; "": headings only. */
   readonly emptyText?: string;
+  /** Optional shared sheet table graphics overrides. */
+  readonly graphics?: SheetTableGraphics;
 }
 
 // ---------------------------------------------------------------- v2 (§5a, §5b)
@@ -187,6 +190,6 @@ export interface ScheduleDefinitionV2 {
   /** False: rows whose shown values all match combine into one, with a count. */
   readonly itemize: boolean;
   readonly presentation: SchedulePresentation;
-  readonly display: { readonly profile?: string; readonly textSizeMm: number; readonly emptyText: string };
+  readonly display: { readonly profile?: string; readonly textSizeMm: number; readonly emptyText: string; readonly graphics?: SheetTableGraphics };
   readonly pins?: readonly SchedulePin[];
 }

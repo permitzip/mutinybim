@@ -2880,6 +2880,17 @@ function buildShowcase(modelId: string): ModelState {
             { id: "vendor.model", kind: "field", path: "vendor.model", heading: "MODEL", hideWhenEmpty: true },
           ],
           sort: [{ path: "type_mark", direction: "asc" }],
+          display: {
+            ...AIR_DEVICE_SCHEDULE.display,
+            graphics: {
+              border: "box",
+              rowDivider: "hairline",
+              columnDivider: "hairline",
+              headerFill: "light",
+              zebraStripe: true,
+              titleAlign: "left",
+            },
+          },
         },
       },
     },
@@ -2895,6 +2906,17 @@ function buildShowcase(modelId: string): ModelState {
           name: "ROOFTOP UNIT SCHEDULE",
           filters: [{ path: "mark", op: "contains", value: "RTU" }],
           columns: MECHANICAL_EQUIPMENT_SCHEDULE.columns.filter((c) => c.id !== "own.exhaust_cfm"),
+          display: {
+            ...MECHANICAL_EQUIPMENT_SCHEDULE.display,
+            graphics: {
+              border: "box",
+              rowDivider: "hairline",
+              columnDivider: "hairline",
+              headerFill: "light",
+              zebraStripe: true,
+              titleAlign: "left",
+            },
+          },
         },
       },
     },
@@ -2912,6 +2934,17 @@ function buildShowcase(modelId: string): ModelState {
           columns: MECHANICAL_EQUIPMENT_SCHEDULE.columns.filter(
             (c) => c.id !== "own.cooling_capacity" && c.id !== "own.heating_capacity" && c.id !== "own.cfm" && c.id !== "own.outdoor_cfm" && c.id !== "vendor.curb_size",
           ),
+          display: {
+            ...MECHANICAL_EQUIPMENT_SCHEDULE.display,
+            graphics: {
+              border: "box",
+              rowDivider: "hairline",
+              columnDivider: "hairline",
+              headerFill: "light",
+              zebraStripe: true,
+              titleAlign: "left",
+            },
+          },
         },
       },
     },
@@ -2942,6 +2975,17 @@ function buildShowcase(modelId: string): ModelState {
         table: {
           kind: "keynotes",
           sheetId: "sheet-m101",
+          keyBadge: "box",
+          showColumnHeaders: true,
+          showGroups: true,
+          graphics: {
+            border: "box",
+            rowDivider: "hairline",
+            columnDivider: "hairline",
+            headerFill: "light",
+            titleAlign: "left",
+            maxWidthMm: 165,
+          },
           table: {
             id: "showcase:keynote_table:mechanical",
             revision: 1,
