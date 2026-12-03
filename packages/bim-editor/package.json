@@ -585,6 +585,7 @@
     "./editor/views-sheets/SectionCutOverlay": "./src/editor/views-sheets/SectionCutOverlay.tsx",
     "./editor/views-sheets/SelectionContextMenu": "./src/editor/views-sheets/SelectionContextMenu.tsx",
     "./editor/views-sheets/SheetFigureDialog": "./src/editor/views-sheets/SheetFigureDialog.tsx",
+    "./editor/views-sheets/SheetTableGraphicsSection": "./src/editor/views-sheets/SheetTableGraphicsSection.tsx",
     "./editor/views-sheets/tag-elbow/tag-elbow-commands": "./src/editor/views-sheets/tag-elbow/tag-elbow-commands.ts",
     "./editor/views-sheets/tag-elbow/TagElbowGrip": "./src/editor/views-sheets/tag-elbow/TagElbowGrip.tsx",
     "./editor/views-sheets/tag-elbow/use-tag-elbows": "./src/editor/views-sheets/tag-elbow/use-tag-elbows.tsx",

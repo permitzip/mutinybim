@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from 'react'
 import { Trash2 } from 'lucide-react'
-import { renderFieldBlock, type DrawingItem, type FieldBlockSpec, type ModelState } from '@permitzip/bim-kernel'
+import { renderFieldBlock, type DrawingItem, type FieldBlockSpec, type ModelState, type SheetTableGraphics } from '@permitzip/bim-kernel'
 import { calcSheetTemplate } from '@permitzip/bim-kernel/calc-sheets'
 import {
   AlertDialog,
@@ -19,6 +19,7 @@ import { Field, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
+import { SheetTableGraphicsSection } from '../views-sheets/SheetTableGraphicsSection'
 import { CalcSheetTable } from './CalcSheetTable'
 
 const WATER_CURVE_CHOICES = [
@@ -45,6 +46,7 @@ export function CalcBlockProperties({
   blockedReason,
   freshness,
   onEditOptions,
+  onEditGraphics,
   onDelete,
 }: {
   readonly item: DrawingItem
@@ -54,6 +56,7 @@ export function CalcBlockProperties({
   readonly blockedReason: string
   readonly freshness: ReactNode
   readonly onEditOptions?: (nextOptions: Readonly<Record<string, string | number | boolean>>, label: string) => void
+  readonly onEditGraphics?: (next: SheetTableGraphics | undefined, label: string) => void
   readonly onDelete: () => void
 }) {
   const [confirm, setConfirm] = useState(false)
@@ -156,6 +159,23 @@ export function CalcBlockProperties({
             </Field>
           </div>
         </div>
+      )}
+      {onEditGraphics && (
+        <SheetTableGraphicsSection
+          graphics={block.graphics}
+          canEdit={canEdit}
+          defaults={{
+            border: 'box',
+            rowDivider: 'hairline',
+            columnDivider: 'hairline',
+            headerFill: 'light',
+            zebraStripe: true,
+            titleAlign: 'left',
+            textSizeMm: 1.9,
+            cellPaddingMm: 1.6,
+          }}
+          onChange={onEditGraphics}
+        />
       )}
       <CalcSheetTable text={rendered.text} caption={`${name}: inputs, table lookups and steps`} />
       <div className="flex justify-end">

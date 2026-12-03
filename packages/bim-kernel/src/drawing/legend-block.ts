@@ -1,4 +1,4 @@
-import type { LegendGroupBy, LegendLineSeparator, LegendRiseDropKind, LegendSortBy, LegendTableSpec } from "../blocks/table-spec";
+import type { LegendGroupBy, LegendRiseDropKind, LegendSortBy, LegendTableSpec } from "../blocks/table-spec";
 import type { RenderedBlock } from "../blocks/types";
 import { activeCategoryRegistry, viewCategoryOfPartCategory } from "../categories/registry";
 import { disciplineCovers } from "../disciplines/registry";
@@ -13,6 +13,16 @@ import { arcPolyline, resolvePartPlan } from "./part-outline";
 import { classifyRiseDrop, drawRiseDropSymbol, isSingleLineRun, type RiseDropKind } from "./runs";
 import type { Pen, Primitive } from "./sheet";
 import { estimateTextWidthMm } from "./table-blocks";
+import {
+  pushTableOuterBorder,
+  resolveTableDividerPen,
+  resolveTableHeaderGrey,
+  type SheetTableBorder,
+  type SheetTableDivider,
+  type SheetTableGraphics,
+  type SheetTableHeaderFill,
+  type SheetTableTitleAlign,
+} from "./table-graphics";
 
 type PartTypeElement = Extract<BimElement, { kind: "part_type" }>;
 
@@ -852,6 +862,15 @@ export function renderLegendBlockPrimitives(
   opts: LegendRenderOptions = {},
 ): { readonly primitives: Primitive[]; readonly widthMm: number; readonly heightMm: number } {
   const origin = item.points[0] ?? { x: 25, y: 25 };
+  const graphics: SheetTableGraphics = { ...(item.block?.graphics ?? {}), ...(spec.graphics ?? {}) };
+  const border: SheetTableBorder = graphics.border ?? "box";
+  const headerFill: SheetTableHeaderFill = graphics.headerFill ?? "light";
+  const zebraStripe = graphics.zebraStripe !== false;
+  const titleAlign: SheetTableTitleAlign = graphics.titleAlign ?? "left";
+  const titleGrey = resolveTableHeaderGrey(headerFill, "title");
+  const hdrGrey = resolveTableHeaderGrey(headerFill, "header");
+  const subGroupGrey = resolveTableHeaderGrey(headerFill, "group");
+
   const data = collectLegendData(model, spec);
   const showSystems = systemsEnabled(spec);
   const showRiseDrops = riseDropsEnabled(spec) && data.riseDrops.length > 0;
@@ -859,15 +878,18 @@ export function renderLegendBlockPrimitives(
   const showQuantities = spec.showQuantities === true;
   const showDescriptions = spec.showDescriptions !== false;
   const groupBy: LegendGroupBy = spec.groupBy ?? "section";
-  const lineSeparator: LegendLineSeparator = spec.lineSeparator ?? "hairline";
-  const sepPen: Pen | null = lineSeparator === "none" ? null : lineSeparator === "solid" ? "medium" : "thin";
-  const twoCol = (showSystems || showRiseDrops) && showParts && spec.columns !== 1;
+  const rowDivider: SheetTableDivider = graphics.rowDivider ?? spec.lineSeparator ?? "hairline";
+  const columnDivider: SheetTableDivider = graphics.columnDivider ?? "solid";
+  const sepPen: Pen | null = resolveTableDividerPen(rowDivider);
+  const colPen: Pen | null = resolveTableDividerPen(columnDivider);
+  const effectiveCols = graphics.columns ?? spec.columns;
+  const twoCol = (showSystems || showRiseDrops) && showParts && effectiveCols !== 1;
   const defaultWidth = twoCol ? 340 : 175;
-  const requestedWidth = opts.widthMm ?? item.note?.box.width ?? defaultWidth;
+  const requestedWidth = opts.widthMm ?? graphics.maxWidthMm ?? item.note?.box.width ?? defaultWidth;
   const maxAllowed = opts.maxRightXMm !== undefined ? Math.max(twoCol ? 200 : 100, opts.maxRightXMm - origin.x) : requestedWidth;
   const widthMm = Math.round(Math.min(requestedWidth, maxAllowed) * 100) / 100;
 
-  const baseSize = Math.max(1.5, Math.min(2.5, opts.textSizeMm ?? item.textSize ?? 1.9));
+  const baseSize = Math.max(1.2, Math.min(6, opts.textSizeMm ?? graphics.textSizeMm ?? item.textSize ?? 1.9));
   const titleText = (item.block?.title?.trim() || "LEGEND").toUpperCase();
   const fullModel: ModelState = {
     modelId: model.modelId ?? "",
@@ -879,8 +901,8 @@ export function renderLegendBlockPrimitives(
 
   const prims: Primitive[] = [];
   const owner = { noteId: item.id };
-  const padX = 2.0;
-  const padY = 1.4;
+  const padX = Math.max(0.6, Math.min(6, graphics.cellPaddingMm ?? 2.0));
+  const padY = Math.max(0.6, padX * 0.7);
 
   const rectFill = (x0: number, y0: number, w: number, h: number, grey: number) => {
     prims.push({
@@ -903,7 +925,7 @@ export function renderLegendBlockPrimitives(
 
   const drawSubGroupHeader = (x0: number, y: number, w: number, label: string): number => {
     const h = baseSize + padY * 1.8;
-    rectFill(x0, y, w, h, 0.94);
+    if (subGroupGrey !== null) rectFill(x0, y, w, h, subGroupGrey);
     prims.push({
       kind: "text",
       at: { x: x0 + padX, y: y + h / 2 },
@@ -915,7 +937,7 @@ export function renderLegendBlockPrimitives(
       ...owner,
     });
     const nextY = y + h;
-    prims.push({ kind: "line", a: { x: x0, y: nextY }, b: { x: x0 + w, y: nextY }, pen: "thin", ...owner });
+    if (sepPen) prims.push({ kind: "line", a: { x: x0, y: nextY }, b: { x: x0 + w, y: nextY }, pen: "thin", ...owner });
     return nextY;
   };
 
@@ -938,19 +960,24 @@ export function renderLegendBlockPrimitives(
   // 1. Title Banner
   const titleSize = baseSize * 1.2;
   const titleH = titleSize + padY * 2.6;
-  rectFill(origin.x, curY, widthMm, titleH, 0.9);
+  if (titleGrey !== null) rectFill(origin.x, curY, widthMm, titleH, titleGrey);
+  const titleAnchor = titleAlign === "center" ? "middle" : "start";
+  const titleX = titleAlign === "center" ? origin.x + widthMm / 2 : origin.x + padX;
   prims.push({
     kind: "text",
-    at: { x: origin.x + padX, y: curY + titleH / 2 },
+    at: { x: titleX, y: curY + titleH / 2 },
     text: titleText,
     size: titleSize,
-    anchor: "start",
+    anchor: titleAnchor,
     vAlign: "middle",
     bold: true,
     ...owner,
   });
   curY += titleH;
-  prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+  const headerBottomY = curY;
+  if (border !== "none" || rowDivider !== "none") {
+    prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+  }
 
   const renderSystemsColumn = (colX: number, colW: number, startY: number): number => {
     let y = startY;
@@ -981,7 +1008,7 @@ export function renderLegendBlockPrimitives(
         lastGroup = sys.serviceLabel;
         y = drawSubGroupHeader(colX, y, colW, sys.serviceLabel);
       }
-      if (idx % 2 === 1) rectFill(colX, y, colW, sysRowH, 0.985);
+      if (zebraStripe && idx % 2 === 1) rectFill(colX, y, colW, sysRowH, 0.985);
       const midY = y + sysRowH / 2;
       const pen: Pen = sys.style.weight ?? "medium";
       const dash = sys.style.dash ? [...sys.style.dash] : undefined;
@@ -1058,7 +1085,7 @@ export function renderLegendBlockPrimitives(
     const labelW = Math.max(24, colW - (labelX - colX) - qtyColW - padX);
 
     data.riseDrops.forEach((entry, idx) => {
-      if (idx % 2 === 1) rectFill(colX, y, colW, rowH, 0.985);
+      if (zebraStripe && idx % 2 === 1) rectFill(colX, y, colW, rowH, 0.985);
       const midY = y + rowH / 2;
       renderRiseDropSample(entry, sampleX0, sampleX1, midY, prims, owner);
 
@@ -1142,7 +1169,7 @@ export function renderLegendBlockPrimitives(
         lastGroup = grp;
         y = drawSubGroupHeader(colX, y, colW, grp);
       }
-      if (idx % 2 === 1) rectFill(colX, y, colW, partRowH, 0.985);
+      if (zebraStripe && idx % 2 === 1) rectFill(colX, y, colW, partRowH, 0.985);
       const midY = y + partRowH / 2;
       const symCx = colX + padX + cellW / 2;
       renderPartSymbolInCell(fullModel, entry, { x: symCx, y: midY }, cellW, cellH, prims, owner);
@@ -1202,7 +1229,7 @@ export function renderLegendBlockPrimitives(
     const rightX = origin.x + leftW;
 
     if (groupBy !== "none") {
-      rectFill(origin.x, curY, widthMm, headerH, 0.95);
+      if (hdrGrey !== null) rectFill(origin.x, curY, widthMm, headerH, hdrGrey);
       prims.push({
         kind: "text",
         at: { x: origin.x + padX, y: curY + headerH / 2 },
@@ -1236,13 +1263,15 @@ export function renderLegendBlockPrimitives(
         });
       }
       curY += headerH;
-      prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+      if (border !== "none" || rowDivider !== "none") {
+        prims.push({ kind: "line", a: { x: origin.x, y: curY }, b: { x: origin.x + widthMm, y: curY }, pen: "medium", ...owner });
+      }
     }
 
     let leftY = showSystems ? renderSystemsColumn(origin.x, leftW, curY) : curY;
     if (showRiseDrops) {
       if (showSystems && groupBy !== "none") {
-        rectFill(origin.x, leftY, leftW, headerH, 0.95);
+        if (hdrGrey !== null) rectFill(origin.x, leftY, leftW, headerH, hdrGrey);
         prims.push({
           kind: "text",
           at: { x: origin.x + padX, y: leftY + headerH / 2 },
@@ -1254,20 +1283,24 @@ export function renderLegendBlockPrimitives(
           ...owner,
         });
         leftY += headerH;
-        prims.push({ kind: "line", a: { x: origin.x, y: leftY }, b: { x: origin.x + leftW, y: leftY }, pen: "medium", ...owner });
+        if (border !== "none" || rowDivider !== "none") {
+          prims.push({ kind: "line", a: { x: origin.x, y: leftY }, b: { x: origin.x + leftW, y: leftY }, pen: "medium", ...owner });
+        }
       }
       leftY = renderRiseDropRows(origin.x, leftW, leftY);
     }
     const rightY = renderPartsColumn(rightX, rightW, curY);
     bottomY = Math.max(leftY, rightY, curY + 10);
-    prims.push({ kind: "line", a: { x: rightX, y: headerTopY }, b: { x: rightX, y: bottomY }, pen: "medium", ...owner });
+    if (colPen) {
+      prims.push({ kind: "line", a: { x: rightX, y: headerTopY }, b: { x: rightX, y: bottomY }, pen: colPen, ...owner });
+    }
   } else {
     // Single-column stacked layout
     const headerH = baseSize + padY * 2.4;
     let y = curY;
     if (showSystems) {
       if (groupBy !== "none") {
-        rectFill(origin.x, y, widthMm, headerH, 0.95);
+        if (hdrGrey !== null) rectFill(origin.x, y, widthMm, headerH, hdrGrey);
         prims.push({
           kind: "text",
           at: { x: origin.x + padX, y: y + headerH / 2 },
@@ -1279,13 +1312,15 @@ export function renderLegendBlockPrimitives(
           ...owner,
         });
         y += headerH;
-        prims.push({ kind: "line", a: { x: origin.x, y }, b: { x: origin.x + widthMm, y }, pen: "medium", ...owner });
+        if (border !== "none" || rowDivider !== "none") {
+          prims.push({ kind: "line", a: { x: origin.x, y }, b: { x: origin.x + widthMm, y }, pen: "medium", ...owner });
+        }
       }
       y = renderSystemsColumn(origin.x, widthMm, y);
     }
     if (showRiseDrops) {
       if (groupBy !== "none") {
-        rectFill(origin.x, y, widthMm, headerH, 0.95);
+        if (hdrGrey !== null) rectFill(origin.x, y, widthMm, headerH, hdrGrey);
         prims.push({
           kind: "text",
           at: { x: origin.x + padX, y: y + headerH / 2 },
@@ -1297,13 +1332,15 @@ export function renderLegendBlockPrimitives(
           ...owner,
         });
         y += headerH;
-        prims.push({ kind: "line", a: { x: origin.x, y }, b: { x: origin.x + widthMm, y }, pen: "medium", ...owner });
+        if (border !== "none" || rowDivider !== "none") {
+          prims.push({ kind: "line", a: { x: origin.x, y }, b: { x: origin.x + widthMm, y }, pen: "medium", ...owner });
+        }
       }
       y = renderRiseDropRows(origin.x, widthMm, y);
     }
     if (showParts) {
       if (groupBy !== "none") {
-        rectFill(origin.x, y, widthMm, headerH, 0.95);
+        if (hdrGrey !== null) rectFill(origin.x, y, widthMm, headerH, hdrGrey);
         prims.push({
           kind: "text",
           at: { x: origin.x + padX, y: y + headerH / 2 },
@@ -1327,7 +1364,9 @@ export function renderLegendBlockPrimitives(
           });
         }
         y += headerH;
-        prims.push({ kind: "line", a: { x: origin.x, y }, b: { x: origin.x + widthMm, y }, pen: "medium", ...owner });
+        if (border !== "none" || rowDivider !== "none") {
+          prims.push({ kind: "line", a: { x: origin.x, y }, b: { x: origin.x + widthMm, y }, pen: "medium", ...owner });
+        }
       }
       y = renderPartsColumn(origin.x, widthMm, y);
     }
@@ -1346,7 +1385,11 @@ export function renderLegendBlockPrimitives(
     grey: 1,
     ...owner,
   };
-  prims.push({ kind: "rect", at: { x: origin.x, y: origin.y }, size: { x: widthMm, y: heightMm }, pen: "medium", ...owner });
+  pushTableOuterBorder(prims, origin.x, origin.y, widthMm, heightMm, border, {
+    pen: "medium",
+    headerBottomY,
+    noteId: item.id,
+  });
 
   return { primitives: prims, widthMm, heightMm };
 }

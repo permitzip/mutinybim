@@ -45,6 +45,7 @@ import { VIEW_TYPE_LABEL, type SubmitCommand } from './types'
 import type { BackgroundNote, BackgroundState } from './view-backgrounds'
 import { Crop3dFields, type Crop3dControls } from './Crop3dFields'
 import { CircuitGraphicsFields } from './CircuitGraphicsFields'
+import { SheetTableGraphicsSection } from './SheetTableGraphicsSection'
 import { PhotometricsFields } from './PhotometricsFields'
 import { LinkedModelDisplayFields } from '../linked-display/LinkedModelDisplayControls'
 import { makeLinkedDisplay } from '../linked-display/use-linked-display'
@@ -297,11 +298,56 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
 
       {/* A schedule is a table: it has no scale, crop, discipline, linked models or lines to set. */}
       {view.viewType === 'schedule' ? (
-        error && (
-          <p className="text-xs text-danger-600" role="alert">
-            {error}
-          </p>
-        )
+        <>
+          {!props.formSchedule && props.scheduleV2 && (
+            <SheetTableGraphicsSection
+              graphics={props.scheduleV2.display.graphics}
+              canEdit={canEdit}
+              defaults={{
+                border: 'box',
+                rowDivider: 'hairline',
+                columnDivider: 'hairline',
+                headerFill: 'none',
+                zebraStripe: false,
+                titleAlign: 'center',
+                textSizeMm: props.scheduleV2.display.textSizeMm,
+                cellPaddingMm: 1.5,
+              }}
+              onChange={(next, label) => {
+                const v2 = props.scheduleV2!
+                const { graphics: _prev, ...restDisplay } = v2.display
+                const display = next ? { ...restDisplay, graphics: next } : restDisplay
+                set({ scheduleV2: { ...v2, display } }, `${view.name}: ${label}`)
+              }}
+            />
+          )}
+          {!props.formSchedule && !props.scheduleV2 && props.schedule && (
+            <SheetTableGraphicsSection
+              graphics={props.schedule.graphics}
+              canEdit={canEdit}
+              defaults={{
+                border: 'box',
+                rowDivider: 'hairline',
+                columnDivider: 'hairline',
+                headerFill: 'none',
+                zebraStripe: false,
+                titleAlign: 'center',
+                textSizeMm: props.schedule.textSizeMm ?? 2.5,
+                cellPaddingMm: 1.5,
+              }}
+              onChange={(next, label) => {
+                const v1 = props.schedule!
+                const { graphics: _prev, ...rest } = v1
+                set({ schedule: next ? { ...rest, graphics: next } : rest }, `${view.name}: ${label}`)
+              }}
+            />
+          )}
+          {error && (
+            <p className="text-xs text-danger-600" role="alert">
+              {error}
+            </p>
+          )}
+        </>
       ) : (
       <>
       <Separator />

@@ -14,6 +14,7 @@ import { BLOCKS_CALC_FEATURE } from "./calc-block";
 import { calcBlockInputSchema } from "./schema";
 import { blockTableInputSchema, blockTableProblem, blockTableSpec } from "./table-spec";
 import type { CalcBlockSpec, FieldBlockSpec } from "./types";
+import { cleanSheetTableGraphics, sheetTableGraphicsSchema } from "../drawing/table-graphics";
 
 /**
  * Live block commands (blocks/types.ts): place a field-bound text block on a
@@ -34,6 +35,8 @@ const blockInput = z.object({
   table: blockTableInputSchema.optional(),
   /** A live calculation sheet (a registered template for the subject) instead of field tokens; the template is then its caption. */
   calc: calcBlockInputSchema.optional(),
+  /** Shared sheet table graphics overrides. */
+  graphics: sheetTableGraphicsSchema.optional(),
 });
 
 export const blockCommandSchemas = [
@@ -59,6 +62,8 @@ export const blockCommandSchemas = [
     table: blockTableInputSchema.nullable().optional(),
     /** A new calculation (or new options for it); null turns it back into a text block. */
     calc: calcBlockInputSchema.nullable().optional(),
+    /** Shared sheet table graphics overrides; null resets to defaults. */
+    graphics: sheetTableGraphicsSchema.nullable().optional(),
   }),
 ] as const satisfies readonly z.ZodObject[];
 
@@ -122,12 +127,14 @@ export function executeBlockCommand(model: ModelState, command: BlockCommand): E
         const paper = sheetPaperSize(sheet);
         const at = roundVec(command.at);
         if (at.x < 0 || at.y < 0 || at.x > paper.x || at.y > paper.y) refuse("invalid_value", `The block's corner is off the sheet. Put it inside the ${paperSizeText(paper.x, paper.y, unitSystemOf(model))} sheet.`, [itemId]);
+        const graphics = cleanSheetTableGraphics(command.block.graphics);
         const spec: FieldBlockSpec = {
           template: command.block.template,
           ...(command.block.subjectId !== undefined ? { subjectId: asElementId(command.block.subjectId) } : {}),
           ...(command.block.title !== undefined ? { title: command.block.title } : {}),
           ...(command.block.table !== undefined ? { table: blockTableSpec(command.block.table) } : {}),
           ...(command.block.calc !== undefined ? { calc: calcOf(command.block.calc) } : {}),
+          ...(graphics ? { graphics } : {}),
         };
         checkSpec(reader, spec, itemId);
         const item: DrawingItem = {
@@ -149,19 +156,21 @@ export function executeBlockCommand(model: ModelState, command: BlockCommand): E
       case "edit_field_block": {
         const item = liveBlock(reader, command.itemId);
         const current = item.block as FieldBlockSpec;
-        if (command.template === undefined && command.title === undefined && command.subjectId === undefined && command.table === undefined && command.calc === undefined) {
-          refuse("invalid_value", "Nothing to change: give the block new text, a title, what it reads or which table or calculation it shows.", [item.id]);
+        if (command.template === undefined && command.title === undefined && command.subjectId === undefined && command.table === undefined && command.calc === undefined && command.graphics === undefined) {
+          refuse("invalid_value", "Nothing to change: give the block new text, a title, what it reads, its graphics, or which table or calculation it shows.", [item.id]);
         }
         const calc = command.calc === null ? undefined : command.calc !== undefined ? calcOf(command.calc) : current.calc;
         const title = command.title === null ? undefined : (command.title ?? current.title);
         const table = command.table === null ? undefined : command.table !== undefined ? blockTableSpec(command.table) : current.table;
         const subjectId: ElementId | undefined = command.subjectId === null ? undefined : command.subjectId !== undefined ? asElementId(command.subjectId) : current.subjectId;
+        const graphics = command.graphics === null ? undefined : command.graphics !== undefined ? cleanSheetTableGraphics(command.graphics) : current.graphics;
         const next: FieldBlockSpec = {
           template: command.template ?? current.template,
           ...(subjectId !== undefined ? { subjectId } : {}),
           ...(title !== undefined ? { title } : {}),
           ...(table !== undefined ? { table } : {}),
           ...(calc !== undefined ? { calc } : {}),
+          ...(graphics !== undefined ? { graphics } : {}),
         };
         checkSpec(reader, next, item.id);
         write({ ...item, block: next });

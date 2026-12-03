@@ -8,7 +8,7 @@ import { escapeLeavesField, leftFieldHint } from '../escape-step'
 import { ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
 import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_HIGHLIGHTER_OPACITY, DEFAULT_MARKER_OPACITY, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveNote, sectionMarkEndpoints,  tagLines,
   tagLinkedDetail,
-  formatSeeDetailRef, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
+  formatSeeDetailRef, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
@@ -85,6 +85,7 @@ import { ToolHintBar } from '../ToolHintBar'
 import { CLOSES_AT_ONCE } from '../menu-close'
 import { CreateSimilarChord } from '../create-similar'
 import { ScheduleColumnGrips } from './ScheduleColumnGrips'
+import { SheetTableGraphicsSection } from './SheetTableGraphicsSection'
 import { doubleClickOpensView } from './placed-view-actions'
 import { keyTakenByModelTool, planPointerFor, type PlanPointer } from '../view-input/plan-pointer'
 import { annotationGrips, calloutBoundaryAfterGrip, gripCommand, type Grip } from './draft/grips'
@@ -3582,7 +3583,11 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
               if (send({ type: 'remove_viewport', viewportId: selectedViewport.viewport.id }, 'take the view off the sheet')) setSelection(null)
             }}
           />
-          {viewportProperties?.(selectedViewport.view.id)}
+          {viewportProperties ? (
+            viewportProperties(selectedViewport.view.id)
+          ) : selectedViewport.view.viewType === 'schedule' ? (
+            <ScheduleViewportGraphics view={selectedViewport.view} canEdit={canEdit} send={send} />
+          ) : null}
           </>
         ) : selectedMarkup && alsoPicked.length === 0 ? (
           <MarkupProperties
@@ -3963,15 +3968,95 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
             label,
           )
         }
+        onEditGraphics={(next, label) =>
+          send({ type: 'edit_field_block', itemId: item.id, graphics: next ?? null }, label)
+        }
         onDelete={onDelete}
       />
+    )
+  }
+  if (block.table?.kind === 'keynotes') {
+    const kn = block.table
+    const rendered = renderFieldBlock(model, block)
+    const effectiveGraphics = cleanSheetTableGraphics({ ...(block.graphics ?? {}), ...(kn.graphics ?? {}) })
+    const updateKeynotes = (
+      patch: Partial<Pick<typeof kn, 'keyBadge' | 'showGroups' | 'showColumnHeaders' | 'graphics'>>,
+      label: string,
+    ) => {
+      const merged = { ...kn, ...patch }
+      const cleanedGraphics = cleanSheetTableGraphics(merged.graphics)
+      const next = {
+        kind: 'keynotes' as const,
+        sheetId: merged.sheetId,
+        table: {
+          id: merged.table.id,
+          revision: merged.table.revision,
+          name: merged.table.name,
+          keynotes: merged.table.keynotes.map((row) => ({
+            key: row.key,
+            text: row.text,
+            ...(row.group !== undefined ? { group: row.group } : {}),
+          })),
+        },
+        ...(merged.keyBadge !== undefined ? { keyBadge: merged.keyBadge } : {}),
+        ...(merged.showGroups !== undefined ? { showGroups: merged.showGroups } : {}),
+        ...(merged.showColumnHeaders !== undefined ? { showColumnHeaders: merged.showColumnHeaders } : {}),
+        ...(cleanedGraphics ? { graphics: cleanedGraphics } : {}),
+      }
+      send(
+        'graphics' in patch
+          ? { type: 'edit_field_block', itemId: item.id, table: next, graphics: cleanedGraphics ?? null }
+          : { type: 'edit_field_block', itemId: item.id, table: next },
+        label,
+      )
+    }
+    return (
+      <div className="flex flex-col gap-3" data-testid="keynotes-block-properties">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Keynote List</span>
+          <span className="truncate text-sm font-medium">{block.title ?? kn.table.name}</span>
+        </div>
+        {freshness}
+        <SheetTableGraphicsSection
+          graphics={effectiveGraphics}
+          canEdit={canEdit}
+          showColumns
+          defaults={{
+            border: 'box',
+            rowDivider: 'hairline',
+            columnDivider: 'hairline',
+            headerFill: 'light',
+            zebraStripe: false,
+            titleAlign: 'left',
+            columns: 1,
+            textSizeMm: 2.0,
+            cellPaddingMm: 1.8,
+          }}
+          onChange={(next, label) => updateKeynotes({ graphics: next }, label)}
+          keynoteOptions={{
+            keyBadge: kn.keyBadge,
+            showGroups: kn.showGroups,
+            showColumnHeaders: kn.showColumnHeaders,
+            onChange: (patch, label) => updateKeynotes(patch, label),
+          }}
+        />
+        <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
+          {rendered.text}
+        </pre>
+        <Button variant="outline" size="sm" disabled={!canEdit} title={canEdit ? undefined : blockedReason} onClick={onDelete}>
+          <Trash2 data-icon="inline-start" />
+          Remove from sheet
+        </Button>
+      </div>
     )
   }
   if (block.table?.kind === 'legend') {
     const leg = block.table
     const rendered = renderFieldBlock(model, block)
+    const effectiveGraphics = cleanSheetTableGraphics({ ...(block.graphics ?? {}), ...(leg.graphics ?? {}) })
     const updateLegend = (patch: Partial<typeof leg>, label: string) => {
       const merged = { ...leg, ...patch }
+      const cleanedGraphics = cleanSheetTableGraphics(merged.graphics)
       const next = {
         kind: 'legend' as const,
         ...(merged.discipline ? { discipline: merged.discipline } : {}),
@@ -3988,8 +4073,14 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
         ...(merged.lineSeparator !== undefined ? { lineSeparator: merged.lineSeparator } : {}),
         ...(merged.columns !== undefined ? { columns: merged.columns } : {}),
         ...(merged.monochromeLines !== undefined ? { monochromeLines: merged.monochromeLines } : {}),
+        ...(cleanedGraphics ? { graphics: cleanedGraphics } : {}),
       }
-      send({ type: 'edit_field_block', itemId: item.id, table: next }, label)
+      send(
+        'graphics' in patch
+          ? { type: 'edit_field_block', itemId: item.id, table: next, graphics: cleanedGraphics ?? null }
+          : { type: 'edit_field_block', itemId: item.id, table: next },
+        label,
+      )
     }
     const parseCsv = (raw: string): string[] | undefined => {
       const vals = raw
@@ -4065,43 +4156,6 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
                   <SelectItem value="mark">Mark</SelectItem>
                   <SelectItem value="category">Category</SelectItem>
                   <SelectItem value="quantity">Quantity</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <Label htmlFor="legend-separator" className="text-xs font-normal text-muted-foreground">Line separator</Label>
-            <Select
-              disabled={!canEdit}
-              value={leg.lineSeparator ?? 'hairline'}
-              onValueChange={(v) => updateLegend({ lineSeparator: v as 'solid' | 'hairline' | 'none' }, 'set legend separator')}
-            >
-              <SelectTrigger id="legend-separator" data-testid="legend-separator" size="sm" className="h-7 w-32 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className={CLOSES_AT_ONCE}>
-                <SelectGroup>
-                  <SelectItem value="hairline">Hairline</SelectItem>
-                  <SelectItem value="solid">Solid</SelectItem>
-                  <SelectItem value="none">None</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <Label htmlFor="legend-columns" className="text-xs font-normal text-muted-foreground">Columns</Label>
-            <Select
-              disabled={!canEdit}
-              value={String(leg.columns ?? 1)}
-              onValueChange={(v) => updateLegend({ columns: v === '2' ? 2 : 1 }, 'set legend columns')}
-            >
-              <SelectTrigger id="legend-columns" data-testid="legend-columns" size="sm" className="h-7 w-32 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className={CLOSES_AT_ONCE}>
-                <SelectGroup>
-                  <SelectItem value="1">1 column</SelectItem>
-                  <SelectItem value="2">2 columns</SelectItem>
                 </SelectGroup>
               </SelectContent>
             </Select>
@@ -4214,6 +4268,23 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
             />
           </div>
         </div>
+        <SheetTableGraphicsSection
+          graphics={effectiveGraphics}
+          canEdit={canEdit}
+          showColumns
+          defaults={{
+            border: 'box',
+            rowDivider: leg.lineSeparator ?? 'hairline',
+            columnDivider: 'solid',
+            headerFill: 'light',
+            zebraStripe: true,
+            titleAlign: 'left',
+            columns: leg.columns ?? 1,
+            textSizeMm: 1.9,
+            cellPaddingMm: 2.0,
+          }}
+          onChange={(next, label) => updateLegend({ graphics: next }, label)}
+        />
         <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
           {rendered.text}
         </pre>
@@ -4237,6 +4308,25 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
       onSave={(next, label) => send({ type: 'edit_field_block', itemId: item.id, template: next.template, title: next.title, subjectId: next.subjectId === null ? null : asElementId(next.subjectId) }, label)}
       onDelete={onDelete}
       freshness={freshness}
+      graphicsSection={
+        <SheetTableGraphicsSection
+          graphics={block.graphics}
+          canEdit={canEdit}
+          defaults={{
+            border: 'box',
+            rowDivider: 'hairline',
+            columnDivider: 'hairline',
+            headerFill: 'light',
+            zebraStripe: true,
+            titleAlign: 'left',
+            textSizeMm: 1.9,
+            cellPaddingMm: 1.6,
+          }}
+          onChange={(next, label) =>
+            send({ type: 'edit_field_block', itemId: item.id, graphics: next ?? null }, label)
+          }
+        />
+      }
     />
   )
 }
@@ -4355,6 +4445,97 @@ function ViewportProperties({
       </Tooltip>
     </div>
   )
+}
+
+function ScheduleViewportGraphics({
+  view,
+  canEdit,
+  send,
+}: {
+  readonly view: ViewElement
+  readonly canEdit: boolean
+  readonly send: (command: Parameters<SubmitCommand>[0], label: string) => boolean
+}) {
+  const form = view.props?.formSchedule
+  if (form) {
+    return (
+      <SheetTableGraphicsSection
+        graphics={form.graphics}
+        canEdit={canEdit}
+        defaults={{
+          border: 'box',
+          rowDivider: 'hairline',
+          columnDivider: 'hairline',
+          headerFill: 'none',
+          zebraStripe: false,
+          titleAlign: 'center',
+          textSizeMm: form.textSizeMm ?? 2.0,
+          cellPaddingMm: 1.2,
+        }}
+        onChange={(next, label) => {
+          const { graphics: _prev, ...rest } = form
+          send(
+            { type: 'set_view_properties', viewId: view.id, props: { formSchedule: next ? { ...rest, graphics: next } : rest } },
+            `${view.name}: ${label}`,
+          )
+        }}
+      />
+    )
+  }
+  const v2 = view.props?.scheduleV2
+  if (v2) {
+    return (
+      <SheetTableGraphicsSection
+        graphics={v2.display.graphics}
+        canEdit={canEdit}
+        defaults={{
+          border: 'box',
+          rowDivider: 'hairline',
+          columnDivider: 'hairline',
+          headerFill: 'none',
+          zebraStripe: false,
+          titleAlign: 'center',
+          textSizeMm: v2.display.textSizeMm,
+          cellPaddingMm: 1.5,
+        }}
+        onChange={(next, label) => {
+          const { graphics: _prev, ...restDisplay } = v2.display
+          const display = next ? { ...restDisplay, graphics: next } : restDisplay
+          send(
+            { type: 'set_view_properties', viewId: view.id, props: { scheduleV2: { ...v2, display } } },
+            `${view.name}: ${label}`,
+          )
+        }}
+      />
+    )
+  }
+  const v1 = view.props?.schedule
+  if (v1) {
+    return (
+      <SheetTableGraphicsSection
+        graphics={v1.graphics}
+        canEdit={canEdit}
+        defaults={{
+          border: 'box',
+          rowDivider: 'hairline',
+          columnDivider: 'hairline',
+          headerFill: 'none',
+          zebraStripe: false,
+          titleAlign: 'center',
+          textSizeMm: v1.textSizeMm ?? 2.5,
+          cellPaddingMm: 1.5,
+        }}
+        onChange={(next, label) => {
+          const { graphics: _prev, ...rest } = v1
+          send(
+            { type: 'set_view_properties', viewId: view.id, props: { schedule: next ? { ...rest, graphics: next } : rest } },
+            `${view.name}: ${label}`,
+          )
+        }}
+      />
+    )
+  }
+  return null
 }
 
 const ROTATIONS = [0, 90, -90, 45, -45, 180] as const

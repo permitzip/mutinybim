@@ -3,6 +3,7 @@ import { viewLevelNames } from "../levels";
 import { recordsOfKinds } from "../store";
 import { DEFAULT_PARTITION, type BimElement, type ElementId, type ModelState, type Sheet, type Vec2 } from "../types";
 import type { RenderedBlock } from "../blocks/types";
+import type { KeynoteBadgeShape, SheetTableGraphics } from "../drawing/table-graphics";
 
 /**
  * Keynotes (round 15, SH15): a short key on a drawing ("3") standing for a
@@ -36,6 +37,14 @@ export interface KeynotesTableSpec {
   /** The sheet whose placed views the list reads. */
   readonly sheetId: ElementId;
   readonly table: KeynoteTableSnapshot;
+  /** Keynote callout badge shape drawn beside each description (default `"box"`). */
+  readonly keyBadge?: KeynoteBadgeShape;
+  /** Print group sub-header banners from `KeynoteRow.group` (default `true`). */
+  readonly showGroups?: boolean;
+  /** Print `KEY | DESCRIPTION` column headers under the title (default `true`). */
+  readonly showColumnHeaders?: boolean;
+  /** Optional shared sheet table graphics overrides. */
+  readonly graphics?: SheetTableGraphics;
 }
 
 /** The keynote an element carries ("3"), or null. */

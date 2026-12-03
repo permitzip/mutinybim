@@ -54,7 +54,7 @@ export function scheduleV1ToV2(def: ScheduleDefinition): ScheduleDefinitionV2 {
     grandTotals: false,
     itemize: def.itemize !== false,
     presentation: { kind: "list" },
-    display: { profile: V1_SCHEDULE_PROFILE_ID, textSizeMm: def.textSizeMm ?? 2.5, emptyText: def.emptyText ?? "NONE" },
+    display: { profile: V1_SCHEDULE_PROFILE_ID, textSizeMm: def.textSizeMm ?? 2.5, emptyText: def.emptyText ?? "NONE", ...(def.graphics ? { graphics: def.graphics } : {}) },
   };
 }
 
@@ -77,6 +77,6 @@ export function formScheduleToV2(def: FormScheduleDefinition): ScheduleDefinitio
     grandTotals: false,
     itemize: true,
     presentation: { kind: "form", template: def.kind, form: def },
-    display: { textSizeMm: def.textSizeMm ?? 2, emptyText: def.emptyText ?? "NONE" },
+    display: { textSizeMm: def.textSizeMm ?? 2, emptyText: def.emptyText ?? "NONE", ...(def.graphics ? { graphics: def.graphics } : {}) },
   };
 }

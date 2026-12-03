@@ -59,6 +59,7 @@ import {
   type LinkedDetailElementRef,
   type LinkedDetailRef,
   type DiagramHints,
+  type KeynoteBadgeShape,
   type LookFrom,
   type ModelState,
   type OneLineSpec,
@@ -74,6 +75,11 @@ import {
   type ScheduleFilter,
   type ScheduleGroup,
   type ScheduleSort,
+  type SheetTableBorder,
+  type SheetTableDivider,
+  type SheetTableGraphics,
+  type SheetTableHeaderFill,
+  type SheetTableTitleAlign,
   type StoredDiagramKind,
   type TagStylePreset,
   type View3dCamera,
@@ -114,6 +120,15 @@ type AddDrawingItem = Extract<Command, { type: "add_drawing_item" }>;
 type TagSpecOf = NonNullable<AddDrawingItem["tag"]>;
 type DimOf = NonNullable<AddDrawingItem["dim"]>;
 
+export type {
+  KeynoteBadgeShape,
+  SheetTableBorder,
+  SheetTableDivider,
+  SheetTableGraphics,
+  SheetTableHeaderFill,
+  SheetTableTitleAlign,
+};
+
 /** A schedule of one v1 category (the older list format). */
 export interface ScheduleSpec {
   readonly name: string;
@@ -123,6 +138,8 @@ export interface ScheduleSpec {
   readonly columns: readonly string[];
   /** The title printed above it; absent: the name. */
   readonly title?: string;
+  /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
+  readonly graphics?: SheetTableGraphics;
   readonly id?: string;
 }
 
@@ -148,6 +165,8 @@ export interface ClassScheduleSpec {
   readonly totals?: boolean;
   /** Include subclasses of each class (default yes). */
   readonly includeSubclasses?: boolean;
+  /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
+  readonly graphics?: SheetTableGraphics;
   readonly id?: string;
 }
 
@@ -239,6 +258,8 @@ export interface FormScheduleSpec {
   readonly element?: string;
   /** Demand rules to print by (a load read's `rules.id`); absent: connected load only. */
   readonly rules?: string;
+  /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
+  readonly graphics?: SheetTableGraphics;
   readonly id?: string;
 }
 
@@ -988,7 +1009,7 @@ function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefini
     grandTotals: spec.totals ?? false,
     itemize: true,
     presentation: { kind: "list" },
-    display: { textSizeMm: 2.38, emptyText: "NONE" },
+    display: { textSizeMm: 2.38, emptyText: "NONE", ...(spec.graphics ? { graphics: spec.graphics } : {}) },
   };
 }
 
@@ -1057,8 +1078,28 @@ export interface KeynoteListOptions {
   readonly tableName?: string;
   /** Keynote dictionary rows; only keys carried by elements visible on this sheet's placed views are listed. */
   readonly keynotes: readonly { readonly key: string; readonly text: string; readonly group?: string }[];
+  /** Callout badge shape beside each description (`"box"` | `"hex"` | `"circle"` | `"plain"`; default `"box"`). */
+  readonly keyBadge?: KeynoteBadgeShape;
+  /** Print group sub-header banners from `keynotes[].group` (default `true`). */
+  readonly showGroups?: boolean;
+  /** Print `KEY | DESCRIPTION` column headers under the title (default `true`). */
+  readonly showColumnHeaders?: boolean;
+  /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, columns, cellPaddingMm). */
+  readonly graphics?: SheetTableGraphics;
   /** Optional text cap height (default 2.0 mm). */
   readonly textSize?: Measure;
+}
+
+/** Changes to an existing live sheet Keynote List (`documents.updateKeynoteList`). */
+export interface UpdateKeynoteListOptions {
+  readonly title?: string;
+  readonly tableName?: string;
+  readonly keynotes?: readonly { readonly key: string; readonly text: string; readonly group?: string }[];
+  readonly keyBadge?: KeynoteBadgeShape;
+  readonly showGroups?: boolean;
+  readonly showColumnHeaders?: boolean;
+  /** Shared sheet table graphics overrides (`null` clears to defaults). */
+  readonly graphics?: SheetTableGraphics | null;
 }
 
 /** Options for placing a live, model-driven legend table (`table: { kind: "legend" }`) onto a sheet. */
@@ -1093,6 +1134,8 @@ export interface PlaceLegendOptions {
   readonly columns?: 1 | 2;
   /** Render system line-style swatches in pure monochrome black ink (default `true`). */
   readonly monochromeLines?: boolean;
+  /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, columns, cellPaddingMm). */
+  readonly graphics?: SheetTableGraphics;
   /** Optional text cap height (default 2.0 mm). */
   readonly textSize?: Measure;
 }
@@ -1110,6 +1153,8 @@ export interface PlaceCalcBlockOptions {
   readonly useBuiltinFallback?: boolean;
   /** Additional template-specific options passed through to `calc.options`. */
   readonly options?: Readonly<Record<string, unknown>>;
+  /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
+  readonly graphics?: SheetTableGraphics;
   /** Optional text cap height (default 1.9 mm). */
   readonly textSize?: Measure;
 }
@@ -1771,7 +1816,15 @@ export const documents = {
     const definition =
       "classes" in spec
         ? onWorking(ctx, "documents.schedule", () => classDefinition(spec, spec.name))
-        : scheduleV1ToV2({ category: spec.category, title: spec.title ?? spec.name, columns: spec.columns.map((field) => ({ field })) });
+        : (() => {
+            const v1 = scheduleV1ToV2({
+              category: spec.category,
+              title: spec.title ?? spec.name,
+              columns: spec.columns.map((field) => ({ field })),
+              ...(spec.graphics ? { graphics: spec.graphics } : {}),
+            });
+            return spec.graphics ? { ...v1, display: { ...v1.display, graphics: spec.graphics } } : v1;
+          })();
     if ("classes" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId));
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { scheduleV2: definition } });
     return viewId;
@@ -1953,7 +2006,13 @@ export const documents = {
     const formSchedule = onWorking(ctx, "documents.formSchedule", () => {
       if (!formScheduleKinds().includes(spec.kind)) throw new ScriptRunError(`No form schedule "${spec.kind}" on this model. documents.formKinds(ctx) lists them.`);
       if (isBoundFormKind(spec.kind) && !spec.element) throw new ScriptRunError(`A ${spec.kind} schedule is the schedule of one element: give element.`);
-      return { kind: spec.kind, ...(spec.element ? { elementId: spec.element } : {}), template: builtinFormTemplate(spec.kind), ...(spec.rules ? { rules: spec.rules } : {}) };
+      return {
+        kind: spec.kind,
+        ...(spec.element ? { elementId: spec.element } : {}),
+        template: builtinFormTemplate(spec.kind),
+        ...(spec.rules ? { rules: spec.rules } : {}),
+        ...(spec.graphics ? { graphics: spec.graphics } : {}),
+      };
     });
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { formSchedule } });
     return viewId;
@@ -2507,10 +2566,59 @@ export const documents = {
               ...(k.group !== undefined ? { group: k.group } : {}),
             })),
           },
+          ...(opts.keyBadge !== undefined ? { keyBadge: opts.keyBadge } : {}),
+          ...(opts.showGroups !== undefined ? { showGroups: opts.showGroups } : {}),
+          ...(opts.showColumnHeaders !== undefined ? { showColumnHeaders: opts.showColumnHeaders } : {}),
+          ...(opts.graphics !== undefined ? { graphics: opts.graphics } : {}),
         },
       },
     });
     return itemId;
+  },
+  /** Updates an existing live sheet Keynote List's title, dictionary rows, badge shape, group/header toggles, or table graphics in place. */
+  updateKeynoteList(
+    ctx: ScriptContext,
+    itemId: string,
+    changes: UpdateKeynoteListOptions,
+  ): void {
+    const existing = onWorking(ctx, "documents.updateKeynoteList", (m) => {
+      const el = m.elements[itemId];
+      if (!el || el.kind !== "drawing_item" || el.shape !== "field_block" || el.block?.table?.kind !== "keynotes") {
+        throw new Error(`No live keynote list drawing item "${itemId}" in the script's reads.`);
+      }
+      return el.block;
+    });
+    const cur = existing.table!;
+    if (cur.kind !== "keynotes") throw new Error(`Drawing item "${itemId}" is not a keynote list block.`);
+    const nextKeyBadge = changes.keyBadge !== undefined ? changes.keyBadge : cur.keyBadge;
+    const nextShowGroups = changes.showGroups !== undefined ? changes.showGroups : cur.showGroups;
+    const nextShowColumnHeaders = changes.showColumnHeaders !== undefined ? changes.showColumnHeaders : cur.showColumnHeaders;
+    const nextGraphics = changes.graphics === null ? undefined : changes.graphics !== undefined ? changes.graphics : cur.graphics;
+    const nextKeynotes = (changes.keynotes ?? cur.table.keynotes).map((k) => ({
+      key: k.key,
+      text: k.text,
+      ...(k.group !== undefined ? { group: k.group } : {}),
+    }));
+    ctx.edit({
+      type: "edit_field_block",
+      itemId,
+      ...(changes.title !== undefined ? { title: changes.title, template: changes.title } : {}),
+      table: {
+        kind: "keynotes",
+        sheetId: cur.sheetId,
+        table: {
+          id: cur.table.id,
+          revision: cur.table.revision,
+          name: changes.tableName ?? changes.title ?? cur.table.name,
+          keynotes: nextKeynotes,
+        },
+        ...(nextKeyBadge !== undefined ? { keyBadge: nextKeyBadge } : {}),
+        ...(nextShowGroups !== undefined ? { showGroups: nextShowGroups } : {}),
+        ...(nextShowColumnHeaders !== undefined ? { showColumnHeaders: nextShowColumnHeaders } : {}),
+        ...(nextGraphics !== undefined ? { graphics: nextGraphics } : {}),
+      },
+      ...(changes.graphics === null ? { graphics: null } : {}),
+    });
   },
   /** Lists the reusable standard general-notes & specification sets available by discipline so scripts never rewrite boilerplate from scratch. */
   listStandardNoteSets(discipline?: string): readonly StandardNoteSetSummary[] {
@@ -2579,16 +2687,17 @@ export const documents = {
           ...(opts.lineSeparator !== undefined ? { lineSeparator: opts.lineSeparator } : {}),
           ...(opts.columns !== undefined ? { columns: opts.columns } : {}),
           ...(opts.monochromeLines !== undefined ? { monochromeLines: opts.monochromeLines } : {}),
+          ...(opts.graphics !== undefined ? { graphics: opts.graphics } : {}),
         },
       },
     });
     return itemId;
   },
-  /** Updates an existing live legend's filters, grouping, sorting, quantities, or line styling without replacing it. */
+  /** Updates an existing live legend's filters, grouping, sorting, quantities, line styling, or table graphics without replacing it. */
   updateLegend(
     ctx: ScriptContext,
     itemId: string,
-    changes: Omit<PlaceLegendOptions, "id" | "textSize">,
+    changes: Omit<PlaceLegendOptions, "id" | "textSize" | "graphics"> & { readonly graphics?: SheetTableGraphics | null },
   ): void {
     const existing = onWorking(ctx, "documents.updateLegend", (m) => {
       const el = m.elements[itemId];
@@ -2599,7 +2708,9 @@ export const documents = {
     });
     const cur = existing.table!;
     if (cur.kind !== "legend") throw new Error(`Drawing item "${itemId}" is not a legend block.`);
-    const merged = { ...cur, ...changes };
+    const { graphics: graphicsChange, ...restChanges } = changes;
+    const merged = { ...cur, ...restChanges };
+    const nextGraphics = graphicsChange === null ? undefined : graphicsChange !== undefined ? graphicsChange : cur.graphics;
     ctx.edit({
       type: "edit_field_block",
       itemId,
@@ -2624,7 +2735,9 @@ export const documents = {
         ...(merged.lineSeparator !== undefined ? { lineSeparator: merged.lineSeparator } : {}),
         ...(merged.columns !== undefined ? { columns: merged.columns } : {}),
         ...(merged.monochromeLines !== undefined ? { monochromeLines: merged.monochromeLines } : {}),
+        ...(nextGraphics !== undefined ? { graphics: nextGraphics } : {}),
       },
+      ...(graphicsChange === null ? { graphics: null } : {}),
     });
   },
   /** Places a live calculation sheet table block (rendered identically in browser and PDF) onto a sheet. */
@@ -2658,15 +2771,16 @@ export const documents = {
           template: templateId,
           ...(hasOptions ? { options: mergedOptions } : {}),
         },
+        ...(opts.graphics !== undefined ? { graphics: opts.graphics } : {}),
       },
     });
     return itemId;
   },
-  /** Updates a live calculation block's configurable options (e.g. `hunterCurve`, `supplyPsi`, `maxVelocityFps`, `maxFrictionPsi`, `useBuiltinFallback`). */
+  /** Updates a live calculation block's configurable options (e.g. `hunterCurve`, `supplyPsi`, `maxVelocityFps`, `maxFrictionPsi`, `useBuiltinFallback`) and optional `graphics` (`null` resets). */
   updateCalcBlock(
     ctx: ScriptContext,
     itemId: string,
-    changes: Pick<PlaceCalcBlockOptions, "title" | "subjectId" | "useBuiltinFallback" | "options">,
+    changes: Pick<PlaceCalcBlockOptions, "title" | "subjectId" | "useBuiltinFallback" | "options"> & { readonly graphics?: SheetTableGraphics | null },
   ): void {
     const existing = onWorking(ctx, "documents.updateCalcBlock", (m) => {
       const el = m.elements[itemId];
@@ -2689,6 +2803,7 @@ export const documents = {
         template: existing.calc!.template,
         ...(Object.keys(nextOptions).length > 0 ? { options: nextOptions } : {}),
       },
+      ...(changes.graphics !== undefined ? { graphics: changes.graphics } : {}),
     });
   },
   /** Places a live printable sheet chart (e.g. `"plumbing.hunter_curve"` or `"plumbing.friction_loss_chart"`) on `sheet` within `[x, y, width, height]` (paper units); returns the item id. */
