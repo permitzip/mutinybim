@@ -115,6 +115,7 @@ describe("the catalogue", () => {
       "civil.utility_demand",
       "electrical.photometrics_egress",
       "electrical.photometrics_normal",
+      "mech.building_envelope_summary",
       "mech.duct_friction",
       "mech.duct_system_pressure",
       "mech.makeup_air_heat",

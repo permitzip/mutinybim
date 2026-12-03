@@ -880,6 +880,10 @@ export function renderPsychrometricCoilTable(
 export const hvacLoadsTableDef: BlockTableDef = {
   kind: HVAC_LOADS_TABLE_KIND,
   title: HVAC_LOADS_TABLE_TITLE,
+  editableSchedule: {
+    matchNames: ["Space Thermal Loads Schedule"],
+    label: "Space Thermal Loads Schedule",
+  },
   render(model, table) {
     const scope: ThermalTableScope = "scope" in table ? table.scope : { kind: "model" };
     return renderHvacLoadsTable(model, scope);

@@ -70,7 +70,13 @@ import {
 import { LIGHTING_FIXTURE_SCHEDULE } from "@permitzip/bim-pack-electrical";
 import { convert, to } from "@permitzip/bim-units";
 import { spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
-import { AIR_DEVICE_SCHEDULE, MECHANICAL_EQUIPMENT_SCHEDULE, previewAirConnect } from "@permitzip/bim-pack-mechanical";
+import {
+  AIR_DEVICE_SCHEDULE,
+  BUILDING_ENVELOPE_THERMAL_SCHEDULE,
+  MECHANICAL_EQUIPMENT_SCHEDULE,
+  SPACE_THERMAL_LOADS_SCHEDULE,
+  previewAirConnect,
+} from "@permitzip/bim-pack-mechanical";
 import {
   GAS_SIZING_TEMPLATE_ID,
   OUTFALL_AUDIT_TEMPLATE_ID,
@@ -545,17 +551,17 @@ function buildShowcase(modelId: string): ModelState {
       ],
     },
 
-    // Architectural Element Types (Materials + ISO 6946 Envelope Thermal Props)
-    { type: "create_element_type", typeId: "type-wall-concrete", name: 'Exterior Wall — 10" Board-Formed Concrete', forKinds: ["wall"], values: { "material.id": "architecture.board_concrete", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.28 } },
-    { type: "create_element_type", typeId: "type-wall-stucco", name: 'Exterior Wall — 10" Smooth White Stucco (R-24)', forKinds: ["wall"], values: { "material.id": "architecture.stucco_white", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.22 } },
-    { type: "create_element_type", typeId: "type-wall-cedar", name: 'Exterior Wall — 10" Natural Cedar Slats (R-24)', forKinds: ["wall"], values: { "material.id": "architecture.cedar_siding", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.24 } },
-    { type: "create_element_type", typeId: "type-wall-charcoal", name: 'Exterior Wall — 10" Charcoal Matte Metal', forKinds: ["wall"], values: { "material.id": "architecture.charcoal_metal", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.23 } },
-    { type: "create_element_type", typeId: "type-wall-curtain", name: "Storefront Curtain Wall — Dark Bronze + Low-E Glass", forKinds: ["wall"], values: { "material.id": "architecture.curtain_wall_glass", "architecture.wall_function": "CURTAIN", "architecture.mullion_material": "architecture.bronze_mullion", "architecture.thermal_transmittance": 1.6 } },
+    // Architectural Element Types (Materials + ASHRAE 90.1-2019 Climate Zone 4A Envelope Thermal Props)
+    { type: "create_element_type", typeId: "type-wall-concrete", name: 'Exterior Wall — 10" Board-Formed Concrete', forKinds: ["wall"], values: { "material.id": "architecture.board_concrete", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.28, "architecture.r_value": 3.40 } },
+    { type: "create_element_type", typeId: "type-wall-stucco", name: 'Exterior Wall — 10" Smooth White Stucco (R-24)', forKinds: ["wall"], values: { "material.id": "architecture.stucco_white", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.22, "architecture.r_value": 4.38 } },
+    { type: "create_element_type", typeId: "type-wall-cedar", name: 'Exterior Wall — 10" Natural Cedar Slats (R-24)', forKinds: ["wall"], values: { "material.id": "architecture.cedar_siding", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.24, "architecture.r_value": 4.00 } },
+    { type: "create_element_type", typeId: "type-wall-charcoal", name: 'Exterior Wall — 10" Charcoal Matte Metal', forKinds: ["wall"], values: { "material.id": "architecture.charcoal_metal", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.23, "architecture.r_value": 4.18 } },
+    { type: "create_element_type", typeId: "type-wall-curtain", name: "Storefront Curtain Wall — Dark Bronze + Low-E Glass", forKinds: ["wall"], values: { "material.id": "architecture.curtain_wall_glass", "architecture.wall_function": "CURTAIN", "architecture.mullion_material": "architecture.bronze_mullion", "architecture.thermal_transmittance": 1.6, "architecture.shgc": 0.34 } },
     { type: "create_element_type", typeId: "type-wall-cmu", name: 'Core Wall — 8" 2-Hr Reinforced CMU', forKinds: ["wall"], values: { "material.id": "architecture.cmu_concrete", "architecture.wall_function": "SHEAR", "architecture.fire_rating": 2 } },
     { type: "create_element_type", typeId: "type-wall-wet", name: 'Interior Wet Chase — 8" Double-Stud Plumbing Wall', forKinds: ["wall"], values: { "material.id": "architecture.gypsum_partition", "architecture.wall_function": "INTERIOR" } },
     { type: "create_element_type", typeId: "type-wall-interior", name: 'Interior Partition — 5" Acoustic Gypsum', forKinds: ["wall"], values: { "material.id": "architecture.gypsum_partition", "architecture.wall_function": "INTERIOR" } },
     { type: "create_element_type", typeId: "type-wall-stall", name: 'Commercial Restroom Stall Partition — 2" Powder-Coat', forKinds: ["wall"], values: { "material.id": "architecture.bronze_fixture", "architecture.wall_function": "INTERIOR" } },
-    { type: "create_element_type", typeId: "type-slab-terrazzo", name: 'Ground Floor Slab — 8" Honed Terrazzo', forKinds: ["slab"], values: { "material.id": "architecture.terrazzo" } },
+    { type: "create_element_type", typeId: "type-slab-terrazzo", name: 'Ground Floor Slab — 8" Honed Terrazzo (R-10 Perim.)', forKinds: ["slab"], values: { "material.id": "architecture.terrazzo", "architecture.thermal_transmittance": 0.42, "architecture.r_value": 1.76 } },
     { type: "create_element_type", typeId: "type-slab-concrete", name: 'Elevated Concrete Floor Slab — 8"', forKinds: ["slab"], values: { "material.id": "architecture.concrete_slab" } },
     { type: "create_element_type", typeId: "type-slab-oak", name: 'Elevated Floor — Wide-Plank White Oak', forKinds: ["slab"], values: { "material.id": "architecture.wood_oak" } },
     { type: "create_element_type", typeId: "type-slab-limestone", name: 'Terrace & Entry Apron — Honed Limestone Pavers', forKinds: ["slab"], values: { "material.id": "architecture.limestone" } },
@@ -762,17 +768,17 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_element", elementId: "bm-rf-3s", levelId: "ROOF", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w12x26", label: "W12x26", placement: { kind: "line", start: pt(W_MAIN, 0), end: pt(W_MAIN, 14 * FT) }, baseOffsetMm: -Math.round(4 * IN), values: { mark: "TR-3S" } },
     { type: "create_element", elementId: "bm-rf-3n", levelId: "ROOF", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w12x26", label: "W12x26", placement: { kind: "line", start: pt(W_MAIN, 14 * FT), end: pt(W_MAIN, D_ALL) }, baseOffsetMm: -Math.round(4 * IN), values: { mark: "TR-3N" } },
 
-    // Level 1 Doors & Windows
-    ...opening("d-101", "L1", "w-l1-s-west", "door", 9 * FT, 6 * FT, 7.5 * FT, "D101", { "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING", "host.side": -1 }),
+    // Level 1 Doors & Windows (ASHRAE 90.1-2019 CZ 4A thermal properties authored on exterior openings)
+    ...opening("d-101", "L1", "w-l1-s-west", "door", 9 * FT, 6 * FT, 7.5 * FT, "D101", { "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING", "host.side": -1, "architecture.thermal_transmittance": 2.95, "architecture.shgc": 0.34 }),
     ...opening("d-102", "L1", "w-l1-core", "door", 6 * FT, 3 * FT, 7 * FT, "D102", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": -1 }),
     ...opening("d-103", "L1", "w-l1-core", "door", 25 * FT, 3 * FT, 7 * FT, "D103", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": -1 }),
     ...opening("d-104", "L1", "w-l1-studio-div", "door", 10.5 * FT, 3.5 * FT, 8 * FT, "D104", { "architecture.door_operation": "SINGLE_SWING_RIGHT", "host.side": -1 }),
-    ...opening("d-105", "L1", "w-l1-n-main", "door", 1.8 * FT, 3.0 * FT, 8 * FT, "D105", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": 1 }),
+    ...opening("d-105", "L1", "w-l1-n-main", "door", 1.8 * FT, 3.0 * FT, 8 * FT, "D105", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": 1, "architecture.thermal_transmittance": 1.98 }),
     ...opening("d-106", "L1", "w-l1-print-s", "door", 4.5 * FT, 3 * FT, 7 * FT, "D106", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": 1 }),
-    ...opening("win-101", "L1", "w-l1-w", "window", 24.5 * FT, 5 * FT, 3 * FT, "W101", { "architecture.window_partitioning": "DOUBLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(6.5 * FT) }),
-    ...opening("win-102", "L1", "w-l1-n-west", "window", 9 * FT, 6 * FT, 3 * FT, "W102", { "architecture.window_partitioning": "DOUBLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(6.5 * FT) }),
-    ...opening("win-103", "L1", "w-l1-n-east", "window", 5.5 * FT, 8 * FT, 6 * FT, "W103", { "architecture.window_partitioning": "TRIPLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(2.5 * FT) }),
-    ...opening("win-104", "L1", "w-l1-e-solid", "window", 4 * FT, 4.5 * FT, 6.5 * FT, "W104", { "architecture.window_partitioning": "SINGLE_PANEL", "architecture.sill_height": Math.round(2.5 * FT) }),
+    ...opening("win-101", "L1", "w-l1-w", "window", 24.5 * FT, 5 * FT, 3 * FT, "W101", { "architecture.window_partitioning": "DOUBLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(6.5 * FT), "architecture.thermal_transmittance": 1.98, "architecture.shgc": 0.34 }),
+    ...opening("win-102", "L1", "w-l1-n-west", "window", 9 * FT, 6 * FT, 3 * FT, "W102", { "architecture.window_partitioning": "DOUBLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(6.5 * FT), "architecture.thermal_transmittance": 1.98, "architecture.shgc": 0.34 }),
+    ...opening("win-103", "L1", "w-l1-n-east", "window", 5.5 * FT, 8 * FT, 6 * FT, "W103", { "architecture.window_partitioning": "TRIPLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(2.5 * FT), "architecture.thermal_transmittance": 1.98, "architecture.shgc": 0.34 }),
+    ...opening("win-104", "L1", "w-l1-e-solid", "window", 4 * FT, 4.5 * FT, 6.5 * FT, "W104", { "architecture.window_partitioning": "SINGLE_PANEL", "architecture.sill_height": Math.round(2.5 * FT), "architecture.thermal_transmittance": 1.98, "architecture.shgc": 0.34 }),
 
     // Level 1 Ceilings (9'-6" real-scale 2'×4' ACT Cloud in Studio 104 + 9'-6" GWB Soffit in Reception/Break 103 + 9'-0" GWB in Restroom 102)
     // Leaves a generous 1'-10" clear commercial MEP plenum (9'-6" to 11'-4") for ductwork & flex drops!
@@ -823,7 +829,7 @@ function buildShowcase(modelId: string): ModelState {
       levelId: "L2",
       placement: { kind: "area", outline: [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, D_ALL), pt(W_MAIN, D_ALL)] },
       size: { thicknessMm: Math.round(8 * IN) },
-      values: { "architecture.roof_form": "flat", "material.id": "architecture.concrete_slab" },
+      values: { "architecture.assembly_name": 'Flat Concrete Roof Deck — 8" Polyiso (R-31)', "architecture.roof_form": "flat", "material.id": "architecture.concrete_slab", "architecture.thermal_transmittance": 0.18, "architecture.r_value": 5.38 },
     },
     {
       type: "create_element",
@@ -832,7 +838,7 @@ function buildShowcase(modelId: string): ModelState {
       levelId: "ROOF",
       placement: { kind: "area", outline: [pt(-2.5 * FT, -2.5 * FT), pt(W_MAIN + 2.5 * FT, -2.5 * FT), pt(W_MAIN + 2.5 * FT, D_ALL + 2.5 * FT), pt(-2.5 * FT, D_ALL + 2.5 * FT)] },
       size: { thicknessMm: Math.round(10 * IN) },
-      values: { "architecture.roof_form": "shed", "architecture.slope_rise": 2.0 / 12, "architecture.slope_direction_deg": 90, "material.id": "architecture.standing_seam_metal" },
+      values: { "architecture.assembly_name": 'Standing-Seam Metal Shed Roof — 10" Polyiso (R-33)', "architecture.roof_form": "shed", "architecture.slope_rise": 2.0 / 12, "architecture.slope_direction_deg": 90, "material.id": "architecture.standing_seam_metal", "architecture.thermal_transmittance": 0.17, "architecture.r_value": 5.71 },
     },
 
     // Level 2 Walls (main volume attached to sloped roof + East Studio 3'-0" parapet walls screening RTU-1 + Balcony glass guardrail!)
@@ -895,14 +901,14 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
 
-    // Level 2 Doors & Windows
+    // Level 2 Doors & Windows (ASHRAE 90.1-2019 CZ 4A thermal properties authored on exterior openings)
     ...opening("d-201", "L2", "w-l2-core", "door", 10 * FT, 3 * FT, 7 * FT, "D201", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": -1 }),
-    ...opening("d-202", "L2", "w-l2-s-cedar", "door", 8 * FT, 7 * FT, 8 * FT, "D202", { "architecture.door_operation": "SLIDING_TO_RIGHT", "host.side": -1 }),
+    ...opening("d-202", "L2", "w-l2-s-cedar", "door", 8 * FT, 7 * FT, 8 * FT, "D202", { "architecture.door_operation": "SLIDING_TO_RIGHT", "host.side": -1, "architecture.thermal_transmittance": 2.04, "architecture.shgc": 0.34 }),
     ...opening("d-203", "L2", "w-l2-core", "door", 25 * FT, 3 * FT, 7 * FT, "D203", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": -1 }),
-    ...opening("win-201", "L2", "w-l2-s-west", "window", 9 * FT, 8 * FT, 5.5 * FT, "W201", { "architecture.window_partitioning": "TRIPLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(2.5 * FT) }),
-    ...opening("win-202", "L2", "w-l2-e", "window", 10 * FT, 8 * FT, 5.5 * FT, "W202", { "architecture.window_partitioning": "TRIPLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(2.5 * FT) }),
-    ...opening("win-203", "L2", "w-l2-w", "window", 10 * FT, 8 * FT, 5.5 * FT, "W203", { "architecture.window_partitioning": "TRIPLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(2.5 * FT) }),
-    ...opening("win-204", "L2", "w-l2-n", "window", 9 * FT, 6 * FT, 3 * FT, "W204", { "architecture.window_partitioning": "DOUBLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(6.5 * FT) }),
+    ...opening("win-201", "L2", "w-l2-s-west", "window", 9 * FT, 8 * FT, 5.5 * FT, "W201", { "architecture.window_partitioning": "TRIPLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(2.5 * FT), "architecture.thermal_transmittance": 1.98, "architecture.shgc": 0.34 }),
+    ...opening("win-202", "L2", "w-l2-e", "window", 10 * FT, 8 * FT, 5.5 * FT, "W202", { "architecture.window_partitioning": "TRIPLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(2.5 * FT), "architecture.thermal_transmittance": 1.98, "architecture.shgc": 0.34 }),
+    ...opening("win-203", "L2", "w-l2-w", "window", 10 * FT, 8 * FT, 5.5 * FT, "W203", { "architecture.window_partitioning": "TRIPLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(2.5 * FT), "architecture.thermal_transmittance": 1.98, "architecture.shgc": 0.34 }),
+    ...opening("win-204", "L2", "w-l2-n", "window", 9 * FT, 6 * FT, 3 * FT, "W204", { "architecture.window_partitioning": "DOUBLE_PANEL_VERTICAL", "architecture.sill_height": Math.round(6.5 * FT), "architecture.thermal_transmittance": 1.98, "architecture.shgc": 0.34 }),
 
     // Program Spaces (L1 + L2) — pinned built-in space uses + typed overrides to exercise
     // both typed occupancy and use-default density in `{occupants}` space tags & schedules.
@@ -931,6 +937,13 @@ function buildShowcase(modelId: string): ModelState {
         ];
       })(),
     },
+    // Authored ASHRAE 90.1-2019 / 183 space load basis assumptions (wired identically into EnergyPlus 26.1 epJSON, Sheet M-303 & editable Space Thermal Loads Schedule)
+    { type: "set_element_values", elementIds: ["sp-102", "sp-202"], values: { "mechanical.lighting_w_per_m2": 6.8, "mechanical.plug_load_w_per_m2": 1.1, "mechanical.infiltration_ach": 0.3 } },
+    { type: "set_element_values", elementIds: ["sp-103"], values: { "mechanical.lighting_w_per_m2": 8.5, "mechanical.plug_load_w_per_m2": 10.8, "mechanical.infiltration_ach": 0.4 } },
+    { type: "set_element_values", elementIds: ["sp-104"], values: { "mechanical.lighting_w_per_m2": 8.5, "mechanical.plug_load_w_per_m2": 12.9, "mechanical.infiltration_ach": 0.35 } },
+    { type: "set_element_values", elementIds: ["sp-105"], values: { "mechanical.lighting_w_per_m2": 7.0, "mechanical.plug_load_w_per_m2": 26.9, "mechanical.infiltration_ach": 0.3 } },
+    { type: "set_element_values", elementIds: ["sp-201"], values: { "mechanical.lighting_w_per_m2": 9.7, "mechanical.plug_load_w_per_m2": 5.4, "mechanical.infiltration_ach": 0.3 } },
+    { type: "set_element_values", elementIds: ["sp-203"], values: { "mechanical.lighting_w_per_m2": 8.5, "mechanical.plug_load_w_per_m2": 10.8, "mechanical.infiltration_ach": 0.35 } },
   ]);
 
   // Attach Level 2 main-volume walls tightly up to the sloped standing-seam roof underside
@@ -2820,6 +2833,8 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
+    { type: "create_view", viewId: "view-sched-space-thermal", name: "Space Thermal Loads Schedule", viewType: "schedule", props: { discipline: "mechanical", scheduleV2: SPACE_THERMAL_LOADS_SCHEDULE } },
+    { type: "create_view", viewId: "view-sched-envelope-thermal", name: "Building Envelope Thermal Schedule", viewType: "schedule", props: { discipline: "mechanical", scheduleV2: BUILDING_ENVELOPE_THERMAL_SCHEDULE } },
     { type: "create_view", viewId: "view-diag-air", name: "Live Air Schematic", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "air_schematic", hints: { highlightCriticalPath: true } } } },
     { type: "create_sheet", sheetId: "sheet-m101", number: "M-101", name: "MECHANICAL HVAC PLAN & SCHEDULES", discipline: "mechanical", group: "Mechanical", sortOrder: 401 },
     { type: "place_viewport", viewportId: "vp-mech-l1", sheetId: "sheet-m101", viewId: "view-mech-l1", center: { x: 245, y: 195 } },
@@ -3009,7 +3024,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "HVAC LOAD CALCULATION & VENTILATION DESIGN BASIS — ASHRAE FUNDAMENTALS & STANDARD 62.1-2019", bold: true }] },
         { runs: [{ text: "1. SITE & DESIGN DAYS: RICHMOND, VA (ASHRAE CLIMATE ZONE 4A, STATION KRIC, ELEV 164 FT, ISA BAROMETRIC 100.73 kPa). SUMMER 0.4% RTU COOLING: 95°F DB / 76°F WB (20°F DR). SUMMER 0.4% DOAS PEAK ENTHALPY: 90°F DB / 92.0 kJ/kg. WINTER 99.6% HEATING: 14°F DB." }] },
         { runs: [{ text: "2. EQUIPMENT VERIFICATION: CARRIER 50FC-A06 5.0-TON PACKAGED GAS/ELECTRIC RTU-1 (2,000 CFM SUPPLY, 400 CFM MIN OA) SERVES CONDITIONED L1 & L2 ZONES. CALCULATED BUILDING PEAK COOLING = 55,200 BTU/H (4.60 TONS, 92% RATED CAPACITY); HEATING = 46,400 BTU/H." }] },
-        { runs: [{ text: "3. ENVELOPE GEOMETRY NOTE: SPACE 104 (DESIGN STUDIO) IS NON-CONVEX (L-SHAPED, 270° REFLEX CORNER); ENERGYPLUS SOLAR DISTRIBUTION AUTOMATICALLY USES FULLEXTERIOR UNLESS SPLIT WITH A SPACE SEPARATOR." }] },
+        { runs: [{ text: "3. ENVELOPE & ENERGYPLUS BASIS: SPACE 104 (DESIGN STUDIO) IS NON-CONVEX (L-SHAPED, 270° REFLEX CORNER); ENERGYPLUS 26.1 SOLAR DISTRIBUTION AUTOMATICALLY USES FULLEXTERIOR. SEE SHEET M-303 FOR COMPLETE ASHRAE 90.1-2019 BUILDING ENVELOPE SCHEDULE & PER-SPACE LOAD ASSUMPTIONS." }] },
       ],
     },
     {
@@ -3107,6 +3122,43 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-m302-l1-crit", sheetId: "sheet-m302", viewId: "view-mech-l1-critical", center: { x: 595, y: 170 } },
     { type: "place_viewport", viewportId: "vp-m302-l1-vel", sheetId: "sheet-m302", viewId: "view-mech-l1-velocity", center: { x: 225, y: 425 } },
     { type: "place_viewport", viewportId: "vp-m302-l2-cool", sheetId: "sheet-m302", viewId: "view-mech-l2-cooling", center: { x: 595, y: 425 } },
+
+    // ---- Sheet M-303: ASHRAE 90.1 / 183 Building Envelope & EnergyPlus 26.1 Load Assumptions ----
+    { type: "create_sheet", sheetId: "sheet-m303", number: "M-303", name: "BUILDING ENVELOPE & HVAC LOAD ASSUMPTIONS", discipline: "mechanical", group: "Mechanical", sortOrder: 405 },
+    {
+      type: "create_text_note",
+      itemId: "note-m303-basis",
+      ownerId: "sheet-m303",
+      at: { x: 45, y: 38 },
+      width: 720,
+      paragraphs: [
+        { runs: [{ text: "BUILDING ENVELOPE & HVAC LOAD MODELING BASIS — ASHRAE 90.1-2019 / STANDARD 183 / ENERGYPLUS 26.1", bold: true }] },
+        { runs: [{ text: "1. SINGLE SOURCE OF TRUTH: EVERY ASSEMBLY U-FACTOR, EFFECTIVE R-VALUE, SHGC, ORIENTATION AREA, AND PER-SPACE INTERNAL LOAD BELOW IS EXTRACTED LIVE FROM THE EXACT ENERGYPLUS 26.1 epJSON MODEL COMPILED FROM THIS BUILDING MODEL." }] },
+        { runs: [{ text: "2. PRESCRIPTIVE ENVELOPE COMPLIANCE (ASHRAE 90.1-2019 SEC. 5.5, CLIMATE ZONE 4A): OPAQUE WALLS U <= 0.064, ROOFS U <= 0.032, VERTICAL GLAZING U <= 0.36 & SHGC <= 0.36, OVERALL VERTICAL FENESTRATION WWR <= 40%." }] },
+      ],
+    },
+    {
+      type: "add_field_block",
+      itemId: "blk-m303-envelope",
+      sheetId: "sheet-m303",
+      at: { x: 45, y: 82 },
+      block: {
+        template: "ASHRAE 90.1 building envelope and fenestration schedule",
+        title: "BUILDING ENVELOPE & FENESTRATION SCHEDULE (ASHRAE 90.1 / 183)",
+        table: { kind: "mech.building_envelope_table", scope: { kind: "model" } },
+      },
+    },
+    {
+      type: "add_field_block",
+      itemId: "blk-m303-assumptions",
+      sheetId: "sheet-m303",
+      at: { x: 45, y: 262 },
+      block: {
+        template: "ASHRAE 183 / 62.1 HVAC load basis and EnergyPlus 26.1 assumptions schedule",
+        title: "HVAC LOAD BASIS & ENERGYPLUS 26.1 ASSUMPTIONS SCHEDULE",
+        table: { kind: "mech.load_assumptions_table", scope: { kind: "model" } },
+      },
+    },
 
     // ---- Electrical Views & Sheets (E-101 L1 & L2/Roof Power + Panels; E-102 Separate Lighting & Controls Plans; E-201 One-Line + Controls Diagram + Schedules) ----
     {

@@ -108,10 +108,10 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 3 |
-| Block tables | 4 |
+| Add-on library rows | 5 |
+| Block tables | 6 |
 | Built-in part types | 9 |
-| Calculations | 11 |
+| Calculations | 12 |
 | Commands | 6 |
 | Connector end types | 4 |
 | Connector faces | 1 |
@@ -130,10 +130,13 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network adapters | 1 |
 | Outdoor-air readers | 1 |
 | Pack reads | 2 |
+| Parameter sets | 1 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Service inline codes | 8 |
 | Services | 13 |
+| Space-use rate values | 20 |
+| Space-use rates | 2 |
 | Symbols | 12 |
 | Tag field aliases | 1 |
 | Tag style presets | 4 |

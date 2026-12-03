@@ -475,6 +475,10 @@ export interface SpaceUseSummary {
   readonly name: string;
   readonly category: string;
   readonly occupantsPer1000Ft2?: number;
+  /** ASHRAE 90.1 lighting power density (W/ft²) from the active space-use catalog, when defined. */
+  readonly lpdWPerFt2?: number;
+  /** Thermal plug / equipment load density (W/ft²) from the active space-use catalog, when defined. */
+  readonly plugLoadWPerFt2?: number;
 }
 
 export interface SpaceSpec {
@@ -1312,15 +1316,28 @@ export const building = {
     if (spec.partitioning) extra["architecture.window_partitioning"] = normalizeWindowPartitioning(spec.partitioning);
     return opening(ctx, "window", spec, extra);
   },
-  /** Available built-in and add-on space uses (with default occupant density per 1,000 ft² where defined). */
+  /** Available built-in and add-on space uses (with default occupant density per 1,000 ft², ASHRAE 90.1 LPD, and plug-load density where defined). */
   spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[] {
     return onWorking(ctx, "building.spaceUses", () =>
-      spaceUseCatalog().catalog.rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        category: r.category,
-        ...(r.occupantsPer1000Ft2 ? { occupantsPer1000Ft2: r.occupantsPer1000Ft2.value } : {}),
-      })),
+      spaceUseCatalog().catalog.rows.map((r) => {
+        const rateWPerFt2 = (key: string): number | undefined => {
+          const hit = r.rates.find((x) => x.key === key);
+          if (!hit) return undefined;
+          const u = hit.unit as "W/ft2" | "W/m2" | "VA/ft2" | "VA/m2";
+          if (u !== "W/ft2" && u !== "W/m2" && u !== "VA/ft2" && u !== "VA/m2") return undefined;
+          return Math.round(measureIn(measure("power_per_area", hit.value, u), "W/ft2") * 100) / 100;
+        };
+        const lpdWPerFt2 = rateWPerFt2("mechanical.lighting_power_density");
+        const plugLoadWPerFt2 = rateWPerFt2("mechanical.plug_load_density");
+        return {
+          id: r.id,
+          name: r.name,
+          category: r.category,
+          ...(r.occupantsPer1000Ft2 ? { occupantsPer1000Ft2: r.occupantsPer1000Ft2.value } : {}),
+          ...(lpdWPerFt2 !== undefined ? { lpdWPerFt2 } : {}),
+          ...(plugLoadWPerFt2 !== undefined ? { plugLoadWPerFt2 } : {}),
+        };
+      }),
     );
   },
   /** A space (room) on a level, with its number, name, optional space use and occupants; returns its id. */

@@ -3504,6 +3504,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             levelName: spacesLevelName,
             onSelectSpace: selectSpace,
             onOpenSpaces: () => setSpacesOpen(true),
+            onOpenView: (id: string) => openItem({ kind: 'view', id }, 'model'),
             onClose: () => setOpenRail(null),
             projectId,
           },
@@ -3981,7 +3982,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   const form = clickedView?.props?.formSchedule
                   if (form?.kind && form.elementId && openForm?.(form.kind, form.elementId)) return
                   const from = openSheet?.id ?? null
-                  openItem({ kind: 'view', id })
+                  // Double-clicking any schedule viewport or live schedule table on a sheet always opens its interactive spreadsheet grid (not Print Preview).
+                  openItem({ kind: 'view', id }, clickedView?.viewType === 'schedule' ? 'model' : undefined)
                   setReturnSheet(from)
                 }}
                 onOpenSheet={(sheetId) => openItem({ kind: 'sheet', id: sheetId })}

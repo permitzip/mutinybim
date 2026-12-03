@@ -6,7 +6,6 @@ import {
   elementsOfKind,
   extractModelAnalyticalBoundaries,
   loadAnchorOf,
-  loadPointQuantities,
   materialOf,
   parseThermalTextValue,
   payloadDigest,
@@ -23,12 +22,33 @@ import {
   type ModelState,
   type ParsedThermalValue,
   type SiteDesignCondition,
-  type Space,
   type SpaceAnalyticalBoundaries,
   type Vec3,
 } from "@permitzip/bim-kernel";
 import type { ExportTargetDef, ExportTargetInput, ExportTargetOutput } from "@permitzip/bim-kernel/formats";
-import { convert } from "@permitzip/bim-units";
+import {
+  DEFAULT_EQUIPMENT_W_PER_M2,
+  DEFAULT_INFILTRATION_ACH,
+  DEFAULT_LIGHTING_W_PER_M2,
+  DEFAULT_OA_M3S_PER_M2,
+  DEFAULT_OA_M3S_PER_PERSON,
+  DEFAULT_OCCUPANTS_PER_M2,
+  resolveSpaceInternalLoads,
+  type LoadAssumptionSource,
+  type ResolvedSpaceInternalLoads,
+} from "../internal-loads";
+
+export {
+  DEFAULT_EQUIPMENT_W_PER_M2,
+  DEFAULT_INFILTRATION_ACH,
+  DEFAULT_LIGHTING_W_PER_M2,
+  DEFAULT_OA_M3S_PER_M2,
+  DEFAULT_OA_M3S_PER_PERSON,
+  DEFAULT_OCCUPANTS_PER_M2,
+  resolveSpaceInternalLoads,
+  type LoadAssumptionSource,
+  type ResolvedSpaceInternalLoads,
+};
 
 /**
  * Deterministic epJSON 26.1 compiler for "EnergyPlus version 26.x" software
@@ -85,6 +105,12 @@ export interface EpJsonCompileResult {
   readonly watchedElementIds: readonly ElementId[];
   readonly warnings: readonly string[];
   readonly counts: EpJsonCompileCounts;
+  /** Exact EnergyPlus `Construction` name emitted for each analytical surface id. */
+  readonly surfaceConstructionNames: ReadonlyMap<string, string>;
+  /** Exact EnergyPlus `Construction` name emitted for each analytical sub-surface id. */
+  readonly subSurfaceConstructionNames: ReadonlyMap<string, string>;
+  /** Resolved EnergyPlus `Building.solar_distribution` mode. */
+  readonly solarDistribution: "FullExterior" | "FullInteriorAndExterior";
 }
 
 /** Fallback design days when a site has no authored `designConditions`. */
@@ -118,16 +144,18 @@ export const DEFAULT_DESIGN_CONDITIONS: readonly SiteDesignCondition[] = [
   },
 ];
 
-// Default ASHRAE 90.1 / 62.1 baseline values when not authored on the space.
-const DEFAULT_OCCUPANTS_PER_M2 = 0.0538; // ~5 people / 1,000 ft² (office)
-const DEFAULT_LIGHTING_W_PER_M2 = 8.61; // ~0.80 W/ft²
-const DEFAULT_EQUIPMENT_W_PER_M2 = 10.76; // ~1.00 W/ft²
-const DEFAULT_OA_M3S_PER_PERSON = 0.00236; // 5 CFM / person
-const DEFAULT_OA_M3S_PER_M2 = 0.000305; // 0.06 CFM / ft²
-const DEFAULT_WINDOW_U_SI = 2.27; // ~0.40 Btu/(h·ft²·°F) double low-e
-const DEFAULT_WINDOW_SHGC = 0.38;
-const DEFAULT_DOOR_U_SI = 2.2;
-const R_AIR_FILMS_SI = 0.17; // 0.13 interior + 0.04 exterior
+// Default ASHRAE 90.1 / 62.1 / 183 envelope & simulation baseline values when not authored on the assembly.
+export const DEFAULT_WINDOW_U_SI = 2.27; // ~0.40 Btu/(h·ft²·°F) double low-e
+export const DEFAULT_WINDOW_SHGC = 0.38;
+export const DEFAULT_DOOR_U_SI = 2.2;
+export const DEFAULT_EXTERIOR_WALL_R_SI = 2.6; // ~R-15 IP + air films
+export const DEFAULT_ROOF_R_SI = 5.1; // ~R-30 IP + air films
+export const DEFAULT_GROUND_FLOOR_R_SI = 1.5;
+export const DEFAULT_COOLING_SETPOINT_C = 23.9; // 75 °F
+export const DEFAULT_HEATING_SETPOINT_C = 21.1; // 70 °F
+export const DEFAULT_COOLING_SIZING_FACTOR = 1.15;
+export const DEFAULT_HEATING_SIZING_FACTOR = 1.25;
+export const R_AIR_FILMS_SI = 0.17; // 0.13 interior + 0.04 exterior
 
 function byLex(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -590,99 +618,6 @@ function resolveSubSurfaceConstruction(
   return constName;
 }
 
-export interface ResolvedSpaceInternalLoads {
-  readonly occupants: number;
-  readonly lightingW: number;
-  readonly equipmentW: number;
-  readonly oaPerPersonM3PerS: number;
-  readonly oaPerAreaM3PerSM2: number;
-  readonly totalOutdoorAirM3PerS: number;
-}
-
-/** Resolve space occupants, lighting W, equipment W, and outdoor air rates from authored space fields, space use, and anchored load points. */
-export function resolveSpaceInternalLoads(model: ModelState, space: Space, floorAreaM2: number): ResolvedSpaceInternalLoads {
-  const safeArea = Math.max(0.1, floorAreaM2);
-  const occupants =
-    typeof space.occupants === "number" && Number.isFinite(space.occupants) && space.occupants >= 0
-      ? space.occupants
-      : typeof space.use?.occupantsPerM2 === "number" && Number.isFinite(space.use.occupantsPerM2) && space.use.occupantsPerM2 >= 0
-        ? space.use.occupantsPerM2 * safeArea
-        : DEFAULT_OCCUPANTS_PER_M2 * safeArea;
-
-  let lightingW: number | null = null;
-  let equipmentW: number | null = null;
-  let oaPerPersonM3PerS = DEFAULT_OA_M3S_PER_PERSON;
-  let oaPerAreaM3PerSM2 = DEFAULT_OA_M3S_PER_M2;
-
-  // Check space values overrides if present
-  const vals = space.values as Readonly<Record<string, unknown>> | undefined;
-  if (vals) {
-    const lpd = vals["thermal.lighting_w_per_m2"] ?? vals["lighting_w_per_m2"];
-    if (typeof lpd === "number" && Number.isFinite(lpd) && lpd >= 0) lightingW = lpd * safeArea;
-    const epd = vals["thermal.equipment_w_per_m2"] ?? vals["equipment_w_per_m2"];
-    if (typeof epd === "number" && Number.isFinite(epd) && epd >= 0) equipmentW = epd * safeArea;
-  }
-
-  // Check space.use.rates (cfm per person / per area, va per area)
-  if (space.use?.rates) {
-    let hasOaPerson = false;
-    let hasOaArea = false;
-    let vaTotal = 0;
-    for (const rate of space.use.rates) {
-      if (rate.key === "cfm" && rate.per === "occupant") {
-        oaPerPersonM3PerS = convert(rate.value, "cfm", "m3/s");
-        hasOaPerson = true;
-      } else if (rate.key === "cfm" && rate.per === "area") {
-        oaPerAreaM3PerSM2 = convert(rate.value, "cfm", "m3/s");
-        hasOaArea = true;
-      } else if (rate.key === "va" && rate.per === "area") {
-        vaTotal += rate.value * safeArea;
-      } else if (rate.key === "va" && rate.per === "occupant") {
-        vaTotal += rate.value * occupants;
-      }
-    }
-    if (hasOaPerson && !hasOaArea) oaPerAreaM3PerSM2 = 0;
-    if (hasOaArea && !hasOaPerson) oaPerPersonM3PerS = 0;
-    if (vaTotal > 0 && lightingW === null && equipmentW === null) {
-      // Split general electrical density 45% lighting / 55% plug equipment when unsplit
-      lightingW = vaTotal * 0.45;
-      equipmentW = vaTotal * 0.55;
-    }
-  }
-
-  // Check anchored electrical load_points on this space (excluding prior thermal calc writeback points)
-  const loadPoints = elementsOfKind(model.elements, "load_point");
-  let anchoredVa = 0;
-  let anchoredOaCfm = 0;
-  for (const lp of loadPoints) {
-    if (lp.basis === "calc" && lp.source?.ref.startsWith("thermal:")) continue;
-    const anchor = loadAnchorOf(lp);
-    if (anchor.kind !== "space" || anchor.id !== space.id) continue;
-    const bag = loadPointQuantities(model.elements, lp);
-    if (typeof bag.va === "number" && bag.va > 0) anchoredVa += bag.va;
-    if (lp.service === "outside_air" && typeof bag.cfm === "number" && bag.cfm > 0) {
-      anchoredOaCfm += bag.cfm;
-    }
-  }
-  if (anchoredVa > 0 && equipmentW === null) {
-    equipmentW = anchoredVa * 0.85; // ~0.85 power factor W/VA
-  }
-
-  const finalLightingW = lightingW ?? DEFAULT_LIGHTING_W_PER_M2 * safeArea;
-  const finalEquipmentW = equipmentW ?? DEFAULT_EQUIPMENT_W_PER_M2 * safeArea;
-  const baseOaM3PerS = occupants * oaPerPersonM3PerS + safeArea * oaPerAreaM3PerSM2;
-  const totalOutdoorAirM3PerS = anchoredOaCfm > 0 ? Math.max(baseOaM3PerS, convert(anchoredOaCfm, "cfm", "m3/s")) : baseOaM3PerS;
-
-  return {
-    occupants: roundN(occupants, 3),
-    lightingW: roundN(finalLightingW, 2),
-    equipmentW: roundN(finalEquipmentW, 2),
-    oaPerPersonM3PerS: roundN(oaPerPersonM3PerS, 6),
-    oaPerAreaM3PerSM2: roundN(oaPerAreaM3PerSM2, 6),
-    totalOutdoorAirM3PerS: roundN(totalOutdoorAirM3PerS, 6),
-  };
-}
-
 interface PendingSurface {
   readonly name: string;
   readonly spaceId: ElementId;
@@ -778,12 +713,22 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   const peopleObj: Record<string, Record<string, unknown>> = {};
   const lightsObj: Record<string, Record<string, unknown>> = {};
   const equipObj: Record<string, Record<string, unknown>> = {};
+  const infiltrationObj: Record<string, Record<string, unknown>> = {};
   const dsoaObj: Record<string, Record<string, unknown>> = {};
   const sizingZoneObj: Record<string, Record<string, unknown>> = {};
   const idealLoadsObj: Record<string, Record<string, unknown>> = {};
   const equipListObj: Record<string, Record<string, unknown>> = {};
   const equipConnObj: Record<string, Record<string, unknown>> = {};
   const thermostatObj: Record<string, Record<string, unknown>> = {};
+  const extraSchedulesObj: Record<string, Record<string, unknown>> = {};
+  const dualSetpointObj: Record<string, Record<string, unknown>> = {
+    DualSetpoint_Default: {
+      heating_setpoint_temperature_schedule_name: "HeatingSetpoint",
+      cooling_setpoint_temperature_schedule_name: "CoolingSetpoint",
+    },
+  };
+  const surfaceConstructionNames = new Map<string, string>();
+  const subSurfaceConstructionNames = new Map<string, string>();
 
   const spaceToZoneName = new Map<ElementId, string>();
   const zoneNameToSpaceId = new Map<string, ElementId>();
@@ -823,6 +768,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       }
       const surfName = makeUniqueName(`${zoneName}_${s.id}`, usedSurfaceNames);
       const constructionName = resolveSurfaceConstruction(matReg, s, opts.materialLayerSets);
+      surfaceConstructionNames.set(s.id, constructionName);
       const pending: PendingSurface = {
         name: surfName,
         spaceId: sp.spaceId,
@@ -839,7 +785,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     // Internal loads & HVAC ideal loads for the space
     const spaceEl = model.elements[sp.spaceId];
     if (spaceEl?.kind === "space") {
-      const loads = resolveSpaceInternalLoads(model, spaceEl, sp.floorAreaM2);
+      const hasExteriorExposure = sp.surfaces.some((s) => s.adjacency.kind === "outside");
+      const loads = resolveSpaceInternalLoads(model, spaceEl, sp.floorAreaM2, { hasExteriorExposure });
       if (loads.occupants > 0) {
         peopleObj[`People_${zoneName}`] = {
           zone_or_zonelist_or_space_or_spacelist_name: zoneName,
@@ -872,6 +819,18 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
           fraction_latent: 0.0,
           fraction_radiant: 0.3,
           fraction_lost: 0.0,
+        };
+      }
+      if (loads.infiltrationAch > 0) {
+        infiltrationObj[`Infil_${zoneName}`] = {
+          zone_or_zonelist_or_space_or_spacelist_name: zoneName,
+          schedule_name: "AlwaysOn",
+          design_flow_rate_calculation_method: "AirChanges/Hour",
+          air_changes_per_hour: loads.infiltrationAch,
+          constant_term_coefficient: 1.0,
+          temperature_term_coefficient: 0.0,
+          velocity_term_coefficient: 0.0,
+          velocity_squared_term_coefficient: 0.0,
         };
       }
 
@@ -941,11 +900,28 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         zone_return_air_node_or_nodelist_name: returnNode,
       };
 
+      let dualSpName = "DualSetpoint_Default";
+      if (loads.coolingSetpointC !== undefined || loads.heatingSetpointC !== undefined) {
+        const htgSchedName = loads.heatingSetpointC !== undefined ? `HeatingSetpoint_${zoneName}` : "HeatingSetpoint";
+        const clgSchedName = loads.coolingSetpointC !== undefined ? `CoolingSetpoint_${zoneName}` : "CoolingSetpoint";
+        if (loads.heatingSetpointC !== undefined) {
+          extraSchedulesObj[htgSchedName] = { schedule_type_limits_name: "Temperature", hourly_value: loads.heatingSetpointC };
+        }
+        if (loads.coolingSetpointC !== undefined) {
+          extraSchedulesObj[clgSchedName] = { schedule_type_limits_name: "Temperature", hourly_value: loads.coolingSetpointC };
+        }
+        dualSpName = `DualSetpoint_${zoneName}`;
+        dualSetpointObj[dualSpName] = {
+          heating_setpoint_temperature_schedule_name: htgSchedName,
+          cooling_setpoint_temperature_schedule_name: clgSchedName,
+        };
+      }
+
       thermostatObj[`Thermostat_${zoneName}`] = {
         zone_or_zonelist_name: zoneName,
         control_type_schedule_name: "ThermostatControlType",
         control_1_object_type: "ThermostatSetpoint:DualSetpoint",
-        control_1_name: "DualSetpoint_Default",
+        control_1_name: dualSpName,
       };
     }
   }
@@ -1099,9 +1075,11 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
           continue;
         }
       }
+      const subConstructionName = resolveSubSurfaceConstruction(matReg, sub, model);
+      subSurfaceConstructionNames.set(sub.id, subConstructionName);
       const fenEntry: Record<string, unknown> = {
         surface_type: sub.openingType === "door" ? "Door" : "Window",
-        construction_name: resolveSubSurfaceConstruction(matReg, sub, model),
+        construction_name: subConstructionName,
         building_surface_name: ps.name,
       };
       if (partnerFenName) {
@@ -1208,6 +1186,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       HeatingSetpoint: { schedule_type_limits_name: "Temperature", hourly_value: heatingSetpointC },
       CoolingSetpoint: { schedule_type_limits_name: "Temperature", hourly_value: coolingSetpointC },
       ThermostatControlType: { schedule_type_limits_name: "ControlType", hourly_value: 4 },
+      ...extraSchedulesObj,
     },
     "Schedule:Compact": {
       // Standard ASHRAE heating design-day sizing takes no credit for internal gains on WinterDesignDay.
@@ -1235,20 +1214,16 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     ...(Object.keys(peopleObj).length > 0 ? { People: peopleObj } : {}),
     ...(Object.keys(lightsObj).length > 0 ? { Lights: lightsObj } : {}),
     ...(Object.keys(equipObj).length > 0 ? { ElectricEquipment: equipObj } : {}),
+    ...(Object.keys(infiltrationObj).length > 0 ? { "ZoneInfiltration:DesignFlowRate": infiltrationObj } : {}),
     ...(Object.keys(dsoaObj).length > 0 ? { "DesignSpecification:OutdoorAir": dsoaObj } : {}),
     "Sizing:Parameters": {
       "Sizing:Parameters 1": {
-        heating_sizing_factor: 1.25,
-        cooling_sizing_factor: 1.15,
+        heating_sizing_factor: DEFAULT_HEATING_SIZING_FACTOR,
+        cooling_sizing_factor: DEFAULT_COOLING_SIZING_FACTOR,
       },
     },
     ...(Object.keys(sizingZoneObj).length > 0 ? { "Sizing:Zone": sizingZoneObj } : {}),
-    "ThermostatSetpoint:DualSetpoint": {
-      DualSetpoint_Default: {
-        heating_setpoint_temperature_schedule_name: "HeatingSetpoint",
-        cooling_setpoint_temperature_schedule_name: "CoolingSetpoint",
-      },
-    },
+    "ThermostatSetpoint:DualSetpoint": dualSetpointObj,
     ...(Object.keys(thermostatObj).length > 0 ? { "ZoneControl:Thermostat": thermostatObj } : {}),
     ...(Object.keys(idealLoadsObj).length > 0 ? { "ZoneHVAC:IdealLoadsAirSystem": idealLoadsObj } : {}),
     ...(Object.keys(equipListObj).length > 0 ? { "ZoneHVAC:EquipmentList": equipListObj } : {}),
@@ -1290,6 +1265,9 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     watchedElementIds,
     warnings,
     counts,
+    surfaceConstructionNames,
+    subSurfaceConstructionNames,
+    solarDistribution,
   };
 }
 

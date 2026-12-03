@@ -795,7 +795,6 @@ function originElementId(o: SurfaceOrigin): ElementId | undefined {
 }
 
 function findNamespacedSuffixValue(elements: Elements, el: BimElement, suffixes: readonly string[]): unknown {
-  if (!isCoreElement(el)) return undefined;
   const checkMap = (vals: Readonly<Record<string, unknown>> | undefined): unknown => {
     if (!vals) return undefined;
     for (const suf of suffixes) {
@@ -805,12 +804,15 @@ function findNamespacedSuffixValue(elements: Elements, el: BimElement, suffixes:
     }
     return undefined;
   };
-  const direct = checkMap(el.values);
-  if (direct !== undefined) return direct;
-  if (el.typeId !== undefined) {
-    const typeEl = elements[el.typeId];
-    if (typeEl && isCoreElement(typeEl)) {
-      const fromType = checkMap(typeEl.values);
+  if ("values" in el) {
+    const direct = checkMap(el.values as Readonly<Record<string, unknown>> | undefined);
+    if (direct !== undefined) return direct;
+  }
+  const typeId = "typeId" in el && typeof el.typeId === "string" ? el.typeId : undefined;
+  if (typeId !== undefined) {
+    const typeEl = elements[typeId];
+    if (typeEl && "values" in typeEl) {
+      const fromType = checkMap(typeEl.values as Readonly<Record<string, unknown>> | undefined);
       if (fromType !== undefined) return fromType;
     }
   }
@@ -1630,8 +1632,8 @@ function extractOutlineSurfaces(
   const floorLayerSetId = materialLayerSetIdOf(elements, floorSourceEl);
   const floorLayerSet = floorLayerSetId && opts?.materialLayerSets ? opts.materialLayerSets.get(floorLayerSetId) : undefined;
   const floorThermal = floorLayerSet ? assemblyThermalSummary(floorLayerSet) : undefined;
-  const floorRawU = floorSourceEl ? readFirstValue(elements, floorSourceEl, U_VALUE_KEYS) : undefined;
-  const floorRawR = floorSourceEl ? readFirstValue(elements, floorSourceEl, R_VALUE_KEYS) : undefined;
+  const floorRawU = floorSourceEl ? readFirstValue(elements, floorSourceEl, U_VALUE_KEYS, U_VALUE_SUFFIXES) : undefined;
+  const floorRawR = floorSourceEl ? readFirstValue(elements, floorSourceEl, R_VALUE_KEYS, R_VALUE_SUFFIXES) : undefined;
 
   const floorVerts = cleanPoly3([...bottomPerimeter3].reverse());
   const floorMetrics = surfaceMetrics(floorVerts);
@@ -1666,13 +1668,18 @@ function extractOutlineSurfaces(
     ? { kind: "surface", adjacentSpaceId: aboveSpace.id }
     : { kind: "outside" };
 
-  const topElId = topSurfaceElId ?? (atProbe.ok && atProbe.structureAbove ? originElementId(atProbe.structureAbove.source) : undefined);
+  const roofAboveId = atProbe.ok && atProbe.roof ? originElementId(atProbe.roof.source) : undefined;
+  const structAboveId = atProbe.ok && atProbe.structureAbove ? originElementId(atProbe.structureAbove.source) : undefined;
+  const topElId =
+    topCategory === "roof"
+      ? (roofAboveId ?? topSurfaceElId ?? structAboveId)
+      : (topSurfaceElId ?? structAboveId);
   const topEl = topElId ? elements[topElId] : undefined;
   const topLayerSetId = materialLayerSetIdOf(elements, topEl);
   const topLayerSet = topLayerSetId && opts?.materialLayerSets ? opts.materialLayerSets.get(topLayerSetId) : undefined;
   const topThermal = topLayerSet ? assemblyThermalSummary(topLayerSet) : undefined;
-  const topRawU = topEl ? readFirstValue(elements, topEl, U_VALUE_KEYS) : undefined;
-  const topRawR = topEl ? readFirstValue(elements, topEl, R_VALUE_KEYS) : undefined;
+  const topRawU = topEl ? readFirstValue(elements, topEl, U_VALUE_KEYS, U_VALUE_SUFFIXES) : undefined;
+  const topRawR = topEl ? readFirstValue(elements, topEl, R_VALUE_KEYS, R_VALUE_SUFFIXES) : undefined;
 
   const topFacets = buildTopFacets(
     topPerimeter3,

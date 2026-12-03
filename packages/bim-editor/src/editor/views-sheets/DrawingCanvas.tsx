@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SheetTitle } from '../../contracts/building-model/sheet-title'
 import { toast } from 'sonner'
 import { escapeLeavesField, leftFieldHint } from '../escape-step'
-import { ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
-import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_HIGHLIGHTER_OPACITY, DEFAULT_MARKER_OPACITY, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveNote, sectionMarkEndpoints,  tagLines,
+import { ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, TableProperties, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
+import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_HIGHLIGHTER_OPACITY, DEFAULT_MARKER_OPACITY, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, STANDARD_SCALES, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveBlockTableScheduleView, resolveNote, sectionMarkEndpoints,  tagLines,
   tagLinkedDetail,
   formatSeeDetailRef, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, fieldBlockTemplateProblem, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
@@ -2179,6 +2179,11 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
       onSelect={(e) => {
         if (tool !== 'select' || e.button !== 0) return
         e.stopPropagation()
+        // Handle double-click directly on pointerdown before startDrag calls root.setPointerCapture(), which retargets dblclick to the parent <svg>.
+        if (e.detail >= 2 && !e.shiftKey) {
+          openPlaced(entry.viewport.id)
+          return
+        }
         if (e.shiftKey && selection?.kind === 'viewport') {
           if (entry.viewport.id === selection.id) {
             if (alsoViewports.length > 0) {
@@ -2907,6 +2912,15 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
                           }}
                           onPointerDown={(e) => {
                             if (tool !== 'select' || draftInput.active || e.button !== 0) return
+                            // Handle double-click before pressItem -> startDrag captures the pointer on the parent <svg> (which swallows child dblclick).
+                            if (e.detail >= 2 && !e.shiftKey && item.shape === 'field_block' && item.block?.table) {
+                              const linked = resolveBlockTableScheduleView(model, item.block.table.kind)
+                              if (linked) {
+                                e.stopPropagation()
+                                onOpenView(linked.viewId)
+                                return
+                              }
+                            }
                             if (e.shiftKey && selection?.kind === 'item') {
                               e.stopPropagation()
                               // Shift+click adds to (or takes from) the pick for modify operations.
@@ -2917,7 +2931,16 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
                             pressItem(e, item.id)
                           }}
                           onDoubleClick={(e) => {
-                            if (tool !== 'select' || !item.tag?.showDetailRef) return
+                            if (tool !== 'select') return
+                            if (item.shape === 'field_block' && item.block?.table) {
+                              const linked = resolveBlockTableScheduleView(model, item.block.table.kind)
+                              if (linked) {
+                                e.stopPropagation()
+                                onOpenView(linked.viewId)
+                                return
+                              }
+                            }
+                            if (!item.tag?.showDetailRef) return
                             const ref = tagLinkedDetail(model, item.tag)
                             if (!ref) return
                             e.stopPropagation()
@@ -2928,7 +2951,11 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
                             {item.shape === 'text'
                               ? item.text
                               : item.shape === 'field_block'
-                                ? (item.block?.title ?? 'Live block')
+                                ? (() => {
+                                    const title = item.block?.title ?? 'Live block'
+                                    const linked = item.block?.table ? resolveBlockTableScheduleView(model, item.block.table.kind) : null
+                                    return linked ? `${title} — Double-click to open ${linked.name} (spreadsheet)` : title
+                                  })()
                                 : item.tag
                                   ? (() => {
                                       const detailRef = item.tag.showDetailRef ? tagLinkedDetail(model, item.tag) : null
@@ -3622,6 +3649,7 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
             blockedReason={blockedReason}
             send={send}
             freshness={blockFreshness?.(selectedItem.id)}
+            onOpenView={onOpenView}
             onDelete={() => {
               if (send({ type: 'delete_drawing_item', itemId: selectedItem.id }, 'remove from the sheet')) setSelection(null)
             }}
@@ -3933,8 +3961,8 @@ function DrawPreview({ drag }: { drag: Extract<Drag, { kind: 'draw' }> }) {
   return <rect x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(b.x - a.x)} height={Math.abs(b.y - a.y)} fill="none" stroke={PRIMARY} strokeWidth={0.5} strokeDasharray={drag.shape === 'cloud' || drag.shape === 'callout' ? '1.5 1' : undefined} pointerEvents="none" />
 }
 
-/** A live block on the sheet (load summary): what it reads, its title and its {field} text, with today's print as the preview. */
-function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, freshness, onDelete }: { item: DrawingItem; block: FieldBlockSpec; model: ModelState; canEdit: boolean; blockedReason: string; send: (command: Parameters<SubmitCommand>[0], label: string) => boolean; freshness: React.ReactNode; onDelete: () => void }) {
+/** A live block on the sheet (load summary or live schedule table): what it reads, its title and its {field} text, with today's print as the preview. */
+function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, freshness, onOpenView, onDelete }: { item: DrawingItem; block: FieldBlockSpec; model: ModelState; canEdit: boolean; blockedReason: string; send: (command: Parameters<SubmitCommand>[0], label: string) => boolean; freshness: React.ReactNode; onOpenView: (viewId: string) => void; onDelete: () => void }) {
   const subjects = useMemo(() => distributionEquipment(model.elements).map((p) => ({ id: p.id, label: p.name })), [model])
   const fieldsFor = useCallback((subjectId: string | null) => blockFieldChoices(model, subjectId ? asElementId(subjectId) : undefined), [model])
   const preview = useCallback(
@@ -4217,6 +4245,42 @@ function FieldBlockPanel({ item, block, model, canEdit, blockedReason, send, fre
         <pre className="max-h-40 overflow-auto rounded border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
           {rendered.text}
         </pre>
+        <Button variant="outline" size="sm" disabled={!canEdit} title={canEdit ? undefined : blockedReason} onClick={onDelete}>
+          <Trash2 data-icon="inline-start" />
+          Remove from sheet
+        </Button>
+      </div>
+    )
+  }
+  if (block.table) {
+    const linked = resolveBlockTableScheduleView(model, block.table.kind)
+    return (
+      <div className="flex flex-col gap-3" data-testid="table-block-properties">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Live Schedule Table</span>
+          <span className="truncate text-sm font-medium">{block.title ?? block.template}</span>
+        </div>
+        {freshness}
+        {linked ? (
+          <div className="flex flex-col gap-2 rounded-md border bg-muted/30 p-2.5">
+            <Button
+              size="sm"
+              className="w-full"
+              onClick={() => onOpenView(linked.viewId)}
+              data-testid="open-table-editable-schedule"
+            >
+              <TableProperties data-icon="inline-start" />
+              Edit in spreadsheet
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Opens <strong>{linked.name}</strong> for inline editing. Tip: double-click this table on the sheet anytime.
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Computed directly from the live model and updates automatically as elements or space parameters change.
+          </p>
+        )}
         <Button variant="outline" size="sm" disabled={!canEdit} title={canEdit ? undefined : blockedReason} onClick={onDelete}>
           <Trash2 data-icon="inline-start" />
           Remove from sheet
