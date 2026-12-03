@@ -15,7 +15,7 @@ import {
   type Vec2,
 } from "@permitzip/bim-kernel";
 import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
-import { readFeatureLines, resolveFeatureLinePoints, type FeatureLine } from "./feature-lines";
+import { NON_GRADING_FEATURE_LINE_ROLES, readFeatureLines, resolveFeatureLinePoints, type FeatureLine } from "./feature-lines";
 import {
   gradingSurfaceRecord,
   readGradingSurfaces,
@@ -1517,7 +1517,7 @@ function executeBuildGradingSurface(model: ModelState, command: PackCommand): Ex
     }
     selectedLines = picked;
   } else {
-    selectedLines = featureLines.filter((fl) => fl.role !== "parcel_boundary");
+    selectedLines = featureLines.filter((fl) => !NON_GRADING_FEATURE_LINE_ROLES.has(fl.role));
   }
 
   const targetId = data.id ?? slugId(data.name);

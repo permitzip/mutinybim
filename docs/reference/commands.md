@@ -374,7 +374,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - id?: string
 - name: string
-- role: "building_pad"|"curb_top"|"curb_bottom"|"gutter"|"sidewalk"|"swale"|"retaining_wall_top"|"retaining_wall_bottom"|"daylight"|"breakline"|"ada_route"|"ada_stall"|"ada_ramp"|"parcel_boundary"
+- role: "building_pad"|"curb_top"|"curb_bottom"|"gutter"|"sidewalk"|"swale"|"retaining_wall_top"|"retaining_wall_bottom"|"daylight"|"breakline"|"ada_route"|"ada_stall"|"ada_ramp"|"parcel_boundary"|"setback_line"|"easement_line"|"fire_lane"|"parking_striping"|"site_fence"|"silt_fence"|"super_silt_fence"|"diversion_dike"|"swept_path"
 - closed?: boolean
 - vertices: { xMm: number; yMm: number; elevationMm?: number; gradePctFromPrev?: number; relativeToSurfaceId?: string; offsetMm?: number; label?: string }[]
 - site?: string
@@ -382,6 +382,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - crossSlopePct?: number
 - parentFeatureLineId?: string
 - targetSurfaceId?: string
+- stageId?: string
 - levelId?: string
 
 ## civil.import_landxml_pipe_networks

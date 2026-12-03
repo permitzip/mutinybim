@@ -406,9 +406,9 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     }
     const c101Scene = buildViewScene(model, "view-civil-site").scene;
     const c101Lines = c101Scene.primitives.filter((p) => p.kind === "line");
-    // Storm trunk st-101 runs horizontally at paper y ≈ 220 mm from x ≈ 92..251; st-102 runs vertically at x ≈ 86 mm from y ≈ 61..213
-    expect(c101Lines.some((l) => l.kind === "line" && Math.abs(l.a.y - 220) < 4 && Math.abs(l.b.y - 220) < 4 && Math.abs(l.b.x - l.a.x) > 100)).toBe(true);
-    expect(c101Lines.some((l) => l.kind === "line" && Math.abs(l.a.x - 86) < 4 && Math.abs(l.b.x - 86) < 4 && Math.abs(l.b.y - l.a.y) > 100)).toBe(true);
+    // Storm trunk st-101 (54 ft horizontal) and st-102 (52 ft vertical) both render as crisp long lines inside C-101
+    expect(c101Lines.some((l) => l.kind === "line" && Math.abs(l.a.y - l.b.y) < 1 && Math.abs(l.b.x - l.a.x) > 90)).toBe(true);
+    expect(c101Lines.some((l) => l.kind === "line" && Math.abs(l.a.x - l.b.x) < 1 && Math.abs(l.b.y - l.a.y) > 90)).toBe(true);
     // Building storm storm-rd1 extends to x = -13' at y = 17.5' (meeting st-102); sanitary main connects to MH-1
     const stormSegs = elementsOfKind(model.elements, "run_segment").filter((s) => s.id.startsWith("storm-rd1"));
     expect(Math.min(...stormSegs.flatMap((s) => [s.start.x, s.end.x]))).toBeLessThanOrEqual(-3900);

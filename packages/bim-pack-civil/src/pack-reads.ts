@@ -20,6 +20,9 @@ import { exportLandXmlPipeNetworks } from "./landxml-networks";
 import { solveStormNetwork, stormOptionsIn } from "./network";
 import { GRADING_SURFACE_KIND, gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
 import { analyzeSiteUtilities } from "./utility-checks";
+import { evaluateSiteStatistics } from "./site-zoning";
+import { evaluateEscPlan } from "./esc";
+import { evaluateLandscaping } from "./landscaping";
 
 /**
  * Pure model reads contributed by the Civil add-on (`PACK_READ_POINT`),
@@ -489,6 +492,33 @@ export const CIVIL_EXPORT_LANDXML_READ: PackReadDef = {
   },
 };
 
+export const CIVIL_SITE_COMPLIANCE_READ: PackReadDef = {
+  id: "civil.site_compliance",
+  label: "Live commercial site compliance summary (zoning/FAR/open-space/parking/ADA/ITE trips, phased E&SC takeoffs, and landscaping)",
+  run(model: ModelState, input: unknown) {
+    const opts = typeof input === "object" && input !== null
+      ? (input as { stageId?: unknown; iteLandUseCode?: unknown })
+      : {};
+    const stageId = typeof opts.stageId === "string" && opts.stageId.trim() ? opts.stageId.trim() : undefined;
+    const iteLandUseCode = typeof opts.iteLandUseCode === "string" && opts.iteLandUseCode.trim() ? opts.iteLandUseCode.trim() : undefined;
+    return {
+      siteStatistics: evaluateSiteStatistics(model, iteLandUseCode ? { iteLandUseCode } : {}),
+      esc: evaluateEscPlan(model, stageId ? { stageId } : {}),
+      landscaping: evaluateLandscaping(model),
+    };
+  },
+};
+
+export const CIVIL_ESC_SUMMARY_READ: PackReadDef = {
+  id: "civil.esc_summary",
+  label: "Phased Erosion & Sediment Control (E&SC) BMP quantities, USDA soils summary, and inlet/perimeter checks",
+  run(model: ModelState, input: unknown) {
+    const opts = typeof input === "object" && input !== null ? (input as { stageId?: unknown }) : {};
+    const stageId = typeof opts.stageId === "string" && opts.stageId.trim() ? opts.stageId.trim() : undefined;
+    return evaluateEscPlan(model, stageId ? { stageId } : {});
+  },
+};
+
 export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_STORM_NETWORK_READ,
   CIVIL_GRADING_SURFACES_READ,
@@ -497,4 +527,6 @@ export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_GRADING_DIAGNOSTICS_READ,
   CIVIL_SITE_UTILITIES_READ,
   CIVIL_EXPORT_LANDXML_READ,
+  CIVIL_SITE_COMPLIANCE_READ,
+  CIVIL_ESC_SUMMARY_READ,
 ];

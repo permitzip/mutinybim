@@ -1,6 +1,7 @@
 import type { LibraryRow, ScheduleColumnDef, ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import { CIVIL_CLASS, CIVIL_PARAM, STRUCTURE_CLASSES } from "./ids";
 import { UTILITY_CLASS, UTILITY_STRUCTURE_CLASSES } from "./utility-catalog";
+import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
 
 /**
  * Civil schedule templates (`kernel.library_rows`), contributed by the Civil
@@ -173,6 +174,52 @@ export const SITE_UTILITY_STRUCTURE_SCHEDULE = list(
   "mark",
 );
 
+export const SITE_EASEMENT_SCHEDULE = list(
+  "SITE EASEMENT SCHEDULE",
+  [SITE_LAYOUT_CLASS.easement],
+  [
+    field("civil.zone_name", "EASEMENT"),
+    field(SITE_LAYOUT_PARAM.easementType, "TYPE"),
+    field(SITE_LAYOUT_PARAM.easementGrantee, "GRANTEE"),
+    field(SITE_LAYOUT_PARAM.easementWidthFt, "WIDTH (FT)", { precision: { kind: "decimals", digits: 1 } }),
+    field(SITE_LAYOUT_PARAM.instrumentRef, "INSTRUMENT"),
+    field("civil.easement_area", "AREA (FT²)", { unit: "ft2", precision: { kind: "decimals", digits: 0 } }),
+    field("civil.easement_status", "STATUS"),
+  ],
+  "civil.zone_name",
+);
+
+export const SITE_PARKING_BAY_SCHEDULE = list(
+  "PARKING BAY SUMMARY SCHEDULE",
+  [SITE_LAYOUT_CLASS.parkingBay],
+  [
+    field("civil.zone_name", "PARKING BAY"),
+    field(SITE_LAYOUT_PARAM.stallType, "TYPE"),
+    field(SITE_LAYOUT_PARAM.stallCount, "TOTAL", { precision: { kind: "decimals", digits: 0 } }),
+    field(SITE_LAYOUT_PARAM.adaStallCount, "ADA", { precision: { kind: "decimals", digits: 0 } }),
+    field(SITE_LAYOUT_PARAM.adaVanStallCount, "VAN ADA", { precision: { kind: "decimals", digits: 0 } }),
+    field(SITE_LAYOUT_PARAM.loadingSpaceCount, "LOADING", { precision: { kind: "decimals", digits: 0 } }),
+    field("civil.parking_bay_area", "AREA (FT²)", { unit: "ft2", precision: { kind: "decimals", digits: 0 } }),
+  ],
+  "civil.zone_name",
+);
+
+export const SITE_PLANT_SCHEDULE = list(
+  "PLANT SCHEDULE",
+  [SITE_LAYOUT_CLASS.plant],
+  [
+    field("mark", "KEY"),
+    field(SITE_LAYOUT_PARAM.botanicalName, "BOTANICAL NAME"),
+    field(SITE_LAYOUT_PARAM.commonName, "COMMON NAME"),
+    field(SITE_LAYOUT_PARAM.plantCategory, "CATEGORY"),
+    field("civil.plant_size_label", "SIZE"),
+    field(SITE_LAYOUT_PARAM.plantContainer, "ROOT / CONT."),
+    field(SITE_LAYOUT_PARAM.plantQuantity, "QTY", { precision: { kind: "decimals", digits: 0 } }),
+    field(SITE_LAYOUT_PARAM.landscapeRole, "ZONE"),
+  ],
+  "mark",
+);
+
 const template = (key: string, definition: ScheduleDefinitionV2, description: string): LibraryRow => ({
   section: "scheduleTemplates",
   item: {
@@ -195,4 +242,7 @@ export const CIVIL_SCHEDULE_TEMPLATES: readonly LibraryRow[] = [
   template("storm_hgl_schedule", STORM_HGL_SCHEDULE, "Permit-ready 17-column FHWA HEC-22 HGL/EGL backwater computation schedule (critical depth, velocity head, friction slope, pipe loss, structure energy loss Ea, rim clearance)."),
   template("site_utility_pipe_schedule", SITE_UTILITY_PIPE_SCHEDULE, "Every buried site water, fire protection, sanitary sewer, and dry utility pipe with nominal diameter, material, linear length, slope, minimum earth cover, and frost-cover status."),
   template("site_utility_structure_schedule", SITE_UTILITY_STRUCTURE_SCHEDULE, "Every site utility appurtenance and structure (fire hydrants, gate valves, PIV, FDC, tapping sleeves, water meter vaults, sanitary manholes/cleanouts, grease interceptors, thrust blocks, roof-leader tie-ins)."),
+  template("site_easement_schedule", SITE_EASEMENT_SCHEDULE, "Every drawn site easement (public utility, access, fire lane, stormwater, construction) with grantee, width, instrument reference, area, and building conflict status."),
+  template("site_parking_bay_schedule", SITE_PARKING_BAY_SCHEDULE, "Every parametric parking bay with stall counts (total, ADA, van-accessible, loading) and paved area."),
+  template("site_plant_schedule", SITE_PLANT_SCHEDULE, "Live landscape Plant Schedule with botanical/common name, plant category, install size/caliper, root stock, quantity, and compliance zone."),
 ];

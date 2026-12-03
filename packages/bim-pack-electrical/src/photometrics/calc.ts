@@ -359,7 +359,7 @@ export interface PlacedLuminaire {
   readonly yMm: number;
   readonly zMm: number;
   readonly rotationDeg: number;
-  readonly mountKind: "ceiling" | "wall" | "pendant";
+  readonly mountKind: "ceiling" | "wall" | "pendant" | "pole" | "bollard";
   readonly cosRot: number;
   readonly sinRot: number;
   readonly cosTilt: number;
@@ -523,12 +523,16 @@ export function collectLuminaires(model: ModelState, battery90MinDerate: number)
     const rotRad = rotationDeg * DEG;
     const tiltRad = photo.tiltDeg * DEG;
     const label = `${pt.definition.familyName} ${pt.definition.typeName}`.toLowerCase();
-    const mountKind: "ceiling" | "wall" | "pendant" =
-      pt.definition.hosting === "wall_face" || /\b(wall|sconce|pack|exit)\b/.test(label)
-        ? "wall"
-        : /\b(pendant|suspended|linear)\b/.test(label)
-          ? "pendant"
-          : "ceiling";
+    const mountKind: "ceiling" | "wall" | "pendant" | "pole" | "bollard" =
+      /\b(pole|area\s*light|site\s*light|parking\s*light|shoebox)\b/.test(label)
+        ? "pole"
+        : /\b(bollard)\b/.test(label)
+          ? "bollard"
+          : pt.definition.hosting === "wall_face" || /\b(wall|sconce|pack|exit)\b/.test(label)
+            ? "wall"
+            : /\b(pendant|suspended|linear)\b/.test(label)
+              ? "pendant"
+              : "ceiling";
     out.push({
       id: part.id,
       mark: part.mark || part.id,
@@ -672,6 +676,8 @@ function collectAutoEgressZones(model: ModelState, levelFilter?: string): Evalua
   const slabsByLevel = new Map<string, readonly (readonly Vec2[])[]>();
   for (const slab of elementsOfKind(model.elements, "slab")) {
     if (slab.outline.length < 3) continue;
+    if (slab.partition?.discipline === "civil") continue;
+    if (slab.id.startsWith("site-slab-") || (typeof slab.typeId === "string" && slab.typeId.startsWith("type-slab-civil"))) continue;
     const lvl =
       (slab.placement && "levelId" in slab.placement ? levels.byId.get(slab.placement.levelId) : undefined) ??
       (slab.partition?.level ? findLevelByName(levels.all, slab.partition.level) : undefined) ??
