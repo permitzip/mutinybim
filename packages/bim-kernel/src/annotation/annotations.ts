@@ -18,7 +18,7 @@ import { fieldPaths, fieldText, isRelationshipField } from "../fields/resolver";
 import { fillTemplate, parseFieldTemplate } from "../fields/template";
 import { elbowLeaderPath, elbowLeaderSegments } from "./elbow-leader";
 import { kindFieldValue } from "../kinds";
-import { paramNamed } from "../parts";
+import { localBounds, paramNamed, partToWorld, resolveGeometry } from "../parts";
 import { addOnMarkedPoint, addOnRun, addOnTagCategory, addOnTagText, isAddOnRecord } from "./addon-kinds";
 import { tagFieldAliases } from "./tag-types";
 import { outlineAreaMm2, spaceAreaM2, spaceOutlines } from "../spaces/space-geometry";
@@ -27,7 +27,6 @@ import { ceilingForm, ceilingHeightAtPoint, ceilingRole } from "../ceilings/read
 import { columnVerticalSpan } from "../placement/top-tie";
 import { wallBaseAtMm } from "../placement/surface-bind";
 import { partPlanOutline, type PlanOutline } from "../drawing/part-outline";
-import { bodyRimToward, elementBodyInView } from "../view-mapping/body";
 import { verticalRunDirection } from "../routing/run-direction";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
@@ -1475,6 +1474,85 @@ export function avoidInlineCodeT(t: number, gaps: ReadonlyArray<readonly [number
   return clamped;
 }
 
+/** Convex hull of drawing-frame points, counter-clockwise. Kept here so a leader can follow a cabinet without importing the solid layer. */
+function drawingHull(points: readonly Vec2[]): Vec2[] {
+  const pts = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  if (pts.length < 3) return pts;
+  const cross = (o: Vec2, a: Vec2, b: Vec2) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: Vec2[] = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper: Vec2[] = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i]!;
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
+/** Where a ray from the outline centre through `toward` leaves the outline. */
+function outlineRim(outline: readonly Vec2[], toward: Vec2): Vec2 | null {
+  if (outline.length < 3) return null;
+  let cx = 0;
+  let cy = 0;
+  for (const p of outline) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= outline.length;
+  cy /= outline.length;
+  const dx = toward.x - cx;
+  const dy = toward.y - cy;
+  if (dx * dx + dy * dy < 1e-6) return null;
+  let best = 0;
+  let hit: Vec2 | null = null;
+  for (let i = 0; i < outline.length; i++) {
+    const a = outline[i]!;
+    const b = outline[(i + 1) % outline.length]!;
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const den = dx * ey - dy * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const wx = a.x - cx;
+    const wy = a.y - cy;
+    const t = (wx * ey - wy * ex) / den;
+    const u = (wx * dy - wy * dx) / den;
+    if (t > best && u >= -1e-6 && u <= 1 + 1e-6) {
+      best = t;
+      hit = { x: cx + dx * t, y: cy + dy * t };
+    }
+  }
+  return hit;
+}
+
+/** The part's drawn cabinet in a section or elevation (drawing-frame millimetres), from its placed geometry. */
+function partDrawnOutline(model: Pick<ModelState, "elements">, view: ViewElement, part: Extract<BimElement, { kind: "part" }>): readonly Vec2[] | null {
+  const cut = view.props?.section;
+  if (!cut) return null;
+  const type = model.elements[part.typeId];
+  if (type?.kind !== "part_type") return null;
+  const box = localBounds(resolveGeometry(type.definition, part.values));
+  if (box.max[0] - box.min[0] < 1 && box.max[2] - box.min[2] < 1) return null;
+  const level = model.elements[part.levelId];
+  const z0 = (level?.kind === "level" ? level.elevationMm : 0) + part.offsetMm;
+  const projector = sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
+  const pts: Vec2[] = [];
+  for (const x of [box.min[0], box.max[0]]) {
+    for (const y of [box.min[1], box.max[1]]) {
+      const w = partToWorld(part, { x, y });
+      for (const z of [box.min[2], box.max[2]]) {
+        const q = projector.project({ x: w.x, y: w.y, z: z0 + z });
+        pts.push({ x: q.u, y: q.v });
+      }
+    }
+  }
+  const poly = drawingHull(pts);
+  return poly.length >= 3 ? poly : null;
+}
+
 /** Nearest point on a part's plan outline (used when dragging a leader dot around a part rim). */
 export function snapPointToPartRim(model: Pick<ModelState, "elements">, view: ViewElement, part: Extract<BimElement, { kind: "part" }>, targetModel: Vec2): Vec2 | null {
   const { outline, bounds } = partPlanOutline(model as ModelState, part, {
@@ -1567,12 +1645,12 @@ export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewE
     return base;
   }
 
-  // On a section or elevation the body stands up from the floor. Land the leader on the cabinet edge facing the tag, not on the insertion at the floor.
-  if (view && (view.viewType === "section" || view.viewType === "elevation") && (el.kind === "part" || el.kind === "equipment" || el.kind === "terminal" || el.kind === "opening")) {
-    const outline = elementBodyInView(model as ModelState, view, el);
+  // On a section or elevation the cabinet stands up from the floor. Land the leader on the edge facing the tag.
+  if (view && (view.viewType === "section" || view.viewType === "elevation") && el.kind === "part") {
+    const outline = partDrawnOutline(model, view, el);
     const aim = spec.anchorPoint ?? towardModel;
     if (outline && aim) {
-      const rim = bodyRimToward(outline, aim);
+      const rim = outlineRim(outline, aim);
       if (rim) return rim;
     }
   }
