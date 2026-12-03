@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
-import { withoutPrivateNote, type BimElement, type Connection, type ModelSettings, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
+import { elementLevel, surfaceBoundPlacement, withoutPrivateNote, type BimElement, type Connection, type ModelSettings, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
 import { installedFirstPartyPacks, modelPackSet, modelStatePackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 
@@ -235,6 +235,22 @@ export function sliceModel(
       } else if (el.kind === "run_fitting") {
         for (const p of el.ports) if (p.link) addPartAndDeps(p.link.elementId, true);
       }
+    }
+  }
+  // A line element whose top or base is bound to one named element (that roof, that slab) brings it,
+  // and the level it stands on, so the binding resolves on the slice as it does on the model. Without
+  // it the coordination check a script runs (`checks.clashes`) reports "The wall top refers to a missing
+  // roof" for a roof the script just didn't read (#434).
+  for (const el of Object.values(elements)) {
+    const bound = surfaceBoundPlacement(el);
+    if (!bound) continue;
+    for (const id of [bound.topSurface?.elementId, bound.baseSurface?.elementId]) {
+      if (id === undefined) continue;
+      const target = model.elements[id];
+      if (!target) continue;
+      if (!elements[target.id]) elements[target.id] = target;
+      const level = elementLevel(model.elements, target);
+      if (level && !elements[level.id]) elements[level.id] = level;
     }
   }
   // A part in the slice brings its level (and the level it is planned for), so an edit on it isn't
