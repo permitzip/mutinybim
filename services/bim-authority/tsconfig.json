@@ -68,6 +68,7 @@
       "@permitzip/bim-pack-mechanical": ["../../packages/bim-pack-mechanical/src/index.ts"],
       "@permitzip/bim-pack-mechanical/ui": ["../../packages/bim-pack-mechanical/src/ui.ts"],
       "@permitzip/bim-pack-mechanical/seed": ["../../packages/bim-pack-mechanical/src/seed/index.ts"],
+      "@permitzip/bim-pack-thermal": ["../../packages/bim-pack-thermal/src/index.ts"],
       "@permitzip/bim-pack-structural": ["../../packages/bim-pack-structural/src/index.ts"],
       "@permitzip/bim-pack-architecture": ["../../packages/bim-pack-architecture/src/index.ts"],
       "@permitzip/bim-pack-architecture/ui": ["../../packages/bim-pack-architecture/src/ui.ts"],
