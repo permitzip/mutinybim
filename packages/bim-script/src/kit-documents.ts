@@ -600,6 +600,11 @@ export interface PlanViewSpec {
   readonly showClearanceLabels?: boolean;
   /** Plans: hide automatic per-instance marks on repetitive devices (receptacles, switches, fixtures) while keeping equipment & manual tags visible. Default false. */
   readonly hideDeviceMarks?: boolean;
+  /**
+   * Drafting categories to hide on this view only (tags, callouts, and the rest).
+   * tags hides placed equipment tags and automatic marks. Enlarged-plan callouts stay until callouts is listed.
+   */
+  readonly hideDrafting?: ViewProps["hiddenDraftingCategories"];
   /** Per-category or per-service overrides (`pipe`, `service:sanitary`, `duct`…): detailLevel, singleLineBelow, lineWeights, pattern, halftone, visible. */
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   /** Optional crop box corners on plan (model coordinates). */
@@ -831,6 +836,8 @@ export interface ViewTemplateSpec {
   readonly hide?: ViewProps["hiddenCategories"];
   readonly showClearanceLabels?: boolean;
   readonly hideDeviceMarks?: boolean;
+  /** Drafting categories this template hides. tags hides equipment labels and automatic marks; callouts stay until callouts is listed. Applied when category_overrides is locked. */
+  readonly hideDrafting?: ViewProps["hiddenDraftingCategories"];
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   /** Add-on view graphics hints stored on the template (e.g. `{ circuitGraphics: ... }`), applied when `"pack_props"` is locked. */
   readonly packProps?: Readonly<Record<string, unknown>>;
@@ -869,6 +876,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
     ...(spec.hide !== undefined ? { hiddenCategories: spec.hide } : {}),
     ...(spec.showClearanceLabels !== undefined ? { showClearanceLabels: spec.showClearanceLabels } : {}),
     ...(spec.hideDeviceMarks !== undefined ? { hideDeviceMarks: spec.hideDeviceMarks } : {}),
+    ...(spec.hideDrafting !== undefined ? { hiddenDraftingCategories: [...spec.hideDrafting] } : {}),
     ...(spec.categoryOverrides !== undefined ? { categoryOverrides: toCategoryOverrides(spec.categoryOverrides) } : {}),
   };
 }
@@ -897,6 +905,7 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: PlanVi
     ...(spec.showReferenceDisciplines ? { showReferenceDisciplines: [...spec.showReferenceDisciplines] } : {}),
     ...(spec.symbolScale !== undefined ? { symbolScale: spec.symbolScale } : {}),
     ...(spec.hide ? { hiddenCategories: spec.hide } : {}),
+    ...(spec.hideDrafting ? { hiddenDraftingCategories: [...spec.hideDrafting] } : {}),
     ...(spec.hideElements ? { hiddenElementIds: [...spec.hideElements] } : {}),
     ...(spec.showClearanceLabels !== undefined ? { showClearanceLabels: spec.showClearanceLabels } : {}),
     ...(spec.hideDeviceMarks !== undefined ? { hideDeviceMarks: spec.hideDeviceMarks } : {}),

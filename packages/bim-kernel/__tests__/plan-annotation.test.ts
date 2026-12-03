@@ -11,7 +11,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { buildSheetSceneFor, buildViewScene, builtinPartType, calloutHead, commandIssueMessage, commandSchema, modelToPaper, sceneToSvg, sheetDependsOn, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "../src";
+import { buildSheetSceneFor, buildViewScene, builtinPartType, calloutHead, commandIssueMessage, commandSchema, planCommit, sceneToSvg, sheetDependsOn, withUpgradePolicy, modelToPaper, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "../src";
 import type { CircuitGraphicsProps } from "@permitzip/bim-pack-electrical";
 import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, deriveCircuitGraphics, layoutCircuitGraphics, withCircuitBend, type CircuitGraphic } from "@permitzip/bim-pack-electrical";
 import { Building } from "./fixtures/electrical-building";
@@ -300,7 +300,24 @@ describe("callouts resolve their sheet live", () => {
     // The enlarged plan keeps its own settings, so the panel mark is still there.
     expect(texts("v-eep")).toContain("L1");
 
-    b.ok({ type: "set_view_properties", viewId: "v-e1", props: { hiddenDraftingCategories: ["callouts"] } });
+    const hiddenCallouts = withUpgradePolicy(
+      () => true,
+      () =>
+        planCommit(
+          b.head,
+          [],
+          {
+            idempotencyKey: "hide-callouts",
+            baseRevision: b.head.revision,
+            actor: { id: "avery", name: "avery", kind: "human" },
+            command: { type: "set_view_properties", viewId: "v-e1", props: { hiddenDraftingCategories: ["callouts"] } },
+          },
+          () => "2026-10-21T00:00:00.000Z",
+          [],
+        ),
+    );
+    if (!hiddenCallouts.ok) throw new Error(hiddenCallouts.error.message);
+    b.head = hiddenCallouts.model;
     const calloutsHidden = texts("v-e1");
     expect(calloutsHidden).toContain("L1");
     expect(calloutsHidden).toContain("r1");

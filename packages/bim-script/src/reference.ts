@@ -912,6 +912,8 @@ export interface PlanViewSpec {
   hideElements?: readonly string[];
   showClearanceLabels?: boolean;
   hideDeviceMarks?: boolean;
+  /** Drafting categories hidden on this view. tags hides equipment labels and automatic marks; enlarged-plan callouts stay until callouts is listed. */
+  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   crop?: { from: PlanPoint; to: PlanPoint };
   cropPolygon?: readonly PlanPoint[];
@@ -952,6 +954,8 @@ export interface ViewTemplateSpec {
   showLineCodes?: boolean; offsetStackedRuns?: boolean;
   showReferenceDisciplines?: readonly string[]; symbolScale?: number;
   hide?: string[]; showClearanceLabels?: boolean; hideDeviceMarks?: boolean;
+  /** Drafting categories this template hides. Applied when category_overrides is locked. */
+  hideDrafting?: readonly ("detail_lines" | "hatching" | "masking" | "components" | "insulation" | "text" | "dimensions" | "tags" | "callouts" | "clouds")[];
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   packProps?: Readonly<Record<string, unknown>>;
   sourceLibraryId?: string;

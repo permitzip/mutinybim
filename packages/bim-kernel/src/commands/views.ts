@@ -74,7 +74,7 @@ import { noteLabel, richTextNoteSchema } from "../annotation/rich-text";
 import { executeTextNoteCommand, isTextNoteCommand, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
 import { dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
-import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
+import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
 import { referenceDisplaySchema } from "../reference-display";
 import { boxFollowingPlanCrop, view3dPropsProblem, view3dPropsShape, withDefault3d, withoutWorking } from "../view3d";
@@ -1094,6 +1094,7 @@ function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId:
   }
   if (props.showLineCodes !== undefined && !peerReads(VIEW_SCHEMATIC_DETAIL_FEATURE)) fail("Inline service code settings can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   if (props.symbolScale !== undefined && !peerReads(VIEW_SYMBOL_SCALE_FEATURE)) fail("View symbol scale can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
+  refuseUngatedCallouts(viewId, props.hiddenDraftingCategories);
   if (props.hiddenElementIds && props.hiddenElementIds.length > 0 && !peerReads(VIEW_HIDDEN_ELEMENTS_FEATURE)) fail("Hiding individual elements in a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   if ((props.viewTopRef !== undefined || props.browserGroup !== undefined || props.sortOrder !== undefined) && !peerReads(VIEW_RANGE_AND_BROWSER_FEATURE)) {
     fail("Level-relative view range and browser view organization can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
@@ -1349,7 +1350,14 @@ function detailFieldsOf(c: { lineStyle?: DrawingItem["lineStyle"]; closed?: bool
   };
 }
 
-/** References an annotation names must exist: model elements, or drawing items in the same view. */
+/** `"callouts"` is stored only when every peer reads `drafting:callouts`. Hiding tags, and drawing a callout bubble, stay on the older shape. */
+function refuseUngatedCallouts(id: string, drafting: string | readonly string[] | undefined): void {
+  const uses = drafting === "callouts" || (Array.isArray(drafting) && drafting.includes("callouts"));
+  if (uses && !peerReads(DRAFTING_CALLOUTS_FEATURE)) {
+    fail("Callouts as their own drafting category can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [id]);
+  }
+}
+
 /** A tag's background, own leader choice or name-and-number words are stored only by peers that read them. */
 function checkTagStored(itemId: string, tag: TagSpec | undefined): void {
   if (tag && tagSpecNeedsMaskLeaderPeers(tag) && !peerReads(TAGS_MASK_LEADER_FEATURE)) {
@@ -1357,6 +1365,7 @@ function checkTagStored(itemId: string, tag: TagSpec | undefined): void {
   }
 }
 
+/** References an annotation names must exist: model elements, or drawing items in the same view. */
 function checkReferences(reader: TrackedReader, ownerId: string, itemId: string, dim: DimSpec | undefined, tag: TagSpec | undefined): void {
   const ids = [...(dim?.refs ?? []).flatMap((r) => (r ? [r.elementId] : [])), ...(tag ? [tag.elementId] : [])];
   for (const ref of ids) {
@@ -1482,6 +1491,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         }
         mustBeNew(model, command.viewTemplateId);
         checkCategoryOverridesPatch(command.props, command.viewTemplateId);
+        refuseUngatedCallouts(command.viewTemplateId, command.props.hiddenDraftingCategories);
         for (const vt of command.viewTypes?.length ? command.viewTypes : (["floor_plan"] as const)) {
           checkViewGraphicsPatch(vt, command.props, command.viewTemplateId);
         }
@@ -1509,6 +1519,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const tpl = live(reader, command.viewTemplateId, "view_template", "The view template");
         if (command.props) {
           checkCategoryOverridesPatch(command.props, tpl.id);
+          refuseUngatedCallouts(tpl.id, command.props.hiddenDraftingCategories);
           const vts = command.viewTypes === null ? (["floor_plan"] as const) : (command.viewTypes ?? tpl.viewTypes ?? (["floor_plan"] as const));
           for (const vt of vts.length ? vts : (["floor_plan"] as const)) {
             checkViewGraphicsPatch(vt, command.props, tpl.id);
@@ -1599,6 +1610,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         mustBeNew(model, command.newViewId);
         const newName = command.name ?? nextCopyName(docs(), view.name);
         uniqueViewName(docs(), newName, null);
+        refuseUngatedCallouts(command.newViewId, view.props?.hiddenDraftingCategories);
         const copy: ViewElement = { ...view, ...NEW_META, id: asElementId(command.newViewId), name: newName, props: withoutWorking(view.props) };
         write(copy);
         for (const item of docs().itemsByOwner.get(view.id) ?? []) {
@@ -2011,6 +2023,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkDetail(command.shape, command, command.itemId);
         checkReferences(reader, owner.id, command.itemId, command.dim, command.tag);
         checkTagStored(command.itemId, command.tag);
+        refuseUngatedCallouts(command.itemId, command.category);
         write({
           ...NEW_META,
           id: asElementId(command.itemId),
@@ -2051,6 +2064,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (command.callout || command.points) checkCallout(reader, item.shape, callout, item.ownerId, item.id, points);
         if (command.dim || command.tag) checkReferences(reader, item.ownerId, item.id, command.dim, command.tag);
         checkTagStored(item.id, command.tag);
+        refuseUngatedCallouts(item.id, command.category);
         const { detailGroup: _group, ...kept } = item;
         const { pinned: _pin, ...base } = command.detailGroup === null ? kept : item;
         const merged: DrawingItem = {
@@ -2081,6 +2095,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const intoView = target.kind === "view" && (target.viewType === "detail" || MODEL_VIEW_TYPES.has(target.viewType));
         if (target.kind !== "sheet" && !intoView) fail("Copy drawing items into a sheet, a detail view, a plan or a section.", [command.toOwnerId], "wrong_kind");
         const sources = command.itemIds.map((itemId) => live(reader, itemId, "drawing_item", "That drawing item"));
+        for (const it of sources) refuseUngatedCallouts(it.id, it.category);
         const fromOwner = sources[0]?.ownerId;
         if (sources.some((it) => it.ownerId !== fromOwner)) fail("Copy items from one sheet or view at a time.", command.itemIds);
         const newId = (old: string) => `${command.idPrefix}-${old}`.slice(0, 200);

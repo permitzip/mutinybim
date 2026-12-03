@@ -7,6 +7,9 @@ import { activeSymbolRegistry, draftingFormOf, symbolById } from "../categories/
 /** Protocol feature gating CAD drafting standards: halftone/screened hatch tone, extended hatch patterns, opaque note masks, and filled leader arrows/dots. */
 export const DRAFTING_CAD_STANDARDS_FEATURE = "drafting:cad_standards";
 
+/** Peers that store callouts as their own drafting category (`"callouts"` on a view's hidden drafting list or a drawing item's category). */
+export const DRAFTING_CALLOUTS_FEATURE = "drafting:callouts";
+
 /**
  * Detailing: the drafting vocabulary of a detail (or any view, or a sheet) as
  * plain drawing items. Linework carries a weight and a pattern; regions fill
