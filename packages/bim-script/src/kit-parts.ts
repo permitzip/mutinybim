@@ -31,7 +31,10 @@ import {
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
+import { previewParameterDefinitions } from "./kit-part-parameter-review";
 import { onWorking } from "./working";
+
+export type { PartParameterReview, PartParameterReviewRow, PartParameterReviewSpec, PartParameterSide } from "./kit-part-parameter-review";
 
 /**
  * `parts`: the kit's part helpers. A script builds one size of a part and
@@ -970,6 +973,7 @@ function fixedPoint(frame: ReturnType<typeof planeFrame>, u: number, v: number):
 }
 
 export const parts = {
+  previewParameterDefinitions,
   /** The starter library's part types (every discipline), filtered by words in the family, type or id; place one by its id. */
   starterTypes(ctx: ScriptContext, words?: string): readonly LibraryEntry[] {
     const key = words?.trim().toLowerCase();

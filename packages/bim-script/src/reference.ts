@@ -701,6 +701,38 @@ export type RunSize = Extract<EditCommand, { type: "route_run" }>["size"];
 export type PipeMaterial = Extract<RunSize, { shape: "pipe" }>["material"];
 export type RouteEnd = NonNullable<Extract<EditCommand, { type: "route_run" }>["from"]>;
 export type PartTypeDefinition = Extract<EditCommand, { type: "save_part_types" }> extends { types: (infer T)[] } ? (T extends { definition: infer D } ? D : never) : never;
+export interface PartParameterReviewSpec { readonly typeId: string; readonly sourceJson: string; readonly partIds?: readonly string[] }
+export interface PartParameterSide {
+  readonly label: string;
+  readonly kind: "number" | "length" | "angle" | "text" | "boolean" | "choice" | "material";
+  readonly binding: "type" | "instance";
+  readonly computed: boolean;
+  readonly unitToken: string | null;
+  readonly quantity: { readonly kind: string; readonly unit: string } | null;
+}
+export interface PartParameterReviewRow {
+  readonly name: string;
+  readonly fieldKey: string;
+  readonly status: "added" | "unchanged" | "conflicting";
+  readonly reason?: "duplicate_source_key" | "duplicate_target_key" | "different_definition";
+  readonly changedFields: readonly string[];
+  readonly proposed: readonly PartParameterSide[];
+  readonly existing: readonly PartParameterSide[];
+  readonly proposalCount: number;
+  readonly existingCount: number;
+  readonly sameLabelOtherKeys: readonly string[];
+  readonly usage: { readonly storedTypeValue: boolean; readonly typeTagField: boolean; readonly selectedPartsWithStoredValue: readonly string[] };
+}
+export type PartParameterReview = { readonly mode: "preview_only"; readonly modelId: string; readonly revision: number; readonly typeId: string } & (
+  { readonly status: "not_checked"; readonly reason: string } | {
+    readonly status: "review"; readonly targetVersion: number; readonly targetSnapshot: "input" | "working";
+    readonly source: { readonly itemId: string; readonly key: string; readonly revision: number; readonly contentHash: string; readonly itemHash: "matches" | "not_declared"; readonly packageVerification: "not_checked" };
+    readonly counts: { readonly added: number; readonly unchanged: number; readonly conflicting: number };
+    readonly targetOnlyCount: number;
+    readonly rows: readonly PartParameterReviewRow[];
+    readonly sourceIssues: { readonly total: number; readonly messages: readonly string[] };
+    readonly usage: { readonly scope: "supplied_parts_only"; readonly otherUses: "not_checked"; readonly parts: readonly { readonly id: string; readonly status: "matching_part" | "other_type" | "not_a_part" | "not_read"; readonly snapshot?: "input" | "working" }[] };
+  });
 export type PartCategory = PartTypeDefinition["category"];
 /** One value a calculation returns (by key: "size_in", "velocity_fpm"). */
 export interface CalcValue { readonly key: string; readonly label: string; readonly value: number | string | boolean | null; readonly unit: string | null }
