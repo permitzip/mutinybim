@@ -65,6 +65,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.inspectSheetLayout`](#documentsinspectsheetlayout): Reads rendered paper-mm bounding boxes of every viewport, expanded calculation table, live legend, and sheet note on a sheet, returning overlaps and title-block/margin encroachments.
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
+- [`documents.exportModel`](#documentsexportmodel): Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark).
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and words, on the model as the script has it so far: cells by column id (quantities in SI), grand totals, the row count.
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
@@ -1738,6 +1739,34 @@ export default defineScript({
   run(ctx) {
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
     documents.renderView(ctx, plan, { dpi: 150 });
+  },
+});
+```
+
+</details>
+
+## documents.exportModel
+
+Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark). Single-element and part-type exports auto-center at `(0, 0, 0)` resting on the ground plane for SketchUp, Blender, and Rhino.
+
+```ts
+exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest
+```
+
+Topics: export, export 3d, glb, gltf, obj, stl, ifc, sketchup, blender, rhino, cad, mesh, part, download
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
+    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });
   },
 });
 ```

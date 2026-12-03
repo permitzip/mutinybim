@@ -1,6 +1,6 @@
 import type { AuthorRef, Command, ModelState, Registry } from "@permitzip/bim-kernel";
 import type { PartTypeItem, ScriptItem } from "@permitzip/bim-library";
-import type { ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
+import type { ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
 import type { AgentSession } from "@permitzip/bim-sync";
 import type { ApprovalGate } from "./approvals";
 import type { ScriptPreviewStore } from "./scripts/previews";
@@ -58,6 +58,32 @@ export type ScriptImageRenderer = (
   model: ModelState,
   requests: readonly ScriptRenderRequest[],
 ) => Promise<readonly ScriptRenderedImage[]>;
+
+/** One exported 3D/BIM file produced for a script's `ctx.export` / `documents.exportModel` request. */
+export interface ScriptExportedFile {
+  readonly label: string;
+  readonly target: string;
+  readonly fileName: string;
+  readonly mime: string;
+  readonly sizeBytes: number;
+  readonly sha256: string;
+  readonly revision: number;
+  readonly scope: ScriptExportRequest["scope"];
+  /** Authenticated download URL when stored by a hosted app (e.g. `https://app.mutinybim.com/files/f-...`). */
+  readonly downloadUrl?: string;
+  /** Local filesystem path when written by a local MCP host. */
+  readonly filePath?: string;
+  /** Optional format metadata (triangleCount, meshCount, vertexCount, format, unit, warnings, etc.). */
+  readonly metadata?: Readonly<Record<string, unknown>>;
+}
+
+/** Host hook that writes `ctx.export` / `documents.exportModel` requests from `bim_run_script` to downloadable files. */
+export type ScriptFileExporter = (
+  extra: unknown,
+  args: { project_id: string; model_id?: string },
+  model: ModelState,
+  requests: readonly ScriptExportRequest[],
+) => Promise<readonly ScriptExportedFile[]>;
 
 /** A command built against the model the edit will land on, or the refusal in words. */
 export type BuiltCommand =
@@ -179,6 +205,8 @@ export interface ScriptToolHost {
   drawingEngine?(): Promise<void>;
   /** Optional host-side rasterizer for `ctx.render` / `markups.renderSheet` requests (attaches PNG image blocks to `bim_run_script` responses). */
   readonly renderImages?: ScriptImageRenderer;
+  /** Optional host-side exporter for `ctx.export` / `documents.exportModel` requests (writes 3D/BIM files and returns download links or paths). */
+  readonly exportFiles?: ScriptFileExporter;
   /**
    * Host-controlled opt-in: return true only when the host verified the caller
    * (and agent acting on their behalf) is authorized to read org/team-scoped

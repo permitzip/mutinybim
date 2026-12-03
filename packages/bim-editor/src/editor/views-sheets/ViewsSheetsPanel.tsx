@@ -37,6 +37,7 @@ export type PanelRequest =
   | { readonly kind: 'print_set' }
   | { readonly kind: 'issue_set' }
   | { readonly kind: 'export_ifc' }
+  | { readonly kind: 'export_3d' }
   /** Sheets › Project info: the facts every title block prints, filled in once. */
   | { readonly kind: 'project_info' }
   /** Open Cmd+J on a new thread with a drafted prompt to make sheets, views and schedules by script (nothing is sent or changed until the person approves). */

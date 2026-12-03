@@ -26,7 +26,7 @@ export const SQLITE_MODEL_FILES_SCHEMA = `
 `;
 
 /** The kinds written today. The column is an open string, so later kinds (single sheets and views) need no schema change. */
-export type ModelFileKind = "printed_set" | "issued_set";
+export type ModelFileKind = "printed_set" | "issued_set" | "export_3d" | "export_ifc";
 
 export interface ModelFile {
   readonly id: string;
@@ -137,7 +137,12 @@ export function sqliteModelFiles(db: DatabaseSync, write: <T>(f: () => T) => T):
   };
 }
 
-const KIND_LABELS: Readonly<Record<string, string>> = { printed_set: "Printed set", issued_set: "Issued set" };
+const KIND_LABELS: Readonly<Record<string, string>> = {
+  printed_set: "Printed set",
+  issued_set: "Issued set",
+  export_3d: "3D export",
+  export_ifc: "IFC export",
+};
 
 /** A kind in words. A kind this release doesn't know is shown as it is stored. */
 export function fileKindLabel(kind: string): string {
@@ -149,6 +154,8 @@ export function fileKindHint(file: Pick<ModelFile, "kind" | "revision">): string
   const at = file.revision === null ? "" : ` at Rev ${file.revision}`;
   if (file.kind === "issued_set") return `Issued set: drawn from a capture of the model${at} and kept as issued. Later edits never change it.`;
   if (file.kind === "printed_set") return `Printed set: a check print of the saved model${at}, for review. It has not been issued.`;
+  if (file.kind === "export_3d") return `3D export: GLB, OBJ, or STL mesh exported from the model${at} for SketchUp, Blender, Rhino, or CAD.`;
+  if (file.kind === "export_ifc") return `IFC export: IFC 4.3 coordination file exported from the model${at}.`;
   return fileKindLabel(file.kind);
 }
 
@@ -177,6 +184,8 @@ export interface ModelFileGroup {
 const GROUPS: readonly { readonly kind: string; readonly title: string; readonly about: string }[] = [
   { kind: "issued_set", title: "Issued sets", about: "The record of what went out. Each is drawn from a capture of the model and never changes." },
   { kind: "printed_set", title: "Printed sets", about: "Check prints of the saved model, for review. They are not issued." },
+  { kind: "export_3d", title: "3D exports", about: "High-detail GLB, OBJ, and STL exports ready for SketchUp, Blender, Rhino, and CAD." },
+  { kind: "export_ifc", title: "IFC exports", about: "IFC 4.3 coordination exports for BIM software." },
 ];
 
 /** A model's files by kind, issued sets first, each group in the order given (newest first). Kinds with no file are left out. */
@@ -196,13 +205,23 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
 }
 
-const EXTENSIONS: Readonly<Record<string, string>> = { "application/pdf": "pdf", "application/json": "json", "image/png": "png" };
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  "application/pdf": "pdf",
+  "application/json": "json",
+  "image/png": "png",
+  "model/gltf-binary": "glb",
+  "model/obj": "obj",
+  "model/stl": "stl",
+  "application/x-step": "ifc",
+  "model/ifc": "ifc",
+};
 
 /** The name a download is saved under: the model, the file and its revision, in characters every file system takes. */
 export function downloadName(modelName: string, file: Pick<ModelFile, "name" | "revision" | "content_type">): string {
   // No leading dot or dash: the saved file is never hidden and never reads as a command's option.
-  const part = (value: string) => value.normalize("NFKD").replace(/[^A-Za-z0-9._ -]/g, "").trim().replace(/\s+/g, "-").replace(/^[.-]+/, "").slice(0, 60);
-  const stem = [part(modelName), part(file.name), file.revision === null ? "" : `rev${file.revision}`].filter(Boolean).join("-") || "file";
   const extension = EXTENSIONS[file.content_type];
+  const rawName = extension && file.name.toLowerCase().endsWith(`.${extension}`) ? file.name.slice(0, -(extension.length + 1)) : file.name;
+  const part = (value: string) => value.normalize("NFKD").replace(/[^A-Za-z0-9._ -]/g, "").trim().replace(/\s+/g, "-").replace(/^[.-]+/, "").slice(0, 60);
+  const stem = [part(modelName), part(rawName), file.revision === null ? "" : `rev${file.revision}`].filter(Boolean).join("-") || "file";
   return extension ? `${stem}.${extension}` : stem;
 }

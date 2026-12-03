@@ -446,4 +446,44 @@ test("a download's name, a size and a kind read plainly", () => {
   const groups = fileGroups([of("a", "printed_set"), of("b", "printed_sheet"), of("c", "issued_set"), of("d", "printed_set")]);
   expect(groups.map((g) => [g.title, g.files.map((f) => f.id)])).toEqual([["Issued sets", ["c"]], ["Printed sets", ["a", "d"]], ["Printed sheet", ["b"]]]);
   expect(fileGroups([of("a", "printed_set")]).map((g) => g.title)).toEqual(["Printed sets"]);
+  expect(downloadName("Sample Warehouse", { name: "RTU-1.glb", revision: 4, content_type: "model/gltf-binary" })).toBe("Sample-Warehouse-RTU-1-rev4.glb");
+  expect(downloadName("Sample Warehouse", { name: "RTU-1.obj", revision: 4, content_type: "model/obj" })).toBe("Sample-Warehouse-RTU-1-rev4.obj");
+  expect([fileKindLabel("export_3d"), fileKindLabel("export_ifc")]).toEqual(["3D export", "IFC export"]);
+  expect(fileGroups([of("a", "export_3d"), of("b", "issued_set")]).map((g) => g.title)).toEqual(["Issued sets", "3D exports"]);
+});
+
+test("3D exports saved via saveExport appear in model files and download exact bytes", async () => {
+  await start();
+  const cookie = await signUp("exporter@example.com", "Alex");
+  const modelId = await makeModel(cookie, "Export Shop", "sample");
+  const userId = String(rows("SELECT id FROM users WHERE email = ?", "exporter@example.com")[0]?.id ?? "");
+  const db = openDb(path.join(dataDir, "accounts.sqlite"));
+  const store = createModelFileStore({ root: path.join(dataDir, "assistant-files"), files: db.files, origin: base });
+  const glbBytes = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0, 12, 0, 0, 0]);
+  const sha256 = createHash("sha256").update(glbBytes).digest("hex");
+  const saved = await store.saveExport({
+    personId: userId,
+    modelId,
+    target: "glb",
+    label: "RTU-1 (GLB)",
+    fileName: "RTU-1.glb",
+    mime: "model/gltf-binary",
+    bytes: glbBytes,
+    sha256,
+    revision: 2,
+  });
+  await db.close();
+
+  expect(saved.downloadUrl).toBe(`${base}/files/${saved.fileId}`);
+  const listPage = await get(`/models/${modelId}/files`, cookie);
+  expect(listPage.status).toBe(200);
+  const pageHtml = await listPage.text();
+  expect(pageHtml).toContain("3D exports");
+  expect(pageHtml).toContain("RTU-1 (GLB)");
+
+  const dl = await get(`/files/${saved.fileId}`, cookie);
+  expect(dl.status).toBe(200);
+  expect(dl.headers.get("content-type")).toBe("model/gltf-binary");
+  expect(dl.headers.get("content-disposition")).toContain(".glb");
+  expect(new Uint8Array(await dl.arrayBuffer())).toEqual(glbBytes);
 });

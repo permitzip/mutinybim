@@ -41,7 +41,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { canonicalJson, parseBranchModelId, type Command } from "@permitzip/bim-kernel";
-import { approvalIoFromRequest, createBimToolServer, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, type ApprovalGate, type CoreSchemas, type BimToolHost, type ResolveBimCaller, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
+import { approvalIoFromRequest, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, type ApprovalGate, type CoreSchemas, type BimToolHost, type ResolveBimCaller, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
 import type { DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
@@ -52,6 +52,7 @@ import { APPROVAL_WAIT_MS, type ApprovalBook, type LandingOutcome, type PendingA
 import { bearerChallenge, exchangeToken, protectedResourceMetadata, authorizationServerMetadata, registerClient, toolPathOf, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import type { AssistantSessionRow, Db, ModelAccess, ModelRow, UserRow } from "./db";
 import { isLinkedAlias, linkedRefusal, type LinkedHosts } from "./linked-hosts";
+import type { SaveModelExportInput, SavedModelExport } from "./model-file-store";
 import type { HostedScripts } from "./script-sandbox";
 import { digest } from "./secrets";
 
@@ -84,6 +85,8 @@ export interface AssistantToolsOptions {
   readonly linked?: LinkedHosts;
   /** Where a person's printed and issued sets go (absent: plain files under their folder, listed nowhere). */
   readonly setFiles?: (personId: string) => DrawingSetFilesFor;
+  /** Stores 3D/BIM script exports in the model's Files list and returns their authenticated download links. */
+  readonly saveExport?: (input: SaveModelExportInput) => Promise<SavedModelExport>;
   /** Client IP lookup (uses Fly-Client-IP behind a trusted proxy). */
   readonly clientIp?: (req: IncomingMessage) => string;
 }
@@ -577,6 +580,28 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       },
       approvals: approvalsGate,
       previews: () => keptScripts,
+      ...(options.saveExport
+        ? {
+            exportFiles: (_extra, args, model, requests) =>
+              exportScriptRequests(model, requests, {
+                async persist(artifact) {
+                  const modelId = args.model_id ?? model.modelId;
+                  const saved = await options.saveExport!({
+                    personId: person.id,
+                    modelId,
+                    target: artifact.request.target,
+                    label: artifact.request.label,
+                    fileName: artifact.fileName,
+                    mime: artifact.mime,
+                    bytes: artifact.bytes,
+                    sha256: artifact.sha256,
+                    revision: artifact.revision,
+                  });
+                  return { downloadUrl: saved.downloadUrl };
+                },
+              }),
+          }
+        : {}),
     };
   }
 

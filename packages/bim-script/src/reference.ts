@@ -1085,6 +1085,29 @@ export interface ScriptRenderRequest {
   readonly dpi?: number;
   readonly maxPx?: number;
 }
+export interface ScriptExportRequest {
+  readonly target: string;
+  readonly scope:
+    | { readonly kind: "model" }
+    | { readonly kind: "level"; readonly levelId: string }
+    | { readonly kind: "elements"; readonly ids: readonly string[] };
+  readonly label: string;
+  readonly fileName?: string;
+  readonly detail?: "fine" | "medium" | "coarse";
+  readonly centerAtOrigin?: boolean;
+  readonly unit?: "m" | "mm" | "in" | "ft";
+  readonly upAxis?: "y" | "z";
+}
+export interface ExportModelSpec {
+  readonly format?: string;
+  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] };
+  readonly label?: string;
+  readonly fileName?: string;
+  readonly detail?: "fine" | "medium" | "coarse";
+  readonly centerAtOrigin?: boolean;
+  readonly unit?: "m" | "mm" | "in" | "ft";
+  readonly upAxis?: "y" | "z";
+}
 export interface SheetMarkupSummary {
   readonly id: string; readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;
   readonly tool: MarkupTool; readonly color: string; readonly widthMm: number; readonly status: MarkupStatus;

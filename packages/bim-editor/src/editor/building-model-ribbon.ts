@@ -687,6 +687,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
               testId: 'ribbon-print-black-only',
             },
             { id: 'export-ifc', label: 'Export IFC', icon: FileBox, description: 'Write the saved model as an IFC 4.3 file that other BIM and coordination software and contractors open: spaces, zones, systems and every element with its parameters', keywords: ['ifc', 'export', 'bim', 'coordination', 'ifc4', 'open bim'], disabledReason: null, run: () => ctx.request({ kind: 'export_ifc' }), testId: 'ribbon-export-ifc' },
+            { id: 'export-3d', label: 'Export 3D', icon: Box, description: 'Export selected objects, a level, or the full model as a high-detail GLB (glTF 2.0), OBJ, or STL 3D mesh for SketchUp, Blender, Rhino, or CAD', keywords: ['glb', 'gltf', 'obj', 'stl', '3d', 'export', 'sketchup', 'blender', 'rhino', 'cad', 'mesh', 'part'], disabledReason: null, run: () => ctx.request({ kind: 'export_3d' }), testId: 'ribbon-export-3d' },
           ],
         },
       ],

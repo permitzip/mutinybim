@@ -30,6 +30,7 @@ function recorder(m: ModelState): { ctx: ScriptContext; sent: Command[] } {
     label: () => undefined,
     report: () => undefined,
     render: () => undefined,
+    export: () => undefined,
     reads: () => [],
     read: () => { throw new Error("not in this recorder"); },
     proposers: () => [],

@@ -6,6 +6,7 @@ import type { BimToolHost, ScriptRunnerAvailability, ScriptRunnerHost } from "..
 import { MemoryScriptLibrary } from "./library";
 import { MemoryScriptPreviewStore } from "../scripts/previews";
 import { renderScriptRequests } from "../scripts/render-images";
+import { localScriptFileExporter } from "../scripts/export-files";
 import type { LocalModelServer } from "./model-server";
 import { localCaller, localModelAccess, type LocalModelAccessOptions } from "./models";
 import type { ResolveBimCaller } from "../caller";
@@ -40,6 +41,8 @@ export interface LocalHostOptions {
   readonly partGeometry?: LocalModelAccessOptions["partGeometry"];
   /** Opt-in: allow local script slices and core reads to include org/team-scoped `privateNote` fields (default `false`, fail-closed). */
   readonly includePrivateNotes?: boolean;
+  /** Optional directory where local script exports (`ctx.export` / `documents.exportModel`) are written. Defaults to `<tmpdir>/mutinybim-exports`. */
+  readonly exportsDir?: string;
 }
 
 export const LOCAL_RUNS_WHERE = "in a fresh local process (1 GB, 30 s, 2 MB; this computer only, not network-sealed)";
@@ -87,6 +90,7 @@ export function createLocalHost(options: LocalHostOptions): LocalHost {
     approvals,
     previews: () => kept,
     renderImages: (_extra, _args, model, requests) => renderScriptRequests(model, requests),
+    exportFiles: localScriptFileExporter(options.exportsDir),
     ...(allowPrivateNotes
       ? {
           includePrivateNotes: () => true,

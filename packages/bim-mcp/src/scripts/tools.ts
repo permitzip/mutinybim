@@ -47,7 +47,8 @@ import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
 import type { ApprovalIo, ApprovalProposal } from "../approvals";
 import { libraryPartTypesFor } from "./library-parts";
-import type { LibrarySaveResult, ModelArgs, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
+import type { LibrarySaveResult, ModelArgs, ScriptExportedFile, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
+import { exportScriptRequests } from "./export-files";
 import { PROJECT_SCHEMAS, type CoreSchemas } from "../schemas";
 import { editsChange, outputHash, partTypesChange, type ScriptChangeRefusal, type ScriptChangeReport } from "./change-summary";
 import { KEPT_SCRIPT_KEEP_MS, SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, notePreview, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
@@ -772,8 +773,8 @@ const referenceIndex = (keepsScripts: boolean) => ({
   ...(keepsScripts
     ? { send_once: `Send a script's text once. Every answer about it carries script_id: next send script: { id }, and to fix an error script: { id, replace: [{ old: "<exact text>", new: "<fixed text>" }] }. apply_with.args already names the id. Worked example: bim_script_reference({ topic: "${SENDING_SCRIPTS.name}" }).` }
     : {}),
-  read_more: 'search: a topic (the two best matches whole, the rest by name). topic: one function or recipe by its exact name, whole with its example. command: one ctx.edit command\'s fields. example: one whole script.',
-  prefer: "One script for a multi-step layout (connect N parts to a run, place and route equipment, a sheet per level) instead of many single tool calls: one preview, one Approve, one Undo.",
+  read_more: 'search: topic (top 2 whole, rest by name). topic: exact function/recipe with example. command: ctx.edit fields. example: whole script.',
+  prefer: "One script for a multi-step layout (connect N parts, place/route equipment, sheets) instead of single calls: one preview, Approve, Undo.",
   module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script"; export default defineScript({ kind: "part" | "layout" | "route", reads, parameters, run(ctx, values) { ... } }). Import nothing else; no fetch, files, timers, Date or Math.random.',
   kit: kitByNamespace(),
   /** The jobs an engineer names, each with a worked example: read one with topic (topic: "Schedules") for its steps and script. */
@@ -1064,34 +1065,61 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         }
         const report = got.output.report ? { report: got.output.report } : {};
         const renderRequests = got.output.renders ?? [];
+        const exportRequests = got.output.exports ?? [];
         let renderedImages: readonly ScriptRenderedImage[] = [];
         let renderNote: string | undefined;
+        let exportedFiles: readonly ScriptExportedFile[] = [];
+        let exportNote: string | undefined;
+        let cachedPreviewModel: ModelState | undefined;
+        const previewModel = (): ModelState => {
+          if (cachedPreviewModel) return cachedPreviewModel;
+          // Replay from `run.head` (the exact validated snapshot) under `run.slice.features`
+          // so rendered previews and 3D exports match reports/checks and include any edits or part types
+          // produced in this same script run.
+          const featureSet = new Set(run.slice.features);
+          cachedPreviewModel = withUpgradePolicy((f) => featureSet.has(f), () => {
+            let m = run.head;
+            const at = new Date().toISOString();
+            if (got.output.kind === "edits" && got.output.steps > 0) {
+              for (const batch of got.output.batches) {
+                const res = executeCommand(m, batch, { actorId: "script-preview", at });
+                if (!res.ok) {
+                  throw new Error(`Preview replay refused: ${res.error.message}`);
+                }
+                m = res.model;
+              }
+            } else if (got.output.kind === "part_types" && got.output.types.length > 0) {
+              const res = executeCommand(
+                m,
+                { type: "save_part_types", label: "Preview part types for export", types: [...got.output.types] },
+                { actorId: "script-preview", at },
+              );
+              if (res.ok) m = res.model;
+            }
+            return m;
+          });
+          return cachedPreviewModel;
+        };
         if (renderRequests.length > 0 && args.model_id) {
           if (helpers.renderImages) {
             try {
-              // Replay from `run.head` (the exact validated snapshot) under `run.slice.features`
-              // so rendered previews match reports/checks and honor feature-gated commands (e.g. markups).
-              const featureSet = new Set(run.slice.features);
-              const targetModel = withUpgradePolicy((f) => featureSet.has(f), () => {
-                let m = run.head;
-                if (got.output.kind === "edits" && got.output.steps > 0) {
-                  const at = new Date().toISOString();
-                  for (const batch of got.output.batches) {
-                    const res = executeCommand(m, batch, { actorId: "script-preview", at });
-                    if (!res.ok) {
-                      throw new Error(`Preview replay refused: ${res.error.message}`);
-                    }
-                    m = res.model;
-                  }
-                }
-                return m;
-              });
-              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, targetModel, renderRequests);
+              renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, previewModel(), renderRequests);
             } catch (err) {
               renderNote = `Sheet/view image rendering failed: ${err instanceof Error ? err.message : String(err)}`;
             }
           } else {
             renderNote = "This host has no image renderer configured for ctx.render requests.";
+          }
+        }
+        if (exportRequests.length > 0) {
+          try {
+            await drawingEngine(helpers);
+            const targetModel = previewModel();
+            exportedFiles = helpers.exportFiles
+              ? await helpers.exportFiles(extra, { project_id: args.project_id, model_id: args.model_id }, targetModel, exportRequests)
+              : await exportScriptRequests(targetModel, exportRequests);
+          } catch (err) {
+            exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;
           }
         }
         const withImages = (payload: Record<string, unknown>): ToolResult => {
@@ -1113,6 +1141,25 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
                 }
               : {}),
             ...(renderNote ? { render_note: renderNote } : {}),
+            ...(exportedFiles.length > 0
+              ? {
+                  exported_files: exportedFiles.map((f, i) => ({
+                    index: i + 1,
+                    label: f.label,
+                    target: f.target,
+                    file_name: f.fileName,
+                    mime: f.mime,
+                    size_bytes: f.sizeBytes,
+                    sha256: f.sha256,
+                    revision: f.revision,
+                    scope: f.scope,
+                    ...(f.downloadUrl ? { download_url: f.downloadUrl } : {}),
+                    ...(f.filePath ? { file_path: f.filePath } : {}),
+                    ...(f.metadata ? { metadata: f.metadata } : {}),
+                  })),
+                }
+              : {}),
+            ...(exportNote ? { export_note: exportNote } : {}),
           };
           const full = { ...payload, ...extraMeta };
           if (renderedImages.length === 0) return json(full);
@@ -1124,9 +1171,17 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
           };
         };
         if (got.output.kind === "edits" && got.output.steps === 0) {
+          const parts: string[] = [];
+          if (exportedFiles.length > 0) {
+            const names = exportedFiles.map((f) => f.fileName).join(", ");
+            parts.push(`Exported ${exportedFiles.length} file${exportedFiles.length === 1 ? "" : "s"} (${names}).`);
+          }
+          if (renderedImages.length > 0) {
+            parts.push(`Rendered ${renderedImages.length} image${renderedImages.length === 1 ? "" : "s"} (attached below).`);
+          }
           const msg =
-            renderedImages.length > 0
-              ? `Rendered ${renderedImages.length} image${renderedImages.length === 1 ? "" : "s"} (attached below). The script made no edits, so there is nothing to apply.`
+            parts.length > 0
+              ? `${parts.join(" ")} The script made no edits, so there is nothing to apply.`
               : "The script made no edits, so there is nothing to apply. Its reports are in report.";
           return withImages({ status: "reported", kind: "edits", ...report, message: msg, ...idPart(sid, false), nothing_changed: true, ms: run.result.ok ? run.result.ms : 0 });
         }
@@ -1185,10 +1240,10 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
           ...(warningCount > 0 && got.check.ok ? [`${warningCount} advisory connector warning${warningCount === 1 ? "" : "s"} (listed in checks); saving is still allowed.`] : []),
         ];
         const body = { status: got.check.ok ? "previewed" : "has_issues", kind: "part_types", types: parts.types, ...(notes.length > 0 ? { notes } : {}), checks: checkLines(got.check), ...report, approval, ...idPart(sid, !got.check.ok), ms: run.result.ok ? run.result.ms : 0 };
-        if (!got.check.ok) return json(body);
+        if (!got.check.ok) return withImages(body);
         const byId = await notePreviewQuietly(store, kept, ran);
         const script = byId && kept ? { script: { id: kept.id } } : { script: scriptEcho(resolved.script), values };
-        return json({
+        return withImages({
           ...body,
           apply_with: {
             tool: SCRIPT_SAVE_PART_TYPE_TOOL,

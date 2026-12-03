@@ -16,7 +16,7 @@
  * folders are removed when the model is deleted.
  */
 import { createHash } from "node:crypto";
-import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { localDrawingSetFiles } from "@permitzip/bim-mcp-packs/drawings/local";
 import type { DrawingSetFiles, DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
@@ -29,6 +29,8 @@ const PRINT_PDF = new RegExp(String.raw`^${BASE}/sets/[^/]+/prints/[^/]+\.pdf$`)
 const ISSUE_PDF = new RegExp(String.raw`^${BASE}/issues/[^/]+/[^/]+\.pdf$`);
 /** A stored set's key: the person, then where its folders start, then which kind of folder it is in. */
 const STORED_SET = new RegExp(String.raw`^([^/]+)/sets/(${BASE})/(?:sets/[^/]+/prints|issues/([^/]+))/[^/]+$`);
+/** A stored 3D/BIM export's key: `<person>/exports/<model>/<file>`. */
+const STORED_EXPORT = /^([^/]+)\/exports\/([^/]+)\/[^/]+$/;
 
 /** A download link is checked against the person's access every time, so it doesn't expire; the tools still say how long it lasts. */
 const LINK_SECONDS = 24 * 60 * 60;
@@ -52,9 +54,31 @@ export interface BackfillResult {
   readonly failed: number;
 }
 
+export interface SaveModelExportInput {
+  readonly personId: string;
+  readonly modelId: string;
+  readonly target: string;
+  readonly label?: string;
+  readonly fileName: string;
+  readonly mime: string;
+  readonly bytes: Uint8Array;
+  readonly sha256: string;
+  readonly revision: number | null;
+  readonly createdAt?: string;
+}
+
+export interface SavedModelExport {
+  readonly fileId: string;
+  readonly downloadUrl: string;
+  readonly sizeBytes: number;
+  readonly sha256: string;
+}
+
 export interface ModelFileStore {
   /** The drawing-set store the tool families write through, for one person. */
   setFilesFor(personId: string): DrawingSetFilesFor;
+  /** Stores one 3D/BIM export under `<person>/exports/<model>/`, records it in `model_files`, and returns its authenticated download link. */
+  saveExport(input: SaveModelExportInput): Promise<SavedModelExport>;
   /** Gives every set stored before the table existed its row. Runs once per data folder. */
   backfill(): Promise<BackfillResult | "done_before">;
   /** Where a file's bytes are; null when they are no longer stored. */
@@ -185,6 +209,48 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
   return {
     downloadUrl,
 
+    async saveExport(input) {
+      const baseModelId = input.modelId.split("~")[0] ?? input.modelId;
+      const safePerson = input.personId.replace(/[^A-Za-z0-9._-]/g, "_");
+      const safeModel = baseModelId.replace(/[^A-Za-z0-9._-]/g, "_");
+      const safeFile =
+        input.fileName
+          .normalize("NFKD")
+          .replace(/[^A-Za-z0-9._-]/g, "-")
+          .replace(/^[.-]+/, "")
+          .slice(0, 100) || "export.glb";
+      const createdAt = input.createdAt ?? new Date().toISOString();
+      const stamp = createdAt.replace(/[:.]/g, "-");
+      const storageKey = `${safePerson}/exports/${safeModel}/${stamp}-${input.sha256.slice(0, 8)}-${safeFile}`;
+      const full = inside(storageKey);
+      if (!full) throw new Error("Export storage key escaped the model file store root.");
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, input.bytes);
+      const kind: ModelFileKind = input.target === "ifc" || input.target.endsWith(".ifc") ? "export_ifc" : "export_3d";
+      const fileId = modelFileId(storageKey);
+      const recorded = await options.files.record({
+        modelId: baseModelId,
+        createdBy: input.personId,
+        kind,
+        name: (input.label?.trim() || safeFile).slice(0, 200),
+        contentType: input.mime,
+        sizeBytes: input.bytes.byteLength,
+        sha256: input.sha256,
+        revision: input.revision,
+        createdAt,
+        storageKey,
+      });
+      if (recorded === "no_model") {
+        console.warn("[mutinybim-web] an exported file belongs to no model here (deleted?); it isn't listed", { personId: input.personId, modelId: baseModelId });
+      }
+      return {
+        fileId,
+        downloadUrl: downloadUrl(fileId),
+        sizeBytes: input.bytes.byteLength,
+        sha256: input.sha256,
+      };
+    },
+
     setFilesFor(personId) {
       const local = localDrawingSetFiles(path.join(root, personId, "sets"));
       return (extra, projectId) => {
@@ -298,6 +364,11 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
       const folders = new Set<string>();
       const bases = new Set<string>();
       for (const file of files) {
+        const exp = STORED_EXPORT.exec(file.storage_key);
+        if (exp?.[1] && exp[2]) {
+          folders.add(`${exp[1]}/exports/${exp[2]}`);
+          continue;
+        }
         const stored = STORED_SET.exec(file.storage_key);
         if (!stored?.[1] || !stored[2]) continue;
         bases.add(`${stored[1]}/sets/${stored[2]}`);

@@ -15,6 +15,13 @@ export { resolveAreaLevel, resolveLevelRef } from "./level-ref";
 export { registerBimScriptTools, approvalIo, SEALED_MACHINE_WORDS, type ScriptToolHelpers, type ScriptToolOptions } from "./scripts/tools";
 export { renderScriptRequests } from "./scripts/render-images";
 export {
+  exportScriptRequests,
+  localScriptFileExporter,
+  type ExportArtifactToPersist,
+  type ExportScriptRequestsOptions,
+  type PersistedExportLocation,
+} from "./scripts/export-files";
+export {
   HOST_STEP_TOOL_NAMES,
   LEGACY_TOOL_SCRIPT_EQUIVALENTS,
   appendLegacyToolNudge,

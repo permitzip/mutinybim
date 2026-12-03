@@ -1,0 +1,131 @@
+/**
+ * @jest-environment node
+ */
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { MeshCache, readGltf, readObj } from "@permitzip/bim-geometry";
+import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
+import { setPartMeshProvider } from "@permitzip/bim-kernel";
+import { defineScript, documents, runScript, sliceModel } from "@permitzip/bim-script";
+import { exportScriptRequests, localScriptFileExporter } from "../src/scripts/export-files";
+
+describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
+  afterEach(() => setPartMeshProvider(null));
+
+  it("exports a single showcase equipment object (by mark) and the full showcase model to fine-detail GLB, OBJ, and STL", async () => {
+    const engine = await nodeManifoldEngine();
+    setPartMeshProvider(new MeshCache(engine));
+
+    const model = createShowcaseDemoModel("showcase-export-3d-test");
+    const firstPart = Object.values(model.elements).find((e) => e.kind === "part" && e.mark.trim().length > 0);
+    expect(firstPart).toBeDefined();
+    if (!firstPart || firstPart.kind !== "part") return;
+
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true, kinds: ["part", "part_type"] },
+      parameters: {},
+      run(ctx) {
+        documents.exportModel(ctx, {
+          format: "glb",
+          scope: { elements: [firstPart.mark] },
+          detail: "fine",
+          centerAtOrigin: true,
+          fileName: `${firstPart.mark}.glb`,
+          label: `${firstPart.mark} (GLB)`,
+        });
+        documents.exportModel(ctx, {
+          format: "obj",
+          scope: { elements: [firstPart.mark] },
+          detail: "fine",
+          unit: "in",
+          fileName: `${firstPart.mark}.obj`,
+        });
+        documents.exportModel(ctx, {
+          format: "stl",
+          scope: { elements: [firstPart.mark] },
+          detail: "fine",
+          unit: "mm",
+        });
+        documents.exportModel(ctx, {
+          format: "glb",
+          scope: "model",
+          detail: "fine",
+          fileName: "showcase-full.glb",
+        });
+      },
+    });
+
+    const output = await runScript(script, {
+      slice: sliceModel(model, script.manifest.reads),
+      values: {},
+      scriptHash: "export-3d-test",
+    });
+    expect(output.kind).toBe("edits");
+    if (output.kind !== "edits") return;
+    expect(output.steps).toBe(0);
+    expect(output.exports).toHaveLength(4);
+    expect(output.exports![0]!.scope).toEqual({ kind: "elements", ids: [firstPart.id] });
+
+    const outDir = await mkdtemp(path.join(tmpdir(), "mutinybim-export-test-"));
+    try {
+      const exporter = localScriptFileExporter(outDir);
+      const exported = await exporter(null, { project_id: "local", model_id: model.modelId }, model, output.exports!);
+      expect(exported).toHaveLength(4);
+
+      const glbSingle = exported[0]!;
+      const objSingle = exported[1]!;
+      const stlSingle = exported[2]!;
+      const glbFull = exported[3]!;
+
+      expect(glbSingle.mime).toBe("model/gltf-binary");
+      expect(glbSingle.filePath).toBeTruthy();
+      expect(glbSingle.sizeBytes).toBeGreaterThan(200);
+      const glbBytes = new Uint8Array(await readFile(glbSingle.filePath!));
+      const parsedGlb = readGltf(glbBytes, { mmPerUnit: 1000, upAxis: "y" });
+      expect(parsedGlb.indices.length / 3).toBeGreaterThan(10);
+
+      expect(objSingle.mime).toBe("model/obj");
+      expect(objSingle.filePath).toBeTruthy();
+      const objText = await readFile(objSingle.filePath!, "utf8");
+      const parsedObj = readObj(objText, { mmPerUnit: 25.4, upAxis: "y" });
+      expect(parsedObj.indices.length / 3).toBeGreaterThan(10);
+
+      expect(stlSingle.mime).toBe("model/stl");
+      expect(stlSingle.filePath).toBeTruthy();
+      const stlBytes = new Uint8Array(await readFile(stlSingle.filePath!));
+      const triCount = new DataView(stlBytes.buffer, stlBytes.byteOffset, stlBytes.byteLength).getUint32(80, true);
+      expect(triCount).toBeGreaterThan(10);
+      expect(stlBytes.byteLength).toBe(84 + triCount * 50);
+
+      expect(glbFull.mime).toBe("model/gltf-binary");
+      expect(glbFull.sizeBytes).toBeGreaterThan(glbSingle.sizeBytes);
+      const fullGlbBytes = new Uint8Array(await readFile(glbFull.filePath!));
+      const parsedFull = readGltf(fullGlbBytes, { mmPerUnit: 1000, upAxis: "y" });
+      expect(parsedFull.indices.length / 3).toBeGreaterThan(parsedGlb.indices.length / 3);
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it("supports host persistence callbacks returning download URLs", async () => {
+    const model = createShowcaseDemoModel("showcase-export-url-test");
+    const saved: string[] = [];
+    const results = await exportScriptRequests(
+      model,
+      [{ target: "glb", scope: { kind: "model" }, label: "Full Showcase GLB", detail: "medium", fileName: "showcase.glb" }],
+      {
+        async persist(artifact) {
+          saved.push(`${artifact.fileName}:${artifact.bytes.byteLength}`);
+          return { downloadUrl: `https://app.mutinybim.com/files/f-${artifact.sha256.slice(0, 32)}` };
+        },
+      },
+    );
+    expect(saved).toHaveLength(1);
+    expect(results).toHaveLength(1);
+    expect(results[0]!.downloadUrl).toMatch(/^https:\/\/app\.mutinybim\.com\/files\/f-[0-9a-f]{32}$/);
+    expect(results[0]!.sizeBytes).toBeGreaterThan(500);
+  });
+});

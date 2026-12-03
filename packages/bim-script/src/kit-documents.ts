@@ -90,7 +90,7 @@ import {
 import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
-import type { ScriptRenderRequest } from "./output";
+import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
 import {
   formatStandardNoteSet,
   listStandardNoteSets,
@@ -1186,6 +1186,25 @@ function resolveSheetElement(model: ModelState, sheetRef: string): Extract<Model
     }
   }
   throw new ScriptRunError(`Sheet "${sheetRef}" was not found.`);
+}
+
+export interface ExportModelSpec {
+  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"`, or `"<pack>.<name>"`. */
+  readonly format?: string;
+  /** What to export: `"model"` (default), `{ level: "<id or name>" }`, or `{ elements: ["<element id, part type id, or part mark>", ...] }`. */
+  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] };
+  /** Human-readable label shown in the tool response. */
+  readonly label?: string;
+  /** Optional download file name (extension appended if omitted). */
+  readonly fileName?: string;
+  /** Geometry detail level for 3D mesh exports (default `"fine"`). */
+  readonly detail?: "fine" | "medium" | "coarse";
+  /** Shift horizontal center to `(0, 0)` with base at `z = 0` (defaults to `true` for a single element or part type, `false` for multi-element/model). */
+  readonly centerAtOrigin?: boolean;
+  /** Linear unit for OBJ/STL exports (`"m"` | `"mm"` | `"in"` | `"ft"`). GLB always uses metres per glTF 2.0. */
+  readonly unit?: "m" | "mm" | "in" | "ft";
+  /** Up-axis for OBJ exports (`"y"` default for SketchUp/Blender/glTF, or `"z"` for CAD). */
+  readonly upAxis?: "y" | "z";
 }
 
 export const documents = {
@@ -2903,6 +2922,96 @@ export const documents = {
       };
     });
     ctx.render(req);
+    return req;
+  },
+  /**
+   * Queues a high-detail 3D or file export (`glb`, `obj`, `stl`, `ifc`, or an
+   * add-on export target) to be written by the host and returned with a
+   * download URL or file path in `bim_run_script`'s answer.
+   */
+  exportModel(ctx: ScriptContext, spec: ExportModelSpec = {}): ScriptExportRequest {
+    const target = (spec.format ?? "glb").trim().toLowerCase();
+    if (!target) throw new ScriptRunError('documents.exportModel requires a non-empty format such as "glb", "obj", "stl", or "ifc".');
+    const req = onWorking(ctx, "documents.exportModel", (model): ScriptExportRequest => {
+      let scope: ScriptExportRequest["scope"];
+      let defaultLabel: string;
+      const rawScope = spec.scope ?? "model";
+      if (rawScope === "model") {
+        scope = { kind: "model" };
+        defaultLabel = `Model export (${target.toUpperCase()})`;
+      } else if ("level" in rawScope) {
+        const wanted = rawScope.level.trim();
+        const direct = model.elements[wanted];
+        let level = direct && direct.kind === "level" ? direct : undefined;
+        if (!level) {
+          const lower = wanted.toLowerCase();
+          for (const el of Object.values(model.elements)) {
+            if (el.kind === "level" && el.name.toLowerCase() === lower) {
+              level = el;
+              break;
+            }
+          }
+        }
+        if (!level) throw new ScriptRunError(`Level "${rawScope.level}" was not found.`);
+        scope = { kind: "level", levelId: level.id };
+        defaultLabel = `${level.name} (${target.toUpperCase()})`;
+      } else {
+        if (!Array.isArray(rawScope.elements) || rawScope.elements.length === 0) {
+          throw new ScriptRunError("documents.exportModel elements scope requires at least one element id, part type id, or part mark.");
+        }
+        const resolvedIds: string[] = [];
+        const seen = new Set<string>();
+        for (const ref of rawScope.elements) {
+          const trimmed = ref.trim();
+          if (!trimmed) continue;
+          const direct = model.elements[trimmed];
+          if (direct && !("deleted" in direct && direct.deleted)) {
+            if (!seen.has(direct.id)) {
+              seen.add(direct.id);
+              resolvedIds.push(direct.id);
+            }
+            continue;
+          }
+          const lower = trimmed.toLowerCase();
+          let matchedId: string | null = null;
+          for (const el of Object.values(model.elements)) {
+            if ("deleted" in el && el.deleted) continue;
+            if (el.kind === "part" && el.mark.trim().toLowerCase() === lower) {
+              matchedId = el.id;
+              break;
+            }
+            if (el.kind === "part_type" && el.definition.typeName.trim().toLowerCase() === lower) {
+              matchedId = el.id;
+              break;
+            }
+          }
+          const finalId = matchedId ?? trimmed;
+          if (!seen.has(finalId)) {
+            seen.add(finalId);
+            resolvedIds.push(finalId);
+          }
+        }
+        if (resolvedIds.length === 0) {
+          throw new ScriptRunError("documents.exportModel elements scope resolved no non-empty ids.");
+        }
+        scope = { kind: "elements", ids: resolvedIds };
+        defaultLabel =
+          resolvedIds.length === 1
+            ? `${resolvedIds[0]} (${target.toUpperCase()})`
+            : `${resolvedIds.length} elements (${target.toUpperCase()})`;
+      }
+      return {
+        target,
+        scope,
+        label: spec.label?.trim() || defaultLabel,
+        ...(spec.fileName?.trim() ? { fileName: spec.fileName.trim() } : {}),
+        ...(spec.detail !== undefined ? { detail: spec.detail } : {}),
+        ...(spec.centerAtOrigin !== undefined ? { centerAtOrigin: spec.centerAtOrigin } : {}),
+        ...(spec.unit !== undefined ? { unit: spec.unit } : {}),
+        ...(spec.upAxis !== undefined ? { upAxis: spec.upAxis } : {}),
+      };
+    });
+    ctx.export(req);
     return req;
   },
 };

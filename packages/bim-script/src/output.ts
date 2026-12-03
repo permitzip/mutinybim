@@ -42,12 +42,34 @@ export interface ScriptRenderRequest {
   readonly maxPx?: number;
 }
 
+/** One 3D or file export a script asks the host to run through `EXPORT_TARGET_POINT` (`ctx.export` / `documents.exportModel`). */
+export interface ScriptExportRequest {
+  /** Registered export target id (for example `"glb"`, `"obj"`, `"stl"`, `"ifc"`, or `"<pack>.<name>"`). */
+  readonly target: string;
+  readonly scope:
+    | { readonly kind: "model" }
+    | { readonly kind: "level"; readonly levelId: string }
+    | { readonly kind: "elements"; readonly ids: readonly string[] };
+  readonly label: string;
+  readonly fileName?: string;
+  /** Geometry detail level for 3D mesh exports (default `"fine"`). */
+  readonly detail?: "fine" | "medium" | "coarse";
+  /** Center horizontal bounds at `(0, 0)` with base at `z = 0` (defaults to true for single-element/part-type exports). */
+  readonly centerAtOrigin?: boolean;
+  /** Linear unit for OBJ/STL exports (`"m"` | `"mm"` | `"in"` | `"ft"`). GLB is always metres per glTF 2.0. */
+  readonly unit?: "m" | "mm" | "in" | "ft";
+  /** Up-axis for OBJ exports (`"y"` default, or `"z"`). */
+  readonly upAxis?: "y" | "z";
+}
+
 /** At most this many reports per run. */
 export const MAX_SCRIPT_REPORTS = 50;
 /** At most this much report JSON per run (labels and values together). */
 export const MAX_SCRIPT_REPORT_BYTES = 16 * 1024;
 /** At most this many rendered images requested per run. */
 export const MAX_SCRIPT_RENDERS = 6;
+/** At most this many file exports requested per run. */
+export const MAX_SCRIPT_EXPORTS = 6;
 
 /** Low-token notice of an active decision, local rule, or review record impacted by a script's edits. Never includes `privateNote`. */
 export interface ScriptDecisionImpact {
@@ -82,6 +104,7 @@ export type ScriptOutput =
       readonly batches: readonly EditBatch[];
       readonly report?: readonly ScriptReport[];
       readonly renders?: readonly ScriptRenderRequest[];
+      readonly exports?: readonly ScriptExportRequest[];
       readonly decisionImpacts?: readonly ScriptDecisionImpact[];
       readonly detailImpacts?: readonly ScriptDetailImpact[];
       readonly publicNote?: string;
@@ -91,6 +114,7 @@ export type ScriptOutput =
       readonly types: readonly { readonly typeId: string; readonly definition: PartTypeDefinition }[];
       readonly report?: readonly ScriptReport[];
       readonly renders?: readonly ScriptRenderRequest[];
+      readonly exports?: readonly ScriptExportRequest[];
       readonly publicNote?: string;
     };
 
@@ -111,6 +135,25 @@ const renderRequestSchema = z
   })
   .strict();
 const rendersSchema = z.array(renderRequestSchema).max(MAX_SCRIPT_RENDERS).optional();
+
+const exportScopeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("model") }).strict(),
+  z.object({ kind: z.literal("level"), levelId: z.string().min(1).max(200) }).strict(),
+  z.object({ kind: z.literal("elements"), ids: z.array(z.string().min(1).max(200)).min(1).max(500) }).strict(),
+]);
+const exportRequestSchema = z
+  .object({
+    target: z.string().trim().min(1).max(80),
+    scope: exportScopeSchema,
+    label: z.string().trim().min(1).max(160),
+    fileName: z.string().trim().min(1).max(160).optional(),
+    detail: z.enum(["fine", "medium", "coarse"]).optional(),
+    centerAtOrigin: z.boolean().optional(),
+    unit: z.enum(["m", "mm", "in", "ft"]).optional(),
+    upAxis: z.enum(["y", "z"]).optional(),
+  })
+  .strict();
+const exportsSchema = z.array(exportRequestSchema).max(MAX_SCRIPT_EXPORTS).optional();
 
 const decisionImpactSchema = z
   .object({
@@ -150,6 +193,7 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
     batches: z.array(z.object({ type: z.literal("batch_edits"), label: z.string().trim().min(1).max(160), commands: z.array(z.record(z.string(), z.unknown())).min(1).max(MAX_EDIT_BATCH_STEPS) })).max(200),
     report: reportSchema,
     renders: rendersSchema,
+    exports: exportsSchema,
     decisionImpacts: decisionImpactsSchema,
     detailImpacts: detailImpactsSchema,
     publicNote: publicNoteSchema,
@@ -159,6 +203,7 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
     types: z.array(z.object({ typeId: z.string().min(1).max(200), definition: z.unknown() })).min(1).max(200),
     report: reportSchema,
     renders: rendersSchema,
+    exports: exportsSchema,
     publicNote: publicNoteSchema,
   }),
 ]);
@@ -205,6 +250,7 @@ export function parseScriptOutput(raw: unknown): ScriptOutput {
   const out = env.data;
   const report = out.report ? { report: checkedReport(out.report) } : {};
   const renders = out.renders && out.renders.length > 0 ? { renders: out.renders } : {};
+  const exportsPart = out.exports && out.exports.length > 0 ? { exports: out.exports } : {};
   const publicNote = out.publicNote ? { publicNote: out.publicNote } : {};
   if (out.kind === "part_types") {
     return {
@@ -216,6 +262,7 @@ export function parseScriptOutput(raw: unknown): ScriptOutput {
       }),
       ...report,
       ...renders,
+      ...exportsPart,
       ...publicNote,
     };
   }
@@ -234,7 +281,7 @@ export function parseScriptOutput(raw: unknown): ScriptOutput {
     return { type: "batch_edits", label: b.label, commands: parsed.data.commands };
   });
   if (steps !== out.steps) throw new ScriptOutputError(`The output says ${out.steps} steps but its batches hold ${steps}.`);
-  return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...decisionImpacts, ...detailImpacts, ...publicNote };
+  return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...exportsPart, ...decisionImpacts, ...detailImpacts, ...publicNote };
 }
 
 /** A runner's reports, held to the same size the kit keeps them to. */

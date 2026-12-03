@@ -13,6 +13,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`ctx.label`](#ctxlabel): What the edits do, in words, for the Approve card ("Receptacles every 12 ft, Level 2").
 - [`ctx.report`](#ctxreport): Shows a value the script read or worked out to the agent: it comes back as `report` in bim_run_script's answer, beside the preview.
 - [`ctx.render`](#ctxrender): Queues a sheet or view PNG image (up to 6 per run) to be rasterized by the host and attached directly to bim_run_script's response so a vision-capable agent can inspect rendered sheets and human markups.
+- [`ctx.export`](#ctxexport): Queues a 3D or file export (up to 6 per run) through EXPORT_TARGET_POINT (`glb`, `obj`, `stl`, `ifc`, or any add-on target).
 - [`ctx.parts.define`](#ctxpartsdefine): Part scripts only (kind: "part"): one part type (one size of the part) saved under its type id.
 - [`ctx.calcs`](#ctxcalcs): The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, beams.
 - [`ctx.calc`](#ctxcalc): Runs one calculation on the model as the script has it so far, and returns its values (each with key, value, unit and citations) or the reason it can't.
@@ -213,6 +214,32 @@ export default defineScript({
   run(ctx) {
     const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });
     ctx.render({ kind: "sheet", targetId: sh, label: "M-101 overview", includeMarkups: true, monochromeSheet: true });
+  },
+});
+```
+
+</details>
+
+## ctx.export
+
+Queues a 3D or file export (up to 6 per run) through EXPORT_TARGET_POINT (`glb`, `obj`, `stl`, `ifc`, or any add-on target). The host runs the export with the solid geometry engine loaded and returns download links or file paths in `bim_run_script`'s `exported_files` field. A script that only exports (no edits) still runs. Prefer `documents.exportModel` for resolving level names and part marks.
+
+```ts
+export(request: ScriptExportRequest): void
+```
+
+Topics: export, glb, gltf, obj, stl, ifc, 3d, sketchup, cad, mesh, download, part
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.export({ target: "glb", scope: { kind: "model" }, label: "Full model GLB", detail: "fine" });
   },
 });
 ```

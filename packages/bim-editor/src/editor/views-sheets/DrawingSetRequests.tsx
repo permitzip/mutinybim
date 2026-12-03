@@ -16,6 +16,7 @@ const RevisionsDialog = dynamic(() => import('./DrawingSetDialogs').then((m) => 
 const PrintSetDialog = dynamic(() => import('./DrawingSetDialogs').then((m) => m.PrintSetDialog), { ssr: false })
 const IssueSetDialog = dynamic(() => import('./DrawingSetDialogs').then((m) => m.IssueSetDialog), { ssr: false })
 const IfcExportDialog = dynamic(() => import('../ifc-export/IfcExportDialog').then((m) => m.IfcExportDialog), { ssr: false })
+const Export3dDialog = dynamic(() => import('../export-3d/Export3dDialog').then((m) => m.Export3dDialog), { ssr: false })
 
 /** Where the host has no agent that takes a drafted request: what to do instead, and where to connect an AI when the host has such a page. */
 function noAgentToMakeDrawings(host: Pick<EditorHost, 'shell' | 'capabilities'>): void {
@@ -59,6 +60,7 @@ export function DrawingSetRequests({
   modelId,
   model,
   sheets,
+  selectedIds = [],
   save,
   canEdit,
   blockedReason,
@@ -75,6 +77,7 @@ export function DrawingSetRequests({
   modelId: string | null
   model: ModelState | null
   sheets: readonly Sheet[]
+  selectedIds?: readonly string[]
   save: SaveState
   canEdit: boolean
   blockedReason: string
@@ -111,6 +114,8 @@ export function DrawingSetRequests({
       ) : null
     case 'export_ifc':
       return <IfcExportDialog projectId={projectId} modelId={modelId} pendingEdits={save.pending} onClose={onDone} />
+    case 'export_3d':
+      return <Export3dDialog model={model} projectName={projectName} selectedIds={selectedIds} onClose={onDone} />
     default:
       return null
   }

@@ -213,6 +213,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["render", "image", "png", "sheet image", "inspect", "markup", "vision", "screenshot"],
   },
   {
+    name: "ctx.export",
+    summary: "Queues a 3D or file export (up to 6 per run) through EXPORT_TARGET_POINT (`glb`, `obj`, `stl`, `ifc`, or any add-on target). The host runs the export with the solid geometry engine loaded and returns download links or file paths in `bim_run_script`'s `exported_files` field. A script that only exports (no edits) still runs. Prefer `documents.exportModel` for resolving level names and part marks.",
+    signature: "export(request: ScriptExportRequest): void",
+    example: layout(`    ctx.export({ target: "glb", scope: { kind: "model" }, label: "Full model GLB", detail: "fine" });`),
+    topics: ["export", "glb", "gltf", "obj", "stl", "ifc", "3d", "sketchup", "cad", "mesh", "download", "part"],
+  },
+  {
     name: "ctx.parts.define",
     summary: "Part scripts only (kind: \"part\"): one part type (one size of the part) saved under its type id. A layout or route script never defines part types: it lists the ids of the types it uses in reads.partTypes (\"acme.rtu.*\" patterns work) and places them with equipment.place.",
     signature: "parts: { define(typeId: string, definition: PartTypeDefinition): void }",
@@ -1273,6 +1280,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "renderView(ctx: ScriptContext, viewRef: string, opts?: { label?: string; regionMm?: { min: { x: number; y: number }; max: { x: number; y: number } }; highlightIds?: readonly string[]; dpi?: number; maxPx?: number }): ScriptRenderRequest",
     example: layout(`${PLAN}\n    documents.renderView(ctx, plan, { dpi: 150 });`),
     topics: ["render view", "view image", "png", "visual check"],
+  },
+  {
+    name: "documents.exportModel",
+    summary: "Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark). Single-element and part-type exports auto-center at `(0, 0, 0)` resting on the ground plane for SketchUp, Blender, and Rhino.",
+    signature: "exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest",
+    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });`),
+    topics: ["export", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download"],
   },
   {
     name: "markups.sheetsWithMarkups",
@@ -2647,5 +2661,19 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     ],
     topics: ["provenance", "strictProvenance", "decision", "determination", "supersede", "blocking_decisions", "publicNote", "privateNote", "storybook", "detail staleness", "detail_impacts", "linkedDetails"],
     example: layout(`    const part = parts.part("Water Heater", { type: "50 gal", category: "mechanical_equipment" });\n    part.cylinder({ diameter: units.in(22), length: units.in(58), axis: "z" });\n    ctx.edit({ type: "save_part_types", label: "Water heater type", types: [{ typeId: "example.wh.50", definition: part.build() }] });\n    const wh = equipment.place(ctx, { level: "L1", type: "example.wh.50", at: { x: units.ft(6), y: units.ft(6) }, mark: "WH-1" });\n    const detId = ctx.decisions.record({ subject: { kind: "element", id: wh.id }, key: "sizing_basis", value: "50 gal electric", title: "WH-1 capacity basis", reasoning: "Sized for fixture peak demand.", publicNote: "50 gal electric basis per fixture demand.", privateNote: "Internal QA: confirm submittal clearance.", decidedBy: "K. Engineer, PE", confidence: "high" });\n    ctx.note({ publicNote: "Placed WH-1 and recorded initial sizing basis.", privateNote: "Internal QA: follow up on electrical feed." });\n    ctx.report("Provenance", { detId, whyCount: ctx.decisions.why(wh.id).storybook.length, linkedDetails: documents.linkedDetails(ctx, wh.id) });\n    ctx.label("Place WH-1 with decision provenance");`, '{ levels: true, kinds: ["part", "determination", "view", "sheet", "viewport"] }'),
+  },
+  {
+    name: "Export 3D",
+    task: "export 3d",
+    summary: "Export a part, type, level, or model to GLB/OBJ/STL/IFC.",
+    steps: [
+      "Read the elements you want to export (`reads: { levels: true, kinds: [\"part\", \"part_type\"] }` or `kinds: \"all\"` for a full-building export).",
+      "Call `documents.exportModel(ctx, { format: \"glb\", scope: { elements: [\"RTU-1\"] }, detail: \"fine\" })` — `scope.elements` accepts element IDs, part type IDs, or part marks, and single-object exports automatically center at `(0, 0, 0)` resting on the ground plane.",
+      "Use `format: \"glb\"` (default, industry-standard metres with PBR materials and clean SketchUp/Blender/Rhino/Three.js import), `format: \"obj\"` (with optional `unit: \"in\" | \"ft\" | \"mm\" | \"m\"` and `upAxis: \"y\" | \"z\"`), `format: \"stl\"` (3D printing/CAD), or `format: \"ifc\"` (whole-model BIM).",
+      "Export-only scripts work with no edits: `bim_run_script` executes the export with the solid geometry engine loaded and returns download links or file paths in `exported_files`.",
+    ],
+    uses: ["documents.exportModel", "ctx.export"],
+    topics: ["export", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "sketchup", "blender", "rhino", "cad", "mesh", "part export", "download"],
+    example: layout(`    const tank = parts.part("Storage Tank", { type: "50 gal", category: "mechanical_equipment" });\n    tank.cylinder({ diameter: units.in(24), length: units.in(56), axis: "z" });\n    ctx.edit({ type: "save_part_types", label: "Storage tank type", types: [{ typeId: "example.tank.50", definition: tank.build() }] });\n    const placed = equipment.place(ctx, { level: "L1", type: "example.tank.50", at: { x: units.ft(10), y: units.ft(10) }, mark: "TK-1" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [placed.id] }, detail: "fine", fileName: "TK-1.glb" });\n    documents.exportModel(ctx, { format: "obj", scope: { elements: [placed.id] }, detail: "fine", unit: "in", fileName: "TK-1.obj" });\n    ctx.label("Place TK-1 and export GLB + OBJ");`, '{ levels: true, kinds: ["part", "part_type"] }'),
   },
 ];

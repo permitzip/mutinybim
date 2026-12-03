@@ -32,6 +32,8 @@ export interface ExportTargetInput {
   readonly fileName?: string;
   readonly author?: string;
   readonly organization?: string;
+  /** Optional format-specific settings (for example detail level, unit, or origin centering). */
+  readonly options?: Readonly<Record<string, unknown>>;
 }
 
 export interface ExportTargetOutput {
