@@ -803,4 +803,18 @@ describe("createShowcaseDemoModel", () => {
       }
     }
   });
+
+  it("showcases Plan Reference Notes (keynotes) on placed mechanical parts and live Keynote List on sheet M-101", () => {
+    for (const [id, expected] of [["ktag-m1", ["M1"]], ["ktag-m2", ["M2"]], ["ktag-m3", ["M3"]]] as const) {
+      const item = model.elements[id];
+      expect(item?.kind).toBe("drawing_item");
+      expect(item?.kind === "drawing_item" && item.tag ? tagLines(model, item.tag) : []).toEqual(expected);
+    }
+    const m101Svg = sceneToSvg(buildSheetSceneFor(model, "sheet-m101", { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(m101Svg).toContain("PLAN REFERENCE NOTES (KEYNOTES)");
+    expect(m101Svg).toContain("Provide manual balancing damper at branch takeoff");
+    expect(m101Svg).toContain("Center return grille in 2");
+    expect(m101Svg).toContain("Route restroom exhaust duct up through plenum to EF-1");
+    expect(m101Svg).not.toContain(">?<");
+  });
 });

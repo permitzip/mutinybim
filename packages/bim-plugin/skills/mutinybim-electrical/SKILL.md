@@ -184,11 +184,15 @@ source but nothing feeds it ("says MDP but nothing feeds it"): feed it with
 
 ## Schedules and live tags
 
-Electrical schedules are schedule views whose every value is read from the
-model when the sheet is drawn: circuits, breakers, loads, per-phase kVA,
-demand, "Supply from". **Never type a load or a circuit into a schedule or a
-note**; change the model (circuits above, `bim_set_parameters` for a load) and
-every schedule and tag follows in the same revision.
+Electrical schedules and one-line diagrams are live views read from the model
+when the sheet is drawn: circuits, breakers, loads, per-phase kVA, demand,
+"Supply from", and available fault current. **Never type a load or a circuit
+into a schedule or a note, and never replace a native `one_line` diagram or
+native `panel` / `switchboard` form schedule with a static `detail` drafting
+view or floating text** (even when asked for custom styling — keep the native
+live view intact unless the person explicitly asks to remove it); change the
+model (circuits above, `bim_set_parameters` for a load) and every schedule,
+diagram and tag follows in the same revision.
 
 Making, changing and reading them is the `mutinybim-schedules` pack
 (activate it): `bim_schedule_define` with `form: { kind, panel, template_name,

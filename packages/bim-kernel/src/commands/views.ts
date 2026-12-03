@@ -703,6 +703,8 @@ export interface DocumentIndex {
   readonly viewportsBySheet: ReadonlyMap<string, readonly Viewport[]>;
   readonly viewportByView: ReadonlyMap<string, Viewport>;
   readonly itemsByOwner: ReadonlyMap<string, readonly DrawingItem[]>;
+  /** Tag annotations (`shape === "tag"`) indexed by their target `tag.elementId`, for O(1) delete cleanup. */
+  readonly tagsByElement: ReadonlyMap<string, readonly DrawingItem[]>;
   /** Non-printing review markups (`shape === "markup"`) grouped by sheet id, separate from CAD drawing items. */
   readonly markupsBySheet: ReadonlyMap<string, readonly DrawingItem[]>;
 }
@@ -723,6 +725,7 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
   const viewportsBySheet = new Map<string, Viewport[]>();
   const viewportByView = new Map<string, Viewport>();
   const itemsByOwner = new Map<string, DrawingItem[]>();
+  const tagsByElement = new Map<string, DrawingItem[]>();
   const markupsBySheet = new Map<string, DrawingItem[]>();
   for (const el of partitionMembers(model, (p) => p.zone === DOCUMENT_ZONE)) {
     switch (el.kind) {
@@ -743,14 +746,17 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
       case "drawing_item":
         if (!el.deleted) {
           if (el.shape === "markup") pushTo(markupsBySheet, el.ownerId, el);
-          else pushTo(itemsByOwner, el.ownerId, el);
+          else {
+            pushTo(itemsByOwner, el.ownerId, el);
+            if (el.shape === "tag" && el.tag?.elementId) pushTo(tagsByElement, el.tag.elementId, el);
+          }
         }
         break;
       default:
         break;
     }
   }
-  const built: DocumentIndex = { views, viewTemplates, sheets, viewportsBySheet, viewportByView, itemsByOwner, markupsBySheet };
+  const built: DocumentIndex = { views, viewTemplates, sheets, viewportsBySheet, viewportByView, itemsByOwner, tagsByElement, markupsBySheet };
   indexes.set(model.elements, built);
   return built;
 }
@@ -815,6 +821,7 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
   const viewportsBySheet = new Map(prev.viewportsBySheet);
   const viewportByView = new Map(prev.viewportByView);
   const itemsByOwner = new Map(prev.itemsByOwner);
+  const tagsByElement = new Map(prev.tagsByElement);
   const markupsBySheet = new Map(prev.markupsBySheet);
   for (const elementId of changedIds) {
     const before = from[elementId];
@@ -898,8 +905,21 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
       if (b) return;
       bucket.set(ownerId, [...list, a]);
     }
+    const bTarget = beforeLive && b?.shape === "tag" ? b.tag?.elementId : undefined;
+    const aTarget = afterLive && a?.shape === "tag" ? a.tag?.elementId : undefined;
+    if (bTarget && bTarget !== aTarget) setOrDrop(tagsByElement, bTarget, withoutId(tagsByElement.get(bTarget) ?? [], elementId));
+    if (aTarget && a) {
+      const tList = tagsByElement.get(aTarget) ?? [];
+      if (bTarget === aTarget) {
+        const next = replaced(tList, a);
+        if (!next) return;
+        tagsByElement.set(aTarget, next);
+      } else {
+        tagsByElement.set(aTarget, [...tList, a]);
+      }
+    }
   }
-  indexes.set(to.elements, { views, viewTemplates, sheets, viewportsBySheet, viewportByView, itemsByOwner, markupsBySheet });
+  indexes.set(to.elements, { views, viewTemplates, sheets, viewportsBySheet, viewportByView, itemsByOwner, tagsByElement, markupsBySheet });
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

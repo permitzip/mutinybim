@@ -1235,6 +1235,19 @@ export interface StandardNoteSetSummary {
 }
 /** excludeNumbers: 1-based numbers of the set's notes to leave out. */
 export interface FormatStandardNoteOptions { readonly title?: string; readonly extraNotes?: readonly string[]; readonly excludeNumbers?: readonly number[] }
+/** Options for placing a keynote (Plan Reference Note) tag on an element in a view. */
+export interface KeynoteTagSpec {
+  readonly id?: string; readonly view: string; readonly element: string; readonly key?: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly leader?: boolean; readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure };
+  readonly mask?: boolean; readonly textSizeMm?: number;
+}
+/** Options for placing a live sheet Keynote List (Plan Reference Notes table) onto a sheet. */
+export interface KeynoteListOptions {
+  readonly id?: string; readonly title?: string; readonly tableId?: string; readonly tableName?: string;
+  readonly keynotes: readonly { readonly key: string; readonly text: string; readonly group?: string }[];
+  readonly textSize?: Measure;
+}
 /** A live legend of the model's systems, rise/drop symbols and part symbols. Defaults: every system and part, hairline rows grouped by section, sorted by name, one column, 2 mm text. */
 export interface PlaceLegendOptions {
   readonly id?: string; readonly title?: string; readonly discipline?: string;

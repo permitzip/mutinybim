@@ -2161,7 +2161,7 @@ export class ModelSession {
    * of presses previews as it goes and saves as one move (one undo step) once
    * the keys pause; Esc drops what hasn't saved.
    */
-  nudgeSelection(ids: readonly string[], key: NudgeKey, big: boolean): string {
+  nudgeSelection(ids: readonly string[], key: NudgeKey, big: boolean, axis?: RunPoint): string {
     const view = this.view
     const kernel = this.kernel
     if (!view || !kernel || !this.client) return "Live editing isn't connected, so nothing can be nudged."
@@ -2170,7 +2170,7 @@ export class ModelSession {
     if (ids.length === 0) return 'Select something first; arrow keys nudge the selection.'
     if (this.nudge && (this.nudge.ids.length !== ids.length || this.nudge.ids.some((id, i) => id !== ids[i]))) this.flushNudge()
     const step = big ? MM_PER_FT : MM_PER_IN
-    const dir = key === 'PageUp' ? { x: 0, y: 0, z: 1 } : key === 'PageDown' ? { x: 0, y: 0, z: -1 } : { ...this.screenAxis(ids, key), z: 0 }
+    const dir = axis ?? (key === 'PageUp' ? { x: 0, y: 0, z: 1 } : key === 'PageDown' ? { x: 0, y: 0, z: -1 } : { ...this.screenAxis(ids, key), z: 0 })
     const before = this.nudge?.delta ?? { x: 0, y: 0, z: 0 }
     const delta = { x: before.x + dir.x * step, y: before.y + dir.y * step, z: before.z + dir.z * step }
     const command = this.nudgeCommand(this.previewViewOf(view), ids, delta)
@@ -2180,7 +2180,7 @@ export class ModelSession {
     if (this.nudge) clearTimeout(this.nudge.timer)
     this.nudge = { ids: [...ids], delta, command, timer: setTimeout(() => this.flushNudge(), NUDGE_SETTLE_MS) }
     this.preview = res.model
-    if (this.accepted) this.viewer?.setAuthored(this.accepted, this.preview)
+    this.redraw()
     return `Nudged ${nudgeWords(delta)}. It saves as one move when you pause; Esc puts it back, Ctrl+Z undoes it after.`
   }
 

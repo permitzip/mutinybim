@@ -610,8 +610,8 @@ export function instanceValueIssues(def: PartTypeDefinition, values: Readonly<Re
   const byName = new Map(def.instanceParams.map((p) => [p.name, p]));
   const issues: PartIssue[] = [];
   for (const [name, value] of Object.entries(values)) {
-    // A pack parameter (`civil.invert_elevation`): checked against its definition when written (elements/commands.ts), kept as stored here.
-    if (PACK_PARAMETER_KEY.test(name)) continue;
+    // A pack parameter (`civil.invert_elevation`) or element-level keynote (`KEYNOTE_FIELD` in annotation/keynotes.ts): checked when written (elements/commands.ts), kept as stored here.
+    if (PACK_PARAMETER_KEY.test(name) || name === "keynote") continue;
     const p = byName.get(name) ?? (name === CONNECTION_TYPE_PARAM.name && canNameConnectionType(def) ? CONNECTION_TYPE_PARAM : undefined) ?? undeclaredEquipmentParam(def, name);
     if (!p) {
       const isType = def.typeParams.some((t) => t.name === name);

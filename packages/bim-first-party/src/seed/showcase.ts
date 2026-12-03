@@ -2826,6 +2826,38 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sched-air", sheetId: "sheet-m101", viewId: "view-sched-air", center: { x: 635, y: 185 } },
     { type: "place_viewport", viewportId: "vp-sched-rtu", sheetId: "sheet-m101", viewId: "view-sched-rtu", center: { x: 410, y: 395 } },
     { type: "place_viewport", viewportId: "vp-sched-ef", sheetId: "sheet-m101", viewId: "view-sched-ef", center: { x: 410, y: 515 } },
+    // Plan Reference Notes (Keynotes) on placed mechanical parts in view-mech-l1 + live Keynotes table on M-101
+    { type: "set_element_values", elementIds: ["sd-1"], values: { keynote: "M1" } },
+    { type: "set_element_values", elementIds: ["rg-1"], values: { keynote: "M2" } },
+    { type: "set_element_values", elementIds: ["eg-2"], values: { keynote: "M3" } },
+    { type: "add_drawing_item", itemId: "ktag-m1", ownerId: "view-mech-l1", shape: "tag", points: [pt(48.5 * FT, 2.0 * FT)], tag: { elementId: "sd-1", template: "fields", fields: ["keynote"], leader: true } },
+    { type: "add_drawing_item", itemId: "ktag-m2", ownerId: "view-mech-l1", shape: "tag", points: [pt(48.5 * FT, 30.2 * FT)], tag: { elementId: "rg-1", template: "fields", fields: ["keynote"], leader: true } },
+    { type: "add_drawing_item", itemId: "ktag-m3", ownerId: "view-mech-l1", shape: "tag", points: [pt(6.0 * FT, 30.2 * FT)], tag: { elementId: "eg-2", template: "fields", fields: ["keynote"], leader: true } },
+    {
+      type: "add_field_block",
+      itemId: "keynotes-m101",
+      sheetId: "sheet-m101",
+      at: { x: 500, y: 232 },
+      textSize: 2.3,
+      block: {
+        template: "PLAN REFERENCE NOTES (KEYNOTES)",
+        title: "PLAN REFERENCE NOTES (KEYNOTES)",
+        table: {
+          kind: "keynotes",
+          sheetId: "sheet-m101",
+          table: {
+            id: "showcase:keynote_table:mechanical",
+            revision: 1,
+            name: "Mechanical Plan Reference Notes",
+            keynotes: [
+              { key: "M1", text: "Provide manual balancing damper at branch takeoff; balance diffuser to scheduled CFM.", group: "Air Distribution" },
+              { key: "M2", text: "Center return grille in 2'x2' ACT ceiling tile; coordinate with reflected ceiling plan.", group: "Air Distribution" },
+              { key: "M3", text: "Route restroom exhaust duct up through plenum to EF-1; seal joints SMACNA Class A.", group: "Exhaust" },
+            ],
+          },
+        },
+      },
+    },
     { type: "create_sheet", sheetId: "sheet-m201", number: "M-201", name: "ROOF PLAN & AIR SCHEMATIC", discipline: "mechanical", group: "Mechanical", sortOrder: 402 },
     { type: "place_viewport", viewportId: "vp-mech-roof", sheetId: "sheet-m201", viewId: "view-mech-roof", center: { x: 245, y: 305 } },
     { type: "place_viewport", viewportId: "vp-diag-air", sheetId: "sheet-m201", viewId: "view-diag-air", center: { x: 620, y: 305 } },

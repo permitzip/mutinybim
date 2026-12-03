@@ -2642,6 +2642,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               return `${ids.length} in the box.`
             },
             moveBy: (ids, delta) => (sessionRef.current ? sessionRef.current.moveGroupBy(ids, { x: delta.x, y: delta.y }, delta.z) : "Live editing isn't connected, so nothing can be moved."),
+            nudge: (ids, key, big, axis) => (sessionRef.current ? sessionRef.current.nudgeSelection(ids, key, big, axis) : "Live editing isn't connected, so nothing can be nudged."),
+            cancelNudge: () => sessionRef.current?.cancelNudge() ?? false,
             submit: submitWithUndo,
             runDrag: {
               begin: (id, at) => sessionRef.current?.beginRunDragOn(id, at) ?? null,
@@ -4011,6 +4013,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 blockFreshness={openSheet ? (itemId) => <SheetFreshness projectId={projectId} modelId={config?.authority?.modelId ?? shownModel.modelId} sheetNumber={openSheet.number} revision={shownModel.revision} blockId={itemId} /> : undefined}
                 onActiveViewChange={setSheetModelView}
                 onPlanPointer={setSheetPlanPointer}
+                suppressHint={Boolean(toolHint || dragHint || blocker)}
                 scalarHeatmap={activeScalarHeatmap}
                 onOpenTagStyles={(styleId, sampleElementId) => setTagStylesOpen({ styleId, sampleElementId })}
                 viewportProperties={(viewId) => {
