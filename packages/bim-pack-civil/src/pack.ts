@@ -1,6 +1,6 @@
 import { qty, to } from "@permitzip/bim-units";
-import { CALC_POINT, CHART_KIND_POINT, CLASS_POINT, COMMAND_POINT, ELEMENT_KIND_POINT, FIELD_PROVIDER_POINT, LIBRARY_ROWS_POINT, LINT_RULE_POINT, NETWORK_ADAPTER_POINT, PACK_READ_POINT, PARAMETER_SET_POINT, SERVICE_POINT, contribute, defineCalc, definePack, type BimElement, type Pack, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { PIPE_MATERIAL_POINT, unitSystemOf, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
+import { CALC_POINT, CHART_KIND_POINT, CLASS_POINT, COMMAND_POINT, ELEMENT_KIND_POINT, FIELD_PROVIDER_POINT, LIBRARY_ROWS_POINT, LINT_RULE_POINT, NETWORK_ADAPTER_POINT, PACK_READ_POINT, PARAMETER_SET_POINT, SERVICE_POINT, ZONE_PURPOSE_POINT, contribute, defineCalc, definePack, type BimElement, type Pack, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { FORM_SCHEDULE_POINT, MATERIAL_POINT, PIPE_MATERIAL_POINT, VIEW_GRAPHICS_POINT, unitSystemOf, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
 import { CIVIL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { IMPORT_LANDXML_SURFACES_COMMAND, SURFACE_CUT_FILL_CALC } from "./grading-command";
 import { GRADING_SURFACE_KIND_ROW } from "./surfaces";
@@ -26,15 +26,23 @@ import {
 } from "./utility-calcs";
 import { UTILITY_LINT_RULES } from "./utility-checks";
 import { IMPORT_LANDXML_PIPE_NETWORKS_COMMAND } from "./landxml-networks";
+import { CIVIL_SITE_LAYOUT_CLASSES, CIVIL_SITE_LAYOUT_PARAMETER_SETS, CIVIL_SITE_ZONE_PURPOSES } from "./site-layout";
+import { SITE_STATISTICS_CALC, SITE_ZONING_LINT_RULES } from "./site-zoning";
+import { ESC_LINT_RULES, ESC_QUANTITIES_CALC } from "./esc";
+import { LANDSCAPE_COMPLIANCE_CALC, LANDSCAPE_LINT_RULES } from "./landscaping";
+import { SWEPT_PATH_CALC, SWEPT_PATH_LINT_RULES } from "./swept-path";
 import { MANNING_CAPACITY_EXAMPLE, manningCapacityInput, RATIONAL_RUNOFF_EXAMPLE, rationalRunoffInput, runManningCapacity, runRationalRunoff } from "./calcs";
 import { inletOverloadFindings, INLET_OVERLOADED_RULE, rimGradeFindings, RIM_GRADE_MISMATCH_RULE, slopeFindings, SLOPE_BELOW_MINIMUM_RULE, type CivilFinding } from "./checks";
 import { CIVIL_CLASSES, CIVIL_PIPE_MATERIALS, CIVIL_STORM_SERVICE_ROW } from "./classes";
 import { CIVIL_FIELD_PROVIDER } from "./fields";
 import { CIVIL_CLASS, CIVIL_PACK_ID, CIVIL_PARAM } from "./ids";
 import { CIVIL_STORM_NETWORK, solveStormNetwork, stormOptionsIn, type StormNetworkResult } from "./network";
+import { CIVIL_MATERIALS } from "./materials";
+import { CIVIL_SITE_GRAPHICS_ROW } from "./site-plan-overlay";
 import { CIVIL_PACK_READS } from "./pack-reads";
 import { CIVIL_PARAMETER_SETS } from "./parameters";
 import { CIVIL_SCHEDULE_TEMPLATES } from "./schedules";
+import { CIVIL_FORM_SCHEDULES } from "./form-schedules";
 
 /**
  * The civil pack on the add-on contract: classes, the storm service, its
@@ -160,13 +168,16 @@ export const MANNING_CAPACITY_CALC = defineCalc({
 });
 
 export const CIVIL_PACK: Pack = definePack(CIVIL_MANIFEST, [
-  contribute(CLASS_POINT, [...CIVIL_CLASSES, ...CIVIL_UTILITY_CLASSES]),
+  contribute(CLASS_POINT, [...CIVIL_CLASSES, ...CIVIL_UTILITY_CLASSES, ...CIVIL_SITE_LAYOUT_CLASSES]),
+  contribute(ZONE_PURPOSE_POINT, CIVIL_SITE_ZONE_PURPOSES),
   contribute(ELEMENT_KIND_POINT, [GRADING_SURFACE_KIND_ROW, FEATURE_LINE_KIND_ROW]),
   contribute(SERVICE_POINT, [CIVIL_STORM_SERVICE_ROW, ...CIVIL_UTILITY_SERVICES]),
   contribute(NETWORK_ADAPTER_POINT, [CIVIL_STORM_NETWORK]),
   contribute(FIELD_PROVIDER_POINT, [{ id: "civil.site", provider: CIVIL_FIELD_PROVIDER, rank: 10 }]),
-  contribute(PARAMETER_SET_POINT, [...CIVIL_PARAMETER_SETS, ...CIVIL_UTILITY_PARAMETER_SETS]),
+  contribute(PARAMETER_SET_POINT, [...CIVIL_PARAMETER_SETS, ...CIVIL_UTILITY_PARAMETER_SETS, ...CIVIL_SITE_LAYOUT_PARAMETER_SETS]),
+  contribute(MATERIAL_POINT, CIVIL_MATERIALS),
   contribute(PIPE_MATERIAL_POINT, [...CIVIL_PIPE_MATERIALS, ...CIVIL_UTILITY_PIPE_MATERIALS]),
+  contribute(VIEW_GRAPHICS_POINT, [CIVIL_SITE_GRAPHICS_ROW]),
   contribute(LINT_RULE_POINT, [
     INLET_OVERLOADED,
     SLOPE_BELOW_MINIMUM,
@@ -174,6 +185,10 @@ export const CIVIL_PACK: Pack = definePack(CIVIL_MANIFEST, [
     ...GRADING_LINT_RULES,
     ...HYDRAULIC_LINT_RULES,
     ...UTILITY_LINT_RULES,
+    ...SITE_ZONING_LINT_RULES,
+    ...ESC_LINT_RULES,
+    ...LANDSCAPE_LINT_RULES,
+    ...SWEPT_PATH_LINT_RULES,
   ]),
   contribute(CALC_POINT, [
     RATIONAL_RUNOFF_CALC,
@@ -188,6 +203,10 @@ export const CIVIL_PACK: Pack = definePack(CIVIL_MANIFEST, [
     UTILITY_DEMAND_CALC,
     PRESSURE_HYDRAULICS_CALC,
     SANITARY_HYDRAULICS_CALC,
+    SITE_STATISTICS_CALC,
+    ESC_QUANTITIES_CALC,
+    LANDSCAPE_COMPLIANCE_CALC,
+    SWEPT_PATH_CALC,
   ]),
   contribute(COMMAND_POINT, [
     IMPORT_LANDXML_SURFACES_COMMAND,
@@ -197,5 +216,6 @@ export const CIVIL_PACK: Pack = definePack(CIVIL_MANIFEST, [
   ]),
   contribute(CHART_KIND_POINT, [INLET_CAPACITY_CHART_KIND]),
   contribute(LIBRARY_ROWS_POINT, CIVIL_SCHEDULE_TEMPLATES),
+  contribute(FORM_SCHEDULE_POINT, CIVIL_FORM_SCHEDULES),
   contribute(PACK_READ_POINT, CIVIL_PACK_READS),
 ]);

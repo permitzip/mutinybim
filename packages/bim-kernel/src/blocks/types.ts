@@ -1,4 +1,5 @@
 import type { ElementId } from "../types";
+import type { SheetTableGraphics } from "../drawing/table-graphics";
 import type { BlockTableSpec } from "./table-spec";
 
 /**
@@ -29,6 +30,8 @@ export interface FieldBlockSpec {
    * caption. Written only to peers that read it (`blocks:calc`).
    */
   readonly calc?: CalcBlockSpec;
+  /** Optional shared sheet table graphics overrides (applies to calc blocks, keynotes, legends, and tabular field blocks). */
+  readonly graphics?: SheetTableGraphics;
 }
 
 /** Which calculation a block shows (stored: the template id and its options never change meaning). */

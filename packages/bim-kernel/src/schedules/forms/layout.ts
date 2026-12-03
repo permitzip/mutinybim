@@ -1,5 +1,16 @@
 import { emForCapHeight, textWidth } from "../../annotation/text-layout";
 import type { Primitive } from "../../drawing/sheet";
+import {
+  pushTableFillRect,
+  pushTableOuterBorder,
+  resolveTableDividerPen,
+  resolveTableHeaderGrey,
+  type SheetTableBorder,
+  type SheetTableDivider,
+  type SheetTableGraphics,
+  type SheetTableHeaderFill,
+  type SheetTableTitleAlign,
+} from "../../drawing/table-graphics";
 import type { ModelState, Vec2 } from "../../types";
 import { evaluateFormSchedule, type EvaluatedForm, type FormAlign, type FormGrid } from "./evaluate";
 import type { FormScheduleDefinition } from "./types";
@@ -193,34 +204,42 @@ export interface FormTable {
   readonly gridColumnKeys?: readonly (string | null)[];
   /** Optional host document URL resolver carried from `formTable` to `drawFormTable`. */
   readonly resolveDocumentUrl?: DocumentUrlResolver;
+  /** Optional shared sheet table graphics overrides. */
+  readonly graphics?: SheetTableGraphics;
 }
 
 export function formTable(model: Pick<ModelState, "elements">, def: FormScheduleDefinition, opts?: FormTableOptions): FormTable {
   const form = evaluateFormSchedule(model, def);
-  const t = def.textSizeMm ?? DEFAULT_TEXT_MM;
-  const rowHeight = Math.max(3.2, t * 2.2);
+  const g = def.graphics;
+  const t = g?.textSizeMm ?? def.textSizeMm ?? DEFAULT_TEXT_MM;
+  const pad = g?.cellPaddingMm !== undefined ? Math.max(0.4, Math.min(6, g.cellPaddingMm)) : PAD_MM;
+  const rowHeight = Math.max(3.2, t * 2.2 + Math.max(0, pad - PAD_MM) * 0.7);
   const titleHeight = rowHeight * 1.5;
   const cols = Math.max(1, form.headerColumns);
   const resolveDocumentUrl = opts?.resolveDocumentUrl;
   const gridColumnKeys = templateColumnKeys(def);
   const headerCellWidths = form.header.map((f) => {
     const shown = f.value ? formatScheduleCell(f.value, { heading: f.label, resolveDocumentUrl }).text : "";
-    return measure(`${f.label}:`, t, true) + measure(shown, t, false) + PAD_MM * 3;
+    return measure(`${f.label}:`, t, true) + measure(shown, t, false) + pad * 3;
   });
   const headerWidth = cols * Math.max(0, ...headerCellWidths);
   const gridNatural = measuredGridWidths(form.grid, t, gridColumnKeys, resolveDocumentUrl);
   const summaryNatural = form.summary ? widthsFor(form.summary.headings, form.summary.rows, [], t, undefined, resolveDocumentUrl) : [];
-  const totalsLabelWidth = Math.max(0, ...form.totals.map((x) => measure(x.label, t, true))) + PAD_MM * 2;
-  const totalsValueWidth = Math.max(0, ...form.totals.map((x) => measure(x.value, t, false))) + PAD_MM * 2;
+  const totalsLabelWidth = Math.max(0, ...form.totals.map((x) => measure(x.label, t, true))) + pad * 2;
+  const totalsValueWidth = Math.max(0, ...form.totals.map((x) => measure(x.value, t, false))) + pad * 2;
   const totalsWidth = form.totals.length > 0 ? totalsLabelWidth + totalsValueWidth : 0;
-  const notesWidth = Math.max(0, ...form.notes.map((n) => measure(n, t, false) + PAD_MM * 2));
-  const footerWidth = form.footer ? measure(form.footer, t * 0.85, false) + PAD_MM * 2 : 0;
-  const problemWidth = form.problem ? measure(form.problem, t, false) + PAD_MM * 2 : 0;
-  const titleWidth = measure(form.title, t * 1.4, true) + PAD_MM * 2;
+  const notesWidth = Math.max(0, ...form.notes.map((n) => measure(n, t, false) + pad * 2));
+  const footerWidth = form.footer ? measure(form.footer, t * 0.85, false) + pad * 2 : 0;
+  const problemWidth = form.problem ? measure(form.problem, t, false) + pad * 2 : 0;
+  const titleWidth = measure(form.title, t * 1.4, true) + pad * 2;
   const natural = Math.max(25.4, titleWidth, headerWidth, sum(gridNatural), notesWidth, footerWidth, problemWidth);
   const sideBySide = sum(summaryNatural) + totalsWidth <= natural || sum(summaryNatural) === 0 || totalsWidth === 0;
-  const width = Math.max(natural, sideBySide ? sum(summaryNatural) + totalsWidth : Math.max(sum(summaryNatural), totalsWidth));
-  const gridWidths = stretch(gridNatural, width);
+  let width = Math.max(natural, sideBySide ? sum(summaryNatural) + totalsWidth : Math.max(sum(summaryNatural), totalsWidth));
+  if (g?.maxWidthMm !== undefined && width > g.maxWidthMm) {
+    width = Math.max(40, g.maxWidthMm);
+  }
+  const gridSum = sum(gridNatural);
+  const gridWidths = gridSum > 0 && Math.abs(gridSum - width) > 0.01 ? gridNatural.map((w) => (w * width) / gridSum) : stretch(gridNatural, width);
   const summaryWidths = sideBySide ? summaryNatural : stretch(summaryNatural, width);
   // A list with nothing to list says so; a panel's slot grid always has its slots.
   const placeholder = def.template.body.layout === "rows" && form.grid.headings.length > 0 && form.grid.rows.length === 0 && !form.problem ? scheduleEmptyRow(def.emptyText) : null;
@@ -238,7 +257,7 @@ export function formTable(model: Pick<ModelState, "elements">, def: FormSchedule
     notes: form.notes.length * rowHeight * 0.85,
     footer: form.footer ? rowHeight : 0,
   };
-  const height = Math.max(25.4, sum(Object.values(heights)) + (heights.notes > 0 ? PAD_MM : 0));
+  const height = Math.max(25.4, sum(Object.values(heights)) + (heights.notes > 0 ? pad : 0));
   return {
     form,
     textSize: t,
@@ -254,12 +273,13 @@ export function formTable(model: Pick<ModelState, "elements">, def: FormSchedule
     size: { x: Math.round(width * 100) / 100, y: Math.round(height * 100) / 100 },
     ...(gridColumnKeys.some(Boolean) ? { gridColumnKeys } : {}),
     ...(resolveDocumentUrl ? { resolveDocumentUrl } : {}),
+    ...(g ? { graphics: g } : {}),
   };
 }
 
-function textAt(prims: Primitive[], text: string, x: number, w: number, y: number, size: number, align: FormAlign, bold: boolean): void {
+function textAt(prims: Primitive[], text: string, x: number, w: number, y: number, size: number, align: FormAlign, bold: boolean, pad = PAD_MM): void {
   const shown = fit(text, w, size, bold);
-  const at = align === "left" ? { x: x + PAD_MM, y } : align === "right" ? { x: x + w - PAD_MM, y } : { x: x + w / 2, y };
+  const at = align === "left" ? { x: x + pad, y } : align === "right" ? { x: x + w - pad, y } : { x: x + w / 2, y };
   prims.push({ kind: "text", at, text: shown, size, anchor: align === "left" ? "start" : align === "right" ? "end" : "middle", bold });
 }
 
@@ -276,7 +296,17 @@ function table(
   splitAt: number | null,
   columnKeys?: readonly (string | null)[],
   resolveDocumentUrl?: DocumentUrlResolver,
+  graphics?: SheetTableGraphics,
 ): number {
+  const rowDivider: SheetTableDivider = graphics?.rowDivider ?? "hairline";
+  const columnDivider: SheetTableDivider = graphics?.columnDivider ?? "hairline";
+  const headerFill: SheetTableHeaderFill = graphics?.headerFill ?? "none";
+  const zebraStripe = graphics?.zebraStripe === true;
+  const pad = graphics?.cellPaddingMm !== undefined ? Math.max(0.4, Math.min(6, graphics.cellPaddingMm)) : PAD_MM;
+  const rowPen = resolveTableDividerPen(rowDivider);
+  const colPen = resolveTableDividerPen(columnDivider);
+  const hdrGrey = resolveTableHeaderGrey(headerFill, "header");
+
   const w = sum(widths);
   const lines = [headings, ...rows];
   const rowHs = rowHeightsFor(headings, rows, widths, rowH, t, columnKeys, resolveDocumentUrl);
@@ -285,7 +315,18 @@ function table(
   let y = y0;
   lines.forEach((cells, i) => {
     const rh = rowHs[i] ?? rowH;
-    if (i > 0) prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + w, y }, pen: i === 1 ? "medium" : "thin" });
+    if (i === 0 && hdrGrey !== null) {
+      pushTableFillRect(prims, x0, y, w, rh, hdrGrey);
+    } else if (i > 0 && zebraStripe && (i - 1) % 2 === 1) {
+      pushTableFillRect(prims, x0, y, w, rh, 0.975);
+    }
+    if (i === 1) {
+      if ((graphics?.border ?? "box") !== "none" || rowDivider !== "none") {
+        prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + w, y }, pen: "medium" });
+      }
+    } else if (i > 1 && rowPen) {
+      prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + w, y }, pen: rowPen });
+    }
     let x = x0;
     cells.forEach((c, j) => {
       const cw = widths[j] ?? MIN_COL_MM;
@@ -296,7 +337,7 @@ function table(
         const wrapped = formatted.text ? wrapFormCell(formatted.text, cw, t, bold) : [];
         const firstY = y + rh / 2 + t / 2 - ((wrapped.length - 1) * lead) / 2;
         const anchor = align === "left" ? "start" : align === "right" ? "end" : "middle";
-        const tx = align === "left" ? x + PAD_MM : align === "right" ? x + cw - PAD_MM : x + cw / 2;
+        const tx = align === "left" ? x + pad : align === "right" ? x + cw - pad : x + cw / 2;
         wrapped.forEach((ln, k) => {
           if (!ln) return;
           prims.push({
@@ -315,25 +356,44 @@ function table(
     y += rh;
   });
   const bottom = y;
-  let x = x0;
-  widths.slice(0, -1).forEach((cw, j) => {
-    x += cw;
-    prims.push({ kind: "line", a: { x, y: y0 }, b: { x, y: bottom }, pen: splitAt !== null && j + 1 === splitAt ? "wide" : "thin" });
-  });
+  if (colPen) {
+    let x = x0;
+    widths.slice(0, -1).forEach((cw, j) => {
+      x += cw;
+      prims.push({ kind: "line", a: { x, y: y0 }, b: { x, y: bottom }, pen: splitAt !== null && j + 1 === splitAt ? "wide" : colPen });
+    });
+  } else if (splitAt !== null) {
+    let x = x0;
+    widths.slice(0, -1).forEach((cw, j) => {
+      x += cw;
+      if (j + 1 === splitAt) prims.push({ kind: "line", a: { x, y: y0 }, b: { x, y: bottom }, pen: "wide" });
+    });
+  }
   return bottom;
 }
 
 /** Draw the form with its top-left corner at `topLeft` (paper mm). */
 export function drawFormTable(prims: Primitive[], ft: FormTable, topLeft: Vec2): void {
-  const { form, textSize: t, rowHeight: rowH, width: W, heights } = ft;
+  const { form, textSize: t, rowHeight: rowH, width: W, heights, graphics } = ft;
+  const border: SheetTableBorder = graphics?.border ?? "box";
+  const headerFill: SheetTableHeaderFill = graphics?.headerFill ?? "none";
+  const titleAlign: SheetTableTitleAlign = graphics?.titleAlign ?? "center";
+  const pad = graphics?.cellPaddingMm !== undefined ? Math.max(0.4, Math.min(6, graphics.cellPaddingMm)) : PAD_MM;
+  const titleGrey = resolveTableHeaderGrey(headerFill, "title");
+  const showRules = border !== "none" || (graphics?.rowDivider ?? "hairline") !== "none";
+
   const x0 = topLeft.x;
   let y = topLeft.y;
   const top = y;
-  prims.push({ kind: "text", at: { x: x0 + W / 2, y: y + heights.title * 0.68 }, text: fit(form.title, W, t * 1.4, true), size: t * 1.4, anchor: "middle", bold: true });
+  if (titleGrey !== null) pushTableFillRect(prims, x0, y, W, heights.title, titleGrey);
+  const titleAnchor = titleAlign === "left" ? "start" : "middle";
+  const titleX = titleAlign === "left" ? x0 + pad : x0 + W / 2;
+  prims.push({ kind: "text", at: { x: titleX, y: y + heights.title * 0.68 }, text: fit(form.title, W, t * 1.4, true), size: t * 1.4, anchor: titleAnchor, bold: true });
   y += heights.title;
-  prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + W, y }, pen: "medium" });
+  const titleBottomY = y;
+  if (showRules) prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + W, y }, pen: "medium" });
   if (form.problem) {
-    textAt(prims, form.problem, x0, W, y + heights.problem / 2 + t / 2, t, "left", false);
+    textAt(prims, form.problem, x0, W, y + heights.problem / 2 + t / 2, t, "left", false, pad);
     y += heights.problem;
   }
   if (heights.header > 0) {
@@ -346,14 +406,14 @@ export function drawFormTable(prims: Primitive[], ft: FormTable, topLeft: Vec2):
       const cy = y + r * rowH + rowH / 2 + t / 2;
       const label = `${f.label}:`;
       const lw = measure(label, t, true);
-      prims.push({ kind: "text", at: { x: cx + PAD_MM, y: cy }, text: label, size: t, anchor: "start", bold: true });
+      prims.push({ kind: "text", at: { x: cx + pad, y: cy }, text: label, size: t, anchor: "start", bold: true });
       if (f.value) {
         const formatted = formatScheduleCell(f.value, { heading: f.label, resolveDocumentUrl: ft.resolveDocumentUrl });
         if (formatted.text) {
           prims.push({
             kind: "text",
-            at: { x: cx + PAD_MM * 2 + lw, y: cy },
-            text: fit(formatted.text, cw - lw - PAD_MM, t, false),
+            at: { x: cx + pad * 2 + lw, y: cy },
+            text: fit(formatted.text, cw - lw - pad, t, false),
             size: t,
             anchor: "start",
             ...(formatted.href ? { href: formatted.href } : {}),
@@ -362,45 +422,45 @@ export function drawFormTable(prims: Primitive[], ft: FormTable, topLeft: Vec2):
       }
     });
     y += heights.header;
-    prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + W, y }, pen: "medium" });
+    if (showRules) prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + W, y }, pen: "medium" });
   }
   if (heights.grid > 0) {
-    y = table(prims, x0, y, ft.gridWidths, form.grid.headings, form.grid.rows, form.grid.aligns, rowH, t, form.grid.splitAt, ft.gridColumnKeys, ft.resolveDocumentUrl);
+    y = table(prims, x0, y, ft.gridWidths, form.grid.headings, form.grid.rows, form.grid.aligns, rowH, t, form.grid.splitAt, ft.gridColumnKeys, ft.resolveDocumentUrl, graphics);
     if (ft.placeholder) {
-      prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + W, y }, pen: "medium" });
-      textAt(prims, ft.placeholder, x0, W, y + rowH / 2 + t / 2, t, "center", false);
+      if (showRules) prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + W, y }, pen: "medium" });
+      textAt(prims, ft.placeholder, x0, W, y + rowH / 2 + t / 2, t, "center", false, pad);
       y += rowH;
     }
-    prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + W, y }, pen: "medium" });
+    if (showRules) prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + W, y }, pen: "medium" });
   }
   if (heights.summary > 0) {
     const sy = y;
     let summaryBottom = sy;
     if (form.summary) {
       const aligns: FormAlign[] = form.summary.headings.map((_h, i) => (i === 0 ? "left" : "right"));
-      summaryBottom = table(prims, x0, sy, ft.summaryWidths, form.summary.headings, form.summary.rows, aligns, rowH, t, null, undefined, ft.resolveDocumentUrl);
+      summaryBottom = table(prims, x0, sy, ft.summaryWidths, form.summary.headings, form.summary.rows, aligns, rowH, t, null, undefined, ft.resolveDocumentUrl, graphics);
     }
     const tx = ft.sideBySide && form.summary ? x0 + sum(ft.summaryWidths) : x0;
     const ty = ft.sideBySide ? sy : summaryBottom;
     if (ft.sideBySide && form.summary && form.totals.length > 0) prims.push({ kind: "line", a: { x: tx, y: sy }, b: { x: tx, y: sy + heights.summary }, pen: "medium" });
     form.totals.forEach((r, i) => {
       const ry = ty + rowH * i + rowH / 2 + t / 2;
-      prims.push({ kind: "text", at: { x: tx + PAD_MM, y: ry }, text: r.label, size: t, anchor: "start", bold: true });
-      prims.push({ kind: "text", at: { x: tx + ft.totalsLabelWidth + PAD_MM, y: ry }, text: fit(r.value, W - (tx - x0) - ft.totalsLabelWidth, t, false), size: t, anchor: "start" });
+      prims.push({ kind: "text", at: { x: tx + pad, y: ry }, text: r.label, size: t, anchor: "start", bold: true });
+      prims.push({ kind: "text", at: { x: tx + ft.totalsLabelWidth + pad, y: ry }, text: fit(r.value, W - (tx - x0) - ft.totalsLabelWidth, t, false), size: t, anchor: "start" });
     });
     y += heights.summary;
-    prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + W, y }, pen: "medium" });
+    if (showRules) prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + W, y }, pen: "medium" });
   }
   if (heights.notes > 0) {
-    y += PAD_MM / 2;
+    y += pad / 2;
     form.notes.forEach((n, i) => {
-      prims.push({ kind: "text", at: { x: x0 + PAD_MM, y: y + rowH * 0.85 * i + rowH * 0.6 }, text: fit(n, W, t, false), size: t, anchor: "start" });
+      prims.push({ kind: "text", at: { x: x0 + pad, y: y + rowH * 0.85 * i + rowH * 0.6 }, text: fit(n, W, t, false), size: t, anchor: "start" });
     });
-    y += heights.notes + PAD_MM / 2;
+    y += heights.notes + pad / 2;
   }
   if (form.footer) {
-    prims.push({ kind: "text", at: { x: x0 + PAD_MM, y: y + rowH * 0.65 }, text: fit(form.footer, W, t * 0.85, false), size: t * 0.85, anchor: "start" });
+    prims.push({ kind: "text", at: { x: x0 + pad, y: y + rowH * 0.65 }, text: fit(form.footer, W, t * 0.85, false), size: t * 0.85, anchor: "start" });
     y += heights.footer;
   }
-  prims.push({ kind: "rect", at: { x: x0, y: top }, size: { x: W, y: Math.max(y - top, ft.size.y) }, pen: "wide" });
+  pushTableOuterBorder(prims, x0, top, W, Math.max(y - top, ft.size.y), border, { pen: "wide", headerBottomY: titleBottomY });
 }

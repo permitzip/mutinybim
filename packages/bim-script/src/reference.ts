@@ -982,7 +982,12 @@ export interface View3dSpec extends Camera3dSpec {
   cropView?: boolean; showCropBox?: boolean; id?: string;
 }
 export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter";
-export type PhotometricOverlayMode = "off" | "normal" | "egress";
+export type PhotometricOverlayMode = "off" | "normal" | "egress" | "site";
+export interface ExteriorPhotometricsSpec {
+  readonly gridSpacing?: Measure | number; readonly propertyLineSpacing?: Measure | number;
+  readonly maxPropertyLineFc?: number; readonly targetAvgFc?: number; readonly targetMinFc?: number;
+  readonly maxToMinRatio?: number; readonly includeBuildingShadows?: boolean;
+}
 export type PhotometricsCalculationMode = "simplified" | "detailed" | "surfaces";
 export type RadiosityMethod = "patch_radiosity" | "cavity";
 export type DaylightSkyModel = "cie_overcast" | "cie_clear" | "cie_intermediate";
@@ -1324,11 +1329,27 @@ export interface KeynoteTagSpec {
   readonly leader?: boolean; readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure };
   readonly mask?: boolean; readonly textSizeMm?: number;
 }
+/** Shared optional graphics overrides for sheet tables (schedules, keynotes, legends, and calc blocks). */
+export type KeynoteBadgeShape = "box" | "hex" | "circle" | "plain";
+export interface SheetTableGraphics {
+  readonly border?: "box" | "header_only" | "none";
+  readonly rowDivider?: "solid" | "hairline" | "none";
+  readonly columnDivider?: "solid" | "hairline" | "none";
+  readonly headerFill?: "none" | "light" | "solid";
+  readonly zebraStripe?: boolean;
+  readonly titleAlign?: "left" | "center";
+  readonly textSizeMm?: number;
+  readonly maxWidthMm?: number;
+  readonly columns?: 1 | 2;
+  readonly cellPaddingMm?: number;
+}
 /** Options for placing a live sheet Keynote List (Plan Reference Notes table) onto a sheet. */
 export interface KeynoteListOptions {
   readonly id?: string; readonly title?: string; readonly tableId?: string; readonly tableName?: string;
   readonly keynotes: readonly { readonly key: string; readonly text: string; readonly group?: string }[];
   readonly textSize?: Measure;
+  readonly keyBadge?: KeynoteBadgeShape; readonly showGroups?: boolean; readonly showColumnHeaders?: boolean;
+  readonly graphics?: SheetTableGraphics;
 }
 /** A live legend of the model's systems, rise/drop symbols and part symbols. Defaults: every system and part, hairline rows grouped by section, sorted by name, one column, 2 mm text. */
 export interface PlaceLegendOptions {
@@ -1340,6 +1361,7 @@ export interface PlaceLegendOptions {
   readonly showQuantities?: boolean; readonly groupBy?: "section" | "category" | "system" | "none";
   readonly sortBy?: "name" | "mark" | "category" | "quantity"; readonly showDescriptions?: boolean;
   readonly lineSeparator?: "solid" | "hairline" | "none"; readonly columns?: 1 | 2; readonly monochromeLines?: boolean; readonly textSize?: Measure;
+  readonly graphics?: SheetTableGraphics;
 }
 /** A detail view linked to an element; refCode reads like "1/P-501", or the view's name before it is on a sheet. */
 export interface LinkedDetailRef {
@@ -1682,6 +1704,7 @@ export interface ScriptDependsOnResult {
 export interface PlaceCalcBlockOptions {
   readonly id?: string; readonly subjectId?: string; readonly title?: string; readonly caption?: string;
   readonly useBuiltinFallback?: boolean; readonly options?: Readonly<Record<string, unknown>>; readonly textSize?: Measure;
+  readonly graphics?: SheetTableGraphics;
 }
 export interface SlopeRatioFormatOptions { readonly decimals?: number; readonly separator?: string; readonly suffix?: string }
 export interface BearingDmsFormatOptions { readonly secondsDecimals?: number; readonly compact?: boolean }
@@ -1935,7 +1958,9 @@ export type RunResult = { readonly ok: true; readonly run: CalcRun } | { readonl
 export type CivilFeatureLineRole =
   | "building_pad" | "curb_top" | "curb_bottom" | "gutter" | "sidewalk" | "swale"
   | "retaining_wall_top" | "retaining_wall_bottom" | "daylight" | "breakline"
-  | "ada_route" | "ada_stall" | "ada_ramp" | "parcel_boundary";
+  | "ada_route" | "ada_stall" | "ada_ramp" | "parcel_boundary"
+  | "setback_line" | "easement_line" | "silt_fence" | "super_silt_fence"
+  | "diversion_dike" | "swept_path" | "fire_lane" | "parking_striping" | "site_fence";
 export interface CivilImportLandXmlSpec {
   readonly landXml: string; readonly level?: string;
   readonly roles?: Readonly<Record<string, "existing" | "proposed" | "unassigned">>;
@@ -2035,6 +2060,33 @@ export interface CivilImportLandXmlPipeNetworksSpec {
 export interface CivilExportLandXmlSpec {
   readonly linearUnit?: "foot" | "meter"; readonly includeSurfaces?: boolean;
   readonly includeAlignments?: boolean; readonly projectName?: string;
+}
+export type CivilSiteZonePurpose =
+  | "civil.parcel" | "civil.setback" | "civil.easement" | "civil.parking_bay"
+  | "civil.pavement_area" | "civil.sidewalk" | "civil.open_space"
+  | "civil.esc_lod" | "civil.esc_stockpile" | "civil.esc_seeding_zone" | "civil.landscape_bed";
+export interface CivilSiteZoneSpec {
+  readonly id?: string; readonly name: string; readonly purpose: CivilSiteZonePurpose;
+  readonly level?: string; readonly outline: readonly { readonly x: Measure | number; readonly y: Measure | number }[];
+  readonly stageId?: string; readonly values?: Readonly<Record<string, string | number | boolean>>;
+}
+export interface CivilSiteStatisticsSpec {
+  readonly maxFar?: number; readonly maxImperviousPct?: number; readonly minOpenSpacePct?: number;
+  readonly parkingRatioPer1000Sf?: number; readonly requiredLoadingSpaces?: number; readonly iteLandUseCode?: string;
+}
+export interface CivilEscTakeoffSpec { readonly stageId?: string; readonly inletProtectionRadiusFt?: number; readonly perimeterThresholdSqFt?: number; }
+export interface CivilLandscapeSpec { readonly minInteriorPct?: number; readonly peripheralTreeSpacingFt?: number; }
+export interface CivilSweptPathSpec {
+  readonly vehicle?: "fire_apparatus" | "su_30" | "refuse_truck" | "wb_50" | "wb_67";
+  readonly featureLineId?: string; readonly centerlineFt?: readonly { readonly xFt: number; readonly yFt: number }[];
+  readonly clearanceBufferFt?: number; readonly stepFt?: number;
+}
+export interface CivilSiteComplianceSpec { readonly stageId?: string; readonly iteLandUseCode?: string; }
+export interface CivilZoningRequirementsSpec {
+  readonly parcelNumber?: string; readonly zoningDistrict?: string; readonly deedRef?: string;
+  readonly maxFar?: number; readonly maxImperviousPct?: number; readonly minOpenSpacePct?: number;
+  readonly iteLandUseCode?: string; readonly parkingRatioPer1000Sf?: number; readonly requiredLoadingSpaces?: number;
+  readonly frontSetback?: Measure | number; readonly sideSetback?: Measure | number; readonly rearSetback?: Measure | number;
 }
 `;
 

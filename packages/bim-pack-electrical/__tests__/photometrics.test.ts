@@ -205,7 +205,7 @@ TILT=NONE
     expect(typeB.photometricType).toBe(2);
     expect(sampleCandelaDirection(typeB, 0, 0, -1)).toBeCloseTo(600, 4);
 
-    expect(BUILTIN_IES_PROFILE_IDS.length).toBe(5);
+    expect(BUILTIN_IES_PROFILE_IDS.length).toBe(7);
     for (const id of BUILTIN_IES_PROFILE_IDS) {
       const profile = BUILTIN_IES_PROFILES[id];
       const web = cachedParseIesFile(profile.iesText);

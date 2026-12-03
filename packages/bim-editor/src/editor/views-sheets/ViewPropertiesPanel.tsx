@@ -45,6 +45,8 @@ import { VIEW_TYPE_LABEL, type SubmitCommand } from './types'
 import type { BackgroundNote, BackgroundState } from './view-backgrounds'
 import { Crop3dFields, type Crop3dControls } from './Crop3dFields'
 import { CircuitGraphicsFields } from './CircuitGraphicsFields'
+import { SheetTableGraphicsSection } from './SheetTableGraphicsSection'
+import { PhotometricsFields } from './PhotometricsFields'
 import { LinkedModelDisplayFields } from '../linked-display/LinkedModelDisplayControls'
 import { makeLinkedDisplay } from '../linked-display/use-linked-display'
 import { CategoryGraphicsTable } from '../graphics/CategoryGraphicsTable'
@@ -252,6 +254,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
   const disabledHint = canEdit ? undefined : blockedReason
 
   const showWiringSection = !props.discipline || props.discipline.toLowerCase().startsWith('elec')
+  const showPhotometricsSection = Boolean(props.photometrics?.photometricsMode && props.photometrics.photometricsMode !== 'off')
   return (
     <div className="flex flex-col gap-2" data-testid="view-properties">
       <div className="flex items-start justify-between gap-2">
@@ -295,11 +298,56 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
 
       {/* A schedule is a table: it has no scale, crop, discipline, linked models or lines to set. */}
       {view.viewType === 'schedule' ? (
-        error && (
-          <p className="text-xs text-danger-600" role="alert">
-            {error}
-          </p>
-        )
+        <>
+          {!props.formSchedule && props.scheduleV2 && (
+            <SheetTableGraphicsSection
+              graphics={props.scheduleV2.display.graphics}
+              canEdit={canEdit}
+              defaults={{
+                border: 'box',
+                rowDivider: 'hairline',
+                columnDivider: 'hairline',
+                headerFill: 'none',
+                zebraStripe: false,
+                titleAlign: 'center',
+                textSizeMm: props.scheduleV2.display.textSizeMm,
+                cellPaddingMm: 1.5,
+              }}
+              onChange={(next, label) => {
+                const v2 = props.scheduleV2!
+                const { graphics: _prev, ...restDisplay } = v2.display
+                const display = next ? { ...restDisplay, graphics: next } : restDisplay
+                set({ scheduleV2: { ...v2, display } }, `${view.name}: ${label}`)
+              }}
+            />
+          )}
+          {!props.formSchedule && !props.scheduleV2 && props.schedule && (
+            <SheetTableGraphicsSection
+              graphics={props.schedule.graphics}
+              canEdit={canEdit}
+              defaults={{
+                border: 'box',
+                rowDivider: 'hairline',
+                columnDivider: 'hairline',
+                headerFill: 'none',
+                zebraStripe: false,
+                titleAlign: 'center',
+                textSizeMm: props.schedule.textSizeMm ?? 2.5,
+                cellPaddingMm: 1.5,
+              }}
+              onChange={(next, label) => {
+                const v1 = props.schedule!
+                const { graphics: _prev, ...rest } = v1
+                set({ schedule: next ? { ...rest, graphics: next } : rest }, `${view.name}: ${label}`)
+              }}
+            />
+          )}
+          {error && (
+            <p className="text-xs text-danger-600" role="alert">
+              {error}
+            </p>
+          )}
+        </>
       ) : (
       <>
       <Separator />
@@ -513,6 +561,10 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
           <Separator />
           <LayoutSection surface={PROPERTIES_SURFACE} id="vp-wiring" title="Wiring graphics" meta={locked.has('pack_props') ? 'Template' : undefined} defaultCollapsed={!showWiringSection}>
             <CircuitGraphicsFields view={view} canEdit={canEdit && !locked.has('pack_props')} disabledHint={lockHint('pack_props')} set={set} />
+          </LayoutSection>
+          <Separator />
+          <LayoutSection surface={PROPERTIES_SURFACE} id="vp-photometrics" title="Photometrics" meta={locked.has('pack_props') ? 'Template' : undefined} defaultCollapsed={!showPhotometricsSection}>
+            <PhotometricsFields view={view} canEdit={canEdit && !locked.has('pack_props')} disabledHint={lockHint('pack_props')} set={set} />
           </LayoutSection>
         </>
       )}

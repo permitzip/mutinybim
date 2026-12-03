@@ -38,7 +38,7 @@ function hasBuiltinTemplate(kind: string): boolean {
 export function scheduleV2Form(def: ScheduleDefinitionV2): FormScheduleDefinition | null {
   const p = def.presentation;
   if (p.kind !== "form") return null;
-  if (p.form) return p.form;
+  if (p.form) return def.display.graphics && !p.form.graphics ? { ...p.form, graphics: def.display.graphics } : p.form;
   if (!hasBuiltinTemplate(p.template)) return null;
   return {
     kind: p.template,
@@ -46,6 +46,7 @@ export function scheduleV2Form(def: ScheduleDefinitionV2): FormScheduleDefinitio
     ...(def.source.kind === "related" ? { elementId: def.source.from } : {}),
     textSizeMm: def.display.textSizeMm,
     emptyText: def.display.emptyText,
+    ...(def.display.graphics ? { graphics: def.display.graphics } : {}),
   };
 }
 
@@ -277,6 +278,7 @@ export function scheduleV2Paper(model: ScheduleModel, def: ScheduleDefinitionV2,
       textSizeMm: def.display.textSizeMm,
       emptyText: def.display.emptyText,
       widthsMm: evaluated.widthsMm,
+      ...(def.display.graphics ? { graphics: def.display.graphics } : {}),
       ...(opts?.resolveDocumentUrl ? { resolveDocumentUrl: opts.resolveDocumentUrl } : {}),
     }),
     columnIds: evaluated.columnIds,

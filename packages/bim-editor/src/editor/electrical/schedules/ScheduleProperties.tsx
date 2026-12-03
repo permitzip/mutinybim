@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Separator } from '../../../ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../ui/tooltip'
 import type { SubmitCommand } from '../../views-sheets/types'
+import { SheetTableGraphicsSection } from '../../views-sheets/SheetTableGraphicsSection'
 import { RULE_CHOICES, boundKindFor, isBoundKind, ruleChoiceOf, withRules } from './schedule-plan'
 import type { ScheduleTemplates } from './use-schedule-templates'
 
@@ -141,6 +142,24 @@ export function ScheduleProperties({
           )}
         </Field>
       </FieldGroup>
+      <SheetTableGraphicsSection
+        graphics={def.graphics}
+        canEdit={canEdit}
+        defaults={{
+          border: 'box',
+          rowDivider: 'hairline',
+          columnDivider: 'hairline',
+          headerFill: 'none',
+          zebraStripe: false,
+          titleAlign: 'center',
+          textSizeMm: def.textSizeMm ?? 2.0,
+          cellPaddingMm: 1.2,
+        }}
+        onChange={(next, label) => {
+          const { graphics: _prev, ...rest } = def
+          send(next ? { ...rest, graphics: next } : rest, `${view.name}: ${label}`)
+        }}
+      />
       <Button variant="outline" size="sm" disabled={!canEdit} onClick={onEditTemplate} title={editBlocked ?? undefined} data-testid="schedule-props-edit-template">
         Edit template…
       </Button>

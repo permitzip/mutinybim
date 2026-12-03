@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sheetTableGraphicsSchema, type SheetTableGraphics } from "../../drawing/table-graphics";
 import { parseFieldTemplate } from "../../fields/template";
 import { formScheduleRow } from "./evaluate";
 
@@ -91,6 +92,8 @@ export interface FormScheduleDefinition {
   readonly emptyText?: string;
   /** The firm template it was made from, for "update from firm template". */
   readonly templateSource?: { readonly name: string; readonly revision: number };
+  /** Optional shared sheet table graphics overrides. */
+  readonly graphics?: SheetTableGraphics;
 }
 
 // ------------------------------------------------------------------ validation
@@ -147,6 +150,7 @@ export const formScheduleSchema = z
     textSizeMm: z.number().min(1.5).max(6).optional(),
     emptyText: z.string().trim().max(60).optional(),
     templateSource: z.object({ name: z.string().min(1).max(80), revision: z.number().int().min(1) }).strict().optional(),
+    graphics: sheetTableGraphicsSchema.optional(),
   })
   .strict()
   .superRefine((def, ctx) => {

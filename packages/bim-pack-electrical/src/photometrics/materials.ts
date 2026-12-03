@@ -193,6 +193,8 @@ export function deriveSpaceReflectances(
   let rhoFloor = fallback.floor;
   let floorMaterial: string | undefined;
   for (const slab of elementsOfKind(model.elements, "slab") as Iterable<Slab>) {
+    if (slab.partition?.discipline === "civil") continue;
+    if (slab.id.startsWith("site-slab-") || (typeof slab.typeId === "string" && slab.typeId.startsWith("type-slab-civil"))) continue;
     const zTop = resolveLevelZ(slab, levels, sortedLevels);
     if (Math.abs(zTop - levelElevationMm) > 450) continue;
     if (slab.outline.length < 3 || !pointInPolygon2D(centroid.x, centroid.y, slab.outline)) continue;
@@ -225,6 +227,8 @@ export function deriveSpaceReflectances(
     // Check slab directly overhead (exposed concrete/oak underside)
     const ceilingZ = levelElevationMm + ceilingHeightMm;
     for (const slab of elementsOfKind(model.elements, "slab") as Iterable<Slab>) {
+      if (slab.partition?.discipline === "civil") continue;
+      if (slab.id.startsWith("site-slab-") || (typeof slab.typeId === "string" && slab.typeId.startsWith("type-slab-civil"))) continue;
       const zTop = resolveLevelZ(slab, levels, sortedLevels);
       if (Math.abs(zTop - ceilingZ) > 900) continue;
       if (slab.outline.length < 3 || !pointInPolygon2D(centroid.x, centroid.y, slab.outline)) continue;

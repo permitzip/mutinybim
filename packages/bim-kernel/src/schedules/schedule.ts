@@ -3,6 +3,17 @@ import { elementsOfKind, recordsOfKinds } from "../store";
 import { elementKindTable, type ElementKindTable } from "../registry/element-kind-point";
 import type { BimElement, ModelState, Vec2 } from "../types";
 import type { Primitive } from "../drawing/sheet";
+import {
+  pushTableFillRect,
+  pushTableOuterBorder,
+  resolveTableDividerPen,
+  resolveTableHeaderGrey,
+  type SheetTableBorder,
+  type SheetTableDivider,
+  type SheetTableGraphics,
+  type SheetTableHeaderFill,
+  type SheetTableTitleAlign,
+} from "../drawing/table-graphics";
 import { isRelationshipField } from "../fields/resolver";
 import type { ScheduleCategory, ScheduleColumn, ScheduleDefinition } from "../documents";
 import { SCHEDULE_CATEGORY_LABELS } from "./definition";
@@ -275,6 +286,8 @@ export interface ScheduleTable {
   /** Sanitized URL or logical document ref per [row][column], resolved during layout. */
   readonly cellHrefs?: readonly (readonly (string | undefined)[])[];
   readonly textSize: number;
+  /** Optional shared sheet table graphics overrides. */
+  readonly graphics?: SheetTableGraphics;
   /** Paper mm. */
   readonly size: Vec2;
 }
@@ -289,8 +302,8 @@ const HEADING_LINES = 2;
 const MAX_CELL_LINES = 5;
 
 /** Word-wrap already-formatted cell text into lines fitting `width`, never truncating unless a single unbroken token exceeds the column. */
-function wrapCellText(shown: string, width: number, size: number, bold: boolean, maxLines = MAX_CELL_LINES): string[] {
-  const room = width - PAD_MM * 2 + 0.01;
+function wrapCellText(shown: string, width: number, size: number, bold: boolean, maxLines = MAX_CELL_LINES, padMm = PAD_MM): string[] {
+  const room = width - padMm * 2 + 0.01;
   if (!shown || measure(shown, size, bold) <= room) return [shown];
   const words = shown.split(/\s+/).filter(Boolean);
   if (words.length <= 1) return [shown];
@@ -310,18 +323,19 @@ function wrapCellText(shown: string, width: number, size: number, bold: boolean,
 }
 
 /** A heading broken at spaces to fit its column, at most HEADING_LINES lines (the last may still be too wide). */
-function wrapHeading(heading: string, width: number, size: number): string[] {
-  return wrapCellText(heading, width, size, true, HEADING_LINES);
+function wrapHeading(heading: string, width: number, size: number, padMm = PAD_MM): string[] {
+  return wrapCellText(heading, width, size, true, HEADING_LINES, padMm);
 }
 
 /** Headings that still don't fit their column after wrapping, in plain words (empty: every heading fits). */
 export function scheduleHeadingsCut(model: Pick<ModelState, "elements">, def: ScheduleDefinition): string[] {
   const table = scheduleTable(model, def);
+  const padMm = table.graphics?.cellPaddingMm ?? PAD_MM;
   const out: string[] = [];
   table.headingLines.forEach((lines, i) => {
     const w = table.columnWidths[i] ?? MIN_COL_MM;
     const widest = Math.max(...lines.map((l) => measure(l, table.textSize, true)));
-    if (widest > w - PAD_MM * 2) out.push(`"${table.evaluated.headings[i] ?? ""}" needs a column about ${Math.ceil(((widest + PAD_MM * 2) / 25.4) * 100) / 100} in wide (it is ${Math.round((w / 25.4) * 100) / 100} in), so it prints cut off`);
+    if (widest > w - padMm * 2) out.push(`"${table.evaluated.headings[i] ?? ""}" needs a column about ${Math.ceil(((widest + padMm * 2) / 25.4) * 100) / 100} in wide (it is ${Math.round((w / 25.4) * 100) / 100} in), so it prints cut off`);
   });
   return out;
 }
@@ -332,6 +346,7 @@ export function scheduleTable(model: Pick<ModelState, "elements">, def: Schedule
     textSizeMm: def.textSizeMm,
     emptyText: def.emptyText,
     widthsMm: def.columns.map((c) => c.widthMm),
+    ...(def.graphics ? { graphics: def.graphics } : {}),
     ...(opts?.resolveDocumentUrl ? { resolveDocumentUrl: opts.resolveDocumentUrl } : {}),
   });
 }
@@ -345,12 +360,16 @@ export interface ScheduleTableOptions {
   readonly widthsMm?: readonly (number | undefined)[];
   /** Host-neutral resolver for logical cut-sheet / document refs carried in schedule cells. */
   readonly resolveDocumentUrl?: DocumentUrlResolver;
+  /** Optional shared sheet table graphics overrides. */
+  readonly graphics?: SheetTableGraphics;
 }
 
 /** Lay out evaluated rows as a printed table (v1 and v2 schedules share it). */
 export function layoutScheduleTable(evaluated: EvaluatedSchedule, opts: ScheduleTableOptions): ScheduleTable {
-  const textSize = opts.textSizeMm ?? ROW_TEXT_MM;
-  const rowHeight = Math.max(4, textSize * 2.6);
+  const g = opts.graphics;
+  const textSize = g?.textSizeMm ?? opts.textSizeMm ?? ROW_TEXT_MM;
+  const padMm = g?.cellPaddingMm !== undefined ? Math.max(0.4, Math.min(6, g.cellPaddingMm)) : PAD_MM;
+  const rowHeight = Math.max(4, textSize * 2.6 + Math.max(0, padMm - PAD_MM) * 0.8);
   const titleHeight = rowHeight * 1.3;
   const resolveDocumentUrl = opts.resolveDocumentUrl;
   const cutSheetCols = evaluated.headings.map((heading, j) => isCutSheetColumn(evaluated.columnKeys?.[j], heading));
@@ -410,15 +429,18 @@ export function layoutScheduleTable(evaluated: EvaluatedSchedule, opts: Schedule
       seen.add(key);
       longest = Math.max(longest, measure(display, textSize, bold));
     }
-    return Math.min(MAX_COL_MM, Math.max(MIN_COL_MM, longest + PAD_MM * 2));
+    return Math.min(MAX_COL_MM, Math.max(MIN_COL_MM, longest + padMm * 2));
   });
-  const titleWidth = measure(evaluated.title, textSize * 1.2, true) + PAD_MM * 2;
-  const width = Math.max(25.4, titleWidth, columnWidths.reduce((a, b) => a + b, 0));
-  // Spread any extra title width over the columns so the grid closes under it.
+  const titleWidth = measure(evaluated.title, textSize * 1.2, true) + padMm * 2;
+  let width = Math.max(25.4, titleWidth, columnWidths.reduce((a, b) => a + b, 0));
+  if (g?.maxWidthMm !== undefined && width > g.maxWidthMm) {
+    width = Math.max(25.4, g.maxWidthMm);
+  }
+  // Spread or scale columns to match the final table width cleanly.
   const sum = columnWidths.reduce((a, b) => a + b, 0);
-  const widths = sum > 0 && sum < width ? columnWidths.map((w) => (w * width) / sum) : columnWidths;
+  const widths = sum > 0 && Math.abs(sum - width) > 0.01 ? columnWidths.map((w) => (w * width) / sum) : columnWidths;
   const placeholder = evaluated.rows.length === 0 ? scheduleEmptyRow(opts.emptyText) : null;
-  const headingLines = evaluated.headings.map((h, i) => wrapHeading(h, widths[i] ?? MIN_COL_MM, textSize));
+  const headingLines = evaluated.headings.map((h, i) => wrapHeading(h, widths[i] ?? MIN_COL_MM, textSize, padMm));
   const lineCount = Math.max(1, ...headingLines.map((l) => l.length));
   const headingHeight = rowHeight + (lineCount - 1) * textSize * 1.4;
   const lead = textSize * 1.38;
@@ -431,7 +453,7 @@ export function layoutScheduleTable(evaluated: EvaluatedSchedule, opts: Schedule
     const formatted = formattedRows[r]!;
     const style = evaluated.rowStyles?.[r];
     if (style === "group") {
-      const wrapped = wrapCellText(formatted[0] ?? "", width, textSize, true);
+      const wrapped = wrapCellText(formatted[0] ?? "", width, textSize, true, MAX_CELL_LINES, padMm);
       cellLines[r] = [wrapped];
       rowHeights[r] = rowHeight + (wrapped.length - 1) * lead;
       continue;
@@ -440,7 +462,7 @@ export function layoutScheduleTable(evaluated: EvaluatedSchedule, opts: Schedule
     const rowWrapped: string[][] = new Array(formatted.length);
     let maxL = 1;
     for (let j = 0; j < formatted.length; j++) {
-      const lines = wrapCellText(formatted[j]!, widths[j] ?? MIN_COL_MM, textSize, bold);
+      const lines = wrapCellText(formatted[j]!, widths[j] ?? MIN_COL_MM, textSize, bold, MAX_CELL_LINES, padMm);
       rowWrapped[j] = lines;
       if (lines.length > maxL) maxL = lines.length;
     }
@@ -449,43 +471,79 @@ export function layoutScheduleTable(evaluated: EvaluatedSchedule, opts: Schedule
   }
   const bodyH = rowHeights.length > 0 ? rowHeights.reduce((a, b) => a + b, 0) : placeholder ? rowHeight : 0;
   const height = Math.max(25.4, titleHeight + headingHeight + bodyH);
-  return { evaluated, placeholder, headingLines, headingHeight, columnWidths: widths, titleHeight, rowHeight, rowHeights, cellLines, cellHrefs, textSize, size: { x: Math.round(width * 100) / 100, y: Math.round(height * 100) / 100 } };
+  return {
+    evaluated,
+    placeholder,
+    headingLines,
+    headingHeight,
+    columnWidths: widths,
+    titleHeight,
+    rowHeight,
+    rowHeights,
+    cellLines,
+    cellHrefs,
+    textSize,
+    ...(g ? { graphics: g } : {}),
+    size: { x: Math.round(width * 100) / 100, y: Math.round(height * 100) / 100 },
+  };
 }
 
 /** Clip a single line to its column as a final guard for unbroken tokens. */
-function fit(text: string, width: number, size: number, bold: boolean): string {
-  if (measure(text, size, bold) <= width - PAD_MM * 2 + 0.01) return text;
+function fit(text: string, width: number, size: number, bold: boolean, padMm = PAD_MM): string {
+  if (measure(text, size, bold) <= width - padMm * 2 + 0.01) return text;
   let out = text;
-  while (out.length > 1 && measure(`${out}…`, size, bold) > width - PAD_MM * 2 + 0.01) out = out.slice(0, -1);
+  while (out.length > 1 && measure(`${out}…`, size, bold) > width - padMm * 2 + 0.01) out = out.slice(0, -1);
   return `${out}…`;
 }
 
 /** Draw the table with its top-left corner at `topLeft` (paper mm). */
 export function drawScheduleTable(prims: Primitive[], table: ScheduleTable, topLeft: Vec2): void {
-  const { evaluated, placeholder, headingLines, headingHeight, columnWidths, titleHeight, rowHeight, rowHeights, cellLines, cellHrefs, textSize } = table;
+  const { evaluated, placeholder, headingLines, headingHeight, columnWidths, titleHeight, rowHeight, rowHeights, cellLines, cellHrefs, textSize, graphics } = table;
+  const border: SheetTableBorder = graphics?.border ?? "box";
+  const rowDivider: SheetTableDivider = graphics?.rowDivider ?? "hairline";
+  const columnDivider: SheetTableDivider = graphics?.columnDivider ?? "hairline";
+  const headerFill: SheetTableHeaderFill = graphics?.headerFill ?? "none";
+  const zebraStripe = graphics?.zebraStripe === true;
+  const titleAlign: SheetTableTitleAlign = graphics?.titleAlign ?? "center";
+  const padMm = graphics?.cellPaddingMm !== undefined ? Math.max(0.4, Math.min(6, graphics.cellPaddingMm)) : PAD_MM;
+  const rowPen = resolveTableDividerPen(rowDivider);
+  const colPen = resolveTableDividerPen(columnDivider);
+  const titleGrey = resolveTableHeaderGrey(headerFill, "title");
+  const hdrGrey = resolveTableHeaderGrey(headerFill, "header");
+  const groupGrey = resolveTableHeaderGrey(headerFill, "group");
+
   const width = columnWidths.reduce((a, b) => a + b, 0);
   const x0 = topLeft.x;
   const y0 = topLeft.y;
-  prims.push({ kind: "text", at: { x: x0 + width / 2, y: y0 + titleHeight * 0.68 }, text: evaluated.title, size: textSize * 1.2, anchor: "middle", bold: true });
   const gridTop = y0 + titleHeight;
   const bodyTop = gridTop + headingHeight;
   const totalBodyH = rowHeights.reduce((a, b) => a + b, 0);
   const columnsBottom = bodyTop + totalBodyH;
   const bottom = columnsBottom + (placeholder ? rowHeight : 0);
-  prims.push({ kind: "rect", at: { x: x0, y: y0 }, size: { x: width, y: bottom - y0 }, pen: "wide" });
-  prims.push({ kind: "line", a: { x: x0, y: gridTop }, b: { x: x0 + width, y: gridTop }, pen: "medium" });
+
+  if (titleGrey !== null) pushTableFillRect(prims, x0, y0, width, titleHeight, titleGrey);
+  if (hdrGrey !== null) pushTableFillRect(prims, x0, gridTop, width, headingHeight, hdrGrey);
+
+  const titleAnchor = titleAlign === "left" ? "start" : "middle";
+  const titleX = titleAlign === "left" ? x0 + padMm : x0 + width / 2;
+  prims.push({ kind: "text", at: { x: titleX, y: y0 + titleHeight * 0.68 }, text: evaluated.title, size: textSize * 1.2, anchor: titleAnchor, bold: true });
+  pushTableOuterBorder(prims, x0, y0, width, bottom - y0, border, { pen: "wide", headerBottomY: bodyTop });
+  if (border !== "none" || rowDivider !== "none") {
+    prims.push({ kind: "line", a: { x: x0, y: gridTop }, b: { x: x0 + width, y: gridTop }, pen: "medium" });
+  }
   let hx = x0;
   headingLines.forEach((lines, j) => {
     const w = columnWidths[j] ?? MIN_COL_MM;
     const lead = textSize * 1.4;
     const first = gridTop + headingHeight / 2 + textSize / 2 - ((lines.length - 1) * lead) / 2;
-    lines.forEach((line, k) => prims.push({ kind: "text", at: { x: hx + w / 2, y: first + k * lead }, text: fit(line, w, textSize, true), size: textSize, anchor: "middle", bold: true }));
+    lines.forEach((line, k) => prims.push({ kind: "text", at: { x: hx + w / 2, y: first + k * lead }, text: fit(line, w, textSize, true, padMm), size: textSize, anchor: "middle", bold: true }));
     hx += w;
   });
   const styles = evaluated.rowStyles;
   const lead = textSize * 1.38;
   const rowTops: number[] = [];
   let ry = bodyTop;
+  let itemRowIdx = 0;
   evaluated.rows.forEach((cells, r) => {
     const y = ry;
     rowTops.push(y);
@@ -493,11 +551,24 @@ export function drawScheduleTable(prims: Primitive[], table: ScheduleTable, topL
     ry += rh;
     const style = styles?.[r];
     const strong = style === "group" || style === "footer" || style === "total";
-    prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + width, y }, pen: r === 0 || strong ? "medium" : "thin" });
+    if (style === "group") {
+      if (groupGrey !== null) pushTableFillRect(prims, x0, y, width, rh, groupGrey);
+    } else if (zebraStripe && !strong && itemRowIdx % 2 === 1) {
+      pushTableFillRect(prims, x0, y, width, rh, 0.975);
+    }
+    if (!strong) itemRowIdx++;
+
+    if (r === 0 || strong) {
+      if (border !== "none" || rowDivider !== "none") {
+        prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + width, y }, pen: "medium" });
+      }
+    } else if (rowPen) {
+      prims.push({ kind: "line", a: { x: x0, y }, b: { x: x0 + width, y }, pen: rowPen });
+    }
     if (style === "group") {
       const lines = cellLines[r]?.[0] ?? [cells.join("")];
       const first = y + rh / 2 + textSize / 2 - ((lines.length - 1) * lead) / 2;
-      lines.forEach((line, k) => prims.push({ kind: "text", at: { x: x0 + PAD_MM, y: first + k * lead }, text: fit(line, width, textSize, true), size: textSize, anchor: "start", bold: true }));
+      lines.forEach((line, k) => prims.push({ kind: "text", at: { x: x0 + padMm, y: first + k * lead }, text: fit(line, width, textSize, true, padMm), size: textSize, anchor: "start", bold: true }));
       return;
     }
     const bold = style === "footer" || style === "total";
@@ -512,7 +583,7 @@ export function drawScheduleTable(prims: Primitive[], table: ScheduleTable, topL
         prims.push({
           kind: "text",
           at: { x: x + w / 2, y: first + k * lead },
-          text: fit(line, w, textSize, bold),
+          text: fit(line, w, textSize, bold, padMm),
           size: textSize,
           anchor: "middle",
           bold,
@@ -523,26 +594,30 @@ export function drawScheduleTable(prims: Primitive[], table: ScheduleTable, topL
     });
   });
   if (placeholder) {
-    prims.push({ kind: "line", a: { x: x0, y: columnsBottom }, b: { x: x0 + width, y: columnsBottom }, pen: "medium" });
-    prims.push({ kind: "text", at: { x: x0 + width / 2, y: columnsBottom + rowHeight / 2 + textSize / 2 }, text: fit(placeholder, width, textSize, false), size: textSize, anchor: "middle", bold: false });
+    if (border !== "none" || rowDivider !== "none") {
+      prims.push({ kind: "line", a: { x: x0, y: columnsBottom }, b: { x: x0 + width, y: columnsBottom }, pen: "medium" });
+    }
+    prims.push({ kind: "text", at: { x: x0 + width / 2, y: columnsBottom + rowHeight / 2 + textSize / 2 }, text: fit(placeholder, width, textSize, false, padMm), size: textSize, anchor: "middle", bold: false });
   }
   // Column rules run from the headings down, broken by group headings (which span the table).
-  const spans: (readonly [number, number])[] = [];
-  if (!styles) spans.push([gridTop, columnsBottom]);
-  else {
-    let from = gridTop;
-    styles.forEach((style, r) => {
-      if (style !== "group") return;
-      const y = rowTops[r] ?? bodyTop;
-      const rh = rowHeights[r] ?? rowHeight;
-      if (y > from) spans.push([from, y]);
-      from = y + rh;
-    });
-    if (columnsBottom > from) spans.push([from, columnsBottom]);
-  }
-  let x = x0;
-  for (const w of columnWidths.slice(0, -1)) {
-    x += w;
-    for (const [a, b] of spans) prims.push({ kind: "line", a: { x, y: a }, b: { x, y: b }, pen: "thin" });
+  if (colPen) {
+    const spans: (readonly [number, number])[] = [];
+    if (!styles) spans.push([gridTop, columnsBottom]);
+    else {
+      let from = gridTop;
+      styles.forEach((style, r) => {
+        if (style !== "group") return;
+        const y = rowTops[r] ?? bodyTop;
+        const rh = rowHeights[r] ?? rowHeight;
+        if (y > from) spans.push([from, y]);
+        from = y + rh;
+      });
+      if (columnsBottom > from) spans.push([from, columnsBottom]);
+    }
+    let x = x0;
+    for (const w of columnWidths.slice(0, -1)) {
+      x += w;
+      for (const [a, b] of spans) prims.push({ kind: "line", a: { x, y: a }, b: { x, y: b }, pen: colPen });
+    }
   }
 }

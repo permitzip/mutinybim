@@ -51,6 +51,7 @@
       "@permitzip/bim-pack-architecture": ["./bim-pack-architecture/src/index.ts"],
       "@permitzip/bim-pack-architecture/ui": ["./bim-pack-architecture/src/ui.ts"],
       "@permitzip/bim-pack-civil": ["./bim-pack-civil/src/index.ts"],
+      "@permitzip/bim-pack-civil/ui": ["./bim-pack-civil/src/ui.ts"],
       "@permitzip/bim-pack-electrical/host": ["./bim-pack-electrical/src/host.ts"],
       "@permitzip/bim-pack-electrical": ["./bim-pack-electrical/src/index.ts"],
       "@permitzip/bim-pack-electrical/ui": ["./bim-pack-electrical/src/ui.ts"],
