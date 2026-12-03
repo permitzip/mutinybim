@@ -26,25 +26,27 @@ export function sheetGroupLabel(group: string | undefined, discipline: string | 
   return disciplineDisplayLabel(d)
 }
 
-/** Standard sheet-number prefixes, longest first so ED is electrical and not just E. */
-const SHEET_NUMBER_PREFIXES: readonly { readonly prefix: string; readonly discipline: string }[] = [
-  { prefix: 'ED', discipline: 'electrical' },
-  { prefix: 'MD', discipline: 'mechanical' },
-  { prefix: 'PD', discipline: 'plumbing' },
-  { prefix: 'FP', discipline: 'fire_protection' },
-  { prefix: 'AD', discipline: 'architecture' },
-  { prefix: 'E', discipline: 'electrical' },
-  { prefix: 'M', discipline: 'mechanical' },
-  { prefix: 'P', discipline: 'plumbing' },
-  { prefix: 'A', discipline: 'architecture' },
-  { prefix: 'S', discipline: 'structure' },
-]
-
-/** Discipline implied by a sheet number (`E-101`, `ED1.0`, `FP-201`). Null when the prefix is not a standard one. */
+/**
+ * Discipline a sheet number suggests, from each registered discipline's
+ * `sheetPrefixes`. The longest prefix wins, so ED stays with the discipline
+ * that owns ED when another owns E. Null when no registered prefix matches.
+ */
 export function suggestSheetDiscipline(number: string): string | null {
   const letters = number.trim().toUpperCase().match(/^[A-Z]+/)?.[0]
   if (!letters) return null
-  return SHEET_NUMBER_PREFIXES.find((row) => letters === row.prefix || letters.startsWith(row.prefix))?.discipline ?? null
+  let bestLength = 0
+  let bestId: string | null = null
+  for (const row of listDisciplines()) {
+    for (const raw of row.sheetPrefixes ?? []) {
+      const prefix = raw.trim().toUpperCase()
+      if (!prefix || prefix.length <= bestLength) continue
+      if (letters === prefix || letters.startsWith(prefix)) {
+        bestLength = prefix.length
+        bestId = row.id
+      }
+    }
+  }
+  return bestId
 }
 
 export interface SheetDisciplineChoice {

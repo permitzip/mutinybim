@@ -535,6 +535,20 @@ function cameraFromSpec(base: View3dCamera, spec: Camera3dSpec, fallbackFovDeg =
   };
 }
 
+/** A change to a sheet. Omit a field to leave it. `null` clears discipline, browser group, or sort order. */
+export interface SetSheetSpec {
+  readonly number?: string;
+  readonly name?: string;
+  readonly titleBlock?: SheetSpec["titleBlock"];
+  readonly fields?: SheetSpec["fields"];
+  /** Set the discipline, or null to clear it. */
+  readonly discipline?: string | null;
+  /** Set the browser group, or null to clear it so the discipline names the heading. */
+  readonly group?: string | null;
+  /** Set the sort position, or null to clear it. */
+  readonly sortOrder?: number | null;
+}
+
 export interface SheetSpec {
   /** The sheet number people read ("M-101"). */
   readonly number: string;
@@ -1224,9 +1238,19 @@ export const documents = {
     });
     return sheetId;
   },
-  /** Changes a sheet's number, name, title block, fields, or sidebar discipline/group/sortOrder metadata. */
-  setSheet(ctx: ScriptContext, sheetId: string, changes: Omit<SheetSpec, "id">): void {
-    ctx.edit({ type: "set_sheet_properties", sheetId, ...changes });
+  /** Changes a sheet's number, name, title block, fields, or sidebar discipline/group/sortOrder. Omit a field to leave it; null clears discipline, group, or sort order. */
+  setSheet(ctx: ScriptContext, sheetId: string, changes: SetSheetSpec): void {
+    ctx.edit({
+      type: "set_sheet_properties",
+      sheetId,
+      ...(changes.number !== undefined ? { number: changes.number } : {}),
+      ...(changes.name !== undefined ? { name: changes.name } : {}),
+      ...(changes.titleBlock !== undefined ? { titleBlock: changes.titleBlock } : {}),
+      ...(changes.fields !== undefined ? { fields: changes.fields } : {}),
+      ...(changes.discipline !== undefined ? { discipline: changes.discipline } : {}),
+      ...(changes.group !== undefined ? { group: changes.group } : {}),
+      ...(changes.sortOrder !== undefined ? { sortOrder: changes.sortOrder } : {}),
+    });
   },
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {

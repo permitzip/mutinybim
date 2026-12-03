@@ -37,7 +37,12 @@ export type PanelRequest =
   | { readonly kind: 'duplicate_view'; readonly view: ViewElement }
   | { readonly kind: 'delete_view'; readonly view: ViewElement }
   | { readonly kind: 'edit_sheet'; readonly sheet: Sheet }
-  /** Set or clear the sheet's sidebar discipline. Null clears it. Undoable through set_sheet_properties. */
+  /**
+   * Set or clear the sheet's discipline from the row menu. Null clears it.
+   * The menu stays in this file and uses `onRequest`, the panel's existing
+   * channel, so the shared screen handles one request instead of a second callback.
+   * A browser group is left as it is: it still names the heading.
+   */
   | { readonly kind: 'set_sheet_discipline'; readonly sheet: Sheet; readonly discipline: string | null }
   | { readonly kind: 'delete_sheet'; readonly sheet: Sheet }
   | { readonly kind: 'arrange_sheet'; readonly sheet: Sheet }
@@ -773,6 +778,7 @@ function SheetRowMenu({
   const stored = sheet.props?.discipline?.trim() || ''
   const current = stored || SHEET_DISCIPLINE_NONE
   const choices = sheetDisciplineChoices(stored ? [stored] : [])
+  const browserGroup = sheet.props?.group?.trim() ?? ''
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -791,6 +797,11 @@ function SheetRowMenu({
               Category
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent>
+              {browserGroup ? (
+                <DropdownMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground" data-testid={`sheet-category-group-note-${sheet.number}`}>
+                  Browser group &ldquo;{browserGroup}&rdquo; is the heading. Change it in Properties.
+                </DropdownMenuLabel>
+              ) : null}
               <DropdownMenuRadioGroup
                 value={current}
                 onValueChange={(value) => onRequest({ kind: 'set_sheet_discipline', sheet, discipline: value === SHEET_DISCIPLINE_NONE ? null : value })}
