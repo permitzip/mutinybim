@@ -49,6 +49,8 @@ import { isKernelElementKind } from "./registry/element-kinds";
 import { MAX_CURB_MM, PARTS_WALL_FACE_HOST_FEATURE, partHostSchema, partsHostedOn, resolveMovedWallFacePart, wallFaceFrame } from "./spatial";
 import { peerReads } from "./elements/feature";
 import { documentIndex } from "./commands/views";
+import { DOCUMENT_FIELDS } from "./document-fields";
+import { boundScheduleViewRenames } from "./schedules/bound-view-name";
 import { PART_MOUNTS, type PartMount } from "./part-mount";
 import { INTAKE_KINDS, INTAKE_LABELS, takesIntake, type IntakeChoice } from "./part-model/intake-hood";
 import { onMountingPlane } from "./mounting-plane";
@@ -715,6 +717,28 @@ function mergeValues(
   return next;
 }
 
+/**
+ * A panel or switchboard schedule whose name still reads "Panel NDP-1 schedule"
+ * is renamed in this same edit when that equipment's name changes, so the
+ * Views list and the schedule stay one name. A view someone named by hand is
+ * not one of these and is left alone.
+ */
+function renameBoundScheduleViews(reader: TrackedReader, working: Record<string, BimElement>, elementId: ElementId, authored: AuthoredWrite[]): { ids: ElementId[]; summary: string[] } {
+  const ids: ElementId[] = [];
+  const summary: string[] = [];
+  for (const step of boundScheduleViewRenames(working, elementId)) {
+    const seen = reader.find(step.viewId);
+    const view = working[step.viewId];
+    if (seen?.kind !== "view" || view?.kind !== "view" || view.deleted) continue;
+    const from = view.name;
+    working[step.viewId] = { ...view, name: step.name };
+    authored.push({ elementId: step.viewId, field: DOCUMENT_FIELDS.name, value: step.name });
+    ids.push(step.viewId);
+    summary.push(`${from} is now ${step.name}`);
+  }
+  return { ids, summary };
+}
+
 function setParameters(model: ModelState, command: Extract<PartCommand, { type: "set_parameters" }>): ExecuteResult {
   const reader = new TrackedReader(model);
   const el = reader.get(asElementId(command.id));
@@ -773,7 +797,8 @@ function setParameters(model: ModelState, command: Extract<PartCommand, { type: 
         if (v !== undefined) authored.push({ elementId: el.id, field: `values.${name}`, value: v });
       }
       if (command.mark !== undefined) authored.push({ elementId: el.id, field: "mark", value: command.mark });
-      return finish(reader, working, [el.id], authored, fieldIntents(authored));
+      const followed = renameBoundScheduleViews(reader, working, el.id, authored);
+      return finish(reader, working, [el.id, ...followed.ids], authored, fieldIntents(authored), followed.summary.length > 0 ? { summary: followed.summary } : {});
     }
     default: {
       // A kind an add-on owns (a leaf or a unit of the original connected network): its own values and a mark, through the same command as any part.
