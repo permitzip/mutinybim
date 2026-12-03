@@ -243,7 +243,7 @@ interface Props {
   readonly onPlanPointer?: (pointer: PlanPointer | null) => void
   /** Suppress the default bottom hint bar when the host surface is already displaying a transient hint/warning at bottom-3. */
   readonly suppressHint?: boolean
-  /** Active scalar heatmap overlay (HVAC load density, pressurization, velocity, critical path, or photometrics) projected onto 2D plan views. */
+  /** Active trade-agnostic scalar heatmap overlay (space density, pressurization, velocity, critical path, or illuminance) projected onto 2D plan views. */
   readonly scalarHeatmap?: ScalarHeatmapOverlay | null
 }
 

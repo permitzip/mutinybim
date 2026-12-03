@@ -18,7 +18,7 @@ interface Props {
 
 const PLAN_VIEW_TYPES: ReadonlySet<string> = new Set(['floor_plan', 'ceiling_plan'])
 
-/** Resolve the level ID and nominal elevation range [minZ, maxZ) in kernel mm for a 2D plan view so L1 plenum ducts never bleed onto L2/Roof plans. */
+/** Resolve the level ID and nominal elevation range [minZ, maxZ) in kernel mm for a 2D plan view so L1 elements never bleed onto L2/Roof plans. */
 function resolveViewLevel(
   model: ModelState,
   view: ViewElement,
@@ -67,8 +67,8 @@ function rgbCss(r: number, g: number, b: number): string {
 }
 
 /**
- * Projects a trade-agnostic `ScalarHeatmapOverlay` (HVAC cooling/heating density,
- * pressurization, duct velocity, critical path, or Electrical photometrics) directly
+ * Projects a trade-agnostic `ScalarHeatmapOverlay` (space load density,
+ * pressurization, route velocity, critical path, or illuminance) directly
  * onto every open 2D floor/ceiling plan view or plan viewport on a sheet.
  */
 export function PlanScalarHeatmapLayer({ model, overlay, viewports }: Props) {
