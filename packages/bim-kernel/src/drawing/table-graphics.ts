@@ -34,7 +34,7 @@ export interface SheetTableGraphics {
   readonly rowDivider?: SheetTableDivider;
   /** Vertical divider between columns: medium solid rule, thin hairline, or none. */
   readonly columnDivider?: SheetTableDivider;
-  /** Header/title shading: none (white), light tint, or solid architectural grey band (monochrome-safe). */
+  /** Header/title shading: none (white), light tint, or solid shaded grey band (monochrome-safe). */
   readonly headerFill?: SheetTableHeaderFill;
   /** Alternating subtle shading on even/odd body rows. */
   readonly zebraStripe?: boolean;

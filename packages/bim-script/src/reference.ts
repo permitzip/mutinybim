@@ -1318,11 +1318,27 @@ export interface KeynoteTagSpec {
   readonly leader?: boolean; readonly elbow?: "auto" | { readonly x: Measure; readonly y: Measure };
   readonly mask?: boolean; readonly textSizeMm?: number;
 }
+/** Shared optional graphics overrides for sheet tables (schedules, keynotes, legends, and calc blocks). */
+export type KeynoteBadgeShape = "box" | "hex" | "circle" | "plain";
+export interface SheetTableGraphics {
+  readonly border?: "box" | "header_only" | "none";
+  readonly rowDivider?: "solid" | "hairline" | "none";
+  readonly columnDivider?: "solid" | "hairline" | "none";
+  readonly headerFill?: "none" | "light" | "solid";
+  readonly zebraStripe?: boolean;
+  readonly titleAlign?: "left" | "center";
+  readonly textSizeMm?: number;
+  readonly maxWidthMm?: number;
+  readonly columns?: 1 | 2;
+  readonly cellPaddingMm?: number;
+}
 /** Options for placing a live sheet Keynote List (Plan Reference Notes table) onto a sheet. */
 export interface KeynoteListOptions {
   readonly id?: string; readonly title?: string; readonly tableId?: string; readonly tableName?: string;
   readonly keynotes: readonly { readonly key: string; readonly text: string; readonly group?: string }[];
   readonly textSize?: Measure;
+  readonly keyBadge?: KeynoteBadgeShape; readonly showGroups?: boolean; readonly showColumnHeaders?: boolean;
+  readonly graphics?: SheetTableGraphics;
 }
 /** A live legend of the model's systems, rise/drop symbols and part symbols. Defaults: every system and part, hairline rows grouped by section, sorted by name, one column, 2 mm text. */
 export interface PlaceLegendOptions {
@@ -1334,6 +1350,7 @@ export interface PlaceLegendOptions {
   readonly showQuantities?: boolean; readonly groupBy?: "section" | "category" | "system" | "none";
   readonly sortBy?: "name" | "mark" | "category" | "quantity"; readonly showDescriptions?: boolean;
   readonly lineSeparator?: "solid" | "hairline" | "none"; readonly columns?: 1 | 2; readonly monochromeLines?: boolean; readonly textSize?: Measure;
+  readonly graphics?: SheetTableGraphics;
 }
 /** A detail view linked to an element; refCode reads like "1/P-501", or the view's name before it is on a sheet. */
 export interface LinkedDetailRef {
@@ -1676,6 +1693,7 @@ export interface ScriptDependsOnResult {
 export interface PlaceCalcBlockOptions {
   readonly id?: string; readonly subjectId?: string; readonly title?: string; readonly caption?: string;
   readonly useBuiltinFallback?: boolean; readonly options?: Readonly<Record<string, unknown>>; readonly textSize?: Measure;
+  readonly graphics?: SheetTableGraphics;
 }
 export interface SlopeRatioFormatOptions { readonly decimals?: number; readonly separator?: string; readonly suffix?: string }
 export interface BearingDmsFormatOptions { readonly secondsDecimals?: number; readonly compact?: boolean }

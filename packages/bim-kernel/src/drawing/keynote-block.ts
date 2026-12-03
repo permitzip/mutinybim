@@ -207,8 +207,8 @@ export function renderKeynotesBlockPrimitives(
   }, estimateTextWidthMm("KEY", baseSize * 0.9, true));
   const badgeW = Math.max(badgeH * 1.15, longestKeyW + (keyBadge === "hex" ? 3.8 : keyBadge === "circle" ? 3.0 : 2.6));
   const colCount = columns === 2 && entries.length >= 2 ? 2 : 1;
-  const panelW = colCount === 2 ? Math.round((widthMm / 2) * 100) / 100 : widthMm;
-  const keyColW = Math.min(panelW * 0.28, Math.max(12, badgeW + padX * 2));
+  const bandW = colCount === 2 ? Math.round((widthMm / 2) * 100) / 100 : widthMm;
+  const keyColW = Math.min(bandW * 0.28, Math.max(12, badgeW + padX * 2));
 
   const rowPen = resolveTableDividerPen(rowDivider);
   const colPen = resolveTableDividerPen(columnDivider);
@@ -221,7 +221,7 @@ export function renderKeynotesBlockPrimitives(
     const hdrGrey = resolveTableHeaderGrey(headerFill, "header");
     if (hdrGrey !== null) pushTableFillRect(prims, origin.x, curY, widthMm, headerH, hdrGrey, item.id);
     for (let p = 0; p < colCount; p++) {
-      const px = origin.x + p * panelW;
+      const px = origin.x + p * bandW;
       prims.push({
         kind: "text",
         at: { x: px + keyColW / 2, y: curY + headerH / 2 },
@@ -251,26 +251,26 @@ export function renderKeynotesBlockPrimitives(
   const headerBottomY = curY;
 
   // 3. Body Rows (1 or 2 columns)
-  const renderPanel = (panelX: number, w: number, startY: number, panelEntries: readonly KeynoteDisplayEntry[]): number => {
+  const renderBand = (bandX: number, w: number, startY: number, bandEntries: readonly KeynoteDisplayEntry[]): number => {
     let y = startY;
     const descW = Math.max(20, w - keyColW - padX * 2);
     const colSpans: Array<readonly [number, number]> = [];
     let spanStart = showColumnHeaders ? headerTopY : startY;
     let itemIndex = 0;
 
-    for (let idx = 0; idx < panelEntries.length; idx++) {
-      const entry = panelEntries[idx]!;
+    for (let idx = 0; idx < bandEntries.length; idx++) {
+      const entry = bandEntries[idx]!;
       if (entry.kind === "group") {
         if (y > spanStart) colSpans.push([spanStart, y]);
         const groupSize = baseSize * 0.9;
         const groupH = groupSize + padY * 2.0;
         const groupGrey = resolveTableHeaderGrey(headerFill === "none" ? "light" : headerFill, "group");
         if (groupGrey !== null && headerFill !== "none") {
-          pushTableFillRect(prims, panelX, y, w, groupH, groupGrey, item.id);
+          pushTableFillRect(prims, bandX, y, w, groupH, groupGrey, item.id);
         }
         prims.push({
           kind: "text",
-          at: { x: panelX + padX, y: y + groupH / 2 },
+          at: { x: bandX + padX, y: y + groupH / 2 },
           text: entry.text,
           size: groupSize,
           anchor: "start",
@@ -280,7 +280,7 @@ export function renderKeynotesBlockPrimitives(
         });
         y += groupH;
         if (rowPen) {
-          prims.push({ kind: "line", a: { x: panelX, y }, b: { x: panelX + w, y }, pen: rowPen, ...owner });
+          prims.push({ kind: "line", a: { x: bandX, y }, b: { x: bandX + w, y }, pen: rowPen, ...owner });
         }
         spanStart = y;
         continue;
@@ -290,7 +290,7 @@ export function renderKeynotesBlockPrimitives(
       const textBlockH = wrapped.length * lineStep;
       const rowH = Math.max(badgeH + padY * 1.4, textBlockH + padY * 1.8);
       if (zebraStripe && itemIndex % 2 === 1) {
-        pushTableFillRect(prims, panelX, y, w, rowH, 0.975, item.id);
+        pushTableFillRect(prims, bandX, y, w, rowH, 0.975, item.id);
       }
       itemIndex++;
 
@@ -298,7 +298,7 @@ export function renderKeynotesBlockPrimitives(
       const badgeCenterY = wrapped.length === 1 ? y + rowH / 2 : y + padY + Math.max(badgeH / 2, baseSize * 0.6);
       pushKeynoteBadgePrimitives(
         prims,
-        { x: panelX + keyColW / 2, y: badgeCenterY },
+        { x: bandX + keyColW / 2, y: badgeCenterY },
         entry.key ?? "",
         keyBadge,
         {
@@ -317,7 +317,7 @@ export function renderKeynotesBlockPrimitives(
         if (!line) continue;
         prims.push({
           kind: "text",
-          at: { x: panelX + keyColW + padX, y: textStartBaselineY + li * lineStep },
+          at: { x: bandX + keyColW + padX, y: textStartBaselineY + li * lineStep },
           text: line,
           size: baseSize,
           anchor: "start",
@@ -326,14 +326,14 @@ export function renderKeynotesBlockPrimitives(
       }
 
       y += rowH;
-      if (rowPen && idx < panelEntries.length - 1) {
-        prims.push({ kind: "line", a: { x: panelX, y }, b: { x: panelX + w, y }, pen: rowPen, ...owner });
+      if (rowPen && idx < bandEntries.length - 1) {
+        prims.push({ kind: "line", a: { x: bandX, y }, b: { x: bandX + w, y }, pen: rowPen, ...owner });
       }
     }
 
     if (y > spanStart) colSpans.push([spanStart, y]);
     if (colPen) {
-      const divX = panelX + keyColW;
+      const divX = bandX + keyColW;
       for (const [ya, yb] of colSpans) {
         prims.push({ kind: "line", a: { x: divX, y: ya }, b: { x: divX, y: yb }, pen: colPen, ...owner });
       }
@@ -361,15 +361,15 @@ export function renderKeynotesBlockPrimitives(
     const splitAt = mid > 1 && entries[mid - 1]?.kind === "group" ? mid - 1 : mid;
     const leftEntries = entries.slice(0, splitAt);
     const rightEntries = entries.slice(splitAt);
-    const leftBottom = renderPanel(origin.x, panelW, curY, leftEntries);
-    const rightBottom = renderPanel(origin.x + panelW, widthMm - panelW, curY, rightEntries);
+    const leftBottom = renderBand(origin.x, bandW, curY, leftEntries);
+    const rightBottom = renderBand(origin.x + bandW, widthMm - bandW, curY, rightEntries);
     bottomY = Math.max(leftBottom, rightBottom);
     const midDivPen = colPen ?? "thin";
     if (columnDivider !== "none") {
-      prims.push({ kind: "line", a: { x: origin.x + panelW, y: headerTopY }, b: { x: origin.x + panelW, y: bottomY }, pen: midDivPen, ...owner });
+      prims.push({ kind: "line", a: { x: origin.x + bandW, y: headerTopY }, b: { x: origin.x + bandW, y: bottomY }, pen: midDivPen, ...owner });
     }
   } else {
-    bottomY = renderPanel(origin.x, widthMm, curY, entries);
+    bottomY = renderBand(origin.x, widthMm, curY, entries);
   }
 
   const heightMm = Math.round((bottomY - origin.y) * 100) / 100;
