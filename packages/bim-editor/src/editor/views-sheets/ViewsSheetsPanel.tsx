@@ -12,7 +12,12 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../../ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '../../ui/empty'
@@ -20,6 +25,7 @@ import { Input } from '../../ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../ui/item'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { VIEW_DRAG_TYPE, VIEW_TYPE_LABEL, sameOpen, type CreatableViewType, type OpenItem } from './types'
+import { SHEET_DISCIPLINE_NONE, disciplineDisplayLabel, sheetDisciplineChoices, sheetGroupLabel } from './sheet-category'
 
 export type PanelRequest =
   | { readonly kind: 'new_view'; readonly viewType: CreatableViewType }
@@ -31,6 +37,8 @@ export type PanelRequest =
   | { readonly kind: 'duplicate_view'; readonly view: ViewElement }
   | { readonly kind: 'delete_view'; readonly view: ViewElement }
   | { readonly kind: 'edit_sheet'; readonly sheet: Sheet }
+  /** Set or clear the sheet's sidebar discipline. Null clears it. Undoable through set_sheet_properties. */
+  | { readonly kind: 'set_sheet_discipline'; readonly sheet: Sheet; readonly discipline: string | null }
   | { readonly kind: 'delete_sheet'; readonly sheet: Sheet }
   | { readonly kind: 'arrange_sheet'; readonly sheet: Sheet }
   | { readonly kind: 'sheet_revisions'; readonly sheet: Sheet }
@@ -166,14 +174,6 @@ export function NewMenuItems({ onRequest, disabled }: { onRequest: (request: Pan
 
 type ViewGroupMode = 'type' | 'discipline' | 'level' | 'sheet'
 type ViewSortMode = 'default' | 'name' | 'discipline'
-
-function disciplineDisplayLabel(raw: string | undefined): string {
-  const d = raw?.trim().toLowerCase()
-  if (!d) return 'Coordination / All'
-  if (d === 'architecture' || d === 'architectural') return 'Architectural'
-  if (d === 'structure') return 'Structural'
-  return disciplineLabel(d)
-}
 
 const DISCIPLINE_ORDER: Readonly<Record<string, number>> = {
   Architectural: 10,
@@ -315,14 +315,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
   const sheetGroups = useMemo(() => {
     const hasGrouping = sheets.some((s) => Boolean(s.props?.group?.trim() || s.props?.discipline?.trim()))
     if (!hasGrouping) return null
-    const labelOf = (s: Sheet): string => {
-      if (s.props?.group?.trim()) return s.props.group.trim()
-      const d = s.props?.discipline?.trim().toLowerCase()
-      if (!d) return 'Other'
-      if (d === 'architecture' || d === 'architectural') return 'Architectural'
-      if (d === 'structure') return 'Structural'
-      return d.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-    }
+    const labelOf = (s: Sheet): string => sheetGroupLabel(s.props?.group, s.props?.discipline)
     const buckets = new Map<string, { readonly label: string; minSort: number; readonly items: Sheet[] }>()
     for (const s of sheets) {
       const label = labelOf(s)
@@ -760,19 +753,71 @@ function SheetRow({
         {viewCount}
       </span>
       <ItemActions>
-        <RowMenu
-          label={`Actions for sheet ${sheet.number}`}
-          canEdit={canEdit}
-          blockedReason={blockedReason}
-          items={[
-            { label: 'Number, name and title block…', onSelect: () => onRequest({ kind: 'edit_sheet', sheet }) },
-            { label: 'Arrange views…', onSelect: () => onRequest({ kind: 'arrange_sheet', sheet }) },
-            { label: 'Revisions…', onSelect: () => onRequest({ kind: 'sheet_revisions', sheet }) },
-            { label: 'Delete…', destructive: true, onSelect: () => onRequest({ kind: 'delete_sheet', sheet }) },
-          ]}
-        />
+        <SheetRowMenu sheet={sheet} canEdit={canEdit} blockedReason={blockedReason} onRequest={onRequest} />
       </ItemActions>
     </Item>
+  )
+}
+
+function SheetRowMenu({
+  sheet,
+  canEdit,
+  blockedReason,
+  onRequest,
+}: {
+  sheet: Sheet
+  canEdit: boolean
+  blockedReason: string
+  onRequest: (request: PanelRequest) => void
+}) {
+  const stored = sheet.props?.discipline?.trim() || ''
+  const current = stored || SHEET_DISCIPLINE_NONE
+  const choices = sheetDisciplineChoices(stored ? [stored] : [])
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-xs" aria-label={`Actions for sheet ${sheet.number}`}>
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {!canEdit && <DropdownMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground">{blockedReason}</DropdownMenuLabel>}
+        <DropdownMenuGroup>
+          <DropdownMenuItem disabled={!canEdit} data-testid={`sheet-properties-${sheet.number}`} onSelect={() => onRequest({ kind: 'edit_sheet', sheet })}>
+            Properties and title block…
+          </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger disabled={!canEdit} data-testid={`sheet-category-${sheet.number}`}>
+              Category
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              <DropdownMenuRadioGroup
+                value={current}
+                onValueChange={(value) => onRequest({ kind: 'set_sheet_discipline', sheet, discipline: value === SHEET_DISCIPLINE_NONE ? null : value })}
+              >
+                <DropdownMenuRadioItem value={SHEET_DISCIPLINE_NONE} disabled={!canEdit} data-testid={`sheet-category-${sheet.number}-none`}>
+                  None (Other)
+                </DropdownMenuRadioItem>
+                {choices.map((d) => (
+                  <DropdownMenuRadioItem key={d.value} value={d.value} disabled={!canEdit} data-testid={`sheet-category-${sheet.number}-${d.value}`}>
+                    {d.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuItem disabled={!canEdit} onSelect={() => onRequest({ kind: 'arrange_sheet', sheet })}>
+            Arrange views…
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!canEdit} onSelect={() => onRequest({ kind: 'sheet_revisions', sheet })}>
+            Revisions…
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!canEdit} className="text-danger-600" onSelect={() => onRequest({ kind: 'delete_sheet', sheet })}>
+            Delete…
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
