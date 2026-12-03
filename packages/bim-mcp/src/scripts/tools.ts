@@ -379,7 +379,8 @@ async function runOn(helpers: ScriptToolHelpers, extra: unknown, projectId: stri
 async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; level?: string; zone?: string; selection?: string[] }, script: ResolvedScript, values: Record<string, string | number | boolean>, skip?: Skip): Promise<RunOnModel> {
   if (!args.model_id) {
     if (Object.keys(script.reads).length > 0) throw new ScriptToolRefusal("This script reads the model; give model_id.");
-    return runOn(helpers, extra, args.project_id, script, values, EMPTY_SLICE, sliceAsModel(EMPTY_SLICE), skip);
+    const empty = sliceAsModel(EMPTY_SLICE);
+    return runOn(helpers, extra, args.project_id, script, values, sliceModel(empty, {}, [], []), empty, skip);
   }
   return helpers.withModel(extra, { project_id: args.project_id, model_id: args.model_id, level: args.level, zone: args.zone }, async (session) => {
     const head = session.model();

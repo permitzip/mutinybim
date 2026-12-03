@@ -13,7 +13,8 @@
   "type": "module",
   "description": "MutinyBIM civil proof pack: storm catchments, inlets, manholes, outfalls and alignments, rational-method runoff on a gravity network, and LandXML TIN surfaces with prismoidal cut and fill. Built only through the add-on contract; imports no kernel source.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./ui": "./src/ui.ts"
   },
   "peerDependencies": {
     "@permitzip/bim-pack": "*",

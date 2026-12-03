@@ -75,9 +75,11 @@ describe("k14-stand-ins-gone", () => {
       const row = JSON.parse(json) as { id: string };
       return row.id === "other" ? JSON.stringify({ ...row, discipline: "general" }) : json;
     });
-    // `struct.gravity_load` (Structural, first-party since round 14) and `civil.storm` (Civil, first-party) are namespaced pack rows after them.
+    // Round-13 rows stay byte for byte, in order; process piping rows (`compressed_air`, `vacuum`, `process_water`) follow them,
+    // and namespaced pack rows (`struct.gravity_load`, `civil.*`) come after.
     const builtins = base.rows.filter((r) => !/[.:]/.test(r.id));
-    expect(builtins.map((r) => JSON.stringify(r))).toEqual(want);
+    expect(builtins.slice(0, want.length).map((r) => JSON.stringify(r))).toEqual(want);
+    expect(builtins.slice(want.length).map((r) => r.id)).toEqual(["compressed_air", "vacuum", "process_water"]);
     expect(base.rows.slice(builtins.length).map((r) => r.id)).toEqual([
       "struct.gravity_load",
       "civil.storm",

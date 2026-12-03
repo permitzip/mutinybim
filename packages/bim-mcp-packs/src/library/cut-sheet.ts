@@ -8,6 +8,7 @@ import {
   partDefinitionFieldsSchema,
   partGroupName,
   partMesh,
+  partConnectorServiceProblems,
   partTypeIssues,
   resolveConnectors,
   resolveGeometry,
@@ -150,7 +151,7 @@ export function registerBimCutSheetTools(server: McpServer, host: CutSheetToolsH
       try {
         const drafted = draftPartFromCutSheet(facts, { fileName: file.fileName, ...(file.fileId ? { fileId: file.fileId } : {}), ...(args.kind ? { kind: args.kind } : {}), ...(args.part_name ? { partName: args.part_name } : {}) });
         const def = partDefinition(drafted.partName, drafted.definition);
-        const issues = partTypeIssues(def).map((i) => `${i.field}: ${i.message}`);
+        const issues = [...partTypeIssues(def), ...partConnectorServiceProblems(def)].map((i) => `${i.field}: ${i.message}`);
         return json({
           status: issues.length === 0 ? "drafted" : "has_issues",
           file: { name: file.fileName, ...(file.fileId ? { file_id: file.fileId } : {}) },

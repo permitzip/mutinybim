@@ -376,10 +376,10 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   {
     name: "PartBuilder.connector",
     summary:
-      'A connector on a face, pointing out of it: duct, pipe, gas or electrical, with its system kind, size, and `endType` (use exact add-on IDs for duct and pipe — e.g. `"mechanical.slip"`, `"mechanical.flanged"`, `"plumbing_gas.sweat"`, `"plumbing_gas.threaded"`, `"plumbing_gas.flare"`, `"mechanical.brazed"`; full live list via `bim_script_reference({ topic: "Connector end types" })`; omit `endType` for electrical `shape: "none"`). Faces are the first body\'s (envelope) or, with of "body", the box around everything built.',
+      'A connector on a face, pointing out of it: duct, pipe, gas or electrical, with its registered `systemKind` (e.g. `"supply_air"`, `"domestic_cold_water"`, `"natural_gas"`, `"compressed_air"`, `"vacuum"`, `"process_water"`, `"power"`, `"other"` — inspect live via `parts.systemKinds(domain?)` or `bim_script_reference({ topic: "Connector system kinds" })`), size, and `endType` (use exact add-on IDs for duct and pipe — e.g. `"mechanical.slip"`, `"mechanical.flanged"`, `"plumbing_gas.sweat"`, `"plumbing_gas.threaded"`, `"plumbing_gas.flare"`, `"mechanical.brazed"`; full live list via `bim_script_reference({ topic: "Connector end types" })`; omit `endType` for electrical `shape: "none"`). Faces are the first body\'s (envelope) or, with of "body", the box around everything built.',
     signature: "connector(face: Face, c: ConnectorSpec & { offset?: [Length, Length] }, of?: \"envelope\" | \"body\"): PartBuilder",
-    example: part(`${BOX}\n    b.connector("top", { id: "supply", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: units.in(12), height: units.in(8), endType: "mechanical.slip" });\n    b.connector("front", { id: "cw", label: "Cold water", domain: "pipe", systemKind: "domestic_cold_water", shape: "round", diameter: units.in(0.75), endType: "plumbing_gas.sweat" });\n    b.connector("back", { id: "ref", label: "Refrigerant", domain: "pipe", systemKind: "refrigerant", shape: "round", diameter: units.in(0.375), endType: "plumbing_gas.flare" });\n    b.connector("left", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none" });\n    ctx.parts.define("acme.box.24", b.build());`),
-    topics: ["connector", "endType", "end type", "duct connection", "duct connector", "pipe connection", "pipe connector", "gas", "refrigerant", "flare", "brazed", "electrical connection", "power"],
+    example: part(`${BOX}\n    b.connector("top", { id: "supply", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: units.in(12), height: units.in(8), endType: "mechanical.slip" });\n    b.connector("front", { id: "cw", label: "Cold water", domain: "pipe", systemKind: "domestic_cold_water", shape: "round", diameter: units.in(0.75), endType: "plumbing_gas.sweat" });\n    b.connector("back", { id: "air", label: "Compressed air", domain: "pipe", systemKind: "compressed_air", shape: "round", diameter: units.in(0.75), endType: "plumbing_gas.threaded" });\n    b.connector("left", { id: "power", label: "Power", domain: "electrical", systemKind: "power", shape: "none" });\n    ctx.parts.define("acme.box.24", b.build());`),
+    topics: ["connector", "systemKind", "system kind", "compressed_air", "vacuum", "process_water", "endType", "end type", "duct connection", "duct connector", "pipe connection", "pipe connector", "gas", "refrigerant", "flare", "brazed", "electrical connection", "power"],
   },
   {
     name: "PartBuilder.build",
@@ -1149,6 +1149,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["egress lighting", "emergency lighting", "nfpa 101", "ibc 1008", "90-minute", "life safety", "exit discharge", "stairs"],
   },
   {
+    name: "electrical.runExteriorPhotometrics",
+    summary: "Exterior site lighting footcandle grid, property-line trespass, BUG rating & luminaire schedule (`electrical.photometrics_site`).",
+    signature: "runExteriorPhotometrics(ctx: ScriptContext, spec?: ExteriorPhotometricsSpec): unknown",
+    example: layout(`    const res = electrical.runExteriorPhotometrics(ctx, { gridSpacing: units.ft(10), maxPropertyLineFc: 0.5 });\n    ctx.report("Exterior photometrics", res);`, '{ levels: true, kinds: ["part", "zone", "slab", "civil.grading_surface"], calc: ["electrical.photometrics_site"] }'),
+    topics: ["exterior lighting", "site photometrics", "pole light", "bug rating", "dark sky", "light trespass", "parking lighting"],
+  },
+  {
     name: "electrical.enablePhotometricOverlay",
     summary: "Toggles the 2D photometric footcandle grid, marching-squares iso-contour lines, and sub-threshold fail highlights on a floor or ceiling plan view (mode: \"off\" | \"normal\" | \"egress\").",
     signature: "enablePhotometricOverlay(ctx: ScriptContext, viewRef: string, spec: PhotometricOverlaySpec): void",
@@ -1553,6 +1560,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "fittingTypes(ctx: ScriptContext, filter?: { domain?: \"duct\" | \"pipe\"; service?: \"water\" | \"drainage\" | \"vent\" | \"gas\" }): readonly FittingFamily[]",
     example: layout(`    const elbows = routes.fittingTypes(ctx, { domain: "duct" }).filter((f) => f.fittingTypes.includes("elbow"));\n    ctx.label(\`Duct elbows: \${elbows.map((f) => f.name).join(", ")}\`);\n${ROOF}`),
     topics: ["fitting types", "fitting library", "elbows", "takeoffs", "pipe fittings", "catalogue"],
+  },
+  {
+    name: "parts.systemKinds",
+    summary: "Lists the exact registered `systemKind` IDs accepted by connectors, routes, and part validation (`\"supply_air\"`, `\"domestic_cold_water\"`, `\"compressed_air\"`, `\"vacuum\"`, `\"process_water\"`, `\"other\"`, …), optionally filtered by connector domain (`\"duct\"`, `\"pipe\"`, `\"electrical\"`). Works in both part scripts and edit scripts.",
+    signature: "systemKinds(domain?: string): readonly RegisteredSystemKind[]",
+    example: part(`    const pipeKinds = parts.systemKinds("pipe");\n    const b = parts.part("Air Receiver", { type: "80 gal", category: "mechanical_equipment" });\n    b.cylinder({ diameter: units.in(24), length: units.in(60), axis: "z" });\n    b.connector("right", { id: "ca", label: "Compressed air", domain: "pipe", systemKind: pipeKinds.some((k) => k.id === "compressed_air") ? "compressed_air" : "other", shape: "round", diameter: units.in(1), endType: "plumbing_gas.threaded" });\n    ctx.parts.define("acme.receiver.80", b.build());`),
+    topics: ["systemKind", "system kind", "system kinds", "services", "compressed_air", "vacuum", "process_water", "connector", "parts.systemKinds"],
   },
   {
     name: "parts.starterTypes",
@@ -2145,6 +2159,55 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "exportLandXml(ctx: ScriptContext, options?: CivilExportLandXmlSpec): unknown",
     example: layout(`    const out = civil.exportLandXml(ctx, { linearUnit: "foot", includeSurfaces: true });\n    ctx.report("LandXML export", out);`, '{ levels: true, kinds: ["part", "run_segment", "mep_system", "civil.grading_surface"] }'),
     topics: ["civil", "landxml", "export", "pipe network", "surface", "alignment", "round-trip"],
+  },
+  {
+    name: "civil.siteZone",
+    summary: "Creates a civil parcel, setback, easement, parking bay, pavement, open-space, E&SC, or landscape zone.",
+    signature: "siteZone(ctx: ScriptContext, spec: CivilSiteZoneSpec): string",
+    example: layout(`    civil.siteZone(ctx, { name: "Commercial Parcel", purpose: "civil.parcel", level: "L1", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(200), y: units.ft(0) }, { x: units.ft(200), y: units.ft(150) }, { x: units.ft(0), y: units.ft(150) }], values: { "civil.zoning_district": "C-2", "civil.max_far": 0.5 } });`),
+    topics: ["civil", "parcel", "setback", "easement", "parking bay", "open space", "esc", "lod", "landscape bed"],
+  },
+  {
+    name: "civil.siteStatistics",
+    summary: "Live Site Statistics, zoning/FAR/open-space, metes-and-bounds, parking/ADA §208.2 & ITE trips (`civil.site_statistics`).",
+    signature: "siteStatistics(ctx: ScriptContext, options?: CivilSiteStatisticsSpec): RunResult",
+    example: layout(`    const st = civil.siteStatistics(ctx, { iteLandUseCode: "710" });\n    ctx.report("Site statistics", st);`, '{ levels: true, kinds: ["zone", "slab", "room", "space", "part"], calc: ["civil.site_statistics"] }'),
+    topics: ["civil", "site statistics", "zoning", "far", "impervious", "open space", "ada parking", "ite trip generation", "metes and bounds"],
+  },
+  {
+    name: "civil.escTakeoff",
+    summary: "Phased E&SC BMP takeoffs (SF, SSF, CE, IP, LOD, seeding), soils & inlet checks (`civil.esc_quantities`).",
+    signature: "escTakeoff(ctx: ScriptContext, options?: CivilEscTakeoffSpec): RunResult",
+    example: layout(`    const esc = civil.escTakeoff(ctx);\n    ctx.report("E&SC quantities", esc);`, '{ levels: true, kinds: ["zone", "part", "construction_stage", "civil.feature_line"], calc: ["civil.esc_quantities"] }'),
+    topics: ["civil", "esc", "erosion control", "silt fence", "lod", "inlet protection", "soils", "phasing", "bmp"],
+  },
+  {
+    name: "civil.landscapeCompliance",
+    summary: "Live Plant Schedule & interior/peripheral parking lot landscaping compliance (`civil.landscape_compliance`).",
+    signature: "landscapeCompliance(ctx: ScriptContext, options?: CivilLandscapeSpec): RunResult",
+    example: layout(`    const ls = civil.landscapeCompliance(ctx);\n    ctx.report("Landscape compliance", ls);`, '{ levels: true, kinds: ["zone", "part"], calc: ["civil.landscape_compliance"] }'),
+    topics: ["civil", "landscaping", "plant schedule", "trees", "shrubs", "parking buffer", "interior landscaping"],
+  },
+  {
+    name: "civil.sweptPath",
+    summary: "Kinematic AASHTO/NFPA vehicle swept-path envelope (fire truck, SU-30, refuse, WB-50/67) (`civil.swept_path`).",
+    signature: "sweptPath(ctx: ScriptContext, spec?: CivilSweptPathSpec): RunResult",
+    example: layout(`    const sp = civil.sweptPath(ctx, { vehicle: "fire_apparatus", centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 50, yFt: 0 }, { xFt: 75, yFt: 25 }, { xFt: 75, yFt: 70 }] });\n    ctx.report("Fire truck swept path", sp);`, '{ levels: true, kinds: ["zone", "slab", "civil.feature_line"], calc: ["civil.swept_path"] }'),
+    topics: ["civil", "swept path", "autoturn", "turning radius", "fire apparatus", "wb-67", "refuse truck", "su-30"],
+  },
+  {
+    name: "civil.setZoningRequirements",
+    summary: "Configures municipal zoning controls (district, max FAR, max impervious %, min open space %, setbacks, parking ratio, ITE code) on a parcel zone.",
+    signature: "setZoningRequirements(ctx: ScriptContext, parcelId: string, spec: CivilZoningRequirementsSpec): void",
+    example: layout(`    const parcelId = civil.siteZone(ctx, { name: "Commercial Parcel", purpose: "civil.parcel", level: "L1", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(200), y: units.ft(0) }, { x: units.ft(200), y: units.ft(150) }, { x: units.ft(0), y: units.ft(150) }] });\n    civil.setZoningRequirements(ctx, parcelId, { zoningDistrict: "C-2", maxFar: 0.5, maxImperviousPct: 75, minOpenSpacePct: 20, parkingRatioPer1000Sf: 3.0, frontSetback: units.ft(15) });`, '{ levels: true, kinds: ["zone"] }'),
+    topics: ["civil", "zoning", "code study", "setback", "far", "impervious", "open space", "parking ratio", "ite"],
+  },
+  {
+    name: "civil.siteCompliance",
+    summary: "Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.",
+    signature: "siteCompliance(ctx: ScriptContext, options?: CivilSiteComplianceSpec): unknown",
+    example: layout(`    const sc = civil.siteCompliance(ctx);\n    ctx.report("Site compliance", sc);`, '{ levels: true, kinds: ["zone", "slab", "room", "space", "part", "construction_stage", "civil.feature_line"] }'),
+    topics: ["civil", "site compliance", "zoning", "esc", "landscaping", "summary"],
   },
 ];
 

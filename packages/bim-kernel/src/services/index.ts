@@ -1,4 +1,4 @@
 export * from "./types";
 export * from "./builtin";
 export * from "./registry";
-export { peerReadsServiceFeature, serviceWriteRefusal } from "./write-gate";
+export { partConnectorServiceProblems, peerReadsServiceFeature, serviceWriteRefusal } from "./write-gate";

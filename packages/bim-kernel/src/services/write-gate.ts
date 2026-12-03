@@ -6,7 +6,7 @@ import type { BimElement, ElementId } from "../types";
 import { activeServiceRegistry, connectorDomainIds, isKnownLoadService, isKnownSystemKind, loadServiceIds, serviceLabel, serviceWriteFeature, systemKindIds, type ServiceRegistry } from "./registry";
 import { peerReads } from "../elements/feature";
 import { CONNECTOR_END_TYPES_FEATURE, LINKS_DESIGN_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE } from "./types";
-import { BUILTIN_CONNECTOR_IDS } from "./builtin";
+import { BUILTIN_CONNECTOR_IDS, BUILTIN_SERVICES, BUILTIN_SYSTEM_KIND_IDS } from "./builtin";
 import { BUILTIN_LIBRARY_VERSION } from "../library/builtin";
 import { GEOMETRY_SOLID_PROGRAM_2_FEATURE, isPartModel2 } from "../part-model/schema-2";
 
@@ -111,11 +111,21 @@ const OLDER_STAND_IN: Readonly<Record<string, string>> = {
   chilled_water_return: "hydronic return",
   heating_water_supply: "hydronic supply",
   heating_water_return: "hydronic return",
+  compressed_air: "other",
+  vacuum: "other",
+  process_water: "other",
 };
 
-/** `"a", "b" or "c"` from the services this registry holds in a view: the choices a refusal offers are the ones a write would accept. Quoted, since a label may hold a comma ("fire protection, wet"). */
+/** `"a", "b" or "c"` from the services this registry holds in a view: the choices a refusal offers are the ones a write would accept. Quoted, since a label may hold a comma ("fire protection, wet"), with the exact id in parens whenever the id differs from the lowercased label (e.g. `"storm (site)" (civil.storm)`). */
 function choicesIn(ids: readonly string[], registry: ServiceRegistry): string | null {
-  const labels = [...new Set(ids.map((id) => `"${serviceLabel(id, registry).toLowerCase()}"`))];
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const lower = serviceLabel(id, registry).toLowerCase();
+    labels.push(lower === id ? `"${id}"` : `"${lower}" (${id})`);
+  }
   if (labels.length === 0) return null;
   return labels.length === 1 ? (labels[0] ?? null) : `${labels.slice(0, -1).join(", ")} or ${labels[labels.length - 1]}`;
 }
@@ -229,4 +239,55 @@ registerEditHook("services", (base, working, touchedIds) => {
 export function endTypeWriteRefusal(recordName: string, connectorLabel: string, endType: string | undefined, was: string | undefined): string | null {
   if (endType === undefined || endType === was || peerReads(CONNECTOR_END_TYPES_FEATURE)) return null;
   return `${recordName}'s ${connectorLabel} end type can't be saved yet: the model server this model is open on is an older version that doesn't store connector end types. Try again once the server is updated`;
+}
+
+/**
+ * Validate a part type's connectors against the service registry — the same
+ * domain and `systemKind` membership rules the edit write-gate enforces when
+ * the part type is saved or placed in a model. Reports exact valid IDs so
+ * part scripts and library checks fail before an unplaceable type is saved.
+ */
+export function partConnectorServiceProblems(
+  def: {
+    readonly familyName: string;
+    readonly typeName: string;
+    readonly connectors: readonly { readonly id: string; readonly label: string; readonly domain: string; readonly systemKind: string }[];
+    readonly source?: { readonly kind?: string };
+  },
+  registry: ServiceRegistry = registryInForce(),
+): readonly { readonly field: string; readonly message: string }[] {
+  const issues: { readonly field: string; readonly message: string }[] = [];
+  const name = `${def.familyName} ${def.typeName}`.trim() || "Part";
+  const domains: readonly string[] = [...BUILTIN_CONNECTOR_IDS, ...connectorDomainIds(registry)];
+  const packsLoaded = registry.rows.length > BUILTIN_SERVICES.length;
+  const allValidIds: readonly string[] = packsLoaded ? systemKindIds(registry) : BUILTIN_SYSTEM_KIND_IDS;
+  const isBuiltin = def.source?.kind === "builtin";
+  for (const c of def.connectors) {
+    const field = `connectors.${c.id}`;
+    if (!domains.includes(c.domain)) {
+      issues.push({
+        field,
+        message: `${name}'s ${c.label} connects to "${c.domain}", which isn't a known connector domain. Valid domains: ${domains.join(", ")}.`,
+      });
+      continue;
+    }
+    if (isBuiltin && packsLoaded && !registry.rows.some((r) => r.asSystem && r.connector === c.domain)) continue;
+    const known = packsLoaded
+      ? isKnownSystemKind(c.systemKind, registry)
+      : (BUILTIN_SYSTEM_KIND_IDS as readonly string[]).includes(c.systemKind);
+    if (!known) {
+      const domainIds = packsLoaded
+        ? allValidIds.filter((id) => {
+            const row = registry.byId.get(id);
+            return row?.connector === c.domain || id === "other";
+          })
+        : allValidIds;
+      const validIds = domainIds.length > 0 ? domainIds : allValidIds;
+      issues.push({
+        field,
+        message: `${name}'s ${c.label} can't carry systemKind "${c.systemKind}": it isn't a registered system kind. Valid systemKind ids for ${c.domain}: ${validIds.join(", ")}.`,
+      });
+    }
+  }
+  return issues;
 }

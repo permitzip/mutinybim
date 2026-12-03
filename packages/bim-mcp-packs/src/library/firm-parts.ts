@@ -1,4 +1,4 @@
-import { definitionTypes, partGroupName, partTypeDefinitionSchema, partTypeIssues, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { definitionTypes, partConnectorServiceProblems, partGroupName, partTypeDefinitionSchema, partTypeIssues, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { FirmPartRefusal } from "@permitzip/bim-editor/contracts/bim/firm-part-versions";
 import type { FirmPartLibrary, FirmPartListing } from "./capabilities";
 
@@ -8,7 +8,7 @@ export function firmPartChecks(definition: PartTypeDefinition): { modelId: strin
   if (!parsed.success) throw new FirmPartRefusal(`The definition doesn't fit: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).slice(0, 3).join("; ")}`);
   const modelId = definition.model?.id;
   if (!modelId) throw new FirmPartRefusal("Only modeled parts (made in the part editor or drafted from a cut sheet) go in the firm library");
-  const issue = partTypeIssues(definition)[0];
+  const issue = partTypeIssues(definition)[0] ?? partConnectorServiceProblems(definition)[0];
   if (issue) throw new FirmPartRefusal(`${partGroupName(definition)}: ${issue.message}`);
   const sizes = definitionTypes(definition).map((t) => ({ typeId: t.typeId, name: t.definition.typeName }));
   return { modelId, sizes };

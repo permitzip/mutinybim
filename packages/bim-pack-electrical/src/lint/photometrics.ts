@@ -1,6 +1,7 @@
 import { elementsOfKind, findLevelByName, type BimElement, type ElementKind, type ModelState, type Room, type Space } from "@permitzip/bim-kernel";
 import type { RuleContext, RuleDef } from "@permitzip/bim-lint";
 import { evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "../photometrics/calc";
+import { evaluateExteriorSitePhotometrics } from "../photometrics/exterior";
 import { isEgressSpace } from "../photometrics/standards";
 
 /**
@@ -203,6 +204,42 @@ export const PHOTOMETRIC_LINT_RULES: readonly RuleDef[] = [
         fix: {
           tool: "bim_run_script",
           hint: "Assign emergency battery packs or generator circuits via electrical.setLuminaireIes, or add an exit/emergency combo unit.",
+        },
+      });
+    },
+  },
+  {
+    id: "electrical.site_spill_light",
+    version: 1,
+    pack: "electrical",
+    severity: "warning",
+    title: "Exterior site lighting exceeds property-line spill light limit (IES/IDA MLO)",
+    scope: "element",
+    kinds: ["zone"],
+    reads: ["part", "part_type", "service_catalog", "level", "wall", "slab", "zone", "civil.grading_surface"],
+    rank: 928,
+    run(ctx: RuleContext, el: BimElement) {
+      if (el.kind !== "zone") return;
+      if (el.classId !== "civil.parcel" && String(el.purpose) !== "civil.parcel") return;
+      const litLevels = levelsWithLightingFixtures(ctx.model);
+      if (litLevels.size === 0) return;
+      const res = evaluateExteriorSitePhotometrics(ctx.model, { gridSpacingFt: 10, propertyLineSpacingFt: 10, maxPropertyLineFc: 0.5 });
+      if (res.totalExteriorLuminaires === 0 || res.passSpillLight) return;
+      const worst = res.propertyLinePoints.reduce((acc, p) => (p.fc > acc.fc ? p : acc), res.propertyLinePoints[0]!);
+      ctx.emit({
+        rule: "electrical.site_spill_light",
+        severity: "warning",
+        elementIds: [el.id],
+        at: {
+          level: ctx.levelNameOf(el),
+          x_ft: Math.round((worst.xMm / 304.8) * 10) / 10,
+          y_ft: Math.round((worst.yMm / 304.8) * 10) / 10,
+          z_ft: Math.round((worst.zMm / 304.8) * 10) / 10,
+        },
+        message: `Property-line spill light reaches ${res.maxSpillFc.toFixed(2)} fc (limit ${res.maxPropertyLineFc.toFixed(2)} fc) at ${res.spillViolations} perimeter point(s).`.slice(0, 160),
+        fix: {
+          tool: "bim_run_script",
+          hint: "Use full-cutoff Type III pole luminaires with house-side shielding, aim inward, or pull poles back from the property line.",
         },
       });
     },

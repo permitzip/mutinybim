@@ -54,7 +54,7 @@ export interface SceneLightEmitter {
   /** Plan yaw rotation in degrees (matches kernel part rotation). */
   readonly rotationDeg?: number;
   /** Mount geometry hint. */
-  readonly mountKind?: "ceiling" | "wall" | "pendant";
+  readonly mountKind?: "ceiling" | "wall" | "pendant" | "pole" | "bollard";
   /** Role controlling when the emitter activates (`standard` = normal + optional blackout, `emergency_only` = blackout only, `sign` = always-lit luminous legend without floodlight). */
   readonly emitterRole?: "standard" | "emergency_only" | "sign";
   /** True when this emitter illuminates during normal evening/night presets (defaults true except `emergency_only`). */
@@ -298,6 +298,7 @@ function bouncePoolBudget(renderQuality: "draft" | "standard" | "high", mood: "d
 interface PrecomputedSpotCandidate {
   readonly id: string;
   readonly isWall: boolean;
+  readonly isExterior: boolean;
   readonly effectiveLumens: number;
   readonly colorHex: number;
   readonly intensity: number;
@@ -349,10 +350,10 @@ interface ActiveEmitterItem {
  */
 function selectDynamicSpotlights(items: readonly ActiveEmitterItem[], maxCount: number): ActiveEmitterItem[] {
   if (items.length <= maxCount) return [...items];
-  // Prioritize wall-mounted exterior/accent sconces first (few in count, high visual impact), then brightest ceiling fixtures
+  // Prioritize exterior luminaires (poles, bollards, wall sconces) first (few in count, high site impact), then brightest ceiling fixtures
   const sorted = [...items].sort((a, b) => {
-    const aw = a.emitter.mountKind === "wall" ? 1 : 0;
-    const bw = b.emitter.mountKind === "wall" ? 1 : 0;
+    const aw = a.emitter.mountKind === "wall" || a.emitter.mountKind === "pole" || a.emitter.mountKind === "bollard" ? 1 : 0;
+    const bw = b.emitter.mountKind === "wall" || b.emitter.mountKind === "pole" || b.emitter.mountKind === "bollard" ? 1 : 0;
     if (aw !== bw) return bw - aw;
     return b.effectiveLumens - a.effectiveLumens;
   });
@@ -396,8 +397,8 @@ function prepareActiveEmitters(
     } else {
       const normalOn = em.activeInNormal ?? role !== "emergency_only";
       if (!normalOn) continue;
-      // Dusk-to-dawn photocell behavior: exterior wall sconces switch OFF during bright daylight while interior fixtures stay ON
-      if (config.mood === "day" && role === "standard" && em.mountKind === "wall") continue;
+      // Dusk-to-dawn photocell behavior: exterior sconces, site light poles & bollards switch OFF during bright daylight while interior fixtures stay ON
+      if (config.mood === "day" && role === "standard" && (em.mountKind === "wall" || em.mountKind === "pole" || em.mountKind === "bollard")) continue;
     }
     const modeScale = config.blackoutOnly
       ? config.blackout90Min
@@ -425,41 +426,56 @@ function prepareActiveEmitters(
     tmpDir.normalize();
 
     const isWall = em.mountKind === "wall";
+    const isPole = em.mountKind === "pole";
+    const isBollard = em.mountKind === "bollard";
+    const isExterior = isWall || isPole || isBollard;
     // Gently normalize overlapping dense fixture grids on the same storey so paired/grouped fixtures stay balanced
-    // without stacking into pure-white floor clipping, while lone wall sconces keep full architectural punch.
+    // without stacking into pure-white floor clipping, while exterior sconces/poles/bollards keep full punch.
     let nearbySameStorey = 0;
-    if (!isWall) {
+    if (!isExterior) {
       const [ex, ey, ez] = em.positionMm;
       for (let j = 0; j < illuminating.length; j++) {
         if (i === j) continue;
         const other = illuminating[j]!.emitter;
-        if (other.mountKind === "wall") continue;
+        if (other.mountKind === "wall" || other.mountKind === "pole" || other.mountKind === "bollard") continue;
         const [ox, oy, oz] = other.positionMm;
         if (Math.abs(ez - oz) < 1400 && Math.hypot(ex - ox, ey - oy) < 3200) nearbySameStorey++;
       }
     }
-    const densityAtten = isWall ? 1.0 : 1 / Math.sqrt(1 + nearbySameStorey * 0.55);
+    const densityAtten = isExterior ? 1.0 : 1 / Math.sqrt(1 + nearbySameStorey * 0.55);
 
-    const gain = isWall ? 0.019 : 0.0105;
-    const maxCap = isWall ? 18 : 11.5;
+    const gain = isPole ? 0.042 : isBollard ? 0.028 : isWall ? 0.019 : 0.0105;
+    const maxCap = isPole ? 42 : isBollard ? 14 : isWall ? 18 : 11.5;
     const intensity = Math.max(0.45, Math.min(maxCap, item.effectiveCandela * gain) * densityAtten);
-    // Keep ceiling SpotLight reach generous (~1.65x mounting height) so Three.js's
-    // `(1 - (d/D)^4)^2` attenuation window delivers realistic brightness all the way to the floor.
-    const distanceM = isWall ? Math.max(3.2, Math.min(6.0, em.rangeMm * MM)) : Math.max(3.8, Math.min(6.4, em.rangeMm * MM));
+    // Exterior 18 ft site poles need ~15–20 m reach to wash parking stalls beneath them; interior
+    // ceiling fixtures stay bounded (~1.65x mounting height) so Three.js attenuation stops cleanly at the floor.
+    const distanceM = isPole
+      ? Math.max(10.0, Math.min(24.0, em.rangeMm * MM))
+      : isBollard
+        ? Math.max(3.0, Math.min(6.0, em.rangeMm * MM))
+        : isWall
+          ? Math.max(3.2, Math.min(6.0, em.rangeMm * MM))
+          : Math.max(3.8, Math.min(6.4, em.rangeMm * MM));
     // IES `beamAngleDeg` is the 50%-intensity FWHM angle, whereas Three.js `SpotLight.angle` is the
     // 0%-intensity field cutoff. Convert interior ceiling FWHM -> outer field half-angle (`* 0.72`,
     // clamped at `82°`) with soft `penumbra ~0.90` so Lambertian 120° troffers approximate cos(theta)
     // smoothly across upper walls & equipment tops without hard spotlight rings.
-    // Exterior wall sconces stay dark-sky full-cutoff clamped (`<= 50°` half-angle) so roof soffits stay clean.
-    const halfAngleDeg = isWall
-      ? Math.max(24, Math.min(50, em.beamAngleDeg * 0.5))
-      : Math.max(28, Math.min(82, em.beamAngleDeg * 0.72));
+    // Exterior wall sconces & full-cutoff poles stay dark-sky bounded (`<= 70°` half-angle) so roof soffits/sky stay clean.
+    const halfAngleDeg = isPole
+      ? Math.max(52, Math.min(72, em.beamAngleDeg * 0.62))
+      : isBollard
+        ? 68
+        : isWall
+          ? Math.max(24, Math.min(50, em.beamAngleDeg * 0.5))
+          : Math.max(28, Math.min(82, em.beamAngleDeg * 0.72));
     const halfAngleRad = (halfAngleDeg * Math.PI) / 180;
     const penumbra = isWall
       ? Math.max(0.65, Math.min(0.95, em.penumbra + 0.18))
-      : Math.max(0.84, Math.min(0.96, em.penumbra + 0.25));
+      : isPole || isBollard
+        ? 0.85
+        : Math.max(0.84, Math.min(0.96, em.penumbra + 0.25));
 
-    const launchOffsetM = isWall ? 0.08 : 0.04;
+    const launchOffsetM = isWall ? 0.08 : isPole ? 0.12 : 0.04;
     const px = sx + tmpDir.x * launchOffsetM;
     const py = sy + tmpDir.y * launchOffsetM;
     const pz = sz + tmpDir.z * launchOffsetM;
@@ -482,7 +498,7 @@ function prepareActiveEmitters(
     let bounceTarget: readonly [number, number, number] | undefined;
     let bounceIntensity: number | undefined;
     let bounceDistanceM: number | undefined;
-    if (!isWall && config.mood !== "day") {
+    if (!isExterior && config.mood !== "day") {
       const floorY = em.floorElevationMm !== undefined ? em.floorElevationMm * MM : Math.max(0, sy - 2.8);
       const mountH = Math.max(1.8, sy - floorY);
       const bounceY = floorY + 0.4;
@@ -496,6 +512,7 @@ function prepareActiveEmitters(
     spotCandidates.push({
       id: em.id,
       isWall,
+      isExterior,
       effectiveLumens: item.effectiveLumens,
       colorHex: em.colorHex,
       intensity,
@@ -920,9 +937,9 @@ export class SceneLightingController {
       const dy = c.pos[1] - fy;
       const dz = c.pos[2] - fz;
       const dist = Math.hypot(dx, dy, dz);
-      // Off-screen lights get pushed behind all visible lights; exterior sconces keep priority when zoomed out on facade
+      // Off-screen lights get pushed behind all visible lights; exterior poles, bollards & sconces keep priority when zoomed out on site
       let score = dist + (inFrustum ? 0 : 1000);
-      if (zoomedOut && c.isWall && inFrustum) score *= 0.45;
+      if (zoomedOut && c.isExterior && inFrustum) score *= 0.35;
       const slot = this.scoredIndices[i]!;
       slot.idx = i;
       slot.score = score;

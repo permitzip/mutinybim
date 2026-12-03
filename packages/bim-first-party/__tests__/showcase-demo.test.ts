@@ -228,7 +228,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all 32 Arch D sheets cleanly (including M-301/M-302/M-303 HVAC Loads, Thermal Analysis & ASHRAE 90.1 Building Envelope / EnergyPlus Assumptions, Civil C-101/C-102/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
+  it("renders all 36 Arch D sheets cleanly (including M-301/M-302/M-303 HVAC Loads, Thermal Analysis & ASHRAE 90.1 Building Envelope / EnergyPlus Assumptions, Civil C-100..C-105/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -238,8 +238,12 @@ describe("createShowcaseDemoModel", () => {
       "A-201",
       "A-301",
       "A-302",
+      "C-100",
       "C-101",
       "C-102",
+      "C-103",
+      "C-104",
+      "C-105",
       "C-301",
       "C-302",
       "E-001",
@@ -286,6 +290,17 @@ describe("createShowcaseDemoModel", () => {
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "C-100") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("PARKING BAY SUMMARY SCHEDULE");
+        expect(plainSvg).toContain("South Customer Parking Bay");
+        expect(plainSvg).toContain("SITE EASEMENT SCHEDULE");
+        expect(plainSvg).toContain("10' Public Utility Easement (North)");
+        expect(plainSvg).toContain("SITE PLAN LEGEND");
+        expect(plainSvg).toContain("SITE STATISTICS &amp; ZONING COMPLIANCE SUMMARY");
+        expect(plainSvg).toContain("PARCEL-B1");
+        expect(plainSvg).not.toContain("LOT-7A");
+      }
       if (sh.number === "C-101") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("STORM STRUCTURE SCHEDULE");
@@ -299,9 +314,34 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("CI-1");
         expect(plainSvg).toContain("SMH-1");
         expect(plainSvg).toContain("OF-1");
+        expect(plainSvg).not.toContain("CE-1");
+      }
+      if (sh.number === "C-103") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("PHASED E&amp;SC QUANTITY TAKEOFF");
+        expect(plainSvg).toContain("E&amp;SC BMP LEGEND");
+        expect(plainSvg).toContain("CI-1 INLET / IP-1 SILT SACK");
+        expect(plainSvg).toContain("PHASE 1");
+        expect(plainSvg).toContain("PHASE 2");
+      }
+      if (sh.number === "C-104") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("PLANT SCHEDULE");
+        expect(plainSvg).toContain("LANDSCAPE &amp; BUFFER COMPLIANCE SUMMARY");
+        expect(plainSvg).toContain("LANDSCAPE LEGEND");
+      }
+      if (sh.number === "C-105") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("EXTERIOR SITE LUMINAIRE SCHEDULE");
+        expect(plainSvg).toContain("EXTERIOR SITE PHOTOMETRICS &amp; DARK-SKY SUMMARY");
+        expect(plainSvg).toContain("LP-1");
+        expect(plainSvg).not.toContain("TRESPASS");
+        expect(plainSvg).not.toContain("CHECK");
+        expect(plainSvg).toContain("PASS");
       }
       if (sh.number === "C-102") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("SITE UTILITY LEGEND");
         expect(plainSvg).toContain("SITE UTILITY PIPE SCHEDULE");
         expect(plainSvg).toContain("SITE UTILITY APPURTENANCE SCHEDULE");
         expect(plainSvg).toContain("SITE UTILITIES DESIGN BASIS");

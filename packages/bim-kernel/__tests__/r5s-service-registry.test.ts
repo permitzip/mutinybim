@@ -66,7 +66,7 @@ describe("the three flow lists are views of one registry", () => {
   it("system kinds: the round-4 strings first, in order, then the registry's rows", () => {
     expect(LEGACY_SYSTEM_KIND_IDS).toEqual(OLD_SYSTEM_KINDS);
     expect(SYSTEM_KINDS.slice(0, OLD_SYSTEM_KINDS.length)).toEqual(OLD_SYSTEM_KINDS);
-    expect(SYSTEM_KINDS.slice(OLD_SYSTEM_KINDS.length)).toEqual(["grease_waste", "indirect_waste", "fire_protection_wet", "fire_protection_dry", "chilled_water_supply", "chilled_water_return", "heating_water_supply", "heating_water_return"]);
+    expect(SYSTEM_KINDS.slice(OLD_SYSTEM_KINDS.length)).toEqual(["grease_waste", "indirect_waste", "fire_protection_wet", "fire_protection_dry", "chilled_water_supply", "chilled_water_return", "heating_water_supply", "heating_water_return", "compressed_air", "vacuum", "process_water"]);
     expect([...systemKindIds()]).toEqual([
       ...SYSTEM_KINDS,
       "civil.storm",
@@ -225,10 +225,10 @@ describe("firm rows layer in as data", () => {
 describe("a refused service offers only the services the model has", () => {
   const hood = { id: "hood_exhaust", label: "Hood exhaust", discipline: "mechanical", medium: "air", regime: "pressure", connector: "duct", adapter: "mechanical", quantities: ["load.cfm"], asSystem: true, asLoad: true, ifc: { system: "IfcDistributionSystem", predefinedType: "EXHAUST" } } as const;
 
-  it("names the registered rows, never a trade the model lacks (Nov 4: gas was offered while gas was refused)", () => {
+  it("names the registered rows with exact ids, never a trade the model lacks (Nov 4: gas was offered while gas was refused)", () => {
     const one = createServiceRegistry([hood]);
-    expect(serviceWriteRefusal("gas", "load", "OV-1", one)).toBe(`OV-1 can't need "Gas": it isn't a load service this version of the model knows. Choose "hood exhaust"`);
-    expect(serviceWriteRefusal("gas", "system", "Pipe 1", one)).toMatch(/Choose "hood exhaust"$/);
+    expect(serviceWriteRefusal("gas", "load", "OV-1", one)).toBe(`OV-1 can't need "Gas": it isn't a load service this version of the model knows. Choose "hood exhaust" (hood_exhaust)`);
+    expect(serviceWriteRefusal("gas", "system", "Pipe 1", one)).toMatch(/Choose "hood exhaust" \(hood_exhaust\)$/);
     expect(serviceWriteRefusal("hood_exhaust", "load", "OV-1", one)).toBeNull();
   });
 
@@ -240,6 +240,9 @@ describe("a refused service offers only the services the model has", () => {
     const registry = firstPartyServiceRegistry();
     const message = serviceWriteRefusal("steam", "load", "OV-1", registry) ?? "";
     for (const id of loadServiceIds(registry)) expect(message).toContain(`"${serviceLabel(id, registry).toLowerCase()}"`);
+    const sysMessage = serviceWriteRefusal("steam", "system", "Pipe 1", registry) ?? "";
+    expect(sysMessage).toContain(`"storm (site)" (civil.storm)`);
+    expect(sysMessage).toContain(`"compressed air" (compressed_air)`);
   });
 });
 

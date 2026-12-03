@@ -12,6 +12,7 @@ import {
   partDefinition,
   partDefinitionFieldsSchema,
   partGroupName,
+  partConnectorServiceProblems,
   partTypeIssues,
   ELEMENT_CORE_KINDS,
   KNOWN_LOCK_STATES,
@@ -505,7 +506,7 @@ export function buildPartCommand(tool: BimPartEditToolName, raw: unknown, model:
     case "bim_save_part_definition": {
       const a = PART_EDIT_ARGS.bim_save_part_definition.parse(raw);
       const def = partDefinition(a.part_name, a.definition);
-      const issue = partTypeIssues(def)[0];
+      const issue = partTypeIssues(def)[0] ?? partConnectorServiceProblems(def)[0];
       if (issue) return { ok: false, message: `${a.part_name}: ${issue.message}. Check it with bim_check_part_definition.` };
       try {
         const types = definitionTypes(def);

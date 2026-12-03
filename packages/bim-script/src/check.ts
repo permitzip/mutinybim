@@ -3,6 +3,7 @@ import {
   PartGeometryUnavailableError,
   PartModelError,
   executeCommand,
+  partConnectorServiceProblems,
   partTypeImportReport,
   partTypeIssues,
   partViewLinework,
@@ -109,7 +110,7 @@ function checkIn(model: ModelState, raw: unknown, options: CheckOptions): Output
 }
 
 function checkPart(typeId: string, def: PartTypeDefinition, pictures: boolean): PartCheck {
-  const problems = partTypeIssues(def).map((i) => `${i.field}: ${i.message}`);
+  const problems = [...partTypeIssues(def), ...partConnectorServiceProblems(def)].map((i) => `${i.field}: ${i.message}`);
   const report = partTypeImportReport(def);
   const warnings = report.problems.map((p) => `${p.connectorLabel}: ${p.message} (${p.nextStep}).`);
   const drawn: Partial<Record<PartView, string>> = {};

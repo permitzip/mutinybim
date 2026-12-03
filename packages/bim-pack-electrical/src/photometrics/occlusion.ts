@@ -324,6 +324,8 @@ function buildOcclusionIndex(model: ModelState): OcclusionIndex {
   const slabs: SlabOccluder[] = [];
   for (const slab of elementsOfKind(model.elements, "slab") as Iterable<Slab>) {
     if (slab.outline.length < 3) continue;
+    if (slab.partition?.discipline === "civil") continue;
+    if (slab.id.startsWith("site-slab-") || (typeof slab.typeId === "string" && slab.typeId.startsWith("type-slab-civil"))) continue;
     const zTop = resolveElementBaseZ(slab, levels, sortedLevels);
     const zBottom = zTop - Math.max(50, slab.thickness);
     let minX = Infinity;

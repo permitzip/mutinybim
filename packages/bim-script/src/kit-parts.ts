@@ -1,15 +1,21 @@
 import {
+  BUILTIN_SERVICES,
+  BUILTIN_SYSTEM_KIND_IDS,
   CLEARANCE_FACES,
   FormulaError,
+  SERVICE_LINE_CODE_POINT,
+  activeServiceRegistry,
   builtinPartTypes,
   PART_CATEGORIES,
   evaluateFormula,
   parseFormula,
+  partConnectorServiceProblems,
   partConnectorWarnings,
   partDefinition,
   partTypeDefinitionSchema,
   partTypeIssues,
   planeFrame,
+  rawServiceLabel,
   refreshBuiltinPartTypes,
   resolveGeometry,
   localBounds,
@@ -29,6 +35,7 @@ import {
   type Sketch,
   type SymbolPrimitive,
 } from "@permitzip/bim-kernel";
+import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { onWorking } from "./working";
@@ -924,7 +931,7 @@ export class PartBuilder {
     const raw = this.draft();
     const parsed = partTypeDefinitionSchema.safeParse(raw);
     if (!parsed.success) throw new PartBuildError(`${this.name} ${this.start.type}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`).slice(0, 3).join("; ")}.`);
-    const issue = partTypeIssues(parsed.data)[0];
+    const issue = partTypeIssues(parsed.data)[0] ?? partConnectorServiceProblems(parsed.data)[0];
     if (issue) throw new PartBuildError(`${this.name} ${this.start.type}: ${issue.message}`);
     return { definition: parsed.data, warnings: partConnectorWarnings(parsed.data) };
   }
@@ -969,7 +976,52 @@ function fixedPoint(frame: ReturnType<typeof planeFrame>, u: number, v: number):
   return [frame.origin[0] + frame.uAxis[0] * u + frame.vAxis[0] * v, frame.origin[1] + frame.uAxis[1] * u + frame.vAxis[1] * v, frame.origin[2] + frame.uAxis[2] * u + frame.vAxis[2] * v];
 }
 
+export interface RegisteredSystemKind {
+  /** Exact systemKind id to pass on connectors and routes (e.g. `"supply_air"`, `"domestic_cold_water"`, `"compressed_air"`, `"other"`). */
+  readonly id: string;
+  readonly label: string;
+  /** Connector domain this service carries on (`"duct"`, `"pipe"`, `"electrical"`, …). */
+  readonly domain: string;
+  readonly discipline: string;
+  /** Default repeating inline schematic code along single-line runs (e.g. `"CW"`, `"CA"`, `"VAC"`), or null. */
+  readonly lineCode: string | null;
+}
+
 export const parts = {
+  /**
+   * The exact registered `systemKind` IDs the active model/pack set accepts on
+   * connectors and routes (`"supply_air"`, `"domestic_cold_water"`,
+   * `"compressed_air"`, `"vacuum"`, `"process_water"`, `"other"`, …),
+   * optionally filtered by connector domain (`"duct"`, `"pipe"`, `"electrical"`).
+   */
+  systemKinds(domain?: string): readonly RegisteredSystemKind[] {
+    const reg = activeServiceRegistry();
+    const codes = new Map<string, string>();
+    for (const row of activePackSet().items(SERVICE_LINE_CODE_POINT)) {
+      if (row.lineCode.length > 0 && !codes.has(row.serviceId)) codes.set(row.serviceId, row.lineCode);
+    }
+    const want = domain?.trim().toLowerCase();
+    if (reg.rows.length <= BUILTIN_SERVICES.length) {
+      return BUILTIN_SYSTEM_KIND_IDS.map((id) => ({
+        id,
+        label: rawServiceLabel(id),
+        domain: "pipe",
+        discipline: "mechanical",
+        lineCode: codes.get(id) ?? null,
+      }));
+    }
+    return reg.systemKindIds
+      .map((id) => reg.byId.get(id))
+      .filter((row): row is NonNullable<typeof row> => Boolean(row))
+      .filter((row) => !want || row.connector.toLowerCase() === want || row.id === "other")
+      .map((row) => ({
+        id: row.id,
+        label: row.label,
+        domain: row.connector,
+        discipline: row.discipline,
+        lineCode: codes.get(row.id) ?? (row.lineCode && row.lineCode.length > 0 ? row.lineCode : null),
+      }));
+  },
   /** The starter library's part types (every discipline), filtered by words in the family, type or id; place one by its id. */
   starterTypes(ctx: ScriptContext, words?: string): readonly LibraryEntry[] {
     const key = words?.trim().toLowerCase();

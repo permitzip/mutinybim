@@ -13,7 +13,7 @@ import {
   type GradingContourChain,
   type GradingContourOptions,
 } from "./contours";
-import { readFeatureLines, resolveFeatureLinePoints, type FeatureLine, type ResolvedFeatureLinePoint } from "./feature-lines";
+import { NON_GRADING_FEATURE_LINE_ROLES, readFeatureLines, resolveFeatureLinePoints, type FeatureLine, type ResolvedFeatureLinePoint } from "./feature-lines";
 import { gradingSurfaceQuery, readGradingSurfaces, type GradingSurface } from "./surfaces";
 
 export {
@@ -107,6 +107,15 @@ function defaultSpotPrefix(role: FeatureLine["role"], vertexLabel: string | unde
       return "ADA";
     case "breakline":
     case "parcel_boundary":
+    case "setback_line":
+    case "easement_line":
+    case "fire_lane":
+    case "parking_striping":
+    case "site_fence":
+    case "silt_fence":
+    case "super_silt_fence":
+    case "diversion_dike":
+    case "swept_path":
       return "EG";
   }
 }
@@ -272,7 +281,7 @@ export function generateGradingAnnotations(
     };
 
     for (const { line, pts } of resolvedLines) {
-      if (line.role === "parcel_boundary" || pts.length === 0) continue;
+      if (NON_GRADING_FEATURE_LINE_ROLES.has(line.role) || pts.length === 0) continue;
 
       if (line.role === "building_pad") {
         let sx = 0;

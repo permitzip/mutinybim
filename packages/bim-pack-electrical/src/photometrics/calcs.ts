@@ -6,6 +6,10 @@ import {
   type PhotometricsEgressResult,
   type PhotometricsNormalResult,
 } from "./calc";
+import {
+  evaluateExteriorSitePhotometrics,
+  type ExteriorSitePhotometricsResult,
+} from "./exterior";
 import { DEFAULT_BATTERY_90MIN_DERATE } from "./parameters";
 import { NFPA101_IBC_EGRESS_THRESHOLDS } from "./standards";
 
@@ -306,4 +310,131 @@ export const photometricsEgressCalc = defineCalc({
   },
 });
 
-export const PHOTOMETRIC_CALCS = [photometricsNormalCalc, photometricsEgressCalc] as const;
+const CITE_IES_RP8_RP20: Citation = {
+  source: "design_criteria",
+  code: "IES RP-8 / RP-20 & IES/IDA MLO",
+  edition: "2022",
+  clause: "Parking Facility Illuminance & LZ-2/LZ-3 Property-Line Trespass",
+  text: "IES RP-8 / RP-20 (parking illuminance & uniformity) & IES/IDA Model Lighting Ordinance (property-line spill ≤ 0.5 fc) — needs licensed electrical/civil review",
+};
+
+const exteriorCustomZoneSchema = z
+  .object({
+    id: z.string().min(1).max(120),
+    name: z.string().min(1).max(120),
+    outline: z.array(vec2Schema).min(3).max(200),
+    targetAvgFc: z.number().finite().positive().optional(),
+    targetMinFc: z.number().finite().min(0).optional(),
+    maxUniformityRatio: z.number().finite().positive().optional(),
+  })
+  .strict();
+
+export const photometricsSiteInput = z
+  .object({
+    gridSpacingFt: z.number().finite().min(2).max(40).default(10).describe("Exterior calculation grid spacing in feet (default 10 ft)."),
+    propertyLineSpacingFt: z.number().finite().min(2).max(50).default(10).describe("Property-line spill-light sampling interval in feet (default 10 ft)."),
+    maxPropertyLineFc: z.number().finite().min(0).max(10).default(0.5).describe("Maximum permitted property-line spill light in fc (default 0.5 fc)."),
+    targetAvgFc: z.number().finite().min(0).max(50).default(1.0).describe("Minimum target average footcandles for exterior parking/drive zones (default 1.0 fc)."),
+    targetMinFc: z.number().finite().min(0).max(20).default(0.2).describe("Minimum target point footcandles for exterior parking/drive zones (default 0.2 fc)."),
+    maxToMinRatio: z.number().finite().min(1).max(100).default(15).describe("Maximum allowed max:min uniformity ratio (default 15:1)."),
+    zones: z.array(exteriorCustomZoneSchema).max(50).optional().describe("Optional explicit exterior calculation zones."),
+    zonesOnly: z.boolean().optional().describe("Evaluate only explicit `zones`, skipping auto-discovered civil parking/pavement/sidewalk zones."),
+    propertyLine: z.array(vec2Schema).min(3).max(200).optional().describe("Optional explicit closed property-line polygon (mm); defaults to civil.parcel."),
+    includeBuildingShadows: z.boolean().default(true).describe("Include 3D building wall/slab shadow occlusion (default true)."),
+  })
+  .strict();
+
+export const photometricsSiteCalc = defineCalc({
+  id: "electrical.photometrics_site",
+  version: "1.0.0",
+  domain: "electrical",
+  title: "Exterior site lighting photometrics, uniformity & property-line spill light (IES LM-63 / RP-8)",
+  summary:
+    "Evaluates point-by-point IES LM-63 exterior footcandle grids draped over parking/drive/sidewalk zones (with 3D building shadow occlusion and optional TIN grade), computes IES RP-8/RP-20 uniformity (min/max/avg, max:min, avg:min), checks property-line spill light (≤ 0.5 fc default), and compiles the Exterior Luminaire Schedule.",
+  codeFamily: null,
+  needsModel: true,
+  input: photometricsSiteInput,
+  example: { gridSpacingFt: 10, maxPropertyLineFc: 0.5, targetAvgFc: 1.0, targetMinFc: 0.2 },
+  run: (input, ctx) => {
+    if (!ctx.model) {
+      throw new Error("electrical.photometrics_site requires an open model");
+    }
+    const detail: ExteriorSitePhotometricsResult = evaluateExteriorSitePhotometrics(ctx.model, {
+      gridSpacingFt: input.gridSpacingFt,
+      propertyLineSpacingFt: input.propertyLineSpacingFt,
+      maxPropertyLineFc: input.maxPropertyLineFc,
+      targetAvgFc: input.targetAvgFc,
+      targetMinFc: input.targetMinFc,
+      maxToMinRatio: input.maxToMinRatio,
+      ...(input.zones !== undefined ? { zones: input.zones } : {}),
+      ...(input.zonesOnly !== undefined ? { zonesOnly: input.zonesOnly } : {}),
+      ...(input.propertyLine !== undefined ? { propertyLine: input.propertyLine } : {}),
+      includeBuildingShadows: input.includeBuildingShadows,
+    });
+
+    const issues: CalcIssue[] = [];
+    if (detail.zones.length === 0 && detail.propertyLinePoints.length === 0) {
+      issues.push({
+        severity: "warning",
+        message: "No exterior calculation zones (civil.parking_bay/pavement_area/sidewalk) or parcel property line found.",
+        cite: [CITE_IES_RP8_RP20],
+      });
+    }
+    for (const z of detail.zones) {
+      if (!z.pass) {
+        issues.push({
+          severity: "warning",
+          message: `Exterior zone "${z.name}": ${z.failReasons.join("; ")}`,
+          cite: [CITE_IES_RP8_RP20],
+        });
+      }
+    }
+    if (!detail.passSpillLight) {
+      issues.push({
+        severity: "error",
+        message: `Property-line spill light exceeds ${detail.maxPropertyLineFc} fc limit at ${detail.spillViolations} point(s) (max ${detail.maxSpillFc} fc).`,
+        cite: [CITE_IES_RP8_RP20],
+      });
+    }
+    issues.push({
+      severity: "info",
+      message: "Needs licensed review: exterior parking illuminance, BUG ratings, and municipal light-trespass limits must be verified by a licensed electrical/civil engineer.",
+      cite: [CITE_IES_RP8_RP20],
+    });
+
+    const steps: CalcStep[] = [
+      {
+        label: "Exterior photometric grid & building shadows",
+        detail: `Grid ${detail.gridSpacingFt} ft × ${detail.gridSpacingFt} ft, ${detail.zones.length} zone(s), ${detail.totalExteriorLuminaires} exterior luminaire(s) (${detail.totalExteriorWatts} W), ${detail.gridPoints.length} points in ${detail.elapsedMs} ms.`,
+        cite: [CITE_IES_LM63, CITE_IES_RP8_RP20],
+      },
+      ...detail.zones.map((z) => ({
+        label: z.name,
+        detail: `Avg ${z.avgFc} fc (≥ ${z.targetAvgFc}), Min ${z.minFc} fc (≥ ${z.targetMinFc}), Max ${z.maxFc} fc, Max:Min ${z.maxMinRatio}:1, Avg:Min ${z.avgMinRatio}:1 — ${z.pass ? "PASS" : "CHECK"}.`,
+        cite: [CITE_IES_RP8_RP20],
+      })),
+      {
+        label: "Property-line spill light check",
+        detail: `${detail.propertyLinePoints.length} perimeter points (@ ${detail.propertyLineSpacingFt} ft): max ${detail.maxSpillFc} fc, avg ${detail.avgSpillFc} fc (limit ≤ ${detail.maxPropertyLineFc} fc) — ${detail.passSpillLight ? "PASS" : `FAIL (${detail.spillViolations} violations)`}.`,
+        cite: [CITE_IES_RP8_RP20],
+      },
+    ];
+
+    const values: CalcValue[] = [
+      { key: "overall_avg_fc", label: "Exterior average illuminance", value: round(detail.overallAvgFc, 2), unit: "fc", cite: [CITE_IES_RP8_RP20] },
+      { key: "overall_min_fc", label: "Exterior minimum illuminance", value: round(detail.overallMinFc, 2), unit: "fc", cite: [CITE_IES_RP8_RP20] },
+      { key: "overall_max_fc", label: "Exterior maximum illuminance", value: round(detail.overallMaxFc, 2), unit: "fc", cite: [CITE_IES_RP8_RP20] },
+      { key: "max_min_ratio", label: "Max:Min uniformity ratio", value: round(detail.overallMaxMinRatio, 1), unit: "ratio", cite: [CITE_IES_RP8_RP20] },
+      { key: "avg_min_ratio", label: "Avg:Min uniformity ratio", value: round(detail.overallAvgMinRatio, 1), unit: "ratio", cite: [CITE_IES_RP8_RP20] },
+      { key: "max_property_line_fc", label: "Max property-line spill light", value: round(detail.maxSpillFc, 2), unit: "fc", cite: [CITE_IES_RP8_RP20] },
+      { key: "spill_violations", label: "Property-line spill violations", value: detail.spillViolations, unit: "ea", cite: [CITE_IES_RP8_RP20] },
+      { key: "exterior_luminaires", label: "Exterior luminaires", value: detail.totalExteriorLuminaires, unit: "ea", cite: [CITE_IES_LM63] },
+      { key: "exterior_watts", label: "Total exterior lighting load", value: round(detail.totalExteriorWatts, 1), unit: "W", cite: [CITE_IES_LM63] },
+      { key: "status", label: "Exterior site photometrics status", value: detail.pass ? "PASS" : "FAIL", unit: null, cite: [CITE_IES_RP8_RP20] },
+    ];
+
+    return { values, steps, issues, detail };
+  },
+});
+
+export const PHOTOMETRIC_CALCS = [photometricsNormalCalc, photometricsEgressCalc, photometricsSiteCalc] as const;

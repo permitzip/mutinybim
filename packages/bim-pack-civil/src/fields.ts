@@ -7,6 +7,9 @@ import { decodeGradingRecord, gradingSurfaceStats } from "./surfaces";
 import { decodeFeatureLineRecord, resolveFeatureLinePoints } from "./feature-lines";
 import { UTILITY_CLASS, UTILITY_STRUCTURE_CLASSES } from "./utility-catalog";
 import { analyzeSiteUtilities, type SiteUtilityAnalysis, type SiteUtilityPipeSummary, type SiteUtilityStructureSummary } from "./utility-checks";
+import { SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM } from "./site-layout";
+import { evaluateSiteStatistics, zoneOutlineOf } from "./site-zoning";
+import { outlineAreaMm2, type Zone } from "@permitzip/bim-kernel";
 
 /**
  * Derived fields for Civil schedules and the Inspector (`FIELD_PROVIDER_POINT`).
@@ -385,5 +388,36 @@ export const CIVIL_FIELD_PROVIDER: FieldProvider = {
       return UTILITY_STRUCTURE_LABELS[el.classId] ?? null;
     }),
     derivedQuantity("civil.utility_surface_elev", "Grade elevation", UTILITY_STRUCTURE_CLASSES, "length", "ft", "Utilities", (el, els) => utilityIndexOf(els).structureById.get(el.id)?.surfaceElevationFt ?? null, READS_UTILITIES),
+
+    // Site layout, easement, parking & landscaping derived fields (#318)
+    derivedText("civil.zone_name", "Site zone name", [SITE_LAYOUT_CLASS.easement, SITE_LAYOUT_CLASS.parkingBay, SITE_LAYOUT_CLASS.parcel, SITE_LAYOUT_CLASS.landscapeBed], "Identity", (el) =>
+      el.kind === "zone" ? el.name : null,
+    ),
+    derivedQuantity("civil.easement_area", "Easement area", [SITE_LAYOUT_CLASS.easement], "area", "mm2", "Site Layout", (el) => {
+      if (el.kind !== "zone") return null;
+      const out = zoneOutlineOf(el as Zone);
+      return out ? outlineAreaMm2(out) : null;
+    }),
+    derivedText("civil.easement_status", "Conflict status", [SITE_LAYOUT_CLASS.easement], "Site Layout", (el, els) => {
+      if (el.kind !== "zone") return null;
+      const stats = evaluateSiteStatistics({ elements: els });
+      const row = stats.easements.find((e) => e.id === el.id);
+      if (!row) return "Clear";
+      return row.buildingConflictIds.length === 0 ? "CLEAR" : `CONFLICT (${row.buildingConflictIds.length})`;
+    }, { elementKinds: ["zone", "slab", "room", "space", "level"] }),
+    derivedQuantity("civil.parking_bay_area", "Bay area", [SITE_LAYOUT_CLASS.parkingBay], "area", "mm2", "Site Layout", (el) => {
+      if (el.kind !== "zone") return null;
+      const out = zoneOutlineOf(el as Zone);
+      return out ? outlineAreaMm2(out) : null;
+    }),
+    derivedText("civil.plant_size_label", "Install size", [SITE_LAYOUT_CLASS.plant], "Landscaping", (el) => {
+      if (el.kind !== "part") return null;
+      const cal = el.values?.[SITE_LAYOUT_PARAM.plantCaliperIn];
+      if (typeof cal === "number" && Number.isFinite(cal)) return `${cal}" Cal.`;
+      const ht = el.values?.[SITE_LAYOUT_PARAM.plantHeightFt];
+      if (typeof ht === "number" && Number.isFinite(ht)) return `${ht}' Ht.`;
+      const cont = el.values?.[SITE_LAYOUT_PARAM.plantContainer];
+      return typeof cont === "string" && cont.trim() ? cont : "B&B";
+    }),
   ],
 };
