@@ -7,7 +7,7 @@
  * placed on that sheet, worded by the keynote table it was given. Fails on
  * round 14: no keynote list kind, and a tag field read no element value.
  */
-import { buildSheetSceneFor, commandSchema, executeCommand, sheetKeynoteKeys, tagLines, type ModelState, type Sheet } from "../src";
+import { buildSheetSceneFor, commandSchema, executeCommand, renderKeynotesTable, sheetKeynoteKeys, tagLines, type ModelState, type Sheet } from "../src";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 
 function run(model: ModelState, command: Record<string, unknown> & { type: string }): ModelState {
@@ -52,13 +52,21 @@ describe("sh15-keynote-legend", () => {
     expect(sheetKeynoteKeys(m, sheetOf(m))).toEqual(["3", "10"]);
     m = run(m, { type: "add_field_block", itemId: "kn1", sheetId: "s1", at: { x: 700, y: 40 }, block: { template: "Keynotes", title: "KEYNOTES", table: { kind: "keynotes", sheetId: "s1", table } } });
     const scene = buildSheetSceneFor(m, "s1", { projectName: "Test" });
-    const words = (scene.textBlocks ?? []).flatMap((b) => b.layout.lines.map((l) => l.pieces.map((p) => p.text).join("")));
-    const text = words.join("\n");
-    expect(text).toContain("DUCTWORK");
-    expect(text).toContain("3  Provide fire damper at rated wall.");
-    expect(text).toContain("10  Route condensate to nearest drain.");
+    const knPrims = scene.primitives.filter((p) => p.noteId === "kn1");
+    const knTexts = knPrims.filter((p): p is Extract<typeof p, { kind: "text" }> => p.kind === "text").map((p) => p.text);
+    expect(knTexts).toContain("DUCTWORK");
+    expect(knTexts).toContain("3");
+    expect(knTexts).toContain("10");
+    expect(knTexts.join(" ")).toContain("Provide fire damper at rated wall.");
+    expect(knTexts.join(" ")).toContain("Route condensate to nearest drain.");
     // 7 is in the table but on no element here: the list shows only keys used on this sheet.
-    expect(text).not.toContain("Seal penetration");
+    expect(knTexts.join(" ")).not.toContain("Seal penetration");
+    // Structured table emits an outer box border and key badges identically for SVG & PDF.
+    expect(knPrims.some((p) => p.kind === "rect")).toBe(true);
+    // Snapshot text renderer stays deterministic & backwards-compatible.
+    const rendered = renderKeynotesTable(m, { kind: "keynotes", sheetId: sheetOf(m).id, table });
+    expect(rendered.text).toContain("3  Provide fire damper at rated wall.");
+    expect(rendered.text).toContain("10  Route condensate to nearest drain.");
   });
 
   it("a key the table lacks is named, not dropped; a sheet with no plan lists nothing", () => {
@@ -66,8 +74,12 @@ describe("sh15-keynote-legend", () => {
     const duct = Object.values(m.elements).find((e) => e.kind === "duct_segment");
     m = { ...m, elements: { ...m.elements, [duct!.id]: { ...duct!, values: { keynote: "99" } } } as ModelState["elements"] };
     m = run(m, { type: "add_field_block", itemId: "kn1", sheetId: "s1", at: { x: 700, y: 40 }, block: { template: "Keynotes", table: { kind: "keynotes", sheetId: "s1", table } } });
-    const text = (buildSheetSceneFor(m, "s1", { projectName: "Test" }).textBlocks ?? []).flatMap((b) => b.layout.lines.map((l) => l.pieces.map((p) => p.text).join(""))).join("\n");
-    expect(text).toContain("99  (not in General keynotes)");
+    const scene = buildSheetSceneFor(m, "s1", { projectName: "Test" });
+    const knTexts = scene.primitives
+      .filter((p): p is Extract<typeof p, { kind: "text" }> => p.noteId === "kn1" && p.kind === "text")
+      .map((p) => p.text);
+    expect(knTexts).toContain("99");
+    expect(knTexts.join(" ")).toContain("(not in General keynotes)");
     const bare = run(m, { type: "create_sheet", sheetId: "s2", number: "M-001", name: "Notes" });
     const s2 = bare.elements["s2"];
     expect(s2?.kind === "sheet" ? sheetKeynoteKeys(bare, s2) : null).toEqual([]);
