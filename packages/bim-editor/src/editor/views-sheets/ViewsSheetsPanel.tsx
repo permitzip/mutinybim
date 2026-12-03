@@ -39,7 +39,7 @@ export type PanelRequest =
   | { readonly kind: 'edit_sheet'; readonly sheet: Sheet }
   /**
    * Set or clear the sheet's discipline from the row menu. Null clears it.
-   * The menu stays in this file and uses `onRequest`, the panel's existing
+   * The menu stays in this file and uses `onRequest`, the browser's existing
    * channel, so the shared screen handles one request instead of a second callback.
    * A browser group is left as it is: it still names the heading.
    */
@@ -773,7 +773,7 @@ function SheetRowMenu({
   sheet: Sheet
   canEdit: boolean
   blockedReason: string
-  onRequest: (request: PanelRequest) => void
+  onRequest: Parameters<typeof ViewsSheetsPanel>[0]['onRequest']
 }) {
   const stored = sheet.props?.discipline?.trim() || ''
   const current = stored || SHEET_DISCIPLINE_NONE
