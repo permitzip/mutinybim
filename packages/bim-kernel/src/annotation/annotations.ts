@@ -27,6 +27,7 @@ import { ceilingForm, ceilingHeightAtPoint, ceilingRole } from "../ceilings/read
 import { columnVerticalSpan } from "../placement/top-tie";
 import { wallBaseAtMm } from "../placement/surface-bind";
 import { partPlanOutline, type PlanOutline } from "../drawing/part-outline";
+import { bodyRimToward, elementBodyInView } from "../view-mapping/body";
 import { verticalRunDirection } from "../routing/run-direction";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { linkedAnchorInSection, linkedAnchorItem, linkedAnchorPoint, missingLinkedAnchorWords } from "../reference-geometry/linked-anchors";
@@ -1498,6 +1499,8 @@ export function snapPointToPartRim(model: Pick<ModelState, "elements">, view: Vi
  * - For a placed part in a plan view: snaps to the outer rim of the rendered plan symbol
  *   (honouring explicit `spec.anchorPoint` when dragged around the rim) so leaders never cross
  *   through a symbol down to its wall-face insertion point.
+ * - For a part on a section or elevation: snaps to the drawn body's edge facing the tag,
+ *   so a cabinet's leader meets the cabinet rather than the floor under it.
  */
 export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewElement | null, spec: TagSpec, towardModel?: Vec2): Vec2 | null {
   const base = tagTarget(model, view, spec);
@@ -1562,6 +1565,16 @@ export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewE
       if (dist > 1e-3) return { x: base.x + (vx / dist) * r, y: base.y + (vy / dist) * r };
     }
     return base;
+  }
+
+  // On a section or elevation the body stands up from the floor. Land the leader on the cabinet edge facing the tag, not on the insertion at the floor.
+  if (view && (view.viewType === "section" || view.viewType === "elevation") && (el.kind === "part" || el.kind === "equipment" || el.kind === "terminal" || el.kind === "opening")) {
+    const outline = elementBodyInView(model as ModelState, view, el);
+    const aim = spec.anchorPoint ?? towardModel;
+    if (outline && aim) {
+      const rim = bodyRimToward(outline, aim);
+      if (rim) return rim;
+    }
   }
 
   if (!view || (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan")) return base;

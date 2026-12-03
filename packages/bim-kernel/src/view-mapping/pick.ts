@@ -4,7 +4,8 @@ import { planGraphicsContext, planGraphicsOf } from "../drawing/plan-graphics";
 import { resolveViewProps } from "../documents";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { partPlanOutline } from "../drawing/runs";
-import { elementSolid, hull2 } from "../drawing/solids";
+import { hull2 } from "../drawing/solids";
+import { projectSolidOutline } from "./body";
 import { spaceOutlines, outlineAreaMm2 } from "../spaces/space-geometry";
 import { modelLevels, viewLevelNames, viewModelLevel } from "../levels";
 import { displayContextOf, displayResolver } from "../organization/model";
@@ -323,16 +324,11 @@ function footprintOf(b: Build, el: BimElement): Footprint | null {
       const pts: Vec2[] = [];
       let depth = -Infinity;
       let far = Infinity;
-      const solid = elementSolid(b.model, el, mapping.floorMm);
-      if (solid) {
-        for (const piece of solid.pieces) {
-          for (const q of [...piece.r0, ...piece.r1]) {
-            const d = mapping.toDrawing(q);
-            pts.push({ x: d.u, y: d.v });
-            if (d.depth > depth) depth = d.depth;
-            if (d.depth < far) far = d.depth;
-          }
-        }
+      const body = projectSolidOutline(b.model, mapping, el);
+      if (body) {
+        pts.push(...body.pts);
+        depth = body.depth;
+        far = body.far;
       }
       // In plans, include the rendered annotative plan symbol bounds so clicking/dragging
       // a paper-space or minPaperMm-clamped symbol picks the part directly, not only its 3D wall box.
@@ -364,19 +360,9 @@ function footprintOf(b: Build, el: BimElement): Footprint | null {
       return poly.length > 0 ? make(poly.length < 3 ? stripBox(poly[0] as Vec2, (poly[1] ?? poly[0]) as Vec2, 25) : poly, depth, far) : null;
     }
     default: {
-      const solid = elementSolid(b.model, el, mapping.floorMm);
-      if (!solid || solid.pieces.length === 0) return null;
-      const pts: Vec2[] = [];
-      let depth = -Infinity;
-      let far = Infinity;
-      for (const piece of solid.pieces) {
-        for (const q of [...piece.r0, ...piece.r1]) {
-          const d = mapping.toDrawing(q);
-          pts.push({ x: d.u, y: d.v });
-          if (d.depth > depth) depth = d.depth;
-          if (d.depth < far) far = d.depth;
-        }
-      }
+      const body = projectSolidOutline(b.model, mapping, el);
+      if (!body) return null;
+      const { pts, depth, far } = body;
       const poly = hull2(pts);
       return poly.length > 0 ? make(poly.length < 3 ? stripBox(poly[0] as Vec2, (poly[1] ?? poly[0]) as Vec2, 25) : poly, depth, far) : null;
     }
