@@ -992,7 +992,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
       enabled: z.boolean().optional(),
       scope: z.enum(CLASH_SCOPES).optional(),
       ruleset: z.enum(["default", "coordination", "documents", "issue"]).optional(),
-      types: z.array(z.enum(CLASH_TYPES)).max(8).optional(),
+      types: z.array(z.enum(CLASH_TYPES)).max(CLASH_TYPES.length).optional(),
       min_severity: z.enum(["error", "warning", "info"]).optional(),
       detail: z.enum(CLASH_DETAIL_LEVELS).optional(),
       level: z.string().min(1).max(80).optional(),

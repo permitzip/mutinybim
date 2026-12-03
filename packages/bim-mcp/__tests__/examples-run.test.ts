@@ -41,6 +41,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("wall-junctions: reports the uncovered roof binding on the Showcase sheet without editing", async () => {
+    const { model, report, steps } = await runExample(KIT_EXAMPLE_SOURCES["wall-junctions"] ?? "", {
+      repoRoot: REPO_ROOT,
+      modelId: "showcase-demo",
+      start: "showcase",
+    });
+    expect(model.elements["sheet-a203-junctions"]).toMatchObject({ number: "A-203", viewIds: ["view-sec-junctions"] });
+    expect(steps).toBe(0);
+    expect(report).toEqual([{
+      label: "Wall-to-roof junctions",
+      value: expect.objectContaining({ total: 1, by_rule: { "wall-junction-coverage": 1 } }),
+    }]);
+  }, 120_000);
+
   it("small-office: two floors of walls, doors, windows, rooms from the walls, and a plan sheet each", async () => {
     const { model: m, label } = await run("small-office");
     expect(ofKind(m, "level")).toHaveLength(2);

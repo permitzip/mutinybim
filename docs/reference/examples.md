@@ -2,7 +2,7 @@
 
 # Example scripts
 
-Whole scripts that each build something complete. Copy the closest one and change it.
+Copy and adapt a script to build, export or check a model.
 
 ## Small office
 
@@ -2174,6 +2174,42 @@ export default defineScript({
     );
 
     ctx.label("M-101 with styled hex-badge keynotes, zebra-striped equipment schedule, and live legend");
+  },
+});
+```
+
+## Wall-to-roof junctions
+
+Checks whether the roof named in the wall top's binding exists and reports any uncovered span on Showcase sheet A-203.
+
+Run it: `npm run example -- wall-junctions --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/wall-junctions.ts`](../../packages/bim-script/examples/wall-junctions.ts).
+
+```ts
+/**
+ * Check whether the named roof exists and covers the wall top on Showcase
+ * sheet A-203. The check reports findings without editing the model.
+ * Run it on showcase-demo through bim_run_script, or locally with
+ * `npm run example -- wall-junctions --showcase`.
+ */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+const wallId = "wall-junction-demo";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, ids: ["wall-junction-demo", "roof-junction-demo"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find(wallId)) {
+      ctx.report("Wall-to-roof junctions", "Run this example on the Showcase model to check the wall on sheet A-203.");
+      return;
+    }
+
+    ctx.report("Wall-to-roof junctions", checks.clashReport(ctx, {
+      ids: [wallId],
+      types: ["junctions"],
+      detail: "full",
+    }));
   },
 });
 ```
