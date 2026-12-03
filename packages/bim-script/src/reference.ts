@@ -2058,6 +2058,12 @@ export interface CivilSweptPathSpec {
   readonly clearanceBufferFt?: number; readonly stepFt?: number;
 }
 export interface CivilSiteComplianceSpec { readonly stageId?: string; readonly iteLandUseCode?: string; }
+export interface CivilZoningRequirementsSpec {
+  readonly parcelNumber?: string; readonly zoningDistrict?: string; readonly deedRef?: string;
+  readonly maxFar?: number; readonly maxImperviousPct?: number; readonly minOpenSpacePct?: number;
+  readonly iteLandUseCode?: string; readonly parkingRatioPer1000Sf?: number; readonly requiredLoadingSpaces?: number;
+  readonly frontSetback?: Measure | number; readonly sideSetback?: Measure | number; readonly rearSetback?: Measure | number;
+}
 `;
 
 function member(e: KitEntry): string {
