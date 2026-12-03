@@ -52,7 +52,7 @@ function apply(m: ModelState, command: Command): ModelState {
   return d.model
 }
 
-function model(): { model: ModelState; view: ViewElement; partId: string } {
+function model(mount?: 'on_side'): { model: ModelState; view: ViewElement; partId: string } {
   let m: ModelState = { modelId: 'elev-tag', revision: 0 as ModelState['revision'], elements: {}, connections: [], settings: DEFAULT_SETTINGS }
   m = apply(m, { type: 'create_level', levelId: 'lvl-1', name: 'Level 1', elevationMm: 0 })
   m = apply(m, {
@@ -63,6 +63,7 @@ function model(): { model: ModelState; view: ViewElement; partId: string } {
     levelId: 'lvl-1',
     position: { x: 10 * FT, y: 0 },
     mark: 'MDP',
+    ...(mount ? { mount } : {}),
   })
   m = apply(m, {
     type: 'create_view',
@@ -107,5 +108,19 @@ describe('tagging equipment on an elevation', () => {
     expect(rim).not.toBeNull()
     expect(rim!.y).toBeGreaterThan(LIFT)
     expect(rim!.x).toBeCloseTo(10 * FT + WIDTH / 2, 0)
+  })
+})
+
+describe('a part stood on its side', () => {
+  const { model: m, view, partId } = model('on_side')
+  // on_side swaps the tall axis into the plan, so the elevation body is the short face, left of the insertion.
+  const middle = toPaper({ x: 10 * FT - LIFT - HEIGHT / 2, y: 0 })
+
+  it('highlights the stood-up body, and the leader meets that body', () => {
+    expect(tagTargetAt(m, view, toPaper, middle, 8)?.elementId).toBe(partId)
+    const rim = tagLeaderTarget(m, view, { elementId: partId, template: 'mark', leader: true }, { x: 10 * FT + 3000, y: LIFT + HEIGHT / 2 })
+    expect(rim).not.toBeNull()
+    expect(rim!.x).toBeCloseTo(10 * FT - LIFT, 0)
+    expect(Math.abs(rim!.y)).toBeLessThanOrEqual(WIDTH / 2 + 1)
   })
 })

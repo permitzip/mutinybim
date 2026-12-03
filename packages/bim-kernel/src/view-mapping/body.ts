@@ -18,44 +18,6 @@ export function elementBodyInView(model: ModelState, view: ViewElement, el: BimE
   return poly.length >= 3 ? poly : null;
 }
 
-/**
- * Where a ray from the outline's centre through `toward` leaves the outline.
- * A tag leader uses this so it lands on the cabinet edge facing the tag.
- */
-export function bodyRimToward(outline: readonly Vec2[], toward: Vec2): Vec2 | null {
-  if (outline.length < 3) return null;
-  let cx = 0;
-  let cy = 0;
-  for (const p of outline) {
-    cx += p.x;
-    cy += p.y;
-  }
-  cx /= outline.length;
-  cy /= outline.length;
-  const dx = toward.x - cx;
-  const dy = toward.y - cy;
-  if (dx * dx + dy * dy < 1e-6) return null;
-  let best = 0;
-  let hit: Vec2 | null = null;
-  for (let i = 0; i < outline.length; i++) {
-    const a = outline[i]!;
-    const b = outline[(i + 1) % outline.length]!;
-    const ex = b.x - a.x;
-    const ey = b.y - a.y;
-    const den = dx * ey - dy * ex;
-    if (Math.abs(den) < 1e-9) continue;
-    const wx = a.x - cx;
-    const wy = a.y - cy;
-    const t = (wx * ey - wy * ex) / den;
-    const u = (wx * dy - wy * dx) / den;
-    if (t > best && u >= -1e-6 && u <= 1 + 1e-6) {
-      best = t;
-      hit = { x: cx + dx * t, y: cy + dy * t };
-    }
-  }
-  return hit;
-}
-
 /** Projected solid vertices (pieces plus a modeled mesh's bounding box) in the drawing frame. */
 export function projectSolidOutline(model: ModelState, mapping: ViewMapping, el: BimElement): { pts: Vec2[]; depth: number; far: number } | null {
   const solid = elementSolid(model, el, mapping.floorMm);
