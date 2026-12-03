@@ -16,6 +16,7 @@ import {
   type ZoneStandardVentilation,
   type ZoneVentilation,
 } from "@permitzip/bim-kernel";
+import { THERMAL_SPACE_FIELDS } from "./thermal";
 
 /**
  * Outdoor air and exhaust on spaces and zones (ROADMAP M1; KERNEL-REQUIREMENTS
@@ -209,4 +210,4 @@ const zoneFields: ProviderField[] = [
   },
 ];
 
-export const VENTILATION_FIELD_PROVIDER: FieldProvider = { id: "mep.ventilation", fields: [...spaceFields, ...zoneFields] };
+export const VENTILATION_FIELD_PROVIDER: FieldProvider = { id: "mep.ventilation", fields: [...spaceFields, ...THERMAL_SPACE_FIELDS, ...zoneFields] };

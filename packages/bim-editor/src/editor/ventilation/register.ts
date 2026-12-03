@@ -89,7 +89,7 @@ export const SCREENS = contributionsFrom(ADDON_UI, {
     [THERMAL_LOADS_RAIL_ID]: () =>
       import('./ThermalLoadsPanel').then((m) => {
         function ThermalLoadsSection(props: RailSectionProps) {
-          return createElement(m.ThermalLoadsPanel, { ...props, canEdit: false, onSelectElement: props.onSelectSpace })
+          return createElement(m.ThermalLoadsPanel, { ...props, canEdit: false, onSelectElement: props.onSelectSpace, onOpenView: props.onOpenView })
         }
         return ThermalLoadsSection
       }),

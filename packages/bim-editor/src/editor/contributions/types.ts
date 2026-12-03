@@ -160,6 +160,8 @@ export interface RailSectionProps {
   readonly levelName: string | null
   readonly onSelectSpace: (spaceId: ElementId) => void
   readonly onOpenSpaces: () => void
+  /** Opens a schedule or model view directly in the center pane (e.g. an editable spreadsheet schedule). */
+  readonly onOpenView?: (viewId: string) => void
   readonly onClose: () => void
   /** The host project, so a section reads the project's own library rows over the firm's. */
   readonly projectId?: string | null

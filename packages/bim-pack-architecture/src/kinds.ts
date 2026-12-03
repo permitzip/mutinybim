@@ -450,7 +450,14 @@ export const ROOF_KIND_ROW: ElementKindItem = {
       };
       const lvl = elements[input.levelId];
       const levelName = lvl?.kind === "level" ? lvl.name : input.levelId;
-      return { ...roof, ...(input.values ? { values: input.values } : {}), partition: { level: levelName, zone: "*", discipline: "architecture" }, version: 0, authoredRev: {} } as unknown as BimElement;
+      return {
+        ...roof,
+        ...(input.typeId ? { typeId: input.typeId } : {}),
+        ...(input.values ? { values: input.values } : {}),
+        partition: { level: levelName, zone: "*", discipline: "architecture" },
+        version: 0,
+        authoredRev: {},
+      } as unknown as BimElement;
     },
   },
   planGraphics(el, ctx) {

@@ -19,6 +19,13 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { parseBranchModelId } from "@permitzip/bim-kernel";
 import { TOOL_FAMILIES } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import {
+  AnalyticalDesignDaySolver,
+  HttpThermalSolver,
+  compileModelToEpJson,
+  extractThermalEnvelopeAndAssumptions,
+  validateEpJsonDocument,
+} from "@permitzip/bim-pack-thermal";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { readClientMessage, type SyncHub } from "@permitzip/bim-sync";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
@@ -1410,6 +1417,68 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const { model } = await reachableModel(user, decodeURIComponent(buildingModel[1]));
       const branch = url.searchParams.get("branch");
       return json(res, 200, { projectNumber: "", references: [], authority: branch ? { url: syncUrl, modelId: `${model.id}~${branch}`, mainModelId: model.id, branchId: branch } : { url: syncUrl, modelId: model.id } });
+    }
+
+    // Authenticated thermal simulation, ASHRAE 90.1/183 envelope summary, and EnergyPlus 26.1 epJSON export.
+    if (pathname === "/api/thermal/run" || pathname === "/api/thermal/envelope" || pathname === "/api/thermal/epjson") {
+      if (!user) return json(res, 401, { error: "You are signed out. Log in again." });
+      const rawModelId = (url.searchParams.get("model") ?? "").trim();
+      if (!rawModelId) return json(res, 400, { error: "Pass ?model=<model id>." });
+      const baseModelId = parseBranchModelId(rawModelId)?.baseModelId ?? rawModelId;
+      const { model } = await reachableModel(user, baseModelId);
+      const head = await models.headFor(model.id, rawModelId);
+      if (!head) return json(res, 404, { error: "No such branch on this model." });
+
+      if (method === "POST" && pathname === "/api/thermal/run") {
+        const compiled = compileModelToEpJson(head);
+        const validation = validateEpJsonDocument(compiled.epJson);
+        if (!validation.ok) {
+          return json(res, 422, { ok: false, engine: "epjson_compiler", errors: validation.errors, warnings: compiled.warnings });
+        }
+        const remoteUrl = (process.env.MUTINYBIM_THERMAL_WORKER_URL ?? process.env.THERMAL_WORKER_URL ?? "").trim();
+        if (remoteUrl) {
+          const apiKey = (process.env.MUTINYBIM_THERMAL_WORKER_API_KEY ?? process.env.THERMAL_WORKER_API_KEY ?? "").trim();
+          const httpSolver = new HttpThermalSolver({ endpoint: remoteUrl, ...(apiKey ? { apiKey } : {}) });
+          const solved = await httpSolver.solve({ model: head });
+          return json(res, solved.status === "succeeded" ? 200 : 502, {
+            ok: solved.status === "succeeded",
+            mode: "http_worker",
+            engineVersion: solved.engineVersion,
+            result: solved,
+            counts: compiled.counts,
+          });
+        }
+        const refSolver = new AnalyticalDesignDaySolver();
+        const solved = await refSolver.solve({ model: head });
+        return json(res, 200, {
+          ok: solved.status === "succeeded",
+          mode: "ashrae_design_day_reference",
+          result: solved,
+          counts: compiled.counts,
+        });
+      }
+
+      if (method === "GET" && pathname === "/api/thermal/epjson") {
+        const compiled = compileModelToEpJson(head);
+        const safeName = (head.modelId || "mutinybim").replace(/[^A-Za-z0-9._-]+/g, "_");
+        return send(res, 200, "application/json; charset=utf-8", compiled.jsonText, {
+          "x-energyplus-digest": compiled.digest,
+          "content-disposition": `attachment; filename="${safeName}-energyplus-26.1.epJSON"`,
+        });
+      }
+
+      if (method === "GET" && pathname === "/api/thermal/envelope") {
+        const report = extractThermalEnvelopeAndAssumptions(head);
+        return json(res, 200, {
+          assemblies: report.assemblies,
+          byOrientation: report.byOrientation,
+          totals: report.totals,
+          spaceAssumptions: report.spaceAssumptions,
+          simulationBasis: report.simulationBasis,
+          warnings: report.warnings,
+        });
+      }
+      return json(res, 405, { error: "Method not allowed." });
     }
 
     const editorPage = pathname.match(/^\/m\/([a-z0-9-]+)\/?$/);

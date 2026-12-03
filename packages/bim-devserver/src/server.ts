@@ -36,7 +36,7 @@ import { captureSnapshot, issueFromSnapshot, renderSheetPdf } from "@permitzip/b
 import { InMemoryBranchHost, type SyncHub } from "@permitzip/bim-sync";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { AnalyticalDesignDaySolver, compileModelToEpJson, HttpThermalSolver, validateEpJsonDocument } from "../../bim-pack-thermal/src";
+import { AnalyticalDesignDaySolver, compileModelToEpJson, extractThermalEnvelopeAndAssumptions, HttpThermalSolver, validateEpJsonDocument } from "../../bim-pack-thermal/src";
 import { buildSampleMarketGas } from "../../bim-kernel/__tests__/fixtures/sample-market-gas";
 import { createEditorDemo, type EditorDemo } from "../../bim-editor/demo/server";
 import { createElectricalDemoModel } from "./electrical-demo";
@@ -390,6 +390,31 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     const refSolver = new AnalyticalDesignDaySolver();
     const solved = await refSolver.solve({ model: head });
     return send(res, 200, "application/json", JSON.stringify({ ok: solved.status === "succeeded", mode: "ashrae_design_day_reference", result: solved, counts: compiled.counts, note: "Native EnergyPlus binary not found on host; set THERMAL_WORKER_URL=http://127.0.0.1:8090 (services/thermal-worker) for native EnergyPlus 26.1.0 execution." }));
+  }
+  if (req.method === "GET" && url.pathname === "/api/thermal/epjson") {
+    const targetModelId = url.searchParams.get("model") ?? mainModelId;
+    const served = await models.open(targetModelId);
+    if (!served) return send(res, 404, "application/json", JSON.stringify({ error: "No such model or branch here." }));
+    const head = await served.sequencer.head();
+    const compiled = compileModelToEpJson(head);
+    res.setHeader("X-EnergyPlus-Digest", compiled.digest);
+    res.setHeader("Content-Disposition", `attachment; filename="${(head.modelId || "mutinybim").replace(/[^A-Za-z0-9._-]+/g, "_")}-energyplus-26.1.epJSON"`);
+    return send(res, 200, "application/json", compiled.jsonText);
+  }
+  if (req.method === "GET" && url.pathname === "/api/thermal/envelope") {
+    const targetModelId = url.searchParams.get("model") ?? mainModelId;
+    const served = await models.open(targetModelId);
+    if (!served) return send(res, 404, "application/json", JSON.stringify({ error: "No such model or branch here." }));
+    const head = await served.sequencer.head();
+    const report = extractThermalEnvelopeAndAssumptions(head);
+    return send(res, 200, "application/json", JSON.stringify({
+      assemblies: report.assemblies,
+      byOrientation: report.byOrientation,
+      totals: report.totals,
+      spaceAssumptions: report.spaceAssumptions,
+      simulationBasis: report.simulationBasis,
+      warnings: report.warnings,
+    }, null, 2));
   }
   if (req.method === "GET" && url.pathname === "/debug/head") {
     const served = await models.open(url.searchParams.get("model") ?? mainModelId);

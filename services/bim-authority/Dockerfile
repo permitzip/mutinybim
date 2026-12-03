@@ -25,6 +25,7 @@ COPY packages/bim-first-party /app/packages/bim-first-party
 COPY packages/bim-pack-electrical /app/packages/bim-pack-electrical
 COPY packages/bim-pack-plumbing /app/packages/bim-pack-plumbing
 COPY packages/bim-pack-mechanical /app/packages/bim-pack-mechanical
+COPY packages/bim-pack-thermal /app/packages/bim-pack-thermal
 COPY packages/bim-pack-structural /app/packages/bim-pack-structural
 COPY packages/bim-pack-civil /app/packages/bim-pack-civil
 COPY packages/bim-pack-architecture /app/packages/bim-pack-architecture
