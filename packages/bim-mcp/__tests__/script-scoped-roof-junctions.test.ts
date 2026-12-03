@@ -32,10 +32,10 @@ const addLevel = { type: "create_level", levelId: "L3", name: "Level 3", elevati
 const changeRoof = { type: "set_element_values", elementIds: ["roof"], values: { "test.description": "Changed" } } as const;
 
 async function open({ sameLevel = false, deleted = false, lookupFailure, edit }: {
-  sameLevel?: boolean; deleted?: boolean; lookupFailure?: "denied" | "changed"; edit?: "level" | "roof";
+  sameLevel?: boolean; deleted?: boolean; lookupFailure?: "denied" | "changed"; edit?: "level" | "level-reading-walls" | "roof";
 } = {}) {
   const command = edit === "roof" ? changeRoof : addLevel;
-  const reads = edit === "roof" ? { kinds: ["wall"] } : {};
+  const reads = edit === "level" ? {} : { kinds: ["wall"] };
   const source = edit ? `import { defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout", reads: ${JSON.stringify(reads)}, parameters: {},
@@ -139,6 +139,18 @@ describe("scoped MCP script reads for a wall's named roof", () => {
       });
       expect(env.run).toHaveBeenCalledTimes(1);
       expect(env.run.mock.calls[0]![0].slice.elements).toEqual({});
+    } finally { await env.close(); }
+  });
+
+  it("reads the whole model once when the slice and the preview clashes need the same roof", async () => {
+    const env = await open({ edit: "level-reading-walls" });
+    try {
+      expect(await env.call("bim_run_script", { clashes: { scope: "all", types: ["junctions"], detail: "full" } })).toMatchObject({
+        status: "previewed", clashes: clashReport("wall-junction-coverage", /2500 mm.*in plan/),
+      });
+      expect(Object.keys(env.run.mock.calls[0]![0].slice.elements).sort()).toEqual(["L1", "L2", "roof", "wall"]);
+      // The roof read for the runner's slice also serves the host's check: Level 1, then the whole model, once.
+      expect(env.access.mock.calls.map(([, args]) => args.level)).toEqual([LEVEL, undefined]);
     } finally { await env.close(); }
   });
 

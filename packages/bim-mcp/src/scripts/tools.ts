@@ -381,6 +381,9 @@ type ReadBoundSurfaces = (model: ModelState, subjects: Iterable<BimElement>) => 
 /** A scoped session cannot tell whether an absent surface was deleted or is on another storey. */
 function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: ModelArgs, base: ModelState): ReadBoundSurfaces | undefined {
   if (!args.level && !args.zone) return undefined;
+  // What the whole model holds for each id looked up so far, at `base`'s revision (null: nothing). The preview's
+  // clash check reuses what the slice already read, so one run opens the whole model at most once per id.
+  const read = new Map<string, readonly BimElement[] | null>();
   return async (model, subjects) => {
     const missing = new Set<string>();
     for (const element of subjects) {
@@ -392,21 +395,25 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
       }
     }
     if (missing.size === 0) return model;
-    return helpers.withModel(extra, { project_id: args.project_id, model_id: args.model_id }, async (session) => {
-      const full = session.model();
-      if (full.modelId !== base.modelId || full.revision !== base.revision) {
-        throw new ScriptToolRefusal("The model changed while checking a bound surface outside this area. Run the check again.");
-      }
-      const dependencies: Record<string, BimElement> = {};
-      for (const id of missing) {
-        const target = full.elements[id];
-        if (!target) continue;
-        dependencies[id] = target;
-        const level = elementLevel(full.elements, target);
-        if (level && !model.elements[level.id]) dependencies[level.id] = level;
-      }
-      return Object.keys(dependencies).length ? { ...model, elements: { ...model.elements, ...dependencies } } : model;
-    });
+    const unread = [...missing].filter((id) => !read.has(id));
+    if (unread.length > 0) {
+      await helpers.withModel(extra, { project_id: args.project_id, model_id: args.model_id }, async (session) => {
+        const full = session.model();
+        if (full.modelId !== base.modelId || full.revision !== base.revision) {
+          throw new ScriptToolRefusal("The model changed while checking a bound surface outside this area. Run the check again.");
+        }
+        for (const id of unread) {
+          const target = full.elements[id];
+          const level = target ? elementLevel(full.elements, target) : null;
+          read.set(id, target ? (level ? [target, level] : [target]) : null);
+        }
+      });
+    }
+    const dependencies: Record<string, BimElement> = {};
+    for (const id of missing) {
+      for (const element of read.get(id) ?? []) if (!model.elements[element.id]) dependencies[element.id] = element;
+    }
+    return Object.keys(dependencies).length ? { ...model, elements: { ...model.elements, ...dependencies } } : model;
   };
 }
 
