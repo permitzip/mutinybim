@@ -36,7 +36,7 @@ import { CONNECTION_QUANTITY_CHECK_POINT, PIPE_RUN_CHECK_POINT, SERVES_RULE_POIN
 import { CLASSIFICATION_POINT, COST_SOURCE_POINT, MEASURE_RULE_POINT, KNOWN_COST_PARTIES } from "@permitzip/bim-kernel";
 import { REQUIREMENTS_SOURCE_CONTRACT, REQUIREMENTS_SOURCE_POINT, PROPOSER_POINT, DISCIPLINE_POINT, disciplineAncestors, disciplineDef } from "@permitzip/bim-kernel";
 import { z } from "zod";
-import { BLOCK_DEPENDENCY_POINT, BLOCK_HOP_POINT, BLOCK_TABLE_POINT, FIELD_RESOLVER_POINT, POSITION_POLICY_POINT, TAG_FIELD_ALIAS_POINT, TAG_STYLE_PRESET_POINT, tagStylePresets, COMMAND_POINT, DIAGRAM_GRAPH_POINT, FIELD_PROVIDER_POINT, FORM_SCHEDULE_POINT, OUTDOOR_AIR_READER_POINT, PRESSURE_TARGET_POINT, DRAWN_SOURCE_POINT, NETWORK_COUPLING_POINT } from "@permitzip/bim-kernel";
+import { BLOCK_DEPENDENCY_POINT, BLOCK_HOP_POINT, BLOCK_TABLE_POINT, CHART_KIND_POINT, FIELD_RESOLVER_POINT, POSITION_POLICY_POINT, TAG_FIELD_ALIAS_POINT, TAG_STYLE_PRESET_POINT, tagStylePresets, COMMAND_POINT, DIAGRAM_GRAPH_POINT, FIELD_PROVIDER_POINT, FORM_SCHEDULE_POINT, OUTDOOR_AIR_READER_POINT, PRESSURE_TARGET_POINT, DRAWN_SOURCE_POINT, NETWORK_COUPLING_POINT } from "@permitzip/bim-kernel";
 import { PART_TYPE_POINT } from "@permitzip/bim-kernel";
 import { ELEMENT_KIND_POINT, KERNEL_ELEMENT_KINDS, elementKindRowProblems } from "@permitzip/bim-kernel";
 import { CONNECTOR_END_TYPE_POINT, connectorEndTypeRowProblems } from "@permitzip/bim-kernel";
@@ -253,6 +253,7 @@ export const KNOWN_POINTS: readonly KnownPoint[] = [
   known(TAG_FIELD_ALIAS_POINT, (items) => items.flatMap((r) => (r.field.trim() && r.reads.length > 0 && r.reads.every((n) => n.trim()) ? [] : [`tag field alias ${r.id} needs a field and the parameters it reads`])), null),
   known(POSITION_POLICY_POINT, (items) => items.flatMap((p) => (isFunction(p.groups) ? [] : [`position policy ${p.id} has no groups`])), null),
   known(BLOCK_TABLE_POINT, (items) => items.flatMap((t) => (isFunction(t.render) && t.title.trim() ? [] : [`block table ${t.kind} needs a title and render`])), null),
+  known(CHART_KIND_POINT, (items) => items.flatMap((c) => (isFunction(c.evaluate) && c.label.trim() ? [] : [`chart kind ${c.id} needs a label and evaluate`])), null),
   known(FORM_SCHEDULE_POINT, (items) => items.flatMap((f) => (isFunction(f.evaluate) ? [] : [`form schedule ${f.kind} has no evaluate`])), null),
   known(SYSTEM_LABEL_POINT, (items) => items.flatMap((r) => (isFunction(r.label) ? [] : [`system words ${r.id} has no label`])), null),
   known(SERVICE_LINE_CODE_POINT, (items) => items.flatMap((r) => (r.serviceId.trim() && r.lineCode.trim() ? [] : [`service line code ${r.id} needs serviceId and lineCode`])), null),

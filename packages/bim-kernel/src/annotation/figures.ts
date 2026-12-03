@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { Primitive } from "../drawing/sheet";
+import { defineExtensionPoint } from "../packs/contract";
+import { activePackSet } from "../packs/scope";
 import type { ModelState, Vec2 } from "../types";
 
 /**
@@ -104,6 +106,15 @@ export interface ChartKind {
   readonly evaluate: (model: ModelState, params: Readonly<Record<string, string | number | boolean>>) => ChartData | { readonly reason: string };
 }
 
+/** Sheet chart kinds contributed by add-ons (`kernel.chart_kind`, v1). */
+export const CHART_KIND_POINT = defineExtensionPoint<ChartKind>({
+  id: "kernel.chart_kind",
+  version: 1,
+  label: "Sheet chart kinds",
+  idOf: (kind) => kind.id,
+  builtins: () => [],
+});
+
 const kinds = new Map<string, ChartKind>();
 
 /** A host adds the chart kinds it offers (a host may register bim-calc's). Registering an id again replaces it. */
@@ -112,11 +123,19 @@ export function registerChartKind(kind: ChartKind): void {
 }
 
 export function chartKind(id: string): ChartKind | null {
-  return kinds.get(id) ?? null;
+  const host = kinds.get(id);
+  if (host) return host;
+  for (const item of activePackSet().items(CHART_KIND_POINT)) {
+    if (item.id === id) return item;
+  }
+  return null;
 }
 
 export function chartKinds(): readonly ChartKind[] {
-  return [...kinds.values()].sort((a, b) => a.label.localeCompare(b.label));
+  const merged = new Map<string, ChartKind>();
+  for (const item of activePackSet().items(CHART_KIND_POINT)) merged.set(item.id, item);
+  for (const [id, item] of kinds) merged.set(id, item);
+  return [...merged.values()].sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /** A figure's chart now, or why not. */
@@ -265,6 +284,17 @@ export function chartPrimitives(data: ChartData, min: Vec2, max: Vec2): Primitiv
     if (Math.hypot(lx - (c.x + (toLeft ? -1.5 : 1.5)), ly - (c.y - 1.5)) > 1.2) {
       out.push({ kind: "line", a: { x: c.x, y: c.y }, b: { x: lx, y: ly - SMALL_MM * 0.35 }, pen: "thin", tone: "halftone" });
     }
+    const pad = 0.7;
+    out.push({
+      kind: "fill",
+      points: [
+        { x: x0 - pad, y: ly - SMALL_MM - pad * 0.6 },
+        { x: x1 + pad, y: ly - SMALL_MM - pad * 0.6 },
+        { x: x1 + pad, y: ly + pad * 0.6 },
+        { x: x0 - pad, y: ly + pad * 0.6 },
+      ],
+      grey: 1,
+    });
     out.push({ kind: "text", at: { x: lx, y: ly }, text: label, size: SMALL_MM, anchor: toLeft ? "end" : "start", bold: true });
   }
   if (data.note) out.push({ kind: "text", at: { x: min.x + 2, y: max.y - 1.5 }, text: fitText(data.note, SMALL_MM * 0.8, w - 4), size: SMALL_MM * 0.8, anchor: "start", tone: "halftone" });

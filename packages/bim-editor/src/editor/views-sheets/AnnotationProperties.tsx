@@ -32,7 +32,7 @@ const TEMPLATE_LABEL: Record<(typeof TAG_TEMPLATES)[number], string> = {
   name_number: 'Room or space: name and number',
 }
 
-const UNIT_LABEL: Record<(typeof DIMENSION_UNITS)[number], string> = { ft_in: "Feet and inches (1'-6\")", in: 'Inches (18")', mm: 'Millimetres', m: 'Metres' }
+const UNIT_LABEL: Record<(typeof DIMENSION_UNITS)[number], string> = { ft_in: "Feet and inches (1'-6\")", ft: "Decimal feet (100.25')", in: 'Inches (18")', mm: 'Millimetres', m: 'Metres' }
 
 const KIND_LABEL: Record<DimSpec['kind'], string> = {
   linear: 'Linear dimension',

@@ -9,7 +9,7 @@
  * flag the synthetic site's overloaded inlet and flat pipe; its calcs run
  * through the real calc registry (`runPackCalc`) with bim-units codes.
  */
-import { CALC_POINT, CLASS_POINT, FIELD_PROVIDER_POINT, LIBRARY_ROWS_POINT, LINT_RULE_POINT, PACK_READ_POINT, PackSet, activePackSet, networkForService, packFieldRegistry, runPackCalc, runPackConformance, runPackLint, withPackSet } from "@permitzip/bim-pack";
+import { CALC_POINT, CHART_KIND_POINT, CLASS_POINT, FIELD_PROVIDER_POINT, LIBRARY_ROWS_POINT, LINT_RULE_POINT, PACK_READ_POINT, PackSet, activePackSet, networkForService, packFieldRegistry, runPackCalc, runPackConformance, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { installedFirstPartyPacks } from "@permitzip/bim-pack";
 
 /** The first-party add-ons every host installs (jest.setup.js installs them before this file loads). */
@@ -46,21 +46,53 @@ describe("civil pack contract", () => {
       fieldProviders: activePackSet().items(FIELD_PROVIDER_POINT).map((p) => p.id).filter((id) => id.startsWith("civil.")),
       schedules: activePackSet().items(LIBRARY_ROWS_POINT).map((r) => r.item.id).filter((id) => id.startsWith("civil:")),
       reads: activePackSet().items(PACK_READ_POINT).map((r) => r.id).filter((id) => id.startsWith("civil.")),
+      charts: activePackSet().items(CHART_KIND_POINT).map((c) => c.id).filter((id) => id.startsWith("civil.")),
     }));
     expect(inside.manhole).toEqual({ entity: "IfcDistributionChamberElement", predefinedType: "MANHOLE" });
     expect(inside.storm && isWalkedService(inside.storm)).toBe(true);
     expect(inside.network).toEqual(["civil.runoff"]);
     expect(inside.rcp).toBe("pe");
-    expect(inside.rules).toEqual(["civil.inlet_overloaded", "civil.slope_below_minimum", "civil.rim_grade_mismatch"]);
-    expect(inside.calcs).toEqual(["civil.rational_runoff", "civil.manning_full_capacity", "civil.surface_cut_fill"]);
+    expect(inside.rules).toEqual([
+      "civil.inlet_overloaded",
+      "civil.slope_below_minimum",
+      "civil.rim_grade_mismatch",
+      "civil.paved_slope_too_flat",
+      "civil.turf_slope_too_flat",
+      "civil.slope_too_steep",
+      "civil.ada_slope_violation",
+      "civil.pad_drainage_toward_building",
+      "civil.daylight_outside_parcel",
+      "civil.hgl_surcharge",
+      "civil.velocity_out_of_range",
+      "civil.pipe_undersized",
+    ]);
+    expect(inside.calcs).toEqual([
+      "civil.rational_runoff",
+      "civil.manning_full_capacity",
+      "civil.surface_cut_fill",
+      "civil.earthwork_balance",
+      "civil.time_of_concentration",
+      "civil.hec22_hgl",
+      "civil.inlet_capacity",
+      "civil.detention_routing",
+    ]);
     expect(inside.fieldProviders).toEqual(["civil.site"]);
     expect(inside.schedules).toEqual([
       "civil:schedule_template:storm_structure_schedule",
       "civil:schedule_template:storm_pipe_schedule",
       "civil:schedule_template:storm_catchment_schedule",
       "civil:schedule_template:grading_surface_schedule",
+      "civil:schedule_template:storm_pipe_capacity_schedule",
+      "civil:schedule_template:storm_hgl_schedule",
     ]);
-    expect(inside.reads).toEqual(["civil.storm_network", "civil.grading_surfaces", "civil.site_diagnostics"]);
+    expect(inside.reads).toEqual([
+      "civil.storm_network",
+      "civil.grading_surfaces",
+      "civil.site_diagnostics",
+      "civil.storm_hydraulics",
+      "civil.grading_diagnostics",
+    ]);
+    expect(inside.charts).toEqual(["civil.inlet_capacity_curve"]);
 
     // First-party: Civil is always active beside Electrical, Architecture and Structural.
     expect(activePackSet().has("civil")).toBe(true);
@@ -72,7 +104,7 @@ describe("civil pack contract", () => {
       { packId: "electrical", packName: "Electrical", version: "1.0.0", count: 2 },
       { packId: "architecture", packName: "Architecture", version: "1.0.0", count: 10 },
       { packId: "struct", packName: "Structural", version: "0.1.0", count: 9 },
-      { packId: "civil", packName: "Civil", version: "0.1.0", count: 8 },
+      { packId: "civil", packName: "Civil", version: "0.1.0", count: 9 },
     ]);
   });
 
@@ -107,15 +139,21 @@ describe("civil pack contract", () => {
     expect(fields.field("civil.catchment", "civil.surface")?.read?.(c3, { elements: model.elements })).toBe("lawn_heavy_average");
   });
 
-  it("its rules, run by the real lint engine, flag the overloaded inlet and the flat pipe", () => {
+  it("its rules, run by the real lint engine, flag the overloaded inlet, flat pipe, and surcharged/undersized storm runs", () => {
     const civil = runPackLint(model, CIVIL_SET).filter((f) => f.rule.startsWith("civil."));
-    expect(civil.map((f) => `${f.rule}:${[...f.elementIds].sort().join(",")}`).sort()).toEqual(["civil.inlet_overloaded:C1,I1", "civil.slope_below_minimum:MH1,OF1,P103-s1"]);
+    expect(civil.map((f) => `${f.rule}:${[...f.elementIds].sort().join(",")}`).sort()).toEqual([
+      "civil.hgl_surcharge:I1,P101-s1",
+      "civil.hgl_surcharge:MH1,P103-s1",
+      "civil.inlet_overloaded:C1,I1",
+      "civil.pipe_undersized:MH1,OF1,P103-s1",
+      "civil.slope_below_minimum:MH1,OF1,P103-s1",
+    ]);
     const inlet = civil.find((f) => f.rule === "civil.inlet_overloaded");
     expect(inlet?.at.x_ft).toBeCloseTo(350, 6);
     expect(inlet?.at.z_ft).toBeCloseTo(100, 6);
     expect(inlet?.message).toBe("I1 takes 2.64 cfs of runoff but can take 2.50 cfs");
     // First-party: Civil's lint rules are active even on a plain PackSet.
-    expect(runPackLint(model, PackSet.create([])).filter((f) => f.rule.startsWith("civil.")).length).toBe(2);
+    expect(runPackLint(model, PackSet.create([])).filter((f) => f.rule.startsWith("civil.")).length).toBe(5);
   });
 
   it("its calcs, run by the real calc registry, give the hand checks in real units", () => {

@@ -1,6 +1,7 @@
 import { ALLOCATION_POLICY_LABELS, QUANTITY_KEYS, allocate, allQuestions, answerValidity, askerWords, authorWords, modelAnswerFor, ownerWords, questionAt, recordValidity, productChainOf, questionOutcomeLabel, questionThread, submittalsIn, type Question, allocatedActualLine, allocationPolicyOf, designOccupants, elementsOfKind, formatQuantity, modelSpaceLocator, plannedPartGroups, spaceAreaM2, spaceLabel, tracingRefusal, zonesOfSpace, zoneBoundsOf, elementCoreOf, isClassifiedElement, isCoreElement, type BimElement, type AllocationGroup, type DrawingUnderlay, type ModelState, type Space, type Zone } from "@permitzip/bim-kernel";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, activePackSet } from "@permitzip/bim-kernel/packs";
+import { serviceLinkFacts } from "@permitzip/bim-sync";
 
 /**
  * What the agent reads about things that exist before they are drawn (planned
@@ -45,8 +46,19 @@ function isPlannedRowFacts(value: unknown): value is PlannedRowFacts {
   return typeof facts === "object" && facts !== null && (waiting === undefined || typeof waiting === "string");
 }
 
-function rowFactsOf(elements: Elements, id: string): { facts: Record<string, string | number | boolean>; waiting: string[] } {
-  const reads = activePackSet().items(PACK_READ_POINT).filter((r) => r.id.endsWith(PLANNED_ROW_FACTS_SUFFIX));
+/**
+ * What installed add-ons say about one row of an element read, in their own
+ * words: a pack read whose id ends in `.element_row_facts`, run with
+ * `{ elementId }`, answers `{ facts }` (or null when it has nothing to say).
+ * The facts are merged over the row's own, so an add-on can name a key the
+ * plain read already has in its trade's words (a served-from link's
+ * `source`: "panel LP-1"). The model summary's served-from list carries them
+ * too.
+ */
+export const ELEMENT_ROW_FACTS_SUFFIX = ".element_row_facts";
+
+function rowFactsOf(elements: Elements, id: string, suffix = PLANNED_ROW_FACTS_SUFFIX): { facts: Record<string, string | number | boolean>; waiting: string[] } {
+  const reads = activePackSet().items(PACK_READ_POINT).filter((r) => r.id.endsWith(suffix));
   const out = { facts: {} as Record<string, string | number | boolean>, waiting: [] as string[] };
   if (reads.length === 0) return out;
   const model: ModelState = { modelId: "", revision: 0 as ModelState["revision"], elements, connections: [], settings: DEFAULT_SETTINGS };
@@ -78,6 +90,28 @@ export function notPlacedYet(model: Pick<ModelState, "elements">) {
     ...Object.fromEntries(waiting),
     groups: out,
     ...(count > NOT_PLACED_LIMIT ? { truncated: count - NOT_PLACED_LIMIT } : {}),
+  };
+}
+
+const SERVED_FROM_LIMIT = 50;
+
+/**
+ * Every served-from link (a circuit, a feeder: what feeds what) by name, with
+ * its source, positions, member count and what its add-on says (connected
+ * load). Members by count only, so the summary stays small; a link's own
+ * bim_query_elements row lists them.
+ */
+export function servedFromLinks(model: Pick<ModelState, "elements">) {
+  const links = elementsOfKind(model.elements, "service_link");
+  const rows = links
+    .map((l) => ({ id: l.id, ...serviceLinkFacts(model, l) }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.id.localeCompare(b.id))
+    .slice(0, SERVED_FROM_LIMIT)
+    .map((r) => ({ ...r, ...rowFactsOf(model.elements, r.id, ELEMENT_ROW_FACTS_SUFFIX).facts }));
+  return {
+    count: links.length,
+    rows,
+    ...(links.length > SERVED_FROM_LIMIT ? { more: links.length - SERVED_FROM_LIMIT, read_more: 'bim_query_elements with kinds: ["service_link"]' } : {}),
   };
 }
 
@@ -300,11 +334,9 @@ export function withDesignFacts<T extends { readonly rows: readonly Row[] }>(res
     if (el.kind === "space") return { ...row, facts: { ...row.facts, ...spaceFacts(model.elements, el), ...loadsOf(`space:${el.id}`) } };
     if (el.kind === "zone") return { ...row, facts: { ...row.facts, ...zoneFacts(model.elements, el), ...loadsOf(`zone:${el.id}`) } };
     if (el.kind === "drawing_underlay") return { ...row, facts: { ...row.facts, ...underlayFacts(model.elements, el) } };
-    if (isCoreElement(el) || isClassifiedElement(el)) {
-      const core = elementCoreFacts(model.elements, el);
-      return Object.keys(core).length > 0 ? { ...row, facts: { ...row.facts, ...core } } : row;
-    }
-    return row;
+    const own = el.kind === "part" || el.kind === "service_link" ? rowFactsOf(model.elements, el.id, ELEMENT_ROW_FACTS_SUFFIX).facts : {};
+    const core = isCoreElement(el) || isClassifiedElement(el) ? elementCoreFacts(model.elements, el) : {};
+    return Object.keys(own).length + Object.keys(core).length > 0 ? { ...row, facts: { ...row.facts, ...own, ...core } } : row;
   });
   return { ...result, rows };
 }

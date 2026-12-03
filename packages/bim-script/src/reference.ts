@@ -943,6 +943,30 @@ export type SymbolPrimitive = NonNullable<PartTypeDefinition["symbol"]>[number];
 export type CeilingGridSpec =
   | { readonly preset: "2x4" | "2x2"; readonly origin?: PlanPoint; readonly rotationDeg?: number }
   | { readonly preset?: undefined; readonly spacingX: Measure; readonly spacingY: Measure; readonly origin?: PlanPoint; readonly rotationDeg?: number };
+export interface SiteLocationSpec {
+  readonly latitudeDeg: number; readonly longitudeDeg: number; readonly elevation?: Measure;
+  readonly timeZoneOffsetHours?: number; readonly label?: string;
+}
+export interface SiteClimateRef {
+  readonly climateZone?: string; readonly weatherAssetRef?: string; readonly stationId?: string;
+  readonly stationName?: string; readonly source?: string;
+}
+export interface SiteDesignConditionSpec {
+  readonly id: string; readonly label: string; readonly season: "summer" | "winter" | (string & {});
+  readonly dryBulb: Measure | number; readonly wetBulb?: Measure | number; readonly dailyRange?: Measure | number;
+  readonly month?: number; readonly day?: number; readonly windSpeed?: Measure | number;
+  readonly windDirectionDeg?: number; readonly skyClearness?: number;
+}
+export interface SetSiteLocationSpec {
+  readonly location?: SiteLocationSpec | null; readonly climate?: SiteClimateRef | null;
+  readonly designConditions?: readonly SiteDesignConditionSpec[] | null;
+}
+export interface SiteLocationReport {
+  readonly trueNorthDeg: number; readonly elevationMm: number; readonly barometricPressurePa: number;
+  readonly location?: { readonly latitudeDeg: number; readonly longitudeDeg: number; readonly elevationMm?: number; readonly timeZoneOffsetHours?: number; readonly label?: string };
+  readonly climate?: SiteClimateRef;
+  readonly designConditions: readonly { readonly id: string; readonly label: string; readonly season: "summer" | "winter" | (string & {}); readonly dryBulbC: number; readonly wetBulbC?: number; readonly dailyRangeC?: number; readonly month?: number; readonly day?: number; readonly windSpeedMPerS?: number; readonly windDirectionDeg?: number; readonly skyClearness?: number }[];
+}
 export interface WallMountSpec { readonly wall: string; readonly along?: Measure; readonly side?: 1 | -1; readonly toward?: PlanPoint; readonly offset?: Measure }
 export interface CalloutBoundarySpec { readonly from?: PlanPoint; readonly to?: PlanPoint; readonly polygon?: readonly PlanPoint[]; readonly head?: PlanPoint; readonly showLabel?: boolean; readonly syncViewCrop?: boolean }
 export type TextStyleRole = "part_mark" | "link_label" | "tag" | "dimension" | "note" | "space_label";
@@ -1566,6 +1590,107 @@ export interface SiteCrsSpec {
   readonly linearUnit?: "m" | "ft" | "ftUS"; readonly gridScaleFactor?: number;
   readonly benchmarks?: readonly SiteCrsBenchmarkSpec[];
 }
+export interface ReflexVertex {
+  readonly index: number;
+  readonly point: { readonly x: number; readonly y: number };
+  readonly interiorAngleDeg: number;
+}
+export interface ParsedThermalValue {
+  readonly kind: "u_value" | "r_value" | "shgc";
+  readonly source: "numeric" | "legacy_text" | "unparseable_text" | "missing";
+  readonly parsedNumericSi?: number;
+  readonly originalText?: string;
+  readonly needsUpgrade: boolean;
+  readonly detectedUnit?: string;
+}
+export interface SpaceVerticalBounds {
+  readonly baseElevationMm: number;
+  readonly topElevationMm: number;
+  readonly heightMm: number;
+  readonly source: "ceiling_height" | "slab_to_slab" | "roof_surface" | "ceiling_surface" | "level_to_level" | "wall_height" | "default";
+  readonly hasRoofAbove: boolean;
+  readonly roofElementId?: string;
+  readonly ceilingElementId?: string;
+  readonly isAmbiguousDefault: boolean;
+}
+export interface AnalyticalSubSurface {
+  readonly id: string;
+  readonly elementId: string;
+  readonly hostSurfaceId: string;
+  readonly openingType: string;
+  readonly role: "fill" | "open";
+  readonly verticesMm: readonly (readonly [number, number, number])[];
+  readonly normal: readonly [number, number, number];
+  readonly grossAreaM2: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly sillMm: number;
+  readonly alongStartMm: number;
+  readonly alongEndMm: number;
+  readonly withinHostBounds: boolean;
+  readonly overlapsSiblingIds: readonly string[];
+  readonly uValue: ParsedThermalValue;
+  readonly shgc: ParsedThermalValue;
+}
+export interface AnalyticalSurface {
+  readonly id: string;
+  readonly spaceId?: string;
+  readonly category: "exterior_wall" | "interior_wall" | "air_wall" | "floor_ground" | "floor_interior" | "floor_exterior" | "roof" | "ceiling" | "shading";
+  readonly adjacency: { readonly kind: "outside" } | { readonly kind: "ground" } | { readonly kind: "adiabatic" } | { readonly kind: "surface"; readonly adjacentSpaceId: string };
+  readonly verticesMm: readonly (readonly [number, number, number])[];
+  readonly normal: readonly [number, number, number];
+  readonly grossAreaM2: number;
+  readonly netAreaM2: number;
+  readonly tiltDeg: number;
+  readonly azimuthDeg: number;
+  readonly sourceElementId?: string;
+  readonly materialLayerSetId?: string;
+  readonly assemblyThermal?: AssemblyThermalSummary;
+  readonly uValue?: ParsedThermalValue;
+  readonly rValue?: ParsedThermalValue;
+  readonly subSurfaces: readonly AnalyticalSubSurface[];
+}
+export interface SpaceAnalyticalBoundaries {
+  readonly spaceId: string;
+  readonly spaceNumber: string;
+  readonly spaceName: string;
+  readonly levelId?: string;
+  readonly verticalBounds: SpaceVerticalBounds;
+  readonly surfaces: readonly AnalyticalSurface[];
+  readonly closureFluxM2: number;
+  readonly watertight: boolean;
+  readonly volumeM3: number;
+  readonly floorAreaM2: number;
+  readonly exteriorWallGrossAreaM2: number;
+  readonly exteriorWallNetAreaM2: number;
+  readonly windowAreaM2: number;
+  readonly wwr: number;
+  readonly isConvex: boolean;
+  readonly reflexVertices: readonly ReflexVertex[];
+}
+export interface BuildingSpaceBoundariesReport {
+  readonly spaces: readonly SpaceAnalyticalBoundaries[];
+  readonly shadingSurfaces: readonly AnalyticalSurface[];
+  readonly totals: {
+    readonly spaceCount: number;
+    readonly floorAreaM2: number;
+    readonly volumeM3: number;
+    readonly exteriorWallGrossAreaM2: number;
+    readonly exteriorWallNetAreaM2: number;
+    readonly windowAreaM2: number;
+    readonly wwr: number;
+    readonly watertightCount: number;
+    readonly nonConvexCount: number;
+  };
+}
+export interface EnvelopeAuditReport {
+  readonly totals: BuildingSpaceBoundariesReport["totals"] & { readonly shadingSurfaceCount: number };
+  readonly nonConvexSpaces: readonly { readonly spaceId: string; readonly spaceNumber: string; readonly spaceName: string; readonly reflexVertices: readonly ReflexVertex[] }[];
+  readonly unclosedSpaces: readonly { readonly spaceId: string; readonly spaceNumber: string; readonly spaceName: string; readonly reason: "no_outline" | "open_boundary" }[];
+  readonly ambiguousHeightSpaces: readonly { readonly spaceId: string; readonly spaceNumber: string; readonly spaceName: string; readonly fallbackHeightMm: number }[];
+  readonly legacyThermalValues: readonly { readonly elementId: string; readonly surfaceCategory: string; readonly field: "uValue" | "rValue" | "shgc"; readonly originalText: string; readonly parsedNumericSi?: number }[];
+  readonly openingGeometryIssues: readonly { readonly elementId: string; readonly hostSurfaceId: string; readonly withinHostBounds: boolean; readonly overlapsSiblingIds: readonly string[] }[];
+}
 export interface SiteCrs {
   readonly crsCode?: string; readonly crsLabel?: string;
   readonly horizontalDatum?: string; readonly verticalDatum?: string;
@@ -1579,6 +1704,96 @@ export interface SurfaceElevationSpec { readonly x: Measure; readonly y: Measure
 export interface SurfaceSample {
   readonly elevationMm: number; readonly surfaceId: string;
   readonly slope?: { readonly dx: number; readonly dy: number; readonly grade: number; readonly aspectDeg: number };
+}
+export interface PsychrometricAirInput {
+  readonly dryBulb?: Measure | number;
+  readonly relativeHumidity?: number;
+  readonly wetBulb?: Measure | number;
+  readonly dewPoint?: Measure | number;
+  readonly humidityRatio?: Measure | number;
+  readonly enthalpy?: Measure | number;
+}
+export interface PsychrometricPressureInput {
+  readonly barometricPressure?: Measure | number;
+  readonly elevation?: Measure | number;
+}
+export type PsychrometricsSpec =
+  | (PsychrometricAirInput & PsychrometricPressureInput & { readonly op: "state" })
+  | (PsychrometricPressureInput & { readonly op: "siteCondition"; readonly idOrBasis: string })
+  | (PsychrometricPressureInput & { readonly op: "mix"; readonly streams: readonly (PsychrometricAirInput & { readonly label?: string; readonly airflow: Measure | number })[] })
+  | (PsychrometricPressureInput & { readonly op: "coil"; readonly entering: PsychrometricAirInput; readonly leaving: PsychrometricAirInput; readonly airflow: Measure | number })
+  | (PsychrometricPressureInput & { readonly op: "erv"; readonly outdoor: PsychrometricAirInput; readonly exhaust: PsychrometricAirInput; readonly airflow: Measure | number; readonly sensibleEffectiveness: number; readonly latentEffectiveness?: number });
+export interface PsychrometricsResult {
+  readonly ok: boolean;
+  readonly op: PsychrometricsSpec["op"];
+  readonly values: Readonly<Record<string, string | number | boolean | null>>;
+  readonly detail: unknown;
+  readonly issues: readonly { readonly severity: string; readonly message: string }[];
+  readonly raw: unknown;
+}
+export interface MultiZoneVentilationZoneSpec {
+  readonly zoneId: string;
+  readonly name: string;
+  readonly voz: Measure | number;
+  readonly primaryAirflow: Measure | number;
+  readonly dischargeAirflow?: Measure | number;
+  readonly ez?: number;
+  readonly primaryAirFractionEp?: number;
+  readonly localRecirculationEr?: number;
+  readonly rpPzCfm?: number;
+  readonly raAzCfm?: number;
+}
+export interface VentilationMultiZoneSpec {
+  readonly unitId?: string;
+  readonly systemLabel?: string;
+  readonly standard?: "ashrae_62_1" | "imc";
+  readonly method?: "simplified" | "appendix_a";
+  readonly occupantDiversityD?: number;
+  readonly systemPrimaryAirflow?: Measure | number;
+  readonly unitOutdoorAir?: Measure | number | null;
+  readonly unitMinOutdoorAir?: Measure | number | null;
+  readonly unitExhaust?: Measure | number | null;
+  readonly zones?: readonly MultiZoneVentilationZoneSpec[];
+}
+export interface VentilationMultiZoneResult {
+  readonly ok: boolean;
+  readonly ev: number | null;
+  readonly xs: number | null;
+  readonly vouCfm: number | null;
+  readonly vpsCfm: number | null;
+  readonly votCfm: number | null;
+  readonly criticalZoneName: string | null;
+  readonly unitComparison: string;
+  readonly conflicts: readonly string[];
+  readonly issues: readonly { readonly severity: string; readonly message: string }[];
+  readonly detail: unknown;
+  readonly raw: unknown;
+}
+export interface DesignDayLoadsSpec {
+  readonly spaceIds?: readonly string[];
+  readonly unitId?: string;
+  readonly indoorCoolingF?: number;
+  readonly indoorHeatingF?: number;
+  readonly indoorRhPct?: number;
+  readonly supplyDeltaTF?: number;
+  readonly infiltrationAch?: number;
+  readonly includeUnconditioned?: boolean;
+  readonly apply?: boolean;
+}
+export interface DesignDayLoadsResult {
+  readonly ok: boolean;
+  readonly coolingTotalBtuh: number;
+  readonly coolingTons: number;
+  readonly coolingSensibleBtuh: number;
+  readonly coolingLatentBtuh: number;
+  readonly heatingTotalBtuh: number;
+  readonly supplyCfm: number;
+  readonly ft2PerTon: number | null;
+  readonly appliedLoadPoints: number;
+  readonly spaces: readonly Record<string, unknown>[];
+  readonly issues: readonly { readonly severity: string; readonly message: string }[];
+  readonly detail: unknown;
+  readonly raw: CalcRun;
 }
 export interface ProfileViewInputSpec {
   readonly id?: string; readonly name: string; readonly discipline?: string;
@@ -1611,6 +1826,81 @@ export interface ProfileViewInputSpec {
     readonly label: string; readonly values: readonly { readonly station: Measure; readonly text: string }[];
   }[];
 }
+export type RunResult = { readonly ok: true; readonly run: CalcRun } | { readonly ok: false; readonly reason: string };
+export type CivilFeatureLineRole =
+  | "building_pad" | "curb_top" | "curb_bottom" | "gutter" | "sidewalk" | "swale"
+  | "retaining_wall_top" | "retaining_wall_bottom" | "daylight" | "breakline"
+  | "ada_route" | "ada_stall" | "ada_ramp" | "parcel_boundary";
+export interface CivilImportLandXmlSpec {
+  readonly landXml: string; readonly level?: string;
+  readonly roles?: Readonly<Record<string, "existing" | "proposed" | "unassigned">>;
+}
+export interface CivilFeatureLineVertexSpec {
+  readonly x: Measure | number; readonly y: Measure | number;
+  readonly elevation?: Measure | number; readonly gradePctFromPrev?: number;
+  readonly relativeToSurfaceId?: string; readonly offset?: Measure | number; readonly label?: string;
+}
+export interface CivilFeatureLineSpec {
+  readonly id?: string; readonly name: string; readonly role: CivilFeatureLineRole;
+  readonly closed?: boolean; readonly vertices: readonly CivilFeatureLineVertexSpec[];
+  readonly site?: string; readonly priority?: number; readonly crossSlopePct?: number;
+  readonly parentFeatureLineId?: string; readonly targetSurfaceId?: string; readonly level?: string;
+}
+export interface CivilGradingSpotSpec {
+  readonly id?: string; readonly x: Measure | number; readonly y: Measure | number;
+  readonly elevation: Measure | number; readonly priority?: number;
+}
+export interface CivilBuildGradingSurfaceSpec {
+  readonly id?: string; readonly name: string; readonly role?: "existing" | "proposed" | "unassigned";
+  readonly linearUnit?: "ft" | "m" | "mm" | "in"; readonly featureLineIds?: readonly string[];
+  readonly spotPoints?: readonly CivilGradingSpotSpec[];
+  readonly padExclusions?: readonly (readonly { readonly x: Measure | number; readonly y: Measure | number }[])[];
+  readonly outerBoundary?: readonly { readonly x: Measure | number; readonly y: Measure | number }[];
+  readonly hideBoundaries?: readonly (readonly { readonly x: Measure | number; readonly y: Measure | number }[])[];
+  readonly compositeBaseSurfaceId?: string; readonly level?: string;
+}
+export interface CivilEarthworkSpec {
+  readonly existingId: string; readonly proposedId: string;
+  readonly topsoilDepth?: Measure | number; readonly cutShrinkFactor?: number; readonly fillSwellFactor?: number;
+  readonly strata?: readonly { readonly id?: string; readonly name: string; readonly depth: Measure | number; readonly outline: readonly { readonly x: Measure | number; readonly y: Measure | number }[] }[];
+  readonly zones?: readonly { readonly id: string; readonly name: string; readonly phase?: string; readonly outline: readonly { readonly x: Measure | number; readonly y: Measure | number }[] }[];
+}
+export interface CivilTimeOfConcentrationSpec {
+  readonly method: "kirpich" | "tr55"; readonly length?: Measure | number; readonly slopeFtPerFt?: number;
+  readonly segments?: readonly Record<string, unknown>[]; readonly minInletTimeMin?: number;
+  readonly returnPeriodYr?: number; readonly subareas?: readonly Record<string, unknown>[];
+}
+export interface CivilStormHydraulicsSpec {
+  readonly returnPeriodYr?: number; readonly useIdf?: boolean;
+  readonly tailwaterElev?: Measure | number; readonly minFreeboard?: Measure | number;
+}
+export interface CivilHec22SegmentSpec {
+  readonly id?: string; readonly from: string; readonly to: string;
+  readonly diameter: Measure | number; readonly flowCfs: number; readonly length: Measure | number;
+  readonly invUpper: Measure | number; readonly invLower: Measure | number; readonly manningN?: number;
+  readonly rimElev?: Measure | number; readonly deflectionDeg?: number; readonly accessHoleDiam?: Measure | number;
+}
+export interface CivilHec22Spec {
+  readonly segments: readonly CivilHec22SegmentSpec[]; readonly tailwaterElev?: Measure | number;
+  readonly benching?: "flat" | "depressed" | "half" | "full"; readonly minFreeboard?: Measure | number;
+}
+export interface CivilInletCapacitySpec {
+  readonly placement: "sag" | "on_grade"; readonly inletType: "grate" | "curb" | "combo";
+  readonly flowCfs: number; readonly longitudinalSlope?: number; readonly crossSlope?: number;
+  readonly gutterManningN?: number; readonly maxSpread?: Measure | number; readonly cloggingFactor?: number;
+  readonly grateWidth?: Measure | number; readonly grateLength?: Measure | number; readonly openAreaFt2?: number;
+  readonly perimeter?: Measure | number; readonly curbLength?: Measure | number; readonly curbHeight?: Measure | number;
+  readonly head?: Measure | number;
+}
+export interface CivilDetentionRoutingSpec {
+  readonly area: Measure | number; readonly rainfallIn: number; readonly curveNumber: number;
+  readonly tcMin: number; readonly dtMin?: number;
+  readonly basin: Record<string, unknown>; readonly outlets: readonly Record<string, unknown>[];
+}
+export interface CivilInletChartBoxSpec {
+  readonly x: Measure; readonly y: Measure; readonly width: Measure; readonly height: Measure;
+}
+export interface CivilInletChartOptions { readonly id?: string; readonly title?: string; readonly curveId?: string; readonly autoZoom?: boolean; readonly maxHeadFt?: number; readonly maxFlowCfs?: number; readonly designHeadFt?: number; readonly designFlowCfs?: number; }
 `;
 
 function member(e: KitEntry): string {

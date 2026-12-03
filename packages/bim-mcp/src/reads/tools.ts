@@ -7,7 +7,7 @@ import { explain, failure, text } from "../answers";
 import { READ_ONLY_TOOL } from "../annotations";
 import type { ReadToolHost, RequirementsBinding } from "../host";
 import { PROJECT_SCHEMAS, area, type CoreSchemas } from "../schemas";
-import { notPlacedYet, questionsList, withDesignFacts } from "./design-reads";
+import { notPlacedYet, questionsList, servedFromLinks, withDesignFacts } from "./design-reads";
 import { agentImpactOfRemoving, agentWhy } from "./graph";
 
 /**
@@ -47,7 +47,7 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
       title: "Summarize a MutinyBIM model",
       annotations: READ_ONLY_TOOL,
       description:
-        "Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), a compact Provenance Storybook index (strictProvenance flag + up to 8 active decisions with drill-down hint), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.",
+        "Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, serviceLinks (what feeds what, such as circuits: source panel, slots, member count, connected load; bim_query_elements on a link's id lists its members), open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), a compact Provenance Storybook index (strictProvenance flag + up to 8 active decisions with drill-down hint), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.",
       inputSchema: {
         ...target,
         ...area,
@@ -108,8 +108,10 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
                     : "Drill down incrementally with ctx.decisions.storybook({ subjectId }), why(id), or dependsOn(id).",
                 }
               : undefined;
+          const servedFrom = servedFromLinks(model);
           return text({
             ...summarizeModel(model),
+            ...(servedFrom.count > 0 ? { serviceLinks: servedFrom } : {}),
             ...branchBlock,
             ...(provenance ? { provenance } : {}),
             notPlacedYet: notPlacedYet(model),
@@ -129,7 +131,7 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
       title: "Find MutinyBIM elements",
       annotations: READ_ONLY_TOOL,
       description:
-        "List elements by kind, class, area and discipline with the facts needed to plan an edit (sizes in inches, lengths and positions in feet, airflow in CFM). Returns the revision read and the total matched. Filter by level/zone on large models.",
+        "List elements by kind, class, area and discipline with the facts needed to plan an edit (sizes in inches, lengths and positions in feet, airflow in CFM). A part's connectors say what serves them (its circuit) or free; a service_link row gives its source, positions and member ids. An id is only a name: a part is not placed yet only when its row says so. Returns the revision read and the total matched. Filter by level/zone on large models.",
       inputSchema: {
         ...target,
         ...area,

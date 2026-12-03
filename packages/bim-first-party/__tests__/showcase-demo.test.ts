@@ -228,7 +228,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all 27 Arch D sheets cleanly (including Civil C-101/C-301 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
+  it("renders all 30 Arch D sheets cleanly (including M-301/M-302 HVAC Loads & Thermal Analysis, Civil C-101/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -240,6 +240,7 @@ describe("createShowcaseDemoModel", () => {
       "A-302",
       "C-101",
       "C-301",
+      "C-302",
       "E-001",
       "E-101",
       "E-102",
@@ -248,6 +249,8 @@ describe("createShowcaseDemoModel", () => {
       "E-203",
       "M-101",
       "M-201",
+      "M-301",
+      "M-302",
       "M-501",
       "P-001",
       "P-101",
@@ -306,6 +309,14 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("SANITARY CROSSING");
         expect(plainSvg).toContain("EPSG:2283");
         expect(plainSvg).not.toContain("INV INV");
+      }
+      if (sh.number === "C-302") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("10-YR STORM PIPE CAPACITY COMPUTATIONS");
+        expect(plainSvg).toContain("10-YR HEC-22 HGL / EGL COMPUTATIONS");
+        expect(plainSvg).toContain("FHWA HEC-22 INLET CAPACITY CURVE");
+        expect(plainSvg).toContain("STORMWATER DETENTION ROUTING");
+        expect(plainSvg).toContain("OUTFALL RIPRAP APRON");
       }
       if (sh.number === "E-201") {
         expect(svg.replace(/\u00a0/g, " ")).toContain("AFC 42 KA");

@@ -22,6 +22,7 @@ Contract version: **1.14.0**
 | `kernel.calc_sheet` | 1 | Calculation sheets |
 | `kernel.catalog_entry` | 1 | Catalog record types |
 | `kernel.change_significance` | 1 | Change kinds |
+| `kernel.chart_kind` | 1 | Sheet chart kinds |
 | `kernel.class` | 1 | Element classes |
 | `kernel.class_plan_graphics` | 1 | Plan graphics by class |
 | `kernel.class_solids` | 1 | Bodies by class |
@@ -198,6 +199,14 @@ Contract version: **1.14.0**
 - `type CatalogEntrySection`
 - `type CatalogEntryTypeRow`
 - `type CellBox`
+- `CHART_KIND_POINT`
+- `type ChartAxis`
+- `type ChartData`
+- `chartKind`
+- `type ChartKind`
+- `chartKinds`
+- `type ChartMarker`
+- `type ChartSeries`
 - `checkDesignLimit`
 - `type CheckingContext`
 - `CHECKPOINT_ALG`
@@ -526,8 +535,11 @@ Contract version: **1.14.0**
 - `type LinkedReferenceRules`
 - `LINT_RULE_POINT`
 - `LOOKUP_TABLE_ITEM_TYPE`
+- `type LookupPoint`
 - `lookupTable`
 - `type LookupTable`
+- `lookupTable1D`
+- `lookupTable2D`
 - `lookupTableProblems`
 - `lookupTableSchema`
 - `MATERIAL_CUT_HATCHES`
@@ -782,6 +794,10 @@ Contract version: **1.14.0**
 - `type SymbolDef`
 - `SYSTEM_LABEL_POINT`
 - `type SystemLabelDef`
+- `type Table1DResult`
+- `type Table2DColumn`
+- `type TableLookupOptions`
+- `type TableOutOfRange`
 - `type TableReadCell`
 - `type TableReader`
 - `type TableReadInput`

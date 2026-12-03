@@ -1,9 +1,17 @@
 import { qty, to } from "@permitzip/bim-units";
-import { CALC_POINT, CLASS_POINT, COMMAND_POINT, ELEMENT_KIND_POINT, FIELD_PROVIDER_POINT, LIBRARY_ROWS_POINT, LINT_RULE_POINT, NETWORK_ADAPTER_POINT, PACK_READ_POINT, PARAMETER_SET_POINT, SERVICE_POINT, contribute, defineCalc, definePack, type BimElement, type Pack, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { CALC_POINT, CHART_KIND_POINT, CLASS_POINT, COMMAND_POINT, ELEMENT_KIND_POINT, FIELD_PROVIDER_POINT, LIBRARY_ROWS_POINT, LINT_RULE_POINT, NETWORK_ADAPTER_POINT, PACK_READ_POINT, PARAMETER_SET_POINT, SERVICE_POINT, contribute, defineCalc, definePack, type BimElement, type Pack, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { PIPE_MATERIAL_POINT, unitSystemOf, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
 import { CIVIL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { IMPORT_LANDXML_SURFACES_COMMAND, SURFACE_CUT_FILL_CALC } from "./grading-command";
 import { GRADING_SURFACE_KIND_ROW } from "./surfaces";
+import { CREATE_FEATURE_LINE_COMMAND, FEATURE_LINE_KIND_ROW } from "./feature-lines";
+import { BUILD_GRADING_SURFACE_COMMAND } from "./tin-builder";
+import { GRADING_LINT_RULES } from "./grading-checks";
+import { EARTHWORK_BALANCE_CALC } from "./earthwork";
+import { TIME_OF_CONCENTRATION_CALC } from "./hydrology";
+import { HEC22_HGL_CALC, HYDRAULIC_LINT_RULES } from "./hec22";
+import { INLET_CAPACITY_CALC, INLET_CAPACITY_CHART_KIND } from "./inlets";
+import { DETENTION_ROUTING_CALC } from "./detention";
 import { MANNING_CAPACITY_EXAMPLE, manningCapacityInput, RATIONAL_RUNOFF_EXAMPLE, rationalRunoffInput, runManningCapacity, runRationalRunoff } from "./calcs";
 import { inletOverloadFindings, INLET_OVERLOADED_RULE, rimGradeFindings, RIM_GRADE_MISMATCH_RULE, slopeFindings, SLOPE_BELOW_MINIMUM_RULE, type CivilFinding } from "./checks";
 import { CIVIL_CLASSES, CIVIL_PIPE_MATERIALS, CIVIL_STORM_SERVICE_ROW } from "./classes";
@@ -139,15 +147,35 @@ export const MANNING_CAPACITY_CALC = defineCalc({
 
 export const CIVIL_PACK: Pack = definePack(CIVIL_MANIFEST, [
   contribute(CLASS_POINT, CIVIL_CLASSES),
-  contribute(ELEMENT_KIND_POINT, [GRADING_SURFACE_KIND_ROW]),
+  contribute(ELEMENT_KIND_POINT, [GRADING_SURFACE_KIND_ROW, FEATURE_LINE_KIND_ROW]),
   contribute(SERVICE_POINT, [CIVIL_STORM_SERVICE_ROW]),
   contribute(NETWORK_ADAPTER_POINT, [CIVIL_STORM_NETWORK]),
   contribute(FIELD_PROVIDER_POINT, [{ id: "civil.site", provider: CIVIL_FIELD_PROVIDER, rank: 10 }]),
   contribute(PARAMETER_SET_POINT, CIVIL_PARAMETER_SETS),
   contribute(PIPE_MATERIAL_POINT, CIVIL_PIPE_MATERIALS),
-  contribute(LINT_RULE_POINT, [INLET_OVERLOADED, SLOPE_BELOW_MINIMUM, RIM_GRADE_MISMATCH]),
-  contribute(CALC_POINT, [RATIONAL_RUNOFF_CALC, MANNING_CAPACITY_CALC, SURFACE_CUT_FILL_CALC]),
-  contribute(COMMAND_POINT, [IMPORT_LANDXML_SURFACES_COMMAND]),
+  contribute(LINT_RULE_POINT, [
+    INLET_OVERLOADED,
+    SLOPE_BELOW_MINIMUM,
+    RIM_GRADE_MISMATCH,
+    ...GRADING_LINT_RULES,
+    ...HYDRAULIC_LINT_RULES,
+  ]),
+  contribute(CALC_POINT, [
+    RATIONAL_RUNOFF_CALC,
+    MANNING_CAPACITY_CALC,
+    SURFACE_CUT_FILL_CALC,
+    EARTHWORK_BALANCE_CALC,
+    TIME_OF_CONCENTRATION_CALC,
+    HEC22_HGL_CALC,
+    INLET_CAPACITY_CALC,
+    DETENTION_ROUTING_CALC,
+  ]),
+  contribute(COMMAND_POINT, [
+    IMPORT_LANDXML_SURFACES_COMMAND,
+    CREATE_FEATURE_LINE_COMMAND,
+    BUILD_GRADING_SURFACE_COMMAND,
+  ]),
+  contribute(CHART_KIND_POINT, [INLET_CAPACITY_CHART_KIND]),
   contribute(LIBRARY_ROWS_POINT, CIVIL_SCHEDULE_TEMPLATES),
   contribute(PACK_READ_POINT, CIVIL_PACK_READS),
 ]);

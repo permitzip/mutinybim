@@ -1,6 +1,7 @@
 import { qty, to, unitAllowed, type Quantity, type UnitFor } from "@permitzip/bim-units";
 import type { BimElement, ElementId, ElementKindItem, KindSolidShape, PlanGraphic, SurfaceBoundsMm, SurfaceEvaluator, SurfaceSlope, Tilt, Vec2 } from "@permitzip/bim-kernel";
 import { CIVIL_CLASS } from "./ids";
+import { extractGradingContours } from "./contours";
 
 /**
  * A grading TIN owned by the civil add-on.
@@ -467,114 +468,13 @@ export function gradingSurfaceQuery(el: BimElement): SurfaceEvaluator | null {
   };
 }
 
-function boundaryEdges(pts: readonly PointMm[], faces: readonly TinFace[]): readonly [Vec2, Vec2][] {
-  const counts = new Map<string, { readonly a: number; readonly b: number; count: number }>();
-  const addEdge = (u: number, v: number) => {
-    const lo = Math.min(u, v);
-    const hi = Math.max(u, v);
-    const key = `${lo}:${hi}`;
-    const hit = counts.get(key);
-    if (hit) hit.count += 1;
-    else counts.set(key, { a: lo, b: hi, count: 1 });
-  };
-  for (const f of faces) {
-    addEdge(f.a, f.b);
-    addEdge(f.b, f.c);
-    addEdge(f.c, f.a);
-  }
-  const out: [Vec2, Vec2][] = [];
-  for (const e of counts.values()) {
-    if (e.count !== 1) continue;
-    const a = pts[e.a];
-    const b = pts[e.b];
-    if (a && b) out.push([{ x: a.x, y: a.y }, { x: b.x, y: b.y }]);
-  }
-  return out;
-}
-
-function contourSegments(pts: readonly PointMm[], faces: readonly TinFace[], zLevel: number): readonly [Vec2, Vec2][] {
-  const out: [Vec2, Vec2][] = [];
-  const interp = (p: PointMm, q: PointMm): Vec2 | null => {
-    const dp = p.z - zLevel;
-    const dq = q.z - zLevel;
-    if ((dp > 0 && dq > 0) || (dp < 0 && dq < 0)) return null;
-    const denom = q.z - p.z;
-    if (Math.abs(denom) < 1e-6) return null;
-    const t = (zLevel - p.z) / denom;
-    if (t < 0 || t > 1) return null;
-    return { x: p.x + t * (q.x - p.x), y: p.y + t * (q.y - p.y) };
-  };
-  for (const f of faces) {
-    const a = pts[f.a];
-    const b = pts[f.b];
-    const c = pts[f.c];
-    if (!a || !b || !c) continue;
-    const hits: Vec2[] = [];
-    for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
-      const h = interp(p, q);
-      if (h && !hits.some((prev) => Math.hypot(prev.x - h.x, prev.y - h.y) < 1e-3)) hits.push(h);
-    }
-    if (hits.length === 2 && hits[0] && hits[1]) out.push([hits[0], hits[1]]);
-  }
-  return out;
-}
-
 function gradingPlanGraphics(el: BimElement, discipline: string | undefined, lookingUp: boolean): readonly PlanGraphic[] | null {
   // Draw site grading contours on civil/site/general plans only; keep architectural/structural/MEP sheets clean.
   if (lookingUp) return [];
   if (discipline !== undefined && discipline !== "civil" && discipline !== "site") return [];
   const decoded = decodeGradingRecord(el);
   if (!decoded.ok) return null;
-  const surface = decoded.surface;
-  const pts = surfacePointsMm(surface);
-  const stats = gradingSurfaceStats(surface);
-  if (!stats) return null;
-
-  const isExisting = surface.role === "existing";
-  const graphics: PlanGraphic[] = [];
-  // Outer perimeter of the TIN
-  for (const [a, b] of boundaryEdges(pts, surface.faces)) {
-    graphics.push({
-      form: "line",
-      a,
-      b,
-      pen: isExisting ? "thin" : "medium",
-      ...(isExisting ? { dash: "dashed", tone: "halftone" as const } : {}),
-    });
-  }
-  // Exact triangle-plane elevation contours (1 ft interval for imperial surfaces, 0.5 m for metric)
-  const stepMm = surface.linearUnit === "ft" || surface.linearUnit === "in" ? 304.8 : 500;
-  const first = Math.ceil((stats.minElevationMm + 1) / stepMm) * stepMm;
-  const last = Math.floor((stats.maxElevationMm - 1) / stepMm) * stepMm;
-  const maxLines = 24;
-  let count = 0;
-  for (let z = first; z <= last + 1e-6 && count < maxLines; z += stepMm, count++) {
-    const segs = contourSegments(pts, surface.faces, z);
-    for (const [a, b] of segs) {
-      graphics.push({
-        form: "line",
-        a,
-        b,
-        pen: "thin",
-        ...(isExisting ? { dash: "dashed", tone: "halftone" as const } : {}),
-      });
-    }
-    const mid = segs[Math.floor(segs.length / 2)];
-    if (mid) {
-      const label = surface.linearUnit === "ft" || surface.linearUnit === "in"
-        ? `${isExisting ? "EG" : "FG"} ${(z / 304.8).toFixed(1)}'`
-        : `${isExisting ? "EG" : "FG"} ${(z / 1000).toFixed(2)}m`;
-      graphics.push({
-        form: "text",
-        at: { x: (mid[0].x + mid[1].x) / 2, y: (mid[0].y + mid[1].y) / 2 },
-        text: label,
-        heightMm: 1.7,
-        rotationDeg: 0,
-        anchor: "middle",
-      });
-    }
-  }
-  return graphics;
+  return extractGradingContours(decoded.surface);
 }
 
 function gradingBoundsOutline(el: BimElement): readonly Vec2[] | null {

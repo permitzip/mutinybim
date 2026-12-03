@@ -35,7 +35,7 @@ export interface KitRecipe {
   readonly needsModelContent?: boolean;
 }
 
-const KIT = 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical } from "@permitzip/bim-script";';
+const KIT = 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";';
 
 const layout = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "layout",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
@@ -750,6 +750,34 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["ceiling grid", "ceiling tile", "snap to tile", "troffer", "diffuser", "register", "2x4", "2x2", "rcp", "reflected ceiling"],
   },
   {
+    name: "building.siteLocation",
+    summary: "Reads the model's site geographic location, climate/weather reference, design-day conditions, true north angle, and derived ISA barometric pressure.",
+    signature: "siteLocation(ctx: ScriptContext): SiteLocationReport",
+    example: layout(`    const site = building.siteLocation(ctx);\n    ctx.report("Site", { trueNorthDeg: site.trueNorthDeg, barometricPressurePa: site.barometricPressurePa });`),
+    topics: ["site", "location", "latitude", "longitude", "elevation", "climate", "weather", "epw", "design day", "barometric pressure", "thermal"],
+  },
+  {
+    name: "building.setSiteLocation",
+    summary: "Sets or updates geographic location (WGS84 lat/lon/elevation/timeZone), pinned climate/weather ref, and summer/winter design-day conditions on the model's site (`set_site_location`). Accepts typed `@permitzip/bim-units` measures for elevation, temperatures, and wind speed.",
+    signature: "setSiteLocation(ctx: ScriptContext, spec: SetSiteLocationSpec): void",
+    example: layout(`    building.setSiteLocation(ctx, {\n      location: { latitudeDeg: 37.5407, longitudeDeg: -77.436, elevation: units.ft(164), timeZoneOffsetHours: -5, label: "Richmond, VA" },\n      climate: { climateZone: "4A", stationId: "KRIC", stationName: "Richmond Intl AP" },\n      designConditions: [\n        { id: "summer-0.4", label: "Summer 0.4% Cooling", season: "summer", dryBulb: units.of("temperature", 95, "degF"), wetBulb: units.of("temperature", 76, "degF"), dailyRange: units.of("temperature_delta", 20, "delta_degF"), month: 7, day: 21 },\n        { id: "winter-99.6", label: "Winter 99.6% Heating", season: "winter", dryBulb: units.of("temperature", 14, "degF"), month: 1, day: 21 },\n      ],\n    });`),
+    topics: ["site", "location", "latitude", "longitude", "elevation", "climate zone", "weather", "epw", "design day", "cooling", "heating", "thermal"],
+  },
+  {
+    name: "building.spaceBoundaries",
+    summary: "Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model.",
+    signature: "spaceBoundaries<T extends string | undefined = undefined>(ctx: ScriptContext, spaceId?: T): T extends string ? SpaceAnalyticalBoundaries : BuildingSpaceBoundariesReport",
+    example: layout(`    const bounds = building.spaceBoundaries(ctx);\n    ctx.report("Envelope totals", bounds.totals);`, '{ levels: true, kinds: ["space", "wall", "slab", "opening"] }'),
+    topics: ["space", "boundaries", "3d surfaces", "envelope", "wwr", "window to wall ratio", "watertight", "convexity", "shading", "energyplus", "thermal"],
+  },
+  {
+    name: "building.envelopeAudit",
+    summary: "Audits all extracted 3D space boundaries for EnergyPlus/thermal readiness: flags non-convex spaces (reflex corners), unclosed spaces, ambiguous default heights, legacy text thermal values (U-values/SHGC), out-of-bounds or overlapping hosted openings, and overall WWR.",
+    signature: "envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport",
+    example: layout(`    const audit = building.envelopeAudit(ctx);\n    ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length });`, '{ levels: true, kinds: ["space", "wall", "slab", "opening"] }'),
+    topics: ["envelope", "audit", "non-convex", "reflex", "unclosed", "u-value", "legacy text", "wwr", "energyplus", "thermal readiness"],
+  },
+  {
     name: "equipment.place",
     summary: "Places one part (equipment, a fixture, a device) on a level; its connectors are route ends (`placed.connector(\"supply\")`). Pass `onWall` (`{ wall, along?, side?, toward?, offset? }` or `\"nearest\"`) to mount wall-hosted devices flush on the wall finish face with local `+Y` into the room so annotative symbols stay outside the wall thickness and follow wall edits.",
     signature: "place(ctx: ScriptContext, spec: { level: string; type: string; at?: PlanPoint; height?: Measure; rotationDeg?: number; mark?: string; values?: Record<string, string | number | boolean>; onSlab?: string; onWall?: WallMountSpec | \"nearest\"; zone?: string; id?: string }): PlacedPart",
@@ -1206,10 +1234,10 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "documents.placeChart",
-    summary: "Places a live printable sheet chart (e.g. `plumbing.hunter_curve` for ASHRAE Modified Hunter's Curves with modeled WSFU/GPM operating points, or `plumbing.friction_loss_chart` for Hazen-Williams pipe friction loss with velocity-limit envelope) directly on a sheet.",
+    summary: "Places a live printable sheet chart (e.g. `plumbing.hunter_curve`, `plumbing.friction_loss_chart`, or `civil.inlet_capacity_curve` for FHWA HEC-22 inlet capacity curves) directly on a sheet.",
     signature: "placeChart(ctx: ScriptContext, sheet: string, chart: string, box: { x: Measure; y: Measure; width: Measure; height: Measure }, options?: { id?: string; title?: string; params?: Record<string, string | number | boolean> }): string",
     example: layout(`    const sh = documents.sheet(ctx, { number: "P-101", name: "Water" });\n    documents.placeChart(ctx, sh, "plumbing.hunter_curve", { x: units.mm(255), y: units.mm(400), width: units.mm(150), height: units.mm(90) });\n    documents.placeChart(ctx, sh, "plumbing.friction_loss_chart", { x: units.mm(255), y: units.mm(498), width: units.mm(150), height: units.mm(90) });`, "{ ids: [] }"),
-    topics: ["chart", "figure", "hunter curve", "friction loss", "hazen williams", "plumbing chart", "sheet chart"],
+    topics: ["chart", "figure", "hunter curve", "friction loss", "hazen williams", "plumbing chart", "inlet capacity curve", "civil chart", "sheet chart"],
   },
   {
     name: "documents.linkedDetails",
@@ -1928,6 +1956,119 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(16), units.in(10)), system: { id: "sa-1", kind: "supply_air", name: "Supply Air" }, height: units.ft(10.5), points: [{ x: units.ft(0), y: units.ft(10) }, { x: units.ft(30), y: units.ft(10) }] });\n    const d1 = equipment.place(ctx, { level: "L1", type: "builtin:supply-diffuser-24@1", at: { x: units.ft(10), y: units.ft(10) }, height: units.ft(9), mark: "SD-1" });\n    const d2 = equipment.place(ctx, { level: "L1", type: "builtin:supply-diffuser-24@1", at: { x: units.ft(20), y: units.ft(10) }, height: units.ft(9), mark: "SD-2" });\n    mechanical.connectDiffusers(ctx, { from: [{ part: d1, cfm: 200 }, { part: d2, cfm: 200 }], into: main.segment(1) });`),
     topics: ["mechanical", "hvac", "diffuser", "grille", "air terminal", "connect diffusers", "connect_into", "duct branch"],
   },
+  {
+    name: "mechanical.psychrometrics",
+    summary: "Evaluates ASHRAE Fundamentals Ch. 1 moist-air properties and HVAC processes (`state`, `siteCondition`, `mix`, `coil`, `erv`) using the model's site barometric pressure by default, including cold-climate ice branch (`-100 °C` to `200 °C`) and multi-design-day DOAS/RTU lookups.",
+    signature: "psychrometrics(ctx: ScriptContext, spec: PsychrometricsSpec): PsychrometricsResult",
+    example: route(`    const peakOa = mechanical.psychrometrics(ctx, { op: "state", dryBulb: units.of("temperature", 95, "degF"), wetBulb: units.of("temperature", 76, "degF") });\n    ctx.report("Peak OA", peakOa.values);`, '{ levels: true, calc: ["mech.psychrometric_state"] }'),
+    topics: ["mechanical", "hvac", "psychrometrics", "enthalpy", "wet bulb", "dew point", "humidity", "coil", "erv", "doas", "mixing"],
+  },
+  {
+    name: "mechanical.ventilationMultiZone",
+    summary: "Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts.",
+    signature: "ventilationMultiZone(ctx: ScriptContext, spec: VentilationMultiZoneSpec): VentilationMultiZoneResult",
+    example: route(`    const mz = mechanical.ventilationMultiZone(ctx, { systemLabel: "AHU-1", zones: [{ zoneId: "z1", name: "Office", voz: 200, primaryAirflow: 1000 }, { zoneId: "z2", name: "Conference", voz: 150, primaryAirflow: 300 }] });\n    ctx.report("Multi-zone Ev/Vot", { ev: mz.ev, votCfm: mz.votCfm, critical: mz.criticalZoneName });`, '{ levels: true, calc: ["mech.ventilation_multi_zone"] }'),
+    topics: ["mechanical", "hvac", "ventilation", "ashrae 62.1", "multi-zone", "ev", "vot", "outdoor air", "critical zone"],
+  },
+  {
+    name: "mechanical.designDayLoads",
+    summary: "Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from #304 3D space boundaries and site design days; pass `{ apply: true }` to persist calculated `load_point` records (`basis: \"calc\"`) onto each space.",
+    signature: "designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult",
+    example: route(`    const loads = mechanical.designDayLoads(ctx);\n    ctx.report("Design-day loads", { tons: loads.coolingTons, heatBtuh: loads.heatingTotalBtuh, cfm: loads.supplyCfm });`, '{ levels: true, kinds: ["space", "zone", "wall", "opening", "slab", "roof", "load_point"], calc: ["mech.thermal_design_day_loads"] }'),
+    topics: ["mechanical", "hvac", "thermal", "loads", "cooling", "heating", "design day", "energyplus", "tonnage", "load_point"],
+  },
+  // ---- Civil site engineering, grading authoring, and FHWA HEC-22 storm hydraulics ----
+  {
+    name: "civil.importLandXml",
+    summary: "Imports LandXML 1.2 TIN surfaces into the model as `civil.grading_surface` elements (`civil.import_landxml_surfaces`).",
+    signature: "importLandXml(ctx: ScriptContext, spec: CivilImportLandXmlSpec): void",
+    example: layout(`    const landXml = \`<?xml version="1.0"?><LandXML version="1.2"><Units><Imperial linearUnit="foot"/></Units><Surfaces><Surface name="Existing"><Definition surfType="TIN"><Pnts><P id="1">0 0 100</P><P id="2">0 60 100</P><P id="3">60 60 100</P><P id="4">60 0 100</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>\`;\n    civil.importLandXml(ctx, { landXml, level: "L1", roles: { Existing: "existing" } });`),
+    topics: ["civil", "landxml", "tin", "grading", "surface", "topography"],
+  },
+  {
+    name: "civil.featureLine",
+    summary: "Authors a 3D grading feature line (`civil.feature_line`) with absolute elevations, grade-from-previous vertices, or surface-relative offsets; returns its element id.",
+    signature: "featureLine(ctx: ScriptContext, spec: CivilFeatureLineSpec): string",
+    example: layout(`    const pad = civil.featureLine(ctx, { name: "Building Pad", role: "building_pad", closed: true, level: "L1", vertices: [{ x: units.ft(10), y: units.ft(10), elevation: units.ft(102), label: "FFE" }, { x: units.ft(50), y: units.ft(10), elevation: units.ft(102), label: "FFE" }, { x: units.ft(50), y: units.ft(40), elevation: units.ft(102), label: "FFE" }, { x: units.ft(10), y: units.ft(40), elevation: units.ft(102), label: "FFE" }] });\n    ctx.report("Pad", { pad });`),
+    topics: ["civil", "grading", "feature line", "building pad", "curb", "swale", "ada", "daylight"],
+  },
+  {
+    name: "civil.buildGradingSurface",
+    summary: "Triangulates feature lines and spot elevations into a Constrained Delaunay TIN (`civil.grading_surface`) with breaklines, pad exclusions, and surface compositing; returns its element id.",
+    signature: "buildGradingSurface(ctx: ScriptContext, spec: CivilBuildGradingSurfaceSpec): string",
+    example: layout(`    const pad = civil.featureLine(ctx, { name: "Pad", role: "building_pad", closed: true, level: "L1", vertices: [{ x: units.ft(0), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(40), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(40), y: units.ft(30), elevation: units.ft(100) }, { x: units.ft(0), y: units.ft(30), elevation: units.ft(100) }] });\n    const fg = civil.buildGradingSurface(ctx, { name: "Proposed Grade", role: "proposed", level: "L1", featureLineIds: [pad] });\n    ctx.report("Proposed TIN", { fg });`),
+    topics: ["civil", "grading", "tin", "delaunay", "surface", "breakline", "composite", "contours"],
+  },
+  {
+    name: "civil.earthwork",
+    summary: "Computes prismoidal cut/fill earthwork balance (`civil.earthwork_balance`) with topsoil strip, cut shrink / fill swell factors, subgrade strata, and phase/zone breakdowns.",
+    signature: "earthwork(ctx: ScriptContext, spec: CivilEarthworkSpec): RunResult",
+    example: layout(`    const landXml = \`<?xml version="1.0"?><LandXML version="1.2"><Units><Imperial linearUnit="foot"/></Units><Surfaces><Surface name="Existing"><Definition surfType="TIN"><Pnts><P id="1">0 0 100</P><P id="2">0 60 100</P><P id="3">60 60 100</P><P id="4">60 0 100</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface><Surface name="Proposed"><Definition surfType="TIN"><Pnts><P id="1">0 0 101.5</P><P id="2">0 60 101.5</P><P id="3">60 60 101.5</P><P id="4">60 0 101.5</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>\`;\n    civil.importLandXml(ctx, { landXml, level: "L1" });\n    const bal = civil.earthwork(ctx, { existingId: "gs-existing", proposedId: "gs-proposed", topsoilDepth: units.in(6), cutShrinkFactor: 0.85, fillSwellFactor: 1.15 });\n    ctx.report("Earthwork", bal);`, '{ levels: true, calc: ["civil.earthwork_balance"] }'),
+    topics: ["civil", "earthwork", "cut", "fill", "shrink", "swell", "topsoil", "subgrade", "takeoff"],
+  },
+  {
+    name: "civil.gradingDiagnostics",
+    summary: "Reads authored feature lines, live grading spot/slope annotation counts, and drainage/ADA compliance findings (`civil.grading_diagnostics`).",
+    signature: "gradingDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string }): unknown",
+    example: layout(`    civil.featureLine(ctx, { name: "Walk", role: "ada_route", level: "L1", vertices: [{ x: units.ft(0), y: units.ft(0), elevation: units.ft(100) }, { x: units.ft(30), y: units.ft(0), elevation: units.ft(100.6) }] });\n    const diag = civil.gradingDiagnostics(ctx);\n    ctx.report("Grading diagnostics", diag);`, '{ levels: true, kinds: ["civil.feature_line", "civil.grading_surface"] }'),
+    topics: ["civil", "grading", "ada", "slope", "spot elevation", "diagnostics", "drainage"],
+  },
+  {
+    name: "civil.timeOfConcentration",
+    summary: "Computes catchment Time of Concentration using Kirpich or multi-segment TR-55 (sheet, shallow concentrated, open channel) with optional IDF rainfall intensity and composite C (`civil.time_of_concentration`).",
+    signature: "timeOfConcentration(ctx: ScriptContext, spec: CivilTimeOfConcentrationSpec): RunResult",
+    example: layout(`    const tc = civil.timeOfConcentration(ctx, { method: "kirpich", length: units.ft(400), slopeFtPerFt: 0.02, minInletTimeMin: 5, returnPeriodYr: 10 });\n    ctx.report("Tc", tc);`, "{ levels: true }"),
+    topics: ["civil", "hydrology", "tc", "time of concentration", "kirpich", "tr-55", "idf", "rational"],
+  },
+  {
+    name: "civil.stormHydraulics",
+    summary: "Reads live 19-column Rational/IDF pipe capacity and 17-column FHWA HEC-22 HGL/EGL backwater results from the model's storm network (`civil.storm_hydraulics`).",
+    signature: "stormHydraulics(ctx: ScriptContext, options?: CivilStormHydraulicsSpec): unknown",
+    example: layout(`    const hyd = civil.stormHydraulics(ctx, { returnPeriodYr: 10, useIdf: true });\n    ctx.report("Storm hydraulics", hyd);`, '{ levels: true, kinds: ["part", "run_segment", "zone", "mep_system", "civil.grading_surface"] }'),
+    topics: ["civil", "storm", "hec-22", "hgl", "egl", "hydraulics", "pipe capacity", "backwater"],
+  },
+  {
+    name: "civil.hec22Hgl",
+    summary: "Runs a standalone FHWA HEC-22 HGL/EGL backwater calculation across ordered storm pipe segments (`civil.hec22_hgl`).",
+    signature: "hec22Hgl(ctx: ScriptContext, spec: CivilHec22Spec): RunResult",
+    example: layout(`    const hgl = civil.hec22Hgl(ctx, { segments: [{ from: "CI-1", to: "OF-1", diameter: units.in(15), flowCfs: 3.2, length: units.ft(100), invUpper: units.ft(96.0), invLower: units.ft(95.0), rimElev: units.ft(100.0) }] });\n    ctx.report("HEC-22 HGL", hgl);`, "{ levels: true }"),
+    topics: ["civil", "hec-22", "hgl", "egl", "backwater", "energy loss", "freeboard", "surcharge"],
+  },
+  {
+    name: "civil.inletCapacity",
+    summary: "Evaluates FHWA HEC-22 on-grade and sag grate, curb-opening, or combination inlet capture, bypass, gutter spread, and ponding depth (`civil.inlet_capacity`).",
+    signature: "inletCapacity(ctx: ScriptContext, spec: CivilInletCapacitySpec): RunResult",
+    example: layout(`    const inlet = civil.inletCapacity(ctx, { placement: "on_grade", inletType: "combo", flowCfs: 2.5, longitudinalSlope: 0.02, crossSlope: 0.02, maxSpread: units.ft(8) });\n    ctx.report("Inlet capacity", inlet);`, "{ levels: true }"),
+    topics: ["civil", "inlet", "hec-22", "gutter spread", "bypass", "grate", "curb opening", "sag"],
+  },
+  {
+    name: "civil.detentionRouting",
+    summary: "Computes USDA NRCS TR-55 Curve Number runoff, unit hydrograph, and Modified Puls detention pond or underground chamber routing (`civil.detention_routing`).",
+    signature: "detentionRouting(ctx: ScriptContext, spec: CivilDetentionRoutingSpec): RunResult",
+    example: layout(`    const det = civil.detentionRouting(ctx, { area: 2.5, rainfallIn: 4.5, curveNumber: 85, tcMin: 15, basin: { kind: "pond", stages: [{ stage_ft: 90, area_ft2: 4000 }, { stage_ft: 94, area_ft2: 9000 }, { stage_ft: 96, area_ft2: 12000 }] }, outlets: [{ kind: "orifice_circular", invert_ft: 90, diameter_ft: 0.75 }, { kind: "weir_rectangular", crest_ft: 94.5, length_ft: 6 }] });\n    ctx.report("Detention routing", det);`, "{ levels: true }"),
+    topics: ["civil", "detention", "pond", "chamber", "tr-55", "curve number", "modified puls", "routing", "stormwater"],
+  },
+  {
+    name: "civil.stormNetwork",
+    summary: "Reads storm drainage network runoff, Manning full-flow pipe capacity, and upstream/downstream structure trace (`civil.storm_network`).",
+    signature: "stormNetwork(ctx: ScriptContext, options?: { readonly elementId?: string }): unknown",
+    example: layout(`    const net = civil.stormNetwork(ctx);\n    ctx.report("Storm network", net);`, '{ levels: true, kinds: ["part", "run_segment", "zone", "mep_system"] }'),
+    topics: ["civil", "storm", "network", "runoff", "manning", "catchment", "inlet"],
+  },
+  {
+    name: "civil.siteDiagnostics",
+    summary: "Reads storm pipe cover depths against grading surfaces and 3D utility crossing clearances (`civil.site_diagnostics`).",
+    signature: "siteDiagnostics(ctx: ScriptContext, options?: { readonly surfaceId?: string }): unknown",
+    example: layout(`    const diag = civil.siteDiagnostics(ctx);\n    ctx.report("Site diagnostics", diag);`, '{ levels: true, kinds: ["part", "run_segment", "civil.grading_surface"] }'),
+    topics: ["civil", "cover depth", "utility crossing", "clearance", "storm", "diagnostics"],
+  },
+  {
+    name: "civil.placeInletChart",
+    summary: "Places a live printable FHWA HEC-22 Inlet Capacity Curve chart (`civil.inlet_capacity_curve`) onto a sheet.",
+    signature: "placeInletChart(ctx: ScriptContext, sheet: string, box: CivilInletChartBoxSpec, options?: CivilInletChartOptions): string",
+    example: layout(`    const sh = documents.sheet(ctx, { number: "C-301", name: "Storm Profiles & Hydraulics" });\n    civil.placeInletChart(ctx, sh, { x: units.mm(45), y: units.mm(340), width: units.mm(160), height: units.mm(95) }, { title: "HEC-22 INLET CAPACITY CURVE", designHeadFt: 0.35, designFlowCfs: 2.2 });`, "{ ids: [] }"),
+    topics: ["civil", "inlet", "chart", "hec-22", "sheet chart", "inlet capacity curve"],
+  },
 ];
 
 export const KIT_RECIPES: readonly KitRecipe[] = [
@@ -1982,6 +2123,20 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     ],
     uses: ["equipment.place", "ctx.propose", "ctx.acceptGhosts", "ctx.read", "ctx.editSteps", "documents.place"],
     topics: ["electrical panel", "panelboard", "panel schedule", "circuits", "circuit", "panel loads", "receptacles"],
+  },
+  {
+    name: "What is on each circuit of a panel",
+    task: "electrical",
+    example: layout(`    type Circuit = { id: string; description: string; source: { elementId: string; positions: number[] }; members: { elementId: string; connector: string }[] };\n    const panel = ctx.model.ofKind("part").find((p) => p.mark === "LP-1");\n    if (!panel) throw new Error("No panel LP-1 in this model.");\n    const circuits = (ctx.model.ofKind("service_link") as unknown as Circuit[]).filter((l) => l.source.elementId === panel.id);\n    const loads = ctx.read<{ connectedVa: number; links: readonly { linkId: string; inventory: { va: number } }[] }>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });\n    ctx.report("LP-1 circuits", circuits.map((c) => ({ slots: c.source.positions.join(", "), description: c.description, devices: c.members.length, deviceIds: c.members.map((m) => m.elementId), connectedVa: Math.round(loads.links.find((x) => x.linkId === c.id)?.inventory.va ?? 0) })));\n    ctx.report("LP-1 connected load, VA", Math.round(loads.connectedVa));`, '{ levels: true, kinds: ["part", "service_link", "service_catalog"] }'),
+    needsModelContent: true,
+    summary: "A read-only script: the circuits a panel feeds, the devices on each (by id), and each circuit's connected load. Nothing changes.",
+    steps: [
+      "A circuit is a service link: source.elementId is the panel, source.positions its slots, members the devices it serves. Read them with reads: { kinds: [\"part\", \"service_link\", \"service_catalog\"] } and ctx.model.ofKind(\"service_link\") (include service_catalog so catalog-backed loads resolve).",
+      "ctx.read(\"electrical.loads\", { panel, nec_edition }) gives each circuit's connected load (links[].inventory.va) and the panel's (connectedVa).",
+      "ctx.report each answer; with no edits the run reports and changes nothing. Without a script, bim_model_summary lists the same circuits under serviceLinks and bim_query_elements reads one circuit's members.",
+    ],
+    uses: ["ctx.model", "ctx.read", "ctx.report"],
+    topics: ["circuits on a panel", "what is on a circuit", "devices on each circuit", "receptacles on each circuit", "circuit members", "list circuits", "connected load per circuit", "service link"],
   },
   {
     name: "Drains with slope",
@@ -2335,16 +2490,32 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Civil LandXML grading and cut/fill",
     task: "civil grading",
-    summary: "Import existing and proposed LandXML 1.2 TIN surfaces into a civil-enabled model and compute prismoidal cut, fill, net earthwork, and overlap area in cubic yards and cubic metres.",
+    summary: "Author feature lines, build Constrained Delaunay TIN grading surfaces, compute shrink/swell earthwork balance, run TR-55/Kirpich Tc, FHWA HEC-22 HGL/EGL backwater, inlet capacity, detention routing, and place printable inlet charts & storm profiles.",
     steps: [
       "Record projected CRS/datum/grid factor with `building.setSiteCrs` (supporting `ftUS` US survey feet and survey benchmarks).",
-      "Send `civil.import_landxml_surfaces` through `ctx.edit` with the LandXML 1.2 XML string (and optional `roles` map by surface name); each TIN lands as a `civil.grading_surface` element (`gs-<slug>`) with GPU 3D mesh rendering and live `building.surfaceElevation` queries.",
-      "Call `ctx.calc({ calc: \"civil.surface_cut_fill\", inputs: { existingId, proposedId } })` for prismoidal cut/fill/net earthwork, `ctx.read(\"civil.site_diagnostics\")` for cover depth and 3D utility crossings, and `documents.profileView` for differential H:V storm/utility profiles.",
+      "Import existing terrain with `civil.importLandXml`, author proposed pads/curbs/swales/ADA routes with `civil.featureLine`, and triangulate breaklines into a proposed TIN with `civil.buildGradingSurface`.",
+      "Compute prismoidal earthwork with topsoil strip and shrink/swell via `civil.earthwork`, inspect grading/ADA compliance via `civil.gradingDiagnostics`, and verify cover depth & utility crossings via `civil.siteDiagnostics`.",
+      "Run `civil.timeOfConcentration`, `civil.stormHydraulics`, `civil.hec22Hgl`, `civil.inletCapacity`, and `civil.detentionRouting`, then place differential H:V storm profiles (`documents.profileView`) and live inlet curves (`civil.placeInletChart`).",
     ],
-    uses: ["building.setSiteCrs", "building.surfaceElevation", "documents.profileView", "ctx.edit", "ctx.calc", "ctx.read", "ctx.report"],
-    topics: ["civil", "grading", "landxml", "tin", "earthwork", "cut and fill", "cut fill", "terrain", "topography", "site grading", "crs", "ftus", "profile view", "cover depth", "crossings"],
+    uses: [
+      "building.setSiteCrs",
+      "building.surfaceElevation",
+      "civil.importLandXml",
+      "civil.featureLine",
+      "civil.buildGradingSurface",
+      "civil.earthwork",
+      "civil.gradingDiagnostics",
+      "civil.timeOfConcentration",
+      "civil.stormHydraulics",
+      "civil.hec22Hgl",
+      "civil.inletCapacity",
+      "civil.detentionRouting",
+      "civil.placeInletChart",
+      "documents.profileView",
+    ],
+    topics: ["civil", "grading", "landxml", "tin", "feature line", "earthwork", "cut and fill", "cut fill", "terrain", "topography", "site grading", "crs", "ftus", "profile view", "cover depth", "crossings", "hec-22", "hgl", "inlet", "detention", "tr-55", "idf"],
     needsModelContent: true,
-    example: layout(`    const landXml = \`<?xml version="1.0"?><LandXML version="1.2"><Units><Imperial linearUnit="foot"/></Units><Surfaces><Surface name="Existing"><Definition surfType="TIN"><Pnts><P id="1">0 0 100</P><P id="2">0 80 100</P><P id="3">50 80 100</P><P id="4">50 0 100</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface><Surface name="Proposed"><Definition surfType="TIN"><Pnts><P id="1">0 0 101.25</P><P id="2">0 80 101.25</P><P id="3">50 80 101.25</P><P id="4">50 0 101.25</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>\`;\n    ctx.edit({ type: "civil.import_landxml_surfaces", landXml });\n    const earthwork = ctx.calc({ calc: "civil.surface_cut_fill", inputs: { existingId: "gs-existing", proposedId: "gs-proposed" } });\n    ctx.report("Cut and fill", earthwork);\n    ctx.label("Import LandXML surfaces and report earthwork cut and fill");`, '{ levels: true, calc: ["civil.surface_cut_fill"] }'),
+    example: layout(`    const landXml = \`<?xml version="1.0"?><LandXML version="1.2"><Units><Imperial linearUnit="foot"/></Units><Surfaces><Surface name="Existing"><Definition surfType="TIN"><Pnts><P id="1">0 0 100</P><P id="2">0 80 100</P><P id="3">80 80 100</P><P id="4">80 0 100</P></Pnts><Faces><F>1 2 3</F><F>1 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>\`;\n    civil.importLandXml(ctx, { landXml, level: "L1", roles: { Existing: "existing" } });\n    const pad = civil.featureLine(ctx, { name: "Building Pad", role: "building_pad", closed: true, level: "L1", vertices: [{ x: units.ft(15), y: units.ft(15), elevation: units.ft(101.5), label: "FFE" }, { x: units.ft(65), y: units.ft(15), elevation: units.ft(101.5), label: "FFE" }, { x: units.ft(65), y: units.ft(65), elevation: units.ft(101.5), label: "FFE" }, { x: units.ft(15), y: units.ft(65), elevation: units.ft(101.5), label: "FFE" }] });\n    const fg = civil.buildGradingSurface(ctx, { name: "Proposed Grade", role: "proposed", level: "L1", featureLineIds: [pad], compositeBaseSurfaceId: "gs-existing" });\n    const earthwork = civil.earthwork(ctx, { existingId: "gs-existing", proposedId: fg, topsoilDepth: units.in(6), cutShrinkFactor: 0.85, fillSwellFactor: 1.15 });\n    const tc = civil.timeOfConcentration(ctx, { method: "kirpich", length: units.ft(350), slopeFtPerFt: 0.02, returnPeriodYr: 10 });\n    ctx.report("Civil summary", { fg, earthwork, tc });\n    ctx.label("Author grading surface and report earthwork & hydrology");`, '{ levels: true, calc: ["civil.earthwork_balance"] }'),
   },
   {
     name: "Commercial plumbing and fuel gas kit",

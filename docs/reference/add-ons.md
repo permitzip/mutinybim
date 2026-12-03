@@ -40,7 +40,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Load sections | 1 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 10 |
+| Pack reads | 11 |
 | Parameter sets | 2 |
 | Position policies | 1 |
 | Preview calculations | 1 |
@@ -109,9 +109,9 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 3 |
-| Block tables | 2 |
+| Block tables | 4 |
 | Built-in part types | 9 |
-| Calculations | 5 |
+| Calculations | 11 |
 | Commands | 6 |
 | Connector end types | 4 |
 | Connector faces | 1 |
@@ -137,6 +137,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Symbols | 12 |
 | Tag field aliases | 1 |
 | Tag style presets | 4 |
+| View graphics | 1 |
 
 ### Fire protection
 
@@ -209,18 +210,19 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 4 |
-| Calculations | 3 |
-| Commands | 1 |
-| Element classes | 8 |
-| Element kinds | 1 |
+| Add-on library rows | 6 |
+| Calculations | 8 |
+| Commands | 3 |
+| Element classes | 9 |
+| Element kinds | 2 |
 | Field providers | 1 |
-| Lint rules | 3 |
+| Lint rules | 12 |
 | Network adapters | 1 |
-| Pack reads | 3 |
+| Pack reads | 5 |
 | Parameter sets | 4 |
 | Pipe materials | 1 |
 | Services | 1 |
+| Sheet chart kinds | 1 |
 
 ## Other add-ons
 

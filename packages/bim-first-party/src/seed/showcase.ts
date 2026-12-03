@@ -25,19 +25,28 @@ import {
   CIVIL_PARAM,
   CIVIL_RCP,
   CIVIL_STORM_SERVICE,
+  CREATE_FEATURE_LINE,
   GRADING_SURFACE_SCHEDULE,
   IMPORT_LANDXML_SURFACES,
+  INLET_CAPACITY_CHART_KIND_ID,
   MANHOLE_TYPE,
   OUTFALL_TYPE,
   STORM_CATCHMENT_SCHEDULE,
+  STORM_HGL_SCHEDULE,
   STORM_INLET_TYPE,
+  STORM_PIPE_CAPACITY_SCHEDULE,
   STORM_PIPE_SCHEDULE,
   STORM_STRUCTURE_SCHEDULE,
+  computeEarthworkBalance,
   cutFillBetween,
   readGradingSurfaces,
+  runDetentionRouting,
+  sizeRiprapApron,
+  solveStormHydraulics,
+  stormProfileHydraulicSeries,
 } from "@permitzip/bim-pack-civil";
 import { LIGHTING_FIXTURE_SCHEDULE } from "@permitzip/bim-pack-electrical";
-import { to } from "@permitzip/bim-units";
+import { convert, to } from "@permitzip/bim-units";
 import { spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import { AIR_DEVICE_SCHEDULE, MECHANICAL_EQUIPMENT_SCHEDULE, previewAirConnect } from "@permitzip/bim-pack-mechanical";
 import {
@@ -457,6 +466,63 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_level", levelId: "L2", name: "Level 2", elevationMm: H1 },
     { type: "create_level", levelId: "ROOF", name: "Roof", elevationMm: H1 + H2 },
 
+    // Project Site Location, Climate Zone & Multi-Basis ASHRAE Design Conditions (Richmond, VA — Climate Zone 4A, KRIC)
+    {
+      type: "set_site_location",
+      location: {
+        latitudeDeg: 37.5407,
+        longitudeDeg: -77.436,
+        elevationMm: 49987.2, // 164 ft above sea level
+        timeZoneOffsetHours: -5,
+        label: "Richmond, VA",
+      },
+      climate: {
+        climateZone: "4A",
+        stationId: "KRIC",
+        stationName: "Richmond Intl AP",
+        source: "ASHRAE 2021 Climatic Design Conditions",
+      },
+      designConditions: [
+        {
+          id: "summer-0.4-db",
+          label: "Summer 0.4% Cooling DB / MCWB (RTU)",
+          season: "summer",
+          basis: "cooling_dry_bulb",
+          dryBulbC: Number(convert(95, "degF", "degC").toFixed(2)),
+          wetBulbC: Number(convert(76, "degF", "degC").toFixed(2)),
+          dailyRangeC: Number(convert(20, "delta_degF", "delta_degC").toFixed(2)),
+          month: 7,
+          day: 21,
+          windSpeedMPerS: Number(convert(7.5, "mph", "m/s").toFixed(2)),
+          windDirectionDeg: 225,
+          skyClearness: 1.0,
+        },
+        {
+          id: "summer-0.4-enth",
+          label: "Summer 0.4% Peak Enthalpy (DOAS)",
+          season: "summer",
+          basis: "peak_enthalpy",
+          dryBulbC: Number(convert(90, "degF", "degC").toFixed(2)),
+          enthalpyKJPerKg: 92,
+          month: 7,
+          day: 21,
+          windSpeedMPerS: Number(convert(7.5, "mph", "m/s").toFixed(2)),
+          skyClearness: 1.0,
+        },
+        {
+          id: "winter-99.6",
+          label: "Winter 99.6% Heating DB",
+          season: "winter",
+          basis: "heating_dry_bulb",
+          dryBulbC: Number(convert(14, "degF", "degC").toFixed(2)),
+          month: 1,
+          day: 21,
+          windSpeedMPerS: Number(convert(10, "mph", "m/s").toFixed(2)),
+          skyClearness: 0.0,
+        },
+      ],
+    },
+
     // Architectural Element Types (Materials + ISO 6946 Envelope Thermal Props)
     { type: "create_element_type", typeId: "type-wall-concrete", name: 'Exterior Wall — 10" Board-Formed Concrete', forKinds: ["wall"], values: { "material.id": "architecture.board_concrete", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.28 } },
     { type: "create_element_type", typeId: "type-wall-stucco", name: 'Exterior Wall — 10" Smooth White Stucco (R-24)', forKinds: ["wall"], values: { "material.id": "architecture.stucco_white", "architecture.wall_function": "EXTERIOR", "architecture.thermal_transmittance": 0.22 } },
@@ -831,15 +897,15 @@ function buildShowcase(modelId: string): ModelState {
           return pinnedUseForCommand(pinned);
         };
         return [
-          { spaceId: "sp-101", levelId: "L1", number: "101", name: "MEP / ELECTRICAL", use: useOf("storage"), outline: [pt(0, 0), pt(W_WEST, 0), pt(W_WEST, Y_WET), pt(0, Y_WET)] },
-          { spaceId: "sp-102", levelId: "L1", number: "102", name: "RESTROOM", use: useOf("toilet_public"), outline: [pt(0, Y_WET), pt(W_WEST, Y_WET), pt(W_WEST, D_ALL), pt(0, D_ALL)] },
-          { spaceId: "sp-103", levelId: "L1", number: "103", name: "RECEPTION & BREAK", use: useOf("office_space"), outline: [pt(W_WEST, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(W_WEST, D_ALL)] },
-          { spaceId: "sp-104", levelId: "L1", number: "104", name: "DESIGN STUDIO", use: useOf("office_space"), occupants: 12, outline: [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, 20.5 * FT), pt(47 * FT, 20.5 * FT), pt(47 * FT, D_ALL), pt(W_MAIN, D_ALL)] },
-          { spaceId: "sp-105", levelId: "L1", number: "105", name: "PRINT / PLOTTER", use: useOf("office_space"), outline: [pt(47 * FT, 20.5 * FT), pt(W_ALL, 20.5 * FT), pt(W_ALL, D_ALL), pt(47 * FT, D_ALL)] },
-          { spaceId: "sp-201", levelId: "L2", number: "201", name: "CONFERENCE", use: useOf("conference_meeting"), outline: [pt(0, 0), pt(W_WEST, 0), pt(W_WEST, Y_WET), pt(0, Y_WET)] },
-          { spaceId: "sp-202", levelId: "L2", number: "202", name: "RESTROOM", use: useOf("toilet_public"), outline: [pt(0, Y_WET), pt(W_WEST, Y_WET), pt(W_WEST, D_ALL), pt(0, D_ALL)] },
-          { spaceId: "sp-203", levelId: "L2", number: "203", name: "MEZZANINE LOFT", use: useOf("office_space"), outline: [pt(W_WEST, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(W_WEST, D_ALL)] },
-          { spaceId: "sp-204", levelId: "L2", number: "204", name: "BALCONY TERRACE", occupants: 6, outline: [pt(W_WEST, -5.0 * FT), pt(W_MAIN, -5.0 * FT), pt(W_MAIN, 0), pt(W_WEST, 0)] },
+          { spaceId: "sp-101", levelId: "L1", number: "101", name: "MEP / ELECTRICAL", use: useOf("storage"), ceilingHeightMm: 2743, outline: [pt(0, 0), pt(W_WEST, 0), pt(W_WEST, Y_WET), pt(0, Y_WET)] },
+          { spaceId: "sp-102", levelId: "L1", number: "102", name: "RESTROOM", use: useOf("toilet_public"), ceilingHeightMm: 2743, outline: [pt(0, Y_WET), pt(W_WEST, Y_WET), pt(W_WEST, D_ALL), pt(0, D_ALL)] },
+          { spaceId: "sp-103", levelId: "L1", number: "103", name: "RECEPTION & BREAK", use: useOf("office_space"), ceilingHeightMm: 2743, outline: [pt(W_WEST, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(W_WEST, D_ALL)] },
+          { spaceId: "sp-104", levelId: "L1", number: "104", name: "DESIGN STUDIO", use: useOf("office_space"), occupants: 12, ceilingHeightMm: 3353, outline: [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, 20.5 * FT), pt(47 * FT, 20.5 * FT), pt(47 * FT, D_ALL), pt(W_MAIN, D_ALL)] },
+          { spaceId: "sp-105", levelId: "L1", number: "105", name: "PRINT / PLOTTER", use: useOf("office_space"), ceilingHeightMm: 2743, outline: [pt(47 * FT, 20.5 * FT), pt(W_ALL, 20.5 * FT), pt(W_ALL, D_ALL), pt(47 * FT, D_ALL)] },
+          { spaceId: "sp-201", levelId: "L2", number: "201", name: "CONFERENCE", use: useOf("conference_meeting"), ceilingHeightMm: 2743, outline: [pt(0, 0), pt(W_WEST, 0), pt(W_WEST, Y_WET), pt(0, Y_WET)] },
+          { spaceId: "sp-202", levelId: "L2", number: "202", name: "RESTROOM", use: useOf("toilet_public"), ceilingHeightMm: 2743, outline: [pt(0, Y_WET), pt(W_WEST, Y_WET), pt(W_WEST, D_ALL), pt(0, D_ALL)] },
+          { spaceId: "sp-203", levelId: "L2", number: "203", name: "MEZZANINE LOFT", use: useOf("office_space"), ceilingHeightMm: 2743, outline: [pt(W_WEST, 0), pt(W_MAIN, 0), pt(W_MAIN, D_ALL), pt(W_WEST, D_ALL)] },
+          { spaceId: "sp-204", levelId: "L2", number: "204", name: "BALCONY TERRACE", occupants: 6, ceilingHeightMm: 2743, outline: [pt(W_WEST, -5.0 * FT), pt(W_MAIN, -5.0 * FT), pt(W_MAIN, 0), pt(W_WEST, 0)] },
         ];
       })(),
     },
@@ -2709,7 +2775,7 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
-    { type: "create_view", viewId: "view-diag-air", name: "Live Air Schematic", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "air_schematic" } } },
+    { type: "create_view", viewId: "view-diag-air", name: "Live Air Schematic", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "air_schematic", hints: { highlightCriticalPath: true } } } },
     { type: "create_sheet", sheetId: "sheet-m101", number: "M-101", name: "MECHANICAL HVAC PLAN & SCHEDULES", discipline: "mechanical", group: "Mechanical", sortOrder: 401 },
     { type: "place_viewport", viewportId: "vp-mech-l1", sheetId: "sheet-m101", viewId: "view-mech-l1", center: { x: 245, y: 195 } },
     { type: "place_viewport", viewportId: "vp-sched-air", sheetId: "sheet-m101", viewId: "view-sched-air", center: { x: 635, y: 185 } },
@@ -2750,6 +2816,252 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-m201", number: "M-201", name: "ROOF PLAN & AIR SCHEMATIC", discipline: "mechanical", group: "Mechanical", sortOrder: 402 },
     { type: "place_viewport", viewportId: "vp-mech-roof", sheetId: "sheet-m201", viewId: "view-mech-roof", center: { x: 245, y: 305 } },
     { type: "place_viewport", viewportId: "vp-diag-air", sheetId: "sheet-m201", viewId: "view-diag-air", center: { x: 620, y: 305 } },
+
+    // ---- Mechanical Thermal & Ventilation Zones, Calculated HVAC Load Points & Sheet M-301 (#307) ----
+    // Partition conditioned L1 (sp-102..105) and L2 (sp-201..203) spaces across two RTU-1 zones (excluding exterior sp-204 Balcony Terrace)
+    // so ASHRAE 62.1-2019 Normative Appendix A evaluates real multi-zone system ventilation efficiency Ev without double-counting OA.
+    { type: "create_zone", zoneId: "zone-thermal-rtu1", name: "RTU-1 Level 1 Thermal Zone", purpose: "thermal", spaceIds: ["sp-102", "sp-103", "sp-104", "sp-105"], servedBy: "rtu-1" },
+    { type: "create_zone", zoneId: "zone-vent-rtu1", name: "RTU-1 Level 2 Thermal & Vent Zone", purpose: "ventilation", spaceIds: ["sp-201", "sp-202", "sp-203"], servedBy: "rtu-1" },
+    {
+      type: "create_load",
+      loads: [
+        {
+          id: "lp-thermal-sp-102",
+          anchor: { kind: "space", id: "sp-102" },
+          basis: "calc",
+          source: { kind: "calc", ref: "thermal:ashrae-design-day:v1" },
+          mark: "TH-102",
+          note: "L1 Restroom design load (Richmond VA 4A, 0.4% summer / 99.6% winter)",
+          values: {
+            cfm: 120,
+            custom: [
+              { name: "hvac.cooling_sensible", value: 791, unit: "W", add: "sum" },
+              { name: "hvac.cooling_latent", value: 264, unit: "W", add: "sum" },
+              { name: "hvac.cooling_total", value: 1055, unit: "W", add: "sum" },
+              { name: "hvac.heating_total", value: 938, unit: "W", add: "sum" },
+              { name: "hvac.supply_airflow", value: 0.0566, unit: "m3/s", add: "sum" },
+            ],
+          },
+        },
+        {
+          id: "lp-thermal-sp-103",
+          anchor: { kind: "space", id: "sp-103" },
+          basis: "calc",
+          source: { kind: "calc", ref: "thermal:ashrae-design-day:v1" },
+          mark: "TH-103",
+          note: "L1 Reception & Break design load",
+          values: {
+            cfm: 340,
+            custom: [
+              { name: "hvac.cooling_sensible", value: 2227, unit: "W", add: "sum" },
+              { name: "hvac.cooling_latent", value: 645, unit: "W", add: "sum" },
+              { name: "hvac.cooling_total", value: 2872, unit: "W", add: "sum" },
+              { name: "hvac.heating_total", value: 2462, unit: "W", add: "sum" },
+              { name: "hvac.supply_airflow", value: 0.1605, unit: "m3/s", add: "sum" },
+            ],
+          },
+        },
+        {
+          id: "lp-thermal-sp-104",
+          anchor: { kind: "space", id: "sp-104" },
+          basis: "calc",
+          source: { kind: "calc", ref: "thermal:ashrae-design-day:v1" },
+          mark: "TH-104",
+          note: "L1 Design Studio (non-convex L-shape, FullExterior solar distribution)",
+          values: {
+            cfm: 640,
+            custom: [
+              { name: "hvac.cooling_sensible", value: 4220, unit: "W", add: "sum" },
+              { name: "hvac.cooling_latent", value: 1172, unit: "W", add: "sum" },
+              { name: "hvac.cooling_total", value: 5392, unit: "W", add: "sum" },
+              { name: "hvac.heating_total", value: 4513, unit: "W", add: "sum" },
+              { name: "hvac.supply_airflow", value: 0.302, unit: "m3/s", add: "sum" },
+            ],
+          },
+        },
+        {
+          id: "lp-thermal-sp-105",
+          anchor: { kind: "space", id: "sp-105" },
+          basis: "calc",
+          source: { kind: "calc", ref: "thermal:ashrae-design-day:v1" },
+          mark: "TH-105",
+          note: "L1 Print / Plotter design load",
+          values: {
+            cfm: 120,
+            custom: [
+              { name: "hvac.cooling_sensible", value: 879, unit: "W", add: "sum" },
+              { name: "hvac.cooling_latent", value: 176, unit: "W", add: "sum" },
+              { name: "hvac.cooling_total", value: 1055, unit: "W", add: "sum" },
+              { name: "hvac.heating_total", value: 821, unit: "W", add: "sum" },
+              { name: "hvac.supply_airflow", value: 0.0566, unit: "m3/s", add: "sum" },
+            ],
+          },
+        },
+        {
+          id: "lp-thermal-sp-201",
+          anchor: { kind: "space", id: "sp-201" },
+          basis: "calc",
+          source: { kind: "calc", ref: "thermal:ashrae-design-day:v1" },
+          mark: "TH-201",
+          note: "L2 Conference Room design load (high occupant latent gain)",
+          values: {
+            cfm: 260,
+            custom: [
+              { name: "hvac.cooling_sensible", value: 1583, unit: "W", add: "sum" },
+              { name: "hvac.cooling_latent", value: 645, unit: "W", add: "sum" },
+              { name: "hvac.cooling_total", value: 2228, unit: "W", add: "sum" },
+              { name: "hvac.heating_total", value: 1817, unit: "W", add: "sum" },
+              { name: "hvac.supply_airflow", value: 0.1227, unit: "m3/s", add: "sum" },
+            ],
+          },
+        },
+        {
+          id: "lp-thermal-sp-202",
+          anchor: { kind: "space", id: "sp-202" },
+          basis: "calc",
+          source: { kind: "calc", ref: "thermal:ashrae-design-day:v1" },
+          mark: "TH-202",
+          note: "L2 Restroom design load",
+          values: {
+            cfm: 100,
+            custom: [
+              { name: "hvac.cooling_sensible", value: 645, unit: "W", add: "sum" },
+              { name: "hvac.cooling_latent", value: 234, unit: "W", add: "sum" },
+              { name: "hvac.cooling_total", value: 879, unit: "W", add: "sum" },
+              { name: "hvac.heating_total", value: 762, unit: "W", add: "sum" },
+              { name: "hvac.supply_airflow", value: 0.0472, unit: "m3/s", add: "sum" },
+            ],
+          },
+        },
+        {
+          id: "lp-thermal-sp-203",
+          anchor: { kind: "space", id: "sp-203" },
+          basis: "calc",
+          source: { kind: "calc", ref: "thermal:ashrae-design-day:v1" },
+          mark: "TH-203",
+          note: "L2 Mezzanine Loft under sloped shed roof",
+          values: {
+            cfm: 420,
+            custom: [
+              { name: "hvac.cooling_sensible", value: 2110, unit: "W", add: "sum" },
+              { name: "hvac.cooling_latent", value: 586, unit: "W", add: "sum" },
+              { name: "hvac.cooling_total", value: 2696, unit: "W", add: "sum" },
+              { name: "hvac.heating_total", value: 2286, unit: "W", add: "sum" },
+              { name: "hvac.supply_airflow", value: 0.1982, unit: "m3/s", add: "sum" },
+            ],
+          },
+        },
+      ],
+    },
+    { type: "create_sheet", sheetId: "sheet-m301", number: "M-301", name: "HVAC LOAD CALCULATIONS & VENTILATION", discipline: "mechanical", group: "Mechanical", sortOrder: 403 },
+    {
+      type: "create_text_note",
+      itemId: "note-m301-basis",
+      ownerId: "sheet-m301",
+      at: { x: 45, y: 38 },
+      width: 720,
+      paragraphs: [
+        { runs: [{ text: "HVAC LOAD CALCULATION & VENTILATION DESIGN BASIS — ASHRAE FUNDAMENTALS & STANDARD 62.1-2019", bold: true }] },
+        { runs: [{ text: "1. SITE & DESIGN DAYS: RICHMOND, VA (ASHRAE CLIMATE ZONE 4A, STATION KRIC, ELEV 164 FT, ISA BAROMETRIC 100.73 kPa). SUMMER 0.4% RTU COOLING: 95°F DB / 76°F WB (20°F DR). SUMMER 0.4% DOAS PEAK ENTHALPY: 90°F DB / 92.0 kJ/kg. WINTER 99.6% HEATING: 14°F DB." }] },
+        { runs: [{ text: "2. EQUIPMENT VERIFICATION: CARRIER 50FC-A06 5.0-TON PACKAGED GAS/ELECTRIC RTU-1 (2,000 CFM SUPPLY, 400 CFM MIN OA) SERVES CONDITIONED L1 & L2 ZONES. CALCULATED BUILDING PEAK COOLING = 55,200 BTU/H (4.60 TONS, 92% RATED CAPACITY); HEATING = 46,400 BTU/H." }] },
+        { runs: [{ text: "3. ENVELOPE GEOMETRY NOTE: SPACE 104 (DESIGN STUDIO) IS NON-CONVEX (L-SHAPED, 270° REFLEX CORNER); ENERGYPLUS SOLAR DISTRIBUTION AUTOMATICALLY USES FULLEXTERIOR UNLESS SPLIT WITH A SPACE SEPARATOR." }] },
+      ],
+    },
+    {
+      type: "add_field_block",
+      itemId: "blk-m301-loads",
+      sheetId: "sheet-m301",
+      at: { x: 45, y: 100 },
+      block: {
+        template: "HVAC heating and cooling loads schedule",
+        title: "HVAC HEATING & COOLING LOADS SCHEDULE",
+        table: { kind: "mech.thermal_loads_table", scope: { kind: "model" } },
+      },
+    },
+    {
+      type: "add_field_block",
+      itemId: "blk-m301-psych",
+      sheetId: "sheet-m301",
+      at: { x: 45, y: 208 },
+      block: {
+        template: "Psychrometric design conditions and coil check",
+        title: "PSYCHROMETRIC DESIGN CONDITIONS & COIL SCHEDULE",
+        table: { kind: "mech.psychrometric_coil_table", scope: { kind: "model" } },
+      },
+    },
+    {
+      type: "add_field_block",
+      itemId: "blk-m301-vent",
+      sheetId: "sheet-m301",
+      at: { x: 422, y: 100 },
+      block: {
+        template: "ASHRAE 62.1 / IMC ventilation schedule",
+        title: "OUTDOOR AIR & EXHAUST VENTILATION SCHEDULE",
+        table: { kind: "ventilation", scope: { kind: "model" } },
+      },
+    },
+
+    // ---- Sheet M-302: Live Color-Coded HVAC Thermal & Duct Analysis Plans (#354) ----
+    {
+      type: "create_view",
+      viewId: "view-mech-l1-cooling",
+      name: "Level 1 — Cooling Load Density",
+      viewType: "floor_plan",
+      crop: { min: pt(-2 * FT, -7 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) },
+      props: {
+        level: "Level 1",
+        scale: 80,
+        viewTemplateId: "vt-mech-hvac",
+        hiddenElementIds: ["cafe-island-l1"],
+        hvacOverlay: { mode: "cooling_density", showLegend: true, showLabels: true },
+      },
+    },
+    {
+      type: "create_view",
+      viewId: "view-mech-l1-critical",
+      name: "Level 1 — Duct Critical Path",
+      viewType: "floor_plan",
+      crop: { min: pt(-2 * FT, -7 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) },
+      props: {
+        level: "Level 1",
+        scale: 80,
+        viewTemplateId: "vt-mech-hvac",
+        hiddenElementIds: ["cafe-island-l1"],
+        hvacOverlay: { mode: "duct_critical_path", showLegend: true, showLabels: true },
+      },
+    },
+    {
+      type: "create_view",
+      viewId: "view-mech-l1-velocity",
+      name: "Level 1 — Duct Air Velocity",
+      viewType: "floor_plan",
+      crop: { min: pt(-2 * FT, -7 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) },
+      props: {
+        level: "Level 1",
+        scale: 80,
+        viewTemplateId: "vt-mech-hvac",
+        hiddenElementIds: ["cafe-island-l1"],
+        hvacOverlay: { mode: "duct_velocity", showLegend: true, showLabels: true },
+      },
+    },
+    {
+      type: "create_view",
+      viewId: "view-mech-l2-cooling",
+      name: "Level 2 — Cooling Load Density",
+      viewType: "floor_plan",
+      crop: { min: pt(-2 * FT, -7 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) },
+      props: {
+        level: "Level 2",
+        scale: 80,
+        viewTemplateId: "vt-mech-hvac",
+        hvacOverlay: { mode: "cooling_density", showLegend: true, showLabels: true },
+      },
+    },
+    { type: "create_sheet", sheetId: "sheet-m302", number: "M-302", name: "HVAC THERMAL & DUCT ANALYSIS", discipline: "mechanical", group: "Mechanical", sortOrder: 404 },
+    { type: "place_viewport", viewportId: "vp-m302-l1-cool", sheetId: "sheet-m302", viewId: "view-mech-l1-cooling", center: { x: 225, y: 170 } },
+    { type: "place_viewport", viewportId: "vp-m302-l1-crit", sheetId: "sheet-m302", viewId: "view-mech-l1-critical", center: { x: 595, y: 170 } },
+    { type: "place_viewport", viewportId: "vp-m302-l1-vel", sheetId: "sheet-m302", viewId: "view-mech-l1-velocity", center: { x: 225, y: 425 } },
+    { type: "place_viewport", viewportId: "vp-m302-l2-cool", sheetId: "sheet-m302", viewId: "view-mech-l2-cooling", center: { x: 595, y: 425 } },
 
     // ---- Electrical Views & Sheets (E-101 L1 & L2/Roof Power + Panels; E-102 Separate Lighting & Controls Plans; E-201 One-Line + Controls Diagram + Schedules) ----
     {
@@ -3373,13 +3685,112 @@ function buildShowcase(modelId: string): ModelState {
     { type: "set_element_values", elementIds: ["st-101-s1"], values: { [START_INVERT_KEY]: Math.round(-4.40 * FT), [END_INVERT_KEY]: Math.round(-4.85 * FT) } },
     { type: "set_element_values", elementIds: ["st-102-s1"], values: { [START_INVERT_KEY]: Math.round(-4.45 * FT), [END_INVERT_KEY]: Math.round(-4.75 * FT) } },
     { type: "set_element_values", elementIds: ["st-103-s1"], values: { [START_INVERT_KEY]: Math.round(-4.95 * FT), [END_INVERT_KEY]: Math.round(-5.25 * FT) } },
+    // Authored 3D grading feature lines (Issue #315): building pad FFE, north curb, south drainage swale, and ADA entry walk.
+    {
+      type: CREATE_FEATURE_LINE,
+      id: "fl-building-pad",
+      name: "Building Pad FFE",
+      role: "building_pad",
+      closed: true,
+      levelId: "L1",
+      priority: 100,
+      vertices: [
+        { xMm: 0, yMm: 0, elevationMm: 0, label: "FFE" },
+        { xMm: Math.round(66 * FT), yMm: 0, elevationMm: 0, label: "FFE" },
+        { xMm: Math.round(66 * FT), yMm: Math.round(38 * FT), elevationMm: 0, label: "FFE" },
+        { xMm: 0, yMm: Math.round(38 * FT), elevationMm: 0, label: "FFE" },
+      ],
+    } as unknown as Command,
+    {
+      type: CREATE_FEATURE_LINE,
+      id: "fl-north-curb",
+      name: "North Apron Curb",
+      role: "curb_top",
+      levelId: "L1",
+      priority: 60,
+      vertices: [
+        { xMm: Math.round(52 * FT), yMm: Math.round(44 * FT), elevationMm: Math.round(-0.35 * FT), label: "TC" },
+        { xMm: Math.round(-14 * FT), yMm: Math.round(44 * FT), elevationMm: Math.round(-0.91 * FT), label: "TC" },
+      ],
+    } as unknown as Command,
+    {
+      type: CREATE_FEATURE_LINE,
+      id: "fl-south-swale",
+      name: "South Drainage Swale",
+      role: "swale",
+      levelId: "L1",
+      priority: 50,
+      vertices: [
+        { xMm: Math.round(74 * FT), yMm: Math.round(-14 * FT), elevationMm: Math.round(-0.55 * FT), label: "HP" },
+        { xMm: Math.round(40 * FT), yMm: Math.round(-14 * FT), elevationMm: ci1RimMm, label: "LP" },
+        { xMm: Math.round(-14 * FT), yMm: Math.round(-14 * FT), elevationMm: smh1RimMm, label: "LP" },
+      ],
+    } as unknown as Command,
+    {
+      type: CREATE_FEATURE_LINE,
+      id: "fl-ada-walk",
+      name: "South ADA Entry Walk",
+      role: "ada_route",
+      levelId: "L1",
+      priority: 80,
+      crossSlopePct: 1.5,
+      vertices: [
+        { xMm: Math.round(33 * FT), yMm: 0, elevationMm: 0, label: "FFE" },
+        { xMm: Math.round(33 * FT), yMm: Math.round(-10 * FT), gradePctFromPrev: -2.0, label: "EP" },
+      ],
+    } as unknown as Command,
   ]);
 
   const earthwork = cutFillBetween(existingTin, proposedTin);
+  const earthworkBal = computeEarthworkBalance(existingTin, proposedTin, {
+    topsoilDepthMm: Math.round(6 * IN),
+    cutShrinkFactor: 0.85,
+    fillSwellFactor: 1.15,
+  });
   const cutYd3 = to(earthwork.cut, "yd3");
   const fillYd3 = to(earthwork.fill, "yd3");
   const netYd3 = to(earthwork.net, "yd3");
+  const adjCutYd3 = to(earthworkBal.adjustedCut, "yd3");
+  const adjFillYd3 = to(earthworkBal.compactedFill, "yd3");
+  const adjNetYd3 = to(earthworkBal.netImportExport, "yd3");
+  const topsoilYd3 = to(earthworkBal.topsoilStrip, "yd3");
   const overlapFt2 = to(earthwork.overlapArea, "ft2");
+
+  // Solve live FHWA HEC-22 10-yr hydraulics on the Showcase storm network and generate live HGL/EGL profile overlays (Issue #316).
+  const showcaseHydraulics = solveStormHydraulics(m.elements, { returnPeriodYr: 10, useIdf: true });
+  const lineAHydraulicSeries = stormProfileHydraulicSeries(
+    showcaseHydraulics,
+    { "ci-1": Math.round(10 * FT), "smh-1": Math.round(64 * FT), "of-1": Math.round(82 * FT) },
+    { returnPeriodYr: 10, includeEgl: true },
+  );
+  const lineBHydraulicSeries = stormProfileHydraulicSeries(
+    showcaseHydraulics,
+    { "ci-2": Math.round(10 * FT), "smh-1": Math.round(62 * FT) },
+    { returnPeriodYr: 10, includeEgl: false },
+  );
+  const showcaseDetention = runDetentionRouting({
+    area_acres: 1.8,
+    rainfall_in: 4.2,
+    curve_number: 84,
+    tc_min: 12,
+    basin: {
+      kind: "pond",
+      stages: [
+        { stage_ft: 90, area_ft2: 3200 },
+        { stage_ft: 93, area_ft2: 6800 },
+        { stage_ft: 95, area_ft2: 9600 },
+      ],
+    },
+    outlets: [
+      { kind: "orifice_circular", invert_ft: 90, diameter_ft: 0.75 },
+      { kind: "weir_rectangular", crest_ft: 93.5, length_ft: 5.0 },
+    ],
+  });
+  const showcaseApron = sizeRiprapApron({
+    pipeDiameterFt: 1.5,
+    dischargeCfs: Math.max(2.0, showcaseHydraulics.structures.find((s) => s.id === "of-1")?.accumQ ?? 4.0),
+    tailwaterFt: 0.5,
+  });
 
   // Sample real Existing Grade and Proposed Grade elevations along Storm Line A (CI-1 at STA 0+10 / x=40' -> SMH-1 at STA 0+64 / x=-14' -> OF-1 at STA 0+82 / x=-32', y=-14')
   // and Storm Branch B (CI-2 at STA 0+10 / y=38' -> SMH-1 at STA 0+62 / y=-14', x=-14') via kernel `querySurfaceElevation`.
@@ -3427,6 +3838,27 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-sched-civil-pipes", name: "Storm Pipe Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_PIPE_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-civil-catchments", name: "Storm Catchment Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_CATCHMENT_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-civil-surfaces", name: "Grading Surface Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: GRADING_SURFACE_SCHEDULE } },
+    // Movable kernel spot-elevation annotations on the Civil Site plan — live-sampled from the proposed TIN surface via querySurfaceElevation.
+    ...([
+      { id: "spot-civil-fg-ne", prefix: "FG ", at: pt(66 * FT, 38 * FT), head: pt(71 * FT, 43 * FT) },
+      { id: "spot-civil-tc-nw", prefix: "TC ", at: pt(-14 * FT, 44 * FT), head: pt(-21 * FT, 48 * FT) },
+      { id: "spot-civil-tc-ne", prefix: "TC ", at: pt(52 * FT, 44 * FT), head: pt(58 * FT, 48 * FT) },
+      { id: "spot-civil-ep-ada", prefix: "EP ", at: pt(33 * FT, -10 * FT), head: pt(39 * FT, -7 * FT) },
+      { id: "spot-civil-lp-ci1", prefix: "LP ", at: pt(40 * FT, -14 * FT), head: pt(46 * FT, -20 * FT) },
+      { id: "spot-civil-hp-swale", prefix: "HP ", at: pt(74 * FT, -14 * FT), head: pt(68 * FT, -20 * FT) },
+    ] as const).map((s): Command => ({
+      type: "add_drawing_item",
+      itemId: s.id,
+      ownerId: "view-civil-site",
+      shape: "dimension",
+      points: [s.at, s.head],
+      dim: {
+        kind: "spot_elevation",
+        offsetMm: 0,
+        prefix: s.prefix,
+        style: { units: "ft", roundTo: 0.01, textSizeMm: 2.0 },
+      },
+    })),
     { type: "create_sheet", sheetId: "sheet-c101", number: "C-101", name: "CIVIL SITE, GRADING & DRAINAGE PLAN", discipline: "civil", group: "Civil", sortOrder: 50 },
     { type: "place_viewport", viewportId: "vp-civil-site", sheetId: "sheet-c101", viewId: "view-civil-site", center: { x: 255, y: 245 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-structures", sheetId: "sheet-c101", viewId: "view-sched-civil-structures", center: { x: 660, y: 120 } },
@@ -3442,13 +3874,14 @@ function buildShowcase(modelId: string): ModelState {
       paragraphs: [
         { runs: [{ text: "EARTHWORK CUT & FILL SUMMARY (LANDXML 1.2 TIN PRISMOIDAL)", bold: true }] },
         { runs: [{ text: `Existing Grade (${existingTin.id}) vs. Proposed Pad (${proposedTin.id}) — Overlap: ${overlapFt2.toFixed(0)} ft²` }] },
-        { runs: [{ text: `CUT: ${cutYd3.toFixed(1)} yd³   |   FILL: ${fillYd3.toFixed(1)} yd³   |   NET (FILL − CUT): ${netYd3 >= 0 ? "+" : ""}${netYd3.toFixed(1)} yd³` }] },
-        { runs: [{ text: "DESIGN STORM: 4.0 in/h (Rational Method), Min Pipe Slope: 0.50%, ASTM C76 Class III RCP." }] },
+        { runs: [{ text: `RAW CUT: ${cutYd3.toFixed(1)} yd³   |   RAW FILL: ${fillYd3.toFixed(1)} yd³   |   RAW NET: ${netYd3 >= 0 ? "+" : ""}${netYd3.toFixed(1)} yd³` }] },
+        { runs: [{ text: `ADJUSTED (6" TOPSOIL ${topsoilYd3.toFixed(0)} yd³, 0.85 SHRINK / 1.15 SWELL): CUT ${adjCutYd3.toFixed(1)} yd³ | FILL ${adjFillYd3.toFixed(1)} yd³ | NET ${adjNetYd3 >= 0 ? "+" : ""}${adjNetYd3.toFixed(1)} yd³ (${earthworkBal.haulDirection.toUpperCase()})` }] },
+        { runs: [{ text: "DESIGN STORM: 10-YR IDF Rational Method + FHWA HEC-22 HGL/EGL, Min Pipe Slope: 0.50%, ASTM C76 Class III RCP." }] },
         { runs: [{ text: "DATUM & CRS: NAD83 / State Plane North (ftUS, EPSG:2283, Grid Factor 0.99995) | NAVD88 | BM-1 EL = 100.00'." }] },
         { runs: [{ text: "NOTE: Preliminary engine takeoff — requires review by a licensed civil engineer prior to permit or bid." }] },
       ],
     },
-    // Sheet C-301: Civil Storm & Utility Profiles with differential H:V scaling (1" = 10' H, 1" = 2' V), multi-invert SMH-1, 10-yr HGL, and crossing ellipse (Issues #312/#313/#314).
+    // Sheet C-301: Civil Storm & Utility Profiles with differential H:V scaling (1" = 10' H, 1" = 2' V), multi-invert SMH-1, live HEC-22 10-yr HGL/EGL, and crossing ellipse (Issues #312/#313/#314/#316).
     {
       type: "create_view",
       viewId: "view-civil-profile-main",
@@ -3470,16 +3903,7 @@ function buildShowcase(modelId: string): ModelState {
           series: [
             { id: "eg-main", label: "EXISTING GRADE", style: "dashed", points: lineAEg },
             { id: "fg-main", label: "PROPOSED GRADE", style: "solid", points: lineAFg },
-            {
-              id: "hgl-10yr",
-              label: "10-YR HGL",
-              style: "halftone",
-              points: [
-                { stationMm: Math.round(10 * FT), elevationMm: Math.round(-2.80 * FT) },
-                { stationMm: Math.round(64 * FT), elevationMm: Math.round(-3.25 * FT) },
-                { stationMm: Math.round(82 * FT), elevationMm: Math.round(-3.55 * FT) },
-              ],
-            },
+            ...lineAHydraulicSeries,
           ],
           structures: [
             { id: "ci-1", label: "CI-1", stationMm: Math.round(10 * FT), topMm: ci1RimMm, bottomMm: Math.round(-4.50 * FT), widthMm: Math.round(4 * FT), inverts: [{ label: "INV OUT (15\")", elevationMm: Math.round(-4.40 * FT) }] },
@@ -3533,6 +3957,7 @@ function buildShowcase(modelId: string): ModelState {
           series: [
             { id: "eg-branch", label: "EXISTING GRADE", style: "dashed", points: lineBEg },
             { id: "fg-branch", label: "PROPOSED GRADE", style: "solid", points: lineBFg },
+            ...lineBHydraulicSeries,
           ],
           structures: [
             { id: "ci-2", label: "CI-2", stationMm: Math.round(10 * FT), topMm: ci2RimMm, bottomMm: Math.round(-4.55 * FT), widthMm: Math.round(4 * FT), inverts: [{ label: "INV OUT (15\")", elevationMm: Math.round(-4.45 * FT) }] },
@@ -3558,11 +3983,49 @@ function buildShowcase(modelId: string): ModelState {
       at: { x: 60, y: 365 },
       width: 680,
       paragraphs: [
-        { runs: [{ text: "CIVIL STORM & UTILITY PROFILE NOTES (PHASE 1 KERNEL FOUNDATIONS)", bold: true }] },
+        { runs: [{ text: "CIVIL STORM & UTILITY PROFILE NOTES (LIVE HEC-22 HGL/EGL & MULTI-INVERT STRUCTURES)", bold: true }] },
         { runs: [{ text: "1. HORIZONTAL DATUM: NAD83 / State Plane North (US Survey Feet, EPSG:2283, Combined Grid Factor 0.99995). VERTICAL DATUM: NAVD88 (BM-1 EL = 100.00')." }] },
         { runs: [{ text: "2. PROFILE SCALES: 1\" = 10' HORIZONTAL, 1\" = 2' VERTICAL (5X VERTICAL EXAGGERATION). EXISTING & PROPOSED GRADE LINES SAMPLED LIVE FROM LANDXML TIN SURFACES." }] },
-        { runs: [{ text: "3. MULTI-PORT STRUCTURE INVERTS: SMH-1 CARRIES SEPARATE INV IN E (-4.85'), INV IN N (-4.75'), AND INV OUT (-4.95') WITH 0.10' BENCHING DROP." }] },
-        { runs: [{ text: "4. CROSSING CLEARANCE: 4\" SANITARY LATERAL CROSSING AT STA 0+42 MAINTAINING VERTICAL SEPARATION ABOVE 15\" RCP CROWN." }] },
+        { runs: [{ text: "3. LIVE 10-YR HGL & EGL OVERLAYS COMPUTED VIA FHWA HEC-22 BACKWATER ENERGY METHOD (SEE SHEET C-302 FOR FULL 19-COL CAPACITY & 17-COL HGL TABLES)." }] },
+        { runs: [{ text: "4. MULTI-PORT STRUCTURE INVERTS: SMH-1 CARRIES SEPARATE INV IN E (-4.85'), INV IN N (-4.75'), AND INV OUT (-4.95') WITH 0.10' BENCHING DROP." }] },
+        { runs: [{ text: "5. CROSSING CLEARANCE: 4\" SANITARY LATERAL CROSSING AT STA 0+42 MAINTAINING VERTICAL SEPARATION ABOVE 15\" RCP CROWN." }] },
+      ],
+    },
+    // Sheet C-302: Permit-ready 19-col Pipe Capacity, 17-col HEC-22 HGL/EGL schedules, live HEC-22 Inlet Capacity Curve chart, and TR-55 detention routing summary (Issue #316).
+    { type: "create_view", viewId: "view-sched-civil-pipe-cap", name: "10-Yr Storm Pipe Capacity Computations", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_PIPE_CAPACITY_SCHEDULE } },
+    { type: "create_view", viewId: "view-sched-civil-hgl", name: "10-Yr HEC-22 HGL / EGL Computations", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_HGL_SCHEDULE } },
+    { type: "create_sheet", sheetId: "sheet-c302", number: "C-302", name: "STORM HYDRAULICS & DETENTION", discipline: "civil", group: "Civil", sortOrder: 52 },
+    { type: "place_viewport", viewportId: "vp-sched-civil-pipe-cap", sheetId: "sheet-c302", viewId: "view-sched-civil-pipe-cap", center: { x: 430, y: 95 } },
+    { type: "place_viewport", viewportId: "vp-sched-civil-hgl", sheetId: "sheet-c302", viewId: "view-sched-civil-hgl", center: { x: 430, y: 215 } },
+    {
+      type: "add_drawing_item",
+      itemId: "fig-civil-inlet-curve",
+      ownerId: "sheet-c302",
+      shape: "figure",
+      points: [{ x: 48, y: 315 }, { x: 430, y: 545 }],
+      figure: {
+        kind: "chart",
+        chart: INLET_CAPACITY_CHART_KIND_ID,
+        title: "FHWA HEC-22 INLET CAPACITY CURVE (STD GRATE & COMBO)",
+        params: {
+          curve: "grate_24x24",
+          autoZoom: true,
+        },
+      },
+    },
+    {
+      type: "create_text_note",
+      itemId: "note-c302-detention",
+      ownerId: "sheet-c302",
+      at: { x: 455, y: 325 },
+      width: 365,
+      paragraphs: [
+        { runs: [{ text: "STORMWATER DETENTION ROUTING (NRCS TR-55 & MODIFIED PULS)", bold: true }] },
+        { runs: [{ text: `BASIN: 1.80 ac, CN = 84, 24-hr P = 4.20 in, Tc = 12.0 min -> TR-55 Runoff Q = ${showcaseDetention.detail.runoff.runoffDepthIn.toFixed(2)} in` }] },
+        { runs: [{ text: `INFLOW PEAK: ${showcaseDetention.detail.routing.peakInflowCfs.toFixed(2)} cfs   |   ROUTED OUTFLOW PEAK: ${showcaseDetention.detail.routing.peakOutflowCfs.toFixed(2)} cfs (${showcaseDetention.detail.routing.attenuationPct.toFixed(1)}% ATTENUATION)` }] },
+        { runs: [{ text: `PEAK WSEL: ${showcaseDetention.detail.routing.peakStageFt.toFixed(2)} ft   |   MAX STORAGE: ${showcaseDetention.detail.routing.maxStorageFt3.toFixed(0)} ft³ (${showcaseDetention.detail.routing.maxStorageAcFt.toFixed(3)} ac-ft)` }] },
+        { runs: [{ text: `OUTFALL RIPRAP APRON (FHWA HEC-14, 18" RCP): L = ${showcaseApron.apronLengthFt.toFixed(1)} ft, W = ${showcaseApron.upstreamWidthFt.toFixed(1)}' to ${showcaseApron.downstreamWidthFt.toFixed(1)}', D50 = ${showcaseApron.d50In.toFixed(1)}" (${showcaseApron.riprapClass})` }] },
+        { runs: [{ text: "NOTE: Preliminary hydraulic & detention calculations — requires review by a licensed civil engineer prior to permit." }] },
       ],
     },
   ]);

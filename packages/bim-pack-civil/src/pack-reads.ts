@@ -12,6 +12,10 @@ import {
 import { inletOverloadFindings, slopeFindings } from "./checks";
 import { unitSystemOf } from "@permitzip/bim-kernel";
 import { CIVIL_STORM_SERVICE } from "./ids";
+import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
+import { generateGradingAnnotations } from "./grading-annotations";
+import { evaluateGradingChecks } from "./grading-checks";
+import { solveStormHydraulics } from "./hec22";
 import { solveStormNetwork, stormOptionsIn } from "./network";
 import { GRADING_SURFACE_KIND, gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
 
@@ -258,4 +262,127 @@ export const CIVIL_SITE_DIAGNOSTICS_READ: PackReadDef = {
   },
 };
 
-export const CIVIL_PACK_READS: readonly PackReadDef[] = [CIVIL_STORM_NETWORK_READ, CIVIL_GRADING_SURFACES_READ, CIVIL_SITE_DIAGNOSTICS_READ];
+export const CIVIL_STORM_HYDRAULICS_READ: PackReadDef = {
+  id: "civil.storm_hydraulics",
+  label: "FHWA HEC-22 storm pipe capacity (Tc/IDF/CA) and HGL/EGL backwater results",
+  run(model: ModelState, input: unknown) {
+    const opts = typeof input === "object" && input !== null ? (input as { returnPeriodYr?: unknown; useIdf?: unknown; tailwaterElevFt?: unknown; minFreeboardFt?: unknown }) : {};
+    const returnPeriodYr = typeof opts.returnPeriodYr === "number" && Number.isFinite(opts.returnPeriodYr) ? opts.returnPeriodYr : 10;
+    const useIdf = typeof opts.useIdf === "boolean" ? opts.useIdf : true;
+    const tailwaterElevFt = typeof opts.tailwaterElevFt === "number" && Number.isFinite(opts.tailwaterElevFt) ? opts.tailwaterElevFt : undefined;
+    const minFreeboardFt = typeof opts.minFreeboardFt === "number" && Number.isFinite(opts.minFreeboardFt) ? opts.minFreeboardFt : undefined;
+    const solved = solveStormHydraulics(model.elements, {
+      returnPeriodYr,
+      useIdf,
+      units: unitSystemOf(model),
+      ...(tailwaterElevFt !== undefined ? { tailwaterElevFt } : {}),
+      ...(minFreeboardFt !== undefined ? { minFreeboardFt } : {}),
+    });
+    return {
+      return_period_yr: solved.returnPeriodYr,
+      use_idf: solved.useIdf,
+      pipe_capacity: solved.pipeCapacity.map((r) => ({
+        pipeId: r.pipeId,
+        from: r.fromName,
+        to: r.toName,
+        inc_ac: round(r.incAc, 4),
+        total_ac: round(r.totalAc, 4),
+        c: round(r.c, 2),
+        incr_ca: round(r.incrCa, 4),
+        accum_ca: round(r.accumCa, 4),
+        inlet_time_min: round(r.inletTimeMin, 2),
+        intensity_in_per_hr: round(r.intensityInPerHr, 2),
+        incr_q_cfs: round(r.incrQ, 3),
+        accum_q_cfs: round(r.accumQ, 3),
+        inv_upper_ft: round(r.invUpperFt, 2),
+        inv_lower_ft: round(r.invLowerFt, 2),
+        length_ft: round(r.lengthFt, 2),
+        slope_pct: round(r.slopePct, 2),
+        diam_in: round(r.diamIn, 1),
+        vel_fps: round(r.velFps, 2),
+        cap_cfs: round(r.capCfs, 2),
+        pipe_time_min: round(r.pipeTimeMin, 2),
+        surcharged: r.surcharged,
+      })),
+      hgl: solved.hgl.map((r) => ({
+        pipeId: r.pipeId,
+        structId: r.structName,
+        diam_in: round(r.diamIn, 1),
+        q_cfs: round(r.qCfs, 3),
+        length_ft: round(r.lengthFt, 2),
+        vel_fps: round(r.velFps, 2),
+        dn_ft: round(r.dnFt, 2),
+        dc_ft: round(r.dcFt, 2),
+        vel_head_ft: round(r.velHeadFt, 3),
+        egl_out_ft: round(r.eglOutFt, 2),
+        hgl_out_ft: round(r.hglOutFt, 2),
+        sf_ft_per_ft: round(r.sfFtPerFt, 5),
+        pipe_loss_ft: round(r.pipeLossFt, 3),
+        egl_in_ft: round(r.eglInFt, 2),
+        hgl_in_ft: round(r.hglInFt, 2),
+        ea_ft: round(r.eaFt, 3),
+        egl_adj_ft: round(r.eglAdjFt, 2),
+        us_toc_ft: r.usTocFt === null ? null : round(r.usTocFt, 2),
+        surface_elev_ft: r.surfaceElevFt === null ? null : round(r.surfaceElevFt, 2),
+        freeboard_ft: r.freeboardFt === null ? null : round(r.freeboardFt, 2),
+        surcharged: r.surcharged,
+      })),
+      structures: solved.structures.map((s) => ({
+        id: s.id,
+        name: s.name,
+        classId: s.classId,
+        tc_min: round(s.tcMin, 2),
+        intensity_in_per_hr: round(s.intensityInPerHr, 2),
+        accum_q_cfs: round(s.accumQ, 3),
+        hgl_ft: s.hglFt === null ? null : round(s.hglFt, 2),
+        egl_ft: s.eglFt === null ? null : round(s.eglFt, 2),
+        freeboard_ft: s.freeboardFt === null ? null : round(s.freeboardFt, 2),
+      })),
+      problems: solved.problems,
+    };
+  },
+};
+
+export const CIVIL_GRADING_DIAGNOSTICS_READ: PackReadDef = {
+  id: "civil.grading_diagnostics",
+  label: "Civil feature lines, live grading spot/slope annotations, and ADA/drainage slope findings",
+  run(model: ModelState, input: unknown) {
+    const opts = typeof input === "object" && input !== null ? (input as { surfaceId?: unknown }) : {};
+    const surfaceId = typeof opts.surfaceId === "string" && opts.surfaceId.trim() ? opts.surfaceId.trim() : undefined;
+    const { featureLines, problems } = readFeatureLines(model.elements);
+    const findings = evaluateGradingChecks(model.elements, { units: unitSystemOf(model) });
+    const annotations = generateGradingAnnotations(model.elements, { ...(surfaceId ? { surfaceId } : {}) });
+    return {
+      feature_lines: featureLines.map((fl) => {
+        const pts = resolveFeatureLinePoints(fl, model.elements);
+        const zs = pts.map((p) => p.elevationMm);
+        return {
+          id: fl.id,
+          name: fl.name,
+          role: fl.role,
+          closed: fl.closed,
+          vertex_count: fl.vertices.length,
+          min_elev_ft: zs.length > 0 ? round(Math.min(...zs) / 304.8, 2) : null,
+          max_elev_ft: zs.length > 0 ? round(Math.max(...zs) / 304.8, 2) : null,
+        };
+      }),
+      spot_count: annotations.spots.length,
+      slope_arrow_count: annotations.slopeArrows.length,
+      findings: findings.map((f) => ({
+        rule: f.rule,
+        severity: f.severity,
+        elementIds: f.elementIds,
+        message: f.message,
+      })),
+      problems,
+    };
+  },
+};
+
+export const CIVIL_PACK_READS: readonly PackReadDef[] = [
+  CIVIL_STORM_NETWORK_READ,
+  CIVIL_GRADING_SURFACES_READ,
+  CIVIL_SITE_DIAGNOSTICS_READ,
+  CIVIL_STORM_HYDRAULICS_READ,
+  CIVIL_GRADING_DIAGNOSTICS_READ,
+];

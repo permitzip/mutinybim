@@ -39,7 +39,15 @@ export const CIVIL_CLASSES: readonly PackClass[] = [
     discipline: "civil",
     ifc: { entity: "IfcGeographicElement", predefinedType: "TERRAIN" },
     recognize: { elementKinds: [CIVIL_CLASS.gradingSurface], where: [{ path: "classId", op: "equals", value: CIVIL_CLASS.gradingSurface }] },
-    description: "A TIN of existing or proposed ground, imported from LandXML 1.2 (points and faces)",
+    description: "A TIN of existing or proposed ground, imported from LandXML 1.2 or built from feature lines",
+  },
+  {
+    id: CIVIL_CLASS.featureLine,
+    label: "Feature line",
+    discipline: "civil",
+    ifc: { entity: "IfcGeographicElement", predefinedType: "USERDEFINED", objectType: "FEATURE_LINE" },
+    recognize: { elementKinds: [CIVIL_CLASS.featureLine], where: [{ path: "classId", op: "equals", value: CIVIL_CLASS.featureLine }] },
+    description: "An authorable 3D grading breakline (building pad, curb, gutter, sidewalk, swale, ADA route/ramp/stall, or daylight tie-in)",
   },
 ];
 

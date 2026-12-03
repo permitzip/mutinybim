@@ -11,17 +11,23 @@ import {
   builtinPartType,
   ceilingGrid,
   ceilingGridCellCenter,
+  elementsOfKind,
+  extractModelAnalyticalBoundaries,
+  extractSpaceAnalyticalBoundaries,
   isCoreElement,
   lengthText,
   nearestWallFace,
   planLevelSync,
   querySurfaceElevation,
+  siteBarometricPressurePa,
+  siteElevationMm,
   siteOf,
   surfacesAt,
   unitSystemOf,
   wallFaceFrame,
   wallFaceSideToward,
   wallStationOf,
+  type AnalyticalSurface,
   type AssemblyThermalSummary,
   type Ceiling,
   type CeilingGrid,
@@ -33,6 +39,11 @@ import {
   type SiteCrs,
   type SiteLinearUnit,
   type SurfaceSample,
+  type ReflexVertex,
+  type SiteClimateRef,
+  type SiteDesignCondition,
+  type SiteLocation,
+  type SpaceAnalyticalBoundaries,
   type SurfacesAtResult,
   type SyncStorey,
   type Wall,
@@ -1397,7 +1408,344 @@ export const building = {
     });
     return { x: measure("length", p.x, "mm"), y: measure("length", p.y, "mm") };
   },
+
+  /**
+   * Reads the model's site geographic location, climate reference, design-day
+   * conditions, true north angle, and derived ISA barometric pressure.
+   */
+  siteLocation(ctx: ScriptContext): SiteLocationReport {
+    return onWorking(ctx, "building.siteLocation", (model) => {
+      const site = siteOf(model);
+      return {
+        trueNorthDeg: site.trueNorthDeg,
+        elevationMm: siteElevationMm(site),
+        barometricPressurePa: Math.round(siteBarometricPressurePa(site) * 100) / 100,
+        ...(site.location ? { location: site.location } : {}),
+        ...(site.climate ? { climate: site.climate } : {}),
+        designConditions: site.designConditions ?? [],
+      };
+    });
+  },
+
+  /**
+   * Sets or updates geographic location, climate/weather reference, and
+   * design-day conditions on the model's `SiteElement` (`set_site_location`).
+   * Quantities (`elevation`, `dryBulb`, `wetBulb`, `dailyRange`, `windSpeed`)
+   * accept `@permitzip/bim-units` `Measure` values so units stay strictly typed.
+   */
+  setSiteLocation(ctx: ScriptContext, spec: SetSiteLocationSpec): void {
+    const tempC = (v: Measure | number, what: string): number => {
+      if (typeof v === "number") {
+        if (!Number.isFinite(v)) throw new ScriptRunError(`${what} must be a finite number.`);
+        return v;
+      }
+      if (v.kind !== "temperature") throw new ScriptRunError(`${what} must be a temperature measure, got ${v.kind}.`);
+      return measureIn(v, "degC");
+    };
+    const deltaC = (v: Measure | number, what: string): number => {
+      if (typeof v === "number") {
+        if (!Number.isFinite(v)) throw new ScriptRunError(`${what} must be a finite number.`);
+        return v;
+      }
+      if (v.kind !== "temperature_delta") throw new ScriptRunError(`${what} must be a temperature_delta measure, got ${v.kind}.`);
+      return measureIn(v, "delta_degC");
+    };
+    const speedMPerS = (v: Measure | number, what: string): number => {
+      if (typeof v === "number") {
+        if (!Number.isFinite(v)) throw new ScriptRunError(`${what} must be a finite number.`);
+        return v;
+      }
+      if (v.kind !== "velocity") throw new ScriptRunError(`${what} must be a velocity measure, got ${v.kind}.`);
+      return measureIn(v, "m/s");
+    };
+    const location =
+      spec.location === undefined
+        ? undefined
+        : spec.location === null
+          ? null
+          : {
+              latitudeDeg: spec.location.latitudeDeg,
+              longitudeDeg: spec.location.longitudeDeg,
+              ...(spec.location.elevation !== undefined ? { elevationMm: mm(spec.location.elevation, "Site elevation") } : {}),
+              ...(spec.location.timeZoneOffsetHours !== undefined ? { timeZoneOffsetHours: spec.location.timeZoneOffsetHours } : {}),
+              ...(spec.location.label !== undefined ? { label: spec.location.label } : {}),
+            };
+    const enthalpyKJPerKg = (v: Measure | number, what: string): number => {
+      if (typeof v === "number") {
+        if (!Number.isFinite(v)) throw new ScriptRunError(`${what} must be a finite number.`);
+        return v;
+      }
+      if (v.kind !== "specific_enthalpy") throw new ScriptRunError(`${what} must be a specific_enthalpy measure, got ${v.kind}.`);
+      // ASHRAE IP moist-air enthalpy uses a 0 °F dry-air datum (~7.686 Btu/lb offset from 0 °C SI datum).
+      // Convert Btu/lb directly via measureIn("kJ/kg") when authored in SI; note Btu/lb offset if using IP enthalpy tables.
+      return measureIn(v, "kJ/kg");
+    };
+    const designConditions =
+      spec.designConditions === undefined
+        ? undefined
+        : spec.designConditions === null
+          ? null
+          : spec.designConditions.map((d) => ({
+              id: d.id,
+              label: d.label,
+              season: d.season,
+              ...(d.basis !== undefined ? { basis: d.basis } : {}),
+              dryBulbC: tempC(d.dryBulb, `Design condition "${d.id}" dryBulb`),
+              ...(d.wetBulb !== undefined ? { wetBulbC: tempC(d.wetBulb, `Design condition "${d.id}" wetBulb`) } : {}),
+              ...(d.dewPoint !== undefined ? { dewPointC: tempC(d.dewPoint, `Design condition "${d.id}" dewPoint`) } : {}),
+              ...(d.enthalpy !== undefined ? { enthalpyKJPerKg: enthalpyKJPerKg(d.enthalpy, `Design condition "${d.id}" enthalpy`) } : {}),
+              ...(d.relativeHumidity !== undefined ? { relativeHumidity: d.relativeHumidity } : {}),
+              ...(d.dailyRange !== undefined ? { dailyRangeC: deltaC(d.dailyRange, `Design condition "${d.id}" dailyRange`) } : {}),
+              ...(d.month !== undefined ? { month: d.month } : {}),
+              ...(d.day !== undefined ? { day: d.day } : {}),
+              ...(d.windSpeed !== undefined ? { windSpeedMPerS: speedMPerS(d.windSpeed, `Design condition "${d.id}" windSpeed`) } : {}),
+              ...(d.windDirectionDeg !== undefined ? { windDirectionDeg: d.windDirectionDeg } : {}),
+              ...(d.skyClearness !== undefined ? { skyClearness: d.skyClearness } : {}),
+            }));
+    ctx.edit({
+      type: "set_site_location",
+      ...(location !== undefined ? { location } : {}),
+      ...(spec.climate !== undefined ? { climate: spec.climate } : {}),
+      ...(designConditions !== undefined ? { designConditions } : {}),
+    });
+  },
+
+  /**
+   * Extracts deterministic 3D analytical space boundaries (walls, floors,
+   * roofs/ceilings, hosted sub-surfaces, outward normals, net/gross areas,
+   * WWR, watertight closure, and reflex corners) for one space or every
+   * footprinted space in the model.
+   */
+  spaceBoundaries(ctx: ScriptContext, spaceId?: string): SpaceAnalyticalBoundaries | BuildingSpaceBoundariesReport {
+    return onWorking(ctx, "building.spaceBoundaries", (model) => {
+      if (spaceId !== undefined) {
+        const one = extractSpaceAnalyticalBoundaries(model, asElementId(spaceId));
+        if (!one) {
+          throw new ScriptRunError(
+            `Space "${spaceId}" has no analytical boundary geometry (missing space or empty footprint). Include "space", "wall", "slab", and "opening" in reads.kinds.`,
+          );
+        }
+        return one;
+      }
+      const all = extractModelAnalyticalBoundaries(model);
+      return {
+        spaces: all.spaces,
+        shadingSurfaces: all.shadingSurfaces,
+        totals: all.totals,
+      };
+    });
+  },
+
+  /**
+   * Runs a model-wide building-envelope and thermal-readiness audit over all
+   * extracted 3D space boundaries: flags non-convex spaces (reflex corners),
+   * unclosed spaces, ambiguous default heights, legacy text thermal values
+   * (e.g. text glazing U-values needing upgrade), out-of-bounds or overlapping
+   * hosted openings, and per-space / overall WWR.
+   */
+  envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport {
+    return onWorking(ctx, "building.envelopeAudit", (model) => {
+      const extracted = extractModelAnalyticalBoundaries(model);
+      const nonConvexSpaces: EnvelopeAuditReport["nonConvexSpaces"][number][] = [];
+      const ambiguousHeightSpaces: EnvelopeAuditReport["ambiguousHeightSpaces"][number][] = [];
+      const legacyThermalValues: EnvelopeAuditReport["legacyThermalValues"][number][] = [];
+      const openingGeometryIssues: EnvelopeAuditReport["openingGeometryIssues"][number][] = [];
+      const seenLegacy = new Set<string>();
+      const seenOpening = new Set<string>();
+
+      for (const sp of extracted.spaces) {
+        if (!sp.isConvex && sp.reflexVertices.length > 0) {
+          nonConvexSpaces.push({
+            spaceId: sp.spaceId,
+            spaceNumber: sp.spaceNumber,
+            spaceName: sp.spaceName,
+            reflexVertices: sp.reflexVertices,
+          });
+        }
+        if (sp.verticalBounds.isAmbiguousDefault) {
+          ambiguousHeightSpaces.push({
+            spaceId: sp.spaceId,
+            spaceNumber: sp.spaceNumber,
+            spaceName: sp.spaceName,
+            fallbackHeightMm: sp.verticalBounds.heightMm,
+          });
+        }
+        for (const surf of sp.surfaces) {
+          if (surf.sourceElementId) {
+            for (const [field, tv] of [
+              ["uValue", surf.uValue],
+              ["rValue", surf.rValue],
+            ] as const) {
+              if (tv?.needsUpgrade) {
+                const key = `${surf.sourceElementId}:${field}`;
+                if (!seenLegacy.has(key)) {
+                  seenLegacy.add(key);
+                  legacyThermalValues.push({
+                    elementId: surf.sourceElementId,
+                    surfaceCategory: surf.category,
+                    field,
+                    originalText: tv.originalText ?? "",
+                    ...(tv.parsedNumericSi !== undefined ? { parsedNumericSi: tv.parsedNumericSi } : {}),
+                  });
+                }
+              }
+            }
+          }
+          for (const sub of surf.subSurfaces) {
+            for (const [field, tv] of [
+              ["uValue", sub.uValue],
+              ["shgc", sub.shgc],
+            ] as const) {
+              if (tv.needsUpgrade) {
+                const key = `${sub.elementId}:${field}`;
+                if (!seenLegacy.has(key)) {
+                  seenLegacy.add(key);
+                  legacyThermalValues.push({
+                    elementId: sub.elementId,
+                    surfaceCategory: sub.openingType,
+                    field,
+                    originalText: tv.originalText ?? "",
+                    ...(tv.parsedNumericSi !== undefined ? { parsedNumericSi: tv.parsedNumericSi } : {}),
+                  });
+                }
+              }
+            }
+            if ((!sub.withinHostBounds || sub.overlapsSiblingIds.length > 0) && !seenOpening.has(sub.elementId)) {
+              seenOpening.add(sub.elementId);
+              openingGeometryIssues.push({
+                elementId: sub.elementId,
+                hostSurfaceId: sub.hostSurfaceId,
+                withinHostBounds: sub.withinHostBounds,
+                overlapsSiblingIds: sub.overlapsSiblingIds,
+              });
+            }
+          }
+        }
+      }
+
+      const unclosedSpaces: EnvelopeAuditReport["unclosedSpaces"][number][] = [];
+      for (const sp of elementsOfKind(model.elements, "space")) {
+        if (sp.bounds.kind === "none") {
+          unclosedSpaces.push({ spaceId: sp.id, spaceNumber: sp.number, spaceName: sp.name, reason: "no_outline" });
+        } else if (sp.bounds.kind === "bounded" && sp.bounds.open) {
+          unclosedSpaces.push({ spaceId: sp.id, spaceNumber: sp.number, spaceName: sp.name, reason: "open_boundary" });
+        }
+      }
+
+      return {
+        totals: {
+          ...extracted.totals,
+          shadingSurfaceCount: extracted.shadingSurfaces.length,
+        },
+        nonConvexSpaces,
+        unclosedSpaces,
+        ambiguousHeightSpaces,
+        legacyThermalValues,
+        openingGeometryIssues,
+      };
+    });
+  },
 };
+
+export interface BuildingSpaceBoundariesReport {
+  readonly spaces: readonly SpaceAnalyticalBoundaries[];
+  readonly shadingSurfaces: readonly AnalyticalSurface[];
+  readonly totals: {
+    readonly spaceCount: number;
+    readonly floorAreaM2: number;
+    readonly volumeM3: number;
+    readonly exteriorWallGrossAreaM2: number;
+    readonly exteriorWallNetAreaM2: number;
+    readonly windowAreaM2: number;
+    readonly wwr: number;
+    readonly watertightCount: number;
+    readonly nonConvexCount: number;
+  };
+}
+
+export interface EnvelopeAuditReport {
+  readonly totals: BuildingSpaceBoundariesReport["totals"] & { readonly shadingSurfaceCount: number };
+  readonly nonConvexSpaces: readonly {
+    readonly spaceId: string;
+    readonly spaceNumber: string;
+    readonly spaceName: string;
+    readonly reflexVertices: readonly ReflexVertex[];
+  }[];
+  readonly unclosedSpaces: readonly {
+    readonly spaceId: string;
+    readonly spaceNumber: string;
+    readonly spaceName: string;
+    readonly reason: "no_outline" | "open_boundary";
+  }[];
+  readonly ambiguousHeightSpaces: readonly {
+    readonly spaceId: string;
+    readonly spaceNumber: string;
+    readonly spaceName: string;
+    readonly fallbackHeightMm: number;
+  }[];
+  readonly legacyThermalValues: readonly {
+    readonly elementId: string;
+    readonly surfaceCategory: string;
+    readonly field: "uValue" | "rValue" | "shgc";
+    readonly originalText: string;
+    readonly parsedNumericSi?: number;
+  }[];
+  readonly openingGeometryIssues: readonly {
+    readonly elementId: string;
+    readonly hostSurfaceId: string;
+    readonly withinHostBounds: boolean;
+    readonly overlapsSiblingIds: readonly string[];
+  }[];
+}
+
+export interface SiteLocationSpec {
+  readonly latitudeDeg: number;
+  readonly longitudeDeg: number;
+  readonly elevation?: Measure;
+  readonly timeZoneOffsetHours?: number;
+  readonly label?: string;
+}
+
+export interface SiteDesignConditionSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly season: "summer" | "winter" | (string & {});
+  /** Sizing basis (`"cooling_dry_bulb"`, `"peak_enthalpy"`, `"peak_dew_point"`, `"peak_wet_bulb"`, `"heating_dry_bulb"`, `"custom"`). */
+  readonly basis?: "cooling_dry_bulb" | "peak_enthalpy" | "peak_dew_point" | "peak_wet_bulb" | "heating_dry_bulb" | "custom" | (string & {});
+  /** Dry-bulb temperature (`units.of("temperature", 94, "degF")` or °C number). */
+  readonly dryBulb: Measure | number;
+  /** Coincident wet-bulb temperature (`units.of("temperature", 76, "degF")` or °C number). */
+  readonly wetBulb?: Measure | number;
+  /** Coincident or peak dew-point temperature (`units.of("temperature", 75, "degF")` or °C number). */
+  readonly dewPoint?: Measure | number;
+  /** Peak or coincident moist-air specific enthalpy (`units.of("specific_enthalpy", 88, "kJ/kg")` or kJ/kg number, 0 °C datum). */
+  readonly enthalpy?: Measure | number;
+  /** Coincident relative humidity fraction in [0, 1]. */
+  readonly relativeHumidity?: number;
+  /** Daily dry-bulb range (`units.of("temperature_delta", 20, "delta_degF")` or K/°C number). */
+  readonly dailyRange?: Measure | number;
+  readonly month?: number;
+  readonly day?: number;
+  /** Design wind speed (`units.of("velocity", 7.5, "mph")` or m/s number). */
+  readonly windSpeed?: Measure | number;
+  readonly windDirectionDeg?: number;
+  readonly skyClearness?: number;
+}
+
+export interface SetSiteLocationSpec {
+  readonly location?: SiteLocationSpec | null;
+  readonly climate?: SiteClimateRef | null;
+  readonly designConditions?: readonly SiteDesignConditionSpec[] | null;
+}
+
+export interface SiteLocationReport {
+  readonly trueNorthDeg: number;
+  readonly elevationMm: number;
+  readonly barometricPressurePa: number;
+  readonly location?: SiteLocation;
+  readonly climate?: SiteClimateRef;
+  readonly designConditions: readonly SiteDesignCondition[];
+}
 
 /** A placed part: its id, and a route end at one of its connectors (for `routes.along({ from })`). */
 export interface PlacedPart {

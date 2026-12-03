@@ -1,8 +1,10 @@
 import { to } from "@permitzip/bim-units";
 import type { BimElement, FieldProvider, FieldWriter } from "@permitzip/bim-kernel";
 import { CIVIL_CLASS, STRUCTURE_CLASSES } from "./ids";
+import { solveStormHydraulics, type HglPipeRow, type PipeCapacityRow, type StormHydraulicsResult } from "./hec22";
 import { solveStormNetwork, type StormNetworkResult, type StormPipeResult } from "./network";
 import { decodeGradingRecord, gradingSurfaceStats } from "./surfaces";
+import { decodeFeatureLineRecord, resolveFeatureLinePoints } from "./feature-lines";
 
 /**
  * Derived fields for Civil schedules and the Inspector (`FIELD_PROVIDER_POINT`).
@@ -22,9 +24,12 @@ const READS_STORM = { elementKinds: ["part", "run_segment", "zone", "mep_system"
 
 interface StormIndex {
   readonly solved: StormNetworkResult;
+  readonly hydraulics: StormHydraulicsResult;
   readonly structureName: ReadonlyMap<string, string>;
   readonly structureDepthMm: ReadonlyMap<string, number>;
   readonly pipeBySegment: ReadonlyMap<string, StormPipeResult>;
+  readonly capBySegment: ReadonlyMap<string, PipeCapacityRow>;
+  readonly hglBySegment: ReadonlyMap<string, HglPipeRow>;
   readonly catchmentById: ReadonlyMap<string, StormNetworkResult["site"]["catchments"][number]>;
 }
 
@@ -34,6 +39,7 @@ function stormIndexOf(elements: Elements): StormIndex {
   const hit = stormCache.get(elements);
   if (hit) return hit;
   const solved = solveStormNetwork(elements);
+  const hydraulics = solveStormHydraulics(elements);
   const structureName = new Map<string, string>();
   const structureDepthMm = new Map<string, number>();
   for (const s of solved.site.structures) {
@@ -48,8 +54,20 @@ function stormIndexOf(elements: Elements): StormIndex {
     const segId = solved.runs.segmentOf.get(p.id);
     if (segId) pipeBySegment.set(segId, p);
   }
+  const capBySegment = new Map<string, PipeCapacityRow>();
+  for (const row of hydraulics.pipeCapacity) {
+    capBySegment.set(row.pipeId, row);
+    const segId = solved.runs.segmentOf.get(row.pipeId);
+    if (segId) capBySegment.set(segId, row);
+  }
+  const hglBySegment = new Map<string, HglPipeRow>();
+  for (const row of hydraulics.hgl) {
+    hglBySegment.set(row.pipeId, row);
+    const segId = solved.runs.segmentOf.get(row.pipeId);
+    if (segId) hglBySegment.set(segId, row);
+  }
   const catchmentById = new Map(solved.site.catchments.map((c) => [c.id, c] as const));
-  const idx: StormIndex = { solved, structureName, structureDepthMm, pipeBySegment, catchmentById };
+  const idx: StormIndex = { solved, hydraulics, structureName, structureDepthMm, pipeBySegment, capBySegment, hglBySegment, catchmentById };
   stormCache.set(elements, idx);
   return idx;
 }
@@ -172,6 +190,35 @@ export const CIVIL_FIELD_PROVIDER: FieldProvider = {
       return p ? pipeStatus(p) : null;
     }, READS_STORM),
 
+    // Storm pipe permit computation & HEC-22 HGL/EGL derived fields
+    derivedQuantity("civil.pipe_inc_acres", "Incremental area", [CIVIL_CLASS.stormPipe], "area", "acre", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.incAc ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_total_acres", "Total area", [CIVIL_CLASS.stormPipe], "area", "acre", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.totalAc ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_c", "Runoff C", [CIVIL_CLASS.stormPipe], "ratio", "1", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.c ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_incr_ca", "Incremental CA", [CIVIL_CLASS.stormPipe], "dimensionless", "1", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.incrCa ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_accum_ca", "Accumulated CA", [CIVIL_CLASS.stormPipe], "dimensionless", "1", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.accumCa ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_inlet_time", "Inlet Tc", [CIVIL_CLASS.stormPipe], "time", "min", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.inletTimeMin ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_intensity", "Rainfall intensity", [CIVIL_CLASS.stormPipe], "rainfall_intensity", "in/h", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.intensityInPerHr ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_incr_q", "Incremental Q", [CIVIL_CLASS.stormPipe], "flow_liquid", "cfs", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.incrQ ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_accum_q", "Accumulated Q", [CIVIL_CLASS.stormPipe], "flow_liquid", "cfs", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.accumQ ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_inv_upper", "Invert upper", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.invUpperFt ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_inv_lower", "Invert lower", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.invLowerFt ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_velocity", "Velocity", [CIVIL_CLASS.stormPipe], "velocity", "ft/s", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.velFps ?? null, READS_STORM),
+    derivedQuantity("civil.pipe_travel_time", "Pipe travel time", [CIVIL_CLASS.stormPipe], "time", "min", "Hydraulics", (el, els) => stormIndexOf(els).capBySegment.get(el.id)?.pipeTimeMin ?? null, READS_STORM),
+
+    derivedQuantity("civil.hgl_dc", "Critical depth dc", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.dcFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_vel_head", "Velocity head", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.velHeadFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_egl_out", "EGL out", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.eglOutFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_out", "HGL out", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.hglOutFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_sf", "Friction slope Sf", [CIVIL_CLASS.stormPipe], "slope", "ft/ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.sfFtPerFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_pipe_loss", "Pipe friction loss", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.pipeLossFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_egl_in", "EGL in", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.eglInFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_in", "HGL in", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.hglInFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_ea", "Structure loss Ea", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.eaFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_egl_adj", "Adjusted EGL", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.eglAdjFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_us_toc", "U/S TOC", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.usTocFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_surface_elev", "Surface elev.", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.surfaceElevFt ?? null, READS_STORM),
+    derivedQuantity("civil.hgl_freeboard", "Freeboard", [CIVIL_CLASS.stormPipe], "length", "ft", "Hydraulics", (el, els) => stormIndexOf(els).hglBySegment.get(el.id)?.freeboardFt ?? null, READS_STORM),
+
     // Catchment derived fields
     derivedText("civil.catchment_name", "Catchment", [CIVIL_CLASS.catchment], "Identity", (el) => (el.kind === "zone" ? el.name : null)),
     derivedQuantity("civil.catchment_area", "Catchment area", [CIVIL_CLASS.catchment], "area", "m2", "Drainage", (el, els) => {
@@ -221,6 +268,33 @@ export const CIVIL_FIELD_PROVIDER: FieldProvider = {
     derivedQuantity("civil.surface_max_elevation", "Max elevation", [CIVIL_CLASS.gradingSurface], "length", "mm", "Grading", (el) => {
       const d = decodeGradingRecord(el);
       return d.ok ? (gradingSurfaceStats(d.surface)?.maxElevationMm ?? null) : null;
+    }),
+
+    // Feature line derived fields
+    derivedText("civil.feature_line_name", "Feature line", [CIVIL_CLASS.featureLine], "Identity", (el) => {
+      const d = decodeFeatureLineRecord(el);
+      return d.ok ? d.featureLine.name : null;
+    }),
+    derivedText("civil.feature_line_role", "Role", [CIVIL_CLASS.featureLine], "Grading", (el) => {
+      const d = decodeFeatureLineRecord(el);
+      return d.ok ? d.featureLine.role : null;
+    }),
+    derivedQuantity("civil.feature_line_vertices", "Vertices", [CIVIL_CLASS.featureLine], "dimensionless", "1", "Grading", (el) => {
+      const d = decodeFeatureLineRecord(el);
+      return d.ok ? d.featureLine.vertices.length : null;
+    }),
+    derivedQuantity("civil.feature_line_length", "Length", [CIVIL_CLASS.featureLine], "length", "mm", "Grading", (el, els) => {
+      const d = decodeFeatureLineRecord(el);
+      if (!d.ok) return null;
+      const pts = resolveFeatureLinePoints(d.featureLine, els);
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) {
+        len += Math.hypot(pts[i]!.xMm - pts[i - 1]!.xMm, pts[i]!.yMm - pts[i - 1]!.yMm);
+      }
+      if (d.featureLine.closed && pts.length >= 3) {
+        len += Math.hypot(pts[0]!.xMm - pts[pts.length - 1]!.xMm, pts[0]!.yMm - pts[pts.length - 1]!.yMm);
+      }
+      return len;
     }),
   ],
 };

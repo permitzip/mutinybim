@@ -42,6 +42,11 @@ import {
   pinnedUse,
   runEndOf,
   spaceBasis,
+  linkAdapterId,
+  linkServing,
+  linksFedFrom,
+  serviceLinkName,
+  type ServiceLink,
 } from "@permitzip/bim-kernel";
 
 /**
@@ -134,8 +139,12 @@ function partFacts(el: Extract<BimElement, { kind: "part" }>, model: ModelState)
   facts.type = `${def.familyName}: ${def.typeName}`;
   for (const c of def.connectors) {
     const link = el.links?.[c.id];
-    facts[`connector_${c.id}`] = `${c.label} (${c.domain}, ${c.systemKind.replace(/_/g, " ")}): ${link ? `connected to ${link.elementId}` : "free"}`;
+    const served = linkServing(model.elements, el.id, c.id);
+    const on = [...(link ? [`connected to ${link.elementId}`] : []), ...(served ? [`served by ${serviceLinkName(model.elements, served)} (${served.id})`] : [])];
+    facts[`connector_${c.id}`] = `${c.label} (${c.domain}, ${c.systemKind.replace(/_/g, " ")}): ${on.length > 0 ? on.join("; ") : "free"}`;
   }
+  const fed = linksFedFrom(model.elements, el.id);
+  if (fed.length > 0) facts.feeds = fed.map((l) => serviceLinkName(model.elements, l)).join(", ");
   for (const p of def.instanceParams) {
     const v = paramValue(def, el.values, p.name);
     if (v !== undefined) facts[p.name] = typeof v === "number" && p.kind === "length" ? formatParam(p, v) : v;
@@ -285,6 +294,8 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
       }
       return { entry_type: el.entry.type };
     }
+    case "service_link":
+      return { ...serviceLinkFacts(model, el), member_ids: el.members.map((m) => m.elementId).join(", ") };
     case "service_catalog":
       return el.entry.type === "connection_type"
         ? { what: `connection type ${el.entry.designator}`, trade: connectionTypeTrade(el.entry), description: el.entry.description, loads: bagSummary(el.entry.quantities ?? {}), ...(typeof el.entry.loadVa === "number" && el.entry.loadVa > 0 ? { electrical: connectionTypeSummary(el.entry) } : {}), ...multiTradeSections(el.entry) }
@@ -292,6 +303,24 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
     default:
       return {};
   }
+}
+
+/**
+ * A served-from link (what feeds what: a source, the positions it takes there,
+ * the members it serves) as an agent reads it, members by count. The add-on
+ * that owns the link can say more in its own words (bim-mcp merges that in).
+ */
+export function serviceLinkFacts(model: Pick<ModelState, "elements">, link: ServiceLink): { readonly name: string; readonly trade: string; readonly role: string; readonly source: string; readonly positions?: string; readonly members: number; readonly description?: string } {
+  const source = model.elements[link.source.elementId];
+  return {
+    name: serviceLinkName(model.elements, link),
+    trade: linkAdapterId(link),
+    role: link.role,
+    source: source?.kind === "part" && source.mark ? `${source.mark} (${source.id})` : link.source.elementId,
+    ...(link.source.positions.length > 0 ? { positions: [...link.source.positions].sort((a, b) => a - b).join(", ") } : {}),
+    members: link.members.length,
+    ...(link.description ? { description: link.description } : {}),
+  };
 }
 
 /** A connection type that serves several trades (the fryer), read per trade: "Electrical: 120 V, 1 pole, 1,800 VA; Gas: 80 MBH; Drainage: 1 DFU". */

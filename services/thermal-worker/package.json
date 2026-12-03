@@ -1,0 +1,32 @@
+{
+  "name": "@permitzip/thermal-worker",
+  "version": "0.2.0",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/permitzip/mutinybim.git",
+    "directory": "services/thermal-worker"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "description": "Stateless headless simulation worker for \"EnergyPlus version 26.1.0\" software. Exposes a lightweight HTTP API (GET /health, POST /v1/run) and an AWS Lambda Container Image handler for MutinyBIM thermal load calculations.",
+  "exports": {
+    ".": "./src/runner.ts",
+    "./runner": "./src/runner.ts",
+    "./server": "./src/server.ts",
+    "./lambda": "./src/lambda.ts"
+  },
+  "scripts": {
+    "start": "node --import tsx src/server.ts",
+    "test": "jest --runInBand __tests__/runner.test.ts"
+  },
+  "dependencies": {
+    "tsx": "4.23.15"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}

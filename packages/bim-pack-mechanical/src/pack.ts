@@ -39,8 +39,9 @@ import { MECHANICAL_END_TYPES } from "./connections/end-types";
 import { MECHANICAL_KINDS, TERMINAL_AIRFLOW_COMMAND } from "./kinds";
 import { MECHANICAL_LEGACY_COMMANDS } from "./legacy-commands";
 import { MECHANICAL_DISCIPLINES } from "./disciplines";
-import { DIAGRAM_GRAPH_POINT, DIAGRAM_LAYOUT_POINT, MEASURE_RULE_POINT } from "@permitzip/bim-kernel";
+import { DIAGRAM_GRAPH_POINT, DIAGRAM_LAYOUT_POINT, MEASURE_RULE_POINT, VIEW_GRAPHICS_POINT } from "@permitzip/bim-kernel";
 import { AIR_SCHEMATIC_GRAPH_ROW, AIR_SCHEMATIC_LAYOUT_ROW } from "./diagrams/air-schematic";
+import { HVAC_PLAN_OVERLAY_ROW } from "./diagrams/hvac-plan-overlay";
 import { MECHANICAL_CONNECTOR_FACE_ROWS } from "./connections/taps-faces";
 import { MECHANICAL_ROUTE_RULES } from "./constraints/rated-crossings";
 import { MECHANICAL_DESIGN_LIMIT_DEFAULTS } from "./design-limits";
@@ -49,10 +50,14 @@ import { MECHANICAL_MEASURE_RULE } from "./measure";
 import { spaceUseCatalog, spaceUsePressureTarget } from "@permitzip/bim-library";
 import { MECHANICAL_AGENT_TOOLS, MECHANICAL_PACK_READS } from "./agent-tools";
 import { PRESSURIZATION_TABLE_TITLE, renderPressurizationTable } from "./blocks/pressurization-table";
+import { THERMAL_BLOCK_TABLES } from "./blocks/thermal-loads-table";
 import { VENTILATION_TABLE_TITLE, renderVentilationTable } from "./blocks/ventilation-table";
 import { MECHANICAL_CALCS } from "./calc/mechanical/plugins";
 import { PRESSURIZATION_CALCS } from "./calc/mechanical/pressurization";
+import { PSYCHROMETRIC_CALCS } from "./calc/psychrometrics/plugin";
+import { THERMAL_DESIGN_DAY_CALCS } from "./calc/thermal-loads-plugin";
 import { VentilationEngine, ventilationReaderContribution } from "./calc/ventilation/engine";
+import { MULTI_ZONE_VENTILATION_CALCS } from "./calc/ventilation/multi-zone-plugin";
 import { VENTILATION_CALCS } from "./calc/ventilation/plugin";
 import { mechanicalAdapter } from "./connections/adapter";
 import { mechanicalConnect, mechanicalSourcesFor } from "./connect/terminals";
@@ -114,6 +119,7 @@ const TABLES: readonly BlockTableDef[] = [
       return renderPressurizationTable(model, table);
     },
   },
+  ...THERMAL_BLOCK_TABLES,
 ];
 
 const catalog = spaceUseCatalog().catalog;
@@ -149,13 +155,14 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(BLOCK_TABLE_POINT, TABLES),
   ventilationReaderContribution(OUTDOOR_AIR_ENGINE),
   contribute(PRESSURE_TARGET_POINT, [SPACE_USE_TARGETS]),
-  contribute(CALC_POINT, [...MECHANICAL_CALCS, ...VENTILATION_CALCS, ...PRESSURIZATION_CALCS]),
+  contribute(CALC_POINT, [...MECHANICAL_CALCS, ...VENTILATION_CALCS, ...MULTI_ZONE_VENTILATION_CALCS, ...PRESSURIZATION_CALCS, ...PSYCHROMETRIC_CALCS, ...THERMAL_DESIGN_DAY_CALCS]),
   contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules], BALANCE_LINT_RANK)),
   contribute(AGENT_TOOL_POINT, MECHANICAL_AGENT_TOOLS),
   contribute(PACK_READ_POINT, MECHANICAL_PACK_READS),
   contribute(MEASURE_RULE_POINT, [MECHANICAL_MEASURE_RULE]),
   contribute(DIAGRAM_GRAPH_POINT, [AIR_SCHEMATIC_GRAPH_ROW]),
   contribute(DIAGRAM_LAYOUT_POINT, [AIR_SCHEMATIC_LAYOUT_ROW]),
+  contribute(VIEW_GRAPHICS_POINT, [HVAC_PLAN_OVERLAY_ROW]),
   contribute(SYMBOL_POINT, MECHANICAL_DETAIL_SYMBOLS),
   contribute(LIBRARY_ROWS_POINT, [...MECHANICAL_SCHEDULE_TEMPLATES, ...MECHANICAL_KEYNOTE_TABLES]),
 ];

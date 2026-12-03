@@ -9,6 +9,8 @@ description = "Calc value keys, synthetic test sentinels and a public WebAuthn t
 regexes = [
   # Calc result field names such as allowable_psi_per_100ft (a unit, not a key).
   '''^[a-z]+(_[a-z0-9]+)*_per_100ft$''',
+  # Civil earthwork & detention calc output field names (volume/area units, not API keys).
+  '''^[a-z]+(_[a-z0-9]+)*_(yd3|m3|ft3|ft2|m2)$''',
   # Photometric egress calc output field names (90-minute end-of-discharge metrics, not API keys).
   '''^end_90min_(avg_fc|min_fc|max_min_ratio)$''',
   # Synthetic schedule cell keys in the library conformance test.

@@ -20,6 +20,8 @@ export const CIVIL_CLASS = {
    * (parameters are scalars).
    */
   gradingSurface: "civil.grading_surface",
+  /** An authorable 3D grading breakline / curb / pad / ADA / daylight polyline. */
+  featureLine: "civil.feature_line",
 } as const;
 export type CivilClassId = (typeof CIVIL_CLASS)[keyof typeof CIVIL_CLASS];
 

@@ -42,13 +42,13 @@ Input: `project_id`?, `model_id`?, `script`, `values`?, `output_hash`, `parts`, 
 
 ### bim_model_summary
 
-Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), a compact Provenance Storybook index (strictProvenance flag + up to 8 active decisions with drill-down hint), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.
+Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, serviceLinks (what feeds what, such as circuits: source panel, slots, member count, connected load; bim_query_elements on a link's id lists its members), open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), a compact Provenance Storybook index (strictProvenance flag + up to 8 active decisions with drill-down hint), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.
 
 Input: `project_id`?, `model_id`, `level`?, `zone`?, `questions`?
 
 ### bim_query_elements
 
-List elements by kind, class, area and discipline with the facts needed to plan an edit (sizes in inches, lengths and positions in feet, airflow in CFM). Returns the revision read and the total matched. Filter by level/zone on large models.
+List elements by kind, class, area and discipline with the facts needed to plan an edit (sizes in inches, lengths and positions in feet, airflow in CFM). A part's connectors say what serves them (its circuit) or free; a service_link row gives its source, positions and member ids. An id is only a name: a part is not placed yet only when its row says so. Returns the revision read and the total matched. Filter by level/zone on large models.
 
 Input: `project_id`?, `model_id`, `level`?, `zone`?, `kinds`?, `class`?, `discipline`?, `ids`?, `limit`?, `why`?, `if_removed`?
 

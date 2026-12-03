@@ -92,6 +92,58 @@ export const GRADING_SURFACE_SCHEDULE = list(
   "civil.surface_name",
 );
 
+export const STORM_PIPE_CAPACITY_SCHEDULE = list(
+  "10-YR STORM PIPE CAPACITY COMPUTATIONS",
+  [CIVIL_CLASS.stormPipe],
+  [
+    field("civil.pipe_from", "FROM"),
+    field("civil.pipe_to", "TO"),
+    field("civil.pipe_inc_acres", "INC. AC", { unit: "acre", precision: { kind: "decimals", digits: 3 } }),
+    field("civil.pipe_total_acres", "TOTAL AC", { unit: "acre", precision: { kind: "decimals", digits: 3 } }),
+    field("civil.pipe_c", "C", { precision: { kind: "decimals", digits: 2 } }),
+    field("civil.pipe_incr_ca", "INCR CA", { precision: { kind: "decimals", digits: 3 } }),
+    field("civil.pipe_accum_ca", "ACCUM CA", { precision: { kind: "decimals", digits: 3 } }),
+    field("civil.pipe_inlet_time", "INLET TIME", { unit: "min", precision: { kind: "decimals", digits: 1 } }),
+    field("civil.pipe_intensity", "RAINFALL I", { unit: "in/h", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.pipe_incr_q", "INCR Q", { unit: "cfs", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.pipe_accum_q", "ACCUM Q", { unit: "cfs", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.pipe_inv_upper", "INV UPPER", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.pipe_inv_lower", "INV LOWER", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.pipe_length", "LENGTH", { unit: "ft", precision: { kind: "decimals", digits: 1 } }),
+    field("civil.pipe_slope", "SLOPE", { unit: "%", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.pipe_diameter", "DIAM", { unit: "in", precision: { kind: "decimals", digits: 0 } }),
+    field("civil.pipe_velocity", "VEL", { unit: "ft/s", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.pipe_capacity", "CAP", { unit: "cfs", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.pipe_travel_time", "PIPE TIME", { unit: "min", precision: { kind: "decimals", digits: 2 } }),
+  ],
+  "civil.pipe_from",
+);
+
+export const STORM_HGL_SCHEDULE = list(
+  "10-YR HEC-22 HGL / EGL COMPUTATIONS",
+  [CIVIL_CLASS.stormPipe],
+  [
+    field("civil.pipe_from", "STRUCT ID"),
+    field("civil.pipe_diameter", "D (IN)", { unit: "in", precision: { kind: "decimals", digits: 0 } }),
+    field("civil.pipe_accum_q", "Q (CFS)", { unit: "cfs", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.pipe_length", "L (FT)", { unit: "ft", precision: { kind: "decimals", digits: 1 } }),
+    field("civil.pipe_velocity", "V (FPS)", { unit: "ft/s", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_dc", "dc (FT)", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_vel_head", "V²/2g", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_egl_out", "EGLo", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_out", "HGLo", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_sf", "Sf", { unit: "ft/ft", precision: { kind: "decimals", digits: 4 } }),
+    field("civil.hgl_pipe_loss", "PIPE LOSS", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_egl_in", "EGLi", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_in", "HGLi", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_ea", "Ea", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_egl_adj", "EGLa", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_us_toc", "U/S TOC", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.hgl_surface_elev", "SURF ELEV", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+  ],
+  "civil.pipe_from",
+);
+
 const template = (key: string, definition: ScheduleDefinitionV2, description: string): LibraryRow => ({
   section: "scheduleTemplates",
   item: {
@@ -109,5 +161,7 @@ export const CIVIL_SCHEDULE_TEMPLATES: readonly LibraryRow[] = [
   template("storm_structure_schedule", STORM_STRUCTURE_SCHEDULE, "Every storm inlet, manhole, and outfall with rim/invert elevations, structure depth, inlet capacity, accumulated runoff, and downstream connection."),
   template("storm_pipe_schedule", STORM_PIPE_SCHEDULE, "Every site storm pipe with upstream/downstream structures, diameter, length, slope, design flow, Manning full-flow capacity, and hydraulic status."),
   template("storm_catchment_schedule", STORM_CATCHMENT_SCHEDULE, "Every drainage catchment with plan area, surface type, runoff coefficient C, receiving inlet, and peak rational runoff."),
-  template("grading_surface_schedule", GRADING_SURFACE_SCHEDULE, "Every imported LandXML grading TIN with role (existing/proposed), point/face counts, plan area, and elevation range."),
+  template("grading_surface_schedule", GRADING_SURFACE_SCHEDULE, "Every imported LandXML or authored grading TIN with role (existing/proposed), point/face counts, plan area, and elevation range."),
+  template("storm_pipe_capacity_schedule", STORM_PIPE_CAPACITY_SCHEDULE, "Permit-ready 19-column Rational/IDF storm pipe capacity computation schedule (incremental & accumulated CA, Tc, IDF intensity, Q, inverts, velocity, capacity, pipe travel time)."),
+  template("storm_hgl_schedule", STORM_HGL_SCHEDULE, "Permit-ready 17-column FHWA HEC-22 HGL/EGL backwater computation schedule (critical depth, velocity head, friction slope, pipe loss, structure energy loss Ea, rim clearance)."),
 ];
