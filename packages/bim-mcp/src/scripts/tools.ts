@@ -784,7 +784,7 @@ const referenceIndex = (keepsScripts: boolean) => ({
     parts: 'Part scripts (`kind: "part"`) build part types: `parts.part` → bodies → `connector` → `ctx.parts.define(typeId, builder.build())`. End types: `bim_script_reference({ topic: "Connector end types" })`. Example: `topic: "PartBuilder.connector"`.',
     part_types_in_layouts: 'Layout/route scripts list type ids in `reads.partTypes` ("acme.rtu.*" globs work) and place via `equipment.place`; never call `ctx.parts.define`.',
     reads: 'Declare what calls read (`wall` for `building.spaceInWalls`; `run_segment`/`run_fitting`/`mep_system` when editing connected equipment). `bim_check_output` flags missing reads.',
-    provenance: 'Under `strictProvenance`, mutating scripts record `ctx.note({ publicNote, privateNote? })` or `ctx.decisions.record`. Confirm before `ctx.decisions.supersede`. Topic: "Provenance, locked decisions and detail staleness".',
+    provenance: 'Under `strictProvenance`, mutating scripts record `ctx.note({ publicNote, privateNote? })` or `ctx.decisions.record`. On `blocking_decisions`, confirm before `ctx.decisions.supersede`. Topic: "Provenance, locked decisions and detail staleness".',
     see_values: "`ctx.report(label, value)` returns values in `bim_run_script` (50 reports, 16 KB/run); read-only scripts still run. Don't throw to inspect values.",
     units: '`units.*` returns measures for kit helpers; raw `ctx.edit` takes plain mm (`units.in_(len, "mm")`).',
     await: "Await every async call and return from `run()` when done.",
