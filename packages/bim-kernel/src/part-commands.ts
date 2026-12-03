@@ -718,8 +718,8 @@ function mergeValues(
 }
 
 /**
- * A panel or switchboard schedule whose name still reads "Panel NDP-1 schedule"
- * is renamed in this same edit when that equipment's name changes, so the
+ * A schedule view whose name still follows the name its add-on gives a new
+ * one is renamed in this same edit when that subject's name changes, so the
  * Views list and the schedule stay one name. A view someone named by hand is
  * not one of these and is left alone.
  */

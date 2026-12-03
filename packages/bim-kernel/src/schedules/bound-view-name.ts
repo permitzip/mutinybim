@@ -1,45 +1,38 @@
 /**
- * A panel or switchboard schedule view is named for its equipment when it is
- * made ("Panel NDP-1 schedule", "MDP schedule"). Renaming the equipment used
- * to leave that stored name behind, so the Views list kept saying the old
- * one while the schedule title, which is filled in live, already said the new
- * one. These helpers rename a view that still wears that generated name.
+ * A schedule view bound to one subject is named for that subject when it is
+ * made, by the add-on that owns the kind. Renaming the subject used to leave
+ * that stored name behind, so the Views list kept the old one while the
+ * schedule title, which is filled in live, already said the new one. These
+ * helpers rename a view that still wears the generated name.
  *
- * A name someone typed ("Kitchen panels", "Panel L1", "E-601") does not match
- * the pattern and is left as they wrote it.
+ * A name someone typed does not match the add-on's pattern and is left as
+ * they wrote it.
  */
 import type { BimElement, ElementId, ViewElement } from "../types";
 import { elementsOfKind } from "../store";
 import { fieldText } from "../fields/resolver";
-import { isBoundFormKind } from "./forms/evaluate";
+import { formScheduleRow, isBoundFormKind } from "./forms/evaluate";
 import type { FormScheduleDefinition } from "./forms/types";
 
 /** `rename_view` refuses a longer name, so a follow that cannot fit is skipped. */
 const VIEW_NAME_MAX = 120;
-
-const PANEL_NAME = /^panel (.+?) schedule(?: (\d+))?$/i;
-const SWITCHBOARD_NAME = /^(.+?) schedule(?: (\d+))?$/i;
 
 export interface BoundScheduleViewRename {
   readonly viewId: ElementId;
   readonly name: string;
 }
 
-/** The name a new bound schedule view gets. Null for a kind that is not named from its equipment, or a blank name. */
+/** The name a new bound schedule view gets. Null when the kind does not name its view from the subject, or the subject name is blank. */
 export function generatedBoundScheduleName(kind: string, equipmentName: string): string | null {
-  const name = equipmentName.trim();
-  if (!name) return null;
-  if (kind === "panel") return `Panel ${name} schedule`;
-  if (kind === "switchboard") return `${name} schedule`;
-  return null;
+  return formScheduleRow(kind)?.viewName?.generated(equipmentName) ?? null;
 }
 
 /**
- * Schedule views bound to equipment whose stored name still follows the
- * generated pattern, but names equipment that is no longer called that.
+ * Schedule views bound to a subject whose stored name still follows the
+ * generated pattern, but names a subject that is no longer called that.
  * `onlyElementId` limits the scan to views of that one part (a parameter
  * edit). Views are taken in id order and given the same "name", "name 2"
- * sequence a new schedule uses, so two panels that end up with one name
+ * sequence a new schedule uses, so two subjects that end up with one name
  * do not collide.
  */
 export function boundScheduleViewRenames(elements: Readonly<Record<string, BimElement>>, onlyElementId?: string): readonly BoundScheduleViewRename[] {
@@ -53,7 +46,7 @@ export function boundScheduleViewRenames(elements: Readonly<Record<string, BimEl
     const bound = bindingOf(view);
     if (!bound || (onlyElementId !== undefined && bound.elementId !== onlyElementId)) continue;
     if (!isBoundFormKind(bound.kind)) continue;
-    const token = followedEquipment(bound.kind, view.name);
+    const token = formScheduleRow(bound.kind)?.viewName?.equipmentIn(view.name) ?? null;
     if (!token) continue;
     const equipment = fieldText(elements, bound.elementId, "name").trim();
     if (!equipment || token.toLowerCase() === equipment.toLowerCase()) continue;
@@ -83,14 +76,6 @@ function bindingOf(view: ViewElement): { readonly kind: string; readonly element
 function formOf(view: ViewElement): FormScheduleDefinition | undefined {
   const presentation = view.props?.scheduleV2?.presentation;
   return presentation?.kind === "form" ? presentation.form : undefined;
-}
-
-/** The equipment token inside a generated name, or null when the name is not one we made. */
-function followedEquipment(kind: string, viewName: string): string | null {
-  const pattern = kind === "panel" ? PANEL_NAME : kind === "switchboard" ? SWITCHBOARD_NAME : null;
-  if (!pattern) return null;
-  const token = pattern.exec(viewName.trim())?.[1]?.trim() ?? "";
-  return token.length > 0 ? token : null;
 }
 
 function uniqueAgainst(base: string, taken: Set<string>): string | null {

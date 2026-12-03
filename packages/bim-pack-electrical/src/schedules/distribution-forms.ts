@@ -11,6 +11,32 @@ import { PHOTOMETRIC_FORM_ROWS } from "../photometrics/schedules";
 
 const { COLLATOR, cell, empty, headerOf, listForm, options, partOf, titleOf, typeOf } = formScheduleSupport;
 
+/** "Panel L1 schedule", or "MDP schedule" when there is no prefix. Blank equipment has no generated name. */
+function equipmentScheduleName(prefix: string | null): (equipmentName: string) => string | null {
+  return (equipmentName) => {
+    const name = equipmentName.trim();
+    if (!name) return null;
+    return prefix ? `${prefix} ${name} schedule` : `${name} schedule`;
+  };
+}
+
+/** The equipment token inside a generated view name, or null when the name is not one this kind made. */
+function equipmentInScheduleName(pattern: RegExp): (viewName: string) => string | null {
+  return (viewName) => {
+    const token = pattern.exec(viewName.trim())?.[1]?.trim() ?? "";
+    return token.length > 0 ? token : null;
+  };
+}
+
+const PANEL_VIEW_NAME = {
+  generated: equipmentScheduleName("Panel"),
+  equipmentIn: equipmentInScheduleName(/^panel (.+?) schedule(?: (\d+))?$/i),
+};
+const SWITCHBOARD_VIEW_NAME = {
+  generated: equipmentScheduleName(null),
+  equipmentIn: equipmentInScheduleName(/^(.+?) schedule(?: (\d+))?$/i),
+};
+
 /**
  * The distribution form schedules (panel, switchboard, feeder, connection
  * types, equipment connections): title, header values, the body grid, the
@@ -407,8 +433,8 @@ const LIGHTING_AND_CONTROLS: ScheduleSource = { kind: "classes", classes: ["mep.
 const DISTRIBUTION = "panel or switchboard";
 
 export const DISTRIBUTION_FORM_ROWS: readonly FormScheduleDef[] = [
-  { kind: "panel", evaluate: evaluateDistribution, label: "Panel schedule", template: PANEL_TEMPLATE, boundTo: DISTRIBUTION, source: CIRCUITS, order: 10 },
-  { kind: "switchboard", evaluate: evaluateDistribution, label: "Switchboard schedule", template: SWITCHBOARD_TEMPLATE, boundTo: DISTRIBUTION, source: CIRCUITS, order: 20 },
+  { kind: "panel", evaluate: evaluateDistribution, label: "Panel schedule", template: PANEL_TEMPLATE, boundTo: DISTRIBUTION, source: CIRCUITS, order: 10, viewName: PANEL_VIEW_NAME },
+  { kind: "switchboard", evaluate: evaluateDistribution, label: "Switchboard schedule", template: SWITCHBOARD_TEMPLATE, boundTo: DISTRIBUTION, source: CIRCUITS, order: 20, viewName: SWITCHBOARD_VIEW_NAME },
   { kind: "feeder", evaluate: evaluateFeeders, label: "Feeder schedule", template: FEEDER_TEMPLATE, source: CIRCUITS, order: 30 },
   { kind: "connection_types", evaluate: evaluateParts, label: "Electrical connection type schedule", template: CONNECTION_TYPES_TEMPLATE, source: { kind: "catalog", catalog: "part_types" }, order: 40 },
   { kind: "equipment_connections", evaluate: evaluateParts, label: "Equipment connection schedule", template: EQUIPMENT_CONNECTIONS_TEMPLATE, source: EQUIPMENT, order: 50 },
