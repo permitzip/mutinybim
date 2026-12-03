@@ -139,6 +139,7 @@ function forkTable(table: SlotTable, cut: number): SlotTable {
 
 class ElementStore {
   private liveKeys: readonly string[] | null = null;
+  private liveValues: readonly BimElement[] | null = null;
 
   constructor(
     readonly table: SlotTable,
@@ -169,6 +170,28 @@ class ElementStore {
 
   at(slot: number): BimElement | undefined {
     return this.chunks[slot >> CHUNK_BITS]?.[slot & MASK];
+  }
+
+  values(): readonly BimElement[] {
+    if (this.liveValues) return this.liveValues;
+    const total = this.size;
+    const live = total - this.holes;
+    const out = new Array<BimElement>(live);
+    let n = 0;
+    const chunks = this.chunks;
+    const chunkCount = Math.ceil(total / CHUNK);
+    for (let c = 0; c < chunkCount; c++) {
+      const chunk = chunks[c];
+      if (!chunk) continue;
+      const limit = Math.min(CHUNK, total - (c << CHUNK_BITS));
+      for (let i = 0; i < limit; i++) {
+        const el = chunk[i];
+        if (el !== undefined) out[n++] = el;
+      }
+    }
+    if (n !== live) out.length = n;
+    this.liveValues = out;
+    return out;
   }
 
   keys(): readonly string[] {
@@ -741,14 +764,20 @@ function draftValues(draft: Draft): BimElement[] | null {
 /** The record's values in key order; identical to `Object.values(record)`, without per-key proxy traps. */
 export function elementValues(record: Readonly<Elements>): BimElement[] {
   const asStore = iterableStore(record);
-  if (asStore) {
-    const out: BimElement[] = [];
-    for (let s = 0; s < asStore.size; s++) {
-      const el = asStore.at(s);
-      if (el !== undefined) out.push(el);
-    }
-    return out;
-  }
+  if (asStore) return asStore.values().slice();
+  const draft = draftOfRecord.get(record);
+  if (draft) return draftValues(draft) ?? [...draft.entries()].map(([, el]) => el);
+  return Object.values(record);
+}
+
+/**
+ * Shared read-only view of the record's values in key order. Reuses the cached
+ * array on frozen `ElementStore` revisions instead of allocating a fresh copy
+ * per scan; callers MUST NOT mutate the returned array.
+ */
+export function readonlyElementValues(record: Readonly<Elements>): readonly BimElement[] {
+  const asStore = iterableStore(record);
+  if (asStore) return asStore.values();
   const draft = draftOfRecord.get(record);
   if (draft) return draftValues(draft) ?? [...draft.entries()].map(([, el]) => el);
   return Object.values(record);

@@ -208,6 +208,54 @@ export default defineScript({
       { title: "HEC-22 INLET CAPACITY CURVE", designHeadFt: 0.35, designFlowCfs: 2.2 },
     );
 
+    // 7. Site utilities & LandXML 1.2 <PipeNetworks> round-trip (#317 / #44):
+    //    import a gravity sanitary network, evaluate ISO fire flow, GPD demand,
+    //    Hazen-Williams + AWWA M41 thrust restraint, sanitary partial-flow hydraulics,
+    //    read live site-utility diagnostics, and export back to LandXML 1.2.
+    const pipeNetworkXml = `<?xml version="1.0" encoding="utf-8"?>
+<LandXML version="1.2">
+  <Units><Imperial linearUnit="foot" diameterUnit="inch" /></Units>
+  <PipeNetworks>
+    <PipeNetwork name="Site Sanitary" pipeNetType="sanitary">
+      <Structs>
+        <Struct name="SAN-CO-1"><Center>20 20</Center><Invert elev="95.0"/><StructGeom><CircStruct diameter="1" rimElev="100.0"/></StructGeom></Struct>
+        <Struct name="SAN-MH-1"><Center>20 80</Center><Invert elev="93.75"/><StructGeom><CircStruct diameter="4" rimElev="99.8"/></StructGeom></Struct>
+      </Structs>
+      <Pipes>
+        <Pipe name="SAN-1" refStart="SAN-CO-1" refEnd="SAN-MH-1">
+          <CircPipe diameter="6" material="PVC SDR-26" slope="0.0208" />
+        </Pipe>
+      </Pipes>
+    </PipeNetwork>
+  </PipeNetworks>
+</LandXML>`;
+    civil.importLandXmlPipeNetworks(ctx, { landXml: pipeNetworkXml, level: siteLevel, idPrefix: "lxml-" });
+    const fireFlow = civil.fireFlow(ctx, { areaFt2: 18_000, constructionType: "IIB", sprinklerReductionPct: 50 });
+    const utilityDemand = civil.utilityDemand(ctx, {
+      uses: [
+        { label: "Commercial Suite", useType: "office", areaFt2: 12_000 },
+        { label: "Service Bay", useType: "warehouse", areaFt2: 6_000 },
+      ],
+    });
+    const fireHydraulics = civil.pressureHydraulics(ctx, {
+      length: ft(120),
+      diameter: units.in(8),
+      flowGpm: 1500,
+      material: "civil.dip",
+      inletPressurePsi: 65,
+      fitting: "bend_90",
+      testPressurePsi: 150,
+    });
+    const sanitaryHydraulics = civil.sanitaryHydraulics(ctx, {
+      diameter: units.in(6),
+      slopePct: 2.08,
+      peakFlowGpm: 45,
+      material: "civil.pvc_sdr26",
+      pipeRole: "lateral",
+    });
+    const siteUtilities = civil.siteUtilities(ctx);
+    const landXmlExport = civil.exportLandXml(ctx, { linearUnit: "foot", includeSurfaces: true });
+
     ctx.report("Civil engineering summary", {
       proposedId,
       padCenterElevationFt: padCenter ? Number((padCenter.elevationMm / 304.8).toFixed(2)) : null,
@@ -216,6 +264,12 @@ export default defineScript({
       hgl,
       inlet,
       detention,
+      fireFlow,
+      utilityDemand,
+      fireHydraulics,
+      sanitaryHydraulics,
+      siteUtilities,
+      landXmlExport,
     });
   },
 });

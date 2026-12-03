@@ -2000,6 +2000,36 @@ export interface CivilInletChartBoxSpec {
   readonly x: Measure; readonly y: Measure; readonly width: Measure; readonly height: Measure;
 }
 export interface CivilInletChartOptions { readonly id?: string; readonly title?: string; readonly curveId?: string; readonly autoZoom?: boolean; readonly maxHeadFt?: number; readonly maxFlowCfs?: number; readonly designHeadFt?: number; readonly designFlowCfs?: number; }
+export interface CivilFireFlowSpec {
+  readonly areaFt2?: number; readonly area?: Measure | number; readonly constructionType?: string;
+  readonly occupancyFactor?: number; readonly sprinklerReductionPct?: number; readonly minimumFloorGpm?: number;
+  readonly isSprinklered?: boolean; readonly buildingType?: string;
+}
+export interface CivilUtilityDemandSpec {
+  readonly uses?: readonly { readonly label?: string; readonly useType: string; readonly areaFt2?: number; readonly count?: number; readonly customGpd?: number }[];
+  readonly readModelSpaces?: boolean; readonly defaultModelUseType?: string;
+  readonly waterPeakDayFactor?: number; readonly waterPeakHourFactor?: number; readonly sanitaryReturnFraction?: number;
+}
+export interface CivilPressureHydraulicsSpec {
+  readonly length: Measure | number; readonly diameter: Measure | number; readonly flowGpm: number;
+  readonly material?: string; readonly hazenWilliamsC?: number; readonly inletPressurePsi?: number;
+  readonly elevationGain?: Measure | number; readonly fitting?: string; readonly testPressurePsi?: number;
+  readonly soilBearingPsf?: number; readonly coverDepth?: Measure | number;
+}
+export interface CivilSanitaryHydraulicsSpec {
+  readonly diameter: Measure | number; readonly slopePct: number; readonly peakFlowGpm?: number;
+  readonly peakFlowCfs?: number; readonly material?: string; readonly manningN?: number;
+  readonly pipeRole?: "main" | "lateral" | "force_main";
+}
+export interface CivilSiteUtilitiesSpec { readonly includeStorm?: boolean; readonly minCoverFt?: number; readonly minHorizontalSepFt?: number; readonly minVerticalSepIn?: number; }
+export interface CivilImportLandXmlPipeNetworksSpec {
+  readonly landXml: string; readonly level?: string; readonly idPrefix?: string;
+  readonly includeAlignments?: boolean; readonly systemKindOverride?: string;
+}
+export interface CivilExportLandXmlSpec {
+  readonly linearUnit?: "foot" | "meter"; readonly includeSurfaces?: boolean;
+  readonly includeAlignments?: boolean; readonly projectName?: string;
+}
 `;
 
 function member(e: KitEntry): string {

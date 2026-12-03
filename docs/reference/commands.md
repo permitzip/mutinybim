@@ -2,7 +2,7 @@
 
 # Edit commands (ctx.edit)
 
-Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 219 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
+Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 220 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
 
 | Command | From |
 | --- | --- |
@@ -24,6 +24,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`change_elevation`](#change_elevation) | kernel |
 | [`civil.build_grading_surface`](#civilbuild_grading_surface) | add-on |
 | [`civil.create_feature_line`](#civilcreate_feature_line) | add-on |
+| [`civil.import_landxml_pipe_networks`](#civilimport_landxml_pipe_networks) | add-on |
 | [`civil.import_landxml_surfaces`](#civilimport_landxml_surfaces) | add-on |
 | [`clear_classification`](#clear_classification) | kernel |
 | [`clear_group_typical`](#clear_group_typical) | kernel |
@@ -382,6 +383,13 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - parentFeatureLineId?: string
 - targetSurfaceId?: string
 - levelId?: string
+
+## civil.import_landxml_pipe_networks
+
+- landXml: string
+- levelId?: string
+- idPrefix?: string
+- includeAlignments?: boolean
 
 ## civil.import_landxml_surfaces
 

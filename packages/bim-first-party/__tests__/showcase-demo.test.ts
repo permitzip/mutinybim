@@ -228,7 +228,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all 30 Arch D sheets cleanly (including M-301/M-302 HVAC Loads & Thermal Analysis, Civil C-101/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
+  it("renders all 31 Arch D sheets cleanly (including M-301/M-302 HVAC Loads & Thermal Analysis, Civil C-101/C-102/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -239,6 +239,7 @@ describe("createShowcaseDemoModel", () => {
       "A-301",
       "A-302",
       "C-101",
+      "C-102",
       "C-301",
       "C-302",
       "E-001",
@@ -298,14 +299,29 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("SMH-1");
         expect(plainSvg).toContain("OF-1");
       }
+      if (sh.number === "C-102") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("SITE UTILITY PIPE SCHEDULE");
+        expect(plainSvg).toContain("SITE UTILITY APPURTENANCE SCHEDULE");
+        expect(plainSvg).toContain("SITE UTILITIES DESIGN BASIS");
+        expect(plainSvg).toContain("FH-1");
+        expect(plainSvg).toContain("PIV-1");
+        expect(plainSvg).toContain("FDC-1");
+        expect(plainSvg).toContain("SAN MH-1");
+        expect(plainSvg).toContain("1000 GPM");
+        expect(plainSvg).not.toContain("Shallow");
+        expect(plainSvg).not.toContain("No Surface");
+      }
       if (sh.number === "C-301") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("STORM LINE A PROFILE");
         expect(plainSvg).toContain("STORM BRANCH B PROFILE");
+        expect(plainSvg).toContain("FIRE MAIN PROFILE");
         expect(plainSvg).toContain("SCALE: 1&quot; = 10' H, 1&quot; = 2' V");
         expect(plainSvg).toContain("CI-1");
         expect(plainSvg).toContain("SMH-1");
         expect(plainSvg).toContain("OF-1");
+        expect(plainSvg).toContain("PIV-1");
         expect(plainSvg).toContain("SANITARY CROSSING");
         expect(plainSvg).toContain("EPSG:2283");
         expect(plainSvg).not.toContain("INV INV");

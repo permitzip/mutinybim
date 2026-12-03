@@ -236,6 +236,93 @@ export interface CivilInletChartOptions {
   readonly designFlowCfs?: number;
 }
 
+export interface CivilFireFlowSpec {
+  readonly areaFt2: number;
+  readonly constructionType?: "IA" | "IB" | "IIA" | "IIB" | "IIIA" | "IIIB" | "IV" | "VA" | "VB";
+  readonly constructionFactor?: number;
+  readonly sprinklerReductionPct?: number;
+  readonly minFireFlowGpm?: number;
+}
+
+export interface CivilUtilityDemandUseSpec {
+  readonly label?: string;
+  readonly useType:
+    | "office"
+    | "warehouse"
+    | "retail"
+    | "restaurant"
+    | "assembly"
+    | "school"
+    | "hotel"
+    | "medical"
+    | "residential"
+    | "industrial";
+  readonly areaFt2: number;
+  readonly occupancyCount?: number;
+  readonly rateGpdPerUnit?: number;
+  readonly sanitaryReturnFraction?: number;
+}
+
+export interface CivilUtilityDemandSpec {
+  readonly uses?: readonly CivilUtilityDemandUseSpec[];
+  readonly readModelSpaces?: boolean;
+  readonly defaultModelUseType?: CivilUtilityDemandUseSpec["useType"];
+  readonly waterPeakDayFactor?: number;
+  readonly waterPeakHourFactor?: number;
+  readonly sanitaryPeakingFactor?: number;
+}
+
+export interface CivilPressureHydraulicsSpec {
+  readonly length: Measure | number;
+  readonly diameter: Measure | number;
+  readonly flowGpm: number;
+  readonly hazenWilliamsC?: number;
+  readonly material?: string;
+  readonly inletPressurePsi?: number;
+  readonly elevationChange?: Measure | number;
+  readonly fitting?: "dead_end" | "tee" | "bend_90" | "bend_45" | "bend_22_5" | "bend_11_25";
+  readonly testPressurePsi?: number;
+  readonly soilBearingPsf?: number;
+  readonly safetyFactor?: number;
+  readonly coverDepth?: Measure | number;
+  readonly soilUnitWeightPcf?: number;
+  readonly soilFrictionAngleDeg?: number;
+}
+
+export interface CivilSanitaryHydraulicsSpec {
+  readonly diameter: Measure | number;
+  readonly slopePct: number;
+  readonly peakFlowGpm?: number;
+  readonly peakFlowCfs?: number;
+  readonly manningN?: number;
+  readonly material?: string;
+  readonly pipeRole?: "main" | "lateral";
+}
+
+export interface CivilSiteUtilitiesSpec {
+  readonly surfaceId?: string;
+  readonly waterCover?: Measure | number;
+  readonly sewerCover?: Measure | number;
+  readonly stormCover?: Measure | number;
+  readonly dryCover?: Measure | number;
+  readonly minHorizontalSep?: Measure | number;
+  readonly minVerticalSep?: Measure | number;
+}
+
+export interface CivilImportLandXmlPipeNetworksSpec {
+  readonly landXml: string;
+  readonly level?: string;
+  readonly idPrefix?: string;
+  readonly includeAlignments?: boolean;
+}
+
+export interface CivilExportLandXmlSpec {
+  readonly linearUnit?: "foot" | "meter";
+  readonly includeSurfaces?: boolean;
+  readonly includeAlignments?: boolean;
+  readonly projectName?: string;
+}
+
 export const civil = {
   /** Imports LandXML 1.2 TIN surfaces into the model as `civil.grading_surface` elements. */
   importLandXml(ctx: ScriptContext, spec: CivilImportLandXmlSpec): void {
@@ -465,5 +552,114 @@ export const civil = {
       ...(options.title !== undefined ? { title: options.title } : {}),
       ...(Object.keys(params).length > 0 ? { params } : {}),
     });
+  },
+
+  /** Computes ISO / IFC Appendix B required fire flow, duration, and storage volume (`civil.fire_flow`). */
+  fireFlow(ctx: ScriptContext, spec: CivilFireFlowSpec): RunResult {
+    return ctx.calc({
+      calc: "civil.fire_flow",
+      inputs: {
+        area_ft2: spec.areaFt2,
+        ...(spec.constructionType !== undefined ? { construction_type: spec.constructionType } : {}),
+        ...(spec.constructionFactor !== undefined ? { construction_factor: spec.constructionFactor } : {}),
+        ...(spec.sprinklerReductionPct !== undefined ? { sprinkler_reduction_pct: spec.sprinklerReductionPct } : {}),
+        ...(spec.minFireFlowGpm !== undefined ? { min_fire_flow_gpm: spec.minFireFlowGpm } : {}),
+      },
+    });
+  },
+
+  /** Computes potable water average/peak-day/peak-hour and sanitary average/peak GPD demand (`civil.utility_demand`). */
+  utilityDemand(ctx: ScriptContext, spec: CivilUtilityDemandSpec): RunResult {
+    return ctx.calc({
+      calc: "civil.utility_demand",
+      inputs: {
+        ...(spec.uses !== undefined
+          ? {
+              uses: spec.uses.map((u) => ({
+                ...(u.label !== undefined ? { label: u.label } : {}),
+                use_type: u.useType,
+                area_ft2: u.areaFt2,
+                ...(u.occupancyCount !== undefined ? { occupancy_count: u.occupancyCount } : {}),
+                ...(u.rateGpdPerUnit !== undefined ? { rate_gpd_per_unit: u.rateGpdPerUnit } : {}),
+                ...(u.sanitaryReturnFraction !== undefined ? { sanitary_return_fraction: u.sanitaryReturnFraction } : {}),
+              })),
+            }
+          : {}),
+        ...(spec.readModelSpaces !== undefined ? { read_model_spaces: spec.readModelSpaces } : {}),
+        ...(spec.defaultModelUseType !== undefined ? { default_model_use_type: spec.defaultModelUseType } : {}),
+        ...(spec.waterPeakDayFactor !== undefined ? { water_peak_day_factor: spec.waterPeakDayFactor } : {}),
+        ...(spec.waterPeakHourFactor !== undefined ? { water_peak_hour_factor: spec.waterPeakHourFactor } : {}),
+        ...(spec.sanitaryPeakingFactor !== undefined ? { sanitary_peaking_factor: spec.sanitaryPeakingFactor } : {}),
+      },
+    });
+  },
+
+  /** Computes Hazen-Williams pressurized main head loss, velocity, residual pressure, and AWWA M41 thrust restraint (`civil.pressure_hydraulics`). */
+  pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult {
+    return ctx.calc({
+      calc: "civil.pressure_hydraulics",
+      inputs: {
+        length_ft: lengthFt(spec.length, "Pipe length"),
+        diameter_in: lengthIn(spec.diameter, "Pipe diameter"),
+        flow_gpm: spec.flowGpm,
+        ...(spec.hazenWilliamsC !== undefined ? { hazen_williams_c: spec.hazenWilliamsC } : {}),
+        ...(spec.material !== undefined ? { material: spec.material } : {}),
+        ...(spec.inletPressurePsi !== undefined ? { inlet_pressure_psi: spec.inletPressurePsi } : {}),
+        ...(spec.elevationChange !== undefined ? { elevation_change_ft: lengthFt(spec.elevationChange, "Elevation change") } : {}),
+        ...(spec.fitting !== undefined ? { fitting: spec.fitting } : {}),
+        ...(spec.testPressurePsi !== undefined ? { test_pressure_psi: spec.testPressurePsi } : {}),
+        ...(spec.soilBearingPsf !== undefined ? { soil_bearing_psf: spec.soilBearingPsf } : {}),
+        ...(spec.safetyFactor !== undefined ? { safety_factor: spec.safetyFactor } : {}),
+        ...(spec.coverDepth !== undefined ? { cover_depth_ft: lengthFt(spec.coverDepth, "Cover depth") } : {}),
+        ...(spec.soilUnitWeightPcf !== undefined ? { soil_unit_weight_pcf: spec.soilUnitWeightPcf } : {}),
+        ...(spec.soilFrictionAngleDeg !== undefined ? { soil_friction_angle_deg: spec.soilFrictionAngleDeg } : {}),
+      },
+    });
+  },
+
+  /** Checks gravity sanitary sewer Ten States minimum slope, Manning partial-flow depth ratio d/D, and self-cleansing velocity (`civil.sanitary_hydraulics`). */
+  sanitaryHydraulics(ctx: ScriptContext, spec: CivilSanitaryHydraulicsSpec): RunResult {
+    return ctx.calc({
+      calc: "civil.sanitary_hydraulics",
+      inputs: {
+        diameter_in: lengthIn(spec.diameter, "Sanitary pipe diameter"),
+        slope_pct: spec.slopePct,
+        ...(spec.peakFlowGpm !== undefined ? { peak_flow_gpm: spec.peakFlowGpm } : {}),
+        ...(spec.peakFlowCfs !== undefined ? { peak_flow_cfs: spec.peakFlowCfs } : {}),
+        ...(spec.manningN !== undefined ? { manning_n: spec.manningN } : {}),
+        ...(spec.material !== undefined ? { material: spec.material } : {}),
+        ...(spec.pipeRole !== undefined ? { pipe_role: spec.pipeRole } : {}),
+      },
+    });
+  },
+
+  /** Reads site utility pipes, appurtenances, cover checks, water-sewer separation crossings, building handoffs, and quantity takeoffs (`civil.site_utilities`). */
+  siteUtilities(ctx: ScriptContext, options: CivilSiteUtilitiesSpec = {}): unknown {
+    return ctx.read("civil.site_utilities", {
+      ...(options.surfaceId !== undefined ? { surfaceId: options.surfaceId } : {}),
+      ...(options.waterCover !== undefined ? { waterCoverFt: lengthFt(options.waterCover, "Water cover") } : {}),
+      ...(options.sewerCover !== undefined ? { sewerCoverFt: lengthFt(options.sewerCover, "Sewer cover") } : {}),
+      ...(options.stormCover !== undefined ? { stormCoverFt: lengthFt(options.stormCover, "Storm cover") } : {}),
+      ...(options.dryCover !== undefined ? { dryCoverFt: lengthFt(options.dryCover, "Dry utility cover") } : {}),
+      ...(options.minHorizontalSep !== undefined ? { minHorizontalSepFt: lengthFt(options.minHorizontalSep, "Min horizontal separation") } : {}),
+      ...(options.minVerticalSep !== undefined ? { minVerticalSepIn: lengthIn(options.minVerticalSep, "Min vertical separation") } : {}),
+    });
+  },
+
+  /** Imports LandXML 1.2 `<PipeNetworks>` (and optional `<Alignments>`) into native civil utility systems, structures, and pipe runs (`civil.import_landxml_pipe_networks`). */
+  importLandXmlPipeNetworks(ctx: ScriptContext, spec: CivilImportLandXmlPipeNetworksSpec): void {
+    const levelId = spec.level !== undefined ? levelOf(ctx, spec.level) : undefined;
+    ctx.edit({
+      type: "civil.import_landxml_pipe_networks",
+      landXml: spec.landXml,
+      ...(levelId !== undefined ? { levelId } : {}),
+      ...(spec.idPrefix !== undefined ? { idPrefix: spec.idPrefix } : {}),
+      ...(spec.includeAlignments !== undefined ? { includeAlignments: spec.includeAlignments } : {}),
+    } as unknown as Command);
+  },
+
+  /** Exports native civil pipe networks, structures, grading TIN surfaces, and alignments to a LandXML 1.2 XML document (`civil.export_landxml`). */
+  exportLandXml(ctx: ScriptContext, options: CivilExportLandXmlSpec = {}): unknown {
+    return ctx.read("civil.export_landxml", options);
   },
 };

@@ -9,7 +9,8 @@ import { MeshCache, readGltf, readObj } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { setPartMeshProvider } from "@permitzip/bim-kernel";
 import { defineScript, documents, runScript, sliceModel } from "@permitzip/bim-script";
-import { exportScriptRequests, localScriptFileExporter } from "../src/scripts/export-files";
+import { exportScriptRequests } from "../src/scripts/export-files";
+import { localScriptFileExporter } from "../src/local/export-files";
 
 describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
   afterEach(() => setPartMeshProvider(null));

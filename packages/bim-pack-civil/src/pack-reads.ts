@@ -16,8 +16,10 @@ import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
 import { generateGradingAnnotations } from "./grading-annotations";
 import { evaluateGradingChecks } from "./grading-checks";
 import { solveStormHydraulics } from "./hec22";
+import { exportLandXmlPipeNetworks } from "./landxml-networks";
 import { solveStormNetwork, stormOptionsIn } from "./network";
 import { GRADING_SURFACE_KIND, gradingSurfaceStats, readGradingSurfaces } from "./surfaces";
+import { analyzeSiteUtilities } from "./utility-checks";
 
 /**
  * Pure model reads contributed by the Civil add-on (`PACK_READ_POINT`),
@@ -379,10 +381,120 @@ export const CIVIL_GRADING_DIAGNOSTICS_READ: PackReadDef = {
   },
 };
 
+export const CIVIL_SITE_UTILITIES_READ: PackReadDef = {
+  id: "civil.site_utilities",
+  label: "Civil site utilities (water, fire main, sanitary, dry utilities): pipes, appurtenances, cover, separation, handoffs, and quantity takeoffs",
+  run(model: ModelState, input: unknown) {
+    const opts = typeof input === "object" && input !== null
+      ? (input as { minWaterCoverFt?: unknown; minSanitaryCoverFt?: unknown; minHorizontalSeparationFt?: unknown; minVerticalSeparationIn?: unknown })
+      : {};
+    const analysis = analyzeSiteUtilities(model, {
+      units: unitSystemOf(model),
+      ...(typeof opts.minWaterCoverFt === "number" && Number.isFinite(opts.minWaterCoverFt) ? { minWaterCoverFt: opts.minWaterCoverFt } : {}),
+      ...(typeof opts.minSanitaryCoverFt === "number" && Number.isFinite(opts.minSanitaryCoverFt) ? { minSanitaryCoverFt: opts.minSanitaryCoverFt } : {}),
+      ...(typeof opts.minHorizontalSeparationFt === "number" && Number.isFinite(opts.minHorizontalSeparationFt) ? { minHorizontalSeparationMm: opts.minHorizontalSeparationFt * 304.8 } : {}),
+      ...(typeof opts.minVerticalSeparationIn === "number" && Number.isFinite(opts.minVerticalSeparationIn) ? { minVerticalSeparationMm: opts.minVerticalSeparationIn * 25.4 } : {}),
+    });
+    return {
+      surfaceId: analysis.surfaceId,
+      surfaceRole: analysis.surfaceRole,
+      pipes: analysis.pipes.map((p) => ({
+        segmentId: p.segmentId,
+        serviceKind: p.serviceKind,
+        diameter_in: round(p.diameterIn, 2),
+        length_ft: round(p.lengthFt, 2),
+        materialId: p.materialId,
+        slope_pct: round(p.slopePct, 2),
+        min_cover_ft: p.minCoverFt === null ? null : round(p.minCoverFt, 2),
+        max_trench_ft: p.maxTrenchDepthFt === null ? null : round(p.maxTrenchDepthFt, 2),
+        meets_min_cover: p.meetsMinCover,
+        velocity_fps: p.velocityFps === null ? null : round(p.velocityFps, 2),
+      })),
+      structures: analysis.structures.map((s) => ({
+        elementId: s.elementId,
+        classId: s.classId,
+        mark: s.mark,
+        rim_ft: s.rimElevationFt === null ? null : round(s.rimElevationFt, 2),
+        invert_ft: s.invertElevationFt === null ? null : round(s.invertElevationFt, 2),
+        surface_ft: s.surfaceElevationFt === null ? null : round(s.surfaceElevationFt, 2),
+      })),
+      crossings: analysis.crossings.map((c) => ({
+        kind: c.crossing.kind,
+        segmentAId: c.crossing.segmentAId,
+        segmentBId: c.crossing.segmentBId,
+        systemKindA: c.crossing.systemKindA,
+        systemKindB: c.crossing.systemKindB,
+        horizontal_clearance_ft: round(c.horizontalClearanceFt, 2),
+        vertical_clearance_in: round(c.verticalClearanceIn, 2),
+        sewer_above_water: c.sewerAboveWater,
+        compliant: c.compliant,
+        message: c.message,
+      })),
+      cover_issues: analysis.coverIssues.map((ci) => ({
+        segmentId: ci.segmentId,
+        serviceKind: ci.serviceKind,
+        min_cover_ft: round(ci.minCoverFt, 2),
+        required_cover_ft: round(ci.requiredCoverFt, 2),
+        shortfall_ft: round(ci.shortfallFt, 2),
+      })),
+      handoffs: analysis.handoffs.map((h) => ({
+        linkId: h.linkId,
+        fromElementId: h.fromElementId,
+        fromSystemKind: h.fromSystemKind,
+        toElementId: h.toElementId,
+        toSystemKind: h.toSystemKind,
+      })),
+      quantities: {
+        total_pipe_length_ft: round(analysis.quantities.totalPipeLengthFt, 1),
+        total_structure_count: analysis.quantities.totalStructureCount,
+        pipes: analysis.quantities.pipes.map((row) => ({
+          serviceKind: row.serviceKind,
+          diameter_in: round(row.diameterIn, 2),
+          materialId: row.materialId,
+          segments: row.segmentCount,
+          total_length_ft: round(row.totalLengthFt, 1),
+        })),
+        structures: analysis.quantities.structures.map((row) => ({
+          classId: row.classId,
+          count: row.count,
+        })),
+      },
+    };
+  },
+};
+
+export const CIVIL_EXPORT_LANDXML_READ: PackReadDef = {
+  id: "civil.export_landxml",
+  label: "Export civil pipe networks, structures, grading TIN surfaces, and alignments to LandXML 1.2 XML",
+  run(model: ModelState, input: unknown) {
+    const opts = typeof input === "object" && input !== null
+      ? (input as { linearUnit?: unknown; includeSurfaces?: unknown; includeAlignments?: unknown; projectName?: unknown })
+      : {};
+    const linearUnit = opts.linearUnit === "meter" ? "meter" : "foot";
+    const exported = exportLandXmlPipeNetworks(model.elements, {
+      linearUnit,
+      ...(typeof opts.includeSurfaces === "boolean" ? { includeSurfaces: opts.includeSurfaces } : {}),
+      ...(typeof opts.includeAlignments === "boolean" ? { includeAlignments: opts.includeAlignments } : {}),
+      ...(typeof opts.projectName === "string" && opts.projectName.trim() ? { projectName: opts.projectName.trim() } : {}),
+    });
+    return {
+      linearUnit,
+      networkCount: exported.networkCount,
+      structureCount: exported.structureCount,
+      pipeCount: exported.pipeCount,
+      surfaceCount: exported.surfaceCount,
+      alignmentCount: exported.alignmentCount,
+      xml: exported.xml,
+    };
+  },
+};
+
 export const CIVIL_PACK_READS: readonly PackReadDef[] = [
   CIVIL_STORM_NETWORK_READ,
   CIVIL_GRADING_SURFACES_READ,
   CIVIL_SITE_DIAGNOSTICS_READ,
   CIVIL_STORM_HYDRAULICS_READ,
   CIVIL_GRADING_DIAGNOSTICS_READ,
+  CIVIL_SITE_UTILITIES_READ,
+  CIVIL_EXPORT_LANDXML_READ,
 ];

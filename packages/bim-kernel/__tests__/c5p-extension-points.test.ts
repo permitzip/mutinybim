@@ -71,7 +71,16 @@ describe("c5p kernel points outside any scope: what they answered before packs",
     for (const [id, row] of BUILTIN_SERVICE_REGISTRY.byId) expect(services.byId.get(id)).toBe(row);
     expect([...BUILTIN_SERVICE_REGISTRY.byId.keys()]).toEqual(["other"]);
     for (const pack of FIRST_PARTY_PACKS) for (const c of pack.contributions) if (c.pointId === SERVICE_POINT.id) for (const row of c.items as readonly ServiceRow[]) expect(services.byId.get(row.id)).toBe(row);
-    expect([...services.byId.keys()].filter((id) => /[.:]/.test(id))).toEqual(["struct.gravity_load", "civil.storm"]);
+    expect([...services.byId.keys()].filter((id) => /[.:]/.test(id))).toEqual([
+      "struct.gravity_load",
+      "civil.storm",
+      "civil.water",
+      "civil.fire_water",
+      "civil.sanitary",
+      "civil.gas_site",
+      "civil.electric_site",
+      "civil.telecom",
+    ]);
     expect(activeFacetRegistry()).toBe(BUILTIN_FACET_REGISTRY);
     expect(BUILTIN_SYMBOL_REGISTRY.rows).toEqual([]);
     expect(activeSymbolRegistry().rows.map((r) => r.id)).toEqual([

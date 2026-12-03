@@ -65,6 +65,10 @@ describe("civil pack contract", () => {
       "civil.hgl_surcharge",
       "civil.velocity_out_of_range",
       "civil.pipe_undersized",
+      "civil.water_sewer_separation",
+      "civil.pipe_insufficient_cover",
+      "civil.sanitary_min_slope_velocity",
+      "civil.water_velocity_pressure",
     ]);
     expect(inside.calcs).toEqual([
       "civil.rational_runoff",
@@ -75,6 +79,10 @@ describe("civil pack contract", () => {
       "civil.hec22_hgl",
       "civil.inlet_capacity",
       "civil.detention_routing",
+      "civil.fire_flow",
+      "civil.utility_demand",
+      "civil.pressure_hydraulics",
+      "civil.sanitary_hydraulics",
     ]);
     expect(inside.fieldProviders).toEqual(["civil.site"]);
     expect(inside.schedules).toEqual([
@@ -84,6 +92,8 @@ describe("civil pack contract", () => {
       "civil:schedule_template:grading_surface_schedule",
       "civil:schedule_template:storm_pipe_capacity_schedule",
       "civil:schedule_template:storm_hgl_schedule",
+      "civil:schedule_template:site_utility_pipe_schedule",
+      "civil:schedule_template:site_utility_structure_schedule",
     ]);
     expect(inside.reads).toEqual([
       "civil.storm_network",
@@ -91,6 +101,8 @@ describe("civil pack contract", () => {
       "civil.site_diagnostics",
       "civil.storm_hydraulics",
       "civil.grading_diagnostics",
+      "civil.site_utilities",
+      "civil.export_landxml",
     ]);
     expect(inside.charts).toEqual(["civil.inlet_capacity_curve"]);
 
@@ -104,7 +116,7 @@ describe("civil pack contract", () => {
       { packId: "electrical", packName: "Electrical", version: "1.0.0", count: 2 },
       { packId: "architecture", packName: "Architecture", version: "1.0.0", count: 10 },
       { packId: "struct", packName: "Structural", version: "0.1.0", count: 9 },
-      { packId: "civil", packName: "Civil", version: "0.1.0", count: 9 },
+      { packId: "civil", packName: "Civil", version: "0.1.0", count: 27 },
     ]);
   });
 

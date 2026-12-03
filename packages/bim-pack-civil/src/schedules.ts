@@ -1,5 +1,6 @@
 import type { LibraryRow, ScheduleColumnDef, ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import { CIVIL_CLASS, CIVIL_PARAM, STRUCTURE_CLASSES } from "./ids";
+import { UTILITY_CLASS, UTILITY_STRUCTURE_CLASSES } from "./utility-catalog";
 
 /**
  * Civil schedule templates (`kernel.library_rows`), contributed by the Civil
@@ -144,6 +145,34 @@ export const STORM_HGL_SCHEDULE = list(
   "civil.pipe_from",
 );
 
+export const SITE_UTILITY_PIPE_SCHEDULE = list(
+  "SITE UTILITY PIPE SCHEDULE",
+  [UTILITY_CLASS.waterPipe, UTILITY_CLASS.fireWaterPipe, UTILITY_CLASS.sanitaryPipe, UTILITY_CLASS.dryUtilityConduit],
+  [
+    field("civil.utility_service", "SERVICE"),
+    field("civil.utility_diameter", "DIA. (IN)", { unit: "in", precision: { kind: "decimals", digits: 1 } }),
+    field("civil.utility_material", "MATERIAL"),
+    field("civil.utility_length", "LENGTH (FT)", { unit: "ft", precision: { kind: "decimals", digits: 1 } }),
+    field("civil.utility_slope", "SLOPE (%)", { unit: "%", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.utility_min_cover", "MIN COVER (FT)", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.utility_cover_status", "STATUS"),
+  ],
+  "civil.utility_service",
+);
+
+export const SITE_UTILITY_STRUCTURE_SCHEDULE = list(
+  "SITE UTILITY APPURTENANCE SCHEDULE",
+  UTILITY_STRUCTURE_CLASSES,
+  [
+    field("mark", "MARK"),
+    field("civil.utility_structure_type", "TYPE"),
+    field(CIVIL_PARAM.rimElevation, "RIM / TOP", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field(CIVIL_PARAM.invertElevation, "INVERT / BURY", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+    field("civil.utility_surface_elev", "PROP. GRADE", { unit: "ft", precision: { kind: "decimals", digits: 2 } }),
+  ],
+  "mark",
+);
+
 const template = (key: string, definition: ScheduleDefinitionV2, description: string): LibraryRow => ({
   section: "scheduleTemplates",
   item: {
@@ -164,4 +193,6 @@ export const CIVIL_SCHEDULE_TEMPLATES: readonly LibraryRow[] = [
   template("grading_surface_schedule", GRADING_SURFACE_SCHEDULE, "Every imported LandXML or authored grading TIN with role (existing/proposed), point/face counts, plan area, and elevation range."),
   template("storm_pipe_capacity_schedule", STORM_PIPE_CAPACITY_SCHEDULE, "Permit-ready 19-column Rational/IDF storm pipe capacity computation schedule (incremental & accumulated CA, Tc, IDF intensity, Q, inverts, velocity, capacity, pipe travel time)."),
   template("storm_hgl_schedule", STORM_HGL_SCHEDULE, "Permit-ready 17-column FHWA HEC-22 HGL/EGL backwater computation schedule (critical depth, velocity head, friction slope, pipe loss, structure energy loss Ea, rim clearance)."),
+  template("site_utility_pipe_schedule", SITE_UTILITY_PIPE_SCHEDULE, "Every buried site water, fire protection, sanitary sewer, and dry utility pipe with nominal diameter, material, linear length, slope, minimum earth cover, and frost-cover status."),
+  template("site_utility_structure_schedule", SITE_UTILITY_STRUCTURE_SCHEDULE, "Every site utility appurtenance and structure (fire hydrants, gate valves, PIV, FDC, tapping sleeves, water meter vaults, sanitary manholes/cleanouts, grease interceptors, thrust blocks, roof-leader tie-ins)."),
 ];

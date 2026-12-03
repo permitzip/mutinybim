@@ -258,6 +258,91 @@ export function pieceFaces(piece: Piece): RunPoint[][] {
 /** Projected edges shorter than this (drawing frame mm) are dropped. */
 const MIN_EDGE_MM = 3;
 
+/**
+ * Front-facing faces of `solid` under `proj`, without projecting edges,
+ * section cuts, centerlines, or running coplanar seam removal. Used by plan
+ * occlusion and shaded-plan fills, which never read projected edges.
+ */
+export function projectSolidFaces(solid: ElementSolid, proj: Projector): Face[] {
+  const faces: Face[] = [];
+  const lo = proj.nearMin;
+  const hi = proj.nearMax;
+  for (let pi = 0; pi < solid.pieces.length; pi++) {
+    const piece = solid.pieces[pi]!;
+    const n = piece.r0.length;
+    if (n < 2 || piece.r1.length !== n) continue;
+    const center = centroid([...piece.r0, ...piece.r1]);
+    const p0 = piece.r0.map((q) => proj.project(q));
+    const p1 = piece.r1.map((q) => proj.project(q));
+    const world = pieceFaces(piece);
+    for (let fi = 0; fi < world.length; fi++) {
+      const wf = world[fi]!;
+      const normal = outwardNormal(wf, center);
+      const toward = dot(normal, proj.toViewer);
+      if (toward <= 1e-6) continue;
+      const projected = fi < n ? [p0[fi] as ProjPoint, p0[(fi + 1) % n] as ProjPoint, p1[(fi + 1) % n] as ProjPoint, p1[fi] as ProjPoint] : fi === n ? p0 : p1;
+      let poly = clipPoly(projected, lo, hi);
+      if (poly.length < 3) continue;
+      const area = signedArea(poly);
+      if (Math.abs(area) < 1e-6) continue;
+      if (area < 0) poly = [...poly].reverse();
+      const plane = planeOf(poly);
+      if (!plane) continue;
+      let minU = Infinity;
+      let minV = Infinity;
+      let maxU = -Infinity;
+      let maxV = -Infinity;
+      let sumNear = 0;
+      for (const q of poly) {
+        if (q.u < minU) minU = q.u;
+        if (q.u > maxU) maxU = q.u;
+        if (q.v < minV) minV = q.v;
+        if (q.v > maxV) maxV = q.v;
+        sumNear += q.near;
+      }
+      faces.push({ owner: solid.owner, piece: pi, poly, ...plane, minU, minV, maxU, maxV, light: toward, meanNear: sumNear / poly.length });
+    }
+  }
+  if (solid.mesh) projectMeshFaces(solid.owner, solid.mesh, proj, faces);
+  return faces;
+}
+
+function projectMeshFaces(owner: string, mesh: WorldMesh, proj: Projector, faces: Face[]): void {
+  const lo = proj.nearMin;
+  const hi = proj.nearMax;
+  const count = mesh.positions.length / 3;
+  const projected = new Array<ProjPoint>(count);
+  for (let i = 0; i < count; i++) projected[i] = proj.project(vertex(mesh, i));
+  const tris = mesh.indices.length / 3;
+  for (let t = 0; t < tris; t++) {
+    const toward = dot(worldTriNormal(mesh, t), proj.toViewer);
+    if (toward <= 1e-6) continue;
+    const i0 = mesh.indices[3 * t] ?? 0;
+    const i1 = mesh.indices[3 * t + 1] ?? 0;
+    const i2 = mesh.indices[3 * t + 2] ?? 0;
+    let poly = clipPoly([projected[i0]!, projected[i1]!, projected[i2]!], lo, hi);
+    if (poly.length < 3) continue;
+    const area = signedArea(poly);
+    if (Math.abs(area) < 1e-6) continue;
+    if (area < 0) poly = [...poly].reverse();
+    const plane = planeOf(poly);
+    if (!plane) continue;
+    let minU = Infinity;
+    let minV = Infinity;
+    let maxU = -Infinity;
+    let maxV = -Infinity;
+    let sumNear = 0;
+    for (const q of poly) {
+      if (q.u < minU) minU = q.u;
+      if (q.u > maxU) maxU = q.u;
+      if (q.v < minV) minV = q.v;
+      if (q.v > maxV) maxV = q.v;
+      sumNear += q.near;
+    }
+    faces.push({ owner, piece: -2, poly, ...plane, minU, minV, maxU, maxV, light: toward, meanNear: sumNear / poly.length });
+  }
+}
+
 export function projectSolid(solid: ElementSolid, proj: Projector): ProjectedSolid {
   const faces: Face[] = [];
   const edges: ProjEdge[] = [];
