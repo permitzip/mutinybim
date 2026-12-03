@@ -2,7 +2,7 @@ import { stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { DEFAULT_SETTINGS, canonicalJson, elementCount, elementValues, executeCommand, gatedRecordFeatures, isDeterminationRecord, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, canonicalJson, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, isDeterminationRecord, surfaceBoundPlacement, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import {
   CLASH_DETAIL_LEVELS,
@@ -361,6 +361,7 @@ interface RunOnModel {
   readonly result: ScriptRunResult;
   readonly slice: ModelSlice;
   readonly head: ModelState;
+  readonly readSurfaces?: ReadBoundSurfaces;
 }
 
 /** `skip`: answers instead of running (a run already stopped on a cap with this script, values and revision). */
@@ -375,6 +376,47 @@ async function runOn(helpers: ScriptToolHelpers, extra: unknown, projectId: stri
   return { result, slice, head };
 }
 
+type ReadBoundSurfaces = (model: ModelState, subjects: Iterable<BimElement>) => Promise<ModelState>;
+
+/** A scoped session cannot tell whether an absent surface was deleted or is on another storey. */
+function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: ModelArgs, base: ModelState): ReadBoundSurfaces | undefined {
+  if (!args.level && !args.zone) return undefined;
+  return async (model, subjects) => {
+    const missing = new Set<string>();
+    for (const element of subjects) {
+      const bound = surfaceBoundPlacement(element);
+      if (!bound) continue;
+      for (const id of [bound.topSurface?.elementId, bound.baseSurface?.elementId]) {
+        // Keep deletions made by a preview, even while the stored revision still contains the surface.
+        if (id !== undefined && !model.elements[id] && !base.elements[id]) missing.add(id);
+      }
+    }
+    if (missing.size === 0) return model;
+    return helpers.withModel(extra, { project_id: args.project_id, model_id: args.model_id }, async (session) => {
+      const full = session.model();
+      if (full.modelId !== base.modelId || full.revision !== base.revision) {
+        throw new ScriptToolRefusal("The model changed while checking a bound surface outside this area. Run the check again.");
+      }
+      const dependencies: Record<string, BimElement> = {};
+      for (const id of missing) {
+        const target = full.elements[id];
+        if (!target) continue;
+        dependencies[id] = target;
+        const level = elementLevel(full.elements, target);
+        if (level && !model.elements[level.id]) dependencies[level.id] = level;
+      }
+      return Object.keys(dependencies).length ? { ...model, elements: { ...model.elements, ...dependencies } } : model;
+    });
+  };
+}
+
+async function scriptReadSlice(head: ModelState, build: (model: ModelState) => ModelSlice, readSurfaces?: ReadBoundSurfaces): Promise<ModelSlice> {
+  const slice = build(head);
+  if (!readSurfaces) return slice;
+  const resolved = await readSurfaces(head, Object.values(slice.elements));
+  return resolved === head ? slice : build(resolved);
+}
+
 /** Runs against the model (or, with no model, an empty slice: part scripts read nothing). */
 async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; level?: string; zone?: string; selection?: string[] }, script: ResolvedScript, values: Record<string, string | number | boolean>, skip?: Skip): Promise<RunOnModel> {
   if (!args.model_id) {
@@ -382,15 +424,20 @@ async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { 
     const empty = sliceAsModel(EMPTY_SLICE);
     return runOn(helpers, extra, args.project_id, script, values, sliceModel(empty, {}, [], []), empty, skip);
   }
-  return helpers.withModel(extra, { project_id: args.project_id, model_id: args.model_id, level: args.level, zone: args.zone }, async (session) => {
-    const head = session.model();
+  const modelArgs = { project_id: args.project_id, model_id: args.model_id, level: args.level, zone: args.zone };
+  return helpers.withModel(extra, modelArgs, async (session) => {
     const policy = session.upgradePolicy();
     const features = sliceFeatures(policy);
     // Parts the script names from the host's library ride in the slice, so the sealed runner can place them (the open server holds none of its own).
     const patterns = script.reads.partTypes ?? [];
     const library = patterns.length > 0 ? libraryPartTypesFor(await (await helpers.library(extra)).partTypes(), patterns) : {};
     const includePrivateNotes = (await helpers.includePrivateNotes?.(extra, args.project_id)) === true;
-    return runOn(helpers, extra, args.project_id, script, values, sliceModel(head, script.reads, args.selection ?? [], features, library, { includePrivateNotes }), head, skip);
+    const head = session.model();
+    const readSurfaces = scopedSurfaceReader(helpers, extra, modelArgs, head);
+    const slice = await scriptReadSlice(head, (model) =>
+      sliceModel(model, script.reads, args.selection ?? [], features, library, { includePrivateNotes }), readSurfaces);
+    // Geometry from another area is available for checks. Edits are validated against the original area.
+    return { ...await runOn(helpers, extra, args.project_id, script, values, slice, head, skip), readSurfaces };
   });
 }
 
@@ -466,13 +513,20 @@ async function checked(helpers: ScriptToolHost, run: RunOnModel, clashOptions?: 
   if (!run.result.ok) return { stopped: run.result };
   const output = parseScriptOutput(run.result.output);
   if (output.kind === "part_types") await drawingEngine(helpers);
-  let clashes: ClashReport | undefined;
+  let reportClashes: (() => Promise<ClashReport>) | undefined;
   const check = checkScriptOutput(run.head, output, {
     features: run.slice.features,
-    ...(clashOptions
+    ...(clashOptions && output.kind === "edits" && output.steps > 0
       ? {
           onAfterEdits: (after, touchedIds) => {
-            clashes = evaluateClashReport(after, clashOptions, touchedIds);
+            reportClashes = async () => {
+              let model = after;
+              if (run.readSurfaces && (!clashOptions.types?.length || clashOptions.types.includes("junctions"))) {
+                const subjects = clashOptions.scope === "touched" ? touchedIds.flatMap(id => after.elements[id] ?? []) : elementValues(after.elements);
+                model = await run.readSurfaces(after, subjects);
+              }
+              return evaluateClashReport(model, clashOptions, touchedIds);
+            };
           },
         }
       : {}),
@@ -480,6 +534,7 @@ async function checked(helpers: ScriptToolHost, run: RunOnModel, clashOptions?: 
   if (output.kind === "part_types") return { output, check, change: partTypesChange(output), hash: outputHash(output) };
   const refused = refusedBatch(check);
   if (refused) return { refused: refused.message, kernel_code: refused.kernel_code, element_ids: refused.element_ids };
+  const clashes = await reportClashes?.();
   const change = editsChange(run.head, output, run.slice);
   if ("refused" in change) return change;
   // WS-5 automatic self-clash guard: when the script creates/edits runs or parts, surface any hard self-clashes automatically.
@@ -961,12 +1016,18 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
           await helpers.withModel(extra, modelArgs, async (session) => {
             const policy = session.upgradePolicy();
             const features = sliceFeatures(policy);
-            if (checkedReads) body.reads = sliceSummary(sliceModel(session.model(), checkedReads, args.selection ?? [], features));
+            const head = session.model();
+            if (checkedReads) {
+              const reads = checkedReads;
+              const slice = await scriptReadSlice(head, (model) => sliceModel(model, reads, args.selection ?? [], features),
+                scopedSurfaceReader(helpers, extra, modelArgs, head));
+              body.reads = sliceSummary(slice);
+            }
             if (args.output) {
               const output = parseScriptOutput(args.output);
               if (output.kind === "part_types") await drawingEngine(helpers);
-              const check = checkScriptOutput(session.model(), output, { features });
-              body.output = { status: check.ok ? "ok" : "has_issues", revision: session.revision(), checks: checkLines(check) };
+              const check = checkScriptOutput(head, output, { features });
+              body.output = { status: check.ok ? "ok" : "has_issues", revision: head.revision, checks: checkLines(check) };
               const refused = refusedBatch(check);
               if (refused) Object.assign(body, { kernel_code: refused.kernel_code, element_ids: refused.element_ids });
               ok = ok && check.ok;

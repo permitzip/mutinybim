@@ -237,13 +237,16 @@ export function sliceModel(
       }
     }
   }
-  // A line element whose top or base is bound to one named element (that roof, that slab) brings it,
-  // and the level it stands on, so the binding resolves on the slice as it does on the model. Without
-  // it the coordination check a script runs (`checks.clashes`) reports "The wall top refers to a missing
-  // roof" for a roof the script just didn't read (#434).
+  // Named surface bindings need the line's own levels as well as each target and its level.
+  // Even a missing target's plan marker is located on the line's level (#434).
   for (const el of Object.values(elements)) {
     const bound = surfaceBoundPlacement(el);
-    if (!bound) continue;
+    if (!bound || (bound.topSurface?.elementId === undefined && bound.baseSurface?.elementId === undefined)) continue;
+    for (const id of [bound.levelId, bound.topLevelId]) {
+      if (id === undefined || elements[id]) continue;
+      const level = model.elements[id];
+      if (level?.kind === "level") elements[id] = level;
+    }
     for (const id of [bound.topSurface?.elementId, bound.baseSurface?.elementId]) {
       if (id === undefined) continue;
       const target = model.elements[id];
