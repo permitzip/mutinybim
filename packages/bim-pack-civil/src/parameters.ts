@@ -1,6 +1,7 @@
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
 import { CIVIL_CLASS, CIVIL_PARAM } from "./ids";
 import { RUNOFF_COEFFICIENTS } from "./runoff";
+import { UTILITY_STRUCTURE_CLASSES } from "./utility-catalog";
 
 /**
  * The pack's parameter sets: what a catchment zone, a storm system and a storm
@@ -9,7 +10,7 @@ import { RUNOFF_COEFFICIENTS } from "./runoff";
  * code. Structures carry theirs on the classed part (`set_element_values`),
  * beside their type's own parameters.
  */
-const STRUCTURES = [CIVIL_CLASS.stormInlet, CIVIL_CLASS.manhole, CIVIL_CLASS.outfall];
+const STRUCTURES = [CIVIL_CLASS.stormInlet, CIVIL_CLASS.manhole, CIVIL_CLASS.outfall, ...UTILITY_STRUCTURE_CLASSES];
 
 export const CIVIL_PARAMETER_SETS: readonly PackParameterSet[] = [
   {

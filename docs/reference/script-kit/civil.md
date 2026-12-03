@@ -19,6 +19,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`civil.stormNetwork`](#civilstormnetwork): Reads storm drainage network runoff, Manning full-flow pipe capacity, and upstream/downstream structure trace (`civil.storm_network`).
 - [`civil.siteDiagnostics`](#civilsitediagnostics): Reads storm pipe cover depths against grading surfaces and 3D utility crossing clearances (`civil.site_diagnostics`).
 - [`civil.placeInletChart`](#civilplaceinletchart): Places a live printable FHWA HEC-22 Inlet Capacity Curve chart (`civil.inlet_capacity_curve`) onto a sheet.
+- [`civil.fireFlow`](#civilfireflow): Computes ISO / IFC Appendix B required fire flow ($F = 18 C \sqrt{A}$), sprinkler reduction, minimum floor, duration, and storage volume (`civil.fire_flow`).
+- [`civil.utilityDemand`](#civilutilitydemand): Computes commercial potable water (avg/peak-day/peak-hour) and sanitary sewer (avg/peak Harmon) GPD demand from explicit uses or live model spaces (`civil.utility_demand`).
+- [`civil.pressureHydraulics`](#civilpressurehydraulics): Computes Hazen-Williams pressurized main head loss, velocity, residual pressure, and AWWA M41 concrete thrust block & restrained joint length (`civil.pressure_hydraulics`).
+- [`civil.sanitaryHydraulics`](#civilsanitaryhydraulics): Checks gravity sanitary sewer Ten States minimum slope, Manning partial-flow depth ratio ($d/D$), and 2.0 fps self-cleansing velocity (`civil.sanitary_hydraulics`).
+- [`civil.siteUtilities`](#civilsiteutilities): Reads site utility pipes, appurtenances, cover depth checks, water-sewer separation crossings, building-to-site handoffs, and quantity takeoffs (`civil.site_utilities`).
+- [`civil.importLandXmlPipeNetworks`](#civilimportlandxmlpipenetworks): Imports LandXML 1.2 `<PipeNetworks>` (structures, pipes, inverts, sizes, materials) and optional `<Alignments>` into native civil utility networks (`civil.import_landxml_pipe_networks`).
+- [`civil.exportLandXml`](#civilexportlandxml): Exports native civil pipe networks, structures, grading TIN surfaces, and alignments to a valid LandXML 1.2 XML document (`civil.export_landxml`).
 
 ## civil.importLandXml
 
@@ -369,6 +376,195 @@ export default defineScript({
   run(ctx) {
     const sh = documents.sheet(ctx, { number: "C-301", name: "Storm Profiles & Hydraulics" });
     civil.placeInletChart(ctx, sh, { x: units.mm(45), y: units.mm(340), width: units.mm(160), height: units.mm(95) }, { title: "HEC-22 INLET CAPACITY CURVE", designHeadFt: 0.35, designFlowCfs: 2.2 });
+  },
+});
+```
+
+</details>
+
+## civil.fireFlow
+
+Computes ISO / IFC Appendix B required fire flow ($F = 18 C \sqrt{A}$), sprinkler reduction, minimum floor, duration, and storage volume (`civil.fire_flow`).
+
+```ts
+fireFlow(ctx: ScriptContext, spec: CivilFireFlowSpec): RunResult
+```
+
+Topics: civil, fire flow, iso, ifc appendix b, fire water, hydrant, utilities
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const ff = civil.fireFlow(ctx, { areaFt2: 18000, constructionType: "IIB", sprinklerReductionPct: 50 });
+    ctx.report("Fire flow", ff);
+  },
+});
+```
+
+</details>
+
+## civil.utilityDemand
+
+Computes commercial potable water (avg/peak-day/peak-hour) and sanitary sewer (avg/peak Harmon) GPD demand from explicit uses or live model spaces (`civil.utility_demand`).
+
+```ts
+utilityDemand(ctx: ScriptContext, spec: CivilUtilityDemandSpec): RunResult
+```
+
+Topics: civil, water demand, sanitary demand, gpd, harmon, utilities, peaking factor
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const dem = civil.utilityDemand(ctx, { uses: [{ label: "Office", useType: "office", areaFt2: 12000 }, { label: "Warehouse", useType: "warehouse", areaFt2: 24000 }] });
+    ctx.report("Utility demand", dem);
+  },
+});
+```
+
+</details>
+
+## civil.pressureHydraulics
+
+Computes Hazen-Williams pressurized main head loss, velocity, residual pressure, and AWWA M41 concrete thrust block & restrained joint length (`civil.pressure_hydraulics`).
+
+```ts
+pressureHydraulics(ctx: ScriptContext, spec: CivilPressureHydraulicsSpec): RunResult
+```
+
+Topics: civil, hazen williams, pressure, fire main, water main, thrust block, awwa m41, dip
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const ph = civil.pressureHydraulics(ctx, { length: units.ft(180), diameter: units.in(8), flowGpm: 1500, material: "civil.dip", inletPressurePsi: 65, fitting: "bend_90", testPressurePsi: 150 });
+    ctx.report("Fire main hydraulics", ph);
+  },
+});
+```
+
+</details>
+
+## civil.sanitaryHydraulics
+
+Checks gravity sanitary sewer Ten States minimum slope, Manning partial-flow depth ratio ($d/D$), and 2.0 fps self-cleansing velocity (`civil.sanitary_hydraulics`).
+
+```ts
+sanitaryHydraulics(ctx: ScriptContext, spec: CivilSanitaryHydraulicsSpec): RunResult
+```
+
+Topics: civil, sanitary, sewer, ten states, manning, slope, self cleansing, pvc
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const sh = civil.sanitaryHydraulics(ctx, { diameter: units.in(8), slopePct: 0.5, peakFlowGpm: 110, material: "civil.pvc_sdr26", pipeRole: "main" });
+    ctx.report("Sanitary hydraulics", sh);
+  },
+});
+```
+
+</details>
+
+## civil.siteUtilities
+
+Reads site utility pipes, appurtenances, cover depth checks, water-sewer separation crossings, building-to-site handoffs, and quantity takeoffs (`civil.site_utilities`).
+
+```ts
+siteUtilities(ctx: ScriptContext, options?: CivilSiteUtilitiesSpec): unknown
+```
+
+Topics: civil, site utilities, water, fire main, sanitary, separation, cover, handoff, quantities
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "run_segment", "mep_system", "civil.grading_surface"] },
+  parameters: {},
+  run(ctx) {
+    const util = civil.siteUtilities(ctx);
+    ctx.report("Site utilities", util);
+  },
+});
+```
+
+</details>
+
+## civil.importLandXmlPipeNetworks
+
+Imports LandXML 1.2 `<PipeNetworks>` (structures, pipes, inverts, sizes, materials) and optional `<Alignments>` into native civil utility networks (`civil.import_landxml_pipe_networks`).
+
+```ts
+importLandXmlPipeNetworks(ctx: ScriptContext, spec: CivilImportLandXmlPipeNetworksSpec): void
+```
+
+Topics: civil, landxml, pipe network, import, alignment, civil 3d, storm, sanitary, water
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const xml = `<?xml version="1.0"?><LandXML version="1.2"><Units><Imperial linearUnit="foot" diameterUnit="inch"/></Units><PipeNetworks><PipeNetwork name="Sanitary" pipeNetType="sanitary"><Structs><Struct name="SMH-1"><Center>0 0</Center><Invert elev="94.0"/><StructGeom><CircStruct diameter="4" rimElev="100.0"/></StructGeom></Struct><Struct name="SMH-2"><Center>0 100</Center><Invert elev="93.2"/><StructGeom><CircStruct diameter="4" rimElev="99.5"/></StructGeom></Struct></Structs><Pipes><Pipe name="P-1" refStart="SMH-1" refEnd="SMH-2"><CircPipe diameter="8" material="PVC" slope="0.008"/></Pipe></Pipes></PipeNetwork></PipeNetworks></LandXML>`;
+    civil.importLandXmlPipeNetworks(ctx, { landXml: xml, level: "L1" });
+  },
+});
+```
+
+</details>
+
+## civil.exportLandXml
+
+Exports native civil pipe networks, structures, grading TIN surfaces, and alignments to a valid LandXML 1.2 XML document (`civil.export_landxml`).
+
+```ts
+exportLandXml(ctx: ScriptContext, options?: CivilExportLandXmlSpec): unknown
+```
+
+Topics: civil, landxml, export, pipe network, surface, alignment, round-trip
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "run_segment", "mep_system", "civil.grading_surface"] },
+  parameters: {},
+  run(ctx) {
+    const out = civil.exportLandXml(ctx, { linearUnit: "foot", includeSurfaces: true });
+    ctx.report("LandXML export", out);
   },
 });
 ```

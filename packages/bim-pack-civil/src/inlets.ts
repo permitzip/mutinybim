@@ -601,9 +601,12 @@ function evaluateStandardCurveAt(id: StandardInletCurveId, headFt: number): numb
 }
 
 function niceAxisMax(rawMax: number): { readonly max: number; readonly step: number } {
-  const target = Math.max(0.5, rawMax * 1.06);
+  const target = Math.max(0.4, rawMax * 1.06);
   const candidates: readonly { readonly max: number; readonly step: number }[] = [
+    { max: 0.5, step: 0.1 },
+    { max: 0.8, step: 0.2 },
     { max: 1, step: 0.2 },
+    { max: 1.2, step: 0.2 },
     { max: 1.5, step: 0.25 },
     { max: 2, step: 0.5 },
     { max: 2.5, step: 0.5 },
@@ -628,7 +631,9 @@ function niceAxisMax(rawMax: number): { readonly max: number; readonly step: num
 
 function niceHeadAxis(rawHeadMax: number): { readonly max: number; readonly step: number } {
   const candidates: readonly { readonly max: number; readonly step: number }[] = [
-    { max: 0.15, step: 0.05 },
+    { max: 0.1, step: 0.02 },
+    { max: 0.12, step: 0.02 },
+    { max: 0.15, step: 0.03 },
     { max: 0.2, step: 0.05 },
     { max: 0.25, step: 0.05 },
     { max: 0.3, step: 0.05 },
@@ -693,12 +698,12 @@ export const INLET_CAPACITY_CHART_KIND: ChartKind = {
       });
     }
 
-    // Choose X-axis range: explicit override -> auto-framed around modeled operating points -> full 1.5 ft reference curve.
+    // Choose X-axis range: explicit override -> auto-framed tightly around modeled operating points -> full 1.5 ft reference curve.
     const xAxis =
       explicitHeadMax !== null
         ? niceHeadAxis(explicitHeadMax)
         : autoZoom && markers.length > 0
-          ? niceHeadAxis(Math.max(0.15, maxMarkerHeadFt * 2.4))
+          ? niceHeadAxis(Math.max(0.1, maxMarkerHeadFt * 1.45))
           : { max: 1.5, step: 0.25 };
 
     // Smooth 60-point sampling across [0, xAxis.max] so the weir-to-orifice curve has zero coarse kinks.

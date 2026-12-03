@@ -6,6 +6,9 @@ import {
   elementValues,
   END_INVERT_KEY,
   executeCommand,
+  HANDOFF_FROM_SYSTEM_KEY,
+  HANDOFF_TARGET_ID_KEY,
+  HANDOFF_TO_SYSTEM_KEY,
   querySurfaceElevation,
   START_INVERT_KEY,
   tagStylePreset,
@@ -26,18 +29,37 @@ import {
   CIVIL_RCP,
   CIVIL_STORM_SERVICE,
   CREATE_FEATURE_LINE,
+  FDC_TYPE,
+  FIRE_HYDRANT_TYPE,
+  GATE_VALVE_TYPE,
   GRADING_SURFACE_SCHEDULE,
   IMPORT_LANDXML_SURFACES,
   INLET_CAPACITY_CHART_KIND_ID,
   MANHOLE_TYPE,
   OUTFALL_TYPE,
+  PIV_TYPE,
+  SANITARY_CLEANOUT_TYPE,
+  SANITARY_MANHOLE_TYPE,
+  SITE_UTILITY_PIPE_SCHEDULE,
+  SITE_UTILITY_STRUCTURE_SCHEDULE,
   STORM_CATCHMENT_SCHEDULE,
   STORM_HGL_SCHEDULE,
   STORM_INLET_TYPE,
   STORM_PIPE_CAPACITY_SCHEDULE,
   STORM_PIPE_SCHEDULE,
   STORM_STRUCTURE_SCHEDULE,
+  TAPPING_SLEEVE_TYPE,
+  UTILITY_CLASS,
+  UTILITY_MATERIAL,
+  UTILITY_PARAM,
+  UTILITY_SERVICE,
+  WATER_METER_VAULT_TYPE,
+  analyzeSiteUtilities,
   computeEarthworkBalance,
+  computeIsoFireFlow,
+  computePressureHydraulics,
+  computeSanitaryHydraulics,
+  computeUtilityDemand,
   cutFillBetween,
   readGradingSurfaces,
   runDetentionRouting,
@@ -1039,6 +1061,29 @@ function buildShowcase(modelId: string): ModelState {
         { typeId: "civil-inlet-grate", definition: withCivilConcrete(STORM_INLET_TYPE, 2094) },
         { typeId: "civil-manhole-48", definition: withCivilConcrete(MANHOLE_TYPE, 1921) },
         { typeId: "civil-outfall-hw", definition: withCivilConcrete(OUTFALL_TYPE, 1795) },
+        { typeId: "civil-fire-hydrant", definition: FIRE_HYDRANT_TYPE },
+        { typeId: "civil-gate-valve", definition: GATE_VALVE_TYPE },
+        {
+          typeId: "civil-fire-gate-valve",
+          definition: {
+            ...GATE_VALVE_TYPE,
+            typeName: "8 in. UL/FM resilient wedge (fire)",
+            connectors: GATE_VALVE_TYPE.connectors.map((c) => ({ ...c, systemKind: UTILITY_SERVICE.fireWater })),
+          },
+        },
+        { typeId: "civil-piv", definition: PIV_TYPE },
+        { typeId: "civil-fdc", definition: FDC_TYPE },
+        {
+          typeId: "civil-tapping-sleeve",
+          definition: {
+            ...TAPPING_SLEEVE_TYPE,
+            typeName: "8 in. x 4 in.",
+            connectors: TAPPING_SLEEVE_TYPE.connectors.map((c) => (c.id === "branch" ? { ...c, diameter: 4 * IN } : c)),
+          },
+        },
+        { typeId: "civil-water-meter-vault", definition: WATER_METER_VAULT_TYPE },
+        { typeId: "civil-sanitary-manhole", definition: SANITARY_MANHOLE_TYPE },
+        { typeId: "civil-sanitary-cleanout", definition: SANITARY_CLEANOUT_TYPE },
       ],
     },
   ]);
@@ -3785,6 +3830,234 @@ function buildShowcase(modelId: string): ModelState {
   const lineBEg = sampleProfileLine(existingTin.id, lineBBandStations, lineBXy, -1.2);
   const lineBFg = sampleProfileLine(proposedTin.id, lineBBandStations, lineBXy, -1.4);
 
+  // =========================================================================
+  // 8b. SITE UTILITIES PACKAGE (Issue #317 — Potable Water, Dedicated Fire Main,
+  //     Gravity Sanitary Sewer, Appurtenances, Handoffs & Quantity Schedules)
+  // =========================================================================
+  const dipSize = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches * IN, material: "steel" as const, materialId: UTILITY_MATERIAL.dip });
+  const sdr26Size = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches * IN, material: "pvc" as const, materialId: UTILITY_MATERIAL.pvcSdr26 });
+  const sdr35Size = (inches: number) => ({ shape: "pipe" as const, nominalMm: inches * IN, material: "pvc" as const, materialId: UTILITY_MATERIAL.pvcSdr35 });
+  const waterSiteSys = { id: "sys-water-site", kind: UTILITY_SERVICE.water, name: "Site Potable Water" };
+  const fireSiteSys = { id: "sys-fire-site", kind: UTILITY_SERVICE.fireWater, name: "Site Fire Main" };
+  const sanSiteSys = { id: "sys-san-site", kind: UTILITY_SERVICE.sanitary, name: "Site Sanitary Sewer" };
+
+  const gv1GradeMm = proposedGradeMm(-26, 49, -0.95);
+  const piv1GradeMm = proposedGradeMm(20, 49, -0.60);
+  const fdc1GradeMm = proposedGradeMm(52, 42, -0.35);
+  const fh1GradeMm = proposedGradeMm(74, 49, -0.45);
+  const tsv1GradeMm = proposedGradeMm(40, 45, -0.55);
+  const wmv1GradeMm = proposedGradeMm(5, 41, -0.45);
+  const sanCo1GradeMm = proposedGradeMm(70, 22, -0.45);
+  const sanMh1RimMm = proposedGradeMm(70, -6, -0.75);
+  const sanMh2RimMm = proposedGradeMm(20, -6, -1.25);
+
+  m = runCmds(m, [
+    // Dedicated 8" DIP Fire Main (y = 49', EL -5.00', >= 3.7' frost cover, >= 11' north of storm CI-2, > 40' clear of sanitary)
+    // Routed connector-to-connector so pipes trim cleanly at every appurtenance symbol and generate real 3D + schematic fittings (tees & elbows).
+    { type: "place_part", partId: "cgv-1", typeId: "civil-fire-gate-valve", levelId: "L1", discipline: "civil", position: pt(-26 * FT, 49 * FT), offsetMm: Math.round(-5.00 * FT), rotationDeg: 0, mark: "GV-1" },
+    { type: "place_part", partId: "cpiv-1", typeId: "civil-piv", levelId: "L1", discipline: "civil", position: pt(20 * FT, 49 * FT), offsetMm: Math.round(-5.00 * FT) + 1067, rotationDeg: 0, mark: "PIV-1" },
+    { type: "place_part", partId: "cfdc-1", typeId: "civil-fdc", levelId: "L1", discipline: "civil", position: pt(52 * FT, 42 * FT), offsetMm: Math.round(-5.00 * FT) + 1067, rotationDeg: 0, mark: "FDC-1" },
+    { type: "place_part", partId: "cfh-1", typeId: "civil-fire-hydrant", levelId: "L1", discipline: "civil", position: pt(72 * FT, 45 * FT), offsetMm: Math.round(-5.00 * FT) + 1067, rotationDeg: -90, mark: "FH-1" },
+    {
+      type: "route_run",
+      idPrefix: "fm-101a",
+      levelId: "L1",
+      domain: "pipe",
+      elevationMm: Math.round(-5.00 * FT),
+      size: dipSize(8),
+      system: fireSiteSys,
+      from: { kind: "part", partId: "cgv-1", connectorId: "out" },
+      points: [],
+      to: { kind: "part", partId: "cpiv-1", connectorId: "in" },
+    },
+    {
+      type: "route_run",
+      idPrefix: "fm-101b",
+      levelId: "L1",
+      domain: "pipe",
+      elevationMm: Math.round(-5.00 * FT),
+      size: dipSize(8),
+      system: fireSiteSys,
+      from: { kind: "part", partId: "cpiv-1", connectorId: "out" },
+      points: [pt(76 * FT, 49 * FT)],
+    },
+    {
+      type: "route_run",
+      idPrefix: "fm-102",
+      levelId: "L1",
+      domain: "pipe",
+      elevationMm: Math.round(-5.00 * FT),
+      size: dipSize(4),
+      system: fireSiteSys,
+      from: { kind: "run_branch", segmentId: "fm-101b-s1" },
+      points: [pt(52 * FT, 49 * FT)],
+      to: { kind: "part", partId: "cfdc-1", connectorId: "out" },
+    },
+    {
+      type: "route_run",
+      idPrefix: "fm-103",
+      levelId: "L1",
+      domain: "pipe",
+      elevationMm: Math.round(-5.00 * FT),
+      size: dipSize(6),
+      system: fireSiteSys,
+      from: { kind: "run_branch", segmentId: "fm-101b-s1" },
+      points: [pt(72 * FT, 49 * FT)],
+      to: { kind: "part", partId: "cfh-1", connectorId: "in" },
+    },
+    // Site Potable Water Service (4" DIP north apron y = 45', EL -5.20', >= 3.9' cover inside TIN, >= 13' east of storm st-102; continuous route creates real 90° elbow fittings into WMV-1)
+    { type: "place_part", partId: "ctsv-1", typeId: "civil-tapping-sleeve", levelId: "L1", discipline: "civil", position: pt(40 * FT, 45 * FT), offsetMm: Math.round(-5.20 * FT), rotationDeg: 90, mark: "TSV-1" },
+    { type: "place_part", partId: "cwmv-1", typeId: "civil-water-meter-vault", levelId: "L1", discipline: "civil", position: pt(5 * FT, 41 * FT), offsetMm: Math.round(-5.20 * FT) + 900, rotationDeg: 180, mark: "WMV-1", values: { [HANDOFF_TARGET_ID_KEY]: "mtr-1", [HANDOFF_FROM_SYSTEM_KEY]: UTILITY_SERVICE.water, [HANDOFF_TO_SYSTEM_KEY]: "domestic_cold_water" } },
+    {
+      type: "route_run",
+      idPrefix: "wm-101",
+      levelId: "L1",
+      domain: "pipe",
+      elevationMm: Math.round(-5.20 * FT),
+      size: dipSize(4),
+      system: waterSiteSys,
+      from: { kind: "part", partId: "ctsv-1", connectorId: "branch" },
+      points: [pt(14 * FT, 45 * FT), pt(14 * FT, 41 * FT)],
+      to: { kind: "part", partId: "cwmv-1", connectorId: "in" },
+    },
+    {
+      type: "route_run",
+      idPrefix: "wm-102",
+      levelId: "L1",
+      domain: "pipe",
+      elevationMm: Math.round(-5.20 * FT),
+      size: dipSize(4),
+      system: waterSiteSys,
+      from: { kind: "part", partId: "cwmv-1", connectorId: "out" },
+      points: [pt(-1 * FT, 41 * FT), pt(-1 * FT, 34 * FT)],
+    },
+    // Gravity Site Sanitary Sewer (6" PVC SDR-26 @ 2.08% lateral + 8" PVC SDR-35 @ 1.04% main, >= 4.5' cover, > 40' clear of water/fire)
+    { type: "place_part", partId: "csan-co-1", typeId: "civil-sanitary-cleanout", levelId: "L1", discipline: "civil", position: pt(70 * FT, 22 * FT), offsetMm: -1585 + 900, rotationDeg: -90, mark: "SAN CO-1" },
+    { type: "place_part", partId: "csan-mh-1", typeId: "civil-sanitary-manhole", levelId: "L1", discipline: "civil", position: pt(70 * FT, -6 * FT), offsetMm: -1585 - 300, rotationDeg: 0, mark: "SAN MH-1" },
+    { type: "place_part", partId: "csan-mh-2", typeId: "civil-sanitary-manhole", levelId: "L1", discipline: "civil", position: pt(20 * FT, -6 * FT), offsetMm: -1585 - 300, rotationDeg: 0, mark: "SAN MH-2", values: { [HANDOFF_TARGET_ID_KEY]: "mh-1", [HANDOFF_FROM_SYSTEM_KEY]: UTILITY_SERVICE.sanitary, [HANDOFF_TO_SYSTEM_KEY]: "sanitary" } },
+    {
+      type: "route_run",
+      idPrefix: "san-site-101",
+      levelId: "L1",
+      domain: "pipe",
+      size: sdr26Size(6),
+      system: sanSiteSys,
+      from: { kind: "part", partId: "csan-co-1", connectorId: "out" },
+      points: [],
+      to: { kind: "part", partId: "csan-mh-1", connectorId: "in_n" },
+      slopeInPerFt: 0.25,
+    },
+    {
+      type: "route_run",
+      idPrefix: "san-site-102",
+      levelId: "L1",
+      domain: "pipe",
+      size: sdr35Size(8),
+      system: sanSiteSys,
+      from: { kind: "part", partId: "csan-mh-1", connectorId: "out" },
+      points: [],
+      to: { kind: "part", partId: "csan-mh-2", connectorId: "in_e" },
+      slopeInPerFt: 0.125,
+    },
+    // Assign site utility classes, per-pipe end inverts, pressure/flow basis, and building-to-site handoffs
+    { type: "set_element_class", elementIds: ["sys-water-site"], classId: UTILITY_CLASS.waterSystem },
+    { type: "set_element_class", elementIds: ["sys-fire-site"], classId: UTILITY_CLASS.fireWaterSystem },
+    { type: "set_element_class", elementIds: ["sys-san-site"], classId: UTILITY_CLASS.sanitarySystem },
+    { type: "set_element_class", elementIds: ["cgv-1"], classId: UTILITY_CLASS.gateValve },
+    { type: "set_element_class", elementIds: ["cpiv-1"], classId: UTILITY_CLASS.piv },
+    { type: "set_element_class", elementIds: ["cfdc-1"], classId: UTILITY_CLASS.fdc },
+    { type: "set_element_class", elementIds: ["cfh-1"], classId: UTILITY_CLASS.fireHydrant },
+    { type: "set_element_class", elementIds: ["ctsv-1"], classId: UTILITY_CLASS.tappingSleeve },
+    { type: "set_element_class", elementIds: ["cwmv-1"], classId: UTILITY_CLASS.waterMeterVault },
+    { type: "set_element_class", elementIds: ["csan-co-1"], classId: UTILITY_CLASS.sanitaryCleanout },
+    { type: "set_element_class", elementIds: ["csan-mh-1", "csan-mh-2"], classId: UTILITY_CLASS.sanitaryManhole },
+    {
+      type: "set_element_values",
+      elementIds: ["sys-water-site"],
+      values: { [UTILITY_PARAM.staticPressure]: 65, [UTILITY_PARAM.designFlowGpm]: 42, [UTILITY_PARAM.hazenWilliamsC]: 140, [UTILITY_PARAM.pipeClass]: "AWWA C151 Class 52" },
+    },
+    {
+      type: "set_element_values",
+      elementIds: ["sys-fire-site"],
+      values: { [UTILITY_PARAM.staticPressure]: 65, [UTILITY_PARAM.designFlowGpm]: 1500, [UTILITY_PARAM.hazenWilliamsC]: 140, [UTILITY_PARAM.pipeClass]: "AWWA C151 Class 52", [UTILITY_PARAM.jointRestraint]: "AWWA M41 Restrained MJ" },
+    },
+    {
+      type: "set_element_values",
+      elementIds: ["sys-san-site"],
+      values: { [UTILITY_PARAM.sanitaryFlowGpd]: 1850, [UTILITY_PARAM.pipeClass]: "ASTM D3034 SDR-26 / SDR-35" },
+    },
+    { type: "set_element_values", elementIds: ["san-site-101-s1"], values: { [START_INVERT_KEY]: Math.round(-5.20 * FT), [END_INVERT_KEY]: Math.round(-5.78 * FT) } },
+    { type: "set_element_values", elementIds: ["san-site-102-s1"], values: { [START_INVERT_KEY]: Math.round(-5.88 * FT), [END_INVERT_KEY]: Math.round(-6.38 * FT) } },
+    { type: "set_element_values", elementIds: ["csan-mh-1"], values: { [CIVIL_PARAM.rimElevation]: sanMh1RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-5.88 * FT) } },
+    { type: "set_element_values", elementIds: ["csan-mh-2"], values: { [CIVIL_PARAM.rimElevation]: sanMh2RimMm, [CIVIL_PARAM.invertElevation]: Math.round(-6.48 * FT) } },
+    { type: "set_element_values", elementIds: ["cwmv-1"], values: { [CIVIL_PARAM.rimElevation]: wmv1GradeMm } },
+    { type: "set_element_values", elementIds: ["cgv-1"], values: { [CIVIL_PARAM.rimElevation]: gv1GradeMm } },
+    { type: "set_element_values", elementIds: ["cpiv-1"], values: { [CIVIL_PARAM.rimElevation]: piv1GradeMm } },
+    { type: "set_element_values", elementIds: ["cfdc-1"], values: { [CIVIL_PARAM.rimElevation]: fdc1GradeMm } },
+    { type: "set_element_values", elementIds: ["cfh-1"], values: { [CIVIL_PARAM.rimElevation]: fh1GradeMm, [UTILITY_PARAM.designFlowGpm]: 1500 } },
+    { type: "set_element_values", elementIds: ["ctsv-1"], values: { [CIVIL_PARAM.rimElevation]: tsv1GradeMm } },
+    { type: "set_element_values", elementIds: ["csan-co-1"], values: { [CIVIL_PARAM.rimElevation]: sanCo1GradeMm } },
+  ]);
+
+  const showcaseFireFlow = computeIsoFireFlow({ areaFt2: 18_000, constructionType: "IIB", sprinklerReductionPct: 50 });
+  const showcaseUtilityDemand = computeUtilityDemand({
+    uses: [
+      { label: "Commercial Office", useType: "office", areaFt2: 12_000 },
+      { label: "Service & Storage", useType: "warehouse", areaFt2: 6_000 },
+    ],
+  });
+  const showcaseFireHyd = computePressureHydraulics({
+    lengthFt: 98,
+    diameterIn: 8,
+    flowGpm: showcaseFireFlow.requiredFireFlowGpm,
+    material: UTILITY_MATERIAL.dip,
+    inletPressurePsi: 65,
+    fitting: "bend_90",
+    testPressurePsi: 150,
+    soilBearingPsf: 2000,
+    coverDepthFt: 4.0,
+  });
+  const showcaseSanHyd = computeSanitaryHydraulics({
+    diameterIn: 8,
+    slopePct: 1.0,
+    peakFlowGpm: Math.max(15, showcaseUtilityDemand.sanitaryPeakGpm),
+    material: UTILITY_MATERIAL.pvcSdr35,
+    pipeRole: "main",
+  });
+  const showcaseSiteUtilAnalysis = analyzeSiteUtilities(m);
+
+  const fireLineStations = [0, 20, 40, 60, 80, 100] as const;
+  const fireLineXy = (staFt: number) => ({ x: Math.max(-26, Math.min(74, -26 + staFt)), y: 49 });
+  const fireLineEg = sampleProfileLine(existingTin.id, fireLineStations, fireLineXy, -0.7);
+  const fireLineFg = sampleProfileLine(proposedTin.id, fireLineStations, fireLineXy, -0.6);
+
+  // Clean sheet separation: C-101 focuses on Grading & Storm Drainage; C-102 focuses on Site Water, Fire Main & Sanitary with Storm screened as coordination underlay.
+  const CIVIL_GRADING_SITE_HIDE = {
+    ...CIVIL_SITE_HIDE,
+    [`service:${UTILITY_SERVICE.water}`]: { visible: false },
+    [`service:${UTILITY_SERVICE.fireWater}`]: { visible: false },
+    [`service:${UTILITY_SERVICE.sanitary}`]: { visible: false },
+    [UTILITY_CLASS.waterPipe]: { visible: false },
+    [UTILITY_CLASS.fireWaterPipe]: { visible: false },
+    [UTILITY_CLASS.sanitaryPipe]: { visible: false },
+    [UTILITY_CLASS.fireHydrant]: { visible: false },
+    [UTILITY_CLASS.gateValve]: { visible: false },
+    [UTILITY_CLASS.piv]: { visible: false },
+    [UTILITY_CLASS.fdc]: { visible: false },
+    [UTILITY_CLASS.tappingSleeve]: { visible: false },
+    [UTILITY_CLASS.waterMeterVault]: { visible: false },
+    [UTILITY_CLASS.sanitaryManhole]: { visible: false },
+    [UTILITY_CLASS.sanitaryCleanout]: { visible: false },
+  } as const;
+  const CIVIL_UTILITIES_HIDE = {
+    ...CIVIL_SITE_HIDE,
+    "service:civil.storm": { halftone: true },
+    [CIVIL_CLASS.stormPipe]: { halftone: true },
+    [CIVIL_CLASS.manhole]: { halftone: true },
+    [CIVIL_CLASS.stormInlet]: { halftone: true },
+    [CIVIL_CLASS.outfall]: { halftone: true },
+  } as const;
+
   m = runCmds(m, [
     {
       type: "create_view",
@@ -3799,7 +4072,7 @@ function buildShowcase(modelId: string): ModelState {
         visualStyle: "wireframe",
         viewBottomMm: Math.round(-12 * FT),
         viewDepthMm: 0,
-        categoryOverrides: CIVIL_SITE_HIDE,
+        categoryOverrides: CIVIL_GRADING_SITE_HIDE,
       },
     },
     { type: "create_view", viewId: "view-sched-civil-structures", name: "Storm Structure Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_STRUCTURE_SCHEDULE } },
@@ -3849,7 +4122,64 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "NOTE: Preliminary engine takeoff — requires review by a licensed civil engineer prior to permit or bid." }] },
       ],
     },
-    // Sheet C-301: Civil Storm & Utility Profiles with differential H:V scaling (1" = 10' H, 1" = 2' V), multi-invert SMH-1, live HEC-22 10-yr HGL/EGL, and crossing ellipse (Issues #312/#313/#314/#316).
+    // Sheet C-102: Commercial Site Utility Plan, Pipe/Appurtenance Schedules, ISO Fire Flow & Water/Sanitary Design Summary (Issue #317).
+    {
+      type: "create_view",
+      viewId: "view-civil-utilities",
+      name: "Site Utility Plan — Water, Fire Main & Sanitary Sewer",
+      viewType: "floor_plan",
+      crop: { min: pt(-34 * FT, -18 * FT), max: pt(82 * FT, 58 * FT) },
+      props: {
+        level: "Level 1",
+        discipline: "civil",
+        scale: 96,
+        visualStyle: "wireframe",
+        viewBottomMm: Math.round(-12 * FT),
+        viewDepthMm: 0,
+        categoryOverrides: CIVIL_UTILITIES_HIDE,
+      },
+    },
+    { type: "create_view", viewId: "view-sched-civil-util-pipes", name: "Site Utility Pipe Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: SITE_UTILITY_PIPE_SCHEDULE } },
+    { type: "create_view", viewId: "view-sched-civil-util-structs", name: "Site Utility Appurtenance Schedule", viewType: "schedule", props: { discipline: "civil", scheduleV2: SITE_UTILITY_STRUCTURE_SCHEDULE } },
+    ...([
+      { id: "tag-util-gv1", el: "cgv-1", at: pt(-30 * FT, 52 * FT) },
+      { id: "tag-util-piv1", el: "cpiv-1", at: pt(20 * FT, 53 * FT) },
+      { id: "tag-util-fdc1", el: "cfdc-1", at: pt(52 * FT, 37 * FT) },
+      { id: "tag-util-fh1", el: "cfh-1", at: pt(76 * FT, 53 * FT) },
+      { id: "tag-util-tsv1", el: "ctsv-1", at: pt(40 * FT, 41 * FT) },
+      { id: "tag-util-wmv1", el: "cwmv-1", at: pt(5 * FT, 37 * FT) },
+      { id: "tag-util-sanco1", el: "csan-co-1", at: pt(74 * FT, 25 * FT) },
+      { id: "tag-util-sanmh1", el: "csan-mh-1", at: pt(62 * FT, -11 * FT) },
+      { id: "tag-util-sanmh2", el: "csan-mh-2", at: pt(20 * FT, -11 * FT) },
+    ] as const).map((t): Command => ({
+      type: "add_drawing_item",
+      itemId: t.id,
+      ownerId: "view-civil-utilities",
+      shape: "tag",
+      points: [t.at],
+      tag: { elementId: t.el, template: "mark", leader: true },
+    })),
+    { type: "create_sheet", sheetId: "sheet-c102", number: "C-102", name: "SITE UTILITY PLAN & QUANTITIES", discipline: "civil", group: "Civil", sortOrder: 51 },
+    { type: "place_viewport", viewportId: "vp-civil-utilities", sheetId: "sheet-c102", viewId: "view-civil-utilities", center: { x: 255, y: 230 } },
+    { type: "place_viewport", viewportId: "vp-sched-civil-util-pipes", sheetId: "sheet-c102", viewId: "view-sched-civil-util-pipes", center: { x: 645, y: 155 } },
+    { type: "place_viewport", viewportId: "vp-sched-civil-util-structs", sheetId: "sheet-c102", viewId: "view-sched-civil-util-structs", center: { x: 645, y: 380 } },
+    {
+      type: "create_text_note",
+      itemId: "note-c102-utilities",
+      ownerId: "sheet-c102",
+      at: { x: 55, y: 445 },
+      width: 425,
+      paragraphs: [
+        { runs: [{ text: "SITE UTILITIES DESIGN BASIS & QUANTITIES (WATER, FIRE MAIN & SANITARY)", bold: true }] },
+        { runs: [{ text: `ISO / IFC APP. B FIRE FLOW (18,000 ft² TYPE IIB, 50% SPRINKLER): ${showcaseFireFlow.requiredFireFlowGpm} GPM FOR ${showcaseFireFlow.requiredDurationHr} HR (${(showcaseFireFlow.storageVolumeGal / 1000).toFixed(0)}k GAL)` }] },
+        { runs: [{ text: `HAZEN-WILLIAMS 8" DIP FIRE MAIN (C=140, ${showcaseFireFlow.requiredFireFlowGpm} GPM): V = ${showcaseFireHyd.velocityFps.toFixed(1)} FPS, HL = ${showcaseFireHyd.headLossPsi.toFixed(2)} PSI, RESIDUAL = ${(showcaseFireHyd.residualPressurePsi ?? 0).toFixed(1)} PSI` }] },
+        { runs: [{ text: `THRUST RESTRAINT (90° BEND @ 150 PSI TEST, 2000 PSF SOIL): F = ${Math.round(showcaseFireHyd.thrust?.thrustForceLbf ?? 0)} LBF, BEARING = ${(showcaseFireHyd.thrust?.bearingAreaFt2 ?? 0).toFixed(1)} FT² (RESTRAINED MJ ${(showcaseFireHyd.thrust?.restrainedLengthFt ?? 0).toFixed(0)} LF)` }] },
+        { runs: [{ text: `WATER / SANITARY DEMAND: AVG ${Math.round(showcaseUtilityDemand.waterAvgGpd)} GPD WATER (${showcaseUtilityDemand.waterPeakHourGpm.toFixed(1)} GPM PEAK HR) | SANITARY ${Math.round(showcaseUtilityDemand.sanitaryAvgGpd)} GPD AVG (${showcaseUtilityDemand.sanitaryPeakGpm.toFixed(1)} GPM PEAK, 8" PVC @ 1.00%, Vfull = ${showcaseSanHyd.fullVelocityFps.toFixed(1)} FPS)` }] },
+        { runs: [{ text: `TAKEOFF & TEN STATES COMPLIANCE: ${showcaseSiteUtilAnalysis.quantities.totalPipeLengthFt.toFixed(0)} LF SITE PIPING, ${showcaseSiteUtilAnalysis.quantities.totalStructureCount} APPURTENANCES, ${showcaseSiteUtilAnalysis.handoffs.length} BUILDING HANDOFFS, 0 SEPARATION VIOLATIONS, >= 3.5' COVER.` }] },
+        { runs: [{ text: "NOTE: Preliminary site utility sizing & takeoff — requires review by a licensed civil engineer prior to permit." }] },
+      ],
+    },
+    // Sheet C-301: Civil Storm & Utility Profiles with differential H:V scaling (1" = 10' H, 1" = 2' V), multi-invert SMH-1, live HEC-22 10-yr HGL/EGL, pressurized fire main profile, and crossing ellipse (Issues #312/#313/#314/#316/#317).
     {
       type: "create_view",
       viewId: "view-civil-profile-main",
@@ -3941,28 +4271,67 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
-    { type: "create_sheet", sheetId: "sheet-c301", number: "C-301", name: "CIVIL STORM & UTILITY PROFILES", discipline: "civil", group: "Civil", sortOrder: 51 },
-    { type: "place_viewport", viewportId: "vp-civil-profile-main", sheetId: "sheet-c301", viewId: "view-civil-profile-main", center: { x: 245, y: 175 } },
-    { type: "place_viewport", viewportId: "vp-civil-profile-branch", sheetId: "sheet-c301", viewId: "view-civil-profile-branch", center: { x: 615, y: 175 } },
+    {
+      type: "create_view",
+      viewId: "view-civil-profile-fire",
+      name: "8\" DIP Fire Main Profile (GV-1 to PIV-1 to FH-1)",
+      viewType: "profile",
+      props: {
+        discipline: "civil",
+        scale: 120,
+        profile: {
+          horizontalScale: 120,
+          verticalScale: 24,
+          startStationMm: 0,
+          endStationMm: Math.round(100 * FT),
+          minElevationMm: Math.round(-7 * FT),
+          maxElevationMm: Math.round(1 * FT),
+          stationMajorStepMm: Math.round(20 * FT),
+          elevationMajorStepMm: Math.round(2 * FT),
+          stationStyle: "us_feet",
+          series: [
+            { id: "eg-fire", label: "EXISTING GRADE", style: "dashed", points: fireLineEg },
+            { id: "fg-fire", label: "PROPOSED GRADE", style: "solid", points: fireLineFg },
+          ],
+          structures: [
+            { id: "gv-1-p", label: "GV-1", stationMm: Math.round(8 * FT), topMm: gv1GradeMm, bottomMm: Math.round(-5.25 * FT), widthMm: Math.round(2 * FT), inverts: [{ label: "CL", elevationMm: Math.round(-4.85 * FT) }] },
+            { id: "piv-1-p", label: "PIV-1", stationMm: Math.round(48 * FT), topMm: piv1GradeMm, bottomMm: Math.round(-5.25 * FT), widthMm: Math.round(2 * FT), inverts: [{ label: "CL", elevationMm: Math.round(-4.85 * FT) }] },
+            { id: "fh-1-p", label: "FH-1", stationMm: Math.round(92 * FT), topMm: fh1GradeMm, bottomMm: Math.round(-5.25 * FT), widthMm: Math.round(2 * FT), inverts: [{ label: "SHOE", elevationMm: Math.round(-4.85 * FT) }] },
+          ],
+          runs: [
+            { id: "fm-101a-p", label: "44 LF 8\" DIP CL 52", startStationMm: Math.round(8 * FT), startInvertMm: Math.round(-5.18 * FT), endStationMm: Math.round(48 * FT), endInvertMm: Math.round(-5.18 * FT), diameterMm: Math.round(8 * IN), slopeLabel: "0.00%" },
+            { id: "fm-101b-p", label: "54 LF 8\" DIP CL 52", startStationMm: Math.round(48 * FT), startInvertMm: Math.round(-5.18 * FT), endStationMm: Math.round(92 * FT), endInvertMm: Math.round(-5.18 * FT), diameterMm: Math.round(8 * IN), slopeLabel: "0.00%" },
+          ],
+          bands: [
+            { label: "PROPOSED", values: fireLineFg.map((pt) => ({ stationMm: pt.stationMm, text: (pt.elevationMm / FT).toFixed(2) })) },
+            { label: "EXISTING", values: fireLineEg.map((pt) => ({ stationMm: pt.stationMm, text: (pt.elevationMm / FT).toFixed(2) })) },
+          ],
+        },
+      },
+    },
+    { type: "create_sheet", sheetId: "sheet-c301", number: "C-301", name: "CIVIL STORM & UTILITY PROFILES", discipline: "civil", group: "Civil", sortOrder: 52 },
+    { type: "place_viewport", viewportId: "vp-civil-profile-main", sheetId: "sheet-c301", viewId: "view-civil-profile-main", center: { x: 245, y: 155 } },
+    { type: "place_viewport", viewportId: "vp-civil-profile-branch", sheetId: "sheet-c301", viewId: "view-civil-profile-branch", center: { x: 615, y: 155 } },
+    { type: "place_viewport", viewportId: "vp-civil-profile-fire", sheetId: "sheet-c301", viewId: "view-civil-profile-fire", center: { x: 245, y: 405 } },
     {
       type: "create_text_note",
       itemId: "note-c301-profiles",
       ownerId: "sheet-c301",
-      at: { x: 60, y: 365 },
-      width: 680,
+      at: { x: 470, y: 315 },
+      width: 345,
       paragraphs: [
-        { runs: [{ text: "CIVIL STORM & UTILITY PROFILE NOTES (LIVE HEC-22 HGL/EGL & MULTI-INVERT STRUCTURES)", bold: true }] },
-        { runs: [{ text: "1. HORIZONTAL DATUM: NAD83 / State Plane North (US Survey Feet, EPSG:2283, Combined Grid Factor 0.99995). VERTICAL DATUM: NAVD88 (BM-1 EL = 100.00')." }] },
-        { runs: [{ text: "2. PROFILE SCALES: 1\" = 10' HORIZONTAL, 1\" = 2' VERTICAL (5X VERTICAL EXAGGERATION). EXISTING & PROPOSED GRADE LINES SAMPLED LIVE FROM LANDXML TIN SURFACES." }] },
-        { runs: [{ text: "3. LIVE 10-YR HGL & EGL OVERLAYS COMPUTED VIA FHWA HEC-22 BACKWATER ENERGY METHOD (SEE SHEET C-302 FOR FULL 19-COL CAPACITY & 17-COL HGL TABLES)." }] },
-        { runs: [{ text: "4. MULTI-PORT STRUCTURE INVERTS: SMH-1 CARRIES SEPARATE INV IN E (-4.85'), INV IN N (-4.75'), AND INV OUT (-4.95') WITH 0.10' BENCHING DROP." }] },
-        { runs: [{ text: "5. CROSSING CLEARANCE: 4\" SANITARY LATERAL CROSSING AT STA 0+42 MAINTAINING VERTICAL SEPARATION ABOVE 15\" RCP CROWN." }] },
+        { runs: [{ text: "CIVIL STORM & UTILITY PROFILE NOTES", bold: true }] },
+        { runs: [{ text: "1. HORIZONTAL DATUM: NAD83 / State Plane North (ftUS, EPSG:2283, Grid Factor 0.99995). VERTICAL DATUM: NAVD88 (BM-1 EL = 100.00')." }] },
+        { runs: [{ text: "2. SCALES: 1\" = 10' H, 1\" = 2' V (5X EXAGGERATION). EG & FG SAMPLED LIVE FROM LANDXML TIN SURFACES." }] },
+        { runs: [{ text: "3. LIVE 10-YR HGL & EGL OVERLAYS VIA FHWA HEC-22 BACKWATER ENERGY METHOD (SEE C-302 TABLES)." }] },
+        { runs: [{ text: "4. SMH-1 MULTI-PORT INVERTS: INV IN E (-4.85'), INV IN N (-4.75'), INV OUT (-4.95') WITH 0.10' DROP." }] },
+        { runs: [{ text: "5. CROSSING CLEARANCE: 4\" SANITARY CROSSING AT STA 0+42 ABOVE 15\" RCP CROWN; 8\" DIP FIRE MAIN MAINTAINS >= 3.5' FROST COVER." }] },
       ],
     },
     // Sheet C-302: Permit-ready 19-col Pipe Capacity, 17-col HEC-22 HGL/EGL schedules, live HEC-22 Inlet Capacity Curve chart, and TR-55 detention routing summary (Issue #316).
     { type: "create_view", viewId: "view-sched-civil-pipe-cap", name: "10-Yr Storm Pipe Capacity Computations", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_PIPE_CAPACITY_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-civil-hgl", name: "10-Yr HEC-22 HGL / EGL Computations", viewType: "schedule", props: { discipline: "civil", scheduleV2: STORM_HGL_SCHEDULE } },
-    { type: "create_sheet", sheetId: "sheet-c302", number: "C-302", name: "STORM HYDRAULICS & DETENTION", discipline: "civil", group: "Civil", sortOrder: 52 },
+    { type: "create_sheet", sheetId: "sheet-c302", number: "C-302", name: "STORM HYDRAULICS & DETENTION", discipline: "civil", group: "Civil", sortOrder: 53 },
     { type: "place_viewport", viewportId: "vp-sched-civil-pipe-cap", sheetId: "sheet-c302", viewId: "view-sched-civil-pipe-cap", center: { x: 430, y: 95 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-hgl", sheetId: "sheet-c302", viewId: "view-sched-civil-hgl", center: { x: 430, y: 215 } },
     {

@@ -5,6 +5,8 @@ import { solveStormHydraulics, type HglPipeRow, type PipeCapacityRow, type Storm
 import { solveStormNetwork, type StormNetworkResult, type StormPipeResult } from "./network";
 import { decodeGradingRecord, gradingSurfaceStats } from "./surfaces";
 import { decodeFeatureLineRecord, resolveFeatureLinePoints } from "./feature-lines";
+import { UTILITY_CLASS, UTILITY_STRUCTURE_CLASSES } from "./utility-catalog";
+import { analyzeSiteUtilities, type SiteUtilityAnalysis, type SiteUtilityPipeSummary, type SiteUtilityStructureSummary } from "./utility-checks";
 
 /**
  * Derived fields for Civil schedules and the Inspector (`FIELD_PROVIDER_POINT`).
@@ -34,6 +36,67 @@ interface StormIndex {
 }
 
 const stormCache = new WeakMap<Elements, StormIndex>();
+
+const UTILITY_PIPE_CLASSES: readonly string[] = [
+  UTILITY_CLASS.waterPipe,
+  UTILITY_CLASS.fireWaterPipe,
+  UTILITY_CLASS.sanitaryPipe,
+  UTILITY_CLASS.dryUtilityConduit,
+];
+const READS_UTILITIES = { elementKinds: ["part", "run_segment", "mep_system"] } as const;
+
+interface UtilityIndex {
+  readonly analysis: SiteUtilityAnalysis;
+  readonly pipeById: ReadonlyMap<string, SiteUtilityPipeSummary>;
+  readonly structureById: ReadonlyMap<string, SiteUtilityStructureSummary>;
+}
+
+const utilityCache = new WeakMap<Elements, UtilityIndex>();
+
+function utilityIndexOf(elements: Elements): UtilityIndex {
+  const hit = utilityCache.get(elements);
+  if (hit) return hit;
+  const analysis = analyzeSiteUtilities({ elements } as Parameters<typeof analyzeSiteUtilities>[0]);
+  const pipeById = new Map(analysis.pipes.map((p) => [p.segmentId, p] as const));
+  const structureById = new Map(analysis.structures.map((s) => [s.elementId, s] as const));
+  const idx: UtilityIndex = { analysis, pipeById, structureById };
+  utilityCache.set(elements, idx);
+  return idx;
+}
+
+const UTILITY_SERVICE_LABELS: Readonly<Record<string, string>> = {
+  "civil.water": "Potable Water",
+  "civil.fire_water": "Fire Protection",
+  "civil.sanitary": "Sanitary Sewer",
+  "civil.storm": "Storm Drain",
+  "civil.gas_site": "Site Gas",
+  "civil.electric_site": "Site Electric",
+  "civil.telecom": "Site Telecom",
+};
+
+const UTILITY_STRUCTURE_LABELS: Readonly<Record<string, string>> = {
+  [UTILITY_CLASS.fireHydrant]: "Fire Hydrant",
+  [UTILITY_CLASS.gateValve]: "Gate Valve & Box",
+  [UTILITY_CLASS.piv]: "Post Indicator Valve (PIV)",
+  [UTILITY_CLASS.fdc]: "Fire Dept. Connection (FDC)",
+  [UTILITY_CLASS.tappingSleeve]: "Tapping Sleeve & Valve",
+  [UTILITY_CLASS.waterMeterVault]: "Water Meter Vault",
+  [UTILITY_CLASS.sanitaryManhole]: "Sanitary Manhole",
+  [UTILITY_CLASS.sanitaryCleanout]: "Sanitary Cleanout",
+  [UTILITY_CLASS.greaseInterceptor]: "Grease Interceptor",
+  [UTILITY_CLASS.thrustBlock]: "Thrust Block",
+  [UTILITY_CLASS.roofLeaderTieIn]: "Roof Leader Tie-In",
+};
+
+const UTILITY_MATERIAL_LABELS: Readonly<Record<string, string>> = {
+  "civil.dip": "DIP CL 52",
+  "civil.pvc_c900": "PVC C900",
+  "civil.pvc_sdr26": "PVC SDR-26",
+  "civil.pvc_sdr35": "PVC SDR-35",
+  "civil.hdpe": "HDPE",
+  "civil.pex_a": "PEX-A",
+  "civil.rcp": "RCP CL III",
+};
 
 function stormIndexOf(elements: Elements): StormIndex {
   const hit = stormCache.get(elements);
@@ -296,5 +359,31 @@ export const CIVIL_FIELD_PROVIDER: FieldProvider = {
       }
       return len;
     }),
+
+    // Site utility pipe & structure derived fields (#317)
+    derivedText("civil.utility_service", "Utility service", UTILITY_PIPE_CLASSES, "Utilities", (el, els) => {
+      const p = utilityIndexOf(els).pipeById.get(el.id);
+      return p ? (UTILITY_SERVICE_LABELS[p.serviceKind] ?? p.serviceKind) : null;
+    }, READS_UTILITIES),
+    derivedText("civil.utility_material", "Pipe material", UTILITY_PIPE_CLASSES, "Utilities", (el, els) => {
+      const p = utilityIndexOf(els).pipeById.get(el.id);
+      if (!p) return null;
+      return p.materialId ? (UTILITY_MATERIAL_LABELS[p.materialId] ?? p.materialId) : (el.kind === "run_segment" && el.size.shape === "pipe" ? el.size.material.toUpperCase() : "Pipe");
+    }, READS_UTILITIES),
+    derivedQuantity("civil.utility_diameter", "Nominal size", UTILITY_PIPE_CLASSES, "length", "in", "Utilities", (el, els) => utilityIndexOf(els).pipeById.get(el.id)?.diameterIn ?? null, READS_UTILITIES),
+    derivedQuantity("civil.utility_length", "Pipe length", UTILITY_PIPE_CLASSES, "length", "ft", "Utilities", (el, els) => utilityIndexOf(els).pipeById.get(el.id)?.lengthFt ?? null, READS_UTILITIES),
+    derivedQuantity("civil.utility_slope", "Slope", UTILITY_PIPE_CLASSES, "slope", "%", "Utilities", (el, els) => utilityIndexOf(els).pipeById.get(el.id)?.slopePct ?? null, READS_UTILITIES),
+    derivedQuantity("civil.utility_min_cover", "Min cover", UTILITY_PIPE_CLASSES, "length", "ft", "Utilities", (el, els) => utilityIndexOf(els).pipeById.get(el.id)?.minCoverFt ?? null, READS_UTILITIES),
+    derivedQuantity("civil.utility_max_trench", "Max trench depth", UTILITY_PIPE_CLASSES, "length", "ft", "Utilities", (el, els) => utilityIndexOf(els).pipeById.get(el.id)?.maxTrenchDepthFt ?? null, READS_UTILITIES),
+    derivedText("civil.utility_cover_status", "Cover status", UTILITY_PIPE_CLASSES, "Utilities", (el, els) => {
+      const p = utilityIndexOf(els).pipeById.get(el.id);
+      if (!p || p.meetsMinCover === null) return "No Surface";
+      return p.meetsMinCover ? "OK" : `Shallow (<${p.minRequiredCoverFt.toFixed(1)} ft)`;
+    }, READS_UTILITIES),
+    derivedText("civil.utility_structure_type", "Appurtenance type", UTILITY_STRUCTURE_CLASSES, "Identity", (el) => {
+      if (el.kind !== "part" || !el.classId) return null;
+      return UTILITY_STRUCTURE_LABELS[el.classId] ?? null;
+    }),
+    derivedQuantity("civil.utility_surface_elev", "Grade elevation", UTILITY_STRUCTURE_CLASSES, "length", "ft", "Utilities", (el, els) => utilityIndexOf(els).structureById.get(el.id)?.surfaceElevationFt ?? null, READS_UTILITIES),
   ],
 };
