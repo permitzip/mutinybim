@@ -21,11 +21,11 @@ export interface KindSymbol {
   readonly sizeMm?: number;
 }
 
-/** Where a click selects one record, in plan model mm. */
+/** Where a click selects one record, in plan model mm. `background: true` keeps broad terrain/surface hulls behind foreground parts, pipes, and smaller zones (still reachable via Tab cycling). */
 export type KindPickShape =
-  | { readonly form: "segment"; readonly a: Vec2; readonly b: Vec2; readonly halfWidthMm: number }
-  | { readonly form: "point"; readonly at: Vec2; readonly radiusMm: number }
-  | { readonly form: "outline"; readonly points: readonly Vec2[] };
+  | { readonly form: "segment"; readonly a: Vec2; readonly b: Vec2; readonly halfWidthMm: number; readonly background?: boolean }
+  | { readonly form: "point"; readonly at: Vec2; readonly radiusMm: number; readonly background?: boolean }
+  | { readonly form: "outline"; readonly points: readonly Vec2[]; readonly background?: boolean };
 
 /** Plan symbol for one record, or null when it draws no symbol (its shape is drawn instead). */
 export type KindSymbolFace = (el: BimElement, elements: Elements) => KindSymbol | null;

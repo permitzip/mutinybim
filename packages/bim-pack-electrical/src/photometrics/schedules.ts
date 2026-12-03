@@ -8,6 +8,7 @@ import {
   type ScheduleSource,
 } from "@permitzip/bim-kernel";
 import { evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "./calc";
+import { evaluateExteriorSitePhotometrics } from "./exterior";
 
 /**
  * Form schedule presets for:
@@ -121,6 +122,134 @@ export function evaluateEgressComplianceSchedule(
   return listForm(model, def, rows);
 }
 
+export const EXTERIOR_LUMINAIRE_SCHEDULE_TEMPLATE: FormTemplate = {
+  name: "Exterior luminaire schedule",
+  title: "EXTERIOR SITE LUMINAIRE SCHEDULE",
+  header: { columns: 1, fields: [] },
+  body: {
+    layout: "rows",
+    columns: [
+      { heading: "MARKS", value: "{marks}", align: "left" },
+      { heading: "LUMINAIRE TYPE", value: "{type}", align: "left" },
+      { heading: "MOUNTING", value: "{mounting}", align: "center" },
+      { heading: "MH (FT)", value: "{mh_ft}", align: "right" },
+      { heading: "IES PROFILE", value: "{profile}", align: "left" },
+      { heading: "LUMENS", value: "{lumens}", align: "right" },
+      { heading: "WATTS", value: "{watts}", align: "right" },
+      { heading: "QTY", value: "{qty}", align: "right" },
+      { heading: "TOTAL W", value: "{total_w}", align: "right" },
+    ],
+  },
+  notes: [
+    { mark: "1", text: "Full-cutoff Dark-Sky exterior LED luminaires (0% uplight above 90°, IES LM-63 Type C)." },
+    { mark: "2", text: "Property-line spill light verified <= 0.50 fc per IES/IDA MLO LZ-2/LZ-3 (needs licensed review)." },
+  ],
+};
+
+export function evaluateExteriorLuminaireSchedule(
+  model: ModelState,
+  def: FormScheduleDefinition,
+): EvaluatedForm {
+  const result = evaluateExteriorSitePhotometrics(model, { gridSpacingFt: 10 });
+  const rows = result.luminaires.map((lum) => {
+    const map: Readonly<Record<string, string>> = {
+      marks: lum.marks.join(", "),
+      type: `${lum.familyName} — ${lum.typeName}`,
+      mounting: lum.mountingKind.replace(/_/g, " ").toUpperCase(),
+      mh_ft: `${lum.mountingHeightFt.toFixed(1)}'`,
+      profile: lum.profileId,
+      lumens: lum.ratedLumens.toLocaleString(),
+      watts: `${lum.inputWatts.toFixed(0)} W`,
+      qty: String(lum.quantity),
+      total_w: `${lum.totalWatts.toFixed(0)} W`,
+    };
+    return {
+      ids: [...lum.elementIds],
+      value: (path: string) => map[path] ?? "",
+    };
+  });
+  return listForm(model, def, rows);
+}
+
+export const EXTERIOR_PHOTOMETRICS_SUMMARY_TEMPLATE: FormTemplate = {
+  name: "Exterior site photometrics summary",
+  title: "EXTERIOR SITE PHOTOMETRICS & DARK-SKY SUMMARY",
+  header: { columns: 1, fields: [] },
+  body: {
+    layout: "rows",
+    columns: [
+      { heading: "CALCULATION ZONE", value: "{zone}", align: "left" },
+      { heading: "AREA (SF)", value: "{area_sf}", align: "right" },
+      { heading: "CALC AVG (FC)", value: "{calc_avg}", align: "right" },
+      { heading: "CALC MIN (FC)", value: "{calc_min}", align: "right" },
+      { heading: "CALC MAX (FC)", value: "{calc_max}", align: "right" },
+      { heading: "MAX:MIN", value: "{max_min}", align: "center" },
+      { heading: "TARGET / LIMIT", value: "{target}", align: "center" },
+      { heading: "STATUS", value: "{status}", align: "center" },
+    ],
+  },
+  notes: [
+    { mark: "1", text: "Computed live via IES LM-63 Type C point-by-point with 3D building shadow occlusion." },
+    { mark: "2", text: "IES RP-8 / RP-20 Basic Parking (>=1.0 avg, >=0.2 min, <=15:1) & IDA/IES MLO Spill (<=0.50 fc)." },
+  ],
+};
+
+export function evaluateExteriorPhotometricsSummarySchedule(
+  model: ModelState,
+  def: FormScheduleDefinition,
+): EvaluatedForm {
+  const result = evaluateExteriorSitePhotometrics(model, { gridSpacingFt: 6 });
+  const rows = result.zones.map((z) => {
+    const map: Readonly<Record<string, string>> = {
+      zone: z.name,
+      area_sf: Math.round(z.areaSqFt).toLocaleString(),
+      calc_avg: z.avgFc.toFixed(2),
+      calc_min: z.minFc.toFixed(2),
+      calc_max: z.maxFc.toFixed(2),
+      max_min: Number.isFinite(z.maxMinRatio) ? `${z.maxMinRatio.toFixed(1)}:1` : "—",
+      target: `>=${z.targetAvgFc.toFixed(1)} / >=${z.targetMinFc.toFixed(1)} fc`,
+      status: z.pass ? "PASS" : "FAIL",
+    };
+    return {
+      ids: [z.zoneId],
+      value: (path: string) => map[path] ?? "",
+    };
+  });
+  rows.push({
+    ids: [],
+    value: (path: string) => {
+      const spillMap: Readonly<Record<string, string>> = {
+        zone: `Property-Line Spill (${result.propertyLinePoints.length} pts)`,
+        area_sf: "Perimeter",
+        calc_avg: result.avgSpillFc.toFixed(2),
+        calc_min: "0.00",
+        calc_max: result.maxSpillFc.toFixed(2),
+        max_min: `${result.spillViolations} viol.`,
+        target: `<= ${result.maxPropertyLineFc.toFixed(2)} fc`,
+        status: result.passSpillLight ? "PASS" : "FAIL",
+      };
+      return spillMap[path] ?? "";
+    },
+  });
+  rows.push({
+    ids: result.luminaires.flatMap((l) => l.elementIds),
+    value: (path: string) => {
+      const totMap: Readonly<Record<string, string>> = {
+        zone: `Total Exterior Connected Load (${result.totalExteriorLuminaires} fixt.)`,
+        area_sf: Math.round(result.totalAreaSqFt).toLocaleString(),
+        calc_avg: result.overallAvgFc.toFixed(2),
+        calc_min: "—",
+        calc_max: `${result.totalExteriorWatts.toFixed(0)} W`,
+        max_min: result.totalAreaSqFt > 0 ? `${(result.totalExteriorWatts / result.totalAreaSqFt).toFixed(3)} W/SF` : "—",
+        target: "Full-Cutoff",
+        status: result.pass ? "PASS" : "CHECK",
+      };
+      return totMap[path] ?? "";
+    },
+  });
+  return listForm(model, def, rows);
+}
+
 const PHOTOMETRICS_SOURCE: ScheduleSource = {
   kind: "classes",
   classes: ["mep.lighting_fixture", "arch.room"],
@@ -143,5 +272,21 @@ export const PHOTOMETRIC_FORM_ROWS: readonly FormScheduleDef[] = [
     template: EGRESS_LIGHTING_COMPLIANCE_TEMPLATE,
     source: PHOTOMETRICS_SOURCE,
     order: 57,
+  },
+  {
+    kind: "exterior_luminaire_schedule",
+    evaluate: evaluateExteriorLuminaireSchedule,
+    label: "Exterior site luminaire schedule",
+    template: EXTERIOR_LUMINAIRE_SCHEDULE_TEMPLATE,
+    source: PHOTOMETRICS_SOURCE,
+    order: 58,
+  },
+  {
+    kind: "exterior_photometrics_summary",
+    evaluate: evaluateExteriorPhotometricsSummarySchedule,
+    label: "Exterior site photometrics summary",
+    template: EXTERIOR_PHOTOMETRICS_SUMMARY_TEMPLATE,
+    source: PHOTOMETRICS_SOURCE,
+    order: 59,
   },
 ];

@@ -13,14 +13,15 @@ import {
   evaluateNormalPhotometrics,
   type PhotometricGridPoint,
 } from "./calc";
+import { evaluateExteriorSitePhotometrics } from "./exterior";
 
 /**
  * 2D plan-graphics overlay (`VIEW_GRAPHICS_POINT`) for footcandle point grids,
  * marching-squares iso-contour lines, and sub-threshold fail highlights on
- * Lighting (`E-201`) and Life-Safety / Egress (`E-202`) plans.
+ * Lighting (`E-201`), Life-Safety / Egress (`E-202`), and Exterior Site (`C-104`) plans.
  */
 
-export const PHOTOMETRICS_OVERLAY_MODES = ["off", "normal", "egress"] as const;
+export const PHOTOMETRICS_OVERLAY_MODES = ["off", "normal", "egress", "site"] as const;
 export type PhotometricsOverlayMode = (typeof PHOTOMETRICS_OVERLAY_MODES)[number];
 
 export interface PhotometricsViewProps {
@@ -52,7 +53,7 @@ export const photometricsViewPropsSchema = z
     showContours: z.boolean().optional(),
     showGridValues: z.boolean().optional(),
     showFailingHighlights: z.boolean().optional(),
-    gridSpacingFt: z.number().finite().min(0.5).max(20).optional(),
+    gridSpacingFt: z.number().finite().min(0.5).max(25).optional(),
     workplaneHeightIn: z.number().finite().min(0).max(120).optional(),
     contourLevels: z.array(z.number().finite().positive().max(10000)).min(1).max(12).readonly().optional(),
   })
@@ -71,6 +72,7 @@ export function photometricsViewRefusal(hints: object, viewType: ViewElement["vi
 
 const DEFAULT_NORMAL_CONTOURS = [10, 20, 30, 50] as const;
 const DEFAULT_EGRESS_CONTOURS = [0.1, 1.0] as const;
+const DEFAULT_SITE_CONTOURS = [0.5, 1.0, 2.0, 5.0] as const;
 
 const NORMAL_CONTOUR_COLORS: readonly string[] = ["#64748b", "#0284c7", "#0d9488", "#16a34a"];
 const EGRESS_CONTOUR_STYLES: readonly { readonly color: string; readonly dash?: readonly number[] }[] = [
@@ -206,8 +208,9 @@ function clipLine(a: Vec2, b: Vec2, w: { readonly min: Vec2; readonly max: Vec2 
   ];
 }
 
-function formatFcValue(fc: number, mode: "normal" | "egress"): string {
+function formatFcValue(fc: number, mode: "normal" | "egress" | "site"): string {
   if (mode === "egress" && fc < 10) return fc.toFixed(2);
+  if (mode === "site" && fc < 1) return fc.toFixed(2);
   if (fc < 10) return fc.toFixed(1);
   return fc >= 100 ? Math.round(fc).toString() : fc.toFixed(1);
 }
@@ -220,15 +223,39 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
   const showContours = hints.showContours ?? true;
   const showGridValues = hints.showGridValues ?? true;
   const showFailingHighlights = hints.showFailingHighlights ?? true;
-  const gridSpacingFt = hints.gridSpacingFt ?? 2;
+  const gridSpacingFt = hints.gridSpacingFt ?? (mode === "site" ? 6 : 2);
   const levelFilter = ctx.view.props?.level;
 
   const zones: GridZoneInput[] = [];
   let legendTitle = "";
   let legendMetrics = "";
   let overallPass = false;
+  let siteResult: ReturnType<typeof evaluateExteriorSitePhotometrics> | null = null;
 
-  if (mode === "egress") {
+  if (mode === "site") {
+    const res = evaluateExteriorSitePhotometrics(ctx.model, { gridSpacingFt });
+    siteResult = res;
+    for (const z of res.zones) zones.push(z);
+    if (res.propertyLinePoints.length > 0) {
+      zones.push({
+        gridCols: 1,
+        gridRows: 1,
+        gridPoints: res.propertyLinePoints.map((pl, idx) => ({
+          xMm: pl.xMm,
+          yMm: pl.yMm,
+          zMm: pl.zMm,
+          col: idx,
+          row: 0,
+          fc: pl.fc,
+          directFc: pl.fc,
+          fail: pl.fail,
+        })),
+      });
+    }
+    overallPass = res.pass;
+    legendTitle = `EXTERIOR SITE PHOTOMETRICS — ${res.pass ? "PASS" : "CHECK"} (${gridSpacingFt}'×${gridSpacingFt}' GRID)`;
+    legendMetrics = `AVG ${res.overallAvgFc.toFixed(1)} | MIN ${res.overallMinFc.toFixed(1)} FC | MAX:MIN ${res.overallMaxMinRatio}:1 | PL MAX ${res.maxSpillFc.toFixed(2)} FC (<=${res.maxPropertyLineFc.toFixed(1)})`;
+  } else if (mode === "egress") {
     const res = evaluateEgressPhotometrics(ctx.model, {
       ...(levelFilter ? { level: levelFilter } : {}),
       gridSpacingFt,
@@ -267,7 +294,7 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
 
   // 1. Iso-contour lines (marching squares)
   if (showContours) {
-    const levels = hints.contourLevels ?? (mode === "egress" ? DEFAULT_EGRESS_CONTOURS : DEFAULT_NORMAL_CONTOURS);
+    const levels = hints.contourLevels ?? (mode === "egress" ? DEFAULT_EGRESS_CONTOURS : mode === "site" ? DEFAULT_SITE_CONTOURS : DEFAULT_NORMAL_CONTOURS);
     for (let li = 0; li < levels.length; li++) {
       const level = levels[li]!;
       const style =
@@ -314,17 +341,20 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
   }
 
   // 2. Footcandle grid point values & sub-threshold fail highlights
-  // Calculate adaptive stride so adjacent grid numbers never collide on paper (min 6.2 mm centre spacing)
+  // Calculate adaptive stride so adjacent grid numbers stay dense & readable on paper (min 4.2 mm centre spacing)
   const spacingModelMm = gridSpacingFt * 304.8;
   const paperStepMm = spacingModelMm / Math.max(1, ctx.scale);
-  const labelStride = Math.max(1, Math.ceil(6.2 / Math.max(0.5, paperStepMm)));
-  const textCapMm = Math.max(1.2, Math.min(1.65, paperStepMm * 0.24));
-  // Track placed paper text centres with generous label bounding box clearance so adjacent numbers never overlap (even on dense stair treads)
+  const minPaperSpacingMm = mode === "site" ? 4.2 : 5.2;
+  const labelStride = Math.max(1, Math.ceil(minPaperSpacingMm / Math.max(0.5, paperStepMm)));
+  const textCapMm = Math.max(1.05, Math.min(1.55, paperStepMm * 0.23));
+  // Track placed paper text centres with compact label bounding box clearance so dense exterior grids stay legible
   const placedLabels: Vec2[] = [];
+  const minColDx = mode === "site" ? 4.0 : 5.6;
+  const minColDy = mode === "site" ? 2.2 : 2.8;
   const labelCollides = (p: Vec2): boolean => {
     for (let i = 0; i < placedLabels.length; i++) {
       const q = placedLabels[i]!;
-      if (Math.abs(p.x - q.x) < 6.4 && Math.abs(p.y - q.y) < 3.0) return true;
+      if (Math.abs(p.x - q.x) < minColDx && Math.abs(p.y - q.y) < minColDy) return true;
     }
     return false;
   };
@@ -373,6 +403,51 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
             mask: !pt.fail,
           });
         }
+      }
+    }
+  }
+
+  // 2b. For exterior site photometrics, draw prominent luminaire pole/bollard symbols + mark tags
+  if (siteResult) {
+    for (const row of siteResult.luminaires) {
+      for (let i = 0; i < row.elementIds.length; i++) {
+        const elId = row.elementIds[i]!;
+        const mark = row.marks[i] ?? row.typeName;
+        const part = ctx.model.elements[elId];
+        if (!part || part.kind !== "part") continue;
+        const p = ctx.toPaper(part.position);
+        if (!insideWindow(p, ctx.window, 1.5)) continue;
+        const r = row.mountingKind === "pole" ? 1.8 : 1.1;
+        prims.push({
+          kind: "fill",
+          points: [
+            { x: p.x - r, y: p.y - r },
+            { x: p.x + r, y: p.y - r },
+            { x: p.x + r, y: p.y + r },
+            { x: p.x - r, y: p.y + r },
+          ],
+          grey: 0.92,
+          color: "#fef08a",
+        });
+        prims.push({
+          kind: "circle",
+          at: p,
+          r,
+          pen: "medium",
+          color: "#b45309",
+        });
+        prims.push({ kind: "line", a: { x: p.x - r, y: p.y }, b: { x: p.x + r, y: p.y }, pen: "thin", color: "#b45309" });
+        prims.push({ kind: "line", a: { x: p.x, y: p.y - r }, b: { x: p.x, y: p.y + r }, pen: "thin", color: "#b45309" });
+        prims.push({
+          kind: "text",
+          at: { x: p.x, y: p.y - r - 1.1 },
+          text: mark,
+          size: 1.5,
+          anchor: "middle",
+          bold: true,
+          color: "#92400e",
+          mask: true,
+        });
       }
     }
   }

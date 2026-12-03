@@ -351,7 +351,9 @@ export function electricalTab(e: ElectricalRibbon, select: RibbonGroup): RibbonT
                         ? '3D: Simple fc'
                         : e.photometrics3d.mode === 'surfaces'
                           ? '3D: Surfaces'
-                          : '3D: Egress fc',
+                          : e.photometrics3d.mode === 'site'
+                            ? '3D: Site fc'
+                            : '3D: Egress fc',
                 icon: Sun,
                 description: 'Toggle 3D photometric heatmaps (Detailed, Simplified, Task Surfaces & 3D Stairs, Emergency Egress) or render live luminaire lighting in Evening, Night, and Blackout modes',
                 keywords: ['photometrics', 'heatmap', 'footcandles', 'egress', 'illuminance', 'ies', '3d', 'night', 'evening', 'blackout', 'surfaces', 'stairs'],
@@ -367,6 +369,7 @@ export function electricalTab(e: ElectricalRibbon, select: RibbonGroup): RibbonT
                   { id: 'photometrics-3d-simplified', label: 'Normal fc (Simplified space plane)', icon: LayoutGrid, description: 'Clean empty-room 30" workplane heatmap (80/50/20 defaults, ignores furniture)', pressed: e.photometrics3d.mode === 'normal_simplified', disabledReason: e.photometrics3d.blocked, run: () => e.photometrics3d?.setMode('normal_simplified'), testId: 'ribbon-electrical-photometrics-3d-simplified' },
                   { id: 'photometrics-3d-surfaces', label: 'Task surfaces & 3D stairs', icon: Layers, description: 'Fine 1 ft grid directly on kitchen countertops, islands, worktables, vanities & rising 3D stair treads', pressed: e.photometrics3d.mode === 'surfaces', disabledReason: e.photometrics3d.blocked, run: () => e.photometrics3d?.setMode('surfaces'), testId: 'ribbon-electrical-photometrics-3d-surfaces' },
                   { id: 'photometrics-3d-egress', label: 'Emergency egress (NFPA 101 + 3D stairs)', icon: BatteryCharging, description: 'Pass/fail floor-plane & 3D stair tread emergency egress heatmap per NFPA 101 §7.9.2.1', pressed: e.photometrics3d.mode === 'egress', disabledReason: e.photometrics3d.blocked, run: () => e.photometrics3d?.setMode('egress'), testId: 'ribbon-electrical-photometrics-3d-egress' },
+                  { id: 'photometrics-3d-site', label: 'Exterior site (IES RP-8 / Dark-Sky)', icon: Sun, description: 'Exterior parking lot, drive aisle & sidewalk footcandle heatmap with 3D building shadows', pressed: e.photometrics3d.mode === 'site', disabledReason: e.photometrics3d.blocked, run: () => e.photometrics3d?.setMode('site'), testId: 'ribbon-electrical-photometrics-3d-site' },
                   ...(e.photometrics3d.setLightingPreset
                     ? [
                         { id: 'photometrics-3d-render-evening', label: 'Render: Evening dusk (Normal lights)', icon: Sunset, description: 'Blue-hour twilight with normal luminaires ON (emergency-only combo heads OFF)', pressed: e.photometrics3d.lightingPreset === 'evening', disabledReason: e.photometrics3d.blocked, run: () => e.photometrics3d?.setLightingPreset?.('evening'), testId: 'ribbon-electrical-render-evening' },

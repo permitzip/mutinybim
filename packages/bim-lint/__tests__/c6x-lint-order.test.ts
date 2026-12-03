@@ -28,7 +28,7 @@ const ADDED_PLUMBING_WS2 = [
 ];
 
 /** Electrical photometrics, emergency egress & equipment disconnect rules (IES LM-63 / NFPA 101 / IBC §1008.3.5 / NEC 440.14). */
-const ADDED_PHOTOMETRICS = ["photometrics-normal-illuminance", "photometrics-egress-compliance", "equipment-missing-disconnect"];
+const ADDED_PHOTOMETRICS = ["photometrics-normal-illuminance", "photometrics-egress-compliance", "equipment-missing-disconnect", "electrical.site_spill_light"];
 
 /** Civil storm drainage & site grading rules (first-party Civil add-on, run last after Structural). */
 const ADDED_CIVIL = [
@@ -48,6 +48,13 @@ const ADDED_CIVIL = [
   "civil.pipe_insufficient_cover",
   "civil.sanitary_min_slope_velocity",
   "civil.water_velocity_pressure",
+  "civil.setback_encroachment",
+  "civil.easement_building_conflict",
+  "civil.parking_ada_compliance",
+  "civil.esc_inlet_protection_missing",
+  "civil.esc_perimeter_control_missing",
+  "civil.landscape_compliance",
+  "civil.swept_path_conflict",
 ];
 
 /** WS-6 (#210) kernel-neutral governance lint rules: stale linked details and equipment requirements drift. */

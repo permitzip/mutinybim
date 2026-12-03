@@ -21,7 +21,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Block dependencies | 1 |
 | Block hops | 1 |
 | Built-in part types | 44 |
-| Calculations | 10 |
+| Calculations | 11 |
 | Catalog record types | 4 |
 | Commands | 1 |
 | Connection fields | 3 |
@@ -34,9 +34,9 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Element classes | 2 |
 | Field providers | 1 |
 | Field resolvers | 1 |
-| Form schedules | 8 |
+| Form schedules | 10 |
 | Link-type catalogs | 1 |
-| Lint rules | 10 |
+| Lint rules | 11 |
 | Load sections | 1 |
 | Measure rules | 1 |
 | Network adapters | 1 |
@@ -210,19 +210,23 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 8 |
-| Calculations | 12 |
+| Add-on library rows | 11 |
+| Calculations | 16 |
 | Commands | 4 |
-| Element classes | 27 |
+| Element classes | 45 |
 | Element kinds | 2 |
 | Field providers | 1 |
-| Lint rules | 16 |
+| Form schedules | 3 |
+| Lint rules | 23 |
+| Materials | 13 |
 | Network adapters | 1 |
-| Pack reads | 7 |
-| Parameter sets | 6 |
+| Pack reads | 9 |
+| Parameter sets | 11 |
 | Pipe materials | 7 |
 | Services | 7 |
 | Sheet chart kinds | 1 |
+| View graphics | 1 |
+| Zone purposes | 11 |
 
 ## Other add-ons
 

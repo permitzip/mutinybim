@@ -33,11 +33,11 @@ import { kindRowOf } from "../kinds/rows";
  */
 
 /** Kinds a person can select in a drawing (annotations belong to the drafting tools). */
-const PICKABLE = new Set<BimElement["kind"]>(["run_segment", "run_fitting", "part", "wall", "column", "beam", "component", "opening", "room", "space", "ceiling", "grid"]);
+const PICKABLE = new Set<BimElement["kind"]>(["run_segment", "run_fitting", "part", "wall", "column", "beam", "component", "opening", "room", "space", "zone", "ceiling", "grid"]);
 /** Drawn only in plans (a section draws their cut through solids, which these don't have). */
-const PLAN_ONLY = new Set<BimElement["kind"]>(["opening", "room", "space", "ceiling", "grid"]);
-/** Picked only when nothing else is under the pointer (they cover whole rooms and floors). */
-const BACKGROUND = new Set<BimElement["kind"]>(["room", "space", "ceiling", "grid"]);
+const PLAN_ONLY = new Set<BimElement["kind"]>(["opening", "room", "space", "zone", "ceiling", "grid"]);
+/** Picked only when nothing else is under the pointer (they cover whole rooms, zones, and floors). */
+const BACKGROUND = new Set<BimElement["kind"]>(["room", "space", "zone", "ceiling", "grid"]);
 /** Changes to these never change what a drawing can pick. */
 const INERT = new Set<BimElement["kind"]>(["view", "view_template", "viewport", "sheet", "drawing_item", "mep_system", "tag", "dimension"]);
 
@@ -172,7 +172,7 @@ function footprintOf(b: Build, el: BimElement): Footprint | null {
   const { mapping } = b;
   const section = mapping.kind === "section";
   if (section && PLAN_ONLY.has(el.kind)) return null;
-  const make = (poly: readonly Vec2[], depth: number, far: number, strip: Footprint["strip"] = null): Footprint => ({
+  const make = (poly: readonly Vec2[], depth: number, far: number, strip: Footprint["strip"] = null, backgroundOverride?: boolean): Footprint => ({
     id: el.id,
     kind: el.kind,
     poly,
@@ -180,7 +180,7 @@ function footprintOf(b: Build, el: BimElement): Footprint | null {
     ...boundsOf(poly),
     depth,
     far,
-    background: BACKGROUND.has(el.kind),
+    background: backgroundOverride ?? BACKGROUND.has(el.kind),
   });
   const at = (x: number, y: number, z: number) => mapping.toDrawing({ x, y, z });
   const row = kindRowOf(el.kind);
@@ -212,16 +212,17 @@ function footprintOf(b: Build, el: BimElement): Footprint | null {
       case "segment": {
         const pa = flat(shape.a);
         const pb = flat(shape.b);
-        return make(stripBox(pa.p, pb.p, shape.halfWidthMm), pa.depth, pa.depth, { a: pa.p, b: pb.p, half: shape.halfWidthMm });
+        return make(stripBox(pa.p, pb.p, shape.halfWidthMm), pa.depth, pa.depth, { a: pa.p, b: pb.p, half: shape.halfWidthMm }, shape.background);
       }
       case "point": {
         const c = flat(shape.at);
-        return make(squareAround(c.p, shape.radiusMm), c.depth, c.depth);
+        return make(squareAround(c.p, shape.radiusMm), c.depth, c.depth, null, shape.background);
       }
       case "outline": {
         if (shape.points.length < 3) return null;
         const pts = shape.points.map(flat);
-        return make(hull2(pts.map((q) => q.p)), pts[0]?.depth ?? mapping.floorMm, pts[0]?.depth ?? mapping.floorMm);
+        const depth = shape.background ? (pts[0]?.depth ?? mapping.floorMm) - 1000 : (pts[0]?.depth ?? mapping.floorMm);
+        return make(hull2(pts.map((q) => q.p)), depth, depth, null, shape.background);
       }
     }
   }
@@ -281,6 +282,15 @@ function footprintOf(b: Build, el: BimElement): Footprint | null {
     case "room": {
       if (el.outline.length < 3) return null;
       const pts = el.outline.map((q) => at(q.x, q.y, mapping.floorMm));
+      return make(
+        pts.map((q) => ({ x: q.u, y: q.v })),
+        mapping.floorMm,
+        mapping.floorMm,
+      );
+    }
+    case "zone": {
+      if (el.bounds?.kind !== "outline" || el.bounds.outline.length < 3) return null;
+      const pts = el.bounds.outline.map((q) => at(q.x, q.y, mapping.floorMm));
       return make(
         pts.map((q) => ({ x: q.u, y: q.v })),
         mapping.floorMm,
@@ -390,10 +400,19 @@ function shownFilter(model: ModelState, view: ViewElement): (el: BimElement) => 
   const reached = names ? new Set(otherLevelElementsInRange(model, view).map((el) => el.id)) : null;
   const outsideRange = planViewRangeExcludes(model, view);
   const display = displayResolver(model, displayContextOf(view));
+  const resolvedProps = resolveViewProps(model.elements, view).props;
+  const isSiteOrCivilPlan =
+    resolvedProps.discipline === "civil" ||
+    resolvedProps.discipline === "site" ||
+    Boolean((resolvedProps as { readonly civilSite?: unknown }).civilSite);
   return (el) => {
     if (!PICKABLE.has(el.kind) && !rowPicks(el.kind)) return false;
     if (el.kind === "space") {
       if (level && el.levelId !== level.id) return false;
+    } else if (el.kind === "zone") {
+      if (el.bounds?.kind !== "outline" || el.bounds.outline.length < 3) return false;
+      if (level && el.bounds.levelId !== level.id) return false;
+      if (String(el.purpose).startsWith("civil.") && !isSiteOrCivilPlan) return false;
     } else if (el.kind === "ceiling") {
       if (view.viewType !== "ceiling_plan") return false;
       if (level && el.levelId !== level.id) return false;

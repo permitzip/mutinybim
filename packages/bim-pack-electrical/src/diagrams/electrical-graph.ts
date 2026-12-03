@@ -73,6 +73,36 @@ function textLines(elements: Elements, elementId: string, templates: readonly st
   return out;
 }
 
+/**
+ * A disconnect is its own overcurrent device, and the equipment callout has no
+ * amp line. Every rating would otherwise print the mark, the voltage and the
+ * enclosure and leave the switch ampacity and the fuse off the one-line.
+ * Equal switch and fuse collapse to one line ("1200A FUSED"); a smaller fuse
+ * stays visible ("1200A, 1000A FUSES").
+ */
+function disconnectRatingLine(elements: Elements, elementId: string, kind: OneLineKind): OneLineTextLine | null {
+  if (kind !== "disconnect" && kind !== "fused_disconnect") return null;
+  const bus = resolveField(elements, elementId, "bus_rating");
+  const fuse = resolveField(elements, elementId, "main_rating");
+  const busText = bus.text;
+  const fuseText = fuse.text;
+  let text = "";
+  if (busText && fuseText && bus.value === fuse.value) text = `${busText}A FUSED`;
+  else if (busText && fuseText) text = `${busText}A, ${fuseText}A FUSES`;
+  else if (fuseText) text = `${fuseText}A FUSES`;
+  else if (busText) text = `${busText}A`;
+  return text ? { text: text.toUpperCase() } : null;
+}
+
+/** The rating sits under the mark. A custom equipment label already owns the lines, so it is left as written. */
+function withDisconnectRating(elements: Elements, elementId: string, kind: OneLineKind, body: readonly OneLineTextLine[], customEquipment: boolean): OneLineTextLine[] {
+  if (customEquipment) return [...body];
+  const rating = disconnectRatingLine(elements, elementId, kind);
+  if (!rating) return [...body];
+  const [name, ...rest] = body;
+  return name ? [name, rating, ...rest] : [rating, ...rest];
+}
+
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export const NOT_PLACED_MARK = "NOT PLACED";
@@ -320,7 +350,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
       : phaseInfo.existing
         ? ({ tone: "halftone" } as const)
         : {};
-    const lines = [...textLines(elements, c.part.id, labels(labelKind)), ...(afc ? [{ text: afc }] : []), ...(isDemo ? [{ text: "(TO BE DEMOLISHED)" }] : []), ...where.extra];
+    const lines = [...withDisconnectRating(elements, c.part.id, c.kind, textLines(elements, c.part.id, labels(labelKind)), hints.labels?.equipment !== undefined), ...(afc ? [{ text: afc }] : []), ...(isDemo ? [{ text: "(TO BE DEMOLISHED)" }] : []), ...where.extra];
     // Bus against the breaker that feeds it (V3: change one, forget the other).
     if (c.supply && parent && c.info && c.info.kind !== "transformer" && c.info.busA !== null) {
       const rating = c.supply.electrical?.ratingA;

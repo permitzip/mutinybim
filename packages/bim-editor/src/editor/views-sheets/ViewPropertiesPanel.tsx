@@ -46,6 +46,7 @@ import type { BackgroundNote, BackgroundState } from './view-backgrounds'
 import { Crop3dFields, type Crop3dControls } from './Crop3dFields'
 import { CircuitGraphicsFields } from './CircuitGraphicsFields'
 import { SheetTableGraphicsSection } from './SheetTableGraphicsSection'
+import { PhotometricsFields } from './PhotometricsFields'
 import { LinkedModelDisplayFields } from '../linked-display/LinkedModelDisplayControls'
 import { makeLinkedDisplay } from '../linked-display/use-linked-display'
 import { CategoryGraphicsTable } from '../graphics/CategoryGraphicsTable'
@@ -253,6 +254,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
   const disabledHint = canEdit ? undefined : blockedReason
 
   const showWiringSection = !props.discipline || props.discipline.toLowerCase().startsWith('elec')
+  const showPhotometricsSection = Boolean(props.photometrics?.photometricsMode && props.photometrics.photometricsMode !== 'off')
   return (
     <div className="flex flex-col gap-2" data-testid="view-properties">
       <div className="flex items-start justify-between gap-2">
@@ -559,6 +561,10 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
           <Separator />
           <LayoutSection surface={PROPERTIES_SURFACE} id="vp-wiring" title="Wiring graphics" meta={locked.has('pack_props') ? 'Template' : undefined} defaultCollapsed={!showWiringSection}>
             <CircuitGraphicsFields view={view} canEdit={canEdit && !locked.has('pack_props')} disabledHint={lockHint('pack_props')} set={set} />
+          </LayoutSection>
+          <Separator />
+          <LayoutSection surface={PROPERTIES_SURFACE} id="vp-photometrics" title="Photometrics" meta={locked.has('pack_props') ? 'Template' : undefined} defaultCollapsed={!showPhotometricsSection}>
+            <PhotometricsFields view={view} canEdit={canEdit && !locked.has('pack_props')} disabledHint={lockHint('pack_props')} set={set} />
           </LayoutSection>
         </>
       )}
