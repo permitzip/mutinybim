@@ -1,0 +1,436 @@
+import { createHash } from "node:crypto";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { exportIfc } from "@permitzip/bim-ifc";
+import { buildSheetSceneFor, canonicalJson, elementValues, sceneToSvg, type ElementKind, type ModelState } from "@permitzip/bim-kernel";
+import { RULESETS, type Ruleset } from "@permitzip/bim-lint";
+import { renderScriptRequests } from "@permitzip/bim-mcp";
+import { runExample, runScriptThroughCoreTools, type CoreToolRun } from "@permitzip/bim-mcp/examples";
+import { parseArgs as parseMcpArgs, startCli, starterModel, startInMemoryModelServer, type LocalPacksFactory } from "@permitzip/bim-mcp/local";
+import { evaluateClashReport, KIT_EXAMPLES, kitExample } from "@permitzip/bim-script";
+import { renderSheetPdf } from "@permitzip/bim-sheets";
+import { queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
+import { ModelFileError, modelFileText, modelIdForPath, parseModelFile } from "./model-file";
+
+/**
+ * `mutiny`: work with a model file without the editor, for scripting, CI and
+ * agents that have a shell but no MCP. Every command wraps what the kit, the
+ * kernel, the IFC package and the local host already do; it adds no
+ * capability of its own and no MCP tool.
+ *
+ * A script runs in a local process with your own permissions, as
+ * `mutinybim-script` and `npm run example` do: run only scripts you trust.
+ * `run` previews; `--apply` is your own yes, and writes the file.
+ */
+
+export interface MutinyIo {
+  readFile(path: string): Promise<Uint8Array>;
+  /** A file's bytes, or null when there is no such file. */
+  readFileIfExists(path: string): Promise<Uint8Array | null>;
+  writeFile(path: string, bytes: Uint8Array): Promise<void>;
+  stdout(text: string): void;
+  stderr(text: string): void;
+  /** The repository the local script runner runs scripts from (its kit and loader). */
+  readonly repoRoot: string;
+  /** ISO 8601 time for an IFC header; absent: now. */
+  now?(): string;
+  /** The add-on tool packs for `mutiny mcp` (off unless --packs names them, as in mutinybim-mcp). */
+  readonly packsFor?: LocalPacksFactory;
+  /** Resolves when `mutiny mcp` should stop (Ctrl+C in the bin). */
+  untilStopped?(): Promise<void>;
+}
+
+export const USAGE = `usage: mutiny <command> [options]   (add --json to any command for one JSON answer on stdout)
+
+  new <file> [--example <name>] [--force]       make a model file: one empty level, or what an example script builds
+  info <file>                                   what the model holds: levels, sheets, element counts, open issues
+  query <file> [--kind a,b] [--level <name>] [--ids a,b] [--limit n]
+                                                elements with the facts an agent plans an edit from
+  run <script.ts | example> --model <file> [--values <json>] [--apply]
+                                                check and preview a script on the model; --apply writes the file
+  check <file> [--ruleset ${RULESETS.join("|")}] [--strict] [--max n]
+                                                model checks and the coordination check; exit 1 when something fails
+  export ifc <file> --out <file.ifc> [--name <project name>] [--time <iso>]
+  render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
+  mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --packs]
+                                                the tool server on this file; each saved change is written to it
+  examples                                      the example scripts \`new --example\` and \`run\` take`;
+
+/** The command was not understood: the usage follows. */
+class UsageError extends Error {}
+/** The command was understood and can't be done as asked: the message says why and what to do. */
+class Refusal extends Error {}
+
+const BOOLEAN_FLAGS = new Set(["apply", "json", "strict", "force"]);
+
+interface Parsed {
+  readonly positional: readonly string[];
+  readonly named: ReadonlyMap<string, string>;
+  readonly on: ReadonlySet<string>;
+}
+
+function parseFlags(args: readonly string[]): Parsed {
+  const positional: string[] = [];
+  const named = new Map<string, string>();
+  const on = new Set<string>();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] ?? "";
+    if (!a.startsWith("--")) {
+      positional.push(a);
+      continue;
+    }
+    const name = a.slice(2);
+    if (BOOLEAN_FLAGS.has(name)) {
+      on.add(name);
+      continue;
+    }
+    const value = args[i + 1];
+    if (value === undefined || value.startsWith("--")) throw new UsageError(`--${name} needs a value.`);
+    named.set(name, value);
+    i++;
+  }
+  return { positional, named, on };
+}
+
+const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+const encode = (text: string) => new TextEncoder().encode(text);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+async function readModel(io: MutinyIo, path: string | undefined): Promise<ModelState> {
+  if (!path) throw new UsageError("Name the model file.");
+  const bytes = await io.readFileIfExists(path);
+  if (!bytes) throw new ModelFileError(`There is no file ${path}. Make one with \`mutiny new ${path}\`.`);
+  return parseModelFile(decode(bytes), path);
+}
+
+/** Writes the model, keeping the file it replaces as `<file>.bak` (one step back: copy it over the file). */
+async function saveModel(io: MutinyIo, path: string, model: ModelState): Promise<string> {
+  const before = await io.readFileIfExists(path);
+  const backup = `${path}.bak`;
+  if (before) await io.writeFile(backup, before);
+  await io.writeFile(path, encode(modelFileText(model)));
+  return backup;
+}
+
+function kindCounts(model: ModelState): Record<string, number> {
+  const kinds: Record<string, number> = {};
+  for (const el of elementValues(model.elements)) if (!("deleted" in el && el.deleted)) kinds[el.kind] = (kinds[el.kind] ?? 0) + 1;
+  return kinds;
+}
+
+const countsText = (kinds: Readonly<Record<string, number>>) =>
+  Object.entries(kinds)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([k, n]) => `${n} ${k}`)
+    .join(", ") || "nothing yet";
+
+function levelsOf(model: ModelState) {
+  return elementValues(model.elements)
+    .flatMap((el) => (el.kind === "level" ? [{ id: el.id, name: el.name, elevationMm: el.elevationMm }] : []))
+    .sort((a, b) => a.elevationMm - b.elevationMm);
+}
+
+function sheetsOf(model: ModelState) {
+  return elementValues(model.elements)
+    .flatMap((el) => (el.kind === "sheet" && !el.deleted ? [{ id: el.id, number: el.number, title: el.title }] : []))
+    .sort((a, b) => a.number.localeCompare(b.number));
+}
+
+function exampleNames(): string {
+  return KIT_EXAMPLES.map((e) => e.name).join(", ");
+}
+
+const list = (v: string | undefined) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined);
+
+function positiveInt(v: string | undefined, name: string, fallback: number): number {
+  if (v === undefined) return fallback;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1) throw new UsageError(`--${name} is a whole number of 1 or more, not ${v}.`);
+  return n;
+}
+
+type Out = (json: unknown, text: string) => void;
+
+// ---------------------------------------------------------------- commands
+
+async function cmdNew(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
+  const file = p.positional[0];
+  if (!file) throw new UsageError("mutiny new <file> [--example <name>]");
+  if (!p.on.has("force") && (await io.readFileIfExists(file))) throw new Refusal(`${file} is already there. Give --force to replace it, or another name.`);
+  const modelId = modelIdForPath(file);
+  const exampleName = p.named.get("example");
+  let model: ModelState;
+  let made: string;
+  if (exampleName) {
+    const example = kitExample(exampleName);
+    if (!example) throw new Refusal(`There is no example "${exampleName}". Examples: ${exampleNames()}.`);
+    const run = await runExample(example.source, { repoRoot: io.repoRoot, modelId });
+    model = run.model;
+    made = `${run.label || example.title} (${plural(run.steps, "edit")})`;
+  } else {
+    model = starterModel(modelId);
+    made = "one level, Level 1, to start from";
+  }
+  await io.writeFile(file, encode(modelFileText(model)));
+  const kinds = kindCounts(model);
+  out({ status: "made", file, modelId, revision: model.revision, countsByKind: kinds }, `Made ${file} (model ${modelId}): ${made}.\n  it holds: ${countsText(kinds)}`);
+  return 0;
+}
+
+async function cmdInfo(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
+  const file = p.positional[0];
+  const model = await readModel(io, file);
+  const summary = summarizeModel(model);
+  const levels = levelsOf(model);
+  const sheets = sheetsOf(model);
+  const lines = [
+    `${file}: model ${summary.modelId}, revision ${summary.revision}, ${plural(summary.elementCount, "element")}`,
+    `  levels: ${levels.map((l) => `${l.name} (${Math.round(l.elevationMm)} mm)`).join(", ") || "none"}`,
+    `  sheets: ${sheets.map((s) => `${s.number} ${s.title}`).join(", ") || "none"}`,
+    `  holds: ${countsText(kindCounts(model))}`,
+    ...(summary.routedSystems.length > 0 ? [`  routed systems: ${summary.routedSystems.map((s) => `${s.name} (${s.system})`).join(", ")}`] : []),
+    `  open issues: ${summary.openIssues}${summary.openIssues > 0 ? ` (see them with \`mutiny check ${file}\`)` : ""}`,
+  ];
+  out({ file, ...summary, levels, sheets }, lines.join("\n"));
+  return 0;
+}
+
+async function cmdQuery(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
+  const model = await readModel(io, p.positional[0]);
+  const kinds = list(p.named.get("kind")) as ElementKind[] | undefined;
+  const ids = list(p.named.get("ids"));
+  const level = p.named.get("level");
+  const result = queryElements(model, { ...(kinds ? { kinds } : {}), ...(ids ? { ids } : {}), ...(level ? { level } : {}), limit: positiveInt(p.named.get("limit"), "limit", 50) });
+  const rows = result.rows.map((r) => `  ${r.id}  ${r.kind}  ${r.area}  ${Object.entries(r.facts).map(([k, v]) => `${k}=${String(v)}`).join(" ")}`);
+  out(result, [`${plural(result.total, "element")} match; showing ${result.rows.length}.`, ...rows].join("\n"));
+  return 0;
+}
+
+function parseValues(raw: string | undefined): Record<string, string | number | boolean> | undefined {
+  if (raw === undefined) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new UsageError(`--values is a JSON object, e.g. '{"floors": 2}', not ${raw}.`);
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new UsageError(`--values is a JSON object, e.g. '{"floors": 2}'.`);
+  for (const [k, v] of Object.entries(parsed)) if (!["string", "number", "boolean"].includes(typeof v)) throw new UsageError(`--values: ${k} is a string, number or true/false.`);
+  return parsed as Record<string, string | number | boolean>;
+}
+
+/** What a stage said, in words: its message, or its findings. */
+function stageMessage(run: CoreToolRun): string {
+  if (run.stage === "bim_check_output") {
+    const findings = Array.isArray(run.checked.findings) ? run.checked.findings : [];
+    return findings.map((f) => (typeof f === "object" && f !== null && "message" in f ? String((f as { message: unknown }).message) : JSON.stringify(f))).join("\n  ");
+  }
+  const body = run.stage === "bim_run_script" ? run.preview : run.applied;
+  return String(body?.message ?? JSON.stringify(body));
+}
+
+/** A preview's counts: " (creates 1, edits 0, deletes 0)". */
+function changesText(changes: unknown): string {
+  if (typeof changes !== "object" || changes === null) return "";
+  const parts = Object.entries(changes).filter(([, v]) => typeof v === "number").map(([k, v]) => `${k} ${String(v)}`);
+  return parts.length > 0 ? ` (${parts.join(", ")})` : "";
+}
+
+/** A preview's quantity changes, one line each ("+20 ft of walls"). */
+function quantitiesText(checks: unknown): string {
+  if (!Array.isArray(checks)) return "";
+  const lines = checks.flatMap((c: unknown) => (typeof c === "object" && c !== null && Array.isArray((c as { quantity_changes?: unknown }).quantity_changes) ? (c as { quantity_changes: unknown[] }).quantity_changes.map(String) : []));
+  return lines.map((l) => `\n  ${l}`).join("");
+}
+
+async function cmdRun(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
+  const target = p.positional[0];
+  const file = p.named.get("model");
+  if (!target || !file) throw new UsageError("mutiny run <script.ts | example> --model <file> [--values <json>] [--apply]");
+  const sourceBytes = await io.readFileIfExists(target);
+  const example = sourceBytes ? undefined : kitExample(target);
+  if (!sourceBytes && !example) throw new Refusal(`There is no script file ${target}, and no example by that name. Examples: ${exampleNames()}.`);
+  const source = sourceBytes ? decode(sourceBytes) : (example?.source ?? "");
+  const model = await readModel(io, file);
+  const values = parseValues(p.named.get("values"));
+  const apply = p.on.has("apply");
+  const run = await runScriptThroughCoreTools(model, source, { repoRoot: io.repoRoot, apply, ...(values ? { values } : {}) });
+  // apply_with and next tell an agent which tool to call; here --apply is that step.
+  const { apply_with: _applyWith, next: _next, ...preview } = run.preview ?? {};
+  if (!run.ok) {
+    const stage = { bim_check_output: "The check found problems", bim_run_script: "The script didn't preview", bim_apply_output: "The apply didn't save" }[run.stage];
+    out({ status: "failed", stage: run.stage, checked: run.checked, preview: run.preview ? preview : null, applied: run.applied, file, nothing_changed: true }, `${stage}; ${file} is unchanged.\n  ${stageMessage(run)}`);
+    return 1;
+  }
+  const head = `${String(preview.label ?? "The script")}: ${plural(Number(preview.steps ?? 0), "edit")}${changesText(preview.changes)}${quantitiesText(preview.checks)}`;
+  if (!apply) {
+    out({ ...preview, status: "previewed", file, nothing_changed: true }, `${head}\nNothing was saved. Run it again with --apply to write ${file} (one step: the file before is kept as ${file}.bak).`);
+    return 0;
+  }
+  const backup = await saveModel(io, file, run.model);
+  out(
+    { ...preview, status: "saved", file, backup, revision: run.model.revision },
+    `${head}\nSaved ${file} (revision ${model.revision} → ${run.model.revision}). To undo, copy ${backup} back over it.\n  it holds: ${countsText(kindCounts(run.model))}`,
+  );
+  return 0;
+}
+
+async function cmdCheck(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
+  const file = p.positional[0];
+  const model = await readModel(io, file);
+  const ruleset = (p.named.get("ruleset") ?? "coordination") as Ruleset;
+  if (!(RULESETS as readonly string[]).includes(ruleset)) throw new UsageError(`--ruleset is ${RULESETS.join(", ")}; not ${ruleset}.`);
+  const max = positiveInt(p.named.get("max"), "max", 50);
+  const strict = p.on.has("strict");
+  const model_checks = validationIssues(model, max);
+  const coordination = evaluateClashReport(model, { ruleset, detail: "compact", maxFindings: Math.min(100, max) });
+  const failing = model_checks.total + coordination.by_severity.error + (strict ? coordination.by_severity.warning : 0);
+  const ok = failing === 0;
+  const lines = [
+    `Model checks: ${plural(model_checks.total, "open issue")}`,
+    ...model_checks.issues.map((i) => `  [${i.code}] ${i.message}`),
+    `Coordination (${ruleset}): ${plural(coordination.by_severity.error, "error")}, ${plural(coordination.by_severity.warning, "warning")}, ${coordination.by_severity.info} info`,
+    ...(coordination.findings ?? []).map((f) => ("rule" in f ? `  ${f.severity} [${f.rule}] ${f.message}` : "")),
+    ok
+      ? `PASS: ${file} has no open issues and no coordination errors${strict ? " or warnings" : ""}.`
+      : `FAIL: ${plural(failing, "problem")} to fix in ${file}${strict ? " (--strict counts warnings)" : ""}.`,
+  ];
+  out({ status: ok ? "pass" : "fail", file, ruleset, strict, model_checks, coordination }, lines.join("\n"));
+  return ok ? 0 : 1;
+}
+
+async function cmdExport(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
+  const [format, file] = p.positional;
+  if (format !== "ifc") throw new UsageError(`mutiny export ifc <file> --out <file.ifc>${format ? ` (IFC is the format there is; not ${format})` : ""}`);
+  const target = p.named.get("out");
+  if (!target) throw new UsageError("Give --out <file.ifc>.");
+  const model = await readModel(io, file);
+  const fileName = target.split(/[\\/]/).pop() ?? target;
+  const result = exportIfc({ model, project: { id: model.modelId, name: p.named.get("name") ?? model.modelId }, timeStamp: p.named.get("time") ?? (io.now ? io.now() : new Date().toISOString()), fileName });
+  await io.writeFile(target, result.bytes);
+  const c = result.report.counts;
+  const warnings = result.report.warnings;
+  out(
+    { status: "written", file: target, bytes: result.bytes.length, report: result.report },
+    [`Wrote ${target}: ${c.elements} elements on ${plural(c.storeys, "storey")}, ${plural(c.spaces, "space")}, ${plural(c.zones, "zone")}, ${plural(c.systems, "system")}.`, ...(warnings.length > 0 ? [`  ${plural(warnings.length, "thing")} to look at:`, ...warnings.slice(0, 20).map((w) => `    ${w}`)] : [])].join("\n"),
+  );
+  return 0;
+}
+
+async function cmdRender(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
+  const [what, which] = p.positional;
+  const file = p.named.get("model");
+  const target = p.named.get("out");
+  if (what !== "sheet" || !file || !target) throw new UsageError("mutiny render sheet <number | id> --model <file> --out <file.svg | .png | .pdf>");
+  const model = await readModel(io, file);
+  const sheets = sheetsOf(model);
+  const want = (which ?? "").toLowerCase();
+  const sheet = sheets.find((s) => s.id.toLowerCase() === want) ?? sheets.find((s) => s.number.toLowerCase() === want);
+  if (!sheet) throw new Refusal(sheets.length > 0 ? `${file} has no sheet ${which ?? "(none named)"}. Its sheets: ${sheets.map((s) => `${s.number} (${s.title})`).join(", ")}.` : `${file} has no sheets yet.`);
+  const ext = (target.match(/\.([a-z]+)$/i)?.[1] ?? "").toLowerCase();
+  const scene = () => buildSheetSceneFor(model, sheet.id, { projectName: model.modelId, projectNumber: "", firmName: "" });
+  let bytes: Uint8Array;
+  if (ext === "svg") bytes = encode(sceneToSvg(scene()));
+  else if (ext === "png") {
+    const dpi = positiveInt(p.named.get("dpi"), "dpi", 150);
+    const [image] = await renderScriptRequests(model, [{ kind: "sheet", targetId: sheet.id, label: sheet.number, dpi, maxPx: 8000 }]);
+    if (!image) throw new Error(`Sheet ${sheet.number} didn't render.`);
+    bytes = image.png;
+  } else if (ext === "pdf") {
+    const snapshotSha256 = createHash("sha256").update(canonicalJson(model)).digest("hex");
+    bytes = (await renderSheetPdf(scene(), { title: `${sheet.number} ${sheet.title}`, modelRevision: model.revision, snapshotSha256, renderer: "mutiny" })).bytes;
+  } else throw new UsageError(`--out ends in .svg, .png or .pdf; not ${target}.`);
+  await io.writeFile(target, bytes);
+  out({ status: "written", file: target, sheet, bytes: bytes.length }, `Wrote ${target}: sheet ${sheet.number} ${sheet.title}.`);
+  return 0;
+}
+
+async function cmdMcp(io: MutinyIo, rest: readonly string[]): Promise<number> {
+  const [file, ...flags] = rest;
+  if (!file || file.startsWith("--")) throw new UsageError("mutiny mcp <file> [--http [--port 3333]] [--approve ask|auto] [--read-only] [--no-scripts] [--packs <family,…>]");
+  if (flags.includes("--model") || flags.includes("--model-server")) throw new UsageError("mutiny mcp serves the one model in its file; --model and --model-server are mutinybim-mcp's.");
+  const options = parseMcpArgs(flags);
+  if ("error" in options) throw new UsageError(options.error.replace(/usage: mutinybim-mcp.*/s, "").trim());
+  const model = await readModel(io, file);
+  let backedUp = false;
+  let writing: Promise<void> = Promise.resolve();
+  const server = startInMemoryModelServer({
+    seededModelsOnly: true,
+    onCommit: (head) => {
+      const saved = (async () => {
+        if (!backedUp) {
+          const before = await io.readFileIfExists(file);
+          if (before) await io.writeFile(`${file}.bak`, before);
+          backedUp = true;
+        }
+        await io.writeFile(file, encode(modelFileText(head)));
+        io.stderr(`[mutiny] saved ${file} at revision ${head.revision}`);
+      })();
+      // The sequencer sees a failed write and may retry. Shutdown only waits for I/O.
+      writing = saved.catch(() => {});
+      return saved;
+    },
+  });
+  await server.seed(model);
+  const started = await startCli({ ...options, models: [model.modelId] }, io.repoRoot, io.packsFor, { server, where: `the model file ${file} (each saved change is written to it; the file as it was is kept as ${file}.bak)` });
+  io.stderr(`[mutiny] serving ${file} (model ${model.modelId})${started.url ? ` at ${started.url}` : " on stdio"}. Stop with Ctrl+C.`);
+  try {
+    await (io.untilStopped ? io.untilStopped() : new Promise<void>(() => {}));
+  } finally {
+    await started.close();
+    await writing;
+  }
+  return 0;
+}
+
+function cmdExamples(out: Out): number {
+  out(
+    KIT_EXAMPLES.map(({ name, title, builds, topics }) => ({ name, title, builds, topics })),
+    [...KIT_EXAMPLES.map((e) => `  ${e.name.padEnd(36)} ${e.builds}`), "", "Make a model from one: mutiny new office.model.json --example small-office"].join("\n"),
+  );
+  return 0;
+}
+
+/** Runs one `mutiny` command; resolves with the exit code (0 done, 1 failed or found problems, 2 not understood). */
+export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<number> {
+  const [command, ...rest] = argv;
+  if (!command || command === "help" || command === "--help" || command === "-h") {
+    (command ? io.stdout : io.stderr)(USAGE);
+    return command ? 0 : 2;
+  }
+  try {
+    // The kernel carries no trade: duct, pipe and wire are first-party add-ons, installed before any model is read.
+    installFirstPartyAddOns();
+    if (command === "mcp") return await cmdMcp(io, rest);
+    const parsed = parseFlags(rest);
+    const json = parsed.on.has("json");
+    const out: Out = (body, text) => io.stdout(json ? JSON.stringify(body, null, 2) : text);
+    switch (command) {
+      case "new":
+        return await cmdNew(io, parsed, out);
+      case "info":
+        return await cmdInfo(io, parsed, out);
+      case "query":
+        return await cmdQuery(io, parsed, out);
+      case "run":
+        return await cmdRun(io, parsed, out);
+      case "check":
+        return await cmdCheck(io, parsed, out);
+      case "export":
+        return await cmdExport(io, parsed, out);
+      case "render":
+        return await cmdRender(io, parsed, out);
+      case "examples":
+        return cmdExamples(out);
+      default:
+        throw new UsageError(`There is no command "${command}".`);
+    }
+  } catch (err) {
+    if (err instanceof UsageError) {
+      io.stderr(`${err.message}\n\n${USAGE}`);
+      return 2;
+    }
+    if (!(err instanceof ModelFileError) && !(err instanceof Refusal)) console.error("[mutiny] command failed", { command, err });
+    io.stderr(err instanceof Error ? err.message : String(err));
+    return 1;
+  }
+}

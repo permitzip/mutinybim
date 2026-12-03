@@ -107,9 +107,10 @@ export class InMemoryCommitStore implements CommitStore {
   private model: ModelState;
   private readonly log: Changeset[];
   private readonly outcomes = new Map<string, CommitOutcome>();
+  private persistenceQueue: Promise<unknown> = Promise.resolve();
 
   /** `history`: the changesets that led to `initial`, oldest first (kept so undo, branches and versions still read them). */
-  constructor(initial: ModelState, history: readonly Changeset[] = []) {
+  constructor(initial: ModelState, history: readonly Changeset[] = [], private readonly persistHead?: (model: ModelState) => void | Promise<void>) {
     this.model = initial;
     this.log = [...history].sort((a, b) => a.revision - b.revision);
     for (const cs of this.log) if (cs.revision > initial.revision) throw new Error(`[bim-sync] history revision ${cs.revision} is after the head ${initial.revision}`);
@@ -117,8 +118,7 @@ export class InMemoryCommitStore implements CommitStore {
   }
 
   async acquireLease(): Promise<number> {
-    this.generation += 1;
-    return this.generation;
+    return this.withPersistence(() => ++this.generation);
   }
 
   async head(): Promise<ModelState> {
@@ -137,6 +137,24 @@ export class InMemoryCommitStore implements CommitStore {
     _actorId?: string,
     commandDigest?: string,
   ): Promise<TransactResult> {
+    return this.withPersistence(() => this.decide(generation, idempotencyKey, baseRevision, decide, commandDigest));
+  }
+
+  /** File-backed hosts publish only saved heads. A different lease or edit waits for the current file write. */
+  private withPersistence<T>(run: () => T | Promise<T>): T | Promise<T> {
+    if (!this.persistHead) return run();
+    const result = this.persistenceQueue.then(run);
+    this.persistenceQueue = result.catch(() => {});
+    return result;
+  }
+
+  private async decide(
+    generation: number,
+    idempotencyKey: string,
+    baseRevision: number,
+    decide: (head: ModelState, sinceBase: readonly Changeset[]) => CommitDecision,
+    commandDigest: string | undefined,
+  ): Promise<TransactResult> {
     if (generation !== this.generation) throw new StaleLeaseError(generation, this.generation);
     const prior = this.outcomes.get(idempotencyKey);
     if (prior) return { outcome: prior, replayed: true };
@@ -147,6 +165,8 @@ export class InMemoryCommitStore implements CommitStore {
       this.outcomes.set(idempotencyKey, outcome);
       return { outcome, replayed: false };
     }
+    // On failure there is neither a visible head nor an answered key to replay.
+    if (this.persistHead) await this.persistHead(decision.model);
     this.model = decision.model;
     this.log.push(decision.changeset);
     const outcome = withCommandDigest({ status: "committed", revision: decision.changeset.revision, rebased: decision.changeset.rebased }, commandDigest);

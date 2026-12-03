@@ -71,6 +71,7 @@
       "@permitzip/bim-script": ["./bim-script/src/index.ts"],
       "@permitzip/bim-mcp": ["./bim-mcp/src/index.ts"],
       "@permitzip/bim-mcp/local": ["./bim-mcp/src/local/index.ts"],
+      "@permitzip/bim-mcp/examples": ["./bim-mcp/src/examples.ts"],
       "@permitzip/bim-mcp-packs": ["./bim-mcp-packs/src/index.ts"],
       "@permitzip/bim-mcp-packs/support/*": ["./bim-mcp-packs/src/support/*"],
       "@permitzip/bim-mcp-packs/*": ["./bim-mcp-packs/src/*"],

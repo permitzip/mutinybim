@@ -42,6 +42,7 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
   const partGeometry = options.partGeometry ?? defaultPartGeometry;
   const agentName = options.agentName ?? LOCAL_AGENT_NAME;
   const session = async <T>(modelId: string, interest: Interest | undefined, work: (s: AgentSession) => Promise<T>): Promise<T> => {
+    options.server.assertModel?.(modelId);
     const s = await AgentSession.open({ url: options.server.url, token: "local", modelId, actor: agentActor(options.person, options.runId, agentName), interest, socketFactory: options.server.socketFactory });
     try {
       await partGeometry(s);
@@ -93,6 +94,7 @@ export function localCaller(options: LocalModelAccessOptions): ResolveBimCaller 
       runId: options.runId,
       agentName,
       async open(modelId, interest) {
+        options.server.assertModel?.(modelId);
         const s = await AgentSession.open({ url: options.server.url, token: "local", modelId, actor: agentActor(options.person, options.runId, agentName), interest, socketFactory: options.server.socketFactory });
         try {
           await partGeometry(s);
