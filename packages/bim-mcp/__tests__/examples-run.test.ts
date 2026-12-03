@@ -41,18 +41,19 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
-  it("wall-junctions: reports the uncovered roof binding on the Showcase sheet without editing", async () => {
+  it("wall-junctions: detects uncovered roof span, repairs binding, and verifies zero findings", async () => {
     const { model, report, steps } = await runExample(KIT_EXAMPLE_SOURCES["wall-junctions"] ?? "", {
       repoRoot: REPO_ROOT,
-      modelId: "showcase-demo",
-      start: "showcase",
+      modelId: "wall-junctions",
+      start: "empty",
     });
-    expect(model.elements["sheet-a203-junctions"]).toMatchObject({ number: "A-203", viewIds: ["view-sec-junctions"] });
-    expect(steps).toBe(0);
-    expect(report).toEqual([{
-      label: "Wall-to-roof junctions",
-      value: expect.objectContaining({ total: 1, by_rule: { "wall-junction-coverage": 1 } }),
-    }]);
+    expect(steps).toBeGreaterThan(0);
+    expect(model.elements["wall-1"]).toBeDefined();
+    expect(model.elements["roof-full"]).toBeDefined();
+    expect(report).toEqual([
+      { label: "Before roof extension", value: expect.objectContaining({ total: 1, by_rule: { "wall-junction-coverage": 1 } }) },
+      { label: "After roof extension", value: expect.objectContaining({ total: 0 }) },
+    ]);
   }, 120_000);
 
   it("small-office: two floors of walls, doors, windows, rooms from the walls, and a plan sheet each", async () => {

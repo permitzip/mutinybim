@@ -6,8 +6,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   CircleAlert,
+  Download,
   Play,
   Save,
+  TableProperties,
   Thermometer,
   Wind,
   X,
@@ -22,6 +24,7 @@ import {
   zonesServedBy,
   extractModelAnalyticalBoundaries,
   loadAnchorOf,
+  resolveBlockTableScheduleView,
   setBagChannel,
   setBagMeasure,
   siteBarometricPressurePa,
@@ -48,6 +51,7 @@ import {
   type MultiZoneVentilationResult,
   type PsychrometricState,
 } from '@permitzip/bim-pack-mechanical'
+import { extractThermalEnvelopeAndAssumptions } from '@permitzip/bim-pack-thermal'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
@@ -76,6 +80,8 @@ export interface ThermalLoadsPanelProps {
   readonly onSelectSpace?: (spaceId: ElementId) => void
   /** Opens the Spaces panel (empty-state next step). */
   readonly onOpenSpaces?: () => void
+  /** Opens a schedule or model view directly in the center pane (e.g. Space Thermal Loads / Building Envelope spreadsheet). */
+  readonly onOpenView?: (viewId: string) => void
   readonly onClose: () => void
   /**
    * Optional external solver hook (e.g. EnergyPlus WASM / HTTP runner in #306).
@@ -1077,10 +1083,12 @@ export function ThermalLoadsPanel({
   canEdit,
   levelId = null,
   levelName = null,
+  projectId = null,
   onCommand,
   onSelectElement,
   onSelectSpace,
   onOpenSpaces,
+  onOpenView,
   onClose,
   onRunSolver,
 }: ThermalLoadsPanelProps) {
@@ -1109,6 +1117,14 @@ export function ThermalLoadsPanel({
   const baseSnapshot = useMemo(
     () => (model ? computeThermalPanelSnapshot(model, selectedConditionId, levelId) : null),
     [model, selectedConditionId, levelId],
+  )
+  const spaceThermalSchedule = useMemo(
+    () => (model ? resolveBlockTableScheduleView(model, 'mech.load_assumptions_table') : null),
+    [model],
+  )
+  const envelopeThermalSchedule = useMemo(
+    () => (model ? resolveBlockTableScheduleView(model, 'mech.building_envelope_table') : null),
+    [model],
   )
 
   const snapshot = useMemo<ThermalPanelSnapshot | null>(() => {
@@ -1148,6 +1164,29 @@ export function ThermalLoadsPanel({
       },
     }
   }, [baseSnapshot, solverOverride])
+
+  const envelopeReport = useMemo(() => {
+    if (!model) return null
+    try {
+      return extractThermalEnvelopeAndAssumptions(model, levelId ? { levelId } : {})
+    } catch {
+      return null
+    }
+  }, [model, levelId])
+
+  const handleDownloadEpJson = useCallback(() => {
+    if (!envelopeReport || typeof window === 'undefined' || typeof document === 'undefined') return
+    const blob = new Blob([envelopeReport.compiled.jsonText], { type: 'application/json' })
+    const href = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    const baseName = (model?.modelId || 'mutinybim').replace(/[^A-Za-z0-9._-]+/g, '_')
+    a.href = href
+    a.download = `${baseName}-energyplus-${envelopeReport.simulationBasis.epJsonVersion}.epJSON`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(href)
+  }, [envelopeReport, model?.modelId])
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key === 'Escape') {
@@ -1189,7 +1228,9 @@ export function ThermalLoadsPanel({
         await onRunSolver(model)
       } else if (typeof fetch === 'function') {
         try {
-          const resp = await fetch(`/api/thermal/run?model=${encodeURIComponent(model.modelId)}`, { method: 'POST' })
+          const qs = new URLSearchParams({ model: model.modelId })
+          if (projectId) qs.set('projectId', projectId)
+          const resp = await fetch(`/api/thermal/run?${qs.toString()}`, { method: 'POST' })
           if (resp.ok) {
             const payload = (await resp.json()) as {
               mode?: string
@@ -1708,6 +1749,17 @@ export function ThermalLoadsPanel({
                     {applying ? 'Applying…' : 'Apply to Model'}
                   </Button>
                 ) : null}
+                {envelopeReport ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleDownloadEpJson}
+                    data-testid="thermal-download-epjson-btn"
+                  >
+                    <Download className="size-3.5" aria-hidden="true" />
+                    epJSON {envelopeReport.simulationBasis.epJsonVersion}
+                  </Button>
+                ) : null}
               </div>
 
               {/* Totals & Coil Check */}
@@ -1888,6 +1940,155 @@ export function ThermalLoadsPanel({
           ) : null}
         </CardContent>
       </Card>
+
+      {/* 4. Building Envelope & EnergyPlus 26.1 Load Basis (ASHRAE 90.1 / 183) */}
+      {envelopeReport ? (
+        <Card data-testid="thermal-envelope-basis-card">
+          <CardHeader className="px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Building Envelope &amp; EnergyPlus {envelopeReport.simulationBasis.epJsonVersion} Basis
+              </CardTitle>
+              <Badge
+                variant={
+                  envelopeReport.totals.exceedsCount === 0 && envelopeReport.totals.wwrCompliant
+                    ? 'outline'
+                    : 'destructive'
+                }
+                className={
+                  envelopeReport.totals.exceedsCount === 0 && envelopeReport.totals.wwrCompliant
+                    ? 'text-[10px] text-success-700'
+                    : 'text-[10px]'
+                }
+                data-testid="thermal-envelope-901-badge"
+              >
+                CZ {envelopeReport.simulationBasis.climateZone} ·{' '}
+                {envelopeReport.totals.exceedsCount === 0 && envelopeReport.totals.wwrCompliant
+                  ? '90.1 Pass'
+                  : `${envelopeReport.totals.exceedsCount} Exceeds`}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2.5 px-3 pb-3 pt-0 text-xs">
+            <div
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-border bg-muted/40 px-2 py-1.5 text-[11px] text-muted-foreground tabular-nums"
+              data-testid="thermal-epjson-binding"
+            >
+              <span>
+                epJSON <strong className="font-mono text-foreground">{envelopeReport.simulationBasis.epJsonShortDigest}</strong>
+              </span>
+              <span>
+                <strong className="text-foreground">{envelopeReport.simulationBasis.counts.zones}</strong>Z /{' '}
+                <strong className="text-foreground">{envelopeReport.simulationBasis.counts.surfaces}</strong>S /{' '}
+                <strong className="text-foreground">{envelopeReport.simulationBasis.counts.fenestrations}</strong>F /{' '}
+                <strong className="text-foreground">{envelopeReport.simulationBasis.counts.constructions}</strong>C
+              </span>
+              <span>
+                UA <strong className="text-foreground">{FMT_INT.format(envelopeReport.totals.totalUaBtuhPerF)}</strong> Btu/h·°F
+              </span>
+              <span>
+                WWR <strong className="text-foreground">{FMT_DEC1.format(envelopeReport.totals.overallWwrPct)}%</strong>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 text-[10px] tabular-nums">
+              {envelopeReport.byOrientation
+                .filter((o) => (o.orientation === 'North' || o.orientation === 'East' || o.orientation === 'South' || o.orientation === 'West') && o.grossAreaFt2 > 0.5)
+                .map((o) => (
+                  <Badge key={o.orientation} variant="secondary" className="font-normal">
+                    {o.orientation[0]}: {FMT_INT.format(o.grossAreaFt2)} sf · {FMT_INT.format(o.wwrPct)}% WWR
+                  </Badge>
+                ))}
+            </div>
+
+            {envelopeReport.assemblies.length > 0 ? (
+              <div className="overflow-x-auto rounded-md border border-border">
+                <Table>
+                  <TableCaption className="sr-only">
+                    ASHRAE 90.1 building envelope assemblies wired to EnergyPlus constructions
+                  </TableCaption>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="h-7 px-2 text-[10px]">Assembly</TableHead>
+                      <TableHead className="h-7 px-1.5 text-right text-[10px]">Net sf</TableHead>
+                      <TableHead className="h-7 px-1.5 text-right text-[10px]">U / R</TableHead>
+                      <TableHead className="h-7 px-1.5 text-right text-[10px]">SHGC</TableHead>
+                      <TableHead className="h-7 px-1.5 text-right text-[10px]">90.1</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody className="tabular-nums">
+                    {envelopeReport.assemblies.map((row) => (
+                      <TableRow key={`${row.category}:${row.assemblyName}:${row.epConstructionName}`}>
+                        <TableCell className="px-2 py-1 text-[11px]">
+                          <div className="font-medium leading-tight text-foreground">{row.assemblyName}</div>
+                          <div className="text-[10px] text-muted-foreground">
+                            {row.category} · <span className="font-mono">{row.epConstructionName}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="px-1.5 py-1 text-right text-[11px]">{FMT_INT.format(row.netAreaFt2)}</TableCell>
+                        <TableCell className="px-1.5 py-1 text-right text-[11px]">
+                          {row.uValueIp.toFixed(3)}
+                          {row.category !== 'Window / Glazing' && row.category !== 'Skylight' ? (
+                            <span className="block text-[10px] text-muted-foreground">R-{FMT_DEC1.format(row.rValueIp)}</span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="px-1.5 py-1 text-right text-[11px]">
+                          {row.shgc !== undefined ? FMT_DEC2.format(row.shgc) : '—'}
+                        </TableCell>
+                        <TableCell className="px-1.5 py-1 text-right text-[10px]">
+                          <Badge
+                            variant={row.compliance === 'EXCEEDS' ? 'destructive' : 'outline'}
+                            className={row.compliance === 'PASS' ? 'text-[10px] text-success-700' : 'text-[10px]'}
+                          >
+                            {row.compliance}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ) : null}
+
+            <div className="text-[10px] text-muted-foreground">
+              Solar: <strong className="text-foreground">{envelopeReport.simulationBasis.solarDistribution}</strong> · Sizing:{' '}
+              <strong className="text-foreground">
+                {FMT_DEC2.format(envelopeReport.simulationBasis.coolingSizingFactor)} / {FMT_DEC2.format(envelopeReport.simulationBasis.heatingSizingFactor)}
+              </strong>{' '}
+              · {envelopeReport.simulationBasis.solverProvenance.label}
+            </div>
+
+            {onOpenView && (spaceThermalSchedule || envelopeThermalSchedule) ? (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {spaceThermalSchedule ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px]"
+                    onClick={() => onOpenView(spaceThermalSchedule.viewId)}
+                    data-testid="thermal-open-space-schedule"
+                  >
+                    <TableProperties data-icon="inline-start" className="h-3.5 w-3.5" />
+                    Edit Space Loads (Spreadsheet)
+                  </Button>
+                ) : null}
+                {envelopeThermalSchedule ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[11px]"
+                    onClick={() => onOpenView(envelopeThermalSchedule.viewId)}
+                    data-testid="thermal-open-envelope-schedule"
+                  >
+                    <TableProperties data-icon="inline-start" className="h-3.5 w-3.5" />
+                    Edit Envelope (Spreadsheet)
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
     </section>
   )
 }

@@ -92,8 +92,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-junctions",
     title: "Wall-to-roof junctions",
-    builds: "Checks whether the roof named in the wall top's binding exists and reports any uncovered span on Showcase sheet A-203.",
-    fixture: "showcase",
+    builds: "Demonstrates detecting an uncovered roof span on an explicitly roof-bound wall with checks.clashReport({ types: [\"junctions\"] }), then repairing and verifying 0 findings.",
     topics: ["wall", "roof", "junctions", "surface binding", "coordination", "lint", "coverage"],
   },
 ];

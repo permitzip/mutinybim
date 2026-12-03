@@ -402,7 +402,7 @@ export const INLET_PROTECTION_TYPE: PartTypeDefinition = partTypeDefinitionSchem
 
 export const DECIDUOUS_TREE_TYPE: PartTypeDefinition = partTypeDefinitionSchema.parse({
   familyName: "Civil Landscaping",
-  typeName: "Deciduous Shade Tree (2.5\" Cal., 20' Spread)",
+  typeName: "Deciduous Shade Tree (2.5\" caliper, 20' Spread)",
   category: "generic",
   hosting: "floor",
   ...materialTypeParams(CIVIL_MATERIAL.foliageDeciduous),

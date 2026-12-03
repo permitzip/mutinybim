@@ -123,7 +123,7 @@ describe("scoped MCP script reads for a wall's named roof", () => {
       expect(await env.call("bim_check_output")).toMatchObject({ status: "ok", reads: {
         revision: env.revision, elements: 4, kinds: { wall: 1, level: 2, "architecture.roof": 1 },
       } });
-      expect(await env.call("bim_run_script")).toMatchObject(finding("wall-junction-coverage", /2500 mm.*in plan/));
+      expect(await env.call("bim_run_script")).toMatchObject(finding("wall-junction-coverage", /misses .* of the wall top in plan/));
       expect(env.run).toHaveBeenCalledTimes(1);
       const { slice } = env.run.mock.calls[0]![0];
       expect(slice.revision).toBe(env.revision);
@@ -135,7 +135,7 @@ describe("scoped MCP script reads for a wall's named roof", () => {
     const env = await open({ edit: "level" });
     try {
       expect(await env.call("bim_run_script", { clashes: { scope: "all", types: ["junctions"], detail: "full" } })).toMatchObject({
-        status: "previewed", clashes: clashReport("wall-junction-coverage", /2500 mm.*in plan/),
+        status: "previewed", clashes: clashReport("wall-junction-coverage", /misses .* of the wall top in plan/),
       });
       expect(env.run).toHaveBeenCalledTimes(1);
       expect(env.run.mock.calls[0]![0].slice.elements).toEqual({});
@@ -146,7 +146,7 @@ describe("scoped MCP script reads for a wall's named roof", () => {
     const env = await open({ edit: "level-reading-walls" });
     try {
       expect(await env.call("bim_run_script", { clashes: { scope: "all", types: ["junctions"], detail: "full" } })).toMatchObject({
-        status: "previewed", clashes: clashReport("wall-junction-coverage", /2500 mm.*in plan/),
+        status: "previewed", clashes: clashReport("wall-junction-coverage", /misses .* of the wall top in plan/),
       });
       expect(Object.keys(env.run.mock.calls[0]![0].slice.elements).sort()).toEqual(["L1", "L2", "roof", "wall"]);
       // The roof read for the runner's slice also serves the host's check: Level 1, then the whole model, once.
@@ -176,7 +176,7 @@ describe("scoped MCP script reads for a wall's named roof", () => {
   it("uses the scoped session alone when it already contains the roof", async () => {
     const env = await open({ sameLevel: true });
     try {
-      expect(await env.call("bim_run_script")).toMatchObject(finding("wall-junction-coverage", /2500 mm.*in plan/));
+      expect(await env.call("bim_run_script")).toMatchObject(finding("wall-junction-coverage", /misses .* of the wall top in plan/));
       expect(env.access.mock.calls.map(([, args]) => args.level)).toEqual([LEVEL]);
     } finally { await env.close(); }
   });

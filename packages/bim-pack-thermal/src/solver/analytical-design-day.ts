@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
+  extractModelAnalyticalBoundaries,
   siteBarometricPressurePa,
   siteOf,
   type AnalyticalSubSurface,
   type AnalyticalSurface,
   type ElementId,
+  type ModelAnalyticalBoundaries,
+  type ModelState,
   type SiteDesignCondition,
   type SpaceAnalyticalBoundaries,
 } from "@permitzip/bim-kernel";
-import { compileModelToEpJson, resolveSpaceInternalLoads } from "../epjson/compiler";
+import { DEFAULT_DESIGN_CONDITIONS, compileModelToEpJson, resolveSpaceInternalLoads } from "../epjson/compiler";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import {
   computeThermalInputFingerprint,
@@ -414,6 +417,150 @@ function evaluateSpaceHeating(
   };
 }
 
+export interface EvaluateAnalyticalDesignDayOptions {
+  readonly model: ModelState;
+  readonly boundaries?: ModelAnalyticalBoundaries;
+  readonly designConditions?: readonly SiteDesignCondition[];
+  readonly spaceToZoneName?: ReadonlyMap<ElementId, string>;
+  readonly allowedSpaceIds?: ReadonlySet<string> | null;
+  readonly indoorCoolingTempC?: number;
+  readonly indoorHeatingTempC?: number;
+  readonly indoorRelativeHumidity?: number;
+  readonly supplyAirDeltaTC?: number;
+  readonly infiltrationAch?: number;
+  /** Optional trade ventilation reader override (e.g. governing IMC / ASHRAE 62.1 Voz in m³/s). */
+  readonly outdoorAirM3PerSForSpace?: (spaceId: ElementId) => number | undefined;
+}
+
+export interface EvaluatedAnalyticalDesignDay {
+  readonly barometricPa: number;
+  readonly boundaries: ModelAnalyticalBoundaries;
+  readonly activeCooling: readonly SiteDesignCondition[];
+  readonly activeHeating: readonly SiteDesignCondition[];
+  readonly spaces: readonly ThermalSpaceLoadResult[];
+}
+
+/**
+ * Single-source synchronous ASHRAE steady-state / RTS design-day heat-balance evaluator.
+ * Shared by `AnalyticalDesignDaySolver` and `mech.thermal_design_day_loads` so the
+ * devserver/editor solver, calc engine, and script helpers produce identical numbers.
+ */
+export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDesignDayOptions): EvaluatedAnalyticalDesignDay {
+  const site = siteOf(options.model);
+  const barometricPa = siteBarometricPressurePa(site);
+  const latDeg = site.location?.latitudeDeg ?? 39.7392;
+  const indoorCoolC = options.indoorCoolingTempC ?? 23.9;
+  const indoorHeatC = options.indoorHeatingTempC ?? 21.1;
+  const indoorRh = options.indoorRelativeHumidity ?? 0.5;
+  const supplyDeltaT = Math.max(3.0, options.supplyAirDeltaTC ?? 11.1);
+  const infiltrationOverride = options.infiltrationAch !== undefined ? Math.max(0, options.infiltrationAch) : undefined;
+
+  const boundaries = options.boundaries ?? extractModelAnalyticalBoundaries(options.model);
+  const allConds = options.designConditions ?? (site.designConditions && site.designConditions.length > 0 ? site.designConditions : DEFAULT_DESIGN_CONDITIONS);
+  const coolingConditions = allConds.filter((c) => !isWinter(c));
+  const heatingConditions = allConds.filter((c) => isWinter(c));
+  const activeCooling = coolingConditions.length > 0 ? coolingConditions : allConds;
+  const activeHeating = heatingConditions.length > 0 ? heatingConditions : allConds;
+
+  const indoorW = humidityRatioFromPw(indoorRh * saturationVaporPressurePa(indoorCoolC), barometricPa);
+  const rhoIndoor = moistAirDensityKgPerM3(indoorCoolC, indoorW, barometricPa);
+
+  const spacesOut: ThermalSpaceLoadResult[] = [];
+
+  for (const sp of boundaries.spaces) {
+    if (options.allowedSpaceIds && !options.allowedSpaceIds.has(sp.spaceId)) continue;
+    const zoneName = options.spaceToZoneName?.get(sp.spaceId) ?? `Zone_${sp.spaceId}`;
+    if (options.spaceToZoneName && !options.spaceToZoneName.has(sp.spaceId)) continue;
+    const spaceEl = options.model.elements[sp.spaceId];
+    if (spaceEl?.kind !== "space") continue;
+
+    const hasExteriorExposure = sp.surfaces.some((s) => s.adjacency.kind === "outside");
+    const baseLoads = resolveSpaceInternalLoads(options.model, spaceEl, sp.floorAreaM2, { hasExteriorExposure });
+    const oaOverride = options.outdoorAirM3PerSForSpace?.(sp.spaceId);
+    const loads =
+      oaOverride !== undefined && Number.isFinite(oaOverride) && oaOverride >= 0
+        ? { ...baseLoads, totalOutdoorAirM3PerS: oaOverride }
+        : baseLoads;
+
+    const spaceInfiltrationAch = infiltrationOverride !== undefined ? infiltrationOverride : loads.infiltrationAch;
+    const spaceCoolC = options.indoorCoolingTempC !== undefined ? indoorCoolC : (loads.coolingSetpointC ?? indoorCoolC);
+    const spaceHeatC = options.indoorHeatingTempC !== undefined ? indoorHeatC : (loads.heatingSetpointC ?? indoorHeatC);
+    const spaceIndoorW =
+      spaceCoolC === indoorCoolC
+        ? indoorW
+        : humidityRatioFromPw(indoorRh * saturationVaporPressurePa(spaceCoolC), barometricPa);
+
+    let peakCool: CoolingEval | null = null;
+    for (const cond of activeCooling) {
+      const evaluated = evaluateSpaceCooling(
+        sp,
+        loads,
+        cond,
+        latDeg,
+        site.trueNorthDeg,
+        barometricPa,
+        spaceCoolC,
+        spaceIndoorW,
+        spaceInfiltrationAch,
+        boundaries.shadingSurfaces,
+      );
+      if (!peakCool || evaluated.totalW > peakCool.totalW) {
+        peakCool = evaluated;
+      }
+    }
+
+    let peakHeat: { readonly conditionId: string; readonly heatingW: number } | null = null;
+    for (const cond of activeHeating) {
+      const evaluated = evaluateSpaceHeating(sp, loads, cond, barometricPa, spaceHeatC, spaceInfiltrationAch);
+      if (!peakHeat || evaluated.heatingW > peakHeat.heatingW) {
+        peakHeat = evaluated;
+      }
+    }
+
+    const coolingSensibleW = round2(peakCool?.sensibleW ?? 0);
+    const coolingLatentW = round2(peakCool?.latentW ?? 0);
+    const coolingTotalW = round2(coolingSensibleW + coolingLatentW);
+    const heatingTotalW = round2(peakHeat?.heatingW ?? 0);
+
+    const supplyCoolM3PerS = coolingSensibleW / (rhoIndoor * CP_AIR_J_PER_KG_K * supplyDeltaT);
+    const supplyHeatM3PerS = heatingTotalW / (rhoIndoor * CP_AIR_J_PER_KG_K * 18.9);
+    const supplyAirflowM3PerS = round6(Math.max(loads.totalOutdoorAirM3PerS, supplyCoolM3PerS, supplyHeatM3PerS));
+
+    spacesOut.push({
+      spaceId: sp.spaceId,
+      zoneName,
+      coolingSensibleW,
+      coolingLatentW,
+      coolingTotalW,
+      heatingTotalW,
+      supplyAirflowM3PerS,
+      outdoorAirM3PerS: round6(loads.totalOutdoorAirM3PerS),
+      peakCoolingConditionId: peakCool?.conditionId ?? activeCooling[0]?.id ?? "summer-design",
+      peakHeatingConditionId: peakHeat?.conditionId ?? activeHeating[0]?.id ?? "winter-design",
+      components: peakCool?.components ?? {
+        envelopeW: 0,
+        glazingSolarW: 0,
+        glazingConductionW: 0,
+        peopleSensibleW: 0,
+        peopleLatentW: 0,
+        lightingW: 0,
+        equipmentW: 0,
+        ventilationSensibleW: 0,
+        ventilationLatentW: 0,
+        infiltrationW: 0,
+      },
+    });
+  }
+
+  return {
+    barometricPa,
+    boundaries,
+    activeCooling,
+    activeHeating,
+    spaces: spacesOut,
+  };
+}
+
 /**
  * Pure-TS ASHRAE steady-state / RTS design-day reference thermal solver.
  */
@@ -459,102 +606,25 @@ export class AnalyticalDesignDaySolver implements ThermalSolver {
       };
     }
 
-    const site = siteOf(request.model);
-    const barometricPa = siteBarometricPressurePa(site);
-    const latDeg = site.location?.latitudeDeg ?? 39.7392;
-    const indoorCoolC = request.indoorCoolingTempC ?? 23.9;
-    const indoorHeatC = request.indoorHeatingTempC ?? 21.1;
-    const indoorRh = request.indoorRelativeHumidity ?? 0.5;
-    const supplyDeltaT = Math.max(3.0, request.supplyAirDeltaTC ?? 11.1);
-    const infiltrationAch = Math.max(0, request.infiltrationAch ?? 0.3);
-
-    const indoorW = humidityRatioFromPw(indoorRh * saturationVaporPressurePa(indoorCoolC), barometricPa);
-    const rhoIndoor = moistAirDensityKgPerM3(indoorCoolC, indoorW, barometricPa);
-
-    const coolingConditions = compiled.designConditions.filter((c) => !isWinter(c));
-    const heatingConditions = compiled.designConditions.filter((c) => isWinter(c));
-    const activeCooling = coolingConditions.length > 0 ? coolingConditions : compiled.designConditions;
-    const activeHeating = heatingConditions.length > 0 ? heatingConditions : compiled.designConditions;
-
-    const spacesOut: ThermalSpaceLoadResult[] = [];
-    const diagnostics: ThermalAnalysisDiagnostic[] = [];
-
-    for (const sp of compiled.boundaries.spaces) {
-      const zoneName = compiled.spaceToZoneName.get(sp.spaceId);
-      if (!zoneName) continue;
-      const spaceEl = request.model.elements[sp.spaceId];
-      if (spaceEl?.kind !== "space") continue;
-      const loads = resolveSpaceInternalLoads(request.model, spaceEl, sp.floorAreaM2);
-
-      // Evaluate ALL cooling design conditions and pick the peak total load per space
-      let peakCool: CoolingEval | null = null;
-      for (const cond of activeCooling) {
-        const evaluated = evaluateSpaceCooling(
-          sp,
-          loads,
-          cond,
-          latDeg,
-          site.trueNorthDeg,
-          barometricPa,
-          indoorCoolC,
-          indoorW,
-          infiltrationAch,
-          compiled.boundaries.shadingSurfaces,
-        );
-        if (!peakCool || evaluated.totalW > peakCool.totalW) {
-          peakCool = evaluated;
-        }
-      }
-
-      // Evaluate ALL heating design conditions and pick worst-case peak heating load
-      let peakHeat: { readonly conditionId: string; readonly heatingW: number } | null = null;
-      for (const cond of activeHeating) {
-        const evaluated = evaluateSpaceHeating(sp, loads, cond, barometricPa, indoorHeatC, infiltrationAch);
-        if (!peakHeat || evaluated.heatingW > peakHeat.heatingW) {
-          peakHeat = evaluated;
-        }
-      }
-
-      const coolingSensibleW = round2(peakCool?.sensibleW ?? 0);
-      const coolingLatentW = round2(peakCool?.latentW ?? 0);
-      const coolingTotalW = round2(coolingSensibleW + coolingLatentW);
-      const heatingTotalW = round2(peakHeat?.heatingW ?? 0);
-
-      const supplyCoolM3PerS = coolingSensibleW / (rhoIndoor * CP_AIR_J_PER_KG_K * supplyDeltaT);
-      const supplyHeatM3PerS = heatingTotalW / (rhoIndoor * CP_AIR_J_PER_KG_K * 18.9);
-      const supplyAirflowM3PerS = round6(Math.max(loads.totalOutdoorAirM3PerS, supplyCoolM3PerS, supplyHeatM3PerS));
-
-      spacesOut.push({
-        spaceId: sp.spaceId,
-        zoneName,
-        coolingSensibleW,
-        coolingLatentW,
-        coolingTotalW,
-        heatingTotalW,
-        supplyAirflowM3PerS,
-        outdoorAirM3PerS: round6(loads.totalOutdoorAirM3PerS),
-        peakCoolingConditionId: peakCool?.conditionId ?? activeCooling[0]?.id ?? "summer-design",
-        peakHeatingConditionId: peakHeat?.conditionId ?? activeHeating[0]?.id ?? "winter-design",
-        components: peakCool?.components ?? {
-          envelopeW: 0,
-          glazingSolarW: 0,
-          glazingConductionW: 0,
-          peopleSensibleW: 0,
-          peopleLatentW: 0,
-          lightingW: 0,
-          equipmentW: 0,
-          ventilationSensibleW: 0,
-          ventilationLatentW: 0,
-          infiltrationW: 0,
-        },
-      });
-    }
-
-    diagnostics.push({
-      code: "design_day_summary",
-      severity: "info",
-      message: `Evaluated ${spacesOut.length} space(s) across ${activeCooling.length} cooling and ${activeHeating.length} heating design condition(s) at ${Math.round(barometricPa)} Pa.`,
+    const evaluated = evaluateAnalyticalDesignDaySpaces({
+      model: request.model,
+      boundaries: compiled.boundaries,
+      designConditions: compiled.designConditions,
+      spaceToZoneName: compiled.spaceToZoneName,
+      ...(request.indoorCoolingTempC !== undefined ? { indoorCoolingTempC: request.indoorCoolingTempC } : {}),
+      ...(request.indoorHeatingTempC !== undefined ? { indoorHeatingTempC: request.indoorHeatingTempC } : {}),
+      ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
+      ...(request.supplyAirDeltaTC !== undefined ? { supplyAirDeltaTC: request.supplyAirDeltaTC } : {}),
+      ...(request.infiltrationAch !== undefined ? { infiltrationAch: request.infiltrationAch } : {}),
     });
+
+    const diagnostics: ThermalAnalysisDiagnostic[] = [
+      {
+        code: "design_day_summary",
+        severity: "info",
+        message: `Evaluated ${evaluated.spaces.length} space(s) across ${evaluated.activeCooling.length} cooling and ${evaluated.activeHeating.length} heating design condition(s) at ${Math.round(evaluated.barometricPa)} Pa.`,
+      },
+    ];
 
     return {
       engine: this.engine,
@@ -562,8 +632,8 @@ export class AnalyticalDesignDaySolver implements ThermalSolver {
       status: "succeeded",
       inputFingerprint,
       watchedElementIds: compiled.watchedElementIds,
-      spaces: spacesOut,
-      totals: sumThermalSpaceLoads(spacesOut, floorAreaBySpace),
+      spaces: evaluated.spaces,
+      totals: sumThermalSpaceLoads(evaluated.spaces, floorAreaBySpace),
       warnings: compiled.warnings,
       diagnostics,
       durationMs: Math.max(0, Date.now() - startMs),

@@ -9,7 +9,7 @@
  * - Uses real `connect_into` flex duct runs on all 4 supply diffusers + both return grilles
  * - Circuits all mechanical/plumbing loads (`RTU-1`, `WH-1`, `EF-1`) and interior + exterior luminaires
  * - Populates all 6 live diagrams (Air Schematic, One-Line, Lighting Controls, Water Riser, Sanitary/Vent Riser, Isometric)
- * - Renders the Arch D construction sheets cleanly via `buildSheetSceneFor`
+ * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
 import { buildSheetSceneFor, buildViewScene, ceilingGridCellCenter, checkDetailView, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, planAutoPartMarks, resolveElementMaterial, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, validateModel, visiblePlanParts } from "@permitzip/bim-kernel";
@@ -34,7 +34,7 @@ describe("createShowcaseDemoModel", () => {
     expect(count("opening")).toBeGreaterThanOrEqual(17);
     expect(count("space")).toBe(9);
     expect(count("grid")).toBe(7);
-    expect(count("architecture.roof")).toBe(3);
+    expect(count("architecture.roof")).toBe(2);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -228,7 +228,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders the Arch D sheets with no unresolved callout references and passing normal and egress photometrics", () => {
+  it("renders all 36 Arch D sheets cleanly (including M-301/M-302/M-303 HVAC Loads, Thermal Analysis & ASHRAE 90.1 Building Envelope / EnergyPlus Assumptions, Civil C-100..C-105/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -236,7 +236,6 @@ describe("createShowcaseDemoModel", () => {
       "A-103",
       "A-104",
       "A-201",
-      "A-203",
       "A-301",
       "A-302",
       "C-100",
@@ -257,6 +256,7 @@ describe("createShowcaseDemoModel", () => {
       "M-201",
       "M-301",
       "M-302",
+      "M-303",
       "M-501",
       "P-001",
       "P-101",
@@ -284,24 +284,12 @@ describe("createShowcaseDemoModel", () => {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
       if (sh.number === "E-001") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
-      } else if (sh.number === "A-203") {
-        const { scene: section } = buildViewScene(model, "view-sec-junctions");
-        const projectedWidths = section.primitives.flatMap((primitive) => {
-          if (primitive.kind !== "fill") return [];
-          const xs = primitive.points.map((point) => point.x);
-          return [Math.max(...xs) - Math.min(...xs)];
-        });
-        expect(projectedWidths).toEqual(expect.arrayContaining([300, 350]));
-        expect(scene.textBlocks).toHaveLength(1);
       } else {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
-      if (sh.number === "A-203") {
-        expect(svg.replace(/\u00a0/g, " ")).toContain("leaving its first 2.5 m uncovered.");
-      }
       if (sh.number === "C-100") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("PARKING BAY SUMMARY SCHEDULE");

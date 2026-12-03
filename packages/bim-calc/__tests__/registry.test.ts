@@ -120,6 +120,7 @@ describe("the catalogue", () => {
       "electrical.photometrics_egress",
       "electrical.photometrics_normal",
       "electrical.photometrics_site",
+      "mech.building_envelope_summary",
       "mech.duct_friction",
       "mech.duct_system_pressure",
       "mech.makeup_air_heat",

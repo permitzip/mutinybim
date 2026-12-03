@@ -159,6 +159,15 @@ export class ModelStore {
     return (await this.load(modelId)).head;
   }
 
+  /** Head state for Main or one of its branches (`<model>~<branch>`); null when a requested branch does not exist. */
+  async headFor(baseModelId: string, requested: string | null): Promise<ModelState | null> {
+    if (requested === null || requested === baseModelId) return this.head(baseModelId);
+    const opened = await this.served(baseModelId);
+    const branch = await opened.host.open(requested);
+    if (branch) return branch.sequencer.head();
+    return parseBranchModelId(requested) ? null : opened.host.main.sequencer.head();
+  }
+
   /** Stops serving a deleted model and sets its file aside (renamed, not erased, so a mistake can be undone by hand). */
   async remove(modelId: string): Promise<void> {
     const pending = this.open.get(modelId);

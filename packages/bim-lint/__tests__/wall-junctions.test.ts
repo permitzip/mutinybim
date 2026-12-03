@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { DEFAULT_PHASE_ID, asRevision, displayContextOf, displayResolver, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { DEFAULT_PHASE_ID, asRevision, displayContextOf, displayResolver, lengthText, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { element, twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "../src";
 
@@ -38,8 +38,13 @@ describe("explicit wall-to-roof attachments in default lint", () => {
     addRoof(m, "other-roof");
     addWall(m);
     const hit = expectOne(check(m.head), COVERAGE);
-    expect(hit.message).toMatch(/2500 mm.*in plan/i);
-    expect(hit.message).toMatch(/0[–-]2500 mm/);
+    const miss = lengthText(2500, "imperial");
+    const zero = lengthText(0, "imperial");
+    expect(hit.message).toContain(`misses ${miss} of the wall top in plan`);
+    expect(hit.message).toContain(`stations ${zero}–${miss}`);
+    const metricModel: ModelState = { ...m.head, settings: { ...m.head.settings, unitSystem: "metric" } };
+    const metricHit = expectOne(check(metricModel), COVERAGE);
+    expect(metricHit.message).toContain(`misses ${lengthText(2500, "metric")} of the wall top in plan`);
     expect(hit.message).not.toMatch(/\d+ mm (?:above|below)/);
     expect(hit.at.x_ft * 304.8).toBeGreaterThanOrEqual(0);
     expect(hit.at.x_ft * 304.8).toBeLessThanOrEqual(2500);
@@ -51,8 +56,8 @@ describe("explicit wall-to-roof attachments in default lint", () => {
       { x: 1600, y: -500 }, { x: 6500, y: -500 }, { x: 6500, y: 1000 }, { x: -500, y: 1000 }]);
     addWall(m, "wall", 0, "structure");
     const hit = expectOne(check(m.head), COVERAGE);
-    expect(hit.message).toMatch(/700 mm/);
-    expect(hit.message).toMatch(/900[–-]1600 mm/);
+    expect(hit.message).toContain(lengthText(700, "imperial"));
+    expect(hit.message).toContain(`${lengthText(900, "imperial")}–${lengthText(1600, "imperial")}`);
     expect(hit.at.x_ft * 304.8).toBeGreaterThanOrEqual(900);
     expect(hit.at.x_ft * 304.8).toBeLessThanOrEqual(1600);
   });

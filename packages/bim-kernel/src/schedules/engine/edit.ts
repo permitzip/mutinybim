@@ -43,6 +43,8 @@ const TARGET_ARGUMENT: Readonly<Record<string, (el: BimElement) => string>> = {
   // `loadId` takes every load id, `lp:` ones included (`loadPointId` is its old name, still accepted by the command).
   edit_load_point: (el) => (el.kind === "load_point" ? "loadId" : "partId"),
   edit_service_link: () => "linkId",
+  edit_space: () => "spaceId",
+  edit_zone: () => "zoneId",
   resize_run: () => "segmentId",
   update_level: () => "levelId",
   set_terminal_cfm: () => "terminalId",

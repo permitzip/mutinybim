@@ -872,3 +872,41 @@ test("starterModel('...', 'sample') seeds the multi-discipline showcase with vie
   expect(els.some((e) => e.kind === "sheet" && e.number === "S-101")).toBe(true);
   expect(els.some((e) => e.kind === "sheet" && e.number === "E-101")).toBe(true);
 });
+
+test("authenticated /api/thermal/* routes enforce access and serve envelope, epJSON 26.1, and design-day loads", async () => {
+  await start();
+  const ownerCookie = await signUp("owner@example.com", "Owner");
+  const strangerCookie = await signUp("stranger@example.com", "Stranger");
+
+  const created = await post("/models", { name: "Thermal Showcase", start: "sample" }, ownerCookie);
+  expect(created.status).toBe(303);
+  const id = created.headers.get("location")?.match(/\/m\/([a-z0-9-]+)/)?.[1];
+  expect(id).toBeTruthy();
+
+  // Signed-out caller gets 401; stranger without share gets 404
+  expect((await fetch(`${base}/api/thermal/run?model=${id}`, { method: "POST", headers: { origin: base } })).status).toBe(401);
+  expect((await fetch(`${base}/api/thermal/envelope?model=${id}`, { headers: { cookie: strangerCookie } })).status).toBe(404);
+
+  // Envelope summary returns ASHRAE 90.1 assemblies & space internal loads
+  const envResp = await fetch(`${base}/api/thermal/envelope?model=${id}`, { headers: { cookie: ownerCookie } });
+  expect(envResp.status).toBe(200);
+  const env = (await envResp.json()) as { assemblies: unknown[]; spaceAssumptions: unknown[]; simulationBasis: { epJsonVersion: string } };
+  expect(env.assemblies.length).toBeGreaterThan(0);
+  expect(env.spaceAssumptions.length).toBeGreaterThan(0);
+  expect(env.simulationBasis.epJsonVersion).toMatch(/^26\.1/);
+
+  // epJSON 26.1 download includes digest header
+  const epResp = await fetch(`${base}/api/thermal/epjson?model=${id}`, { headers: { cookie: ownerCookie } });
+  expect(epResp.status).toBe(200);
+  expect(epResp.headers.get("x-energyplus-digest")).toMatch(/^sha256:[0-9a-f]{64}$/);
+  const epDoc = (await epResp.json()) as Record<string, unknown>;
+  expect(epDoc.Version).toBeDefined();
+
+  // Design-day run returns per-space loads
+  const runResp = await fetch(`${base}/api/thermal/run?model=${id}`, { method: "POST", headers: { origin: base, cookie: ownerCookie } });
+  expect(runResp.status).toBe(200);
+  const runBody = (await runResp.json()) as { ok: boolean; mode: string; result: { spaces: unknown[] }; counts: { zones: number } };
+  expect(runBody.ok).toBe(true);
+  expect(runBody.counts.zones).toBeGreaterThan(0);
+  expect(runBody.result.spaces.length).toBeGreaterThan(0);
+});

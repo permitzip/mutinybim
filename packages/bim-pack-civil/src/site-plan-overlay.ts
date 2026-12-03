@@ -945,7 +945,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
 
     if (hints.showLegend !== false) {
       drawCompactLegend(prims, ctx, "LANDSCAPE LEGEND", [
-        { code: "QR", label: "Deciduous Shade Tree (2.5\" Cal.)", color: "#166534" },
+        { code: "QR", label: "Deciduous Shade Tree (2.5\" caliper)", color: "#166534" },
         { code: "TO", label: "Evergreen Buffer Tree (8' Ht.)", color: "#14532d" },
         { code: "IG", label: "Foundation / Island Shrubs (#3)", color: "#15803d" },
         { code: "BED", label: "Mulched Planting Bed (3\" Bark)", color: "#166534", dash: [1.5, 1.0] },

@@ -15,13 +15,21 @@ import {
   LINT_RULE_POINT,
   NETWORK_ADAPTER_POINT,
   PACK_READ_POINT,
+  PARAMETER_SET_POINT,
   PART_TYPE_POINT,
   PRESSURE_TARGET_POINT,
+  SPACE_USE_RATE_POINT,
+  SPACE_USE_RATE_VALUE_POINT,
   TAG_FIELD_ALIAS_POINT,
   TAG_STYLE_PRESET_POINT,
   type ErasedContribution,
   type Pack,
 } from "@permitzip/bim-pack/runtime";
+import {
+  MECHANICAL_THERMAL_PARAMETER_SET,
+  THERMAL_SPACE_USE_RATE_TARGETS,
+  THERMAL_SPACE_USE_RATE_VALUES,
+} from "@permitzip/bim-pack-thermal";
 import { BUILTIN_LIBRARY_VERSION, guard, isDuctDesignCommand, ductDesignCommandSchemas, refuse, type BlockTableDef, type FieldProviderRow, type NetworkAdapterItem, type PackCommandDef, type PressureTargetRow, type TagFieldAliasRow, type TagStylePresetRow } from "@permitzip/bim-kernel";
 import { mechanicalStarterPartTypeRows } from "./library/mechanical";
 import { MECHANICAL_MANIFEST } from "@permitzip/bim-kernel/packs";
@@ -50,6 +58,7 @@ import { MECHANICAL_MEASURE_RULE } from "./measure";
 import { spaceUseCatalog, spaceUsePressureTarget } from "@permitzip/bim-library";
 import { MECHANICAL_AGENT_TOOLS, MECHANICAL_PACK_READS } from "./agent-tools";
 import { PRESSURIZATION_TABLE_TITLE, renderPressurizationTable } from "./blocks/pressurization-table";
+import { ENVELOPE_ASSUMPTIONS_BLOCK_TABLES } from "./blocks/envelope-assumptions-tables";
 import { THERMAL_BLOCK_TABLES } from "./blocks/thermal-loads-table";
 import { VENTILATION_TABLE_TITLE, renderVentilationTable } from "./blocks/ventilation-table";
 import { MECHANICAL_CALCS } from "./calc/mechanical/plugins";
@@ -106,6 +115,10 @@ const TABLES: readonly BlockTableDef[] = [
   {
     kind: "ventilation",
     title: VENTILATION_TABLE_TITLE,
+    editableSchedule: {
+      matchNames: ["Space Thermal Loads Schedule", "Ventilation Schedule"],
+      label: "Space Thermal Loads Schedule",
+    },
     render(model, table) {
       if (table.kind !== "ventilation") throw new Error(`[bim-pack-mechanical] a ${table.kind} table reached the ventilation renderer`);
       return renderVentilationTable(model, table);
@@ -120,6 +133,7 @@ const TABLES: readonly BlockTableDef[] = [
     },
   },
   ...THERMAL_BLOCK_TABLES,
+  ...ENVELOPE_ASSUMPTIONS_BLOCK_TABLES,
 ];
 
 const catalog = spaceUseCatalog().catalog;
@@ -137,6 +151,9 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(DISCIPLINE_POINT, MECHANICAL_DISCIPLINES),
   contribute(NETWORK_ADAPTER_POINT, [ADAPTER]),
   contribute(FIELD_PROVIDER_POINT, FIELDS),
+  contribute(PARAMETER_SET_POINT, [MECHANICAL_THERMAL_PARAMETER_SET]),
+  contribute(SPACE_USE_RATE_POINT, THERMAL_SPACE_USE_RATE_TARGETS),
+  contribute(SPACE_USE_RATE_VALUE_POINT, THERMAL_SPACE_USE_RATE_VALUES),
   contribute(TAG_STYLE_PRESET_POINT, TAG_PRESETS),
   contribute(TAG_FIELD_ALIAS_POINT, TAG_FIELD_ALIASES),
   contribute(ELEMENT_KIND_POINT, MECHANICAL_KINDS),

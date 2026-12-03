@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { surfaceBoundPlacement, surfaceFaceKinds, surfaceFaceRow, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { lengthText, surfaceBoundPlacement, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, type Vec2, type Wall } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { uncoveredRoofSpans } from "../../junction-geometry";
 import { clip, feet } from "../format";
@@ -8,8 +8,6 @@ import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 const TARGET = "wall-junction-target";
 const COVERAGE = "wall-junction-coverage";
 type RuleId = typeof TARGET | typeof COVERAGE;
-
-const mm = (value: number) => Number(value.toFixed(2));
 
 function junctionReads(): readonly LintElementKind[] {
   const set = activePackSet();
@@ -68,7 +66,11 @@ function junctionRule(id: RuleId, title: string): RuleDef {
       const stationFraction = (longest.startMm + longest.endMm) / (2 * length);
       const point = { x: wall.start.x + dx * stationFraction, y: wall.start.y + dy * stationFraction };
       const count = spans.length > 1 ? `, longest of ${spans.length} spans` : "";
-      const message = `Bound roof misses ${mm(longest.endMm - longest.startMm)} mm of the wall top in plan (stations ${mm(longest.startMm)}–${mm(longest.endMm)} mm${count}).`;
+      const units = unitSystemOf(ctx.model);
+      const miss = lengthText(longest.endMm - longest.startMm, units);
+      const from = lengthText(longest.startMm, units);
+      const to = lengthText(longest.endMm, units);
+      const message = `Bound roof misses ${miss} of the wall top in plan (stations ${from}–${to}${count}).`;
       emitPlanFinding(ctx, id, wall, roofId, point, message);
     },
   };

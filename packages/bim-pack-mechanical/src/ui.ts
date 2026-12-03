@@ -11,6 +11,8 @@ export const ADDON_UI = {
   scheduleTemplates: [
     { key: "air_device_schedule", name: "Air device schedule" },
     { key: "mechanical_equipment_schedule", name: "Mechanical equipment schedule" },
+    { key: "space_thermal_loads_schedule", name: "Space thermal loads schedule" },
+    { key: "building_envelope_thermal_schedule", name: "Building envelope thermal schedule" },
   ],
   commands: [
     { id: "sheet-ventilation-table", order: 10, label: "Ventilation table", icon: "TableProperties", testId: "ribbon-sheet-ventilation-table", target: "sheet-live-table" },

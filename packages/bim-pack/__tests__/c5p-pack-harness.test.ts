@@ -100,11 +100,15 @@ describe("c5p a pack's rate on a built-in space use", () => {
     });
   });
 
-  it("built-in rows pin only the first-party add-ons' parameter rates (Structural's live load since round 14)", () => {
+  it("built-in rows pin only the first-party add-ons' parameter rates (Structural live load and Mechanical LPD / plug-load densities)", () => {
     const office = spaceUseCatalog().catalog.get("office_space");
     if (!office) throw new Error("no office row");
     const pinned = pinSpaceUse("builtin:space-uses", office, spaceUseRateTargets());
-    expect(typeof pinned !== "string" && (pinned.parameterRates ?? []).map((r) => r.key)).toEqual(["struct.live_load"]);
+    expect(typeof pinned !== "string" && (pinned.parameterRates ?? []).map((r) => r.key)).toEqual([
+      "mechanical.lighting_power_density",
+      "mechanical.plug_load_density",
+      "struct.live_load",
+    ]);
   });
 });
 

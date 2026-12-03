@@ -27,13 +27,35 @@ const list = (name: string, classes: readonly string[], columns: readonly Schedu
 export const DOOR_SCHEDULE = list("Door schedule", ["arch.door"], [field("mark", "MARK"), field("type", "TYPE"), field("width", "WIDTH"), field("height", "HEIGHT"), field("fire_rating", "RATING"), field("swing", "SWING")], true);
 
 /** Size prints as width and height so each length follows the model's units. */
-export const WINDOW_SCHEDULE = list("Window schedule", ["arch.window"], [field("mark", "MARK"), field("type", "TYPE"), field("width", "SIZE W"), field("height", "SIZE H"), field("sill", "SILL"), field("head", "HEAD")], true);
+export const WINDOW_SCHEDULE = list(
+  "Window schedule",
+  ["arch.window"],
+  [
+    field("mark", "MARK"),
+    field("type", "TYPE"),
+    field("width", "SIZE W"),
+    field("height", "SIZE H"),
+    field("sill", "SILL"),
+    field("head", "HEAD"),
+    field("architecture.thermal_transmittance", "U-FACTOR"),
+    field("architecture.shgc", "SHGC"),
+  ],
+  true,
+);
 
 /** One row per wall type: walls whose shown values match combine (`itemize: false`). */
 export const WALL_TYPES_SCHEDULE = list(
   "Wall types",
   ["arch.wall"],
-  [field("type", "TYPE"), field("function", "FUNCTION"), field("total_thickness", "TOTAL THICKNESS"), field("fire_rating", "RATING"), field("bounds_rooms", "ROOM BOUNDING")],
+  [
+    field("type", "TYPE"),
+    field("function", "FUNCTION"),
+    field("total_thickness", "TOTAL THICKNESS"),
+    field("architecture.thermal_transmittance", "U-FACTOR"),
+    field("architecture.r_value", "R-VALUE"),
+    field("fire_rating", "RATING"),
+    field("bounds_rooms", "ROOM BOUNDING"),
+  ],
   false,
 );
 

@@ -70,12 +70,13 @@ export async function runExample(source: string, options: { readonly repoRoot: s
   const model = run.model;
   const kinds: Record<string, number> = {};
   for (const el of elementValues(model.elements)) kinds[el.kind] = (kinds[el.kind] ?? 0) + 1;
+  const previewReport = Array.isArray(run.preview?.report) ? (run.preview.report as readonly ScriptReport[]) : undefined;
   return {
     label: String(run.preview?.label ?? ""),
     steps: Number(run.preview?.steps ?? 0),
     model,
     kinds,
-    ...(reported ? { report: (run.preview?.report ?? []) as readonly ScriptReport[] } : {}),
+    ...(previewReport && (reported || previewReport.length > 0) ? { report: previewReport } : {}),
   };
 }
 
