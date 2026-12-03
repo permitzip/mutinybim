@@ -78,6 +78,16 @@ const configurePlumbing = defineScript({
   },
 });
 
+const hideDraftingTags = defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view"] },
+  parameters: {},
+  run(ctx) {
+    const plan = documents.planView(ctx, { id: "v-overall", level: "lvl-1", name: "Level 1 overall", discipline: "electrical" });
+    documents.setView(ctx, plan, { hideDrafting: ["tags"] });
+  },
+});
+
 describe("bim-script view detail level and system graphics configuration", () => {
   it("configures planView detailLevel, singleLineBelow, setView, and setSystemGraphics end to end", async () => {
     let model: ModelState = { modelId: "vdg", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -102,5 +112,20 @@ describe("bim-script view detail level and system graphics configuration", () =>
 
     const texts = buildViewScene(model, "v-plumb").scene.primitives.filter((p): p is Extract<Primitive, { kind: "text" }> => p.kind === "text").map((t) => t.text);
     expect(texts).toContain("DCW");
+  });
+
+  it("setView hideDrafting stores drafting categories on that view", async () => {
+    let model: ModelState = { modelId: "vdg-hide", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    model = commit(model, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    const out = await runScript(hideDraftingTags, {
+      slice: sliceModel(model, hideDraftingTags.manifest.reads, [], FEATURES),
+      values: {},
+      scriptHash: "sha256:vdg-hide",
+    });
+    expect(out.kind).toBe("edits");
+    if (out.kind !== "edits") throw new Error("expected edits");
+    for (const cmd of out.batches) model = commit(model, cmd);
+    const view = model.elements["v-overall"] as ViewElement;
+    expect(view.props?.hiddenDraftingCategories).toEqual(["tags"]);
   });
 });

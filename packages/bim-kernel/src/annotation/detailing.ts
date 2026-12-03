@@ -123,7 +123,7 @@ export interface BattSpec {
   readonly thicknessMm: number;
 }
 
-export const DRAFTING_CATEGORIES = ["detail_lines", "hatching", "masking", "components", "insulation", "text", "dimensions", "tags", "clouds"] as const;
+export const DRAFTING_CATEGORIES = ["detail_lines", "hatching", "masking", "components", "insulation", "text", "dimensions", "tags", "callouts", "clouds"] as const;
 export type DraftingCategory = (typeof DRAFTING_CATEGORIES)[number];
 
 /** The category an item is shown and hidden by: its own, or what its shape implies. */
@@ -135,8 +135,10 @@ export function categoryOf(item: Pick<DrawingItem, "shape" | "category" | "fill"
     case "dimension":
       return "dimensions";
     case "tag":
-    case "callout":
       return "tags";
+    case "callout":
+      // Enlarged-plan, section, and elevation bubbles stay when Tags is hidden.
+      return "callouts";
     case "cloud":
       return "clouds";
     case "region":

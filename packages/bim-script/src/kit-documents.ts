@@ -643,6 +643,12 @@ export interface ViewChanges {
   readonly showClearanceLabels?: boolean;
   /** Plans: hide automatic per-instance marks on repetitive devices (receptacles, switches, fixtures) while keeping equipment & manual tags visible. */
   readonly hideDeviceMarks?: boolean;
+  /**
+   * Drafting categories to hide on this view only (tags, callouts, and the rest).
+   * tags hides placed equipment tags and automatic marks. Enlarged-plan callouts stay until callouts is listed.
+   * Replaces the view's hidden drafting list.
+   */
+  readonly hideDrafting?: ViewProps["hiddenDraftingCategories"];
   /** Replaces the view's per-category and per-service (`"service:<id>"`) graphics overrides map. Pass `{}` to clear all overrides. */
   readonly categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   /** Optional custom closed polygon crop boundary (model coordinates, >= 3 corners); `null` resets to rectangular crop. */
@@ -1582,6 +1588,7 @@ export const documents = {
         ...(changes.hideElements !== undefined ? { hiddenElementIds: [...changes.hideElements] } : {}),
         ...(changes.showClearanceLabels !== undefined ? { showClearanceLabels: changes.showClearanceLabels } : {}),
         ...(changes.hideDeviceMarks !== undefined ? { hideDeviceMarks: changes.hideDeviceMarks } : {}),
+        ...(changes.hideDrafting !== undefined ? { hiddenDraftingCategories: [...changes.hideDrafting] } : {}),
         ...(changes.categoryOverrides !== undefined ? { categoryOverrides: toCategoryOverrides(changes.categoryOverrides) } : {}),
         ...(cropPolygon !== undefined ? { cropPolygon } : {}),
       },

@@ -277,6 +277,37 @@ describe("callouts resolve their sheet live", () => {
     expect(depends("vp-eep", before.elements["vp-eep"])).toBe(true);
   });
 
+  it("hiding drafting tags drops equipment labels and keeps the enlarged-plan callout", () => {
+    const b = sheets();
+    // A placed tag on r1 replaces its automatic mark. L1, r2, and r3 stay automatic.
+    b.ok({
+      type: "add_drawing_item",
+      itemId: "tg-r1",
+      ownerId: "v-e1",
+      shape: "tag",
+      points: [{ x: 800, y: 800 }],
+      tag: { elementId: "r1", template: "mark", leader: true },
+    });
+    const texts = (id: string) => buildViewScene(b.head, id).scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+    expect(texts("v-e1")).toEqual(expect.arrayContaining(["L1", "r1", "r2", "EEP", "E4", "ENLARGED ELECTRICAL ROOM"]));
+
+    b.ok({ type: "set_view_properties", viewId: "v-e1", props: { hiddenDraftingCategories: ["tags"] } });
+    const hidden = texts("v-e1");
+    expect(hidden).not.toContain("L1");
+    expect(hidden).not.toContain("r1");
+    expect(hidden).not.toContain("r2");
+    expect(hidden).toEqual(expect.arrayContaining(["EEP", "E4", "ENLARGED ELECTRICAL ROOM"]));
+    // The enlarged plan keeps its own settings, so the panel mark is still there.
+    expect(texts("v-eep")).toContain("L1");
+
+    b.ok({ type: "set_view_properties", viewId: "v-e1", props: { hiddenDraftingCategories: ["callouts"] } });
+    const calloutsHidden = texts("v-e1");
+    expect(calloutsHidden).toContain("L1");
+    expect(calloutsHidden).toContain("r1");
+    expect(calloutsHidden).not.toContain("EEP");
+    expect(calloutsHidden).not.toContain("E4");
+  });
+
   it("reads the view's number on its sheet when it has no label, and refuses a callout to itself or to nothing", () => {
     const b = sheets();
     b.ok({ type: "update_drawing_item", itemId: "co-1", callout: { viewId: "v-eep" } });
