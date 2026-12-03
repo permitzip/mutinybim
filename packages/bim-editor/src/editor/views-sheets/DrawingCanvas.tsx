@@ -241,7 +241,7 @@ interface Props {
   readonly onAddView?: () => void
   /** A floor or ceiling plan opened on the sheet: screen ↔ plan points through the paper, so plan tools draw in it (null: none open). */
   readonly onPlanPointer?: (pointer: PlanPointer | null) => void
-  /** Active scalar heatmap overlay (HVAC load density, pressurization, velocity, critical path, or photometrics) projected onto 2D plan views. */
+  /** Active trade-agnostic scalar heatmap overlay (space density, pressurization, velocity, critical path, or illuminance) projected onto 2D plan views. */
   readonly scalarHeatmap?: ScalarHeatmapOverlay | null
 }
 
