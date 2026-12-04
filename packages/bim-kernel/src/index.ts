@@ -30,6 +30,7 @@ export * from "./partition";
 export * from "./disciplines";
 export * from "./responsibility";
 export * from "./authorship";
+export { compareAssetBases, generateAssetBasis, type AssetDesignBasis, type GeneratedAssetBasis } from "./coordination/asset-basis";
 export * from "./branches";
 export * from "./import";
 export * from "./change-orders";
