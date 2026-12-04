@@ -1,0 +1,76 @@
+@prefix mb: <urn:mutinybim:formal:ifc:> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+mb:DeliveryShape a sh:NodeShape ;
+    sh:targetNode mb:delivery ;
+    sh:property mb:DeliveryDigest, mb:DeliveryFillers .
+
+mb:DeliveryDigest a sh:PropertyShape ;
+    sh:path mb:ifcSha256 ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:string ;
+    sh:pattern "^[0-9a-f]{64}$" .
+
+mb:DeliveryFillers a sh:PropertyShape ;
+    sh:path mb:filler ;
+    sh:class mb:Filler ;
+    sh:minCount 1 ;
+    sh:message "The exchange profile needs at least one door or window." .
+
+mb:FillerHostShape a sh:NodeShape ;
+    sh:targetClass mb:Filler ;
+    sh:property mb:FillerIdentity, mb:FillerFillLink .
+
+mb:FillerIdentity a sh:PropertyShape ;
+    sh:path mb:globalId ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:string ;
+    sh:pattern "^[0-3][0-9A-Za-z_$]{21}$" .
+
+mb:FillerFillLink a sh:PropertyShape ;
+    sh:path [ sh:inversePath mb:filling ] ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:class mb:Fill ;
+    sh:node mb:FillHostShape ;
+    sh:message "Each door or window must fill exactly one opening voided by a wall." .
+
+mb:FillHostShape a sh:NodeShape ;
+    sh:property mb:FillOpening .
+
+mb:FillOpening a sh:PropertyShape ;
+    sh:path mb:opening ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:class mb:Opening ;
+    sh:node mb:OpeningVoidShape .
+
+mb:OpeningVoidShape a sh:NodeShape ;
+    sh:property mb:OpeningVoidLink .
+
+mb:OpeningVoidLink a sh:PropertyShape ;
+    sh:path [ sh:inversePath mb:void ] ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:class mb:Void ;
+    sh:node mb:VoidHostShape .
+
+mb:VoidHostShape a sh:NodeShape ;
+    sh:property mb:VoidWall .
+
+mb:VoidWall a sh:PropertyShape ;
+    sh:path mb:host ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:class mb:Wall ;
+    sh:property mb:WallIdentity .
+
+mb:WallIdentity a sh:PropertyShape ;
+    sh:path mb:globalId ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:string ;
+    sh:pattern "^[0-3][0-9A-Za-z_$]{21}$" .
