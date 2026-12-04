@@ -93,6 +93,8 @@ export interface InputRef {
   /** The value as it stood when decided (shown when it has since changed). */
   readonly value?: number | string | boolean;
   readonly unit?: string;
+  /** Optional exact project document locator. Existing model-value inputs are unchanged. */
+  readonly evidence?: import("./document-evidence").DocumentEvidenceAnchor;
 }
 
 // ── Determinations (record kind `determination`) ───────────────────────────

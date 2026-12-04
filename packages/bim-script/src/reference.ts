@@ -1653,12 +1653,20 @@ export interface ConnectDiffusersResult {
   readonly terminals: readonly { readonly elementId: string; readonly port: string; readonly cfm?: number }[];
 }
 export type NodeRef = { readonly kind: string; readonly id: string; readonly provider?: string };
-export interface InputRef { readonly label?: string; readonly key?: string; readonly value?: number | string | boolean; readonly unit?: string; readonly source?: string }
+export type EvidenceRegion = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
+export interface DocumentEvidenceAnchor {
+  readonly assetRef: string; readonly digest: string; readonly reading: "direct" | "ocr_pending";
+  readonly locator: { readonly kind: "pdf_page"; readonly page: number; readonly region?: EvidenceRegion }
+    | { readonly kind: "image_region"; readonly region: EvidenceRegion }
+    | { readonly kind: "worksheet_cells"; readonly sheet: string; readonly range: string };
+}
+export interface InputRef { readonly key: string; readonly elementId?: string; readonly value?: number | string | boolean; readonly unit?: string; readonly evidence?: DocumentEvidenceAnchor }
 export interface ProposedEdit { readonly removedIds?: readonly string[]; readonly changedIds?: readonly string[]; readonly after?: Readonly<Record<string, unknown>>; readonly label?: string }
 export interface StorybookEntry {
   readonly id: string; readonly subjectId: string; readonly key: string; readonly title: string; readonly value: string;
   readonly status: string; readonly decidedBy: string; readonly decidedAt: string; readonly hasPublicNote: boolean;
   readonly publicNote?: string; readonly privateNote?: string; readonly supersedes?: string; readonly supersededBy?: string;
+  readonly evidence?: readonly { readonly inputKey: string; readonly value?: string; readonly anchor: DocumentEvidenceAnchor }[]; readonly evidenceCount?: number;
 }
 export interface StorybookIndex {
   readonly strictProvenance: boolean; readonly activeCount: number; readonly supersededCount: number;

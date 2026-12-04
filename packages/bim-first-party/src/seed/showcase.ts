@@ -5443,7 +5443,26 @@ function buildShowcase(modelId: string): ModelState {
   // and stamp all 4 P-501 details reviewed before performing one intentional post-review edit on ET-1 so
   // `view-detail-wh-assembly` surfaces an immediate live Stale badge while the other 3 details stay fresh.
   const reviewedAtRev = m.revision;
+  const syntheticEvidencePage = {
+    assetRef: "g19-synthetic-drawing.pdf", digest: "sha256:3aa0540e0bc814c2abc5cba1f3f72d05ce1331b209602f7cffd44862d17d3b35",
+    locator: { kind: "pdf_page", page: 2, region: { left: 0.1, top: 0.2, right: 0.7, bottom: 0.32 } },
+  } as const;
   m = runCmds(m, [
+    { type: "create_sheet", sheetId: "sheet-g019-evidence", number: "G-019", name: "DOCUMENT EVIDENCE REVIEW", group: "General", sortOrder: 19 },
+    { type: "add_drawing_item", itemId: "note-evidence-review", ownerId: "sheet-g019-evidence", shape: "text", points: [pt(38, 158)], textSize: 4,
+      text: "SYNTHETIC CLEARANCE EVIDENCE\n950 mm — drawing page 2, dimension region\n900 mm — Clearances!B2, competing schedule\n905 mm — OCR draft, not used as a decision\nOpen Provenance Storybook for exact source pins and the OCR review queue.",
+    },
+    { type: "record_determination", determinationId: "det-g019-direct", subject: { kind: "model" }, key: "demo.evidence_clearance", value: 950, unit: "mm",
+      title: "Synthetic clearance from drawing", reasoning: "Read the synthetic dimension directly and retained the conflicting schedule as a separate observation.", decidedBy: "Synthetic reviewer", confidence: "medium",
+      inputs: [
+        { key: "drawing.clearance", value: 950, unit: "mm", evidence: { ...syntheticEvidencePage, reading: "direct" } },
+        { key: "schedule.clearance", value: 900, unit: "mm", evidence: { assetRef: "g19-synthetic-clearances.csv", digest: "sha256:939dc5645ced5464625ae4c908b63f5ad0a09ba10953936da8b324b1127f6c92", reading: "direct", locator: { kind: "worksheet_cells", sheet: "Clearances", range: "B2" } } },
+      ],
+    },
+    { type: "record_determination", determinationId: "det-g019-ocr", subject: { kind: "model" }, key: "demo.evidence_clearance", value: 905, unit: "mm", status: "draft",
+      title: "Synthetic OCR reading to check", reasoning: "This sample OCR observation has not been checked against the exact page.", decidedBy: "Synthetic reviewer", confidence: "low",
+      inputs: [{ key: "scan.clearance", value: 905, unit: "mm", evidence: { ...syntheticEvidencePage, reading: "ocr_pending" } }],
+    },
     {
       type: "record_determination",
       determinationId: "det-rpz-selection",

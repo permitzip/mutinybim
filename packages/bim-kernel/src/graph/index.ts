@@ -72,3 +72,4 @@ export {
   type RuleLibraryItemBody,
 } from "./sources/local";
 export { executeGraphCommand, graphCommandSchema, graphCommandSchemas, isGraphCommand, requirementStateElementId, strictProvenanceRefusal, type GraphCommand, type StrictProvenanceOptions } from "./commands";
+export * from "./document-evidence";

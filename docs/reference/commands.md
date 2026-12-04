@@ -1167,7 +1167,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - value: number | string | boolean
 - unit?: string
 - title?: string
-- inputs?: { key: string; elementId?: string; value?: number | string | boolean; unit?: string }[]
+- inputs?: { key: string; elementId?: string; value?: number | string | boolean; unit?: string; evidence?: { assetRef: string; digest: string; reading: "direct"|"ocr_pending"; locator: {…} | {…} | {…} } }[]
 - reasoning: string
 - publicNote?: string
 - privateNote?: string
@@ -1712,7 +1712,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - value: number | string | boolean
 - unit?: string
 - title?: string
-- inputs?: { key: string; elementId?: string; value?: number | string | boolean; unit?: string }[]
+- inputs?: { key: string; elementId?: string; value?: number | string | boolean; unit?: string; evidence?: { assetRef: string; digest: string; reading: "direct"|"ocr_pending"; locator: {…} | {…} | {…} } }[]
 - reasoning: string
 - publicNote?: string
 - privateNote?: string
