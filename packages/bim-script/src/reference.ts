@@ -758,6 +758,20 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
 const KIT_PRELUDE = `/** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
+export interface IssueVariantViewSelection { readonly viewportId: string; readonly title: string; readonly wallIds: readonly string[] }
+export interface IssueVariantSheetSelection {
+  readonly sheetId: string; readonly title: string; readonly number: string;
+  readonly views: readonly IssueVariantViewSelection[]; readonly noteIds: readonly string[];
+}
+export interface IssueVariantSelection {
+  readonly id: string; readonly name: string; readonly projectLabel: string; readonly monochrome: boolean;
+  readonly sheets: readonly IssueVariantSheetSelection[];
+}
+export interface IssueVariantPlan {
+  readonly id: string; readonly name: string; readonly monochrome: boolean;
+  readonly sheets: readonly { readonly number: string; readonly title: string; readonly paperMm: { readonly x: number; readonly y: number };
+    readonly viewCount: number; readonly wallCount: number; readonly noteCount: number; readonly appearanceDigest: string }[];
+}
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface SheetPoint { readonly x: Measure; readonly y: Measure }
 export type Dim = number | { param: string; scale?: number; add?: number } | { formula: string };
