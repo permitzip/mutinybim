@@ -19,10 +19,10 @@ function addWall(log: Log, id = "wall", offsetMm = 0, to = "roof") {
 function junctions(findings: readonly Finding[]) {
   return findings.filter(f => f.rule.startsWith("wall-junction-"));
 }
-function check(model: ModelState) {
+function check(model: ModelState, toleranceIn = DEFAULT_LINT_CONFIG.tolerance_in) {
   const engine = new LintEngine();
   engine.build(model);
-  return junctions(engine.check({ config: DEFAULT_LINT_CONFIG }));
+  return junctions(engine.check({ config: { ...DEFAULT_LINT_CONFIG, tolerance_in: toleranceIn } }));
 }
 function expectOne(findings: readonly Finding[], rule: string): Finding {
   expect(findings).toHaveLength(1);
@@ -60,6 +60,26 @@ describe("explicit wall-to-roof attachments in default lint", () => {
     expect(hit.message).toContain(`${lengthText(900, "imperial")}–${lengthText(1600, "imperial")}`);
     expect(hit.at.x_ft * 304.8).toBeGreaterThanOrEqual(900);
     expect(hit.at.x_ft * 304.8).toBeLessThanOrEqual(1600);
+  });
+
+  it.each([
+    { scenario: "the span rounds to zero", start: 0, end: 0.4, tolerance: 0.01,
+      metric: ['0.4 mm', 'stations 0 mm–0.4 mm'], imperial: ['0.016"', 'stations 0"–0.016"'] },
+    { scenario: "only the stations round together", start: 126.58, end: 127.42, tolerance: 0.01,
+      metric: ['0.8 mm', 'stations 126.6 mm–127.4 mm'], imperial: ['0.033"', 'stations 4.983"–5.017"'] },
+    { scenario: "even the finer display rounds a positive span to zero", start: 100.103, end: 100.109, tolerance: 0,
+      metric: ['less than 0.1 mm', 'near station 100.1 mm'], imperial: ['less than 0.001"', 'near station 3.941"'] },
+  ])("describes a small uncovered span when $scenario", ({ start, end, tolerance, metric, imperial }) => {
+    const m = twoLevels();
+    const outline = [{ x: -500, y: -500 }, { x: start, y: -500 }, { x: start, y: 400 }, { x: end, y: 400 },
+      { x: end, y: -500 }, { x: 6500, y: -500 }, { x: 6500, y: 1000 }, { x: -500, y: 1000 }];
+    addRoof(m, "roof", outline);
+    addWall(m);
+    for (const [unitSystem, [span, location]] of [["metric", metric], ["imperial", imperial]] as const) {
+      const model = { ...m.head, settings: { ...m.head.settings, unitSystem } };
+      expect(check(model)).toEqual([]);
+      expect(expectOne(check(model, tolerance), COVERAGE).message).toBe(`Bound roof misses ${span} of the wall top in plan (${location}).`);
+    }
   });
 
   it("rechecks the wall when only the named roof's footprint changes", () => {

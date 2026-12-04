@@ -1,13 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, surfaceBoundPlacement, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { fineLengthText, lengthText, surfaceBoundPlacement, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
-import { uncoveredRoofSpans } from "../../junction-geometry";
+import { uncoveredRoofSpans, type RoofUncoveredSpan } from "../../junction-geometry";
 import { clip, feet } from "../format";
 import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 
 const TARGET = "wall-junction-target";
 const COVERAGE = "wall-junction-coverage";
 type RuleId = typeof TARGET | typeof COVERAGE;
+
+function coverageMessage({ startMm, endMm }: RoofUncoveredSpan, count: number, units: UnitSystem): string {
+  const spanMm = endMm - startMm;
+  let miss = lengthText(spanMm, units);
+  let from = lengthText(startMm, units);
+  let to = lengthText(endMm, units);
+  if (miss === lengthText(0, units) || from === to) {
+    miss = fineLengthText(spanMm, units);
+    from = fineLengthText(startMm, units);
+    to = fineLengthText(endMm, units);
+    if (miss === fineLengthText(0, units)) miss = units === "metric" ? "less than 0.1 mm" : 'less than 0.001"';
+  }
+  const location = from === to ? `near station ${from}` : `stations ${from}–${to}`;
+  const longest = count > 1 ? `, longest of ${count} spans` : "";
+  return `Bound roof misses ${miss} of the wall top in plan (${location}${longest}).`;
+}
 
 function junctionReads(): readonly LintElementKind[] {
   const set = activePackSet();
@@ -65,12 +81,7 @@ function junctionRule(id: RuleId, title: string): RuleDef {
 
       const stationFraction = (longest.startMm + longest.endMm) / (2 * length);
       const point = { x: wall.start.x + dx * stationFraction, y: wall.start.y + dy * stationFraction };
-      const count = spans.length > 1 ? `, longest of ${spans.length} spans` : "";
-      const units = unitSystemOf(ctx.model);
-      const miss = lengthText(longest.endMm - longest.startMm, units);
-      const from = lengthText(longest.startMm, units);
-      const to = lengthText(longest.endMm, units);
-      const message = `Bound roof misses ${miss} of the wall top in plan (stations ${from}–${to}${count}).`;
+      const message = coverageMessage(longest, spans.length, unitSystemOf(ctx.model));
       emitPlanFinding(ctx, id, wall, roofId, point, message);
     },
   };
