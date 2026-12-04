@@ -1,3 +1,5 @@
+import { projectTemplates } from "./kit-project-template";
+
 import {
   DETAIL_LINE_STYLES,
   HATCH_PATTERNS,
@@ -1302,6 +1304,7 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  ...projectTemplates,
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");

@@ -30,6 +30,7 @@ export * from "./partition";
 export * from "./disciplines";
 export * from "./responsibility";
 export * from "./authorship";
+export * from "./coordination/project-template";
 export * from "./branches";
 export * from "./import";
 export * from "./change-orders";

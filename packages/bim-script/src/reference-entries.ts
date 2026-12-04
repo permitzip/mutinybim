@@ -7,6 +7,7 @@
  *
  * A kit file that adds a function adds its entry here in the same change.
  */
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
 
 export interface KitEntry {
   /** As a script writes it: `routes.along`, `ctx.edit`, `PartBuilder.box`. */
@@ -1464,6 +1465,27 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "note(notes: { publicNote?: string; privateNote?: string }): void",
     example: layout(`    ctx.note({ publicNote: "Added Roof level per structural datum." });\n${ROOF}`),
     topics: ["provenance", "storybook", "publicNote", "work note", "strictProvenance", "decision log"],
+  },
+  {
+    name: "documents.sealProjectTemplate",
+    summary: "Make an exact pinned reference of reusable phase IDs, folders, deliverable slots and review policy. The template schema refuses live values, private notes and undeclared extra data.",
+    signature: "sealProjectTemplate(input: unknown): { readonly schema: 'project-reference-template/v1'; readonly template: unknown; readonly sha256: string }",
+    example: KIT_EXAMPLE_SOURCES["project-template-preview"]!,
+    topics: ["project", "template", "shared method", "scope"],
+  },
+  {
+    name: "documents.previewProjectTemplate",
+    summary: "Plan a new value-free workspace from a sealed reference. Disabled optional disciplines leave reserved slot numbers and add no folders. This helper writes no files and does not change the active model.",
+    signature: "previewProjectTemplate(template: unknown, projectId: string, enableOptional?: readonly string[]): { readonly projectId: string; readonly deliverables: readonly { readonly number: string; readonly state: string }[]; readonly folders: readonly { readonly path: string }[]; readonly liveEvidence: readonly never[]; readonly history: readonly never[]; readonly values: object }",
+    example: KIT_EXAMPLE_SOURCES["project-template-preview"]!,
+    topics: ["project", "template", "numbering", "optional disciplines"],
+  },
+  {
+    name: "documents.extractProjectTemplate",
+    summary: "Read a workspace's retained template only, rechecking its receipt. Extra project-scoped values and evidence are never copied into the reference.",
+    signature: "extractProjectTemplate(workspace: unknown): { readonly schema: 'project-reference-template/v1'; readonly template: unknown; readonly sha256: string }",
+    example: KIT_EXAMPLE_SOURCES["project-template-preview"]!,
+    topics: ["project", "template", "source provenance", "private data"],
   },
   {
     name: "ctx.decisions",

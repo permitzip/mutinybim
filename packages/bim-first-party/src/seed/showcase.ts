@@ -1,3 +1,5 @@
+import { showcaseProjectTemplatePlate } from "./showcase-project-templates";
+
 import {
   builtinFormTemplate,
   builtinPartType,
@@ -5500,6 +5502,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "set_view_properties", viewId: "view-detail-fco", props: { lastReviewedRevision: reviewedAtRev } },
     { type: "set_view_properties", viewId: "view-detail-vtr", props: { lastReviewedRevision: reviewedAtRev } },
     { type: "set_parameters", id: "et-1", scope: "instance", values: { room: "MEP / Electrical 101 (Precharge 65 psi Verified)" } },
+    ...showcaseProjectTemplatePlate(),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
     { type: "set_strict_provenance", enabled: true },
   ]);
