@@ -65,7 +65,7 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
   template help                                 preview a value-free reference template or scaffold a new workspace
   variants help                                prepare two restricted review PDFs from one retained snapshot
   intake help                                   read the project intake board or preview a discipline brief
-  mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --packs]
+  mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --runner --packs]
                                                 the tool server on this file; each saved change is written to it
   audience-preflight <request.json> [--receipt <digest> --out <new-local-dir>]
   title-block-review <original.pdf> --expect <review.json>
@@ -380,7 +380,7 @@ async function cmdRender(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
 
 async function cmdMcp(io: MutinyIo, rest: readonly string[]): Promise<number> {
   const [file, ...flags] = rest;
-  if (!file || file.startsWith("--")) throw new UsageError("mutiny mcp <file> [--http [--port 3333]] [--approve ask|auto] [--read-only] [--no-scripts] [--packs <family,…>]");
+  if (!file || file.startsWith("--")) throw new UsageError("mutiny mcp <file> [--http [--port 3333]] [--approve ask|auto] [--read-only] [--no-scripts] [--runner local|container] [--packs <family,…>]");
   if (flags.includes("--model") || flags.includes("--model-server")) throw new UsageError("mutiny mcp serves the one model in its file; --model and --model-server are mutinybim-mcp's.");
   const options = parseMcpArgs(flags);
   if ("error" in options) throw new UsageError(options.error.replace(/usage: mutinybim-mcp.*/s, "").trim());

@@ -92,6 +92,7 @@ npm run mcp                          # stdio (normally your assistant starts it;
 | `--approve ask\|auto` | `ask` | `ask`: every change asks you in your assistant first. `auto`: changes land without asking. A local demo only. |
 | `--read-only` | off | Reads and previews only; every edit and save is refused. |
 | `--no-scripts` | off | Scripts are refused. |
+| `--runner local\|container` | `local` | Where scripts run. `container`: each script in a fresh sealed Docker container (see below). `--runner-image <tag>` picks the image. |
 | `--packs none\|all` | `none` | **Deprecated.** Adds legacy single-purpose tool families from `bim-mcp-packs`; use `@permitzip/bim-script` through the core server instead. |
 | `--files <dir>` | `./mutinybim-files` | Where printed sheets, issued sets and saved pictures go. |
 
@@ -133,6 +134,10 @@ that doesn't hold. Build the image from the checkout:
 ```bash
 docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .
 ```
+
+Then start the tool server with `--runner container`. If the container
+can't be used, the server says why and refuses scripts. It never falls back
+to the local runner.
 
 [The runner's README](../packages/bim-script-runner/README.md) covers
 running it and its limits.
