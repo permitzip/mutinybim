@@ -274,3 +274,109 @@ test("a previewed script lands by its id after a restart, in a new session, and 
   expect((await app?.models.head(modelId))?.elements["level-2"]).toMatchObject({ kind: "level", name: "Level 2" });
   await again.close();
 }, 120_000);
+
+test.each([
+  { name: "lands the original preview on its branch", advanceBranch: false },
+  { name: "refuses the original preview after its branch moves", advanceBranch: true },
+])("a deferred script approval across restarts: $name", async ({ advanceBranch }) => {
+  const sam = await signUp("sam@example.com", "Sam Example");
+  const pat = await signUp("pat@example.com", "Pat Example");
+  const modelId = await makeModel(sam, "Sample Warehouse");
+  const access = await signInAssistant(sam);
+  const owner = await app!.db.userByEmail("sam@example.com");
+  if (!owner) throw new Error("no model owner");
+  const host = await app!.models.host(modelId);
+  const mainBefore = await host.main.sequencer.head();
+  const branch = await host.registry.create({ baseModelId: modelId, name: "Option A", baseRevision: mainBefore.revision, createdBy: owner.id });
+  const other = await host.registry.create({ baseModelId: modelId, name: "Option B", baseRevision: mainBefore.revision, createdBy: owner.id });
+  const branchHead = (requested: string) => app!.models.headFor(modelId, requested);
+  const branchBefore = await branchHead(branch.modelId);
+  const otherBefore = await branchHead(other.modelId);
+  if (!branchBefore || !otherBefore) throw new Error("no options");
+
+  // A read of healthz also lets the local fetch pool drop the closed connection.
+  const restart = async () => {
+    await app!.close();
+    await start();
+    const health = () => fetch(base + "/healthz");
+    const ready = await health().catch((err: unknown) => {
+      if (!String(err).includes("fetch failed")) throw err;
+      return health();
+    });
+    expect(ready.status).toBe(200);
+    await ready.json();
+  };
+
+  const script = { source: LEVEL_SCRIPT("approved-level", "Approved Level", 4200), reads: { levels: true } };
+  const client = await connect(access);
+  let args: Body;
+  try {
+    const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: branch.modelId, script });
+    expect(preview).toMatchObject({
+      status: "previewed", script_id: expect.any(String),
+      changes: { creates: 1, edits: 0, deletes: 0 },
+    });
+    args = (preview.apply_with as { args: Body }).args;
+    expect(args).toMatchObject({
+      model_id: branch.modelId, base_revision: branchBefore.revision,
+      script: { id: preview.script_id }, output_hash: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+    });
+    // Let the call return, even though no person has approved yet.
+    expect(await call(client, "bim_apply_output", args)).toMatchObject({
+      status: "not_approved", nothing_changed: true,
+      message: expect.stringContaining("send exactly the same request again"),
+    });
+    expect(await branchHead(branch.modelId)).toEqual(branchBefore);
+  } finally {
+    await client.close();
+  }
+  const id = await waitingApproval(sam);
+  const approvalUrl = "/approvals/" + id;
+
+  await restart();
+  // A second signed-in person cannot see the owner's pending request.
+  const notTheirs = await fetch(base + approvalUrl, { headers: { cookie: pat } });
+  expect(notTheirs.status).toBe(404);
+  await notTheirs.text();
+  const pending = await fetch(base + approvalUrl, { headers: { cookie: sam } });
+  expect(pending.status).toBe(200);
+  expect(await pending.text()).toContain("Sample Warehouse");
+  const approval = await post(approvalUrl, { decision: "approve" }, sam);
+  expect(approval.status).toBe(200);
+  expect(await approval.text()).toContain("Tell your assistant to send it again");
+  expect(await branchHead(branch.modelId)).toEqual(branchBefore);
+
+  await restart();
+  if (advanceBranch) {
+    // A separate human edit advances the same branch before the assistant retries.
+    const reloaded = await app!.models.host(modelId);
+    const served = await reloaded.open(branch.modelId);
+    if (!served) throw new Error("no option after restart");
+    expect(await served.sequencer.submit({
+      idempotencyKey: "human-adds-another-level", baseRevision: branchBefore.revision,
+      actor: { id: owner.id, name: owner.display_name, kind: "human" },
+      command: { type: "create_level", levelId: "human-level", name: "Human Level", elevationMm: 8000 },
+    })).toMatchObject({ status: "committed" });
+  }
+  const beforeRetry = await branchHead(branch.modelId);
+  const retry = await connect(access);
+  try {
+    const result = await call(retry, "bim_apply_output", args);
+    if (advanceBranch) {
+      expect(result).toMatchObject({ status: "stale_preview", nothing_changed: true });
+      expect(beforeRetry?.elements["human-level"]).toMatchObject({ name: "Human Level" });
+      expect(await branchHead(branch.modelId)).toEqual(beforeRetry);
+    } else {
+      expect(result).toMatchObject({ status: "saved" });
+      const landed = await branchHead(branch.modelId);
+      expect(landed?.revision).toBe(branchBefore.revision + 1);
+      expect(landed?.elements["approved-level"]).toMatchObject({ kind: "level", name: "Approved Level", elevationMm: 4200 });
+      const finished = await fetch(base + approvalUrl, { headers: { cookie: sam } });
+      expect(await finished.text()).toContain("Approved and sent again by your assistant.");
+    }
+  } finally {
+    await retry.close();
+  }
+  expect(await app!.models.head(modelId)).toEqual(mainBefore);
+  expect(await branchHead(other.modelId)).toEqual(otherBefore);
+}, 120_000);
