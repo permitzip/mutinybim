@@ -101,6 +101,7 @@ import {
 } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_SCHEDULE, ROOF_ORDINARY_USE } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
+import { showcaseBudgetReview } from "./showcase-budget-review";
 import {
   SHOWCASE_CAFE_ISLAND,
   SHOWCASE_CONF_TABLE,
@@ -5437,7 +5438,12 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   // =========================================================================
-  // 9. AGENT PROVENANCE STORYBOOK, LINKED DETAIL STALENESS & STRICT GOVERNANCE
+  // 9. SYNTHETIC RECONCILIATION REVIEW SHEET
+  // =========================================================================
+  m = runCmds(m, showcaseBudgetReview(modelId));
+
+  // =========================================================================
+  // 10. AGENT PROVENANCE STORYBOOK, LINKED DETAIL STALENESS & STRICT GOVERNANCE
   // =========================================================================
   // Record realistic engineering determinations (public rationale + private internal QA notes + superseded history)
   // and stamp all 4 P-501 details reviewed before performing one intentional post-review edit on ET-1 so

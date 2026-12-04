@@ -4,7 +4,7 @@ export { KIT_EXAMPLE_SOURCES };
 
 /**
  * The showcase scripts in packages/bim-script/examples: whole jobs, written
- * against the public kit, each one bim_run_script → check → apply. People
+ * against the public kit. Edits preview and apply, read-only work returns a report. People
  * copy them; agents start from them (bim_script_reference({ example })).
  */
 export interface KitExample {
@@ -21,6 +21,12 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  {
+    name: "budget-reconciliation",
+    title: "Budget and estimate reconciliation",
+    builds: "Compares exact approved budget and detailed estimate snapshots, separating missing lines, explicit rounding tolerance, and material differences without editing the model.",
+    topics: ["budget", "estimate", "cost", "rollup", "reconciliation", "rounding", "pin"],
+  },
   {
     name: "small-office",
     title: "Small office",

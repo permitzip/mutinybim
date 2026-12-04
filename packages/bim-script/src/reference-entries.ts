@@ -1,3 +1,5 @@
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
+
 /**
  * The kit's reference, one entry per function an agent or engineer calls:
  * what it does, its signature (what `kitDeclarations()` emits), and a
@@ -80,6 +82,32 @@ export default defineScript({
 `;
 
 export const KIT_ENTRIES: readonly KitEntry[] = [
+  {
+    name: "cost.reconcile",
+    summary: "Compare exact approved budget and detailed estimate snapshots with the same scope and currency. Report missing lines, explicit rounding tolerance, material differences and exact source rows. No edits or rates.",
+    signature: "reconcile(budget: PinnedCostReport, estimate: PinnedCostReport, options: { readonly roundingTolerance: MoneyAmount }): CostReconciliation",
+    topics: ["budget", "estimate", "cost reconciliation", "rollup", "rounding", "pin"],
+    example: KIT_EXAMPLE_SOURCES["budget-reconciliation"] ?? "",
+  },
+  {
+    name: "cost.reportDigest",
+    summary: "Pin a retained structured cost report's canonical JSON on the source side. A digest is not approval. Compare against the separately retained digest, not a new digest of the candidate.",
+    signature: "reportDigest(report: CostReport): string",
+    topics: ["cost", "budget", "estimate", "digest", "pin", "canonical report"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const digest = cost.reportDigest({ id: "sample-approved-budget", revision: "R1", kind: "approved_budget",
+      scope: { projectId: "sample-shed", scopeId: "phase-1", basis: "direct-costs", currency: "USD" },
+      lines: [{ category: "Shell", line: "Framing", sourceLine: "Budget!B12:F12", amount: { minor: 10000, currency: "USD" } }] });
+    ctx.report("Retain this digest beside the approved report", digest);
+  },
+});
+`,
+  },
   {
     name: "defineScript",
     summary: "A script: its kind (part, layout or route), what it reads, its typed parameters and its run. The default export of every script.",

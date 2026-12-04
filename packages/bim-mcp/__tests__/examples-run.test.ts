@@ -41,6 +41,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
+    const result = await run("budget-reconciliation");
+    expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(0);
+    expect(result.model.elements).toEqual({});
+    expect(result.report).toEqual([{ label: "Budget reconciliation", value: expect.objectContaining({
+      lines: expect.arrayContaining([
+        expect.objectContaining({ line: "Framing", status: "within_rounding" }),
+        expect.objectContaining({ line: "Lining", status: "missing_estimate" }),
+        expect.objectContaining({ line: "Equipment", status: "material_difference" }),
+      ]),
+      overall: expect.objectContaining({ netStatus: "incomplete", difference: null }),
+    }) }]);
+  }, 120_000);
+
   it("small-office: two floors of walls, doors, windows, rooms from the walls, and a plan sheet each", async () => {
     const { model: m, label } = await run("small-office");
     expect(ofKind(m, "level")).toHaveLength(2);

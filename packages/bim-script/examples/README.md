@@ -1,12 +1,13 @@
 # Example scripts: start here
 
-Four short scripts that each build something whole. Copy one, change it, run
-it. Each one is a normal MutinyBIM script: it imports only
-`@permitzip/bim-script`, and it runs as one preview you check and one
-approval (`bim_run_script` → check → `bim_apply_output`).
+Copy one, change it, run it. Each one is a normal MutinyBIM script that imports
+only `@permitzip/bim-script`. If it makes edits, review the preview and apply
+once approved (`bim_run_script` → check → `bim_apply_output`). Read-only scripts
+return reports and don't apply changes.
 
 | Example | What it builds |
 | --- | --- |
+| [`budget-reconciliation.ts`](budget-reconciliation.ts) | Read-only comparison of exact approved budget and estimate snapshots. It preserves source rows and flags missing lines, small differences within a chosen rounding tolerance, and material differences separately. |
 | [`small-office.ts`](small-office.ts) | Two floors of a 40 x 30 ft office. Exterior and interior walls, doors and windows, and rooms found from the walls around them (open office, conference room, office), each with a 9 ft ceiling. A plan of each floor on its own sheet, and a report of the level and room ids it made. |
 | [`rooftop-unit.ts`](rooftop-unit.ts) | A 10 ton rooftop unit. The script sizes the supply and return ducts from the airflow, builds the unit's part type with openings that size, places it on the roof and routes its ducts down into two rooms. Then it tags the ducts on a plan and puts an equipment schedule on a sheet. |
 | [`plumbing-riser.ts`](plumbing-riser.ts) | Toilet rooms on two floors. The script counts their fixture units and sizes the branches, the stack and the building drain with the plumbing code's tables. It draws them sloped 1/4 in per ft, connects every fixture, works out the water demand, and tags the drain with its size, slope and fixture units. |

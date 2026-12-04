@@ -3,7 +3,7 @@
 //
 // Runs an example script (packages/bim-script/examples/<name>.ts, or any
 // script file) the way an agent does: bim_check_output → bim_run_script →
-// bim_apply_output, through the core tools, against a fresh empty model.
+// bim_apply_output for edits, through the core tools, against a fresh empty model.
 // Saves the model it made to <out>/<name>.model.json (default
 // ./mutinybim-examples) and prints what it built. The script runs in a local
 // process with your permissions: run only scripts you trust.
@@ -40,11 +40,15 @@ const { runExample } = await import(new URL("../src/examples.ts", import.meta.ur
 try {
   const started = Date.now();
   const run = await runExample(source, { repoRoot, modelId: name });
-  await mkdir(outDir, { recursive: true });
-  const saved = path.join(outDir, `${name}.model.json`);
-  await writeFile(saved, `${JSON.stringify(run.model, null, 2)}\n`);
-  const kinds = Object.entries(run.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(", ");
-  process.stdout.write(`${name}: ${run.label}\n  ${run.steps} edits, applied in one approval (${((Date.now() - started) / 1000).toFixed(1)} s)\n  the model now has: ${kinds}\n  saved: ${saved}\n`);
+  if (run.report !== undefined) {
+    process.stdout.write(`${name}: read-only report, no model saved\n${JSON.stringify(run.report, null, 2)}\n`);
+  } else {
+    await mkdir(outDir, { recursive: true });
+    const saved = path.join(outDir, `${name}.model.json`);
+    await writeFile(saved, `${JSON.stringify(run.model, null, 2)}\n`);
+    const kinds = Object.entries(run.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(", ");
+    process.stdout.write(`${name}: ${run.label}\n  ${run.steps} edits, applied in one approval (${((Date.now() - started) / 1000).toFixed(1)} s)\n  the model now has: ${kinds}\n  saved: ${saved}\n`);
+  }
 } catch (err) {
   process.stderr.write(`${name} didn't run: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exit(1);

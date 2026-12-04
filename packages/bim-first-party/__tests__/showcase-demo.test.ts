@@ -24,6 +24,15 @@ describe("createShowcaseDemoModel", () => {
   const model = createShowcaseDemoModel("showcase-test");
   const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
 
+  it("renders a synthetic budget review without putting money amounts on the Showcase sheet", () => {
+    const sheet = model.elements["sheet-g901-budget-review"];
+    expect(sheet).toMatchObject({ kind: "sheet", number: "G-901", title: "Budget and estimate review" });
+    const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-g901-budget-review", { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    for (const word of ["SYNTHETIC SHOWCASE ONLY", "Exact match", "Within the rounding tolerance", "Missing estimate line",
+      "Material difference", "Budget!B12:F12", "Estimate!B5:G5", "Incomplete scope"]) expect(svg).toContain(word);
+    expect(svg).not.toMatch(/\$\d|\b10000\b|\b9501\b/);
+  });
+
   it("hides tags on the overall water plan and keeps the enlarged-plan callout", () => {
     const overall = model.elements["view-plumb-water-l1"];
     const enlarged = model.elements["view-plumb-water-enlarged"];
@@ -240,7 +249,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all 36 Arch D sheets cleanly (including M-301/M-302/M-303 HVAC Loads, Thermal Analysis & ASHRAE 90.1 Building Envelope / EnergyPlus Assumptions, Civil C-100..C-105/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
+  it("renders all Showcase sheets cleanly with no unresolved callout references and verified passing normal and egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -264,6 +273,7 @@ describe("createShowcaseDemoModel", () => {
       "E-201",
       "E-202",
       "E-203",
+      "G-901",
       "M-101",
       "M-201",
       "M-301",
@@ -294,7 +304,7 @@ describe("createShowcaseDemoModel", () => {
 
     for (const sh of sheets) {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
-      if (sh.number === "E-001") {
+      if (sh.number === "E-001" || sh.number === "G-901") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
       } else {
         expect(scene.primitives.length).toBeGreaterThan(200);

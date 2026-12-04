@@ -758,6 +758,30 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
 const KIT_PRELUDE = `/** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
+/** Whole minor units of one currency, such as USD cents. */
+export interface MoneyAmount { readonly minor: number; readonly currency: string }
+export interface CostReportScope { readonly projectId: string; readonly scopeId: string; readonly basis: string; readonly currency: string }
+export interface CostReportLine { readonly category: string; readonly line: string; readonly sourceLine: string; readonly amount: MoneyAmount; readonly objectIds?: readonly string[] }
+export interface CostReport {
+  readonly id: string; readonly revision: string; readonly kind: "approved_budget" | "detail_estimate";
+  readonly scope: CostReportScope; readonly lines: readonly CostReportLine[];
+}
+export interface PinnedCostReport { readonly report: CostReport; readonly digest: string }
+export type CostComparisonStatus = "match" | "within_rounding" | "material_difference";
+export interface CostLineComparison {
+  readonly category: string; readonly line: string; readonly status: CostComparisonStatus | "missing_budget" | "missing_estimate";
+  readonly budget: CostReportLine | null; readonly estimate: { readonly amount: MoneyAmount; readonly rows: readonly CostReportLine[] } | null;
+  readonly difference: MoneyAmount | null;
+}
+export interface CostRollup {
+  readonly budget: MoneyAmount; readonly estimate: MoneyAmount; readonly difference: MoneyAmount | null;
+  readonly netStatus: CostComparisonStatus | "incomplete"; readonly missingLines: number; readonly materialLines: number;
+}
+export interface CostReconciliation {
+  readonly scope: CostReportScope; readonly budget: { readonly id: string; readonly revision: string; readonly digest: string };
+  readonly estimate: { readonly id: string; readonly revision: string; readonly digest: string }; readonly roundingTolerance: MoneyAmount;
+  readonly lines: readonly CostLineComparison[]; readonly categories: readonly (CostRollup & { readonly category: string })[]; readonly overall: CostRollup;
+}
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface SheetPoint { readonly x: Measure; readonly y: Measure }
 export type Dim = number | { param: string; scale?: number; add?: number } | { formula: string };
@@ -2201,7 +2225,7 @@ export function referenceMarkdown(): string {
     "",
     "## Start here: whole example scripts",
     "",
-    `Copy one and change it. Each runs as one bim_run_script → check → apply; the files are in \`${KIT_EXAMPLES_PATH}\`.`,
+    `Copy one and change it. Use bim_run_script to get a read-only report or review the edits before applying; the files are in \`${KIT_EXAMPLES_PATH}\`.`,
     "",
     ...KIT_EXAMPLES.map((x) => `- **${x.title}** (\`${x.name}\`): ${x.builds}`),
     "",
