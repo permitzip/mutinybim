@@ -97,7 +97,7 @@ import {
   type ViewportTitle,
   type VisualStyle,
 } from "@permitzip/bim-kernel";
-import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
+import { mapConstructionActivities as reviewStageLinks, openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ActivityStageMap, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
@@ -107,7 +107,7 @@ import {
   type FormatStandardNoteOptions,
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
-import { onWorking } from "./working";
+import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -1897,6 +1897,12 @@ export const documents = {
       const session = openRows(model, storedDefinition(view), view.id);
       return rowsOut(view.name, session.window(Math.max(0, window.offset ?? 0), Math.min(Math.max(1, window.limit ?? 200), 2000)));
     });
+  },
+  /** Link cited activities to native stages in a planned-only report. Incomplete model slices never return stage totals. */
+  mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap {
+    const scope = sliceOf(ctx)?.complete === true ? "full" : "limited_slice";
+    try { return onWorkingWithTouched(ctx, "documents.mapConstructionActivities", (model, touched) => reviewStageLinks(model, input, { scope, basis: touched.length ? "working_preview" : "model_revision" })); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
   },
   /** What a schedule can list and show: every class (no argument), or each named class's fields and relationships. */
   scheduleFields(ctx: ScriptContext, classes?: readonly string[]): readonly ScheduleClassFields[] {

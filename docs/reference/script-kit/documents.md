@@ -68,6 +68,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark).
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and words, on the model as the script has it so far: cells by column id (quantities in SI), grand totals, the row count.
+- [`documents.mapConstructionActivities`](#documentsmapconstructionactivities): Review many-to-many links from pinned activity records to native construction stages.
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
 - [`documents.autoDimension`](#documentsautodimension): Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them).
@@ -1831,6 +1832,62 @@ export default defineScript({
     const read = documents.scheduleRows(ctx, rooms);
     const m2 = read.rows.reduce((sum, r) => sum + Number(r.cells.area ?? 0), 0);
     ctx.label(`${read.totalRows} rooms, ${Math.round(m2 * 10.7639)} sq ft`);
+  },
+});
+```
+
+</details>
+
+## documents.mapConstructionActivities
+
+Review many-to-many links from pinned activity records to native construction stages. Cite the activity and mapping sources by ID, revision, digest and row location. A link can give context without a quantity, and payment and procurement may have no geometry. Native quantity references are shared, never summed across activities, and values are withheld from incomplete model slices. No progress or schedule changes.
+
+```ts
+mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap
+```
+
+Topics: construction stage, schedule activity, takeoff, quantity, procurement, payment, 4D planning, source receipt
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Review synthetic activity and link records against the Showcase construction
+ * stages. If the script receives only a model slice, it reports the links but
+ * withholds stage quantities. Run with preview_sample_sheet false for no edits.
+ */
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const activities = [
+  { id: "install-controls", label: "Install site controls", kind: "work", locator: { kind: "record", key: "install-controls" } },
+  { id: "verify-controls", label: "Review site controls", kind: "work", locator: { kind: "record", key: "verify-controls" } },
+  { id: "payment", label: "Release a planned payment", kind: "payment", locator: { kind: "record", key: "payment" } },
+  { id: "procure", label: "Order control supplies", kind: "procurement", locator: { kind: "record", key: "procure" } },
+];
+const links = [
+  { activityId: "install-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m1" }, purpose: "quantity_basis", measures: ["qto.count"] },
+  { activityId: "install-controls", stageId: "esc-stage-2", locator: { kind: "record", key: "m2" }, purpose: "context" },
+  { activityId: "verify-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m3" }, purpose: "quantity_basis", measures: ["qto.count"] },
+];
+// Bytes of each synthetic source are its JSON.stringify array above.
+const activitySource = { id: "synthetic-planned-controls", revision: "schedule-1", digest: "sha256:3a016858168f3c2727793cd3775aa181bb8d23bafcc4ab5b35bffe9625e5b3b3" };
+const mappingSource = { id: "synthetic-control-links", revision: "links-1", digest: "sha256:d8eee0792039227552c5f788c73a57df56c11892956ec81a011daacb3220d61d" };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["construction_stage", "wall", "opening", "zone", "part", "element_type", "sheet", "drawing_item"] },
+  parameters: { preview_sample_sheet: { type: "boolean", label: "Preview synthetic mapping notes sheet", default: true } },
+  run(ctx, v) {
+    const report = documents.mapConstructionActivities(ctx, { activitySource, mappingSource, activities, links });
+    ctx.report("Planned-only activity and construction stage map", report);
+    if (!v.preview_sample_sheet) return;
+    ctx.note({ publicNote: "Add a synthetic activity mapping note for review. No stages, quantity records or actual progress are changed." });
+    ctx.label("Preview synthetic activity mapping notes only");
+    const sheet = documents.sheet(ctx, { number: "G-722", name: "Synthetic activity-to-stage map" });
+    const status = (kind: string) => kind === "withheld_incomplete_slice" ? "quantity withheld from partial model" : kind.replace(/_/g, " ");
+    const lines = report.activities.flatMap((item) => item.links.length === 0 ? [`${item.label}: no geometry`] : item.links.map((link) => `${item.label} → ${link.stageId}: ${status(link.quantityStatus)}`));
+    drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(120) }, width: units.mm(380), textHeight: units.mm(4),
+      text: ["SYNTHETIC ACTIVITY MAP  /  PLANNED ONLY", ...lines, "A shared quantity reference is not another quantity."].join("\n") });
   },
 });
 ```
