@@ -154,6 +154,7 @@ export async function exportScriptRequests(
       metadata: {
         summary: artifact.row.summary,
         counts: artifact.row.counts,
+        ...(artifact.row.meshManifest ? { mesh_manifest: artifact.row.meshManifest } : {}),
         ...(artifact.row.warnings.length > 0 ? { warnings: artifact.row.warnings } : {}),
       },
     });

@@ -10,8 +10,9 @@
  * The public kit exposes the kernel's refusal and keeps its original words.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asRevision, executeCommand, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
 import type { ScriptReads } from "@permitzip/bim-library";
+import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import {
   ScriptReadError,
@@ -51,10 +52,9 @@ interface Stopped {
   readonly refusal: ScriptRefusal | undefined;
 }
 
-/** Runs `body` as a script on a one-level model and returns what stopped it. */
-async function stoppedBy(body: (ctx: ScriptContext) => void, reads: ScriptReads = READS): Promise<Stopped> {
+/** Runs `body` as a script and returns what stopped it. */
+async function stoppedBy(body: (ctx: ScriptContext) => void, reads: ScriptReads = READS, model = modelWithLevel()): Promise<Stopped> {
   const script = defineScript({ kind: "layout", reads, parameters: {}, run: (ctx) => body(ctx) });
-  const model = modelWithLevel();
   try {
     await withFeatures(() => runScript(script, { slice: sliceModel(model, script.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "sha256:refusal-codes" }));
   } catch (err) {
@@ -120,6 +120,40 @@ describe("script-refusal-codes: a step the kernel refuses carries its code and e
     expect(got.message).toBe(`Step 2 (create_hosted) was refused: The door is 3'-0" wide and doesn't fit there: the wall is 10'-0" long. Move it along the wall or make it narrower`);
     expect(got.refusal).toEqual({ kernel_code: "invalid_value", element_ids: [wallId] });
     expect(wallId).not.toBe("");
+  });
+
+  it.each([
+    { code: "locked", phaseId: "phase-new", words: /locked group "Existing to remain"/ },
+    { code: "invalid_value", phaseId: "phase-existing", words: /demolished in "Existing".*created in "New construction"/ },
+  ])("matches the kernel's $code refusal without saving an earlier script edit", async ({ code, phaseId, words }) => {
+    let head = createDemoModel("refusal-phases");
+    if (code === "locked") {
+      const setup: Command[] = [
+        { type: "assign_elements_to_group", ids: ["seg-trunk"], groupId: "grp-existing" },
+        { type: "lock_group", groupId: "grp-existing", locked: true },
+      ];
+      for (const command of setup) {
+        const result = withFeatures(() => executeCommand(head, command));
+        if (!result.ok) throw new Error(result.error.message);
+        head = result.model;
+      }
+    }
+    const command = { type: "demolish_elements", ids: ["seg-trunk"], phaseId } satisfies Command;
+    const direct = withFeatures(() => executeCommand(head, command));
+    if (direct.ok) throw new Error("expected the kernel to refuse demolition");
+    expect(direct.error).toMatchObject({ code, elementIds: ["seg-trunk"], message: expect.stringMatching(words) });
+
+    const before = JSON.stringify(head);
+    const got = await stoppedBy((ctx) => {
+      ctx.edit({ type: "create_level", levelId: "draft-level", name: "Draft level", elevationMm: 5000 });
+      expect(ctx.model.levels().map((level) => level.id)).toContain("draft-level");
+      ctx.edit(command);
+    }, { levels: true, kinds: ["duct_segment", "organization"] }, head);
+    expect(got.err).toBeInstanceOf(ScriptRunError);
+    expect(got.message).toBe(`Step 2 (demolish_elements) was refused: ${direct.error.message}`);
+    expect(got.refusal).toEqual({ kernel_code: direct.error.code, element_ids: direct.error.elementIds });
+    expect(head.elements["draft-level"]).toBeUndefined();
+    expect(JSON.stringify(head)).toBe(before);
   });
 
   it("a script may catch a refusal, branch on its code and go on: the refused step left no trace", async () => {

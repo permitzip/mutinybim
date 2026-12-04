@@ -42,7 +42,7 @@ async function start(dir: string) {
   } finally { clearTimeout(timeout); }
 }
 
-it('prints and issues from the saved model, with the same PDF and history available after a restart', async () => {
+it('prints and issues from the saved model, keeping the first issue after a later save and restart', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'mutiny-local-sets-'));
   let server: Awaited<ReturnType<typeof start>> | undefined;
   try {
@@ -55,6 +55,11 @@ it('prints and issues from the saved model, with the same PDF and history availa
     const printed = await (await server.drawingSets.print({ ...target, input: { sheets } })).json() as PrintSetResult;
     expect(printed).toMatchObject({ status: 'printed', sheets: [{ number: sheets[0] }] });
     if (printed.status !== 'printed') throw new Error(printed.message);
+    const printedPdf = await server.get(printed.downloadUrl);
+    expect(printedPdf.headers.get('content-type')).toBe('application/pdf');
+    const printedBytes = Buffer.from(await printedPdf.arrayBuffer());
+    expect(printedBytes).toHaveLength(printed.bytes);
+    expect(createHash('sha256').update(printedBytes).digest('hex')).toBe(printed.sha256);
     const reviewed = await (await server.drawingSets.status({ ...target, sheets })).json() as SetStatus;
     expect(reviewed).toMatchObject({ check: { comparison: { status: 'matches_print' } }, history: { lastPrint: { printedByName: 'Priya' } } });
     if (reviewed.check.status !== 'ready') throw new Error(reviewed.check.message);
@@ -66,17 +71,43 @@ it('prints and issues from the saved model, with the same PDF and history availa
     expect(issued).toMatchObject({ status: 'issued', revision: input.expectedRevision + 1, sheets: [{ number: sheets[0], revision: addRevision.number }], filed: { status: 'not_filed' } });
     if (issued.status !== 'issued') throw new Error(issued.message);
     expect(await (await server.drawingSets.issue({ ...target, input })).json()).toMatchObject({ status: 'already_issued', issueId: issued.issueId });
-    expect(await (await server.get(issued.manifestUrl)).json()).toMatchObject({ modelRevision: issued.revision, pdfSha256: issued.pdfSha256 });
+    const firstManifest: unknown = await (await server.get(issued.manifestUrl)).json();
+    expect(firstManifest).toMatchObject({ modelRevision: issued.revision, snapshotSha256: issued.snapshotSha256, pdfSha256: issued.pdfSha256 });
     const pdf = await server.get(issued.downloadUrl);
     expect(pdf.headers.get('content-type')).toBe('application/pdf');
     const bytes = Buffer.from(await pdf.arrayBuffer());
     expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(issued.pdfSha256);
 
+    const next = await (await server.drawingSets.status({ ...target, sheets })).json() as SetStatus;
+    if (next.check.status !== 'ready') throw new Error(next.check.message);
+    expect(next.check.revision).toBe(issued.revision);
+    const second = await (await server.drawingSets.issue({
+      ...target,
+      input: {
+        ...input,
+        name: 'Later review',
+        expectedRevision: next.check.revision,
+        addRevision: { ...addRevision, number: next.check.nextRevision, description: 'Later revision' },
+      },
+    })).json() as IssueSetResult;
+    expect(second).toMatchObject({ status: 'issued', revision: issued.revision + 1 });
+    if (second.status !== 'issued') throw new Error(second.message);
+    expect(second.downloadUrl).not.toBe(issued.downloadUrl);
+    expect(second.snapshotSha256).not.toBe(issued.snapshotSha256);
+    expect(second.pdfSha256).not.toBe(issued.pdfSha256);
+    expect(Buffer.from(await (await server.get(issued.downloadUrl)).arrayBuffer())).toEqual(bytes);
+    expect(await (await server.get(issued.manifestUrl)).json()).toEqual(firstManifest);
+    expect(Buffer.from(await (await server.get(printed.downloadUrl)).arrayBuffer())).toEqual(printedBytes);
+
     await server.stop();
     server = await start(dir);
     const reopened = await (await server.drawingSets.status(target)).json();
-    expect(reopened).toMatchObject({ history: { lastPrint: { downloadUrl: printed.downloadUrl, sheets }, issues: [{ name: 'Local review', downloadUrl: issued.downloadUrl }] } });
+    expect(reopened).toMatchObject({ history: { lastPrint: { downloadUrl: printed.downloadUrl, sheets }, issues: expect.arrayContaining([
+      expect.objectContaining({ name: 'Local review', modelRevision: issued.revision, downloadUrl: issued.downloadUrl }),
+      expect.objectContaining({ name: 'Later review', modelRevision: second.revision, downloadUrl: second.downloadUrl }),
+    ]) } });
+    expect(await (await server.get(issued.manifestUrl)).json()).toEqual(firstManifest);
     expect(Buffer.from(await (await server.get(issued.downloadUrl)).arrayBuffer())).toEqual(bytes);
     expect((await server.drawingSets.status({ ...target, projectId: 'other-project' })).status).toBe(404);
     expect((await server.drawingSets.status({ projectId: 'other-project', modelId: 'other-project' })).status).toBe(404);

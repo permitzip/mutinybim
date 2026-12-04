@@ -3,7 +3,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, Download, Plus, Printer, Stamp, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { elementsOfKind, scaleLabel, setOrder, type ModelState, type Sheet, type SheetRevision } from '@permitzip/bim-kernel'
+import { elementsOfKind, scaleLabel, setOrder, sheetPaperSize, type ModelState, type Sheet, type SheetRevision } from '@permitzip/bim-kernel'
+import {
+  Badge, Dialog as SetDialog, DialogContent as SetDialogContent, DialogDescription as SetDialogDescription,
+  DialogFooter as SetDialogFooter, DialogHeader as SetDialogHeader, DialogTitle as SetDialogTitle,
+} from '@permitzip/bim-ui'
 import { DEFAULT_LINT_CONFIG, LintEngine } from '@permitzip/bim-lint'
 import { requireAddOns } from '../../contracts/building-model/add-ons'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
@@ -15,8 +19,9 @@ import { Input } from '../../ui/input'
 import { Spinner } from '../../ui/spinner'
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
 import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
+import { usePortalContainer } from '../../ui/overlay-boundary'
 import { nextRevisionNumber, revisionTableProblem, sheetLayoutCommand } from '../../contracts/building-model/sheet-commands'
-import type { IssueSetResult, PrintSetResult } from '../../contracts/bim/drawing-set-results'
+import type { IssueSetResult, PrintSetResult, SetSheetPage } from '../../contracts/bim/drawing-set-results'
 import { fetchSetStatusFrom, issueSetFrom, printSetFrom, type SetStatus } from './drawing-set-client'
 import type { SubmitCommand } from './types'
 import { useEditorHost, useOptionalEditorHost } from '@permitzip/bim-editor/host'
@@ -196,16 +201,22 @@ export function RevisionsDialog({ sheet, allSheets, onCancel, submit }: { sheet:
 
 // ── Shared: which sheets, and saving first ──────────────────────────────────
 
-function SheetPicker({ sheets, picked, onChange }: { sheets: readonly Sheet[]; picked: ReadonlySet<string>; onChange: (next: Set<string>) => void }) {
+function SheetPicker({ sheets, picked, disabled, onChange }: { sheets: readonly Sheet[]; picked: ReadonlySet<string>; disabled?: boolean; onChange: (next: Set<string>) => void }) {
+  let page = 0
+  const inches = (mm: number) => Math.round(mm / IN * 100) / 100
   return (
     <FieldSet>
       <FieldLegend variant="label">Sheets ({picked.size} of {sheets.length}, in printed order)</FieldLegend>
       <div className="flex max-h-44 flex-col gap-1.5 overflow-y-auto rounded-md border p-2" data-testid="set-sheet-picker">
-        {sheets.map((s) => (
-          <Field key={s.id} orientation="horizontal">
+        {sheets.map((s) => {
+          const included = picked.has(s.id)
+          const paper = sheetPaperSize(s)
+          const position = included ? `Planned page ${++page}` : 'Not selected'
+          return <Field key={s.id} orientation="horizontal">
             <Checkbox
               id={`set-sheet-${s.id}`}
-              checked={picked.has(s.id)}
+              checked={included}
+              disabled={disabled}
               onCheckedChange={(c) => {
                 const next = new Set(picked)
                 if (c === true) next.add(s.id)
@@ -213,13 +224,41 @@ function SheetPicker({ sheets, picked, onChange }: { sheets: readonly Sheet[]; p
                 onChange(next)
               }}
             />
-            <FieldLabel htmlFor={`set-sheet-${s.id}`} className="font-normal">
-              <span className="font-medium">{s.number}</span> {s.title}
+            <FieldLabel htmlFor={`set-sheet-${s.id}`} className="min-w-0 flex-col items-start gap-0 font-normal">
+              <span className="break-words"><span className="font-medium">{s.number}</span> {s.title}</span>
+              <span className="text-xs text-muted-foreground">{position} · {inches(paper.x)} × {inches(paper.y)} in</span>
             </FieldLabel>
           </Field>
-        ))}
+        })}
       </div>
+      <FieldDescription>This is the sheet selection, not a finished PDF. The receipt shows the pages actually returned.</FieldDescription>
     </FieldSet>
+  )
+}
+
+/** Use the returned pages, not the preflight or a successful HTTP response, as the output receipt. */
+function SetPages({ revision, pages, requested, action }: {
+  revision: number
+  pages: readonly (SetSheetPage & { readonly revision?: string | null })[]
+  requested: readonly string[]
+  action: 'Printed' | 'Issued'
+}) {
+  const returned = new Set(pages.map((sheet) => sheet.number))
+  const notConfirmed = requested.filter((number) => !returned.has(number))
+  return (
+    <div className="flex flex-col gap-2" data-testid="drawing-set-receipt">
+      <p className="text-xs text-muted-foreground">{pages.length} confirmed {pages.length === 1 ? 'page' : 'pages'} from saved model Rev {revision}.</p>
+      <ol className="flex max-h-44 flex-col gap-1.5 overflow-y-auto rounded-md border p-2" aria-label={`${action} pages`}>
+        {pages.map((sheet) => <li key={sheet.page} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
+          <Badge variant="secondary">{action} · Page {sheet.page}</Badge>
+          <span className="min-w-0 break-words"><strong>{sheet.number}</strong> {sheet.title}{sheet.revision ? ` · Sheet rev ${sheet.revision}` : ''}</span>
+        </li>)}
+      </ol>
+      {notConfirmed.length > 0 && <Alert data-testid="drawing-set-output-not-confirmed">
+        <AlertTitle>Some selected sheets weren't confirmed</AlertTitle>
+        <AlertDescription>{notConfirmed.join(', ')} did not appear in the returned page list. Check the PDF before relying on them.</AlertDescription>
+      </Alert>}
+    </div>
   )
 }
 
@@ -391,11 +430,13 @@ function PrePrintQualityGate({
 
 export function PrintSetDialog({ projectId, modelId, model, save, onCancel }: { projectId: string; modelId: string; model: ModelState; save: SaveState; onCancel: () => void }) {
   const drawingSets = useEditorHost().data.drawingSets
+  const portal = usePortalContainer()
   const sheets = useMemo(() => setOrder(elementsOfKind(model.elements, 'sheet').filter((e) => !e.deleted)), [model])
   const [picked, setPicked] = useState<Set<string>>(() => new Set(sheets.map((s) => s.id)))
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [printed, setPrinted] = useState<Extract<PrintSetResult, { status: 'printed' }> | null>(null)
+  const [submitted, setSubmitted] = useState<readonly string[]>([])
   const run = async () => {
     setError(null)
     setBusy(save.pending > 0 ? 'Waiting for your edits to save…' : 'Drawing the set…')
@@ -405,6 +446,7 @@ export function PrintSetDialog({ projectId, modelId, model, save, onCancel }: { 
       setBusy('Drawing the set…')
       const result = await printSetFrom(drawingSets, projectId, modelId, { sheets: pickedList(sheets, picked) })
       if (result.status === 'refused') return setError(result.message)
+      setSubmitted(sheets.filter((s) => picked.has(s.id)).map((s) => s.number))
       setPrinted(result)
       toast.success(`Printed ${result.sheets.length} sheet${result.sheets.length === 1 ? '' : 's'} from Rev ${result.revision}.`)
     } catch (err) {
@@ -415,19 +457,17 @@ export function PrintSetDialog({ projectId, modelId, model, save, onCancel }: { 
     }
   }
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onCancel()}>
-      <DialogContent className="max-w-lg" data-testid="print-set-dialog">
-        <DialogHeader>
-          <DialogTitle>Print the set</DialogTitle>
-          <DialogDescription>One vector PDF at true scale, a page per sheet, from the last saved revision. Printing doesn&apos;t issue; Issue set checks against this print.</DialogDescription>
-        </DialogHeader>
+    <SetDialog open onOpenChange={(open) => !open && !busy && onCancel()}>
+      <SetDialogContent container={portal} className="max-h-[90vh] max-w-lg overflow-y-auto" data-testid="print-set-dialog">
+        <SetDialogHeader>
+          <SetDialogTitle>Print the set</SetDialogTitle>
+          <SetDialogDescription>One vector PDF at true scale, a page per sheet, from the last saved revision. Printing doesn&apos;t issue; Issue set checks against this print.</SetDialogDescription>
+        </SetDialogHeader>
         {sheets.length === 0 ? (
           <p className="text-sm">This model has no sheets yet. Make one with + in Views and sheets.</p>
         ) : printed ? (
           <div className="flex flex-col gap-2 text-sm" data-testid="print-set-result">
-            <p>
-              Printed {printed.sheets.length} sheet{printed.sheets.length === 1 ? '' : 's'} from Rev {printed.revision}: {printed.sheets.map((s) => s.number).join(', ')}.
-            </p>
+            <SetPages action="Printed" revision={printed.revision} pages={printed.sheets} requested={submitted} />
             {printed.titleBlockNote && <p className="text-xs text-warning-700">{printed.titleBlockNote}</p>}
             {printed.backgroundsMissing.length > 0 && <p className="text-xs text-warning-700">Printed without some linked backgrounds: {printed.backgroundsMissing.join('; ')}</p>}
             {printed.printNotes.map((note) => <p key={note} className="text-xs text-warning-700">{note}</p>)}
@@ -442,12 +482,12 @@ export function PrintSetDialog({ projectId, modelId, model, save, onCancel }: { 
         ) : (
           <div className="flex flex-col gap-3">
             <PrePrintQualityGate model={model} />
-            <SheetPicker sheets={sheets} picked={picked} onChange={setPicked} />
+            <SheetPicker sheets={sheets} picked={picked} disabled={busy !== null} onChange={setPicked} />
           </div>
         )}
         {save.pending > 0 && !printed && <p className="text-xs text-muted-foreground">{save.pending} of your changes {save.pending === 1 ? "isn't" : "aren't"} saved yet; the set prints once they are.</p>}
         {error && <p className="text-sm text-danger-600" role="alert">{error}</p>}
-        <DialogFooter>
+        <SetDialogFooter>
           <Button variant="outline" onClick={onCancel} disabled={busy !== null}>{printed ? 'Done' : 'Cancel'}</Button>
           {!printed && (
             <Button onClick={() => void run()} disabled={busy !== null || picked.size === 0} data-testid="print-set-confirm">
@@ -455,9 +495,9 @@ export function PrintSetDialog({ projectId, modelId, model, save, onCancel }: { 
               {busy ?? 'Print set'}
             </Button>
           )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </SetDialogFooter>
+      </SetDialogContent>
+    </SetDialog>
   )
 }
 
@@ -476,6 +516,7 @@ export function IssueSetDialog({ projectId, modelId, model, save, canIssue, bloc
 }) {
   const IssuedSheetLinks = useOptionalEditorHost()?.shell.IssuedSheetLinks
   const drawingSets = useEditorHost().data.drawingSets
+  const portal = usePortalContainer()
   const sheets = useMemo(() => setOrder(elementsOfKind(model.elements, 'sheet').filter((e) => !e.deleted)), [model])
   const [picked, setPicked] = useState<Set<string>>(() => new Set(sheets.map((s) => s.id)))
   const [status, setStatus] = useState<SetStatus | null>(null)
@@ -489,6 +530,7 @@ export function IssueSetDialog({ projectId, modelId, model, save, canIssue, bloc
   const [accepted, setAccepted] = useState(false)
   const qualityReport = useMemo(() => runPrePrintQualityGate(model), [model])
   const [issued, setIssued] = useState<Extract<IssueSetResult, { status: 'issued' | 'already_issued' }> | null>(null)
+  const [submitted, setSubmitted] = useState<readonly string[]>([])
   const [verifyIssue, setVerifyIssue] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const list = pickedList(sheets, picked)
@@ -534,7 +576,7 @@ export function IssueSetDialog({ projectId, modelId, model, save, canIssue, bloc
   const ready = status?.check.status === 'ready' ? status.check : null
   const differs = ready && ready.comparison.status !== 'matches_print'
   const issue = async () => {
-    if (!ready) return
+    if (!ready || loading !== null) return
     setBusy(true)
     setError(null)
     try {
@@ -546,6 +588,7 @@ export function IssueSetDialog({ projectId, modelId, model, save, canIssue, bloc
         ...(differs ? { acceptChangesSincePrint: accepted } : {}),
       })
       if (result.status === 'issued' || result.status === 'already_issued') {
+        setSubmitted(ready.sheets.map((s) => s.number))
         setIssued(result)
         toast.success(result.message)
       } else {
@@ -564,18 +607,16 @@ export function IssueSetDialog({ projectId, modelId, model, save, canIssue, bloc
   const reason = !canIssue ? blockedReason : !ready ? null : picked.size === 0 ? 'Pick at least one sheet.' : codeBlocked ? `${codeBlocked}. Each signer opens the sheet and chooses Re-check and sign, or Override with a reason.` : !name.trim() ? 'Name the issue.' : rowMissing ? 'The revision row needs a number, a date and a description.' : differs && !accepted ? 'Print the set again, or confirm you checked the sheets that changed.' : null
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onCancel()}>
-      <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto" data-testid="issue-set-dialog">
-        <DialogHeader>
-          <DialogTitle>Issue the set</DialogTitle>
-          <DialogDescription>Adds the revision row, captures the model, draws the set from that capture and files the PDF in the project&apos;s Workspace › Issued drawings. Later edits never change an issued set.</DialogDescription>
-        </DialogHeader>
+    <SetDialog open onOpenChange={(open) => !open && !busy && onCancel()}>
+      <SetDialogContent container={portal} className="max-h-[90vh] max-w-xl overflow-y-auto" data-testid="issue-set-dialog">
+        <SetDialogHeader>
+          <SetDialogTitle>Issue the set</SetDialogTitle>
+          <SetDialogDescription>Adds the revision row, captures the model, draws the set from that capture and files the PDF in the project&apos;s Workspace › Issued drawings. Later edits never change an issued set.</SetDialogDescription>
+        </SetDialogHeader>
         {issued ? (
           <div className="flex flex-col gap-2 text-sm" data-testid="issue-set-result">
             <p>{issued.message}</p>
-            <p className="text-xs text-muted-foreground">
-              {issued.sheets.map((s) => `${s.number}${s.revision ? ` rev ${s.revision}` : ''}`).join(', ')}
-            </p>
+            <SetPages action="Issued" revision={issued.revision} pages={issued.sheets} requested={submitted} />
             <Button asChild variant="outline" className="self-start">
               <a href={issued.downloadUrl} target="_blank" rel="noopener noreferrer" data-testid="issue-set-download">
                 <Download data-icon="inline-start" />
@@ -654,6 +695,7 @@ export function IssueSetDialog({ projectId, modelId, model, save, canIssue, bloc
             <SheetPicker
               sheets={sheets}
               picked={picked}
+              disabled={busy}
               onChange={(next) => {
                 setPicked(next)
                 recheck()
@@ -683,17 +725,17 @@ export function IssueSetDialog({ projectId, modelId, model, save, canIssue, bloc
           </FieldGroup>
         ) : null}
         {error && <p className="text-sm text-danger-600" role="alert">{error}</p>}
-        <DialogFooter>
+        <SetDialogFooter>
           <Button variant="outline" onClick={onCancel} disabled={busy}>{issued ? 'Done' : 'Cancel'}</Button>
           {!issued && (
-            <Button onClick={() => void issue()} disabled={busy || !ready || reason !== null} title={reason ?? undefined} data-testid="issue-set-confirm">
+            <Button onClick={() => void issue()} disabled={busy || loading !== null || !ready || reason !== null} title={reason ?? undefined} data-testid="issue-set-confirm">
               {busy ? <Spinner data-icon="inline-start" /> : <Stamp data-icon="inline-start" />}
               {busy ? 'Issuing…' : 'Issue set'}
             </Button>
           )}
-        </DialogFooter>
+        </SetDialogFooter>
         {!issued && reason && ready && <p className="text-right text-xs text-muted-foreground" data-testid="issue-blocked-reason">{reason}</p>}
-      </DialogContent>
-    </Dialog>
+      </SetDialogContent>
+    </SetDialog>
   )
 }

@@ -759,6 +759,12 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
 const KIT_PRELUDE = `/** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
+export interface FloorRoomCoverageExclusion { readonly roomId: string; readonly code: "missing" | "unsupported" | "open" | "other_level" | "outside"; readonly reason: string }
+export interface FloorRoomCoverageRegion { readonly min: PlanPoint; readonly max: PlanPoint; readonly area: Measure; readonly roomIds: readonly string[] }
+export interface FloorRoomCoverageAreas { readonly area: Measure; readonly regionCount: number; readonly regions: readonly FloorRoomCoverageRegion[] }
+export type FloorRoomCoverage =
+  | { readonly status: "not_checked"; readonly slabId: string; readonly reason: string; readonly excluded: readonly FloorRoomCoverageExclusion[] }
+  | { readonly status: "checked"; readonly scope: "supplied_rooms_only"; readonly slabId: string; readonly levelId: string; readonly checkedRoomIds: readonly string[]; readonly excluded: readonly FloorRoomCoverageExclusion[]; readonly floorArea: Measure; readonly coveredArea: Measure; readonly unclaimed: FloorRoomCoverageAreas; readonly overlap: FloorRoomCoverageAreas };
 export interface SheetPoint { readonly x: Measure; readonly y: Measure }
 export type Dim = number | { param: string; scale?: number; add?: number } | { formula: string };
 export type Length = Measure | Dim;

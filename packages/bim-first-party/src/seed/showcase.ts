@@ -789,7 +789,7 @@ function buildShowcase(modelId: string): ModelState {
 
     // Level 1 Doors & Windows (ASHRAE 90.1-2019 CZ 4A thermal properties authored on exterior openings)
     ...opening("d-101", "L1", "w-l1-s-west", "door", 9 * FT, 6 * FT, 7.5 * FT, "D101", { "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING", "host.side": -1, "architecture.thermal_transmittance": 2.95, "architecture.shgc": 0.34 }),
-    ...opening("d-102", "L1", "w-l1-core", "door", 6 * FT, 3 * FT, 7 * FT, "D102", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": -1 }),
+      ...opening("d-102", "L1", "w-l1-core", "door", 6 * FT, 3 * FT, 7 * FT, "D102", { "architecture.door_operation": "SINGLE_SWING_LEFT", "architecture.door_handing": "LHR", "host.side": -1 }),
     ...opening("d-103", "L1", "w-l1-core", "door", 25 * FT, 3 * FT, 7 * FT, "D103", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": -1 }),
     ...opening("d-104", "L1", "w-l1-studio-div", "door", 10.5 * FT, 3.5 * FT, 8 * FT, "D104", { "architecture.door_operation": "SINGLE_SWING_RIGHT", "host.side": -1 }),
     ...opening("d-105", "L1", "w-l1-n-main", "door", 1.8 * FT, 3.0 * FT, 8 * FT, "D105", { "architecture.door_operation": "SINGLE_SWING_LEFT", "host.side": 1, "architecture.thermal_transmittance": 1.98 }),
@@ -2723,7 +2723,11 @@ function buildShowcase(modelId: string): ModelState {
         },
       },
     },
-    { type: "create_view", viewId: "view-sched-doors", name: "Door Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: DOOR_SCHEDULE } },
+    { type: "create_view", viewId: "view-sched-doors", name: "Door Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
+      ...DOOR_SCHEDULE,
+      // The Architecture add-on's editable value, next to the read-only swing evidence.
+      columns: [...DOOR_SCHEDULE.columns, { id: "handing", kind: "field", path: "architecture.door_handing", heading: "HANDING" }],
+    } } },
     { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: WINDOW_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: WALL_TYPES_SCHEDULE } },
 

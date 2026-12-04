@@ -6,6 +6,7 @@ import {
   keptRefusing,
   linksLostWith,
   planIfcImport,
+  recordImportObjectEvidence,
   settleDropped,
   withUpgradePolicy,
   type Actor,
@@ -14,6 +15,7 @@ import {
   type ElementId,
   type IfcImportPlan,
   type IfcImportReport,
+  type ImportObjectEvidenceRow,
   type ImportSetAside,
   type ImportSource,
   type ModelState,
@@ -68,7 +70,7 @@ export class ImportRefusal extends Error {
 
 export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLandInput): Promise<ImportLandResult> {
   const plan: IfcImportPlan = planIfcImport(input.source, { model: input.main, referenceId: input.referenceId, sourceKey: input.sourceKey });
-  if (plan.records.length === 0 || plan.report.converted === 0) return { status: "nothing", report: plan.report };
+  if (plan.records.length === 0 || plan.report.converted === 0) return { status: "nothing", report: withObjectEvidence(plan, plan.report, [], false) };
   if (input.isCancelled?.()) return { status: "cancelled", report: plan.report, landed: 0 };
 
   const branch = await deps.createBranch({ name: input.branchName, baseRevision: input.main.revision, createdBy: input.actor.id });
@@ -131,7 +133,30 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     }
     input.onProgress?.({ landed, total: plan.records.length, branch });
   }
-  return { status: "done", branch, report: withDropped(plan.report, dropped, plan.records, lostLinks, needing), revisions, landed };
+  const report = withDropped(plan.report, dropped, plan.records, lostLinks, needing);
+  return { status: "done", branch, report: withObjectEvidence(plan, report, [dropped, lostLinks, needing]), revisions, landed };
+}
+
+/** Only finished runs have a receipt. A refused record no longer has a native element in the proposal. */
+function withObjectEvidence(plan: IfcImportPlan, report: IfcImportReport, refused: readonly (readonly ImportSetAside[])[], landed = true): IfcImportReport {
+  if (!plan.objectEvidence) return report;
+  const candidates = new Set(plan.objectEvidence.rows.flatMap((row) => row.outcome === "converted" ? [row.elementId] : []));
+  const reasonOf = new Map<ElementId, string>();
+  for (const list of refused) for (const item of list) {
+    if (candidates.has(item.id)) reasonOf.set(item.id, item.reason);
+  }
+  const rows: ImportObjectEvidenceRow[] = [];
+  const linked: Extract<ImportObjectEvidenceRow, { outcome: "linked" }>[] = [];
+  for (const row of plan.objectEvidence.rows) {
+    if (row.outcome === "linked") recordImportObjectEvidence(linked, row, { outcome: "linked", reason: row.reason });
+    else if (row.outcome === "unreadable") rows.push(row);
+    else {
+      const reason = reasonOf.get(row.elementId);
+      if (reason !== undefined) recordImportObjectEvidence(linked, row, { outcome: "linked", reason });
+      else if (landed) rows.push(row);
+    }
+  }
+  return { ...report, objectEvidence: { total: plan.objectEvidence.total, rows: [...rows, ...linked] } };
 }
 
 async function closeQuietly(deps: ImportLandDeps, modelId: string): Promise<void> {

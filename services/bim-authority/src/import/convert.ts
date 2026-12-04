@@ -25,6 +25,7 @@ export const convertInputSchema = z.object({
     label: z.string().min(1).max(200),
     disciplines: z.array(z.string().min(1).max(100)).max(20),
     placement: z.object({ dx: z.number().finite(), dy: z.number().finite(), dz: z.number().finite(), rotationDeg: z.number().finite() }).optional(),
+    collectObjectEvidence: z.boolean().optional(),
   }),
 });
 

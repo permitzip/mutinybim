@@ -89,6 +89,49 @@ export default defineScript({
 });
 ```
 
+## Door schedule handing
+
+A synthetic door and editable Architecture handing field on A-103. Reads the field before and after a door hinge edit, or verifies D102 on the Showcase Door Schedule.
+
+Run it: `npm run example -- door-schedule-handing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-schedule-handing.ts`](../../packages/bim-script/examples/door-schedule-handing.ts).
+
+```ts
+/**
+ * Read a door's editable Architecture add-on field from the same schedule the
+ * grid opens. Flip the door using the kit, then check the new published value.
+ * Run on an empty model, or set `showcase` to true for A-103's Door Schedule.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Use the Showcase Door Schedule", default: false } },
+  run(ctx, { showcase }) {
+    const mark = showcase ? "D102" : "DEMO-1";
+    let schedule = "Door Schedule";
+    if (!showcase) {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const walls = building.walls(ctx, { level, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(14), y: units.ft(0) }],
+        thickness: units.in(6), height: units.ft(9) });
+      building.door(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(36), mark, handing: "LHR" });
+      schedule = documents.schedule(ctx, { name: "Door Schedule", classes: ["arch.door"], columns: ["mark",
+        { id: "handing", kind: "field", path: "architecture.door_handing", heading: "HANDING" }], sort: ["mark"] });
+      const sheet = documents.sheet(ctx, { number: "A-103", name: "Door schedule demo" });
+      documents.place(ctx, sheet, schedule, { x: units.mm(225), y: units.mm(175) });
+    }
+    const before = documents.scheduleRows(ctx, schedule).rows.find((row) => row.cells.mark === mark);
+    if (!before || typeof before.cells.handing !== "string") throw new Error(`Door ${mark} has no handing in ${schedule}.`);
+    building.flipDoor(ctx, before.element, "hinge");
+    const after = documents.scheduleRows(ctx, schedule).rows.find((row) => row.key === before.key);
+    if (!after || after.cells.handing === before.cells.handing) throw new Error(`The schedule did not show the new handing for ${mark}.`);
+    if (showcase) ctx.note({ publicNote: "Demonstrate the revised hinge hand on the synthetic A-103 Door Schedule." });
+    ctx.label(`Flip ${mark} and verify the Door Schedule handing`);
+    ctx.report("Door handing", { mark, before: before.cells.handing, after: after.cells.handing });
+  },
+});
+```
+
 ## Rooftop unit
 
 A 10 ton rooftop unit built as a part type, placed on the roof, its supply and return ducts sized from airflow and routed down into two rooms, every duct tagged, and an equipment schedule on a sheet.

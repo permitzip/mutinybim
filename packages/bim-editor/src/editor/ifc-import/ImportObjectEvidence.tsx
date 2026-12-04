@@ -1,0 +1,99 @@
+'use client'
+
+import { useId, useState } from 'react'
+import { Button, Field, Input, Label, NativeSelect } from '@permitzip/bim-ui'
+import type { ImportObjectEvidenceView } from '../../contracts/building-model/ifc-import/contract'
+
+const PAGE_SIZE = 8
+const OUTCOME = { converted: 'Converted', linked: 'Still linked', unreadable: 'Unreadable' } as const
+type EvidenceRow = ImportObjectEvidenceView['rows'][number]
+
+/** Source ids and outcomes of a finished proposal, distinct from the by-kind report above it. */
+export function ImportObjectEvidence({ evidence }: { readonly evidence: ImportObjectEvidenceView }) {
+  const controlId = useId()
+  const searchId = useId()
+  const outcomeId = useId()
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [outcome, setOutcome] = useState('all')
+  const [page, setPage] = useState(0)
+  const [selected, setSelected] = useState<EvidenceRow | null>(null)
+  const search = query.trim()
+  const matches = open ? evidence.rows.flatMap((row, index) =>
+    (outcome === 'all' || row.outcome === outcome) && row.sourceId.includes(search) ? [{ row, index }] : [],
+  ) : []
+  const lastPage = Math.max(0, Math.ceil(matches.length / PAGE_SIZE) - 1)
+  const currentPage = Math.min(page, lastPage)
+
+  if (evidence.total === 0) return null
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Button type="button" variant="outline" aria-expanded={open} aria-controls={controlId} onClick={() => setOpen(!open)}>
+        Inspect IFC objects
+      </Button>
+      {open && (
+        <div id={controlId} className="flex w-full min-w-0 flex-col gap-2 rounded-(--mutiny-radius) border border-(--mutiny-border) p-2 text-sm">
+          <p className="text-xs text-(--mutiny-muted)">
+            {evidence.rows.length < evidence.total
+              ? `Showing ${evidence.rows.length.toLocaleString()} of ${evidence.total.toLocaleString()} source objects. Search only covers the objects in this report.`
+              : `${evidence.total.toLocaleString()} source ${evidence.total === 1 ? 'object' : 'objects'}.`}
+          </p>
+          <Field>
+            <Label htmlFor={searchId}>Search by IFC GlobalId</Label>
+            <Input id={searchId} value={query} onChange={(event) => {
+              setQuery(event.target.value)
+              setPage(0)
+              setSelected(null)
+            }} />
+          </Field>
+          <Field>
+            <Label htmlFor={outcomeId}>Outcome</Label>
+            <NativeSelect id={outcomeId} value={outcome} onChange={(event) => {
+              setOutcome(event.target.value)
+              setPage(0)
+              setSelected(null)
+            }}>
+              <option value="all">All outcomes</option>
+              {Object.entries(OUTCOME).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </NativeSelect>
+          </Field>
+          {matches.length === 0 && <p role="status">No objects in this report match your filters.</p>}
+          {matches.length > 0 && (
+            <ul className="flex flex-col gap-1">
+              {matches.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map(({ row, index }) => (
+                <li key={index} className="min-w-0">
+                  <Button type="button" variant={selected === row ? 'outline' : 'ghost'} size="sm" className="w-full justify-between" aria-pressed={selected === row} onClick={() => setSelected(row)}>
+                    <span className="truncate font-(family-name:--mutiny-font-mono)">{row.sourceId}</span>
+                    <span>{OUTCOME[row.outcome]}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {lastPage > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <Button type="button" variant="outline" size="sm" disabled={currentPage === 0} onClick={() => { setPage(currentPage - 1); setSelected(null) }}>Previous</Button>
+              <span className="text-xs text-(--mutiny-muted)" role="status">Page {currentPage + 1} of {lastPage + 1}</span>
+              <Button type="button" variant="outline" size="sm" disabled={currentPage === lastPage} onClick={() => { setPage(currentPage + 1); setSelected(null) }}>Next</Button>
+            </div>
+          )}
+          {selected && (
+            <div className="flex flex-col gap-1 border-t border-(--mutiny-border) pt-2 break-words" aria-live="polite">
+              <p className="font-medium">{selected.name ?? selected.entity} · {OUTCOME[selected.outcome]}</p>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1">
+                <dt>IFC GlobalId</dt><dd className="font-(family-name:--mutiny-font-mono) break-all">{selected.sourceId}</dd>
+                <dt>IFC class read</dt><dd>{selected.entity}</dd>
+                {selected.outcome === 'converted' ? (
+                  <>
+                    <dt>MutinyBIM class</dt><dd>{selected.classLabel}</dd>
+                    <dt>Branch element ID</dt><dd className="font-(family-name:--mutiny-font-mono) break-all">{selected.elementId}</dd>
+                  </>
+                ) : <><dt>Reason</dt><dd>{selected.reason}</dd></>}
+              </dl>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

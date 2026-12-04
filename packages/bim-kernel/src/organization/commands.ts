@@ -5,6 +5,7 @@ import { documentIndex } from "../commands/views";
 import { TrackedReader } from "../model";
 import { draftElements, elementOrder, elementValues, isFrozenElements } from "../store";
 import { organizationMembersOf } from "./members";
+import { phaseName, phaseOrderProblem } from "./phase-order";
 import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
 import {
   ANNOTATION_TEXT_STYLES_FEATURE,
@@ -445,19 +446,10 @@ function phaseOrderAfter(org: Organization, after: string | null | undefined, se
   return orderBetween(others[i]?.entry.order, others[i + 1]?.entry.order);
 }
 
-function phaseName(org: Organization, phaseId: string): string {
-  const i = org.phaseIndex.get(phaseId);
-  return (i === undefined ? undefined : org.phases[i]?.entry.name) ?? phaseId;
-}
-
 /** Elements that would be demolished before (or without being) created; a plain refusal if any. */
 function checkPhaseOrder(org: Organization, el: BimElement, created: string, demolished: string | null): void {
-  if (demolished === null) return;
-  const c = org.phaseIndex.get(created) ?? 0;
-  const d = org.phaseIndex.get(demolished) ?? 0;
-  if (d < c) {
-    refuse("invalid_value", `It can't be demolished in "${phaseName(org, demolished)}": it is created in "${phaseName(org, created)}", which comes later.`, [el.id]);
-  }
+  const message = phaseOrderProblem(org, created, demolished);
+  if (message) refuse("invalid_value", message, [el.id]);
 }
 
 /** `ids` as elements in model order; null when the record can't be ordered without sealing it (an unconfirmed prediction). */

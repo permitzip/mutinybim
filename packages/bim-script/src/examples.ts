@@ -28,6 +28,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["office", "walls", "rooms", "doors", "windows", "levels", "sheets", "floor plan", "architecture"],
   },
   {
+    name: "door-schedule-handing",
+    title: "Door schedule handing",
+    builds: "A synthetic door and editable Architecture handing field on A-103. Reads the field before and after a door hinge edit, or verifies D102 on the Showcase Door Schedule.",
+    topics: ["architecture", "door schedule", "handing", "add-on field", "sheets"],
+  },
+  {
     name: "rooftop-unit",
     title: "Rooftop unit",
     builds: "A 10 ton rooftop unit built as a part type, placed on the roof, its supply and return ducts sized from airflow and routed down into two rooms, every duct tagged, and an equipment schedule on a sheet.",

@@ -204,13 +204,7 @@
       "answers": [
         "bay.doors"
       ],
-      "expected": "fail",
-      "knownGap": {
-        "onMain": "1 of 5: D1117-A only. The bay's collinear drawn wall comes out as one face, and openings hosted on the other four walls drop.",
-        "fix": "fix(kernel): subdivide drawn wall faces at collinear joins, https://github.com/permitzip/mutinybim/pull/435. Apply it on top of this branch (cherry-pick 72746e22, or 0312dfa: the same patch); its own branch has no benchmarks/ folder.",
-        "issue": "https://github.com/permitzip/mutinybim/issues/433",
-        "related": "https://github.com/permitzip/mutinybim/pull/335"
-      }
+      "note": "A known gap until #435 (merged as 1aaf6e0a): before it, only D1117-A reached the envelope, because the bay's collinear drawn wall came out as one face. Issue: https://github.com/permitzip/mutinybim/issues/433."
     },
     {
       "id": "bay.net-wall-area",
@@ -220,12 +214,7 @@
       "answers": [
         "bay.doors"
       ],
-      "expected": "fail",
-      "knownGap": {
-        "onMain": "Net area is gross less one door (18.21 m2), not five (91.04 m2). Same cause as bay.doors-in-envelope.",
-        "issue": "https://github.com/permitzip/mutinybim/issues/433",
-        "related": "https://github.com/permitzip/mutinybim/pull/335"
-      }
+      "note": "A known gap until #435 (merged as 1aaf6e0a): before it, the net was gross less one door (18.21 m2), not five (91.04 m2). Issue: https://github.com/permitzip/mutinybim/issues/433."
     },
     {
       "id": "m7.erv-airflow",
@@ -271,7 +260,7 @@
       "title": "Compile the envelope to epJSON, count the bay doors and run EnergyPlus 26.1 -D",
       "basis": "ran",
       "status": "runnable",
-      "note": "Compile and checks ran on the Mac at 43d4e911, 3 Dec (dry run: 3 pass, 1 known gap). The EnergyPlus values in heavy/energyplus/expected.json ran on a Colab L4 at df52e3e, 3 Dec: main 1 of 5 doors in the epJSON, 5 of 5 with the fix; completes on both with 1 severe (a 10 mm sliver wall in room 107). The full job needs Linux x86_64; heavy/energyplus/colab-first-run.ipynb runs it on Colab and returns a results JSON.",
+      "note": "Compile and checks ran on the Mac at 1aaf6e0a (main after #435), 3 Dec (dry run: 4 pass, 5 of 5 bay doors in the epJSON). The EnergyPlus values in heavy/energyplus/expected.json ran on Colab with the #435 fix before it merged (5 of 5 doors, 1 severe: a 10 mm sliver wall in room 107); the values from before the fix (1 of 5) are kept there under beforeFix. The full job needs Linux x86_64; heavy/energyplus/colab-first-run.ipynb runs it on Colab and returns a results JSON.",
       "path": "heavy/energyplus/"
     }
   ],

@@ -18,6 +18,7 @@ import { canonicalJson } from "../canonical";
 import { canonicalize, sha256HexOf } from "../authorship/canonical";
 import { finish, type ExecuteResult } from "../command-core";
 import { TrackedReader } from "../model";
+import { mergedPhaseOrderProblem } from "../organization/phase-order";
 import { draftElements } from "../store";
 import type { BimElement, Connection, ConnectorRef, ElementId, ModelState } from "../types";
 import type { ElementCoverage } from "../responsibility/types";
@@ -189,9 +190,13 @@ export function landMergePart(main: ModelState, writes: readonly MergeWrite[], c
     touched.push(w.elementId);
   }
   const live = new Set(main.connections.map((c) => c.id));
-  return finish(reader, working, touched, [], () => [], {
+  const landed = finish(reader, working, touched, [], () => [], {
     removedIds: removed,
     removedConnections: connections.remove.filter((c) => live.has(c.id)),
     addedConnections: connections.add.filter((c) => !live.has(c.id)),
   });
+  if (!landed.ok) return landed;
+  const phase = mergedPhaseOrderProblem(main, landed.model, [...touched, ...removed]);
+  if (phase) return { ok: false, error: { code: "invalid_value", message: `This merge would leave an invalid phase order. ${phase.message} Change the element's phases or their order, then merge again.`, elementIds: [phase.id] } };
+  return landed;
 }

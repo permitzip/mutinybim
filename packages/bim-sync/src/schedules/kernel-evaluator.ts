@@ -94,6 +94,7 @@ function refusal(err: unknown): ScheduleOpenResult {
 }
 
 /**
+ * Open a model's grid schedule for the server and the editor's command planner.
  * Every schedule that opens over the built-in registry opens exactly as
  * before. A native v2 schedule the built-in registry refuses because it names
  * trade provider fields (the Loads list's `load.status` and
@@ -103,19 +104,21 @@ function refusal(err: unknown): ScheduleOpenResult {
  * it keeps the v1 print profile) never does: its bare column names
  * (`circuit`, `load`) must read as v1 printed them.
  */
+export function openModelSchedule(model: ModelState, definition: ScheduleDefinitionV2, ctx: ScheduleEngineContext): ScheduleSession {
+  return withModelPacks(model.modelId, () => {
+    try {
+      return openSchedule(model, definition, ctx);
+    } catch (err) {
+      const providerFields = !ctx.registry && definition.display.profile !== V1_SCHEDULE_PROFILE_ID && err instanceof ScheduleDefinitionError && err.problems.some((p) => p.code === "unknown_field");
+      if (!providerFields) throw err;
+      return openSchedule(model, definition, { ...ctx, registry: fieldProviderRegistry() });
+    }
+  });
+}
+
 export function kernelScheduleEvaluator(context: Pick<ScheduleEngineContext, "registry"> = {}): ScheduleEvaluator {
-  const open = (model: ModelState, definition: ScheduleDefinitionV2, viewId: string): ScheduleSession => {
-    const ctx: ScheduleEngineContext = { ...context, viewId, revision: model.revision };
-    return withModelPacks(model.modelId, () => {
-      try {
-        return openSchedule(model, definition, ctx);
-      } catch (err) {
-        const providerFields = !context.registry && definition.display.profile !== V1_SCHEDULE_PROFILE_ID && err instanceof ScheduleDefinitionError && err.problems.some((p) => p.code === "unknown_field");
-        if (!providerFields) throw err;
-        return openSchedule(model, definition, { ...ctx, registry: fieldProviderRegistry() });
-      }
-    });
-  };
+  const open = (model: ModelState, definition: ScheduleDefinitionV2, viewId: string): ScheduleSession =>
+    openModelSchedule(model, definition, { ...context, viewId, revision: model.revision });
   return {
     open(model: ModelState, target: ScheduleTarget): ScheduleOpenResult {
       if ("viewId" in target) {

@@ -90,7 +90,7 @@ with TemporaryDirectory() as tmp:
         return e
 
     # Baselines.
-    case("engine output checked as --output", 0, {"bay.door-sizes": "PASS", "bay.doors-in-envelope": "XFAIL", "bay.net-wall-area": "XFAIL"}, output=ENV)
+    case("engine output checked as --output", 0, {"bay.door-sizes": "PASS", "bay.doors-in-envelope": "PASS", "bay.net-wall-area": "PASS"}, output=ENV)
 
     # Section 2: checks that passed on incomplete evidence.
     case("four door rows removed", 1, {"bay.door-sizes": "FAIL", "bay.doors-in-envelope": "FAIL", "bay.net-wall-area": "FAIL"},
@@ -115,22 +115,15 @@ with TemporaryDirectory() as tmp:
     case("issue id is a space, not an opening", 1, {"cross.issues": "FAIL"},
          output=out(lambda e, b: e["audit"]["openingGeometryIssues"].append({"elementId": b["spaceId"]})))
 
-    # The known gap closing still reports XPASS (exit 2), from a result with all five doors and the right net.
-    def close_gap(e, b):
-        model_ids = {}
-        import gzip
-        model = json.loads(gzip.decompress((SRC / base_answers["export"]["file"]).read_bytes()))
-        for el in model["elements"].values():
-            if el.get("kind") == "opening" and el.get("mark"):
-                model_ids[el["mark"]] = el["id"]
-        wall = next(s for s in b["surfaces"] if s["category"] == "exterior_wall")
-        have = {x["elementId"] for s in b["surfaces"] for x in s.get("subSurfaces", [])}
-        for d in base_answers["answers"]["bay.doors"]["value"]:
-            if model_ids[d["mark"]] not in have:
-                wall.setdefault("subSurfaces", []).append({"elementId": model_ids[d["mark"]]})
-        door_m2 = sum(d["widthMm"] * d["heightMm"] / 1e6 for d in base_answers["answers"]["bay.doors"]["value"])
-        b["exteriorWallNetAreaM2"] = base_answers["answers"]["bay.exteriorWallGross"]["value"]["m2"] - door_m2
-    case("gap closed in the result", 2, {"bay.doors-in-envelope": "XPASS", "bay.net-wall-area": "XPASS"}, output=out(close_gap))
+    # The #433 symptom coming back (only D1117-A in the envelope, net less one door) is now a regression.
+    def reopen_gap(e, b):
+        keep = {el["id"] for el in MODEL["elements"].values() if el.get("kind") == "opening" and el.get("mark") == "D1117-A"}
+        drop = door_ids() - keep
+        for su in b["surfaces"]:
+            su["subSurfaces"] = [x for x in su.get("subSurfaces", []) if x["elementId"] not in drop]
+        one_m2 = next(d["widthMm"] * d["heightMm"] / 1e6 for d in base_answers["answers"]["bay.doors"]["value"] if d["mark"] == "D1117-A")
+        b["exteriorWallNetAreaM2"] = base_answers["answers"]["bay.exteriorWallGross"]["value"]["m2"] - one_m2
+    case("the #433 gap reopened in the result", 1, {"bay.doors-in-envelope": "FAIL", "bay.net-wall-area": "FAIL"}, output=out(reopen_gap))
 
     case("ERV leaving air moved off the schedule", 1, {"m7.erv-leaving-air": "FAIL"},
          answers=ans(lambda A: A["erv.ERV-1"]["value"].update(leavingC=20)))
@@ -150,14 +143,27 @@ with TemporaryDirectory() as tmp:
     def dup_sub(e, b):
         su = next(s for s in b["surfaces"] if s.get("subSurfaces"))
         su["subSurfaces"].append(dict(su["subSurfaces"][0]))
-    case("[M17] the same opening twice in one space", 1, has="OUTPUT INVALID", output=out(dup_sub))
+    case("[M17] the same opening twice on one surface", 1, has="OUTPUT INVALID", output=out(dup_sub))
+    # Since #435 an opening across a collinear join is clipped into one piece per face; that is not a duplicate.
+    def split_sub(e, b):
+        su = next(s for s in b["surfaces"] if s.get("subSurfaces"))
+        other = next(s for s in b["surfaces"] if s is not su)
+        other.setdefault("subSurfaces", []).append(dict(su["subSurfaces"][0]))
+    case("one opening split across two faces of a space", 0, output=out(split_sub))
+    # A copied surface record (same id, same sub-surfaces) must not slip through as a second face.
+    def dup_surface(e, b):
+        su = next(s for s in b["surfaces"] if s.get("subSurfaces"))
+        b["surfaces"].append(deepcopy(su))
+    case("a surface record copied within a space", 1, has="surface ids repeated within one space", output=out(dup_surface))
+    case("a surface without an id", 1, has="surfaces without an id", output=out(lambda e, b: b["surfaces"][0].pop("id")))
 
     def no_doors(e, b):
         ids = door_ids()
         for su in b["surfaces"]:
             su["subSurfaces"] = [x for x in su.get("subSurfaces", []) if x["elementId"] not in ids]
-    case("[T05] known gap made worse: no bay door at all", 1, {"bay.doors-in-envelope": "FAIL"}, has="not the recorded gap", output=out(no_doors))
+    case("[T05] no bay door at all in the envelope", 1, {"bay.doors-in-envelope": "FAIL"}, output=out(no_doors))
     def net_five(e, b):
+        reopen_gap(e, b)
         door_m2 = sum(d["widthMm"] * d["heightMm"] / 1e6 for d in base_answers["answers"]["bay.doors"]["value"])
         b["exteriorWallNetAreaM2"] = b["exteriorWallGrossAreaM2"] - door_m2
     case("[T21] one door in the envelope but five deducted", 1, {"bay.net-wall-area": "FAIL"}, has="does not deduct", output=out(net_five))
