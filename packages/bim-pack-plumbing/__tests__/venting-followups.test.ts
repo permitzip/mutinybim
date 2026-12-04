@@ -181,12 +181,31 @@ describe("trap-vent-check: a fitting on the vent port is not a vent by itself", 
     expect(trapFindingsOn(b.head)).toEqual([]);
   });
 
-  it("the reducer left on the vent port after its vent pipe is deleted does not vent the trap", () => {
+  it("a dangling reducer on the vent port does not vent the trap, and delete_elements auto-prunes it", () => {
     const b = ventedLavatory();
+    // Simulate a legacy model where a reducer sits on the vent port with its pipe port unlinked.
+    const reducer = b.head.elements["v-f2"];
+    if (reducer?.kind !== "run_fitting") throw new Error("Missing vent reducer v-f2");
+    const legacyElements = { ...b.head.elements };
+    for (const seg of elementsOfKind(b.head.elements, "run_segment")) {
+      if (seg.id.startsWith("v-")) delete legacyElements[seg.id];
+    }
+    legacyElements["v-f2"] = {
+      ...reducer,
+      ports: reducer.ports.map((p) => {
+        if (p.link?.elementId === "lav-1") return p;
+        const { link: _drop, ...open } = p;
+        return open;
+      }),
+    };
+    const legacyModel = { ...b.head, elements: legacyElements };
+    expect(legacyModel.elements["v-f2"]?.kind).toBe("run_fitting");
+    expect(trapFindingsOn(legacyModel)).toEqual(["lav-1"]);
+
+    // Live delete_elements on the vent pipes now auto-prunes the dangling reducer and frees the vent port.
     const ventPipes = elementsOfKind(b.head.elements, "run_segment").filter((s) => s.id.startsWith("v-")).map((s) => s.id);
     b.ok({ type: "delete_elements", ids: ventPipes, policy: "disconnect" });
-    // The reducer is still on the port, joined to nothing else.
-    expect(b.head.elements["v-f2"]?.kind).toBe("run_fitting");
+    expect(b.head.elements["v-f2"]).toBeUndefined();
     expect(trapFindingsOn(b.head)).toEqual(["lav-1"]);
   });
 });
