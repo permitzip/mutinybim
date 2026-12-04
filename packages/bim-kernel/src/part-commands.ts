@@ -37,7 +37,7 @@ import {
 import type { Changeset } from "./changeset";
 import type { MergeWrite } from "./branches/merge-types";
 import { RunPropagator, carryConnectedRuns } from "./routing/propagate";
-import { applyRunDelete, planRunDelete, runDependents, runsReferencing } from "./routing/delete";
+import { applyRunDelete, expandOrphanedFittings, planRunDelete, runDependents, runsReferencing } from "./routing/delete";
 import { runLabel } from "./routing/validate";
 import { organizationUsers } from "./organization/commands";
 import { applyServiceDelete, planServiceDelete } from "./connections/delete";
@@ -667,7 +667,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
       refuse("invalid_value", `${el.name} is the model's only level, and everything is drawn on a level. Add another level first, then delete this one (or rename it)`, [el.id]);
     }
   }
-  const runPlan = planRunDelete(reader, plan.removed);
+  let runPlan = planRunDelete(reader, plan.removed);
   const servicePlan = planServiceDelete(reader, plan.removed);
   const cutsOutside = [
     ...plan.connections.filter((c) => !plan.removed.has(c.a.elementId) || !plan.removed.has(c.b.elementId)),
@@ -683,6 +683,19 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     if (command.policy === "refuse" && cutsOutside.length > 0) what.push(plural(cutsOutside.length, "connection"));
     const options = command.policy === "refuse" ? "Delete them too, or cut the connections and keep the rest" : "Delete them too";
     refuse("has_dependents", `Nothing deleted: this would leave ${what.join(" and ")} pointing at nothing. ${options}.`, [...plan.blocking, ...ids]);
+  }
+  const prunedFittings = expandOrphanedFittings(reader, plan.removed, runPlan.cuts);
+  if (prunedFittings.length > 0) {
+    const docs = documentIndex(model);
+    for (const id of prunedFittings) {
+      for (const tag of docs.tagsByElement.get(id) ?? []) {
+        if (!plan.removed.has(tag.id)) {
+          plan.removed.add(tag.id);
+          reader.get(tag.id);
+        }
+      }
+    }
+    runPlan = planRunDelete(reader, plan.removed);
   }
   const working = draftElements(model.elements);
   for (const id of plan.removed) delete working[id];
@@ -702,7 +715,11 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   const served = applyServiceDelete(reader, working, plan.removed, servicePlan);
   // Parts that stood on a deleted slab stay where they are; their host now names a slab that is gone.
   const stranded = partsHostedOn(model, plan.removed);
-  const summary = [...runs.summary, ...(stranded.length > 0 ? [`${plural(stranded.length, "part")} stood on it and now ${stranded.length === 1 ? "has" : "have"} nothing under ${stranded.length === 1 ? "it" : "them"}`] : [])];
+  const summary = [
+    ...runs.summary,
+    ...(prunedFittings.length > 0 ? [`Pruned ${plural(prunedFittings.length, "orphaned fitting")}`] : []),
+    ...(stranded.length > 0 ? [`${plural(stranded.length, "part")} stood on it and now ${stranded.length === 1 ? "has" : "have"} nothing under ${stranded.length === 1 ? "it" : "them"}`] : []),
+  ];
   return finish(reader, working, [...runs.touched, ...served, ...sheetsTouched], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
 }
 

@@ -279,10 +279,24 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "routes.branch",
-    summary: "A branch off a trunk: the kernel places the tap, tee or wye where it leaves.",
-    signature: "branch(ctx: ScriptContext, spec: RouteSpec & { trunk: string; face?: \"top\" | \"bottom\" }): RouteHandle",
+    summary: "A branch off a trunk: the kernel places the tap, tee or wye where it leaves. With `face: \"top\" | \"bottom\"` and `to`, `points` may be omitted for a straight vertical drop or rise directly off the trunk centreline.",
+    signature: "branch(ctx: ScriptContext, spec: Omit<RouteSpec, \"points\"> & { trunk: string; face?: \"top\" | \"bottom\"; points?: RouteSpec[\"points\"] }): RouteHandle",
     example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(16), units.in(10)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });\n    routes.branch(ctx, { trunk: main.segment(1), level: "L1", domain: "duct", size: routes.round(units.in(8)), system: { id: "sa-1", kind: "supply_air" }, points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(10) }] });`),
-    topics: ["branch", "tee", "tap", "wye", "takeoff"],
+    topics: ["branch", "tee", "tap", "wye", "takeoff", "vertical drop", "top face", "bottom face"],
+  },
+  {
+    name: "routes.removeBranch",
+    summary: "Cleanly removes a routed branch — its segments, elbows/transitions/caps, and its hosted trunk takeoff (`tap`, `tee`, or `wye`) — while leaving the trunk intact and freeing connected part connectors.",
+    signature: "removeBranch(ctx: ScriptContext, spec: { from: string | RouteHandle | { part: string | { id: string }; connector: string }; includeSubBranches?: boolean; policy?: \"disconnect\" | \"cascade\" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; takeoffIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }",
+    example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(16), units.in(10)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });\n    const br = routes.branch(ctx, { trunk: main.segment(1), level: "L1", domain: "duct", size: routes.round(units.in(8)), system: { id: "sa-1", kind: "supply_air" }, points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(10) }, { x: units.ft(16), y: units.ft(10) }] });\n    routes.removeBranch(ctx, { from: br });`, '{ levels: true, kinds: ["run_segment", "run_fitting"] }'),
+    topics: ["remove branch", "delete branch", "teardown", "reroute", "orphan fitting", "clean delete", "takeoff"],
+  },
+  {
+    name: "routes.deleteRun",
+    summary: "Cleanly removes an entire routed run by id `prefix`, `handle`, connected `segment`, or explicit `ids`, deleting every segment, elbow, transition, cap, and hosted takeoff together without leaving orphaned fittings.",
+    signature: "deleteRun(ctx: ScriptContext, spec: { prefix?: string; handle?: RouteHandle; segment?: string; ids?: readonly string[]; includeSubBranches?: boolean; policy?: \"disconnect\" | \"cascade\" }): { removedIds: readonly string[]; segmentIds: readonly string[]; fittingIds: readonly string[]; trunkIds: readonly string[]; freedParts: readonly { partId: string; connectorId: string }[] }",
+    example: route(`    const run = routes.along(ctx, { id: "temp-cw", level: "L1", domain: "pipe", size: routes.pipe(units.in(1), "copper"), system: { id: "cw-1", kind: "domestic_cold_water" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(15), y: units.ft(0) }, { x: units.ft(15), y: units.ft(8) }] });\n    routes.deleteRun(ctx, { handle: run });`, '{ levels: true, kinds: ["run_segment", "run_fitting"] }'),
+    topics: ["delete run", "remove run", "teardown", "reroute", "orphan fitting", "clean delete", "prefix"],
   },
   {
     name: "routes.drop",
@@ -1110,9 +1124,9 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "equipment.controlZone",
-    summary: "Binds switches (single-pole, 3-way/4-way travelers), 0-10V dimmers, occupancy or daylight sensors to the lighting fixtures or controlled receptacles they govern under one lowercase switch-leg letter (`\"a\"`, `\"b\"`), control wiring protocol (`\"line_voltage\"`, `\"0-10v\"`, `\"dali\"`, `\"low_voltage\"`, `\"wireless\"`), and optional emergency lighting mode (`\"none\"`, `\"unswitched\"`, `\"switched\"` UL 924).",
+    summary: "Binds switches (single-pole, 3-way/4-way travelers), 0-10V dimmers, occupancy or daylight sensors to the lighting fixtures or controlled receptacles they govern under one lowercase switch-leg letter (`\"a\"`, `\"b\"`), control wiring protocol (`\"line_voltage\"`, `\"0-10v\"`, `\"dali\"`, `\"low_voltage\"`, `\"wireless\"`), and optional emergency lighting mode (`\"none\"`, `\"unswitched\"`, `\"switched\"` UL 924). Writes declared `instanceParams` and automatically falls back to `electrical.switch_leg` / `electrical.control_type` / `electrical.control_emergency_mode` pack parameters so custom or firm part types never lose control-zone metadata.",
     signature: "controlZone(ctx: ScriptContext, spec: { leg: string; controllers: readonly (string | PlacedPart)[]; loads: readonly (string | PlacedPart)[]; protocol?: \"line_voltage\" | \"0-10v\" | \"dali\" | \"low_voltage\" | \"wireless\"; emergencyMode?: \"none\" | \"unswitched\" | \"switched\" }): void",
-    example: layout(`    const sw = equipment.place(ctx, { level: "L1", type: "builtin:switch-dimmer@1", at: { x: units.ft(2), y: units.ft(0) }, mark: "SD-1" });\n    const lt = equipment.place(ctx, { level: "L1", type: "builtin:troffer-2x4-led@1", at: { x: units.ft(8), y: units.ft(8) }, mark: "F1" });\n    equipment.controlZone(ctx, { leg: "a", controllers: [sw], loads: [lt], protocol: "0-10v", emergencyMode: "switched" });`),
+    example: layout(`    const sw = equipment.place(ctx, { level: "L1", type: "builtin:switch-dimmer@1", at: { x: units.ft(2), y: units.ft(0) }, mark: "SD-1" });\n    const lt = equipment.place(ctx, { level: "L1", type: "builtin:troffer-2x4-led@1", at: { x: units.ft(8), y: units.ft(8) }, mark: "F1" });\n    equipment.controlZone(ctx, { leg: "a", controllers: [sw], loads: [lt], protocol: "0-10v", emergencyMode: "switched" });`, '{ levels: true, kinds: ["part", "part_type"] }'),
     topics: ["switching", "switch leg", "0-10v", "dimmer", "occupancy sensor", "controls", "lighting control", "controlled receptacle", "emergency lighting", "ul 924"],
   },
   {

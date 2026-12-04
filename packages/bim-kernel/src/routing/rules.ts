@@ -115,6 +115,62 @@ export function sizeHeight(size: RunSize): number {
   return size.shape === "rect" || size.shape === "oval" ? size.height : sizeWidth(size);
 }
 
+/**
+ * Whether a branch of `branch` size fits on `trunk` through `face` (`"top"`,
+ * `"bottom"`, or undefined for a side takeoff).
+ *
+ * On a flat-sided horizontal trunk (`rect` / `oval`):
+ * - a side takeoff sits on the vertical side wall, so the branch's vertical
+ *   height (or diameter) must fit within the trunk's height (its width runs
+ *   along the trunk's length rather than across its face);
+ * - a `"top"` or `"bottom"` takeoff sits on the horizontal face, so the
+ *   branch's width (or diameter) must fit within the trunk's width.
+ * On symmetric trunks, every face is bounded by the trunk's cross-section.
+ */
+export function branchFitsTrunk(
+  branch: RunSize,
+  trunk: RunSize,
+  face: string | undefined,
+  mayEqual: boolean,
+): { readonly ok: boolean; readonly axis: "height" | "width"; readonly trunkSpanMm: number } {
+  const flatSidedTrunk = trunk.shape === "rect" || trunk.shape === "oval";
+  if (flatSidedTrunk && face !== "top" && face !== "bottom") {
+    const trunkSpanMm = trunk.height;
+    const branchSpanMm = sizeHeight(branch);
+    const ok =
+      branch.shape === "rect" || branch.shape === "oval" || mayEqual
+        ? branchSpanMm <= trunkSpanMm + 0.5
+        : branchSpanMm <= trunkSpanMm + 0.5 && branchSpanMm < sizeWidth(trunk) - 0.5;
+    return { ok, axis: "height", trunkSpanMm };
+  }
+  const trunkSpanMm = sizeWidth(trunk);
+  const branchSpanMm = sizeWidth(branch);
+  const ok =
+    mayEqual || (flatSidedTrunk && (branch.shape === "rect" || branch.shape === "oval"))
+      ? branchSpanMm <= trunkSpanMm + 0.5
+      : branchSpanMm < trunkSpanMm - 0.5;
+  return { ok, axis: "width", trunkSpanMm };
+}
+
+/** Plain-English reason when `branch` does not fit `trunk` on `face`, or `null` when it fits. */
+export function branchFitMessage(
+  branch: RunSize,
+  trunk: RunSize,
+  face: string | undefined,
+  mayEqual: boolean,
+  possessive: "the" | "its" = "its",
+): string | null {
+  const fit = branchFitsTrunk(branch, trunk, face, mayEqual);
+  if (fit.ok) return null;
+  if (fit.axis === "height") {
+    if (sizeWidth(branch) >= sizeWidth(trunk) - 0.5 && !mayEqual) {
+      return `a ${sizeLabel(branch)} branch is taller than and as wide as ${possessive} ${sizeLabel(trunk)} trunk`;
+    }
+    return `a ${sizeLabel(branch)} branch is taller than the side of ${possessive} ${sizeLabel(trunk)} trunk`;
+  }
+  return `a ${sizeLabel(branch)} branch is ${mayEqual ? "larger than" : "as wide as"} ${possessive} ${sizeLabel(trunk)} trunk`;
+}
+
 function inches(mm: number): string {
   const v = Math.round((mm / 25.4) * 8) / 8;
   const whole = Math.floor(v);

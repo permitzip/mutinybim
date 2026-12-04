@@ -149,6 +149,13 @@ function partFacts(el: Extract<BimElement, { kind: "part" }>, model: ModelState)
     const v = paramValue(def, el.values, p.name);
     if (v !== undefined) facts[p.name] = typeof v === "number" && p.kind === "length" ? formatParam(p, v) : v;
   }
+  for (const key of Object.keys(el.values).sort()) {
+    if (!key.includes(".") || key in facts) continue;
+    const v = el.values[key];
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+      facts[key] = v;
+    }
+  }
   return facts;
 }
 

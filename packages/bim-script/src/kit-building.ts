@@ -1,7 +1,9 @@
 import {
   BOUNDING_ELEMENT_POINT,
+  ELEMENT_TYPES_FEATURE,
   MATERIAL_ID_KEY,
   OPENING_SILL_KEY,
+  PARTS_PACK_VALUES_FEATURE,
   SPACES_PARAMETER_RATES_FEATURE,
   TILE_2FT_MM,
   TILE_4FT_MM,
@@ -1950,34 +1952,55 @@ export const equipment = {
   ): void {
     const leg = spec.leg.trim().toLowerCase();
     if (!leg) throw new ScriptRunError("equipment.controlZone needs a non-empty switch-leg designation (e.g. \"a\").");
+    if (spec.controllers.length === 0 && spec.loads.length === 0) {
+      throw new ScriptRunError("equipment.controlZone needs at least one controller or load.");
+    }
     const idOf = (x: string | PlacedPart) => (typeof x === "string" ? x : x.id);
-    const filterDeclared = (partId: string, candidate: Record<string, string | number | boolean>): Record<string, string | number | boolean> => {
-      return (
-        onWorkingIfAny(ctx, (m) => {
-          const part = m.elements[partId];
-          if (part?.kind !== "part") return candidate;
-          const pt = m.elements[part.typeId];
-          if (pt?.kind !== "part_type") return candidate;
-          const allowed = new Set(pt.definition.instanceParams.map((p) => p.name));
-          const out: Record<string, string | number | boolean> = {};
-          for (const [k, v] of Object.entries(candidate)) if (allowed.has(k)) out[k] = v;
-          return out;
-        }) ?? candidate
-      );
+    const PACK_CONTROL_KEYS: Readonly<Record<string, string>> = {
+      switch_leg: "electrical.switch_leg",
+      control_type: "electrical.control_type",
+      emergency_mode: "electrical.control_emergency_mode",
+    };
+    const applyControlValues = (partId: string, candidate: Record<string, string | number | boolean>): void => {
+      const split = onWorkingIfAny(ctx, (m) => {
+        const part = m.elements[partId];
+        if (!part) throw new ScriptRunError(`equipment.controlZone: element "${partId}" was not found. Make sure "part" is in reads.kinds.`);
+        if (part.kind !== "part") throw new ScriptRunError(`equipment.controlZone: "${partId}" is a ${part.kind}, not a placed part.`);
+        const pt = m.elements[part.typeId];
+        if (pt?.kind !== "part_type") return { instance: candidate, pack: {} as Record<string, string | number | boolean> };
+        const allowed = new Set(pt.definition.instanceParams.map((p) => p.name));
+        const instance: Record<string, string | number | boolean> = {};
+        const pack: Record<string, string | number | boolean> = {};
+        for (const [k, v] of Object.entries(candidate)) {
+          if (allowed.has(k)) {
+            instance[k] = v;
+          } else if (PACK_CONTROL_KEYS[k]) {
+            pack[PACK_CONTROL_KEYS[k] as string] = v;
+          }
+        }
+        return { instance, pack };
+      }) ?? { instance: candidate, pack: {} as Record<string, string | number | boolean> };
+      if (Object.keys(split.instance).length === 0 && Object.keys(split.pack).length === 0) {
+        throw new ScriptRunError(`equipment.controlZone could not write control parameters to "${partId}".`);
+      }
+      if (Object.keys(split.instance).length > 0) ctx.edit({ type: "set_parameters", id: partId, scope: "instance", values: split.instance });
+      const canWritePackValues = hasSliceFeature(ctx, ELEMENT_TYPES_FEATURE) && hasSliceFeature(ctx, PARTS_PACK_VALUES_FEATURE);
+      const needsPackForSwitchLeg = split.instance.switch_leg === undefined && split.pack["electrical.switch_leg"] !== undefined;
+      if (Object.keys(split.pack).length > 0 && (canWritePackValues || needsPackForSwitchLeg)) {
+        ctx.edit({ type: "set_element_values", elementIds: [partId], values: split.pack });
+      }
     };
     for (const c of spec.controllers) {
       const id = idOf(c);
-      const values = filterDeclared(id, { switch_leg: leg, ...(spec.protocol ? { control_type: spec.protocol } : {}) });
-      if (Object.keys(values).length > 0) ctx.edit({ type: "set_parameters", id, scope: "instance", values });
+      applyControlValues(id, { switch_leg: leg, ...(spec.protocol ? { control_type: spec.protocol } : {}) });
     }
     for (const l of spec.loads) {
       const id = idOf(l);
-      const values = filterDeclared(id, {
+      applyControlValues(id, {
         switch_leg: leg,
         ...(spec.protocol ? { control_type: spec.protocol } : {}),
         ...(spec.emergencyMode !== undefined ? { emergency: spec.emergencyMode !== "none", emergency_mode: spec.emergencyMode } : {}),
       });
-      if (Object.keys(values).length > 0) ctx.edit({ type: "set_parameters", id, scope: "instance", values });
       if (spec.emergencyMode !== undefined) {
         const packState = onWorkingIfAny(ctx, (m) => {
           const part = m.elements[id];

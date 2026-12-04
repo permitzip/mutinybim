@@ -23,6 +23,7 @@ import {
   roomText,
 } from "@permitzip/bim-kernel";
 import { distributionOf } from "../connections/systems";
+import { readControlEmergencyMode, readControlProtocol, readSwitchLeg } from "../controls/values";
 
 /**
  * Live Lighting Controls Diagram (`kind: "electrical.controls_diagram"`):
@@ -78,20 +79,15 @@ function partMark(part: PartInstance): string {
 }
 
 function normalizedLeg(part: PartInstance): string {
-  const raw = part.values.switch_leg;
-  return typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return readSwitchLeg(part);
 }
 
 function emergencyModeOf(part: PartInstance, type: PartTypeElement | null): "none" | "unswitched" | "switched" {
-  const m = part.values.emergency_mode ?? type?.definition.typeValues.emergency_mode;
-  if (m === "unswitched" || m === "switched" || m === "none") return m;
-  const em = part.values.emergency ?? type?.definition.typeValues.emergency;
-  return em === true ? "unswitched" : "none";
+  return readControlEmergencyMode(part, type);
 }
 
 function protocolOf(part: PartInstance, type: PartTypeElement | null): string {
-  const raw = part.values.control_type ?? type?.definition.typeValues.control_type;
-  return typeof raw === "string" && raw.trim() ? raw.trim().toLowerCase() : "";
+  return readControlProtocol(part, type);
 }
 
 interface ZoneEntry {

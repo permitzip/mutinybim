@@ -66,6 +66,7 @@ export * from "./commands/levels";
 export * from "./routing/types";
 export * from "./routing/rules";
 export * from "./routing/geometry";
+export * from "./routing/topology";
 export * from "./routing/commands";
 export * from "./routing/route-height";
 export * from "./routing/connect-commands";

@@ -63,8 +63,9 @@ import {
   isVerticalRunCommand,
   type VerticalRunCommand,
 } from "@permitzip/bim-pack-plumbing";
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { nodeNoteFonts, renderSheetPdf, sheetPrintNotes } from "@permitzip/bim-sheets";
+import { NOTE_FONTS_DIR as PACKAGE_NOTE_FONTS_DIR, nodeNoteFonts, renderSheetPdf, sheetPrintNotes } from "@permitzip/bim-sheets";
 import type { LinkedModelIndex } from "@permitzip/bim-lint";
 import { isPlanView, planFitCrop } from "../support/linked-fit-crop";
 import { noteContentInput, noteParagraphs } from "../support/note-input";
@@ -85,8 +86,9 @@ import { linkedModelsInput, linkedModelsPatch, linkedModelsSummary } from "../su
 ensureBimChartKinds();
 
 const MM_PER_FT = 304.8;
-/** The note fonts, from the repository root (a host that bundles the server must ship this folder with it). */
-export const NOTE_FONTS_DIR = path.join(process.cwd(), "packages/bim-sheets/fonts");
+/** The note fonts: prefer a host-bundled copy under cwd, otherwise resolve directly from `@permitzip/bim-sheets`. */
+const CWD_NOTE_FONTS_DIR = path.join(process.cwd(), "packages/bim-sheets/fonts");
+export const NOTE_FONTS_DIR = existsSync(CWD_NOTE_FONTS_DIR) ? CWD_NOTE_FONTS_DIR : PACKAGE_NOTE_FONTS_DIR;
 
 export type { StoreSheetPdf } from "./capabilities";
 

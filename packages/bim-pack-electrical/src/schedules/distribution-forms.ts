@@ -8,6 +8,7 @@ import { feederTypeRows } from "../fields/feeder-types";
 import { electricalEngineFor } from "../fields/rules-registry";
 import { CONNECTION_TYPES_TEMPLATE, EQUIPMENT_CONNECTIONS_TEMPLATE, FEEDER_TEMPLATE, LIGHTING_CONTROLS_TEMPLATE, PANEL_TEMPLATE, SWITCHBOARD_TEMPLATE } from "./distribution-templates";
 import { PHOTOMETRIC_FORM_ROWS } from "../photometrics/schedules";
+import { readControlEmergencyMode, readControlProtocol, readSwitchLeg } from "../controls/values";
 
 const { COLLATOR, cell, empty, headerOf, listForm, options, partOf, titleOf, typeOf } = formScheduleSupport;
 
@@ -328,7 +329,7 @@ function evaluateLightingControls(model: Pick<ModelState, "elements">, def: Form
     if (!t) continue;
     const cat = t.definition.category;
     if (cat !== "lighting_fixture" && cat !== "electrical_device") continue;
-    const leg = typeof el.values.switch_leg === "string" ? el.values.switch_leg.trim().toLowerCase() : "";
+    const leg = readSwitchLeg(el);
     const isCtrl = cat === "electrical_device" && /(switch|dimmer|sensor|photocell|time clock|relay pack)/i.test(t.definition.familyName);
     if (leg) {
       const bucket = byLeg.get(leg) ?? { controllers: [], loads: [] };
@@ -336,9 +337,7 @@ function evaluateLightingControls(model: Pick<ModelState, "elements">, def: Form
       else bucket.loads.push(el);
       byLeg.set(leg, bucket);
     } else if (cat === "lighting_fixture") {
-      const emMode = el.values.emergency_mode ?? t.definition.typeValues.emergency_mode;
-      const emFlag = el.values.emergency ?? t.definition.typeValues.emergency;
-      if (emMode === "unswitched" || (emMode !== "none" && emMode !== "switched" && emFlag === true)) {
+      if (readControlEmergencyMode(el, t) === "unswitched") {
         unswitchedEm.push(el);
       }
     }
@@ -377,15 +376,13 @@ function evaluateLightingControls(model: Pick<ModelState, "elements">, def: Form
       if (/daylight/i.test(fam)) hasDaylight = true;
       if (/dimmer/i.test(fam)) hasDimmer = true;
       if (/three-way|four-way/i.test(fam)) hasThreeWay = true;
-      const pr = p.values.control_type ?? t?.definition.typeValues.control_type;
-      if (typeof pr === "string" && pr.trim()) {
-        const norm = pr.trim().toLowerCase();
+      const norm = readControlProtocol(p, t);
+      if (norm) {
         if (!protocol || (protocol === "line_voltage" && norm !== "line_voltage")) protocol = norm;
       }
-      const emMode = p.values.emergency_mode ?? t?.definition.typeValues.emergency_mode;
-      const emFlag = p.values.emergency ?? t?.definition.typeValues.emergency;
+      const emMode = readControlEmergencyMode(p, t);
       if (emMode === "switched") hasSwitched = true;
-      else if (emMode === "unswitched" || (emMode !== "none" && emFlag === true)) hasUnswitched = true;
+      else if (emMode === "unswitched") hasUnswitched = true;
     }
     const protocolText = isUnswitchedEm ? "Constant Hot" : (CONTROL_PROTOCOL_NAMES[protocol || "line_voltage"] ?? (protocol || "Line Voltage"));
     const emText = hasSwitched ? "Switched EM (UL 924)" : hasUnswitched ? "Unswitched EM" : "Normal";

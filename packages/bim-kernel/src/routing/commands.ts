@@ -32,7 +32,7 @@ import { elbowTakeoffMm, portWidthAxis, straightPiece, takeoffDepth } from "./fi
 import { resolveFitting } from "./fittings/library";
 import { hasSides, onItsSide, planDuctFrames } from "./orientation";
 import { RunPropagator, linkAt } from "./propagate";
-import { systemRules, connectorDomainOf, domainWord, fittingLabel, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
+import { branchFitMessage, branchFitsTrunk, systemRules, connectorDomainOf, domainWord, fittingLabel, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { PIPE_TURN_TOLERANCE_DEG, partLabelOf, runLabel } from "./validate";
 import { pitchNodes } from "./pipe/commands";
 import { inPerFtLabel, isGravity, MAX_PITCH_IN_PER_FT, minSlopeFor } from "./pipe/design";
@@ -251,15 +251,16 @@ class RouteBuilder {
           refuse("profile_incompatible", `${name} is on ${other?.kind === "mep_system" ? other.name : "another system"}; branch it on that system`, [host.id]);
         }
         const pts = this.cmd.points;
-        const onTrunk = which === "start" ? pts[0] : pts[pts.length - 1];
+        const onTrunk = (which === "start" ? pts[0] : pts[pts.length - 1]) ?? (ep.face ? towards ?? undefined : undefined);
         const next = (which === "start" ? pts[1] : pts[pts.length - 2]) ?? towards ?? undefined;
-        if (!onTrunk || !next) refuse("invalid_value", "A branch needs a point on the trunk and at least one point beyond it");
+        if (!onTrunk || (!ep.face && !next)) refuse("invalid_value", "A branch needs a point on the trunk and at least one point beyond it");
         const axis = segmentAxis(host);
         const planAxis = Math.hypot(axis.x, axis.y);
         // Branches also leave stacks and risers (level, in any plan direction) and sloped drains. A riser with flat sides would need its faces' turn, which this doesn't work out yet.
         if (planAxis < 1e-6) {
           if (hasSides(host.size)) refuse("unsupported_geometry", `A branch leaves a ${sizeLabel(host.size)} riser only from a level stretch for now; tap ${name} where it runs level, or make the riser round`, [host.id]);
           if (Math.hypot(onTrunk.x - host.start.x, onTrunk.y - host.start.y) > this.tol) refuse("unsupported_geometry", `A branch off ${name} starts on its centreline (${Math.round(host.start.x)}, ${Math.round(host.start.y)})`, [host.id]);
+          if (!next) refuse("invalid_value", `A branch off ${name} needs a point beyond the riser`, [host.id]);
           const out = { x: next.x - onTrunk.x, y: next.y - onTrunk.y };
           const outLen = Math.hypot(out.x, out.y);
           if (outLen < this.tol) refuse("unsupported_geometry", `The branch has to leave ${name} level, towards its next point`, [host.id]);
@@ -295,6 +296,7 @@ class RouteBuilder {
         if (Math.abs(zAt - heightAt(this.cmd, which)) > (pitched ? MM_PER_FT : this.tol)) {
           refuse("unsupported_geometry", `A branch leaves ${name} sideways at its height (${lengthText(zAt, unitSystemOf(this.model))}); route the branch at that height`, [host.id]);
         }
+        if (!next) refuse("invalid_value", "A branch needs a point on the trunk and at least one point beyond it");
         const left = { x: -axis.y, y: axis.x };
         const along = (next.x - onTrunk.x) * left.x + (next.y - onTrunk.y) * left.y;
         if (Math.abs(along) < this.tol) refuse("unsupported_geometry", `The branch has to leave ${name} from its side`, [host.id]);
@@ -343,6 +345,25 @@ function routeNodes(b: RouteBuilder, start: Anchor | null, end: Anchor | null, t
   const finalElev = lastRise?.elevationMm ?? elev;
   const nodes: RunPoint[] = [];
   const samePlan = (a: Vec2, q: RunPoint) => Math.hypot(a.x - q.x, a.y - q.y) <= tol;
+
+  // Straight vertical drop or rise directly between a top/bottom trunk takeoff and a vertically aligned facing end.
+  if (
+    start &&
+    end &&
+    (start.kind === "run_branch" || end.kind === "run_branch") &&
+    isVertical(start.outward) &&
+    isVertical(end.outward) &&
+    dot3(start.outward, end.outward) < -0.999 &&
+    samePlan(start.position, end.position) &&
+    plan.every((p) => samePlan(p, start.position) && p.elevationMm === undefined)
+  ) {
+    const dz = end.position.z - start.position.z;
+    if (Math.abs(dz) <= tol || Math.sign(dz) !== Math.sign(start.outward.z)) {
+      const down = start.outward.z < 0;
+      refuse("unsupported_geometry", `${start.label} faces ${down ? "down" : "up"}, so ${end.label} has to sit ${down ? "below" : "above"} it`);
+    }
+    return [start.position, end.position];
+  }
 
   const enter = (a: Anchor, elev: number): RunPoint[] => {
     if (a.kind === "run_branch") return [a.position];
@@ -567,17 +588,21 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     const why = transitionReason(a.size, cmd.size);
     if (why) refuse("profile_incompatible", why);
   }
-  // A duct branch too wide for its trunk is tapped at the widest the trunk takes, with a transition up to the size drawn.
+  // A duct branch too large for its trunk face is tapped at the largest that face takes, with a transition up to the size drawn.
   let tapSize: RunSize | null = null;
   let tapReach = 0;
   if (start?.branch || end?.branch) {
-    const host = (start?.branch ?? end?.branch)?.host;
-    if (host) {
+    const branch = start?.branch ?? end?.branch;
+    const host = branch?.host;
+    if (host && branch) {
       const wide = host.size;
-      const fits = (size: RunSize) => (rules.branchMayEqualTrunk ? sizeWidthOf(size) <= sizeWidthOf(wide) + 0.5 : sizeWidthOf(size) < sizeWidthOf(wide) - 0.5);
+      const fits = (size: RunSize) => branchFitsTrunk(size, wide, branch.face, rules.branchMayEqualTrunk).ok;
       if (!fits(cmd.size)) {
-        const narrowed = cmd.domain === "duct" ? narrowedBranch(cmd.size, sizeWidthOf(wide), rules.branchMayEqualTrunk) : null;
-        if (!narrowed || !fits(narrowed)) refuse("profile_incompatible", `A ${sizeLabel(cmd.size)} branch is ${rules.branchMayEqualTrunk ? "larger than" : "as wide as"} the ${sizeLabel(wide)} trunk; make the branch smaller`, [host.id]);
+        const narrowed = cmd.domain === "duct" ? narrowedBranch(cmd.size, wide, branch.face, rules.branchMayEqualTrunk) : null;
+        if (!narrowed || !fits(narrowed)) {
+          const reason = branchFitMessage(cmd.size, wide, branch.face, rules.branchMayEqualTrunk, "the");
+          refuse("profile_incompatible", `${reason ? reason[0]!.toUpperCase() + reason.slice(1) : `A ${sizeLabel(cmd.size)} branch won't fit the ${sizeLabel(wide)} trunk`}; make the branch smaller`, [host.id]);
+        }
         tapSize = narrowed;
         const choice = chooseFitting(fitSystem, rules.branch, cmd.domain, [narrowed], undefined, wide);
         const rf = resolveFitting(null, { fittingType: rules.branch, ports: [], domain: cmd.domain, ...choice.fields });
@@ -845,16 +870,27 @@ export function roomForFittings(elements: Readonly<Record<string, BimElement>>, 
   return `is ${lengthText(need + piece.lengthMm, units)} long, but the fittings at its ends need ${lengthText(need, units, { round: "up" })}; make it longer or choose tighter fittings`;
 }
 
-/** The widest branch of `size`'s shape a trunk `trunkWidth` wide takes, to whole inches (null when none does). */
-function narrowedBranch(size: RunSize, trunkWidth: number, mayEqual: boolean): RunSize | null {
+/** The largest branch of `size`'s shape that `trunk` takes on `face`, to whole inches (null when none does). */
+function narrowedBranch(size: RunSize, trunk: RunSize, face: string | undefined, mayEqual: boolean): RunSize | null {
   const IN = 25.4;
-  const most = Math.floor((mayEqual ? trunkWidth + 0.5 : trunkWidth - 0.6) / IN) * IN;
+  const fit = branchFitsTrunk(size, trunk, face, mayEqual);
+  const flatSidedTrunk = trunk.shape === "rect" || trunk.shape === "oval";
+  const allowEqual = mayEqual || (flatSidedTrunk && (size.shape === "rect" || size.shape === "oval"));
+  const cap =
+    fit.axis === "height" && size.shape === "round" && flatSidedTrunk && !mayEqual
+      ? Math.min(fit.trunkSpanMm + 0.5, sizeWidthOf(trunk) - 0.6)
+      : allowEqual
+        ? fit.trunkSpanMm + 0.5
+        : fit.trunkSpanMm - 0.6;
+  const most = Math.floor(cap / IN) * IN;
   if (most < 4 * IN) return null;
   switch (size.shape) {
     case "round":
       return { shape: "round", diameter: Math.min(size.diameter, most) };
     case "rect":
-      return { shape: "rect", width: Math.min(size.width, most), height: size.height };
+      return fit.axis === "height"
+        ? { shape: "rect", width: size.width, height: Math.min(size.height, most) }
+        : { shape: "rect", width: Math.min(size.width, most), height: size.height };
     default:
       return null;
   }

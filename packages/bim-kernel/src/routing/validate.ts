@@ -4,7 +4,8 @@ import { resolveConnectors } from "../parts";
 import type { BimElement, ElementId, ModelSettings, PartInstance } from "../types";
 import { angleBetween, connectorAccepts, dist3, partConnector, segmentLength3 } from "./geometry";
 import { domainHasFamilies, familyMismatch, fittingFamily, missingFittingFamilyOwnerWords, paramIssue } from "./fittings/library";
-import { systemRules, connectorDomainOf, domainWord, sameSize, sizeFitsDomain, sizeLabel, sizeWidth, transitionReason } from "./rules";
+import { branchFitMessage, systemRules, connectorDomainOf, domainWord, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
+import { orphanedFittingReason } from "./topology";
 import { hasSides, onItsSide } from "./orientation";
 import { planHeadingOk } from "./route-angles";
 import { isSlopeAt, planStepsFor, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
@@ -214,6 +215,12 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
   const system = systemOf(elements, el, issues);
   if (!system) return;
   for (const p of el.ports) if (p.link) linkIssues(elements, el, p.id, p.link, settings.connectorToleranceMm, issues, unitSystemOf(settings));
+  const orphan = orphanedFittingReason(elements, el);
+  if (orphan === "dead_branch_takeoff") {
+    issues.push({ code: "disconnected", message: `Orphaned ${el.label} sits on its trunk with an empty branch port`, elementIds: [el.id] });
+  } else if (orphan === "fitting_only_island") {
+    issues.push({ code: "disconnected", message: `Orphaned ${el.label} is only linked to other fittings with no live run segment`, elementIds: [el.id] });
+  }
   const [a, b] = el.ports;
   if (el.family !== undefined) {
     const family = fittingFamily(el.family);
@@ -274,11 +281,11 @@ function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettin
         return;
       }
       const rules = systemRules(system.systemKind);
-      const narrower = rules.branchMayEqualTrunk ? sizeWidth(a.size) <= sizeWidth(host.size) + 0.5 : sizeWidth(a.size) < sizeWidth(host.size) - 0.5;
-      if (!narrower) {
+      const fitProblem = branchFitMessage(a.size, host.size, el.host.face, rules.branchMayEqualTrunk, "its");
+      if (fitProblem) {
         issues.push({
           code: "profile_incompatible",
-          message: `A ${sizeLabel(a.size)} branch is ${rules.branchMayEqualTrunk ? "larger than" : "as wide as"} its ${sizeLabel(host.size)} trunk`,
+          message: fitProblem[0]!.toUpperCase() + fitProblem.slice(1),
           elementIds: [el.id, host.id],
         });
       }
