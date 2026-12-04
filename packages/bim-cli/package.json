@@ -39,5 +39,8 @@
     "@permitzip/bim-sync": "*",
     "@resvg/resvg-js": "^2.6.2",
     "tsx": "*"
+  },
+  "dependencies": {
+    "fflate": "0.8.3"
   }
 }

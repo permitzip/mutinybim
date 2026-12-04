@@ -10,6 +10,7 @@ import { evaluateClashReport, KIT_EXAMPLES, kitExample } from "@permitzip/bim-sc
 import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
 import { ModelFileError, modelFileText, modelIdForPath, parseModelFile } from "./model-file";
+import { makeQuantityPackage, QuantityPackageError } from "./quantity-package";
 
 /**
  * `mutiny`: work with a model file without the editor, for scripting, CI and
@@ -27,6 +28,8 @@ export interface MutinyIo {
   /** A file's bytes, or null when there is no such file. */
   readFileIfExists(path: string): Promise<Uint8Array | null>;
   writeFile(path: string, bytes: Uint8Array): Promise<void>;
+  /** Publish complete bytes at a new path only. False if a file already occupies it. */
+  writeNewFile?(path: string, bytes: Uint8Array): Promise<boolean>;
   stdout(text: string): void;
   stderr(text: string): void;
   /** The repository the local script runner runs scripts from (its kit and loader). */
@@ -50,6 +53,8 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
   check <file> [--ruleset ${RULESETS.join("|")}] [--strict] [--max n]
                                                 model checks and the coordination check; exit 1 when something fails
   export ifc <file> --out <file.ifc> [--name <project name>] [--time <iso>]
+  export quantities <file> --sheet <number | id> --schedule <view id> --revision <n>
+                                                --out <file.zip> [--snapshot-sha256 <hash>]
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
   mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --packs]
                                                 the tool server on this file; each saved change is written to it
@@ -300,7 +305,25 @@ async function cmdCheck(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
 
 async function cmdExport(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
   const [format, file] = p.positional;
-  if (format !== "ifc") throw new UsageError(`mutiny export ifc <file> --out <file.ifc>${format ? ` (IFC is the format there is; not ${format})` : ""}`);
+  if (format === "quantities") {
+    const sheet = p.named.get("sheet");
+    const viewId = p.named.get("schedule");
+    const target = p.named.get("out");
+    const revision = p.named.get("revision") ?? "";
+    const snapshotSha256 = p.named.get("snapshot-sha256");
+    if (!file || !sheet || !viewId || !target || !/\.zip$/i.test(target) || !/^\d+$/.test(revision) ||
+        !Number.isSafeInteger(Number(revision)) || (snapshotSha256 !== undefined && !/^[0-9a-f]{64}$/.test(snapshotSha256))) {
+      throw new UsageError("mutiny export quantities <file> --sheet <number | id> --schedule <view id> --revision <n> --out <file.zip> [--snapshot-sha256 <hash>]");
+    }
+    if (!io.writeNewFile) throw new Refusal("This host cannot write a new package without replacing an existing file.");
+    if (await io.readFileIfExists(target)) throw new Refusal(`${target} is already there. Choose another filename.`);
+    const model = await readModel(io, file);
+    const packed = await makeQuantityPackage(model, { sheet, viewId, revision: Number(revision), ...(snapshotSha256 === undefined ? {} : { snapshotSha256 }) });
+    if (!await io.writeNewFile(target, packed.bytes)) throw new Refusal(`${target} is already there. Choose another filename.`);
+    out({ status: "written", file: target, receipt: packed.receipt }, `Wrote ${target}: quantity workbook, drawing and report for ${sheet}, revision ${model.revision}.`);
+    return 0;
+  }
+  if (format !== "ifc") throw new UsageError("mutiny export ifc <file> --out <file.ifc>, or mutiny export quantities.");
   const target = p.named.get("out");
   if (!target) throw new UsageError("Give --out <file.ifc>.");
   const model = await readModel(io, file);
@@ -429,7 +452,7 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
       io.stderr(`${err.message}\n\n${USAGE}`);
       return 2;
     }
-    if (!(err instanceof ModelFileError) && !(err instanceof Refusal)) console.error("[mutiny] command failed", { command, err });
+    if (!(err instanceof ModelFileError) && !(err instanceof Refusal) && !(err instanceof QuantityPackageError)) console.error("[mutiny] command failed", { command, err });
     io.stderr(err instanceof Error ? err.message : String(err));
     return 1;
   }
