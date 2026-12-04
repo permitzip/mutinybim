@@ -4,3 +4,4 @@ export { planFieldEdit, type CellEditPlan, type ScheduleCellEdit } from "./edit"
 export { applyRowPatch, scheduleChangeFromChangeset } from "./patch";
 export { formScheduleToV2, scheduleV1ToV2, V1_SCHEDULE_PROFILE_ID } from "./v1";
 export { applyScheduleSteps, editableScheduleOf, scheduleStepsBetween, type ScheduleStep, type ScheduleStepsResult, type StoredSchedule } from "./steps";
+export { pinApprovedSchedule, previewScheduleRebase, type ScheduleBaselinePin, type ScheduleCalendarWindow, type ScheduleRebaseBand, type ScheduleRebaseChange, type ScheduleRebaseLane, type ScheduleRebasePreview } from "../baseline-rebase";

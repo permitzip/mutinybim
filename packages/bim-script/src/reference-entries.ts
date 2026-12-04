@@ -7,6 +7,7 @@
  *
  * A kit file that adds a function adds its entry here in the same change.
  */
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
 
 export interface KitEntry {
   /** As a script writes it: `routes.along`, `ctx.edit`, `PartBuilder.box`. */
@@ -1613,6 +1614,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "scheduleRows(ctx: ScriptContext, schedule: string, window?: { offset?: number; limit?: number }): ScheduleRows",
     example: layout(`${UNIT}\n    const rooms = documents.schedule(ctx, { name: "Room schedule", classes: ["arch.room"], columns: ["number", "name", "area"], sort: ["number"], totals: true });\n    const read = documents.scheduleRows(ctx, rooms);\n    const m2 = read.rows.reduce((sum, r) => sum + Number(r.cells.area ?? 0), 0);\n    ctx.label(\`\${read.totalRows} rooms, \${Math.round(m2 * 10.7639)} sq ft\`);`),
     topics: ["schedule rows", "read a schedule", "totals", "room areas", "schedule values"],
+  },
+  {
+    name: "documents.pinApprovedSchedule",
+    summary: "Pin the exact existing approved planning snapshot (ID, revision and canonical SHA-256). Put the returned pin in a separate working snapshot's basedOn field. This operation does not approve any schedule.",
+    signature: "pinApprovedSchedule(snapshot: unknown): ScheduleBaselinePin",
+    example: layout(`    const pin = documents.pinApprovedSchedule({ id: "sample", revision: "approved-1", status: "approved", anchor: { id: "notice", date: "2026-01-01" }, lanes: [{ id: "main", label: "Monthly plan", unit: "month", offset: 0, bands: [{ id: "assembly", label: "Assembly", phase: "implementation", start: 0, endExclusive: 1 }] }] });\n    ctx.report("Approved schedule pin", pin);`, "{}"),
+    topics: ["schedule baseline", "approved plan", "content pin", "schedule revision"],
+  },
+  {
+    name: "documents.previewScheduleRebase",
+    summary: "Review a new implementation anchor without changing the model or the approved schedule. Weekly lanes shift by whole calendar weeks and monthly lanes keep their day if it exists. Offsets are relative to the parent lane's date or the common anchor. Preparatory intervals keep their prior dates. Missing dates and overlaps with preparation call for review, not automatic changes.",
+    signature: "previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown }): ScheduleRebasePreview",
+    example: KIT_EXAMPLE_SOURCES["schedule-baseline-rebase"] ?? "",
+    topics: ["schedule", "rebase", "weekly", "monthly", "nested schedule", "planned periods", "baseline", "implementation anchor"],
   },
   {
     name: "documents.scheduleFields",

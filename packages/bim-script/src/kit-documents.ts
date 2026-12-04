@@ -97,7 +97,7 @@ import {
   type ViewportTitle,
   type VisualStyle,
 } from "@permitzip/bim-kernel";
-import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
+import { openSchedule, pinApprovedSchedule as pinPlannedBaseline, previewScheduleRebase as reviewPlannedRebase, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet, type ScheduleBaselinePin, type ScheduleRebasePreview } from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
@@ -1897,6 +1897,16 @@ export const documents = {
       const session = openRows(model, storedDefinition(view), view.id);
       return rowsOut(view.name, session.window(Math.max(0, window.offset ?? 0), Math.min(Math.max(1, window.limit ?? 200), 2000)));
     });
+  },
+  /** Content pin for an already-approved source snapshot. Does not approve a plan or change a model. */
+  pinApprovedSchedule(snapshot: unknown): ScheduleBaselinePin {
+    try { return pinPlannedBaseline(snapshot); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Preview a new working implementation anchor with preparation held fixed. No dates are applied. */
+  previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown }): ScheduleRebasePreview {
+    try { return reviewPlannedRebase(input); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
   },
   /** What a schedule can list and show: every class (no argument), or each named class's fields and relationships. */
   scheduleFields(ctx: ScriptContext, classes?: readonly string[]): readonly ScheduleClassFields[] {
