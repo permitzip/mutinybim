@@ -240,7 +240,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all 36 Arch D sheets cleanly (including M-301/M-302/M-303 HVAC Loads, Thermal Analysis & ASHRAE 90.1 Building Envelope / EnergyPlus Assumptions, Civil C-100..C-105/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
+  it("renders all expected Arch D sheets cleanly (including M-301/M-302/M-303 HVAC Loads, Thermal Analysis & ASHRAE 90.1 Building Envelope / EnergyPlus Assumptions, Civil C-100..C-105/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -275,6 +275,7 @@ describe("createShowcaseDemoModel", () => {
       "P-102",
       "P-103",
       "P-501",
+      "Q-040",
       "S-101",
       "S-102",
       "S-201",
@@ -296,12 +297,18 @@ describe("createShowcaseDemoModel", () => {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
       if (sh.number === "E-001") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
-      } else {
+      } else if (sh.number !== "Q-040") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "Q-040") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("CURRENCY EVIDENCE");
+        expect(plainSvg).toContain("158");
+        expect(plainSvg).toContain("315");
+      }
       if (sh.number === "C-100") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("PARKING BAY SUMMARY SCHEDULE");

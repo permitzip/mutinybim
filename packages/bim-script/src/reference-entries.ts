@@ -1592,6 +1592,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["refresh symbols", "upgrade part types", "built-in symbols", "annotative symbols", "stale symbols", "refreshBuiltins"],
   },
   {
+    name: "checks.currencyEvidence",
+    summary: "Make an auditable derived currency view from approved minor-unit amounts and an explicitly pinned directional quote. The quote must have been published and effective by the as-of date. Original amounts never change. No live rates are fetched.",
+    signature: "currencyEvidence(input: unknown): { readonly sha256: string; readonly lines: readonly { readonly id: string; readonly original: { readonly minor: number; readonly currency: string }; readonly converted: { readonly minor: number; readonly currency: string } }[] }",
+    example: layout('    const basis = { id: "synthetic-budget", revision: "A", sha256: "sha256:" + "a".repeat(64) };\n    const quote = { id: "synthetic-quote", revision: "01", sha256: "sha256:" + "b".repeat(64) };\n    const report = checks.currencyEvidence({ scenario: "Estimate in a second currency", asOf: "2027-01-03", rounding: "half-even", basis: { source: basis, currency: "USD", lines: [{ id: "example-1", amount: { minor: 315, currency: "USD" } }] }, rate: { from: "USD", to: "EUR", targetPerSource: "0.5", effectiveDate: "2027-01-02", publishedOn: "2027-01-02", source: quote } });\n    ctx.report("Original and derived currency evidence", report);\n    ctx.label("Read a synthetic pinned quote without changing the model");', '{}'),
+    topics: ["currency", "cost", "pinned quote", "budget", "rounding", "evidence"],
+  },
+  {
     name: "checks.clashes",
     summary: "Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors), minSeverity, level, ids, tolerances and maxFindings. Read only: move things with ctx.edit.",
     signature:

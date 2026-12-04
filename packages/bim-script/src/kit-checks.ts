@@ -1,5 +1,5 @@
 import { LintEngine, readLintConfig, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
-import { elementValues, type ModelState } from "@permitzip/bim-kernel";
+import { elementValues, prepareCurrencyEvidence, type ModelState } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { onWorkingWithTouched } from "./working";
@@ -210,6 +210,11 @@ function toRawOptions(spec: ClashCheckSpec & { readonly detail?: ClashDetailLeve
 }
 
 export const checks = {
+  /** Read-only conversion using the exact, caller-provided dated quote. */
+  currencyEvidence(input: unknown) {
+    return prepareCurrencyEvidence(input);
+  },
+
   /** Every matching finding (worst first): rule, elements, location and fix hint. Supports filtering by `types`, `minSeverity`, `scope`, tolerances, and `maxFindings`. */
   clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): readonly Finding[] {
     const raw = toRawOptions(spec);

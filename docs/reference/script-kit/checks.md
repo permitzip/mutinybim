@@ -6,8 +6,39 @@ Checks a script runs on its own output before a person sees it.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`checks.currencyEvidence`](#checkscurrencyevidence): Make an auditable derived currency view from approved minor-unit amounts and an explicitly pinned directional quote.
 - [`checks.clashes`](#checksclashes): Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors), minSeverity, level, ids, tolerances and maxFindings.
 - [`checks.clashReport`](#checksclashreport): Structured clash & clearance report with severity/rule totals and configurable verbosity (detail: 'summary' | 'compact' | 'full').
+
+## checks.currencyEvidence
+
+Make an auditable derived currency view from approved minor-unit amounts and an explicitly pinned directional quote. The quote must have been published and effective by the as-of date. Original amounts never change. No live rates are fetched.
+
+```ts
+currencyEvidence(input: unknown): { readonly sha256: string; readonly lines: readonly { readonly id: string; readonly original: { readonly minor: number; readonly currency: string }; readonly converted: { readonly minor: number; readonly currency: string } }[] }
+```
+
+Topics: currency, cost, pinned quote, budget, rounding, evidence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const basis = { id: "synthetic-budget", revision: "A", sha256: "sha256:" + "a".repeat(64) };
+    const quote = { id: "synthetic-quote", revision: "01", sha256: "sha256:" + "b".repeat(64) };
+    const report = checks.currencyEvidence({ scenario: "Estimate in a second currency", asOf: "2027-01-03", rounding: "half-even", basis: { source: basis, currency: "USD", lines: [{ id: "example-1", amount: { minor: 315, currency: "USD" } }] }, rate: { from: "USD", to: "EUR", targetPerSource: "0.5", effectiveDate: "2027-01-02", publishedOn: "2027-01-02", source: quote } });
+    ctx.report("Original and derived currency evidence", report);
+    ctx.label("Read a synthetic pinned quote without changing the model");
+  },
+});
+```
+
+</details>
 
 ## checks.clashes
 

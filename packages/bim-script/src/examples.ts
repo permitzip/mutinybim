@@ -22,6 +22,12 @@ export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
+    name: "currency-evidence",
+    title: "Currency evidence",
+    builds: "One synthetic review sheet and two read-only receipts showing the same approved native amount against two independently pinned quotes.",
+    topics: ["currency", "exchange rate", "rounding", "approved cost", "evidence"],
+  },
+  {
     name: "small-office",
     title: "Small office",
     builds: "Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.",
