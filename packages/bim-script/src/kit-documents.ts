@@ -97,7 +97,7 @@ import {
   type ViewportTitle,
   type VisualStyle,
 } from "@permitzip/bim-kernel";
-import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
+import { openSchedule, readStyledGanttCells, readStyledGanttLayout, reviewStyledGantt as reviewWorkbookGantt, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet, type StyledGanttReview } from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
@@ -1897,6 +1897,11 @@ export const documents = {
       const session = openRows(model, storedDefinition(view), view.id);
       return rowsOut(view.name, session.window(Math.max(0, window.offset ?? 0), Math.min(Math.max(1, window.limit ?? 200), 2000)));
     });
+  },
+  /** Re-evaluate the exact cell range exported by `mutiny schedule gantt --evidence`; never reads a file or writes a model. */
+  reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview {
+    try { return reviewWorkbookGantt(readStyledGanttCells(cells), readStyledGanttLayout(layout)); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
   },
   /** What a schedule can list and show: every class (no argument), or each named class's fields and relationships. */
   scheduleFields(ctx: ScriptContext, classes?: readonly string[]): readonly ScheduleClassFields[] {

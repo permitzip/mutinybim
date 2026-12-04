@@ -51,6 +51,8 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
                                                 model checks and the coordination check; exit 1 when something fails
   export ifc <file> --out <file.ifc> [--name <project name>] [--time <iso>]
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
+  schedule gantt <file.xlsx> --layout <file.json> [--out <review.json>] [--evidence <cells.json>] [--json]
+                                                read styled planned bands and cite their workbook cells, without editing a model
   mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --packs]
                                                 the tool server on this file; each saved change is written to it
   examples                                      the example scripts \`new --example\` and \`run\` take`;
@@ -398,6 +400,10 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
     return command ? 0 : 2;
   }
   try {
+    if (command === "schedule") {
+      if (rest[0] !== "gantt") throw new UsageError("Use mutiny schedule gantt.");
+      return await (await import("./styled-gantt")).runStyledGanttCommand(rest.slice(1), io);
+    }
     // The kernel carries no trade: duct, pipe and wire are first-party add-ons, installed before any model is read.
     installFirstPartyAddOns();
     if (command === "mcp") return await cmdMcp(io, rest);

@@ -24,6 +24,14 @@ describe("createShowcaseDemoModel", () => {
   const model = createShowcaseDemoModel("showcase-test");
   const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
 
+  it("shows planned workbook bands and the unknown gap together on the G-701 evidence sheet", () => {
+    const text = sceneToSvg(buildSheetSceneFor(model, "sheet-g701-styled-gantt", { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(text).toContain("PLANNED SCHEDULE EVIDENCE");
+    expect(text).toContain("2026-01-01 to 2026-03-01");
+    expect(text).toContain("2026-04-01 to 2026-05-01");
+    expect(text).toContain("D5: unknown (unfilled)");
+  });
+
   it("hides tags on the overall water plan and keeps the enlarged-plan callout", () => {
     const overall = model.elements["view-plumb-water-l1"];
     const enlarged = model.elements["view-plumb-water-enlarged"];
@@ -240,7 +248,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all 36 Arch D sheets cleanly (including M-301/M-302/M-303 HVAC Loads, Thermal Analysis & ASHRAE 90.1 Building Envelope / EnergyPlus Assumptions, Civil C-100..C-105/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
+  it("renders all Showcase Arch D sheets cleanly with no unresolved callout references and verified passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -264,6 +272,7 @@ describe("createShowcaseDemoModel", () => {
       "E-201",
       "E-202",
       "E-203",
+      "G-701",
       "M-101",
       "M-201",
       "M-301",
@@ -296,6 +305,8 @@ describe("createShowcaseDemoModel", () => {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
       if (sh.number === "E-001") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
+      } else if (sh.number === "G-701") {
+        expect(scene.textBlocks?.length).toBe(1);
       } else {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }

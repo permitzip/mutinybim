@@ -21,6 +21,7 @@ import {
   type Vec2,
   type ViewElement,
 } from "@permitzip/bim-kernel";
+import { styledGanttShowcaseCommands } from "./styled-gantt-showcase";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { DOOR_SCHEDULE, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE } from "@permitzip/bim-pack-architecture";
 import {
@@ -5518,6 +5519,8 @@ function buildShowcase(modelId: string): ModelState {
       },
     };
   }
+
+  m = runCmds(m, styledGanttShowcaseCommands());
 
   const hero = m.elements["view-3d-hero"] as ViewElement | undefined;
   if (!hero) throw new Error("showcase: missing view-3d-hero");

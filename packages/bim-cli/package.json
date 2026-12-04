@@ -27,6 +27,9 @@
   "scripts": {
     "type-check": "tsc -p ../tsconfig.bim.json"
   },
+  "dependencies": {
+    "saxes": "6.0.0"
+  },
   "peerDependencies": {
     "@permitzip/bim-first-party": "*",
     "@permitzip/bim-ifc": "*",
