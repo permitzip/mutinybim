@@ -6,6 +6,8 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`documents.previewPublicationMetadata`](#documentspreviewpublicationmetadata): Review client correspondence address, physical site, official contact, contract ID and drawing code as separate sourced facts.
+- [`documents.stagePublicationMetadata`](#documentsstagepublicationmetadata): Stage the exact reviewed registry and an optional fresh native paper draft for ordinary model approval.
 - [`documents.sheet`](#documentssheet): A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id.
 - [`documents.setSheet`](#documentssetsheet): Changes a sheet's number, name, title block, fields, or sidebar `discipline` / `group` / `sortOrder`.
 - [`documents.planView`](#documentsplanview): A floor plan of one level (for a discipline, scale, Revit-standard `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`, `showReferenceDisciplines`, per-category/service overrides including singleLineBelow, and `hideDrafting`); returns the view's id. `hideDrafting: ["tags"]` hides this plan's equipment labels and automatic marks; enlarged-plan callouts stay until `"callouts"` is listed.
@@ -81,6 +83,67 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls…) with the add-on's built-in form, filled live from the model; rules (a load read's rules.id) prints code demand factors, and optional `graphics` (`SheetTableGraphics`) controls border, dividers, headerFill, zebraStripe, and titleAlign.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
 - [`documents.profileView`](#documentsprofileview): Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands.
+
+## documents.previewPublicationMetadata
+
+Review client correspondence address, physical site, official contact, contract ID and drawing code as separate sourced facts. Masked, pending and registry-only values are withheld from paper. The result is a read-only projection of an optional new publication draft.
+
+```ts
+previewPublicationMetadata(ctx: ScriptContext, input: PublicationMetadataInput): PublicationMetadataReview
+```
+
+Topics: publication, project metadata, address, contact, contract, project code, title block, draft, mask
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["organization"] },
+  parameters: {},
+  run(ctx) {
+    const source = { documentId: "practice-brief", revision: "2", sha256: "fa2ee134ff539474ba407a18cd99666f07c54daa9eb7951056c61f2f52f189df",
+      locator: { kind: "record" as const, key: "P1" } };
+    const report = documents.previewPublicationMetadata(ctx, { claims: [{ field: "contract_id", state: "unconfirmed", aliasOf: "drawing_project_code", source }] });
+    ctx.report("Publication evidence", report);
+  },
+});
+```
+
+</details>
+
+## documents.stagePublicationMetadata
+
+Stage the exact reviewed registry and an optional fresh native paper draft for ordinary model approval. This does not update existing sheets or issued packages. Re-review changed inputs before staging.
+
+```ts
+stagePublicationMetadata(ctx: ScriptContext, input: PublicationMetadataInput, digest: string): { readonly draftId?: string }
+```
+
+Topics: publication, project metadata, approval, draft, sourced metadata
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["organization", "sheet"] },
+  parameters: {},
+  run(ctx) {
+    const input = {
+      claims: [],
+      draft: { number: "G-705", name: "Unissued publication field review" },
+    };
+    const preview = documents.previewPublicationMetadata(ctx, input);
+    ctx.note({ publicNote: "Stage a synthetic draft with unconfirmed fields withheld." });
+    documents.stagePublicationMetadata(ctx, input, preview.digest);
+  },
+});
+```
+
+</details>
 
 ## documents.sheet
 

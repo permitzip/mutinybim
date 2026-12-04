@@ -277,6 +277,8 @@ export interface ProjectParameterEntry {
   /** Stored form: dates YYYY-MM-DD, a choice as listed. */
   readonly value: string;
   readonly def?: { readonly label: string; readonly valueType: "text" | "date" | "choice"; readonly choices?: readonly string[] };
+  /** Evidence kept out of the ordinary title-block default projection. */
+  readonly publication?: import("../project-publication").StoredPublicationEvidence;
 }
 
 export type OrganizationEntry = GroupEntry | PhaseEntry | PhaseFilterEntry | OrganizationSettingsEntry | TagStyleEntry | TextStyleEntry | AddonSetupEntry | DisciplineSetupEntry | ProjectParameterEntry;

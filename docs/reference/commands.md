@@ -2,7 +2,7 @@
 
 # Edit commands (ctx.edit)
 
-Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 220 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
+Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 221 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
 
 | Command | From |
 | --- | --- |
@@ -179,6 +179,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_print_black_only`](#set_print_black_only) | kernel |
 | [`set_project_origin`](#set_project_origin) | kernel |
 | [`set_project_parameters`](#set_project_parameters) | kernel |
+| [`set_project_publication`](#set_project_publication) | kernel |
 | [`set_question_status`](#set_question_status) | kernel |
 | [`set_requirement_state`](#set_requirement_state) | kernel |
 | [`set_run_insulation`](#set_run_insulation) | add-on |
@@ -1501,6 +1502,13 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - values: object
 - define?: { key: string; label: string; valueType: "text"|"date"|"choice"; choices?: string[] }[]
+
+## set_project_publication
+
+- claims: { field: "client_address"|"site_location"|"official_contact"|"contract_id"|"drawing_project_code"; source: { documentId: string; revision: string; sha256: string; locator: {…} | {…} }; state: "confirmed"; value: string; use: "registry-only"|"draft-paper"; reviewRef: string } | { field: "client_address"|"site_location"|"official_contact"|"contract_id"|"drawing_project_code"; source: { documentId: string; revision: string; sha256: string; locator: {…} | {…} }; state: "unconfirmed"; aliasOf?: "client_address"|"site_location"|"official_contact"|"contract_id"|"drawing_project_code" } | { field: "client_address"|"site_location"|"official_contact"|"contract_id"|"drawing_project_code"; source: { documentId: string; revision: string; sha256: string; locator: {…} | {…} }; state: "masked" }[]
+- draft?: { number: string; name: string }
+- expectedRevision: number
+- reviewDigest: string
 
 ## set_question_status
 

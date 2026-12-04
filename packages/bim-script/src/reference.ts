@@ -817,6 +817,24 @@ export interface ScheduleFilter { readonly path: string; readonly op: "equals" |
 /** One schedule row: cells by column id, quantities in SI (m², L/s, W…). */
 export interface ScheduleRow { readonly key: string; readonly element: string; readonly cells: Readonly<Record<string, number | string | boolean | null>> }
 export interface ScheduleRows { readonly name: string; readonly columns: readonly { readonly id: string; readonly heading: string; readonly valueType: string; readonly quantityKind?: string }[]; readonly rows: readonly ScheduleRow[]; readonly totals: Readonly<Record<string, number | null>>; readonly totalRows: number }
+export type PublicationField = "client_address" | "site_location" | "official_contact" | "contract_id" | "drawing_project_code";
+export interface PublicationSource {
+  readonly documentId: string; readonly revision: string; readonly sha256: string;
+  readonly locator: { readonly kind: "page"; readonly page: number } | { readonly kind: "record"; readonly key: string };
+}
+export type PublicationClaim = { readonly field: PublicationField; readonly source: PublicationSource } & (
+  | { readonly state: "masked" }
+  | { readonly state: "unconfirmed"; readonly aliasOf?: PublicationField }
+  | { readonly state: "confirmed"; readonly use: "registry-only" | "draft-paper"; readonly value: string; readonly reviewRef: string }
+);
+export interface PublicationDraft { readonly number: string; readonly name: string }
+export interface PublicationMetadataInput { readonly claims: readonly PublicationClaim[]; readonly draft?: PublicationDraft }
+export interface PublicationMetadataReview {
+  readonly status: "review-only"; readonly modelId: string; readonly baseRevision: number; readonly digest: string;
+  readonly fields: readonly { readonly field: PublicationField; readonly label: string; readonly state: "masked" | "unconfirmed" | "confirmed" | "missing";
+    readonly source?: PublicationSource; readonly aliasOf?: PublicationField; readonly use?: "registry-only" | "draft-paper"; readonly value?: string; readonly reviewRef?: string }[];
+  readonly draft?: PublicationDraft & { readonly fields: Readonly<Record<string, string>> };
+}
 export interface ScheduleClassFields { readonly id: string; readonly label: string; readonly fields: readonly { readonly path: string; readonly label: string; readonly valueType: string; readonly kind?: string; readonly unit?: string; readonly totals?: string }[]; readonly relationships: readonly { readonly id: string; readonly label: string; readonly to: string }[] }
 export type AutoTagCategory = "duct" | "pipe" | "air_terminal" | "equipment" | "fixture" | "part" | "room" | "space" | "opening";
 /** A piece of equipment in a one-line you describe: kind ("utility", "switchboard", "panelboard", "transformer"…), name, ratings, what it feeds. */

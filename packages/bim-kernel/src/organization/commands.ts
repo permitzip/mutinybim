@@ -67,6 +67,14 @@ import {
   type ProjectParameterDef,
 } from "../project-parameters";
 import type { ProjectParameterEntry } from "./model";
+import {
+  PROJECT_PUBLICATION_FEATURE,
+  isPublicationRegistryKey,
+  preparePublicationReview,
+  projectPublicationClaimsSchema,
+  publicationDraftSchema,
+  publicationRegistryKey,
+} from "../project-publication";
 
 /**
  * Commands that edit groups, phases and phase filters, set the active group
@@ -297,6 +305,13 @@ export const organizationCommandSchemas = [
       )
       .max(40)
       .optional(),
+  }),
+  z.object({
+    type: z.literal("set_project_publication"),
+    claims: projectPublicationClaimsSchema,
+    draft: publicationDraftSchema.optional(),
+    expectedRevision: z.number().int().min(0),
+    reviewDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   }),
 ] as const;
 
@@ -849,6 +864,8 @@ export function executeOrganizationCommand(model: ModelState, command: Organizat
         return unpinFirmDiscipline(edit, command);
       case "set_project_parameters":
         return setProjectParameters(edit, command);
+      case "set_project_publication":
+        return setProjectPublication(edit, command);
     }
   });
 }
@@ -864,6 +881,7 @@ function setProjectParameters(edit: Edit, command: Extract<OrganizationCommand, 
   if (entries.length === 0) refuse("invalid_value", "Say which project facts to set", []);
   for (const [key, raw] of entries) {
     const recordId = projectParameterId(key);
+    if (isPublicationRegistryKey(key)) refuse("invalid_value", "Use the reviewed publication metadata command for this field", [asElementId(recordId)]);
     const own = defined.get(key);
     const standard = standardProjectParameter(key);
     if (own && standard) refuse("invalid_value", `${standard.label} is a standard project fact; it can't be redefined`, [asElementId(recordId)]);
@@ -887,6 +905,30 @@ function setProjectParameters(edit: Edit, command: Extract<OrganizationCommand, 
     summary.push(`${def.label}: ${parsed.value}`);
   }
   return edit.done(summary);
+}
+
+function setProjectPublication(edit: Edit, command: Extract<OrganizationCommand, { type: "set_project_publication" }>): ExecuteResult {
+  if (!peerReads(PROJECT_PARAMETERS_FEATURE) || !peerReads(PROJECT_PUBLICATION_FEATURE)) {
+    refuse("invalid_value", "This model server does not keep publication evidence yet", []);
+  }
+  if (edit.model.revision !== command.expectedRevision) refuse("invalid_value", "The model changed after this publication review. Review it again", []);
+  const prepared = (() => {
+    try { return preparePublicationReview(edit.model, command); }
+    catch (error) { return refuse("invalid_value", error instanceof Error ? error.message : "The publication review could not be read", []); }
+  })();
+  if (prepared.report.digest !== command.reviewDigest) refuse("invalid_value", "The publication facts or target draft changed after review", []);
+  if (!prepared.claims.length && !prepared.report.draft) refuse("invalid_value", "Review at least one publication field or a new draft", []);
+  const stored = new Map(edit.org.projectParameters.map((row) => [row.entry.key, row.entry]));
+  for (const claim of prepared.claims) {
+    const key = publicationRegistryKey(claim.field);
+    const record = ((): ProjectParameterEntry => {
+      if (claim.state !== "confirmed") return { type: "project_parameter", key, value: "", publication: claim };
+      const { value, ...publication } = claim;
+      return { type: "project_parameter", key, value, publication };
+    })();
+    if (canonicalJson(stored.get(key) ?? null) !== canonicalJson(record)) edit.putEntry(projectParameterId(key), record);
+  }
+  return edit.done(["Recorded reviewed publication evidence"]);
 }
 
 /** Setup entries go only to peers that store them (mixed-version: tolerant readers, strict writers). */
