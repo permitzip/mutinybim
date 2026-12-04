@@ -171,6 +171,19 @@ describe("container-runner", () => {
       expect(readdirSync(join(dir, "work"))).toEqual([]);
     });
 
+    it("says the container is sealed on stderr, never stdout, where a tool server on stdio speaks its protocol", async () => {
+      const log = jest.spyOn(console, "log").mockImplementation(() => {});
+      const error = jest.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect(await new ContainerScriptRunner({ cliPath: fakeCli("exit 0"), workDir: join(dir, "work") }).availability()).toEqual({ ok: true });
+        expect(log).not.toHaveBeenCalled();
+        expect(error).toHaveBeenCalledWith(expect.stringContaining("is sealed; scripts run in it"));
+      } finally {
+        log.mockRestore();
+        error.mockRestore();
+      }
+    });
+
     it("keeps each request in a folder of its own, even when the work folder is open to others", async () => {
       const work = join(dir, "shared");
       mkdirSync(work, { mode: 0o755 });

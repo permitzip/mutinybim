@@ -313,7 +313,8 @@ export class ContainerScriptRunner implements ScriptRunner {
       .then((answer) => {
         this.probed = { at: Date.now(), answer };
         if (!answer.ok) console.error("[script-runner] scripts are off: the script container can't be used", { image, reason: answer.reason });
-        else console.log(`[script-runner] the script container (${image}, ${this.imageId}) is sealed; scripts run in it`);
+        // stderr: a tool server on stdio uses stdout for its protocol.
+        else console.error(`[script-runner] the script container (${image}, ${this.imageId}) is sealed; scripts run in it`);
         return answer;
       })
       .finally(() => {
