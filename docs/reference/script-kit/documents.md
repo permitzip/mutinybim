@@ -67,6 +67,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark).
+- [`documents.bindReviewedTitleBlock`](#documentsbindreviewedtitleblock): Preview a reviewed project name, project number and separate contract number on a selected unissued native sheet, cover or index.
+- [`documents.reviewTitleBlock`](#documentsreviewtitleblock): Compare supplied title-block observations to reviewed field assignments.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and words, on the model as the script has it so far: cells by column id (quantities in SI), grand totals, the row count.
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
@@ -1798,6 +1800,112 @@ export default defineScript({
     const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
     const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
     documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });
+  },
+});
+```
+
+</details>
+
+## documents.bindReviewedTitleBlock
+
+Preview a reviewed project name, project number and separate contract number on a selected unissued native sheet, cover or index. Requires its reviewed discipline assignment and never fills a signature or seal.
+
+```ts
+bindReviewedTitleBlock(ctx: ScriptContext, sheetId: string, profile: ReviewedTitleProfile): void
+```
+
+Topics: sheets, title block, cover, index, project number, contract number
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Unissued synthetic title blocks. To check a received PDF, use the local read-only review command. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Bind separate reviewed project and contract numbers on a synthetic cover");
+    ctx.note({ publicNote: "Use the reviewed identifiers on this unissued summary without assigning a signer." });
+    const profile = {
+      status: "reviewed" as const, source: { id: "synthetic-project-record", digest: "sha256:" + "a".repeat(64) },
+      projectName: "Synthetic title review",
+      projectNumber: { kind: "project_number" as const, value: "P-SYN-125" },
+      contractNumber: { kind: "contract_number" as const, value: "AG-SYN-462" },
+      disciplines: [{ discipline: "general", signatures: [{ field: "engineer_name" as const, expectation: "not_applicable" as const,
+        reason: "Synthetic administrative cover only." }] }],
+    };
+    const cover = documents.sheet(ctx, { number: "G-125", name: "SYNTHETIC COVER AND DRAWING INDEX", discipline: "general" });
+    documents.bindReviewedTitleBlock(ctx, cover, profile);
+    const check = documents.reviewTitleBlock(profile, "general", [
+      { field: "project_name", text: profile.projectName },
+      { field: "project_number", text: profile.projectNumber.value },
+      { field: "contract_number", text: profile.contractNumber.value },
+      { field: "engineer_name", text: "" },
+    ]);
+    ctx.report("Review supplied fields only", check);
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("title-review"), ownerId: cover, at: { x: 41, y: 58 }, width: 650,
+      paragraphs: [
+        { runs: [{ text: "COVER AND INDEX • SYNTHETIC REVIEW COPY", bold: true }] },
+        { runs: [{ text: "Project code P-SYN-125 and contract AG-SYN-462 are different fields. No signer has been assigned." }] },
+      ],
+    });
+  },
+});
+```
+
+</details>
+
+## documents.reviewTitleBlock
+
+Compare supplied title-block observations to reviewed field assignments. An omitted observation is not a blank field, and a visible name or seal statement is not verified identity. This does not read or write a PDF.
+
+```ts
+reviewTitleBlock(profile: ReviewedTitleProfile, discipline: string, observations: readonly TitleFieldObservation[]): TitleBlockReview
+```
+
+Topics: title block, signature fields, assignment, review, stamped PDF
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Unissued synthetic title blocks. To check a received PDF, use the local read-only review command. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Bind separate reviewed project and contract numbers on a synthetic cover");
+    ctx.note({ publicNote: "Use the reviewed identifiers on this unissued summary without assigning a signer." });
+    const profile = {
+      status: "reviewed" as const, source: { id: "synthetic-project-record", digest: "sha256:" + "a".repeat(64) },
+      projectName: "Synthetic title review",
+      projectNumber: { kind: "project_number" as const, value: "P-SYN-125" },
+      contractNumber: { kind: "contract_number" as const, value: "AG-SYN-462" },
+      disciplines: [{ discipline: "general", signatures: [{ field: "engineer_name" as const, expectation: "not_applicable" as const,
+        reason: "Synthetic administrative cover only." }] }],
+    };
+    const cover = documents.sheet(ctx, { number: "G-125", name: "SYNTHETIC COVER AND DRAWING INDEX", discipline: "general" });
+    documents.bindReviewedTitleBlock(ctx, cover, profile);
+    const check = documents.reviewTitleBlock(profile, "general", [
+      { field: "project_name", text: profile.projectName },
+      { field: "project_number", text: profile.projectNumber.value },
+      { field: "contract_number", text: profile.contractNumber.value },
+      { field: "engineer_name", text: "" },
+    ]);
+    ctx.report("Review supplied fields only", check);
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("title-review"), ownerId: cover, at: { x: 41, y: 58 }, width: 650,
+      paragraphs: [
+        { runs: [{ text: "COVER AND INDEX • SYNTHETIC REVIEW COPY", bold: true }] },
+        { runs: [{ text: "Project code P-SYN-125 and contract AG-SYN-462 are different fields. No signer has been assigned." }] },
+      ],
+    });
   },
 });
 ```

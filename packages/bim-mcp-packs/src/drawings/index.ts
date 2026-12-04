@@ -52,3 +52,4 @@ export {
   noLinkedBackgrounds,
   noQuestionNotices,
 } from "./local";
+export { inspectReceivedTitleBlock, MAX_TITLE_BLOCK_PDF_BYTES, receivedTitleBlockReviewSchema, type ReceivedTitleBlockReview } from "./reviewed-title-block";

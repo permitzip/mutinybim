@@ -12,6 +12,11 @@ export interface PdfTextItemLike {
 }
 
 export interface PdfPageLike {
+  getViewport: (options: { scale: number }) => {
+    readonly width: number
+    readonly height: number
+    convertToViewportPoint: (x: number, y: number) => [number, number]
+  }
   getTextContent: () => Promise<{ items: ReadonlyArray<unknown> }>
 }
 

@@ -5442,6 +5442,21 @@ function buildShowcase(modelId: string): ModelState {
   // Record realistic engineering determinations (public rationale + private internal QA notes + superseded history)
   // and stamp all 4 P-501 details reviewed before performing one intentional post-review edit on ET-1 so
   // `view-detail-wh-assembly` surfaces an immediate live Stale badge while the other 3 details stay fresh.
+  m = runCmds(m, [
+    { type: "create_sheet", sheetId: "sheet-g025-title", number: "G-025", name: "COVER AND DRAWING INDEX",
+      discipline: "general", group: "Coordination", sortOrder: 812,
+      fields: { project_name: "Synthetic title review", project_number: "P-SYN-025", contract_number: "AG-SYN-462" } },
+    { type: "create_text_note", itemId: "note-g025-title", ownerId: "sheet-g025-title", at: { x: 41, y: 58 }, width: 650,
+      paragraphs: [
+        { runs: [{ text: "SYNTHETIC COVER AND DRAWING INDEX • NOT ISSUED", bold: true }] },
+        { runs: [{ text: "The native title block shows the project identifier and contract identifier under separate labels." }] },
+        { runs: [{ text: "An administrative cover can have an explicit blank engineer field. That does not assign a person or verify a seal." }] },
+        { runs: [{ text: "Review the original received or stamped PDF against selected value cells. Leave the original unchanged if a value needs review." }] },
+        { runs: [{ text: "Try the reviewed-title-block script. It stages only the three typed metadata values on the draft cover." }] },
+      ],
+    },
+  ]);
+
   const reviewedAtRev = m.revision;
   m = runCmds(m, [
     {

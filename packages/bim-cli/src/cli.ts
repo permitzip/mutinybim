@@ -53,6 +53,7 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
   mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --packs]
                                                 the tool server on this file; each saved change is written to it
+  title-block-review <original.pdf> --expect <review.json>
   examples                                      the example scripts \`new --example\` and \`run\` take`;
 
 /** The command was not understood: the usage follows. */
@@ -419,6 +420,14 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
         return await cmdExport(io, parsed, out);
       case "render":
         return await cmdRender(io, parsed, out);
+      case "title-block-review": {
+        const [original] = parsed.positional, selection = parsed.named.get("expect");
+        if (!original || parsed.positional.length !== 1 || !selection) throw new UsageError("Use mutiny title-block-review <original.pdf> --expect <review.json>.");
+        const { runTitleBlockReview } = await import("./title-block-review");
+        const result = await runTitleBlockReview(original, selection);
+        out(result, JSON.stringify(result, null, 2));
+        return result.status === "matches_reviewed_fields" ? 0 : 1;
+      }
       case "examples":
         return cmdExamples(out);
       default:

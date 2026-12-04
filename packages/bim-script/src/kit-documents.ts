@@ -1,4 +1,8 @@
 import {
+  reviewTitleBlockFields,
+  reviewedDraftTitleFields,
+  type ReviewedTitleProfile,
+  type TitleFieldObservation,
   DETAIL_LINE_STYLES,
   HATCH_PATTERNS,
   KEYNOTE_FIELD,
@@ -1302,6 +1306,22 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  /** Uses the existing draft sheet fields; never sets names, approvals or seal statements. */
+  bindReviewedTitleBlock(ctx: ScriptContext, sheetId: string, profile: ReviewedTitleProfile): void {
+    ctx.model.get(sheetId);
+    const fields = onWorking(ctx, "documents.bindReviewedTitleBlock", (model) => {
+      const sheet = model.elements[sheetId];
+      if (sheet?.kind !== "sheet" || sheet.deleted) throw new ScriptRunError("Choose a live, unissued draft sheet.");
+      return reviewedDraftTitleFields(sheet, profile);
+    });
+    ctx.edit({ type: "set_sheet_properties", sheetId, fields });
+  },
+
+  /** Read-only checks on supplied observations. This cannot attest an original PDF or verify a signature. */
+  reviewTitleBlock(profile: ReviewedTitleProfile, discipline: string, observations: readonly TitleFieldObservation[]) {
+    return { ...reviewTitleBlockFields(profile, discipline, observations), evidenceOrigin: "supplied_observations_only" as const };
+  },
+
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");

@@ -3067,8 +3067,9 @@ export function revisionCloud(a: Vec2, b: Vec2): Array<[Vec2, Vec2]> {
   return out;
 }
 
-const FIELD_ORDER = ["client", "address", "drawn_by", "checked_by", "date", "status"] as const;
+const FIELD_ORDER = ["contract_number", "client", "address", "drawn_by", "checked_by", "date", "status"] as const;
 const FIELD_LABEL: Record<string, string> = {
+  contract_number: "CONTRACT NO.",
   client: "CLIENT",
   address: "PROJECT ADDRESS",
   drawn_by: "DRAWN BY",

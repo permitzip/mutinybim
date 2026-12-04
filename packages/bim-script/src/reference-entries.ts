@@ -1,3 +1,4 @@
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
 /**
  * The kit's reference, one entry per function an agent or engineer calls:
  * what it does, its signature (what `kitDeclarations()` emits), and a
@@ -1464,6 +1465,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "note(notes: { publicNote?: string; privateNote?: string }): void",
     example: layout(`    ctx.note({ publicNote: "Added Roof level per structural datum." });\n${ROOF}`),
     topics: ["provenance", "storybook", "publicNote", "work note", "strictProvenance", "decision log"],
+  },
+  {
+    name: "documents.bindReviewedTitleBlock",
+    summary: "Preview a reviewed project name, project number and separate contract number on a selected unissued native sheet, cover or index. Requires its reviewed discipline assignment and never fills a signature or seal.",
+    signature: "bindReviewedTitleBlock(ctx: ScriptContext, sheetId: string, profile: ReviewedTitleProfile): void",
+    example: KIT_EXAMPLE_SOURCES["reviewed-title-block"]!,
+    topics: ["sheets", "title block", "cover", "index", "project number", "contract number"],
+  },
+  {
+    name: "documents.reviewTitleBlock",
+    summary: "Compare supplied title-block observations to reviewed field assignments. An omitted observation is not a blank field, and a visible name or seal statement is not verified identity. This does not read or write a PDF.",
+    signature: "reviewTitleBlock(profile: ReviewedTitleProfile, discipline: string, observations: readonly TitleFieldObservation[]): TitleBlockReview",
+    example: KIT_EXAMPLE_SOURCES["reviewed-title-block"]!,
+    topics: ["title block", "signature fields", "assignment", "review", "stamped PDF"],
   },
   {
     name: "ctx.decisions",
