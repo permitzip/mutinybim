@@ -22,6 +22,12 @@ export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
+    name: "discipline-brief",
+    title: "Source-pinned discipline brief",
+    builds: "A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.",
+    topics: ["discipline", "intake board", "portable brief", "evidence", "missing items"],
+  },
+  {
     name: "small-office",
     title: "Small office",
     builds: "Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.",

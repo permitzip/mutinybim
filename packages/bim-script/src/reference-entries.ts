@@ -7,6 +7,7 @@
  *
  * A kit file that adds a function adds its entry here in the same change.
  */
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
 
 export interface KitEntry {
   /** As a script writes it: `routes.along`, `ctx.edit`, `PartBuilder.box`. */
@@ -1464,6 +1465,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "note(notes: { publicNote?: string; privateNote?: string }): void",
     example: layout(`    ctx.note({ publicNote: "Added Roof level per structural datum." });\n${ROOF}`),
     topics: ["provenance", "storybook", "publicNote", "work note", "strictProvenance", "decision log"],
+  },
+  {
+    name: "documents.projectIntakeBoard",
+    summary: "Classify explicitly supplied project document metadata. Named matches are suggestions only. A requirement needs current reviewed evidence and a complete read to be confirmed.",
+    signature: "projectIntakeBoard(input: unknown): { readonly sha256: string; readonly project: string; readonly documents: readonly object[]; readonly requirements: readonly { readonly id: string; readonly status: string }[] }",
+    example: KIT_EXAMPLE_SOURCES["discipline-brief"]!,
+    topics: ["intake board", "evidence", "document classification", "missing inputs"],
+  },
+  {
+    name: "documents.portableDisciplineBrief",
+    summary: "Prepare a discipline-scoped structured and Markdown review brief using exact confirmed source revisions. It excludes internal or unresolved facts and flags unread or truncated instructions. No files are sent.",
+    signature: "portableDisciplineBrief(input: unknown): { readonly brief: { readonly sha256: string; readonly readiness: string; readonly confirmed: readonly object[]; readonly missing: readonly object[] }; readonly markdown: string }",
+    example: KIT_EXAMPLE_SOURCES["discipline-brief"]!,
+    topics: ["discipline", "brief", "review permissions", "missing evidence"],
   },
   {
     name: "ctx.decisions",

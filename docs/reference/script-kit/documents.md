@@ -67,6 +67,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark).
+- [`documents.projectIntakeBoard`](#documentsprojectintakeboard): Classify explicitly supplied project document metadata.
+- [`documents.portableDisciplineBrief`](#documentsportabledisciplinebrief): Prepare a discipline-scoped structured and Markdown review brief using exact confirmed source revisions.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and words, on the model as the script has it so far: cells by column id (quantities in SI), grand totals, the row count.
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
@@ -1798,6 +1800,118 @@ export default defineScript({
     const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
     const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
     documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });
+  },
+});
+```
+
+</details>
+
+## documents.projectIntakeBoard
+
+Classify explicitly supplied project document metadata. Named matches are suggestions only. A requirement needs current reviewed evidence and a complete read to be confirmed.
+
+```ts
+projectIntakeBoard(input: unknown): { readonly sha256: string; readonly project: string; readonly documents: readonly object[]; readonly requirements: readonly { readonly id: string; readonly status: string }[] }
+```
+
+Topics: intake board, evidence, document classification, missing inputs
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview a fictional receiving discipline's brief and an optional synthetic review sheet. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const source = { id: "coordination-page", revision: "02", sha256: "sha256:" + "a".repeat(64) };
+    const intake = {
+      project: "Synthetic workspace",
+      inventory: [{ pin: source, name: "Reviewed plan", project: "Synthetic workspace", group: "signed-original", codeHint: "A-10",
+        opened: "complete", signatureEvidence: "sha256:" + "b".repeat(64) }],
+      confirmations: [{ requirementId: "plan", pin: source, reviewedBy: "Synthetic reviewer" }],
+      requirements: [{ id: "plan", label: "Approved plan", discipline: "structure", expectedKind: "signed-original", candidateCode: "A-10" },
+        { id: "reactions", label: "Equipment reactions", discipline: "structure", expectedKind: "editable", candidateCode: "R-01" }],
+    };
+    const board = documents.projectIntakeBoard(intake);
+    ctx.report("Review intake missing items", board.requirements.map((requirement) => ({ id: requirement.id, status: requirement.status })));
+    const snapshot = documents.portableDisciplineBrief({
+      intake, discipline: "structure", scope: ["Coordinate equipment opening"], permission: "preview-and-ask", importedInstructions: "truncated",
+      facts: [{ id: "current", field: "Approved position", statement: "Opening aligns to the grid shown on the reviewed plan.", discipline: "structure", basis: source, visibility: "discipline" },
+        { id: "private", field: "Private internal note", statement: "WITHHELD FICTIONAL INTERNAL CONTENT", discipline: "structure", basis: source, visibility: "internal" }],
+      decisions: [{ id: "reactions", label: "Confirm the support reactions", ownerRole: "Designer" }],
+    });
+    ctx.report("Portable Markdown brief", snapshot.markdown);
+    const sheet = documents.sheet(ctx, { number: "Q-006", name: "Synthetic discipline brief preview" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("brief-proof"), ownerId: sheet, at: { x: 41, y: 52 }, width: 625,
+      paragraphs: [
+        { runs: [{ text: "DISCIPLINE BRIEF · REVIEW COPY", bold: true }] },
+        { runs: [{ text: `Readiness: ${snapshot.brief.readiness}. Required sources: ${snapshot.brief.confirmed.length} reviewed, ${snapshot.brief.missing.length} not confirmed.` }] },
+        { runs: [{ text: "The brief showed one reviewed source revision and told the reviewer that the instructions were truncated." }] },
+      ],
+    });
+    ctx.note({ publicNote: "This synthetic display sheet illustrates a discipline brief with missing inputs. It does not send anything." });
+    ctx.label("Build a read-only discipline brief from confirmed evidence");
+  },
+});
+```
+
+</details>
+
+## documents.portableDisciplineBrief
+
+Prepare a discipline-scoped structured and Markdown review brief using exact confirmed source revisions. It excludes internal or unresolved facts and flags unread or truncated instructions. No files are sent.
+
+```ts
+portableDisciplineBrief(input: unknown): { readonly brief: { readonly sha256: string; readonly readiness: string; readonly confirmed: readonly object[]; readonly missing: readonly object[] }; readonly markdown: string }
+```
+
+Topics: discipline, brief, review permissions, missing evidence
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview a fictional receiving discipline's brief and an optional synthetic review sheet. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const source = { id: "coordination-page", revision: "02", sha256: "sha256:" + "a".repeat(64) };
+    const intake = {
+      project: "Synthetic workspace",
+      inventory: [{ pin: source, name: "Reviewed plan", project: "Synthetic workspace", group: "signed-original", codeHint: "A-10",
+        opened: "complete", signatureEvidence: "sha256:" + "b".repeat(64) }],
+      confirmations: [{ requirementId: "plan", pin: source, reviewedBy: "Synthetic reviewer" }],
+      requirements: [{ id: "plan", label: "Approved plan", discipline: "structure", expectedKind: "signed-original", candidateCode: "A-10" },
+        { id: "reactions", label: "Equipment reactions", discipline: "structure", expectedKind: "editable", candidateCode: "R-01" }],
+    };
+    const board = documents.projectIntakeBoard(intake);
+    ctx.report("Review intake missing items", board.requirements.map((requirement) => ({ id: requirement.id, status: requirement.status })));
+    const snapshot = documents.portableDisciplineBrief({
+      intake, discipline: "structure", scope: ["Coordinate equipment opening"], permission: "preview-and-ask", importedInstructions: "truncated",
+      facts: [{ id: "current", field: "Approved position", statement: "Opening aligns to the grid shown on the reviewed plan.", discipline: "structure", basis: source, visibility: "discipline" },
+        { id: "private", field: "Private internal note", statement: "WITHHELD FICTIONAL INTERNAL CONTENT", discipline: "structure", basis: source, visibility: "internal" }],
+      decisions: [{ id: "reactions", label: "Confirm the support reactions", ownerRole: "Designer" }],
+    });
+    ctx.report("Portable Markdown brief", snapshot.markdown);
+    const sheet = documents.sheet(ctx, { number: "Q-006", name: "Synthetic discipline brief preview" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("brief-proof"), ownerId: sheet, at: { x: 41, y: 52 }, width: 625,
+      paragraphs: [
+        { runs: [{ text: "DISCIPLINE BRIEF · REVIEW COPY", bold: true }] },
+        { runs: [{ text: `Readiness: ${snapshot.brief.readiness}. Required sources: ${snapshot.brief.confirmed.length} reviewed, ${snapshot.brief.missing.length} not confirmed.` }] },
+        { runs: [{ text: "The brief showed one reviewed source revision and told the reviewer that the instructions were truncated." }] },
+      ],
+    });
+    ctx.note({ publicNote: "This synthetic display sheet illustrates a discipline brief with missing inputs. It does not send anything." });
+    ctx.label("Build a read-only discipline brief from confirmed evidence");
   },
 });
 ```
