@@ -49,9 +49,10 @@ import type { ApprovalIo, ApprovalProposal } from "../approvals";
 import { libraryPartTypesFor } from "./library-parts";
 import type { LibrarySaveResult, ModelArgs, ScriptExportedFile, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
 import { exportScriptRequests } from "./export-files";
+import { actionReceipt, reviewInput, withActionResult } from "./action-receipt";
 import { PROJECT_SCHEMAS, type CoreSchemas } from "../schemas";
 import { editsChange, outputHash, partTypesChange, type ScriptChangeRefusal, type ScriptChangeReport } from "./change-summary";
-import { KEPT_SCRIPT_KEEP_MS, SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, notePreview, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
+import { KEPT_SCRIPT_KEEP_MS, SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, notePreview, previewOf, readKeptScript, type KeptPreview, type KeptScript, type ScriptPreviewStore } from "./previews";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
@@ -316,10 +317,10 @@ type RunValues = Record<string, string | number | boolean>;
  * person saw and the run that lands. Other script forms run with the call's
  * own arguments, as they always have.
  */
-function landingRun(script: ResolvedScript, call: { project_id: string; model_id?: string | undefined; level?: string | undefined; zone?: string | undefined; values?: RunValues | undefined; selection?: string[] | undefined; output_hash: string }, checks: { readonly area: boolean } = { area: true }): { readonly ok: true; readonly values: RunValues; readonly selection: string[] | undefined } | { readonly ok: false; readonly message: string } {
+function landingRun(script: ResolvedScript, call: { project_id: string; model_id?: string | undefined; level?: string | undefined; zone?: string | undefined; values?: RunValues | undefined; selection?: string[] | undefined; output_hash: string; action_receipt_id?: string }, checks: { readonly area: boolean } = { area: true }): { readonly ok: true; readonly values: RunValues; readonly selection: string[] | undefined } | { readonly ok: false; readonly message: string } {
   if (script.from === "changed") return { ok: false, message: "This script was changed after its preview. Preview it with bim_run_script first, then land that preview's apply_with.args." };
   if (script.from !== "kept" || !script.kept) return { ok: true, values: valuesOf(call.values), selection: call.selection };
-  const preview = previewOf(script.kept, { projectId: call.project_id, modelId: call.model_id ?? null, outputHash: call.output_hash });
+  const preview = previewOf(script.kept, { projectId: call.project_id, modelId: call.model_id ?? null, outputHash: call.output_hash, actionReceipt: call.action_receipt_id });
   if (!preview) return { ok: false, message: "No preview of this script on this model made that output: it was previewed on another model, changed since, or the preview has expired. Run bim_run_script again and use its apply_with.args unchanged." };
   const differs = (given: unknown, previewed: unknown) => given !== undefined && canonicalJson(given) !== canonicalJson(previewed);
   if (checks.area && ((call.level ?? null) !== preview.level || (call.zone ?? null) !== preview.zone)) return { ok: false, message: "The level or zone in this call isn't the one the preview ran on. Use apply_with.args unchanged." };
@@ -357,30 +358,25 @@ export function sliceFeatures(policy: (feature: string) => boolean): string[] {
 
 const EMPTY_SLICE: ModelSlice = { format: SLICE_FORMAT, version: 1, modelId: "none", revision: 0, reads: {}, selection: [], elements: {}, connections: [], settings: DEFAULT_SETTINGS, features: [] };
 
-interface RunOnModel {
-  readonly result: ScriptRunResult;
+interface ScriptInput {
   readonly slice: ModelSlice;
   readonly head: ModelState;
+  readonly branch?: string;
+}
+
+interface RunOnModel extends ScriptInput {
+  readonly result: ScriptRunResult;
 }
 
 /** `skip`: answers instead of running (a run already stopped on a cap with this script, values and revision). */
 type Skip = (slice: ModelSlice) => ScriptRunResult | null;
 
-async function runOn(helpers: ScriptToolHelpers, extra: unknown, projectId: string, script: ResolvedScript, values: Record<string, string | number | boolean>, slice: ModelSlice, head: ModelState, skip?: Skip): Promise<RunOnModel> {
-  const skipped = skip?.(slice);
-  if (skipped) return { result: skipped, slice, head };
-  const allowed = await helpers.authorize(extra, { action: "script.run", projectId });
-  if (!allowed.ok) throw new ScriptToolRefusal(`The script wasn't run: ${allowed.reason}`);
-  const result = await helpers.runner(extra).run({ source: script.source, scriptHash: script.seed, values, slice }, helpers.scope(extra, projectId));
-  return { result, slice, head };
-}
-
-/** Runs against the model (or, with no model, an empty slice: part scripts read nothing). */
-async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; level?: string; zone?: string; selection?: string[] }, script: ResolvedScript, values: Record<string, string | number | boolean>, skip?: Skip): Promise<RunOnModel> {
+/** Read the identical allowed slice for a preview, re-run and a post-approval freshness check. */
+async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; level?: string; zone?: string; selection?: string[] }, script: ResolvedScript): Promise<ScriptInput> {
   if (!args.model_id) {
     if (Object.keys(script.reads).length > 0) throw new ScriptToolRefusal("This script reads the model; give model_id.");
     const empty = sliceAsModel(EMPTY_SLICE);
-    return runOn(helpers, extra, args.project_id, script, values, sliceModel(empty, {}, [], []), empty, skip);
+    return { slice: sliceModel(empty, {}, [], []), head: empty };
   }
   return helpers.withModel(extra, { project_id: args.project_id, model_id: args.model_id, level: args.level, zone: args.zone }, async (session) => {
     const head = session.model();
@@ -390,8 +386,19 @@ async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { 
     const patterns = script.reads.partTypes ?? [];
     const library = patterns.length > 0 ? libraryPartTypesFor(await (await helpers.library(extra)).partTypes(), patterns) : {};
     const includePrivateNotes = (await helpers.includePrivateNotes?.(extra, args.project_id)) === true;
-    return runOn(helpers, extra, args.project_id, script, values, sliceModel(head, script.reads, args.selection ?? [], features, library, { includePrivateNotes }), head, skip);
+    return { slice: sliceModel(head, script.reads, args.selection ?? [], features, library, { includePrivateNotes }), head, branch: session.branch?.()?.branchId };
   });
+}
+
+/** Runs against the model (or, with no model, an empty slice: part scripts read nothing). */
+async function runScriptFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; level?: string; zone?: string; selection?: string[] }, script: ResolvedScript, values: RunValues, skip?: Skip): Promise<RunOnModel> {
+  const input = await scriptInputFor(helpers, extra, args, script);
+  const skipped = skip?.(input.slice);
+  if (skipped) return { ...input, result: skipped };
+  const allowed = await helpers.authorize(extra, { action: "script.run", projectId: args.project_id });
+  if (!allowed.ok) throw new ScriptToolRefusal(`The script wasn't run: ${allowed.reason}`);
+  const result = await helpers.runner(extra).run({ source: script.source, scriptHash: script.seed, values, slice: input.slice }, helpers.scope(extra, args.project_id));
+  return { ...input, result };
 }
 
 class ScriptToolRefusal extends Error {
@@ -810,9 +817,9 @@ export function approvalIo(server: McpServer): ApprovalIo {
 }
 
 /** Lands only on the host gate's yes; the refusal when it says no. */
-async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal): Promise<ToolResult | null> {
+async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}): Promise<ToolResult | null> {
   const decision = await helpers.approvals.decide(extra, proposal, approvalIo(server));
-  return decision.approved ? null : json({ status: "not_approved", message: decision.message, nothing_changed: true });
+  return decision.approved ? null : json({ status: "not_approved", message: decision.message, nothing_changed: true, ...deniedBody });
 }
 
 /** Where a hosted product runs scripts, as bim_run_script says it. */
@@ -1014,7 +1021,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
     {
       title: "Run a script (preview)",
       annotations: READ_ONLY_TOOL,
-      description: `Preview: run a script ${options.runsWhere ?? SEALED_MACHINE_WORDS} and check its output. Saves nothing; returns changes, optional clashes, apply_with and script_id.`,
+      description: `Preview: run a script ${options.runsWhere ?? SEALED_MACHINE_WORDS} and check its output. Saves no model edits; returns changes, optional clashes, apply_with and script_id. ctx.reviewActions lists staged model edits and excluded exports without writing files.`,
       inputSchema: { project_id: target.project_id, model_id: target.model_id.optional(), ...area, script: scriptArg, values: valuesArg, selection: selectionArg, clashes: clashesArg },
     },
     async (args, extra) => {
@@ -1066,7 +1073,8 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         }
         const report = got.output.report ? { report: got.output.report } : {};
         const renderRequests = got.output.renders ?? [];
-        const exportRequests = got.output.exports ?? [];
+        const action = got.output.kind === "edits" && got.output.reviewActions === true;
+        const exportRequests = action ? [] : got.output.exports ?? [];
         let renderedImages: readonly ScriptRenderedImage[] = [];
         let renderNote: string | undefined;
         let exportedFiles: readonly ScriptExportedFile[] = [];
@@ -1180,18 +1188,25 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
           if (renderedImages.length > 0) {
             parts.push(`Rendered ${renderedImages.length} image${renderedImages.length === 1 ? "" : "s"} (attached below).`);
           }
-          const msg =
+          const msg = action && got.output.exports?.length ? "The reviewed action has no model edits and excludes the requested file writes."
+            :
             parts.length > 0
               ? `${parts.join(" ")} The script made no edits, so there is nothing to apply.`
               : "The script made no edits, so there is nothing to apply. Its reports are in report.";
-          return withImages({ status: "reported", kind: "edits", ...report, message: msg, ...idPart(sid, false), nothing_changed: true, ms: run.result.ok ? run.result.ms : 0 });
+          const receipt = action ? actionReceipt(reviewInput(args, resolved.script.seed, values, run.slice, run.branch),
+            got.output, got.hash, { ...got.change.summary, changedIds: got.change.changedIds }, "unattempted") : undefined;
+          return withImages({ status: "reported", kind: "edits", ...report, message: msg, ...idPart(sid, false), nothing_changed: true,
+            ...(receipt ? { action_receipt: receipt } : {}), ms: run.result.ok ? run.result.ms : 0 });
         }
         const tier = got.change.tier;
         const approval = tier.tier;
         const ran: KeptPreview = { projectId: args.project_id, modelId: args.model_id ?? null, level: args.level ?? null, zone: args.zone ?? null, values, selection: args.selection ?? null, outputHash: got.hash, at: nowMs(helpers) };
         if (got.output.kind === "edits") {
           const one = got.output.batches.length === 1;
-          const status = got.check.ok && one ? "previewed" : "has_issues";
+          const actionSupported = !action || (store !== null && run.slice.features.includes(PROTOCOL_FEATURES.scriptExactReview));
+          const status = got.check.ok && one && actionSupported ? "previewed" : "has_issues";
+          const receipt = action ? actionReceipt(reviewInput(args, resolved.script.seed, values, run.slice, run.branch),
+            got.output, got.hash, { ...got.change.summary, changedIds: got.change.changedIds }, status === "previewed" ? "staged" : "unattempted") : undefined;
           const body = {
             status,
             kind: "edits",
@@ -1220,16 +1235,23 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
             approval,
             ...(tier.tier === "ask_every_time" ? { approval_reasons: tier.reasons } : {}),
             ...(!one ? { message: `It makes ${got.output.steps} steps; one result lands as one undo step of at most 500. Split the work into smaller runs.` } : {}),
+            ...(!actionSupported ? { message: "This host or model server cannot keep an exact action review. Nothing can be applied from this preview." } : {}),
+            ...(receipt ? { action_receipt: receipt } : {}),
             ...idPart(sid, status !== "previewed"),
             ms: run.result.ok ? run.result.ms : 0,
           };
           if (body.status !== "previewed" || !args.model_id) return withImages(body);
           // Kept by id: the approved call names the id, and runs with what this preview ran with. Otherwise it carries the script itself.
-          const byId = await notePreviewQuietly(store, kept, ran);
+          const reviewRecord = receipt && !kept ? await keepQuietly(store, lib.callerId, resolved.script.source, resolved.script.reads, nowMs(helpers)) : kept;
+          const byId = await notePreviewQuietly(store, reviewRecord, { ...ran, ...(receipt ? { actionReceipt: receipt.id } : {}) });
+          if (receipt && !byId) return withImages({
+            ...body, status: "has_issues", message: "The host could not keep this exact action review. Nothing can be applied from it.",
+            action_receipt: { ...receipt, status: "unattempted", actual: { ...receipt.actual, model: "unattempted" } },
+          });
           const script = byId && kept ? { script: { id: kept.id } } : { script: scriptEcho(resolved.script), values, ...(args.selection ? { selection: args.selection } : {}) };
           return withImages({
             ...body,
-            apply_with: { tool: SCRIPT_APPLY_TOOL, args: { project_id: args.project_id, model_id: args.model_id, ...(args.level ? { level: args.level } : {}), ...(args.zone ? { zone: args.zone } : {}), base_revision: run.slice.revision, ...script, output_hash: got.hash, label: got.output.label, steps: got.output.steps, changes: body.changes, approval } },
+            apply_with: { tool: SCRIPT_APPLY_TOOL, args: { project_id: args.project_id, model_id: args.model_id, ...(args.level ? { level: args.level } : {}), ...(args.zone ? { zone: args.zone } : {}), base_revision: run.slice.revision, ...script, output_hash: got.hash, label: got.output.label, steps: got.output.steps, changes: body.changes, approval, ...(receipt ? { action_receipt_id: receipt.id } : {}) } },
             next: "Show the person what it does. To land it call bim_apply_output with apply_with.args unchanged; nothing changes until they click Approve, and one Undo removes it.",
             ...(got.output.label === defaultLabel(got.output.steps) ? { label_hint: `The label is the kit's default "${got.output.label}". To name the change, call ctx.label("...") in the script and preview again; don't edit label in apply_with.args.` } : {}),
           });
@@ -1278,6 +1300,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         values: valuesArg,
         selection: selectionArg,
         output_hash: hashArg,
+        action_receipt_id: hashArg.optional(),
         label: z.string().min(1).max(160),
         steps: z.number().int().min(1),
         changes: z.object({ creates: z.number().int().min(0), edits: z.number().int().min(0), deletes: z.number().int().min(0) }),
@@ -1285,7 +1308,12 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
       },
     },
     async (args, extra) => {
+      const unattempted = args.action_receipt_id ? { action_receipt: { id: args.action_receipt_id, status: "unattempted", actual: { model: "unattempted", file_writes: [] } } } : {};
+      let sendingReviewedAction = false;
       try {
+        if (args.output && args.action_receipt_id) return json({
+          status: "refused", message: "Use the action receipt with the kept script preview, not outside output.", nothing_changed: true, ...unattempted,
+        });
         if (args.output) return await applyOutsideOutput(helpers, extra, args, (proposal) => gate(helpers, server, extra, proposal));
         if (!args.script) return json({ status: "refused", message: "Give script (bim_run_script's apply_with.args) or, from an outside client, output with provenance.", nothing_changed: true });
         const blocked = await machineWords(helpers, extra);
@@ -1294,24 +1322,65 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         const resolved = await resolveScript(helpers, extra, lib, args.script);
         if (!resolved.ok) return unresolved(resolved);
         const bound = landingRun(resolved.script, args);
-        if (!bound.ok) return json({ status: "refused", message: bound.message, nothing_changed: true });
-        const run = await runScriptFor(helpers, extra, { ...args, selection: bound.selection }, resolved.script, bound.values);
+        if (!bound.ok) return json({ status: "refused", message: bound.message, nothing_changed: true, ...unattempted });
+        const target = { ...args, selection: bound.selection };
+        const run = await runScriptFor(helpers, extra, target, resolved.script, bound.values);
         const got = await checked(helpers, run);
         const allowPriv = run.slice.includePrivateNotes === true;
-        if ("stopped" in got) return json(stoppedBody(got.stopped, false, undefined, run.head, allowPriv));
-        if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, element_ids: got.element_ids, ...blockingDecisionFields(got.refused, run.head, allowPriv), nothing_changed: true });
+        if ("stopped" in got) return json({ ...stoppedBody(got.stopped, false, undefined, run.head, allowPriv), ...unattempted });
+        if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, element_ids: got.element_ids, ...blockingDecisionFields(got.refused, run.head, allowPriv), nothing_changed: true, ...unattempted });
         const differs = mismatch(args, got, run);
-        if (differs) return json({ ...differs, nothing_changed: true });
+        if (differs) return json({ ...differs, nothing_changed: true, ...unattempted });
         if (got.output.kind !== "edits") return json({ status: "refused", message: "This script makes part types; save them with bim_save_part_type.", nothing_changed: true });
         const [batch] = got.output.batches;
         if (!batch || got.output.batches.length !== 1) return json({ status: "refused", message: "One result lands as one undo step of at most 500 steps; split the work.", nothing_changed: true });
         const revision = run.slice.revision;
-        const declined = await gate(helpers, server, extra, editsProposal(args, got.output.label, got.change));
+        const action = got.output.reviewActions === true;
+        if (action !== (args.action_receipt_id !== undefined)) {
+          return json({ status: "refused", message: "Use the action receipt from bim_run_script's apply_with.args unchanged.", nothing_changed: true, ...unattempted });
+        }
+        const input = action ? reviewInput(args, resolved.script.seed, bound.values, run.slice, run.branch) : undefined;
+        const receipt = input ? actionReceipt(input, got.output, got.hash, { ...got.change.summary, changedIds: got.change.changedIds }, "staged") : undefined;
+        if (receipt) {
+          const store = helpers.previews?.(extra);
+          const kept = store ? await readKeptScript(store, lib.callerId, keptScriptId(lib.callerId, resolved.script.source, resolved.script.reads), nowMs(helpers)) : null;
+          if (!kept || !previewOf(kept, { projectId: args.project_id, modelId: args.model_id, outputHash: got.hash, actionReceipt: receipt.id })
+            || receipt.id !== args.action_receipt_id || !run.slice.features.includes(PROTOCOL_FEATURES.scriptExactReview)) {
+            return json({ status: "stale_preview", message: "The exact action inputs no longer match the recorded review. Preview again.", nothing_changed: true, ...unattempted });
+          }
+        }
+        const proposal = editsProposal(args, got.output.label, got.change);
+        const declined = await gate(helpers, server, extra, receipt ? {
+          ...proposal, reviewedActionReceipt: receipt.id, reasons: [
+            ...(proposal.reasons ?? []), `Reviewed input receipt: ${receipt.id}.`,
+            ...(receipt.proposed.files.length ? [`${receipt.proposed.files.length} file export requests are excluded and will not be written.`] : []),
+          ],
+        } : proposal, unattempted);
         if (declined) return declined;
-        return helpers.edit(SCRIPT_APPLY_TOOL, extra, args, args, (model) => (model.revision === revision ? { ok: true, command: batch } : { ok: false, message: `The model moved to Rev ${model.revision} after the run read Rev ${revision}. Preview it again.` }));
+        if (receipt) {
+          // Approval may wait. Re-read the same allowed slice and library
+          // context now, and let the authority check the exact revision again
+          // in its atomic commit. A local head check alone could still rebase.
+          const currentScript = await resolveScript(helpers, extra, await helpers.library(extra), args.script);
+          const current = currentScript.ok ? await scriptInputFor(helpers, extra, target, currentScript.script) : null;
+          if (!current || !currentScript.ok || canonicalJson(reviewInput(args, currentScript.script.seed, bound.values, current.slice, current.branch)) !== canonicalJson(input)) {
+            return json({ status: "stale_preview", message: "The reviewed inputs changed while waiting for approval. Preview again.", nothing_changed: true, ...unattempted });
+          }
+        }
+        const command = receipt ? { ...batch, expectedHeadRevision: revision } : batch;
+        sendingReviewedAction = receipt !== undefined;
+        const result = await helpers.edit(SCRIPT_APPLY_TOOL, extra, args, args, (model) => (model.revision === revision ? { ok: true, command } : {
+          ok: false, ...(receipt ? { code: "stale_base" } : {}), message: `The model moved to Rev ${model.revision} after the run read Rev ${revision}. Preview it again.`,
+        }));
+        return receipt ? withActionResult(result, receipt) : result;
       } catch (err) {
-        if (err instanceof ScriptToolRefusal || err instanceof ScriptOutputError) return json({ status: "refused", message: err.message, nothing_changed: true });
+        if (!sendingReviewedAction && (err instanceof ScriptToolRefusal || err instanceof ScriptOutputError)) {
+          return json({ status: "refused", message: err.message, nothing_changed: true, ...unattempted });
+        }
         console.error("[mcp:bim_apply_output] failed", err);
+        if (sendingReviewedAction) return json({ status: "not_saved_yet", message: "The model server has not confirmed whether this reviewed action saved.",
+          action_receipt: { id: args.action_receipt_id, status: "unconfirmed", actual: { model: "unconfirmed", file_writes: [] } },
+        });
         return failure(`Not applied: ${err instanceof Error ? err.message : String(err)}. Nothing changed.`);
       }
     },
@@ -1440,6 +1509,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, extra: unknown, ar
   if (args.approval !== "ask_every_time") return json({ status: "refused", message: "An outside client's output asks the person every time; call again with approval: ask_every_time.", nothing_changed: true });
   const output = parseScriptOutput(args.output);
   if (output.kind !== "edits") return json({ status: "refused", message: "Only edits land here; part types are saved by running their script with bim_run_script and bim_save_part_type.", nothing_changed: true });
+  if (output.reviewActions) return json({ status: "refused", message: "An action review must go through its kept script preview, not outside output.", nothing_changed: true });
   if (outputHash(output) !== args.output_hash) return json({ status: "refused", message: "output_hash isn't this output's hash.", nothing_changed: true });
   const [batch] = output.batches;
   if (!batch || output.batches.length !== 1) return json({ status: "refused", message: "One result lands as one undo step of at most 500 steps; split the work.", nothing_changed: true });

@@ -22,6 +22,12 @@ export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
+    name: "action-receipt-review",
+    title: "Exact model action review",
+    builds: "Stages a synthetic notes sheet using an exact action receipt. The file request is listed as excluded, and no model revision changes until ordinary approval. A report-only option avoids edits entirely.",
+    topics: ["action receipt", "approval", "preview", "review inputs", "excluded file"],
+  },
+  {
     name: "small-office",
     title: "Small office",
     builds: "Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.",

@@ -542,7 +542,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (modelId && !found) return { approved: false, message: `Not applied: ${NOT_YOURS}` };
         if (found?.access === "view") return { approved: false, message: `Not applied: ${viewOnlyWords(found.model.name)}` };
         const where = found ? found.model.name : LIBRARY_NAME;
-        const key = createHash("sha256").update(canonicalJson({ tool: proposal.tool, modelId, summary: proposal.summary, reasons: proposal.reasons ?? [] })).digest("hex");
+        const key = createHash("sha256").update(canonicalJson({ tool: proposal.tool, modelId, summary: proposal.summary, reasons: proposal.reasons ?? [],
+          ...(proposal.reviewedActionReceipt ? { reviewedActionReceipt: proposal.reviewedActionReceipt } : {}),
+        })).digest("hex");
         if (await approvals.takeApprovedRetry(person.id, key)) return { approved: true, by: "person" };
         const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: where, summary: proposal.summary, details: proposal.reasons ?? [], kind: "retry", key });
         if (asked.answer === "approved") return { approved: true, by: "person" };

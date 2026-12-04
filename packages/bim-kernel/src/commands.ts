@@ -367,6 +367,8 @@ export const editBatchCommandSchemas = [
     /** What the batch does, in words, for the approval card and history ("Paste 500 CFM values"). */
     label: z.string().trim().min(1).max(160).optional(),
     commands: z.array(editStepSchema).min(1).max(MAX_EDIT_BATCH_STEPS),
+    /** A reviewed batch must be decided on this exact head, never rebased. */
+    expectedHeadRevision: z.number().int().min(0).optional(),
     /** Optional determination ids explicitly overridden by this batch when `strictProvenance` is enabled. */
     overrideDeterminationIds: z.array(z.string().min(1).max(200)).max(200).optional(),
   }),

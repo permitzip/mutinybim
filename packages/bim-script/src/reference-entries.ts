@@ -201,6 +201,15 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["label", "approve card", "describe"],
   },
   {
+    name: "ctx.reviewActions",
+    summary: "Require an exact model action review. The host pins the actual allowed input slice and proposed output, and apply still uses the normal approval gate. If any reviewed input changes, preview again. Export requests are listed but excluded from this model-only action, so no files are written.",
+    signature: "reviewActions(): void",
+    example: layout(`    ctx.reviewActions();
+    const sheet = documents.sheet(ctx, { number: "G-707", name: "Synthetic action receipt" });
+    ctx.report("Proposed sheet", sheet);`, '{ kinds: ["sheet"] }'),
+    topics: ["action receipt", "exact review", "preview", "approval", "excluded output", "model edits"],
+  },
+  {
     name: "ctx.report",
     summary: "Shows a value the script read or worked out to the agent: it comes back as `report` in bim_run_script's answer, beside the preview. Plain data only (numbers, text, lists, objects); at most 50 reports and 16 KB a run. A script that only reports and makes no edits still runs (nothing to apply), and a run that stops says what it reported so far. Use it instead of throwing an error to see a value.",
     signature: "report(label: string, value: unknown): void",

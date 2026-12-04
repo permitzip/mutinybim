@@ -240,7 +240,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all 36 Arch D sheets cleanly (including M-301/M-302/M-303 HVAC Loads, Thermal Analysis & ASHRAE 90.1 Building Envelope / EnergyPlus Assumptions, Civil C-100..C-105/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
+  it("renders all 37 Arch D sheets cleanly with no unresolved callout references and verified normal and egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -264,6 +264,7 @@ describe("createShowcaseDemoModel", () => {
       "E-201",
       "E-202",
       "E-203",
+      "G-706",
       "M-101",
       "M-201",
       "M-301",
@@ -296,12 +297,19 @@ describe("createShowcaseDemoModel", () => {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
       if (sh.number === "E-001") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
+      } else if (sh.number === "G-706") {
+        expect(scene.textBlocks).toHaveLength(1);
       } else {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "G-706") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("The IFC export is excluded");
+        expect(plainSvg).toContain("ordinary approval gate");
+      }
       if (sh.number === "C-100") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("PARKING BAY SUMMARY SCHEDULE");

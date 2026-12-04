@@ -136,6 +136,13 @@ export function planCommit(
   /** What only the model server supplies to a server-only command (`merge_branch_part`'s records). */
   server: ServerCommandContext = {},
 ): CommitDecision {
+  if (request.command.type === "batch_edits" && request.command.expectedHeadRevision !== undefined
+    && request.command.expectedHeadRevision !== head.revision) {
+    return { ok: false, error: {
+      code: "stale_base", message: `The reviewed batch read Rev ${request.command.expectedHeadRevision} and the model is now at Rev ${head.revision}. Preview it again.`,
+      elementIds: [],
+    } };
+  }
   if (request.baseRevision > head.revision) {
     return {
       ok: false,

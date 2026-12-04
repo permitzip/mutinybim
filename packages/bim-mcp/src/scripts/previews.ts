@@ -47,6 +47,7 @@ export interface KeptPreview {
   readonly values: KeptValues;
   readonly selection: readonly string[] | null;
   readonly outputHash: string;
+  readonly actionReceipt?: string;
   /** Milliseconds since 1970. */
   readonly at: number;
 }
@@ -88,11 +89,12 @@ function isValues(value: unknown): value is KeptValues {
 
 function parsePreview(value: unknown): KeptPreview | null {
   if (!isRecord(value)) return null;
-  const { projectId, modelId, level, zone, values, selection, outputHash, at } = value;
+  const { projectId, modelId, level, zone, values, selection, outputHash, actionReceipt, at } = value;
   if (typeof projectId !== "string" || typeof outputHash !== "string" || typeof at !== "number" || !isValues(values)) return null;
   const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
   const ids = Array.isArray(selection) ? selection.filter((s): s is string => typeof s === "string") : null;
-  return { projectId, modelId: text(modelId), level: text(level), zone: text(zone), values, selection: ids, outputHash, at };
+  return { projectId, modelId: text(modelId), level: text(level), zone: text(zone), values, selection: ids, outputHash, at,
+    ...(typeof actionReceipt === "string" && /^sha256:[a-f0-9]{64}$/.test(actionReceipt) ? { actionReceipt } : {}) };
 }
 
 /** A record read back from a durable store (JSON), or null when it isn't one. */
@@ -130,7 +132,8 @@ export async function keepScript(store: ScriptPreviewStore, ownerId: string, sou
   return record;
 }
 
-const sameRun = (a: KeptPreview, b: Pick<KeptPreview, "projectId" | "modelId" | "outputHash">) => a.projectId === b.projectId && a.modelId === b.modelId && a.outputHash === b.outputHash;
+const sameRun = (a: KeptPreview, b: Pick<KeptPreview, "projectId" | "modelId" | "outputHash" | "actionReceipt">) =>
+  a.projectId === b.projectId && a.modelId === b.modelId && a.outputHash === b.outputHash && a.actionReceipt === b.actionReceipt;
 
 /** Notes a successful preview on its script (the newest first, the same run once). */
 export async function notePreview(store: ScriptPreviewStore, script: KeptScript, preview: KeptPreview): Promise<KeptScript> {
@@ -140,7 +143,7 @@ export async function notePreview(store: ScriptPreviewStore, script: KeptScript,
 }
 
 /** The preview of this script on this project and model that made this output, or null. */
-export function previewOf(script: KeptScript, run: Pick<KeptPreview, "projectId" | "modelId" | "outputHash">): KeptPreview | null {
+export function previewOf(script: KeptScript, run: Pick<KeptPreview, "projectId" | "modelId" | "outputHash" | "actionReceipt">): KeptPreview | null {
   return script.previews.find((p) => sameRun(p, run)) ?? null;
 }
 

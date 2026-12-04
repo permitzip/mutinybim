@@ -60,6 +60,15 @@ export type AgentEditResult =
       readonly rebased: boolean;
       /** Elements the edit changed, as the kernel planned it on the head the agent read. */
       readonly changedIds: readonly ElementId[];
+      /** Observed from the matching authority changeset, never a local prediction. Only used for reviewed edits. */
+      readonly confirmedWrites?: {
+        readonly coverage: "whole-model" | "visible-slice";
+        readonly updatedIds: readonly ElementId[];
+        readonly removedIds: readonly ElementId[];
+        readonly addedConnectionIds: readonly Connection["id"][];
+        readonly removedConnectionIds: readonly Connection["id"][];
+        readonly modelSettingsChanged: boolean;
+      };
       /** What else happened, in words (run ends capped or left open, a trunk kept whole). */
       readonly summary?: readonly string[];
       /** Issues open before this edit that it left alone. Absent when the model is valid. */
@@ -125,6 +134,7 @@ export class AgentSession {
   private constructor(
     private readonly client: SyncClient,
     private readonly timeoutMs: number,
+    private readonly fullModel: boolean,
   ) {}
 
   /** Connect, sign in and wait for the model (or the area asked for). */
@@ -170,7 +180,7 @@ export class AgentSession {
           fail(new AgentSessionError("closed", `The model server closed the connection: ${reason}`));
         },
       });
-      session = new AgentSession(client, timeoutMs);
+      session = new AgentSession(client, timeoutMs, opts.interest === undefined);
     });
   }
 
@@ -245,11 +255,21 @@ export class AgentSession {
     }
     if (outcome.status === "committed") {
       await this.waitForRevision(outcome.revision);
+      const observed = command.type === "batch_edits" && command.expectedHeadRevision !== undefined
+        ? this.client.committed(outcome.revision) : null;
       return {
         status: "saved",
         revision: outcome.revision,
         rebased: outcome.rebased,
         changedIds,
+        ...(observed?.idempotencyKey === opts.idempotencyKey ? { confirmedWrites: {
+          coverage: this.fullModel ? "whole-model" as const : "visible-slice" as const,
+          updatedIds: observed.elements.map(({ id }) => id),
+          removedIds: observed.removedIds ?? [],
+          addedConnectionIds: (observed.addedConnections ?? []).map(({ id }) => id),
+          removedConnectionIds: (observed.removedConnections ?? []).map(({ id }) => id),
+          modelSettingsChanged: observed.settings !== undefined,
+        } } : {}),
         ...(planned.ok && planned.summary ? { summary: planned.summary } : {}),
         ...(planned.ok && planned.openIssues ? { openIssues: planned.openIssues } : {}),
       };

@@ -41,6 +41,7 @@ function recorder(m: ModelState): { ctx: ScriptContext; sent: Command[] } {
     calcs: () => [],
     calc: () => ({ ok: false, reason: "not in this recorder" }),
     note: () => undefined,
+    reviewActions: () => undefined,
     decisions: {
       record: () => "det-1",
       supersede: () => "det-2",

@@ -220,6 +220,8 @@ export interface ScriptContext {
    * apply. If the run stops, what it reported so far is in the message.
    */
   report(label: string, value: unknown): void;
+  /** Use the exact-input model action review. File exports are listed but never written by this run. */
+  reviewActions(): void;
   /**
    * Queues a sheet or view PNG image to be rasterized by the host and attached
    * directly to `bim_run_script`'s answer (up to 6 images per run). Pure
@@ -395,6 +397,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const reports: ScriptReport[] = [];
   const renders: ScriptRenderRequest[] = [];
   const exportsList: ScriptExportRequest[] = [];
+  let reviewActions = false;
   let reportBytes = 2;
   let reportsCut = false;
   const features = new Set(input.slice.features);
@@ -575,6 +578,10 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       }
       reports.push(entry);
       reportBytes += bytes;
+    },
+    reviewActions() {
+      if (kind === "part") throw new ScriptRunError("ctx.reviewActions is for model scripts. A part script uses the library approval workflow.");
+      reviewActions = true;
     },
     render(request) {
       if (renders.length >= MAX_SCRIPT_RENDERS) {
@@ -797,6 +804,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const report = reports.length > 0 ? { report: reports } : {};
   const renderPart = renders.length > 0 ? { renders } : {};
   const exportPart = exportsList.length > 0 ? { exports: exportsList } : {};
+  const actionPart = reviewActions ? { reviewActions: true as const } : {};
   const publicNotePart = publicNote ? { publicNote } : {};
   if (kind === "part") {
     if (types.length === 0) throw withReports(new ScriptRunError("The part script defined no part types."), reports);
@@ -810,7 +818,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         : renders.length > 0
           ? "Rendered sheet/view images"
           : "Nothing changed: reports only";
-    return { kind: "edits", label: label || defaultLabel, steps: 0, batches: [], ...report, ...renderPart, ...exportPart, ...publicNotePart };
+    return { kind: "edits", label: label || defaultLabel, steps: 0, batches: [], ...report, ...renderPart, ...exportPart, ...publicNotePart, ...actionPart };
   }
   const updatedStorybook = Boolean(publicNote) || recordedInRun.size > 0 || supersededInRun.size > 0;
   if (initialModel.settings.strictProvenance === true && hasSubstantiveModelEdit && !updatedStorybook) {
@@ -890,6 +898,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     ...report,
     ...renderPart,
     ...exportPart,
+    ...actionPart,
     ...decisionImpactsPart,
     ...detailImpactsPart,
     ...publicNotePart,
