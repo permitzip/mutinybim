@@ -22,6 +22,12 @@ export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
+    name: "external-plot-review",
+    title: "Check an external author plot",
+    builds: "A synthetic receipt review sheet compares an expected A1 plot with supplied measurements of correct and shrunk content, without pretending to render or read a file.",
+    topics: ["sheets", "external plot", "PDF", "scale", "title block", "receipt"],
+  },
+  {
     name: "small-office",
     title: "Small office",
     builds: "Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.",

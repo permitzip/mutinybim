@@ -67,6 +67,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark).
+- [`documents.reviewExternalPlot`](#documentsreviewexternalplot): Check supplied paper dimensions, title-block observations and the measured interval between labelled scale controls.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and words, on the model as the script has it so far: cells by column id (quantities in SI), grand totals, the row count.
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
@@ -1798,6 +1799,56 @@ export default defineScript({
     const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
     const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
     documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });
+  },
+});
+```
+
+</details>
+
+## documents.reviewExternalPlot
+
+Check supplied paper dimensions, title-block observations and the measured interval between labelled scale controls. An unreadable control is not a pass. The local plot-receipt command reads the original PDF; the kit never claims to have inspected bytes or rendered a native sheet.
+
+```ts
+reviewExternalPlot(expected: ExternalPlotExpectation, evidence: ExternalPlotEvidence): ExternalPlotAssessment
+```
+
+Topics: sheets, PDF, plot, external author, paper size, scale, title block, receipt
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** An external receipt review. Have the local host measure the original author PDF with mutiny plot-receipt. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review supplied measurements of two external A1 plots");
+    ctx.note({ publicNote: "Record how to compare the author plot review measurements without treating them as native output." });
+    const paper = { widthMm: 841, heightMm: 594 };
+    const expected = { page: 1, paper, paperToleranceMm: 1, sheetNumber: "A-124",
+      titleBlock: { region: { left: 0.6, top: 0.7, right: 1, bottom: 1 }, numberText: "A-124",
+        titleText: "SYNTHETIC LEVEL PLAN", revisionText: "REV R2" },
+      scale: { denominator: 100, modelDistanceMm: 10000, firstLabel: "PLOT CONTROL A", secondLabel: "PLOT CONTROL B", toleranceMm: 0.5 },
+    };
+    const supplied = { page: 1, visiblePaper: paper, mediaPaper: paper, titleBlock: { number: true, title: true, revision: true } };
+    const witness = (end: number) => documents.reviewExternalPlot(expected, { ...supplied,
+      scaleAnchors: [{ xMm: 25, yMm: 150 }, { xMm: end, yMm: 150 }],
+    });
+    const correct = witness(125), shrink = witness(115);
+    const sheet = documents.sheet(ctx, { number: "G-124", name: "EXTERNAL PLOT MEASUREMENT REVIEW" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("receipt-note"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,
+      paragraphs: [
+        { runs: [{ text: "SUPPLIED MEASUREMENTS • NOT A NATIVE RENDER", bold: true }] },
+        { runs: [{ text: "A1 with a 100 mm control interval: " + correct.status }] },
+        { runs: [{ text: "A1 with a 90 mm control interval: " + shrink.status + ". The printed scale label alone does not count." }] },
+      ],
+    });
+    ctx.report("Review supplied measurements only", { correct, shrink });
   },
 });
 ```

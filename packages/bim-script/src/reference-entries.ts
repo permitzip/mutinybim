@@ -1,3 +1,4 @@
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
 /**
  * The kit's reference, one entry per function an agent or engineer calls:
  * what it does, its signature (what `kitDeclarations()` emits), and a
@@ -1464,6 +1465,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "note(notes: { publicNote?: string; privateNote?: string }): void",
     example: layout(`    ctx.note({ publicNote: "Added Roof level per structural datum." });\n${ROOF}`),
     topics: ["provenance", "storybook", "publicNote", "work note", "strictProvenance", "decision log"],
+  },
+  {
+    name: "documents.reviewExternalPlot",
+    summary: "Check supplied paper dimensions, title-block observations and the measured interval between labelled scale controls. An unreadable control is not a pass. The local plot-receipt command reads the original PDF; the kit never claims to have inspected bytes or rendered a native sheet.",
+    signature: "reviewExternalPlot(expected: ExternalPlotExpectation, evidence: ExternalPlotEvidence): ExternalPlotAssessment",
+    example: KIT_EXAMPLE_SOURCES["external-plot-review"]!,
+    topics: ["sheets", "PDF", "plot", "external author", "paper size", "scale", "title block", "receipt"],
   },
   {
     name: "ctx.decisions",

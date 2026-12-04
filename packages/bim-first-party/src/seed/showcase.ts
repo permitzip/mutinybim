@@ -5442,6 +5442,21 @@ function buildShowcase(modelId: string): ModelState {
   // Record realistic engineering determinations (public rationale + private internal QA notes + superseded history)
   // and stamp all 4 P-501 details reviewed before performing one intentional post-review edit on ET-1 so
   // `view-detail-wh-assembly` surfaces an immediate live Stale badge while the other 3 details stay fresh.
+  // Synthetic review only. The original author PDF is checked separately by the local plot receipt command.
+  m = runCmds(m, [
+    { type: "create_sheet", sheetId: "sheet-g024-plot", number: "G-024", name: "EXTERNAL PLOT RECEIPT",
+      discipline: "general", group: "Coordination", sortOrder: 810 },
+    { type: "create_text_note", itemId: "note-g024-plot", ownerId: "sheet-g024-plot", at: { x: 41, y: 58 }, width: 650,
+      paragraphs: [
+        { runs: [{ text: "AUTHOR PDF REVIEW • THIS SHEET IS NOT AN AUTHOR PLOT", bold: true }] },
+        { runs: [{ text: "Compare the received page itself: A1 is 841 × 594 mm in landscape. A paper that opens is not necessarily to scale." }] },
+        { runs: [{ text: "At 1:100 the 10 m control interval is 100 mm on paper. A 90 mm interval needs review even when the page is A1." }] },
+        { runs: [{ text: "Check sheet number, title and revision in the selected title block. Pin the original PDF bytes and keep the result separate from native sheet receipts." }] },
+        { runs: [{ text: "Use the external-plot-review script for the supplied measurements demo. The local plot-receipt command reads the actual author PDF." }] },
+      ],
+    },
+  ]);
+
   const reviewedAtRev = m.revision;
   m = runCmds(m, [
     {

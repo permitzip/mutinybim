@@ -756,7 +756,24 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
 }
 
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
-const KIT_PRELUDE = `/** A quantity with its kind; build one with units.* (stored in SI). */
+const KIT_PRELUDE = `export interface PlotPaperMm { readonly widthMm: number; readonly heightMm: number }
+export interface PlotPointMm { readonly xMm: number; readonly yMm: number }
+export interface ExternalPlotExpectation {
+  readonly page: number; readonly paper: PlotPaperMm; readonly paperToleranceMm: number; readonly sheetNumber: string;
+  readonly titleBlock: { readonly region: { left: number; top: number; right: number; bottom: number }; readonly numberText: string; readonly titleText: string; readonly revisionText: string };
+  readonly scale: { readonly denominator: number; readonly modelDistanceMm: number; readonly firstLabel: string; readonly secondLabel: string; readonly toleranceMm: number };
+}
+export interface ExternalPlotEvidence {
+  readonly page: number; readonly visiblePaper: PlotPaperMm; readonly mediaPaper: PlotPaperMm;
+  readonly titleBlock: { readonly number: boolean; readonly title: boolean; readonly revision: boolean };
+  readonly scaleAnchors: readonly [PlotPointMm, PlotPointMm] | null;
+}
+export interface ExternalPlotAssessment {
+  readonly status: "needs_review" | "matches_selected_controls";
+  readonly issues: readonly ("wrong_page" | "paper_size" | "visible_size" | "title_block" | "scale_unobserved" | "wrong_scale")[];
+  readonly expectedSpanMm: number; readonly measuredSpanMm: number | null; readonly evidenceOrigin: "supplied_measurements_only";
+}
+/** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface SheetPoint { readonly x: Measure; readonly y: Measure }

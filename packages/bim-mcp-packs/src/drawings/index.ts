@@ -52,3 +52,4 @@ export {
   noLinkedBackgrounds,
   noQuestionNotices,
 } from "./local";
+export { inspectReceivedPlot, MAX_EXTERNAL_PLOT_BYTES } from "./external-plot";

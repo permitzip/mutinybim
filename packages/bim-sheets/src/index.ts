@@ -8,3 +8,4 @@ export * from "./print-record";
 export * from "./print-notes";
 export * from "./blocks";
 export * from "./qr";
+export { pdfPointsToMm, receivedMediaBox } from "./external-plot-page";

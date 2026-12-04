@@ -1,4 +1,7 @@
 import {
+  assessExternalPlot,
+  type ExternalPlotEvidence,
+  type ExternalPlotExpectation,
   DETAIL_LINE_STYLES,
   HATCH_PATTERNS,
   KEYNOTE_FIELD,
@@ -1302,6 +1305,11 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  /** Check already supplied evidence. This does not read a PDF or claim a native render. */
+  reviewExternalPlot(expected: ExternalPlotExpectation, evidence: ExternalPlotEvidence) {
+    return { ...assessExternalPlot(expected, evidence), evidenceOrigin: "supplied_measurements_only" as const };
+  },
+
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");
