@@ -53,6 +53,7 @@ export * from "./drawing/views";
 export * from "./drawing/title-block-definition";
 export * from "./drawing/title-block";
 export * from "./project-parameters";
+export * from "./coordination/source-intake";
 export * from "./annotation/keynotes";
 export * from "./drawing/insulation";
 export { FaceIndex, cellFor, planeOf, signedArea, splitHidden, type Face, type ProjPoint } from "./drawing/projection";

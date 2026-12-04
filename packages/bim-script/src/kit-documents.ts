@@ -43,6 +43,7 @@ import {
   planReachRange,
   polygonBounds,
   resolveViewProps,
+  reviewSourceIntake,
   sheetLayoutCommand,
   sheetViewports,
   tagFieldNames,
@@ -84,6 +85,8 @@ import {
   type SheetTableGraphics,
   type SheetTableHeaderFill,
   type SheetTableTitleAlign,
+  type SourceIntakeInput,
+  type SourceIntakeReview,
   type StoredDiagramKind,
   type TagStylePreset,
   type View3dCamera,
@@ -1302,6 +1305,10 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  /** Review declared mount witnesses and copy/link alias conflicts without reading or changing source files. */
+  reviewSourceIntake(input: SourceIntakeInput): SourceIntakeReview {
+    return reviewSourceIntake(input);
+  },
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");

@@ -10,6 +10,8 @@ import { evaluateClashReport, KIT_EXAMPLES, kitExample } from "@permitzip/bim-sc
 import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
 import { ModelFileError, modelFileText, modelIdForPath, parseModelFile } from "./model-file";
+import { runLocalSourceIntake } from "./source-intake";
+import { SourceIntakeError } from "./source-intake-probe";
 
 /**
  * `mutiny`: work with a model file without the editor, for scripting, CI and
@@ -51,6 +53,8 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
                                                 model checks and the coordination check; exit 1 when something fails
   export ifc <file> --out <file.ifc> [--name <project name>] [--time <iso>]
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
+  source <health | preview | apply | history | verify | undo-preview | undo> <manifest.json>
+                                                review exact local source mounts and reversible aliases
   mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --packs]
                                                 the tool server on this file; each saved change is written to it
   examples                                      the example scripts \`new --example\` and \`run\` take`;
@@ -405,6 +409,20 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
     const json = parsed.on.has("json");
     const out: Out = (body, text) => io.stdout(json ? JSON.stringify(body, null, 2) : text);
     switch (command) {
+      case "source": {
+        const [action, manifest, ...extra] = parsed.positional;
+        const allowed = action === "apply" ? ["approve-digest"] : action === "undo" ? ["receipt", "approve-digest"]
+          : action === "undo-preview" ? ["receipt"] : action === "verify" ? ["alias"] : [];
+        if (!action || !manifest || extra.length || !["health", "preview", "apply", "history", "verify", "undo-preview", "undo"].includes(action)) {
+          throw new UsageError("mutiny source <health | preview | apply | history | verify | undo-preview | undo> <manifest.json>");
+        }
+        if ([...parsed.named.keys()].some((flag) => !allowed.includes(flag)) || [...parsed.on].some((flag) => flag !== "json")) {
+          throw new UsageError("This source command has an unknown option. Use --approve-digest for apply or undo, --receipt for undo actions, or --alias for verify.");
+        }
+        const result = await runLocalSourceIntake(action, manifest, parsed.named);
+        out(result, JSON.stringify(result, null, 2));
+        return "status" in result && result.status === "stale" ? 1 : 0;
+      }
       case "new":
         return await cmdNew(io, parsed, out);
       case "info":
@@ -429,7 +447,11 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
       io.stderr(`${err.message}\n\n${USAGE}`);
       return 2;
     }
-    if (!(err instanceof ModelFileError) && !(err instanceof Refusal)) console.error("[mutiny] command failed", { command, err });
+    if (command === "source" && !(err instanceof SourceIntakeError)) {
+      io.stderr("The private source intake store could not be read or written. Check the local directory and preview again.");
+      return 1;
+    }
+    if (!(err instanceof ModelFileError) && !(err instanceof Refusal) && !(err instanceof SourceIntakeError)) console.error("[mutiny] command failed", { command, err });
     io.stderr(err instanceof Error ? err.message : String(err));
     return 1;
   }
