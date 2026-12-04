@@ -71,6 +71,18 @@ runner (restart the host), never in the middle of one. If that image is
 removed (a rebuild, then a prune), the run that finds it gone says so, and
 the tag is checked again before the next run.
 
+The tool server uses it with `--runner container`:
+
+```bash
+node packages/bim-mcp/bin/mutinybim-mcp.mjs --runner container
+node packages/bim-mcp/bin/mutinybim-mcp.mjs --runner container --runner-image mutinybim-script-runner:test
+```
+
+`mutiny mcp <file>` takes the same flags. The server starts whether or not
+the container can be used. If it can't, the server logs the reason, and
+every script is refused with it. Scripts never fall back to the local
+runner.
+
 CI tests the runner with Docker. Podman takes the same flags through
 `cliPath`, but it isn't tested, and with `--read-only` it adds writable
 mounts of its own, which the check refuses.

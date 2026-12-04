@@ -22,7 +22,8 @@ import type { ResolveBimCaller } from "../caller";
  *   `approve: "auto"` lands everything without asking (a local demo only).
  * - Script runner: a fresh capped local process per script
  *   (`LocalScriptRunner`). Local only: never host other people's scripts
- *   with it.
+ *   with it. `runner` swaps it, for example for a sealed container
+ *   (`--runner container`).
  * - Model server: in memory, or a running one at a WebSocket address.
  * - Kept scripts: in this process's memory (`MemoryScriptPreviewStore`), so a
  *   script is sent once and a preview lands by its id until the server stops.
@@ -46,6 +47,7 @@ export interface LocalHostOptions {
 }
 
 export const LOCAL_RUNS_WHERE = "in a fresh local process (1 GB, 30 s, 2 MB; this computer only, not network-sealed)";
+export const CONTAINER_RUNS_WHERE = "in a fresh sealed container (no network, read-only file system, user nobody; 1 GB, 30 s, 2 MB)";
 
 export interface LocalHost extends BimToolHost {
   readonly person: string;

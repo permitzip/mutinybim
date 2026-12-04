@@ -58,7 +58,7 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
   schedule gantt <file.xlsx> --layout <file.json> [--out <review.json>] [--evidence <cells.json>] [--json]
                                                 read styled planned bands and cite their workbook cells, without editing a model
-  mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --packs]
+  mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --runner --packs]
                                                 the tool server on this file; each saved change is written to it
   examples                                      the example scripts \`new --example\` and \`run\` take`;
 
@@ -371,7 +371,7 @@ async function cmdRender(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
 
 async function cmdMcp(io: MutinyIo, rest: readonly string[]): Promise<number> {
   const [file, ...flags] = rest;
-  if (!file || file.startsWith("--")) throw new UsageError("mutiny mcp <file> [--http [--port 3333]] [--approve ask|auto] [--read-only] [--no-scripts] [--packs <family,…>]");
+  if (!file || file.startsWith("--")) throw new UsageError("mutiny mcp <file> [--http [--port 3333]] [--approve ask|auto] [--read-only] [--no-scripts] [--runner local|container] [--packs <family,…>]");
   if (flags.includes("--model") || flags.includes("--model-server")) throw new UsageError("mutiny mcp serves the one model in its file; --model and --model-server are mutinybim-mcp's.");
   const options = parseMcpArgs(flags);
   if ("error" in options) throw new UsageError(options.error.replace(/usage: mutinybim-mcp.*/s, "").trim());
