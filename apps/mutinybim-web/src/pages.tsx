@@ -862,6 +862,9 @@ export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, acc
                             <Badge variant={f.kind === "issued_set" ? "outline" : "secondary"} className="cursor-help" title={fileKindHint(f)}>
                               {fileKindLabel(f.kind)}
                             </Badge>
+                            {access === "owner" && f.kind === "issued_set" && f.content_type === "application/pdf" && f.revision !== null ? (
+                              <Button asChild variant="outline" size="sm"><a href={`/files/${f.id}/reviews`}>Share for review</a></Button>
+                            ) : null}
                             <Button asChild size="sm">
                               <a href={`/files/${f.id}`} download>
                                 Download

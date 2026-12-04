@@ -29,6 +29,7 @@ import {
 import type { Fetch } from "./oauth";
 import { invitationAnswer, invitationCard, invitationRow, normalizeInviteEmail } from "./model-invitations";
 import { modelFileId, modelFileRow, recordedFile } from "./model-files";
+import { issuedFileReviewRow } from "./issued-file-reviews";
 import { transferResult, transferRow } from "./model-transfers";
 
 const REST_TIMEOUT_MS = 10_000;
@@ -188,6 +189,26 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       async byId(id) {
         const rows = await rpc("web_model_files", { p_model: null, p_id: id });
         return Array.isArray(rows) && rows[0] ? modelFileRow(rows[0]) : null;
+      },
+    },
+    issuedFileReviews: {
+      async draft(d) {
+        return (await rpc("web_draft_issued_file_review", { p_id: d.id, p_file: d.fileId, p_actor: d.ownerId, p_email: d.email,
+          p_revision: d.revision, p_sha256: d.sha256, p_explanation: d.explanation, p_now: d.now, p_expires_at: d.expiresAt })) === true;
+      },
+      async of(fileId, ownerId) {
+        const rows = await rpc("web_issued_file_reviews", { p_file: fileId, p_id: null, p_actor: ownerId, p_now: null });
+        if (!Array.isArray(rows)) throw new Error("[mutinybim-web supabase-db] expected issued file reviews");
+        return rows.map(issuedFileReviewRow);
+      },
+      async change(c) {
+        return (await rpc("web_issued_file_review_change", { p_action: c.action, p_id: c.id, p_file: c.action === "accept" ? null : c.fileId,
+          p_actor: c.actorId, p_now: c.now, p_expires_at: c.action === "publish" ? c.expiresAt : null })) === true;
+      },
+      async forRecipient(id, userId, requestAt) {
+        const rows = await rpc("web_issued_file_reviews", { p_file: null, p_id: id, p_actor: userId, p_now: requestAt });
+        if (!Array.isArray(rows)) throw new Error("[mutinybim-web supabase-db] expected issued file reviews");
+        return rows[0] ? issuedFileReviewRow(rows[0]) : null;
       },
     },
     async close() {

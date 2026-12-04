@@ -19,6 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import { occupiedSlots, sqliteTransfers, SQLITE_TRANSFER_SCHEMA, type Transfers } from "./model-transfers";
 import { sqliteInvitations, SQLITE_INVITATION_SCHEMA, type Invitations } from "./model-invitations";
 import { sqliteModelFiles, SQLITE_MODEL_FILES_SCHEMA, type ModelFiles } from "./model-files";
+import { sqliteIssuedFileReviews, SQLITE_ISSUED_FILE_REVIEWS_SCHEMA, type IssuedFileReviews } from "./issued-file-reviews";
 import { SQLITE_MODEL_ACCESS, SQLITE_SHARED_MODELS, SQLITE_TEAM_SCHEMA } from "./team-access";
 
 export interface UserRow {
@@ -400,6 +401,7 @@ export interface WebStore {
   readonly transfers: Transfers;
   readonly invitations: Invitations;
   readonly files: ModelFiles;
+  readonly issuedFileReviews: IssuedFileReviews;
   close(): Promise<void>;
 
   createUser(input: { id: string; email: string; displayName: string; passwordHash: string | null }): Promise<UserRow>;
@@ -769,6 +771,7 @@ export function openDb(file: string): WebStore {
     // Needs the models and users tables only, so it doesn't take an upgrade number.
     db.exec(SQLITE_INVITATION_SCHEMA);
     db.exec(SQLITE_MODEL_FILES_SCHEMA);
+    db.exec(SQLITE_ISSUED_FILE_REVIEWS_SCHEMA);
   });
 
   function creationByKey(ownerId: string, key: string): ModelCreation | null {
@@ -797,6 +800,7 @@ export function openDb(file: string): WebStore {
     transfers: sqliteTransfers(db, writeTransaction),
     invitations: sqliteInvitations(db, writeTransaction),
     files: sqliteModelFiles(db, writeTransaction),
+    issuedFileReviews: sqliteIssuedFileReviews(db, writeTransaction),
     async close() {
       db.close();
     },

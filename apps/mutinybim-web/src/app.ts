@@ -40,7 +40,8 @@ import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { ModelStore, summarize, type StarterKind } from "./models";
 import { ModelCreator } from "./model-creation";
 import { createModelFileStore } from "./model-file-store";
-import { downloadName } from "./model-files";
+import { downloadName, type ModelFile } from "./model-files";
+import { manageIssuedReviewsPage, previewIssuedReviewPage, recipientIssuedReviewPage } from "./issued-file-review-pages";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
 import { createLinkedHosts, LINK_STATE_PREFIX, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
 import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, filesPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
@@ -58,6 +59,8 @@ const SESSION_DAYS = 30;
 const BODY_LIMIT = 64 * 1024;
 /** After a linked sign-in, a password can be set without the old one for this long (the recovery path). */
 const RECOVERY_WINDOW_MS = 10 * 60_000;
+const ISSUE_REVIEW_PREVIEW_MS = 15 * 60_000;
+const ISSUE_REVIEW_ACCEPT_MS = 7 * 24 * 60 * 60_000;
 
 /** Resolves the caller's IP for rate limiting, trusting Fly-Client-IP / X-Forwarded-For only behind a trusted proxy. */
 function clientIp(req: IncomingMessage, trustProxy: boolean): string {
@@ -661,6 +664,25 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     return redirect(res, `${returnTo}${returnTo.includes("?") ? "&" : "?"}linked_models=${provider.id}`);
   }
 
+  async function sendStoredModelFile(res: ServerResponse, file: ModelFile, modelName: string): Promise<void> {
+    const stored = await fileStore.open(file);
+    if (!stored) {
+      console.error("[mutinybim-web] a listed file's contents are missing from the data folder", { fileId: file.id, modelId: file.model_id });
+      throw new Refusal(404, "That file's contents are no longer stored on this server. Print or issue the set again.");
+    }
+    res.writeHead(200, {
+      "content-type": file.content_type,
+      "content-length": String(stored.sizeBytes),
+      "content-disposition": `attachment; filename="${downloadName(modelName, file)}"`,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    });
+    // Someone cancelling a download isn't an error.
+    await pipeline(createReadStream(stored.path), res).catch((err: unknown) => {
+      if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
+    });
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", config.origin);
     const { pathname } = url;
@@ -1176,23 +1198,82 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const file = await db.files.byId(fileRoute[1]);
       const found = file ? await db.accessTo(user.id, file.model_id) : null;
       if (!file || !found) throw new Refusal(404, NO_FILE);
-      const stored = await fileStore.open(file);
-      if (!stored) {
-        console.error("[mutinybim-web] a listed file's contents are missing from the data folder", { fileId: file.id, modelId: file.model_id });
-        throw new Refusal(404, "That file's contents are no longer stored on this server. Print or issue the set again.");
+      return sendStoredModelFile(res, file, found.model.name);
+    }
+
+    const reviewerUnavailable = "That issued set invitation isn't available. Ask the person who issued it for a new link.";
+    const reviewLink = pathname.match(/^\/issued-review\/([0-9a-f-]{36})(?:\/(accept|download))?$/);
+    if (reviewLink?.[1] && (method === "GET" || method === "POST")) {
+      const [, id, action] = reviewLink;
+      if (!id) throw new Refusal(404, reviewerUnavailable);
+      if (!user) return redirect(res, "/login?return_to=" + encodeURIComponent("/issued-review/" + id), TOKEN_PAGE);
+      const at = new Date().toISOString();
+      const review = await db.issuedFileReviews.forRecipient(id, user.id, at);
+      if (!review) throw new Refusal(404, reviewerUnavailable);
+      if (method === "POST" && action === "accept") {
+        if (review.state !== "accepted" && !(await db.issuedFileReviews.change({ action: "accept", id, actorId: user.id, now: at })))
+          throw new Refusal(404, reviewerUnavailable);
+        return redirect(res, "/issued-review/" + id, TOKEN_PAGE);
       }
-      res.writeHead(200, {
-        "content-type": file.content_type,
-        "content-length": String(stored.sizeBytes),
-        "content-disposition": `attachment; filename="${downloadName(found.model.name, file)}"`,
-        "cache-control": "private, no-store",
-        "x-content-type-options": "nosniff",
-      });
-      // Someone cancelling a download isn't an error.
-      await pipeline(createReadStream(stored.path), res).catch((err: unknown) => {
-        if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
-      });
-      return;
+      if (method === "GET" && review.state === "pending" && !action) return html(res, 200, recipientIssuedReviewPage(config, user, review), TOKEN_PAGE);
+      if (method === "GET" && review.state === "accepted" && (!action || action === "download")) {
+        const file = await db.files.byId(review.file_id);
+        if (!file || file.kind !== "issued_set" || file.content_type !== "application/pdf"
+          || file.revision !== review.revision || file.sha256 !== review.sha256) throw new Refusal(404, reviewerUnavailable);
+        if (action === "download") return sendStoredModelFile(res, file, "Issued review");
+        return html(res, 200, recipientIssuedReviewPage(config, user, review, file), TOKEN_PAGE);
+      }
+      throw new Refusal(404, reviewerUnavailable);
+    }
+
+    const manageReview = pathname.match(/^\/files\/(f-[0-9a-f]{32})\/reviews(?:\/([0-9a-f-]{36})(?:\/(approve|withdraw))?)?$/);
+    if (user && manageReview?.[1] && (method === "GET" || method === "POST")) {
+      const [, fileId, id, action] = manageReview;
+      if (!fileId) throw new Refusal(404, NO_FILE);
+      const file = await db.files.byId(fileId);
+      if (!file || file.kind !== "issued_set" || file.content_type !== "application/pdf" || file.revision === null)
+        throw new Refusal(404, NO_FILE);
+      const model = await ownModel(user, file.model_id);
+      const requestTime = new Date();
+      const at = requestTime.toISOString();
+      const overview = "/files/" + fileId + "/reviews";
+      if (!id && method === "GET") {
+        return html(res, 200, manageIssuedReviewsPage(config, user, model, file, await db.issuedFileReviews.of(fileId, user.id), at), TOKEN_PAGE);
+      }
+      if (!id && method === "POST") {
+        if (!user.email_confirmed_at) throw new Refusal(403, "Confirm your email before sending invitations.");
+        const form = await readForm(req);
+        const email = normalizeInviteEmail(form.get("email") ?? "");
+        const explanation = (form.get("explanation") ?? "").trim();
+        if (!EMAIL_SHAPE.test(email) || email.length > 254 || email === normalizeInviteEmail(user.email) || explanation.length > 500) {
+          const reviews = await db.issuedFileReviews.of(fileId, user.id);
+          return html(res, 400, manageIssuedReviewsPage(config, user, model, file, reviews, at,
+            { kind: "error", text: "Enter the reviewer's email address, not your own, and keep the explanation at 500 characters or fewer." }), TOKEN_PAGE);
+        }
+        if (!inviteLimit.allow(user.id)) throw new Refusal(429, "You've sent a lot of invitations this hour. Wait a while, then try again.");
+        const draftId = randomUUID();
+        if (!(await db.issuedFileReviews.draft({ id: draftId, fileId, ownerId: user.id, email, revision: file.revision,
+          sha256: file.sha256, explanation, now: at, expiresAt: new Date(requestTime.getTime() + ISSUE_REVIEW_PREVIEW_MS).toISOString() })))
+          throw new Refusal(409, "That set changed or is no longer yours. Open its Files page and preview again.");
+        return redirect(res, overview + "/" + draftId, TOKEN_PAGE);
+      }
+      if (id && method === "GET" && !action) {
+        const review = (await db.issuedFileReviews.of(fileId, user.id)).find((candidate) => candidate.id === id);
+        if (!review || review.state !== "draft" || Date.parse(review.expires_at) <= requestTime.getTime()
+          || review.sha256 !== file.sha256 || review.revision !== file.revision)
+          throw new Refusal(404, "That approval preview is no longer available. Preview a new invitation from the Files page.");
+        return html(res, 200, previewIssuedReviewPage(config, user, file, review), TOKEN_PAGE);
+      }
+      if (id && method === "POST" && (action === "approve" || action === "withdraw")) {
+        if (action === "approve" && !user.email_confirmed_at) throw new Refusal(403, "Confirm your email before sending invitations.");
+        const change = { id, fileId, actorId: user.id, now: at };
+        const changed = await db.issuedFileReviews.change(action === "approve"
+          ? { ...change, action: "publish", expiresAt: new Date(requestTime.getTime() + ISSUE_REVIEW_ACCEPT_MS).toISOString() }
+          : { ...change, action: "withdraw" });
+        if (!changed) throw new Refusal(409, "That invitation has changed or expired. Reload the issued set's review page.");
+        return redirect(res, overview, TOKEN_PAGE);
+      }
+      throw new Refusal(404, reviewerUnavailable);
     }
 
     const inviteLink = pathname.match(/^\/invitations\/([A-Za-z0-9_-]{20,80})$/);
