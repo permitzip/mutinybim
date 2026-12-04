@@ -1,4 +1,4 @@
-import { lengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
+import { lengthText, paperLengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
 import { pushTo } from "../collections";
 import { cleanPolygon, polygonBounds } from "../drawing/polygon-clip";
 import { z } from "zod";
@@ -1242,9 +1242,11 @@ function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, af
   const next: Viewport = { ...vp, scale, center, size };
   const paper = paperOf(sheet);
   if (!keepCenter && (center.x < 0 || center.y < 0 || center.x > paper.x || center.y > paper.y)) {
-    const at = (p: Vec2) => `(${Math.round(p.x)}, ${Math.round(p.y)})`;
+    const units = unitSystemOf(reader.model);
+    const modelMove = `(${lengthText(a.x - b.x, units)}, ${lengthText(a.y - b.y, units)})`;
+    const onPaper = (p: Vec2) => `(${paperLengthText(p.x, units)}, ${paperLengthText(p.y, units)})`;
     fail(
-      `The crop centre moves ${at({ x: a.x - b.x, y: a.y - b.y })} mm in the model, so the viewport on sheet ${sheet.number} would follow it from ${at(vp.center)} to ${at(center)} mm on paper, off the ${Math.round(paper.x)} x ${Math.round(paper.y)} mm sheet. Send keepViewportCenter: true to keep the viewport where it is, or check the crop's units (millimetres).`,
+      `The crop centre moves ${modelMove} in the model, so the viewport on sheet ${sheet.number} would follow it from ${onPaper(vp.center)} to ${onPaper(center)} on paper, off the ${paperSizeText(paper.x, paper.y, units)} sheet. Send keepViewportCenter: true to keep the viewport where it is, or check the crop's units (millimetres).`,
       [vp.id, view.id],
     );
   }

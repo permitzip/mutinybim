@@ -35,7 +35,7 @@ describe("clearance-intrusion", () => {
     withServiceZone(m);
     m.placeRtu("rtu-2", { x: 25 * FT, y: 20 * FT });
     const hits = fired(m, "clearance-intrusion");
-    expect(hits.some((h) => /^RTU-2 is [\d.]+ in\. into RTU-1's service access \(4'-0" front\)$/.test(h))).toBe(true);
+    expect(hits.some((h) => /^RTU-2 is \d+'-[\d \/]+" into RTU-1's service access \(4'-0" front\)$/.test(h))).toBe(true);
   });
 
   it("near miss: the same unit beyond the zone, and zones may overlap each other", () => {
@@ -93,7 +93,7 @@ describe("floating-equipment with a stated host", () => {
     const m = new Model();
     m.placeRtu("rtu-1", { x: 40 * FT, y: 20 * FT });
     m.ok({ type: "set_part_host", ids: ["rtu-1"], host: { ...roofHost, topMm: ROOF_ELEVATION - 6 * IN } });
-    expect(fired(m, "floating-equipment")[0]).toMatch(/^ROOF \(linked\) moved up 6 in\. since RTU-1 was stood on it/);
+    expect(fired(m, "floating-equipment")[0]).toMatch(/^ROOF \(linked\) moved up 0'-6" since RTU-1 was stood on it/);
   });
 });
 

@@ -17,6 +17,7 @@ import {
   nearestWallFace,
   paperToDrawing,
   planAutoPartMarks,
+  unitSystemOf,
   viewModelLevel,
   visiblePlanParts,
   type AutoPartMarkHit,
@@ -1322,7 +1323,7 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
         <g pointerEvents="none" data-testid="model-move-dimension">
           <line x1={drag.from.x} y1={drag.from.y} x2={drag.from.x + (moveOffset?.x ?? 0)} y2={drag.from.y + (moveOffset?.y ?? 0)} stroke={PRIMARY} strokeWidth={0.3} />
           {(() => {
-            const label = describeModelDelta(view.mapping, moveDelta)
+            const label = describeModelDelta(view.mapping, moveDelta, unitSystemOf(model))
             const w = Math.max(8, label.length * 1.25 + 2.4)
             return (
               <g transform={`translate(${drag.to.x + 2}, ${drag.to.y - 4.4})`}>

@@ -24,6 +24,7 @@ import { VIEW_TYPE_LABEL, type CreatableViewType } from './types'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { loadTitleBlocksFrom, type TitleBlockChoice } from './title-blocks-client'
 import { ParameterInput } from './ParameterInput'
+import { SHEET_DISCIPLINE_NONE, sheetDisciplineChoices, suggestSheetDiscipline } from './sheet-category'
 
 const TITLE_BLOCK_LABEL: Record<TitleBlockType, string> = {
   arch_d_mutinybim: 'ARCH D, 36" x 24"',
@@ -298,11 +299,19 @@ export function SheetDialog({
   /** Open Project info, where the facts every sheet prints are filled in once. */
   onProjectInfo?: () => void
   onCancel: () => void
-  /** `titleBlockRow`: a firm title block copied onto the sheet; null: the built-in `titleBlock`. */
-  onSave: (input: { number: string; name: string; titleBlock: TitleBlockType; titleBlockRow: TitleBlockRow | null; fields: Record<string, string> }) => string | null | Promise<string | null>
+  /** `titleBlockRow`: a firm title block copied onto the sheet; null: the built-in `titleBlock`. `discipline` and `group` are null when cleared. */
+  onSave: (input: { number: string; name: string; titleBlock: TitleBlockType; titleBlockRow: TitleBlockRow | null; fields: Record<string, string>; discipline: string | null; group: string | null }) => string | null | Promise<string | null>
 }) {
   const [number, setNumber] = useState(sheet?.number ?? suggestedNumber)
   const [name, setName] = useState(sheet?.title ?? 'Mechanical plan')
+  const [disciplineTouched, setDisciplineTouched] = useState(sheet != null)
+  const [discipline, setDiscipline] = useState(() => {
+    const stored = sheet?.props?.discipline?.trim()
+    if (sheet) return stored || SHEET_DISCIPLINE_NONE
+    return suggestSheetDiscipline(suggestedNumber) ?? SHEET_DISCIPLINE_NONE
+  })
+  const [group, setGroup] = useState(sheet?.props?.group ?? '')
+  const choices = sheetDisciplineChoices(discipline === SHEET_DISCIPLINE_NONE ? [] : [discipline])
   const [titleBlock, setTitleBlock] = useState<TitleBlockType>(sheet?.props?.titleBlock ?? 'arch_d_mutinybim')
   const library = useLibraryTitleBlocks()
   const keptRow = sheet?.props?.titleBlockRow ?? null
@@ -315,9 +324,25 @@ export function SheetDialog({
   const row: TitleBlockRow | null = choice?.startsWith(LIBRARY) ? (keptRow && choice === `${LIBRARY}${keptRow.id}` ? keptRow : (libraryChoice?.row ?? null)) : null
   const [fields, setFields] = useState<Record<string, string>>(() => ({ ...(sheet?.props?.fields ?? {}) }))
   const { error, busy, run } = useSave(onCancel)
+  const onNumber = (value: string) => {
+    setNumber(value)
+    if (disciplineTouched) return
+    setDiscipline(suggestSheetDiscipline(value) ?? SHEET_DISCIPLINE_NONE)
+  }
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    void run(() => onSave({ number: number.trim(), name: name.trim(), titleBlock, titleBlockRow: row, fields }))
+    const browserGroup = group.trim()
+    void run(() =>
+      onSave({
+        number: number.trim(),
+        name: name.trim(),
+        titleBlock,
+        titleBlockRow: row,
+        fields,
+        discipline: discipline === SHEET_DISCIPLINE_NONE ? null : discipline,
+        group: browserGroup ? browserGroup.slice(0, 80) : null,
+      }),
+    )
   }
   const pick = (value: string) => {
     // In a form, the dropdown reports an empty pick when its value moves to an option that has not rendered
@@ -334,17 +359,51 @@ export function SheetDialog({
         <form onSubmit={submit} className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>{sheet ? `Sheet ${sheet.number}` : 'New sheet'}</DialogTitle>
-            <DialogDescription>{sheet ? 'Number, name and title block text.' : 'After it opens, drag views from the panel onto it.'}</DialogDescription>
+            <DialogDescription>{sheet ? 'Number, name, category and title block.' : 'After it opens, drag views from the panel onto it. Category follows the sheet number (E, M, P…) until you pick one.'}</DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <div className="grid grid-cols-3 gap-3">
               <Field>
                 <FieldLabel htmlFor="sh-number">Number</FieldLabel>
-                <Input id="sh-number" value={number} onChange={(e) => setNumber(e.target.value)} required maxLength={40} autoFocus={!sheet} />
+                <Input id="sh-number" value={number} onChange={(e) => onNumber(e.target.value)} required maxLength={40} autoFocus={!sheet} />
               </Field>
               <Field className="col-span-2">
                 <FieldLabel htmlFor="sh-name">Name</FieldLabel>
                 <Input id="sh-name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <FieldLabel htmlFor="sh-discipline">Discipline</FieldLabel>
+                <Select
+                  value={discipline}
+                  onValueChange={(value) => {
+                    setDiscipline(value)
+                    setDisciplineTouched(true)
+                  }}
+                >
+                  <SelectTrigger id="sh-discipline" data-testid="sheet-discipline" data-value={discipline}>
+                    <SelectValue placeholder="None (Other)" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value={SHEET_DISCIPLINE_NONE} data-testid="sheet-discipline-none">
+                        None (Other)
+                      </SelectItem>
+                      {choices.map((d) => (
+                        <SelectItem key={d.value} value={d.value} data-testid={`sheet-discipline-${d.value}`}>
+                          {d.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <FieldDescription>Groups this sheet in the Sheets sidebar. None leaves it under Other unless a browser group is set.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="sh-group">Browser group</FieldLabel>
+                <Input id="sh-group" data-testid="sheet-browser-group" value={group} onChange={(e) => setGroup(e.target.value)} maxLength={80} placeholder="Optional" />
+                <FieldDescription>When this is filled in, it is the sidebar heading. Leave it blank to group by Discipline, or under Other when neither is set.</FieldDescription>
               </Field>
             </div>
             <Field>

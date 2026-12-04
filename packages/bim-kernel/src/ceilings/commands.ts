@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { canonicalJson } from "../canonical";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "../ids";
@@ -10,7 +11,7 @@ import { asElementId, type BimElement, type ElementId, type Level, type ModelSta
 import { CEILING_CLASS_ID, CEILINGS_NOT_YET, ceilingsWritable } from "./feature";
 import { checkCeilingHole, checkCeilingOutline } from "./outline";
 import { ceilingForm, ceilingLabel, ceilingSlope, defaultRoleForForm, isCeiling, surfaceRoles } from "./read";
-import { ceilingStructureProblem, ftIn } from "./structure";
+import { ceilingStructureProblem } from "./structure";
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, KNOWN_CEILING_FORMS, type Ceiling, type CeilingForm, type CeilingGrid, type CeilingSlope } from "./types";
 
 /**
@@ -246,12 +247,12 @@ function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 /** A ceiling as written: its plan area and height in words ("flat, 9'-0", 320 sq ft"). */
-function describe(c: Ceiling): string {
+function describe(c: Ceiling, units: UnitSystem): string {
   const f = ceilingForm(c);
   const s = ceilingSlope(c);
   const rise = s ? `, rising ${Math.round(Math.abs(s.pitch) * 12 * 10) / 10} in 12` : "";
   const holes = c.holes?.length ? ` less ${plural(c.holes.length, "opening")}` : "";
-  return `${f.replace(/_/g, " ")}, ${ftIn(c.heightMm)}${rise}, ${sqft(outlineAreaMm2(c.outline))}${holes}`;
+  return `${f.replace(/_/g, " ")}, ${lengthText(c.heightMm, units)}${rise}, ${sqft(outlineAreaMm2(c.outline))}${holes}`;
 }
 
 /** The ceiling a create input makes (shared with "Make a ceiling from this height"). */
@@ -304,7 +305,7 @@ export function addCeilings(e: Edit, inputs: readonly CeilingInput[]): Ceiling[]
     return c;
   });
   const first = made[0];
-  e.summary.push(made.length === 1 && first ? `Drew ${ceilingLabel(first).toLowerCase()}${spaceWords(e, first.spaceId)} (${describe(first)})` : `Drew ${plural(made.length, "ceiling")}`);
+  e.summary.push(made.length === 1 && first ? `Drew ${ceilingLabel(first).toLowerCase()}${spaceWords(e, first.spaceId)} (${describe(first, unitSystemOf(e.reader.model))})` : `Drew ${plural(made.length, "ceiling")}`);
   return made;
 }
 
@@ -359,7 +360,7 @@ function editCeiling(model: ModelState, command: Extract<CeilingCommand, { type:
   };
   if (ceilingFingerprint(next) === ceilingFingerprint(c)) refuse("invalid_value", `Nothing to change: ${ceilingLabel(c)} already reads that way`, [c.id]);
   put(e, next);
-  e.summary.push(`Changed ${ceilingLabel(next).toLowerCase()} (${describe(next)})`);
+  e.summary.push(`Changed ${ceilingLabel(next).toLowerCase()} (${describe(next, unitSystemOf(model))})`);
   return done(e);
 }
 

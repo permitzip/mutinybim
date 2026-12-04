@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { linkedCopiesOf, linkedCopyReview, type Command, type ModelState } from '@permitzip/bim-kernel'
+import { linkedCopiesOf, linkedCopyReview, unitSystemOf, type Command, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription } from '../../ui/alert'
 import { Button } from '../../ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../ui/item'
@@ -20,7 +20,7 @@ export function LinkedCopiesReview({ model, submit, editReason }: { readonly mod
   const linked = useLinkedReferenceState()
   const [refusal, setRefusal] = useState<string | null>(null)
   const count = useMemo(() => linkedCopiesOf(model.elements).length, [model])
-  const review = useMemo(() => (linked.status === 'ready' && count > 0 ? linkedCopyReview(model.elements, linked.index) : null), [linked, model, count])
+  const review = useMemo(() => (linked.status === 'ready' && count > 0 ? linkedCopyReview(model.elements, linked.index, unitSystemOf(model)) : null), [linked, model, count])
   if (count === 0) return null
 
   const send = (command: Command | string, label: string) => {

@@ -92,11 +92,20 @@ describe("a placed view's crop (#3)", () => {
   const shifted = { min: { x: 300 * FT, y: 0 }, max: { x: 340 * FT, y: 30 * FT } };
 
   test("the refusal names the crop shift and the viewport's old and new centre, and the keep-centre option", () => {
-    const err = refused(placedPlan(), { type: "set_view_crop", viewId: "v-plan", crop: shifted });
-    expect(err.message).toMatch(/crop centre moves \(91440, 0\) mm in the model/);
-    expect(err.message).toMatch(/from \(300, 250\) to \(\d+, 250\) mm on paper, off the \d+ x \d+ mm sheet/);
-    expect(err.message).toMatch(/keepViewportCenter: true/);
-    expect(err.elementIds).toEqual(["vp-1", "v-plan"]);
+    const plan = placedPlan();
+    const command: Command = { type: "set_view_crop", viewId: "v-plan", crop: shifted };
+    const imperial = refused(plan, command);
+    expect(imperial.message).toContain(`crop centre moves (300'-0", 0'-0") in the model`);
+    expect(imperial.message).toContain(`from (11 13/16", 9 13/16") to (86 13/16", 9 13/16") on paper, off the 36" x 24" sheet`);
+    expect(imperial.message).toContain("keepViewportCenter: true");
+    expect(imperial.elementIds).toEqual(["vp-1", "v-plan"]);
+
+    const metricPlan = commit(plan, { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" });
+    const metric = refused(metricPlan, command);
+    expect(metric.message).toContain("crop centre moves (91 440 mm, 0 mm) in the model");
+    expect(metric.message).toContain("from (300 mm, 250 mm) to (2 205 mm, 250 mm) on paper, off the 914 x 610 mm sheet");
+    expect(metric.message).toContain("check the crop's units (millimetres)");
+    expect({ ...metric, message: imperial.message }).toEqual(imperial);
   });
 
   test("keepViewportCenter keeps the viewport where it is and takes the new crop", () => {

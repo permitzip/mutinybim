@@ -4,21 +4,14 @@
     "bim-pack-mechanical/calc/mechanical/plugins.ts": 1,
     "bim-pack-plumbing/calc/plumbing/drainage-checks.ts": 8,
     "bim-pack-plumbing/routing/pipe/products.ts": 1,
-    "kernel/ceilings/commands.ts": 1,
-    "kernel/commands/levels.ts": 1,
-    "kernel/commands/views.ts": 3,
     "kernel/connections/integrity.ts": 3,
     "kernel/drawing/views.ts": 1,
-    "kernel/elements/commands.ts": 2,
     "kernel/import/plan.ts": 1,
     "kernel/part-model/resolve-2.ts": 2,
     "kernel/part-model/resolve.ts": 2,
-    "kernel/reference-geometry/linked-copies.ts": 1,
     "kernel/routing/rules.ts": 7,
-    "kernel/view-mapping/mapping.ts": 4,
     "kit/kit-drafting.ts": 1,
     "kit/kit-parts.ts": 4,
-    "kit/kit-plumbing.ts": 3,
     "kit/reference-entries.ts": 4
   }
 }

@@ -12,7 +12,12 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../../ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '../../ui/empty'
@@ -20,6 +25,7 @@ import { Input } from '../../ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../ui/item'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { VIEW_DRAG_TYPE, VIEW_TYPE_LABEL, sameOpen, type CreatableViewType, type OpenItem } from './types'
+import { SHEET_DISCIPLINE_NONE, disciplineDisplayLabel, sheetDisciplineChoices, sheetGroupLabel } from './sheet-category'
 
 export type PanelRequest =
   | { readonly kind: 'new_view'; readonly viewType: CreatableViewType }
@@ -31,6 +37,13 @@ export type PanelRequest =
   | { readonly kind: 'duplicate_view'; readonly view: ViewElement }
   | { readonly kind: 'delete_view'; readonly view: ViewElement }
   | { readonly kind: 'edit_sheet'; readonly sheet: Sheet }
+  /**
+   * Set or clear the sheet's discipline from the row menu. Null clears it.
+   * The menu stays in this file and uses `onRequest`, the browser's existing
+   * channel, so the shared screen handles one request instead of a second callback.
+   * A browser group is left as it is: it still names the heading.
+   */
+  | { readonly kind: 'set_sheet_discipline'; readonly sheet: Sheet; readonly discipline: string | null }
   | { readonly kind: 'delete_sheet'; readonly sheet: Sheet }
   | { readonly kind: 'arrange_sheet'; readonly sheet: Sheet }
   | { readonly kind: 'sheet_revisions'; readonly sheet: Sheet }
@@ -166,14 +179,6 @@ export function NewMenuItems({ onRequest, disabled }: { onRequest: (request: Pan
 
 type ViewGroupMode = 'type' | 'discipline' | 'level' | 'sheet'
 type ViewSortMode = 'default' | 'name' | 'discipline'
-
-function disciplineDisplayLabel(raw: string | undefined): string {
-  const d = raw?.trim().toLowerCase()
-  if (!d) return 'Coordination / All'
-  if (d === 'architecture' || d === 'architectural') return 'Architectural'
-  if (d === 'structure') return 'Structural'
-  return disciplineLabel(d)
-}
 
 const DISCIPLINE_ORDER: Readonly<Record<string, number>> = {
   Architectural: 10,
@@ -315,14 +320,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
   const sheetGroups = useMemo(() => {
     const hasGrouping = sheets.some((s) => Boolean(s.props?.group?.trim() || s.props?.discipline?.trim()))
     if (!hasGrouping) return null
-    const labelOf = (s: Sheet): string => {
-      if (s.props?.group?.trim()) return s.props.group.trim()
-      const d = s.props?.discipline?.trim().toLowerCase()
-      if (!d) return 'Other'
-      if (d === 'architecture' || d === 'architectural') return 'Architectural'
-      if (d === 'structure') return 'Structural'
-      return d.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-    }
+    const labelOf = (s: Sheet): string => sheetGroupLabel(s.props?.group, s.props?.discipline)
     const buckets = new Map<string, { readonly label: string; minSort: number; readonly items: Sheet[] }>()
     for (const s of sheets) {
       const label = labelOf(s)
@@ -348,8 +346,8 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
       )}
 
       <ItemGroup className="gap-0.5">
-        <OpenRow label="3D model" description="Everything, live" active={sameOpen(open, { kind: 'model', mode: '3d' })} onOpen={() => onOpen({ kind: 'model', mode: '3d' })} />
-        <OpenRow label="Top-down plan" description="All levels, looking down" active={sameOpen(open, { kind: 'model', mode: 'plan' })} onOpen={() => onOpen({ kind: 'model', mode: 'plan' })} />
+        <OpenRow label="3D model" description="Everything, live" testId="open-row-3d" active={sameOpen(open, { kind: 'model', mode: '3d' })} onOpen={() => onOpen({ kind: 'model', mode: '3d' })} />
+        <OpenRow label="Top-down plan" description="All levels, looking down" testId="open-row-plan" active={sameOpen(open, { kind: 'model', mode: 'plan' })} onOpen={() => onOpen({ kind: 'model', mode: 'plan' })} />
       </ItemGroup>
 
       {!model ? (
@@ -584,10 +582,10 @@ function Group({ title, count, children }: { title: string; count: number; child
   )
 }
 
-function OpenRow({ label, description, active, onOpen }: { label: string; description: string; active: boolean; onOpen: () => void }) {
+function OpenRow({ label, description, active, onOpen, testId }: { label: string; description: string; active: boolean; onOpen: () => void; testId: string }) {
   return (
     <Item asChild size="xs" variant={active ? 'muted' : 'default'}>
-      <Button variant="ghost" className="h-auto justify-start" aria-current={active ? 'page' : undefined} onClick={onOpen}>
+      <Button variant="ghost" className="h-auto justify-start" aria-current={active ? 'page' : undefined} title="Open in a tab" data-testid={testId} onClick={onOpen}>
         <ItemContent>
           <ItemTitle className="text-xs">{label}</ItemTitle>
           <ItemDescription className="text-xs">{description}</ItemDescription>
@@ -674,11 +672,6 @@ function ViewRow({
               className="min-w-0 flex-1 justify-start px-1 font-normal"
               aria-current={active ? 'page' : undefined}
               onClick={onOpen}
-              onDoubleClick={(e) => {
-                if (!canEdit) return
-                e.stopPropagation()
-                beginInlineRename()
-              }}
               draggable={draggable}
               onDragStart={(e) => {
                 e.dataTransfer.setData(VIEW_DRAG_TYPE, view.id)
@@ -691,10 +684,10 @@ function ViewRow({
           </TooltipTrigger>
           <TooltipContent>
             {onSheet
-              ? `${viewTypeLabel}. On sheet ${onSheet}.${canEdit ? ' Double-click to rename.' : ''}`
+              ? `${viewTypeLabel}. On sheet ${onSheet}. Click to open it in a tab.${canEdit ? ' Rename it from the menu.' : ''}`
               : canEdit
-                ? `${viewTypeLabel}. Open it, double-click to rename, or drag it onto an open sheet.`
-                : viewTypeLabel}
+                ? `${viewTypeLabel}. Click to open it in a tab. Rename it from the menu, or drag it onto an open sheet.`
+                : `${viewTypeLabel}. Click to open it in a tab.`}
           </TooltipContent>
         </Tooltip>
       )}
@@ -723,7 +716,7 @@ function ViewRow({
           canEdit={canEdit}
           blockedReason={blockedReason}
           items={[
-            { label: 'Rename…', onSelect: () => onRequest({ kind: 'rename_view', view }) },
+            { label: 'Rename…', onSelect: () => beginInlineRename() },
             { label: 'Duplicate', onSelect: () => onRequest({ kind: 'duplicate_view', view }) },
             { label: 'Delete…', destructive: true, onSelect: () => onRequest({ kind: 'delete_view', view }) },
           ]}
@@ -752,7 +745,7 @@ function SheetRow({
 }) {
   return (
     <Item size="xs" variant={active ? 'muted' : 'default'} className="flex-nowrap gap-1 py-0.5 pl-2 pr-0.5" data-testid={`sheet-row-${sheet.number}`}>
-      <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start px-1 font-normal" aria-current={active ? 'page' : undefined} onClick={onOpen}>
+      <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start px-1 font-normal" aria-current={active ? 'page' : undefined} title="Open in a tab" onClick={onOpen}>
         <span className="shrink-0 font-medium">{sheet.number}</span>
         <span className="truncate text-muted-foreground">{sheet.title}</span>
       </Button>
@@ -760,19 +753,77 @@ function SheetRow({
         {viewCount}
       </span>
       <ItemActions>
-        <RowMenu
-          label={`Actions for sheet ${sheet.number}`}
-          canEdit={canEdit}
-          blockedReason={blockedReason}
-          items={[
-            { label: 'Number, name and title block…', onSelect: () => onRequest({ kind: 'edit_sheet', sheet }) },
-            { label: 'Arrange views…', onSelect: () => onRequest({ kind: 'arrange_sheet', sheet }) },
-            { label: 'Revisions…', onSelect: () => onRequest({ kind: 'sheet_revisions', sheet }) },
-            { label: 'Delete…', destructive: true, onSelect: () => onRequest({ kind: 'delete_sheet', sheet }) },
-          ]}
-        />
+        <SheetRowMenu sheet={sheet} canEdit={canEdit} blockedReason={blockedReason} onRequest={onRequest} />
       </ItemActions>
     </Item>
+  )
+}
+
+function SheetRowMenu({
+  sheet,
+  canEdit,
+  blockedReason,
+  onRequest,
+}: {
+  sheet: Sheet
+  canEdit: boolean
+  blockedReason: string
+  onRequest: Parameters<typeof ViewsSheetsPanel>[0]['onRequest']
+}) {
+  const stored = sheet.props?.discipline?.trim() || ''
+  const current = stored || SHEET_DISCIPLINE_NONE
+  const choices = sheetDisciplineChoices(stored ? [stored] : [])
+  const browserGroup = sheet.props?.group?.trim() ?? ''
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-xs" aria-label={`Actions for sheet ${sheet.number}`}>
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {!canEdit && <DropdownMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground">{blockedReason}</DropdownMenuLabel>}
+        <DropdownMenuGroup>
+          <DropdownMenuItem disabled={!canEdit} data-testid={`sheet-properties-${sheet.number}`} onSelect={() => onRequest({ kind: 'edit_sheet', sheet })}>
+            Properties and title block…
+          </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger disabled={!canEdit} data-testid={`sheet-category-${sheet.number}`}>
+              Category
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {browserGroup ? (
+                <DropdownMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground" data-testid={`sheet-category-group-note-${sheet.number}`}>
+                  Browser group &ldquo;{browserGroup}&rdquo; is the heading. Change it in Properties.
+                </DropdownMenuLabel>
+              ) : null}
+              <DropdownMenuRadioGroup
+                value={current}
+                onValueChange={(value) => onRequest({ kind: 'set_sheet_discipline', sheet, discipline: value === SHEET_DISCIPLINE_NONE ? null : value })}
+              >
+                <DropdownMenuRadioItem value={SHEET_DISCIPLINE_NONE} disabled={!canEdit} data-testid={`sheet-category-${sheet.number}-none`}>
+                  None (Other)
+                </DropdownMenuRadioItem>
+                {choices.map((d) => (
+                  <DropdownMenuRadioItem key={d.value} value={d.value} disabled={!canEdit} data-testid={`sheet-category-${sheet.number}-${d.value}`}>
+                    {d.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuItem disabled={!canEdit} onSelect={() => onRequest({ kind: 'arrange_sheet', sheet })}>
+            Arrange views…
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!canEdit} onSelect={() => onRequest({ kind: 'sheet_revisions', sheet })}>
+            Revisions…
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!canEdit} className="text-danger-600" onSelect={() => onRequest({ kind: 'delete_sheet', sheet })}>
+            Delete…
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

@@ -45,7 +45,7 @@ describe("per-copy checks", () => {
     const ids = fired.flatMap((f) => f.elementIds).sort();
     expect(ids).toEqual(["ef-1", "g-unit#002/ef-1", "g-unit#002/rtu-1", "g-unit#003/rtu-1"].sort());
     expect(parseVirtualCopyId("g-unit#002/rtu-1")).toEqual({ groupId: "g-unit", mark: "002", elementId: "rtu-1" });
-    expect(fired[0]?.message).toMatch(/copy 00[23]'s RTU-1, the outdoor-air intake is .* from .* exhaust outlet on EF-1; the code wants 10 ft/);
+    expect(fired[0]?.message).toMatch(/copy 00[23]'s RTU-1, the outdoor-air intake is .* from .* exhaust outlet on EF-1; the code wants 10'-0"/);
   });
 
   it("copies spaced far enough apart stay quiet, and unit 001 alone is fine", () => {

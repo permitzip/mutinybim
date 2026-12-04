@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Layers, RotateCw } from 'lucide-react'
-import { levelHeightLabel, planLevelSync, type Command, type LevelSyncRow, type ModelState } from '@permitzip/bim-kernel'
+import { levelHeightLabel, planLevelSync, unitSystemOf, type Command, type LevelSyncRow, type ModelState, type UnitSystem } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Button } from '../../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog'
@@ -23,16 +23,16 @@ export function syncStoreysOf(model: LinkedModelStoreys): Extract<Command, { typ
   return model.storeys.map((s) => ({ storeyId: s.storeyId, name: s.name, elevationMm: s.elevationMm, levelId: newElementId('lvl') }))
 }
 
-export function actionText(row: LevelSyncRow): string {
+export function actionText(row: LevelSyncRow, units?: UnitSystem): string {
   switch (row.action) {
     case 'add':
       return row.name === row.storeyName ? 'New level' : `New level ${row.name}`
     case 'match':
-      return row.before && Math.abs(row.before.elevationMm - row.elevationMm) >= 0.5 ? `Your ${row.name}, moved from ${levelHeightLabel(row.before.elevationMm)}` : `Your ${row.name}`
+      return row.before && Math.abs(row.before.elevationMm - row.elevationMm) >= 0.5 ? `Your ${row.name}, moved from ${levelHeightLabel(row.before.elevationMm, units)}` : `Your ${row.name}`
     case 'update': {
       const before = row.before
       if (!before) return 'Updated'
-      const parts = [before.name !== row.name ? `renamed from ${before.name}` : null, Math.abs(before.elevationMm - row.elevationMm) >= 0.5 ? `moved from ${levelHeightLabel(before.elevationMm)}` : null].filter((p): p is string => p !== null)
+      const parts = [before.name !== row.name ? `renamed from ${before.name}` : null, Math.abs(before.elevationMm - row.elevationMm) >= 0.5 ? `moved from ${levelHeightLabel(before.elevationMm, units)}` : null].filter((p): p is string => p !== null)
       return parts.length > 0 ? `${row.name}, ${parts.join(', ')}` : `${row.name}, tied to the renamed storey`
     }
     case 'unchanged':
@@ -72,6 +72,7 @@ export function ArchitectLevelsDialog({
   readonly onClose: () => void
 }) {
   const levels = useEditorHost().data.levels
+  const units = unitSystemOf(model)
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [chosen, setChosen] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -188,8 +189,8 @@ export function ArchitectLevelsDialog({
               {[...plan.rows].reverse().map((row) => (
                 <TableRow key={row.storeyId} data-testid="architect-level-row" data-action={row.action}>
                   <TableCell className="font-medium">{row.storeyName}</TableCell>
-                  <TableCell className="text-right tabular-nums">{levelHeightLabel(row.elevationMm)}</TableCell>
-                  <TableCell className={row.action === 'unchanged' ? 'text-muted-foreground' : undefined}>{actionText(row)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{levelHeightLabel(row.elevationMm, units)}</TableCell>
+                  <TableCell className={row.action === 'unchanged' ? 'text-muted-foreground' : undefined}>{actionText(row, units)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

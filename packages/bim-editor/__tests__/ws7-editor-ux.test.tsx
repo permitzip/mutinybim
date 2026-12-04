@@ -587,7 +587,7 @@ describe('WS-7 Step 5: Discipline picker in NewViewDialog, double-click rename, 
     )
   })
 
-  test('ViewsSheetsPanel double-click on a view row opens inline rename input and commits on Enter', () => {
+  test('ViewsSheetsPanel click opens a view, and does not start a rename', () => {
     let m = modelWithLevel()
     m = run(m, {
       type: 'create_view',
@@ -596,6 +596,7 @@ describe('WS-7 Step 5: Discipline picker in NewViewDialog, double-click rename, 
       viewType: 'floor_plan',
       props: { level: 'L1', scale: 48 },
     })
+    const onOpen = jest.fn()
     const onRenameView = jest.fn(() => null)
     render(
       <TooltipProvider>
@@ -604,7 +605,7 @@ describe('WS-7 Step 5: Discipline picker in NewViewDialog, double-click rename, 
           canEdit
           blockedReason=""
           open={{ kind: 'model', mode: '3d' }}
-          onOpen={jest.fn()}
+          onOpen={onOpen}
           onRequest={jest.fn()}
           onRenameView={onRenameView}
         />
@@ -612,15 +613,9 @@ describe('WS-7 Step 5: Discipline picker in NewViewDialog, double-click rename, 
     )
 
     const row = screen.getByTestId('view-row-v-plan-1')
-    fireEvent.doubleClick(within(row).getByText('L1 Mechanical Plan'))
-
-    const renameInput = screen.getByTestId('view-rename-input-v-plan-1')
-    expect(renameInput).toHaveValue('L1 Mechanical Plan')
-
-    fireEvent.change(renameInput, { target: { value: 'L1 Plumbing Plan' } })
-    fireEvent.keyDown(renameInput, { key: 'Enter' })
-
-    expect(onRenameView).toHaveBeenCalledWith(expect.objectContaining({ id: 'v-plan-1' }), 'L1 Plumbing Plan')
+    fireEvent.click(within(row).getByText('L1 Mechanical Plan'))
+    expect(onOpen).toHaveBeenCalledWith({ kind: 'view', id: 'v-plan-1' })
+    expect(screen.queryByTestId('view-rename-input-v-plan-1')).not.toBeInTheDocument()
   })
 
   test('last-open-view persists and restores view/sheet per project/model/user in localStorage', () => {

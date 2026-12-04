@@ -5,7 +5,8 @@
  * fires and one near miss where it doesn't. Each fixture is the smallest
  * model that shows the case (LINT-CLASH-ENGINE.md § Proof).
  */
-import type { BimElement, ModelState, Sheet, ViewElement, Viewport } from "@permitzip/bim-kernel";
+import { executeCommand, type BimElement, type Command, type ModelState, type Sheet, type ViewElement, type Viewport } from "@permitzip/bim-kernel";
+import { lintEdit, type Finding } from "../src";
 import { FT, IN, linkedBuilding, Model, RETURN, ROOF_ELEVATION, rulesFired, SUPPLY, id, config, engineFor } from "./fixtures";
 import { Building, referenceDistribution, TYPES } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -33,7 +34,53 @@ describe("coordination", () => {
     m.duct("ra", RETURN, [[30, 0], [30, 30]], 9);
     const hits = fired(m.head, "clash-hard", []);
     expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatch(/(Supply|Return) Air 1 .* passes 12 in\. into (Supply|Return) Air 1/);
+    expect(hits[0]).toMatch(/(Supply|Return) Air 1 .* passes 1'-0" into (Supply|Return) Air 1/);
+  });
+
+  it("rechecks a warm model after both unit flips without changing findings or their fixes", () => {
+    const m = new Model();
+    m.duct("sa", SUPPLY, [[10, 10], [50, 10]], 9);
+    m.duct("ra", RETURN, [[30, 0], [30, 30]], 9);
+    m.placeRtu("rtu-1", { x: 70 * FT, y: 20 * FT });
+    const original = m.head;
+    const engine = engineFor(original, [linkedBuilding()]);
+    const options = { config: config({ ruleset: "issue" }) };
+    const key = ({ message: _message, fix, ...data }: Finding) => ({ ...data, tool: fix?.tool });
+    const flip = (expected: "imperial" | "metric", unitSystem: "imperial" | "metric") => {
+      const before = m.head;
+      const changedIds = m.ok({ type: "set_model_unit_system", expected, unitSystem });
+      expect(changedIds).toEqual([]);
+      expect(m.head.elements).toEqual(original.elements);
+      expect(m.head.connections).toEqual(original.connections);
+      const result = lintEdit(engine, { before, after: m.head, changedIds, options, budgetMs: Infinity });
+      expect(result).toMatchObject({ status: "ok", new: [], resolved: [] });
+      return engine.check(options);
+    };
+
+    const imperial = engine.check(options);
+    expect(imperial.find((f) => f.rule === "clash-hard")).toMatchObject({
+      message: expect.stringContaining(`passes 1'-0" into`),
+      fix: { tool: "bim_offset_run", hint: expect.stringContaining(`at least 1'-0 1/2"`) },
+    });
+    const metric = flip("imperial", "metric");
+    expect(metric.find((f) => f.rule === "clash-hard")).toMatchObject({
+      message: expect.stringContaining("passes 305 mm into"),
+      fix: { tool: "bim_offset_run", hint: expect.stringContaining("at least 318 mm") },
+    });
+    expect(metric.find((f) => f.rule === "outside-building")).toMatchObject({
+      message: expect.stringContaining("3 048 mm past the edge"),
+      linked: expect.arrayContaining([expect.objectContaining({ globalId: "2Fq-roof-slab" })]),
+    });
+    expect(metric.map(key)).toEqual(imperial.map(key));
+
+    const move: Command = { type: "move_elements", ids: ["rtu-1"], delta: { x: -30 * FT, y: 0 } };
+    const inImperial = executeCommand(original, move);
+    const inMetric = executeCommand(m.head, move);
+    if (!inImperial.ok || !inMetric.ok) throw new Error("both models should accept the same move");
+    expect(inMetric.changedIds).toEqual(inImperial.changedIds);
+    expect(inMetric.model.elements).toEqual(inImperial.model.elements);
+    expect(inMetric.model.connections).toEqual(inImperial.model.connections);
+    expect(flip("metric", "imperial")).toEqual(imperial);
   });
 
   it("clash-hard with the clearances set to 0: ducts that pass through each other are still a clash", () => {
@@ -43,7 +90,7 @@ describe("coordination", () => {
     m.duct("ra", RETURN, [[30, 0], [30, 30]], 9);
     const hits = rulesFired(m.head, [], { soft_clearance_in: 0, structure_clearance_in: 0 }).get("clash-hard") ?? [];
     expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatch(/passes 12 in\. into/);
+    expect(hits[0]).toMatch(/passes 1'-0" into/);
   });
 
   it("near miss: the return dropped 2 ft passes under with room to spare (no hard, no soft)", () => {
@@ -60,7 +107,7 @@ describe("coordination", () => {
     // Supply bottom at 9 ft - 6 in.; return top half an inch below it.
     m.duct("ra", RETURN, [[30, 0], [30, 30]], 9 - (12 * IN + 0.5 * IN) / FT);
     expect(fired(m.head, "clash-hard", [])).toEqual([]);
-    expect(fired(m.head, "clash-soft", [])[0]).toMatch(/is 0\.5 in\. from (Supply|Return) Air 1 .*\(clearance 1 in\.\)/);
+    expect(fired(m.head, "clash-soft", [])[0]).toMatch(/is 0\.5" from (Supply|Return) Air 1 .*\(clearance 0'-1"\)/);
   });
 
   it("clash-self: a run that loops back across itself (bug log #21)", () => {
@@ -104,7 +151,7 @@ describe("placement (bug log #27)", () => {
   it("outside-building and floating-equipment: an RTU off the roof edge", () => {
     const m = new Model();
     m.placeRtu("rtu-1", { x: 70 * FT, y: 20 * FT });
-    expect(fired(m.head, "outside-building")[0]).toMatch(/RTU-1 is outside the building: \d+(\.\d+)? ft past the edge of ROOF \(linked\)/);
+    expect(fired(m.head, "outside-building")[0]).toMatch(/RTU-1 is outside the building: 10'-0" past the edge of ROOF \(linked\)/);
     expect(fired(m.head, "floating-equipment")[0]).toMatch(/no floor, roof or curb under it/);
   });
 
@@ -131,7 +178,7 @@ describe("placement (bug log #27)", () => {
   it("buried-equipment: sunk 6 in. into the roof", () => {
     const m = new Model();
     m.placeRtu("rtu-1", { x: 40 * FT, y: 20 * FT }, -6 * IN);
-    expect(fired(m.head, "buried-equipment")[0]).toMatch(/sunk 6 in\. into ROOF \(linked\)/);
+    expect(fired(m.head, "buried-equipment")[0]).toMatch(/sunk 0'-6" into ROOF \(linked\)/);
   });
 
   // Site 7352 after bim_trace_rooms (Rev 149): three rough Level 1 rooms, no roof in our model,
@@ -160,7 +207,7 @@ describe("placement (bug log #27)", () => {
     const m = new Model();
     m.put(room("r-101", "101", "Dining / Bar", 0, 0, 60, 40));
     m.placeRtu("rtu-4", { x: -25 * FT, y: 20 * FT }, 0, "lvl-1");
-    expect(fired(m.head, "outside-building", [])[0]).toBe("RTU-4 is outside every room on its level: 25 ft past room 101 Dining / Bar");
+    expect(fired(m.head, "outside-building", [])[0]).toBe(`RTU-4 is outside every room on its level: 25'-0" past room 101 Dining / Bar`);
   });
 
   it("the architect's grass, parking and sidewalk slabs are the site, not the building", () => {
@@ -170,7 +217,7 @@ describe("placement (bug log #27)", () => {
     const m = new Model();
     m.placeRtu("rtu-4", { x: 90 * FT, y: 20 * FT });
     const all = rulesFired(m.head, [linked]);
-    expect(all.get("outside-building")?.[0]).toMatch(/RTU-4 is outside the building: 30 ft past the edge of ROOF \(linked\)/);
+    expect(all.get("outside-building")?.[0]).toMatch(/RTU-4 is outside the building: 30'-0" past the edge of ROOF \(linked\)/);
     expect(all.get("floating-equipment") ?? []).toEqual([]);
   });
 
@@ -222,7 +269,7 @@ describe("systems", () => {
     const hits = fired(m.head, "unit-sanity", []);
     expect(hits).toHaveLength(2);
     expect(hits.join("\n")).toMatch(/150 in\. across/);
-    expect(hits.join("\n")).toMatch(/v-tiny's crop is 0\.6 x 0\.6 ft/);
+    expect(hits.join("\n")).toMatch(/v-tiny's crop is 0'-6 7\/8" x 0'-6 7\/8"/);
   });
 
   it("open-validation-issue: a run on a level that no longer exists names the issue", () => {

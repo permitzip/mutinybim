@@ -1,4 +1,4 @@
-import { formScheduleKindLabel, formScheduleKinds, isBoundFormKind, documentIndex, type FormScheduleDefinition, type FormScheduleKind, type ModelState, type ScheduleDefinition } from '@permitzip/bim-kernel'
+import { formScheduleKindLabel, formScheduleKinds, generatedBoundScheduleName, isBoundFormKind, documentIndex, type FormScheduleDefinition, type FormScheduleKind, type ModelState, type ScheduleDefinition } from '@permitzip/bim-kernel'
 import { type DistributionSummary } from '@permitzip/bim-pack-electrical'
 
 /** What the schedule menus offer: the form kinds, plus the mechanical equipment list with its live electrical columns. */
@@ -61,9 +61,9 @@ export function withRules(def: FormScheduleDefinition, rule: RuleChoice): FormSc
   return rule === 'none' ? rest : { ...rest, rules: rule }
 }
 
-/** "Panel L1 schedule", "Feeder schedule", made unique against the model's views ("… 2"). */
+/** "Panel L1 schedule", "Feeder schedule", made unique against the model's views ("… 2"). Panel and switchboard names come from the same generator that keeps an existing view in step with its equipment. */
 export function uniqueScheduleName(model: Pick<ModelState, 'elements' | 'connections'>, kind: ScheduleChoice, equipmentName: string | null): string {
-  const base = kind === 'panel' && equipmentName ? `Panel ${equipmentName} schedule` : kind === 'switchboard' && equipmentName ? `${equipmentName} schedule` : scheduleChoiceLabel(kind)
+  const base = (equipmentName && generatedBoundScheduleName(kind, equipmentName)) || scheduleChoiceLabel(kind)
   const taken = new Set(documentIndex(model).views.map((v) => v.name.toLowerCase()))
   if (!taken.has(base.toLowerCase())) return base
   for (let n = 2; n < 100; n++) if (!taken.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`

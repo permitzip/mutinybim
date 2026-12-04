@@ -23,6 +23,10 @@ import {
   elementsLinkedToDetail,
   enlargedPlanCommands,
   formScheduleKinds,
+  formScheduleKindLabel,
+  generatedBoundScheduleName,
+  fieldText,
+  documentIndex,
   frameForViewport,
   isAxisAlignedRectPolygon,
   isBoundFormKind,
@@ -253,7 +257,8 @@ export interface LiveDiagramSpec {
 export interface FormScheduleSpec {
   /** The form kind the model's add-ons offer ("panel", "switchboard", "feeder"…; `documents.formKinds(ctx)` lists them). */
   readonly kind: string;
-  readonly name: string;
+  /** The view's name. Absent: a schedule of one element is named for that element; any other kind uses the kind's label. */
+  readonly name?: string;
   /** The element it is the schedule of (a panel), for a kind bound to one. */
   readonly element?: string;
   /** Demand rules to print by (a load read's `rules.id`); absent: connected load only. */
@@ -261,6 +266,21 @@ export interface FormScheduleSpec {
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
   readonly graphics?: SheetTableGraphics;
   readonly id?: string;
+}
+
+/** The view name for a new form schedule: the given name, or the add-on's name for that element, made unique against the model's views. */
+function formScheduleViewName(model: ModelState, spec: FormScheduleSpec): string {
+  const given = spec.name?.trim();
+  if (given) return given;
+  const equipment = spec.element ? fieldText(model.elements, spec.element, "name").trim() : "";
+  const base = (equipment && generatedBoundScheduleName(spec.kind, equipment)) || formScheduleKindLabel(spec.kind);
+  const taken = new Set(documentIndex(model).views.map((view) => view.name.trim().toLowerCase()));
+  if (base.length <= 120 && !taken.has(base.toLowerCase())) return base;
+  for (let n = 2; n < 100; n++) {
+    const next = `${base} ${n}`;
+    if (next.length <= 120 && !taken.has(next.toLowerCase())) return next;
+  }
+  throw new ScriptRunError(`Every name from "${base}" through "${base} 99" is taken, or the name is too long. Give this schedule a name.`);
 }
 
 export interface TagSpec {
@@ -554,6 +574,20 @@ function cameraFromSpec(base: View3dCamera, spec: Camera3dSpec, fallbackFovDeg =
     fovDeg: spec.fovDeg !== undefined ? validFovDeg(spec.fovDeg) : fallbackFovDeg,
     orthoHeightMm: spec.orthoHeight !== undefined ? mm(spec.orthoHeight, "Orthographic view height") : base.orthoHeightMm,
   };
+}
+
+/** A change to a sheet. Omit a field to leave it. `null` clears discipline, browser group, or sort order. */
+export interface SetSheetSpec {
+  readonly number?: string;
+  readonly name?: string;
+  readonly titleBlock?: SheetSpec["titleBlock"];
+  readonly fields?: SheetSpec["fields"];
+  /** Set the discipline, or null to clear it. */
+  readonly discipline?: string | null;
+  /** Set the browser group, or null to clear it so the discipline names the heading. */
+  readonly group?: string | null;
+  /** Set the sort position, or null to clear it. */
+  readonly sortOrder?: number | null;
 }
 
 export interface SheetSpec {
@@ -1284,9 +1318,19 @@ export const documents = {
     });
     return sheetId;
   },
-  /** Changes a sheet's number, name, title block, fields, or sidebar discipline/group/sortOrder metadata. */
-  setSheet(ctx: ScriptContext, sheetId: string, changes: Omit<SheetSpec, "id">): void {
-    ctx.edit({ type: "set_sheet_properties", sheetId, ...changes });
+  /** Changes a sheet's number, name, title block, fields, or sidebar discipline/group/sortOrder. Omit a field to leave it; null clears discipline, group, or sort order. */
+  setSheet(ctx: ScriptContext, sheetId: string, changes: SetSheetSpec): void {
+    ctx.edit({
+      type: "set_sheet_properties",
+      sheetId,
+      ...(changes.number !== undefined ? { number: changes.number } : {}),
+      ...(changes.name !== undefined ? { name: changes.name } : {}),
+      ...(changes.titleBlock !== undefined ? { titleBlock: changes.titleBlock } : {}),
+      ...(changes.fields !== undefined ? { fields: changes.fields } : {}),
+      ...(changes.discipline !== undefined ? { discipline: changes.discipline } : {}),
+      ...(changes.group !== undefined ? { group: changes.group } : {}),
+      ...(changes.sortOrder !== undefined ? { sortOrder: changes.sortOrder } : {}),
+    });
   },
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {
@@ -2016,21 +2060,22 @@ export const documents = {
   formKinds(ctx: ScriptContext): readonly { readonly kind: string; readonly boundToElement: boolean }[] {
     return onWorking(ctx, "documents.formKinds", () => formScheduleKinds().map((kind) => ({ kind, boundToElement: isBoundFormKind(kind) })));
   },
-  /** A form schedule view (a panel schedule…) with the add-on's built-in form; returns its id. Put it on a sheet with `documents.place`. */
+  /** A form schedule view with the add-on's built-in form; returns its id. Put it on a sheet with `documents.place`. Leave name off and a schedule of one element is named for that element. */
   formSchedule(ctx: ScriptContext, spec: FormScheduleSpec): string {
     const viewId = spec.id ?? ctx.id("schedule");
-    const formSchedule = onWorking(ctx, "documents.formSchedule", () => {
+    const planned = onWorking(ctx, "documents.formSchedule", (model) => {
       if (!formScheduleKinds().includes(spec.kind)) throw new ScriptRunError(`No form schedule "${spec.kind}" on this model. documents.formKinds(ctx) lists them.`);
       if (isBoundFormKind(spec.kind) && !spec.element) throw new ScriptRunError(`A ${spec.kind} schedule is the schedule of one element: give element.`);
-      return {
+      const formSchedule = {
         kind: spec.kind,
         ...(spec.element ? { elementId: spec.element } : {}),
         template: builtinFormTemplate(spec.kind),
         ...(spec.rules ? { rules: spec.rules } : {}),
         ...(spec.graphics ? { graphics: spec.graphics } : {}),
       };
+      return { formSchedule, name: formScheduleViewName(model, spec) };
     });
-    ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { formSchedule } });
+    ctx.edit({ type: "create_view", viewId, name: planned.name, viewType: "schedule", props: { formSchedule: planned.formSchedule } });
     return viewId;
   },
   /** The 2D detail library: components (with their default size, mm), hatch and line patterns, line styles and weights. */
