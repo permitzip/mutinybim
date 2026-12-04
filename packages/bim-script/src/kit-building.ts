@@ -19,6 +19,7 @@ import {
   nearestWallFace,
   planLevelSync,
   querySurfaceElevation,
+  reviewNativeSubsystem,
   siteBarometricPressurePa,
   siteElevationMm,
   siteOf,
@@ -34,6 +35,8 @@ import {
   type Command,
   type LevelSyncPlan,
   type MaterialLayer,
+  type NativeSubsystemReceipt,
+  type NativeSubsystemRecipe,
   type PartHost,
   type PinnedSpaceUse,
   type SiteCrs,
@@ -56,6 +59,8 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { existingLevel, levelOf } from "./levels";
 import { ScriptReadError } from "./slice";
 import { hasSliceFeature, onWorking, onWorkingIfAny } from "./working";
+
+export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -1819,6 +1824,19 @@ export interface PlaceSpec {
   readonly id?: string;
 }
 
+/** A catalog member at an authored fixed pose, inside an explicit service zone. */
+export interface SubsystemMemberPlacement {
+  readonly id: string;
+  readonly type: string;
+  readonly level: string;
+  readonly zone: string;
+  readonly at: PlanPoint;
+  readonly height: Measure;
+  readonly rotationDeg: number;
+  readonly mark?: string;
+  readonly values?: PlaceSpec["values"];
+}
+
 function resolveWallMount(
   ctx: ScriptContext,
   levelId: string,
@@ -1868,6 +1886,25 @@ function resolveWallMount(
 }
 
 export const equipment = {
+  /** Place a bounded assembly of already-defined native parts; it does not create, guess or route any connection. */
+  placeSubsystem(ctx: ScriptContext, members: readonly SubsystemMemberPlacement[]): readonly PlacedPart[] {
+    if (members.length < 2 || members.length > 100) throw new ScriptRunError("A subsystem layout needs 2 to 100 authored members.");
+    const seen = new Set<string>();
+    for (const member of members) {
+      if (!member.id.trim() || !member.zone.trim() || !Number.isFinite(member.rotationDeg)) {
+        throw new ScriptRunError("Each subsystem member needs an ID, a zone, and finite authored rotation.");
+      }
+      if (seen.has(member.id) || ctx.model.find(member.id)) throw new ScriptRunError(`Subsystem member "${member.id}" must have a fresh, unique model ID.`);
+      seen.add(member.id);
+    }
+    return members.map((member) => equipment.place(ctx, member));
+  },
+
+  /** Review the exact placed parts, connector references and authored route path. Unresolved interfaces are not connected. */
+  reviewSubsystem(ctx: ScriptContext, recipe: NativeSubsystemRecipe): NativeSubsystemReceipt {
+    return onWorking(ctx, "equipment.reviewSubsystem", (model) => reviewNativeSubsystem(model, recipe));
+  },
+
   /** Places one part (equipment, a fixture, a device) on a level; connect it with `routes.along({ from: placed.connector("supply") })`. */
   place(ctx: ScriptContext, spec: PlaceSpec): PlacedPart {
     const levelId = levelOf(ctx, spec.level);

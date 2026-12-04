@@ -1,3 +1,5 @@
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
+
 /**
  * The kit's reference, one entry per function an agent or engineer calls:
  * what it does, its signature (what `kitDeclarations()` emits), and a
@@ -785,6 +787,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "envelopeAudit(ctx: ScriptContext): EnvelopeAuditReport",
     example: layout(`    const audit = building.envelopeAudit(ctx);\n    ctx.report("Envelope audit", { totals: audit.totals, nonConvex: audit.nonConvexSpaces.length, legacyThermal: audit.legacyThermalValues.length });`, '{ levels: true, kinds: ["space", "wall", "slab", "opening"] }'),
     topics: ["envelope", "audit", "non-convex", "reflex", "unclosed", "u-value", "legacy text", "wwr", "energyplus", "thermal readiness"],
+  },
+  {
+    name: "equipment.placeSubsystem",
+    summary: "Places 2–100 authored native parts by exact type, level, service zone, measured coordinates and yaw. It doesn't select, size, connect or route equipment.",
+    signature: "placeSubsystem(ctx: ScriptContext, members: readonly SubsystemMemberPlacement[]): readonly PlacedPart[]",
+    example: KIT_EXAMPLE_SOURCES["native-subsystem-layout"] ?? "",
+    topics: ["subsystem", "native equipment", "service zone", "assembly"],
+  },
+  {
+    name: "equipment.reviewSubsystem",
+    summary: "Returns a digest and evidence over exact type, zone, pose and native connectors. Attachment alignment isn't a connection. A route is verified only along supplied matching, reciprocal native ports on the named system. Missing paths remain unresolved. Read levels and the part, part_type, run_segment, run_fitting and mep_system kinds or exact IDs.",
+    signature: "reviewSubsystem(ctx: ScriptContext, recipe: NativeSubsystemRecipe): NativeSubsystemReceipt",
+    example: KIT_EXAMPLE_SOURCES["native-subsystem-layout"] ?? "",
+    topics: ["subsystem", "connector", "route evidence", "service zone"],
   },
   {
     name: "equipment.place",
