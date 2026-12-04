@@ -55,7 +55,10 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { existingLevel, levelOf } from "./levels";
 import { ScriptReadError } from "./slice";
+import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
 import { hasSliceFeature, onWorking, onWorkingIfAny } from "./working";
+
+export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -1201,6 +1204,10 @@ export const building = {
   /** Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`. */
   moveWall(ctx: ScriptContext, wallId: string, delta: PlanPoint, opts?: { readonly disjoin?: boolean }): void {
     ctx.edit({ type: "move_wall", wallId, delta: planMm(delta, "Delta"), ...(opts?.disjoin ? { disjoin: true } : {}) });
+  },
+  /** Compares two proposed edits on the same saved input snapshot without staging either. */
+  compareWallAlternatives(ctx: ScriptContext, spec: WallAlternativesSpec): WallAlternativesResult {
+    return compareWallAlternatives(ctx, spec);
   },
   /** Slide a hosted door or window along its host wall by a plan delta (without moving the host wall). */
   moveOpening(ctx: ScriptContext, openingId: string, delta: PlanPoint): void {

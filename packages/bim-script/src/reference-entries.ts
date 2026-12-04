@@ -612,6 +612,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["wall", "move", "join", "disjoin", "architecture"],
   },
   {
+    name: "building.compareWallAlternatives",
+    summary: "Read-only comparison of selected wall centreline lengths after two proposed native edits (move_line_end, move_wall, create_elements or delete_elements). Call before staging edits. Each proposal must name the exact model ID and saved input revision used to prepare it. Requires a complete input snapshot (up to 4096 records) and 1 to 16 selected wall IDs. Totals are for the selected IDs only, not the whole design. An absent ID is different from an unsupported record. A native refusal or a stale pin is not a measured outcome. No ID matching by position, no cost estimate, and neither edit is staged or applied. Include all model records in your script's existing reads; the helper makes no other reads.",
+    signature: "compareWallAlternatives(ctx: ScriptContext, spec: WallAlternativesSpec): WallAlternativesResult",
+    example: layout(`    // On the saved sample-office revision 7, wall-a-1 runs from (0, 0) to (4000, 0) mm.\n    const base = { modelId: "sample-office", revision: 7 };\n    const result = building.compareWallAlternatives(ctx, { wallIds: ["wall-a-1"], alternatives: [\n      { label: "Extend to the east", base, command: { type: "move_line_end", elementId: "wall-a-1", end: "end", to: { x: 5000, y: 0 } } },\n      { label: "Shorten to the west", base, command: { type: "move_line_end", elementId: "wall-a-1", end: "end", to: { x: 3000, y: 0 } } },\n    ] });\n    // The changes from the same 4 m wall are +1 m and -1 m. Nothing is applied.\n    ctx.report("Wall alternatives", result);`, '{ levels: true, kinds: ["wall"] }'),
+    topics: ["design alternatives", "compare proposed edits", "wall centreline", "saved base", "dry run"],
+  },
+  {
     name: "building.moveOpening",
     summary: "Slide a hosted door or window along its host wall by a plan delta (without moving the host wall).",
     signature: "moveOpening(ctx: ScriptContext, openingId: string, delta: PlanPoint): void",

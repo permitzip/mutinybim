@@ -759,6 +759,27 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
 const KIT_PRELUDE = `/** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
+export interface WallAlternativeBase { readonly modelId: string; readonly revision: number }
+export interface WallAlternativeDraft { readonly label: string; readonly base: WallAlternativeBase; readonly command: unknown }
+export interface WallAlternativesSpec { readonly wallIds: readonly string[]; readonly alternatives: readonly [WallAlternativeDraft, WallAlternativeDraft] }
+export type WallAlternativeEvidence =
+  | { readonly status: "measured"; readonly centerline: Measure }
+  | { readonly status: "absent" }
+  | { readonly status: "unsupported"; readonly kind: string };
+export interface WallAlternativeRow {
+  readonly wallId: string;
+  readonly status: "matched" | "added" | "removed" | "absent" | "unsupported";
+  readonly before: WallAlternativeEvidence;
+  readonly after: WallAlternativeEvidence;
+  readonly delta?: Measure;
+}
+export type WallAlternativeCheck =
+  | { readonly status: "stale" | "unsupported" | "refused"; readonly label: string; readonly reason: string; readonly code?: string }
+  | { readonly status: "checked"; readonly label: string; readonly walls: readonly WallAlternativeRow[];
+      readonly totals?: { readonly before: Measure; readonly after: Measure; readonly delta: Measure } };
+export type WallAlternativesResult =
+  | { readonly status: "not_checked"; readonly reason: string }
+  | { readonly status: "comparable" | "not_comparable"; readonly base: WallAlternativeBase; readonly alternatives: readonly [WallAlternativeCheck, WallAlternativeCheck] };
 export interface SheetPoint { readonly x: Measure; readonly y: Measure }
 export type Dim = number | { param: string; scale?: number; add?: number } | { formula: string };
 export type Length = Measure | Dim;
