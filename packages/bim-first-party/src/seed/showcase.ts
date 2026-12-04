@@ -5442,6 +5442,20 @@ function buildShowcase(modelId: string): ModelState {
   // Record realistic engineering determinations (public rationale + private internal QA notes + superseded history)
   // and stamp all 4 P-501 details reviewed before performing one intentional post-review edit on ET-1 so
   // `view-detail-wh-assembly` surfaces an immediate live Stale badge while the other 3 details stay fresh.
+  m = runCmds(m, [
+    { type: "create_sheet", sheetId: "sheet-g023-audience", number: "G-023", name: "ISSUE AUDIENCE PREFLIGHT",
+      discipline: "general", group: "Coordination", sortOrder: 811 },
+    { type: "create_text_note", itemId: "note-g023-audience", ownerId: "sheet-g023-audience", at: { x: 41, y: 58 }, width: 650,
+      paragraphs: [
+        { runs: [{ text: "SYNTHETIC SUBMISSION PREFLIGHT • DO NOT ISSUE", bold: true }] },
+        { runs: [{ text: "Review original output files. A finding names its location without copying sensitive text into the report." }] },
+        { runs: [{ text: "PDF page 2, text line 4: internal note. Worksheet 3 cell C9: old supplier code. Worksheet 3: hidden worksheet." }] },
+        { runs: [{ text: "Do not stage if anything is unresolved. A local receipt ties the selected audience and check to those exact output bytes." }] },
+        { runs: [{ text: "Run the audience-issue-review script for the supplied observations or the local audience-preflight command on original files." }] },
+      ],
+    },
+  ]);
+
   const reviewedAtRev = m.revision;
   m = runCmds(m, [
     {

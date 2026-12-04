@@ -67,6 +67,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark).
+- [`documents.reviewAudienceIssue`](#documentsreviewaudienceissue): Preview stated issue-audience checks on supplied observations.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and words, on the model as the script has it so far: cells by column id (quantities in SI), grand totals, the row count.
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
@@ -1798,6 +1799,52 @@ export default defineScript({
     const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
     const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
     documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });
+  },
+});
+```
+
+</details>
+
+## documents.reviewAudienceIssue
+
+Preview stated issue-audience checks on supplied observations. It reports exact source locations without quoting matched text. This helper neither reads nor prepares files. Run the local audience-preflight command on original file bytes before staging.
+
+```ts
+reviewAudienceIssue(audience: IssueAudience, rules: readonly AudienceRule[], included: readonly AudienceEvidence[]): AudienceIssuePreview
+```
+
+Topics: issue, audience, preflight, sheets, publication, privacy
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** An unissued synthetic review of provided observations. The local host checks the original files. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review what blocks a synthetic submission package");
+    ctx.note({ publicNote: "Record the located synthetic blockers without copying the matched string into the issue review sheet." });
+    const blocked = documents.reviewAudienceIssue("submission", [
+      { id: "obsolete-supplier", category: "old_supplier_code", phrase: "SYNTH-OLD-117", audiences: ["submission"] },
+    ], [
+      { artifactId: "drawing-A1", at: "PDF page 2, text line 4", text: "Internal note: Synthetic drafting reminder" },
+      { artifactId: "fixture-X1", at: "Worksheet 3 cell C9", text: "SYNTH-OLD-117" },
+      { artifactId: "fixture-X1", at: "Worksheet 3", observation: "hidden_sheet" },
+      { artifactId: "manual", at: "Original artifact bytes", observation: "source_missing" },
+    ]);
+    const review = documents.sheet(ctx, { number: "G-123", name: "ISSUE AUDIENCE REVIEW" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("audience-review"), ownerId: review, at: { x: 41, y: 58 }, width: 650,
+      paragraphs: [
+        { runs: [{ text: "SYNTHETIC SUBMISSION PREFLIGHT • NOT ISSUED", bold: true }] },
+        ...blocked.findings.map((item) => ({ runs: [{ text: item.artifactId + " • " + item.at + " • " + item.code }] })),
+      ],
+    });
+    ctx.report("Review supplied observations only", blocked);
   },
 });
 ```

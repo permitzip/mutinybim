@@ -756,7 +756,14 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
 }
 
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
-const KIT_PRELUDE = `/** A quantity with its kind; build one with units.* (stored in SI). */
+const KIT_PRELUDE = `export type IssueAudience = "owner" | "submission";
+export type AudienceCategory = "internal_note" | "placeholder" | "private_price" | "client_detail" | "old_supplier_code";
+export type AudienceFindingCode = AudienceCategory | "hidden_sheet" | "unreviewed_metadata" | "embedded_file" | "unreadable" | "unsupported_surface" | "source_changed" | "source_missing";
+export interface AudienceRule { readonly id: string; readonly category: AudienceCategory; readonly phrase: string; readonly audiences: readonly IssueAudience[] }
+export interface AudienceLocation { readonly artifactId: string; readonly at: string }
+export interface AudienceEvidence extends AudienceLocation { readonly text?: string; readonly observation?: AudienceFindingCode }
+export interface AudienceIssuePreview { readonly audience: IssueAudience; readonly status: "blocked" | "reviewable"; readonly evidenceOrigin: "supplied_observations_only"; readonly findings: readonly (AudienceLocation & { readonly code: AudienceFindingCode; readonly ruleId?: string })[] }
+/** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface SheetPoint { readonly x: Measure; readonly y: Measure }

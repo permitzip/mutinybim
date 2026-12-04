@@ -42,6 +42,8 @@
     "@permitzip/bim-sync": "*",
     "@permitzip/bim-units": "*",
     "@resvg/resvg-js": "^2.6.2",
+    "fast-xml-parser": "5.12.1",
+    "fflate": "0.8.3",
     "pdfjs-dist": "6.5.438",
     "zod": "^4.0.0"
   }

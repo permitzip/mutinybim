@@ -1,4 +1,8 @@
 import {
+  assessAudienceIssue,
+  type AudienceEvidence,
+  type AudienceRule,
+  type IssueAudience,
   DETAIL_LINE_STYLES,
   HATCH_PATTERNS,
   KEYNOTE_FIELD,
@@ -1302,6 +1306,11 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  /** Preview supplied observations. Only the local host inspects and stages exact files. */
+  reviewAudienceIssue(audience: IssueAudience, rules: readonly AudienceRule[], included: readonly AudienceEvidence[]) {
+    return { ...assessAudienceIssue(audience, rules, included), evidenceOrigin: "supplied_observations_only" as const };
+  },
+
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");

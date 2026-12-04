@@ -1,3 +1,4 @@
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
 /**
  * The kit's reference, one entry per function an agent or engineer calls:
  * what it does, its signature (what `kitDeclarations()` emits), and a
@@ -1464,6 +1465,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "note(notes: { publicNote?: string; privateNote?: string }): void",
     example: layout(`    ctx.note({ publicNote: "Added Roof level per structural datum." });\n${ROOF}`),
     topics: ["provenance", "storybook", "publicNote", "work note", "strictProvenance", "decision log"],
+  },
+  {
+    name: "documents.reviewAudienceIssue",
+    summary: "Preview stated issue-audience checks on supplied observations. It reports exact source locations without quoting matched text. This helper neither reads nor prepares files. Run the local audience-preflight command on original file bytes before staging.",
+    signature: "reviewAudienceIssue(audience: IssueAudience, rules: readonly AudienceRule[], included: readonly AudienceEvidence[]): AudienceIssuePreview",
+    example: KIT_EXAMPLE_SOURCES["audience-issue-review"]!,
+    topics: ["issue", "audience", "preflight", "sheets", "publication", "privacy"],
   },
   {
     name: "ctx.decisions",

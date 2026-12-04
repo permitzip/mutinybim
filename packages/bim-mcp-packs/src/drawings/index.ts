@@ -52,3 +52,4 @@ export {
   noLinkedBackgrounds,
   noQuestionNotices,
 } from "./local";
+export { AUDIENCE_FILE_TYPES, MAX_AUDIENCE_FILE_BYTES, preflightAudiencePackage, type AudienceIssueFile } from "./audience-issue";
