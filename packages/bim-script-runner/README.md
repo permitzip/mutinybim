@@ -157,7 +157,10 @@ it starts a test server in a container on Docker's default network and shows
 a container with a network reaches it. Then it runs a script that leaves the
 kit's context and takes the process's own `fetch`: through
 `LocalScriptRunner` it reaches the server, and through the container it
-can't. The kit's conformance suite passes against the same server. It runs on
+can't. (On Node 25 and later, Node's permission model also denies the local
+runner's child the network, so there the local run fails with
+`ERR_ACCESS_DENIED` after the script already has `fetch`, and the test checks
+for that instead.) The kit's conformance suite passes against the same server. It runs on
 Linux when `docker info` works and the image is built, and is skipped
 otherwise. CI builds the image and sets
 `MUTINYBIM_SCRIPT_CONTAINER=required`, so there a missing image fails the

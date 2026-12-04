@@ -31,11 +31,16 @@ const EMPTY: ModelSlice = { format: SLICE_FORMAT, version: 1, modelId: "none", r
 const PART = KIT_ENTRIES.find((e) => e.name === "PartBuilder.connector")?.example ?? "";
 const CAPS = { pids: 64, memoryMb: containerMemoryMb(RUNNER_CONTRACT) };
 const REPO_ROOT = resolve(__dirname, "../../..");
-/** A script that leaves the kit's context, fetches `url`, and stops with what happened. */
+/**
+ * Node 25 and later: the permission model the local runner starts its child with also denies the network
+ * (`--allow-net` lifts it), so there an escaped script gets `fetch` but is stopped before it connects.
+ */
+const PERMISSION_DENIES_NETWORK = process.allowedNodeEnvironmentFlags.has("--allow-net");
+/** A script that leaves the kit's context, fetches `url`, and stops with what happened and its cause's code. */
 const ESCAPED = `import { defineScript } from "@permitzip/bim-script";
 export default defineScript({ kind: "part", reads: {}, parameters: { url: { type: "text", label: "url", maxLength: 400 } }, async run(ctx, v) {
   const reach = defineScript.constructor("return fetch")();
-  throw new Error(await reach(v.url).then((r) => "reached " + r.status, (e) => "blocked " + e.message));
+  throw new Error(await reach(v.url).then((r) => "reached " + r.status, (e) => "blocked " + e.message + " (" + (e.cause && e.cause.code) + ")"));
 } });
 `;
 
@@ -131,15 +136,17 @@ describe("container-sealed", () => {
         const runner = new ContainerScriptRunner({ image: IMAGE, workDir: join(dir, "requests"), limits: { memoryMb: 128, wallMs: 5_000, outputBytes: 256 * 1024 } });
 
         // An escaped script: a kit function's constructor is the runner process's own Function, and through it the
-        // script takes the process's fetch. Run by the local runner it reaches the server, so it is out; run by the
-        // container runner, only the container's network is left to stop it. If the kit closes this way out, the
-        // first of the two fails: give ESCAPED another.
+        // script takes the process's fetch. Run by the local runner it reaches the server, so it is out (on Node 25
+        // and later the local child's permission model refuses the connection instead, which still shows the script
+        // got fetch past the kit); run by the container runner, only the container's network is left to stop it. If
+        // the kit closes this way out, the first of the two fails: give ESCAPED another.
         const escapedTo = (path: string) => ({ source: ESCAPED, scriptHash: "sha256:container-escaped", values: { url: `http://${address}:8080${path}` }, slice: EMPTY });
         const local = await new LocalScriptRunner({ repoRoot: REPO_ROOT, limits: RUNNER_CONTRACT }).run(escapedTo("/escaped-local"));
-        expect(local).toMatchObject({ ok: false, code: "script_error", message: expect.stringContaining("reached 200") });
-        expect(hits("/escaped-local")).toBe(1);
+        expect(local).toMatchObject({ ok: false, code: "script_error", message: expect.stringContaining(PERMISSION_DENIES_NETWORK ? "blocked fetch failed (ERR_ACCESS_DENIED)" : "reached 200") });
+        expect(hits("/escaped-local")).toBe(PERMISSION_DENIES_NETWORK ? 0 : 1);
         const sealed = await runner.run(escapedTo("/escaped-sealed"));
         expect(sealed).toMatchObject({ ok: false, code: "script_error", message: expect.stringContaining("blocked fetch failed") });
+        expect(sealed.ok ? "" : sealed.message).not.toContain("ERR_ACCESS_DENIED");
         expect(hits("/escaped-sealed")).toBe(0);
 
         // The kit's suite: a script's own tries, which the kit's context stops before the container's network is needed.
