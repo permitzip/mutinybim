@@ -230,7 +230,7 @@ export interface BuildingModelRibbonContext {
   /** Model › Build › Ceiling: the ceiling plan's Ceiling tool (`ceilings/`); absent until wired. */
   readonly ceiling?: RibbonCommand
   /** Manage › Groups & phases. */
-  readonly organization: { readonly openGroups: () => void; readonly openPhases: () => void; readonly openFilters: () => void; readonly openTagStyles: () => void; readonly openConstructionStages?: () => void; readonly openAddons?: () => void; readonly openCodes?: () => void; readonly openMessageUnits?: () => void }
+  readonly organization: { readonly openGroups: () => void; readonly openPhases: () => void; readonly openFilters: () => void; readonly openTagStyles: () => void; readonly openConstructionStages?: () => void; readonly openFederationPlayback?: () => void; readonly openAddons?: () => void; readonly openCodes?: () => void; readonly openMessageUnits?: () => void }
   /** Jump to a section of the open view's properties; null when no saved view is open. `range`: plans only; `linked`: with linked models. */
   readonly viewGraphics: { readonly lines: () => void; readonly range: (() => void) | null; readonly linked: (() => void) | null } | null
   readonly coordinates: CoordinatesRibbon
@@ -729,6 +729,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
             { id: 'manage-phases', label: 'Phases', icon: History, description: 'Add, rename and reorder phases (Existing, New construction…)', keywords: ['phase', 'existing', 'new construction', 'demolish'], run: ctx.organization.openPhases, testId: 'ribbon-manage-phases' },
             { id: 'phase-filters', label: 'Phase filters', icon: Filter, description: 'How new, existing, demolished and temporary work draws in views', keywords: ['phase filter', 'show all', 'show new', 'existing', 'demo', 'halftone', 'dashed'], run: ctx.organization.openFilters, testId: 'ribbon-phase-filters' },
             ...(ctx.organization.openConstructionStages ? [{ id: 'construction-stages', label: 'Construction stages', icon: History, description: 'The order the building goes up in: add, rename, reorder and delete stages; takeoffs total by stage', keywords: ['stage', 'sequence', 'takeoff', 'work area', 'schedule of values', 'quantities'], run: ctx.organization.openConstructionStages, testId: 'ribbon-construction-stages' }] : []),
+            ...(ctx.organization.openFederationPlayback ? [{ id: 'federation-playback', label: 'Coordination playback', icon: History, description: 'Review pinned local models at a milestone and compare planned dates with site observations', keywords: ['coordination', 'federation', 'milestone', '4d', 'progress'], run: ctx.organization.openFederationPlayback, testId: 'ribbon-federation-playback' }] : []),
           ],
         },
         ...(ctx.organization.openAddons

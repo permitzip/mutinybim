@@ -1,5 +1,5 @@
 import { LintEngine, readLintConfig, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
-import { elementValues, type ModelState } from "@permitzip/bim-kernel";
+import { elementValues, federationAt, prepareFederationMilestone, readFederationMilestone, type ModelState } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { onWorkingWithTouched } from "./working";
@@ -222,5 +222,13 @@ export const checks = {
   clashReport(ctx: ScriptContext, spec: ClashReportSpec = {}): ClashReport {
     const raw = toRawOptions(spec);
     return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds));
+  },
+  /** Prepare a review receipt from supplied coordination data. This does not open files, save, or approve it. */
+  federationMilestone(plan: unknown) {
+    return prepareFederationMilestone(plan);
+  },
+  /** Read supplied milestone evidence without conflating the planned and observed progress on a date. */
+  federationProgress(milestone: unknown, asOf: string) {
+    return federationAt(readFederationMilestone(milestone), asOf);
   },
 };

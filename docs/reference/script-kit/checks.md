@@ -6,8 +6,64 @@ Checks a script runs on its own output before a person sees it.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`checks.federationMilestone`](#checksfederationmilestone): Prepare a digest-pinned review receipt from supplied model revisions, reviewed coordinate registrations, explicit members, activities and observations.
+- [`checks.federationProgress`](#checksfederationprogress): Read the supplied milestone on a date.
 - [`checks.clashes`](#checksclashes): Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors), minSeverity, level, ids, tolerances and maxFindings.
 - [`checks.clashReport`](#checksclashreport): Structured clash & clearance report with severity/rule totals and configurable verbosity (detail: 'summary' | 'compact' | 'full').
+
+## checks.federationMilestone
+
+Prepare a digest-pinned review receipt from supplied model revisions, reviewed coordinate registrations, explicit members, activities and observations. Does not read files, approve the plan, or edit the model.
+
+```ts
+federationMilestone(plan: unknown): { readonly sha256: string }
+```
+
+Topics: coordination, federation, milestone, preview
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const receipt = checks.federationMilestone({ projectId: "sample", frameId: "local-grid", milestoneId: "concept", reviewedOn: "2027-01-18", sources: [{ id: "arch", modelId: "sample-arch", revision: 1, contentSha256: "1".repeat(64), discipline: "Architecture", registration: { coordinateSetupId: "setup-review", translationMm: [0, 0, 0], rotationDeg: 0 } }], members: [{ id: "wall-1", sourceId: "arch", elementId: "wall", state: "linked" }], activities: [{ id: "shell", title: "Shell", memberIds: ["wall-1"], start: "2027-01-10", finish: "2027-01-14" }], observations: [] });
+    ctx.report("Coordination preview", receipt.sha256);
+  },
+});
+```
+
+</details>
+
+## checks.federationProgress
+
+Read the supplied milestone on a date. Planned and observed states are independent, and a past planned date never proves construction happened.
+
+```ts
+federationProgress(milestone: unknown, asOf: string): readonly { readonly planned: string; readonly observed: string }[]
+```
+
+Topics: coordination, federation, construction, progress, schedule
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const receipt = checks.federationMilestone({ projectId: "sample", frameId: "local-grid", milestoneId: "concept", reviewedOn: "2027-01-18", sources: [{ id: "arch", modelId: "sample-arch", revision: 1, contentSha256: "1".repeat(64), discipline: "Architecture", registration: { coordinateSetupId: "setup-review", translationMm: [0, 0, 0], rotationDeg: 0 } }], members: [{ id: "wall-1", sourceId: "arch", elementId: "wall", state: "linked" }], activities: [{ id: "shell", title: "Shell", memberIds: ["wall-1"], start: "2027-01-10", finish: "2027-01-14" }], observations: [] });
+    ctx.report("Plan and observations", checks.federationProgress(receipt, "2027-01-15"));
+  },
+});
+```
+
+</details>
 
 ## checks.clashes
 

@@ -756,7 +756,15 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
 }
 
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
-const KIT_PRELUDE = `/** A quantity with its kind; build one with units.* (stored in SI). */
+const KIT_PRELUDE = `export interface CoordinationSourceRef { readonly key: string; readonly revision: string; readonly digest: string; readonly page?: number; readonly mark?: string; }
+export interface CoordinationSource { readonly key: string; readonly revision: string; readonly digest: string; readonly discipline: string; readonly name: string; readonly classification: "coordination" | "internal" | "commercial"; }
+export interface ClarificationEvidence { readonly stage: "filing" | "query" | "response" | "revised_drawing"; readonly ref: CoordinationSourceRef; }
+export interface ClarificationRound { readonly id: string; readonly questionId: string; readonly evidence: readonly ClarificationEvidence[]; readonly decisions: readonly { readonly determinationId: string; readonly source: CoordinationSourceRef; }[]; }
+export interface CoordinationReviewScope { readonly kind: "handoff_review_scope"; readonly modelRevision: number; readonly targetDiscipline: string; readonly sheets: readonly { readonly id: string; readonly title: string; readonly number: string; }[]; readonly sources: readonly CoordinationSourceRef[]; readonly approvalRequired: true; }
+export interface ReconciledValue { readonly determinationId: string; readonly version: number; readonly key: string; readonly subjectKind: string; readonly subjectId: string | null; readonly value: string | number | boolean; readonly unit?: string; readonly status: string; readonly supersedes?: string; readonly source: CoordinationSourceRef; readonly signature: "not_signed" | "unverifiable" | "invalid" | "valid"; }
+export interface SourceReconciliation { readonly schema: "source-reconciliation/v1"; readonly modelId: string; readonly modelRevision: number; readonly rounds: readonly { readonly id: string; readonly question: { readonly id: string; readonly version: number; readonly number: string; readonly status: string }; readonly evidence: readonly ClarificationEvidence[]; readonly missingStages: readonly ClarificationEvidence["stage"][]; readonly decisions: readonly ReconciledValue[]; readonly differences: readonly { readonly left: ReconciledValue; readonly right: ReconciledValue; readonly status: "signed_conflict" | "needs_review" | "uncomparable"; }[]; }[]; readonly digest: string; }
+
+/** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface SheetPoint { readonly x: Measure; readonly y: Measure }

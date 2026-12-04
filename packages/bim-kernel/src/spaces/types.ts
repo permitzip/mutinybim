@@ -203,6 +203,9 @@ export interface UnderlaySource {
   readonly name: string;
 }
 
+/** Review pins the original drawing and its alignment together. */
+export const PINNED_DRAWING_PROVIDER = "pinned-drawing";
+
 export interface UnderlayCalibration {
   /** A point in source units and where it lands in the model (mm). */
   readonly sourceOrigin: Vec2;

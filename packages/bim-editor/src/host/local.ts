@@ -2,6 +2,7 @@ import { BRANCH_SEPARATOR, branchModelId, isBranchId } from '@permitzip/bim-kern
 import type {
   EditorHost,
   EditorDrawingSetsPort,
+  EditorDataHost,
   EditorLocation,
   EditorModelMembersPort,
   EditorPreferenceState,
@@ -39,6 +40,7 @@ export interface LocalEditorHostOptions {
   readonly firmParts?: LocalFirmPartsPort
   /** Print and issue to local files, when the standalone server supplies storage. */
   readonly drawingSets?: EditorDrawingSetsPort
+  readonly underlays?: EditorDataHost['underlays']
   /** Where this app tells people to connect storage or an AI, in words; null when it has no such place. */
   readonly connectHint?: string | null
 }
@@ -133,7 +135,7 @@ function nativeModelMembers(authorityUrl: string, token: string): EditorModelMem
 export function createLocalEditorHost(options: LocalEditorHostOptions): EditorHost {
   const token = options.token === undefined ? 'local' : options.token
   return {
-    data: { ...createLocalDataHost(options.firmParts, options.drawingSets), ...(options.nativeMembership && options.token
+    data: { ...createLocalDataHost(options.firmParts, options.drawingSets), ...(options.underlays ? { underlays: options.underlays } : {}), ...(options.nativeMembership && options.token
       ? { modelMembers: nativeModelMembers(options.authorityUrl, options.token) } : {}) },
     shell: createLocalShellHost(),
     identity: { userId: options.userId ?? 'local-user', displayName: options.displayName ?? 'You' },

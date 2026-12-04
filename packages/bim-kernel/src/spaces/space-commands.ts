@@ -27,7 +27,7 @@ import { pinnedSpaceUseSchema, SPACES_PARAMETER_RATES_FEATURE } from "./space-us
 import { ALLOCATION_POLICY_LABELS } from "../requirements/policy";
 import { DEDICATED_SPACE_RULE, derivedZoneRule, resolveDerivedZone } from "./derived-zones";
 import { activePackSet } from "../packs/scope";
-import { ZONE_PURPOSE_POINT, type DrawingUnderlay, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
+import { PINNED_DRAWING_PROVIDER, ZONE_PURPOSE_POINT, type DrawingUnderlay, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
 import "./boundaries/follow";
 import "./boundaries/open-findings";
 import { roomAt } from "./boundaries/room-at";
@@ -984,9 +984,16 @@ function lockedRefusal(u: DrawingUnderlay): never {
   return refuse("locked", `${u.source.name} is locked so it can't slide while you trace. Unlock it first`, [u.id]);
 }
 
+function reviewedAlignmentRefusal(u: DrawingUnderlay): never {
+  return refuse("invalid_value", `${u.source.name} has a reviewed alignment. Review a new alignment before moving or rescaling it`, [u.id]);
+}
+
 function calibrateUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { type: "calibrate_underlay" }>): ExecuteResult {
   const e = begin(model);
   const u = current(e, command.underlayId, "drawing_underlay", "underlay");
+  // The placement batch still supplies the first calibration. A later old-style
+  // calibrate cannot relabel a different transform as the same accepted setup.
+  if (u.source.provider === PINNED_DRAWING_PROVIDER && u.calibration !== undefined) reviewedAlignmentRefusal(u);
   if (u.locked) lockedRefusal(u);
   const cal = calibration(u, command);
   put(e, { ...u, calibration: cal });
@@ -999,6 +1006,7 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
   const e = begin(model);
   const u = current(e, command.underlayId, "drawing_underlay", "underlay");
   const moving = command.modelAt !== undefined || command.rotationDeg !== undefined;
+  if (moving && u.source.provider === PINNED_DRAWING_PROVIDER) reviewedAlignmentRefusal(u);
   if (moving && (command.locked ?? u.locked)) lockedRefusal(u);
   if (moving && !isCalibrated(u)) refuse("invalid_value", `Calibrate ${u.source.name} before moving it, so it moves at the right size`, [u.id]);
   const next: DrawingUnderlay = {

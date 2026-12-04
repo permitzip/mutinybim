@@ -151,6 +151,11 @@ export * from "./placement";
 export * from "./requirements";
 export * from "./balance";
 export * from "./spaces";
+export * from "./coordination/drawing-intake";
+export * from "./coordination/coordinate-setup";
+export * from "./coordination/drawing-diff";
+export * from "./coordination/coordination-register";
+export * from "./coordination/aligned-drawing-review";
 export * from "./surfaces";
 export * from "./blocks";
 export * from "./questions";
@@ -260,3 +265,6 @@ export * from "./annotation/survey-primitives";
 export * from "./analysis";
 // Generic 1D/2D piecewise-linear lookup tables (`TableLookup`).
 export * from "./math/table-lookup";
+// Review-only coordination frames pinned to authored model snapshots.
+export * from "./coordination/federation";
+export * from "./coordination/federation-scene";

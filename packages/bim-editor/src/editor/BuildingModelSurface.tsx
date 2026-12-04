@@ -66,6 +66,7 @@ const ChangeOrdersDialog = dynamic(() => import('./change-orders/ChangeOrdersDia
 const ProposeMergeDialog = dynamic(() => import('./merge/ProposeMergeDialog').then((m) => m.ProposeMergeDialog), { ssr: false })
 const CopiesDialog = dynamic(() => import('./copies/CopiesDialog').then((m) => m.CopiesDialog), { ssr: false })
 const ConstructionStagesDialog = dynamic(() => import('./construction/ConstructionStagesDialog').then((m) => m.ConstructionStagesDialog), { ssr: false })
+const FederationPlaybackDialog = dynamic(() => import('./construction/FederationPlaybackDialog').then((m) => m.FederationPlaybackDialog), { ssr: false })
 // Round 10 S10 (`ui.first_chunk.kb`): opened on demand, so off the page's first download.
 const EquipmentListDialog = dynamic(() => import('./equipment-list/EquipmentListDialog').then((m) => m.EquipmentListDialog), { ssr: false })
 const AddonsPreview = dynamic(() => import('./settings/AddonsPreview').then((m) => m.AddonsPreview), { ssr: false })
@@ -397,7 +398,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [references, setReferences] = useState<(LoadedReference & { bytes: number })[]>([])
   /** The free 3D model's phase, filter and group visibility (this tab only; saved views keep their own). */
   const [freeDisplay, setFreeDisplay] = useState<DisplayContext>({})
-  const [organizationDialog, setOrganizationDialog] = useState<'groups' | 'phases' | 'filters' | 'stages' | 'addons' | 'codes' | 'message-units' | null>(null)
+  const [organizationDialog, setOrganizationDialog] = useState<'groups' | 'phases' | 'filters' | 'stages' | 'federation' | 'addons' | 'codes' | 'message-units' | null>(null)
   const [coordinationOpen, setCoordinationOpen] = useState(false)
   /** Tag styles open: on which style, previewed on which element. */
   const [tagStylesOpen, setTagStylesOpen] = useState<{ readonly styleId: string | null; readonly sampleElementId: string | null } | null>(null)
@@ -3367,6 +3368,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       openPhases: () => setOrganizationDialog('phases'),
       openFilters: () => setOrganizationDialog('filters'),
       openConstructionStages: () => setOrganizationDialog('stages'),
+      openFederationPlayback: () => setOrganizationDialog('federation'),
       openAddons: () => setOrganizationDialog('addons'),
       openCodes: () => setOrganizationDialog('codes'),
       openMessageUnits: () => setOrganizationDialog('message-units'),
@@ -4591,6 +4593,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               <MessageUnitsDialog model={shown} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onClose={() => setOrganizationDialog(null)} />
             ) : organizationDialog === 'stages' ? (
               <ConstructionStagesDialog model={shown} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onClose={() => setOrganizationDialog(null)} selectedIds={selection?.kind === 'authored' ? [selection.element.id] : selection?.kind === 'group' ? selection.ids : []} />
+            ) : organizationDialog === 'federation' ? (
+              <FederationPlaybackDialog onClose={() => setOrganizationDialog(null)} />
             ) : (
               <PhaseFiltersDialog model={shown} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onClose={() => setOrganizationDialog(null)} />
             ))

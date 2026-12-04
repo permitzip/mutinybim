@@ -22,6 +22,7 @@ import {
   type ViewElement,
 } from "@permitzip/bim-kernel";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
+import { showcaseCoordinationPlate } from "./showcase-coordination";
 import { DOOR_SCHEDULE, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE } from "@permitzip/bim-pack-architecture";
 import {
   ADA_CURB_RAMP_TYPE,
@@ -5500,6 +5501,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "set_view_properties", viewId: "view-detail-fco", props: { lastReviewedRevision: reviewedAtRev } },
     { type: "set_view_properties", viewId: "view-detail-vtr", props: { lastReviewedRevision: reviewedAtRev } },
     { type: "set_parameters", id: "et-1", scope: "instance", values: { room: "MEP / Electrical 101 (Precharge 65 psi Verified)" } },
+    ...showcaseCoordinationPlate(),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
     { type: "set_strict_provenance", enabled: true },
   ]);

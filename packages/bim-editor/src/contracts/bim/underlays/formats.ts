@@ -51,6 +51,8 @@ export interface UnderlayPageInfo {
   /** Source units (points or pixels). */
   readonly width: number;
   readonly height: number;
+  /** Bottom-left in the raw drawing units. PDF/image hosts without this field use (0, 0). */
+  readonly sourceBottomLeft?: { readonly x: number; readonly y: number };
   /** Where the picture is served (the person's access is checked again there). */
   readonly imageUrl: string;
   /** PDF linework for snapping, in source units; null for images. */
@@ -61,8 +63,8 @@ export interface UnderlayPageInfo {
 export type UnderlaySegment = readonly [number, number, number, number];
 
 /** Normalized (0–1, top-left origin) page point to source units (points, bottom-left origin, y up). */
-export function normalizedToSource(p: { readonly x: number; readonly y: number }, width: number, height: number): { x: number; y: number } {
-  return { x: p.x * width, y: (1 - p.y) * height };
+export function normalizedToSource(p: { readonly x: number; readonly y: number }, width: number, height: number, origin = { x: 0, y: 0 }): { x: number; y: number } {
+  return { x: origin.x + p.x * width, y: origin.y + (1 - p.y) * height };
 }
 
 export function underlayRoutes(projectId: string, fileId: string, page: number): { readonly info: string; readonly image: string; readonly linework: string } {

@@ -12,6 +12,7 @@ import { Skeleton } from '../../ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { useUnderlayPageFrom } from './use-underlays'
+import { normalizedToSource } from '../../contracts/bim/underlays/formats'
 
 interface Props {
   readonly open: boolean
@@ -60,6 +61,7 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
 
   if (!underlay) return null
   const ready = page.state === 'ready' ? page.value : null
+  const origin = ready?.sourceBottomLeft ?? { x: 0, y: 0 }
 
   const pick = (e: React.MouseEvent<HTMLImageElement>) => {
     const img = imgRef.current
@@ -68,7 +70,7 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
     const u = (e.clientX - box.left) / box.width
     const v = (e.clientY - box.top) / box.height
     // Source units: page points (or pixels) from the bottom-left, y up.
-    const p = { x: u * ready.width, y: (1 - v) * ready.height }
+    const p = normalizedToSource({ x: u, y: v }, ready.width, ready.height, origin)
     setPoints((prev) => (prev.length >= 2 ? [p] : [...prev, p]))
   }
 
@@ -117,9 +119,9 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
                 <img ref={imgRef} src={page.value.imageUrl} alt={`${underlay.source.name}, page ${underlay.source.page ?? 1}`} className="block w-full cursor-crosshair select-none" onClick={pick} draggable={false} data-testid="calibrate-page" />
                 <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${page.value.width} ${page.value.height}`} preserveAspectRatio="none">
                   {points.map((p, i) => (
-                    <circle key={i} cx={p.x} cy={page.value.height - p.y} r={Math.max(page.value.width, page.value.height) / 250} fill="var(--mutiny-selection)" />
+                    <circle key={i} cx={p.x - origin.x} cy={page.value.height - (p.y - origin.y)} r={Math.max(page.value.width, page.value.height) / 250} fill="var(--mutiny-selection)" />
                   ))}
-                  {points[0] && points[1] ? <line x1={points[0].x} y1={page.value.height - points[0].y} x2={points[1].x} y2={page.value.height - points[1].y} stroke="var(--mutiny-selection)" strokeWidth={Math.max(page.value.width, page.value.height) / 600} /> : null}
+                  {points[0] && points[1] ? <line x1={points[0].x - origin.x} y1={page.value.height - (points[0].y - origin.y)} x2={points[1].x - origin.x} y2={page.value.height - (points[1].y - origin.y)} stroke="var(--mutiny-selection)" strokeWidth={Math.max(page.value.width, page.value.height) / 600} /> : null}
                 </svg>
               </div>
             )}

@@ -108,6 +108,7 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { onWorking } from "./working";
+import { coordination } from "./kit-coordination";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -1302,6 +1303,7 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  ...coordination,
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");

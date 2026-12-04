@@ -40,6 +40,10 @@ const io = {
       await rm(temp, { force: true });
     }
   },
+  writeNewFile: async (file, bytes) => {
+    await mkdir(path.dirname(path.resolve(file)), { recursive: true });
+    await writeFile(file, bytes, { flag: "wx", flush: true });
+  },
   stdout: (text) => process.stdout.write(`${text}\n`),
   stderr: (text) => process.stderr.write(`${text}\n`),
   untilStopped: () =>

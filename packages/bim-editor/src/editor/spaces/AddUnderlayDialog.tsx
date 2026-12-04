@@ -15,11 +15,13 @@ import type { UnderlayCandidate } from '../../contracts/bim/underlays/formats'
 import { newElementId } from '../placement'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { underlayPageInfoFrom, useUnderlayCandidatesFrom } from './use-underlays'
+import { PinnedDrawingIntake } from './PinnedDrawingIntake'
 
 interface Props {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   readonly projectId: string
+  readonly modelId?: string
   /** The level it goes on (the plan the person is on). */
   readonly levelId: ElementId | null
   readonly levelName: string | null
@@ -33,7 +35,7 @@ interface Props {
  * and place it on the current level, so spaces can be traced over it. CAD
  * files are listed with why they can't be placed yet (export to PDF).
  */
-export function AddUnderlayDialog({ open, onOpenChange, projectId, levelId, levelName, submit, onPlaced }: Props) {
+export function AddUnderlayDialog({ open, onOpenChange, projectId, modelId, levelId, levelName, submit, onPlaced }: Props) {
   const underlays = useEditorHost().data.underlays
   const { files } = useUnderlayCandidatesFrom(underlays, projectId, open)
   const [picked, setPicked] = useState<UnderlayCandidate | null>(null)
@@ -103,6 +105,18 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, levelId, leve
       setBusy(false)
     }
   }
+
+  if (underlays?.pinnedDrawings && modelId && levelId) return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" data-testid="add-underlay-dialog">
+        <DialogHeader>
+          <DialogTitle>Review a local drawing pair</DialogTitle>
+          <DialogDescription>Pin matching DXF and PDF originals, then review their control points before placing the two underlays on {levelName ?? 'the current level'}.</DialogDescription>
+        </DialogHeader>
+        {open ? <PinnedDrawingIntake key={`${modelId}/${levelId}`} port={underlays.pinnedDrawings} modelId={modelId} levelId={levelId} done={() => onOpenChange(false)} /> : null}
+      </DialogContent>
+    </Dialog>
+  )
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
