@@ -250,7 +250,7 @@ export interface EditorSchedulePrefsPort {
 export interface EditorUnderlaysPort {
   /** Body: `{ files: [...] }`; 401 signed out, 403 no access. */
   candidates(input: { readonly projectId: string }): Promise<EditorDataAnswer>
-  /** Body: the page's size, picture link and `lineworkUrl`. */
+  /** Body: the page's size, picture link and `lineworkUrl`, optionally `sourceDigest` of its PDF bytes (sha256:…). */
   pageInfo(input: { readonly projectId: string; readonly fileId: string; readonly page: number }): Promise<EditorDataAnswer>
   /** `url` is the page's `lineworkUrl`. Body: `{ segments }`. */
   linework(input: { readonly url: string }): Promise<EditorDataAnswer>

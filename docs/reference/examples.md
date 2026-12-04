@@ -2,7 +2,56 @@
 
 # Example scripts
 
-Whole scripts that each build something complete. Copy the closest one and change it.
+Copy and adapt a script to build, export or check a model.
+
+## Quantity handoff with PDF reference evidence
+
+A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.
+
+Run it: `npm run example -- quantity-handoff`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/quantity-handoff.ts`](../../packages/bim-script/examples/quantity-handoff.ts).
+
+```ts
+/**
+ * Quantity handoff: a wall, the takeoff schedule and three separate drawing
+ * measurements. The drawing id and digest below belong to a synthetic
+ * example, not a way for a script to read or verify a host's PDF.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const sourceDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    ctx.label("Quantity handoff: measure a synthetic PDF separately from the wall takeoff");
+    ctx.note({ publicNote: "Worked example for verifying and reviewing quantities taken from a reference page." });
+    building.walls(ctx, { level: levelId, points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(5000), y: units.mm(0) }], thickness: units.mm(200), height: units.mm(3000) });
+    ctx.edit({
+      type: "place_underlay", underlayId, levelId, opacityPct: 0,
+      source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic quantity plan", page: 1, sourceDigest },
+    });
+    ctx.edit({
+      type: "calibrate_underlay", underlayId, expectedDigest: sourceDigest,
+      calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 },
+    });
+    const evidence = { underlayId, expectedDigest: sourceDigest, expectedMmPerUnit: 50, pageSize: { x: 250, y: 150 } };
+    const length = documents.recordReferenceMeasurement(ctx, {
+      ...evidence, kind: "length", label: "Reference wall length", points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    });
+    documents.recordReferenceMeasurement(ctx, {
+      ...evidence, kind: "count", label: "Reference fixture count", points: [{ x: 40, y: 40 }, { x: 60, y: 40 }],
+    });
+    documents.recordReferenceMeasurement(ctx, {
+      ...evidence, kind: "area", label: "Reference floor area", points: [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 80 }, { x: 20, y: 80 }],
+    });
+    documents.reviewReferenceMeasurement(ctx, { underlayId, measurementId: length, review: "accepted", observedDigest: sourceDigest, note: "The synthetic fixture's page and scale are known." });
+    documents.takeoffSchedule(ctx, { name: "Quantity handoff example" });
+  },
+});
+```
 
 ## Bulk group review
 
@@ -2256,6 +2305,114 @@ export default defineScript({
     );
 
     ctx.label("M-101 with styled hex-badge keynotes, zebra-striped equipment schedule, and live legend");
+  },
+});
+```
+
+## Wall-to-roof junctions
+
+Demonstrates detecting an uncovered roof span on an explicitly roof-bound wall with checks.clashReport({ types: ["junctions"] }), then repairing and verifying 0 findings.
+
+Run it: `npm run example -- wall-junctions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-junctions.ts`](../../packages/bim-script/examples/wall-junctions.ts).
+
+```ts
+/**
+ * Demonstrates explicit wall-to-roof junction checks:
+ * 1. Builds a 20 ft wall explicitly bound to a roof that stops 8 ft short in plan.
+ * 2. Runs `checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" })`
+ *    and reports the uncovered 8'-0" span.
+ * 3. Extends the roof footprint to cover the full wall and re-checks to confirm 0 findings.
+ *
+ * Run locally with `npm run example -- wall-junctions`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const ftMm = (n: number) => n * 304.8;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "architecture.roof"] },
+  parameters: {},
+  run(ctx) {
+    const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    const l2 =
+      ctx.model.levels().find((l) => l.name === "Level 2")?.id ??
+      building.level(ctx, { id: "L2", name: "Level 2", elevation: ft(12) });
+
+    // 1. Place a roof that stops 8 ft short of the wall's west end, and bind the wall's top to it.
+    const roofId = "roof-1";
+    const wallId = "wall-1";
+    ctx.edit({
+      type: "create_element",
+      kind: "architecture.roof",
+      elementId: roofId,
+      levelId: l2,
+      placement: {
+        kind: "area",
+        outline: [
+          { x: ftMm(8), y: ftMm(-2) },
+          { x: ftMm(22), y: ftMm(-2) },
+          { x: ftMm(22), y: ftMm(4) },
+          { x: ftMm(8), y: ftMm(4) },
+        ],
+      },
+      size: { thicknessMm: 254 },
+      values: { "architecture.roof_form": "flat" },
+    });
+    ctx.edit({
+      type: "create_element",
+      kind: "wall",
+      elementId: wallId,
+      levelId: l1,
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: ftMm(20), y: 0 } },
+      size: { thicknessMm: 203.2 },
+      topSurface: { to: "roof", elementId: roofId },
+    });
+
+    // 2. Check bound wall-to-roof junctions: reports the 8'-0" uncovered span.
+    const before = checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" });
+    ctx.report("Before roof extension", before);
+
+    // 3. Place a full-coverage roof, rebind the wall top to it, remove the short roof, and re-check (0 findings).
+    const fullRoofId = "roof-full";
+    ctx.edit({
+      type: "create_element",
+      kind: "architecture.roof",
+      elementId: fullRoofId,
+      levelId: l2,
+      placement: {
+        kind: "area",
+        outline: [
+          { x: ftMm(-2), y: ftMm(-2) },
+          { x: ftMm(22), y: ftMm(-2) },
+          { x: ftMm(22), y: ftMm(4) },
+          { x: ftMm(-2), y: ftMm(4) },
+        ],
+      },
+      size: { thicknessMm: 254 },
+      values: { "architecture.roof_form": "flat" },
+    });
+    ctx.edit({
+      type: "set_element_placement",
+      elementId: wallId,
+      placement: {
+        kind: "line",
+        levelId: l1,
+        start: { x: 0, y: 0 },
+        end: { x: ftMm(20), y: 0 },
+        startOffsetMm: 0,
+        endOffsetMm: 0,
+        lateral: "center",
+        vertical: "bottom",
+        topSurface: { to: "roof", elementId: fullRoofId },
+      },
+    });
+    ctx.edit({ type: "delete_elements", ids: [roofId], policy: "disconnect" });
+
+    const after = checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" });
+    ctx.report("After roof extension", after);
+    ctx.label("Wall-to-roof junction check and repair");
   },
 });
 ```

@@ -43,6 +43,17 @@ const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "
 
 const WALLS = `    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });`;
 const PLAN = `    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });`;
+const REFERENCE_PDF = `    // Synthetic demonstration. Use the actual verified source and calibration on a project.
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Reference demo level", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const digest = "sha256:" + "0".repeat(64);
+    ctx.edit({ type: "place_underlay", underlayId, levelId, source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic reference", page: 1, sourceDigest: digest } });
+    ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 } });
+    const measurement = {
+      underlayId, label: "Reference wall", kind: "length" as const,
+      expectedDigest: digest, expectedMmPerUnit: 50,
+      pageSize: { x: 250, y: 150 }, points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    };`;
 const DRAIN = `    const drain = ctx.calc({ calc: "plumbing.size_drain", inputs: { role: "building_drain", dfu: 88, slope_in_per_ft: 0.125, serves_water_closet: true }, plumbingEdition: "2021" });\n    if (!drain.ok) throw new Error(drain.reason);\n    const size = Number(drain.run.values.find((v) => v.key === "size_in")?.value);\n    ctx.label(\`Building drain, \${size} in at 1/8 in per ft\`);\n    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(size), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(1), slope: { rise: units.in(0.125), per: units.ft(1) }, flow: "with_points", points: [{ x: units.ft(0), y: units.ft(5) }, { x: units.ft(40), y: units.ft(5) }] });`;
 const BOX = `    const b = parts.part("Box", { type: "24", category: "generic" });\n    b.box({ length: v.width, width: units.in(12), height: units.in(12) });`;
 
@@ -990,6 +1001,32 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["schedule", "make a schedule", "schedule columns", "schedule formula", "formula column", "curly braces", "room schedule", "space schedule", "equipment schedule", "table", "classes", "table graphics", "zebra stripe", "header fill", "border"],
   },
   {
+    name: "documents.takeoffSchedule",
+    summary: "Creates the standard takeoff schedule and returns its view id. The schedule shows model quantities by cost code and stage; reviewed PDF measurements remain separate in the editor's Quantity handoff.",
+    signature: "takeoffSchedule(ctx: ScriptContext, input?: { name?: string; id?: string }): string",
+    example: layout('    const schedule = documents.takeoffSchedule(ctx, { name: "Quantity handoff" });\n    ctx.report("Takeoff view", schedule);'),
+    topics: ["takeoff", "quantity schedule", "quantity handoff", "model quantities", "cost code"],
+  },
+  {
+    name: "documents.recordReferenceMeasurement",
+    summary: "Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff.",
+    signature: "recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; kind: \"count\" | \"length\" | \"area\"; pageSize: { x: number; y: number }; points: { x: number; y: number }[] }): string",
+    example: layout(`${REFERENCE_PDF}\n    documents.recordReferenceMeasurement(ctx, measurement);`),
+    topics: ["PDF", "drawings", "underlay", "takeoff", "count", "length", "area", "record reference measurement"],
+  },
+  {
+    name: "documents.reviewReferenceMeasurement",
+    summary: "Accept, omit, or reopen a reference PDF measurement with a reason. Accept requires a current, independently verified source digest and matching scale. Model quantities are unchanged.",
+    signature: "reviewReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId: string; review: \"accepted\" | \"omitted\" | \"pending\"; observedDigest?: string; note: string }): void",
+    example: layout(`${REFERENCE_PDF}
+    const measurementId = documents.recordReferenceMeasurement(ctx, measurement);
+    documents.reviewReferenceMeasurement(ctx, {
+      underlayId, measurementId, review: "omitted",
+      note: "The detail was superseded by a revised drawing.",
+    });`),
+    topics: ["PDF", "takeoff", "review reference measurement", "pending", "accepted", "omitted"],
+  },
+  {
     name: "documents.tag",
     summary: "A tag on one element in a plan view (stored as `kind: \"drawing_item\"`, `shape: \"tag\"`, with `tag.elementId`; automatically removed if its target element is deleted), with a leader, optional segment attachment fraction (`anchorT`) / `anchorPoint` avoiding inline codes, and optional `showDetailRef` (`SEE DETAIL X/P-501`); returns the tag's id.",
     signature: "tag(ctx: ScriptContext, spec: { view: string; element: string; at: { x: Measure; y: Measure }; template?: TagTemplate; fields?: readonly string[]; leader?: boolean; leaderOverride?: boolean; elbow?: \"auto\" | { x: Measure; y: Measure }; anchorT?: number; anchorPoint?: { x: Measure; y: Measure }; showDetailRef?: boolean; detailViewId?: string; mask?: boolean; textSizeMm?: number; styleId?: string; id?: string }): string",
@@ -1621,11 +1658,11 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "checks.clashes",
-    summary: "Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors), minSeverity, level, ids, tolerances and maxFindings. Read only: move things with ctx.edit.",
+    summary: "Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings. The junctions filter reports missing named roofs and uncovered wall spans.",
     signature:
       'clashes(ctx: ScriptContext, spec?: { ruleset?: "default" | "coordination" | "documents" | "issue"; types?: readonly ClashType[]; minSeverity?: "error" | "warning" | "info"; scope?: "touched" | "level" | "all"; level?: string; ids?: readonly string[]; tolerance?: Measure; softClearance?: Measure; structureClearance?: Measure; maxFindings?: number; skipRules?: readonly string[] }): readonly Finding[]',
     example: route(`${DUCTS}\n    const found = checks.clashes(ctx, { types: ["hard", "clearance", "dedicated_space"], minSeverity: "error" });\n    ctx.label(found.length > 0 ? \`Ducts routed; \${found.length} hard clash to resolve: \${found[0]?.message ?? ""}\` : "Ducts routed, no clashes");`),
-    topics: ["clash", "clash check", "coordination", "lint", "interference", "clearance", "dedicated space"],
+    topics: ["clash", "clash check", "coordination", "lint", "interference", "clearance", "dedicated space", "wall junction", "roof attachment"],
   },
   {
     name: "checks.clashReport",
@@ -2468,6 +2505,20 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     uses: ["ctx.edit"],
     topics: ["import", "underlay", "pdf", "trace", "linked model", "ifc"],
     example: layout(`    ctx.edit({ type: "place_underlay", underlayId: ctx.id("underlay"), levelId: "L1", source: { format: "pdf", provider: "host.workspace", ref: "file-a101", page: 1, name: "A-101 Floor Plan.pdf" } });`),
+  },
+  {
+    name: "PDF reference measurements and quantity handoff",
+    task: "quantity handoff",
+    summary: "Capture count, length and area from one calibrated PDF page as evidence separate from model quantities.",
+    steps: [
+      "A person opens the reference page and confirms its content digest and scale. Do not invent a hash or reuse one from a different page.",
+      "Use documents.recordReferenceMeasurement with that exact digest, scale, page size and points. Page points are measured from the lower left. It remains pending.",
+      "Use documents.reviewReferenceMeasurement to accept verified current evidence or omit it with a reason. Run and check the preview and wait for approval before applying.",
+      "documents.takeoffSchedule creates the standard model takeoff. In its Quantity handoff dialog a person can compare selected rows and download the quantity-only snapshot.",
+    ],
+    uses: ["documents.recordReferenceMeasurement", "documents.reviewReferenceMeasurement", "documents.takeoffSchedule"],
+    topics: ["takeoff", "PDF", "quantity", "handoff", "reference measurement", "preflight"],
+    example: layout('    documents.takeoffSchedule(ctx, { name: "Quantity handoff" });'),
   },
   {
     name: "IFC export and import (app steps)",

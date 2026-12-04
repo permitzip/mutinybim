@@ -4,15 +4,17 @@ export { KIT_EXAMPLE_SOURCES };
 
 /**
  * The showcase scripts in packages/bim-script/examples: whole jobs, written
- * against the public kit, each one bim_run_script → check → apply. People
- * copy them; agents start from them (bim_script_reference({ example })).
+ * against the public kit. People copy them and agents start from them
+ * (bim_script_reference({ example })).
  */
 export interface KitExample {
   /** The file name without .ts, and what `npm run example -- <name>` takes. */
   readonly name: string;
   readonly title: string;
-  /** What it builds, in plain words. */
+  /** What it does, in plain words. */
   readonly builds: string;
+  /** Model to load before running the example, when it needs existing elements. */
+  readonly fixture?: "showcase";
   readonly topics: readonly string[];
   readonly source: string;
 }
@@ -21,6 +23,12 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  {
+    name: "quantity-handoff",
+    title: "Quantity handoff with PDF reference evidence",
+    builds: "A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.",
+    topics: ["quantities", "takeoff", "handoff", "PDF", "reference measurement", "review"],
+  },
   {
     name: "bulk-group-review",
     title: "Bulk group review",
@@ -98,6 +106,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Sheet table graphics (keynotes, schedules & legends)",
     builds: "A mechanical sheet M-101 demonstrating unified SheetTableGraphics across Plan Reference Notes (hex key badges, column headers, groups, zebra striping), an equipment schedule, and a live model legend.",
     topics: ["table graphics", "keynotes", "plan reference notes", "keynote badge", "schedule", "legend", "borders", "zebra stripe", "sheets"],
+  },
+  {
+    name: "wall-junctions",
+    title: "Wall-to-roof junctions",
+    builds: "Demonstrates detecting an uncovered roof span on an explicitly roof-bound wall with checks.clashReport({ types: [\"junctions\"] }), then repairing and verifying 0 findings.",
+    topics: ["wall", "roof", "junctions", "surface binding", "coordination", "lint", "coverage"],
   },
 ];
 

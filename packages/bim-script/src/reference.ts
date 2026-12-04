@@ -1090,7 +1090,7 @@ export interface HomeRunSpec {
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
 export type DiagramHints = NonNullable<NonNullable<NonNullable<Extract<EditCommand, { type: "create_view" }>["props"]>["diagram"]>["hints"]>;
-export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors";
+export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions";
 export interface ClashCheckSpec {
   readonly ruleset?: "default" | "coordination" | "documents" | "issue";
   readonly types?: readonly ClashType[];
@@ -2219,7 +2219,7 @@ export function referenceMarkdown(): string {
     "",
     "## Start here: whole example scripts",
     "",
-    `Copy one and change it. Each runs as one bim_run_script → check → apply; the files are in \`${KIT_EXAMPLES_PATH}\`.`,
+    `Copy and adapt an example from \`${KIT_EXAMPLES_PATH}\`. Read-only examples report their findings. Examples that edit a model produce a preview to check and apply.`,
     "",
     ...KIT_EXAMPLES.map((x) => `- **${x.title}** (\`${x.name}\`): ${x.builds}`),
     "",

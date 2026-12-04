@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
-import { withoutPrivateNote, type BimElement, type Connection, type ModelSettings, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
+import { elementLevel, surfaceBoundPlacement, withoutPrivateNote, type BimElement, type Connection, type ModelSettings, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
 import { installedFirstPartyPacks, modelPackSet, modelStatePackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 
@@ -235,6 +235,25 @@ export function sliceModel(
       } else if (el.kind === "run_fitting") {
         for (const p of el.ports) if (p.link) addPartAndDeps(p.link.elementId, true);
       }
+    }
+  }
+  // Named surface bindings need the line's own levels as well as each target and its level.
+  // Even a missing target's plan marker is located on the line's level (#434).
+  for (const el of Object.values(elements)) {
+    const bound = surfaceBoundPlacement(el);
+    if (!bound || (bound.topSurface?.elementId === undefined && bound.baseSurface?.elementId === undefined)) continue;
+    for (const id of [bound.levelId, bound.topLevelId]) {
+      if (id === undefined || elements[id]) continue;
+      const level = model.elements[id];
+      if (level?.kind === "level") elements[id] = level;
+    }
+    for (const id of [bound.topSurface?.elementId, bound.baseSurface?.elementId]) {
+      if (id === undefined) continue;
+      const target = model.elements[id];
+      if (!target) continue;
+      if (!elements[target.id]) elements[target.id] = target;
+      const level = elementLevel(model.elements, target);
+      if (level && !elements[level.id]) elements[level.id] = level;
     }
   }
   // A part in the slice brings its level (and the level it is planned for), so an edit on it isn't

@@ -48,6 +48,7 @@ import {
   tagFieldNames,
   tagStylePreset,
   tagStylePresets,
+  takeoffScheduleDefinition,
   unitSystemOf,
   viewCamera3d,
   viewCropBox3d,
@@ -1302,6 +1303,23 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  /** Creates the standard takeoff schedule, with the editor's quantity-only handoff. */
+  takeoffSchedule(ctx: ScriptContext, input: { readonly name?: string; readonly id?: string } = {}): string {
+    const viewId = input.id ?? ctx.id("takeoff");
+    const definition = onWorking(ctx, "documents.takeoffSchedule", () => takeoffScheduleDefinition(input.name));
+    ctx.edit({ type: "create_view", viewId, name: definition.name, viewType: "schedule", props: { scheduleV2: definition } });
+    return viewId;
+  },
+  /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
+  recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
+    const measurementId = input.measurementId ?? ctx.id("measurement");
+    ctx.edit({ ...input, type: "record_reference_measurement", measurementId });
+    return measurementId;
+  },
+  /** Reviews a measurement. Accept only with the current source digest verified by the host. */
+  reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
+    ctx.edit({ ...input, type: "review_reference_measurement" });
+  },
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");

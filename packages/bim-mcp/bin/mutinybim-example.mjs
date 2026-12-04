@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// npm run example -- <name | path/to/script.ts> [--out <dir>]
+// npm run example -- <name | path/to/script.ts> [--showcase] [--out <dir>]
 //
 // Runs an example script (packages/bim-script/examples/<name>.ts, or any
-// script file) the way an agent does: bim_check_output → bim_run_script →
-// bim_apply_output, through the core tools, against a fresh empty model.
-// Saves the model it made to <out>/<name>.model.json (default
-// ./mutinybim-examples) and prints what it built. The script runs in a local
-// process with your permissions: run only scripts you trust.
+// script file) through the core tools: check, run, then apply any edits.
+// Examples start with an empty model, or use the demo with --showcase.
+// Saves edited models to <out>/<name>.model.json (default
+// ./mutinybim-examples) and prints what it built. Reports are printed to the
+// console. The script runs in a local process with your permissions: run only
+// scripts you trust.
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,7 @@ const target = args.find((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1]
 const names = (await readdir(examplesDir)).filter((f) => f.endsWith(".ts")).map((f) => f.slice(0, -3)).sort();
 
 if (!target) {
-  process.stderr.write(`usage: npm run example -- <name> [--out <dir>]\nexamples: ${names.join(", ")}\n`);
+  process.stderr.write(`usage: npm run example -- <name> [--showcase] [--out <dir>]\nexamples: ${names.join(", ")}\n`);
   process.exit(2);
 }
 const file = names.includes(target) ? path.join(examplesDir, `${target}.ts`) : path.resolve(target);
@@ -39,12 +40,19 @@ try {
 const { runExample } = await import(new URL("../src/examples.ts", import.meta.url).href);
 try {
   const started = Date.now();
-  const run = await runExample(source, { repoRoot, modelId: name });
-  await mkdir(outDir, { recursive: true });
-  const saved = path.join(outDir, `${name}.model.json`);
-  await writeFile(saved, `${JSON.stringify(run.model, null, 2)}\n`);
-  const kinds = Object.entries(run.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(", ");
-  process.stdout.write(`${name}: ${run.label}\n  ${run.steps} edits, applied in one approval (${((Date.now() - started) / 1000).toFixed(1)} s)\n  the model now has: ${kinds}\n  saved: ${saved}\n`);
+  const showcase = args.includes("--showcase");
+  const run = await runExample(source, { repoRoot, modelId: showcase ? "showcase-demo" : name, start: showcase ? "showcase" : "empty" });
+  const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+  if (run.steps > 0) {
+    await mkdir(outDir, { recursive: true });
+    const saved = path.join(outDir, `${name}.model.json`);
+    await writeFile(saved, `${JSON.stringify(run.model, null, 2)}\n`);
+    const kinds = Object.entries(run.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(", ");
+    process.stdout.write(`${name}: ${run.label}\n  ${run.steps} edits, applied in one approval (${elapsed} s)\n  the model now has: ${kinds}\n  saved: ${saved}\n`);
+  }
+  if (run.report) {
+    process.stdout.write(`${name}: report (${elapsed} s)\n${JSON.stringify(run.report, null, 2)}\n`);
+  }
 } catch (err) {
   process.stderr.write(`${name} didn't run: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exit(1);

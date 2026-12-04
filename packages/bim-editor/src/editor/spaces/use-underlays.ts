@@ -63,9 +63,10 @@ export function useUnderlayCandidatesFrom(port: UnderlaysPort, projectId: string
 const infoCache = new Map<string, Promise<UnderlayPageInfo>>()
 const lineworkCache = new Map<string, Promise<readonly UnderlaySegment[]>>()
 
-export function underlayPageInfoFrom(port: UnderlaysPort, projectId: string, fileId: string, page: number): Promise<UnderlayPageInfo> {
+export function underlayPageInfoFrom(port: UnderlaysPort, projectId: string, fileId: string, page: number, fresh = false): Promise<UnderlayPageInfo> {
   if (!port) return Promise.reject(new EditorServiceUnavailableError(DRAWINGS))
   const url = underlayRoutes(projectId, fileId, page).info
+  if (fresh) return readJson<UnderlayPageInfo>(url, () => port.pageInfo({ projectId, fileId, page }), 'The drawing page')
   let p = infoCache.get(url)
   if (!p) {
     p = readJson<UnderlayPageInfo>(url, () => port.pageInfo({ projectId, fileId, page }), 'The drawing page')

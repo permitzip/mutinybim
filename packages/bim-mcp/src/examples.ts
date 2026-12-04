@@ -1,8 +1,10 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { DEFAULT_SETTINGS, elementValues, type ModelState } from "@permitzip/bim-kernel";
 import { scriptReadsSchema } from "@permitzip/bim-library";
+import type { ScriptReport } from "@permitzip/bim-script";
 import { starterModel } from "./cli";
 import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer } from "./local";
 import { LOCAL_SCHEMAS } from "./schemas";
@@ -10,8 +12,8 @@ import { createBimToolServer } from "./server";
 
 /**
  * Runs one script the way an agent does, through the core tools only:
- * bim_check_output → bim_run_script (preview) → bim_apply_output, against a
- * fresh empty model on an in-memory model server, with the local runner.
+ * bim_check_output → bim_run_script → bim_apply_output for edits, on an
+ * in-memory model server with the local runner.
  * `npm run example -- <name>` and the examples test both use it.
  */
 
@@ -23,6 +25,8 @@ export interface ExampleRun {
   readonly model: ModelState;
   /** Elements by kind, for a summary. */
   readonly kinds: Readonly<Record<string, number>>;
+  /** Results reported by the example during preview. */
+  readonly report?: readonly ScriptReport[];
 }
 
 export class ExampleRunError extends Error {
@@ -51,17 +55,29 @@ export function declaredReads(source: string): unknown {
 /**
  * `start`: "empty" (the default) is a model with nothing in it; "starter" is
  * the model a person gets when they make a new one (`starterModel`: one level,
- * "Level 1"), as the tool server and the hosted app make it.
+ * "Level 1"), and "showcase" runs against the public demo model.
  */
-export async function runExample(source: string, options: { readonly repoRoot: string; readonly modelId?: string; readonly start?: "empty" | "starter" }): Promise<ExampleRun> {
+export async function runExample(source: string, options: { readonly repoRoot: string; readonly modelId?: string; readonly start?: "empty" | "starter" | "showcase" }): Promise<ExampleRun> {
   const modelId = options.modelId ?? "example";
-  const start = options.start === "starter" ? starterModel(modelId) : { modelId, revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const start = options.start === "showcase"
+    ? createShowcaseDemoModel(modelId)
+    : options.start === "starter"
+      ? starterModel(modelId)
+      : { modelId, revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const run = await runScriptThroughCoreTools(start, source, { repoRoot: options.repoRoot, apply: true });
-  if (!run.ok) throw new ExampleRunError(run.stage, run.stage === "bim_check_output" ? run.checked.findings : run.stage === "bim_run_script" ? run.preview : run.applied);
+  const reported = run.preview?.status === "reported";
+  if (!run.ok && !reported) throw new ExampleRunError(run.stage, run.stage === "bim_check_output" ? run.checked.findings : run.stage === "bim_run_script" ? run.preview : run.applied);
   const model = run.model;
   const kinds: Record<string, number> = {};
   for (const el of elementValues(model.elements)) kinds[el.kind] = (kinds[el.kind] ?? 0) + 1;
-  return { label: String(run.preview?.label ?? ""), steps: Number(run.preview?.steps ?? 0), model, kinds };
+  const previewReport = Array.isArray(run.preview?.report) ? (run.preview.report as readonly ScriptReport[]) : undefined;
+  return {
+    label: String(run.preview?.label ?? ""),
+    steps: Number(run.preview?.steps ?? 0),
+    model,
+    kinds,
+    ...(previewReport && (reported || previewReport.length > 0) ? { report: previewReport } : {}),
+  };
 }
 
 /** What one script did through the core tools: each tool's answer, and the model after. */

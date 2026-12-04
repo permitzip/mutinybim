@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+/** @jest-environment node */
+import { DEFAULT_PHASE_ID, asRevision, displayContextOf, displayResolver, lengthText, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { element, twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "../src";
+
+const TARGET = "wall-junction-target";
+const COVERAGE = "wall-junction-coverage";
+const LINE = { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } as const;
+function rectangle(fromX: number, fromY = -500): Vec2[] {
+  return [{ x: fromX, y: fromY }, { x: 6500, y: fromY }, { x: 6500, y: 1000 }, { x: fromX, y: 1000 }];
+}
+function addRoof(log: Log, id = "roof", outline = rectangle(-500)) {
+  log.ok({ type: "create_element", kind: "architecture.roof", elementId: id, levelId: "L2", placement: { kind: "area", outline } });
+}
+function addWall(log: Log, id = "wall", offsetMm = 0, to = "roof") {
+  log.ok({ type: "create_element", kind: "wall", elementId: id, levelId: "L1", placement: LINE, topSurface: { to, elementId: "roof", offsetMm } });
+}
+function junctions(findings: readonly Finding[]) {
+  return findings.filter(f => f.rule.startsWith("wall-junction-"));
+}
+function check(model: ModelState, toleranceIn = DEFAULT_LINT_CONFIG.tolerance_in) {
+  const engine = new LintEngine();
+  engine.build(model);
+  return junctions(engine.check({ config: { ...DEFAULT_LINT_CONFIG, tolerance_in: toleranceIn } }));
+}
+function expectOne(findings: readonly Finding[], rule: string): Finding {
+  expect(findings).toHaveLength(1);
+  expect(findings[0]).toMatchObject({ rule, elementIds: ["roof", "wall"] });
+  expect(findings[0]!.fix).toBeUndefined();
+  return findings[0]!;
+}
+
+describe("explicit wall-to-roof attachments in default lint", () => {
+  it("reports the uncovered 0–2500 mm of the named roof even when a different roof covers the wall", () => {
+    const m = twoLevels();
+    addRoof(m, "roof", rectangle(2500));
+    addRoof(m, "other-roof");
+    addWall(m);
+    const hit = expectOne(check(m.head), COVERAGE);
+    const miss = lengthText(2500, "imperial");
+    const zero = lengthText(0, "imperial");
+    expect(hit.message).toContain(`misses ${miss} of the wall top in plan`);
+    expect(hit.message).toContain(`stations ${zero}–${miss}`);
+    const metricModel: ModelState = { ...m.head, settings: { ...m.head.settings, unitSystem: "metric" } };
+    const metricHit = expectOne(check(metricModel), COVERAGE);
+    expect(metricHit.message).toContain(`misses ${lengthText(2500, "metric")} of the wall top in plan`);
+    expect(hit.message).not.toMatch(/\d+ mm (?:above|below)/);
+    expect(hit.at.x_ft * 304.8).toBeGreaterThanOrEqual(0);
+    expect(hit.at.x_ft * 304.8).toBeLessThanOrEqual(2500);
+  });
+
+  it("checks inside a concave roof's outline when the wall ends and the midpoint are covered", () => {
+    const m = twoLevels();
+    addRoof(m, "roof", [{ x: -500, y: -500 }, { x: 900, y: -500 }, { x: 900, y: 400 }, { x: 1600, y: 400 },
+      { x: 1600, y: -500 }, { x: 6500, y: -500 }, { x: 6500, y: 1000 }, { x: -500, y: 1000 }]);
+    addWall(m, "wall", 0, "structure");
+    const hit = expectOne(check(m.head), COVERAGE);
+    expect(hit.message).toContain(lengthText(700, "imperial"));
+    expect(hit.message).toContain(`${lengthText(900, "imperial")}–${lengthText(1600, "imperial")}`);
+    expect(hit.at.x_ft * 304.8).toBeGreaterThanOrEqual(900);
+    expect(hit.at.x_ft * 304.8).toBeLessThanOrEqual(1600);
+  });
+
+  it.each([
+    { scenario: "the span rounds to zero", start: 0, end: 0.4, tolerance: 0.01,
+      metric: ['0.4 mm', 'stations 0 mm–0.4 mm'], imperial: ['0.016"', 'stations 0"–0.016"'] },
+    { scenario: "only the stations round together", start: 126.58, end: 127.42, tolerance: 0.01,
+      metric: ['0.8 mm', 'stations 126.6 mm–127.4 mm'], imperial: ['0.033"', 'stations 4.983"–5.017"'] },
+    { scenario: "even the finer display rounds a positive span to zero", start: 100.103, end: 100.109, tolerance: 0,
+      metric: ['less than 0.1 mm', 'near station 100.1 mm'], imperial: ['less than 0.001"', 'near station 3.941"'] },
+  ])("describes a small uncovered span when $scenario", ({ start, end, tolerance, metric, imperial }) => {
+    const m = twoLevels();
+    const outline = [{ x: -500, y: -500 }, { x: start, y: -500 }, { x: start, y: 400 }, { x: end, y: 400 },
+      { x: end, y: -500 }, { x: 6500, y: -500 }, { x: 6500, y: 1000 }, { x: -500, y: 1000 }];
+    addRoof(m, "roof", outline);
+    addWall(m);
+    for (const [unitSystem, [span, location]] of [["metric", metric], ["imperial", imperial]] as const) {
+      const model = { ...m.head, settings: { ...m.head.settings, unitSystem } };
+      expect(check(model)).toEqual([]);
+      expect(expectOne(check(model, tolerance), COVERAGE).message).toBe(`Bound roof misses ${span} of the wall top in plan (${location}).`);
+    }
+  });
+
+  it("rechecks the wall when only the named roof's footprint changes", () => {
+    const m = twoLevels();
+    addRoof(m);
+    addWall(m);
+    const full = m.head;
+    const shortRoof = twoLevels();
+    addRoof(shortRoof, "roof", rectangle(2500));
+    const short = { ...full, revision: asRevision(full.revision + 1), elements: { ...full.elements, roof: element(shortRoof.head, "roof") } };
+    const engine = new LintEngine();
+    engine.build(full);
+    const scope = { box: null, documents: [], changed: ["roof"] };
+    engine.advance(short, scope.changed);
+    const changed = junctions(engine.run(scope, { config: DEFAULT_LINT_CONFIG, previous: full }));
+    expectOne(changed, COVERAGE);
+    expect(changed).toEqual(check(short));
+    const repaired = { ...full, revision: asRevision(short.revision + 1) };
+    engine.advance(repaired, scope.changed);
+    expect(junctions(engine.run(scope, { config: DEFAULT_LINT_CONFIG, previous: short }))).toEqual([]);
+    expect(check(repaired)).toEqual([]);
+  });
+
+  it.each([0, -150])("preserves a %i mm offset and accepts contact at the footprint edge after raising the roof", (offsetMm) => {
+    const m = twoLevels();
+    addRoof(m, "roof", rectangle(-500, 0));
+    addWall(m, "wall", offsetMm);
+    expect(element(m.head, "wall")).toMatchObject({ height: 4000 + offsetMm });
+    expect(check(m.head)).toEqual([]);
+    m.ok({ type: "update_level", levelId: "L2", elevationMm: 4150 });
+    const wall = element(m.head, "wall");
+    if (wall.kind !== "wall" || wall.placement?.kind !== "line") throw new Error("Expected the fixture's line-placed wall");
+    expect(wall.height).toBe(4150 + offsetMm);
+    expect(wall.placement.topSurface?.offsetMm ?? 0).toBe(offsetMm);
+    expect(check(m.head)).toEqual([]);
+  });
+
+  it("leaves a 150 mm fixed-height gap, automatic roof selection, and a short bound slab outside the roof checks", () => {
+    const m = twoLevels();
+    addRoof(m);
+    m.ok({ type: "create_element", kind: "wall", elementId: "fixed", levelId: "L1", placement: LINE, size: { heightMm: 3850 } });
+    m.ok({ type: "create_element", kind: "wall", elementId: "automatic", levelId: "L1", placement: LINE, topSurface: { to: "roof", offsetMm: -150 } });
+    m.ok({ type: "create_element", kind: "slab", elementId: "slab", levelId: "L2", placement: { kind: "area", outline: rectangle(2500) }, size: { thicknessMm: 200 } });
+    m.ok({ type: "create_element", kind: "wall", elementId: "slab-wall", levelId: "L1", placement: LINE, topSurface: { to: "structure", elementId: "slab" } });
+    expect(element(m.head, "fixed")).toMatchObject({ height: 3850 });
+    expect(element(m.head, "automatic")).toMatchObject({ height: 3850 });
+    expect(check(m.head)).toEqual([]);
+    m.ok({ type: "delete_elements", ids: ["slab"], policy: "disconnect" });
+    expect(element(m.head, "slab-wall")).toMatchObject({ placement: { topSurface: { to: "structure", elementId: "slab" } } });
+    expect(check(m.head)).toEqual([]);
+  });
+
+  it("keeps a phase-hidden roof as an existing target", () => {
+    const m = twoLevels();
+    addRoof(m);
+    addWall(m);
+    m.ok({ type: "set_element_phases", ids: ["roof"], phaseCreated: "phase-existing", phaseDemolished: DEFAULT_PHASE_ID });
+    m.ok({ type: "create_view", viewId: "completed", name: "As completed", viewType: "floor_plan", props: { level: "L1", phaseId: DEFAULT_PHASE_ID, phaseFilterId: "pf-complete" } });
+    const view = element(m.head, "completed");
+    if (view.kind !== "view") throw new Error("Expected the fixture's completed-phase view");
+    const display = displayResolver(m.head, displayContextOf(view));
+    expect(display(element(m.head, "roof")).visible).toBe(false);
+    expect(display(element(m.head, "wall")).visible).toBe(true);
+    expect(check(m.head)).toEqual([]);
+  });
+
+  it("finds the deleted roof incrementally and clears after the wall is attached to a replacement", () => {
+    const m = twoLevels();
+    addRoof(m);
+    addRoof(m, "other-roof");
+    addWall(m);
+    const initial = m.head;
+    const engine = new LintEngine();
+    engine.build(initial);
+    m.ok({ type: "delete_elements", ids: ["roof"], policy: "disconnect" });
+    const missing = m.head;
+    engine.advance(missing, ["roof"]);
+    const scope = (changed: string[]) => ({ box: null, documents: [], changed });
+    const afterDelete = junctions(engine.run(scope(["roof"]), { config: DEFAULT_LINT_CONFIG, previous: initial }));
+    expectOne(afterDelete, TARGET);
+    expect(afterDelete).toEqual(check(missing));
+    const wall = element(missing, "wall");
+    if (wall.kind !== "wall" || wall.placement?.kind !== "line") throw new Error("Expected the fixture's attached wall");
+    expect(wall.placement.topSurface?.elementId).toBe("roof");
+    m.ok({ type: "set_element_placement", elementId: "wall", placement: { ...wall.placement, topSurface: { to: "roof", elementId: "other-roof" } } });
+    engine.advance(m.head, ["wall"]);
+    expect(junctions(engine.run(scope(["wall"]), { config: DEFAULT_LINT_CONFIG, previous: missing }))).toEqual([]);
+    expect(check(m.head)).toEqual([]);
+  });
+});

@@ -148,14 +148,14 @@ function examplesPage(): string {
     "",
     x.builds,
     "",
-    `Run it: \`npm run example -- ${x.name}\`, or paste it to an assistant connected to the tool server. Source: [\`${KIT_EXAMPLES_PATH}/${x.name}.ts\`](../../${KIT_EXAMPLES_PATH}/${x.name}.ts).`,
+    `Run it: \`npm run example -- ${x.name}${x.fixture === "showcase" ? " --showcase" : ""}\`, or paste it to an assistant connected to the tool server${x.fixture === "showcase" ? " on the Showcase model" : ""}. Source: [\`${KIT_EXAMPLES_PATH}/${x.name}.ts\`](../../${KIT_EXAMPLES_PATH}/${x.name}.ts).`,
     "",
     "```ts",
     x.source.trimEnd(),
     "```",
     "",
   ]);
-  return page("Example scripts", "Whole scripts that each build something complete. Copy the closest one and change it.", body);
+  return page("Example scripts", "Copy and adapt a script to build, export or check a model.", body);
 }
 
 function commandsPage(): string {

@@ -53,6 +53,8 @@ export interface UnderlayPageInfo {
   readonly height: number;
   /** Where the picture is served (the person's access is checked again there). */
   readonly imageUrl: string;
+  /** Optional SHA-256 of exact source PDF bytes, prefixed with "sha256:". */
+  readonly sourceDigest?: string;
   /** PDF linework for snapping, in source units; null for images. */
   readonly lineworkUrl: string | null;
 }
