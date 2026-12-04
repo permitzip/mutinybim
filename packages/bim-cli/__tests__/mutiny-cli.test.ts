@@ -244,6 +244,65 @@ describe("mutiny export ifc and render sheet", () => {
     expect(readFileSync(at("office.ifc"), "utf8")).toContain("2026-12-01T00:00:00");
   });
 
+  it("writes an explicit bounded IFC4 graph from the native architecture example", async () => {
+    const file = at("interchange.model.json");
+    const output = at("interchange.ifc");
+    expect((await mutiny("new", file, "--example", "ifc-interchange-architecture")).code).toBe(0);
+    const result = await mutiny("export", "ifc", file, "--schema", "IFC4", "--out", output, "--json");
+    expect(result.err).toBe("");
+    expect(result.code).toBe(0);
+    expect(json(result)).toMatchObject({ status: "written", report: { schema: "IFC4", counts: { elements: 3 }, warnings: [] } });
+    const parsed = readStep(readFileSync(output, "utf8"));
+    expect(parsed.schemas).toEqual(["IFC4"]);
+    expect(danglingReferences(parsed)).toEqual([]);
+    expect(entityCounts(parsed)).toMatchObject({ IFCWALL: 1, IFCDOOR: 1, IFCWINDOW: 1, IFCOPENINGELEMENT: 2, IFCRELVOIDSELEMENT: 2, IFCRELFILLSELEMENT: 2 });
+  }, 120_000);
+
+  it("never writes or replaces a target when the selected IFC4 profile can't cover the source", async () => {
+    const file = at("office.model.json");
+    const output = at("unsupported.ifc");
+    const result = await mutiny("export", "ifc", file, "--schema", "IFC4", "--out", output);
+    expect(result.code).toBe(1);
+    expect(result.err).toMatch(/outside the wall, hosted door and hosted window profile/);
+    expect(existsSync(output)).toBe(false);
+    writeFileSync(output, "previous report");
+    expect((await mutiny("export", "ifc", file, "--schema", "IFC4", "--out", output)).code).toBe(1);
+    expect(readFileSync(output, "utf8")).toBe("previous report");
+    expect((await mutiny("export", "ifc", file, "--schema", "IFC2X3", "--out", output)).code).toBe(2);
+  });
+
+  it("refuses an IFC 4.3-only door operation even though the default writer supports it", async () => {
+    if (!existsSync(at("interchange.model.json"))) expect((await mutiny("new", at("interchange.model.json"), "--example", "ifc-interchange-architecture")).code).toBe(0);
+    const model = modelAt(at("interchange.model.json"));
+    const door = model.elements["exchange-door"];
+    if (door?.kind !== "opening") throw new Error("Missing synthetic door.");
+    const file = at("interchange-ifc43-only.model.json");
+    const output = at("interchange-ifc43-only.ifc");
+    writeFileSync(file, JSON.stringify({
+      ...model,
+      elements: { ...model.elements, [door.id]: { ...door, values: { ...door.values, "architecture.door_operation": "LIFTING_VERTICAL_LEFT" } } },
+    }));
+    const bounded = await mutiny("export", "ifc", file, "--schema", "IFC4", "--out", output);
+    expect(bounded.code).toBe(1);
+    expect(bounded.err).toContain('door operation "LIFTING_VERTICAL_LEFT" outside the IFC4 profile');
+    expect(existsSync(output)).toBe(false);
+    expect((await mutiny("export", "ifc", file, "--schema", "IFC4X3_ADD2", "--out", output)).code).toBe(0);
+    expect(readFileSync(output, "utf8")).toContain(".LIFTING_VERTICAL_LEFT.");
+  });
+
+  it("does not silently re-home an otherwise valid wall whose storey is missing", async () => {
+    if (!existsSync(at("interchange.model.json"))) expect((await mutiny("new", at("interchange.model.json"), "--example", "ifc-interchange-architecture")).code).toBe(0);
+    const model = modelAt(at("interchange.model.json"));
+    const elements = Object.fromEntries(Object.entries(model.elements).filter(([id]) => id !== "exchange-level"));
+    const file = at("interchange-missing-storey.model.json");
+    const output = at("interchange-missing-storey.ifc");
+    writeFileSync(file, JSON.stringify({ ...model, elements }));
+    const result = await mutiny("export", "ifc", file, "--schema", "IFC4", "--out", output);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("does not name an existing storey");
+    expect(existsSync(output)).toBe(false);
+  });
+
   it("renders a sheet, by number or id, to SVG, PNG and PDF", async () => {
     expect((await mutiny("render", "sheet", "A-101", "--model", at("office.model.json"), "--out", at("a101.svg"))).code).toBe(0);
     expect(readFileSync(at("a101.svg"), "utf8")).toMatch(/^<svg[\s\S]*A-101[\s\S]*<\/svg>\s*$/);

@@ -90,6 +90,7 @@ import { putFittingMake } from "./fitting-params";
 import { putParameterKey } from "./parameter-keys";
 import { ParameterHomes, PropertyBag, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
 import { ownAttributes, predefinedTypes, statedEnumMembers, type StatedEnumAttribute } from "./schema-ifc4x3";
+import { IFC4_ARCHITECTURE_SCHEMA, assertIfc4ArchitectureGraph, assertIfc4ArchitectureSource } from "./schema-ifc4-architecture";
 import { $, bool, en, int, list, opt, real, str, serializeStep, StepGraph, StepValueError, type StepRef, type StepValue } from "./step";
 import { UnitSet } from "./units";
 
@@ -152,8 +153,8 @@ export interface IfcExportCounts {
   readonly quantitySets: number;
 }
 
-export interface IfcExportReport {
-  readonly schema: typeof IFC_SCHEMA;
+export interface IfcExportReport<Schema extends string = typeof IFC_SCHEMA> {
+  readonly schema: Schema;
   readonly counts: IfcExportCounts;
   /** Building elements by IFC entity. */
   readonly byEntity: Readonly<Record<string, number>>;
@@ -165,10 +166,10 @@ export interface IfcExportReport {
   readonly globalIds: Readonly<Record<string, string>>;
 }
 
-export interface IfcExportResult {
+export interface IfcExportResult<Schema extends string = typeof IFC_SCHEMA> {
   readonly text: string;
   readonly bytes: Uint8Array;
-  readonly report: IfcExportReport;
+  readonly report: IfcExportReport<Schema>;
 }
 
 /** Records the exporter writes in their own way (spatial tree, groups, ports). */
@@ -603,6 +604,16 @@ interface Product {
 
 /** Export a model to IFC 4.3 ADD2 STEP text. Throws only on a writer defect; anything odd in the model is a warning in the report. */
 export function exportIfc(opts: IfcExportOptions): IfcExportResult {
+  return writeIfc(opts, IFC_SCHEMA);
+}
+
+/** Export a bounded IFC4 architecture profile, refusing unsupported native data. */
+export function exportIfc4Architecture(opts: IfcExportOptions): IfcExportResult<typeof IFC4_ARCHITECTURE_SCHEMA> {
+  assertIfc4ArchitectureSource(opts.model);
+  return writeIfc(opts, IFC4_ARCHITECTURE_SCHEMA);
+}
+
+function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SCHEMA>(opts: IfcExportOptions, schema: Schema): IfcExportResult<Schema> {
   const { model } = opts;
   const registry = opts.registry ?? activeClassRegistry();
   const fields = opts.registry ?? fieldProviderRegistry();
@@ -2085,9 +2096,16 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   const unitAssignment = units.write(g);
   g.fill(projectHandle, "IFCPROJECT", [str(projectGuid), $, str255(opts.project.name || "Project"), opt(opts.project.description), $, opt(opts.project.number), $, list([context]), unitAssignment]);
 
+  for (const [classId, count] of missingProxyClasses) {
+    warn(`IFC export used ${PROXY} for ${count} building element${count === 1 ? "" : "s"} because class "${classId}" is unavailable. Check that the export host has the add-on or library that provides this class.`);
+  }
+  // Only fittings that are in the file: one whose writer failed was taken back with its covering.
+  const shapeless = [...shapelessInsulation].filter((id) => guids.byRecord[id] !== undefined).length;
+  if (shapeless > 0) warn(`Insulation on ${shapeless} fitting${shapeless === 1 ? " is" : "s is"} in the file with its thickness and material but no shape: a shape around a fitting isn't written yet.`);
+  if (schema === IFC4_ARCHITECTURE_SCHEMA) assertIfc4ArchitectureGraph(model, g, warnings, guids.byRecord);
   const text = serializeStep(
     {
-      description: ["ViewDefinition [ReferenceView]"],
+      description: [schema === IFC4_ARCHITECTURE_SCHEMA ? "MutinyBIM IFC4 architectural subset" : "ViewDefinition [ReferenceView]"],
       implementationLevel: "2;1",
       fileName: opts.fileName ?? `${model.modelId}.ifc`,
       timeStamp: opts.timeStamp,
@@ -2096,20 +2114,14 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       preprocessor: `MutinyBIM bim-ifc ${BIM_IFC_VERSION}`,
       originatingSystem: "MutinyBIM",
       authorization: "",
-      schemas: [IFC_SCHEMA],
+      schemas: [schema],
     },
     g,
   );
-  for (const [classId, count] of missingProxyClasses) {
-    warn(`IFC export used ${PROXY} for ${count} building element${count === 1 ? "" : "s"} because class "${classId}" is unavailable. Check that the export host has the add-on or library that provides this class.`);
-  }
-  // Only fittings that are in the file: one whose writer failed was taken back with its covering.
-  const shapeless = [...shapelessInsulation].filter((id) => guids.byRecord[id] !== undefined).length;
-  if (shapeless > 0) warn(`Insulation on ${shapeless} fitting${shapeless === 1 ? " is" : "s is"} in the file with its thickness and material but no shape: a shape around a fitting isn't written yet.`);
   return {
     text,
     bytes: new TextEncoder().encode(text),
-    report: { schema: IFC_SCHEMA, counts, byEntity, skipped, warnings, globalIds: guids.byRecord },
+    report: { schema, counts, byEntity, skipped, warnings, globalIds: guids.byRecord },
   };
 }
 
