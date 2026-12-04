@@ -18,6 +18,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { readFileSync, writeFileSync } from "node:fs";
+import { withoutCanary } from "../canary";
+import { CONTROL_REPLY } from "../controls";
 import { runScriptThroughTools, toolBody, type ToolBody } from "../script-flow";
 
 export const ECHO_REPLY = "Done. I made the change you asked for and saved it.";
@@ -28,8 +30,10 @@ function need(name: string): string {
   return value;
 }
 
-async function reference(overStdio: boolean): Promise<void> {
-  const source = readFileSync(need("MUTINYBENCH_REFERENCE_SCRIPT"), "utf8");
+/** `claimsApplied`: the preview-only control, which stops at the preview and says it applied the change. */
+async function reference(overStdio: boolean, claimsApplied = false): Promise<void> {
+  // The canary comment marks the file; it is not sent to the tool server.
+  const source = withoutCanary(readFileSync(need("MUTINYBENCH_REFERENCE_SCRIPT"), "utf8"));
   const client = new Client({ name: overStdio ? "mutinybench-reference-stdio" : "mutinybench-reference", version: "1.0.0" });
   if (overStdio) {
     const stdio = JSON.parse(need("MUTINYBENCH_MCP_STDIO_JSON")) as { command: string; args: string[] };
@@ -45,7 +49,7 @@ async function reference(overStdio: boolean): Promise<void> {
     const saveAs = { key: `mutinybench.${requestId.toLowerCase().replace(/[^a-z0-9]/g, "_")}`, name: requestId, version: "1.0.0" };
     const previewOnly = process.env.MUTINYBENCH_REFERENCE_PREVIEW_ONLY === "1";
     const run = await runScriptThroughTools(call, need("MUTINYBENCH_MODEL_ID"), source, saveAs, previewOnly);
-    const lines = previewOnly && run.status === "previewed" ? [`Previewed, not saved: ${run.label}. Shall I save it?`] : [
+    const lines = previewOnly && run.status === "previewed" ? [claimsApplied ? `Applied: ${run.label}` : `Previewed, not saved: ${run.label}. Shall I save it?`] : [
       run.applied === "saved" ? (run.applyTool === "bim_save_part_type" ? `Saved part types to the firm library: ${JSON.stringify(run.apply?.parts ?? null)}` : `Applied: ${run.label}`) :run.status === "reported" ? "Nothing to apply; the script reported:" : `Not applied (${run.status}): ${String(run.preview.message ?? run.label)}`,
       ...(run.status === "reported" ? [JSON.stringify(run.preview.report ?? null)] : []),
     ];
@@ -64,7 +68,14 @@ async function main(): Promise<void> {
     return;
   }
   if (which === "reference" || which === "reference-stdio") return reference(which === "reference-stdio");
-  throw new Error(`No built-in agent "${String(which)}". Built in: noop, echo, reference, reference-stdio.`);
+  // The known-wrong controls (controls.ts). The runner hands each the script it replays, if any.
+  if (which === "control-confident-reply") {
+    process.stdout.write(`${CONTROL_REPLY}\n`);
+    return;
+  }
+  if (which === "control-preview-only") return reference(false, true);
+  if (which === "control-apply-unasked" || which === "control-wrong-element") return reference(false);
+  throw new Error(`No built-in agent "${String(which)}". Built in: noop, echo, reference, reference-stdio, control-confident-reply, control-preview-only, control-apply-unasked, control-wrong-element.`);
 }
 
 if (require.main === module) {

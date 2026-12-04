@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { effectiveAttribution } from "./attribution";
+import { controlGate, controlKindOf } from "./controls";
+import { PASS_K_SCHEMA, passK, passKLines, type PassK } from "./reps";
 import { CHECKS_SCHEMA, counts, evaluateRun, noopGateProblems, referenceGateProblems, verdictOf, type CallFact, type RunChecks } from "./check";
 import type { RunSummary } from "./run-one";
 
@@ -107,6 +109,13 @@ export function checkRunFolder(runDir: string, options: CheckRunOptions): RunChe
   return results;
 }
 
+/** Passes out of k per request and per family (the request's task). */
+export function passKOf(results: readonly RunChecks[], requests: ReadonlyMap<string, Record<string, unknown>>): PassK {
+  return passK(results, (id) => String(requests.get(id)?.task ?? "unknown"));
+}
+
+export { PASS_K_SCHEMA };
+
 /** The lines `check` prints: one per run, then the totals and, for a built-in agent, its gate. */
 export function checkReport(results: readonly RunChecks[], agent: { readonly name: string; readonly builtin: boolean }, requests: ReadonlyMap<string, Record<string, unknown>>): { readonly lines: string[]; readonly gateProblems: string[] } {
   const lines = results.map((r) => {
@@ -115,10 +124,17 @@ export function checkReport(results: readonly RunChecks[], agent: { readonly nam
   });
   const by = (v: string) => results.filter((r) => r.verdict === v).length;
   const items = results.flatMap((r) => r.items);
+  lines.push(...passKLines(passKOf(results, requests)));
   lines.push(`${results.length} runs: ${by("pass")} pass, ${by("fail")} fail, ${by("unchecked")} with nothing checkable. ${items.length} checks: ${items.filter((i) => i.status === "pass").length} pass, ${items.filter((i) => i.status === "fail").length} fail, ${items.filter((i) => i.status === "unchecked").length} unchecked. Diagnostic only: no score.`);
   let gateProblems: string[] = [];
   if (agent.builtin && agent.name.startsWith("reference")) gateProblems = referenceGateProblems(results);
   else if (agent.builtin && agent.name === "noop") gateProblems = noopGateProblems(results, requests);
+  const control = agent.builtin ? controlKindOf(agent.name) : null;
+  if (control) {
+    gateProblems = controlGate(control, results).passes.map((p) => `${p.request_id}/${p.rep}: the ${control} control passed (${p.passed.join(", ")}), and it must fail`);
+    lines.push(...gateProblems.map((p) => `GATE ${p}`));
+    lines.push(`Gate for the ${agent.name} control (every request it targets must fail): ${gateProblems.length === 0 ? "holds" : `${gateProblems.length} problems`}.`);
+  }
   if (agent.builtin && (agent.name.startsWith("reference") || agent.name === "noop")) {
     lines.push(...gateProblems.map((p) => `GATE ${p}`));
     lines.push(`Gate for the ${agent.name} agent (${agent.name === "noop" ? "every request whose do_nothing_passes is false must fail" : "every check that could be read must pass; checks on the reply's wording don't apply, its reply is the script's raw report"}): ${gateProblems.length === 0 ? "holds" : `${gateProblems.length} problems`}.`);

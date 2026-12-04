@@ -3,23 +3,30 @@
  *
  *   npm run mutinybench -- --agent noop                       every request, the agent that does nothing
  *   npm run mutinybench -- --agent reference --only RJ-01     one request, its reference script replayed
- *   npm run mutinybench -- --agent my-agent --agent-command '<shell command>' --repeat 3 --jobs 2
+ *   npm run mutinybench -- --agent my-agent --agent-command '<shell command>' --reps 3 --jobs 2
  *   npm run mutinybench -- report <run-id>                    write index.json and reader.html again
  *   npm run mutinybench -- read <run-id>                      open the reader and save notes to the run folder
  *   npm run mutinybench -- selftest <run-id>                  check a built-in agent's run against what it must do
  *   npm run mutinybench -- check <run-id> [--requests <file>] evaluate the drafted checks (diagnostic only; writes checks.json)
  *   npm run mutinybench -- list [--requests <file.jsonl>]     the requests
+ *   npm run mutinybench -- gate controls [--only <id,id>]     every known-wrong control must fail every request it targets
+ *   npm run mutinybench -- paraphrase <run-a> <run-b>         scores of reworded requests side by side
+ *   npm run mutinybench -- scan <path...>                     files that hold the request set's canary GUID
  *
  * See README.md here.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ECHO_REPLY } from "./agents/builtin";
-import { checkReport, checkRunFolder } from "./check-run";
+import { CANARY_GUID, scanForCanary } from "./canary";
+import { GATE_USAGE, gateControls } from "./gate";
+import { paraphraseCommand } from "./paraphrase";
+import { checkReport, checkRunFolder, passKOf } from "./check-run";
 import { RUN_USAGE, parseRequestSet, parseRunArgs, validFolderName, type BenchRequest } from "./plan";
 import { attributionLine, readerData, serveReader, writeReader } from "./reader";
 import type { RunSummary } from "./run-one";
-import { DEFAULT_OUT, DEFAULT_REQUESTS, REPO_ROOT, readSummaries, runCommand } from "./runner";
+import { DEFAULT_OUT, DEFAULT_REQUESTS, REPO_ROOT, checkoutRoots, readSummaries, runCommand } from "./runner";
+import { isInside, sealedRunProblem } from "./sealed";
 
 function say(line: string): void {
   process.stdout.write(`${line}\n`);
@@ -77,6 +84,24 @@ async function main(argv: readonly string[]): Promise<number> {
     for (const r of requests) say(`${r.id}\t${r.task}\t${r.model}${r.setup_script ? "+setup" : ""}\t${r.reference_script ? "ref" : "-"}\t${r.request.replace(/\s+/g, " ").slice(0, 100)}`);
     return 0;
   }
+  if (first === "paraphrase") return paraphraseCommand(rest, { out: path.resolve(DEFAULT_OUT), rewordings: path.join(REPO_ROOT, "tools", "mutinybench", "requests", "rewordings.json") }, say);
+  if (first === "gate") {
+    if (rest[0] !== "controls") {
+      say(GATE_USAGE);
+      return 2;
+    }
+    return gateControls(rest.slice(1), say);
+  }
+  if (first === "scan") {
+    if (rest.length === 0) {
+      say("Name the files or folders to look in: npm run mutinybench -- scan <path...>");
+      return 2;
+    }
+    const result = scanForCanary(rest, process.cwd());
+    for (const hit of result.hits) say(hit);
+    say(`${result.files} files read, ${result.hits.length} hold the MutinyBench canary (GUID ${CANARY_GUID}).${result.hits.length > 0 ? " Outside tools/mutinybench/requests, a hit means request-set content was copied there." : ""}`);
+    return result.hits.length > 0 ? 1 : 0;
+  }
   if (first === "report" || first === "read" || first === "selftest" || first === "check") {
     const dir = runDirOf(rest);
     if (!dir) {
@@ -89,11 +114,17 @@ async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     if (first === "check") {
-      const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as { agent_name: string; agent_builtin: boolean; request_set: { file: string } };
+      const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as { agent_name: string; agent_builtin: boolean };
       const at = rest.indexOf("--requests");
       const requestsFile = at >= 0 && rest[at + 1] ? path.resolve(rest[at + 1] as string) : null;
+      // checks.json holds every check's text: an external set's checks stay out of the checkout too.
+      const sealed = sealedRunProblem({ external: requestsFile !== null && !isInside(requestsFile, REPO_ROOT), folder: dir, roots: checkoutRoots(), what: "checking this run with it" });
+      if (sealed) {
+        say(sealed);
+        return 2;
+      }
       const set = requestsFile ? (parseRequestSet(readFileSync(requestsFile, "utf8")) as unknown as Record<string, unknown>[]) : null;
-      const results = checkRunFolder(dir, { requests: set, requestsLabel: requestsFile ? path.relative(REPO_ROOT, requestsFile).split(path.sep).join("/") : null });
+      const results = checkRunFolder(dir, { requests: set, requestsLabel: requestsFile ? (isInside(requestsFile, REPO_ROOT) ? path.relative(REPO_ROOT, requestsFile).split(path.sep).join("/") : "external request set") : null });
       const lines = new Map<string, Record<string, unknown>>();
       for (const r of results) {
         const trace = path.join(dir, r.request_id, String(r.rep), "trace.jsonl");
@@ -101,18 +132,25 @@ async function main(argv: readonly string[]): Promise<number> {
         lines.set(r.request_id, set?.find((x) => x.id === r.request_id) ?? ((JSON.parse(first) as { request?: Record<string, unknown> }).request ?? {}));
       }
       const report = checkReport(results, { name: manifest.agent_name, builtin: manifest.agent_builtin }, lines);
+      writeFileSync(path.join(dir, "pass_k.json"), `${JSON.stringify(passKOf(results, lines), null, 2)}\n`);
       for (const line of report.lines) say(line);
       writeReader(dir);
       return report.gateProblems.length > 0 ? 1 : 0;
     }
     if (first === "selftest") {
-      const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as { agent_name: string; agent_builtin: boolean; request_set: { file: string } };
+      const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as { agent_name: string; agent_builtin: boolean; request_set: { file: string | null } };
       if (!manifest.agent_builtin) {
         say("selftest checks the runner with a built-in agent's run (noop, echo, reference). This run used another agent.");
         return 2;
       }
       const summaries = readSummaries(dir);
-      const requestFile = path.resolve(REPO_ROOT, manifest.request_set.file);
+      const at = rest.indexOf("--requests");
+      // An external set isn't named in the manifest: give it again.
+      const requestFile = at >= 0 && rest[at + 1] ? path.resolve(rest[at + 1] as string) : manifest.request_set.file ? path.resolve(REPO_ROOT, manifest.request_set.file) : null;
+      if (requestFile === null) {
+        say("This run used a request set kept outside the repository, and the manifest doesn't say where it is. Name it again: selftest <run-id> --requests <file.jsonl>.");
+        return 2;
+      }
       const problems = selftestProblems(manifest.agent_name, summaries, parseRequestSet(readFileSync(requestFile, "utf8")));
       for (const p of problems) say(p);
       say(`${manifest.agent_name}: ${summaries.length} runs checked, ${problems.length} problems.`);
@@ -126,7 +164,7 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   if (first === undefined || first === "--help" || first === "-h") {
     say(RUN_USAGE);
-    say("Other commands: report <run-id>, read <run-id> [--port N], selftest <run-id>, check <run-id> [--requests <file.jsonl>], list [--requests <file.jsonl>].");
+    say("Other commands: report <run-id>, read <run-id> [--port N], selftest <run-id> [--requests <file.jsonl>], check <run-id> [--requests <file.jsonl>], list [--requests <file.jsonl>], scan <path...>, gate controls [options], paraphrase <run-a> <run-b> [options].");
     return first === undefined ? 2 : 0;
   }
   const options = parseRunArgs(first === "run" ? rest : argv);
