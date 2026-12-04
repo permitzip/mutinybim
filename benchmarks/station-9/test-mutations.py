@@ -1,0 +1,194 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Mutation tests for the Station 9 fast tier: each case changes one input and asserts the runner notices.
+
+  python3 benchmarks/station-9/test-mutations.py        (from the repository root, after npm ci)
+
+The runner is copied, with answers.json and a link to the model folder, into a temporary folder for each case, so
+the committed files are never touched. The engine runs once (--write-output); the cases then check edited copies of
+that result with --output, plus a few engine-mode and setup cases. Exit 0 when every case behaves as expected.
+After the method of the external review of this folder (synthetic probes, one change at a time).
+"""
+from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = Path.cwd()
+SRC = ROOT / "benchmarks/station-9"
+CLI = ROOT / "node_modules/tsx/dist/cli.mjs"
+if not CLI.exists():
+    sys.exit("run from the repository root after npm ci")
+ROW = re.compile(r"^\s*(PASS|FAIL|XPASS|XFAIL|TODO|SKIP)\s+(\S+)", re.M)
+failures = 0
+
+with TemporaryDirectory() as tmp:
+    tmp = Path(tmp)
+    base_answers = json.loads((SRC / "answers.json").read_text())
+
+    def run(args, answers=None, output=None, keep_answers=False):
+        work = Path(tmp) / "w"
+        if work.exists():
+            shutil.rmtree(work)
+        work.mkdir()
+        shutil.copy(SRC / "run.mts", work)
+        (work / "model").symlink_to(SRC / "model", target_is_directory=True)
+        (work / "node_modules").symlink_to(ROOT / "node_modules", target_is_directory=True)
+        text_in = answers if isinstance(answers, str) else json.dumps(answers or base_answers)
+        (work / "answers.json").write_text(text_in)
+        extra = []
+        if output is not None:
+            (work / "out.json").write_text(json.dumps(output))
+            extra = ["--output", str(work / "out.json")]
+        p = subprocess.run(["node", str(CLI), str(work / "run.mts"), *args, *extra], capture_output=True, text=True, cwd=work)
+        note = "" if not keep_answers or (work / "answers.json").read_text() == text_in else "ANSWERS-OVERWRITTEN"
+        return p.returncode, {c: o for o, c in ROW.findall(p.stdout)}, p.stdout + p.stderr + note
+
+    # The engine's own result, once.
+    env_file = tmp / "engine-output.json"
+    rc, rows, text = run(["--write-output", str(env_file)])
+    assert rc == 0, f"baseline engine run exited {rc}:\n{text[-800:]}"
+    ENV = json.loads(env_file.read_text())
+    bay_no = base_answers["answers"]["bay.space"]["value"]["number"]
+    bay_i = next(i for i, s in enumerate(ENV["boundaries"]["spaces"]) if str(s["spaceNumber"]) == bay_no)
+
+    def case(name, want_rc, want=None, args=(), answers=None, output=None, absent=None, keep_answers=False, has=None):
+        global failures
+        rc, rows, text = run(list(args), answers, output, keep_answers)
+        if keep_answers and "ANSWERS-OVERWRITTEN" in text:
+            absent = "ANSWERS-OVERWRITTEN"
+        bad = []
+        if rc != want_rc:
+            bad.append(f"exit {rc}, wanted {want_rc}")
+        for cid, o in (want or {}).items():
+            if rows.get(cid) != o:
+                bad.append(f"{cid} {rows.get(cid)}, wanted {o}")
+        if absent and absent in text:
+            bad.append("output shows a value it should not")
+        if has and has not in text:
+            bad.append(f"no '{has}' in the output: the exit came from something else")
+        failures += bool(bad)
+        print(f"{'ok  ' if not bad else 'FAIL'} {name}" + (f": {'; '.join(bad)}" if bad else ""))
+
+    import gzip
+    MODEL = json.loads(gzip.decompress((SRC / base_answers["export"]["file"]).read_bytes()))
+    def door_ids():
+        marks = {d["mark"] for d in base_answers["answers"]["bay.doors"]["value"]}
+        return {el["id"] for el in MODEL["elements"].values() if el.get("kind") == "opening" and el.get("mark") in marks}
+
+    def ans(edit):
+        a = deepcopy(base_answers)
+        edit(a["answers"])
+        return a
+
+    def out(edit):
+        e = deepcopy(ENV)
+        edit(e, e["boundaries"]["spaces"][bay_i])
+        return e
+
+    # Baselines.
+    case("engine output checked as --output", 0, {"bay.door-sizes": "PASS", "bay.doors-in-envelope": "PASS", "bay.net-wall-area": "PASS"}, output=ENV)
+
+    # Section 2: checks that passed on incomplete evidence.
+    case("four door rows removed", 1, {"bay.door-sizes": "FAIL", "bay.doors-in-envelope": "FAIL", "bay.net-wall-area": "FAIL"},
+         answers=ans(lambda A: A["bay.doors"].update(value=A["bay.doors"]["value"][:1])), output=ENV)
+    case("a door mark repeated", 1, {"bay.door-sizes": "FAIL"},
+         answers=ans(lambda A: A["bay.doors"]["value"][1].update(mark=A["bay.doors"]["value"][0]["mark"])), output=ENV)
+    case("door count lowered to 4", 1, {"bay.door-sizes": "FAIL", "bay.doors-in-envelope": "FAIL"},
+         answers=ans(lambda A: A["bay.doors"].update(count=4)), output=ENV)
+    case("gross area anchor removed", 1, {"bay.net-wall-area": "FAIL"},
+         answers=ans(lambda A: A.pop("bay.exteriorWallGross")), output=ENV)
+
+    def shift_gross(e, b):
+        door_m2 = sum(d["widthMm"] * d["heightMm"] / 1e6 for d in base_answers["answers"]["bay.doors"]["value"])
+        b["exteriorWallGrossAreaM2"] = 10000
+        b["exteriorWallNetAreaM2"] = 10000 - door_m2
+    case("gross and net shifted together", 1, {"bay.net-wall-area": "FAIL"}, output=out(shift_gross))
+    case("output without audit", 1, has="OUTPUT INVALID", output=out(lambda e, b: e.pop("audit")))
+    case("output without kinds", 1, has="OUTPUT INVALID", output=out(lambda e, b: e.pop("kinds")))
+    case("made-up floor category", 1, has="OUTPUT INVALID", output=out(lambda e, b: b["surfaces"][0].update(category="floor_fake")))
+    case("sub-surface id not a string", 1, has="OUTPUT INVALID",
+         output=out(lambda e, b: next(s for s in b["surfaces"] if s.get("subSurfaces"))["subSurfaces"][0].update(elementId=7)))
+    case("issue id is a space, not an opening", 1, {"cross.issues": "FAIL"},
+         output=out(lambda e, b: e["audit"]["openingGeometryIssues"].append({"elementId": b["spaceId"]})))
+
+    # The #433 symptom coming back (only D1117-A in the envelope, net less one door) is now a regression.
+    def reopen_gap(e, b):
+        keep = {el["id"] for el in MODEL["elements"].values() if el.get("kind") == "opening" and el.get("mark") == "D1117-A"}
+        drop = door_ids() - keep
+        for su in b["surfaces"]:
+            su["subSurfaces"] = [x for x in su.get("subSurfaces", []) if x["elementId"] not in drop]
+        one_m2 = next(d["widthMm"] * d["heightMm"] / 1e6 for d in base_answers["answers"]["bay.doors"]["value"] if d["mark"] == "D1117-A")
+        b["exteriorWallNetAreaM2"] = base_answers["answers"]["bay.exteriorWallGross"]["value"]["m2"] - one_m2
+    case("the #433 gap reopened in the result", 1, {"bay.doors-in-envelope": "FAIL", "bay.net-wall-area": "FAIL"}, output=out(reopen_gap))
+
+    case("ERV leaving air moved off the schedule", 1, {"m7.erv-leaving-air": "FAIL"},
+         answers=ans(lambda A: A["erv.ERV-1"]["value"].update(leavingC=20)))
+
+    # From the outside review of 3 Dec (threat ids in brackets).
+    other_i = next(i for i, sp in enumerate(ENV["boundaries"]["spaces"]) if i != bay_i)
+    def swap_bay(e, b):
+        b["spaceNumber"] = "999"
+        e["boundaries"]["spaces"][other_i]["spaceNumber"] = bay_no
+    case("[T13] bay number moved to another space", 1, {"bay.watertight": "FAIL"}, has="claimed by", output=out(swap_bay))
+    case("[T13] bay number on two spaces", 1, {"bay.watertight": "FAIL"}, has="claimed by",
+         output=out(lambda e, b: e["boundaries"]["spaces"][other_i].update(spaceNumber=bay_no)))
+    case("[T17] issue id names an inherited property", 1, {"cross.issues": "FAIL"},
+         output=out(lambda e, b: e["audit"]["openingGeometryIssues"].append({"elementId": "constructor"})))
+    case("[T11] closure flux as a string", 1, has="OUTPUT INVALID", output=out(lambda e, b: b.update(closureFluxM2="0")))
+    case("[T11] net area as a string", 1, has="OUTPUT INVALID", output=out(lambda e, b: b.update(exteriorWallNetAreaM2=str(b["exteriorWallNetAreaM2"]))))
+    def dup_sub(e, b):
+        su = next(s for s in b["surfaces"] if s.get("subSurfaces"))
+        su["subSurfaces"].append(dict(su["subSurfaces"][0]))
+    case("[M17] the same opening twice on one surface", 1, has="OUTPUT INVALID", output=out(dup_sub))
+    # Since #435 an opening across a collinear join is clipped into one piece per face; that is not a duplicate.
+    def split_sub(e, b):
+        su = next(s for s in b["surfaces"] if s.get("subSurfaces"))
+        other = next(s for s in b["surfaces"] if s is not su)
+        other.setdefault("subSurfaces", []).append(dict(su["subSurfaces"][0]))
+    case("one opening split across two faces of a space", 0, output=out(split_sub))
+    # A copied surface record (same id, same sub-surfaces) must not slip through as a second face.
+    def dup_surface(e, b):
+        su = next(s for s in b["surfaces"] if s.get("subSurfaces"))
+        b["surfaces"].append(deepcopy(su))
+    case("a surface record copied within a space", 1, has="surface ids repeated within one space", output=out(dup_surface))
+    case("a surface without an id", 1, has="surfaces without an id", output=out(lambda e, b: b["surfaces"][0].pop("id")))
+
+    def no_doors(e, b):
+        ids = door_ids()
+        for su in b["surfaces"]:
+            su["subSurfaces"] = [x for x in su.get("subSurfaces", []) if x["elementId"] not in ids]
+    case("[T05] no bay door at all in the envelope", 1, {"bay.doors-in-envelope": "FAIL"}, output=out(no_doors))
+    def net_five(e, b):
+        reopen_gap(e, b)
+        door_m2 = sum(d["widthMm"] * d["heightMm"] / 1e6 for d in base_answers["answers"]["bay.doors"]["value"])
+        b["exteriorWallNetAreaM2"] = b["exteriorWallGrossAreaM2"] - door_m2
+    case("[T21] one door in the envelope but five deducted", 1, {"bay.net-wall-area": "FAIL"}, has="does not deduct", output=out(net_five))
+    case("[T24] ERV op refuses its inputs (latent 150 %)", 1, {"m7.erv-leaving-air": "FAIL"}, has="op failed",
+         answers=ans(lambda A: A["erv.ERV-1"]["value"].update(latentPct=150)))
+
+    def checks_edit(edit):
+        a = deepcopy(base_answers)
+        edit(a["checks"])
+        return a
+    case("[T02] a check row deleted", 3, has="differ from the runner's registry", answers=checks_edit(lambda C: C.pop(next(i for i, c in enumerate(C) if c["id"] == "cross.floors"))))
+    case("[T03] a check row duplicated", 3, has="a check id repeats", answers=checks_edit(lambda C: C.append(deepcopy(C[0]))))
+    case("[T03] an active check marked planned", 3, has="tier or status changed", answers=checks_edit(lambda C: next(c for c in C if c["id"] == "cross.floors").update(status="planned")))
+    case("[T04] a passing check marked as a known gap", 3, has="marked as a known gap", answers=checks_edit(lambda C: next(c for c in C if c["id"] == "cross.floors").update(expected="fail")))
+    case("[T11] a tolerance that is not a positive number", 3, has="is not a positive number", answers={**base_answers, "tolerances": {**base_answers["tolerances"], "areaM2": -1}})
+    case("[T06] unknown flag", 3, has="unknown argument", args=["--tir", "fast"])
+    case("[T06] --tier with no value", 3, has="needs a value", args=["--tier"])
+    case("[T10] answers.json not JSON", 3, has="cannot read answers.json", answers="{not json")
+    case("[T28] --json aimed at an input", 3, has="would overwrite an input", args=["--json", "answers.json"], keep_answers=True)
+
+    # Section 7: exit codes and CI output.
+    case("export digest mismatch", 3, has="is not the one answers.json was written for", answers={**base_answers, "export": {**base_answers["export"], "sha256": "0" * 64}})
+    case("unknown tier", 3, has="unknown --tier", args=["--tier", "fas"])
+    case("tier with no executable check", 3, has="no check executed", args=["--tier", "heavy"])
+    case("--ci prints no door marks", 0, args=["--ci"], output=ENV, absent=base_answers["answers"]["bay.doors"]["value"][0]["mark"])
+
+print("\nall mutation cases behave as expected" if not failures else f"\n{failures} mutation case(s) misbehaved")
+sys.exit(1 if failures else 0)

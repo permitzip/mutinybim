@@ -1,7 +1,7 @@
-import { elementsOfKind, type BimElement, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { elementsOfKind, lengthText, unitSystemOf, type BimElement, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
 import { growAabb } from "../../geometry/convex";
 import type { Surface } from "../../index-state";
-import { clip, feet, feetInches, inches } from "../format";
+import { clip, feet } from "../format";
 import { hostFinding } from "./spatial";
 import type { RuleContext, RuleDef } from "../registry";
 
@@ -13,6 +13,7 @@ import type { RuleContext, RuleDef } from "../registry";
  */
 
 const MM_PER_IN = 25.4;
+const MM_PER_FT = 304.8;
 /** Surfaces this far below a part's base still count as "its level" (a diffuser hung 9 ft above its floor). */
 const BAND_BELOW_MM = 6000;
 const BAND_ABOVE_MM = 300;
@@ -189,14 +190,17 @@ export const placementRules: readonly RuleDef[] = [
         }
       }
       const name = ctx.name(el.id);
+      const units = unitSystemOf(ctx.model);
+      const distance = lengthText(d, units);
+      const moveBackMm = (feet(d) + 1) * MM_PER_FT;
       ctx.emit({
         rule: "outside-building",
         severity: "error",
         elementIds: [el.id],
         ...(nearest?.linked ? { linked: [nearest.linked] } : {}),
         at: at(ctx, p),
-        message: clip(roomsOnly ? `${name} is outside every room on its level: ${feet(d)} ft past ${nearest ? surfaceLabel(nearest) : "the nearest room"}` : `${name} is outside the building: ${feet(d)} ft past the edge of ${nearest ? surfaceLabel(nearest) : "the nearest floor or roof"}`),
-        fix: { tool: "bim_move_elements", hint: clip(`move ${name} at least ${feet(d) + 1} ft back over ${nearest ? surfaceLabel(nearest) : "the building"}`, 120) },
+        message: clip(roomsOnly ? `${name} is outside every room on its level: ${distance} past ${nearest ? surfaceLabel(nearest) : "the nearest room"}` : `${name} is outside the building: ${distance} past the edge of ${nearest ? surfaceLabel(nearest) : "the nearest floor or roof"}`),
+        fix: { tool: "bim_move_elements", hint: clip(`move ${name} at least ${lengthText(moveBackMm, units, { round: "up" })} back over ${nearest ? surfaceLabel(nearest) : "the building"}`, 120) },
       });
     },
   },
@@ -227,14 +231,16 @@ export const placementRules: readonly RuleDef[] = [
       }
       const gap = p.bottom - standsOn(host);
       if (gap <= tol) return;
+      const units = unitSystemOf(ctx.model);
+      const gapText = lengthText(gap, units);
       ctx.emit({
         rule: "floating-equipment",
         severity: "warning",
         elementIds: [el.id],
         ...(host.linked ? { linked: [host.linked] } : {}),
         at: at(ctx, p),
-        message: clip(`${name} floats ${gap >= 304.8 ? feetInches(gap) : inches(gap)} above ${surfaceLabel(host)} (top ${feetInches(standsOn(host))})`),
-        fix: { tool: "bim_set_part_host", hint: clip(`stand ${name} on ${surfaceLabel(host)} with a ${inches(gap)} curb, or lower it ${inches(gap)}`, 120) },
+        message: clip(`${name} floats ${gapText} above ${surfaceLabel(host)} (top ${lengthText(standsOn(host), units)})`),
+        fix: { tool: "bim_set_part_host", hint: clip(`stand ${name} on ${surfaceLabel(host)} with a ${gapText} curb, or lower it ${gapText}`, 120) },
       });
     },
   },
@@ -255,14 +261,16 @@ export const placementRules: readonly RuleDef[] = [
         const sunk = s.top - p.bottom;
         if (sunk <= tol || sunk > BURIED_MAX_MM || s.bottom >= p.bottom + sunk) continue;
         const name = ctx.name(el.id);
+        const units = unitSystemOf(ctx.model);
+        const sunkText = lengthText(sunk, units);
         ctx.emit({
           rule: "buried-equipment",
           severity: "warning",
           elementIds: [el.id],
           ...(s.linked ? { linked: [s.linked] } : {}),
           at: at(ctx, p),
-          message: clip(`${name} is sunk ${inches(sunk)} into ${surfaceLabel(s)} (top ${feetInches(s.top)})`),
-          fix: { tool: "bim_set_parameters", hint: `raise ${name} by ${inches(sunk)} (offset)` },
+          message: clip(`${name} is sunk ${sunkText} into ${surfaceLabel(s)} (top ${lengthText(s.top, units)})`),
+          fix: { tool: "bim_set_parameters", hint: `raise ${name} by ${sunkText} (offset)` },
         });
         return;
       }
@@ -292,7 +300,7 @@ export const placementRules: readonly RuleDef[] = [
       const hosted = linkedCeiling || nativeCeiling;
       if (hosted) return;
       const name = ctx.name(el.id);
-      ctx.emit({ rule: "no-host", severity: "warning", elementIds: [el.id], at: at(ctx, p), message: clip(`${name} has no ceiling within 6 in. of it`), fix: { tool: "bim_set_parameters", hint: `set ${name}'s height to the ceiling's` } });
+      ctx.emit({ rule: "no-host", severity: "warning", elementIds: [el.id], at: at(ctx, p), message: clip(`${name} has no ceiling within ${lengthText(reach, unitSystemOf(ctx.model))} of it`), fix: { tool: "bim_set_parameters", hint: `set ${name}'s height to the ceiling's` } });
     },
   },
 ];

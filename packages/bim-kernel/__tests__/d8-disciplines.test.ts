@@ -37,6 +37,18 @@ const VT = definePack({ id: "vt", name: "Vertical transportation (test)", versio
 const LOW_VOLTAGE: DisciplineDef = { id: "firm:low_voltage", label: "Low voltage", parent: "electrical", display: { colour: "#7c3aed" } };
 
 describe("d8 disciplines as a registry", () => {
+  it("sheet-number prefixes live on the discipline row, shared letters on the kernel rows", () => {
+    expect(disciplineDef("architecture")?.sheetPrefixes).toEqual(["A", "AD"]);
+    expect(disciplineDef("structure")?.sheetPrefixes).toEqual(["S"]);
+    expect(disciplineDef("civil")?.sheetPrefixes).toEqual(["C"]);
+    expect(disciplineDef("general")?.sheetPrefixes).toEqual(["G"]);
+    expect(disciplineDef("general_contracting")?.sheetPrefixes).toBeUndefined();
+    const prefixed = definePack({ id: "vt2", name: "Vertical transportation prefixes", version: "1.0.0", kernel: "^1.5.0" }, [contribute(DISCIPLINE_POINT, [{ ...ELEVATORS, id: "vt2.elevators", sheetPrefixes: ["VT"] }])]);
+    withPackSet(PackSet.create([prefixed]), () => {
+      expect(disciplineDef("vt2.elevators")?.sheetPrefixes).toEqual(["VT"]);
+    });
+  });
+
   it("d8-discipline-point: every stored id has a row with a label and display; fire alarm and fire sprinkler sit under fire protection", () => {
     const ids = listDisciplines().map((d) => d.id);
     for (const id of CLASS_DISCIPLINES) expect({ id, registered: ids.includes(id) }).toEqual({ id, registered: true });

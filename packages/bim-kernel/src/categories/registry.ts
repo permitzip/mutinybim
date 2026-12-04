@@ -145,6 +145,7 @@ const DRAFTING_LABELS: Readonly<Record<DraftingCategory, string>> = {
   text: "Text and notes",
   dimensions: "Dimensions (drafting)",
   tags: "Tags (drafting)",
+  callouts: "Callouts",
   clouds: "Revision clouds",
 };
 

@@ -18,6 +18,7 @@ import { linkedDisciplinesLabel } from '../../contracts/building-model/linked-co
 import { PROPOSE_WORDS, type ImportReportView, type ProposeProgress, type ProposeState } from '../../contracts/building-model/ifc-import/contract'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { fetchProposalProgressFrom, fetchProposeStateFrom, startProposalFrom, stopProposalFrom } from './propose-api'
+import { ImportObjectEvidence } from './ImportObjectEvidence'
 
 /**
  * Linked models › a model › Propose changes to this model (round 9 I9): the
@@ -49,7 +50,7 @@ export function ProposeChangesDialog({
 }) {
   return (
     <Dialog open={reference !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-lg" data-testid="propose-changes-dialog">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg" data-testid="propose-changes-dialog">
         {reference && <ProposeFlow key={reference.id} projectId={projectId} reference={reference} set={set} onClose={onClose} />}
       </DialogContent>
     </Dialog>
@@ -359,6 +360,7 @@ export function ImportReport({ report }: { readonly report: ImportReportView }) 
         </ScrollArea>
       )}
       {report.notes.length > 0 && <p className="text-muted-foreground text-xs">{report.notes.slice(0, 5).join('. ')}{report.notes.length > 5 ? ` (and ${report.notes.length - 5} more)` : ''}.</p>}
+      {report.objectEvidence && <ImportObjectEvidence evidence={report.objectEvidence} />}
     </div>
   )
 }

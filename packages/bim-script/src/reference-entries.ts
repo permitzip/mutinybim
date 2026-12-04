@@ -43,6 +43,17 @@ const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "
 
 const WALLS = `    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });`;
 const PLAN = `    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });`;
+const REFERENCE_PDF = `    // Synthetic demonstration. Use the actual verified source and calibration on a project.
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Reference demo level", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const digest = "sha256:" + "0".repeat(64);
+    ctx.edit({ type: "place_underlay", underlayId, levelId, source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic reference", page: 1, sourceDigest: digest } });
+    ctx.edit({ type: "calibrate_underlay", underlayId, expectedDigest: digest, calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 } });
+    const measurement = {
+      underlayId, label: "Reference wall", kind: "length" as const,
+      expectedDigest: digest, expectedMmPerUnit: 50,
+      pageSize: { x: 250, y: 150 }, points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    };`;
 const DRAIN = `    const drain = ctx.calc({ calc: "plumbing.size_drain", inputs: { role: "building_drain", dfu: 88, slope_in_per_ft: 0.125, serves_water_closet: true }, plumbingEdition: "2021" });\n    if (!drain.ok) throw new Error(drain.reason);\n    const size = Number(drain.run.values.find((v) => v.key === "size_in")?.value);\n    ctx.label(\`Building drain, \${size} in at 1/8 in per ft\`);\n    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(size), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(1), slope: { rise: units.in(0.125), per: units.ft(1) }, flow: "with_points", points: [{ x: units.ft(0), y: units.ft(5) }, { x: units.ft(40), y: units.ft(5) }] });`;
 const BOX = `    const b = parts.part("Box", { type: "24", category: "generic" });\n    b.box({ length: v.width, width: units.in(12), height: units.in(12) });`;
 
@@ -216,7 +227,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "ctx.export",
-    summary: "Queues a 3D or file export (up to 6 per run) through EXPORT_TARGET_POINT (`glb`, `obj`, `stl`, `ifc`, or any add-on target). The host runs the export with the solid geometry engine loaded and returns download links or file paths in `bim_run_script`'s `exported_files` field. A script that only exports (no edits) still runs. Prefer `documents.exportModel` for resolving level names and part marks.",
+    summary: "Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format). The host returns links or paths in `exported_files`, with `metadata.mesh_manifest` for meshes. The writer reports effective coordinates, exact counts, and sampled IDs in scope. No edits are needed. `documents.exportModel` resolves level names and part marks.",
     signature: "export(request: ScriptExportRequest): void",
     example: layout(`    ctx.export({ target: "glb", scope: { kind: "model" }, label: "Full model GLB", detail: "fine" });`),
     topics: ["export", "glb", "gltf", "obj", "stl", "ifc", "3d", "sketchup", "cad", "mesh", "download", "part"],
@@ -549,6 +560,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["floor", "slab", "roof deck", "floor deck", "span direction", "holes", "stairwell", "material", "structure"],
   },
   {
+    name: "building.floorRoomCoverage",
+    summary: "Read-only plan evidence for one flat, axis-aligned rectangular slab without holes and 1 to 64 explicitly named rooms or spaces. Set reads.levels to true and add the slab and room IDs to reads.ids, or create the slab and rooms in the script. Only the supplied rooms count. Reports unclaimed and overlapping area inside the slab and up to 64 rectangles per result, without judging whether overlaps are intentional. Any unread, unsupported or open room leaves coverage not checked. For large reads, report the area totals separately from the sample rectangles.",
+    signature: "floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[]): FloorRoomCoverage",
+    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });\n    const rect = (x0: number, x1: number) => [{ x: units.mm(x0), y: units.mm(0) }, { x: units.mm(x1), y: units.mm(0) }, { x: units.mm(x1), y: units.mm(2000) }, { x: units.mm(x0), y: units.mm(2000) }];\n    const floor = building.floor(ctx, { level, points: rect(0, 10000), thickness: units.mm(200) });\n    const a = building.room(ctx, { level, name: "Office", number: "101", outline: rect(0, 6000) });\n    const b = building.room(ctx, { level, name: "Library", number: "102", outline: rect(4000, 8000) });\n    const coverage = building.floorRoomCoverage(ctx, floor, [a, b]);\n    // The sample has 4 m² unclaimed and 4 m² claimed by both rooms.\n    ctx.report("Floor coverage for the supplied rooms", coverage);`),
+    topics: ["room coverage", "unclaimed slab area", "room overlap", "plan check", "space coverage"],
+  },
+  {
     name: "building.roof",
     summary: "A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) with optional `form`, `slopeRise`, `slopeDirectionDeg`, `baseOffset`, and `material`; returns its id.",
     signature: "roof(ctx: ScriptContext, spec: Omit<ChainSpec, \"closed\" | \"topLevel\" | \"topOffset\" | \"top\" | \"base\"> & { readonly form?: \"flat\" | \"shed\" | \"gable\" | \"hip\"; readonly slopeRise?: number; readonly slopeDirectionDeg?: number; readonly baseOffset?: Measure }): string",
@@ -738,6 +756,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["level", "levels", "storey", "floor level", "roof level"],
   },
   {
+    name: "building.groupAssignmentReview",
+    summary: "Preview assigning eligible selected elements to an existing group. Reports how many selected elements are incompatible, locked, or already there. Returns an assign_elements_to_group command for the eligible subset, with no phase changes. Requires a complete model read and never writes.",
+    signature: "groupAssignmentReview(ctx: ScriptContext, spec: { ids: readonly string[]; group: string }): GroupAssignmentReview",
+    example: layout('    const review = building.groupAssignmentReview(ctx, { ids: ["wall-1", "wall-2"], group: "grp-general" });\n    ctx.report("Group assignment review", review);'),
+    topics: ["group", "bulk edit", "lock", "selection", "assignment"],
+  },
+  {
     name: "building.spaceInWalls",
     summary: "A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id. Supports optional `use` (catalog id or `PinnedSpaceUse`) and `occupants`. It traces the walls in the script's model, so read them (reads.kinds: [\"wall\"]) unless the script draws them first; the kit stops with \"you didn't read walls\" otherwise.",
     signature: "spaceInWalls(ctx: ScriptContext, spec: { level: string; inside: PlanPoint; number?: string; name?: string; use?: SpaceUseInput; occupants?: number; id?: string }): string",
@@ -809,31 +834,31 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "documents.setSheet",
-    summary: "Changes a sheet's number, name, title block, fields, or sidebar `discipline` / `group` / `sortOrder` metadata.",
-    signature: "setSheet(ctx: ScriptContext, sheetId: string, changes: { number: string; name: string; titleBlock?: TitleBlock; fields?: Record<string, string>; discipline?: string; group?: string; sortOrder?: number }): void",
-    example: layout(`    const s = documents.sheet(ctx, { number: "M-101", name: "Mechanical plan" });\n    documents.setSheet(ctx, s, { number: "M-101", name: "Mechanical plan, Level 1", discipline: "mechanical", sortOrder: 401, fields: { drawn_by: "KE" } });`),
+    summary: "Changes a sheet's number, name, title block, fields, or sidebar `discipline` / `group` / `sortOrder`. Omit a field to leave it. `null` clears `discipline`, `group`, or `sortOrder`.",
+    signature: "setSheet(ctx: ScriptContext, sheetId: string, changes: { number?: string; name?: string; titleBlock?: TitleBlock; fields?: Record<string, string>; discipline?: string | null; group?: string | null; sortOrder?: number | null }): void",
+    example: layout(`    const s = documents.sheet(ctx, { number: "M-101", name: "Mechanical plan", group: "Mechanical" });\n    documents.setSheet(ctx, s, { name: "Mechanical plan, Level 1", discipline: "mechanical", sortOrder: 401, fields: { drawn_by: "KE" } });\n    documents.setSheet(ctx, s, { discipline: null, group: null, sortOrder: null });`),
     topics: ["sheet", "rename", "title block fields", "sheet group", "sort order"],
   },
   {
     name: "documents.planView",
-    summary: "A floor plan of one level (for a discipline, scale, Revit-standard `viewTopRef`: \"level_above\" | \"associated_level\" | \"unlimited\", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`, `showReferenceDisciplines`, and per-category/service overrides including singleLineBelow); returns the view's id. Under-slab plumbing note: `viewBottom` is signed height above the level (pass negative, e.g. `viewBottom: units.ft(-4)`, to include under-slab drains), while `viewDepth` is ALWAYS non-negative (`>= 0`, extra depth below `viewBottom`, e.g. `viewDepth: units.ft(0)` or `viewBottom: units.ft(0), viewDepth: units.ft(4)` — negative `viewDepth` fails `viewDepthMm >= 0`).",
+    summary: "A floor plan of one level (for a discipline, scale, Revit-standard `viewTopRef`: \"level_above\" | \"associated_level\" | \"unlimited\", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`, `showReferenceDisciplines`, per-category/service overrides including singleLineBelow, and `hideDrafting`); returns the view's id. `hideDrafting: [\"tags\"]` hides this plan's equipment labels and automatic marks; enlarged-plan callouts stay until `\"callouts\"` is listed. Ceiling plans take the same fields. Under-slab plumbing note: `viewBottom` is signed height above the level (pass negative, e.g. `viewBottom: units.ft(-4)`, to include under-slab drains), while `viewDepth` is ALWAYS non-negative (`>= 0`, extra depth below `viewBottom`, e.g. `viewDepth: units.ft(0)` or `viewBottom: units.ft(0), viewDepth: units.ft(4)` — negative `viewDepth` fails `viewDepthMm >= 0`).",
     signature: "planView(ctx: ScriptContext, spec: PlanViewSpec): string",
     example: layout(`    documents.planView(ctx, { level: "L1", name: "Level 1 - Plumbing", discipline: "plumbing", scale: 48, viewTopRef: "level_above", viewBottom: units.ft(-4), viewDepth: units.ft(0), browserGroup: "Plumbing", sortOrder: 300, detailLevel: "medium", offsetStackedRuns: true });`),
-    topics: ["view", "plan", "floor plan", "view range", "under-slab", "underslab", "below slab", "viewBottom", "viewDepth", "viewDepthMm", "level above", "browser group", "sort order", "detail level", "symbolScale", "annotative", "single line", "double line", "line code", "stacked runs", "section references"],
+    topics: ["view", "plan", "floor plan", "view range", "under-slab", "underslab", "below slab", "viewBottom", "viewDepth", "viewDepthMm", "level above", "browser group", "sort order", "detail level", "symbolScale", "annotative", "single line", "double line", "line code", "stacked runs", "section references", "tags", "callouts", "hide drafting"],
   },
   {
     name: "documents.setView",
-    summary: "Changes a view's `viewTopRef` (\"level_above\" | \"associated_level\" | \"unlimited\"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`, `showReferenceDisciplines`, scale, discipline, or per-category/service graphics overrides (including singleLineBelow). For under-slab plumbing views, set negative `viewBottom` (e.g. `units.ft(-4)`) and non-negative `viewDepth` (`>= 0`); never pass negative `viewDepth`.",
+    summary: "Changes a view's `viewTopRef` (\"level_above\" | \"associated_level\" | \"unlimited\"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`, `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (including singleLineBelow), or drafting visibility (`hideDrafting`). `hideDrafting: [\"tags\"]` hides this view's equipment labels and automatic marks; enlarged-plan callouts stay until `\"callouts\"` is listed. For under-slab plumbing views, set negative `viewBottom` (e.g. `units.ft(-4)`) and non-negative `viewDepth` (`>= 0`); never pass negative `viewDepth`.",
     signature: "setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void",
-    example: layout(`    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plumbing", discipline: "plumbing" });\n    documents.setView(ctx, plan, { viewTopRef: "level_above", viewBottom: units.ft(-4), viewDepth: units.ft(0), browserGroup: "Plumbing", sortOrder: 300, detailLevel: "medium", showLineCodes: true, offsetStackedRuns: true, scale: 48 });`),
-    topics: ["view", "view range", "under-slab", "viewBottom", "viewDepth", "viewDepthMm", "level above", "browser group", "sort order", "detail level", "symbolScale", "annotative", "category overrides", "single line", "double line", "schematic", "line code", "stacked runs", "section references"],
+    example: layout(`    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plumbing", discipline: "plumbing" });\n    documents.setView(ctx, plan, { viewTopRef: "level_above", viewBottom: units.ft(-4), viewDepth: units.ft(0), browserGroup: "Plumbing", sortOrder: 300, detailLevel: "medium", showLineCodes: true, offsetStackedRuns: true, scale: 48 });\n    documents.setView(ctx, plan, { hideDrafting: ["tags"] });`),
+    topics: ["view", "view range", "under-slab", "viewBottom", "viewDepth", "viewDepthMm", "level above", "browser group", "sort order", "detail level", "symbolScale", "annotative", "category overrides", "single line", "double line", "schematic", "line code", "stacked runs", "section references", "tags", "callouts", "hide drafting", "enlarged plan"],
   },
   {
     name: "documents.viewTemplate",
-    summary: "Creates or updates a reusable first-class view template (`kind: \"view_template\"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`).",
+    summary: "Creates or updates a reusable first-class view template (`kind: \"view_template\"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`). `hideDrafting` is copied onto bound views when `category_overrides` is locked; `\"tags\"` hides equipment labels and automatic marks, and enlarged-plan callouts stay until `\"callouts\"` is listed.",
     signature: "viewTemplate(ctx: ScriptContext, spec: ViewTemplateSpec): string",
     example: layout(`    const tpl = documents.viewTemplate(ctx, { name: "Mech — HVAC Plan", viewTypes: ["floor_plan"], locks: ["view_range", "discipline"], discipline: "mechanical", viewTopRef: "level_above", cutHeight: units.ft(4) });\n    const plan = documents.planView(ctx, { level: "L1", name: "L1 Mechanical", viewTemplate: tpl });`),
-    topics: ["view template", "template", "view range", "level above", "category overrides", "standard", "firm library", "pack props"],
+    topics: ["view template", "template", "view range", "level above", "category overrides", "standard", "firm library", "pack props", "tags", "callouts", "hide drafting"],
   },
   {
     name: "documents.applyViewTemplate",
@@ -858,7 +883,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "documents.ceilingView",
-    summary: "A reflected ceiling plan of one level; returns the view's id.",
+    summary: "A reflected ceiling plan of one level; returns the view's id. Takes the same fields as a floor plan, including hideDrafting.",
     signature: "ceilingView(ctx: ScriptContext, spec: PlanViewSpec): string",
     example: layout(`    documents.ceilingView(ctx, { level: "L1", name: "Level 1 - RCP", scale: 48 });`),
     topics: ["view", "ceiling", "rcp"],
@@ -960,6 +985,32 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: `schedule(ctx: ScriptContext, spec: { name: string; category: ScheduleCategory; columns: readonly string[]; title?: string; graphics?: ${TABLE_GRAPHICS_TYPE}; id?: string } | { name: string; classes: readonly string[]; columns: readonly (string | ScheduleColumn)[]; levels?: readonly string[]; filters?: readonly ScheduleFilter[]; sort?: readonly (string | { path: string; direction: "asc" | "desc" })[]; groups?: readonly (string | { path: string; header?: boolean; footer?: boolean; totals?: boolean })[]; totals?: boolean; includeSubclasses?: boolean; graphics?: ${TABLE_GRAPHICS_TYPE}; id?: string }): string`,
     example: layout(`${UNIT}\n    const rooms = documents.schedule(ctx, { name: "Room schedule", classes: ["arch.room"], columns: ["number", "name", "area", { id: "double_area", kind: "formula", expression: "{area} * 2", heading: "2x Area" }], sort: ["number"], totals: true, graphics: { headerFill: "light", zebraStripe: true, titleAlign: "left" } });\n    const equipmentSchedule = documents.schedule(ctx, { name: "Equipment schedule", category: "mechanical_equipment", columns: ["mark", "type_name", "level"], graphics: { border: "box", headerFill: "light" } });\n    const sheet = documents.sheet(ctx, { number: "A-601", name: "Schedules" });\n    documents.place(ctx, sheet, rooms, { x: units.mm(150), y: units.mm(400) });\n    documents.place(ctx, sheet, equipmentSchedule, { x: units.mm(450), y: units.mm(400) });`),
     topics: ["schedule", "make a schedule", "schedule columns", "schedule formula", "formula column", "curly braces", "room schedule", "space schedule", "equipment schedule", "table", "classes", "table graphics", "zebra stripe", "header fill", "border"],
+  },
+  {
+    name: "documents.takeoffSchedule",
+    summary: "Creates the standard takeoff schedule and returns its view id. The schedule shows model quantities by cost code and stage; reviewed PDF measurements remain separate in the editor's Quantity handoff.",
+    signature: "takeoffSchedule(ctx: ScriptContext, input?: { name?: string; id?: string }): string",
+    example: layout('    const schedule = documents.takeoffSchedule(ctx, { name: "Quantity handoff" });\n    ctx.report("Takeoff view", schedule);'),
+    topics: ["takeoff", "quantity schedule", "quantity handoff", "model quantities", "cost code"],
+  },
+  {
+    name: "documents.recordReferenceMeasurement",
+    summary: "Records source points from a calibrated PDF as pending evidence. Supply the verified digest, scale and page size. Points are PDF page points from the lower left. Does not add to model takeoff.",
+    signature: "recordReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId?: string; label: string; expectedDigest: string; expectedMmPerUnit: number; kind: \"count\" | \"length\" | \"area\"; pageSize: { x: number; y: number }; points: { x: number; y: number }[] }): string",
+    example: layout(`${REFERENCE_PDF}\n    documents.recordReferenceMeasurement(ctx, measurement);`),
+    topics: ["PDF", "drawings", "underlay", "takeoff", "count", "length", "area", "record reference measurement"],
+  },
+  {
+    name: "documents.reviewReferenceMeasurement",
+    summary: "Accept, omit, or reopen a reference PDF measurement with a reason. Accept requires a current, independently verified source digest and matching scale. Model quantities are unchanged.",
+    signature: "reviewReferenceMeasurement(ctx: ScriptContext, input: { underlayId: string; measurementId: string; review: \"accepted\" | \"omitted\" | \"pending\"; observedDigest?: string; note: string }): void",
+    example: layout(`${REFERENCE_PDF}
+    const measurementId = documents.recordReferenceMeasurement(ctx, measurement);
+    documents.reviewReferenceMeasurement(ctx, {
+      underlayId, measurementId, review: "omitted",
+      note: "The detail was superseded by a revised drawing.",
+    });`),
+    topics: ["PDF", "takeoff", "review reference measurement", "pending", "accepted", "omitted"],
   },
   {
     name: "documents.tag",
@@ -1686,8 +1737,8 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "documents.formSchedule",
-    summary: "A form schedule view (panel, switchboard, feeder, lighting_controls…) with the add-on's built-in form, filled live from the model; rules (a load read's rules.id) prints code demand factors, and optional `graphics` (`SheetTableGraphics`) controls border, dividers, headerFill, zebraStripe, and titleAlign. Returns its id; put it on a sheet with documents.place.",
-    signature: `formSchedule(ctx: ScriptContext, spec: { kind: string; name: string; element?: string; rules?: string; graphics?: ${TABLE_GRAPHICS_TYPE}; id?: string }): string`,
+    summary: "A form schedule view (panel, switchboard, feeder, lighting_controls…) with the add-on's built-in form, filled live from the model; rules (a load read's rules.id) prints code demand factors, and optional `graphics` (`SheetTableGraphics`) controls border, dividers, headerFill, zebraStripe, and titleAlign. Returns its id; put it on a sheet with documents.place. Leave name off and a schedule of one element is named for that element.",
+    signature: `formSchedule(ctx: ScriptContext, spec: { kind: string; name?: string; element?: string; rules?: string; graphics?: ${TABLE_GRAPHICS_TYPE}; id?: string }): string`,
     example: layout(`${PANEL}\n    const panel = ctx.model.ofKind("part").find((p) => p.mark === "LP-1");\n    if (!panel) throw new Error("No LP-1");\n    const loads = ctx.read<{ rules: { id: string } }>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });\n    const schedule = documents.formSchedule(ctx, { kind: "panel", name: "Panel LP-1 schedule", element: panel.id, rules: loads.rules.id, graphics: { headerFill: "light", zebraStripe: true } });\n    const controls = documents.formSchedule(ctx, { kind: "lighting_controls", name: "Lighting controls schedule", graphics: { headerFill: "light" } });\n    const sheet = documents.sheet(ctx, { number: "E-601", name: "Panel & control schedules" });\n    documents.place(ctx, sheet, schedule, { x: units.mm(250), y: units.mm(350) });\n    documents.place(ctx, sheet, controls, { x: units.mm(620), y: units.mm(350) });`, '{ levels: true, kinds: ["part"] }'),
     topics: ["panel schedule", "form schedule", "switchboard schedule", "lighting controls schedule", "controls schedule", "schedule a panel", "table graphics"],
   },
@@ -2440,6 +2491,20 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     uses: ["ctx.edit"],
     topics: ["import", "underlay", "pdf", "trace", "linked model", "ifc"],
     example: layout(`    ctx.edit({ type: "place_underlay", underlayId: ctx.id("underlay"), levelId: "L1", source: { format: "pdf", provider: "host.workspace", ref: "file-a101", page: 1, name: "A-101 Floor Plan.pdf" } });`),
+  },
+  {
+    name: "PDF reference measurements and quantity handoff",
+    task: "quantity handoff",
+    summary: "Capture count, length and area from one calibrated PDF page as evidence separate from model quantities.",
+    steps: [
+      "A person opens the reference page and confirms its content digest and scale. Do not invent a hash or reuse one from a different page.",
+      "Use documents.recordReferenceMeasurement with that exact digest, scale, page size and points. Page points are measured from the lower left. It remains pending.",
+      "Use documents.reviewReferenceMeasurement to accept verified current evidence or omit it with a reason. Run and check the preview and wait for approval before applying.",
+      "documents.takeoffSchedule creates the standard model takeoff. In its Quantity handoff dialog a person can compare selected rows and download the quantity-only snapshot.",
+    ],
+    uses: ["documents.recordReferenceMeasurement", "documents.reviewReferenceMeasurement", "documents.takeoffSchedule"],
+    topics: ["takeoff", "PDF", "quantity", "handoff", "reference measurement", "preflight"],
+    example: layout('    documents.takeoffSchedule(ctx, { name: "Quantity handoff" });'),
   },
   {
     name: "IFC export and import (app steps)",

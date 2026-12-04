@@ -1,4 +1,5 @@
 import type { ExportMeshScene, ExportUnit } from "./mesh-scene";
+import { GLB_COORDINATES, OBJ_COORDINATES, STL_COORDINATES } from "./mesh-coordinates";
 
 /**
  * Pure, zero-dependency, deterministic 3D mesh writers:
@@ -21,7 +22,7 @@ const UNIT_LABEL: Readonly<Record<ExportUnit, string>> = {
   ft: "feet",
 };
 
-const MM_TO_M = 0.001;
+const MM_TO_M = UNIT_SCALE_FROM_MM[GLB_COORDINATES.unit];
 const GLB_MAGIC = 0x46546c67; // "glTF"
 const GLB_VERSION = 2;
 const CHUNK_JSON = 0x4e4f534a; // "JSON"
@@ -287,8 +288,8 @@ export interface ObjWriteOptions {
 
 /** Serialize an `ExportMeshScene` to Wavefront OBJ text bytes. */
 export function writeObj(scene: ExportMeshScene, options: ObjWriteOptions = {}): Uint8Array {
-  const unit: ExportUnit = options.unit ?? "m";
-  const upAxis: "y" | "z" = options.upAxis ?? "y";
+  const unit = options.unit ?? OBJ_COORDINATES.unit;
+  const upAxis = options.upAxis ?? OBJ_COORDINATES.upAxis;
   const scale = UNIT_SCALE_FROM_MM[unit];
 
   const lines: string[] = [
@@ -354,7 +355,7 @@ export interface StlWriteOptions {
 
 /** Serialize an `ExportMeshScene` to a Binary STL buffer (Z-up, outward facet normals). */
 export function writeStl(scene: ExportMeshScene, options: StlWriteOptions = {}): Uint8Array {
-  const unit: ExportUnit = options.unit ?? "mm";
+  const unit = options.unit ?? STL_COORDINATES.unit;
   const scale = UNIT_SCALE_FROM_MM[unit];
 
   let totalTris = 0;

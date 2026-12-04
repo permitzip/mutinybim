@@ -2,7 +2,7 @@
 
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useCallback, useMemo, useState } from 'react'
-import { levelHeightLabel, type Command, type Level, type ModelState } from '@permitzip/bim-kernel'
+import { levelHeightLabel, unitSystemOf, type Command, type Level, type ModelState } from '@permitzip/bim-kernel'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import { newElementId } from '../placement'
 import { suggestLevelName } from './surface-pick'
@@ -81,7 +81,7 @@ export function LevelTools({
           console.error('[LevelTools] measuring the building top for the level name failed', err)
           return null
         })
-        setPicked({ name: suggestLevelName(elevationMm, levels, top?.max.z ?? null), elevationMm, from: `the ${hit.source === 'linked' ? 'linked model' : 'model'} at ${levelHeightLabel(elevationMm)}` })
+        setPicked({ name: suggestLevelName(elevationMm, levels, top?.max.z ?? null), elevationMm, from: `the ${hit.source === 'linked' ? 'linked model' : 'model'} at ${levelHeightLabel(elevationMm, unitSystemOf(model))}` })
         setPicking(false)
         hint(null)
         onRequest('add')
@@ -105,7 +105,7 @@ export function LevelTools({
           onCancel={close}
           onNameChange={setHighlightedId}
           onAdd={(name, elevationMm) => submit({ type: 'create_level', levelId: newElementId('lvl'), name, elevationMm }, `add level ${name}`)}
-          onMove={(levelId, elevationMm) => submit({ type: 'update_level', levelId, elevationMm }, `level moved to ${levelHeightLabel(elevationMm)}`)}
+          onMove={(levelId, elevationMm) => submit({ type: 'update_level', levelId, elevationMm }, `level moved to ${levelHeightLabel(elevationMm, unitSystemOf(model))}`)}
           onUseArchitect={() => onRequest('architect')}
           onPickSurface={
             live3d

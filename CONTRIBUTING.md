@@ -125,7 +125,10 @@ these rules.
   manufacturer catalogs or other software unless its license allows it and
   you say where it came from. Write formulas and citations in your own words.
 - **No client data.** Never commit a real project, client, address, drawing or
-  model. Use synthetic buildings ("Sample Warehouse", `demo-site`).
+  model. Use synthetic buildings ("Sample Warehouse", `demo-site`). Exception:
+  benchmarks under `benchmarks/` may use public-tender buildings under an open
+  data license, with the public source linked, no copied tender sheets, and a
+  "not for construction / not an as-built record" notice.
 - **No secrets.** Never commit keys, tokens or passwords. Secret scanning runs
   on every push.
 

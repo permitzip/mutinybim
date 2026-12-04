@@ -4,6 +4,94 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Quantity handoff with PDF reference evidence
+
+A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.
+
+Run it: `npm run example -- quantity-handoff`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/quantity-handoff.ts`](../../packages/bim-script/examples/quantity-handoff.ts).
+
+```ts
+/**
+ * Quantity handoff: a wall, the takeoff schedule and three separate drawing
+ * measurements. The drawing id and digest below belong to a synthetic
+ * example, not a way for a script to read or verify a host's PDF.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const underlayId = ctx.id("reference");
+    const sourceDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    ctx.label("Quantity handoff: measure a synthetic PDF separately from the wall takeoff");
+    ctx.note({ publicNote: "Worked example for verifying and reviewing quantities taken from a reference page." });
+    building.walls(ctx, { level: levelId, points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(5000), y: units.mm(0) }], thickness: units.mm(200), height: units.mm(3000) });
+    ctx.edit({
+      type: "place_underlay", underlayId, levelId, opacityPct: 0,
+      source: { format: "pdf", provider: "example.synthetic", ref: "reference-quantity", name: "Synthetic quantity plan", page: 1, sourceDigest },
+    });
+    ctx.edit({
+      type: "calibrate_underlay", underlayId, expectedDigest: sourceDigest,
+      calibration: { method: "two_points", a: { x: 20, y: 20 }, b: { x: 120, y: 20 }, distanceMm: 5000 },
+    });
+    const evidence = { underlayId, expectedDigest: sourceDigest, expectedMmPerUnit: 50, pageSize: { x: 250, y: 150 } };
+    const length = documents.recordReferenceMeasurement(ctx, {
+      ...evidence, kind: "length", label: "Reference wall length", points: [{ x: 20, y: 20 }, { x: 120, y: 20 }],
+    });
+    documents.recordReferenceMeasurement(ctx, {
+      ...evidence, kind: "count", label: "Reference fixture count", points: [{ x: 40, y: 40 }, { x: 60, y: 40 }],
+    });
+    documents.recordReferenceMeasurement(ctx, {
+      ...evidence, kind: "area", label: "Reference floor area", points: [{ x: 20, y: 20 }, { x: 120, y: 20 }, { x: 120, y: 80 }, { x: 20, y: 80 }],
+    });
+    documents.reviewReferenceMeasurement(ctx, { underlayId, measurementId: length, review: "accepted", observedDigest: sourceDigest, note: "The synthetic fixture's page and scale are known." });
+    documents.takeoffSchedule(ctx, { name: "Quantity handoff example" });
+  },
+});
+```
+
+## Bulk group review
+
+Draws three walls in different groups and previews the one eligible group assignment without applying it. One wall is locked, one is already in the target group, and the level is incompatible.
+
+Run it: `npm run example -- bulk-group-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/bulk-group-review.ts`](../../packages/bim-script/examples/bulk-group-review.ts).
+
+```ts
+/** Preview one group change for a mixed selection, leaving its phases alone. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review a group change for eligible selected walls");
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const wall = (id: string, y: number) => building.wall(ctx, { id, level, from: at(0, y), to: at(4000, y), thickness: units.mm(150), height: units.mm(3000) });
+    const eligible = wall("review-eligible", 0);
+    const locked = wall("review-locked", 1800);
+    const already = wall("review-already", 3600);
+    ctx.edit({ type: "create_group", groupId: "review-target", name: "Review target" });
+    ctx.edit({ type: "create_group", groupId: "review-held", name: "Review held" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "review-held", ids: [locked] });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "review-target", ids: [already] });
+    ctx.edit({ type: "set_element_phases", ids: [eligible], phaseCreated: "phase-existing" });
+    ctx.edit({ type: "lock_group", groupId: "review-held", locked: true });
+
+    const review = building.groupAssignmentReview(ctx, { group: "review-target", ids: [eligible, locked, already, level] });
+    if (!review.ok || review.command?.ids.length !== 1 || review.command.ids[0] !== eligible || review.locked !== 1 || review.unchanged !== 1 || review.unavailable !== 1) {
+      throw new Error("The review should allow one of four: one is locked, one is already there, and a level does not take a group.");
+    }
+    ctx.report("Group assignment, not applied", review);
+  },
+});
+```
+
 ## Small office
 
 Two floors of a 40 x 30 ft office: exterior and interior walls, doors and windows, rooms found from the walls (open office, conference, office), and a plan of each floor on its own sheet.
@@ -85,6 +173,49 @@ export default defineScript({
 
     // What the script made, for the agent: it comes back as `report` beside the preview.
     ctx.report("Levels and rooms", made);
+  },
+});
+```
+
+## Door schedule handing
+
+A synthetic door and editable Architecture handing field on A-103. Reads the field before and after a door hinge edit, or verifies D102 on the Showcase Door Schedule.
+
+Run it: `npm run example -- door-schedule-handing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-schedule-handing.ts`](../../packages/bim-script/examples/door-schedule-handing.ts).
+
+```ts
+/**
+ * Read a door's editable Architecture add-on field from the same schedule the
+ * grid opens. Flip the door using the kit, then check the new published value.
+ * Run on an empty model, or set `showcase` to true for A-103's Door Schedule.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Use the Showcase Door Schedule", default: false } },
+  run(ctx, { showcase }) {
+    const mark = showcase ? "D102" : "DEMO-1";
+    let schedule = "Door Schedule";
+    if (!showcase) {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const walls = building.walls(ctx, { level, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(14), y: units.ft(0) }],
+        thickness: units.in(6), height: units.ft(9) });
+      building.door(ctx, { wall: walls.element(1), along: units.ft(6), width: units.in(36), mark, handing: "LHR" });
+      schedule = documents.schedule(ctx, { name: "Door Schedule", classes: ["arch.door"], columns: ["mark",
+        { id: "handing", kind: "field", path: "architecture.door_handing", heading: "HANDING" }], sort: ["mark"] });
+      const sheet = documents.sheet(ctx, { number: "A-103", name: "Door schedule demo" });
+      documents.place(ctx, sheet, schedule, { x: units.mm(225), y: units.mm(175) });
+    }
+    const before = documents.scheduleRows(ctx, schedule).rows.find((row) => row.cells.mark === mark);
+    if (!before || typeof before.cells.handing !== "string") throw new Error(`Door ${mark} has no handing in ${schedule}.`);
+    building.flipDoor(ctx, before.element, "hinge");
+    const after = documents.scheduleRows(ctx, schedule).rows.find((row) => row.key === before.key);
+    if (!after || after.cells.handing === before.cells.handing) throw new Error(`The schedule did not show the new handing for ${mark}.`);
+    if (showcase) ctx.note({ publicNote: "Demonstrate the revised hinge hand on the synthetic A-103 Door Schedule." });
+    ctx.label(`Flip ${mark} and verify the Door Schedule handing`);
+    ctx.report("Door handing", { mark, before: before.cells.handing, after: after.cells.handing });
   },
 });
 ```

@@ -201,6 +201,25 @@ export interface UnderlaySource {
   /** PDF: 1-based page. */
   readonly page?: number;
   readonly name: string;
+  /** Content digest of the PDF, or of the exact rendered page when the host only serves a preview. */
+  readonly sourceDigest?: string;
+}
+
+export type ReferenceMeasurementKind = "count" | "length" | "area";
+export type ReferenceMeasurementReview = "pending" | "accepted" | "omitted";
+
+/** Separate evidence, not native model quantities. Page coordinates are points with y up. */
+export interface ReferenceMeasurement {
+  readonly id: string;
+  readonly label: string;
+  readonly source: UnderlaySource & { readonly format: "pdf"; readonly page: number; readonly sourceDigest: string };
+  readonly calibration: UnderlayCalibration;
+  readonly pageSize: Vec2;
+  readonly kind: ReferenceMeasurementKind;
+  readonly points: readonly Vec2[];
+  readonly quantity: import("@permitzip/bim-units").Measure;
+  readonly review: ReferenceMeasurementReview;
+  readonly reviewNote?: string;
 }
 
 export interface UnderlayCalibration {
@@ -224,6 +243,8 @@ export interface DrawingUnderlay extends SpatialElementBase {
   readonly opacityPct?: number;
   readonly locked?: boolean;
   readonly hidden?: boolean;
+  /** Preserved across a source or calibration change to show what was measured before. */
+  readonly referenceMeasurements?: readonly ReferenceMeasurement[];
 }
 
 /**

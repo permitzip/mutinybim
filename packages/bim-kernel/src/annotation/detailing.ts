@@ -7,6 +7,9 @@ import { activeSymbolRegistry, draftingFormOf, symbolById } from "../categories/
 /** Protocol feature gating CAD drafting standards: halftone/screened hatch tone, extended hatch patterns, opaque note masks, and filled leader arrows/dots. */
 export const DRAFTING_CAD_STANDARDS_FEATURE = "drafting:cad_standards";
 
+/** Peers that store callouts as their own drafting category (`"callouts"` on a view's hidden drafting list or a drawing item's category). */
+export const DRAFTING_CALLOUTS_FEATURE = "drafting:callouts";
+
 /**
  * Detailing: the drafting vocabulary of a detail (or any view, or a sheet) as
  * plain drawing items. Linework carries a weight and a pattern; regions fill
@@ -123,7 +126,7 @@ export interface BattSpec {
   readonly thicknessMm: number;
 }
 
-export const DRAFTING_CATEGORIES = ["detail_lines", "hatching", "masking", "components", "insulation", "text", "dimensions", "tags", "clouds"] as const;
+export const DRAFTING_CATEGORIES = ["detail_lines", "hatching", "masking", "components", "insulation", "text", "dimensions", "tags", "callouts", "clouds"] as const;
 export type DraftingCategory = (typeof DRAFTING_CATEGORIES)[number];
 
 /** The category an item is shown and hidden by: its own, or what its shape implies. */
@@ -135,8 +138,10 @@ export function categoryOf(item: Pick<DrawingItem, "shape" | "category" | "fill"
     case "dimension":
       return "dimensions";
     case "tag":
-    case "callout":
       return "tags";
+    case "callout":
+      // Enlarged-plan, section, and elevation bubbles stay when Tags is hidden.
+      return "callouts";
     case "cloud":
       return "clouds";
     case "region":

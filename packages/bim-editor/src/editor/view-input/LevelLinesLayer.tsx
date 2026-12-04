@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Pencil } from 'lucide-react'
-import { drawingToPaper, levelHeightLabel, modelLevels, paperDeltaToModel, type Level, type ModelState, type Vec2, type ViewOnPaper } from '@permitzip/bim-kernel'
+import { drawingToPaper, levelHeightLabel, modelLevels, unitSystemOf, paperDeltaToModel, type Level, type ModelState, type Vec2, type ViewOnPaper } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '../../ui/field'
@@ -72,6 +72,7 @@ export function LevelLinesLayer({
   readonly paperOf: (e: React.PointerEvent<SVGElement>) => Vec2 | null
   readonly paperMmPerPx: number
 }) {
+  const units = unitSystemOf(model)
   const lines = useMemo(() => levelLinesOnPaper(model, view), [model, view])
   const [hover, setHover] = useState<string | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
@@ -110,7 +111,7 @@ export function LevelLinesLayer({
       if (hover !== id) {
         setHover(id)
         const level = lines.find((l) => l.level.id === id)?.level
-        if (level) bridge.hint(`${level.name} at ${levelHeightLabel(level.elevationMm)}. Drag it up or down to move the level; double-click to rename it.`)
+        if (level) bridge.hint(`${level.name} at ${levelHeightLabel(level.elevationMm, units)}. Drag it up or down to move the level; double-click to rename it.`)
       }
       return
     }
@@ -130,7 +131,7 @@ export function LevelLinesLayer({
     if (!level) return
     const elevationMm = draggedElevation(view, level, d.from, d.to)
     if (Math.abs(elevationMm - level.elevationMm) < 0.5) return
-    const refused = bridge.submit({ type: 'update_level', levelId: level.id, elevationMm }, `${level.name} moved to ${levelHeightLabel(elevationMm)}`)
+    const refused = bridge.submit({ type: 'update_level', levelId: level.id, elevationMm }, `${level.name} moved to ${levelHeightLabel(elevationMm, units)}`)
     if (refused) toast.error(refused)
   }
 
@@ -146,7 +147,7 @@ export function LevelLinesLayer({
             {hot && <line x1={from.x} y1={from.y + dy} x2={to.x} y2={to.y + dy} stroke={PRIMARY} strokeWidth={0.45} strokeDasharray={active ? '1.5 1' : undefined} pointerEvents="none" />}
             {target !== null && (
               <text x={to.x - 2} y={to.y + dy - 1.5} textAnchor="end" fontSize={fontSize} fill={PRIMARY} paintOrder="stroke" stroke="white" strokeWidth={0.6} pointerEvents="none" data-testid="level-drag-readout">
-                {`${level.name} to ${levelHeightLabel(target)} (${target > level.elevationMm ? 'up' : 'down'} ${levelHeightLabel(Math.abs(target - level.elevationMm))}). Release to move, Esc to cancel.`}
+                {`${level.name} to ${levelHeightLabel(target, units)} (${target > level.elevationMm ? 'up' : 'down'} ${levelHeightLabel(Math.abs(target - level.elevationMm), units)}). Release to move, Esc to cancel.`}
               </text>
             )}
             <line
@@ -172,7 +173,7 @@ export function LevelLinesLayer({
               }}
               data-testid="level-line-grab"
             >
-              <title>{`${level.name} at ${levelHeightLabel(level.elevationMm)}: drag to move the level, double-click to rename it`}</title>
+              <title>{`${level.name} at ${levelHeightLabel(level.elevationMm, units)}: drag to move the level, double-click to rename it`}</title>
             </line>
           </g>
         )
@@ -188,7 +189,7 @@ export function LevelLinesLayer({
               ...(Math.abs(elevationMm - editing.elevationMm) >= 0.5 ? { elevationMm } : {}),
             }
             if (Object.keys(patch).length === 0) return null
-            return bridge.submit({ type: 'update_level', levelId: editing.id, ...patch }, patch.name ? `rename level to ${patch.name}` : `${editing.name} moved to ${levelHeightLabel(elevationMm)}`)
+            return bridge.submit({ type: 'update_level', levelId: editing.id, ...patch }, patch.name ? `rename level to ${patch.name}` : `${editing.name} moved to ${levelHeightLabel(elevationMm, units)}`)
           }}
         />
       )}

@@ -176,6 +176,60 @@ describe("3D mesh export targets (glb, obj, stl)", () => {
     expect(STL_EXPORT_TARGET.scopes).toEqual(["model", "level", "elements"]);
   });
 
+  it("reports the exact GLB nodes, in-scope exclusions, and effective origin without changing the model", () => {
+    const model = buildModel();
+    const ids = ["w-1", "w-1", "L1", "d-1", "missing"].map(asElementId);
+    const input = {
+      model, project: PROJECT, timeStamp: TIME_STAMP, scope: { kind: "elements" as const, ids },
+    };
+    const artifact = exportTo("glb", { ...input, options: { unit: "ft", upAxis: "z", detail: "coarse", centerAtOrigin: true } });
+    const { json } = parseGlbJson(artifact.bytes);
+    const emittedIds = (json.nodes as Array<{ extras: { mutinybimId: string } }>).map((node) => node.extras.mutinybimId);
+    expect(emittedIds).toEqual(["d-1", "w-1"]);
+    expect(artifact.row).toMatchObject({ modelId: model.modelId, revision: model.revision, scope: input.scope });
+    expect(artifact.row.meshManifest).toEqual({
+      version: 1, unit: "m", upAxis: "y", handedness: "right", detail: "coarse",
+      centered: true, sourceFrame: "model", originMm: expect.any(Array),
+      included: { count: 2, ids: emittedIds },
+      excluded: [
+        { reason: "missing", count: 1, ids: ["missing"] },
+        { reason: "non-physical", count: 1, ids: ["L1"] },
+      ],
+    });
+    const withoutCentering = exportTo("glb", { ...input, options: { detail: "coarse", centerAtOrigin: false } });
+    const parse = (bytes: Uint8Array) => readGltf(bytes, { mmPerUnit: 1000, upAxis: "y" });
+    const emitted = parse(artifact.bytes);
+    const unshifted = parse(withoutCentering.bytes);
+    const origin = artifact.row.meshManifest?.originMm;
+    if (!origin) throw new Error("expected the source origin of the centered mesh");
+    expect(origin[0]).toBe(3000);
+    for (const axis of [0, 1, 2] as const) {
+      expect(emitted.bounds.min[axis] + origin[axis]).toBeCloseTo(unshifted.bounds.min[axis]);
+    }
+    expect(withoutCentering.row.meshManifest).toMatchObject({ centered: false, originMm: [0, 0, 0] });
+  });
+
+  it("matches the other writers' units and axes, and keeps only bounded exclusion samples", () => {
+    const model = buildModel();
+    const missing = Array.from({ length: 14 }, (_, i) => `not-found-${String(i).padStart(2, "0")}`);
+    const longId = "not-found-".repeat(12);
+    const input = {
+      model, project: PROJECT, timeStamp: TIME_STAMP,
+      scope: { kind: "elements" as const, ids: ["w-1", ...missing, longId].map(asElementId) },
+    };
+    const obj = exportTo("obj", { ...input, options: { unit: "in", upAxis: "z", centerAtOrigin: false } });
+    const decoded = new TextDecoder().decode(obj.bytes);
+    expect(decoded).toContain("# Units: inches\n# Up-axis: Z");
+    expect(obj.row.meshManifest).toMatchObject({
+      unit: "in", upAxis: "z", centered: false, originMm: [0, 0, 0],
+      included: { count: 1, ids: ["w-1"] },
+      excluded: [{ reason: "missing", count: missing.length + 1, ids: missing.slice(0, 8) }],
+    });
+    const stl = exportTo("stl", { ...input, options: { unit: "bad-unit", upAxis: "y" } });
+    expect(stl.row.meshManifest).toMatchObject({ unit: "mm", upAxis: "z" });
+    expect(stl.bytes.length).toBe(84 + 50 * stl.row.counts.triangles!);
+  });
+
   it("exports a Manifold-3D modeled part at full fine detail to GLB, OBJ, and STL and round-trips through bim-geometry readers", async () => {
     setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
     const model = buildModel();
@@ -390,6 +444,11 @@ describe("3D mesh export targets (glb, obj, stl)", () => {
     expect(artifact.row.counts.skipped_no_provider).toBe(1);
     expect(artifact.row.summary).toContain("skipped 1 planned, 1 no geometry, 1 no provider");
     expect(artifact.row.warnings.some((w) => w.includes("zz.unregistered_solid") && w.includes("no 3D geometry provider"))).toBe(true);
+    expect(artifact.row.meshManifest?.excluded).toEqual([
+      { reason: "no-geometry", count: 1, ids: ["part-empty-1"] },
+      { reason: "no-provider", count: 1, ids: ["addon-custom-1"] },
+      { reason: "planned", count: 1, ids: ["part-planned-1"] },
+    ]);
 
     const scene = extractExportScene(model, { kind: "model" });
     expect(scene.skipped).toEqual({

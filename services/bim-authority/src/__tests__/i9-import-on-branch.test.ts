@@ -23,8 +23,8 @@ function main(): ModelState {
   return { ...hostModel(), modelId: "site-1" };
 }
 
-function source() {
-  return readIfcSource(architectureAndStructure().text, { sourceId: "ver-arch-1", label: "Main St shell", disciplines: ["architecture", "structure"] });
+function source(collectObjectEvidence = true) {
+  return readIfcSource(architectureAndStructure().text, { sourceId: "ver-arch-1", label: "Main St shell", disciplines: ["architecture", "structure"], collectObjectEvidence });
 }
 
 function depsFor(host: InMemoryBranchHost): ImportLandDeps {
@@ -57,6 +57,17 @@ describe("i9-import-on-branch", () => {
     const head = await branch?.store.head();
     const imported = Object.values(head?.elements ?? {}).filter((e) => e.id.startsWith("imp."));
     expect(imported.map((e) => e.kind).sort()).toEqual(["architecture.roof", "architecture.stair", "column", "level", "opening", "room", "slab", "wall", "wall"]);
+    const receipt = result.report.objectEvidence;
+    expect(receipt?.total).toBe(10);
+    expect(receipt?.rows).toHaveLength(10);
+    const byName = new Map(receipt?.rows.map((row) => [row.name, row]));
+    const wall = byName.get("Wall A");
+    const archSource = source();
+    const sourceWall = archSource.products.find((product) => product.name === "Wall A");
+    expect(wall).toMatchObject({ outcome: "converted", sourceId: sourceWall?.sourceId, entity: "IfcWall", classLabel: "Walls" });
+    expect(wall?.outcome === "converted" && head?.elements[wall.elementId]).toMatchObject({ kind: "wall", provenance: { ifcGlobalId: sourceWall?.sourceId } });
+    expect(byName.get("B1")).toMatchObject({ outcome: "linked", entity: "IfcBeam", reason: expect.stringMatching(/section/) });
+    expect(byName.get("Storefront")).toMatchObject({ outcome: "unreadable", entity: "IfcCurtainWall", sourceId: expect.stringMatching(/^[0-9A-Za-z_$]{22}$/), reason: expect.stringMatching(/no shape of its own/) });
     const changes = await branch?.store.changesSince(result.branch.baseRevision);
     expect(changes?.map((c) => [c.command.type, c.actor.name])).toEqual([["import_elements", "J. Rao"], ["import_elements", "J. Rao"], ["import_elements", "J. Rao"]]);
     // Main: same revision, none of the imported records.
@@ -82,9 +93,27 @@ describe("i9-import-on-branch", () => {
       isCancelled: () => progressed >= 2,
     });
     expect(result.status).toBe("cancelled");
+    expect(result.report.objectEvidence).toBeUndefined();
     const branches = await host.registry.list("site-1");
     expect(branches.map((b) => b.state)).toEqual(["closed"]);
     expect((await host.main.store.head()).revision).toBe(before.revision);
+  });
+
+  it("reports what could not convert even when no proposal could be made", async () => {
+    const host = await InMemoryBranchHost.start(main());
+    const before = await host.main.store.head();
+    const archSource = source();
+    const answer = await landImportOnBranch(depsFor(host), {
+      main: before,
+      source: { ...archSource, products: archSource.products.filter((product) => product.name === "B1") },
+      referenceId: "ref-arch",
+      sourceKey: "v1",
+      branchName: "Proposal with no conversion",
+      actor: rao,
+    });
+    expect(answer.status).toBe("nothing");
+    expect(await host.registry.list("site-1")).toHaveLength(0);
+    expect(answer.report.objectEvidence?.rows.map((row) => row.outcome).sort()).toEqual(["linked", "unreadable"]);
   });
 });
 
@@ -130,11 +159,11 @@ describe("i9 import service", () => {
       servedModelId: (m) => m,
       mainHead: () => host.main.store.head(),
       landDeps: () => depsFor(host),
-      convert: (): RunningConvert => {
+      convert: ({ read }): RunningConvert => {
         let cancel: (reason: Error) => void = () => undefined;
         const result = new Promise<ReturnType<typeof source>>((resolve, reject) => {
           cancel = reject;
-          release = () => resolve(source());
+          release = () => resolve(source(read.collectObjectEvidence ?? false));
         });
         return { result, cancel: () => cancel(new Error("stopped")) };
       },
@@ -149,8 +178,11 @@ describe("i9 import service", () => {
     for (let i = 0; i < 20 && (await service.progress(runId, { userId: rao.id }))?.status !== "done"; i++) await settle();
     const done = await service.progress(runId, { userId: rao.id });
     expect(done).toMatchObject({ status: "done", landed: 9, report: { converted: 8 } });
+    expect(done?.report?.objectEvidence?.rows.length).toBe(10);
+    expect(await service.progress(runId, { userId: "user-other" })).toBeNull();
     expect(done?.branch?.modelId).toMatch(/^site-1~/);
     expect(runs.rows.get(runId)).toMatchObject({ status: "done", branchModelId: done?.branch?.modelId });
+    expect(runs.rows.get(runId)?.report?.objectEvidence).toEqual(done?.report?.objectEvidence);
 
     expect(runs.rows.get(runId)?.hostJobId).toBeNull();
 

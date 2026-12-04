@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "job": "station-9 heavy tier: five bay doors through the thermal compiler and EnergyPlus 26.1 sizing",
+  "designDays": "The compiler's defaults: winter 99.6 % heating at -10 C dry bulb, summer 0.4 % cooling. Not Winnipeg's design climate; the model authors none of its own.",
+  "baseline": "upstream main at 1aaf6e0a: after #430 (4ee3e247: ASHRAE 90.1 internal loads, envelope R-values and infiltration in the thermal compiler) and #435 (the collinear-join fix), with the public export (sha 52aeeba5…). Values from before those commits are kept below (beforeFix, beforeDefaults).",
+  "provenance": {
+    "label": "ran (Colab, Tesla T4 runtime, by the colab-runner seat)",
+    "when": "2026-12-04T00:32:18Z",
+    "source": "permitzip/mutinybim#442 at 73f1fae2 (main 1aaf6e0a plus this folder), run by station9-in-your-browser.ipynb",
+    "modelSha256": "52aeeba5097acfb22135ae50e7b125a05cd3912a2061cbd833e7b753f31f9b87",
+    "epJsonSha256": "8b0b18d55e01a3796fd90fc5ef76ba776640edfed605b17eba93dadb10b11b67",
+    "energyplus": "EnergyPlus, Version 26.1.0-6f2e40d102",
+    "runtime": "Linux x86_64, 2 CPUs, Node v22.23.5",
+    "outcome": "9 PASS, 1 FAIL against the then-expected 9,029.34 W: bay doors 5 of 5, 414 / 133 / 78, 55 of 55 zones sized, 1 severe (the recorded message), bay heating 22,382.4392 W. These are the values recorded here."
+  },
+  "beforeFix": {
+    "note": "main at 9ec1f0b3: after #430, before #435. Four of the five bay doors dropped at the analytical boundary (#433); the notebook's section 5 runs this commit.",
+    "values": {
+      "compile.counts": {
+        "surfaces": 364,
+        "fenestration": 88,
+        "doors": 46
+      },
+      "compile.bay-doors": 1,
+      "eplus.bay-heating-load": 19326.21808
+    },
+    "provenance": {
+      "label": "ran (Colab, Tesla T4, the same notebook run as provenance)",
+      "when": "2026-12-04T00:32Z",
+      "epJsonSha256": "82d09146bb01… (the same epJSON as 4ee3e247 and 649a0b13: ran, Mac compile)"
+    }
+  },
+  "beforeDefaults": {
+    "note": "Before #430 (upstream 43d4e911 to 7d0e136c), when the compiler wrote default constructions, no infiltration and older internal loads. The benchmark's first answer key recorded these; #430 moved the bay load by about +13.4 kW with or without the five doors, and the five-door step stayed about +3.1 kW.",
+    "values": {
+      "withoutFix": {
+        "compile.counts": {
+          "surfaces": 364,
+          "fenestration": 88,
+          "doors": 46
+        },
+        "eplus.bay-heating-load": 5949.34323,
+        "epJsonSha256": "d35259b71b14…"
+      },
+      "withFix": {
+        "compile.counts": {
+          "surfaces": 414,
+          "fenestration": 133,
+          "doors": 78
+        },
+        "eplus.bay-heating-load": 9029.34495,
+        "epJsonSha256": "922d1797b34a…"
+      }
+    },
+    "provenance": [
+      {
+        "label": "ran (Colab, by the project owner)",
+        "when": "2026-12-03T21:37:10Z",
+        "source": "the fork's claude/benchmark-station-9 at 5e7898d7 (engine: upstream 43d4e911), cloned by colab-first-run.ipynb",
+        "modelSha256": "52aeeba5097acfb22135ae50e7b125a05cd3912a2061cbd833e7b753f31f9b87",
+        "epJsonSha256": "d35259b71b14d289b7e5d9facba99c3d1014c8c7f8f99ed3dc325f66759c9c32",
+        "energyplus": "EnergyPlus, Version 26.1.0-6f2e40d102",
+        "runtime": "Linux x86_64, 2 CPUs, Node v22.23.5; job exit 0 in 52 s",
+        "outcome": "8 PASS, 1 XFAIL (compile.bay-doors: 1 of 5, D1117-A only), 0 FAIL, of the 9 checks the job had then; eplus.severe-messages was added after this run",
+        "matches": "the earlier Colab L4 run at df52e3e, value for value"
+      },
+      {
+        "label": "ran (Colab, by the project owner)",
+        "when": "2026-12-03T21:44:45Z",
+        "source": "5e7898d7 plus a cherry-pick of 0312dfa, the #433 fix (local HEAD 8b64d8c3 on Colab; engine: upstream 43d4e911 with the fix)",
+        "modelSha256": "52aeeba5097acfb22135ae50e7b125a05cd3912a2061cbd833e7b753f31f9b87",
+        "epJsonSha256": "922d1797b34a7a75ca5464a66748dcb83e5fa128e052105e9307e77875b13142",
+        "energyplus": "EnergyPlus, Version 26.1.0-6f2e40d102",
+        "outcome": "job exit 2: 6 PASS, 3 XPASS of 9 checks (bay doors 5 of 5; 414 / 133 / 78; bay heating 9,029.34 W), 1 severe",
+        "matches": "the gapClosed values from the Colab L4 run at df52e3e plus the fix",
+        "notRecorded": "the severe error's text, the CPU count and the Node version; eplus.severe-messages postdates this run"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "id": "compile.validator",
+      "title": "The compiled epJSON passes MutinyBIM's own validator",
+      "expect": true
+    },
+    {
+      "id": "compile.zones",
+      "title": "One thermal zone per model space",
+      "expect": 55
+    },
+    {
+      "id": "compile.counts",
+      "title": "Surfaces, fenestration and doors in the epJSON",
+      "expect": {
+        "surfaces": 414,
+        "fenestration": 133,
+        "doors": 78
+      }
+    },
+    {
+      "id": "compile.bay-doors",
+      "title": "All five bay doors (D1117-A to E) reach the epJSON",
+      "expect": 5
+    },
+    {
+      "id": "eplus.version",
+      "title": "The EnergyPlus that ran is the pinned build",
+      "expect": "EnergyPlus, Version 26.1.0-6f2e40d102"
+    },
+    {
+      "id": "eplus.completed",
+      "title": "EnergyPlus completes the sizing run",
+      "expect": "Completed Successfully"
+    },
+    {
+      "id": "eplus.severe",
+      "title": "Severe errors at or below the recorded count",
+      "max": 1,
+      "note": "The one recorded severe is a degenerate 3-vertex wall in room 107 (two vertices 10 mm apart). EnergyPlus drops it and still sizes every zone. A sliver filter in the compiler would take this to 0."
+    },
+    {
+      "id": "eplus.severe-messages",
+      "title": "Each severe error is the recorded one, so a different severe can't stand in at the same count",
+      "allowed": [
+        "GetSurfaceData: There are 1 degenerate surfaces; Degenerate surfaces are those with number of sides < 3."
+      ],
+      "note": "Text as recorded by the first end-to-end run (Colab, 3 Dec 2026, 5e7898d7). It is the room 107 sliver wall."
+    },
+    {
+      "id": "eplus.zones-sized",
+      "title": "Each of the 55 epJSON zones has exactly one heating and one cooling sizing row, and no other rows",
+      "expect": {
+        "zones": 55,
+        "sizedOnceForHeatingAndCooling": 55,
+        "otherRows": 0
+      },
+      "note": "Replaces a bare count of 110 rows, which a duplicated row could satisfy with a zone missing. Ran per zone: Dot's Linux replay, main and with the fix, and the L4 main outputs on a Mac (3 Dec 2026)."
+    },
+    {
+      "id": "eplus.bay-heating-load",
+      "title": "Apparatus bay design heating load (Calc Des Load, W)",
+      "expect": 22382.4392,
+      "relTol": 0.01,
+      "note": "Moved by #430 (4ee3e247), which gave the compiler ASHRAE 90.1 internal loads, envelope R-values and 0.35 ACH infiltration: 9,029 W before it, 22,382 W after (both with five doors). Before #435 on today's defaults: 19,326 W, so the four missing doors under-sized the bay by about 3.1 kW."
+    }
+  ],
+  "admittedContext": {
+    "label": "admitted (project owner, 3 Dec 2026): 8 Colab EnergyPlus runs of the Station 9 P6 bay study",
+    "applies": "They show the same pinned build, EnergyPlus 26.1.0-6f2e40d102, completing 8 of 8 runs with 0 severe errors on Colab. The study builds its own single-zone bay model, not a compile of this export, so none of its energy numbers are compared here."
+  }
+}

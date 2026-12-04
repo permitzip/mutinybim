@@ -22,13 +22,6 @@ const TOLERANCE_MM = 25;
 /** Corners probed on a long outline; a plane's highest point is at a corner. */
 const MAX_PROBES = 32;
 
-/** A ceiling height in whole inches for change summaries (9'-0"); sentences use `lengthText`. */
-export function ftIn(mm: number): string {
-  const sign = mm < 0 ? "-" : "";
-  const totalIn = Math.round(Math.abs(mm) / 25.4);
-  return `${sign}${Math.floor(totalIn / 12)}'-${totalIn % 12}"`;
-}
-
 interface Clash {
   readonly heightMm: number;
   readonly limitMm: number;

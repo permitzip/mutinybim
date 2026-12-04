@@ -1,4 +1,4 @@
-import { MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, paramUnitBinding, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
+import { IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, paramUnitBinding, recordImportObjectEvidence, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
 import { fromCanonical, fromSI, isUnitCode, toSI, unitAllowed, type Quantity, type UnitCode } from "@permitzip/bim-units";
 import { generalEntitiesOf } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
@@ -26,6 +26,8 @@ export interface IfcReadOptions {
   readonly placement?: { readonly dx: number; readonly dy: number; readonly dz: number; readonly rotationDeg: number };
   /** Checked between products; true stops the read with `IfcReadCancelled`. */
   readonly isCancelled?: () => boolean;
+  /** Keep bounded per-object read failures for a proposal receipt. */
+  readonly collectObjectEvidence?: boolean;
 }
 
 export class IfcReadCancelled extends Error {
@@ -740,7 +742,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
 
   const products: ImportProduct[] = [];
   const unreadable: ImportSource["unreadable"][number][] = [];
+  const unreadableObjects: ImportUnreadableObject[] | undefined = opts.collectObjectEvidence ? [] : undefined;
   const shapeless = new Map<string, number>();
+  const noShape = "it has no shape of its own (its parts may come in on their own)";
   let seen = 0;
   for (const e of file.entities.values()) {
     if (NOT_PRODUCTS.has(e.type) || groupIds.has(e.id)) continue;
@@ -773,6 +777,12 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           : `the placement of ${label} refers to #${placementRef.id}, which is missing from the file`;
       }
       unreadable.push({ entity, count: 1, reason, classHint: { predefinedType, objectType, ...(general.length > 0 ? { generalEntities: general } : {}) } });
+      if (unreadableObjects && unreadableObjects.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) {
+        const detail = placementRef?.kind !== "ref" ? "it has no placement reference in the file"
+          : placement ? `#${placementRef.id} is not a placement`
+          : `its placement refers to #${placementRef.id}, which is missing from the file`;
+        recordImportObjectEvidence(unreadableObjects, { sourceId, entity, name }, { outcome: "unreadable", reason: detail });
+      }
       continue;
     }
     const frame = world(placementRef);
@@ -789,6 +799,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const hasShape = shape.extrusions.length > 0 || shape.points.length > 0;
     if (!hasShape && e.args[6]?.kind !== "ref") {
       shapeless.set(entity, (shapeless.get(entity) ?? 0) + 1);
+      if (unreadableObjects && unreadableObjects.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(unreadableObjects, { sourceId, entity, name }, { outcome: "unreadable", reason: noShape });
       continue;
     }
     const widthIndex = ownIndex(entity, "OverallWidth");
@@ -854,8 +865,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ports,
     });
   }
-  for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: "it has no shape of its own (its parts may come in on their own)" });
-  return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable };
+  for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: noShape });
+  return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable, ...(unreadableObjects ? { unreadableObjects } : {}) };
 }
 
 function numberOf(t: StepToken | undefined, scale: number): number | null {

@@ -12,7 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { buildSheetSceneFor, buildViewScene, ceilingGridCellCenter, checkDetailView, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, planAutoPartMarks, resolveElementMaterial, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, validateModel, visiblePlanParts } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, planAutoPartMarks, resolveElementMaterial, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, validateModel, visiblePlanParts } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
@@ -23,6 +23,18 @@ import { createShowcaseDemoModel } from "../src/seed";
 describe("createShowcaseDemoModel", () => {
   const model = createShowcaseDemoModel("showcase-test");
   const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
+
+  it("hides tags on the overall water plan and keeps the enlarged-plan callout", () => {
+    const overall = model.elements["view-plumb-water-l1"];
+    const enlarged = model.elements["view-plumb-water-enlarged"];
+    expect(overall?.kind === "view" ? overall.props?.hiddenDraftingCategories : undefined).toEqual(["tags"]);
+    expect(enlarged?.kind === "view" ? enlarged.props?.hiddenDraftingCategories : undefined).toBeUndefined();
+    const texts = (id: string) => buildViewScene(model, id).scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+    expect(texts("view-plumb-water-l1")).not.toContain("WH-1");
+    expect(texts("view-plumb-water-enlarged")).toContain("WH-1");
+    expect(calloutHead(model, { viewId: "view-plumb-water-enlarged" })).toMatchObject({ bottom: "P-101", resolved: true });
+    expect(texts("view-plumb-water-l1")).toContain("P-101");
+  });
 
   it("passes model validation cleanly with coordinated architecture and MEP elements", () => {
     expect(model.modelId).toBe("showcase-test");

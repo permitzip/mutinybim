@@ -42,6 +42,7 @@ import { SPACES_BOUNDED_FEATURE } from "./boundary-facts";
 import { plannedSpaces, spaceAt, spacesOnLevel } from "./space-index";
 import { loadIndexOf } from "../requirements/load-index";
 import { isSpacesZone, KNOWN_ZONE_PURPOSES, withZoneSpaceIds, zoneBoundsOf, zoneBoundsWritable, zonePurposeWords, zoneSpaceIds, ZONE_BOUNDS_NOT_YET } from "./zone-bounds";
+import { measureReferencePoints, referenceMeasurementStatus, REFERENCE_MEASUREMENT_MAX_POINTS, REFERENCE_MEASUREMENT_MAX_ROWS, REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_SOURCE_DIGEST } from "./reference-measurement";
 
 /**
  * Space, zone and drawing-underlay edits: the one path the Spaces panel, the
@@ -55,6 +56,11 @@ const vec2 = z.object({ x: z.number().finite().min(-1e9).max(1e9), y: z.number()
 const outline = z.array(vec2).min(3).max(2000);
 const text = (max: number) => z.string().trim().max(max);
 const mm = z.number().finite().min(0).max(1_000_000);
+const sourceDigest = z.string().regex(REFERENCE_SOURCE_DIGEST, "Use a content digest for the drawing");
+const pdfSource = z.object({
+  format: z.literal("pdf"), provider: text(40).min(1), ref: text(400).min(1),
+  page: z.number().int().min(1).max(10_000), name: text(200).min(1), sourceDigest,
+}).strict();
 
 const originInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("drawn") }).strict(),
@@ -211,6 +217,7 @@ export const spaceCommandSchemas = [
           ref: text(400).min(1),
           page: z.number().int().min(1).max(10_000).optional(),
           name: text(200).min(1),
+          sourceDigest: sourceDigest.optional(),
         })
         .strict(),
       opacityPct: z.number().finite().min(0).max(100).optional(),
@@ -221,6 +228,7 @@ export const spaceCommandSchemas = [
       type: z.literal("calibrate_underlay"),
       underlayId: id,
       calibration: calibrationInput,
+      expectedDigest: sourceDigest.optional(),
       /** Where the calibration's first point (or the source origin) lands in the model, mm. Absent: kept, or the model origin. */
       modelAt: vec2.optional(),
       rotationDeg: z.number().finite().min(-360).max(360).optional(),
@@ -239,6 +247,20 @@ export const spaceCommandSchemas = [
     })
     .strict(),
   z.object({ type: z.literal("delete_underlays"), underlayIds: z.array(id).min(1).max(100) }).strict(),
+  z.object({ type: z.literal("replace_reference_pdf"), underlayId: id, source: pdfSource }).strict(),
+  z.object({
+    type: z.literal("record_reference_measurement"), underlayId: id, measurementId: id, label: text(120).min(1),
+    expectedDigest: sourceDigest,
+    expectedMmPerUnit: z.number().finite().positive(),
+    kind: z.enum(["count", "length", "area"]),
+    pageSize: z.object({ x: z.number().finite().positive().max(1e9), y: z.number().finite().positive().max(1e9) }).strict(),
+    points: z.array(vec2).min(1).max(REFERENCE_MEASUREMENT_MAX_POINTS),
+  }).strict(),
+  z.object({
+    type: z.literal("review_reference_measurement"), underlayId: id, measurementId: id,
+    review: z.enum(["accepted", "omitted", "pending"]),
+    observedDigest: sourceDigest.optional(), note: text(400).min(1),
+  }).strict(),
   z
     .object({
       type: z.literal("place_space_in_walls"),
@@ -945,6 +967,7 @@ function placeUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, {
   const levelId = requireLevel(e, command.levelId);
   const { page, ...source } = command.source;
   if (source.format === "pdf" && page === undefined) refuse("invalid_value", "Say which page of the PDF to place");
+  if (source.sourceDigest !== undefined) requireReferenceMeasurements();
   const u: DrawingUnderlay = {
     id: uid,
     kind: "drawing_underlay",
@@ -987,6 +1010,8 @@ function lockedRefusal(u: DrawingUnderlay): never {
 function calibrateUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { type: "calibrate_underlay" }>): ExecuteResult {
   const e = begin(model);
   const u = current(e, command.underlayId, "drawing_underlay", "underlay");
+  if (command.expectedDigest !== undefined && command.expectedDigest !== u.source.sourceDigest)
+    refuse("invalid_value", "The pinned page changed. Open the current reference before setting its scale", [u.id]);
   if (u.locked) lockedRefusal(u);
   const cal = calibration(u, command);
   put(e, { ...u, calibration: cal });
@@ -1029,6 +1054,63 @@ function deleteUnderlays(model: ModelState, command: Extract<SpaceDesignCommand,
     drop(e, u.id);
   }
   e.summary.push(`Removed ${names.length === 1 ? `underlay ${names[0]}` : plural(names.length, "underlay")}; spaces traced over ${names.length === 1 ? "it" : "them"} keep their outlines`);
+  return done(e);
+}
+
+function requireReferenceMeasurements(): void {
+  if (!peerReadsServiceFeature(REFERENCE_MEASUREMENTS_FEATURE)) refuse("invalid_value", "This model server does not store reference measurements yet.");
+}
+
+function replaceReferencePdf(model: ModelState, command: Extract<SpaceDesignCommand, { type: "replace_reference_pdf" }>): ExecuteResult {
+  requireReferenceMeasurements();
+  const e = begin(model);
+  const u = current(e, command.underlayId, "drawing_underlay", "underlay");
+  if (u.source.format !== "pdf") refuse("invalid_value", "Only a PDF underlay can be replaced with this command", [u.id]);
+  if (u.locked) lockedRefusal(u);
+  const s = command.source;
+  if (u.source.provider === s.provider && u.source.ref === s.ref && u.source.page === s.page && u.source.sourceDigest === s.sourceDigest)
+    refuse("invalid_value", "This PDF page is already the reference", [u.id]);
+  const { calibration: _old, ...base } = u;
+  put(e, { ...base, source: s });
+  e.summary.push(`Replaced ${u.source.name} with ${s.name} page ${s.page}. Set its scale before taking new measurements`);
+  return done(e);
+}
+
+function recordReferenceMeasurement(model: ModelState, c: Extract<SpaceDesignCommand, { type: "record_reference_measurement" }>): ExecuteResult {
+  requireReferenceMeasurements();
+  const e = begin(model);
+  const u = current(e, c.underlayId, "drawing_underlay", "underlay");
+  const { source } = u;
+  if (source.format !== "pdf" || source.page === undefined || source.sourceDigest !== c.expectedDigest)
+    refuse("invalid_value", "Use the same version of a PDF page as the underlay before measuring", [u.id]);
+  if (!isCalibrated(u) || u.calibration.mmPerUnit !== c.expectedMmPerUnit)
+    refuse("invalid_value", "The page scale has changed or isn't set. Check the scale and draw the measurement again", [u.id]);
+  const prior = u.referenceMeasurements ?? [];
+  if (prior.some((r) => r.id === c.measurementId)) refuse("already_exists", "This measurement was already recorded", [u.id]);
+  if (prior.length >= REFERENCE_MEASUREMENT_MAX_ROWS) refuse("invalid_value", "This reference page already has the maximum number of measurement records", [u.id]);
+  const quantity = measureReferencePoints(c.kind, c.points, c.pageSize, u.calibration.mmPerUnit);
+  if (typeof quantity === "string") refuse("invalid_value", quantity, [u.id]);
+  put(e, { ...u, referenceMeasurements: [...prior, {
+    id: c.measurementId, label: c.label, kind: c.kind, source: { ...source, format: "pdf", page: source.page, sourceDigest: c.expectedDigest },
+    calibration: u.calibration, pageSize: c.pageSize, points: c.points, quantity, review: "pending",
+  }] });
+  e.summary.push(`Recorded ${c.label} from ${source.name} for review. Model quantities didn't change`);
+  return done(e);
+}
+
+function reviewReferenceMeasurement(model: ModelState, c: Extract<SpaceDesignCommand, { type: "review_reference_measurement" }>): ExecuteResult {
+  requireReferenceMeasurements();
+  const e = begin(model);
+  const u = current(e, c.underlayId, "drawing_underlay", "underlay");
+  const rows = u.referenceMeasurements ?? [];
+  const row = rows.find((r) => r.id === c.measurementId);
+  if (!row) refuse("element_not_found", "That reference measurement isn't on this underlay", [u.id]);
+  const status = referenceMeasurementStatus(u, { ...row, review: "accepted" }, c.observedDigest);
+  if (c.review === "accepted" && status !== "accepted")
+    refuse("invalid_value", "Verify the current page and scale before accepting this measurement. Measure again if either changed", [u.id]);
+  if (row.review === c.review && row.reviewNote === c.note) refuse("invalid_value", "The review hasn't changed", [u.id]);
+  put(e, { ...u, referenceMeasurements: rows.map((r) => r.id === c.measurementId ? { ...r, review: c.review, reviewNote: c.note } : r) });
+  e.summary.push(`Set ${row.label} to ${c.review}. Model quantities didn't change`);
   return done(e);
 }
 
@@ -1110,6 +1192,12 @@ export function executeSpaceDesignCommand(model: ModelState, command: SpaceDesig
         return editUnderlay(model, command);
       case "delete_underlays":
         return deleteUnderlays(model, command);
+      case "replace_reference_pdf":
+        return replaceReferencePdf(model, command);
+      case "record_reference_measurement":
+        return recordReferenceMeasurement(model, command);
+      case "review_reference_measurement":
+        return reviewReferenceMeasurement(model, command);
       case "make_ceiling_from_space_height":
         return makeCeilingFromSpaceHeight(model, command);
       case "place_space_in_walls":

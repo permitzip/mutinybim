@@ -390,6 +390,7 @@ Contract version: **1.14.0**
 - `formatRating`
 - `type FormScheduleDef`
 - `type FormScheduleDefinition`
+- `type FormScheduleViewName`
 - `type GateBody`
 - `type GateElement`
 - `type GateMoney`

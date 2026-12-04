@@ -10,12 +10,14 @@ import {
   elementTypeValue,
   elementsOfKind,
   isBuildingStoryLevel,
+  lengthText,
   materialOf,
   notClosedWords,
   resolveElementMaterial,
   selfIntersects,
   spaceLabel,
   spaceOutlines,
+  unitSystemOf,
   wallBaseAtMm,
   wallBodyProfile,
   zoneBoundsOf,
@@ -30,7 +32,7 @@ import {
   type Wall,
   type WallBodyPoint,
 } from "@permitzip/bim-kernel";
-import { clip, feet, feetInches } from "../format";
+import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 
 /**
@@ -810,13 +812,14 @@ export const envelopeRules: readonly RuleDef[] = [
       const hostLabel = ctx.name(host.id);
 
       const boundsProblems: string[] = [];
+      const units = unitSystemOf(ctx.model);
       if (spanStart < -OPENING_TOL_MM || spanEnd > wallLenMm + OPENING_TOL_MM) {
-        boundsProblems.push(`extends past ${hostLabel} ends (${feetInches(spanStart)}..${feetInches(spanEnd)} vs ${feetInches(wallLenMm)} wall)`);
+        boundsProblems.push(`extends past ${hostLabel} ends (${lengthText(spanStart, units)}..${lengthText(spanEnd, units)} vs ${lengthText(wallLenMm, units)} wall)`);
       }
       if (sill < -OPENING_TOL_MM) {
-        boundsProblems.push(`sill (${feetInches(sill)}) sits below ${hostLabel} base`);
+        boundsProblems.push(`sill (${lengthText(sill, units)}) sits below ${hostLabel} base`);
       } else if (headZ > maxTopZ + OPENING_TOL_MM) {
-        boundsProblems.push(`head (${feetInches(headZ)}) extends above ${hostLabel} top (${feetInches(maxTopZ)})`);
+        boundsProblems.push(`head (${lengthText(headZ, units)}) extends above ${hostLabel} top (${lengthText(maxTopZ, units)})`);
       }
 
       if (boundsProblems.length > 0) {

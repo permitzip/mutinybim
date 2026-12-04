@@ -13,7 +13,8 @@ import { joinRuns, partConnectorAt } from "./joins";
 import { closeLinks } from "./links";
 import { importElementId, importedPartPortId, importedUnnamedValues } from "./rules";
 import { unnamedValuesNote } from "./values";
-import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportGroup, ImportJoin, ImportPort, ImportProduct, ImportSource } from "./types";
+import { evidenceText, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, recordImportObjectEvidence } from "./object-evidence";
+import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportGroup, ImportJoin, ImportObjectEvidenceRow, ImportPort, ImportProduct, ImportSource } from "./types";
 
 /**
  * Plan an import (round 9 I9): every product of a linked model asks the
@@ -123,6 +124,11 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   const records: BimElement[] = [];
   const byId = new Map<string, BimElement>();
   const converted = new Map<string, ElementId>();
+  const convertedRows: Extract<ImportObjectEvidenceRow, { outcome: "converted" }>[] | undefined = source.unreadableObjects ? [] : undefined;
+  const linkedRows: Extract<ImportObjectEvidenceRow, { outcome: "linked" }>[] | undefined = source.unreadableObjects ? [] : undefined;
+  const linkedEvidence = (product: ImportProduct, reason: string): void => {
+    if (linkedRows && linkedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(linkedRows, product, { outcome: "linked", reason });
+  };
   const notes = new Set<string>();
   const shared = new Map<string, BimElement | string>();
   const exists = (id: ElementId) => byId.has(id) || opts.model.elements[id] !== undefined;
@@ -260,7 +266,10 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   for (const product of source.products) {
     const answer = map.choose(product);
     if (answer.ok) chosen.push({ product, choice: answer.choice });
-    else stay(answer.cls?.id ?? product.entity, answer.cls?.id ?? null, answer.cls?.label ?? entityWords(product.entity), answer.reason);
+    else {
+      stay(answer.cls?.id ?? product.entity, answer.cls?.id ?? null, answer.cls?.label ?? entityWords(product.entity), answer.reason);
+      linkedEvidence(product, answer.reason);
+    }
   }
   chosen.sort((a, b) => (a.choice.rule.order ?? 10) - (b.choice.rule.order ?? 10));
 
@@ -300,6 +309,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     }
     if (!result.ok) {
       stay(cls.id, cls.id, cls.label, result.reason);
+      linkedEvidence(product, result.reason);
       continue;
     }
     const made = namedClass(result.records, cls.id, product, registry, planned);
@@ -308,6 +318,10 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     if (own) converted.set(product.sourceId, own.id);
     // Counted as the class it lands as: a plain column whose file type a subclass shares is a column, not that subclass.
     const landed = made.landsAs === cls.id ? cls : (registry.getClass(made.landsAs) ?? cls);
+    if (own && convertedRows && convertedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) {
+      recordImportObjectEvidence(convertedRows, product, { outcome: "converted", elementId: own.id, classLabel: evidenceText(landed.label, 120) });
+    }
+    if (!own && linkedRows) linkedEvidence(product, "its conversion did not create an editable element");
     line(landed.id, landed.id, landed.label).converted += 1;
   }
   joinRuns({ source, record: planned, replace, converted: convertedRecord, joinedTo, level: levelFor, note, toleranceMm: opts.model.settings.connectorToleranceMm });
@@ -399,7 +413,10 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     notes: [...groupNotes, ...valueNotes, ...notes],
     summary,
   };
-  return { records, converted, report };
+  const objectEvidence = source.unreadableObjects && convertedRows && linkedRows
+    ? { total: source.products.length + source.unreadable.reduce((total, entry) => total + entry.count, 0), rows: [...convertedRows, ...linkedRows, ...source.unreadableObjects] }
+    : undefined;
+  return { records, converted, report, ...(objectEvidence ? { objectEvidence } : {}) };
 }
 
 /**

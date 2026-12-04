@@ -1,0 +1,271 @@
+{
+  "schema": 1,
+  "benchmark": "station-9",
+  "building": {
+    "name": "Station 9, a two-storey, five-bay fire hall",
+    "tender": "543-2022B (City of Winnipeg), drawings and specifications as issued for tender, with addenda 1 to 3",
+    "tenderPage": "https://legacy.winnipeg.ca/matmgt/FolderContents.asp?FOLDER_NAME=543-2022_B&YEAR=2022",
+    "tenderChecksums": "tender-SHA256SUMS.txt",
+    "note": "The sheets are linked, never rehosted. Model values were read from the sheets by people and agents; each answer cites where."
+  },
+  "export": {
+    "file": "model/station9-c44-public.json.gz",
+    "sha256": "52aeeba5097acfb22135ae50e7b125a05cd3912a2061cbd833e7b753f31f9b87",
+    "candidate": "44",
+    "elements": 6417,
+    "kinds": {
+      "architecture.railing": 37,
+      "architecture.roof": 26,
+      "architecture.stair": 4,
+      "beam": 355,
+      "ceiling": 61,
+      "civil.grading_surface": 2,
+      "column": 131,
+      "component": 1515,
+      "element_type": 51,
+      "level": 5,
+      "load_point": 9,
+      "mep_system": 30,
+      "opening": 128,
+      "part": 1573,
+      "part_type": 389,
+      "question": 2,
+      "run_fitting": 462,
+      "run_segment": 1082,
+      "service_link": 208,
+      "slab": 109,
+      "space": 55,
+      "view": 1,
+      "wall": 182
+    },
+    "sanitized": "Public export: planned access devices dropped (13 parts, 2 types, 1 question); our Division 08 rulings and hardware groups removed; internal file references replaced. Plan keynotes are kept. End-of-line security devices would become 'device out of scope' plates; candidate 44 has none."
+  },
+  "answers": {
+    "bay.space": {
+      "value": {
+        "number": "117",
+        "name": "APPARATUS BAYS"
+      },
+      "source": {
+        "sheet": "A101-R0",
+        "mark": "room 117"
+      },
+      "basis": "read"
+    },
+    "bay.doors": {
+      "value": [
+        {
+          "mark": "D1117-A",
+          "scheduleRow": "D17-A",
+          "widthMm": 4267,
+          "heightMm": 4267
+        },
+        {
+          "mark": "D1117-B",
+          "scheduleRow": "D17-B",
+          "widthMm": 4267,
+          "heightMm": 4267
+        },
+        {
+          "mark": "D1117-C",
+          "scheduleRow": "D17-C",
+          "widthMm": 4267,
+          "heightMm": 4267
+        },
+        {
+          "mark": "D1117-D",
+          "scheduleRow": "D17-D",
+          "widthMm": 4267,
+          "heightMm": 4267
+        },
+        {
+          "mark": "D1117-E",
+          "scheduleRow": "D17-E",
+          "widthMm": 4267,
+          "heightMm": 4267
+        }
+      ],
+      "source": {
+        "sheet": "A101-R0 (marks); 3/A301-R1 south elevation; specification 08 06 10 door schedule, PDF p355",
+        "mark": "D1117-A to D1117-E; schedule rows D17-A to D17-E; U/S door opening 104 267 on A503-R1 and A401-R0"
+      },
+      "basis": "read",
+      "note": "Nominal width x height. The plan marks (D1117-) and the schedule rows (D17-) are two mark series; their association is inferred from position, west to east.",
+      "count": 5,
+      "countSource": "Five apparatus bays, one overhead door each: A101-R0 plan and 3/A301-R1 south elevation. The checks require exactly this many rows with distinct marks before they report coverage."
+    },
+    "bay.exteriorWallGross": {
+      "value": {
+        "m2": 189.952672
+      },
+      "basis": "recorded",
+      "source": {
+        "sheet": "none: engine output",
+        "mark": "MutinyBIM analytical boundaries at upstream 43d4e911, apparatus bay exteriorWallGrossAreaM2"
+      },
+      "note": "Not a drawing read. It anchors the net wall area check, so a result can't shift its gross to make net fit. Replace it with a gross read from the elevations when one exists."
+    },
+    "erv.ERV-1": {
+      "value": {
+        "outdoorCfm": 1600,
+        "sensiblePct": 85,
+        "latentPct": 70,
+        "outdoorC": -40,
+        "outdoorF": -40,
+        "leavingC": 12,
+        "leavingF": 54
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "ERV-1",
+        "table": "Heat/energy recovery ventilation unit schedule",
+        "columns": "Min. sensible efficiency (%), min. latent efficiency (%), winter performance: entering air temp (F, C), leaving air temp (F, C)"
+      },
+      "basis": "read",
+      "readNote": "Header read 3 Dec 2026 from the sheet's text layer, columns matched by word position under each header; the sheet file matches the City's drawing zip in tender-SHA256SUMS.txt."
+    },
+    "erv.ERV-2": {
+      "value": {
+        "outdoorCfm": 950,
+        "sensiblePct": 85,
+        "latentPct": 70,
+        "outdoorC": -40,
+        "outdoorF": -40,
+        "leavingC": 12,
+        "leavingF": 54
+      },
+      "source": {
+        "sheet": "M7.1-R0",
+        "mark": "ERV-2",
+        "table": "Heat/energy recovery ventilation unit schedule",
+        "columns": "Min. sensible efficiency (%), min. latent efficiency (%), winter performance: entering air temp (F, C), leaving air temp (F, C)"
+      },
+      "basis": "read",
+      "note": "M7.3 prints 900 cfm for the same unit; M7.1's 950 is used.",
+      "readNote": "Header read 3 Dec 2026 from the sheet's text layer, columns matched by word position under each header; the sheet file matches the City's drawing zip in tender-SHA256SUMS.txt."
+    }
+  },
+  "tolerances": {
+    "areaM2": 0.05,
+    "closureFluxM2": 1e-06,
+    "ervLeavingC": 0.5
+  },
+  "checks": [
+    {
+      "id": "export.integrity",
+      "tier": "fast",
+      "title": "The export's sha256, element count and kind counts match this file",
+      "basis": "ran"
+    },
+    {
+      "id": "cross.spaces",
+      "tier": "fast",
+      "title": "Every model space has exactly one boundary record, and no others",
+      "basis": "ran"
+    },
+    {
+      "id": "cross.floors",
+      "tier": "fast",
+      "title": "Every space has a floor surface",
+      "basis": "ran"
+    },
+    {
+      "id": "cross.openings",
+      "tier": "fast",
+      "title": "Every envelope opening id exists in the model as an opening",
+      "basis": "ran"
+    },
+    {
+      "id": "cross.issues",
+      "tier": "fast",
+      "title": "Every reported opening-geometry issue points at a real element",
+      "basis": "ran"
+    },
+    {
+      "id": "bay.watertight",
+      "tier": "fast",
+      "title": "The apparatus bay closes: watertight, closure flux under tolerance, floor and roof present",
+      "basis": "ran"
+    },
+    {
+      "id": "bay.door-sizes",
+      "tier": "fast",
+      "title": "The five bay doors in the model have the scheduled marks and sizes",
+      "basis": "ran",
+      "answers": [
+        "bay.doors"
+      ]
+    },
+    {
+      "id": "bay.doors-in-envelope",
+      "tier": "fast",
+      "title": "All five bay doors reach the bay's exterior wall faces in the envelope",
+      "basis": "ran",
+      "answers": [
+        "bay.doors"
+      ],
+      "note": "A known gap until #435 (merged as 1aaf6e0a): before it, only D1117-A reached the envelope, because the bay's collinear drawn wall came out as one face. Issue: https://github.com/permitzip/mutinybim/issues/433."
+    },
+    {
+      "id": "bay.net-wall-area",
+      "tier": "fast",
+      "title": "Bay exterior wall net area = gross area less the five scheduled door areas",
+      "basis": "ran",
+      "answers": [
+        "bay.doors"
+      ],
+      "note": "A known gap until #435 (merged as 1aaf6e0a): before it, the net was gross less one door (18.21 m2), not five (91.04 m2). Issue: https://github.com/permitzip/mutinybim/issues/433."
+    },
+    {
+      "id": "m7.erv-airflow",
+      "tier": "fast",
+      "title": "ERV-1 and ERV-2 in the model carry M7.1's outdoor airflow",
+      "basis": "ran",
+      "answers": [
+        "erv.ERV-1",
+        "erv.ERV-2"
+      ]
+    },
+    {
+      "id": "m7.erv-leaving-air",
+      "tier": "fast",
+      "title": "The psychrometrics ERV op reproduces M7.1's scheduled leaving-air temperature for ERV-1 and ERV-2",
+      "basis": "ran",
+      "answers": [
+        "erv.ERV-1",
+        "erv.ERV-2"
+      ],
+      "note": "Inputs from M7.1: outdoor -40 C, sensible 85 %, latent 70 %, outdoor airflow. The exhaust state (21 C, 30 % RH) is the runner's design input; the schedule does not print it. With it, a sensible-only estimate gives -40 + 0.85 x 61 = 11.85 C against the scheduled 12 C, so this check tests the op against the schedule under that assumption, not the schedule's own exhaust condition."
+    },
+    {
+      "id": "m7.load-table",
+      "tier": "fast",
+      "title": "The load and heat-pump table against the M7.1 heat-pump schedule (HP-1 to HP-13)",
+      "basis": "design",
+      "status": "planned",
+      "note": "Not built yet; no result is claimed. Design read of the export (3 Dec): 16 heat pumps carry the M7.1 schedule text or a serves value, but no element links a space to its heat pump. Matching the serves names to space names links 5 units (HP-1, HP-13, HP-6A/B, HP-7A/B, HP-8A/B) to one space each; HP-2 and HP-12 match 3 spaces each, the five sleeping-quarters units match 11 to 13 spaces each, and HP-3 matches none. Those need a read of the mechanical plans (thermostat and duct zoning). Paired units (6A/6B and so on) also need a rule for splitting the zone load."
+    },
+    {
+      "id": "heavy.chain-rebuild",
+      "tier": "heavy",
+      "title": "Rebuild Station 9 from its public chain steps, run each step twice, compare with the public export",
+      "basis": "ran",
+      "status": "runnable",
+      "note": "28 of the 30 steps are public (2 left out: security, Division 08 rulings; neither leaves a trace in the export). Ran on the Mac at 43d4e911, 3 Dec: 6,417 elements, kind for kind the export; second pass 0 edits; against the export 6,139 identical, 278 differ only in reference form (sheet-cell fragments), 0 in other fields, 0 unexplained; about 25 s.",
+      "path": "heavy/chain/"
+    },
+    {
+      "id": "heavy.five-door-energyplus",
+      "tier": "heavy",
+      "title": "Compile the envelope to epJSON, count the bay doors and run EnergyPlus 26.1 -D",
+      "basis": "ran",
+      "status": "runnable",
+      "note": "Compile and checks ran on the Mac at 1aaf6e0a (main after #435), 3 Dec (dry run: 4 pass, 5 of 5 bay doors in the epJSON). The EnergyPlus values in heavy/energyplus/expected.json ran on Colab with the #435 fix before it merged (5 of 5 doors, 1 severe: a 10 mm sliver wall in room 107); the values from before the fix (1 of 5) are kept there under beforeFix. The full job needs Linux x86_64; heavy/energyplus/colab-first-run.ipynb runs it on Colab and returns a results JSON.",
+      "path": "heavy/energyplus/"
+    }
+  ],
+  "licence": {
+    "data": "CC BY 4.0 (model export and answers.json); see LICENSE-DATA",
+    "code": "Apache-2.0 (run.mts), as the repository"
+  }
+}

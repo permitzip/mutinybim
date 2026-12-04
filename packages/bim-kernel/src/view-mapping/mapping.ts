@@ -1,4 +1,4 @@
-import { feetInches } from "../drawing/sheet";
+import { lengthText, type UnitSystem } from "../display-units";
 import { viewFloorMm } from "../levels";
 import { p3 } from "../routing/geometry";
 import type { RunPoint } from "../routing/types";
@@ -154,10 +154,10 @@ export function viewMapping(model: ModelState, view: ViewElement): ViewMapping {
 }
 
 /** Plain words for what a drawing move does in the model (the hint while dragging). */
-export function describeModelDelta(mapping: ViewMapping, delta: RunPoint): string {
+export function describeModelDelta(mapping: ViewMapping, delta: RunPoint, units?: UnitSystem): string {
   if (mapping.kind === "section") {
     const along = mapping.axis ? delta.x * mapping.axis.x + delta.y * mapping.axis.y : Math.hypot(delta.x, delta.y);
-    return `${feetInches(Math.abs(along))} along the section, ${feetInches(Math.abs(delta.z))} ${delta.z >= 0 ? "up" : "down"}`;
+    return `${lengthText(Math.abs(along), units)} along the section, ${lengthText(Math.abs(delta.z), units)} ${delta.z >= 0 ? "up" : "down"}`;
   }
-  return `${feetInches(Math.abs(delta.x))} east-west, ${feetInches(Math.abs(delta.y))} north-south`;
+  return `${lengthText(Math.abs(delta.x), units)} east-west, ${lengthText(Math.abs(delta.y), units)} north-south`;
 }

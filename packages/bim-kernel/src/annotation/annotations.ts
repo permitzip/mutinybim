@@ -18,7 +18,9 @@ import { fieldPaths, fieldText, isRelationshipField } from "../fields/resolver";
 import { fillTemplate, parseFieldTemplate } from "../fields/template";
 import { elbowLeaderPath, elbowLeaderSegments } from "./elbow-leader";
 import { kindFieldValue } from "../kinds";
-import { paramNamed } from "../parts";
+import { localBounds, paramNamed, partToWorld } from "../parts";
+import { placedGeometry } from "../part-placed";
+import { drawingHull, outlineRim } from "../view-mapping/outline";
 import { addOnMarkedPoint, addOnRun, addOnTagCategory, addOnTagText, isAddOnRecord } from "./addon-kinds";
 import { tagFieldAliases } from "./tag-types";
 import { outlineAreaMm2, spaceAreaM2, spaceOutlines } from "../spaces/space-geometry";
@@ -1474,6 +1476,31 @@ export function avoidInlineCodeT(t: number, gaps: ReadonlyArray<readonly [number
   return clamped;
 }
 
+/** The part's drawn cabinet in a section or elevation (drawing-frame millimetres), after its mount. */
+function partDrawnOutline(model: Pick<ModelState, "elements">, view: ViewElement, part: Extract<BimElement, { kind: "part" }>): readonly Vec2[] | null {
+  const cut = view.props?.section;
+  if (!cut) return null;
+  const type = model.elements[part.typeId];
+  if (type?.kind !== "part_type") return null;
+  const box = localBounds(placedGeometry(type, part));
+  if (box.max[0] - box.min[0] < 1 && box.max[2] - box.min[2] < 1) return null;
+  const level = model.elements[part.levelId];
+  const z0 = (level?.kind === "level" ? level.elevationMm : 0) + part.offsetMm;
+  const projector = sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
+  const pts: Vec2[] = [];
+  for (const x of [box.min[0], box.max[0]]) {
+    for (const y of [box.min[1], box.max[1]]) {
+      const w = partToWorld(part, { x, y });
+      for (const z of [box.min[2], box.max[2]]) {
+        const q = projector.project({ x: w.x, y: w.y, z: z0 + z });
+        pts.push({ x: q.u, y: q.v });
+      }
+    }
+  }
+  const poly = drawingHull(pts);
+  return poly.length >= 3 ? poly : null;
+}
+
 /** Nearest point on a part's plan outline (used when dragging a leader dot around a part rim). */
 export function snapPointToPartRim(model: Pick<ModelState, "elements">, view: ViewElement, part: Extract<BimElement, { kind: "part" }>, targetModel: Vec2): Vec2 | null {
   const { outline, bounds } = partPlanOutline(model as ModelState, part, {
@@ -1498,6 +1525,8 @@ export function snapPointToPartRim(model: Pick<ModelState, "elements">, view: Vi
  * - For a placed part in a plan view: snaps to the outer rim of the rendered plan symbol
  *   (honouring explicit `spec.anchorPoint` when dragged around the rim) so leaders never cross
  *   through a symbol down to its wall-face insertion point.
+ * - For a part on a section or elevation: snaps to the drawn body's edge facing the tag,
+ *   so a cabinet's leader meets the cabinet rather than the floor under it.
  */
 export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewElement | null, spec: TagSpec, towardModel?: Vec2): Vec2 | null {
   const base = tagTarget(model, view, spec);
@@ -1562,6 +1591,16 @@ export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewE
       if (dist > 1e-3) return { x: base.x + (vx / dist) * r, y: base.y + (vy / dist) * r };
     }
     return base;
+  }
+
+  // On a section or elevation the cabinet stands up from the floor. Land the leader on the edge facing the tag.
+  if (view && (view.viewType === "section" || view.viewType === "elevation") && el.kind === "part") {
+    const outline = partDrawnOutline(model, view, el);
+    const aim = spec.anchorPoint ?? towardModel;
+    if (outline && aim) {
+      const rim = outlineRim(outline, aim);
+      if (rim) return rim;
+    }
   }
 
   if (!view || (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan")) return base;

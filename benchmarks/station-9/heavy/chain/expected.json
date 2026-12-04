@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "steps": 28,
+  "elements": 6417,
+  "kinds": {
+    "architecture.railing": 37,
+    "architecture.roof": 26,
+    "architecture.stair": 4,
+    "beam": 355,
+    "ceiling": 61,
+    "civil.grading_surface": 2,
+    "column": 131,
+    "component": 1515,
+    "element_type": 51,
+    "level": 5,
+    "load_point": 9,
+    "mep_system": 30,
+    "opening": 128,
+    "part": 1573,
+    "part_type": 389,
+    "question": 2,
+    "run_fitting": 462,
+    "run_segment": 1082,
+    "service_link": 208,
+    "slab": 109,
+    "space": 55,
+    "view": 1,
+    "wall": 182
+  },
+  "sha256": "be698fcffccd51b47a0c35787309e8c801e9667c0135797e26487b5825dc1a66",
+  "basis": "ran on a Mac, 3 Dec 2026, upstream 43d4e911: 28 of the 30 steps build the export's 6,417 elements, kind for kind; the second pass makes 0 edits; against the public export 6,139 elements identical, 278 differ only in the form of an internal reference (the steps keep sheet-cell fragments the export drops), 0 in other fields, 0 not built, 0 unexplained.",
+  "leftOutWrites": {
+    "note": "Fields that the chain steps left out of the public form write on elements in the public export, by element kind. None today: the two steps left out leave no trace in the export.",
+    "byKind": {}
+  },
+  "matchesExport": {
+    "identical": 6139,
+    "refFormOnly": 278,
+    "leftOutOnly": 0,
+    "notBuilt": 0
+  },
+  "leftOut": {
+    "security-b": "door hardware and security step (Division 08/28); the candidate 44 build skipped it too",
+    "div8-apply-b": "Division 08 rulings; it writes only Division 08 keys, which the export strips"
+  }
+}

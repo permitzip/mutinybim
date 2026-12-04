@@ -8,6 +8,7 @@
 import {
   CATEGORY_OVERRIDES_FEATURE,
   VIEW_SCHEMATIC_DETAIL_FEATURE,
+  VIEW_TEMPLATES_FEATURE,
   DEFAULT_SETTINGS,
   buildViewScene,
   planCommit,
@@ -78,6 +79,16 @@ const configurePlumbing = defineScript({
   },
 });
 
+const hideDraftingTags = defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view"] },
+  parameters: {},
+  run(ctx) {
+    const plan = documents.planView(ctx, { id: "v-overall", level: "lvl-1", name: "Level 1 overall", discipline: "electrical" });
+    documents.setView(ctx, plan, { hideDrafting: ["tags"] });
+  },
+});
+
 describe("bim-script view detail level and system graphics configuration", () => {
   it("configures planView detailLevel, singleLineBelow, setView, and setSystemGraphics end to end", async () => {
     let model: ModelState = { modelId: "vdg", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -102,5 +113,67 @@ describe("bim-script view detail level and system graphics configuration", () =>
 
     const texts = buildViewScene(model, "v-plumb").scene.primitives.filter((p): p is Extract<Primitive, { kind: "text" }> => p.kind === "text").map((t) => t.text);
     expect(texts).toContain("DCW");
+  });
+
+  it("setView hideDrafting stores drafting categories on that view", async () => {
+    let model: ModelState = { modelId: "vdg-hide", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    model = commit(model, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    const out = await runScript(hideDraftingTags, {
+      slice: sliceModel(model, hideDraftingTags.manifest.reads, [], FEATURES),
+      values: {},
+      scriptHash: "sha256:vdg-hide",
+    });
+    expect(out.kind).toBe("edits");
+    if (out.kind !== "edits") throw new Error("expected edits");
+    for (const cmd of out.batches) model = commit(model, cmd);
+    const view = model.elements["v-overall"] as ViewElement;
+    expect(view.props?.hiddenDraftingCategories).toEqual(["tags"]);
+  });
+
+  it("planView and viewTemplate store hideDrafting", async () => {
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true, kinds: ["view", "view_template"] },
+      parameters: {},
+      run(ctx) {
+        documents.planView(ctx, { id: "v-made", level: "lvl-1", name: "Level 1 overall", discipline: "electrical", hideDrafting: ["tags"] });
+        documents.ceilingView(ctx, { id: "v-rcp", level: "lvl-1", name: "Level 1 ceiling", hideDrafting: ["tags"] });
+        documents.viewTemplate(ctx, { id: "vt-tags", name: "Overall tags off", locks: ["category_overrides"], hideDrafting: ["tags"] });
+      },
+    });
+    let model: ModelState = { modelId: "vdg-plan", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    model = commit(model, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    const features = [...FEATURES, VIEW_TEMPLATES_FEATURE];
+    const out = await runScript(script, {
+      slice: sliceModel(model, script.manifest.reads, [], features),
+      values: {},
+      scriptHash: "sha256:vdg-plan",
+    });
+    expect(out.kind).toBe("edits");
+    if (out.kind !== "edits") throw new Error("expected edits");
+    const commitWith = (command: Command): ModelState => {
+      const d = withUpgradePolicy(
+        (f) => features.includes(f),
+        () =>
+          planCommit(
+            model,
+            [],
+            {
+              idempotencyKey: `vdg-plan-${++seq}`,
+              baseRevision: model.revision,
+              actor: { id: "avery", name: "Avery", kind: "human" },
+              command,
+            },
+            () => "2026-11-20T00:00:00.000Z",
+          ),
+      );
+      if (!d.ok) throw new Error(`${command.type}: ${d.error.message}`);
+      return d.model;
+    };
+    for (const cmd of out.batches) model = commitWith(cmd);
+    expect((model.elements["v-made"] as ViewElement).props?.hiddenDraftingCategories).toEqual(["tags"]);
+    expect((model.elements["v-rcp"] as ViewElement).props?.hiddenDraftingCategories).toEqual(["tags"]);
+    const template = model.elements["vt-tags"];
+    expect(template?.kind === "view_template" ? template.props.hiddenDraftingCategories : undefined).toEqual(["tags"]);
   });
 });

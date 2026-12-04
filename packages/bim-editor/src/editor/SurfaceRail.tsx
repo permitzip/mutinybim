@@ -100,6 +100,8 @@ export interface SurfaceRailProps {
   readonly onOpenChecklist?: () => void
   /** Optional override for the left rail collapse shortcut (default `[`; pass `null` to disable). */
   readonly collapseShortcut?: string | null
+  /** The width the rail takes now, including the strip it leaves when collapsed, so the band above can line up. */
+  readonly onWidthChange?: (px: number) => void
 }
 
 /**
@@ -127,6 +129,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
       title="Browser"
       defaultWidthPx={RAIL_DEFAULT_WIDTH_PX}
       shortcut={props.collapseShortcut}
+      onWidthChange={props.onWidthChange}
       testId="building-model-rail"
       className="min-h-0 border-r"
       bodyClassName="gap-3 p-3 pb-6"

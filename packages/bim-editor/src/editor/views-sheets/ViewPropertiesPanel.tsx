@@ -119,7 +119,7 @@ interface Props {
 }
 
 /** The open view's own properties. Each change saves on its own and can be undone. */
-const DRAFTING_LABEL: Record<DraftingCategory, string> = { detail_lines: 'Detail lines', hatching: 'Hatching and fills', masking: 'Masking regions', components: 'Detail components', insulation: 'Insulation', text: 'Text and notes', dimensions: 'Dimensions', tags: 'Tags', clouds: 'Revision clouds' }
+const DRAFTING_LABEL: Record<DraftingCategory, string> = { detail_lines: 'Detail lines', hatching: 'Hatching and fills', masking: 'Masking regions', components: 'Detail components', insulation: 'Insulation', text: 'Text and notes', dimensions: 'Dimensions', tags: 'Tags', callouts: 'Callouts', clouds: 'Revision clouds' }
 
 /** The on/off settings that tick at once: they show the new value before the view redraws. */
 export type QuickProps = Partial<Pick<ViewPropsPatch, 'hiddenCategories' | 'hiddenElementIds' | 'showClearanceLabels' | 'hideDeviceMarks' | 'hiddenDraftingCategories' | 'showHiddenLines' | 'hiddenLineCategories' | 'linkedHiddenLines' | 'showLineCodes' | 'cropView' | 'showCropBox' | 'annotationCrop'>>
@@ -631,7 +631,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
                 </Field>
               ))}
             </FieldGroup>
-            <FieldDescription>Hidden drafting stays in the view; it just doesn&apos;t show or print here.</FieldDescription>
+            <FieldDescription>Hidden drafting stays in the view; it just doesn&apos;t show or print here. Tags are equipment and run labels, including automatic marks. Enlarged-plan callouts stay visible until Callouts is hidden.</FieldDescription>
           </LayoutSection>
         </>
       )}

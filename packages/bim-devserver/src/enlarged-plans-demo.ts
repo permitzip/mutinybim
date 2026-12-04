@@ -6,6 +6,8 @@ import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
  * a live parametric enlarged-plan callout (1 / M-401), a building section cut
  * mark (1 / M-301), and an equipment elevation marker (2 / M-401), all wired
  * to sheets M-101, M-301 and M-401 so moving any viewport updates the bubbles.
+ * The overall plan hides drafting tags; the callout, section, and elevation
+ * bubbles stay.
  */
 export function enlargedPlansDemoModel(): ModelState {
   const FT = 304.8;
@@ -73,5 +75,7 @@ export function enlargedPlansDemoModel(): ModelState {
     { type: "place_viewport", viewportId: "vp-elev-north", sheetId: "s-m401", viewId: "v-elev-north", center: { x: 600, y: 300 }, scale: 24 },
   ];
   for (const cmd of sheets) apply(cmd);
+  // Tags off on the overall plan only. Callouts are their own drafting category, so the bubbles stay.
+  apply({ type: "set_view_properties", viewId: "v-overall", props: { hiddenDraftingCategories: ["tags"] } });
   return m;
 }

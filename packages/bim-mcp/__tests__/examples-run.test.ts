@@ -94,6 +94,17 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     }
   }, 120_000);
 
+  it("door-schedule-handing: flips the saved door and puts its editable add-on field on A-103", async () => {
+    const { model, label } = await run("door-schedule-handing");
+    const door = ofKind(model, "opening").find((e) => field(e, "mark") === "DEMO-1");
+    expect(door).toMatchObject({ values: { "architecture.door_handing": "RHR" } });
+    expect(ofKind(model, "view").find((e) => field(e, "name") === "Door Schedule")).toMatchObject({ props: { scheduleV2: {
+      columns: expect.arrayContaining([expect.objectContaining({ id: "handing", path: "architecture.door_handing" })]),
+    } } });
+    expect(ofKind(model, "sheet")).toEqual(expect.arrayContaining([expect.objectContaining({ number: "A-103" })]));
+    expect(label).toBe("Flip DEMO-1 and verify the Door Schedule handing");
+  }, 120_000);
+
   it("small-office: two floors of walls, doors, windows, rooms from the walls, and a plan sheet each", async () => {
     const { model: m, label } = await run("small-office");
     expect(ofKind(m, "level")).toHaveLength(2);

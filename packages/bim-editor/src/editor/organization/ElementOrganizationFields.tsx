@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Hammer, Undo2 } from 'lucide-react'
-import { groupIdOf, isOrganized, organizationOf, phaseCreatedOf, phaseDemolishedOf, type BimElement, type ModelState } from '@permitzip/bim-kernel'
+import { groupIdOf, isOrganized, organizationOf, phaseCreatedOf, phaseDemolishedOf, previewGroupAssignment, type BimElement, type GroupAssignmentReview, type ModelState } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '../../ui/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
@@ -25,11 +25,26 @@ function common(values: readonly string[]): string {
   return first !== undefined && values.every((v) => v === first) ? first : MIXED
 }
 
+function scopeWords(review: Extract<GroupAssignmentReview, { ok: true }>): string {
+  const applies = review.command?.ids.length ?? 0
+  const skipped = review.total - applies
+  const reasons = [
+    review.locked ? `${review.locked} locked` : null,
+    review.unavailable ? `${review.unavailable} unavailable or not assignable` : null,
+    review.unchanged ? `${review.unchanged} already in this group` : null,
+  ].filter(Boolean).join(', ')
+  return `Applies to ${applies} of ${review.total} selected. ${skipped} skipped${reasons ? ` (${reasons})` : ''}. Phases stay as they are.`
+}
+
 /** Group and phases of the selection, with controls to change them. */
 export function ElementOrganizationFields({ model, ids, canEdit, blockedReason, submit }: Props) {
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [pending, setPending] = useState<{ readonly groupId: string; readonly model: ModelState; readonly selection: string; readonly review: GroupAssignmentReview } | null>(null)
   const org = organizationOf(model)
-  const elements = ids.map((id) => model.elements[id]).filter((el): el is BimElement => el !== undefined && isOrganized(el))
+  const distinct = [...new Set(ids)]
+  const bulk = distinct.length > 1
+  const elements = distinct.map((id) => model.elements[id]).filter((el): el is BimElement => el !== undefined && isOrganized(el) && !('deleted' in el && el.deleted))
   if (elements.length === 0) return null
   const list = elements.map((el) => el.id)
   const what = elements.length === 1 ? 'it' : `these ${elements.length}`
@@ -38,9 +53,20 @@ export function ElementOrganizationFields({ model, ids, canEdit, blockedReason, 
   const demolished = common(elements.map((el) => phaseDemolishedOf(org, el) ?? NOT_DEMOLISHED))
   const anyDemolished = elements.some((el) => phaseDemolishedOf(org, el) !== null)
   const locked = elements.map((el) => org.groupById.get(groupIdOf(org, el))).find((g) => g?.entry.locked)
-  const blocked = !canEdit ? blockedReason : locked ? `"${locked.entry.name}" is locked. Unlock it in Manage › Groups & phases to change ${what}.` : null
+  const blocked = !canEdit ? blockedReason : locked ? `"${locked.entry.name}" is locked. Unlock it in Manage › Groups & phases to change ${bulk ? 'the phases of the whole selection' : what}.` : null
   const activePhase = org.phases.find((p) => p.id === org.activePhaseId)
   const run = (refusal: string | null) => setError(refusal)
+  const selection = JSON.stringify(distinct)
+  const stale = pending !== null && (pending.model.elements !== model.elements || pending.model.revision !== model.revision || pending.selection !== selection)
+  const review = pending?.review
+  const apply = () => {
+    if (!canEdit || stale || !review?.ok || !review.command) return
+    const refusal = submit(review.command, `Move ${review.command.ids.length} to ${review.groupName}`)
+    setError(refusal)
+    if (refusal) return
+    setPending(null)
+    setNotice(`Group change submitted for ${review.command.ids.length} of ${review.total}. ${review.total - review.command.ids.length} skipped.`)
+  }
 
   return (
     <FieldSet data-testid="element-organization">
@@ -49,9 +75,18 @@ export function ElementOrganizationFields({ model, ids, canEdit, blockedReason, 
         <Field>
           <FieldLabel htmlFor="el-group">Group</FieldLabel>
           <Select
-            value={group}
-            disabled={blocked !== null}
-            onValueChange={(id) => id !== MIXED && run(submit({ type: 'assign_elements_to_group', ids: list, groupId: id }, `move ${what} to ${org.groupById.get(id)?.entry.name ?? 'that group'}`))}
+            value={pending?.groupId ?? group}
+            disabled={bulk ? !canEdit : blocked !== null}
+            onValueChange={(id) => {
+              if (id === MIXED || !canEdit) return
+              setNotice(null)
+              if (!bulk) {
+                run(submit({ type: 'assign_elements_to_group', ids: list, groupId: id }, `move ${what} to ${org.groupById.get(id)?.entry.name ?? 'that group'}`))
+                return
+              }
+              setError(null)
+              setPending({ groupId: id, model, selection, review: previewGroupAssignment(model, distinct, id) })
+            }}
           >
             <SelectTrigger id="el-group" size="sm" data-testid="element-group">
               <SelectValue placeholder="Mixed groups" />
@@ -72,6 +107,24 @@ export function ElementOrganizationFields({ model, ids, canEdit, blockedReason, 
               </SelectGroup>
             </SelectContent>
           </Select>
+          {bulk && (
+            <FieldDescription data-testid="element-group-current">
+              {group === MIXED ? 'Mixed groups in the current selection.' : `Current group: ${org.groupById.get(group)?.entry.name ?? group}.`}
+              {!pending ? ' Choose a different group to review the change.' : ''}
+            </FieldDescription>
+          )}
+          {pending && (
+            <div className="space-y-2" data-testid="element-group-review">
+              <FieldDescription role="status">
+                {stale ? 'The model or selection changed. Cancel and choose the group again.' : review?.ok ? scopeWords(review) : review?.message}
+              </FieldDescription>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" type="button" disabled={!canEdit || stale || !review?.ok || !review.command} onClick={apply}>Apply group change</Button>
+                <Button size="sm" type="button" variant="outline" onClick={() => { setPending(null); setError(null) }}>Cancel</Button>
+              </div>
+            </div>
+          )}
+          {notice && <FieldDescription role="status" data-testid="element-group-result">{notice}</FieldDescription>}
         </Field>
         <Field>
           <FieldLabel htmlFor="el-phase-created">Built in</FieldLabel>

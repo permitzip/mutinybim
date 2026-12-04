@@ -12,6 +12,7 @@
  * - Sub-surface bounds, sibling overlap, and exterior shading overhangs
  * - Determinism and WeakMap cache identity
  */
+import { createHash } from "node:crypto";
 import { convert } from "@permitzip/bim-units";
 import { asElementId, DEFAULT_SETTINGS, type BimElement, type Ceiling, type ElementId, type Level, type ModelState, type Opening, type Slab, type Space, type SpaceSeparator, type Vec2, type Wall, type WallBodyPoint } from "../src";
 import {
@@ -197,6 +198,224 @@ function makeOutlineSpace(
 }
 
 describe("analytical-boundaries (permitzip/mutinybim#304)", () => {
+  describe("drawn outline wall joins", () => {
+    const level = makeLevel("L1", "Level 1", 0);
+    const at = (x: number, y = 0): Vec2 => ({ x, y });
+    const wall = (id: string, start: number, end: number, y = 0) =>
+      makeWall(id, level.id, level.name, at(start, y), at(end, y));
+    const door = (host: Wall, station: number) => makeOpening(`door-${host.id}`, host, "door", station, 900, 2100);
+    const room = (vertex?: number) => makeOutlineSpace("room", "101", "Garage", level.id,
+      [at(0), ...(vertex === undefined ? [] : [at(vertex)]), at(12000), at(12000, 4000), at(0, 4000)],
+      { ceilingHeightMm: 3000 });
+    const extract = (space: Space, ...els: BimElement[]) =>
+      extractSpaceAnalyticalBoundaries(makeModel([level, space, ...els]), space.id)!;
+    const south = (result: ReturnType<typeof extract>) => result.surfaces.filter((s) => s.verticesMm.every(([, y]) => y === 0));
+    const hosted = (result: ReturnType<typeof extract>) => south(result).flatMap((s) =>
+      s.subSurfaces.map((sub) => [s.sourceElementId, sub.elementId, sub.withinHostBounds, sub.grossAreaM2]));
+    const stations = (result: ReturnType<typeof extract>) =>
+      south(result).map((s) => Math.min(...s.verticesMm.map(([x]) => x))).concat(12000);
+    const neighbour = (i: number, lo: number, hi: number, setback = 0) => makeOutlineSpace(
+      `neighbour-${i}`, `20${i}`, "Hall", level.id, [at(lo, -4000), at(hi, -4000), at(hi, -setback), at(lo, -setback)]);
+
+    it.each([0, 1])("recovers both butt-joined doors with %i mm drift, even with the 0-offset score tie", (drift) => {
+      const left = wall("left", 0, 6000);
+      const right = wall("right", 12000, 6000, drift);
+      const offset = wall("0-offset", 0, 6200, 100);
+      const a = door(left, 3000);
+      const b = door(right, 3000);
+      const result = extract(room(), left, right, offset, a, b);
+      expect(extract(room(), b, a, offset, right, left)).toEqual(result);
+      expect(hosted(result)).toEqual([[left.id, a.id, true, 1.89], [right.id, b.id, true, 1.89]]);
+      expect(result.watertight).toBe(true);
+    });
+
+    it.each([[6500, undefined], [6540, undefined], [6540, 6500]])(
+      "clears the jambs of a door at %i mm with a drawn vertex at %s", (centre, vertex) => {
+        const left = wall("left", 0, 7000);
+        const right = wall("right", 6000, 12000);
+        const a = door(left, centre);
+        const result = extract(room(vertex), left, right, a);
+        expect(stations(result)).toEqual([0, centre + 450, 12000]);
+        expect(hosted(result)).toEqual([[left.id, a.id, true, 1.89]]);
+      });
+
+    it.each([false, true])("keeps full openings when no cut clears the jambs (third span %s)", (triple) => {
+      const left = wall("left", 0, 7000);
+      const right = wall("right", 6000, 12000);
+      const middle = wall("middle", 6400, 6600);
+      const a = door(left, 6540);
+      const b = door(right, 460);
+      const c = makeOpening("door-middle", middle, "door", 100, 160, 2100);
+      const els = [left, right, a, b, ...(triple ? [middle, c] : [])];
+      const result = extract(room(), ...els);
+      expect(extract(room(), ...els.reverse())).toEqual(result);
+      expect(hosted(result)).toEqual(expect.arrayContaining([[left.id, a.id, false, 1.89], [right.id, b.id, false, 1.89]]));
+      if (triple) expect(hosted(result)).toContainEqual([expect.any(String), c.id, false, 0.336]);
+      expect(hosted(result)).toHaveLength(triple ? 3 : 2);
+      expect(result.watertight).toBe(true);
+    });
+
+    it("coalesces one host across a straight vertex and counts its door once", () => {
+      const left = wall("left", 0, 5200);
+      const middle = wall("middle", 5000, 7000);
+      const right = wall("right", 6800, 12000);
+      const a = door(middle, 1000);
+      const result = extract(room(6000), left, middle, right, a);
+      expect(stations(result)).toEqual([0, 5100, 6900, 12000]);
+      expect(hosted(result)).toEqual([[middle.id, a.id, true, 1.89]]);
+      expect(south(result).reduce((sum, s) => sum + s.netAreaM2, 0)).toBeCloseTo(36 - 1.89, 10);
+    });
+
+    it("keeps fallback local and preserves the closing tail door", () => {
+      const main = wall("a-main", 0, 7000);
+      const doubled = wall("0-doubled", 0, 7000, 0.5);
+      const tail = wall("tail", 7000, 12000);
+      const a = door(tail, 2500);
+      const result = extract(room(), doubled, main, tail, a);
+      expect(south(result).map((s) => s.sourceElementId)).toEqual([main.id, tail.id]);
+      expect(hosted(result)).toEqual([[tail.id, a.id, true, 1.89]]);
+    });
+
+    it.each([0, 1])("splits an exact quarter overlap at %i° with 1 mm of lateral drift", (angle) => {
+      const rad = angle * Math.PI / 180;
+      const rotate = ({ x, y }: Vec2) => at(x * Math.cos(rad) - y * Math.sin(rad), x * Math.sin(rad) + y * Math.cos(rad));
+      const left = makeWall("left", level.id, level.name, rotate(at(0)), rotate(at(4000)));
+      const right = makeWall("right", level.id, level.name, rotate(at(3000, 1)), rotate(at(7000, 1)));
+      const space = makeOutlineSpace("room", "101", "Garage", level.id, [at(0), at(7000), at(7000, 4000), at(0, 4000)].map(rotate));
+      const result = extract(space, left, right, door(left, 1800), door(right, 2200));
+      expect(result.surfaces.find((s) => s.sourceElementId === left.id)?.grossAreaM2).toBeCloseTo(10.5, 5);
+      expect(result.surfaces.flatMap((s) => s.subSurfaces.map((sub) => sub.withinHostBounds))).toEqual([true, true]);
+      expect(result.watertight).toBe(true);
+    });
+
+    it("preserves the whole-edge classification when both split midpoints miss", () => {
+      const a = neighbour(1, 5000, 9000);
+      const result = extract(room(), wall("left", 0, 8000), wall("right", 8000, 12000), a);
+      expect(stations(result)).toEqual([0, 8000, 12000]);
+      expect(south(result).map((s) => s.adjacency)).toEqual(Array(2).fill({ kind: "surface", adjacentSpaceId: a.id }));
+    });
+
+    it("merges a neighbour sliver at an impossible join before assigning the full openings", () => {
+      const left = wall("left", 0, 7000);
+      const right = wall("right", 6000, 12000);
+      const result = extract(room(), left, right, door(left, 6540), door(right, 460),
+        neighbour(1, 5500, 6499.9), neighbour(2, 6499.9, 8000));
+      expect(hosted(result)).toHaveLength(2);
+      for (const face of south(result)) {
+        expect(face.subSurfaces.reduce((sum, s) => sum + s.grossAreaM2, 0)).toBeLessThanOrEqual(face.grossAreaM2);
+      }
+      expect(south(result).reduce((sum, s) => sum + s.netAreaM2, 0)).toBeCloseTo(36 - 3.78, 10);
+    });
+
+    it("refines a four-room row without turning 183 mm partitions or a setback into exterior wall", () => {
+      const a = neighbour(1, 0, 3000);
+      const b = neighbour(2, 3183, 6700);
+      const c = neighbour(3, 6883, 8900, 800);
+      const d = neighbour(4, 9083, 12000);
+      const result = extract(room(), wall("left", 0, 8000), wall("right", 8000, 12000), a, b, c, d);
+      expect(south(result).filter((s) => s.category === "exterior_wall").reduce((sum, s) => sum + s.grossAreaM2, 0)).toBe(0);
+      expect(stations(result)).toEqual([0, 3000, 8000, 9083, 12000]);
+      expect(south(result).map((s) => s.adjacency)).toEqual([a, b, b, d].map((s) => ({ kind: "surface", adjacentSpaceId: s.id })));
+    });
+
+    it.each([-7000, 5000])("excludes a same-level wall with a %i mm vertical offset", (offset) => {
+      const left = wall("left", 0, 6000);
+      const right = wall("right", 0, 12000);
+      if (right.placement?.kind !== "line") throw new Error("Expected line placement");
+      const displaced = { ...right, placement: { ...right.placement, startOffsetMm: offset, endOffsetMm: offset } };
+      expect(extract(room(), displaced, left, door(displaced, 3000))).toEqual(extract(room(), left));
+    });
+
+    const profiledHost = makeWall("left", level.id, level.name, at(0), at(8000), { bodyProfile: [
+      { atMm: 0, baseMm: 0, topMm: 3500 },
+      { atMm: 4000, baseMm: 100, topMm: 4400 },
+      { atMm: 8000, baseMm: 50, topMm: 3700 },
+    ] });
+
+    it("preserves the complete #335 output for one profiled host and its opening", () => {
+      const before = extract(room(), profiledHost, door(profiledHost, 3000));
+      const checksum = createHash("sha256").update(JSON.stringify(before)).digest("hex");
+      expect(checksum).toBe("98e2c32b60c034985760b5221e5f6bb4da2403c0c0ead9d338e2ce70ac88e8ef");
+    });
+
+    it("subdivides a profiled shell without changing its volume, floor, roof or existing door", () => {
+      const host = profiledHost;
+      const add = makeWall("right", level.id, level.name, at(8000), at(12000), { bodyProfile: [
+        { atMm: 0, baseMm: 2000, topMm: 5000 },
+        { atMm: 4000, baseMm: 1800, topMm: 4800 },
+      ] });
+      const a = door(host, 3000);
+      const before = extract(room(), host, a);
+      const after = extract(room(), host, a, add, door(add, 2200));
+      expect(after.surfaces.slice(-2)).toEqual(before.surfaces.slice(-2));
+      expect(after.verticalBounds).toEqual(before.verticalBounds);
+      expect(after.volumeM3).toBe(before.volumeM3);
+      expect(after.closureFluxM2).toBe(before.closureFluxM2);
+      expect(south(after)[0]?.subSurfaces).toEqual(south(before)[0]?.subSurfaces);
+      expect(hosted(after).map(([hostId, id]) => [hostId, id])).toEqual([[host.id, a.id], [add.id, `door-${add.id}`]]);
+    });
+
+    it("partitions a reversed-host opening at a retained interior adjacency boundary", () => {
+      const left = wall("left", 8000, 0);
+      const right = wall("right", 8000, 12000);
+      const a = door(left, 2000);
+      const result = extract(room(), left, right, a, neighbour(1, 0, 6000), neighbour(2, 6000, 12000));
+      expect(south(result)).toHaveLength(3);
+      expect(hosted(result)).toEqual([[left.id, a.id, true, 0.945], [left.id, a.id, true, 0.945]]);
+      expect(result.exteriorWallGrossAreaM2).toBe(60);
+    });
+
+    it("subdivides both sides of an interzone partition when one outline sits on the wall face", () => {
+      const left = wall("left", 0, 6000);
+      const right = wall("right", 6000, 12000);
+      const a = door(left, 3000);
+      const b = door(right, 3000);
+      const southRoom = makeOutlineSpace("south-room", "102", "Office", level.id,
+        [at(0, -4000), at(12000, -4000), at(12000, -100), at(0, -100)], { ceilingHeightMm: 3000 });
+      const northRoom = room();
+      const model = makeModel([level, northRoom, southRoom, left, right, a, b]);
+      const north = extractSpaceAnalyticalBoundaries(model, northRoom.id)!;
+      const southRes = extractSpaceAnalyticalBoundaries(model, southRoom.id)!;
+      const northShared = north.surfaces.filter((s) => s.adjacency.kind === "surface" && s.adjacency.adjacentSpaceId === southRoom.id);
+      const southShared = southRes.surfaces.filter((s) => s.adjacency.kind === "surface" && s.adjacency.adjacentSpaceId === northRoom.id);
+      expect(northShared.map((s) => [s.sourceElementId, s.grossAreaM2])).toEqual([[left.id, 18], [right.id, 18]]);
+      expect(southShared.map((s) => [s.sourceElementId, s.grossAreaM2])).toEqual([[right.id, 18], [left.id, 18]]);
+      expect(southShared.flatMap((s) => s.subSurfaces.map((sub) => [s.sourceElementId, sub.elementId, sub.withinHostBounds]))).toEqual([
+        [right.id, b.id, true],
+        [left.id, a.id, true],
+      ]);
+      expect(north.watertight).toBe(true);
+      expect(southRes.watertight).toBe(true);
+    });
+
+    it("does not jump to an offset wall pair when a zero-offset interior wall ties the score", () => {
+      const ownWall = wall("own", 0, 5800, -100);
+      const farLeft = wall("far-left", 0, 6000, 0);
+      const farRight = wall("far-right", 6000, 12000, 0);
+      const southRoom = makeOutlineSpace("south-room", "102", "Office", level.id,
+        [at(0, -4000), at(12000, -4000), at(12000, -100), at(0, -100)], { ceilingHeightMm: 3000 });
+      const northRoom = room();
+      const model = makeModel([level, northRoom, southRoom, ownWall, farLeft, farRight]);
+      const southRes = extractSpaceAnalyticalBoundaries(model, southRoom.id)!;
+      const southShared = southRes.surfaces.filter((s) => s.adjacency.kind === "surface" && s.adjacency.adjacentSpaceId === northRoom.id);
+      expect(southShared).toHaveLength(1);
+    });
+
+    it("checks recovered collinear host openings against intermediate profiled-shell stations", () => {
+      const dippedLeft = makeWall("left", level.id, level.name, at(0), at(7000), { bodyProfile: [
+        { atMm: 0, baseMm: 0, topMm: 3000 },
+        { atMm: 6500, baseMm: 0, topMm: 3000 },
+        { atMm: 6700, baseMm: 0, topMm: 1000 },
+        { atMm: 6900, baseMm: 0, topMm: 3000 },
+        { atMm: 7000, baseMm: 0, topMm: 3000 },
+      ] });
+      const right = wall("right", 6000, 12000);
+      const tallDoor = makeOpening("door-right", right, "door", 1200, 1400, 2100);
+      const result = extract(room(), dippedLeft, right, tallDoor);
+      expect(hosted(result)).toEqual([[right.id, tallDoor.id, false, 2.94]]);
+    });
+  });
+
   describe("1. Rectangular bounded room: watertightness, outward normals, area conservation & WWR", () => {
     it("extracts 6 watertight outward-normal surfaces with exact gross/net area conservation and WWR", () => {
       const l1 = makeLevel("L1", "Level 1", 0);

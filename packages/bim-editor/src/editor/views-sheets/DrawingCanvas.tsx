@@ -1426,7 +1426,7 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
     if (tool === 'tag') {
       const hit = annotatedView ? tagTargetAt(model, annotatedView, toPaperPoint, at, TAG_REACH_MM / Math.max(zoom, 0.25), { tagLike }) : null
       if (!annotatedView || !hit) {
-        toast(tagLike ? 'Hover over a matching pipe, riser, duct, conduit, or part to tag it.' : 'Hover over a pipe, riser, duct, conduit, or part to tag it, or inside a room/space.')
+        toast(tagLike ? 'Hover over a matching pipe, duct, conduit, or piece of equipment to tag it.' : 'Hover over a pipe, duct, conduit, or piece of equipment to tag it, or inside a room.')
         return
       }
       // The head goes where you clicked; a leader when that's away from the element. A room or space tag sits where you clicked inside it.

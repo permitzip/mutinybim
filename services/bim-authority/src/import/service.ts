@@ -205,7 +205,7 @@ export class ImportService {
     };
     let source: ImportSource;
     try {
-      live.convert = this.deps.convert({ url: body.sourceUrl, sha256: body.sha256, read: { sourceId: body.versionId, label: body.label, disciplines: body.disciplines, ...(body.placement ? { placement: body.placement } : {}) } });
+      live.convert = this.deps.convert({ url: body.sourceUrl, sha256: body.sha256, read: { sourceId: body.versionId, label: body.label, disciplines: body.disciplines, collectObjectEvidence: true, ...(body.placement ? { placement: body.placement } : {}) } });
       source = await live.convert.result;
     } catch (err) {
       if (live.cancelled) return finish({ status: "cancelled", error: "Stopped. Nothing was converted and Main didn't change." });

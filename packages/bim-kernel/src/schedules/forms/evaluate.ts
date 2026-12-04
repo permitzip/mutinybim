@@ -37,6 +37,18 @@ export interface FormScheduleDef {
   readonly source?: ScheduleSource;
   /** Where it sorts among the kinds in force, lowest first. Absent: after the ordered ones, in contribution order. */
   readonly order?: number;
+  /**
+   * How a view of this kind is named from the subject it is bound to, and how
+   * that name is read back. The pack owns the words. Absent: the view's stored
+   * name is left as it was written.
+   */
+  readonly viewName?: FormScheduleViewName;
+}
+
+/** The name a new bound schedule view gets, and the subject token inside a name that still follows it. */
+export interface FormScheduleViewName {
+  generated(equipmentName: string): string | null;
+  equipmentIn(viewName: string): string | null;
 }
 
 /** Form schedule evaluators, by stored form kind (bare: kinds are stored). */

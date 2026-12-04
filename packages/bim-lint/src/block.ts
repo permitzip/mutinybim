@@ -93,8 +93,17 @@ export function lintEdit(engine: LintEngine, input: LintEditInput): LintBlock {
   const afterBoxes = engine.boxesIn(after, changedIds);
   const docKinds = new Set(["view", "sheet", "viewport", "drawing_item"]);
   const base = engine.scopeFor(changedIds, beforeBoxes, afterBoxes, radius);
-  const documents = changedIds.filter((id) => docKinds.has(before.elements[id]?.kind ?? "") || docKinds.has(after.elements[id]?.kind ?? ""));
-  const scope = { ...base, documents, pairsFrom: changedIds };
+  const documents: string[] = [];
+  const changedKinds = new Set<string>();
+  for (const id of changedIds) {
+    const was = before.elements[id]?.kind;
+    const now = after.elements[id]?.kind;
+    if (was !== undefined) changedKinds.add(was);
+    if (now !== undefined) changedKinds.add(now);
+    if ((was !== undefined && docKinds.has(was)) || (now !== undefined && docKinds.has(now))) documents.push(id);
+  }
+  // Both comparisons must schedule the same readers, even if a changed record exists on only one side.
+  const scope = { ...base, documents, pairsFrom: changedIds, changedKinds };
   const deferred = (reason: string): LintBlock => ({
     status: "deferred",
     ruleset: config.ruleset,

@@ -969,6 +969,15 @@ function seedPartLabelObstacles(
   }
 }
 
+/**
+ * Automatic plan labels (part marks, run sizes, opening tags) follow both Tags
+ * switches: Visibility / Graphics and Drafting categories. A placed tag follows
+ * Drafting categories on its own. Callouts are a separate drafting category.
+ */
+function generatedTagsShown(view: ViewElement): boolean {
+  return categoryLook(view, "tags").visible && categoryLook(view, draftingCategoryId("tags")).visible;
+}
+
 function drawPlan(
   model: ModelState,
   view: ViewElement,
@@ -980,7 +989,7 @@ function drawPlan(
   planJunctions?: Vec2[],
 ): number {
   const ceiling = view.viewType === "ceiling_plan";
-  const tagsShown = categoryLook(view, "tags").visible;
+  const tagsShown = generatedTagsShown(view);
   const openingTagsShown = tagsShown && categoryLook(view, "opening_tags").visible;
   // An element tagged in this view shows its tag, not the plan's own size label as well.
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
@@ -1618,7 +1627,7 @@ function drawPlanConnections(
   takenPartBoxes: PartLabelIndex,
   firstPartIdx: number,
 ): void {
-  const tagsShown = categoryLook(view, "tags").visible;
+  const tagsShown = generatedTagsShown(view);
   const symScale = view.props?.symbolScale ?? 1;
   for (const copy of typicalCopiesOf(model, shownParts.values())) {
     const look = elementLook(model, view, copy);
@@ -3223,7 +3232,7 @@ function computePlanRunOffsets(
 export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame: ViewFrame, toPaperOverride?: (q: Vec2) => Vec2): AutoPartMarkHit[] {
   const view = resolveViewElement(model.elements, rawView);
   if (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan") return [];
-  if (!categoryLook(view, "tags").visible) return [];
+  if (!generatedTagsShown(view)) return [];
   const ceilingView = view.viewType === "ceiling_plan";
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
   const own = levelElements(model, view);

@@ -1,0 +1,156 @@
+/**
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Heavy tier: rebuild Station 9 from its public chain steps, the way a person runs scripts in the editor (each
+ * step sees the model the last one left), then run every step a second time on the result. A step that edits
+ * its own output on the second pass is not idempotent. Compares the result with expected.json.
+ *
+ *   node node_modules/tsx/dist/cli.mjs benchmarks/station-9/heavy/chain/run-chain.mts <out-dir> [step.ts ...]
+ *
+ * With no steps given it runs STEPS.txt. Writes <out-dir>/chain-model.json and chain-steps.json.
+ * Exit codes: 0 matches expected.json; 1 differs; 3 setup error or a step was refused on its first pass.
+ * Node prints one ExperimentalWarning for stripTypeScriptTypes; --no-warnings hides it.
+ */
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { stripTypeScriptTypes } from "node:module";
+import { fileURLToPath } from "node:url";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
+import { checkScriptOutput, resolveValues, runScript, sliceModel } from "@permitzip/bim-script";
+import { serverProtocol } from "../../../../packages/bim-sync/src/protocol-version.ts";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const [outDir, ...given] = process.argv.slice(2);
+if (!outDir) {
+  console.error("usage: run-chain.mts <out-dir> [step.ts ...]");
+  process.exit(3);
+}
+const steps = given.length
+  ? given.map((s) => resolve(s))
+  : readFileSync(join(HERE, "STEPS.txt"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => join(HERE, l));
+const expected = JSON.parse(readFileSync(join(HERE, "expected.json"), "utf8"));
+
+installFirstPartyAddOns();
+// Load each step as ESM with its kit import pointed at the very module this runner imported. Importing the .ts
+// file directly gives the step its own (CommonJS) copy of the kit, which can't see the running script's context:
+// level names then stop resolving ("Element Second floor does not exist").
+const KIT_URL = JSON.stringify(import.meta.resolve("@permitzip/bim-script"));
+async function load(source: string): Promise<any> {
+  const js = stripTypeScriptTypes(source).replace(/(["'])@permitzip\/bim-script\1/g, KIT_URL);
+  return (await import("data:text/javascript;base64," + Buffer.from(js, "utf8").toString("base64"))).default;
+}
+const FEATURES = serverProtocol().features;
+let model: any = { modelId: "station9", revision: 0, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+const log: any[] = [];
+const t0 = performance.now();
+
+for (const [pass, file] of [...steps.map((f) => [1, f] as const), ...steps.map((f) => [2, f] as const)]) {
+  const source = readFileSync(file, "utf8");
+  const def = await load(source);
+  if (!def?.manifest) {
+    console.error(`SETUP ERROR: ${basename(file)} is not a defineScript(...) default export`);
+    process.exit(3);
+  }
+  const slice = sliceModel(model, def.manifest.reads, [], FEATURES);
+  const values = resolveValues(def.manifest, {});
+  const output: any = await runScript(def, { slice, values, scriptHash: createHash("sha256").update(source).digest("hex") });
+  let after = model;
+  const check: any = checkScriptOutput(model, output, { features: FEATURES, pictures: false, onAfterEdits: (m: any) => { after = m; } });
+  if (!check.ok) {
+    const why = JSON.stringify(check).slice(0, 300);
+    if (pass === 1) {
+      console.error(`SETUP ERROR: ${basename(file)} refused on its first pass: ${why}`);
+      process.exit(3);
+    }
+    log.push({ pass, step: basename(file), refused: why });
+    console.log(`[pass 2] ${basename(file)}: REFUSED on its own output`);
+    continue;
+  }
+  model = after;
+  const edits = output.steps ?? 0;
+  log.push({ pass, step: basename(file), edits });
+  console.log(`${pass === 2 ? "[pass 2] " : ""}${basename(file)}: ${edits} edits, ${Object.keys(model.elements).length} elements`);
+}
+
+mkdirSync(outDir, { recursive: true });
+const text = JSON.stringify(model) + "\n";
+writeFileSync(join(outDir, "chain-model.json"), text);
+writeFileSync(join(outDir, "chain-steps.json"), JSON.stringify(log, null, 2) + "\n");
+const kinds: Record<string, number> = {};
+for (const el of Object.values(model.elements) as any[]) kinds[el.kind] = (kinds[el.kind] ?? 0) + 1;
+const got = {
+  elements: Object.keys(model.elements).length,
+  kinds: Object.fromEntries(Object.entries(kinds).sort()),
+  pass2Edits: log.filter((s) => s.pass === 2).reduce((a, s) => a + (s.edits ?? 0), 0),
+  pass2Refused: log.filter((s) => s.pass === 2 && s.refused).length,
+  sha256: createHash("sha256").update(text).digest("hex"),
+};
+
+// Every element the steps built must match the public export, and every exported element must be built. An element
+// is identical; or differs only in the form of an internal reference (see refForm); or differs only in fields that
+// steps left out of the public chain write (expected.leftOutWrites); anything else is unexplained.
+const tally = { identical: 0, refFormOnly: 0, leftOutOnly: 0, notBuilt: 0, unexplained: 0 };
+const unexplained: string[] = [];
+try {
+  const { gunzipSync } = await import("node:zlib");
+  const pub = JSON.parse(gunzipSync(readFileSync(join(HERE, "..", "..", "model", "station9-c44-public.json.gz"))).toString("utf8"));
+  const allowed: Record<string, Record<string, string>> = expected.leftOutWrites?.byKind ?? {};
+  // refForm: a step that builds a reference at run time keeps the part it appends ("[internal ref]#A101-r02c01"),
+  // where the export replaced file and fragment together. Both compare as "[internal ref]".
+  const refForm = (s: string) => s.replace(/#\[internal ref\]/g, "").replace(/\[internal ref\][#\w/\-.,]*/g, "[internal ref]");
+  const canon = (v: unknown, norm: boolean): unknown =>
+    typeof v === "string" ? (norm ? refForm(v) : v)
+    : Array.isArray(v) ? v.map((x) => canon(x, norm))
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => [k, canon(x, norm)])) : v;
+  // A text value holds at most 400 characters, so a step runs a long note on into station9_note_2 to _4. The step
+  // splits the scrubbed text, the export scrubbed the split text: the split point can move. Compare the joined note.
+  const NOTE = ["station9_note", "station9_note_2", "station9_note_3", "station9_note_4"];
+  const differing = (el: any, ex: any, norm: boolean) => {
+    const same = (a: unknown, b: unknown) => JSON.stringify(canon(a, norm)) === JSON.stringify(canon(b, norm));
+    const joined = (v: any) => NOTE.map((k) => v?.[k] ?? "").join("");
+    const notesAgree = same(joined(el.values), joined(ex.values));
+    const fields: string[] = [];
+    for (const f of new Set([...Object.keys(el), ...Object.keys(ex)])) {
+      if (f === "values") {
+        for (const v of new Set([...Object.keys(el.values ?? {}), ...Object.keys(ex.values ?? {})]))
+          if (!(notesAgree && NOTE.includes(v)) && !same(el.values?.[v], ex.values?.[v])) fields.push(`values.${v}`);
+      } else if (!same(el[f], ex[f])) fields.push(f);
+    }
+    return fields;
+  };
+  for (const [id, el] of Object.entries(model.elements) as [string, any][]) {
+    const ex = pub.elements[id];
+    if (!ex) { tally.unexplained++; unexplained.push(`${id}: not in the export`); continue; }
+    if (!differing(el, ex, false).length) { tally.identical++; continue; }
+    const left = differing(el, ex, true);
+    if (!left.length) { tally.refFormOnly++; continue; }
+    const bad = left.filter((f) => !allowed[el.kind]?.[f]);
+    if (bad.length) { tally.unexplained++; unexplained.push(`${id} (${el.kind}): ${bad.join(", ")}`); }
+    else tally.leftOutOnly++;
+  }
+  for (const id of Object.keys(pub.elements)) if (!model.elements[id]) { tally.notBuilt++; unexplained.push(`${id}: in the export, not built`); }
+} catch (e) {
+  console.error(`SETUP ERROR: cannot read the public export: ${(e as Error).message}`);
+  process.exit(3);
+}
+const exportDetail = `${tally.identical} identical, ${tally.refFormOnly} reference form only, ${tally.leftOutOnly} left-out steps' fields only, ${tally.notBuilt} not built, ${tally.unexplained} unexplained`;
+
+const want = given.length ? null : expected;
+const same3 = (got: typeof tally, w: any) => !w || (["identical", "refFormOnly", "leftOutOnly", "notBuilt"] as const).every((k) => got[k] === w[k]);
+const rows: [string, boolean, string][] = want
+  ? [
+      ["elements", got.elements === want.elements, `${got.elements} (expected ${want.elements})`],
+      ["kinds", JSON.stringify(got.kinds) === JSON.stringify(want.kinds), JSON.stringify(got.kinds)],
+      ["second pass", got.pass2Edits === 0 && got.pass2Refused === 0, `${got.pass2Edits} edits, ${got.pass2Refused} refused`],
+      ["matches export", tally.unexplained === 0 && tally.notBuilt === 0 && same3(tally, want.matchesExport), exportDetail],
+      ["model sha256", got.sha256 === want.sha256, `${got.sha256.slice(0, 16)} (expected ${String(want.sha256).slice(0, 16)})`],
+    ]
+  : [["matches export", tally.unexplained === 0 && tally.notBuilt === 0, exportDetail]];
+console.log(`\nStation 9 heavy tier, chain rebuild (${steps.length} steps, ${Math.round(performance.now() - t0)} ms)\n`);
+for (const [name, ok, detail] of rows) console.log(`  ${ok ? "PASS" : "FAIL"}  ${name.padEnd(18)} ${detail}`);
+console.log("");
+for (const u of unexplained.slice(0, 20)) console.log(`  unexplained: ${u}`);
+if (unexplained.length > 20) console.log(`  ... and ${unexplained.length - 20} more`);
+process.exit(rows.every((r) => r[1]) ? 0 : 1);

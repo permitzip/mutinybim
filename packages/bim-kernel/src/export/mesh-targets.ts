@@ -1,4 +1,6 @@
-import { extractExportScene, type ExportDetail, type ExportMeshOptions, type ExportMeshScene, type ExportUnit } from "./mesh-scene";
+import { GLB_COORDINATES, OBJ_COORDINATES, STL_COORDINATES } from "./mesh-coordinates";
+import type { MeshArtifactManifest } from "./mesh-manifest";
+import { extractExportScene, type CollectedExportMeshScene, type ExportDetail, type ExportMeshOptions, type ExportMeshScene, type ExportUnit } from "./mesh-scene";
 import { writeGlb, writeObj, writeStl } from "./mesh-writers";
 import { registerBuiltinExportTarget, type ExportScope, type ExportTargetDef, type ExportTargetInput, type ExportTargetOutput } from "./target-point";
 import type { ModelState } from "../types";
@@ -15,6 +17,11 @@ import type { ModelState } from "../types";
 
 export interface MeshTargetOutput extends ExportTargetOutput {
   readonly scene: ExportMeshScene;
+  readonly meshManifest: MeshArtifactManifest;
+}
+
+function manifestFor(scene: CollectedExportMeshScene, coordinates: Pick<MeshArtifactManifest, "unit" | "upAxis">): MeshArtifactManifest {
+  return { version: 1, ...coordinates, handedness: "right", ...scene.facts };
 }
 
 const VALID_DETAILS = new Set<ExportDetail>(["fine", "medium", "coarse"]);
@@ -95,6 +102,7 @@ export const GLB_EXPORT_TARGET: ExportTargetDef<MeshTargetOutput> = {
       summary: summaryFor("glTF Binary (GLB)", scene),
       warnings: scene.warnings,
       counts: countsFor(scene),
+      meshManifest: manifestFor(scene, GLB_COORDINATES),
       scene,
     };
   },
@@ -109,16 +117,15 @@ export const OBJ_EXPORT_TARGET: ExportTargetDef<MeshTargetOutput> = {
   write: (input) => {
     const opts = parseMeshOptions(input.options);
     const scene = extractExportScene(input.model, input.scope, opts);
-    const bytes = writeObj(scene, {
-      ...(opts.unit !== undefined ? { unit: opts.unit } : {}),
-      ...(opts.upAxis !== undefined ? { upAxis: opts.upAxis } : {}),
-    });
+    const coordinates = { unit: opts.unit ?? OBJ_COORDINATES.unit, upAxis: opts.upAxis ?? OBJ_COORDINATES.upAxis };
+    const bytes = writeObj(scene, coordinates);
     return {
       bytes,
       fileName: defaultFileName(input, ".obj", scene),
       summary: summaryFor("Wavefront OBJ", scene),
       warnings: scene.warnings,
       counts: countsFor(scene),
+      meshManifest: manifestFor(scene, coordinates),
       scene,
     };
   },
@@ -133,15 +140,15 @@ export const STL_EXPORT_TARGET: ExportTargetDef<MeshTargetOutput> = {
   write: (input) => {
     const opts = parseMeshOptions(input.options);
     const scene = extractExportScene(input.model, input.scope, opts);
-    const bytes = writeStl(scene, {
-      ...(opts.unit !== undefined ? { unit: opts.unit } : {}),
-    });
+    const coordinates = { ...STL_COORDINATES, unit: opts.unit ?? STL_COORDINATES.unit };
+    const bytes = writeStl(scene, { unit: coordinates.unit });
     return {
       bytes,
       fileName: defaultFileName(input, ".stl", scene),
       summary: summaryFor("Binary STL", scene),
       warnings: scene.warnings,
       counts: countsFor(scene),
+      meshManifest: manifestFor(scene, coordinates),
       scene,
     };
   },

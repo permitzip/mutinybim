@@ -18,6 +18,10 @@ regexes = [
   # The script-runner conformance test plants this value to prove it never leaks.
   '''^x11-secret-7f3a$''',
   '''^sb_publishable_test$''',
+  # Station 9 benchmark chain step: a ventilation case key ({ key: "operational_12" }), not a credential.
+  '''^operational_12$''',
+  # Station 9 benchmark chain step: a light's sheet-tag-x-y slug compared with key ===, not a credential.
+  '''^el2-2-r0-pl03-8-40379-19568$''',
 ]
 paths = [
   # A WebAuthn assertion recorded from a throwaway test authenticator (public test data).

@@ -11,7 +11,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { buildSheetSceneFor, buildViewScene, builtinPartType, calloutHead, commandIssueMessage, commandSchema, modelToPaper, sceneToSvg, sheetDependsOn, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "../src";
+import { buildSheetSceneFor, buildViewScene, builtinPartType, calloutHead, commandIssueMessage, commandSchema, planCommit, sceneToSvg, sheetDependsOn, withUpgradePolicy, modelToPaper, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "../src";
 import type { CircuitGraphicsProps } from "@permitzip/bim-pack-electrical";
 import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, deriveCircuitGraphics, layoutCircuitGraphics, withCircuitBend, type CircuitGraphic } from "@permitzip/bim-pack-electrical";
 import { Building } from "./fixtures/electrical-building";
@@ -275,6 +275,54 @@ describe("callouts resolve their sheet live", () => {
     // The power plan's sheet knows the enlarged view's viewport is something it prints.
     const depends = sheetDependsOn(before, "s-e1");
     expect(depends("vp-eep", before.elements["vp-eep"])).toBe(true);
+  });
+
+  it("hiding drafting tags drops equipment labels and keeps the enlarged-plan callout", () => {
+    const b = sheets();
+    // A placed tag on r1 replaces its automatic mark. L1, r2, and r3 stay automatic.
+    b.ok({
+      type: "add_drawing_item",
+      itemId: "tg-r1",
+      ownerId: "v-e1",
+      shape: "tag",
+      points: [{ x: 800, y: 800 }],
+      tag: { elementId: "r1", template: "mark", leader: true },
+    });
+    const texts = (id: string) => buildViewScene(b.head, id).scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+    expect(texts("v-e1")).toEqual(expect.arrayContaining(["L1", "r1", "r2", "EEP", "E4", "ENLARGED ELECTRICAL ROOM"]));
+
+    b.ok({ type: "set_view_properties", viewId: "v-e1", props: { hiddenDraftingCategories: ["tags"] } });
+    const hidden = texts("v-e1");
+    expect(hidden).not.toContain("L1");
+    expect(hidden).not.toContain("r1");
+    expect(hidden).not.toContain("r2");
+    expect(hidden).toEqual(expect.arrayContaining(["EEP", "E4", "ENLARGED ELECTRICAL ROOM"]));
+    // The enlarged plan keeps its own settings, so the panel mark is still there.
+    expect(texts("v-eep")).toContain("L1");
+
+    const hiddenCallouts = withUpgradePolicy(
+      () => true,
+      () =>
+        planCommit(
+          b.head,
+          [],
+          {
+            idempotencyKey: "hide-callouts",
+            baseRevision: b.head.revision,
+            actor: { id: "avery", name: "avery", kind: "human" },
+            command: { type: "set_view_properties", viewId: "v-e1", props: { hiddenDraftingCategories: ["callouts"] } },
+          },
+          () => "2026-10-21T00:00:00.000Z",
+          [],
+        ),
+    );
+    if (!hiddenCallouts.ok) throw new Error(hiddenCallouts.error.message);
+    b.head = hiddenCallouts.model;
+    const calloutsHidden = texts("v-e1");
+    expect(calloutsHidden).toContain("L1");
+    expect(calloutsHidden).toContain("r1");
+    expect(calloutsHidden).not.toContain("EEP");
+    expect(calloutsHidden).not.toContain("E4");
   });
 
   it("reads the view's number on its sheet when it has no label, and refuses a callout to itself or to nothing", () => {

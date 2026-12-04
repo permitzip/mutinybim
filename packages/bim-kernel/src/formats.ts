@@ -8,5 +8,6 @@
 export * from "./import/source-point";
 export * from "./export/target-point";
 export * from "./export/mesh-scene";
+export type { MeshArtifactManifest, MeshExclusion, MeshIdSample, MeshSceneFacts } from "./export/mesh-manifest";
 export * from "./export/mesh-writers";
 export * from "./export/mesh-targets";
