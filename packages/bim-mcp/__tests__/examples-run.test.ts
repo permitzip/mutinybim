@@ -55,6 +55,13 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(label).toMatch(/^Small office/);
   }, 120_000);
 
+  it("deliverable-matrix: reports and places only a synthetic review sheet through the core tools", async () => {
+    const result = await run("deliverable-matrix");
+    expect(result.steps).toBe(3);
+    expect(ofKind(result.model, "sheet").map((row) => field<string>(row, "number"))).toEqual(["G-992"]);
+    expect(result.label).toBe("Show the synthetic deliverable matrix");
+  }, 120_000);
+
   it("small-office: IFC 4.3 preserves the storeys, typed walls and room identities", async () => {
     const { model } = await run("small-office");
     const { text } = exportIfc({

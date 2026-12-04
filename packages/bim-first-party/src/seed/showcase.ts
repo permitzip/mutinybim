@@ -101,6 +101,7 @@ import {
 } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_SCHEDULE, ROOF_ORDINARY_USE } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
+import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import {
   SHOWCASE_CAFE_ISLAND,
   SHOWCASE_CONF_TABLE,
@@ -5437,7 +5438,12 @@ function buildShowcase(modelId: string): ModelState {
   ]);
 
   // =========================================================================
-  // 9. AGENT PROVENANCE STORYBOOK, LINKED DETAIL STALENESS & STRICT GOVERNANCE
+  // 9. SYNTHETIC PERMIT DELIVERABLE CHECKLIST
+  // =========================================================================
+  m = runCmds(m, showcaseDeliverableMatrix(m));
+
+  // =========================================================================
+  // 10. AGENT PROVENANCE STORYBOOK, LINKED DETAIL STALENESS & STRICT GOVERNANCE
   // =========================================================================
   // Record realistic engineering determinations (public rationale + private internal QA notes + superseded history)
   // and stamp all 4 P-501 details reviewed before performing one intentional post-review edit on ET-1 so

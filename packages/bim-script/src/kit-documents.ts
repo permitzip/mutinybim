@@ -9,6 +9,7 @@ import {
   autoDimensionCommand,
   boxAroundAabb,
   boxForRegion,
+  buildDeliverableMatrix,
   buildSheetSceneFor,
   buildViewScene,
   builtinFormTemplate,
@@ -30,6 +31,7 @@ import {
   frameForViewport,
   isAxisAlignedRectPolygon,
   isBoundFormKind,
+  issuedSheetDeliverableReceipt,
   fieldProviderRegistry,
   layoutOneLine,
   modelAabb,
@@ -58,6 +60,9 @@ import {
   type CategoryOverrides,
   type CropBox3d,
   type DetailLevel,
+  type DeliverableEvidence,
+  type DeliverableMatrix,
+  type DeliverableTemplate,
   type Discipline,
   type ElementId,
   type LinkedDetailElementRef,
@@ -97,6 +102,8 @@ import {
   type ViewportTitle,
   type VisualStyle,
 } from "@permitzip/bim-kernel";
+export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
+  DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
 import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -1302,6 +1309,13 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  /** Show the declared checklist, not a permission to issue. Scripts cannot supply verified approvals. */
+  deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence: DeliverableEvidence = {}): DeliverableMatrix {
+    return onWorking(ctx, "documents.deliverableMatrix", (model) => buildDeliverableMatrix(model, template, evidence));
+  },
+
+  /** Reuse one exact issued sheet in a review matrix without interpreting issue metadata as a signature. */
+  issuedDeliverableReceipt: issuedSheetDeliverableReceipt,
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");

@@ -758,6 +758,38 @@ export function searchReference(query: string, limit = 8): readonly ReferenceHit
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
 const KIT_PRELUDE = `/** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
+export type DeliverableKind = "sheet" | "calculation" | "report" | "editable";
+export type DeliverableStatus = "missing" | "waived" | "received" | "reviewed" | "signed";
+export type DeliverableTarget = "received" | "reviewed" | "signed";
+export interface DeliverableScope { readonly phase: string; readonly discipline: string; readonly deliverable: string }
+export interface DeliverableRequirement {
+  readonly id: string; readonly label: string; readonly kind: DeliverableKind; readonly requiredStanding: DeliverableTarget; readonly sheetId?: string;
+}
+export interface DeliverableTemplate {
+  readonly id: string; readonly version: string;
+  readonly rules: readonly { readonly phases: readonly string[]; readonly disciplines: readonly string[]; readonly requirements: readonly DeliverableRequirement[] }[];
+  readonly waivers?: readonly (DeliverableScope & { readonly decisionRef: string; readonly reason: string })[];
+}
+export interface DeliverableArtifact { readonly sourceId: string; readonly revision: string; readonly digest: string }
+export interface DeliverableReceipt extends DeliverableScope { readonly artifact: DeliverableArtifact; readonly receiptRef: string; readonly sheetId?: string }
+export interface DeliverableReview extends DeliverableScope { readonly artifact: DeliverableArtifact; readonly reviewRef: string }
+export interface DeliverableEvidence { readonly receipts?: readonly DeliverableReceipt[]; readonly reviews?: readonly DeliverableReview[] }
+export interface IssuedDeliverableSheetManifest {
+  readonly kind: "drawing_set"; readonly issueId: string; readonly modelId: string; readonly modelRevision: number;
+  readonly sheetFiles?: readonly { readonly sheetId: string; readonly file: string; readonly sha256: string }[];
+}
+export interface DeliverableRow extends DeliverableScope {
+  readonly label: string; readonly kind: DeliverableKind; readonly status: DeliverableStatus; readonly requiredStanding: DeliverableTarget;
+  readonly requiredAction: "obtain" | "review" | "sign" | null;
+  readonly sheet: { readonly id: string; readonly number: string } | null; readonly receipt?: DeliverableReceipt; readonly reviewRef?: string;
+  readonly staleReviewRefs: readonly string[]; readonly waiver?: { readonly decisionRef: string; readonly reason: string };
+  readonly approval?: { readonly approvalRef: string; readonly signer: { readonly subject: string; readonly provider: string; readonly displayName?: string; readonly kind: string; readonly keyId?: string } };
+}
+export interface DeliverableMatrix {
+  readonly modelId: string; readonly modelRevision: number; readonly template: { readonly id: string; readonly version: string; readonly digest: string };
+  readonly rows: readonly DeliverableRow[]; readonly counts: Readonly<Record<DeliverableStatus, number>>;
+  readonly outstanding: readonly DeliverableScope[]; readonly approvalsChecked: boolean;
+}
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface SheetPoint { readonly x: Measure; readonly y: Measure }
 export type Dim = number | { param: string; scale?: number; add?: number } | { formula: string };
