@@ -43,6 +43,7 @@ import {
   planReachRange,
   polygonBounds,
   resolveViewProps,
+  reviewAudienceDates,
   sheetLayoutCommand,
   sheetViewports,
   tagFieldNames,
@@ -53,6 +54,8 @@ import {
   viewCropBox3d,
   workingAngleOf,
   type Aabb3,
+  type AudienceCalendarInput,
+  type AudienceCalendarReview,
   type AutoTagCategory,
   type Command,
   type CategoryOverrides,
@@ -125,6 +128,8 @@ type TagSpecOf = NonNullable<AddDrawingItem["tag"]>;
 type DimOf = NonNullable<AddDrawingItem["dim"]>;
 
 export type {
+  AudienceCalendarInput,
+  AudienceCalendarReview,
   KeynoteBadgeShape,
   SheetTableBorder,
   SheetTableDivider,
@@ -1302,6 +1307,14 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  /**
+   * Preview exact-audience dates without changing the model or sending anything.
+   * Business-day rules need explicit weekends, holidays and coverage. Missing
+   * events remain pending, and an estimated window never becomes a deadline.
+   */
+  reviewAudienceDates(input: AudienceCalendarInput): AudienceCalendarReview {
+    return reviewAudienceDates(input);
+  },
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");

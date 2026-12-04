@@ -817,6 +817,32 @@ export interface ScheduleFilter { readonly path: string; readonly op: "equals" |
 /** One schedule row: cells by column id, quantities in SI (m², L/s, W…). */
 export interface ScheduleRow { readonly key: string; readonly element: string; readonly cells: Readonly<Record<string, number | string | boolean | null>> }
 export interface ScheduleRows { readonly name: string; readonly columns: readonly { readonly id: string; readonly heading: string; readonly valueType: string; readonly quantityKind?: string }[]; readonly rows: readonly ScheduleRow[]; readonly totals: Readonly<Record<string, number | null>>; readonly totalRows: number }
+export interface CalendarSource { readonly documentId: string; readonly revision: string; readonly locator: string }
+export type CalendarWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export interface BusinessCalendar {
+  readonly source: CalendarSource; readonly from: string; readonly through: string;
+  readonly nonworkingWeekdays: readonly CalendarWeekday[]; readonly holidays: readonly string[];
+}
+export type CalendarAnchor = { readonly kind: "date"; readonly date: string } | { readonly kind: "event"; readonly eventId: string };
+export type CalendarTermRule =
+  | { readonly kind: "fixed"; readonly date: string }
+  | { readonly kind: "calendar-days"; readonly from: CalendarAnchor; readonly days: number }
+  | { readonly kind: "business-days"; readonly from: CalendarAnchor; readonly days: number; readonly calendar: BusinessCalendar }
+  | { readonly kind: "event"; readonly eventId: string }
+  | { readonly kind: "estimate"; readonly earliest: string; readonly latest: string };
+export interface AudienceCalendarTerm {
+  readonly id: string; readonly audience: string; readonly label: string;
+  readonly terms: { readonly agreementId: string; readonly wording: string }; readonly source: CalendarSource; readonly rule: CalendarTermRule;
+}
+export interface AudienceCalendarEvent { readonly id: string; readonly audience: string; readonly date: string; readonly source: CalendarSource }
+export interface AudienceCalendarInput { readonly audience: string; readonly terms: readonly AudienceCalendarTerm[]; readonly events?: readonly AudienceCalendarEvent[] }
+export type CalendarTermOutcome =
+  | { readonly status: "fixed" | "resolved"; readonly date: string }
+  | { readonly status: "pending-event"; readonly eventId: string }
+  | { readonly status: "outside-calendar" }
+  | { readonly status: "estimated"; readonly earliest: string; readonly latest: string };
+export type ReviewedCalendarTerm = Pick<AudienceCalendarTerm, "id" | "label" | "terms" | "source" | "rule"> & { readonly outcome: CalendarTermOutcome; readonly eventSource?: CalendarSource };
+export interface AudienceCalendarReview { readonly audience: string; readonly dates: readonly ReviewedCalendarTerm[] }
 export interface ScheduleClassFields { readonly id: string; readonly label: string; readonly fields: readonly { readonly path: string; readonly label: string; readonly valueType: string; readonly kind?: string; readonly unit?: string; readonly totals?: string }[]; readonly relationships: readonly { readonly id: string; readonly label: string; readonly to: string }[] }
 export type AutoTagCategory = "duct" | "pipe" | "air_terminal" | "equipment" | "fixture" | "part" | "room" | "space" | "opening";
 /** A piece of equipment in a one-line you describe: kind ("utility", "switchboard", "panelboard", "transformer"…), name, ratings, what it feeds. */
