@@ -19,7 +19,7 @@ export default defineScript({
   run(ctx) {
     const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     const l2 =
-      ctx.model.levels().find((l) => l.name === "Level 2")?.id ??
+      ctx.model.levels().find((l) => l.kind === "level" && l.name === "Level 2")?.id ??
       building.level(ctx, { id: "L2", name: "Level 2", elevation: ft(12) });
 
     // 1. Place a roof that stops 8 ft short of the wall's west end, and bind the wall's top to it.
