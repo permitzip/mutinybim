@@ -6,6 +6,7 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`documents.technicalRoomFit`](#documentstechnicalroomfit): Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis.
 - [`documents.sheet`](#documentssheet): A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id.
 - [`documents.setSheet`](#documentssetsheet): Changes a sheet's number, name, title block, fields, or sidebar `discipline` / `group` / `sortOrder`.
 - [`documents.planView`](#documentsplanview): A floor plan of one level (for a discipline, scale, Revit-standard `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`, `showReferenceDisciplines`, per-category/service overrides including singleLineBelow, and `hideDrafting`); returns the view's id. `hideDrafting: ["tags"]` hides this plan's equipment labels and automatic marks; enlarged-plan callouts stay until `"callouts"` is listed.
@@ -81,6 +82,50 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls…) with the add-on's built-in form, filled live from the model; rules (a load read's rules.id) prints code demand factors, and optional `graphics` (`SheetTableGraphics`) controls border, dividers, headerFill, zebraStripe, and titleAlign.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
 - [`documents.profileView`](#documentsprofileview): Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands.
+
+## documents.technicalRoomFit
+
+Compares two named native plan regions against the same placed equipment, orientation, named inlets, service clearance geometry and pinned drawing basis. Measures plan containment only and explicitly reports what cannot be checked.
+
+```ts
+technicalRoomFit(ctx: ScriptContext, input: TechnicalRoomFitSpec): TechnicalRoomFitReport
+```
+
+Topics: technical room, equipment fit, space, service clearance, inlet, plan variants
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, {name:"Technical room sample",elevation:units.mm(0)});
+    const pt = (x:number,y:number) => ({x:units.mm(x),y:units.mm(y)});
+    const type = parts.part("Sample service cabinet", {type:"Plan-fit training",category:"mechanical_equipment"});
+    type.box({length:units.mm(1000),width:units.mm(700),height:units.mm(850)});
+    type.connector("front", {id:"in",label:"Inlet",shape:"rect",width:units.mm(300),height:units.mm(200),domain:"duct",systemKind:"return_air"});
+    type.clearance({id:"service",name:"Sample service access",purpose:"service_access",face:"front",depth:units.mm(800)});
+    const typeId = ctx.id("technical-unit");
+    ctx.edit({type:"save_part_types",label:"Sample service cabinet",types:[{typeId,definition:type.build()}]});
+    const unit = equipment.place(ctx, {level,type:typeId,mark:"TF-SAMPLE-01",at:pt(1500,1000),height:units.mm(0),rotationDeg:0});
+    const generous = building.space(ctx,{level,number:"TF-A",name:"Wide alcove",outline:[pt(0,-500),pt(3200,-500),pt(3200,2400),pt(0,2400)]});
+    const tight = building.space(ctx,{level,number:"TF-B",name:"Tight alcove",outline:[pt(0,-500),pt(2450,-500),pt(2450,2400),pt(0,2400)]});
+    const sheet = documents.sheet(ctx,{number:"Q-992",name:"Sample technical room fit",titleBlock:"ansi_b_mutinybim"});
+    const review = documents.technicalRoomFit(ctx,{equipmentId:unit.id,drawingBasisIds:[sheet],inletIds:["in"],clearanceIds:["service","headroom"],
+      variants:[{name:"Wide option",regionId:generous},{name:"Tight option",regionId:tight}]});
+    ctx.report("Technical room fit, plan evidence only",review);
+    ctx.note({publicNote:"Created one synthetic equipment instance and two plan alternatives. This is not a fit approval."});
+    ctx.label("Compare one fixed cabinet across two actual plan regions");
+  },
+});
+```
+
+</details>
 
 ## documents.sheet
 

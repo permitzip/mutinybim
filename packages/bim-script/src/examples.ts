@@ -21,6 +21,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "technical-room-fit", title: "Technical room plan fit",
+    builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
+    topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
   {
     name: "small-office",
     title: "Small office",

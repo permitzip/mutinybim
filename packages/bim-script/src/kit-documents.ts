@@ -99,6 +99,8 @@ import {
 } from "@permitzip/bim-kernel";
 import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
+import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
+export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
 import {
@@ -1302,6 +1304,13 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  /** Compare fixed native equipment against two named technical-room plans. This is measured plan evidence, not approval. */
+  technicalRoomFit(ctx: ScriptContext, input: TechnicalRoomFitSpec) {
+    ctx.model.get(input.equipmentId);
+    for (const id of input.drawingBasisIds) ctx.model.get(id);
+    return onWorking(ctx, "documents.technicalRoomFit", (model) => technicalRoomFitSchedule(model, structuredClone(input)));
+  },
+
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");
