@@ -255,7 +255,7 @@ function SetPages({ revision, pages, requested, action }: {
         </li>)}
       </ol>
       {notConfirmed.length > 0 && <Alert data-testid="drawing-set-output-not-confirmed">
-        <AlertTitle>Some selected sheets weren't confirmed</AlertTitle>
+        <AlertTitle>Some selected sheets weren&apos;t confirmed</AlertTitle>
         <AlertDescription>{notConfirmed.join(', ')} did not appear in the returned page list. Check the PDF before relying on them.</AlertDescription>
       </Alert>}
     </div>
