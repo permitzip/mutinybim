@@ -25,7 +25,7 @@ export interface ExampleRun {
   readonly model: ModelState;
   /** Elements by kind, for a summary. */
   readonly kinds: Readonly<Record<string, number>>;
-  /** Results from a read-only example. */
+  /** Results reported by the example during preview. */
   readonly report?: readonly ScriptReport[];
 }
 

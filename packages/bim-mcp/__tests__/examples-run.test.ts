@@ -8,15 +8,21 @@
  * has what the example says it builds. Every file in the folder is in the
  * catalogue the reference serves, and the catalogue's sources are the files.
  */
+import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
 import { runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { KIT_EXAMPLES, KIT_EXAMPLE_SOURCES } from "@permitzip/bim-script";
+import { KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, type ClashReport } from "@permitzip/bim-script";
 import { runExample, type ExampleRun } from "../src/examples";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 const DIR = resolve(__dirname, "../../bim-script/examples");
+const EXAMPLE_CLI = resolve(__dirname, "../bin/mutinybim-example.mjs");
+const runExampleCli = promisify(execFile);
 
 const ofKind = (m: ModelState, kind: string): BimElement[] => Object.values(m.elements).filter((e) => e.kind === kind);
 const field = <T>(e: BimElement | undefined, key: string): T | undefined => (e && key in e ? (e as unknown as Record<string, T>)[key] : undefined);
@@ -41,19 +47,51 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
-  it("wall-junctions: detects uncovered roof span, repairs binding, and verifies zero findings", async () => {
-    const { model, report, steps } = await runExample(KIT_EXAMPLE_SOURCES["wall-junctions"] ?? "", {
-      repoRoot: REPO_ROOT,
-      modelId: "wall-junctions",
-      start: "empty",
-    });
-    expect(steps).toBeGreaterThan(0);
-    expect(model.elements["wall-1"]).toBeDefined();
-    expect(model.elements["roof-full"]).toBeDefined();
-    expect(report).toEqual([
-      { label: "Before roof extension", value: expect.objectContaining({ total: 1, by_rule: { "wall-junction-coverage": 1 } }) },
-      { label: "After roof extension", value: expect.objectContaining({ total: 0 }) },
-    ]);
+  it("wall-junctions CLI prints both reports and saves the repaired model", async () => {
+    const out = await mkdtemp(resolve(tmpdir(), "mutinybim-example-out-"));
+    try {
+      const { stdout } = await runExampleCli(process.execPath, [EXAMPLE_CLI, "wall-junctions", "--out", out], { cwd: REPO_ROOT, timeout: 60_000 });
+      const saved = resolve(out, "wall-junctions.model.json");
+      const model = JSON.parse(await readFile(saved, "utf8")) as ModelState;
+      expect(stdout).toContain(`saved: ${saved}`);
+      const json = stdout.match(/^wall-junctions: report [^\n]+\n([\s\S]*)$/m)?.[1];
+      expect(json).toBeDefined();
+      const report = JSON.parse(json!) as { label: string; value: ClashReport }[];
+      expect(report).toEqual([
+        { label: "Before roof extension", value: expect.objectContaining({ total: 1, by_rule: { "wall-junction-coverage": 1 } }) },
+        { label: "After roof extension", value: expect.objectContaining({ total: 0 }) },
+      ]);
+
+      const walls = ofKind(model, "wall");
+      const roofs = ofKind(model, "architecture.roof");
+      expect(walls).toHaveLength(1);
+      expect(roofs).toHaveLength(1);
+      const [wall] = walls;
+      const [roof] = roofs;
+      expect(wall).toMatchObject({ placement: { topSurface: { to: "roof", elementId: roof!.id } } });
+      const finding = report[0]?.value.findings?.[0];
+      if (!finding || !("elementIds" in finding)) throw new Error("Expected the full before finding");
+      expect(finding.elementIds).toContain(wall!.id);
+      expect(finding.elementIds).not.toContain(roof!.id);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("report-only CLI prints the report without saving a model", async () => {
+    const out = await mkdtemp(resolve(tmpdir(), "mutinybim-example-report-"));
+    try {
+      const source = resolve(out, "report-only.ts");
+      await writeFile(source, `import { defineScript } from "@permitzip/bim-script";
+export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {},
+  run(ctx) { ctx.report("Report only", ctx.model.levels().length); },
+});\n`);
+      const { stdout } = await runExampleCli(process.execPath, [EXAMPLE_CLI, source, "--out", out], { cwd: REPO_ROOT, timeout: 60_000 });
+      expect(stdout).toContain('"label": "Report only"');
+      expect(await readdir(out)).toEqual(["report-only.ts"]);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
   }, 120_000);
 
   it("small-office: two floors of walls, doors, windows, rooms from the walls, and a plan sheet each", async () => {

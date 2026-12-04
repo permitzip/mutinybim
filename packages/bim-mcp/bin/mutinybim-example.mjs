@@ -42,14 +42,16 @@ try {
   const started = Date.now();
   const showcase = args.includes("--showcase");
   const run = await runExample(source, { repoRoot, modelId: showcase ? "showcase-demo" : name, start: showcase ? "showcase" : "empty" });
-  if (run.report) {
-    process.stdout.write(`${name}: report (${((Date.now() - started) / 1000).toFixed(1)} s)\n${JSON.stringify(run.report, null, 2)}\n`);
-  } else {
+  const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+  if (run.steps > 0) {
     await mkdir(outDir, { recursive: true });
     const saved = path.join(outDir, `${name}.model.json`);
     await writeFile(saved, `${JSON.stringify(run.model, null, 2)}\n`);
     const kinds = Object.entries(run.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(", ");
-    process.stdout.write(`${name}: ${run.label}\n  ${run.steps} edits, applied in one approval (${((Date.now() - started) / 1000).toFixed(1)} s)\n  the model now has: ${kinds}\n  saved: ${saved}\n`);
+    process.stdout.write(`${name}: ${run.label}\n  ${run.steps} edits, applied in one approval (${elapsed} s)\n  the model now has: ${kinds}\n  saved: ${saved}\n`);
+  }
+  if (run.report) {
+    process.stdout.write(`${name}: report (${elapsed} s)\n${JSON.stringify(run.report, null, 2)}\n`);
   }
 } catch (err) {
   process.stderr.write(`${name} didn't run: ${err instanceof Error ? err.message : String(err)}\n`);
