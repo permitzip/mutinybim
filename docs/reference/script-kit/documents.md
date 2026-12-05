@@ -1886,7 +1886,7 @@ export default defineScript({
 
 ## documents.exportModel
 
-Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark). Single-element and part-type exports auto-center at `(0, 0, 0)` resting on the ground plane for SketchUp, Blender, and Rhino.
+Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark). An editing preview reports the export settings, and files are available only after approval and save. With no edits, the script can export a saved revision directly. Single-element and part-type exports auto-center at `(0, 0, 0)` resting on the ground plane for SketchUp, Blender, and Rhino.
 
 ```ts
 exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest

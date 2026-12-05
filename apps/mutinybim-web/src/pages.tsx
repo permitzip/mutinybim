@@ -6,12 +6,12 @@
  */
 import type { ComponentProps, ReactNode } from "react";
 import { randomUUID } from "node:crypto";
-import { Badge, Button, buttonVariants, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator } from "@permitzip/bim-ui";
+import { Alert, Badge, Button, buttonVariants, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator } from "@permitzip/bim-ui";
 import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
 import { approvalTitle, type PendingApproval } from "./assistant-approvals";
 import type { AgentKeyRow, AssistantGrantRow, LinkedModelRow, ModelAccess, ModelCreation, ModelRow, SharedModelRow, ShareRow, UserRow } from "./db";
 import type { LinkedProvider, LinkedView } from "./linked-hosts";
-import { DEFAULT_STARTER, HOST_STARTER_ADDONS, previewsOfStarters, type ModelSummary, type StarterPreview } from "./models";
+import { DEFAULT_STARTER, HOST_STARTER_ADDONS, previewsOfStarters, type ModelSummary, type PrivateCopySharing, type StarterPreview } from "./models";
 import { fileGroups, fileKindHint, fileKindLabel, formatBytes, type ModelFile, type ModelFileDetail } from "./model-files";
 import { INVITATION_DAYS, type Invitation, type InvitationCard } from "./model-invitations";
 import type { Transfer } from "./model-transfers";
@@ -848,32 +848,32 @@ export function modelsPage(config: WebConfig, user: UserRow, models: readonly Mo
 }
 
 /** A model's stored files (#30): its printed and issued sets, for everyone who can open the model. */
-export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, access: ModelAccess, files: readonly ModelFile[], details: ReadonlyMap<string, ModelFileDetail> = new Map()): string {
+export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, access: ModelAccess, files: readonly ModelFile[], details: ReadonlyMap<string, ModelFileDetail> = new Map(), copy?: { readonly id: string; readonly name: string }): string {
   return page(
     <>
       <div className="flex flex-col gap-3">
         <nav aria-label="Where you are" className="flex flex-wrap items-center gap-2 text-sm text-(--mutiny-muted)" data-testid="files-trail">
           <a href="/models">My models</a>
           <span aria-hidden="true">›</span>
-          <a href={`/m/${model.id}?view=plan`} className="max-w-64 truncate">
-            {model.name}
+          <a href={`/m/${model.id}?view=plan${copy ? `&branch=${encodeURIComponent(copy.id)}` : ""}`} className="max-w-64 truncate">
+            {copy ? `${model.name} · ${copy.name}` : model.name}
           </a>
           <span aria-hidden="true">›</span>
           <span aria-current="page" className="font-semibold text-(--mutiny-text)">
             Files
           </span>
         </nav>
-        <PageTitle lede={access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{model.name}”</PageTitle>
+        <PageTitle lede={copy ? "Saved exports from this exact copy. Only people who can open the copy can download them." : access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{copy?.name ?? model.name}”</PageTitle>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Drawing sets</CardTitle>
-          <CardDescription>{files.length === 0 ? "Nothing stored yet." : `${files.length} ${files.length === 1 ? "file" : "files"}. Issued sets first, each list newest first.`}</CardDescription>
+          <CardTitle>{copy ? "Saved copy exports" : "Drawing sets"}</CardTitle>
+          <CardDescription>{files.length === 0 ? "Nothing stored yet." : `${files.length} ${files.length === 1 ? "file" : "files"}. ${copy ? "Newest first." : "Issued sets first, each list newest first."}`}</CardDescription>
         </CardHeader>
         <CardContent>
           {files.length === 0 ? (
             <ModelEmpty title="No files yet">
-              Sheets you draw in the editor stay in the model. A set is listed here once it is printed or issued, which an assistant connected to your account does for you. See <a href="/connect">Connect an assistant</a>.
+              {copy ? "An export appears here once it has been prepared from a saved revision of this copy." : <>Sheets you draw in the editor stay in the model. A set is listed here once it is printed or issued, which an assistant connected to your account does for you. See <a href="/connect">Connect an assistant</a>.</>}
             </ModelEmpty>
           ) : (
             <div className="flex flex-col gap-6" data-testid="model-files">
@@ -905,7 +905,7 @@ export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, acc
                               {fileKindLabel(f.kind)}
                             </Badge>
                             <Button asChild size="sm">
-                              <a href={`/files/${f.id}`} download>
+                              <a href={copy ? `/models/${model.id}/files/copy/${encodeURIComponent(copy.id)}/${f.id}` : `/files/${f.id}`} download>
                                 Download
                               </a>
                             </Button>
@@ -945,6 +945,71 @@ export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, acc
       </Card>
     </>,
     { title: `Files of ${model.name}`, user: frameUser(user), quote: config.quote, current: "models" },
+  );
+}
+
+/** The creator's private working copies, never the project or any other person's copies. */
+export function copyAccessPage(config: WebConfig, user: UserRow, model: ModelRow, copies: readonly PrivateCopySharing[], people: ReadonlyMap<string, UserRow>, saved: boolean): string {
+  return page(
+    <>
+      <PageTitle lede="Name people who already have access to the model. This changes only the selected private working copy, with no change to Main or to other copies.">Private copies of “{model.name}”</PageTitle>
+      {saved ? <Alert>Copy access saved.</Alert> : null}
+      {copies.length === 0 ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>No private working copies created by you</EmptyTitle>
+            <EmptyDescription>Open Copies in the model and choose Private option when you make a copy.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : copies.map((copy) => {
+        const copyPath = `/models/${model.id}/copy-access/${copy.id}`;
+        return (
+          <Card key={copy.id}>
+            <CardHeader>
+              <CardTitle>{copy.name}</CardTitle>
+              <CardDescription className="flex flex-wrap gap-3">
+                <a className="underline" href={`/m/${model.id}?branch=${encodeURIComponent(copy.id)}`}>Open this copy</a>
+                <a className="underline" href={`/models/${model.id}/files?branch=${encodeURIComponent(copy.id)}`}>Saved copy exports</a>
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {copy.shares.length > 0 ? (
+                <ul className="flex flex-col gap-2">
+                  {copy.shares.map((share) => (
+                    <li key={share.userId} className="flex flex-wrap items-center gap-2">
+                      <span className="grow">{people.get(share.userId)?.email ?? "Former model member"}</span>
+                      <Badge variant="outline">{share.capability === "edit" ? "Can edit" : "Can view"}</Badge>
+                      <form method="post" action={copyPath}>
+                        <input type="hidden" name="recipient" value={share.userId} />
+                        <Button type="submit" name="copy_access" value="remove" variant="outline" size="sm">Remove share</Button>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              ) : <CardDescription>Only you can open this copy so far.</CardDescription>}
+              {copy.open ? (
+                <form method="post" action={copyPath} className="flex flex-wrap items-end gap-3">
+                  <Field className="min-w-52 grow">
+                    <Label htmlFor={`copy-email-${copy.id}`}>Model member email</Label>
+                    <Input id={`copy-email-${copy.id}`} type="email" name="email" required maxLength={254} />
+                  </Field>
+                  <Field>
+                    <Label htmlFor={`copy-access-${copy.id}`}>Access</Label>
+                    <NativeSelect id={`copy-access-${copy.id}`} name="copy_access">
+                      <option value="read">Can view</option>
+                      <option value="edit">Can edit</option>
+                    </NativeSelect>
+                  </Field>
+                  <Button type="submit">Save copy access</Button>
+                </form>
+              ) : <CardDescription>This copy is closed. Existing shares can be removed.</CardDescription>}
+            </CardContent>
+          </Card>
+        );
+      })}
+      <Button asChild variant="outline"><a href={`/m/${model.id}`}>Back to Main</a></Button>
+    </>,
+    { title: "Private copy access", user: frameUser(user), quote: config.quote, current: "models" },
   );
 }
 

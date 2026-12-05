@@ -214,6 +214,9 @@ function HostedBar() {
         <Button asChild variant="ghost" size="sm">
           <a href="/connect">Connect an assistant</a>
         </Button>
+        <Button asChild variant="ghost" size="sm">
+          <a href={`/models/${encodeURIComponent(data.modelId)}/copy-access`}>Private copies</a>
+        </Button>
         {data.quoteLabel ? (
           <Button asChild variant="outline" size="sm">
             <a href={`/quote?model=${encodeURIComponent(data.modelId)}`}>{data.quoteLabel}</a>

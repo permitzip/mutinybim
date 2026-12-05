@@ -20,19 +20,22 @@
  * the sealed box it runs in on the server is script-sandbox.test.ts.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { toolFamily } from "@permitzip/bim-mcp";
-import { starterScriptItems } from "@permitzip/bim-script";
+import { KIT_EXAMPLE_SOURCES, starterScriptItems } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
+import { AgentSession } from "@permitzip/bim-sync";
+import WebSocket from "ws";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react/pure";
 import { JSDOM } from "jsdom";
 import { createElement } from "react";
-import { shareByInvitation } from "../__fixtures__/invitation";
+import { confirmAddress, shareByInvitation } from "../__fixtures__/invitation";
+import { seedTeamShare } from "../__fixtures__/team-share";
 import { ApprovalNotices } from "../client/ApprovalNotices";
 import { createApp, type App } from "../src/app";
 import { HOSTED_PROJECT_ID } from "../src/assistant-tools";
@@ -220,6 +223,238 @@ afterEach(async () => {
   app = null;
   await rm(dataDir, { recursive: true, force: true });
 });
+
+test("the hosted files list and downloads stay empty until the exact export-bearing edit is approved and saved", async () => {
+  const owner = await signUp("author@example.com", "Example Author");
+  const unintended = await signUp("other@example.com", "Other User");
+  const modelId = await makeModel(owner, "Example Export Model");
+  const client = await connect(await signInAssistant(owner));
+  const other = await connect(await signInAssistant(unintended));
+  try {
+    const savedHead = () => app?.models.head(modelId);
+    const listFiles = async () => {
+      const response = await fetch(`${base}/models/${modelId}/files`, { headers: { cookie: owner } });
+      expect(response.status).toBe(200);
+      const dom = new JSDOM(await response.text());
+      try {
+        return [...dom.window.document.querySelectorAll('[data-testid="model-file"] a[download]')].map((a) => a.getAttribute("href"));
+      } finally {
+        dom.window.close();
+      }
+    };
+    const before = (await savedHead())!;
+    const source = KIT_EXAMPLE_SOURCES["export-3d-object"]!;
+    const preview = (scriptSource: string) => call(client, "bim_run_script", {
+      project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: scriptSource, reads: { levels: true } },
+    });
+    const original = await preview(source);
+    expect(original).toMatchObject({
+      status: "previewed", approval: "ask_every_time",
+      export_manifest: { destination: { model_id: modelId }, status: "pending_approval" },
+    });
+    expect(original.exported_files).toBeUndefined();
+    expect(await listFiles()).toEqual([]);
+    const originalArgs = (original.apply_with as { args: Body }).args;
+    expect(await call(other, "bim_apply_output", originalArgs)).not.toMatchObject({ status: "saved" });
+    const request = call(client, "bim_apply_output", originalArgs);
+    void request.catch(() => {});
+    const id = await waitingApproval(owner);
+    expect(await request).toMatchObject({ status: "not_approved" });
+    expect(await savedHead()).toEqual(before);
+    expect(await listFiles()).toEqual([]);
+    expect((await post(`/approvals/${id}`, { decision: "approve" }, unintended)).ok).toBe(false);
+    const card = await (await fetch(`${base}/approvals/${id}`, { headers: { cookie: owner } })).text();
+    expect(card).toContain("AHU-1.glb");
+    await approveOnPage(owner, id);
+    const changed = await preview(source.replace('"AHU-1.glb"', '"other-destination.glb"'));
+    expect(changed.label).toBe(original.label);
+    expect(changed.changes).toEqual(original.changes);
+    const changedArgs = (changed.apply_with as { args: Body }).args;
+    expect(await call(client, "bim_apply_output", changedArgs)).toMatchObject({ status: "not_approved" });
+    expect(await savedHead()).toEqual(before);
+    expect(await listFiles()).toEqual([]);
+    const saved = await call(client, "bim_apply_output", originalArgs);
+    expect(saved).toMatchObject({ status: "saved", revision: before.revision + 1 });
+    const rows = saved.exported_files as { download_url: string; target: string; revision: number; sha256: string }[];
+    expect(rows).toHaveLength(3);
+    const glb = rows.find((row) => row.target === "glb")!;
+    expect(glb.revision).toBe((await savedHead())?.revision);
+    const bytes = Buffer.from(await (await fetch(glb.download_url, { headers: { cookie: owner } })).arrayBuffer());
+    expect(bytes.subarray(0, 4).toString()).toBe("glTF");
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(glb.sha256);
+    expect((await fetch(glb.download_url, { headers: { cookie: unintended } })).ok).toBe(false);
+    const after = await listFiles();
+    expect(after.sort()).toEqual(rows.map((row) => new URL(row.download_url).pathname).sort());
+    expect(await call(client, "bim_apply_output", originalArgs)).not.toMatchObject({ status: "saved" });
+    expect((await listFiles()).sort()).toEqual(after);
+    const readOnly = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
+        ctx.export({ target: "glb", scope: { kind: "model" }, label: "Saved model", fileName: "read-only.glb" });
+      } });`;
+    const report = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: readOnly, reads: {} } });
+    expect(report).toMatchObject({ status: "reported", exported_files: [expect.objectContaining({ revision: glb.revision })] });
+    expect(report.apply_with).toBeUndefined();
+    expect(await listFiles()).toHaveLength(4);
+    expect((await savedHead())?.revision).toBe(glb.revision);
+  } finally {
+    await other.close();
+    await client.close();
+  }
+}, 120_000);
+
+test("exact private copy exports wait for approval and live only under their own revocable copy access", async () => {
+  const ownerEmail = "main-owner@example.test";
+  const authorEmail = "copy-author@example.test";
+  const reviewerEmail = "copy-reviewer@example.test";
+  const owner = await signUp(ownerEmail, "Main owner");
+  const author = await signUp(authorEmail, "Copy author");
+  const reviewer = await signUp(reviewerEmail, "Copy reviewer");
+  const baseId = await makeModel(owner, "Example Workshop");
+  await shareByInvitation(base, dataDir, { owner, recipient: author, modelId: baseId, email: authorEmail, role: "view" });
+  await shareByInvitation(base, dataDir, { owner, recipient: reviewer, modelId: baseId, email: reviewerEmail, role: "view" });
+  const principal = (await app!.db.userByEmail(authorEmail))!;
+  const reviewAccount = (await app!.db.userByEmail(reviewerEmail))!;
+  const main = await AgentSession.open({
+    url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId: baseId,
+    actor: { id: principal.id, kind: "human", name: principal.display_name }, timeoutMs: 4000,
+    socketFactory: (url, handles) => {
+      const ws = new WebSocket(url, { headers: { cookie: author } });
+      ws.on("open", handles.onOpen);
+      ws.on("message", (data) => handles.onMessage(data.toString()));
+      ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+      ws.on("error", (error) => handles.onClose(error.message));
+      return ws;
+    },
+  });
+  const client = await connect(await signInAssistant(author));
+  const visitor = await connect(await signInAssistant(reviewer));
+  try {
+    async function copy(name: string) {
+      const answer = await main.lineageRequest({ type: "lineage_create", name, role: "private_option" });
+      if (answer.type !== "lineage_saved") throw new Error(JSON.stringify(answer));
+      return answer.lineage.id;
+    }
+    const branchId = await copy("Exact copy");
+    const siblingId = await copy("Sibling copy");
+    const modelId = `${baseId}~${branchId}`;
+    const sibling = `${baseId}~${siblingId}`;
+    const source = KIT_EXAMPLE_SOURCES["export-3d-object"]!;
+    const exportsRoot = path.join(dataDir, "assistant-files", "copy-exports");
+    const copyFiles = `/models/${baseId}/files?branch=${branchId}`;
+    const fetchFor = (pathOrUrl: string, cookie: string) => fetch(new URL(pathOrUrl, base), { headers: { cookie } });
+    const mainBefore = await app!.models.head(baseId);
+    const before = (await app!.models.headFor(baseId, modelId))!;
+    const preview = (target: string, scriptSource = source) => call(client, "bim_run_script", {
+      project_id: HOSTED_PROJECT_ID, model_id: target, script: { source: scriptSource, reads: { levels: true } },
+    });
+    const original = await preview(modelId);
+    expect(original).toMatchObject({
+      status: "previewed", export_manifest: { destination: { model_id: modelId }, status: "pending_approval" },
+    });
+    expect(original.exported_files).toBeUndefined();
+    await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
+    const args = (original.apply_with as { args: Body }).args;
+    const asked = call(client, "bim_apply_output", args);
+    void asked.catch(() => {});
+    const approvalId = await waitingApproval(author);
+    expect(await asked).toMatchObject({ status: "not_approved" });
+    expect((await app!.models.headFor(baseId, modelId))?.revision).toBe(before.revision);
+    await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
+    const card = await (await fetchFor(`/approvals/${approvalId}`, author)).text();
+    expect(card).toContain("Exact copy");
+    expect(card).toContain("AHU-1.glb");
+    expect((await post(`/approvals/${approvalId}`, { decision: "approve" }, owner)).status).toBe(404);
+    await approveOnPage(author, approvalId);
+
+    const twin = await preview(sibling);
+    expect(twin.changes).toEqual(original.changes);
+    expect(await call(client, "bim_apply_output", (twin.apply_with as { args: Body }).args)).toMatchObject({ status: "not_approved" });
+    expect(await call(client, "bim_apply_output", { ...args, model_id: baseId })).not.toMatchObject({ status: "saved" });
+    await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
+
+    const saved = await call(client, "bim_apply_output", args);
+    expect(saved).toMatchObject({ status: "saved", revision: before.revision + 1 });
+    type Row = { download_url: string; file_name: string; target: string; revision: number; sha256: string };
+    const generated = saved.exported_files as Row[];
+    expect(generated).toHaveLength(3);
+    const glb = generated.find((row) => row.target === "glb")!;
+    expect(glb.revision).toBe(before.revision + 1);
+    expect(glb.download_url).toContain(`/models/${baseId}/files/copy/${branchId}/`);
+    const exportResponse = await fetchFor(glb.download_url, author);
+    expect(exportResponse.status).toBe(200);
+    expect(exportResponse.headers.get("content-disposition")).toContain('filename="AHU-1.glb"');
+    expect(exportResponse.headers.get("etag")).toBe(`"${glb.sha256}"`);
+    const bytes = Buffer.from(await exportResponse.arrayBuffer());
+    expect(bytes.subarray(0, 4).toString()).toBe("glTF");
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(glb.sha256);
+    expect(await app!.db.files.of(baseId)).toEqual([]);
+    expect(await app!.models.head(baseId)).toEqual(mainBefore);
+    expect((await app!.models.headFor(baseId, sibling))?.revision).toBe(before.revision);
+    expect((await fetchFor(glb.download_url, owner)).status).toBe(404);
+    expect((await fetchFor(copyFiles, owner)).status).toBe(404);
+    expect((await fetchFor(glb.download_url.replace(`/copy/${branchId}/`, `/copy/${siblingId}/`), author)).status).toBe(404);
+    for (const scheme of ["light", "dark"] as const) {
+      await app!.db.setColorScheme(principal.id, scheme);
+      const html = await (await fetchFor(copyFiles, author)).text();
+      expect(html).toContain(`data-mutiny-scheme="${scheme}"`);
+      expect(html).toContain("Saved copy exports");
+      expect(html).toContain("Exact copy");
+      expect(html).toContain(new URL(glb.download_url).pathname);
+    }
+    expect((await (await fetchFor(`/models/${baseId}/files`, author)).text())).not.toContain(new URL(glb.download_url).pathname);
+    expect(await call(client, "bim_apply_output", args)).not.toMatchObject({ status: "saved" });
+
+    const sharePath = `/models/${baseId}/copy-access/${branchId}`;
+    expect((await post(sharePath, { email: reviewerEmail, copy_access: "read" }, author)).status).toBe(303);
+    expect((await fetchFor(glb.download_url, reviewer)).status).toBe(200);
+    await app!.models.flush();
+    const listedBefore = (await app!.db.accessTo(principal.id, baseId))?.model.updated_at;
+    const readOnly = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
+        ctx.export({ target: "glb", scope: { kind: "model" }, label: "Read-only copy", fileName: "${"r".repeat(103)}.glb" });
+      } });`;
+    const direct = await call(visitor, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: readOnly, reads: {} } });
+    expect(direct).toMatchObject({ status: "reported", exported_files: [expect.objectContaining({ revision: glb.revision })] });
+    expect(direct.apply_with).toBeUndefined();
+    const [download] = direct.exported_files as Row[];
+    const readOnlyResponse = await fetchFor(download!.download_url, reviewer);
+    expect(readOnlyResponse.status).toBe(200);
+    expect(download!.file_name).toBe(`${"r".repeat(100)}.glb`);
+    expect(readOnlyResponse.headers.get("content-disposition")).toContain(`filename="${download!.file_name}"`);
+    const repeated = await call(visitor, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: readOnly, reads: {} } });
+    expect((repeated.exported_files as Row[])[0]?.download_url).toBe(download!.download_url);
+    expect((await app!.db.accessTo(principal.id, baseId))?.model.updated_at).toBe(listedBefore);
+    expect((await app!.models.headFor(baseId, modelId))?.revision).toBe(glb.revision);
+    const viewerPreview = await call(visitor, "bim_run_script", {
+      project_id: HOSTED_PROJECT_ID, model_id: modelId,
+      script: { source: LEVEL_SCRIPT("viewer-level", "Viewer cannot edit", 6000), reads: { levels: true } },
+    });
+    expect(viewerPreview.status).toBe("previewed");
+    expect(await call(visitor, "bim_apply_output", (viewerPreview.apply_with as { args: Body }).args)).toMatchObject({ status: "not_approved" });
+    expect((await post(sharePath, { recipient: reviewAccount.id, copy_access: "remove" }, author)).status).toBe(303);
+    expect((await fetchFor(download!.download_url, reviewer)).status).toBe(404);
+    expect((await fetchFor(glb.download_url, reviewer)).status).toBe(404);
+    expect((await fetchFor(copyFiles, reviewer)).status).toBe(404);
+    expect((await fetchFor(`/models/${baseId}/files`, reviewer)).status).toBe(200);
+
+    main.close();
+    await visitor.close();
+    await client.close();
+    await app!.close();
+    app = null;
+    // Use a fresh loopback port to avoid reusing Node fetch's old keep-alive socket.
+    // The stored artifact path itself must survive unchanged.
+    port = 0;
+    await start();
+    const receiptPath = new URL(glb.download_url).pathname;
+    const persisted = await fetchFor(receiptPath, author);
+    expect(persisted.status).toBe(200);
+    expect(Buffer.from(await persisted.arrayBuffer())).toEqual(bytes);
+    expect((await app!.models.headFor(baseId, modelId))?.revision).toBe(glb.revision);
+    expect((await fetchFor(receiptPath, reviewer)).status).toBe(404);
+    expect(await app!.db.files.of(baseId)).toEqual([]);
+  } finally { main.close(); await visitor.close(); await client.close(); }
+}, 120_000);
 
 test.each(["editor", "approvals page", "assistant"] as const)("the same level edit waits for one confirmation in the %s and changes only that level", async (surface) => {
   await app?.close();
@@ -466,9 +701,102 @@ test("an invited reviewer can read the shared change note but not its internal r
     expect(deniedRun.report).toBeUndefined();
     // Sharing never removed the underlying note or the owner's ability to read the model.
     const authorSummary = await call(authorAssistant, "bim_model_summary", target);
-    expect(authorSummary).toMatchObject({ provenance: { entries: [expect.objectContaining({ id: note?.id })] } });
+    expect(authorSummary).toMatchObject({ provenance: { entries: [expect.objectContaining({ id: note?.id, privateNote })] } });
+    const internal = await call(authorAssistant, "bim_run_script", { ...target, script: { source: readSource, reads } });
+    expect(internal).toMatchObject({ status: "reported", report: [{ label: "notes", value: [expect.objectContaining({ id: note?.id, privateNote, publicNote })] }] });
     expect((await app?.models.head(modelId))?.elements[note?.id ?? ""]).toMatchObject({ determination: { privateNote } });
   } finally {
     await Promise.all([authorAssistant.close(), reviewerAssistant?.close()]);
   }
+}, 120_000);
+
+test("only the hosted owner's assistant can read internal notes on an admitted saved copy after restart", async () => {
+  const ownerEmail = "scope-owner@example.test";
+  const memberEmail = "scope-member@example.test";
+  const owner = await signUp(ownerEmail, "Example owner");
+  const member = await signUp(memberEmail, "Example team member");
+  confirmAddress(dataDir, memberEmail);
+  const modelId = await makeModel(owner, "Synthetic note model");
+  const ownerRow = (await app!.db.userByEmail(ownerEmail))!;
+  const memberRow = (await app!.db.userByEmail(memberEmail))!;
+  seedTeamShare(path.join(dataDir, "accounts.sqlite"), { id: "review-team", name: "Named reviewers", ownerId: ownerRow.id, memberId: memberRow.id, modelId, role: "edit" });
+  const ownerAssistant = await connect(await signInAssistant(owner), () => "accept");
+  const memberAssistant = await connect(await signInAssistant(member));
+  const privateNote = "EXAMPLE-NOTE-OWNER-SCOPE: Check this datum before release.";
+  const publicNote = "Example change for review.";
+  const open = (cookie: string, user: { id: string; display_name: string }) => AgentSession.open({
+    url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId,
+    actor: { id: user.id, kind: "human", name: user.display_name }, timeoutMs: 4000,
+    socketFactory: (url, handles) => {
+      const ws = new WebSocket(url, { headers: { cookie } });
+      ws.on("open", handles.onOpen);
+      ws.on("message", (data) => handles.onMessage(data.toString()));
+      ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+      ws.on("error", (error) => handles.onClose(error.message));
+      return ws;
+    },
+  });
+  const reads = { kinds: ["determination"] };
+  const readSource = `import { defineScript } from "@permitzip/bim-script";
+    export default defineScript({ kind: "layout", reads: { kinds: ["determination"] }, parameters: {}, run(ctx) {
+      ctx.report("notes", ctx.decisions.storybook({ key: "script.change_note", includePublicNotes: true, includePrivateNotes: true }).entries);
+    } });`;
+  const summary = (client: Client, target: string) => call(client, "bim_model_summary", { project_id: HOSTED_PROJECT_ID, model_id: target });
+  const read = (client: Client, target: string) => call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: target, script: { source: readSource, reads } });
+  try {
+    const noteSource = LEVEL_SCRIPT("example-datum", "Example datum", 3500)
+      .replace("  run(ctx) {", "  run(ctx) {\n    ctx.note(" + JSON.stringify({ publicNote, privateNote }) + ");");
+    const preview = await call(ownerAssistant, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: noteSource, reads: { levels: true } } });
+    expect(await call(ownerAssistant, "bim_apply_output", (preview.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+    expect((await app!.db.accessTo(memberRow.id, modelId))?.access).toBe("edit");
+    expect(await summary(memberAssistant, modelId)).toMatchObject({ provenance: { entries: [expect.objectContaining({ hasPublicNote: true })] } });
+    expect(JSON.stringify(await summary(memberAssistant, modelId))).not.toContain(privateNote);
+
+    const ownerMain = await open(owner, ownerRow);
+    const memberMain = await open(member, memberRow);
+    let branchId: string;
+    try {
+      const named = await ownerMain.lineageRequest({ type: "lineage_create", name: "Owner review copy", role: "private_option" });
+      if (named.type !== "lineage_saved") throw new Error(JSON.stringify(named));
+      branchId = named.lineage.id;
+      const memberOnly = await memberMain.lineageRequest({ type: "lineage_create", name: "Member review copy", role: "private_option" });
+      if (memberOnly.type !== "lineage_saved") throw new Error(JSON.stringify(memberOnly));
+      const forbidden = await summary(ownerAssistant, `${modelId}~${memberOnly.lineage.id}`);
+      expect(forbidden.provenance).toBeUndefined();
+      expect(JSON.stringify(forbidden)).not.toContain(privateNote);
+    } finally { ownerMain.close(); memberMain.close(); }
+    const copyId = `${modelId}~${branchId}`;
+    const grantPath = `/models/${modelId}/copy-access/${branchId}`;
+    expect((await post(grantPath, { email: memberEmail, copy_access: "edit" }, owner)).status).toBe(303);
+    expect(await read(ownerAssistant, copyId)).toMatchObject({ status: "reported", report: [{ label: "notes", value: [expect.objectContaining({ privateNote, publicNote })] }] });
+    expect(await summary(ownerAssistant, copyId)).toMatchObject({ provenance: { entries: [expect.objectContaining({ privateNote })] } });
+    const masked = await read(memberAssistant, copyId);
+    expect(masked).toMatchObject({ status: "reported", report: [{ label: "notes", value: [expect.objectContaining({ publicNote })] }] });
+    expect(JSON.stringify(masked)).not.toContain(privateNote);
+    const external = await call(ownerAssistant, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: copyId, script: { reads: {}, source: `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { ctx.export({ target: "ifc", scope: { kind: "model" }, label: "External copy", fileName: "external-copy.ifc" }); } });` } });
+    expect(external).toMatchObject({ status: "reported", exported_files: [expect.objectContaining({ target: "ifc" })] });
+    const [{ download_url }] = external.exported_files as [{ download_url: string }];
+    const file = await fetch(download_url, { headers: { cookie: owner } });
+    expect(file.status).toBe(200);
+    expect(await file.text()).not.toContain(privateNote);
+
+    expect((await post(grantPath, { recipient: memberRow.id, copy_access: "remove" }, owner)).status).toBe(303);
+    const removed = await read(memberAssistant, copyId);
+    expect(removed.report).toBeUndefined();
+    expect(JSON.stringify(removed)).not.toContain(privateNote);
+    await app!.close();
+    await start();
+    // Same signed-in assistant session and same saved scope across a server restart.
+    await ownerAssistant.listTools().catch((err: unknown) => {
+      if (!String(err).includes("fetch failed")) throw err;
+      return ownerAssistant.listTools();
+    });
+    expect(await summary(ownerAssistant, copyId)).toMatchObject({ provenance: { entries: [expect.objectContaining({ privateNote })] } });
+    const [grant] = await app!.db.assistantGrantsOf(ownerRow.id);
+    expect(grant).toBeDefined();
+    const ended = await post(`/connect/assistants/${grant!.id}/delete`, {}, owner);
+    expect(ended.status).toBe(200);
+    await expect(summary(ownerAssistant, copyId)).rejects.toThrow();
+  } finally { await Promise.all([ownerAssistant.close(), memberAssistant.close()]); }
 }, 120_000);

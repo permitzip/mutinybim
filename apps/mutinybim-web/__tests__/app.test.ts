@@ -13,6 +13,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { AgentSession, agentActor, builtinWebSocketFactory } from "@permitzip/bim-sync";
+import WebSocket from "ws";
 import { createApp, type App, type AppOptions } from "../src/app";
 import type { Mail, Mailer } from "../src/mailer";
 import { ModelStore, starterModel } from "../src/models";
@@ -82,6 +83,176 @@ afterEach(async () => {
   app = null;
   await rm(dataDir, { recursive: true, force: true });
 });
+
+test("hosted private options are editable by the creator without granting upward or wider access", async () => {
+  await start();
+  const designEmail = "base-owner@example.test";
+  const branchEmail = "copy-author@example.test";
+  const designOwner = await signUp(designEmail, "Design owner");
+  const copyAuthor = await signUp(branchEmail, "Copy author");
+  const baseId = await makeModel(designOwner, "Coordination options");
+  await shareByInvitation(base, dataDir, { owner: designOwner, recipient: copyAuthor, modelId: baseId, email: branchEmail, role: "view" });
+  const users = await Promise.all([app!.db.userByEmail(designEmail), app!.db.userByEmail(branchEmail)]);
+  async function connect(which: 0 | 1, modelId: string) {
+    const user = users[which]!;
+    return AgentSession.open({
+      url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId,
+      actor: { id: user.id, kind: "human", name: user.display_name }, timeoutMs: 4000,
+      socketFactory: (url, handles) => {
+        const ws = new WebSocket(url, { headers: { cookie: which === 0 ? designOwner : copyAuthor } });
+        ws.on("open", handles.onOpen);
+        ws.on("message", (data) => handles.onMessage(data.toString()));
+        ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+        ws.on("error", (error) => handles.onClose(error.message));
+        return ws;
+      },
+    });
+  }
+  const mainOwner = await connect(0, baseId);
+  const mainReader = await connect(1, baseId);
+  let privateEditor: AgentSession | undefined;
+  try {
+    const ordinary = await mainOwner.request({ type: "branch_create", name: "Ordinary branch" });
+    expect(ordinary.type).toBe("branch_saved");
+    const made = await mainReader.lineageRequest({ type: "lineage_create", name: "Work in progress", role: "private_option" });
+    expect(made).toMatchObject({ type: "lineage_saved", lineage: { role: "private_option", createdBy: { subject: users[1]?.id } } });
+    if (made.type !== "lineage_saved") throw new Error("Missing private option");
+    const branchId = made.lineage.id;
+    const modelId = `${baseId}~${branchId}`;
+    const ownerBranches = await mainOwner.request({ type: "branch_list" });
+    expect(JSON.stringify(ownerBranches)).toContain("Ordinary branch");
+    expect(JSON.stringify(ownerBranches)).not.toContain("Work in progress");
+    const ownerCopies = await mainOwner.lineageRequest({ type: "lineage_list" });
+    expect(JSON.stringify(ownerCopies)).not.toContain("Work in progress");
+    expect(JSON.stringify(await mainReader.lineageRequest({ type: "lineage_list" }))).toContain("Work in progress");
+    const compared = await mainOwner.lineageRequest({ type: "lineage_compare", a: made.lineage.parent!.lineageId, b: branchId });
+    expect(compared).toMatchObject({ type: "request_refused" });
+    await expect(connect(0, modelId)).rejects.toMatchObject({ code: "denied" });
+    const info = `${base}/api/projects/${baseId}/building-model?branch=${branchId}`;
+    expect((await fetch(info, { headers: { cookie: designOwner } })).status).toBe(404);
+    expect((await fetch(info, { headers: { cookie: copyAuthor } })).status).toBe(200);
+    expect((await fetch(`${base}/api/thermal/epjson?model=${modelId}`, { headers: { cookie: designOwner } })).status).toBe(404);
+    expect(await app!.models.filesCanPublishFrom(modelId)).toBe(false);
+    if (ordinary.type === "branch_saved") expect(await app!.models.filesCanPublishFrom(ordinary.branch.modelId)).toBe(true);
+
+    const command = { type: "create_level", levelId: "work-in-progress", name: "Work in progress datum", elevationMm: 3000 } as const;
+    expect(await mainReader.edit(command, { idempotencyKey: "denied-upward-edit" })).toMatchObject({ status: "refused" });
+    privateEditor = await connect(1, modelId);
+    const saved = await privateEditor.edit(command, { idempotencyKey: "allowed-private-copy-edit" });
+    expect(saved).toMatchObject({ status: "saved" });
+    expect(mainOwner.model().elements["work-in-progress"]).toBeUndefined();
+    expect(privateEditor.model().elements["work-in-progress"]).toMatchObject({ name: "Work in progress datum" });
+  } finally {
+    privateEditor?.close();
+    mainReader.close();
+    mainOwner.close();
+  }
+}, 60_000);
+
+test("private copy creators can grant, change and revoke named access without changing Main or a sibling", async () => {
+  await start();
+  const accounts = ["named-owner", "named-creator", "named-teammate", "named-outsider"];
+  const emails = accounts.map((name) => name + "@example.test");
+  const cookies: string[] = [];
+  for (const [i, email] of emails.entries()) cookies.push(await signUp(email, accounts[i]));
+  const [owner, creator, teammate, outsider] = cookies as [string, string, string, string];
+  const baseId = await makeModel(owner, "Review drawings");
+  await shareByInvitation(base, dataDir, { owner, recipient: creator, modelId: baseId, email: emails[1]!, role: "view" });
+  await shareByInvitation(base, dataDir, { owner, recipient: teammate, modelId: baseId, email: emails[2]!, role: "view" });
+  const people = await Promise.all(emails.map((email) => app!.db.userByEmail(email)));
+  await app!.db.confirmEmail(people[3]!.id, emails[3]!);
+
+  async function connect(which: 0 | 1 | 2 | 3, modelId: string) {
+    const person = people[which]!;
+    let ended!: (code: number) => void;
+    const disconnected = new Promise<number>((resolve) => { ended = resolve; });
+    const session = await AgentSession.open({
+      url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId,
+      actor: { id: person.id, kind: "human", name: person.display_name }, timeoutMs: 4000,
+      socketFactory: (url, handles) => {
+        const ws = new WebSocket(url, { headers: { cookie: cookies[which] } });
+        ws.on("open", handles.onOpen);
+        ws.on("message", (data) => handles.onMessage(data.toString()));
+        ws.on("close", (code, reason) => { ended(code); handles.onClose(reason.toString()); });
+        ws.on("error", (error) => handles.onClose(error.message));
+        return ws;
+      },
+    });
+    return { session, disconnected };
+  }
+
+  const sessions: AgentSession[] = [];
+  async function track(which: 0 | 1 | 2 | 3, modelId: string) {
+    const connection = await connect(which, modelId);
+    sessions.push(connection.session);
+    return connection;
+  }
+  async function makeCopy(on: AgentSession, name: string) {
+    const reply = await on.lineageRequest({ type: "lineage_create", name, role: "private_option" });
+    if (reply.type !== "lineage_saved") throw new Error(JSON.stringify(reply));
+    return reply.lineage.id;
+  }
+
+  const settings = `/models/${baseId}/copy-access`;
+  const api = (branchId: string, cookie: string) => fetch(`${base}/api/projects/${baseId}/building-model?branch=${branchId}`, { headers: { cookie } });
+  const connected = await track(1, baseId);
+  try {
+    const one = await makeCopy(connected.session, "Team review WIP");
+    const two = await makeCopy(connected.session, "Creator only WIP");
+    const copyId = `${baseId}~${one}`;
+    const action = `${settings}/${one}`;
+    const saved = (copy_access: string, email = emails[2]!, cookie = creator) => post(action, { email, copy_access }, cookie);
+    expect((await api(one, teammate)).status).toBe(404);
+    expect((await saved("edit", emails[2]!, owner)).status).toBe(404);
+    expect((await saved("edit", emails[3]!)).status).toBe(400);
+    expect((await saved("review")).status).toBe(400);
+    expect((await saved("read")).status).toBe(303);
+    expect((await api(one, teammate)).status).toBe(200);
+    expect((await api(two, teammate)).status).toBe(404);
+    expect((await api(one, outsider)).status).toBe(404);
+
+    const creatorId = people[1]!.id;
+    for (const scheme of ["light", "dark"] as const) {
+      await app!.db.setColorScheme(creatorId, scheme);
+      const page = await (await fetch(`${base}${settings}`, { headers: { cookie: creator } })).text();
+      expect(page).toContain(`data-mutiny-scheme="${scheme}"`);
+      expect(page).toContain("Team review WIP");
+      expect(page).toContain(emails[2]);
+      expect(page).toContain("Remove share");
+    }
+    const readerSettings = await (await fetch(`${base}${settings}`, { headers: { cookie: teammate } })).text();
+    expect(readerSettings).not.toContain("Team review WIP");
+    const before = await track(2, copyId);
+    const command = { type: "create_level", levelId: "team-pin", name: "Team datum", elevationMm: 3000 } as const;
+    expect(await before.session.edit(command, { idempotencyKey: "named-read-only" })).toMatchObject({ status: "refused" });
+
+    expect((await saved("edit")).status).toBe(303);
+    await expect(before.disconnected).resolves.toBe(4403);
+    const writer = await track(2, copyId);
+    const main = await track(2, baseId);
+    expect(await main.session.edit(command, { idempotencyKey: "no-upward-edit" })).toMatchObject({ status: "refused" });
+    expect(await writer.session.edit(command, { idempotencyKey: "named-copy-edit" })).toMatchObject({ status: "saved" });
+    expect(main.session.model().elements["team-pin"]).toBeUndefined();
+
+    for (const session of sessions) session.close();
+    await app!.close();
+    app = null;
+    await start();
+    const restarted = await track(2, copyId);
+    expect(restarted.session.model().elements["team-pin"]).toMatchObject({ name: "Team datum" });
+    const stillMain = await track(2, baseId);
+    expect((await post(action, { copy_access: "remove", recipient: people[2]!.id }, creator)).status).toBe(303);
+    await expect(restarted.disconnected).resolves.toBe(4403);
+    expect((await api(one, teammate)).status).toBe(404);
+    await expect(connect(2, copyId)).rejects.toMatchObject({ code: "denied" });
+    const list = await stillMain.session.lineageRequest({ type: "lineage_list" });
+    expect(list.type).toBe("lineages");
+    expect(JSON.stringify(list)).not.toContain("Team review WIP");
+    expect(stillMain.session.model().elements["team-pin"]).toBeUndefined();
+    const authorAgain = await track(1, copyId);
+    expect(authorAgain.session.model().elements["team-pin"]).toMatchObject({ name: "Team datum" });
+  } finally { for (const session of sessions) session.close(); }
+}, 60_000);
 
 test("sign up, make a model, and see it listed; signed-out visitors are sent to log in", async () => {
   await start();
@@ -492,6 +663,77 @@ test("both open model connections reconnect with their new rights after a handov
     recipient.session.close();
   }
 });
+
+test("hosted sharing omits internal note text from editor state, live changes and revision history", async () => {
+  await start();
+  const ownerEmail = "notes-owner@example.test";
+  const guestEmail = "notes-guest@example.test";
+  const owner = await signUp(ownerEmail, "Project author");
+  const guest = await signUp(guestEmail, "External editor");
+  const modelId = await makeModel(owner, "Notes audience test");
+  await shareByInvitation(base, dataDir, { owner, recipient: guest, modelId, email: guestEmail, role: "edit" });
+  async function editor(cookie: string, email: string) {
+    const user = (await app?.db.userByEmail(email))!;
+    const frames: string[] = [];
+    const session = await AgentSession.open({
+      url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId,
+      actor: { id: user.id, kind: "human", name: user.display_name }, timeoutMs: 4000,
+      socketFactory: (url, handles) => {
+        const ws = new WebSocket(url, { headers: { cookie } });
+        ws.on("open", handles.onOpen);
+        ws.on("message", (data) => {
+          const raw = data.toString();
+          frames.push(raw);
+          handles.onMessage(raw);
+        });
+        ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+        ws.on("error", (error) => handles.onClose(error.message));
+        return ws;
+      },
+    });
+    return { session, frames };
+  }
+  const privateBefore = "INTERNAL-BOUNDARY-FIXTURE-BEFORE";
+  const privateAfter = "INTERNAL-BOUNDARY-FIXTURE-AFTER";
+  const ownerEditor = await editor(owner, ownerEmail);
+  let guestEditor: Awaited<ReturnType<typeof editor>> | undefined;
+  const saveNote = async (id: string, privateNote: string) => {
+    const saved = await ownerEditor.session.edit({
+      type: "record_determination", determinationId: id, subject: { kind: "model" },
+      key: id, reasoning: "Checked the coordination set.", publicNote: "Coordination confirmed.",
+      privateNote, value: true, decidedBy: "Project author", confidence: "high",
+    }, { idempotencyKey: "save-note-" + id });
+    expect(saved).toMatchObject({ status: "saved" });
+    if (saved.status !== "saved") throw new Error("No saved note");
+    return saved.revision;
+  };
+  try {
+    const pinned = await saveNote("note-before", privateBefore);
+    guestEditor = await editor(guest, guestEmail);
+    expect(guestEditor.session.model().elements["note-before"]).toMatchObject({ determination: { publicNote: "Coordination confirmed." } });
+    expect(JSON.stringify(guestEditor.session.model())).not.toContain(privateBefore);
+    const now = await saveNote("note-after", privateAfter);
+    const revision = await guestEditor.session.request({ type: "state_at", revision: pinned, ids: ["note-before"] });
+    expect(revision).toMatchObject({ type: "state_at_result", revision: pinned, elements: {
+      "note-before": { determination: { publicNote: "Coordination confirmed." } },
+    } });
+    const current = await guestEditor.session.request({ type: "state_at", revision: now, ids: ["note-after"] });
+    expect(current).toMatchObject({ type: "state_at_result", revision: now, elements: {
+      "note-after": { determination: { publicNote: "Coordination confirmed." } },
+    } });
+    const raw = guestEditor.frames.join("\n");
+    expect(raw).toContain('"type":"changeset"');
+    expect(raw).not.toContain("privateNote");
+    expect(raw).not.toContain(privateBefore);
+    expect(raw).not.toContain(privateAfter);
+    expect(ownerEditor.frames.join("\n")).toContain(privateAfter);
+    expect((await app?.models.head(modelId))?.elements["note-before"]).toMatchObject({ determination: { privateNote: privateBefore } });
+    expect((await app?.models.head(modelId))?.elements["note-after"]).toMatchObject({ determination: { privateNote: privateAfter } });
+  } finally {
+    guestEditor?.session.close();
+    ownerEditor.session.close();
+  }
+}, 60_000);
 
 test("branches, their edits and saved versions are on disk and come back after a restart", async () => {
   const dir = path.join(dataDir, "models");

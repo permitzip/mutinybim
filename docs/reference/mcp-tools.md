@@ -24,13 +24,13 @@ Input: `project_id`?, `model_id`?, `level`?, `zone`?, `script`?, `selection`?, `
 
 ### bim_run_script
 
-Preview: run a script on this thread's sealed machine (no network, 1 GB, 30 s, 2 MB) and check its output. Saves nothing; returns changes, optional clashes, apply_with and script_id.
+Preview: run a script on this thread's sealed machine (no network, 1 GB, 30 s, 2 MB) and check its output. Edit previews return changes, optional clashes, apply_with, script_id and planned exports without saving. Read-only scripts can export the saved revision.
 
 Input: `project_id`?, `model_id`?, `level`?, `zone`?, `script`, `values`?, `selection`?, `clashes`?
 
 ### bim_apply_output
 
-Land bim_run_script's apply_with.args (unchanged) as one undo step after the person approves; re-runs and lands only what was previewed. Outside clients send output + provenance instead of script.
+Land bim_run_script's apply_with.args (unchanged) as one undo step after the person approves; re-runs and lands only what was previewed. Requested files export from the saved revision. Outside clients send output + provenance instead of script.
 
 Input: `project_id`?, `model_id`, `level`?, `zone`?, `base_revision`, `script`?, `output`?, `provenance`?, `values`?, `selection`?, `output_hash`, `label`, `steps`, `changes`, `approval`
 
@@ -38,7 +38,7 @@ Input: `project_id`?, `model_id`, `level`?, `zone`?, `base_revision`, `script`?,
 
 Save bim_run_script's part types (apply_with.args) and the script version to the firm library after the person approves; re-runs and saves only what was previewed.
 
-Input: `project_id`?, `model_id`?, `script`, `values`?, `output_hash`, `parts`, `save_as`?
+Input: `project_id`?, `model_id`?, `base_revision`?, `script`, `values`?, `output_hash`, `parts`, `save_as`?
 
 ### bim_model_summary
 

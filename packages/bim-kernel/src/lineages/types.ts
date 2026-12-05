@@ -33,7 +33,7 @@ export const LINEAGES_ACCEPT_BACK_FEATURE = "lineages:accept_back";
 export const ROOT_LINEAGE_ID = "main";
 
 /** First-party roles (`LINEAGE_ROLE_POINT` rows). Open: a firm or add-on registers its own. */
-export type LineageRoleId = "design_record" | "option" | "proposal" | "coordination" | "shop" | "submittal" | "external_author" | "as_built" | "operations" | (string & {});
+export type LineageRoleId = "design_record" | "option" | "private_option" | "proposal" | "coordination" | "shop" | "submittal" | "external_author" | "as_built" | "operations" | (string & {});
 
 /** What may cross from a lineage back to its ancestors. */
 export type LineageReturnPolicy = "merge" | "review_only" | "accept_back" | "never";
