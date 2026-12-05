@@ -69,6 +69,21 @@ it.each(cases)(
   },
 );
 
+// 0.1 + 6000 leaves the two ridge ends a rounding step apart; 4 ft + 24 ft (1219.2 + 7315.2) swaps them.
+it.each([{ x0: 0.1, size: 6000 }, { x0: 1219.2, size: 7315.2 }])(
+  "gives a square hip roof at x $x0 one apex shared by its four faces",
+  ({ x0, size }) => {
+    const square = [{ x: x0, y: 0 }, { x: x0 + size, y: 0 }, { x: x0 + size, y: size }, { x: x0, y: size }];
+    const { elements } = roofModel(square, { "architecture.roof_form": "hip" });
+    const facets = surfaceFaceRow(ROOF_KIND, packs)!.planarFacets?.(elements.roof!, elements)!;
+    expect(facets).toHaveLength(4);
+    const key = ({ x, y }: Vec2) => `${x},${y}`;
+    const corners = new Set(square.map(key));
+    const apexes = new Set(facets.flat().map(key).filter((point) => !corners.has(point)));
+    expect([...apexes]).toHaveLength(1);
+  },
+);
+
 it("reuses one record's facets while reading replacement roofs and level elevations from each revision", () => {
   const original = roofModel(outline, { "architecture.roof_form": "gable" });
   const row = surfaceFaceRow(ROOF_KIND, packs)!;
