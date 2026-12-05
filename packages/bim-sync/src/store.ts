@@ -78,11 +78,19 @@ export interface TransactResult {
  * against the current head so validation and commit see the same state
  * (R2, R3). Rejections are recorded too, so a retry gets the same answer.
  */
+export interface StoreHeadSnapshot {
+  readonly model: ModelState;
+  /** Stable for the life of a model, including across commits. A store recreation supplies a new epoch. */
+  readonly epoch?: string;
+}
+
 export interface CommitStore {
   /** Some stores must decide and publish each edit in a durable transaction, even when grouping is requested. */
   readonly allowsGroupCommit?: boolean;
   acquireLease(): Promise<number>;
   head(): Promise<ModelState>;
+  /** Stores that can recreate a model read its epoch and state from the same snapshot. */
+  headSnapshot?(): Promise<StoreHeadSnapshot>;
   changesSince(revision: number): Promise<readonly Changeset[]>;
   transact(
     generation: number,

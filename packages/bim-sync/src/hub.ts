@@ -8,6 +8,7 @@ import {
   KINDS_ADDON_OWNED_FEATURE,
   lowerForOlderPeer,
   lowerPipeJointForOlderPeer,
+  partTypeProtocolFeatures,
   PIPES_ADDON_PRODUCTS_FEATURE,
   serverOnlyCommandRefusal,
   sliceChangeset,
@@ -19,6 +20,7 @@ import {
   type ElementKindTable,
   type Interest,
   type ModelState,
+  type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { messageErrorReply, readClientMessage, type ClientMessage, type Presence, type ServerMessage, type SessionReport } from "./protocol";
@@ -35,7 +37,7 @@ import { isLineageClientMessage, LINEAGE_OLDER_SERVER_WORDS, LINEAGES_ROLES_FEAT
 import type { LineageService } from "./lineages/service";
 import { readOnlyWords } from "./lineages/rights";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
-import type { BranchService } from "./branches/service";
+import { HISTORY_EDIT_PENDING, type BranchService } from "./branches/service";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
 
@@ -71,6 +73,10 @@ export interface JoinTiming {
 }
 
 const JOIN_HISTORY = 50;
+const MAX_WELCOME_READS = 4;
+/** After a fresh copy runs out of reads (or a read fails), it is tried again after this delay, doubling up to the cap. */
+const RECOVERY_RETRY_MS = 100;
+const RECOVERY_RETRY_MAX_MS = 5_000;
 
 /** Who a connection is, once its login has been checked for this model's project. */
 export interface ConnectionPrincipal {
@@ -134,6 +140,29 @@ export const STORAGE_UNAVAILABLE = "The server can't reach the database right no
  * Transport-agnostic server side of the protocol. The dev server and the
  * Postgres authority wire it to WebSockets; tests drive it directly.
  */
+const definitionsOf = new WeakMap<object, readonly PartTypeDefinition[]>();
+
+/**
+ * The part type definitions a command carries (a placement's `partType`, a save's or a proposal's `definition`), batch
+ * steps included: a page that is sent the changeset is sent these too. Walked once per command.
+ */
+function commandDefinitions(command: unknown): readonly PartTypeDefinition[] {
+  if (typeof command !== "object" || command === null) return [];
+  const known = definitionsOf.get(command);
+  if (known) return known;
+  const out: PartTypeDefinition[] = [];
+  const walk = (v: unknown, key: string): void => {
+    if (Array.isArray(v)) for (const x of v) walk(x, "");
+    else if (typeof v === "object" && v !== null) {
+      if ((key === "partType" || key === "definition") && typeof Reflect.get(v, "typeName") === "string") out.push(v as PartTypeDefinition);
+      else for (const [k, x] of Object.entries(v)) walk(x, k);
+    }
+  };
+  walk(command, "");
+  definitionsOf.set(command, out);
+  return out;
+}
+
 export class SyncHub {
   private readonly connections = new Map<string, HubConnection>();
   private readonly principals = new Map<string, ConnectionPrincipal>();
@@ -149,7 +178,18 @@ export class SyncHub {
    * "saved"); anything after it waits behind it so every connection still
    * receives revisions in order.
    */
-  private readonly held = new Map<string, Array<{ readonly cs: Changeset; readonly own: boolean }>>();
+  private readonly held = new Map<string, Changeset[]>();
+  /** Visibility also applies to connections that joined after the edit was decided, and to history reads. */
+  private readonly pendingByActor = new Map<string, Set<number>>();
+  private readonly pendingBySender = new Map<string, Set<number>>();
+  private readonly pendingSenders = new Map<number, string>();
+  private observedHead = -1;
+  private headEpoch: string | undefined;
+  /** Connections owed a fresh copy (a change they'd be sent can't be read there) that waits for their held changes to drain, so it never shows one before it is durable. */
+  private readonly recovering = new Set<string>();
+  private readonly recoveryReads = new Set<string>();
+  /** A timed retry for a fresh copy that ran out of reads: a quiet model sends no durability callback to try again. */
+  private readonly recoveryRetries = new Map<string, { timer: ReturnType<typeof setTimeout> | undefined; attempt: number }>();
   private durable = -1;
   readonly metrics: HubMetrics = { commits: 0, rejections: 0, broadcasts: 0, advances: 0, droppedBroadcasts: 0, unsaved: 0, bytesOut: 0, commitMs: [], joins: [] };
   /** Open schedules, evaluated over the whole model (null: this hub has no evaluator). */
@@ -191,6 +231,16 @@ export class SyncHub {
       : null;
     if (this.schedules) this.metrics.schedules = this.schedules.metrics;
     sequencer.onCommit((changeset) => {
+      const { revision, actor, idempotencyKey } = changeset;
+      this.observedHead = Math.max(this.observedHead, revision);
+      if (revision > sequencer.durableRevision(revision)) {
+        this.addPending(this.pendingByActor, actor.id, revision);
+        const sender = this.origin.get(idempotencyKey);
+        if (sender !== undefined) {
+          this.pendingSenders.set(revision, sender);
+          this.addPending(this.pendingBySender, sender, revision);
+        }
+      }
       // Schedules are evaluated here, on the server: a lost client broadcast (drill) does not skip them.
       this.schedules?.onCommit(changeset);
       if (this.dropNext > 0) {
@@ -202,8 +252,14 @@ export class SyncHub {
       this.metrics.broadcasts += 1;
       this.broadcastChangeset(changeset);
     });
-    sequencer.onDurable((revision) => {
+    sequencer.onDurable((revision, committed) => {
       this.durable = Math.max(this.durable, revision);
+      for (const cs of committed) {
+        this.removePending(this.pendingByActor, cs.actor.id, cs.revision);
+        const sender = this.pendingSenders.get(cs.revision);
+        if (sender !== undefined) this.removePending(this.pendingBySender, sender, cs.revision);
+        this.pendingSenders.delete(cs.revision);
+      }
       this.releaseHeld();
     });
   }
@@ -279,6 +335,9 @@ export class SyncHub {
     this.interests.delete(conn.id);
     this.peers.delete(conn.id);
     this.held.delete(conn.id);
+    this.recovering.delete(conn.id);
+    this.recoveryReads.delete(conn.id);
+    this.clearRecoveryRetry(conn.id);
     this.schedules?.drop(conn.id);
     this.scheduleHeld.delete(conn.id);
     this.releaseHolds(conn.id);
@@ -334,7 +393,15 @@ export class SyncHub {
     }
     if (isBranchClientMessage(msg)) {
       const branches = this.options.branches;
-      this.sendTo(conn, branches ? await branches.handle(msg, principal) : { type: "request_refused", requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE });
+      const reply = branches ? await branches.handle(msg, principal, (head) => this.visibleRevision(conn.id, head)) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
+      if (msg.type === "state_at" && msg.model !== "main" && reply.type === "state_at_result" && this.visibleRevision(conn.id, reply.revision) < reply.revision) {
+        this.sendTo(conn, { type: "request_refused", requestId: msg.requestId, reason: HISTORY_EDIT_PENDING });
+        return;
+      }
+      const why = reply.type === "state_at_result"
+        ? this.unreadablePartType(conn.id, Object.values(reply.elements).filter((el) => el !== null)) // full-scan-ok: bounded history reply for requested ids, including tombstones
+        : null;
+      this.sendTo(conn, why ? { type: "request_refused", requestId: msg.requestId, reason: why } : reply);
       return;
     }
     if (isLineageClientMessage(msg)) {
@@ -435,12 +502,13 @@ export class SyncHub {
       }
       case "heartbeat": {
         const revision = (await this.sequencer.head()).revision;
+        const visible = this.visibleRevision(conn.id, revision);
         this.sendTo(conn, {
           type: "head",
-          revision: this.visibleRevision(conn.id, revision),
+          revision: visible,
           serverTime: Date.now(),
           ...(msg.sentAt !== undefined ? { sentAt: msg.sentAt } : {}),
-          durable: this.sequencer.durableRevision(revision),
+          durable: Math.min(this.sequencer.durableRevision(revision), visible),
         });
         return;
       }
@@ -448,9 +516,10 @@ export class SyncHub {
         this.options.onReport?.({ connectionId: conn.id, actorId: principal.actorId, report: msg.report });
         return;
       case "sync": {
-        // Held changes (this person's own, not yet durable, and what follows them) arrive in order when released.
-        const limit = this.held.get(conn.id)?.[0]?.cs.revision ?? Number.POSITIVE_INFINITY;
         const changes = await this.sequencer.changesSince(msg.fromRevision);
+        if (this.recovering.has(conn.id) || !this.principals.has(conn.id)) return;
+        // Compute visibility after the read, as another edit can be decided while history is loading.
+        const limit = this.visibleRevision(conn.id, Number.POSITIVE_INFINITY);
         const first = changes[0];
         if (first && first.revision > msg.fromRevision + 1) {
           // The changes this client is missing are older than the kept history (changeset retention): send a fresh copy instead.
@@ -458,8 +527,15 @@ export class SyncHub {
           await this.sendWelcome(conn, performance.now());
           return;
         }
+        // A change it would be sent with a part type it can't read (in the record, its before-image or its command): a fresh
+        // copy instead, which is refused in words if the model as it stands has one too. With its own change held, the copy
+        // waits for that to be durable (`releaseHeld`): a copy now would show it early.
+        if (changes.some((cs) => cs.revision <= limit && this.unreadableOutgoing(conn.id, cs) !== null)) {
+          await this.sendWelcome(conn, performance.now());
+          return;
+        }
         for (const changeset of changes) {
-          if (changeset.revision < limit) this.sendChangeset(conn, changeset);
+          if (!this.sendChangeset(conn, changeset)) return;
         }
         return;
       }
@@ -469,7 +545,14 @@ export class SyncHub {
         const added = prev ? addedInterest(prev, msg.interest) : null;
         if (!added) return; // narrowing (or from the whole model): the client drops what it no longer needs
         const head = await this.sequencer.head();
+        if (this.interests.get(conn.id) !== msg.interest || !this.principals.has(conn.id)) return;
+        if (head.revision < this.observedHead || this.visibleRevision(conn.id, head.revision) < head.revision) {
+          await this.sendWelcome(conn, performance.now());
+          return;
+        }
         const slice = this.lowerModelFor(conn.id, sliceModel(head, added));
+        const unreadable = this.unreadablePartType(conn.id, elementValues(slice.elements));
+        if (unreadable) return this.revoke(conn.id, unreadable);
         this.sendTo(conn, {
           type: "area",
           revision: head.revision,
@@ -509,16 +592,83 @@ export class SyncHub {
     }
   }
 
+  /**
+   * Why this connection can't be sent these records, or null: a part type is
+   * stored with something its page doesn't read (`partTypeProtocolFeatures`),
+   * and the page would take it by type and show the part wrong. Said plainly
+   * instead, and the connection is no longer served.
+   */
+  private unreadablePartType(connectionId: string, elements: Iterable<BimElement>, definitions: Iterable<PartTypeDefinition> = []): string | null {
+    const peer = this.peers.get(connectionId);
+    const unread = (def: PartTypeDefinition): string | null => (partTypeProtocolFeatures(def).some((f) => !peerHas(peer, f)) ? `This model has a part type (${def.typeName}) that this version of the app can't read. Reload the page to update the app, then open the model again` : null);
+    for (const el of elements) {
+      const why = el.kind === "part_type" ? unread(el.definition) : null;
+      if (why) return why;
+    }
+    for (const def of definitions) {
+      const why = unread(def);
+      if (why) return why;
+    }
+    return null;
+  }
+
   /** The model sliced to the connection's areas, with this server's protocol. */
-  private async sendWelcome(conn: HubConnection, authorizeStarted: number): Promise<void> {
-    const interest = this.interests.get(conn.id);
+  private async sendWelcome(conn: HubConnection, authorizeStarted: number, recovery = false): Promise<void> {
     const headStarted = performance.now();
-    const head = await this.sequencer.head();
+    let head: ModelState | undefined;
+    try {
+      for (let attempt = 0; attempt < MAX_WELCOME_READS; attempt++) {
+        const startedEpoch = this.headEpoch;
+        const snapshot = await this.sequencer.headSnapshot();
+        if (!this.principals.has(conn.id)) return;
+        // If another read already changed epochs, an in-flight snapshot from the previous one cannot change it back.
+        if (startedEpoch !== this.headEpoch && snapshot.epoch !== this.headEpoch) continue;
+        if (snapshot.epoch !== undefined && snapshot.epoch !== this.headEpoch) {
+          if (this.headEpoch !== undefined) {
+            this.observedHead = -1;
+            this.durable = -1;
+            this.pendingByActor.clear();
+            this.pendingBySender.clear();
+            this.pendingSenders.clear();
+            this.held.clear();
+            this.scheduleHeld.clear();
+          }
+          this.headEpoch = snapshot.epoch;
+        }
+        const latest = Math.max(snapshot.model.revision, this.observedHead);
+        // A welcome replaces the whole view, so everything in it must be durable, other people's edits included.
+        if (this.visibleRevision(conn.id, latest) < latest || this.sequencer.durableRevision(latest) < latest) {
+          this.recovering.add(conn.id);
+          return;
+        }
+        if (snapshot.model.revision < latest) continue;
+        head = snapshot.model;
+        break;
+      }
+    } finally {
+      if (recovery) this.recoveryReads.delete(conn.id);
+    }
+    if (!head) {
+      this.sendTo(conn, { type: "unavailable", message: STORAGE_UNAVAILABLE });
+      // Still owed a fresh copy. The edits that made these reads stale may all be durable already, so no callback
+      // would try again: retry on a timer.
+      if (this.connections.has(conn.id)) {
+        this.recovering.add(conn.id);
+        this.scheduleRecoveryRetry(conn.id);
+      }
+      return;
+    }
+    this.observedHead = head.revision;
+    this.recovering.delete(conn.id);
+    this.clearRecoveryRetry(conn.id);
+    const interest = this.interests.get(conn.id);
     const sliceStarted = performance.now();
     this.modelId = head.modelId;
     const model = this.lowerModelFor(conn.id, sliceModel(head, interest));
+    const unreadable = this.unreadablePartType(conn.id, elementValues(model.elements));
+    if (unreadable) return this.revoke(conn.id, unreadable);
     const serializeStarted = performance.now();
-    const durableRevision = this.sequencer.durableRevision(head.revision);
+    const durableRevision = Math.min(this.sequencer.durableRevision(head.revision), head.revision);
     const branch = this.options.branches?.current() ?? null;
     const principal = this.principals.get(conn.id);
     const data = JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol: this.protocol,
@@ -535,6 +685,7 @@ export class SyncHub {
       bytes: data.length,
       elements: elementCount(model.elements),
     });
+    this.releaseScheduleHeld(conn.id, conn);
     if (this.metrics.joins.length > JOIN_HISTORY) this.metrics.joins.splice(0, this.metrics.joins.length - JOIN_HISTORY);
   }
 
@@ -560,9 +711,8 @@ export class SyncHub {
   private deliverSchedule(connectionId: string, revision: number, message: ScheduleServerMessage): void {
     const conn = this.connections.get(connectionId);
     if (!conn || !this.principals.has(connectionId)) return;
-    const firstHeld = this.held.get(connectionId)?.[0]?.cs.revision;
     const waiting = this.scheduleHeld.get(connectionId);
-    if (revision >= 0 && ((firstHeld !== undefined && firstHeld <= revision) || (waiting && waiting.length > 0))) {
+    if (revision >= 0 && (this.visibleRevision(connectionId, revision) < revision || this.recovering.has(connectionId) || waiting?.length)) {
       if (waiting) waiting.push({ revision, message });
       else this.scheduleHeld.set(connectionId, [{ revision, message }]);
       return;
@@ -573,10 +723,11 @@ export class SyncHub {
   private releaseScheduleHeld(connectionId: string, conn: HubConnection): void {
     const waiting = this.scheduleHeld.get(connectionId);
     if (!waiting) return;
-    const firstHeld = this.held.get(connectionId)?.[0]?.cs.revision ?? Number.POSITIVE_INFINITY;
+    if (this.recovering.has(connectionId)) return;
+    const visible = this.visibleRevision(connectionId, Number.POSITIVE_INFINITY);
     while (waiting.length > 0) {
       const next = waiting[0];
-      if (!next || next.revision >= firstHeld) break;
+      if (!next || next.revision > visible) break;
       waiting.shift();
       this.sendTo(conn, next.message);
     }
@@ -589,14 +740,11 @@ export class SyncHub {
    * their connections until it is durable (see `held`).
    */
   private broadcastChangeset(cs: Changeset): void {
-    const sender = this.origin.get(cs.idempotencyKey);
     for (const conn of this.connections.values()) {
-      const principal = this.principals.get(conn.id);
-      if (!principal) continue;
-      const own = sender === conn.id || (principal.actorId !== "*" && principal.actorId === cs.actor.id);
+      if (!this.principals.has(conn.id) || this.recovering.has(conn.id)) continue;
       const queue = this.held.get(conn.id);
-      if (queue && queue.length > 0) queue.push({ cs, own });
-      else if (own && cs.revision > this.durable) this.held.set(conn.id, [{ cs, own }]);
+      if (queue) queue.push(cs);
+      else if (this.visibleRevision(conn.id, cs.revision) < cs.revision) this.held.set(conn.id, [cs]);
       else this.sendChangeset(conn, cs);
     }
   }
@@ -608,32 +756,115 @@ export class SyncHub {
         this.held.delete(id);
         continue;
       }
-      while (queue.length > 0) {
-        const next = queue[0];
-        if (!next || (next.own && next.cs.revision > this.durable)) break;
-        queue.shift();
-        this.sendChangeset(conn, next.cs);
+      // What can go now: up to the first own change not yet durable.
+      const visible = this.visibleRevision(id, Number.POSITIVE_INFINITY);
+      let ready = 0;
+      for (const cs of queue) {
+        if (cs.revision > visible) break;
+        ready++;
+      }
+      // A change in it the page can't read, or a fresh copy it is owed: once everything held is durable, a fresh copy of the
+      // model as it then stands (refused in words only if that can't be read), never the changes one by one.
+      if (this.recovering.has(id) || queue.slice(0, ready).some((cs) => this.unreadableOutgoing(id, cs) !== null)) {
+        this.held.delete(id);
+        this.recovering.add(id);
+        continue;
+      }
+      for (const cs of queue.splice(0, ready)) {
+        if (!this.sendChangeset(conn, cs)) {
+          queue.length = 0;
+          break;
+        }
       }
       if (queue.length === 0) this.held.delete(id);
-      this.releaseScheduleHeld(id, conn);
     }
+    for (const id of this.recovering) {
+      if (this.recoveryReads.has(id) || this.visibleRevision(id, this.observedHead) < this.observedHead) continue;
+      const conn = this.connections.get(id);
+      if (!conn) continue;
+      this.recoveryReads.add(id);
+      void this.sendWelcome(conn, performance.now(), true)
+        .catch((err: unknown) => {
+          console.error("[bim-sync] fresh copy after held changes failed", { id, err });
+          if (this.connections.has(id)) this.scheduleRecoveryRetry(id);
+        });
+    }
+    for (const id of this.scheduleHeld.keys()) {
+      const conn = this.connections.get(id);
+      if (conn) this.releaseScheduleHeld(id, conn);
+    }
+  }
+
+  private addPending(index: Map<string, Set<number>>, id: string, revision: number): void {
+    const pending = index.get(id);
+    if (pending) pending.add(revision);
+    else index.set(id, new Set([revision]));
+  }
+
+  private removePending(index: Map<string, Set<number>>, id: string, revision: number): void {
+    const pending = index.get(id);
+    if (pending?.delete(revision) && pending.size === 0) index.delete(id);
+  }
+
+  private scheduleRecoveryRetry(id: string): void {
+    const entry = this.recoveryRetries.get(id) ?? { timer: undefined, attempt: 0 };
+    if (entry.timer !== undefined) return;
+    const delay = Math.min(RECOVERY_RETRY_MAX_MS, RECOVERY_RETRY_MS * 2 ** entry.attempt);
+    entry.attempt++;
+    entry.timer = setTimeout(() => {
+      entry.timer = undefined;
+      if (this.connections.has(id) && this.recovering.has(id)) this.releaseHeld();
+    }, delay);
+    (entry.timer as { unref?: () => void }).unref?.();
+    this.recoveryRetries.set(id, entry);
+  }
+
+  private clearRecoveryRetry(id: string): void {
+    const entry = this.recoveryRetries.get(id);
+    if (entry?.timer !== undefined) clearTimeout(entry.timer);
+    this.recoveryRetries.delete(id);
   }
 
   /** The newest revision this connection may be told about (its own unsaved edit holds it back). */
   private visibleRevision(connectionId: string, head: number): number {
-    const first = this.held.get(connectionId)?.[0];
-    return first ? Math.min(head, first.cs.revision - 1) : head;
+    const actor = this.principals.get(connectionId)?.actorId;
+    const own = actor === undefined || actor === "*" ? undefined : this.pendingByActor.get(actor)?.values().next().value;
+    const sent = this.pendingBySender.get(connectionId)?.values().next().value;
+    return Math.min(head, (own ?? Infinity) - 1, (sent ?? Infinity) - 1);
   }
 
-  private sendChangeset(conn: HubConnection, cs: Changeset): void {
-    const interest = this.interests.get(conn.id);
+  /** The changeset as this connection is sent it (sliced to its areas, lowered for its protocol), or null outside its areas. */
+  private outgoing(connectionId: string, cs: Changeset): Changeset | null {
+    const interest = this.interests.get(connectionId);
+    return changesetInInterest(cs, interest) ? this.lowerChangesetFor(connectionId, sliceChangeset(cs, interest)) : null;
+  }
+
+  /** Why this connection can't be sent this changeset as it would get it, records and before-images both, or null. */
+  private unreadableOutgoing(connectionId: string, cs: Changeset, out: Changeset | null = this.outgoing(connectionId, cs)): string | null {
+    if (!out) return null;
+    return this.unreadablePartType(connectionId, [...out.elements, ...Object.values(out.before ?? {}).filter((el): el is BimElement => el !== null)], commandDefinitions(out.command));
+  }
+
+  /**
+   * The one place a changeset goes out (live, held, catch-up): what is sent is checked as sent, so a part type a page
+   * can't read never reaches it, by an edit, an undo or a held change. False when the connection was refused instead.
+   */
+  private sendChangeset(conn: HubConnection, cs: Changeset): boolean {
+    if (!this.principals.has(conn.id) || this.visibleRevision(conn.id, cs.revision) < cs.revision) return false;
     const durable = this.durable >= 0 ? { durable: this.durable } : {};
-    if (changesetInInterest(cs, interest)) {
-      this.sendTo(conn, { type: "changeset", changeset: this.lowerChangesetFor(conn.id, sliceChangeset(cs, interest)), ...durable });
-      return;
+    const out = this.outgoing(conn.id, cs);
+    if (out) {
+      const unreadable = this.unreadableOutgoing(conn.id, cs, out);
+      if (unreadable) {
+        this.revoke(conn.id, unreadable);
+        return false;
+      }
+      this.sendTo(conn, { type: "changeset", changeset: out, ...durable });
+      return true;
     }
     this.metrics.advances += 1;
     this.sendTo(conn, { type: "advance", revision: cs.revision, idempotencyKey: cs.idempotencyKey, committedAt: cs.committedAt, ...durable });
+    return true;
   }
 
   /**

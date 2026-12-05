@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ClassId, ParameterDef } from "./registry/types";
 import type { Discipline, ParamValue, PartInstance, PartTypeElement, Vec2 } from "./types";
 import { dimSchema, PARAM_NAME, type Dim } from "./part-dim";
-import { evaluateFormula, FormulaError, formulaNames, parseFormula } from "./part-model/formula";
+import { evaluateFormula, FormulaError, formulaNames, parseFormula, PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "./part-model/formula";
 import { modelDims, resolvePartModel } from "./part-model/resolve";
 import { sizeNameCollision } from "./part-model/types-table";
 import { anyPartModelSchema, isPartModel2 } from "./part-model/schema-2";
@@ -447,9 +447,9 @@ function dimParams(d: Dim, out: Set<string>): void {
   }
 }
 
-function referencedParams(def: PartTypeDefinition): Set<string> {
-  const out = new Set<string>();
-  const each = (dims: readonly Dim[]) => dims.forEach((d) => dimParams(d, out));
+function drawingDimensions(def: PartTypeDefinition): Dim[] {
+  const out: Dim[] = [];
+  const each = (dims: readonly Dim[]) => out.push(...dims);
   for (const p of def.geometry) {
     if (p.kind === "box") each([...p.center, ...p.size]);
     else if (p.kind === "cylinder") each([...p.center, p.radius, p.height]);
@@ -462,6 +462,13 @@ function referencedParams(def: PartTypeDefinition): Set<string> {
     else if (s.kind === "polyline") each(s.points.flat());
     else each(s.at);
   }
+  return out;
+}
+
+function referencedParams(def: PartTypeDefinition): Set<string> {
+  const out = new Set<string>();
+  const each = (dims: readonly Dim[]) => dims.forEach((d) => dimParams(d, out));
+  each(drawingDimensions(def));
   for (const c of def.connectors) {
     each([...c.position]);
     for (const d of [c.width, c.height, c.diameter, c.flow, c.voltage]) if (d !== undefined) dimParams(d, out);
@@ -1071,4 +1078,31 @@ export function partDefinition(groupName: string, fields: PartDefinitionFields):
 /** A copy of a definition with a new group name. */
 export function withPartGroupName(def: PartTypeDefinition, name: string): PartTypeDefinition {
   return { ...def, familyName: name };
+}
+
+/** Every formula a part type stores, wherever it is (parameters, connectors, geometry, symbol, model): the strings a peer must evaluate to read it. */
+export function storedFormulas(def: PartTypeDefinition): string[] {
+  const out = definitionFormulas(def).map((entry) => entry.formula);
+  const dims = drawingDimensions(def);
+  for (const c of def.connectors) if (c.motorHp !== undefined) dims.push(c.motorHp);
+  for (const zone of [...(def.clearances ?? []), ...(def.positions ?? []).flatMap((p) => p.envelopes)]) {
+    for (const d of [zone.depth, zone.width, zone.height, zone.offset]) if (d !== undefined) dims.push(d);
+  }
+  if (def.model && "symbols" in def.model) {
+    for (const symbol of def.model.symbols) for (const label of symbol.texts ?? []) dims.push(...label.at);
+  }
+  for (const d of dims) if (typeof d !== "number" && "formula" in d) out.push(d.formula);
+  return out;
+}
+
+/**
+ * The protocol features a peer must read to take this part type as stored,
+ * beyond those every peer has. A model server sends a part type only to a
+ * page that reads them all; a writer refuses to store one while a connected
+ * peer doesn't (`services/write-gate.ts`).
+ */
+export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
+  const out: string[] = [];
+  if (storedFormulas(def).some(usesInverseTrig)) out.push(PARTS_FORMULA_INVERSE_TRIG_FEATURE);
+  return out;
 }
