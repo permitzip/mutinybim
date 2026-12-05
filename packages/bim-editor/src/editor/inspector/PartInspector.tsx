@@ -364,17 +364,23 @@ export function PartInspector(props: PartInspectorProps) {
         </Button>
       </div>
       {type?.model && props.onEditDefinition && (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={props.onEditDefinition}
-          disabled={partTypeEditBlockedReason(type) !== null}
-          title={partTypeEditBlockedReason(type) ?? undefined}
-          data-testid="edit-part-definition"
-        >
-          <PencilRuler data-icon="inline-start" />
-          Edit definition
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex w-fit">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={props.onEditDefinition}
+                disabled={partTypeEditBlockedReason(type) !== null}
+                data-testid="edit-part-definition"
+              >
+                <PencilRuler data-icon="inline-start" />
+                Edit definition
+              </Button>
+            </span>
+          </TooltipTrigger>
+          {partTypeEditBlockedReason(type) && <TooltipContent>{partTypeEditBlockedReason(type)}</TooltipContent>}
+        </Tooltip>
       )}
       {type && typeSections.length > 0 ? (
         <ItemGroup className="gap-1" aria-label="Type values">
