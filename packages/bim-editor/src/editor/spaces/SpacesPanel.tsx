@@ -399,9 +399,11 @@ export function SpacesPanel(props: Props) {
                     {u.vectors.layers.slice(0, 12).map((layer) => {
                       const isHidden = hiddenSet.has(layer.name)
                       return (
-                        <button
+                        <Button
                           key={layer.name}
                           type="button"
+                          size="sm"
+                          variant="outline"
                           disabled={editReason !== null}
                           onClick={() => {
                             const next = new Set(hiddenSet)
@@ -409,11 +411,11 @@ export function SpacesPanel(props: Props) {
                             else next.add(layer.name)
                             send({ type: 'edit_underlay', underlayId: u.id, hiddenLayers: [...next] }, 'Toggle CAD layer')
                           }}
-                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] ${isHidden ? 'opacity-45 line-through' : 'bg-muted/40'}`}
+                          className={`h-5 gap-1 px-1.5 py-0 text-[10px] ${isHidden ? 'opacity-45 line-through' : 'bg-muted/40'}`}
                         >
                           {layer.color && <span className="inline-block size-2 rounded-full" style={{ backgroundColor: layer.color }} />}
                           {layer.name}
-                        </button>
+                        </Button>
                       )
                     })}
                     {u.vectors.layers.length > 12 && (
@@ -423,8 +425,8 @@ export function SpacesPanel(props: Props) {
                 )}
                 {alignReport && (
                   <div className="flex flex-wrap items-center gap-2 rounded bg-muted/40 px-2 py-1 text-xs" data-testid="underlay-alignment-result">
-                    <span className="font-medium text-emerald-700 dark:text-emerald-400">{alignReport.alignedCount} aligned</span>
-                    <span className={alignReport.shiftedCount > 0 ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}>{alignReport.shiftedCount} shifted</span>
+                    <span className="font-medium text-success-700">{alignReport.alignedCount} aligned</span>
+                    <span className={alignReport.shiftedCount > 0 ? 'font-medium text-warning-700' : 'text-muted-foreground'}>{alignReport.shiftedCount} shifted</span>
                     <span className="text-muted-foreground">{alignReport.unmatchedCount} unmatched</span>
                     {alignReport.shiftedCount > 0 && onSelectElements && (
                       <Button
