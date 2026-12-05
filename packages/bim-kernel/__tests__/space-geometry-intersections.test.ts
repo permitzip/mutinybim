@@ -49,3 +49,29 @@ it.each([
     }
   }
 });
+
+it("reports no crossing between nearly collinear edges whose bounds are apart", () => {
+  // The edges b→a and d→c lie on almost one line and end a hair apart on either side of x = 0, so they cannot cross.
+  const a = { x: -2040.3539568651468, y: -3100.6469735820724 };
+  const b = { x: 0, y: -2.767785051837563e-12 };
+  const c = { x: 1e-13, y: -2.6920504635199895e-12 };
+  const d = { x: 8315.240525640547, y: 12636.349337174543 };
+  const outline: Vec2[] = [
+    b, a, { x: a.x, y: -20000 },
+    ...Array.from({ length: 25 }, (_, i) => ({ x: i * 100, y: -20000 })),
+    { x: d.x, y: -20000 }, d, c,
+    { x: d.x, y: 20000 }, { x: a.x, y: 20000 },
+  ];
+  expect(outline).toHaveLength(33);
+  expect(Math.max(a.x, b.x)).toBeLessThan(Math.min(c.x, d.x));
+  // Rounding in the orientation test alone reports that pair as crossing. The large-outline path skips it by its bounds.
+  expect(allPairsCross(outline)).toBe(true);
+
+  const transposed = outline.map(({ x, y }) => ({ x: y, y: -x }));
+  for (const ring of [outline, transposed]) {
+    for (const start of [0, 1, Math.floor(ring.length / 2), ring.length - 1]) {
+      const shifted = [...ring.slice(start), ...ring.slice(0, start)];
+      for (const ordered of [shifted, [...shifted].reverse()]) expect(selfIntersects(ordered)).toBe(false);
+    }
+  }
+});
