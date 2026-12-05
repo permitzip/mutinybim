@@ -1,3 +1,5 @@
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
+
 /**
  * The kit's reference, one entry per function an agent or engineer calls:
  * what it does, its signature (what `kitDeclarations()` emits), and a
@@ -280,6 +282,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "atRunEnd(elementId: string, port: \"start\" | \"end\" | string): RouteEnd",
     example: route(`    routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, from: routes.atRunEnd("run-1-s1", "end"), points: [{ x: units.ft(30), y: units.ft(0) }] });`),
     topics: ["continue", "extend", "run end"],
+  },
+  {
+    name: "routes.openRect",
+    summary: "An open rectangular section with explicit wall thickness. Use it with a registered open profile service, such as a data cable tray. It is not a duct size.",
+    signature: "openRect(width: Measure, height: Measure, wall: Measure): RunSize",
+    example: KIT_EXAMPLE_SOURCES["data-hall-route-review"]!,
+    topics: ["routing", "cable tray", "open section", "dimensions"],
+  },
+  {
+    name: "routes.reviewSelection",
+    summary: "Review explicit native route pieces on a system using the kernel's existing connection checks. Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.",
+    signature: "reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview",
+    example: KIT_EXAMPLE_SOURCES["data-hall-route-review"]!,
+    topics: ["routing", "continuity", "system", "fittings", "data hall"],
   },
   {
     name: "routes.along",

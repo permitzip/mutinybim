@@ -39,6 +39,7 @@ export function chooseFitting(
   const slotChoice = systemDefault(system, slotFor(type, sizes, { ...(angleDeg !== undefined ? { angleDeg } : {}), gravity: isGravity(system.systemKind), ...(orientation ? { orientation } : {}) }), sizes[0]);
   const choice = pipeTurnChoice(system, type, domain, sizes, angleDeg, slotChoice);
   const family = fittingFamily(choice.family);
+  if (!family && domain === "profile") refuse("unsupported_geometry", "No registered fitting family covers this profile turn. Pick a supported fitting or leave the path open");
   if (!family) {
     // A first-party add-on that is off supplies it: say so (round 12). No add-on known to make it: keep the choice as stored, unchecked, for its add-on to read.
     const owner = missingFittingFamilyOwnerWords(choice.family, `${system.name} can't place its ${choice.family} fittings`);

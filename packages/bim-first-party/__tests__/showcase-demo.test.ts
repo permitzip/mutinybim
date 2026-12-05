@@ -12,7 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { buildSheetSceneFor, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, planAutoPartMarks, resolveElementMaterial, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, validateModel, visiblePlanParts } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, planAutoPartMarks, resolveElementMaterial, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
@@ -256,7 +256,7 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all 36 Arch D sheets cleanly (including M-301/M-302/M-303 HVAC Loads, Thermal Analysis & ASHRAE 90.1 Building Envelope / EnergyPlus Assumptions, Civil C-100..C-105/C-301/C-302 and flagship 5-sheet Plumbing P-001..P-501) with no unresolved callout references and verified passing normal + egress photometrics", () => {
+  it("renders all expected Arch D sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
@@ -281,6 +281,7 @@ describe("createShowcaseDemoModel", () => {
       "E-202",
       "E-203",
       "M-101",
+      "M-152",
       "M-201",
       "M-301",
       "M-302",
@@ -312,12 +313,25 @@ describe("createShowcaseDemoModel", () => {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
       if (sh.number === "E-001") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
+      } else if (sh.number === "M-152") {
+        expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
       } else {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "M-152") {
+        expect(svg.replace(/\u00a0/g, " ")).toContain("SYNTHETIC DATA HALL ROUTING");
+        for (const discipline of ["electrical", "mechanical"]) {
+          const view = model.elements[`view-data-hall-${discipline}`];
+          if (view?.kind !== "view") throw new Error("Missing a data hall coordination plan");
+          const visible = visibleViewLevelElements(model, view).filter((el) => el.id.startsWith("show-hall-"));
+          expect(visible.filter((el) => el.kind === "run_segment")).toHaveLength(4);
+          expect(visible.filter((el) => el.kind === "run_fitting")).toHaveLength(2);
+          expect(buildViewScene(model, view.id).scene.primitives.length).toBeGreaterThan(12);
+        }
+      }
       if (sh.number === "C-100") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("PARKING BAY SUMMARY SCHEDULE");

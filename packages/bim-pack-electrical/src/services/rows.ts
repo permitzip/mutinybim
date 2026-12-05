@@ -1,4 +1,4 @@
-import type { ServiceLineCodeDef, ServiceRow } from "@permitzip/bim-kernel";
+import { ROUTING_PROFILE_FEATURE, type FittingFamilyRow, type ServiceLineCodeDef, type ServiceRow } from "@permitzip/bim-kernel";
 
 /**
  * The Electrical add-on's service rows (`SERVICE_POINT`, round 14 K14): power
@@ -15,6 +15,34 @@ export const ELECTRICAL_SERVICE_ROWS: readonly ServiceRow[] = [
   { id: "data", label: "Data", discipline: "electrical", medium: "data", regime: "signal", connector: "electrical", quantities: [], asSystem: true, asLoad: false, ifc: dist("DATA"), graphics: { colour: "#607d8b", pattern: "solid" }, flowUnit: "" },
   { id: "fire_alarm", label: "Fire alarm", discipline: "electrical", medium: "signal", regime: "signal", connector: "electrical", quantities: [], asSystem: true, asLoad: false, ifc: dist("SIGNAL"), graphics: { colour: "#d8463b", pattern: "solid" }, flowUnit: "" },
 ];
+
+/** Separate modelled paths. These do not redefine load or circuit service rows. */
+export const ELECTRICAL_PROFILE_SERVICE_ROWS: readonly ServiceRow[] = [
+  { id: "electrical.data_tray", label: "Data cable tray", discipline: "electrical", medium: "data", regime: "signal", connector: "electrical",
+    quantities: [], asSystem: true, asLoad: false, feature: ROUTING_PROFILE_FEATURE, routeProfile: "open",
+    ifc: { ...dist("DATA"), routeProfile: {
+      segment: { entity: "IfcCableCarrierSegment", predefinedType: "CABLETRAYSEGMENT" },
+      elbow: { entity: "IfcCableCarrierFitting", predefinedType: "BEND" },
+    } }, graphics: { colour: "#467083", pattern: "solid" },
+  },
+  { id: "electrical.busway_path", label: "Busway coordination envelope", discipline: "electrical", medium: "electric", regime: "electric",
+    connector: "electrical", quantities: [], asSystem: true, asLoad: false, feature: ROUTING_PROFILE_FEATURE, routeProfile: "enclosed",
+    ifc: { ...dist("ELECTRICAL"), routeProfile: {
+      segment: { entity: "IfcCableSegment", predefinedType: "BUSBARSEGMENT" },
+      elbow: { entity: "IfcCableFitting", predefinedType: "USERDEFINED", objectType: "Busway bend coordination envelope" },
+    } }, graphics: { colour: "#ae8021", pattern: "solid" },
+  },
+];
+
+export const ELECTRICAL_PROFILE_FITTINGS: readonly FittingFamilyRow[] = [
+  { scope: "electrical.data_tray", id: "profile.data_tray.bend", name: "Cable tray bend" },
+  { scope: "electrical.busway_path", id: "profile.busway.bend", name: "Busway bend envelope" },
+].map(({ scope, id, name }) => ({
+  family: { id, name, smacnaType: "", domain: "profile", fittingTypes: ["elbow"], shapes: ["rect"], angles: "90",
+    params: [], geometry: "mitred_elbow", loss: "not_calculated", description: "Schematic level 90° turn. No product takeoff or installed rating is assumed." },
+  defaults: [{ scope, slot: "elbow_rect", choice: { family: id } }],
+  mismatch: (_family, fitting) => fitting.systemKind !== scope ? `${name} belongs to another route profile` : null,
+}));
 
 /** Default repeating inline schematic codes for electrical pathway services. */
 export const ELECTRICAL_SERVICE_LINE_CODES: readonly ServiceLineCodeDef[] = [

@@ -51,8 +51,8 @@ function headingOnSteps(deg: number, steps: readonly number[]): boolean {
 }
 
 /** True when a routed segment's plan heading is one routing makes. `angles`: a pipe's turns (45° and 90° when absent). */
-export function planHeadingOk(domain: "duct" | "pipe" | "conduit", d: RunPoint, angles: readonly number[] = DEFAULT_PIPE_TURN_ANGLES): boolean {
-  if (domain === "duct") return true;
+export function planHeadingOk(domain: RunDomain, d: RunPoint, angles: readonly number[] = DEFAULT_PIPE_TURN_ANGLES): boolean {
+  if (domain === "duct" || domain === "profile") return true;
   return headingOnSteps((Math.atan2(d.y, d.x) * 180) / Math.PI + 360, planStepsFor(angles));
 }
 
@@ -86,6 +86,8 @@ export interface RunAngleConstraintsInput {
 export interface LegalRunAngles {
   /** True when fittings allow arbitrary plan headings (not restricted to discrete steps). */
   readonly allowsAnyAngle: boolean;
+  /** The plan frame can rotate even when the turns themselves are discrete. */
+  readonly arbitraryHeadings?: true;
   /** Allowed discrete elbow turn angles (degrees, ascending). Empty when `allowsAnyAngle` is true. */
   readonly turnAnglesDeg: readonly number[];
   /** Plan heading step divisors (degrees, descending). Empty when `allowsAnyAngle` is true. */
@@ -137,6 +139,8 @@ function unitVec2(v: Vec2): Vec2 | null {
  * families in force (`pipeTurnAngles` / `planStepsFor`).
  */
 export function legalRunAngles(input: RunAngleConstraintsInput): LegalRunAngles {
+  if (input.domain === "profile") return { allowsAnyAngle: false, arbitraryHeadings: true, turnAnglesDeg: [90],
+    planStepsDeg: [], headingsDeg: routeSnapHeadings(), maxTurnDeg: 90 };
   if (input.discreteTurnAngles && input.discreteTurnAngles.length > 0) {
     const turns = [...new Set(input.discreteTurnAngles.filter((a) => Number.isFinite(a) && a > 0 && a <= 180))].sort((a, b) => a - b);
     if (turns.length > 0) {
@@ -189,12 +193,12 @@ export function effectiveSnapHeadings(legal: LegalRunAngles, mode: RouteSnapMode
   if (mode === "90") return [0, 90, 180, 270];
   if (mode === "45") {
     const h45 = headingsForSteps([45]);
-    if (legal.allowsAnyAngle) return h45;
+    if (legal.allowsAnyAngle || legal.arbitraryHeadings) return h45;
     const filtered = h45.filter((h) => legal.headingsDeg.some((l) => angularDiffDeg(h, l) < 0.05));
     return filtered.length > 0 ? filtered : legal.headingsDeg;
   }
   if (mode === "free") {
-    return legal.allowsAnyAngle ? null : legal.headingsDeg;
+    return legal.allowsAnyAngle || legal.arbitraryHeadings ? null : legal.headingsDeg;
   }
   return legal.headingsDeg;
 }
@@ -202,7 +206,7 @@ export function effectiveSnapHeadings(legal: LegalRunAngles, mode: RouteSnapMode
 /** Effective work-frame angle for snapping: discrete-angle runs keep model axes unless the frame itself sits on a legal step. */
 function effectiveFrameDeg(legal: LegalRunAngles, workFrameDeg = 0): number {
   if (!Number.isFinite(workFrameDeg) || Math.abs(workFrameDeg) < 1e-6) return 0;
-  if (legal.allowsAnyAngle) return workFrameDeg;
+  if (legal.allowsAnyAngle || legal.arbitraryHeadings) return workFrameDeg;
   return headingOnSteps(normalizeDeg(workFrameDeg), legal.planStepsDeg) ? workFrameDeg : 0;
 }
 

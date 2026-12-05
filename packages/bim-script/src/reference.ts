@@ -871,6 +871,21 @@ export interface SliceReader {
   readonly revision: number;
 }
 export interface Slope { readonly rise: Measure; readonly per: Measure }
+export interface RouteSelectionReview {
+  readonly kind: "native_route_review";
+  readonly revision: number;
+  readonly system: { readonly id: string; readonly name: string; readonly kind: string; readonly domain: string; readonly discipline: string };
+  readonly standing: "incomplete" | "continuous_selection";
+  readonly members: readonly { readonly id: string; readonly kind: "run_segment" | "run_fitting"; readonly levelId: string; readonly size?: unknown; readonly axisLength?: Measure; readonly fitting?: string; readonly family?: string | null; readonly ports?: readonly unknown[]; readonly turnDegrees?: number | null }[];
+  readonly components: readonly (readonly string[])[];
+  readonly intentionalOpen: readonly { readonly elementId: string; readonly port: string }[];
+  readonly unexpectedOpen: readonly { readonly elementId: string; readonly port: string }[];
+  readonly expectedOpenNotFound: readonly { readonly elementId: string; readonly port: string }[];
+  readonly outside: readonly { readonly here: { readonly elementId: string; readonly port: string }; readonly there: { readonly elementId: string; readonly port: string } }[];
+  readonly excluded: readonly { readonly id: string; readonly reason: string }[];
+  readonly issues: readonly { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }[];
+  readonly unassessed: readonly string[];
+}
 export interface RouteSpec {
   level: string; domain: Extract<EditCommand, { type: "route_run" }>["domain"]; size: RunSize; system: Extract<EditCommand, { type: "route_run" }>["system"];
   height?: Measure; points: { x: Measure; y: Measure; height?: Measure }[]; from?: RouteEnd; to?: RouteEnd;
@@ -1301,7 +1316,7 @@ export interface RunAngleConstraintsInput {
 }
 /** The plan headings and elbow turns a run may take, in degrees. The step and turn lists are empty when any angle goes. */
 export interface LegalRunAngles {
-  readonly allowsAnyAngle: boolean; readonly turnAnglesDeg: readonly number[]; readonly planStepsDeg: readonly number[];
+  readonly allowsAnyAngle: boolean; readonly arbitraryHeadings?: true; readonly turnAnglesDeg: readonly number[]; readonly planStepsDeg: readonly number[];
   readonly headingsDeg: readonly number[]; readonly maxTurnDeg: number;
 }
 export type ViewKind = Extract<EditCommand, { type: "create_view" }>["viewType"];

@@ -34,6 +34,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Element classes | 2 |
 | Field providers | 1 |
 | Field resolvers | 1 |
+| Fitting families | 2 |
 | Form schedules | 10 |
 | Link-type catalogs | 1 |
 | Lint rules | 11 |
@@ -46,7 +47,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Preview calculations | 1 |
 | Proposers | 1 |
 | Service inline codes | 1 |
-| Services | 4 |
+| Services | 6 |
 | Source supplies | 1 |
 | Symbols | 35 |
 | Tag style presets | 1 |
