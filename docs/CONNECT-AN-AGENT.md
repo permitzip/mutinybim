@@ -113,8 +113,22 @@ permission model (it reads only its own bundle and writes nothing), an empty
 environment, and the kit's caps (1 GB memory, 30 s, 2 MB of output). Node
 cannot deny a process the network, so this runner is for **your own
 scripts on your own computer only**. Never use it to run other people's
-scripts on a shared server: a host that does runs the same two runner files
-(`packages/bim-script-runner`) on a sealed machine with a deny-all network.
+scripts on a shared server.
+
+A host that runs other people's scripts runs the same two runner files on a
+sealed machine with a deny-all network. `ContainerScriptRunner`
+(`@permitzip/bim-script-runner/container`) does that on any machine with
+Docker: each run gets a fresh container with no network, a read-only file
+system, user nobody, no capabilities and an empty environment. Before the
+first run it checks the container and refuses scripts, saying why, if any of
+that doesn't hold. Build the image from the checkout:
+
+```bash
+docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .
+```
+
+[The runner's README](../packages/bim-script-runner/README.md) covers
+running it and its limits.
 
 ### Connect your assistant
 
@@ -400,8 +414,6 @@ embed MutinyBIM; they move into this repository as tool server packs.
 
 - **Hosted services for the packs that need one** (Autodesk Docs linking,
   branches, reading pictures with AI) in the hosted free app.
-- **A sealed script runner you can run yourself:** the same runner files in a
-  container with a deny-all network, for hosting other people's scripts.
 - **A hosted free app** where you bring your own assistant.
 
 Follow progress in [ROADMAP.md](../ROADMAP.md).

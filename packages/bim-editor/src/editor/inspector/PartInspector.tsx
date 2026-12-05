@@ -18,6 +18,7 @@ import { MM_PER_FT } from '../placement'
 import type { LinkedSupply } from '../electrical/linked-supply'
 import { builtinEquipmentParameters, declareOnType, type EquipmentParameter } from '../equipment-list/parameters'
 import { displayText, inspectorSections, planParameterEdit, storedValue, type InspectorParameter, type InspectorSection } from './parameter-model'
+import { partTypeEditBlockedReason } from '../parts-list/part-edit'
 
 export type SaveLabel = 'saved' | 'saving' | 'not_saved'
 
@@ -363,10 +364,23 @@ export function PartInspector(props: PartInspectorProps) {
         </Button>
       </div>
       {type?.model && props.onEditDefinition && (
-        <Button size="sm" variant="outline" onClick={props.onEditDefinition} data-testid="edit-part-definition">
-          <PencilRuler data-icon="inline-start" />
-          Edit definition
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex w-fit">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={props.onEditDefinition}
+                disabled={partTypeEditBlockedReason(type) !== null}
+                data-testid="edit-part-definition"
+              >
+                <PencilRuler data-icon="inline-start" />
+                Edit definition
+              </Button>
+            </span>
+          </TooltipTrigger>
+          {partTypeEditBlockedReason(type) && <TooltipContent>{partTypeEditBlockedReason(type)}</TooltipContent>}
+        </Tooltip>
       )}
       {type && typeSections.length > 0 ? (
         <ItemGroup className="gap-1" aria-label="Type values">
