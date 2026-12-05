@@ -329,6 +329,9 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("PARCEL-B1");
         expect(plainSvg).not.toContain("LOT-7A");
       }
+      if (sh.number === "M-303") {
+        expect(svg.replace(/\u00a0/g, " ")).toContain("DESIGN-DAY EVIDENCE");
+      }
       if (sh.number === "C-101") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("STORM STRUCTURE SCHEDULE");

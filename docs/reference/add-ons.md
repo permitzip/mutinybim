@@ -129,7 +129,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Outdoor-air readers | 1 |
-| Pack reads | 2 |
+| Pack reads | 3 |
 | Parameter sets | 1 |
 | Pressure targets | 1 |
 | Route constraints | 3 |

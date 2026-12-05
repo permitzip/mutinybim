@@ -96,6 +96,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "dwv", "sanitary", "grease waste", "grease interceptor", "indirect waste", "cleanouts", "stack", "under-slab", "riser"],
   },
   {
+    name: "thermal-design-day-receipt",
+    title: "Synthetic EnergyPlus design-day basis",
+    builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
+    topics: ["EnergyPlus", "thermal", "engineering", "design days", "native solver receipt", "SI units"],
+  },
+
+  {
     name: "export-3d-object",
     title: "Export 3D",
     builds: "Air handler in a room with fine GLB/OBJ exports (isolated unit + room).",

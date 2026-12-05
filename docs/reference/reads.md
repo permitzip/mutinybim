@@ -2,7 +2,7 @@
 
 # Pack reads (ctx.read)
 
-What the add-ons let a script read with `ctx.read("<id>", input)`: 23 reads. A read never edits.
+What the add-ons let a script read with `ctx.read("<id>", input)`: 24 reads. A read never edits.
 
 | Read | What it returns |
 | --- | --- |
@@ -28,4 +28,5 @@ What the add-ons let a script read with `ctx.read("<id>", input)`: 23 reads. A r
 | `electrical.planned_row_facts` | A planned part's circuit |
 | `electrical.rebalance_plan` | Phase moves that balance a panel |
 | `mechanical.duct_size` | The duct size a system's criteria call for |
+| `mechanical.thermal_design_day_basis` | EnergyPlus compiler input digest, exact zone map, source units and missing design facts |
 | `run_performance` | Duct velocity and friction |
