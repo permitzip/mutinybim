@@ -26,11 +26,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Spinner } from '../../ui/spinner'
 import { initPartGeometry } from '../../contracts/bim/part-geometry'
 
-type Export3dFormat = 'glb' | 'obj' | 'stl'
+type Export3dFormat = 'glb' | 'obj' | 'stl' | 'dwg' | 'dxf'
 type Export3dDetail = 'fine' | 'medium' | 'coarse'
 type Export3dUnit = 'm' | 'mm' | 'in' | 'ft'
 type Export3dUpAxis = 'y' | 'z'
-type ScopeChoice = 'selected' | 'model' | `level:${string}`
+type CadVersion = 'AC1015' | 'AC1018' | 'AC1024' | 'AC1032'
+type CadMode = '3d' | '2d'
+type ScopeChoice = 'selected' | 'model' | `level:${string}` | `view:${string}` | `sheet:${string}`
+
+const isCadFormat = (f: Export3dFormat): f is 'dwg' | 'dxf' => f === 'dwg' || f === 'dxf'
 
 interface ExportContext {
   readonly model: ModelState
@@ -41,7 +45,7 @@ type ExportReview =
   | { readonly state: 'preparing'; readonly context: ExportContext }
   | { readonly state: 'outdated'; readonly context: ExportContext }
   | { readonly state: 'failed'; readonly context: ExportContext; readonly message: string }
-  | { readonly state: 'review'; readonly context: ExportContext; readonly row: ExportArtifactRow; readonly manifest: MeshArtifactManifest;
+  | { readonly state: 'review'; readonly context: ExportContext; readonly row: ExportArtifactRow; readonly manifest: MeshArtifactManifest | null;
       readonly scopeName: string; readonly blob: Blob | null }
   | { readonly state: 'downloaded'; readonly context: ExportContext; readonly fileName: string }
 
@@ -104,6 +108,27 @@ function MeshIds({ sample }: { readonly sample: MeshIdSample }) {
 function ArtifactReview({ row, manifest, scopeName, sectionRef }: Pick<Extract<ExportReview, { state: 'review' }>, 'row' | 'manifest' | 'scopeName'> & {
   readonly sectionRef: Ref<HTMLElement>
 }) {
+  if (!manifest) {
+    const entities = row.counts.entities ?? 0
+    const layers = row.counts.layers ?? 0
+    return <section ref={sectionRef} aria-label="Prepared CAD export" className="flex min-w-0 flex-col gap-2 rounded-md border border-border px-3 py-2 text-sm">
+      <h3 className="font-medium">Review prepared CAD file</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="secondary">{row.fileName}</Badge>
+        <span>{formatBytes(row.byteLength)} · {entities.toLocaleString()} entities · {layers.toLocaleString()} layers</span>
+      </div>
+      <dl className="grid gap-1">
+        <div><dt className="inline font-medium">Scope </dt><dd className="inline">{scopeName} · working model revision {row.revision}</dd></div>
+        <div><dt className="inline font-medium">Format </dt><dd className="inline">{row.target.toUpperCase()} ({row.mediaType})</dd></div>
+      </dl>
+      {row.warnings.length > 0 && <div>
+        <strong>Writer notes ({row.warnings.length.toLocaleString()})</strong>
+        <ul>{row.warnings.slice(0, 3).map((text, i) => <li key={i} className="break-words text-muted-foreground">{text}</li>)}</ul>
+        {row.warnings.length > 3 && <p className="text-muted-foreground">Showing the first 3 notes.</p>}
+      </div>}
+      <p className="break-all text-xs text-muted-foreground">File digest {row.digest}</p>
+    </section>
+  }
   const origin = manifest.originMm
   const originLabel = origin ? `${manifest.centered ? 'Recentered' : 'Preserved'}. Export origin in source coordinates: (${origin.join(', ')}) mm.` : 'No origin was written.'
   return <section ref={sectionRef} aria-label="Prepared 3D export" className="flex min-w-0 flex-col gap-2 rounded-md border border-border px-3 py-2 text-sm">
@@ -158,16 +183,32 @@ export function Export3dDialog({
         .sort((a, b) => a.elevationMm - b.elevationMm),
     [model.elements],
   )
+  const views = useMemo(
+    () =>
+      elementsOfKind(model.elements, 'view')
+        .filter((v) => !('deleted' in v && v.deleted))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [model.elements],
+  )
+  const sheets = useMemo(
+    () =>
+      elementsOfKind(model.elements, 'sheet')
+        .filter((s) => !('deleted' in s && s.deleted))
+        .sort((a, b) => a.number.localeCompare(b.number)),
+    [model.elements],
+  )
   const hasSelection = selectedIds.length > 0
   const [format, setFormat] = useState<Export3dFormat>('glb')
   const [scopeChoice, setScopeChoice] = useState<ScopeChoice>(hasSelection ? 'selected' : 'model')
   const [detail, setDetail] = useState<Export3dDetail>('fine')
   const [unit, setUnit] = useState<Export3dUnit>('in')
   const [upAxis, setUpAxis] = useState<Export3dUpAxis>('y')
+  const [cadVersion, setCadVersion] = useState<CadVersion>('AC1018')
+  const [cadMode, setCadMode] = useState<CadMode>('3d')
   const [centerAtOrigin, setCenterAtOrigin] = useState<boolean>(hasSelection && selectedIds.length === 1)
   const [result, setResult] = useState<ExportReview | null>(null)
   const [downloadError, setDownloadError] = useState<string | null>(null)
-  const inputKey = JSON.stringify([model.modelId, model.revision, projectName, selectedIds, scopeChoice, format, detail, unit, upAxis, centerAtOrigin])
+  const inputKey = JSON.stringify([model.modelId, model.revision, projectName, selectedIds, scopeChoice, format, detail, unit, upAxis, cadVersion, cadMode, centerAtOrigin])
   const context: ExportContext = { model, key: inputKey }
   const latest = useRef(context)
   latest.current = context
@@ -178,7 +219,9 @@ export function Export3dDialog({
   const preparing = current?.state === 'preparing'
   const ready = current?.state === 'review' && current.blob !== null
   const scopeProblem = scopeChoice === 'selected' && !hasSelection ? 'The selection is now empty. Pick another export scope.' :
-    scopeChoice.startsWith('level:') && !levels.some((level) => `level:${level.id}` === scopeChoice) ? 'That level is no longer available. Pick another export scope.' : null
+    scopeChoice.startsWith('level:') && !levels.some((level) => `level:${level.id}` === scopeChoice) ? 'That level is no longer available. Pick another export scope.' :
+    scopeChoice.startsWith('view:') && (!isCadFormat(format) || !views.some((v) => `view:${v.id}` === scopeChoice)) ? 'Pick DWG or DXF format (or another scope) to export a 2D view.' :
+    scopeChoice.startsWith('sheet:') && (!isCadFormat(format) || !sheets.some((s) => `sheet:${s.id}` === scopeChoice)) ? 'Pick DWG or DXF format (or another scope) to export a paper-space sheet.' : null
   useEffect(() => {
     const now = { model, key: inputKey }
     if (active.current && !sameContext(active.current, now)) active.current = null
@@ -235,9 +278,24 @@ export function Export3dDialog({
         scope = { kind: 'level', levelId: asElementId(levelId) }
         scopeName = `Level: ${level?.name ?? levelId} (${levelId})`
         stem = `${stem}-${safeStem(level?.name ?? levelId)}`
+      } else if (scopeChoice.startsWith('view:')) {
+        const viewId = scopeChoice.slice('view:'.length)
+        const view = views.find((v) => v.id === viewId)
+        scope = { kind: 'view', viewId: asElementId(viewId) }
+        scopeName = `2D View: ${view?.name ?? viewId}`
+        stem = `${stem}-${safeStem(view?.name ?? viewId)}`
+      } else if (scopeChoice.startsWith('sheet:')) {
+        const sheetId = scopeChoice.slice('sheet:'.length)
+        const sheet = sheets.find((s) => s.id === sheetId)
+        scope = { kind: 'sheet', sheetId: asElementId(sheetId) }
+        scopeName = `Sheet: ${sheet ? `${sheet.number} ${sheet.title}` : sheetId}`
+        stem = `${stem}-${safeStem(sheet?.number ?? sheetId)}`
       } else {
         scope = { kind: 'model' }
         scopeName = 'Entire model'
+      }
+      if (isCadFormat(format)) {
+        await import('@permitzip/bim-cad')
       }
       await initPartGeometry()
       if (!isCurrent()) return
@@ -253,13 +311,16 @@ export function Export3dDialog({
           centerAtOrigin,
           ...(format !== 'glb' ? { unit } : {}),
           ...(format === 'obj' ? { upAxis } : {}),
+          ...(isCadFormat(format) ? { version: cadVersion, mode: cadMode } : {}),
         },
       })
-      const manifest = row.meshManifest
-      if (!manifest) throw new Error('The writer did not return review evidence. No file was downloaded.')
+      const manifest = row.meshManifest ?? null
+      if (!isCadFormat(format) && !manifest) throw new Error('The writer did not return review evidence. No file was downloaded.')
       // Blob snapshots the bytes now. Confirmation only sends this one cached file, never runs the writer again.
-      const blob = manifest.included.count > 0 && (row.counts.triangles ?? 0) > 0
-        ? new Blob([new Uint8Array(bytes)], { type: row.mediaType }) : null
+      const hasContent = isCadFormat(format)
+        ? bytes.byteLength > 0 && (row.counts.entities ?? 0) > 0
+        : (manifest?.included.count ?? 0) > 0 && (row.counts.triangles ?? 0) > 0
+      const blob = hasContent ? new Blob([new Uint8Array(bytes)], { type: row.mediaType }) : null
       if (isCurrent()) {
         const review = { state: 'review', context: request, row, manifest, scopeName, blob } as const
         downloadable.current = blob ? review : null
@@ -296,23 +357,25 @@ export function Export3dDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Box className="size-4 text-muted-foreground" />
-            Export 3D Model / Object
+            Export 3D Model / AutoCAD DWG
           </DialogTitle>
           <DialogDescription>
-            Review what the 3D writer included before downloading the exact prepared file.
+            Export the building model, a level, selected objects, or a 2D view/sheet to AutoCAD DWG/DXF or 3D mesh (GLB, OBJ, STL).
           </DialogDescription>
         </DialogHeader>
 
         <div className="grid min-h-0 min-w-0 grid-cols-1 gap-4 overflow-y-auto py-2">
           <div className="grid gap-2">
             <Label htmlFor="export-3d-format">Format</Label>
-            <Select value={format} onValueChange={(v) => { resetReview(); setFormat(v as Export3dFormat) }}>
+            <Select value={format} onValueChange={(v) => { resetReview(); const next = v as Export3dFormat; setFormat(next); if (!isCadFormat(next) && (scopeChoice.startsWith('view:') || scopeChoice.startsWith('sheet:'))) setScopeChoice('model') }}>
               <SelectTrigger id="export-3d-format" className="w-full min-w-0" data-testid="export-3d-format">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="glb">GLB — glTF 2.0 Binary (Recommended: SketchUp, Blender, Rhino, PBR materials)</SelectItem>
-                <SelectItem value="obj">OBJ — Wavefront OBJ (CAD, SketchUp, Rhino, custom units)</SelectItem>
+                <SelectItem value="dwg">DWG — AutoCAD Binary Drawing (3D model, 2D plan/section, or sheet)</SelectItem>
+                <SelectItem value="dxf">DXF — AutoCAD Drawing Exchange (universal CAD interoperability)</SelectItem>
+                <SelectItem value="glb">GLB — glTF 2.0 Binary (SketchUp, Blender, Rhino, PBR materials)</SelectItem>
+                <SelectItem value="obj">OBJ — Wavefront OBJ (SketchUp, Rhino, custom units)</SelectItem>
                 <SelectItem value="stl">STL — Binary STL (3D printing, mesh CAD)</SelectItem>
               </SelectContent>
             </Select>
@@ -336,9 +399,51 @@ export function Export3dDialog({
                     Level: {l.name}
                   </SelectItem>
                 ))}
+                {isCadFormat(format) && views.map((v) => (
+                  <SelectItem key={v.id} value={`view:${v.id}`}>
+                    2D View: {v.name}
+                  </SelectItem>
+                ))}
+                {isCadFormat(format) && sheets.map((s) => (
+                  <SelectItem key={s.id} value={`sheet:${s.id}`}>
+                    Sheet: {s.number} — {s.title}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
+
+          {isCadFormat(format) && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-2">
+                <Label htmlFor="export-cad-version">AutoCAD release</Label>
+                <Select value={cadVersion} onValueChange={(v) => { resetReview(); setCadVersion(v as CadVersion) }}>
+                  <SelectTrigger id="export-cad-version" data-testid="export-cad-version">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="AC1018">AutoCAD 2004 (AC1018 · broadest compatibility)</SelectItem>
+                    <SelectItem value="AC1032">AutoCAD 2018 (AC1032)</SelectItem>
+                    <SelectItem value="AC1015">AutoCAD 2000 (AC1015)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {!scopeChoice.startsWith('view:') && !scopeChoice.startsWith('sheet:') && (
+                <div className="grid gap-2">
+                  <Label htmlFor="export-cad-mode">CAD geometry</Label>
+                  <Select value={cadMode} onValueChange={(v) => { resetReview(); setCadMode(v as CadMode) }}>
+                    <SelectTrigger id="export-cad-mode" data-testid="export-cad-mode">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="3d">3D geometry (AIA discipline layers)</SelectItem>
+                      <SelectItem value="2d">2D flat XY projection</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">

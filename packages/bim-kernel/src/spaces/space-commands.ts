@@ -27,7 +27,7 @@ import { pinnedSpaceUseSchema, SPACES_PARAMETER_RATES_FEATURE } from "./space-us
 import { ALLOCATION_POLICY_LABELS } from "../requirements/policy";
 import { DEDICATED_SPACE_RULE, derivedZoneRule, resolveDerivedZone } from "./derived-zones";
 import { activePackSet } from "../packs/scope";
-import { ZONE_PURPOSE_POINT, type DrawingUnderlay, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
+import { ZONE_PURPOSE_POINT, type DrawingUnderlay, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type UnderlayPlacement, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
 import "./boundaries/follow";
 import "./boundaries/open-findings";
 import { roomAt } from "./boundaries/room-at";
@@ -43,6 +43,7 @@ import { plannedSpaces, spaceAt, spacesOnLevel } from "./space-index";
 import { loadIndexOf } from "../requirements/load-index";
 import { isSpacesZone, KNOWN_ZONE_PURPOSES, withZoneSpaceIds, zoneBoundsOf, zoneBoundsWritable, zonePurposeWords, zoneSpaceIds, ZONE_BOUNDS_NOT_YET } from "./zone-bounds";
 import { measureReferencePoints, referenceMeasurementStatus, REFERENCE_MEASUREMENT_MAX_POINTS, REFERENCE_MEASUREMENT_MAX_ROWS, REFERENCE_MEASUREMENTS_FEATURE, REFERENCE_SOURCE_DIGEST } from "./reference-measurement";
+import { UNDERLAY_MAX_LAYERS, UNDERLAY_MAX_SEGMENTS, UNDERLAY_MAX_TEXTS, UNDERLAYS_CAD_3D_FEATURE } from "./underlay-plane";
 
 /**
  * Space, zone and drawing-underlay edits: the one path the Spaces panel, the
@@ -53,9 +54,43 @@ import { measureReferencePoints, referenceMeasurementStatus, REFERENCE_MEASUREME
 
 const id = z.string().trim().min(1).max(200);
 const vec2 = z.object({ x: z.number().finite().min(-1e9).max(1e9), y: z.number().finite().min(-1e9).max(1e9) }).strict();
+const vec3 = z.object({ x: z.number().finite().min(-1e9).max(1e9), y: z.number().finite().min(-1e9).max(1e9), z: z.number().finite().min(-1e9).max(1e9) }).strict();
 const outline = z.array(vec2).min(3).max(2000);
 const text = (max: number) => z.string().trim().max(max);
 const mm = z.number().finite().min(0).max(1_000_000);
+const signedMm = z.number().finite().min(-1_000_000).max(1_000_000);
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+const underlayPlacementSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("level"), levelId: id, elevationOffsetMm: signedMm.optional() }).strict(),
+  z.object({ kind: z.literal("reference_plane"), referencePlaneId: id, baseElevationMm: signedMm.optional(), offsetMm: signedMm.optional(), flipNormal: z.boolean().optional() }).strict(),
+  z.object({ kind: z.literal("view_plane"), viewId: id, offsetMm: signedMm.optional() }).strict(),
+  z.object({ kind: z.literal("plane"), origin: vec3, uAxis: vec3, vAxis: vec3 }).strict(),
+]);
+
+const underlayLayerSchema = z.object({ name: text(120).min(1), color: hexColor.optional(), visible: z.boolean().optional() }).strict();
+const finiteNum = z.number().finite().min(-1e9).max(1e9);
+const layerIdx = z.number().int().min(0).max(UNDERLAY_MAX_LAYERS);
+const underlaySegment2dSchema = z.tuple([finiteNum, finiteNum, finiteNum, finiteNum, layerIdx]).readonly();
+const underlaySegment3dSchema = z.tuple([finiteNum, finiteNum, finiteNum, finiteNum, finiteNum, finiteNum, layerIdx]).readonly();
+const underlayTextSchema = z.object({
+  x: finiteNum,
+  y: finiteNum,
+  z: finiteNum.optional(),
+  text: z.string().min(1).max(200),
+  height: z.number().finite().positive().max(1e7),
+  rotationDeg: z.number().finite().min(-360).max(360).optional(),
+  layerIndex: layerIdx,
+}).strict();
+const underlayVectorDataSchema = z.object({
+  layers: z.array(underlayLayerSchema).max(UNDERLAY_MAX_LAYERS).readonly(),
+  segments: z.array(underlaySegment2dSchema).max(UNDERLAY_MAX_SEGMENTS).readonly(),
+  segments3d: z.array(underlaySegment3dSchema).max(UNDERLAY_MAX_SEGMENTS).readonly().optional(),
+  texts: z.array(underlayTextSchema).max(UNDERLAY_MAX_TEXTS).readonly().optional(),
+  bounds: z.object({ minX: finiteNum, minY: finiteNum, maxX: finiteNum, maxY: finiteNum, minZ: finiteNum.optional(), maxZ: finiteNum.optional() }).strict(),
+  cadUnit: z.enum(["mm", "cm", "m", "in", "ft"]).optional(),
+  sourceVersion: text(40).optional(),
+}).strict();
 const sourceDigest = z.string().regex(REFERENCE_SOURCE_DIGEST, "Use a content digest for the drawing");
 const pdfSource = z.object({
   format: z.literal("pdf"), provider: text(40).min(1), ref: text(400).min(1),
@@ -221,6 +256,17 @@ export const spaceCommandSchemas = [
         })
         .strict(),
       opacityPct: z.number().finite().min(0).max(100).optional(),
+      placement: underlayPlacementSchema.optional(),
+      viewOnlyId: id.optional(),
+      displayMode: z.enum(["background", "foreground"]).optional(),
+      colorMode: z.enum(["preserve", "halftone", "monochrome"]).optional(),
+      hiddenLayers: z.array(text(120).min(1)).max(UNDERLAY_MAX_LAYERS).optional(),
+      vectors: underlayVectorDataSchema.optional(),
+      /** Optional immediate calibration (requires `underlays:cad_3d_placement`). */
+      calibration: calibrationInput.optional(),
+      modelAt: vec2.optional(),
+      rotationDeg: z.number().finite().min(-360).max(360).optional(),
+      locked: z.boolean().optional(),
     })
     .strict(),
   z
@@ -244,6 +290,13 @@ export const spaceCommandSchemas = [
       /** Slide a calibrated underlay so its anchor sits here (mm). */
       modelAt: vec2.optional(),
       rotationDeg: z.number().finite().min(-360).max(360).optional(),
+      placement: underlayPlacementSchema.optional(),
+      /** Set a view-only binding, or `null` to show in 3D and all coplanar views. */
+      viewOnlyId: id.nullable().optional(),
+      displayMode: z.enum(["background", "foreground"]).optional(),
+      colorMode: z.enum(["preserve", "halftone", "monochrome"]).optional(),
+      hiddenLayers: z.array(text(120).min(1)).max(UNDERLAY_MAX_LAYERS).optional(),
+      vectors: underlayVectorDataSchema.optional(),
     })
     .strict(),
   z.object({ type: z.literal("delete_underlays"), underlayIds: z.array(id).min(1).max(100) }).strict(),
@@ -960,6 +1013,61 @@ function deleteZones(model: ModelState, command: Extract<SpaceDesignCommand, { t
 
 // ---------------------------------------------------------------- underlays
 
+function requireCad3dPlacement(): void {
+  if (!peerReadsServiceFeature(UNDERLAYS_CAD_3D_FEATURE)) {
+    refuse("invalid_value", "This model server does not support 3D CAD/vector underlay placement yet. Update the server and reload.");
+  }
+}
+
+function validatePlacement(e: Edit, raw: z.infer<typeof underlayPlacementSchema>): UnderlayPlacement {
+  switch (raw.kind) {
+    case "level": {
+      const lid = requireLevel(e, raw.levelId);
+      return { kind: "level", levelId: lid, ...(raw.elevationOffsetMm !== undefined ? { elevationOffsetMm: raw.elevationOffsetMm } : {}) };
+    }
+    case "reference_plane": {
+      const rpid = asElementId(raw.referencePlaneId);
+      const rp = e.reader.find(rpid);
+      if (!rp || rp.kind !== "reference_plane") refuse("element_not_found", `There is no reference plane ${raw.referencePlaneId}`, [rpid]);
+      return {
+        kind: "reference_plane",
+        referencePlaneId: rp.id,
+        ...(raw.baseElevationMm !== undefined ? { baseElevationMm: raw.baseElevationMm } : {}),
+        ...(raw.offsetMm !== undefined ? { offsetMm: raw.offsetMm } : {}),
+        ...(raw.flipNormal !== undefined ? { flipNormal: raw.flipNormal } : {}),
+      };
+    }
+    case "view_plane": {
+      const vid = asElementId(raw.viewId);
+      const v = e.reader.find(vid);
+      if (!v || v.kind !== "view" || v.deleted) refuse("element_not_found", `There is no view ${raw.viewId}`, [vid]);
+      if (!v.props?.section) refuse("invalid_value", `${v.name} is not a section or elevation view with a cut plane`, [vid]);
+      return {
+        kind: "view_plane",
+        viewId: v.id,
+        ...(raw.offsetMm !== undefined ? { offsetMm: raw.offsetMm } : {}),
+      };
+    }
+    case "plane": {
+      const uLen = Math.hypot(raw.uAxis.x, raw.uAxis.y, raw.uAxis.z);
+      const vLen = Math.hypot(raw.vAxis.x, raw.vAxis.y, raw.vAxis.z);
+      if (!(uLen > 1e-6) || !(vLen > 1e-6)) refuse("invalid_value", "A 3D plane needs non-zero uAxis and vAxis directions");
+      const nx = raw.uAxis.y * raw.vAxis.z - raw.uAxis.z * raw.vAxis.y;
+      const ny = raw.uAxis.z * raw.vAxis.x - raw.uAxis.x * raw.vAxis.z;
+      const nz = raw.uAxis.x * raw.vAxis.y - raw.uAxis.y * raw.vAxis.x;
+      if (!(Math.hypot(nx, ny, nz) > 1e-6 * uLen * vLen)) refuse("invalid_value", "A 3D plane needs uAxis and vAxis that are not parallel");
+      return { kind: "plane", origin: raw.origin, uAxis: raw.uAxis, vAxis: raw.vAxis };
+    }
+  }
+}
+
+function validateViewOnly(e: Edit, viewId: string): ElementId {
+  const vid = asElementId(viewId);
+  const v = e.reader.find(vid);
+  if (!v || v.kind !== "view" || v.deleted) refuse("element_not_found", `There is no view ${viewId}`, [vid]);
+  return v.id;
+}
+
 function placeUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { type: "place_underlay" }>): ExecuteResult {
   const e = begin(model);
   const uid = asElementId(command.underlayId);
@@ -968,7 +1076,21 @@ function placeUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, {
   const { page, ...source } = command.source;
   if (source.format === "pdf" && page === undefined) refuse("invalid_value", "Say which page of the PDF to place");
   if (source.sourceDigest !== undefined) requireReferenceMeasurements();
-  const u: DrawingUnderlay = {
+  const usesCad3d =
+    command.placement !== undefined ||
+    command.viewOnlyId !== undefined ||
+    command.displayMode !== undefined ||
+    command.colorMode !== undefined ||
+    command.hiddenLayers !== undefined ||
+    command.vectors !== undefined ||
+    command.calibration !== undefined ||
+    command.modelAt !== undefined ||
+    command.rotationDeg !== undefined ||
+    command.locked !== undefined;
+  if (usesCad3d) requireCad3dPlacement();
+  const placement = command.placement ? validatePlacement(e, command.placement) : undefined;
+  const viewOnlyId = command.viewOnlyId !== undefined ? validateViewOnly(e, command.viewOnlyId) : undefined;
+  const base: DrawingUnderlay = {
     id: uid,
     kind: "drawing_underlay",
     version: 0,
@@ -977,9 +1099,30 @@ function placeUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, {
     levelId,
     source: { ...source, ...(page !== undefined ? { page } : {}) },
     ...(command.opacityPct !== undefined ? { opacityPct: command.opacityPct } : {}),
+    ...(placement !== undefined ? { placement } : {}),
+    ...(viewOnlyId !== undefined ? { viewOnlyId } : {}),
+    ...(command.displayMode !== undefined ? { displayMode: command.displayMode } : {}),
+    ...(command.colorMode !== undefined ? { colorMode: command.colorMode } : {}),
+    ...(command.hiddenLayers !== undefined ? { hiddenLayers: [...new Set(command.hiddenLayers)] } : {}),
+    ...(command.vectors !== undefined ? { vectors: command.vectors } : {}),
+    ...(command.locked !== undefined ? { locked: command.locked } : {}),
   };
+  const cal = command.calibration
+    ? calibration(base, {
+        type: "calibrate_underlay",
+        underlayId: uid,
+        calibration: command.calibration,
+        ...(command.modelAt !== undefined ? { modelAt: command.modelAt } : {}),
+        ...(command.rotationDeg !== undefined ? { rotationDeg: command.rotationDeg } : {}),
+      })
+    : undefined;
+  const u: DrawingUnderlay = cal ? { ...base, calibration: cal } : base;
   put(e, u);
-  e.summary.push(`Placed ${source.name}${page !== undefined ? ` page ${page}` : ""} as an underlay. It isn't calibrated yet, so tracing over it is off until you set its scale`);
+  e.summary.push(
+    cal
+      ? `Linked ${source.name}${page !== undefined ? ` page ${page}` : ""} at scale`
+      : `Placed ${source.name}${page !== undefined ? ` page ${page}` : ""} as an underlay. It isn't calibrated yet, so tracing over it is off until you set its scale`,
+  );
   return done(e);
 }
 
@@ -1023,15 +1166,35 @@ function calibrateUnderlay(model: ModelState, command: Extract<SpaceDesignComman
 function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { type: "edit_underlay" }>): ExecuteResult {
   const e = begin(model);
   const u = current(e, command.underlayId, "drawing_underlay", "underlay");
-  const moving = command.modelAt !== undefined || command.rotationDeg !== undefined;
+  const usesCad3d =
+    command.placement !== undefined ||
+    command.viewOnlyId !== undefined ||
+    command.displayMode !== undefined ||
+    command.colorMode !== undefined ||
+    command.hiddenLayers !== undefined ||
+    command.vectors !== undefined;
+  if (usesCad3d) requireCad3dPlacement();
+  const moving = command.modelAt !== undefined || command.rotationDeg !== undefined || command.placement !== undefined;
   if (moving && (command.locked ?? u.locked)) lockedRefusal(u);
-  if (moving && !isCalibrated(u)) refuse("invalid_value", `Calibrate ${u.source.name} before moving it, so it moves at the right size`, [u.id]);
+  if ((command.modelAt !== undefined || command.rotationDeg !== undefined) && !isCalibrated(u))
+    refuse("invalid_value", `Calibrate ${u.source.name} before moving it, so it moves at the right size`, [u.id]);
+  const placement = command.placement ? validatePlacement(e, command.placement) : undefined;
+  const resolvedViewOnly = command.viewOnlyId === null ? undefined : command.viewOnlyId !== undefined ? validateViewOnly(e, command.viewOnlyId) : u.viewOnlyId;
+  const { viewOnlyId: _prevViewOnly, ...rest } = u;
   const next: DrawingUnderlay = {
-    ...u,
+    ...rest,
     ...(command.opacityPct !== undefined ? { opacityPct: command.opacityPct } : {}),
     ...(command.locked !== undefined ? { locked: command.locked } : {}),
     ...(command.hidden !== undefined ? { hidden: command.hidden } : {}),
-    ...(moving && u.calibration ? { calibration: { ...u.calibration, ...(command.modelAt ? { modelOrigin: command.modelAt } : {}), ...(command.rotationDeg !== undefined ? { rotationDeg: command.rotationDeg } : {}) } } : {}),
+    ...(placement !== undefined ? { placement } : {}),
+    ...(resolvedViewOnly !== undefined ? { viewOnlyId: resolvedViewOnly } : {}),
+    ...(command.displayMode !== undefined ? { displayMode: command.displayMode } : {}),
+    ...(command.colorMode !== undefined ? { colorMode: command.colorMode } : {}),
+    ...(command.hiddenLayers !== undefined ? { hiddenLayers: [...new Set(command.hiddenLayers)] } : {}),
+    ...(command.vectors !== undefined ? { vectors: command.vectors } : {}),
+    ...((command.modelAt !== undefined || command.rotationDeg !== undefined) && u.calibration
+      ? { calibration: { ...u.calibration, ...(command.modelAt ? { modelOrigin: command.modelAt } : {}), ...(command.rotationDeg !== undefined ? { rotationDeg: command.rotationDeg } : {}) } }
+      : {}),
   };
   if (spatialDesignFingerprint(next) === spatialDesignFingerprint(u)) refuse("invalid_value", `Nothing to change on ${u.source.name}`, [u.id]);
   put(e, next);
@@ -1039,7 +1202,13 @@ function editUnderlay(model: ModelState, command: Extract<SpaceDesignCommand, { 
     command.opacityPct !== undefined ? `opacity ${Math.round(command.opacityPct)}%` : null,
     command.locked !== undefined ? (command.locked ? "locked" : "unlocked") : null,
     command.hidden !== undefined ? (command.hidden ? "hidden" : "shown") : null,
-    moving ? "moved" : null,
+    command.displayMode !== undefined ? command.displayMode : null,
+    command.colorMode !== undefined ? command.colorMode : null,
+    command.hiddenLayers !== undefined ? "layers updated" : null,
+    command.placement !== undefined ? "re-hosted" : null,
+    command.viewOnlyId !== undefined ? (command.viewOnlyId === null ? "shown in all views" : "bound to view") : null,
+    command.vectors !== undefined ? "geometry updated" : null,
+    command.modelAt !== undefined || command.rotationDeg !== undefined ? "moved" : null,
   ].filter((w): w is string => w !== null);
   e.summary.push(`${u.source.name}: ${what.join(", ")}`);
   return done(e);

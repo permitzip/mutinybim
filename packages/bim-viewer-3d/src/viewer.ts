@@ -10,6 +10,7 @@ import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
 import { asElementId, elementEntries, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { liveDisplayOf, liveViewRangeExcludes, type CategoryView } from "./live-display";
 import { livePlanSymbols, symbolPositions, type LivePlanText } from "./live-plan-graphics";
+import { buildVectorUnderlayBatches, mountVectorUnderlays } from "./vector-underlays";
 import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-heatmap";
 import { SceneLightingController, type SceneLightEmitter, type SceneLightingPreset } from "./scene-lighting";
 import { PlanFootprintGrid } from "./plan-near-miss";
@@ -348,6 +349,7 @@ export class ModelViewer3D {
   private selectedOverlayShown = false;
   /** Plan only: the plan symbols the printed drawing draws (a door's swing, a window's lines), over the cut; never picked. */
   private readonly planSymbolRoot = new THREE.Group();
+  private readonly cadUnderlayRoot = new THREE.Group();
   /** Trade-agnostic 3D false-color scalar heatmap overlay (e.g. illuminance, coverage); never picked. */
   private readonly scalarHeatmapRoot = new THREE.Group();
   private planSymbolMaterial: THREE.LineBasicMaterial | null = null;
@@ -558,7 +560,7 @@ export class ModelViewer3D {
     groundShadow.name = "architectural-ground-shadow";
     this.groundShadowPlane = groundShadow;
     this.scene.add(groundShadow);
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.markerRoot, this.ghostRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.markerRoot, this.ghostRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, 0.15, 3000);
@@ -1009,6 +1011,7 @@ export class ModelViewer3D {
     }
     this.keepInPlanCut(this.authoredBox());
     this.drawPlanSymbols();
+    this.drawCadUnderlays();
     this.invalidateShadows();
     // Previews (a drag, a route being drawn) leave the orbit point alone; it follows the model once the edit lands.
     if (view === accepted) void this.refreshOrbitFallback();
@@ -1504,6 +1507,7 @@ export class ModelViewer3D {
     this.applyClipping();
     this.placeMarkers();
     this.drawPlanSymbols();
+    this.drawCadUnderlays();
     for (const { model } of this.references.values()) model.useCamera(this.camera());
     void this.fragments.update(true);
   }
@@ -1582,6 +1586,36 @@ export class ModelViewer3D {
   planSymbolCount(): number {
     let n = 0;
     for (const child of this.planSymbolRoot.children) if (typeof child.userData.planSymbols === "number") n += child.userData.planSymbols;
+    return n;
+  }
+
+  /**
+   * 3D-placed vector CAD/PDF underlays (floor plans on levels, vertical
+   * elevations/sections on reference planes or section view planes, or any 3D plane).
+   * Drawn as one vertex-colored `LineSegments` batch per underlay.
+   */
+  private drawCadUnderlays() {
+    if (!this.lastAuthored) {
+      mountVectorUnderlays(this.cadUnderlayRoot, [], PLAN_SYMBOL_RENDER_ORDER + 1);
+      this.renderer.domElement.dataset.cadUnderlays = "0";
+      this.renderer.domElement.dataset.cadUnderlaySegments = "0";
+      return;
+    }
+    const batches = buildVectorUnderlayBatches(this.lastAuthored.view.elements, {
+      mode: this.mode,
+      activeViewId: this.categoryView?.id ?? null,
+      inkColorHex: `#${this.palette.edge.color.getHexString()}`,
+      hidden: (id) => this.hiddenElements.has(id),
+    });
+    const total = mountVectorUnderlays(this.cadUnderlayRoot, batches, PLAN_SYMBOL_RENDER_ORDER + 1);
+    this.renderer.domElement.dataset.cadUnderlays = String(batches.length);
+    this.renderer.domElement.dataset.cadUnderlaySegments = String(total);
+  }
+
+  /** Number of 3D vector CAD/PDF underlay segments currently mounted in the viewer. */
+  cadUnderlaySegmentCount(): number {
+    let n = 0;
+    for (const child of this.cadUnderlayRoot.children) if (typeof child.userData.cadSegments === "number") n += child.userData.cadSegments;
     return n;
   }
 
@@ -3007,6 +3041,7 @@ export class ModelViewer3D {
     disposeObject(this.ghostRoot);
     disposeObject(this.joinRoot);
     disposeObject(this.planSymbolRoot);
+    disposeObject(this.cadUnderlayRoot);
     disposeObject(this.scalarHeatmapRoot);
     this.lightingController?.dispose();
     disposeObject(this.selectedRoot);

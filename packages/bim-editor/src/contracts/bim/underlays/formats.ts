@@ -26,9 +26,9 @@ export function underlayFileKind(name: string, mime: string | null): UnderlayFil
   const m = (mime ?? "").toLowerCase();
   if (m === "application/pdf" || /\.pdf$/i.test(name)) return { format: "pdf", unsupportedReason: null };
   if (IMAGE_MIMES.has(m) || IMAGE_EXT.test(name)) return { format: "image", unsupportedReason: null };
-  if (/\.dxf$/i.test(name) || m === "image/vnd.dxf" || m === "application/dxf") return { format: "dxf", unsupportedReason: CAD_CONVERT_MESSAGE };
-  if (/\.dwg$/i.test(name) || m === "image/vnd.dwg" || m === "application/acad") return { format: "dwg", unsupportedReason: CAD_CONVERT_MESSAGE };
-  return { format: null, unsupportedReason: "Only PDFs, images (PNG, JPEG, WebP) and CAD files can be placed under a plan." };
+  if (/\.dxf$/i.test(name) || m === "image/vnd.dxf" || m === "application/dxf") return { format: "dxf", unsupportedReason: null };
+  if (/\.dwg$/i.test(name) || m === "image/vnd.dwg" || m === "application/acad") return { format: "dwg", unsupportedReason: null };
+  return { format: null, unsupportedReason: "Only PDFs, images (PNG, JPEG, WebP), DWG, and DXF files can be linked as underlays." };
 }
 
 /** One underlay candidate as the picker lists it. */

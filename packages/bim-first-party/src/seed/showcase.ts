@@ -5563,5 +5563,109 @@ function buildShowcase(modelId: string): ModelState {
   const takeoff = takeoffScheduleDefinition();
   // The discipline files the schedule in Showcase's browser; its rows still cover every trade.
   m = runCmds(m, [{ type: "create_view", viewId: "view-quantity-handoff", name: takeoff.name, viewType: "schedule", props: { discipline: "architecture", scheduleV2: takeoff } }]);
+
+  // Linked CAD (.dwg) architectural underlays — Level 1 floor plan + vertical East-West building section.
+  // Demonstrates 3D-placed CAD backgrounds in 3D, floor plans, and sections plus AI alignment verification.
+  const l1WallSegs: Array<readonly [number, number, number, number, number]> = [];
+  for (const el of elementValues(m.elements)) {
+    if (el.kind === "wall" && (el.partition?.level === "Level 1" || el.partition?.level === "L1")) {
+      const dx = el.end.x - el.start.x;
+      const dy = el.end.y - el.start.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) continue;
+      const nx = (-dy / len) * (el.thickness / 2);
+      const ny = (dx / len) * (el.thickness / 2);
+      // Both wall faces in feet on layer 0 (A-WALL)
+      l1WallSegs.push(
+        [(el.start.x + nx) / FT, (el.start.y + ny) / FT, (el.end.x + nx) / FT, (el.end.y + ny) / FT, 0],
+        [(el.start.x - nx) / FT, (el.start.y - ny) / FT, (el.end.x - nx) / FT, (el.end.y - ny) / FT, 0],
+      );
+    }
+  }
+  const gridSegs: Array<readonly [number, number, number, number, number]> = [
+    // Column grids X = 0, 17, 34, 56 ft on layer 1 (A-GRID)
+    ...[0, 17, 34, 56].map((x): readonly [number, number, number, number, number] => [x, -3, x, 31, 1]),
+    // Column grids Y = 0, 14, 21, 28 ft on layer 1 (A-GRID)
+    ...[0, 14, 21, 28].map((y): readonly [number, number, number, number, number] => [-3, y, 59, y, 1]),
+  ];
+  // Building Section — East-West runs from x = -4 ft to x = 60 ft at y = 11.5 ft, so building x = 0..56 sits at u = 4..60 ft.
+  const secOffsetFt = 4;
+  // Layers: 0 = A-SECT-OUTLINE, 1 = A-SECT-LEVEL, 2 = A-SECT-STRUC
+  const secSegs: Array<readonly [number, number, number, number, number]> = [
+    [0, 0, 64, 0, 1],
+    [1, 9, 63, 9, 1],
+    [1, 12, 63, 12, 1],
+    [1, 22, 41, 22, 1],
+    [secOffsetFt, 0, secOffsetFt, 25, 0],
+    [secOffsetFt, 25, secOffsetFt + 34, 25, 0],
+    [secOffsetFt + 34, 0, secOffsetFt + 34, 25, 0],
+    [secOffsetFt, 12, secOffsetFt + 34, 12, 0],
+    [secOffsetFt, 22, secOffsetFt + 34, 22, 0],
+    [secOffsetFt + 34, 12, secOffsetFt + 56, 12, 0],
+    [secOffsetFt + 34, 15, secOffsetFt + 56, 15, 0],
+    [secOffsetFt + 56, 0, secOffsetFt + 56, 15, 0],
+    [secOffsetFt + 17, 0, secOffsetFt + 17, 22, 2],
+    [secOffsetFt, 11.2, secOffsetFt + 56, 11.2, 2],
+    [secOffsetFt, 21.2, secOffsetFt + 34, 21.2, 2],
+  ];
+
+  m = runCmds(m, [
+    {
+      type: "place_underlay",
+      underlayId: "cad-arch-plan-l1",
+      levelId: "L1",
+      source: { format: "dwg", provider: "local.cad", ref: "showcase/A-101_Arch_Floor_Plan.dwg", name: "A-101_Arch_Floor_Plan.dwg" },
+      placement: { kind: "level", levelId: "L1", elevationOffsetMm: -5 },
+      displayMode: "background",
+      colorMode: "halftone",
+      opacityPct: 55,
+      locked: true,
+      calibration: { method: "cad_units", unit: "ft" },
+      vectors: {
+        cadUnit: "ft",
+        layers: [
+          { name: "A-WALL", color: "#334155", visible: true },
+          { name: "A-GRID", color: "#94a3b8", visible: true },
+          { name: "A-ANNO-TEXT", color: "#475569", visible: true },
+        ],
+        segments: [...l1WallSegs, ...gridSegs],
+        texts: [
+          { x: 0, y: 31.8, text: "GRID A", height: 0.75, layerIndex: 2 },
+          { x: 17, y: 31.8, text: "GRID B", height: 0.75, layerIndex: 2 },
+          { x: 34, y: 31.8, text: "GRID C", height: 0.75, layerIndex: 2 },
+          { x: 56, y: 31.8, text: "GRID D", height: 0.75, layerIndex: 2 },
+        ],
+        bounds: { minX: -3, minY: -3, maxX: 59, maxY: 32.5 },
+      },
+    },
+    {
+      type: "place_underlay",
+      underlayId: "cad-arch-sec-ew",
+      levelId: "L1",
+      source: { format: "dwg", provider: "local.cad", ref: "showcase/A-301_Building_Section_EW.dwg", name: "A-301_Building_Section_EW.dwg" },
+      placement: { kind: "view_plane", viewId: "view-sec-ew" },
+      displayMode: "background",
+      colorMode: "preserve",
+      opacityPct: 65,
+      locked: true,
+      calibration: { method: "cad_units", unit: "ft" },
+      vectors: {
+        cadUnit: "ft",
+        layers: [
+          { name: "A-SECT-OUTLINE", color: "#0284c7", visible: true },
+          { name: "A-SECT-LEVEL", color: "#64748b", visible: true },
+          { name: "A-SECT-STRUC", color: "#d97706", visible: true },
+        ],
+        segments: secSegs,
+        texts: [
+          { x: 0.5, y: 0.3, text: "L1 0'-0\"", height: 0.65, layerIndex: 1 },
+          { x: 0.5, y: 12.3, text: "L2 +12'-0\"", height: 0.65, layerIndex: 1 },
+          { x: 0.5, y: 22.3, text: "ROOF +22'-0\"", height: 0.65, layerIndex: 1 },
+        ],
+        bounds: { minX: 0, minY: 0, maxX: 64, maxY: 25 },
+      },
+    },
+  ]);
+
   return m;
 }
