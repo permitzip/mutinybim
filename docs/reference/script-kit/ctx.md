@@ -222,7 +222,7 @@ export default defineScript({
 
 ## ctx.export
 
-Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format). The host returns links or paths in `exported_files`, with `metadata.mesh_manifest` for meshes. The writer reports effective coordinates, exact counts, and sampled IDs in scope. No edits are needed. `documents.exportModel` resolves level names and part marks.
+Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format). A read-only script can export the current saved revision directly. A script that changes the model or saves part types previews an `export_manifest`. Links or paths appear in `exported_files` only after explicit approval and the changes are saved. The mesh writer reports effective coordinates, exact counts, and sampled IDs in `metadata.mesh_manifest`. `documents.exportModel` resolves level names and part marks.
 
 ```ts
 export(request: ScriptExportRequest): void

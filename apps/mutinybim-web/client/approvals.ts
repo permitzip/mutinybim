@@ -13,6 +13,7 @@ export interface WaitingApproval {
   readonly modelName: string;
   readonly title: string;
   readonly href: string;
+  readonly hasPlan?: true;
 }
 
 export type ApprovalAnswer = "approve" | "decline";
@@ -35,7 +36,7 @@ function toWaiting(value: unknown): WaitingApproval | null {
   if (!isRecord(value)) return null;
   const { id, assistant, modelId, modelName, title, href } = value;
   if (typeof id !== "string" || typeof assistant !== "string" || typeof modelId !== "string" || typeof modelName !== "string" || typeof title !== "string" || typeof href !== "string") return null;
-  return { id, assistant, modelId, modelName, title, href };
+  return { id, assistant, modelId, modelName, title, href, ...(value.hasPlan === true ? { hasPlan: true } : {}) };
 }
 
 const SIGNED_OUT = "You are signed out, so approval requests can't be shown. Log in again.";

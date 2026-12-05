@@ -18,6 +18,11 @@ export function outputHash(output: ScriptOutput): string {
   return `sha256:${createHash("sha256").update(canonicalJson(output)).digest("hex")}`;
 }
 
+export interface ScriptEditChangeReport extends ScriptChangeReport {
+  /** Internal review basis, never sent to tools as a raw model. */
+  readonly after: ModelState;
+}
+
 export interface ScriptChangeReport {
   readonly summary: ScriptChangeSummary;
   readonly tier: ScriptApprovalTier;
@@ -37,7 +42,7 @@ export interface ScriptChangeRefusal {
 }
 
 /** The kernel's words (with its code and element ids) when a batch doesn't apply on `head` (the check says the same). */
-export function editsChange(head: ModelState, output: Extract<ScriptOutput, { kind: "edits" }>, slice: ModelSlice): ScriptChangeReport | ScriptChangeRefusal {
+export function editsChange(head: ModelState, output: Extract<ScriptOutput, { kind: "edits" }>, slice: ModelSlice): ScriptEditChangeReport | ScriptChangeRefusal {
   const features = new Set(slice.features);
   let model = head;
   const changed = new Set<string>();
@@ -62,5 +67,5 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
   }
   const touchesSignoffs = output.batches.some((b) => b.commands.some((c) => SIGNOFF_STEP.test(c.type)));
   const summary: ScriptChangeSummary = { creates, edits, deletes, crossSystem: false, touchesSignoffs, insidePreviewedScope: !outside };
-  return { summary, tier: scriptApprovalTier(summary), changedIds: [...changed] };
+  return { summary, tier: scriptApprovalTier(summary), changedIds: [...changed], after: model };
 }
