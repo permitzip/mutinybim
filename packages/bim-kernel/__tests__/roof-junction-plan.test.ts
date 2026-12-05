@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { uncoveredRoofSpans } from "../src/junction-geometry";
+import { uncoveredRoofSpans } from "../src";
 
 const start = { x: 0, y: 0 }, end = { x: 1000, y: 0 };
 const rectangle = (x0: number, y0: number, x1: number, y1: number) => [
