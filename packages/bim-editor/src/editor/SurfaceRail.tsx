@@ -1,9 +1,11 @@
 'use client'
 
 import { memo, useState, type ComponentProps, type ReactNode } from 'react'
+import { BookOpen, BookOpenCheck, Calculator, CalendarRange, FilePen, GitBranch, MessageSquareWarning } from 'lucide-react'
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
-import { constructionStages, DOCUMENT_ZONE, ORGANIZATION_ZONE, organizationOf, stageMembersOf, type DisplayContext, type GroupVisibility, type ViewElement } from '@permitzip/bim-kernel'
+import { constructionStages, currentCodesFor, DOCUMENT_ZONE, elementsOfKind, elementValues, ORGANIZATION_ZONE, organizationOf, stageMembersOf, type DisplayContext, type GroupVisibility, type ViewElement } from '@permitzip/bim-kernel'
 import type { LoadedReference } from '@permitzip/bim-viewer-3d'
+import { Badge } from '../ui/badge'
 import { Checkbox } from '../ui/checkbox'
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '../ui/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
@@ -40,7 +42,7 @@ const LinkedModelDisplaySelect = dynamic(() => import('./linked-display/LinkedMo
 /** The rail's saved layout (`bim_ui_layout_prefs.surface`). */
 export const RAIL_SURFACE = 'rail'
 /** The rail's sections, top to bottom after any open side tool. Ids are saved with the person's layout: never rename one. */
-export const RAIL_SECTIONS = { viewsSheets: 'views-sheets', show: 'show', linkedModels: 'linked-models' } as const
+export const RAIL_SECTIONS = { projectHub: 'project-hub', viewsSheets: 'views-sheets', show: 'show', linkedModels: 'linked-models' } as const
 export const RAIL_DEFAULT_WIDTH_PX = 288
 
 const DOCUMENT_ZONES: ReadonlySet<string> = new Set([DOCUMENT_ZONE])
@@ -168,6 +170,68 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
             <RoutePanel {...props.route} />
           </ToolPanel>
         )}
+        <LayoutSection
+          surface={RAIL_SURFACE}
+          id={RAIL_SECTIONS.projectHub}
+          title="Project hub"
+          testId="project-hub-rail-section"
+        >
+          {(() => {
+            const hubModel = live ?? organization ?? documents
+            const storyCount = hubModel
+              ? elementValues(hubModel.elements).filter(
+                  (el) =>
+                    !(el as { deleted?: boolean }).deleted &&
+                    ((el as { kind?: string }).kind === 'determination' || (el as { kind?: string }).kind === 'requirement_state'),
+                ).length
+              : 0
+            const stageCount = hubModel ? constructionStages(hubModel.elements).length : 0
+            const qCount = hubModel ? elementsOfKind(hubModel.elements, 'question').length : 0
+            const subCount = hubModel
+              ? elementValues(hubModel.elements).filter((el) => !(el as { deleted?: boolean }).deleted && (el as { kind?: string }).kind === 'submittal').length
+              : 0
+            const codeCount = hubModel ? currentCodesFor(hubModel).codesOfRecord.length : 0
+            const groupCount = organization ? organizationOf(organization).groups.length : 0
+            const hubItems = [
+              { id: 'storybook' as const, label: 'Storybook & Decisions', badge: storyCount > 0 ? String(storyCount) : undefined, icon: BookOpen },
+              { id: 'schedule' as const, label: '4D Schedule & Gantt', badge: stageCount > 0 ? String(stageCount) : undefined, icon: CalendarRange },
+              { id: 'pricing' as const, label: '5D Pricing & Bids', icon: Calculator },
+              { id: 'coordination' as const, label: 'RFIs & Submittals', badge: qCount + subCount > 0 ? String(qCount + subCount) : undefined, icon: MessageSquareWarning },
+              { id: 'change-orders' as const, label: 'Change Orders', icon: FilePen },
+              { id: 'governance' as const, label: 'Codes & Sign-off', badge: codeCount > 0 ? String(codeCount) : undefined, icon: BookOpenCheck },
+              { id: 'versions' as const, label: 'Versions & Groups', badge: groupCount > 0 ? String(groupCount) : undefined, icon: GitBranch },
+            ]
+            return (
+              <nav className="flex flex-col gap-0.5" aria-label="Project hub sections">
+                {hubItems.map((item) => {
+                  const Icon = item.icon
+                  const active = props.open.kind === 'hub' && props.open.section === item.id
+                  return (
+                    <Button
+                      key={item.id}
+                      variant={active ? 'secondary' : 'ghost'}
+                      size="sm"
+                      className="h-8 justify-between px-2 text-xs font-medium"
+                      onClick={() => props.onOpen({ kind: 'hub', section: item.id })}
+                      data-testid={`rail-hub-${item.id}`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge !== undefined && (
+                        <Badge variant={active ? 'default' : 'secondary'} className="h-5 px-1.5 text-[10px]">
+                          {item.badge}
+                        </Badge>
+                      )}
+                    </Button>
+                  )
+                })}
+              </nav>
+            )
+          })()}
+        </LayoutSection>
+        <Separator />
         <LayoutSection
           surface={RAIL_SURFACE}
           id={RAIL_SECTIONS.viewsSheets}

@@ -3,7 +3,7 @@ import { sameOpen, type OpenItem } from './types'
 /** Stable key for one open sheet, view, hub, or model mode. */
 export function openItemKey(item: OpenItem): string {
   if (item.kind === 'model') return `model:${item.mode}`
-  if (item.kind === 'hub') return 'hub'
+  if (item.kind === 'hub') return `hub:${item.section}`
   return `${item.kind}:${item.id}`
 }
 
@@ -106,7 +106,17 @@ export function documentTabText(
     return { kindLabel: 'Model', label, title: label }
   }
   if (item.kind === 'hub') {
-    return { kindLabel: 'Hub', label: 'Project Hub', title: 'Project Management, 4D Schedule, 5D Pricing & Coordination Hub' }
+    const HUB_LABELS = {
+      storybook: 'Storybook & Decisions',
+      schedule: '4D Schedule & Gantt',
+      pricing: '5D Pricing & Bids',
+      coordination: 'RFIs & Submittals',
+      'change-orders': 'Change Orders',
+      governance: 'Codes & Sign-off',
+      versions: 'Versions & Groups',
+    } as const
+    const label = HUB_LABELS[item.section]
+    return { kindLabel: 'Hub', label, title: `Project Hub — ${label}` }
   }
   if (item.kind === 'view') {
     const view = index?.views.find((candidate) => candidate.id === item.id)

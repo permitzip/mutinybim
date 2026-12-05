@@ -15,11 +15,14 @@ import {
   builtinFormTemplate,
   cameraLookingFrom,
   calloutSyncCommands,
+  coordinationImpactsFor,
+  coordinationRecordsForSheet,
   createTagStyleFromPreset,
   defaultCamera,
   detailComponents,
   detailsLinkedToElement,
   diagramKinds,
+  elementCoordinationTrace,
   elementsAabb,
   elementsLinkedToDetail,
   enlargedPlanCommands,
@@ -47,6 +50,7 @@ import {
   resolveViewProps,
   sheetLayoutCommand,
   sheetViewports,
+  sheetsShowingElements,
   tagFieldNames,
   tagStylePreset,
   tagStylePresets,
@@ -2063,6 +2067,22 @@ export const documents = {
       ...(spec.responsibilityNote ? { responsibilityNote: spec.responsibilityNote } : {}),
     });
     return divergenceId;
+  },
+  /** Trace every drawing sheet, RFI/question, vendor submittal, approved divergence, and Storybook determination linked to `elementIds`. */
+  coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]) {
+    return onWorking(ctx, "documents.coordinationTrace", (model) => elementCoordinationTrace(model, elementIds));
+  },
+  /** Find every drawing sheet depicting any of `elementIds` (via plan/3D/section viewports, linked details, or direct anchors). */
+  sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]) {
+    return onWorking(ctx, "documents.sheetsForElements", (model) => sheetsShowingElements(model, elementIds));
+  },
+  /** Reverse lookup for a drawing sheet: list every RFI, submittal, divergence, and Storybook decision anchored to elements on `sheetId`. */
+  coordinationForSheet(ctx: ScriptContext, sheetId: string) {
+    return onWorking(ctx, "documents.coordinationForSheet", (model) => coordinationRecordsForSheet(model, sheetId));
+  },
+  /** Check which RFIs, submittals, or divergences would be edited or orphaned if `touchedIds` are modified or `removedIds` deleted. */
+  coordinationImpacts(ctx: ScriptContext, touchedIds: readonly string[], removedIds?: readonly string[]) {
+    return onWorking(ctx, "documents.coordinationImpacts", (model) => coordinationImpactsFor(model, touchedIds, removedIds ?? []));
   },
   /** What a schedule can list and show: every class (no argument), or each named class's fields and relationships. */
   scheduleFields(ctx: ScriptContext, classes?: readonly string[]): readonly ScheduleClassFields[] {

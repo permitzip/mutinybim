@@ -14,6 +14,7 @@ export * from "../classification/resolve";
 export * from "../classification/commands";
 export * from "../construction/members";
 export * from "../construction/commands";
+export * from "../construction/gantt-cpm";
 export * from "../cost/sources";
 export * from "../cost/price";
 export * from "../cost/reconciliation";

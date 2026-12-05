@@ -73,3 +73,15 @@ export {
 } from "./sources/local";
 export { executeGraphCommand, graphCommandSchema, graphCommandSchemas, isGraphCommand, requirementStateElementId, strictProvenanceRefusal, type GraphCommand, type StrictProvenanceOptions } from "./commands";
 export * from "./document-evidence";
+export {
+  coordinationImpactsFor,
+  coordinationRecordsForSheet,
+  elementCoordinationTrace,
+  sheetsShowingElements,
+  type CoordinationImpact,
+  type ElementCoordinationTrace,
+  type SheetCoordinationItem,
+  type SheetCoordinationLinks,
+  type SheetElementMatch,
+  type SheetMatchReason,
+} from "./coordination-trace";

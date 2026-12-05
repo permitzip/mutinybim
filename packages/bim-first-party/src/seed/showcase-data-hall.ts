@@ -209,6 +209,7 @@ export function showcaseDataHall(): readonly Command[] {
           elementId: ftgId,
           levelId: "L1",
           kind: "component",
+          category: "footing",
           classId: "struct.footing_pad",
           typeId: isCornerOrEdge ? "type-ftg-5x5" : "type-ftg-6x6",
           label: isCornerOrEdge ? "5'-0\" x 5'-0\" x 1'-6\" Footing" : "6'-0\" x 6'-0\" x 1'-6\" Footing",
@@ -414,7 +415,7 @@ export function showcaseDataHall(): readonly Command[] {
 
     // Chilled-Water / Direct Liquid Cooling Supply & Return Headers (Outdoor Chillers CH-1/CH-2 -> CDU/CRAH -> Data Hall 01 & 02)
     { prefix: "supply", elevationMm: 2500, domain: "pipe", size: pipeSize, system: supSys, points: [pt(162 * FT, 81 * FT), pt(162 * FT, 66 * FT), pt(146 * FT, 66 * FT), pt(146 * FT, 57 * FT)] },
-    { prefix: "supply-dh1", elevationMm: 2500, domain: "pipe", size: branchPipeSize, system: supSys, points: [pt(154 * FT, 67 * FT), pt(154 * FT, 35 * FT), pt(118 * FT, 35 * FT), pt(118 * FT, 11 * FT)] },
+    { prefix: "supply-dh1", elevationMm: 2500, domain: "pipe", size: branchPipeSize, system: supSys, points: [pt(154 * FT, 64 * FT), pt(154 * FT, 35 * FT), pt(118 * FT, 35 * FT), pt(118 * FT, 11 * FT)] },
     { prefix: "supply-dh2", elevationMm: 2500, domain: "pipe", size: branchPipeSize, system: supSys, points: [pt(170 * FT, 67 * FT), pt(170 * FT, 62 * FT), pt(182 * FT, 62 * FT), pt(182 * FT, 11 * FT), pt(206 * FT, 11 * FT)] },
     { prefix: "return", elevationMm: 2680, domain: "pipe", size: pipeSize, system: retSys, points: [pt(182 * FT, 81 * FT), pt(182 * FT, 69 * FT), pt(154 * FT, 69 * FT), pt(154 * FT, 57 * FT)] },
     { prefix: "return-dh1", elevationMm: 2680, domain: "pipe", size: branchPipeSize, system: retSys, points: [pt(156 * FT, 67 * FT), pt(156 * FT, 37 * FT), pt(120 * FT, 37 * FT), pt(120 * FT, 13 * FT)] },
@@ -610,7 +611,8 @@ export function showcaseDataHall(): readonly Command[] {
       elevationMm: Math.round(-5.60 * FT),
       size: dipSize(8),
       system: fireSiteSys,
-      points: [pt(76 * FT, 49 * FT)],
+      from: { kind: "run_branch", segmentId: "fm-101b-s1" },
+      points: [pt(70 * FT, 49 * FT), pt(70 * FT, 51 * FT), pt(96 * FT, 51 * FT), pt(96 * FT, 49 * FT)],
       to: { kind: "part", partId: "cpiv-2", connectorId: "in" },
     },
     {
@@ -667,13 +669,13 @@ export function showcaseDataHall(): readonly Command[] {
 
     // Exterior Dark-Sky Full-Cutoff LED Site Poles for Building B Parking, Campus Blvd & North Yard (all >= 20' inside parcel PL!)
     ...([
-      { id: "ext-lp-8", typeId: "elec-site-pole-20ft-led", x: 102, y: -12, z: -130, rot: 90, mark: "LP-8", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-9", typeId: "elec-site-pole-20ft-led", x: 140, y: -12, z: -130, rot: 90, mark: "LP-9", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-10", typeId: "elec-site-pole-20ft-led", x: 180, y: -12, z: -130, rot: 90, mark: "LP-10", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-11", typeId: "elec-site-pole-20ft-led", x: 220, y: -12, z: -130, rot: 90, mark: "LP-11", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-12", typeId: "elec-site-pole-20ft-led", x: 102, y: 42, z: -130, rot: 0, mark: "LP-12", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-13", typeId: "elec-site-pole-20ft-led", x: 102, y: 78, z: -130, rot: 0, mark: "LP-13", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-14", typeId: "elec-site-pole-20ft-led", x: 234, y: 26, z: -130, rot: 180, mark: "LP-14", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-8", typeId: "elec-site-pole-20ft-led", x: 102, y: -12, z: -130, rot: 270, mark: "LP-8", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-9", typeId: "elec-site-pole-20ft-led", x: 140, y: -12, z: -130, rot: 270, mark: "LP-9", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-10", typeId: "elec-site-pole-20ft-led", x: 180, y: -12, z: -130, rot: 270, mark: "LP-10", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-11", typeId: "elec-site-pole-20ft-led", x: 220, y: -12, z: -130, rot: 270, mark: "LP-11", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-12", typeId: "elec-site-pole-20ft-led", x: 102, y: 42, z: -130, rot: 180, mark: "LP-12", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-13", typeId: "elec-site-pole-20ft-led", x: 102, y: 78, z: -130, rot: 180, mark: "LP-13", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-14", typeId: "elec-site-pole-20ft-led", x: 234, y: 26, z: -130, rot: 0, mark: "LP-14", profile: "site_area_pole_type5_led" },
     ] as const).flatMap((lum): Command[] => [
       {
         type: "place_part",
@@ -704,10 +706,37 @@ export function showcaseDataHall(): readonly Command[] {
       types: SHOWCASE_DATA_HALL_PART_TYPES.map((p) => ({ typeId: p.id, definition: p.definition })),
     },
 
-    // Design Phase 2 (Building B Data Center) + Linked 4D Construction Stages (phaseId unification!)
+    // Design Phase 2 (Building B Data Center) + Unified 4D Construction Stages & Milestones (all Gantt CPM edge cases!)
     { type: "create_phase", phaseId: "phase-2-data-center", name: "Campus Phase 2 — Building B Tier III Data Center", after: "phase-new" },
-    { type: "add_construction_stage", stageId: "stage-campus-b-shell", name: "Campus Phase 2A — Building B Data Center Shell, Framing & Yard", order: 3, phaseId: "phase-2-data-center", plannedStart: "2026-10-01", plannedFinish: "2026-12-15" },
-    { type: "add_construction_stage", stageId: "stage-campus-b-mep", name: "Campus Phase 2B — Building B 2N Electrical, Trays, Busways & Cooling", order: 4, phaseId: "phase-2-data-center", plannedStart: "2026-12-16", plannedFinish: "2027-02-15" },
+    { type: "create_phase", phaseId: "phase-3-future-expansion", name: "Campus Phase 3 — Future Data Hall 02 Expansion", after: "phase-2-data-center" },
+    // Enrich Site E&SC stages with baseline, recorded % complete, and FS +5d stabilization lag
+    { type: "edit_construction_stage", stageId: "esc-stage-1", baselineStart: "2026-04-01", baselineFinish: "2026-06-15", percentComplete: 100 },
+    { type: "edit_construction_stage", stageId: "esc-stage-2", plannedStart: "2026-06-20", plannedFinish: "2026-09-30", baselineStart: "2026-06-20", baselineFinish: "2026-09-30", percentComplete: 65, dependencies: [{ predecessorId: "esc-stage-1", type: "FS", lagDays: 5 }] },
+    // Parallel non-critical Building A track with positive float (+35d+) and ahead of baseline (-5d)
+    { type: "add_construction_stage", stageId: "stage-campus-a-fitout", name: "Building A — Studio Interior Fit-Out & Commissioning (Parallel)", order: 3, phaseId: "phase-new", plannedStart: "2026-07-05", plannedFinish: "2026-10-15", baselineStart: "2026-07-05", baselineFinish: "2026-10-20", percentComplete: 35, dependencies: [{ predecessorId: "esc-stage-2", type: "SS", lagDays: 15 }] },
+    // Critical Path Building B Shell, Dry-In Milestone, Fast-Tracked Split & Slipped 2N MEP, FF Commissioning, Handover Milestone, and Unscheduled Future Stage
+    { type: "add_construction_stage", stageId: "stage-campus-b-shell", name: "Campus Phase 2A — Building B Data Center Shell, Framing & Yard", order: 4, phaseId: "phase-2-data-center", plannedStart: "2026-10-01", plannedFinish: "2026-12-15", baselineStart: "2026-10-01", baselineFinish: "2026-12-15", percentComplete: 25, dependencies: [{ predecessorId: "esc-stage-2", type: "FS", lagDays: 1 }] },
+    { type: "add_construction_stage", stageId: "ms-campus-dry-in", name: "Milestone — Building B Weathertight Dry-In & Draw", kind: "milestone", order: 5, phaseId: "phase-2-data-center", plannedStart: "2026-12-15", plannedFinish: "2026-12-15", baselineStart: "2026-12-15", baselineFinish: "2026-12-15", dependencies: [{ predecessorId: "stage-campus-b-shell", type: "FS" }] },
+    {
+      type: "add_construction_stage",
+      stageId: "stage-campus-b-mep",
+      name: "Campus Phase 2B — Building B 2N Electrical, Trays, Busways & Cooling",
+      order: 6,
+      phaseId: "phase-2-data-center",
+      plannedStart: "2026-12-01",
+      plannedFinish: "2027-02-15",
+      baselineStart: "2026-12-01",
+      baselineFinish: "2027-02-03",
+      percentComplete: 10,
+      dependencies: [{ predecessorId: "stage-campus-b-shell", type: "FS", lagDays: -14 }],
+      segments: [
+        { start: "2026-12-01", finish: "2027-01-05", label: "2N Busway & Tray Rough-In" },
+        { start: "2027-01-16", finish: "2027-02-15", label: "Post-CRAH Submittal Tie-In" },
+      ],
+    },
+    { type: "add_construction_stage", stageId: "stage-campus-b-cx", name: "Campus Phase 2C — Tier III L4 Commissioning & IST", order: 7, phaseId: "phase-2-data-center", plannedStart: "2027-01-25", plannedFinish: "2027-03-05", baselineStart: "2027-01-20", baselineFinish: "2027-02-24", percentComplete: 0, dependencies: [{ predecessorId: "stage-campus-b-mep", type: "FF", lagDays: 18 }, { predecessorId: "ms-campus-dry-in", type: "FS" }] },
+    { type: "add_construction_stage", stageId: "ms-campus-handover", name: "Milestone — Campus Substantial Completion & Turnover", kind: "milestone", order: 8, phaseId: "phase-2-data-center", plannedStart: "2027-03-05", plannedFinish: "2027-03-05", baselineStart: "2027-02-24", baselineFinish: "2027-02-24", dependencies: [{ predecessorId: "stage-campus-b-cx", type: "FS" }] },
+    { type: "add_construction_stage", stageId: "stage-campus-phase3-future", name: "Phase 3 — Data Hall 02 Build-Out (Unscheduled)", order: 9, phaseId: "phase-3-future-expansion" },
 
     // Live Campus Quantity Takeoff Schedule (grouped by CSI MasterFormat cost code & construction stage; supports "Price with…"!)
     {
@@ -1176,7 +1205,7 @@ export function assignDataHallMepStageCommands(model: ModelState): readonly Comm
                 text: "Confirm 2N Overhead Busway (10'-4\" AFF) maintains 18\" vertical clearance above Data Hall 01 Cold Aisle Containment top plenum after CRAH coil submittal revision.",
                 askOf: "MEP & Structural EOR",
                 anchor: { elementIds: buswayIds.slice(0, 4) },
-                blocksIssue: true,
+                blocksIssue: false,
                 closeBy: "2026-10-15",
               },
             ],

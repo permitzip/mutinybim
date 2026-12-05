@@ -334,7 +334,7 @@ export function auditPricingIntegrity(
     if (snap) currentMap.set(el.id, snap);
   }
 
-  const allIds = [...new Set([...Object.keys(baseline.elements), ...currentMap.keys()])].sort();
+  const allIds = [...new Set([...Object.keys(baseline.elements), ...currentMap.keys()])].sort(); // full-scan-ok: baseline.elements is a PricingBaseline snapshot record, not a model element store
   const subject = `pricing_baseline:${baseline.baselineDigest.slice(0, 20)}`;
   const findings: PricingIntegrityFinding[] = [];
   const addedIds: string[] = [];

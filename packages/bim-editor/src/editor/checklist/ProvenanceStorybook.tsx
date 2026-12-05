@@ -6,6 +6,7 @@ import {
   documentEvidenceOf,
   documentLocatorWords,
   elementValues,
+  sheetsShowingElements,
   type BimElement,
   type DeterminationElement,
   type DocumentEvidenceAnchor,
@@ -32,6 +33,8 @@ import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
 export interface ProvenanceStorybookProps {
   readonly model: ModelState | null
   readonly onSelect?: (ids: readonly string[]) => void
+  readonly onOpenSheet?: (sheetId: string) => void
+  readonly focusRecordId?: string | null
 }
 
 type StorybookFilter = 'all' | 'active' | 'superseded' | 'private' | 'pending-evidence'
@@ -217,7 +220,7 @@ function buildStorybookEntries(model: ModelState | null): readonly StorybookEntr
   return entries
 }
 
-export function ProvenanceStorybook({ model, onSelect }: ProvenanceStorybookProps) {
+export function ProvenanceStorybook({ model, onSelect, onOpenSheet, focusRecordId = null }: ProvenanceStorybookProps) {
   const [filter, setFilter] = useState<StorybookFilter>('all')
   const [query, setQuery] = useState('')
 
@@ -415,6 +418,32 @@ export function ProvenanceStorybook({ model, onSelect }: ProvenanceStorybookProp
                           ),
                         )}
                       </span>
+                    ) : null}
+                    {model && onOpenSheet && entry.targetIds.length > 0 ? (() => {
+                      const sheets = sheetsShowingElements(model, entry.targetIds).slice(0, 4)
+                      if (sheets.length === 0) return null
+                      return (
+                        <span className="inline-flex flex-wrap items-center gap-1">
+                          · Sheets:
+                          {sheets.map((s) => (
+                            <Button
+                              key={s.sheetId}
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="h-5 px-1.5 font-mono text-[10px]"
+                              title={`Open Sheet ${s.sheetNumber} — ${s.sheetTitle}`}
+                              onClick={() => onOpenSheet(s.sheetId)}
+                              data-testid={`storybook-sheet-${entry.id}-${s.sheetId}`}
+                            >
+                              {s.sheetNumber}
+                            </Button>
+                          ))}
+                        </span>
+                      )
+                    })() : null}
+                    {focusRecordId === entry.id ? (
+                      <Badge variant="default" className="h-4 px-1.5 text-[10px]">Linked from sheet</Badge>
                     ) : null}
                   </div>
 

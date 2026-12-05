@@ -334,9 +334,15 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
       return {
         name: el.stage.name,
         order: el.stage.order,
+        stage_kind: el.stage.kind ?? "task",
         ...(el.stage.phaseId ? { phase_id: el.stage.phaseId } : {}),
         ...(el.stage.plannedStart ? { planned_start: el.stage.plannedStart } : {}),
         ...(el.stage.plannedFinish ? { planned_finish: el.stage.plannedFinish } : {}),
+        ...(el.stage.baselineStart ? { baseline_start: el.stage.baselineStart } : {}),
+        ...(el.stage.baselineFinish ? { baseline_finish: el.stage.baselineFinish } : {}),
+        ...(el.stage.percentComplete !== undefined ? { percent_complete: el.stage.percentComplete } : {}),
+        ...(el.stage.dependencies?.length ? { dependencies: el.stage.dependencies.map((d) => `${d.predecessorId}:${d.type}${d.lagDays ? `${d.lagDays > 0 ? "+" : ""}${d.lagDays}d` : ""}`).join(", ") } : {}),
+        ...(el.stage.segments?.length ? { split_segments: el.stage.segments.length } : {}),
       };
     case "question":
       return {

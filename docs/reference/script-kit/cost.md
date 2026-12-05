@@ -2,7 +2,7 @@
 
 # cost
 
-Read-only reconciliation of pinned budget and estimate reports. No stored model prices, approval, rates or currency conversion.
+5D live quantity takeoffs, party-scoped pricing, contractor bid leveling, pricing integrity drift lint, budget reconciliation, and pinned FX conversion. Prices stay strictly outside the model.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
@@ -203,13 +203,13 @@ export default defineScript({
 
 ## cost.takeoff
 
-Compute native QTO totals from the working model grouped by classification code, stage, and type (quantities only — never prices).
+Compute native QTO totals from the working model grouped by classification code, stage, and type (quantities only — never prices). Supports CSI 2018, UniFormat II, and custom firm systems.
 
 ```ts
 takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
 ```
 
-Topics: cost, qto, takeoff, quantities, 5d
+Topics: cost, qto, takeoff, quantities, csi, uniformat, 5d
 
 <details><summary>Example script</summary>
 
@@ -217,11 +217,11 @@ Topics: cost, qto, takeoff, quantities, 5d
 import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["construction_stage", "part", "run_segment", "slab"] },
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    const totals = cost.takeoff(ctx, { system: "firm:csi_2018" });
-    ctx.report("CSI takeoff lines", totals.length);
+    const lines = cost.takeoff(ctx, { system: "firm:csi_2018" });
+    ctx.report("Takeoff lines", lines.length);
   },
 });
 ```

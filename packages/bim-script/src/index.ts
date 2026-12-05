@@ -18,6 +18,7 @@ export * from "./kit-markups";
 export * from "./kit-drafting";
 export * from "./kit-checks";
 export * from "./kit-cost";
+export * from "./kit-schedule";
 export * from "./kit-electrical";
 export * from "./kit-plumbing";
 export * from "./kit-mechanical";

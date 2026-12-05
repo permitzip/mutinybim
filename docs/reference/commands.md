@@ -250,12 +250,18 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - stageId: string
 - name: string
+- kind?: "task"|"milestone"
 - order?: number
 - phaseId?: string
 - zoneIds?: string[]
 - classIds?: string[]
 - plannedStart?: string
 - plannedFinish?: string
+- baselineStart?: string
+- baselineFinish?: string
+- percentComplete?: number
+- dependencies?: { predecessorId: string; type: "FS"|"SS"|"FF"|"SF"; lagDays?: number }[]
+- segments?: { start: string; finish: string; label?: string }[]
 
 ## add_drawing_item
 
@@ -806,11 +812,17 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - stageId: string
 - name?: string
+- kind?: "task"|"milestone"
 - phaseId?: string | null
 - zoneIds?: string[]
 - classIds?: string[]
 - plannedStart?: string | null
 - plannedFinish?: string | null
+- baselineStart?: string | null
+- baselineFinish?: string | null
+- percentComplete?: number | null
+- dependencies?: { predecessorId: string; type: "FS"|"SS"|"FF"|"SF"; lagDays?: number }[] | null
+- segments?: { start: string; finish: string; label?: string }[] | null
 
 ## edit_field_block
 

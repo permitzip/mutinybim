@@ -155,7 +155,7 @@ describe("an imported column or footing keeps its height, turn and height above 
       expect([el.id, drawn(after, got.id)]).toEqual([el.id, drawn(source, el.id)]);
       checked += 1;
     }
-    // 24 steel columns and 15 pad footings.
-    expect(checked).toBe(39);
+    // 48 steel columns (24 Building A + 24 Building B) and 39 pad footings (15 Building A + 24 Building B).
+    expect(checked).toBe(87);
   }, 180_000);
 });

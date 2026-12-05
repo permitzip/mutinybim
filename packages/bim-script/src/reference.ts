@@ -2255,6 +2255,153 @@ export interface CivilZoningRequirementsSpec {
   readonly iteLandUseCode?: string; readonly parkingRatioPer1000Sf?: number; readonly requiredLoadingSpaces?: number;
   readonly frontSetback?: Measure | number; readonly sideSetback?: Measure | number; readonly rearSetback?: Measure | number;
 }
+export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
+export interface StageDependency { readonly predecessorId: string; readonly type: StageDependencyType; readonly lagDays?: number; }
+export interface StageSegment { readonly start: string; readonly finish: string; readonly label?: string; }
+export interface ScheduleStageSummary {
+  readonly id: string; readonly name: string; readonly order: number; readonly kind: "task" | "milestone";
+  readonly phaseId?: string; readonly plannedStart?: string; readonly plannedFinish?: string;
+  readonly baselineStart?: string; readonly baselineFinish?: string; readonly percentComplete: number;
+  readonly dependencies: readonly StageDependency[]; readonly segments: readonly StageSegment[]; readonly elementCount: number;
+}
+export interface AddScheduleStageSpec {
+  readonly id?: string; readonly name: string; readonly kind?: "task" | "milestone"; readonly order?: number;
+  readonly phaseId?: string; readonly plannedStart?: string; readonly plannedFinish?: string;
+  readonly baselineStart?: string; readonly baselineFinish?: string; readonly percentComplete?: number;
+  readonly dependencies?: readonly StageDependency[]; readonly segments?: readonly StageSegment[];
+  readonly zoneIds?: readonly string[]; readonly classIds?: readonly string[]; readonly elementIds?: readonly string[];
+}
+export interface EditScheduleStagePatch {
+  readonly name?: string; readonly kind?: "task" | "milestone"; readonly phaseId?: string | null;
+  readonly plannedStart?: string | null; readonly plannedFinish?: string | null;
+  readonly baselineStart?: string | null; readonly baselineFinish?: string | null;
+  readonly percentComplete?: number | null; readonly dependencies?: readonly StageDependency[] | null;
+  readonly segments?: readonly StageSegment[] | null; readonly zoneIds?: readonly string[]; readonly classIds?: readonly string[];
+}
+export interface GanttDependencyEdge {
+  readonly predecessorId: string; readonly successorId: string; readonly type: StageDependencyType;
+  readonly lagDays: number; readonly violated: boolean; readonly violationDays: number; readonly critical: boolean;
+}
+export interface GanttStageAnalysis {
+  readonly id: string; readonly name: string; readonly order: number; readonly kind: "task" | "milestone";
+  readonly phaseId?: string; readonly scheduled: boolean; readonly plannedStart?: string; readonly plannedFinish?: string;
+  readonly durationDays: number | null; readonly baselineStart?: string; readonly baselineFinish?: string;
+  readonly startVarianceDays: number | null; readonly finishVarianceDays: number | null;
+  readonly slipStatus: "ahead" | "on_track" | "slipped" | "no_baseline"; readonly percentComplete: number;
+  readonly segments: readonly StageSegment[]; readonly dependencies: readonly StageDependency[];
+  readonly earlyStart?: string; readonly earlyFinish?: string; readonly lateStart?: string; readonly lateFinish?: string;
+  readonly totalFloatDays: number | null; readonly freeFloatDays: number | null; readonly isCritical: boolean; readonly elementCount: number;
+}
+export interface GanttPhaseRollup {
+  readonly phaseId: string; readonly phaseName: string; readonly stageIds: readonly string[];
+  readonly plannedStart?: string; readonly plannedFinish?: string; readonly durationDays: number | null;
+  readonly elementCount: number; readonly percentComplete: number; readonly hasCritical: boolean;
+}
+export interface GanttScheduleAnalysis {
+  readonly dataDate: string; readonly projectStart: string | null; readonly projectFinish: string | null;
+  readonly totalDurationDays: number; readonly stages: readonly GanttStageAnalysis[];
+  readonly phaseRollups: readonly GanttPhaseRollup[]; readonly edges: readonly GanttDependencyEdge[];
+  readonly criticalStageIds: readonly string[]; readonly unscheduledStageIds: readonly string[];
+  readonly dependencyViolations: readonly GanttDependencyEdge[]; readonly cycles: readonly (readonly string[])[];
+}
+export interface CascadeShiftItem {
+  readonly stageId: string; readonly name: string; readonly beforeStart: string; readonly beforeFinish: string;
+  readonly afterStart: string; readonly afterFinish: string; readonly deltaDays: number; readonly reason: string;
+}
+export interface CascadeShiftPreview {
+  readonly rootStageId: string; readonly requestedDeltaDays: number; readonly updates: readonly CascadeShiftItem[];
+}
+export type PackSet = unknown;
+export interface Money { readonly minor: number; readonly currency: string; }
+export type ReaderParty = { readonly kind: "owner" } | { readonly kind: "firm"; readonly firmId: string } | { readonly kind: "party"; readonly partyId: string };
+export interface ReaderCostSources { readonly list?: readonly Record<string, unknown>[]; readonly byId?: Readonly<Record<string, Record<string, unknown>>>; }
+export interface TakeoffOptions {
+  readonly scope?: { readonly kind: "all" } | { readonly kind: "level"; readonly levelId: string } | { readonly kind: "group"; readonly groupId: string } | { readonly kind: "stage"; readonly stageId: string } | { readonly kind: "elements"; readonly ids: readonly string[] };
+  readonly system?: string; readonly classificationSystem?: string;
+}
+export interface TakeoffTotal {
+  readonly key: string; readonly classification?: string; readonly system?: string; readonly label: string;
+  readonly unit: string; readonly quantity: number; readonly elementCount: number; readonly elementIds: readonly string[];
+}
+export interface PriceTakeoffOptions {
+  readonly sources?: readonly Record<string, unknown>[];
+  readonly classificationSystem?: string;
+  readonly scope?: TakeoffOptions["scope"];
+  readonly currency?: string;
+}
+export interface PricedTakeoff {
+  readonly sourceId: string; readonly sourceName: string; readonly currency: string;
+  readonly total: Money; readonly materialTotal?: Money; readonly laborTotal?: Money;
+  readonly totalLaborHours?: number; readonly lines: readonly Record<string, unknown>[];
+  readonly unmatched: readonly Record<string, unknown>[];
+}
+export interface PricedDelta {
+  readonly sourceId: string; readonly currency: string; readonly netDelta: Money;
+  readonly lines: readonly Record<string, unknown>[];
+}
+export interface PricedTakeoffReportInput {
+  readonly reportId?: string; readonly title?: string; readonly notes?: string;
+  readonly baseRevision?: number; readonly basis?: string; readonly currency?: string;
+}
+export interface PricingBaseline {
+  readonly modelId: string; readonly baseRevision: number; readonly capturedAt: string;
+  readonly baselineDigest: string; readonly systems: readonly string[];
+  readonly elements: Readonly<Record<string, Record<string, unknown>>>;
+}
+export interface AuditPricingIntegrityOptions {
+  readonly sourceId?: string; readonly reader?: ReaderParty; readonly sources?: readonly Record<string, unknown>[];
+}
+export interface PricingIntegrityAudit {
+  readonly status: "clean" | "stale"; readonly baselineDigest: string; readonly currentDigest: string;
+  readonly subject: string; readonly findings: readonly Record<string, unknown>[];
+  readonly visualDiff: { readonly addedIds: readonly string[]; readonly modifiedIds: readonly string[]; readonly deletedIds: readonly string[]; };
+  readonly counts: { readonly added: number; readonly modified: number; readonly deleted: number; readonly reclassified: number; readonly restaged: number; readonly total: number; };
+  readonly costDelta?: Money;
+}
+export interface CompareCostSourcesOptions {
+  readonly sources?: readonly Record<string, unknown>[]; readonly classificationSystem?: string;
+  readonly scope?: TakeoffOptions["scope"]; readonly currency?: string;
+}
+export interface BidLevelingComparison {
+  readonly currency: string; readonly columns: readonly Record<string, unknown>[];
+  readonly lines: readonly Record<string, unknown>[]; readonly summary: Record<string, unknown>;
+}
+export interface PinnedCurrencyRate {
+  readonly fromCurrency: string; readonly toCurrency: string; readonly rate: number; readonly source?: string; readonly sourceRef?: string; readonly sourceDigest?: string; readonly asOfDate?: string;
+}
+export interface PinnedCurrencyView {
+  readonly original: Money; readonly converted: Money; readonly rate: PinnedCurrencyRate;
+}
+export type SheetMatchReason = "linked_detail" | "viewport_plan" | "viewport_3d" | "viewport_section" | "direct_anchor";
+export interface SheetElementMatch {
+  readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;
+  readonly viewIds: readonly string[]; readonly matchedElementIds: readonly string[];
+  readonly reasons: readonly SheetMatchReason[];
+}
+export interface SheetCoordinationItem {
+  readonly id: string; readonly kind: "question" | "submittal" | "divergence" | "determination";
+  readonly numberOrTitle: string; readonly summary: string; readonly status: string;
+  readonly hubSection: "coordination" | "storybook";
+  readonly elementIds: readonly string[]; readonly orphanedElementIds: readonly string[];
+}
+export interface SheetCoordinationLinks {
+  readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;
+  readonly questions: readonly SheetCoordinationItem[]; readonly submittals: readonly SheetCoordinationItem[];
+  readonly divergences: readonly SheetCoordinationItem[]; readonly determinations: readonly SheetCoordinationItem[];
+  readonly total: number;
+}
+export interface CoordinationImpact {
+  readonly recordKind: "question" | "submittal" | "divergence";
+  readonly recordId: string; readonly label: string; readonly severity: "orphan" | "modified";
+  readonly touchedElementIds: readonly string[]; readonly orphanedElementIds: readonly string[];
+  readonly message: string; readonly hint: string;
+}
+export interface ElementCoordinationTrace {
+  readonly elementIds: readonly string[]; readonly missingElementIds: readonly string[];
+  readonly sheets: readonly SheetElementMatch[];
+  readonly questions: readonly SheetCoordinationItem[]; readonly submittals: readonly SheetCoordinationItem[];
+  readonly divergences: readonly SheetCoordinationItem[]; readonly determinations: readonly SheetCoordinationItem[];
+}
 `;
 
 function member(e: KitEntry): string {

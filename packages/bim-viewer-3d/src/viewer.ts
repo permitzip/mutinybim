@@ -363,6 +363,7 @@ export class ModelViewer3D {
   private lastSolids: Solid[] = [];
   private highlightIds: ReadonlySet<string> | null = null;
   private groupIds: ReadonlySet<string> | null = null;
+  private readonly focusSavedMaterials = new Map<THREE.Material, { readonly transparent: boolean; readonly opacity: number; readonly depthWrite: boolean }>();
   private readonly referenceRoot = new THREE.Group();
   private readonly markerRoot = new THREE.Group();
   private readonly palette: ViewerPalette;
@@ -1185,6 +1186,75 @@ export class ModelViewer3D {
     this.groupIds = ids && ids.size > 0 ? ids : null;
     this.drawOverlay(this.groupRoot, this.groupIds, this.palette.groupSelected);
     this.drawHighlight();
+  }
+
+  /**
+   * Focus/X-ray isolate a set of elements: softly ghosts all non-focused model
+   * and linked geometry (`opacity: 0.14`, `depthWrite: false`) while keeping
+   * the focused elements brightly highlighted and outlined on top. Pass `null`
+   * to restore normal shading losslessly.
+   */
+  setFocusIsolation(ids: ReadonlySet<string> | null) {
+    const next = ids && ids.size > 0 ? new Set(ids) : null;
+    const dimMat = (mat: THREE.Material) => {
+      if (!("opacity" in mat) || typeof mat.opacity !== "number") return;
+      if (!this.focusSavedMaterials.has(mat)) {
+        this.focusSavedMaterials.set(mat, {
+          transparent: Boolean(mat.transparent),
+          opacity: mat.opacity,
+          depthWrite: Boolean(mat.depthWrite),
+        });
+      }
+      mat.transparent = true;
+      mat.opacity = 0.14;
+      mat.depthWrite = false;
+      mat.needsUpdate = true;
+    };
+    const restoreAll = () => {
+      for (const [mat, saved] of this.focusSavedMaterials.entries()) {
+        mat.transparent = saved.transparent;
+        mat.opacity = saved.opacity;
+        mat.depthWrite = saved.depthWrite;
+        mat.needsUpdate = true;
+      }
+      this.focusSavedMaterials.clear();
+    };
+    if (!next) {
+      restoreAll();
+      this.palette.edge.visible = this.visualStyle === "hidden_line" || this.visualStyle === "shaded_edges";
+      return;
+    }
+    for (const entry of this.materials.values()) dimMat(entry.material);
+    for (const entry of this.toneMaterials.values()) dimMat(entry.material);
+    this.referenceRoot.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (mat) dimMat(mat);
+      }
+    });
+    this.palette.edge.visible = true;
+    this.setGroupSelection(next);
+  }
+
+  /** Smoothly frame the 3D camera around the given authored element ids (padded for context). Returns true if any solid matched. */
+  async frameElements(ids: readonly string[], animate = true): Promise<boolean> {
+    const box = new THREE.Box3();
+    const tmp = new THREE.Box3();
+    for (const id of ids) {
+      for (const s of this.solidsById.get(id) ?? []) {
+        const geo = solidGeometry(s);
+        const mesh = new THREE.Mesh(geo);
+        placeSolid(mesh, s);
+        mesh.updateMatrixWorld(true);
+        tmp.setFromObject(mesh);
+        if (!tmp.isEmpty()) box.union(tmp);
+        geo.dispose();
+      }
+    }
+    if (box.isEmpty()) return false;
+    box.expandByScalar(1.5);
+    await this.frame(box, animate);
+    return true;
   }
 
   private drawOverlay(root: THREE.Group, ids: ReadonlySet<string> | null, material: THREE.Material) {

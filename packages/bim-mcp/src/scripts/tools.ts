@@ -830,30 +830,25 @@ function searchHits(query: string) {
 
 /** The index an agent reads once per thread: short, with where each longer answer is. `keepsScripts`: this host names scripts by id. */
 const referenceIndex = (keepsScripts: boolean) => ({
-  start_here: 'Start with bim_script_reference({ example: "<name>" }).',
+  start_here: 'bim_script_reference({ example: "<name>" })',
   examples: KIT_EXAMPLES.map((x) => ({ name: x.name, title: x.title })),
-  workflow: "Pick a recipe → write → bim_check_output → bim_run_script → show preview → send apply_with unchanged for approval.",
+  workflow: "recipe → write → bim_check_output → bim_run_script → preview → bim_apply_output(apply_with).",
   ...(keepsScripts
-    ? { send_once: `Send script text once. Reuse script_id as script: { id }. Fix with script: { id, replace: [{ old: "<exact text>", new: "<fixed text>" }] }. apply_with.args names the id. See topic "${SENDING_SCRIPTS.name}".` }
+    ? { send_once: `Send source once; reuse script_id as script: { id } or { id, replace: [{ old, new }] }. Topic: "${SENDING_SCRIPTS.name}".` }
     : {}),
-  read_more: "search: two full hits plus names. topic: function or recipe. command: ctx.edit fields. example: full script.",
-  prefer: "One script per layout: one preview, approval and Undo.",
-  module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script"; export default defineScript({ kind: "part" | "layout" | "route", reads, parameters, run(ctx, values) { ... } }). Import nothing else; no fetch, files, timers, Date or Math.random.',
+  read_more: "search | topic | command | example",
+  module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, cost, schedule, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script"; export default defineScript({ kind: "part"|"layout"|"route", reads, parameters, run(ctx, values) {} }). No other imports/IO.',
   kit: kitByNamespace(),
-  /** The jobs an engineer names, each with a worked example: read one with topic (topic: "Schedules") for its steps and script. */
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
-    levels: "Use level IDs (`building.level`, `ctx.model.levels()`, `reads.levels: true`). Only kit helpers accept a unique level name.",
-    parts: 'Part scripts: `parts.part` → bodies → `connector` → `ctx.parts.define(typeId, builder.build())`. See topics "Connector end types" and "PartBuilder.connector".',
-    part_types_in_layouts: 'Layout/route scripts declare `reads.partTypes` (globs work) and use `equipment.place`, not `ctx.parts.define`.',
-    reads: 'Declare reads: `wall` for `building.spaceInWalls`; `run_segment`/`run_fitting`/`mep_system` for connected equipment. Check flags missing reads.',
-    provenance: '`strictProvenance` edits need `ctx.note({ publicNote, privateNote? })` or `ctx.decisions.record`. Confirm `blocking_decisions` before `ctx.decisions.supersede`. See "Provenance, locked decisions and detail staleness".',
-    see_values: "Return values with `ctx.report(label, value)` (50 reports, 16 KB/run), also for reads. Don't throw to inspect.",
-    units: 'Kit uses `units.*` measures; raw `ctx.edit` takes mm (`units.in_(len, "mm")`).',
-    await: "Await async calls before returning from `run()`.",
+    levels: "Use level IDs (`building.level`, `ctx.model.levels()`, `reads.levels: true`).",
+    parts: 'Part scripts: `parts.part` → bodies → `connector` → `ctx.parts.define`. Layout scripts use `reads.partTypes` + `equipment.place`.',
+    reads: 'Declare reads (`wall` for `spaceInWalls`; `run_segment`/`run_fitting`/`mep_system` for routes).',
+    provenance: '`strictProvenance` needs `ctx.note` or `ctx.decisions.record`.',
+    see_values: "Use `ctx.report(label, value)` (50 reports, 16 KB/run); await async calls.",
+    units: 'Kit takes `units.*`; raw `ctx.edit` takes mm.',
   },
-  limits: "500 steps per result (one Undo), 1 GB RAM, 30 s, 2 MB output. Change a capped script before retrying.",
-  outside_clients: "External agents can send local kit output to bim_apply_output ({ output, provenance }). The kernel rechecks it and a person still approves.",
+  limits: "500 steps (one Undo), 1 GB, 30 s, 2 MB. External output accepted by bim_apply_output.",
 });
 
 /** How a gated tool reaches the person through the client (MCP elicitation), when the client can. */

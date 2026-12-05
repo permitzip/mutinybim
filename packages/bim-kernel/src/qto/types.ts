@@ -98,11 +98,31 @@ export interface ClassificationAssignment {
 
 // ── Construction stages (record kind `construction_stage`) ─────────────────
 
-/** A stage of construction: work areas, classes, optional parent design phase, and planned dates. Never changes a design value. */
+/** Standard CPM dependency relationship between construction stages or milestones. */
+export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
+
+/** A predecessor link on a construction stage with optional lag (positive) or fast-track lead (negative) in calendar days. */
+export interface StageDependency {
+  readonly predecessorId: string;
+  readonly type: StageDependencyType;
+  /** Calendar days: positive = lag (e.g. +7d cure), negative = lead (e.g. -10d overlap). Default 0. */
+  readonly lagDays?: number;
+}
+
+/** One discontinuous work window inside a split construction stage (e.g. rough-in → procurement hold → trim). */
+export interface StageSegment {
+  readonly start: string;
+  readonly finish: string;
+  readonly label?: string;
+}
+
+/** A stage of construction or schedule milestone: work areas, classes, optional parent design phase, CPM dependencies, baseline, and planned dates. Never changes a design value. */
 export interface ConstructionStageBody {
   readonly name: string;
   /** Sort order. */
   readonly order: number;
+  /** `"task"` (default) spans start→finish; `"milestone"` is a zero-duration diamond at `plannedStart`. */
+  readonly kind?: "task" | "milestone";
   /** Optional parent Design Phase (`phase` element id) that this construction stage sequences. */
   readonly phaseId?: string;
   /** Zones that are its work areas. */
@@ -112,6 +132,15 @@ export interface ConstructionStageBody {
   /** ISO 8601 dates. */
   readonly plannedStart?: string;
   readonly plannedFinish?: string;
+  /** Optional pinned baseline dates for slippage / ahead-of-schedule variance comparison. */
+  readonly baselineStart?: string;
+  readonly baselineFinish?: string;
+  /** Explicitly recorded progress (0..100). Never inferred from styling or geometry. */
+  readonly percentComplete?: number;
+  /** Predecessor links (`FS`/`SS`/`FF`/`SF`) with optional calendar-day lag/lead. */
+  readonly dependencies?: readonly StageDependency[];
+  /** Optional discontinuous work segments for split tasks (procurement holds, weather stops, phased restarts). */
+  readonly segments?: readonly StageSegment[];
 }
 
 export interface ConstructionStageElement extends ModelElementBase {

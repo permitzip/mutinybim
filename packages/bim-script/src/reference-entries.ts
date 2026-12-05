@@ -92,7 +92,7 @@ export default defineScript({
 });
 `;
 
-export const KIT_ENTRIES: readonly KitEntry[] = [
+const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   {
     name: "cost.auditIntegrity",
     summary: "Pricing Integrity Lint: compare the working model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.",
@@ -209,17 +209,166 @@ export default defineScript({
   },
   {
     name: "cost.takeoff",
-    summary: "Compute native QTO totals from the working model grouped by classification code, stage, and type (quantities only — never prices).",
+    summary: "Compute native QTO totals from the working model grouped by classification code, stage, and type (quantities only — never prices). Supports CSI 2018, UniFormat II, and custom firm systems.",
     signature: "takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]",
-    topics: ["cost", "qto", "takeoff", "quantities", "5d"],
+    topics: ["cost", "qto", "takeoff", "quantities", "csi", "uniformat", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["construction_stage", "part", "run_segment", "slab"] },
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    const totals = cost.takeoff(ctx, { system: "firm:csi_2018" });
-    ctx.report("CSI takeoff lines", totals.length);
+    const lines = cost.takeoff(ctx, { system: "firm:csi_2018" });
+    ctx.report("Takeoff lines", lines.length);
+  },
+});
+`,
+  },
+  {
+    name: "schedule.stages",
+    summary: "List all 4D construction stages and milestones in sequence order with element counts, planned/baseline dates, dependencies, split segments, and recorded % complete.",
+    signature: "stages(ctx: ScriptContext): readonly ScheduleStageSummary[]",
+    topics: ["schedule", "4d", "gantt", "stages", "milestones", "cpm", "timeline"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "part"] },
+  parameters: {},
+  run(ctx) {
+    const list = schedule.stages(ctx);
+    ctx.report("Construction stages", list.length);
+  },
+});
+`,
+  },
+  {
+    name: "schedule.addStage",
+    summary: "Add a 4D construction stage or zero-duration milestone with optional parent Design Phase, planned/baseline dates, FS/SS/FF/SF dependencies with lag/lead, split work segments, recorded % complete, and element assignment.",
+    signature: "addStage(ctx: ScriptContext, spec: AddScheduleStageSpec): string",
+    topics: ["schedule", "4d", "gantt", "stage", "milestone", "dependency", "baseline", "split"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "organization"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Add phased construction stage and dry-in milestone" });
+    const shell = schedule.addStage(ctx, { id: "stage-shell-ex", name: "Example Shell & Core", plannedStart: "2026-06-01", plannedFinish: "2026-08-01", baselineStart: "2026-06-01", baselineFinish: "2026-07-25", percentComplete: 25 });
+    const ms = schedule.addStage(ctx, { id: "ms-dryin-ex", name: "Example Dry-In", kind: "milestone", plannedStart: "2026-08-01", dependencies: [{ predecessorId: shell, type: "FS" }] });
+    ctx.report("Added", { shell, ms });
+  },
+});
+`,
+  },
+  {
+    name: "schedule.editStage",
+    summary: "Edit a 4D construction stage's dates, task/milestone kind, parent phase, baseline dates, recorded % complete, FS/SS/FF/SF dependencies, or split work segments.",
+    signature: "editStage(ctx: ScriptContext, stageId: string, patch: EditScheduleStagePatch): void",
+    topics: ["schedule", "4d", "gantt", "edit stage", "dependencies", "baseline", "percent complete"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Create and update a construction stage" });
+    const id = schedule.addStage(ctx, { id: "stage-edit-ex", name: "Example Rough-In", plannedStart: "2026-07-01", plannedFinish: "2026-08-15" });
+    schedule.editStage(ctx, id, { percentComplete: 40, baselineStart: "2026-07-01", baselineFinish: "2026-08-10" });
+    ctx.report("Updated stage", id);
+  },
+});
+`,
+  },
+  {
+    name: "schedule.reorderStages",
+    summary: "Reorder all construction stages and milestones in the model.",
+    signature: "reorderStages(ctx: ScriptContext, stageIds: readonly string[]): void",
+    topics: ["schedule", "4d", "gantt", "reorder", "sequence", "wbs"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Verify stage reorder helper" });
+    const ids = schedule.stages(ctx).map((s) => s.id);
+    if (ids.length > 0) schedule.reorderStages(ctx, ids);
+    ctx.report("Stage count", ids.length);
+  },
+});
+`,
+  },
+  {
+    name: "schedule.assignElements",
+    summary: "Assign (or unassign with null) 3D model elements to a 4D construction stage.",
+    signature: "assignElements(ctx: ScriptContext, stageId: string | null, elementIds: readonly string[]): void",
+    topics: ["schedule", "4d", "assign", "stage", "elements"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "part"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Assign sample part to stage" });
+    const id = schedule.addStage(ctx, { id: "stage-assign-ex", name: "Example Equipment Set", plannedStart: "2026-09-01", plannedFinish: "2026-09-15" });
+    const firstPart = ctx.model.ofKind("part")[0];
+    if (firstPart) schedule.assignElements(ctx, id, [firstPart.id]);
+    ctx.report("Assigned", firstPart?.id ?? "none");
+  },
+});
+`,
+  },
+  {
+    name: "schedule.shiftStage",
+    summary: "Shift a construction stage by deltaDays (optionally cascading across downstream FS/SS/FF/SF dependents and shifting split work segments).",
+    signature: "shiftStage(ctx: ScriptContext, stageId: string, deltaDays: number, options?: { readonly cascade?: boolean }): CascadeShiftPreview",
+    topics: ["schedule", "4d", "gantt", "shift", "cascade", "drag", "reschedule"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Shift stage and cascade dependent milestone" });
+    const a = schedule.addStage(ctx, { id: "stage-shift-a", name: "Example Footings", plannedStart: "2026-05-01", plannedFinish: "2026-05-20" });
+    schedule.addStage(ctx, { id: "stage-shift-b", name: "Example Slab", plannedStart: "2026-05-20", plannedFinish: "2026-06-10", dependencies: [{ predecessorId: a, type: "FS" }] });
+    const shifted = schedule.shiftStage(ctx, a, 7, { cascade: true });
+    ctx.report("Cascaded updates", shifted.updates.length);
+  },
+});
+`,
+  },
+  {
+    name: "schedule.analyzeGantt",
+    summary: "Run the kernel Critical Path Method (CPM) engine on the working model: computes critical path, total/free float, WBS parent Design Phase summary rollups, baseline slippage, unscheduled stages, dependency violations, and cycle checks.",
+    signature: "analyzeGantt(ctx: ScriptContext, options?: { readonly dataDate?: string }): GanttScheduleAnalysis",
+    topics: ["schedule", "4d", "gantt", "cpm", "critical path", "float", "wbs", "baseline", "variance"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "organization", "part"] },
+  parameters: {},
+  run(ctx) {
+    const analysis = schedule.analyzeGantt(ctx);
+    ctx.report("CPM summary", { stages: analysis.stages.length, critical: analysis.criticalStageIds.length, violations: analysis.dependencyViolations.length });
+  },
+});
+`,
+  },
+  {
+    name: "schedule.previewCascadeShift",
+    summary: "Read-only preview of how shifting one stage by deltaDays cascades across downstream FS/SS/FF/SF dependents.",
+    signature: "previewCascadeShift(ctx: ScriptContext, stageId: string, deltaDays: number): CascadeShiftPreview",
+    topics: ["schedule", "4d", "gantt", "cascade", "preview", "impact", "what if"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    const first = schedule.stages(ctx).find((s) => s.plannedStart);
+    const preview = first ? schedule.previewCascadeShift(ctx, first.id, 14) : { rootStageId: "", requestedDeltaDays: 14, updates: [] };
+    ctx.report("Cascade preview", preview.updates.length);
   },
 });
 `,
@@ -1916,6 +2065,34 @@ export default defineScript({
     topics: ["divergence", "submittal", "cut sheet", "design basis", "construction admin"],
   },
   {
+    name: "documents.coordinationTrace",
+    summary: "Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`.",
+    signature: "coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]): ElementCoordinationTrace",
+    example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);\n    const trace = documents.coordinationTrace(ctx, ids);\n    ctx.report("Trace", { sheets: trace.sheets.length, questions: trace.questions.length, submittals: trace.submittals.length });`, '{ levels: true, kinds: ["part", "sheet", "view", "question"] }'),
+    topics: ["coordination", "rfi", "submittal", "divergence", "storybook", "sheets", "traceability"],
+  },
+  {
+    name: "documents.sheetsForElements",
+    summary: "Find every drawing sheet depicting any of `elementIds` via plan/section/3D viewports, linked details, or direct anchors.",
+    signature: "sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]): readonly SheetElementMatch[]",
+    example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);\n    const sheets = documents.sheetsForElements(ctx, ids);\n    ctx.report("Sheets", sheets.map((s) => s.sheetNumber));`, '{ levels: true, kinds: ["part", "sheet", "view"] }'),
+    topics: ["sheets", "viewport", "traceability", "elements", "rfi", "submittal"],
+  },
+  {
+    name: "documents.coordinationForSheet",
+    summary: "Reverse lookup for a sheet: list all RFIs, submittals, divergences, and Storybook decisions linked to elements on `sheetId`.",
+    signature: "coordinationForSheet(ctx: ScriptContext, sheetId: string): SheetCoordinationLinks | null",
+    example: layout(`    const firstSheet = ctx.model.ofKind("sheet")[0];\n    const links = firstSheet ? documents.coordinationForSheet(ctx, firstSheet.id) : null;\n    ctx.report("Sheet coordination", links?.total ?? 0);`, '{ levels: true, kinds: ["sheet", "view", "question"] }'),
+    topics: ["sheets", "rfi", "submittal", "divergence", "storybook", "coordination"],
+  },
+  {
+    name: "documents.coordinationImpacts",
+    summary: "Check which RFIs, submittals, or divergences would be modified or orphaned if `touchedIds` are edited or `removedIds` deleted.",
+    signature: "coordinationImpacts(ctx: ScriptContext, touchedIds: readonly string[], removedIds?: readonly string[]): readonly CoordinationImpact[]",
+    example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 1).map((p) => p.id);\n    const impacts = documents.coordinationImpacts(ctx, ids, ids);\n    ctx.report("Impacts", impacts.length);`, '{ levels: true, kinds: ["part", "question"] }'),
+    topics: ["coordination", "orphan", "delete", "reassign", "rfi", "submittal", "divergence"],
+  },
+  {
     name: "documents.scheduleFields",
     summary: "What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.",
     signature: "scheduleFields(ctx: ScriptContext, classes?: readonly string[]): readonly ScheduleClassFields[]",
@@ -2520,6 +2697,8 @@ export default defineScript({
     topics: ["civil", "site compliance", "zoning", "esc", "landscaping", "summary"],
   },
 ];
+
+export const KIT_ENTRIES: readonly KitEntry[] = KIT_ENTRIES_ALL;
 
 export const KIT_RECIPES: readonly KitRecipe[] = [
   {

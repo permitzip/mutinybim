@@ -1,7 +1,7 @@
 import type { Command } from '@permitzip/bim-kernel'
 
 /** Sections of the full-page Procore-style Project Hub tab. */
-export type ProjectHubSection = 'schedule' | 'pricing' | 'coordination' | 'change-orders' | 'governance' | 'versions'
+export type ProjectHubSection = 'storybook' | 'schedule' | 'pricing' | 'coordination' | 'change-orders' | 'governance' | 'versions'
 
 /** What the canvas shows: the live 3D model (or looking straight down at it), a saved view, a sheet, or the full-page Project Hub. */
 export type OpenItem =
@@ -36,6 +36,6 @@ export function sameOpen(a: OpenItem, b: OpenItem): boolean {
   if (a.kind === 'model' && b.kind === 'model') return a.mode === b.mode
   if (a.kind === 'view' && b.kind === 'view') return a.id === b.id
   if (a.kind === 'sheet' && b.kind === 'sheet') return a.id === b.id
-  if (a.kind === 'hub' && b.kind === 'hub') return true
+  if (a.kind === 'hub' && b.kind === 'hub') return a.section === b.section
   return false
 }

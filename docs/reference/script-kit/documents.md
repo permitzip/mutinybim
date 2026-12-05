@@ -80,6 +80,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.addQuestion`](#documentsaddquestion): Record an RFI, assumption, or field-verify question anchored to model elements or a plan point.
 - [`documents.addSubmittal`](#documentsaddsubmittal): Record a vendor submittal package offered for model elements and requirement references.
 - [`documents.recordDivergence`](#documentsrecorddivergence): Record a divergence between an approved submittal product / cut sheet and the contract design basis.
+- [`documents.coordinationTrace`](#documentscoordinationtrace): Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`.
+- [`documents.sheetsForElements`](#documentssheetsforelements): Find every drawing sheet depicting any of `elementIds` via plan/section/3D viewports, linked details, or direct anchors.
+- [`documents.coordinationForSheet`](#documentscoordinationforsheet): Reverse lookup for a sheet: list all RFIs, submittals, divergences, and Storybook decisions linked to elements on `sheetId`.
+- [`documents.coordinationImpacts`](#documentscoordinationimpacts): Check which RFIs, submittals, or divergences would be modified or orphaned if `touchedIds` are edited or `removedIds` deleted.
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
 - [`documents.autoDimension`](#documentsautodimension): Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them).
@@ -2374,6 +2378,118 @@ export default defineScript({
     ctx.note({ publicNote: "Record cut-sheet divergence" });
     const divId = documents.recordDivergence(ctx, { requirementRefs: ["CSI 23 64 26 §2.3"], approvedProduct: { label: "Vendor CRAH (+6 in plenum)" }, notes: "Requires 6 in additional top clearance." });
     ctx.report("Divergence", divId);
+  },
+});
+```
+
+</details>
+
+## documents.coordinationTrace
+
+Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`.
+
+```ts
+coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]): ElementCoordinationTrace
+```
+
+Topics: coordination, rfi, submittal, divergence, storybook, sheets, traceability
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "sheet", "view", "question"] },
+  parameters: {},
+  run(ctx) {
+    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);
+    const trace = documents.coordinationTrace(ctx, ids);
+    ctx.report("Trace", { sheets: trace.sheets.length, questions: trace.questions.length, submittals: trace.submittals.length });
+  },
+});
+```
+
+</details>
+
+## documents.sheetsForElements
+
+Find every drawing sheet depicting any of `elementIds` via plan/section/3D viewports, linked details, or direct anchors.
+
+```ts
+sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]): readonly SheetElementMatch[]
+```
+
+Topics: sheets, viewport, traceability, elements, rfi, submittal
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "sheet", "view"] },
+  parameters: {},
+  run(ctx) {
+    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);
+    const sheets = documents.sheetsForElements(ctx, ids);
+    ctx.report("Sheets", sheets.map((s) => s.sheetNumber));
+  },
+});
+```
+
+</details>
+
+## documents.coordinationForSheet
+
+Reverse lookup for a sheet: list all RFIs, submittals, divergences, and Storybook decisions linked to elements on `sheetId`.
+
+```ts
+coordinationForSheet(ctx: ScriptContext, sheetId: string): SheetCoordinationLinks | null
+```
+
+Topics: sheets, rfi, submittal, divergence, storybook, coordination
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet", "view", "question"] },
+  parameters: {},
+  run(ctx) {
+    const firstSheet = ctx.model.ofKind("sheet")[0];
+    const links = firstSheet ? documents.coordinationForSheet(ctx, firstSheet.id) : null;
+    ctx.report("Sheet coordination", links?.total ?? 0);
+  },
+});
+```
+
+</details>
+
+## documents.coordinationImpacts
+
+Check which RFIs, submittals, or divergences would be modified or orphaned if `touchedIds` are edited or `removedIds` deleted.
+
+```ts
+coordinationImpacts(ctx: ScriptContext, touchedIds: readonly string[], removedIds?: readonly string[]): readonly CoordinationImpact[]
+```
+
+Topics: coordination, orphan, delete, reassign, rfi, submittal, divergence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "question"] },
+  parameters: {},
+  run(ctx) {
+    const ids = ctx.model.ofKind("part").slice(0, 1).map((p) => p.id);
+    const impacts = documents.coordinationImpacts(ctx, ids, ids);
+    ctx.report("Impacts", impacts.length);
   },
 });
 ```

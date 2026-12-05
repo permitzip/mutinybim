@@ -4,8 +4,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import { toast } from 'sonner'
-import { Check, ChevronDown, Compass, RefreshCw, TableProperties, Wind, X, ArrowLeft } from 'lucide-react'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, runLabel, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { Check, ChevronDown, Compass, Focus, RefreshCw, TableProperties, Wind, X, ArrowLeft } from 'lucide-react'
+import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, coordinationRecordsForSheet, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, runLabel, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
 import type { ConnectionStatus, Presence, SaveState } from '@permitzip/bim-sync'
 import { AWAITING_WRITE_ACCESS, type ConnectionProblem } from './operator-messages'
 import { SHEET_FIRM_NAME, type SheetTitle } from '../contracts/building-model/sheet-title'
@@ -168,7 +168,7 @@ import { newViewDisplay, useViewDisplayPrefsFrom } from './views-sheets/use-view
 import { useViewCameraMemoryFrom } from './views-sheets/use-view-camera-memory'
 import { CameraPlacement, cameraMemoryKey, framingSignature } from './views-sheets/view-camera-memory'
 import { FREE_3D_KEY } from '../contracts/building-model/view-camera-prefs'
-import { VIEW_TYPE_LABEL, newId, sameOpen, type CreatableViewType, type OpenItem, type SubmitCommand } from './views-sheets/types'
+import { VIEW_TYPE_LABEL, newId, sameOpen, type CreatableViewType, type OpenItem, type ProjectHubSection, type SubmitCommand } from './views-sheets/types'
 import { DocumentTabBar } from './views-sheets/DocumentTabBar'
 import { closeOpenTab, documentTabText, restoredTabSession, retainOpenTabs, sameTabList, tabStillThere, withOpenedTab } from './views-sheets/document-tabs'
 import { useSheetImagesFrom } from '@permitzip/bim-editor/editor/views-sheets/use-sheet-images'
@@ -479,6 +479,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** The sheet a view was opened from by double-clicking it there (the way back). */
   const [returnSheet, setReturnSheet] = useState<string | null>(null)
   const [redlineReview, setRedlineReview] = useState<RedlineReviewRequest | null>(null)
+  /** Active 3D Focus / X-Ray isolation state (dimming non-focused model geometry while framing target elements). */
+  const [focusIsolation, setFocusIsolation] = useState<{
+    readonly ids: readonly string[]
+    readonly label: string
+    readonly returnTo?: { readonly kind: 'hub'; readonly section: ProjectHubSection; readonly recordId?: string } | { readonly kind: 'sheet'; readonly sheetId: string }
+  } | null>(null)
+  /** Highlighted record id inside Project Hub when navigated from a drawing sheet's coordination strip. */
+  const [hubFocusRecordId, setHubFocusRecordId] = useState<string | null>(null)
   /** The plan or section opened for editing in place on the open sheet (double-click), null when none. */
   const [sheetModelView, setSheetModelView] = useState<string | null>(null)
   /** That view's screen ↔ plan points through the sheet's paper, when it is a floor or ceiling plan (plan tools draw in it). */
@@ -1168,6 +1176,50 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       return refusal
     },
     [submit, undo],
+  )
+
+  // Sync 3D Focus / X-Ray isolation to ModelViewer3D and allow Escape to exit focus cleanly.
+  useEffect(() => {
+    const v = viewer ?? sessionRef.current?.viewer ?? null
+    if (!v) return
+    if (!focusIsolation || !live3dOpen) {
+      v.setFocusIsolation(null)
+      return
+    }
+    const idSet = new Set(focusIsolation.ids)
+    v.setFocusIsolation(idSet)
+    const timer = window.setTimeout(() => {
+      v.setFocusIsolation(idSet)
+      void v.frameElements(focusIsolation.ids, true).catch(() => {})
+    }, 60)
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFocusIsolation(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('keydown', onKeyDown)
+      v.setFocusIsolation(null)
+    }
+  }, [focusIsolation, live3dOpen, viewer])
+
+  const focusElementsIn3d = useCallback(
+    (
+      ids: readonly string[],
+      label?: string,
+      returnTo?: { readonly kind: 'hub'; readonly section: ProjectHubSection; readonly recordId?: string } | { readonly kind: 'sheet'; readonly sheetId: string },
+    ) => {
+      const session = sessionRef.current
+      const first = ids[0]
+      if (!first) return
+      openItem({ kind: 'model', mode: '3d' })
+      setFocusIsolation({ ids: [...ids], label: label ?? `${ids.length} element${ids.length === 1 ? '' : 's'}`, returnTo })
+      if (!session) return
+      void (ids.length === 1 ? session.selectElement(first) : session.selectGroup('box', ids, null)).catch((err: unknown) =>
+        console.error('[BuildingModelSurface] focusing elements in 3D failed', { ids, err }),
+      )
+    },
+    [openItem],
   )
 
   const crop3d = useCrop3d({
@@ -4020,18 +4072,170 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               )}
             </ModelFromStore>
           )}
+          {focusIsolation && live3dOpen && (
+            <div
+              className="pointer-events-none absolute inset-x-3 top-3 z-20 flex justify-center"
+              data-testid="focus-isolation-hud"
+            >
+              <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full border bg-background/95 px-3 py-1.5 text-xs shadow-md backdrop-blur">
+                <Focus className="size-3.5 text-primary" aria-hidden />
+                <span className="font-medium">
+                  X-Ray Focus: {focusIsolation.ids.length} element{focusIsolation.ids.length === 1 ? '' : 's'}
+                </span>
+                <span className="max-w-xs truncate text-muted-foreground">({focusIsolation.label})</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-xs"
+                  onClick={() => {
+                    const v = viewer ?? sessionRef.current?.viewer
+                    if (v) void v.frameElements(focusIsolation.ids, true)
+                  }}
+                >
+                  Reframe
+                </Button>
+                {focusIsolation.returnTo && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-xs"
+                    onClick={() => {
+                      const back = focusIsolation.returnTo!
+                      setFocusIsolation(null)
+                      if (back.kind === 'hub') {
+                        setHubFocusRecordId(back.recordId ?? null)
+                        openItem({ kind: 'hub', section: back.section })
+                      } else {
+                        openItem({ kind: 'sheet', id: back.sheetId }, 'drawing')
+                      }
+                    }}
+                  >
+                    <ArrowLeft className="size-3" data-icon="inline-start" />
+                    {focusIsolation.returnTo.kind === 'hub' ? 'Back to Hub' : 'Back to Sheet'}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-6 px-2 text-xs"
+                  onClick={() => setFocusIsolation(null)}
+                  data-testid="exit-focus-isolation"
+                >
+                  <X className="size-3" data-icon="inline-start" />
+                  Exit focus
+                </Button>
+              </div>
+            </div>
+          )}
           {showDrawing && open.kind === 'sheet' && openSheet && (
             <ModelFromStore store={modelStore}>
-              {(shownModel) =>
-                shownModel && (
-                  // C10: "Code changed since this was signed", one line per signer who must act.
-                  <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex justify-center">
+              {(shownModel) => {
+                if (!shownModel) return null
+                const links = coordinationRecordsForSheet(shownModel, openSheet.id)
+                return (
+                  <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col items-center gap-1.5">
                     <div className="pointer-events-auto max-w-xl">
                       <SheetCodeChangeBanner projectId={projectId} modelId={config?.authority?.modelId ?? shownModel.modelId} model={shownModel} sheet={openSheet} viewerId={userId} onRecheck={() => setHistoryDialog('responsibilities')} />
                     </div>
+                    {links && links.total > 0 && (
+                      <div
+                        className="pointer-events-auto flex max-w-3xl flex-wrap items-center justify-center gap-1.5 rounded-full border bg-background/95 px-3 py-1 text-[11px] shadow-sm backdrop-blur"
+                        data-testid="sheet-coordination-strip"
+                      >
+                        <span className="font-medium text-muted-foreground">Linked on {openSheet.number}:</span>
+                        {links.questions.slice(0, 4).map((q) => (
+                          <Button
+                            key={q.id}
+                            size="sm"
+                            variant="outline"
+                            className="h-5 px-2 text-[10px]"
+                            title={`${q.numberOrTitle}: ${q.summary} — click to open in Project Hub`}
+                            onClick={() => {
+                              setHubFocusRecordId(q.id)
+                              openItem({ kind: 'hub', section: 'coordination' })
+                            }}
+                            data-testid={`sheet-link-rfi-${q.id}`}
+                          >
+                            {q.numberOrTitle}
+                          </Button>
+                        ))}
+                        {links.submittals.slice(0, 3).map((s) => (
+                          <Button
+                            key={s.id}
+                            size="sm"
+                            variant="secondary"
+                            className="h-5 max-w-[180px] truncate px-2 text-[10px]"
+                            title={`${s.summary} — click to open in Project Hub`}
+                            onClick={() => {
+                              setHubFocusRecordId(s.id)
+                              openItem({ kind: 'hub', section: 'coordination' })
+                            }}
+                            data-testid={`sheet-link-submittal-${s.id}`}
+                          >
+                            {s.numberOrTitle.split('—')[0]?.trim() || s.numberOrTitle}
+                          </Button>
+                        ))}
+                        {links.divergences.slice(0, 2).map((d) => (
+                          <Button
+                            key={d.id}
+                            size="sm"
+                            variant="destructive"
+                            className="h-5 max-w-[180px] truncate px-2 text-[10px]"
+                            title={`Divergence: ${d.numberOrTitle} — click to open in Project Hub`}
+                            onClick={() => {
+                              setHubFocusRecordId(d.id)
+                              openItem({ kind: 'hub', section: 'coordination' })
+                            }}
+                            data-testid={`sheet-link-divergence-${d.id}`}
+                          >
+                            Divergence
+                          </Button>
+                        ))}
+                        {links.determinations.length > 0 && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-5 px-2 text-[10px]"
+                            title="Open linked engineering decisions in Storybook"
+                            onClick={() => {
+                              setHubFocusRecordId(links.determinations[0]?.id ?? null)
+                              openItem({ kind: 'hub', section: 'storybook' })
+                            }}
+                            data-testid="sheet-link-storybook"
+                          >
+                            {links.determinations.length} Decision{links.determinations.length === 1 ? '' : 's'}
+                          </Button>
+                        )}
+                        {(() => {
+                          const allLinkedIds = [
+                            ...new Set([
+                              ...links.questions.flatMap((x) => x.elementIds),
+                              ...links.submittals.flatMap((x) => x.elementIds),
+                              ...links.divergences.flatMap((x) => x.elementIds),
+                            ]),
+                          ]
+                          if (allLinkedIds.length === 0) return null
+                          return (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-5 px-2 text-[10px] text-primary"
+                              title={`Focus ${allLinkedIds.length} linked elements from ${openSheet.number} in 3D`}
+                              onClick={() =>
+                                focusElementsIn3d(allLinkedIds, `Sheet ${openSheet.number} linked items`, { kind: 'sheet', sheetId: openSheet.id })
+                              }
+                              data-testid="sheet-link-focus-3d"
+                            >
+                              <Focus className="size-3" data-icon="inline-start" />
+                              3D
+                            </Button>
+                          )
+                        })()}
+                      </div>
+                    )}
                   </div>
                 )
-              }
+              }}
             </ModelFromStore>
           )}
           {showDrawing && openView?.viewType === 'schedule' && (
@@ -4209,19 +4413,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     projectName={projectName ?? 'Building Model'}
                     model={hubModel}
                     section={open.section}
-                    onSectionChange={(section) => openItem({ kind: 'hub', section })}
+                    onSectionChange={(section) => {
+                      setHubFocusRecordId(null)
+                      openItem({ kind: 'hub', section })
+                    }}
                     canEdit={canEdit}
                     blockedReason={blockedReason}
                     submit={submitWithUndo}
                     selectedIds={selectedIds}
-                    onShowInModel={(ids) => {
-                      const session = sessionRef.current
-                      const first = ids[0]
-                      openItem({ kind: 'model', mode: '3d' })
-                      if (!session || !first) return
-                      void (ids.length === 1 ? session.selectElement(first) : session.selectGroup('box', ids, null)).catch((err: unknown) =>
-                        console.error('[BuildingModelSurface] showing hub items in the model failed', { ids, err }),
-                      )
+                    focusRecordId={hubFocusRecordId}
+                    onShowInModel={(ids, label) => {
+                      focusElementsIn3d(ids, label, { kind: 'hub', section: open.section, recordId: hubFocusRecordId ?? undefined })
                     }}
                     onOpenSheet={(sheetId) => openItem({ kind: 'sheet', id: sheetId }, 'drawing')}
                     onOpenView={(viewId) => openItem({ kind: 'view', id: viewId }, 'model')}

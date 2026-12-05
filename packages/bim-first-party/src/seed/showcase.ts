@@ -5198,13 +5198,13 @@ function buildShowcase(modelId: string): ModelState {
     // Exterior Full-Cutoff LED Site Lighting Poles & Entry Bollards (BUG U0 Dark-Sky Compliant, ≤ 0.50 fc at PL)
     // Placed at offsetMm: 0 so poles & bollards sit solidly on the site paving/islands (18' / 3.5' height is in part geometry!).
     ...([
-      { id: "ext-lp-1", typeId: "elec-site-pole-20ft-led", x: -12, y: -11, z: -130, rot: 90, mark: "LP-1", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-2", typeId: "elec-site-pole-20ft-led", x: 24, y: -11, z: -130, rot: 90, mark: "LP-2", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-3", typeId: "elec-site-pole-20ft-led", x: 56, y: -11, z: -130, rot: 90, mark: "LP-3", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-4", typeId: "elec-site-pole-20ft-led", x: 65, y: 12, z: -130, rot: 180, mark: "LP-4", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-5", typeId: "elec-site-pole-20ft-led", x: -18, y: 12, z: -130, rot: 0, mark: "LP-5", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-6", typeId: "elec-site-pole-20ft-led", x: 65, y: 36, z: -130, rot: 180, mark: "LP-6", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-7", typeId: "elec-site-pole-20ft-led", x: -18, y: 36, z: -130, rot: 0, mark: "LP-7", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-1", typeId: "elec-site-pole-20ft-led", x: -12, y: -11, z: -130, rot: 270, mark: "LP-1", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-2", typeId: "elec-site-pole-20ft-led", x: 24, y: -11, z: -130, rot: 270, mark: "LP-2", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-3", typeId: "elec-site-pole-20ft-led", x: 56, y: -11, z: -130, rot: 270, mark: "LP-3", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-4", typeId: "elec-site-pole-20ft-led", x: 65, y: 12, z: -130, rot: 0, mark: "LP-4", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-5", typeId: "elec-site-pole-20ft-led", x: -18, y: 12, z: -130, rot: 180, mark: "LP-5", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-6", typeId: "elec-site-pole-20ft-led", x: 65, y: 36, z: -130, rot: 0, mark: "LP-6", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-7", typeId: "elec-site-pole-20ft-led", x: -18, y: 36, z: -130, rot: 180, mark: "LP-7", profile: "site_area_pole_type5_led" },
       { id: "ext-bl-1", typeId: "elec-site-bollard-led", x: 22, y: -4, z: -25, rot: 0, mark: "BL-1", profile: "exterior_wall_pack_led" },
       { id: "ext-bl-2", typeId: "elec-site-bollard-led", x: 44, y: -4, z: -25, rot: 0, mark: "BL-2", profile: "exterior_wall_pack_led" },
     ] as const).flatMap((lum): Command[] => [

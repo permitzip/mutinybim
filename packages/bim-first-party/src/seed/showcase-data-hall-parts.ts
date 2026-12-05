@@ -217,7 +217,7 @@ export const DC_CRAH_UNIT: { readonly id: string; readonly definition: PartTypeD
       txt("model", "Model"),
       txt("material_id", "Material"),
       num("sensible_kw", "Sensible cooling (kW)", "none", 150),
-      num("supply_cfm", "Airflow (CFM)", "cfm", 24000),
+      num("supply_cfm", "Supply airflow", "cfm", 24000),
     ],
     typeValues: {
       manufacturer: "Vertiv",
@@ -260,7 +260,7 @@ export const DC_CDU_LIQUID: { readonly id: string; readonly definition: PartType
       txt("model", "Model"),
       txt("material_id", "Material"),
       num("capacity_kw", "Thermal capacity (kW)", "none", 600),
-      num("flow_gpm", "Secondary flow (GPM)", "gpm", 180),
+      num("flow_gpm", "Secondary flow", "gpm", 180),
     ],
     typeValues: {
       manufacturer: "Vertiv",
@@ -401,7 +401,7 @@ export const DC_CHILLER_AIR: { readonly id: string; readonly definition: PartTyp
       txt("model", "Model"),
       txt("material_id", "Material"),
       num("cooling_tons", "Cooling capacity (tons)", "none", 250),
-      num("flow_gpm", "Chilled-water flow (GPM)", "gpm", 600),
+      num("flow_gpm", "Chilled-water flow", "gpm", 600),
       num("voltage", "Voltage (V)", "v", 480),
     ],
     typeValues: {
