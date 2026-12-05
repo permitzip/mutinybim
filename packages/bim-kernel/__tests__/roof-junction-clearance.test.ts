@@ -82,11 +82,12 @@ describe("wall-to-roof clearance", () => {
   it("prefers the binding axis, then the physically covered side when the axis is outside", () => {
     const slope = { "architecture.slope_direction_deg": 90, "architecture.slope_rise": 0.25 };
     const covered = fixture(undefined, slope)();
-    expect(covered.low).toMatchObject({ point: { x: 0, y: 0 }, deltaMm: 0 });
-    expect(covered.high).toMatchObject({ point: { x: 0, y: 0 }, deltaMm: 0 });
+    expect(covered.low).toMatchObject({ point: { x: 0, y: 0 }, offAxis: false, deltaMm: 0 });
+    expect(covered.high).toMatchObject({ point: { x: 0, y: 0 }, offAxis: false, deltaMm: 0 });
 
     const side = fixture(rectangle(-1000, 75, 8000, 1000), slope)({ height: 3900, bodyProfile: undefined });
     expect(side.high?.point).toEqual({ x: 0, y: 75 });
+    expect(side.high?.offAxis).toBe(true);
     expect(side.high?.deltaMm).toBeCloseTo(100);
     expect(fixture(rectangle(-1000, 101, 8000, 1000), slope)()).toEqual({ low: null, high: null });
   });

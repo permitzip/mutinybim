@@ -69,14 +69,18 @@ function relativeHeight(mm: number, units: UnitSystem): string {
   return `${clearanceLength(Math.abs(mm), units)} ${mm < 0 ? "below" : "above"}`;
 }
 
-function clearanceMessage(witnesses: readonly RoofJunctionWitness[], binding: SurfaceBinding, units: UnitSystem): string {
+function clearanceMessage(witnesses: readonly RoofJunctionWitness[], marker: RoofJunctionWitness, binding: SurfaceBinding, units: UnitSystem): string {
   if (witnesses.some(w => w.offAxis)) {
     const offset = binding.offsetMm ?? 0;
-    const positions = witnesses.map(w => {
+    const position = (w: RoofJunctionWitness) => {
       const location = w.offAxis ? "at the roof edge" : "on the wall axis";
       return `${relativeHeight(offset - w.deltaMm, units)} ${location}, station ${clearanceLength(w.stationMm, units)}`;
-    });
-    return `Wall top relative to roof ${binding.face ?? "underside"} (intended ${relativeHeight(offset, units)}). Measured ${positions.join(" and ")}.`;
+    };
+    const intro = `Wall top relative to roof ${binding.face ?? "underside"} (intended ${relativeHeight(offset, units)}). Measured `;
+    const all = `${intro}${witnesses.map(position).join(" and ")}.`;
+    if (witnesses.length < 2 || clip(all) === all) return all;
+    // Both positions do not fit in one message. Keep the larger deviation, where the marker is, and say which way the other goes.
+    return `${intro}${position(marker)}; too ${marker.deltaMm > 0 ? "high" : "low"} elsewhere.`;
   }
   const deviations = witnesses.map(w => `${relativeHeight(-w.deltaMm, units)} at station ${clearanceLength(w.stationMm, units)}`);
   return `Wall top is ${deviations.join(" and ")} (roof height with saved offset).`;
@@ -91,7 +95,7 @@ function checkVerticalClearance(ctx: RuleContext, wall: Wall, roof: BimElement, 
   if (!marker) return;
 
   const witnesses = [below, above].filter(w => w !== null);
-  emitFinding(ctx, CLEARANCE, wall, roof.id, marker.point, marker.wallTopMm, clearanceMessage(witnesses, binding, unitSystemOf(ctx.model)));
+  emitFinding(ctx, CLEARANCE, wall, roof.id, marker.point, marker.wallTopMm, clearanceMessage(witnesses, marker, binding, unitSystemOf(ctx.model)));
 }
 
 function junctionRule(id: RuleId, title: string): RuleDef {
