@@ -3,7 +3,7 @@
  *
  * In order, the first way that works:
  * 1. The assistant's own approval box (MCP elicitation, form mode), when
- *    the assistant has one. The person answers there.
+ *    the assistant has one and the request has no plan review. The person answers there.
  * 2. An approval page in this app (/approvals/<id>). An assistant that can
  *    open links (MCP elicitation, URL mode) is asked to show it; the tool
  *    call waits a little under a minute for the answer, sending progress.
@@ -19,6 +19,7 @@
  * on the page, or the person in the assistant's own approval box.
  */
 import { randomUUID } from "node:crypto";
+import { approvalPlanEvidence } from "./approval-plan";
 import type { AssistantApprovalRow, AssistantApprovalState, Db } from "./db";
 
 export const APPROVAL_WAIT_MS = 50_000;
@@ -45,7 +46,7 @@ export interface PendingApproval {
   readonly state: ApprovalState;
   /** What happened after the person answered, in words. */
   readonly outcome: string | null;
-  /** What lands when the person approves after the call returned (edit kind). */
+  /** Edit command, or (for a retry) optional presentation evidence, never an executable command. */
   readonly landing: unknown;
 }
 
@@ -53,12 +54,13 @@ export interface PendingApproval {
 export interface WaitingApproval {
   readonly id: string;
   readonly assistant: string;
-  /** The model as its base id (to tell "this model" in the editor); empty for a library save. */
+  /** The exact model or copy; empty for a library save. */
   readonly modelId: string;
   readonly modelName: string;
   readonly title: string;
   readonly askedAt: number;
   readonly href: string;
+  readonly hasPlan?: true;
 }
 
 /** The request as one line a person reads: what changes and in which model by name, never a model id. */
@@ -72,7 +74,7 @@ export function approvalTitle(item: Pick<PendingApproval, "summary" | "modelId" 
 }
 
 export function toWaiting(item: PendingApproval): WaitingApproval {
-  return { id: item.id, assistant: item.clientName, modelId: item.modelId.split("~")[0] ?? item.modelId, modelName: item.modelName, title: approvalTitle(item), askedAt: item.createdAt, href: `/approvals/${item.id}` };
+  return { id: item.id, assistant: item.clientName, modelId: item.modelId, modelName: item.modelName, title: approvalTitle(item), askedAt: item.createdAt, href: `/approvals/${item.id}`, ...(item.kind === "retry" && approvalPlanEvidence(item.landing) ? { hasPlan: true } : {}) };
 }
 
 /** How an approved change ended: whether it is in the model now, and the words the person reads. */
@@ -130,7 +132,7 @@ export class ApprovalBook {
   private readonly waitingCache = new Map<string, readonly WaitingApproval[]>();
   private lander: Lander | null = null;
 
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly canReviewPlan?: (userId: string, modelId: string) => Promise<boolean>) {}
 
   /** Told when someone's list changes (a live page refreshes). */
   onChange(listener: (userId: string) => void): () => void {
@@ -175,7 +177,10 @@ export class ApprovalBook {
   /** Newest first; only this person's. */
   async of(userId: string): Promise<readonly PendingApproval[]> {
     await this.prune();
-    const items = (await this.db.assistantApprovalsOf(userId)).map(toItem);
+    const all = (await this.db.assistantApprovalsOf(userId)).map(toItem);
+    const canReview = this.canReviewPlan;
+    const allowed = await Promise.all(all.map((item) => item.kind !== "retry" || !approvalPlanEvidence(item.landing) || (canReview ? canReview(userId, item.modelId) : false)));
+    const items = all.filter((_, i) => allowed[i]);
     this.waitingCache.set(userId, items.filter((i) => i.state === "waiting").map(toWaiting).reverse());
     return items;
   }
@@ -231,7 +236,7 @@ export class ApprovalBook {
       next = await this.save({ ...item, state: "approved", outcome: "Approved. Your assistant is applying it now.", landing: null });
       this.applying.add(id);
       waiter("approved");
-    } else if (item.landing !== null && this.lander) {
+    } else if (item.kind === "edit" && item.landing !== null && this.lander) {
       // Marked first, so a second press while it lands doesn't land it twice.
       await this.save({ ...item, state: "approved", outcome: "Approved. Applying it now." });
       try {
@@ -242,7 +247,7 @@ export class ApprovalBook {
         next = await this.save({ ...item, state: "failed", outcome: `Approved, but it couldn't be applied: ${err instanceof Error ? err.message : String(err)}. Nothing changed; ask your assistant again.`, landing: null });
       }
     } else {
-      next = await this.save({ ...item, state: "approved", outcome: "Approved. Tell your assistant to send it again; it lands then." });
+      next = await this.save({ ...item, state: "approved", outcome: "Approved. Tell your assistant to send it again; it lands then.", landing: null });
     }
     await this.waiting(userId);
     this.changed(userId);

@@ -41,6 +41,11 @@ async function defaultPartGeometry(session: AgentSession): Promise<void> {
 export function localModelAccess(options: LocalModelAccessOptions): ModelAccess {
   const partGeometry = options.partGeometry ?? defaultPartGeometry;
   const agentName = options.agentName ?? LOCAL_AGENT_NAME;
+  // The model server acknowledges an idempotent retry as saved. Share the
+  // artifact result between acknowledged retries within this host, not just
+  // the model commit. Keep in-flight exports pinned until they finish.
+  const pendingEffects = new Map<string, Promise<Record<string, unknown>>>();
+  const completedEffects = new Map<string, Record<string, unknown>>();
   const session = async <T>(modelId: string, interest: Interest | undefined, work: (s: AgentSession) => Promise<T>): Promise<T> => {
     options.server.assertModel?.(modelId);
     const s = await AgentSession.open({ url: options.server.url, token: "local", modelId, actor: agentActor(options.person, options.runId, agentName), interest, socketFactory: options.server.socketFactory });
@@ -54,7 +59,7 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
   return {
     withModel: (_extra, args, work) => session(args.model_id, interestOf(args.level, args.zone), work),
     withArea: (_extra, args, work) => withAreaSessionVia((interest, w) => session(args.model_id, interest, w), args, work),
-    async edit(tool, _extra, args, editArgs, build) {
+    async edit(tool, _extra, args, editArgs, build, afterSave) {
       try {
         if (options.readOnly) return { ...text({ status: "refused", code: "read_only", message: READ_ONLY_REFUSAL, element_ids: [], model_id: args.model_id }), isError: true };
         return await withAreaSessionVia(
@@ -69,7 +74,29 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
               return failure(built.message);
             }
             const result = await s.edit(built.command, { idempotencyKey, baseRevision: base });
-            return text({ ...editResultBody(result, args.model_id), command: built.command.type });
+            let followUp: Record<string, unknown> = {};
+            if (result.status === "saved" && afterSave) {
+              const prior = completedEffects.get(idempotencyKey);
+              if (prior) {
+                followUp = prior;
+              } else {
+                let effect = pendingEffects.get(idempotencyKey);
+                if (!effect) {
+                  effect = Promise.resolve().then(() => afterSave(result)).catch((error: unknown) =>
+                    // An artifact error cannot turn an already committed edit into a reported refusal.
+                    ({ export_note: `The edit was saved, but file export did not finish: ${error instanceof Error ? error.message : String(error)}` }),
+                  ).then((fields) => {
+                    completedEffects.set(idempotencyKey, fields);
+                    if (completedEffects.size > 32) completedEffects.delete(completedEffects.keys().next().value!);
+                    pendingEffects.delete(idempotencyKey);
+                    return fields;
+                  });
+                  pendingEffects.set(idempotencyKey, effect);
+                }
+                followUp = await effect;
+              }
+            }
+            return text({ ...editResultBody(result, args.model_id), command: built.command.type, ...followUp });
           },
         );
       } catch (err) {

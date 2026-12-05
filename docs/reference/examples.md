@@ -2074,6 +2074,8 @@ Run it: `npm run example -- export-3d-object`, or paste it to an assistant conne
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- export-3d-object`.
+ * On the tool server, check the export manifest in the preview and approve the
+ * edit. Download links or local paths arrive with the successful apply.
  */
 import { defineScript, units, parts, building, equipment, documents } from "@permitzip/bim-script";
 
@@ -2161,7 +2163,7 @@ export default defineScript({
     });
 
     ctx.note({
-      publicNote: "Built AHU-1 in the mechanical room and exported fine-detail GLB and OBJ files for external 3D coordination.",
+      publicNote: "Built AHU-1 in the mechanical room for external 3D coordination. Fine-detail GLB and OBJ exports were requested.",
     });
     ctx.label("Built AHU-1 and queued fine-detail GLB and OBJ exports");
   },
@@ -2337,7 +2339,7 @@ export default defineScript({
   run(ctx) {
     const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     const l2 =
-      ctx.model.levels().find((l) => l.name === "Level 2")?.id ??
+      ctx.model.levels().find((l) => l.kind === "level" && l.name === "Level 2")?.id ??
       building.level(ctx, { id: "L2", name: "Level 2", elevation: ft(12) });
 
     // 1. Place a roof that stops 8 ft short of the wall's west end, and bind the wall's top to it.

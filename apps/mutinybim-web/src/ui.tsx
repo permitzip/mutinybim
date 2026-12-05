@@ -155,13 +155,11 @@ function WaitingNotices({ waiting, listed }: { waiting: readonly WaitingApproval
               </AlertTitle>
               <AlertDescription className="break-words">{w.title}</AlertDescription>
               <form method="post" action={w.href} className="mt-1.5 flex flex-wrap items-center gap-2">
-                <Button type="submit" name="decision" value="approve" size="sm">
-                  Approve
-                </Button>
+                {!w.hasPlan ? <Button type="submit" name="decision" value="approve" size="sm">Approve</Button> : null}
                 <Button type="submit" name="decision" value="decline" size="sm" variant="outline">
                   Decline
                 </Button>
-                <a href={w.href}>See exactly what changes</a>
+                <Button asChild size="sm" variant="ghost"><a href={w.href}>{w.hasPlan ? "Review before and after" : "See exactly what changes"}</a></Button>
               </form>
             </Alert>
           ))}

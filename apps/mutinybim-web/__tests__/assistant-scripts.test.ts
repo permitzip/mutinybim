@@ -20,15 +20,17 @@
  * the sealed box it runs in on the server is script-sandbox.test.ts.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { toolFamily } from "@permitzip/bim-mcp";
-import { starterScriptItems } from "@permitzip/bim-script";
+import { KIT_EXAMPLE_SOURCES, starterScriptItems } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
+import { AgentSession } from "@permitzip/bim-sync";
+import WebSocket from "ws";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react/pure";
 import { JSDOM } from "jsdom";
 import { createElement } from "react";
@@ -220,6 +222,361 @@ afterEach(async () => {
   app = null;
   await rm(dataDir, { recursive: true, force: true });
 });
+
+test("the hosted files list and downloads stay empty until the exact export-bearing edit is approved and saved", async () => {
+  const owner = await signUp("author@example.com", "Example Author");
+  const unintended = await signUp("other@example.com", "Other User");
+  const modelId = await makeModel(owner, "Example Export Model");
+  const client = await connect(await signInAssistant(owner));
+  const other = await connect(await signInAssistant(unintended));
+  try {
+    const savedHead = () => app?.models.head(modelId);
+    const listFiles = async () => {
+      const response = await fetch(`${base}/models/${modelId}/files`, { headers: { cookie: owner } });
+      expect(response.status).toBe(200);
+      const dom = new JSDOM(await response.text());
+      try {
+        return [...dom.window.document.querySelectorAll('[data-testid="model-file"] a[download]')].map((a) => a.getAttribute("href"));
+      } finally {
+        dom.window.close();
+      }
+    };
+    const before = (await savedHead())!;
+    const source = KIT_EXAMPLE_SOURCES["export-3d-object"]!;
+    const preview = (scriptSource: string) => call(client, "bim_run_script", {
+      project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: scriptSource, reads: { levels: true } },
+    });
+    const original = await preview(source);
+    expect(original).toMatchObject({
+      status: "previewed", approval: "ask_every_time",
+      export_manifest: { destination: { model_id: modelId }, status: "pending_approval" },
+    });
+    expect(original.exported_files).toBeUndefined();
+    expect(await listFiles()).toEqual([]);
+    const originalArgs = (original.apply_with as { args: Body }).args;
+    expect(await call(other, "bim_apply_output", originalArgs)).not.toMatchObject({ status: "saved" });
+    const request = call(client, "bim_apply_output", originalArgs);
+    void request.catch(() => {});
+    const id = await waitingApproval(owner);
+    expect(await request).toMatchObject({ status: "not_approved" });
+    expect(await savedHead()).toEqual(before);
+    expect(await listFiles()).toEqual([]);
+    expect((await post(`/approvals/${id}`, { decision: "approve" }, unintended)).ok).toBe(false);
+    const card = await (await fetch(`${base}/approvals/${id}`, { headers: { cookie: owner } })).text();
+    expect(card).toContain("AHU-1.glb");
+    await approveOnPage(owner, id);
+    const changed = await preview(source.replace('"AHU-1.glb"', '"other-destination.glb"'));
+    expect(changed.label).toBe(original.label);
+    expect(changed.changes).toEqual(original.changes);
+    const changedArgs = (changed.apply_with as { args: Body }).args;
+    expect(await call(client, "bim_apply_output", changedArgs)).toMatchObject({ status: "not_approved" });
+    expect(await savedHead()).toEqual(before);
+    expect(await listFiles()).toEqual([]);
+    const saved = await call(client, "bim_apply_output", originalArgs);
+    expect(saved).toMatchObject({ status: "saved", revision: before.revision + 1 });
+    const rows = saved.exported_files as { download_url: string; target: string; revision: number; sha256: string }[];
+    expect(rows).toHaveLength(3);
+    const glb = rows.find((row) => row.target === "glb")!;
+    expect(glb.revision).toBe((await savedHead())?.revision);
+    const bytes = Buffer.from(await (await fetch(glb.download_url, { headers: { cookie: owner } })).arrayBuffer());
+    expect(bytes.subarray(0, 4).toString()).toBe("glTF");
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(glb.sha256);
+    expect((await fetch(glb.download_url, { headers: { cookie: unintended } })).ok).toBe(false);
+    const after = await listFiles();
+    expect(after.sort()).toEqual(rows.map((row) => new URL(row.download_url).pathname).sort());
+    expect(await call(client, "bim_apply_output", originalArgs)).not.toMatchObject({ status: "saved" });
+    expect((await listFiles()).sort()).toEqual(after);
+    const readOnly = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
+        ctx.export({ target: "glb", scope: { kind: "model" }, label: "Saved model", fileName: "read-only.glb" });
+      } });`;
+    const report = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: readOnly, reads: {} } });
+    expect(report).toMatchObject({ status: "reported", exported_files: [expect.objectContaining({ revision: glb.revision })] });
+    expect(report.apply_with).toBeUndefined();
+    expect(await listFiles()).toHaveLength(4);
+    expect((await savedHead())?.revision).toBe(glb.revision);
+  } finally {
+    await other.close();
+    await client.close();
+  }
+}, 120_000);
+
+test("a physical script routes to exact before/after review, with restart, light/dark and stale refusal", async () => {
+  const email = "plan-owner@example.test";
+  const owner = await signUp(email, "Plan owner");
+  const other = await signUp("plan-other@example.test", "Other person");
+  const modelId = await makeModel(owner, "Plan review example");
+  const account = (await app!.db.userByEmail(email))!;
+  const forms: string[] = [];
+  const client = await connect(await signInAssistant(owner), (words) => (forms.push(words), "accept"));
+  const reads = { levels: true, kinds: ["wall"] };
+  const before = (await app!.models.head(modelId))!;
+  function argsFor(model: string, scriptSource: string) {
+    return { project_id: HOSTED_PROJECT_ID, model_id: model, script: { reads, source: scriptSource } };
+  }
+  const seed = `import { defineScript } from "@permitzip/bim-script";
+    export default defineScript({ kind: "layout", reads: ${JSON.stringify(reads)}, parameters: {}, run(ctx) {
+      const levelId = ctx.model.levels()[0].id;
+      for (const [elementId, y] of [["move-wall", 0], ["delete-wall", 600]] as const) ctx.edit({ type: "create_element", kind: "wall", elementId, levelId, placement: { kind: "line", start: { x: 0, y }, end: { x: 2000, y } }, size: { thicknessMm: 150 } });
+    } });`;
+  const change = `import { defineScript } from "@permitzip/bim-script";
+    export default defineScript({ kind: "layout", reads: ${JSON.stringify(reads)}, parameters: {}, run(ctx) {
+      const levelId = ctx.model.levels()[0].id;
+      ctx.edit({ type: "set_element_placement", elementId: "move-wall", placement: { kind: "line", levelId, start: { x: 0, y: 1200 }, end: { x: 2000, y: 1200 }, startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom" } });
+      ctx.edit({ type: "delete_elements", ids: ["delete-wall"], policy: "disconnect" });
+      ctx.edit({ type: "create_level", levelId: "nonvisual-level", name: "Nonvisual level", elevationMm: 9000 });
+    } });`;
+  async function ask(input: Body, useClient = client) {
+    const preview = await call(useClient, "bim_run_script", input);
+    expect(preview).toMatchObject({ status: "previewed" });
+    const args = (preview.apply_with as { args: Body }).args;
+    const result = await call(useClient, "bim_apply_output", args);
+    expect(result).toMatchObject({ status: "not_approved" });
+    const id = String(result.message).match(/\/approvals\/([0-9a-f-]{36})/)?.[1];
+    if (!id) throw new Error(JSON.stringify(result));
+    return { args, id, url: `/approvals/${id}` };
+  }
+  const get = (url: string, actor = owner) => fetch(`${base}${url}`, { headers: { cookie: actor } });
+  try {
+    const initial = await ask(argsFor(modelId, seed));
+    expect(forms).toEqual([]);
+    expect(await app!.models.head(modelId)).toEqual(before);
+    const initialBefore = await get(`${initial.url}?view=before`);
+    expect(await initialBefore.text()).toContain("No shown outline at this level before the change.");
+    await approveOnPage(owner, initial.id);
+    expect(await call(client, "bim_apply_output", initial.args)).toMatchObject({ status: "saved" });
+    const head = (await app!.models.head(modelId))!;
+    const pending = await ask(argsFor(modelId, change));
+    expect(forms).toEqual([]);
+    expect(await app!.models.head(modelId)).toEqual(head);
+    expect((await get(pending.url, other)).status).toBe(404);
+    expect((await post(pending.url, { decision: "approve" }, other)).status).toBe(404);
+    const aside = (await (await get("/api/hosted/approvals/waiting")).json()) as { waiting: unknown[] };
+    expect(aside.waiting).toContainEqual(expect.objectContaining({ id: pending.id, modelId, hasPlan: true }));
+    expect(JSON.stringify(aside)).not.toContain('"panels"');
+    let overlay: { before: string | null; after: string | null } | undefined;
+    for (const scheme of ["light", "dark"] as const) {
+      await app!.db.setColorScheme(account.id, scheme);
+      for (const mode of ["overlay", "before", "after"] as const) {
+        const page = await get(`${pending.url}?view=${mode}`);
+        expect(page.status).toBe(200);
+        expect(page.headers.get("cache-control")).toBe("no-store");
+        const doc = new JSDOM(await page.text());
+        try {
+          const { document } = doc.window;
+          expect(document.documentElement.getAttribute("data-mutiny-scheme")).toBe(scheme);
+          expect(document.querySelector('[data-testid="approval-plan"]')?.textContent).toContain(`Saved revision ${head.revision}`);
+          expect(document.querySelector('[data-testid="approval-plan"]')?.textContent).toContain("1 changed record is not pictured");
+          expect(document.querySelector("a[aria-current=true]")?.getAttribute("href")).toBe(`${pending.url}?view=${mode}`);
+          const old = document.querySelector('[data-layer="before"]');
+          const proposed = document.querySelector('[data-layer="after"]');
+          if (mode === "overlay") {
+            expect(old?.getAttribute("stroke-dasharray")).toBe("5 4");
+            expect(old?.getAttribute("stroke")).toBe("var(--mutiny-danger)");
+            expect(proposed?.getAttribute("stroke")).toBe("var(--mutiny-selection)");
+            overlay = { before: old!.getAttribute("d"), after: proposed!.getAttribute("d") };
+            expect(overlay.before).not.toBe(overlay.after);
+          } else if (mode === "before") {
+            expect(proposed).toBeNull();
+            expect(old?.getAttribute("d")).toBe(overlay?.before);
+          } else {
+            expect(old).toBeNull();
+            expect(proposed?.getAttribute("d")).toBe(overlay?.after);
+          }
+        } finally { doc.window.close(); }
+      }
+    }
+    await client.close();
+    await app!.close();
+    port = 0;
+    await start();
+    expect((await (await get(pending.url)).text())).toContain("Review before and after");
+    const next = await connect(await signInAssistant(owner), () => "accept");
+    try {
+      const advance = await call(next, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: LEVEL_SCRIPT("advance", "Saved later", 6000), reads: { levels: true } } });
+      expect(await call(next, "bim_apply_output", (advance.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+      const stale = await get(pending.url);
+      expect(await stale.text()).toContain("The saved revision changed since this proposal");
+      expect((await post(pending.url, { decision: "approve" }, owner)).status).toBe(409);
+      expect((await app!.models.head(modelId))?.elements["delete-wall"]).toBeDefined();
+      expect((await post(pending.url, { decision: "decline" }, owner)).status).toBe(200);
+      expect((await (await get(pending.url)).text())).not.toContain('data-testid="approval-plan"');
+    } finally { await next.close(); }
+  } finally { await client.close(); }
+}, 120_000);
+
+test("exact private copy exports wait for approval and live only under their own revocable copy access", async () => {
+  const ownerEmail = "main-owner@example.test";
+  const authorEmail = "copy-author@example.test";
+  const reviewerEmail = "copy-reviewer@example.test";
+  const owner = await signUp(ownerEmail, "Main owner");
+  const author = await signUp(authorEmail, "Copy author");
+  const reviewer = await signUp(reviewerEmail, "Copy reviewer");
+  const baseId = await makeModel(owner, "Example Workshop");
+  await shareByInvitation(base, dataDir, { owner, recipient: author, modelId: baseId, email: authorEmail, role: "view" });
+  await shareByInvitation(base, dataDir, { owner, recipient: reviewer, modelId: baseId, email: reviewerEmail, role: "view" });
+  const principal = (await app!.db.userByEmail(authorEmail))!;
+  const reviewAccount = (await app!.db.userByEmail(reviewerEmail))!;
+  const main = await AgentSession.open({
+    url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId: baseId,
+    actor: { id: principal.id, kind: "human", name: principal.display_name }, timeoutMs: 4000,
+    socketFactory: (url, handles) => {
+      const ws = new WebSocket(url, { headers: { cookie: author } });
+      ws.on("open", handles.onOpen);
+      ws.on("message", (data) => handles.onMessage(data.toString()));
+      ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+      ws.on("error", (error) => handles.onClose(error.message));
+      return ws;
+    },
+  });
+  const client = await connect(await signInAssistant(author));
+  const visitor = await connect(await signInAssistant(reviewer));
+  try {
+    async function copy(name: string) {
+      const answer = await main.lineageRequest({ type: "lineage_create", name, role: "private_option" });
+      if (answer.type !== "lineage_saved") throw new Error(JSON.stringify(answer));
+      return answer.lineage.id;
+    }
+    const branchId = await copy("Exact copy");
+    const siblingId = await copy("Sibling copy");
+    const modelId = `${baseId}~${branchId}`;
+    const sibling = `${baseId}~${siblingId}`;
+    const source = KIT_EXAMPLE_SOURCES["export-3d-object"]!;
+    const exportsRoot = path.join(dataDir, "assistant-files", "copy-exports");
+    const copyFiles = `/models/${baseId}/files?branch=${branchId}`;
+    const fetchFor = (pathOrUrl: string, cookie: string) => fetch(new URL(pathOrUrl, base), { headers: { cookie } });
+    const mainBefore = await app!.models.head(baseId);
+    const before = (await app!.models.headFor(baseId, modelId))!;
+    const preview = (target: string, scriptSource = source) => call(client, "bim_run_script", {
+      project_id: HOSTED_PROJECT_ID, model_id: target, script: { source: scriptSource, reads: { levels: true } },
+    });
+    const original = await preview(modelId);
+    expect(original).toMatchObject({
+      status: "previewed", export_manifest: { destination: { model_id: modelId }, status: "pending_approval" },
+    });
+    expect(original.exported_files).toBeUndefined();
+    await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
+    const args = (original.apply_with as { args: Body }).args;
+    const asked = call(client, "bim_apply_output", args);
+    void asked.catch(() => {});
+    const approvalId = await waitingApproval(author);
+    expect(await asked).toMatchObject({ status: "not_approved" });
+    expect((await app!.models.headFor(baseId, modelId))?.revision).toBe(before.revision);
+    await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
+    const card = await (await fetchFor(`/approvals/${approvalId}`, author)).text();
+    expect(card).toContain("Exact copy");
+    expect(card).toContain(`?branch=${branchId}`);
+    expect(card).toContain("AHU-1.glb");
+    expect((await post(`/approvals/${approvalId}`, { decision: "approve" }, owner)).status).toBe(404);
+    await approveOnPage(author, approvalId);
+
+    const twin = await preview(sibling);
+    expect(twin.changes).toEqual(original.changes);
+    expect(await call(client, "bim_apply_output", (twin.apply_with as { args: Body }).args)).toMatchObject({ status: "not_approved" });
+    expect(await call(client, "bim_apply_output", { ...args, model_id: baseId })).not.toMatchObject({ status: "saved" });
+    await expect(readdir(exportsRoot)).rejects.toMatchObject({ code: "ENOENT" });
+
+    const saved = await call(client, "bim_apply_output", args);
+    expect(saved).toMatchObject({ status: "saved", revision: before.revision + 1 });
+    type Row = { download_url: string; file_name: string; target: string; revision: number; sha256: string };
+    const generated = saved.exported_files as Row[];
+    expect(generated).toHaveLength(3);
+    const glb = generated.find((row) => row.target === "glb")!;
+    expect(glb.revision).toBe(before.revision + 1);
+    expect(glb.download_url).toContain(`/models/${baseId}/files/copy/${branchId}/`);
+    const exportResponse = await fetchFor(glb.download_url, author);
+    expect(exportResponse.status).toBe(200);
+    expect(exportResponse.headers.get("content-disposition")).toContain('filename="AHU-1.glb"');
+    expect(exportResponse.headers.get("etag")).toBe(`"${glb.sha256}"`);
+    const bytes = Buffer.from(await exportResponse.arrayBuffer());
+    expect(bytes.subarray(0, 4).toString()).toBe("glTF");
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(glb.sha256);
+    expect(await app!.db.files.of(baseId)).toEqual([]);
+    expect(await app!.models.head(baseId)).toEqual(mainBefore);
+    expect((await app!.models.headFor(baseId, sibling))?.revision).toBe(before.revision);
+    expect((await fetchFor(glb.download_url, owner)).status).toBe(404);
+    expect((await fetchFor(copyFiles, owner)).status).toBe(404);
+    expect((await fetchFor(glb.download_url.replace(`/copy/${branchId}/`, `/copy/${siblingId}/`), author)).status).toBe(404);
+    for (const scheme of ["light", "dark"] as const) {
+      await app!.db.setColorScheme(principal.id, scheme);
+      const html = await (await fetchFor(copyFiles, author)).text();
+      expect(html).toContain(`data-mutiny-scheme="${scheme}"`);
+      expect(html).toContain("Saved copy exports");
+      expect(html).toContain("Exact copy");
+      expect(html).toContain(new URL(glb.download_url).pathname);
+    }
+    expect((await (await fetchFor(`/models/${baseId}/files`, author)).text())).not.toContain(new URL(glb.download_url).pathname);
+    expect(await call(client, "bim_apply_output", args)).not.toMatchObject({ status: "saved" });
+
+    const sharePath = `/models/${baseId}/copy-access/${branchId}`;
+    expect((await post(sharePath, { email: reviewerEmail, copy_access: "read" }, author)).status).toBe(303);
+    expect((await fetchFor(glb.download_url, reviewer)).status).toBe(200);
+    await app!.models.flush();
+    const listedBefore = (await app!.db.accessTo(principal.id, baseId))?.model.updated_at;
+    const readOnly = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
+        ctx.export({ target: "glb", scope: { kind: "model" }, label: "Read-only copy", fileName: "${"r".repeat(103)}.glb" });
+      } });`;
+    const direct = await call(visitor, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: readOnly, reads: {} } });
+    expect(direct).toMatchObject({ status: "reported", exported_files: [expect.objectContaining({ revision: glb.revision })] });
+    expect(direct.apply_with).toBeUndefined();
+    const [download] = direct.exported_files as Row[];
+    const readOnlyResponse = await fetchFor(download!.download_url, reviewer);
+    expect(readOnlyResponse.status).toBe(200);
+    expect(download!.file_name).toBe(`${"r".repeat(100)}.glb`);
+    expect(readOnlyResponse.headers.get("content-disposition")).toContain(`filename="${download!.file_name}"`);
+    const repeated = await call(visitor, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: readOnly, reads: {} } });
+    expect((repeated.exported_files as Row[])[0]?.download_url).toBe(download!.download_url);
+    expect((await app!.db.accessTo(principal.id, baseId))?.model.updated_at).toBe(listedBefore);
+    expect((await app!.models.headFor(baseId, modelId))?.revision).toBe(glb.revision);
+    const viewerPreview = await call(visitor, "bim_run_script", {
+      project_id: HOSTED_PROJECT_ID, model_id: modelId,
+      script: { source: LEVEL_SCRIPT("viewer-level", "Viewer cannot edit", 6000), reads: { levels: true } },
+    });
+    expect(viewerPreview.status).toBe("previewed");
+    expect(await call(visitor, "bim_apply_output", (viewerPreview.apply_with as { args: Body }).args)).toMatchObject({ status: "not_approved" });
+    expect((await post(sharePath, { email: reviewerEmail, copy_access: "edit" }, author)).status).toBe(303);
+    const wall = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
+        ctx.edit({ type: "create_element", kind: "wall", elementId: "copy-review-wall", levelId: ctx.model.levels()[0].id, placement: { kind: "line", start: { x: 0, y: 12000 }, end: { x: 2000, y: 12000 } }, size: { thicknessMm: 150 } });
+      } });`;
+    const physical = await call(visitor, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: wall, reads: { levels: true } } });
+    expect(physical).toMatchObject({ status: "previewed", changes: { creates: 1 } });
+    const held = await call(visitor, "bim_apply_output", (physical.apply_with as { args: Body }).args);
+    expect(held).toMatchObject({ status: "not_approved" });
+    const reviewPath = new URL(String(held.message).match(/https?:\/\/[^ ]+\/approvals\/[0-9a-f-]{36}/)?.[0] ?? "", base).pathname;
+    const stillShared = await fetchFor(reviewPath, reviewer);
+    expect(stillShared.status).toBe(200);
+    expect(await stillShared.text()).toContain('data-testid="approval-plan"');
+    expect((await fetchFor(reviewPath, owner)).status).toBe(404);
+    expect((await post(sharePath, { recipient: reviewAccount.id, copy_access: "remove" }, author)).status).toBe(303);
+    expect((await fetchFor(reviewPath, reviewer)).status).toBe(404);
+    expect((await post(reviewPath, { decision: "approve" }, reviewer)).status).toBe(404);
+    expect(await (await fetchFor("/api/hosted/approvals/waiting", reviewer)).json()).toEqual({ waiting: [] });
+    expect(await (await fetchFor("/approvals", reviewer)).text()).not.toContain(reviewPath);
+    expect((await fetchFor(download!.download_url, reviewer)).status).toBe(404);
+    expect((await fetchFor(glb.download_url, reviewer)).status).toBe(404);
+    expect((await fetchFor(copyFiles, reviewer)).status).toBe(404);
+    expect((await fetchFor(`/models/${baseId}/files`, reviewer)).status).toBe(200);
+
+    main.close();
+    await visitor.close();
+    await client.close();
+    await app!.close();
+    app = null;
+    // Use a fresh loopback port to avoid reusing Node fetch's old keep-alive socket.
+    // The stored artifact path itself must survive unchanged.
+    port = 0;
+    await start();
+    const receiptPath = new URL(glb.download_url).pathname;
+    const persisted = await fetchFor(receiptPath, author);
+    expect(persisted.status).toBe(200);
+    expect(Buffer.from(await persisted.arrayBuffer())).toEqual(bytes);
+    expect((await app!.models.headFor(baseId, modelId))?.revision).toBe(glb.revision);
+    expect((await fetchFor(receiptPath, reviewer)).status).toBe(404);
+    expect(await app!.db.files.of(baseId)).toEqual([]);
+  } finally { main.close(); await visitor.close(); await client.close(); }
+}, 120_000);
 
 test.each(["editor", "approvals page", "assistant"] as const)("the same level edit waits for one confirmation in the %s and changes only that level", async (surface) => {
   await app?.close();

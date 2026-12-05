@@ -19,6 +19,7 @@ import {
   executeCommand,
   payloadDigest,
   elementsOfKind,
+  withUpgradePolicy,
   type ImportProduct,
   type ModelState,
 } from "@permitzip/bim-kernel";
@@ -94,6 +95,15 @@ const POINT_LIST: ExportTargetDef = {
 
 const SURVEY = definePack({ id: "c11survey", name: "Survey (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(IMPORT_SOURCE_POINT, [SURVEY_READER])]);
 const BAS = definePack({ id: "c11bas", name: "Building automation (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(EXPORT_TARGET_POINT, [POINT_LIST])]);
+const SNAPSHOT: ExportTargetDef = {
+  id: "c11snapshot.json",
+  label: "Snapshot export (test)",
+  extension: ".json",
+  mediaType: "application/json",
+  scopes: ["model"],
+  write: ({ model }) => ({ bytes: new TextEncoder().encode(JSON.stringify(model)), fileName: "snapshot.json", summary: "Model", warnings: [] }),
+};
+const SNAPSHOTS = definePack({ id: "c11snapshot", name: "Snapshot (test)", version: "1.0.0", kernel: `^${PACK_CONTRACT_VERSION}` }, [contribute(EXPORT_TARGET_POINT, [SNAPSHOT])]);
 const WITH_BOTH = PackSet.create([SURVEY, BAS]);
 
 function host(): ModelState {
@@ -149,5 +159,26 @@ describe("c11 an outside reader and writer, no kernel edit", () => {
   it("without the add-ons neither format is offered", () => {
     expect(detectImportSource(FILE, "site.pts")).toBeNull();
     expect(() => exportTo("c11bas.point_list", { model: host(), project, timeStamp: "2026-11-02T12:00:00", scope: { kind: "model" } })).toThrow(/No writer for "c11bas.point_list"/);
+  });
+
+  it("keeps an internal note out of a registered file writer before it can copy the whole model", () => {
+    const privateNote = "INTERNAL-EXPORT-FIXTURE";
+    const decided = withUpgradePolicy(() => true, () => executeCommand(host(), {
+      type: "record_determination", determinationId: "private-case", subject: { kind: "model" }, key: "test.note", value: true,
+      reasoning: "Checked the project basis.", publicNote: "Coordination confirmed.", privateNote,
+      decidedBy: "Engineer", confidence: "high",
+    }));
+    if (!decided.ok) throw new Error(decided.error.message);
+    const model = decided.model;
+    expect(model.elements["private-case"]).toMatchObject({ determination: { privateNote } });
+    withPackSet(PackSet.create([SNAPSHOTS]), () => {
+      const file = exportTo(SNAPSHOT.id, { model, project, timeStamp: "2026-11-02T12:00:00", scope: { kind: "model" } });
+      const bytes = new TextDecoder().decode(file.bytes);
+      expect(bytes).toContain("Coordination confirmed.");
+      expect(bytes).not.toContain(privateNote);
+      expect(bytes).not.toContain("privateNote");
+      expect(file.row.revision).toBe(model.revision);
+    });
+    expect(model.elements["private-case"]).toMatchObject({ determination: { privateNote } });
   });
 });
