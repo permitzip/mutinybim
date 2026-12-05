@@ -37,6 +37,13 @@ export interface SurfaceFaceRow {
   /** Its plan outline (for indexes and for which bound elements a change reaches); null when it has none. */
   footprint(el: BimElement, elements: Elements): readonly Vec2[] | null;
   /**
+   * Plan polygons on which both elevations returned by `faceAt` are affine.
+   * Together they cover the authored outer footprint without interior overlap.
+   * Polygons may extend beyond the footprint and are clipped to it by callers.
+   * Omit this capability or return null when the planar regions are unknown.
+   */
+  planarFacets?(el: BimElement, elements: Elements): readonly (readonly Vec2[])[] | null;
+  /**
    * Its top and underside at a plan point, mm above project zero. Faces are
    * planes, so a point outside the footprint reads the plane carried on (a
    * wall's end just past a roof's edge); null when the record can't be read.
@@ -103,6 +110,7 @@ export function surfaceFaceRowProblems(rows: readonly SurfaceFaceRow[]): string[
     if (row.label.trim().length === 0) out.push(`surface face ${row.kind} has no label`);
     if (!(SURFACE_FACE_ROLES as readonly string[]).includes(row.role)) out.push(`surface face ${row.kind}: unknown role ${String(row.role)}`);
     for (const face of ["footprint", "faceAt"] as const) if (typeof row[face] !== "function") out.push(`surface face ${row.kind}: ${face} must be a function`);
+    if (row.planarFacets !== undefined && typeof row.planarFacets !== "function") out.push(`surface face ${row.kind}: planarFacets must be a function`);
   }
   return out;
 }

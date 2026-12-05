@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { clipPolygonToConvex, decomposePolygonConvex, polygonBounds, type Vec2 } from "@permitzip/bim-kernel";
+import { clipPolygonToConvex, decomposePolygonConvex, polygonBounds } from "../drawing/polygon-clip";
+import type { Vec2 } from "../types";
 
 export interface RoofUncoveredSpan {
   readonly startMm: number;
