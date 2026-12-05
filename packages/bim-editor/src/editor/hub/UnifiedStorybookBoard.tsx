@@ -235,7 +235,7 @@ export function UnifiedStorybookBoard({
     const det = (raw as DeterminationElement).determination
     const tpl = decisionTemplateFromDetermination(det, {
       name: entry.title,
-      discipline: entry.discipline ?? 'electrical',
+      discipline: entry.discipline ?? 'general',
       firmPrivateNote: entry.privateNotes[0]?.text,
       tags: ['project-promoted'],
     })

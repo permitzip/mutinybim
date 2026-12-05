@@ -124,6 +124,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
   const host = useEditorHost()
   const [changeOrderCount, setChangeOrderCount] = useState<number | null>(null)
   const [costBookCount, setCostBookCount] = useState<number | null>(null)
+  const openHubSection = props.open.kind === 'hub' ? props.open.section : null
 
   useEffect(() => {
     let active = true
@@ -154,7 +155,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
     return () => {
       active = false
     }
-  }, [host.data.changeOrders, host.data.costSource, props.projectId, props.open.kind === 'hub' ? props.open.section : null])
+  }, [host.data.changeOrders, host.data.costSource, props.projectId, openHubSection])
   return (
     <ResizableSideRail
       side="left"
@@ -355,11 +356,13 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
                     const isAuthoring = phase.id === org.activePhaseId
                     return (
                       <div key={phase.id} className="flex flex-col gap-0.5">
-                        <button
+                        <Button
                           type="button"
+                          variant={isViewed ? 'secondary' : 'ghost'}
+                          size="sm"
                           disabled={!canPickPhase}
                           onClick={() => canPickPhase && props.onFreeDisplay({ phaseId: phase.id })}
-                          className={`flex items-center justify-between gap-1 rounded px-1 py-0.5 text-left font-medium transition-colors ${isViewed ? 'bg-accent text-accent-foreground' : canPickPhase ? 'hover:bg-muted/60' : ''}`}
+                          className="h-auto w-full justify-between gap-1 px-1 py-0.5 text-left text-xs font-medium"
                           title={canPickPhase ? `View model as of ${phase.entry.name}` : undefined}
                         >
                           <span className="truncate">{phase.entry.name}</span>
@@ -367,7 +370,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
                             {isViewed && <span>viewing</span>}
                             {isAuthoring && <span>authoring</span>}
                           </span>
-                        </button>
+                        </Button>
                         {children.map((st) => {
                           const count = members.byStage.get(st.id)?.size ?? 0
                           const dates = st.stage.plannedStart && st.stage.plannedFinish ? `${st.stage.plannedStart} → ${st.stage.plannedFinish}` : null

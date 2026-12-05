@@ -94,15 +94,15 @@ const dcDoor = (
 export function showcaseDataHall(): readonly Command[] {
   const { catalog } = spaceUseCatalog();
   const targets = spaceUseRateTargets();
-  const useOf = (useId: string) => {
+  const pinnedUseOf = (useId: string) => {
     const row = catalog.get(useId);
     if (!row) throw new Error(`Missing built-in space use ${useId}`);
     const pinned = pinSpaceUse(catalog.libraryId, row, targets);
     if (typeof pinned === "string") throw new Error(pinned);
     return pinnedUseForCommand(pinned);
   };
-  const storageUse = useOf("storage");
-  const officeUse = useOf("office_space");
+  const storageUse = pinnedUseOf("storage");
+  const officeUse = pinnedUseOf("office_space");
 
   // Structural 6 × 4 column grid (five 24'-0" X bays × 28'/28'/24' Y bays)
   const gxDefs = [

@@ -79,10 +79,10 @@ export function CodesGovernanceHubSection({
 }) {
   const [disciplineFilter, setDisciplineFilter] = useState<string>('all')
   const [addingRef, setAddingRef] = useState(false)
-  const [instrument, setInstrument] = useState('NFPA 70 (NEC)')
-  const [edition, setEdition] = useState('2023')
+  const [instrument, setInstrument] = useState('IBC')
+  const [edition, setEdition] = useState('2024')
   const [sectionNum, setSectionNum] = useState('')
-  const [discipline, setDiscipline] = useState('electrical')
+  const [discipline, setDiscipline] = useState(() => codes[0]?.discipline ?? 'general')
   const [title, setTitle] = useState('')
   const [summary, setSummary] = useState('')
   const [anchorToSelection, setAnchorToSelection] = useState(true)
@@ -137,6 +137,23 @@ export function CodesGovernanceHubSection({
   const disciplines = useMemo(
     () => Array.from(new Set(codeRefs.map((r) => r.rule.discipline))).sort(),
     [codeRefs],
+  )
+
+  const selectableDisciplines = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          'general',
+          'architecture',
+          'structural',
+          'civil',
+          'fire_protection',
+          ...codes.map((c) => c.discipline),
+          ...responsibilities.map((r) => r.discipline),
+          ...disciplines,
+        ]),
+      ).sort(),
+    [codes, responsibilities, disciplines],
   )
 
   function handleSaveCodeRef() {
@@ -226,24 +243,23 @@ export function CodesGovernanceHubSection({
         <div className="flex flex-col gap-3 rounded-lg border bg-card p-4" data-testid="gov-add-code-ref-form">
           <div className="text-sm font-semibold">Record Project Code Reference (Author&apos;s Own Words + Citation)</div>
           <div className="grid gap-2.5 md:grid-cols-4">
-            <Input placeholder="Code (e.g., NFPA 70 (NEC))" value={instrument} onChange={(e) => setInstrument(e.target.value)} />
-            <Input placeholder="Edition (e.g., 2023)" value={edition} onChange={(e) => setEdition(e.target.value)} />
-            <Input placeholder="Section (e.g., 368.10)" value={sectionNum} onChange={(e) => setSectionNum(e.target.value)} />
+            <Input placeholder="Code (e.g., IBC)" value={instrument} onChange={(e) => setInstrument(e.target.value)} />
+            <Input placeholder="Edition (e.g., 2024)" value={edition} onChange={(e) => setEdition(e.target.value)} />
+            <Input placeholder="Section (e.g., 1010.1)" value={sectionNum} onChange={(e) => setSectionNum(e.target.value)} />
             <Select value={discipline} onValueChange={setDiscipline}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="electrical">Electrical</SelectItem>
-                <SelectItem value="mechanical">Mechanical</SelectItem>
-                <SelectItem value="plumbing">Plumbing</SelectItem>
-                <SelectItem value="structural">Structural</SelectItem>
-                <SelectItem value="architecture">Architecture</SelectItem>
-                <SelectItem value="fire_protection">Fire Protection</SelectItem>
+                {selectableDisciplines.map((d) => (
+                  <SelectItem key={d} value={d} className="capitalize">
+                    {d.replace(/_/g, ' ')}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
-          <Input placeholder="Title (e.g., Overhead Feeder Busway Clearance & Support)" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <Input placeholder="Title (e.g., Overhead Clearance & Support)" value={title} onChange={(e) => setTitle(e.target.value)} />
           <Textarea
             rows={2}
             placeholder="Summarize the engineering requirement in your own words (never paste third-party copyrighted code text)..."
@@ -292,7 +308,7 @@ export function CodesGovernanceHubSection({
               {codes.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={2} className="text-xs text-muted-foreground">
-                    No discipline codes set yet. Click &quot;Edit Codes of Record&quot; to configure IBC, IMC, IPC, NEC, or ASHRAE editions.
+                    No discipline codes set yet. Click &quot;Edit Codes of Record&quot; to configure governing building and trade code editions.
                   </TableCell>
                 </TableRow>
               ) : (

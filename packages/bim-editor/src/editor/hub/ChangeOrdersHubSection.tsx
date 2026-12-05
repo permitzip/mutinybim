@@ -276,7 +276,7 @@ export function ChangeOrdersHubSection({
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             <Input
-              placeholder={newTrack === 'design_asr' ? 'Title (e.g., ASR-002 — Generator Yard Redesign)' : 'Title (e.g., PCO-002 — Feeder Upsize per RFI-102)'}
+              placeholder={newTrack === 'design_asr' ? 'Title (e.g., ASR-002 — Site Yard Redesign)' : 'Title (e.g., PCO-002 — Routing Revision per RFI-102)'}
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
             />
