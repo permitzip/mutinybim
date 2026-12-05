@@ -1,3 +1,5 @@
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
+
 /**
  * The kit's reference, one entry per function an agent or engineer calls:
  * what it does, its signature (what `kitDeclarations()` emits), and a
@@ -89,6 +91,8 @@ export default defineScript({
   },
 });
 `;
+
+const FEDERATION_REVIEW = `    const receipt = checks.federationMilestone({ projectId: "sample", frameId: "local-grid", milestoneId: "concept", reviewedOn: "2027-01-18", sources: [{ id: "arch", modelId: "sample-arch", revision: 1, contentSha256: "1".repeat(64), discipline: "Architecture", registration: { coordinateSetupId: "setup-review", translationMm: [0, 0, 0], rotationDeg: 0 } }], members: [{ id: "wall-1", sourceId: "arch", elementId: "wall", state: "linked" }], activities: [{ id: "shell", title: "Shell", memberIds: ["wall-1"], start: "2027-01-10", finish: "2027-01-14" }], observations: [] });`;
 
 export const KIT_ENTRIES: readonly KitEntry[] = [
   {
@@ -1531,6 +1535,48 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["provenance", "storybook", "publicNote", "work note", "strictProvenance", "decision log"],
   },
   {
+    name: "documents.reviewDrawingBasis",
+    summary: "Review shared-coordinate control residuals for one exact drawing receipt. This does not resolve source files, accept an alignment or edit the model.",
+    signature: "reviewDrawingBasis(receipt: unknown, setup: unknown): { readonly ok: boolean; readonly message: string; readonly toleranceMm: number; readonly controls: readonly object[] }",
+    example: layout('    // Supply the exact receipt and coordinate proposal from your local drawing host.\n    const inputs = JSON.parse("null");\n    ctx.report("Control residuals", inputs ? documents.reviewDrawingBasis(inputs.receipt, inputs.setup) : { status: "needs input" });\n    ctx.label("Review coordinates supplied by the local drawing host");', '{}'),
+    topics: ["cad", "dxf", "pdf", "shared coordinates", "control points", "review"],
+  },
+  {
+    name: "documents.reviewDrawingChange",
+    summary: "Compare two exact aligned drawing inputs and report changed vectors, affected native references and coverage. Use approved local host pins. The script does not replace the underlay.",
+    signature: "reviewDrawingChange(before: unknown, after: unknown, options: { gridMm: number; targets?: readonly unknown[] }): { readonly review: { readonly id: string; readonly changes: readonly object[] }; readonly coverage: object }",
+    example: layout('    // Supply the two accepted { receipt, coordinates } inputs from the local review.\n    const pair = JSON.parse("null");\n    ctx.report("Drawing changes", pair ? documents.reviewDrawingChange(pair.before, pair.after, { gridMm: 0.1 }) : { status: "needs input" });\n    ctx.label("Inspect drawing changes without applying a replacement");', '{}'),
+    topics: ["cad", "revision", "drawing diff", "coordination", "underlay"],
+  },
+  {
+    name: "documents.coordinatedOpenings",
+    summary: "Reports current accepted openings from a supplied coordination register and its current exact inputs. Open, rejected and stale items stay out of the report.",
+    signature: "coordinatedOpenings(register: readonly unknown[], current: readonly unknown[]): readonly { readonly id: string; readonly mark: string; readonly ownerId: string; readonly basisId: string }[]",
+    example: layout('    // An empty register has no accepted openings. Supply the saved records and their exact current inputs.\n    ctx.report("Accepted openings", documents.coordinatedOpenings([], []));\n    ctx.label("Read the coordination openings register");', '{}'),
+    topics: ["coordination", "openings", "schedule", "stale dependencies"],
+  },
+  {
+    name: "documents.coordinationRegisterImpact",
+    summary: "Preview proposed source evidence against a coordination register. Reports affected findings and accepted opening rows that would leave the schedule. The current report and decisions remain unchanged.",
+    signature: "coordinationRegisterImpact(register: readonly unknown[], current: readonly unknown[], proposed: readonly unknown[]): { readonly affected: readonly object[]; readonly scheduleWouldExclude: readonly object[] }",
+    example: layout('    // Supply the saved register and its exact current and proposed inputs.\n    ctx.report("Projected register and schedule impact", documents.coordinationRegisterImpact([], [], []));\n    ctx.label("Read the prospective schedule without applying an edit");', '{}'),
+    topics: ["coordination", "openings", "schedule", "review", "stale evidence"],
+  },
+  {
+    name: "documents.handoffScope",
+    summary: "Proposes exact sheet ids and source revision pins for a discipline-targeted package. The host still prepares and a person must approve the actual files. This helper never issues or exports them.",
+    signature: "handoffScope(ctx: ScriptContext, input: { targetDiscipline: string; sheets: readonly string[]; sources: readonly CoordinationSourceRef[] }): CoordinationReviewScope",
+    example: KIT_EXAMPLE_SOURCES["coordination-review"]!,
+    topics: ["coordination", "handoff", "prints", "source revision", "discipline"],
+  },
+  {
+    name: "documents.reviewSources",
+    summary: "Creates a portable, unsigned clarification ledger from the native question and determinations in the slice plus exact source revisions. It groups multiple files in a round and reports disagreements without deciding. Only the host verifies signatures.",
+    signature: "reviewSources(ctx: ScriptContext, rounds: readonly ClarificationRound[], coordinationSources: readonly CoordinationSource[]): Promise<SourceReconciliation>",
+    example: KIT_EXAMPLE_SOURCES["coordination-review"]!,
+    topics: ["coordination", "clarification", "revision", "questions", "determination"],
+  },
+  {
     name: "ctx.decisions",
     summary: "Typed decision-provenance & knowledge-graph helpers (`record`, `supersede`, `query`, `storybook`, `why`, `dependsOn`) for reading and recording engineering determinations in the model's Provenance Storybook.",
     signature: "readonly decisions: { record(...); supersede(...); query(...); storybook(...); why(...); dependsOn(...) }",
@@ -1655,6 +1701,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "refreshBuiltins(ctx: ScriptContext, opts?: { typeIds?: readonly string[]; mode?: \"symbols\" | \"full\" }): readonly { typeId: string; familyName: string; typeName: string }[]",
     example: layout(`    const updated = parts.refreshBuiltins(ctx);\n    ctx.report("refreshed", updated.length);`),
     topics: ["refresh symbols", "upgrade part types", "built-in symbols", "annotative symbols", "stale symbols", "refreshBuiltins"],
+  },
+  {
+    name: "checks.federationMilestone",
+    summary: "Prepare a digest-pinned review receipt from supplied model revisions, reviewed coordinate registrations, explicit members, activities and observations. Does not read files, approve the plan, or edit the model.",
+    signature: "federationMilestone(plan: unknown): { readonly sha256: string }",
+    example: layout(`${FEDERATION_REVIEW}\n    ctx.report("Coordination preview", receipt.sha256);`, "{}"),
+    topics: ["coordination", "federation", "milestone", "preview"],
+  },
+  {
+    name: "checks.federationProgress",
+    summary: "Read the supplied milestone on a date. Planned and observed states are independent, and a past planned date never proves construction happened.",
+    signature: "federationProgress(milestone: unknown, asOf: string): readonly { readonly planned: string; readonly observed: string }[]",
+    example: layout(`${FEDERATION_REVIEW}\n    ctx.report("Plan and observations", checks.federationProgress(receipt, "2027-01-15"));`, "{}"),
+    topics: ["coordination", "federation", "construction", "progress", "schedule"],
   },
   {
     name: "checks.clashes",

@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from 'react'
 import { BrickWall, ChevronDown, Combine, Flame, Layers, Lock, LockOpen, PencilRuler, Plus, Rows3, ScanSearch, SquareSplitHorizontal, SquareDashed, Trash2, X, Zap } from 'lucide-react'
-import { childrenOf, elementsOfKind, isCalibrated, zonePurposeWords, type Command, type ElementId, type ModelState, type ZonePurpose } from '@permitzip/bim-kernel'
+import { childrenOf, elementsOfKind, isCalibrated, PINNED_DRAWING_PROVIDER, zonePurposeWords, type Command, type ElementId, type ModelState, type ZonePurpose } from '@permitzip/bim-kernel'
+import { useOptionalEditorHost } from '@permitzip/bim-editor/host'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
 import { Badge } from '../../ui/badge'
@@ -104,6 +105,7 @@ function loadText(row: SpaceRow): string | null {
 const SPACE_ROW_PX = 45
 
 export function SpacesPanel(props: Props) {
+  const canReviewPinned = Boolean(useOptionalEditorHost()?.data.underlays?.pinnedDrawings)
   const { model, error, onRetry, levelId, levelName, canEdit, blockedReason, submit, drawing, onDrawSpace, onRedrawSpace, onStopDrawing, onAddUnderlay, onCalibrate, onSelectSpace, onRoomFromWalls, onSeparationLine, onSelectElements, onUndo, loads, propose, fireAreas, onClose } = props
   const [detailFor, setDetailFor] = useState<ElementId | null>(null)
   const rows = useMemo(() => (model ? spaceRows(model, loads) : []), [model, loads])
@@ -316,14 +318,21 @@ export function SpacesPanel(props: Props) {
           <p className="text-xs text-muted-foreground" data-testid="spaces-underlay-where">Drawings show on this level’s printed drawing (view Show › Printed drawing) and while you draw spaces. The live model doesn’t show them.</p>
           {underlays.map((u) => {
             const calibrated = isCalibrated(u)
+            const pinned = u.source.provider === PINNED_DRAWING_PROVIDER
             return (
               <div key={u.id} className="flex flex-col gap-2 rounded border p-2" data-testid="spaces-underlay" data-underlay={u.id} data-calibrated={calibrated}>
                 <div className="flex items-center gap-2">
                   <span className="truncate text-sm">{u.source.name}{u.source.page ? `, page ${u.source.page}` : ''}</span>
-                  {calibrated ? <Badge variant="secondary">Scale set</Badge> : <Badge variant="destructive">Not calibrated: tracing is off</Badge>}
-                  <Button size="sm" variant={calibrated ? 'ghost' : 'default'} className="ml-auto" onClick={() => onCalibrate(u.id)} disabled={editReason !== null || u.locked === true} title={u.locked ? 'Unlock it to change its scale.' : editReason ?? undefined} data-testid="spaces-calibrate">
-                    {calibrated ? 'Rescale' : 'Set scale'}
-                  </Button>
+                  {calibrated ? <Badge variant="secondary">{pinned ? 'Alignment reviewed' : 'Scale set'}</Badge> : <Badge variant="destructive">Not calibrated: tracing is off</Badge>}
+                  {pinned ? (
+                    <Button size="sm" variant="ghost" className="ml-auto" onClick={onAddUnderlay} disabled={editReason !== null || !canReviewPinned} title={editReason ?? (canReviewPinned ? undefined : 'Open this drawing in the local drawing intake to review a new alignment.')}>
+                      Review new alignment
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant={calibrated ? 'ghost' : 'default'} className="ml-auto" onClick={() => onCalibrate(u.id)} disabled={editReason !== null || u.locked === true} title={u.locked ? 'Unlock it to change its scale.' : editReason ?? undefined} data-testid="spaces-calibrate">
+                      {calibrated ? 'Rescale' : 'Set scale'}
+                    </Button>
+                  )}
                 </div>
                 {!calibrated ? <p className="text-xs text-muted-foreground">Pick two points a known distance apart, or type the printed scale. Until then spaces drawn here aren’t traced over it.</p> : null}
                 <div className="flex items-center gap-3 text-xs">

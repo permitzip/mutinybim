@@ -82,7 +82,7 @@ const TRACE_HIT_MARGIN_MM = 10
 function UnderlayPicture({ projectId, underlay, view, z, tracing }: { readonly projectId: string; readonly underlay: DrawingUnderlay; readonly view: ViewOnPaper; readonly z: number; readonly tracing: boolean }) {
   const { page } = useUnderlayPageFrom(useEditorHost().data.underlays, projectId, underlay)
   if (!isCalibrated(underlay) || page.state !== 'ready') return null
-  const [bl, br, , tl] = underlayCorners(underlay.calibration, page.value.width, page.value.height).map((q) => modelToPaperPoint(view, { x: q.x, y: q.y, z }))
+  const [bl, br, , tl] = underlayCorners(underlay.calibration, page.value.width, page.value.height, page.value.sourceBottomLeft).map((q) => modelToPaperPoint(view, { x: q.x, y: q.y, z }))
   if (!bl || !br || !tl) return null
   // The picture's own (0,0) is its top-left; map it with an affine transform from three corners.
   const w = page.value.width
@@ -268,7 +268,7 @@ export function SpacesPlanLayer({ projectId, model, view, paperOf, paperPerPixel
   }, [model.elements, view.view.id])
 
   // Clicks land anywhere over the drawing being traced, not just inside the crop.
-  const tracedCorners = traceOver && isCalibrated(traceOver) && tracePage.state === 'ready' ? underlayCorners(traceOver.calibration, tracePage.value.width, tracePage.value.height).map(toPaper) : []
+  const tracedCorners = traceOver && isCalibrated(traceOver) && tracePage.state === 'ready' ? underlayCorners(traceOver.calibration, tracePage.value.width, tracePage.value.height, tracePage.value.sourceBottomLeft).map(toPaper) : []
   const r = traceHitRect(view.paperRect, tracedCorners, TRACE_HIT_MARGIN_MM)
   const liveArea = outline.length >= 3 ? polygonAreaFt2(outline) : null
   const crop = view.paperRect

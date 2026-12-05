@@ -70,6 +70,12 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark).
+- [`documents.reviewDrawingBasis`](#documentsreviewdrawingbasis): Review shared-coordinate control residuals for one exact drawing receipt.
+- [`documents.reviewDrawingChange`](#documentsreviewdrawingchange): Compare two exact aligned drawing inputs and report changed vectors, affected native references and coverage.
+- [`documents.coordinatedOpenings`](#documentscoordinatedopenings): Reports current accepted openings from a supplied coordination register and its current exact inputs.
+- [`documents.coordinationRegisterImpact`](#documentscoordinationregisterimpact): Preview proposed source evidence against a coordination register.
+- [`documents.handoffScope`](#documentshandoffscope): Proposes exact sheet ids and source revision pins for a discipline-targeted package.
+- [`documents.reviewSources`](#documentsreviewsources): Creates a portable, unsigned clarification ledger from the native question and determinations in the slice plus exact source revisions.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and words, on the model as the script has it so far: cells by column id (quantities in SI), grand totals, the row count.
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
@@ -1906,6 +1912,226 @@ export default defineScript({
     const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
     const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
     documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });
+  },
+});
+```
+
+</details>
+
+## documents.reviewDrawingBasis
+
+Review shared-coordinate control residuals for one exact drawing receipt. This does not resolve source files, accept an alignment or edit the model.
+
+```ts
+reviewDrawingBasis(receipt: unknown, setup: unknown): { readonly ok: boolean; readonly message: string; readonly toleranceMm: number; readonly controls: readonly object[] }
+```
+
+Topics: cad, dxf, pdf, shared coordinates, control points, review
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Supply the exact receipt and coordinate proposal from your local drawing host.
+    const inputs = JSON.parse("null");
+    ctx.report("Control residuals", inputs ? documents.reviewDrawingBasis(inputs.receipt, inputs.setup) : { status: "needs input" });
+    ctx.label("Review coordinates supplied by the local drawing host");
+  },
+});
+```
+
+</details>
+
+## documents.reviewDrawingChange
+
+Compare two exact aligned drawing inputs and report changed vectors, affected native references and coverage. Use approved local host pins. The script does not replace the underlay.
+
+```ts
+reviewDrawingChange(before: unknown, after: unknown, options: { gridMm: number; targets?: readonly unknown[] }): { readonly review: { readonly id: string; readonly changes: readonly object[] }; readonly coverage: object }
+```
+
+Topics: cad, revision, drawing diff, coordination, underlay
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Supply the two accepted { receipt, coordinates } inputs from the local review.
+    const pair = JSON.parse("null");
+    ctx.report("Drawing changes", pair ? documents.reviewDrawingChange(pair.before, pair.after, { gridMm: 0.1 }) : { status: "needs input" });
+    ctx.label("Inspect drawing changes without applying a replacement");
+  },
+});
+```
+
+</details>
+
+## documents.coordinatedOpenings
+
+Reports current accepted openings from a supplied coordination register and its current exact inputs. Open, rejected and stale items stay out of the report.
+
+```ts
+coordinatedOpenings(register: readonly unknown[], current: readonly unknown[]): readonly { readonly id: string; readonly mark: string; readonly ownerId: string; readonly basisId: string }[]
+```
+
+Topics: coordination, openings, schedule, stale dependencies
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // An empty register has no accepted openings. Supply the saved records and their exact current inputs.
+    ctx.report("Accepted openings", documents.coordinatedOpenings([], []));
+    ctx.label("Read the coordination openings register");
+  },
+});
+```
+
+</details>
+
+## documents.coordinationRegisterImpact
+
+Preview proposed source evidence against a coordination register. Reports affected findings and accepted opening rows that would leave the schedule. The current report and decisions remain unchanged.
+
+```ts
+coordinationRegisterImpact(register: readonly unknown[], current: readonly unknown[], proposed: readonly unknown[]): { readonly affected: readonly object[]; readonly scheduleWouldExclude: readonly object[] }
+```
+
+Topics: coordination, openings, schedule, review, stale evidence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Supply the saved register and its exact current and proposed inputs.
+    ctx.report("Projected register and schedule impact", documents.coordinationRegisterImpact([], [], []));
+    ctx.label("Read the prospective schedule without applying an edit");
+  },
+});
+```
+
+</details>
+
+## documents.handoffScope
+
+Proposes exact sheet ids and source revision pins for a discipline-targeted package. The host still prepares and a person must approve the actual files. This helper never issues or exports them.
+
+```ts
+handoffScope(ctx: ScriptContext, input: { targetDiscipline: string; sheets: readonly string[]; sources: readonly CoordinationSourceRef[] }): CoordinationReviewScope
+```
+
+Topics: coordination, handoff, prints, source revision, discipline
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic coordination plates and a portable clarification round. Nothing is issued. */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  async run(ctx) {
+    ctx.label("Draw two coordination sheets and prepare a clarification review");
+    const level = building.level(ctx, { name: "Coordination Level", elevation: units.ft(0) });
+    const arch = documents.sheet(ctx, { number: "A-101", name: "Existing opening coordination" });
+    const mech = documents.sheet(ctx, { number: "M-301", name: "Proposed clearance coordination" });
+    const a = documents.planView(ctx, { level, name: "Architecture coordination", scale: 48, discipline: "architecture" });
+    const m = documents.planView(ctx, { level, name: "Mechanical coordination", scale: 48, discipline: "mechanical" });
+    documents.place(ctx, arch, a, { x: units.mm(300), y: units.mm(250) });
+    documents.place(ctx, mech, m, { x: units.mm(300), y: units.mm(250) });
+    const questionId = ctx.id("coord-q");
+    ctx.edit({ type: "add_question", questions: [{ questionId, text: "Which clearance is recorded across both drawing revisions?",
+      askOf: "design review", anchor: { elementIds: [level] } }] });
+
+    // Sample content pins for a dry planning preview. The host resolves the actual coordination sources before preparing any files.
+    const original = { key: "sample-filing", revision: "A", digest: `sha256:${"a".repeat(64)}`, discipline: "architecture", name: "Filing sample", classification: "coordination" as const };
+    const revised = { key: "sample-revised", revision: "B", digest: `sha256:${"b".repeat(64)}`, discipline: "mechanical", name: "Revised sample", classification: "coordination" as const };
+    const determinationId = ctx.decisions.record({ subject: { kind: "model" }, key: "coordination.clearance", value: 1000, unit: "mm",
+      reasoning: "Read the synthetic revised clearance callout for coordination review.", decidedBy: "Example Review" });
+    const scope = documents.handoffScope(ctx, { sheets: [arch, mech], targetDiscipline: "mechanical", sources: [{ ...original, page: 1 }, { ...revised, page: 2 }] });
+    const ledger = await documents.reviewSources(ctx, [{ id: "sample-round-1", questionId,
+      evidence: [{ stage: "filing", ref: { ...original, page: 1 } }, { stage: "query", ref: { ...original, page: 2 } },
+        { stage: "response", ref: { ...revised, page: 1 } }, { stage: "revised_drawing", ref: { ...revised, page: 2 } }],
+      decisions: [{ determinationId, source: { ...revised, page: 2 } }],
+    }], [original, revised]);
+    ctx.report("Review scope only", scope);
+    ctx.report("Unsigned source-to-decision ledger", ledger);
+  },
+});
+```
+
+</details>
+
+## documents.reviewSources
+
+Creates a portable, unsigned clarification ledger from the native question and determinations in the slice plus exact source revisions. It groups multiple files in a round and reports disagreements without deciding. Only the host verifies signatures.
+
+```ts
+reviewSources(ctx: ScriptContext, rounds: readonly ClarificationRound[], coordinationSources: readonly CoordinationSource[]): Promise<SourceReconciliation>
+```
+
+Topics: coordination, clarification, revision, questions, determination
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic coordination plates and a portable clarification round. Nothing is issued. */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  async run(ctx) {
+    ctx.label("Draw two coordination sheets and prepare a clarification review");
+    const level = building.level(ctx, { name: "Coordination Level", elevation: units.ft(0) });
+    const arch = documents.sheet(ctx, { number: "A-101", name: "Existing opening coordination" });
+    const mech = documents.sheet(ctx, { number: "M-301", name: "Proposed clearance coordination" });
+    const a = documents.planView(ctx, { level, name: "Architecture coordination", scale: 48, discipline: "architecture" });
+    const m = documents.planView(ctx, { level, name: "Mechanical coordination", scale: 48, discipline: "mechanical" });
+    documents.place(ctx, arch, a, { x: units.mm(300), y: units.mm(250) });
+    documents.place(ctx, mech, m, { x: units.mm(300), y: units.mm(250) });
+    const questionId = ctx.id("coord-q");
+    ctx.edit({ type: "add_question", questions: [{ questionId, text: "Which clearance is recorded across both drawing revisions?",
+      askOf: "design review", anchor: { elementIds: [level] } }] });
+
+    // Sample content pins for a dry planning preview. The host resolves the actual coordination sources before preparing any files.
+    const original = { key: "sample-filing", revision: "A", digest: `sha256:${"a".repeat(64)}`, discipline: "architecture", name: "Filing sample", classification: "coordination" as const };
+    const revised = { key: "sample-revised", revision: "B", digest: `sha256:${"b".repeat(64)}`, discipline: "mechanical", name: "Revised sample", classification: "coordination" as const };
+    const determinationId = ctx.decisions.record({ subject: { kind: "model" }, key: "coordination.clearance", value: 1000, unit: "mm",
+      reasoning: "Read the synthetic revised clearance callout for coordination review.", decidedBy: "Example Review" });
+    const scope = documents.handoffScope(ctx, { sheets: [arch, mech], targetDiscipline: "mechanical", sources: [{ ...original, page: 1 }, { ...revised, page: 2 }] });
+    const ledger = await documents.reviewSources(ctx, [{ id: "sample-round-1", questionId,
+      evidence: [{ stage: "filing", ref: { ...original, page: 1 } }, { stage: "query", ref: { ...original, page: 2 } },
+        { stage: "response", ref: { ...revised, page: 1 } }, { stage: "revised_drawing", ref: { ...revised, page: 2 } }],
+      decisions: [{ determinationId, source: { ...revised, page: 2 } }],
+    }], [original, revised]);
+    ctx.report("Review scope only", scope);
+    ctx.report("Unsigned source-to-decision ledger", ledger);
   },
 });
 ```

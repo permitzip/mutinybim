@@ -254,6 +254,13 @@ export interface EditorUnderlaysPort {
   pageInfo(input: { readonly projectId: string; readonly fileId: string; readonly page: number }): Promise<EditorDataAnswer>
   /** `url` is the page's `lineworkUrl`. Body: `{ segments }`. */
   linework(input: { readonly url: string }): Promise<EditorDataAnswer>
+  /** Optional local-only exact drawing pair workflow. Hosted clients need not implement it. */
+  readonly pinnedDrawings?: {
+    review(form: FormData): Promise<EditorDataAnswer>
+    approve(reviewId: string): Promise<EditorDataAnswer>
+    /** Persist reviewed coordinates for a future revision review without placing the drawings. */
+    save?(reviewId: string): Promise<EditorDataAnswer>
+  }
 }
 
 /** A person's saved Route defaults on a project (and across all projects). */

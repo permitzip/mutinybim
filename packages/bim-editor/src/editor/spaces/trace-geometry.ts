@@ -102,8 +102,9 @@ export function lineworkSnapSegments(cal: UnderlayCalibration, segments: Readonl
 }
 
 /** The page's four corners in model mm (bottom-left, bottom-right, top-right, top-left), for drawing the picture. */
-export function underlayCorners(cal: UnderlayCalibration, width: number, height: number): readonly [Vec2, Vec2, Vec2, Vec2] {
-  return [sourceToModel(cal, { x: 0, y: 0 }), sourceToModel(cal, { x: width, y: 0 }), sourceToModel(cal, { x: width, y: height }), sourceToModel(cal, { x: 0, y: height })]
+export function underlayCorners(cal: UnderlayCalibration, width: number, height: number, origin = { x: 0, y: 0 }): readonly [Vec2, Vec2, Vec2, Vec2] {
+  const { x, y } = origin
+  return [sourceToModel(cal, { x, y }), sourceToModel(cal, { x: x + width, y }), sourceToModel(cal, { x: x + width, y: y + height }), sourceToModel(cal, { x, y: y + height })]
 }
 
 /** The calibrated, visible underlays on a level that tracing can use (first one wins for the traced origin). */

@@ -109,6 +109,7 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { onWorking } from "./working";
+import { coordination } from "./kit-coordination";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -1303,6 +1304,7 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  ...coordination,
   /** Creates the standard takeoff schedule, with the editor's quantity-only handoff. */
   takeoffSchedule(ctx: ScriptContext, input: { readonly name?: string; readonly id?: string } = {}): string {
     const viewId = input.id ?? ctx.id("takeoff");
