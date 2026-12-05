@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   fineLengthText, lengthText, measureRoofJunctionClearance, surfaceBoundPlacement, surfaceFaceKinds, surfaceFaceRow,
-  uncoveredRoofSpans, unitSystemOf, type BimElement, type RoofUncoveredSpan, type UnitSystem, type Vec2, type Wall,
+  uncoveredRoofSpans, unitSystemOf, type BimElement, type RoofJunctionWitness, type RoofUncoveredSpan, type SurfaceBinding,
+  type UnitSystem, type Vec2, type Wall,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { clip, feet } from "../format";
@@ -64,7 +65,25 @@ function clearanceLength(mm: number, units: UnitSystem): string {
   return finePositiveLength(mm, units);
 }
 
-function checkVerticalClearance(ctx: RuleContext, wall: Wall, roof: BimElement, toleranceMm: number): void {
+function relativeHeight(mm: number, units: UnitSystem): string {
+  if (Math.abs(mm) <= ROUND_OFF_MM) return lengthText(0, units);
+  return `${clearanceLength(Math.abs(mm), units)} ${mm < 0 ? "below" : "above"}`;
+}
+
+function clearanceMessage(witnesses: readonly RoofJunctionWitness[], binding: SurfaceBinding, units: UnitSystem): string {
+  if (witnesses.some(w => w.offAxis)) {
+    const offset = binding.offsetMm ?? 0;
+    const positions = witnesses.map(w => {
+      const location = w.offAxis ? "at the roof edge" : "on the wall axis";
+      return `${relativeHeight(offset - w.deltaMm, units)} ${location}, station ${clearanceLength(w.stationMm, units)}`;
+    });
+    return `Wall top relative to roof ${binding.face ?? "underside"} (intended ${relativeHeight(offset, units)}). Measured ${positions.join(" and ")}.`;
+  }
+  const deviations = witnesses.map(w => `${relativeHeight(-w.deltaMm, units)} at station ${clearanceLength(w.stationMm, units)}`);
+  return `Wall top is ${deviations.join(" and ")} (roof height with saved offset).`;
+}
+
+function checkVerticalClearance(ctx: RuleContext, wall: Wall, roof: BimElement, binding: SurfaceBinding, toleranceMm: number): void {
   const { low, high } = measureRoofJunctionClearance(ctx.model.elements, wall, roof);
   const threshold = toleranceMm + ROUND_OFF_MM;
   const below = high && high.deltaMm > threshold ? high : null;
@@ -72,12 +91,8 @@ function checkVerticalClearance(ctx: RuleContext, wall: Wall, roof: BimElement, 
   const marker = below && (!above || below.deltaMm >= -above.deltaMm) ? below : above;
   if (!marker) return;
 
-  const units = unitSystemOf(ctx.model);
-  const extrema: string[] = [];
-  if (below) extrema.push(`${clearanceLength(below.deltaMm, units)} below at station ${clearanceLength(below.stationMm, units)}`);
-  if (above) extrema.push(`${clearanceLength(-above.deltaMm, units)} above at station ${clearanceLength(above.stationMm, units)}`);
-  emitFinding(ctx, CLEARANCE, wall, roof.id, marker.point, marker.wallTopMm,
-    `Wall top is ${extrema.join(" and ")} (roof height with saved offset).`);
+  const witnesses = [below, above].filter(w => w !== null);
+  emitFinding(ctx, CLEARANCE, wall, roof.id, marker.point, marker.wallTopMm, clearanceMessage(witnesses, binding, unitSystemOf(ctx.model)));
 }
 
 function junctionRule(id: RuleId, title: string): RuleDef {
@@ -102,7 +117,7 @@ function junctionRule(id: RuleId, title: string): RuleDef {
       if (!roof) return;
       const toleranceMm = ctx.config.tolerance_in * 25.4;
       if (id === CLEARANCE) {
-        checkVerticalClearance(ctx, wall, roof, toleranceMm);
+        checkVerticalClearance(ctx, wall, roof, binding, toleranceMm);
         return;
       }
       const surface = surfaceFaceRow(roof.kind);
