@@ -612,9 +612,12 @@ function hipPlanes(r: RoofRecord): {
   const tl: Vec2 = { x: b.x0, y: b.y1 };
   const faces: { poly: Vec2[]; low: Vec2; rise: Vec2 }[] = [];
   const ridges: [Vec2, Vec2][] = [];
+  // On a square plan the ridge is one point. Its two ends are measured in from opposite sides, so rounding can leave
+  // them a hair apart or swapped, which opens a gap or a crossing where the four faces meet. Both ends are that point.
+  const pointRidge = Math.abs(w - h) <= 1e-6;
   if (w >= h) {
     const rL: Vec2 = { x: b.x0 + inset, y: (b.y0 + b.y1) / 2 };
-    const rR: Vec2 = { x: b.x1 - inset, y: (b.y0 + b.y1) / 2 };
+    const rR: Vec2 = pointRidge ? rL : { x: b.x1 - inset, y: (b.y0 + b.y1) / 2 };
     faces.push(
       { poly: [bl, br, rR, rL], low: bl, rise: { x: 0, y: rise } },
       { poly: [tr, tl, rL, rR], low: tr, rise: { x: 0, y: -rise } },
@@ -624,7 +627,7 @@ function hipPlanes(r: RoofRecord): {
     ridges.push([rL, rR], [bl, rL], [tl, rL], [br, rR], [tr, rR]);
   } else {
     const rB: Vec2 = { x: (b.x0 + b.x1) / 2, y: b.y0 + inset };
-    const rT: Vec2 = { x: (b.x0 + b.x1) / 2, y: b.y1 - inset };
+    const rT: Vec2 = pointRidge ? rB : { x: (b.x0 + b.x1) / 2, y: b.y1 - inset };
     faces.push(
       { poly: [tl, bl, rB, rT], low: bl, rise: { x: rise, y: 0 } },
       { poly: [br, tr, rT, rB], low: br, rise: { x: -rise, y: 0 } },
