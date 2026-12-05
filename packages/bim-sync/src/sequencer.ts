@@ -1,7 +1,7 @@
 import { canonicalJson, planCommit, type Changeset, type CommandRequest, type CommitDecision, type ModelState, type ServerCommandContext, type UpgradePolicy } from "@permitzip/bim-kernel";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { isPipelinedStore, type DecidedCommit, type PipelinedCommitStore } from "./group-commit";
-import { PipelineBrokenError, StaleLeaseError, keyReusedOutcome, mergeHistory, withoutCommandDigest, type CommitOutcome, type CommitStore } from "./store";
+import { PipelineBrokenError, StaleLeaseError, keyReusedOutcome, mergeHistory, withoutCommandDigest, type CommitOutcome, type CommitStore, type StoreHeadSnapshot } from "./store";
 import { commandDigest } from "./command-digest";
 import { PointReadsBuilder } from "./point-reads-idle";
 
@@ -118,6 +118,10 @@ export class Sequencer {
 
   head(): Promise<ModelState> {
     return this.store.head();
+  }
+
+  async headSnapshot(): Promise<StoreHeadSnapshot> {
+    return this.store.headSnapshot ? this.store.headSnapshot() : { model: await this.store.head() };
   }
 
   changesSince(revision: number): Promise<readonly Changeset[]> {
