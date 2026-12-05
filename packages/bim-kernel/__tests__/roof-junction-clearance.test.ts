@@ -128,7 +128,7 @@ describe("wall-to-roof clearance", () => {
   });
 
   // Square hip roofs whose two ridge ends round a step apart (0.1 + 6000) or swapped (4 ft + 24 ft).
-  it.each([[0.1, 6000], [1219.2, 7315.2]])("measures a centred wall under the apex of a square hip roof at x %s", (x0, size) => {
+  it.each([[0.1, 6000], [1219.2, 7315.2]])("measures clearance for a wall parallel to the eave of a square hip roof at x %s", (x0, size) => {
     const values = { "architecture.roof_form": "hip", "architecture.slope_direction_deg": 0, "architecture.slope_rise": 0.5 };
     const path = { start: { x: x0 + 500, y: 100 }, end: { x: x0 + size - 500, y: 100 } };
     const { elements, wall, roof } = makeModel(rectangle(x0, 0, x0 + size, size), values, 0, path);
