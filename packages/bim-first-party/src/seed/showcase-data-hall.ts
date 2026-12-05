@@ -1239,6 +1239,116 @@ export function assignDataHallMepStageCommands(model: ModelState): readonly Comm
             responsibilityNote: "Track any hanger/busway fitting cost delta via private Change Order pricing outside the model.",
             at: "2026-09-21T10:00:00Z",
           },
+          // Unified Bedrock: Storybook Basis-of-Design Determination stamped from Firm Decision Library,
+          // bidirectionally linked to RFI-101, SUB-26-01, Divergence, 4D Stage B-MEP, Evidence & PE-Issued Set!
+          {
+            type: "record_determination" as const,
+            determinationId: "det-campus-busway-basis",
+            subject: { kind: "element" as const, id: buswayIds[0]! },
+            key: "firm:data_hall.tier3_2n_busway",
+            title: "Tier III 2N Overhead Busway Elevation & Clearance Basis",
+            value: "10'-4\" AFF / 2N Concurrently Maintainable",
+            reasoning: "Maintains >= 18 in clearance above cold-aisle containment and coordinates with approved 300 kW CRAH top-entry plenum (+6 in) on Sheet E-152.",
+            publicNote: "Basis of design: 2N 4000A overhead busway at 10'-4\" AFF per Tier III concurrent maintainability; coordinates with SUB-26-01.",
+            privateNotes: [
+              {
+                partyId: "firm:mep-eor",
+                text: "Internal EOR QA: confirm trapeze seismic brace Ip=1.5 calculation before sealing IFC revision.",
+                updatedBy: "K. Example, PE",
+                updatedAt: "2026-09-22T09:15:00Z",
+              },
+              {
+                partyId: "firm:gc",
+                text: "Internal GC coordination: pre-fab 4 in offset hanger kits ahead of Phase 2B MEP mobilization.",
+                updatedBy: "M. Chen, PM",
+                updatedAt: "2026-09-22T11:40:00Z",
+              },
+            ],
+            links: [
+              { target: { kind: "question", id: "q-campus-busway-clearance" }, relation: "decided_from", note: "Formal resolution of RFI-101 overhead clearance" },
+              { target: { kind: "submittal", id: "sub-campus-26-01" }, relation: "verifies", note: "Verified against SUB-26-01 4000A busway & CRAH cut sheets" },
+              { target: { kind: "divergence", id: "div-campus-crah-plenum" }, relation: "diverges_from", note: "Accommodates +6 in CRAH top-entry return plenum" },
+              { target: { kind: "construction_stage", id: "stage-campus-b-mep" }, relation: "schedules", note: "Governs Phase 2B MEP rough-in trapeze sequence" },
+            ],
+            evidence: [
+              {
+                assetRef: "SUB-26-01-crah-300kw.pdf",
+                digest: "sha256:4a9c7d1e8b2f0c5a3e6d9b1f4c7a2e8d5b0f3c6a9e1d4b7f2c5a8e0d3b6f9c12",
+                reading: "direct" as const,
+                locator: { kind: "pdf_page" as const, page: 4, region: { left: 0.12, top: 0.18, right: 0.88, bottom: 0.62 } },
+              },
+              {
+                assetRef: "Campus-Load-Calc-Rev2.xlsx",
+                digest: "sha256:9b3e6f1a4c8d2e7b5a0f3c9d1e4b8a6c2f5d0e3b7a9c1f4e8d2b6a0c5e9f3d14",
+                reading: "direct" as const,
+                locator: { kind: "worksheet_cells" as const, sheet: "DataHall_Power", range: "C12:F18" },
+              },
+            ],
+            libraryTemplateRef: {
+              id: "decision_template:firm:data_hall.tier3_2n_busway",
+              revision: 1,
+            },
+            decidedBy: "K. Example, PE",
+            decidedAt: "2026-09-22T09:15:00Z",
+            edition: "NFPA 70 (NEC) 2023",
+            confidence: "high" as const,
+          },
+          {
+            type: "set_record_notes" as const,
+            recordId: "q-campus-busway-clearance",
+            publicNote: "Coordinated across Electrical (E-152), Mechanical CRAH submittal (SUB-26-01), and Structural trapeze supports.",
+            privateNote: {
+              partyId: "firm:mep-eor",
+              text: "EOR internal: verify no clash with cable tray DH-01 before issuing Addendum 1.",
+              updatedBy: "K. Example, PE",
+              updatedAt: "2026-09-22T09:20:00Z",
+            },
+          },
+          {
+            type: "attach_record_evidence" as const,
+            recordId: "sub-campus-26-01",
+            evidence: {
+              assetRef: "SUB-26-01-busway-4000A.pdf",
+              digest: "sha256:1c4e7a0d3f6b9e2c5a8d1f4b7e0c3a6d9f2b5e8c1a4d7f0b3e6c9a2d5f8b1e34",
+              reading: "direct" as const,
+              locator: { kind: "pdf_page" as const, page: 2 },
+            },
+          },
+          {
+            type: "link_records" as const,
+            recordId: "stage-campus-b-mep",
+            link: { target: { kind: "submittal", id: "sub-campus-26-01" }, relation: "schedules", note: "Long-lead busway & CRAH procurement gates Phase 2B start" },
+          },
+          {
+            type: "record_issued_artifact" as const,
+            artifactId: "issued-campus-dd-rev1",
+            artifact: {
+              artifactType: "drawing_set" as const,
+              title: "Campus Design Development Record Set (Buildings A & B)",
+              issueNumber: "DD-REV-1",
+              lineageId: "main",
+              revision: 1,
+              contentDigest: "sha384:a7f3c9e1d4b82056f1c3a8e9b2d4760c5e1f8a3b9d2c4e7f0a1b5c8d3e6f9a2c4b7d0e1f3a5c8b2d4e6f9a1c3e5b7d90",
+              sealedBy: "K. Example, PE",
+              licenceRef: "VA PE #040201",
+              sealedAt: "2026-09-25T16:00:00Z",
+              discipline: "electrical",
+              elementIds: [...buswayIds.slice(0, 4), ...crahIds.slice(0, 2)],
+              publicNote: "Sealed DD record issue incorporating RFI-101 busway basis and SUB-26-01 CRAH plenum coordination.",
+              privateNotes: [
+                {
+                  partyId: "firm:mep-eor",
+                  text: "QA sign-off checklist complete; next formal seal scheduled for Permit Set (IFC).",
+                  updatedBy: "K. Example, PE",
+                  updatedAt: "2026-09-25T16:00:00Z",
+                },
+              ],
+              links: [
+                { target: { kind: "determination", id: "det-campus-busway-basis" }, relation: "seals", note: "Seals 2N overhead busway basis in DD record set" },
+                { target: { kind: "question", id: "q-campus-busway-clearance" }, relation: "relates_to", note: "Incorporates RFI-101 clearance resolution" },
+              ],
+            },
+          },
         ]
       : []),
   ];

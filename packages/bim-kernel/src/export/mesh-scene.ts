@@ -919,6 +919,7 @@ const NON_GEOMETRIC_KERNEL_KINDS: ReadonlySet<string> = new Set([
   "rule",
   "requirement_state",
   "observation",
+  "issued_artifact",
   "construction_stage",
   "riser_segment",
 ]);

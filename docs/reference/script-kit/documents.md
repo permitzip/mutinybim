@@ -84,6 +84,14 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.sheetsForElements`](#documentssheetsforelements): Find every drawing sheet depicting any of `elementIds` via plan/section/3D viewports, linked details, or direct anchors.
 - [`documents.coordinationForSheet`](#documentscoordinationforsheet): Reverse lookup for a sheet: list all RFIs, submittals, divergences, and Storybook decisions linked to elements on `sheetId`.
 - [`documents.coordinationImpacts`](#documentscoordinationimpacts): Check which RFIs, submittals, or divergences would be modified or orphaned if `touchedIds` are edited or `removedIds` deleted.
+- [`documents.unifiedStorybook`](#documentsunifiedstorybook): Read the unified chronological Storybook linking determinations, RFIs, submittals, divergences, 4D stages, PE-issued deliverables, and optional host Change Orders, with fail-closed party-scoped private-note filtering.
+- [`documents.linkRecords`](#documentslinkrecords): Add or remove a typed cross-record link (`decided_from`, `resolves`, `verifies`, `diverges_from`, `schedules`, `seals`, `relates_to`) on any governed record.
+- [`documents.setNotes`](#documentssetnotes): Set public rationale and/or a party-scoped private note (`{ partyId, text }`) on any governed record kind.
+- [`documents.attachEvidence`](#documentsattachevidence): Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or Excel cell range) on any governed record kind.
+- [`documents.recordIssuedArtifact`](#documentsrecordissuedartifact): Record a PE-sealed issued deliverable (`drawing_set`, `calculation`, or `engineering_report`) with an algorithm-agile content digest and automatic incremental `Reliance` snapshot.
+- [`documents.recordValidity`](#documentsrecordvalidity): Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.
+- [`documents.applyDecisionTemplate`](#documentsapplydecisiontemplate): Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`.
+- [`documents.exportDecisionTemplate`](#documentsexportdecisiontemplate): Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`).
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
 - [`documents.autoDimension`](#documentsautodimension): Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them).
@@ -2476,7 +2484,7 @@ Check which RFIs, submittals, or divergences would be modified or orphaned if `t
 coordinationImpacts(ctx: ScriptContext, touchedIds: readonly string[], removedIds?: readonly string[]): readonly CoordinationImpact[]
 ```
 
-Topics: coordination, orphan, delete, reassign, rfi, submittal, divergence
+Topics: coordination, orphan, impact, rfi, submittal, divergence
 
 <details><summary>Example script</summary>
 
@@ -2490,6 +2498,237 @@ export default defineScript({
     const ids = ctx.model.ofKind("part").slice(0, 1).map((p) => p.id);
     const impacts = documents.coordinationImpacts(ctx, ids, ids);
     ctx.report("Impacts", impacts.length);
+  },
+});
+```
+
+</details>
+
+## documents.unifiedStorybook
+
+Read the unified chronological Storybook linking determinations, RFIs, submittals, divergences, 4D stages, PE-issued deliverables, and optional host Change Orders, with fail-closed party-scoped private-note filtering.
+
+```ts
+unifiedStorybook(ctx: ScriptContext, options?: UnifiedStorybookOptions): UnifiedStorybookResult
+```
+
+Topics: storybook, decisions, rfi, submittal, divergence, issued, privacy, traceability
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["determination", "question", "construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    const sb = documents.unifiedStorybook(ctx, { readerPartyId: "firm:mep-eor" });
+    ctx.report("Unified Storybook", { total: sb.total, stale: sb.staleCount, kinds: sb.countsByKind });
+  },
+});
+```
+
+</details>
+
+## documents.linkRecords
+
+Add or remove a typed cross-record link (`decided_from`, `resolves`, `verifies`, `diverges_from`, `schedules`, `seals`, `relates_to`) on any governed record. Enforces the commercial firewall.
+
+```ts
+linkRecords(ctx: ScriptContext, recordId: string, link: RecordLink, options?: { readonly remove?: boolean }): string
+```
+
+Topics: links, storybook, rfi, submittal, traceability, graph
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Link RFI to determination" });
+    const qId = documents.addQuestion(ctx, { number: "RFI-L1", text: "Confirm busway drop height.", askOf: "Electrical EOR", point: { levelId: ctx.model.levels()[0]?.id ?? "L1", position: { x: 0, y: 0 } } });
+    const detId = ctx.id("det");
+    ctx.edit({ type: "record_determination", determinationId: detId, subject: { kind: "model" }, key: "firm:busway.drop", value: "12 ft AFF", reasoning: "Matches ceiling grid.", decidedBy: "K. PE", confidence: "high" });
+    documents.linkRecords(ctx, detId, { target: { kind: "question", id: qId }, relation: "decided_from", note: "Resolved RFI-L1" });
+    ctx.report("Linked", { detId, qId });
+  },
+});
+```
+
+</details>
+
+## documents.setNotes
+
+Set public rationale and/or a party-scoped private note (`{ partyId, text }`) on any governed record kind. Private notes stay hidden from other firms (fail-closed).
+
+```ts
+setNotes(ctx: ScriptContext, recordId: string, notes: { readonly publicNote?: string | null; readonly privateNote?: { readonly partyId: string; readonly text: string | null; readonly updatedBy?: string; readonly updatedAt?: string } }): string
+```
+
+Topics: notes, publicNote, privateNote, privacy, multi-firm, storybook
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Annotate RFI with public & firm-private notes" });
+    const qId = documents.addQuestion(ctx, { number: "RFI-N1", text: "Confirm pad thickness.", askOf: "Structural EOR", point: { levelId: ctx.model.levels()[0]?.id ?? "L1", position: { x: 0, y: 0 } } });
+    documents.setNotes(ctx, qId, { publicNote: "Applies to all Building B pads.", privateNote: { partyId: "firm:structural", text: "Check geotech boring B-3 before releasing." } });
+    ctx.report("Notes updated", qId);
+  },
+});
+```
+
+</details>
+
+## documents.attachEvidence
+
+Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or Excel cell range) on any governed record kind.
+
+```ts
+attachEvidence(ctx: ScriptContext, recordId: string, evidence: DocumentEvidenceAnchor, options?: { readonly remove?: boolean }): string
+```
+
+Topics: evidence, pdf, excel, document, digest, submittal, rfi, storybook
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Attach PDF evidence to submittal" });
+    const subId = documents.addSubmittal(ctx, { title: "SUB-EV1 Cut Sheet", requirementRefs: ["CSI 23 64 26"], items: [{ id: "i1", label: "CRAH Unit" }] });
+    documents.attachEvidence(ctx, subId, { assetRef: "crah-cutsheet.pdf", digest: "sha256:" + "a".repeat(64), reading: "direct", locator: { kind: "pdf_page", page: 4 } });
+    ctx.report("Attached evidence", subId);
+  },
+});
+```
+
+</details>
+
+## documents.recordIssuedArtifact
+
+Record a PE-sealed issued deliverable (`drawing_set`, `calculation`, or `engineering_report`) with an algorithm-agile content digest and automatic incremental `Reliance` snapshot.
+
+```ts
+recordIssuedArtifact(ctx: ScriptContext, spec: { readonly id?: string; readonly artifactType: IssuedArtifactType; readonly title: string; readonly issueNumber: string; readonly lineageId?: string; readonly revision?: number; readonly contentDigest: string; readonly sealedBy: string; readonly licenceRef?: string; readonly sealedAt?: string; readonly discipline?: string; readonly sheetIds?: readonly string[]; readonly elementIds?: readonly string[]; readonly publicNote?: string; readonly privateNotes?: readonly PartyPrivateNote[]; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
+```
+
+Topics: sign-off, seal, pe, issued, drawing set, calculation, pqc, storybook
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Seal permit drawing set" });
+    const artId = documents.recordIssuedArtifact(ctx, { artifactType: "drawing_set", title: "Permit Set Rev 1", issueNumber: "ISSUE-01", contentDigest: "sha384:" + "b".repeat(96), sealedBy: "K. Example, PE", licenceRef: "VA PE #040201", sealedAt: "2026-12-05T18:00:00Z", discipline: "electrical" });
+    ctx.report("Issued deliverable", artId);
+  },
+});
+```
+
+</details>
+
+## documents.recordValidity
+
+Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.
+
+```ts
+recordValidity(ctx: ScriptContext, recordId: string): Validity | null
+```
+
+Topics: validity, reliance, stale, code of record, storybook, sign-off
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["determination", "issued_artifact"] },
+  parameters: {},
+  run(ctx) {
+    const sb = documents.unifiedStorybook(ctx);
+    const first = sb.entries[0];
+    const v = first ? documents.recordValidity(ctx, first.id) : null;
+    ctx.report("Validity", v?.state ?? "none");
+  },
+});
+```
+
+</details>
+
+## documents.applyDecisionTemplate
+
+Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`.
+
+```ts
+applyDecisionTemplate(ctx: ScriptContext, template: DecisionTemplateItem, spec: { readonly id?: string; readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string }; readonly value?: string | number | boolean; readonly decidedBy: string; readonly decidedAt?: string; readonly firmPartyId?: string; readonly publicNote?: string; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
+```
+
+Topics: firm library, decision template, storybook, standards, reusable
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Stamp firm decision standard" });
+    const detId = documents.applyDecisionTemplate(ctx, { id: "decision_template:firm:busway", key: "firm:busway.topology", revision: 1, name: "2N Busway Basis", discipline: "electrical", subjectKind: "model", defaultValue: "2N", reasoning: "Tier III concurrent maintainability.", publicNote: "2N overhead busway basis.", firmPrivateNote: "Verify CRAH height before IFC.", confidence: "high" }, { decidedBy: "K. Example, PE", firmPartyId: "firm:mep-eor" });
+    ctx.report("Stamped template", detId);
+  },
+});
+```
+
+</details>
+
+## documents.exportDecisionTemplate
+
+Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`).
+
+```ts
+exportDecisionTemplate(ctx: ScriptContext, determinationId: string, meta: { readonly id?: string; readonly name?: string; readonly discipline: string; readonly revision?: number; readonly firmPrivateNote?: string; readonly codeCitations?: readonly string[]; readonly tags?: readonly string[] }): DecisionTemplateItem
+```
+
+Topics: firm library, decision template, export, storybook, standards
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Export project decision to firm library" });
+    const detId = ctx.id("det");
+    ctx.edit({ type: "record_determination", determinationId: detId, subject: { kind: "model" }, key: "firm:cooling.redundancy", value: "N+1", reasoning: "Mission critical white-space cooling.", decidedBy: "K. Example, PE", confidence: "high" });
+    const tpl = documents.exportDecisionTemplate(ctx, detId, { discipline: "mechanical", tags: ["data-hall"] });
+    ctx.report("Exported template", { id: tpl.id, key: tpl.key });
   },
 });
 ```

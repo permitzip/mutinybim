@@ -2418,9 +2418,54 @@ export interface CoordinationImpact {
 }
 export interface ElementCoordinationTrace {
   readonly elementIds: readonly string[]; readonly missingElementIds: readonly string[];
-  readonly sheets: readonly SheetElementMatch[];
-  readonly questions: readonly SheetCoordinationItem[]; readonly submittals: readonly SheetCoordinationItem[];
-  readonly divergences: readonly SheetCoordinationItem[]; readonly determinations: readonly SheetCoordinationItem[];
+  readonly sheets: readonly SheetElementMatch[]; readonly questions: readonly SheetCoordinationItem[];
+  readonly submittals: readonly SheetCoordinationItem[]; readonly divergences: readonly SheetCoordinationItem[];
+  readonly determinations: readonly SheetCoordinationItem[];
+}
+export type RecordKind = "determination" | "rule" | "requirement_state" | "question" | "question_answer" | "submittal" | "divergence" | "construction_stage" | "issued_artifact" | "change_order" | (string & {});
+export interface RecordRef { readonly kind: RecordKind; readonly id: string; readonly lineageId?: string; }
+export interface RecordLink { readonly target: RecordRef; readonly relation: string; readonly note?: string; readonly createdBy?: string; readonly createdAt?: string; }
+export interface PartyPrivateNote { readonly partyId: string; readonly text: string; readonly updatedBy?: string; readonly updatedAt?: string; }
+export type DocumentEvidenceLocator =
+  | { readonly kind: "pdf_page"; readonly page: number; readonly region?: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } }
+  | { readonly kind: "image_region"; readonly region: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } }
+  | { readonly kind: "worksheet_cells"; readonly sheet: string; readonly range: string };
+export interface DocumentEvidenceAnchor { readonly assetRef: string; readonly digest: string; readonly reading: "direct" | "ocr_pending"; readonly locator: DocumentEvidenceLocator; }
+export type IssuedArtifactType = "drawing_set" | "calculation" | "engineering_report";
+export type Validity = { readonly state: "holds" } | { readonly state: "may_not_hold"; readonly changes: readonly { readonly id: string; readonly name: string; readonly kind: "changed" | "removed" | "older_rule"; readonly revision: number | null }[]; readonly words: string };
+export interface ResolvedRecordLink {
+  readonly direction: "outgoing" | "incoming" | "shared_elements"; readonly relation: string;
+  readonly targetKind: RecordKind; readonly targetId: string; readonly targetTitle: string;
+  readonly targetStatus?: string; readonly lineageId?: string; readonly note?: string;
+}
+export interface UnifiedStorybookEntry {
+  readonly id: string; readonly kind: RecordKind; readonly commercial: boolean;
+  readonly numberOrKey: string; readonly title: string; readonly summary: string;
+  readonly status: string; readonly author: string; readonly timestamp: string | null; readonly sortTimeMs: number;
+  readonly lineageId?: string; readonly discipline?: string; readonly elementIds: readonly string[];
+  readonly sheets: readonly SheetElementMatch[]; readonly publicNote?: string;
+  readonly privateNotes: readonly PartyPrivateNote[]; readonly evidence: readonly DocumentEvidenceAnchor[];
+  readonly links: readonly ResolvedRecordLink[]; readonly validity?: Validity;
+  readonly libraryTemplateRef?: { readonly id: string; readonly revision: number; readonly contentHash?: string };
+  readonly artifactType?: IssuedArtifactType; readonly contentDigest?: string; readonly licenceRef?: string;
+}
+export interface UnifiedStorybookOptions {
+  readonly readerPartyId?: string | null; readonly includeLegacyUnownedPrivateNotes?: boolean;
+  readonly kinds?: readonly RecordKind[]; readonly elementIds?: readonly string[];
+  readonly includeSuperseded?: boolean; readonly includeAllStages?: boolean;
+  readonly changeOrders?: readonly Record<string, unknown>[]; readonly limit?: number;
+}
+export interface UnifiedStorybookResult {
+  readonly readerPartyId: string | null; readonly total: number;
+  readonly countsByKind: Readonly<Record<string, number>>; readonly staleCount: number;
+  readonly entries: readonly UnifiedStorybookEntry[];
+}
+export interface DecisionTemplateItem {
+  readonly id: string; readonly key: string; readonly revision: number; readonly contentHash?: string;
+  readonly name: string; readonly discipline: string; readonly subjectKind: "model" | "space" | "zone" | "element";
+  readonly defaultValue: string | number | boolean; readonly unit?: string; readonly reasoning: string;
+  readonly publicNote?: string; readonly firmPrivateNote?: string; readonly confidence: "high" | "medium" | "low";
+  readonly edition?: string; readonly codeCitations?: readonly string[]; readonly tags?: readonly string[];
 }
 `;
 

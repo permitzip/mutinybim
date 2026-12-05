@@ -54,6 +54,7 @@ export const DOWNSTREAM_ENDS: Record<BimElement["kind"], readonly ConnectorEnd[]
   rule: [],
   requirement_state: [],
   observation: [],
+  issued_artifact: [],
   construction_stage: [],
   space_separator: [],
   reference_plane: [],

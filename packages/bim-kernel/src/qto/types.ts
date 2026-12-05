@@ -141,6 +141,12 @@ export interface ConstructionStageBody {
   readonly dependencies?: readonly StageDependency[];
   /** Optional discontinuous work segments for split tasks (procurement holds, weather stops, phased restarts). */
   readonly segments?: readonly StageSegment[];
+  /** Unified Record Bedrock fields: public notes, party-scoped private notes, cross-record links, document evidence, and temporal reliance. */
+  readonly publicNote?: string;
+  readonly privateNotes?: readonly import("../graph/record-bedrock").PartyPrivateNote[];
+  readonly links?: readonly import("../graph/record-bedrock").RecordLink[];
+  readonly evidence?: readonly import("../graph/document-evidence").DocumentEvidenceAnchor[];
+  readonly reliance?: import("../validity").Reliance;
 }
 
 export interface ConstructionStageElement extends ModelElementBase {

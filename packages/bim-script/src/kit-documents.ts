@@ -55,7 +55,9 @@ import {
   tagStylePreset,
   tagStylePresets,
   takeoffScheduleDefinition,
+  unifiedStorybook,
   unitSystemOf,
+  recordValidityOf,
   viewCamera3d,
   viewCropBox3d,
   workingAngleOf,
@@ -106,7 +108,15 @@ import {
   type ViewType,
   type ViewportTitle,
   type VisualStyle,
+  type DocumentEvidenceAnchor,
+  type IssuedArtifactType,
+  type PartyPrivateNote,
+  type RecordLink,
+  type UnifiedStorybookOptions,
+  type UnifiedStorybookResult,
+  type Validity,
 } from "@permitzip/bim-kernel";
+import { decisionTemplateFromDetermination, type DecisionTemplateItem } from "@permitzip/bim-library";
 export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
   DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
 import {
@@ -2083,6 +2093,159 @@ export const documents = {
   /** Check which RFIs, submittals, or divergences would be edited or orphaned if `touchedIds` are modified or `removedIds` deleted. */
   coordinationImpacts(ctx: ScriptContext, touchedIds: readonly string[], removedIds?: readonly string[]) {
     return onWorking(ctx, "documents.coordinationImpacts", (model) => coordinationImpactsFor(model, touchedIds, removedIds ?? []));
+  },
+  /** Unified chronological Storybook across determinations, RFIs, submittals, divergences, 4D stages, PE-issued deliverables, and optional host Change Orders — with fail-closed party-scoped private note filtering. */
+  unifiedStorybook(ctx: ScriptContext, options?: UnifiedStorybookOptions): UnifiedStorybookResult {
+    return onWorking(ctx, "documents.unifiedStorybook", (model) => unifiedStorybook(model, options));
+  },
+  /** Add or remove a typed cross-record link on any model record (`determination`, `question`, `submittal`, `divergence`, `construction_stage`, `issued_artifact`). Enforces the commercial firewall. */
+  linkRecords(ctx: ScriptContext, recordId: string, link: RecordLink, options?: { readonly remove?: boolean }): string {
+    ctx.edit({ type: "link_records", recordId, link, ...(options?.remove ? { remove: true } : {}) });
+    return recordId;
+  },
+  /** Update `publicNote` and/or a party-scoped `privateNote` (`{ partyId, text }`) on any governed record kind. */
+  setNotes(
+    ctx: ScriptContext,
+    recordId: string,
+    notes: {
+      readonly publicNote?: string | null;
+      readonly privateNote?: { readonly partyId: string; readonly text: string | null; readonly updatedBy?: string; readonly updatedAt?: string };
+    },
+  ): string {
+    ctx.edit({
+      type: "set_record_notes",
+      recordId,
+      ...(notes.publicNote !== undefined ? { publicNote: notes.publicNote } : {}),
+      ...(notes.privateNote !== undefined ? { privateNote: notes.privateNote } : {}),
+    });
+    return recordId;
+  },
+  /** Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or workbook cell range) on any governed record kind. */
+  attachEvidence(ctx: ScriptContext, recordId: string, evidence: DocumentEvidenceAnchor, options?: { readonly remove?: boolean }): string {
+    ctx.edit({ type: "attach_record_evidence", recordId, evidence, ...(options?.remove ? { remove: true } : {}) });
+    return recordId;
+  },
+  /** Record a PE-sealed formal deliverable (`drawing_set`, `calculation`, or `engineering_report`) with automatic incremental `Reliance` snapshot. Engineers sign issued deliverables only, never raw live models. */
+  recordIssuedArtifact(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly artifactType: IssuedArtifactType;
+      readonly title: string;
+      readonly issueNumber: string;
+      readonly lineageId?: string;
+      readonly revision?: number;
+      readonly contentDigest: string;
+      readonly sealedBy: string;
+      readonly licenceRef?: string;
+      readonly sealedAt?: string;
+      readonly discipline?: string;
+      readonly sheetIds?: readonly string[];
+      readonly elementIds?: readonly string[];
+      readonly publicNote?: string;
+      readonly privateNotes?: readonly PartyPrivateNote[];
+      readonly links?: readonly RecordLink[];
+      readonly evidence?: readonly DocumentEvidenceAnchor[];
+    },
+  ): string {
+    const artifactId = spec.id ?? ctx.id("issued");
+    const modelRev = onWorking(ctx, "documents.recordIssuedArtifact", (m) => m.revision);
+    ctx.edit({
+      type: "record_issued_artifact",
+      artifactId,
+      artifact: {
+        artifactType: spec.artifactType,
+        title: spec.title,
+        issueNumber: spec.issueNumber,
+        lineageId: spec.lineageId ?? "main",
+        revision: spec.revision ?? modelRev,
+        contentDigest: spec.contentDigest,
+        sealedBy: spec.sealedBy,
+        ...(spec.licenceRef ? { licenceRef: spec.licenceRef } : {}),
+        sealedAt: spec.sealedAt ?? new Date().toISOString(),
+        ...(spec.discipline ? { discipline: spec.discipline } : {}),
+        ...(spec.sheetIds && spec.sheetIds.length > 0 ? { sheetIds: [...spec.sheetIds] } : {}),
+        ...(spec.elementIds && spec.elementIds.length > 0 ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.publicNote ? { publicNote: spec.publicNote } : {}),
+        ...(spec.privateNotes && spec.privateNotes.length > 0 ? { privateNotes: [...spec.privateNotes] } : {}),
+        ...(spec.links && spec.links.length > 0 ? { links: [...spec.links] } : {}),
+        ...(spec.evidence && spec.evidence.length > 0 ? { evidence: [...spec.evidence] } : {}),
+      },
+    });
+    return artifactId;
+  },
+  /** Check incremental temporal validity (`Reliance`) on any governed record: returns `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts. */
+  recordValidity(ctx: ScriptContext, recordId: string): Validity | null {
+    return onWorking(ctx, "documents.recordValidity", (model) => recordValidityOf(model, recordId));
+  },
+  /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
+  applyDecisionTemplate(
+    ctx: ScriptContext,
+    template: DecisionTemplateItem,
+    spec: {
+      readonly id?: string;
+      readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string };
+      readonly value?: string | number | boolean;
+      readonly decidedBy: string;
+      readonly decidedAt?: string;
+      readonly firmPartyId?: string;
+      readonly publicNote?: string;
+      readonly links?: readonly RecordLink[];
+      readonly evidence?: readonly DocumentEvidenceAnchor[];
+    },
+  ): string {
+    const determinationId = spec.id ?? ctx.id("det");
+    const subject = spec.subject ?? { kind: template.subjectKind === "model" ? "model" : "model" };
+    const privateNotes: PartyPrivateNote[] =
+      template.firmPrivateNote && spec.firmPartyId
+        ? [{ partyId: spec.firmPartyId, text: template.firmPrivateNote, updatedBy: spec.decidedBy, updatedAt: spec.decidedAt }]
+        : [];
+    ctx.edit({
+      type: "record_determination",
+      determinationId,
+      subject,
+      key: template.key,
+      title: template.name,
+      value: spec.value ?? template.defaultValue,
+      ...(template.unit ? { unit: template.unit } : {}),
+      reasoning: template.reasoning,
+      ...(spec.publicNote ?? template.publicNote ? { publicNote: spec.publicNote ?? template.publicNote } : {}),
+      ...(privateNotes.length > 0 ? { privateNotes } : {}),
+      ...(spec.links && spec.links.length > 0 ? { links: [...spec.links] } : {}),
+      ...(spec.evidence && spec.evidence.length > 0 ? { evidence: [...spec.evidence] } : {}),
+      libraryTemplateRef: {
+        id: template.id,
+        revision: template.revision,
+        ...(template.contentHash ? { contentHash: template.contentHash } : {}),
+      },
+      decidedBy: spec.decidedBy,
+      ...(spec.decidedAt ? { decidedAt: spec.decidedAt } : {}),
+      ...(template.edition ? { edition: template.edition } : {}),
+      confidence: template.confidence,
+    });
+    return determinationId;
+  },
+  /** Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`). */
+  exportDecisionTemplate(
+    ctx: ScriptContext,
+    determinationId: string,
+    meta: {
+      readonly id?: string;
+      readonly name?: string;
+      readonly discipline: string;
+      readonly revision?: number;
+      readonly firmPrivateNote?: string;
+      readonly codeCitations?: readonly string[];
+      readonly tags?: readonly string[];
+    },
+  ): DecisionTemplateItem {
+    return onWorking(ctx, "documents.exportDecisionTemplate", (model) => {
+      const el = model.elements[determinationId];
+      if (!el || el.kind !== "determination") {
+        throw new ScriptRunError(`No determination "${determinationId}" found to export as a Firm Decision Library template.`);
+      }
+      return decisionTemplateFromDetermination(el.determination, meta);
+    });
   },
   /** What a schedule can list and show: every class (no argument), or each named class's fields and relationships. */
   scheduleFields(ctx: ScriptContext, classes?: readonly string[]): readonly ScheduleClassFields[] {

@@ -9,32 +9,39 @@ import {
   FileSpreadsheet,
   Focus,
   GitBranch,
+  Globe,
+  GripVertical,
+  Kanban,
   Layers3,
   Lock,
   Plus,
   ShieldCheck,
+  Sparkles,
+  Table2,
   Unlock,
   UserCheck,
 } from 'lucide-react'
 import {
   constructionStages,
   currentCodesFor,
+  divergencesIn,
   elementsOfKind,
-  elementValues,
   organizationOf,
   sheetsShowingElements,
   stageMembersOf,
+  submittalsIn,
   type ModelState,
   type Question,
 } from '@permitzip/bim-kernel'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
-import { ProvenanceStorybook } from '../checklist/ProvenanceStorybook'
 import { PriceWith } from '../schedules/PriceWith'
-import type { ProjectHubSection, SubmitCommand } from '../views-sheets/types'
+import { newId, type ProjectHubSection, type SubmitCommand } from '../views-sheets/types'
 import { InteractiveGantt } from './InteractiveGantt'
+import { UnifiedStorybookBoard } from './UnifiedStorybookBoard'
 
 export type HubDialogRequest =
   | 'phases'
@@ -107,49 +114,32 @@ function readSubmittalsAndDivergences(model: ModelState | null): {
   readonly divergences: readonly DivergenceRecord[]
 } {
   if (!model) return { submittals: [], divergences: [] }
-  const submittals: SubmittalRecord[] = []
-  const divergences: DivergenceRecord[] = []
-  for (const raw of elementValues(model.elements)) {
-    const rec = raw as unknown as Record<string, unknown>
-    if (rec.deleted) continue
-    if (rec.kind === 'submittal' && typeof rec.submittal === 'object' && rec.submittal !== null) {
-      const s = rec.submittal as {
-        readonly title?: string
-        readonly revision?: string
-        readonly items?: readonly { readonly review?: { readonly state?: string; readonly notes?: string } }[]
-        readonly offeredFor?: { readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[] }
-        readonly review?: { readonly state?: string; readonly notes?: string }
-      }
-      const firstReviewed = s.review ?? s.items?.find((i) => i.review)?.review
-      submittals.push({
-        id: String(rec.id),
-        title: s.title ?? String(rec.id),
-        revision: s.revision,
-        itemCount: s.items?.length ?? 0,
-        elementIds: s.offeredFor?.elementIds ?? [],
-        requirementRefs: s.offeredFor?.requirementRefs ?? [],
-        state: firstReviewed?.state,
-        notes: firstReviewed?.notes,
-      })
-    } else if (rec.kind === 'divergence' && typeof rec.divergence === 'object' && rec.divergence !== null) {
-      const d = rec.divergence as {
-        readonly approvedProduct?: { readonly label?: string; readonly submittalId?: string }
-        readonly notes?: string
-        readonly responsibleParty?: { readonly label?: string }
-        readonly responsibilityNote?: string
-        readonly designBasis?: { readonly elementIds?: readonly string[] }
-      }
-      divergences.push({
-        id: String(rec.id),
-        approvedLabel: d.approvedProduct?.label ?? 'Approved product divergence',
-        submittalId: d.approvedProduct?.submittalId,
-        notes: d.notes ?? '',
-        responsibleParty: d.responsibleParty?.label,
-        responsibilityNote: d.responsibilityNote,
-        elementIds: d.designBasis?.elementIds ?? [],
-      })
+  const submittals: SubmittalRecord[] = submittalsIn(model.elements).map((el) => {
+    const s = el.submittal
+    const firstReviewed = s.review ?? s.items.find((i) => i.review)?.review
+    return {
+      id: String(el.id),
+      title: s.title || String(el.id),
+      revision: s.revision,
+      itemCount: s.items.length,
+      elementIds: s.offeredFor.elementIds ?? [],
+      requirementRefs: s.offeredFor.requirementRefs ?? [],
+      state: firstReviewed?.state,
+      notes: firstReviewed?.notes,
     }
-  }
+  })
+  const divergences: DivergenceRecord[] = divergencesIn(model.elements).map((el) => {
+    const d = el.divergence
+    return {
+      id: String(el.id),
+      approvedLabel: d.approvedProduct.label || String(el.id),
+      submittalId: d.approvedProduct.submittalId,
+      notes: d.notes,
+      responsibleParty: d.responsibleParty?.label,
+      responsibilityNote: d.responsibilityNote,
+      elementIds: d.designBasis.elementIds ?? [],
+    }
+  })
   return { submittals, divergences }
 }
 
@@ -159,8 +149,10 @@ function readSubmittalsAndDivergences(model: ModelState | null): {
  */
 export function ProjectHubSurface({
   projectId,
+  projectName,
   model,
   section,
+  onSectionChange,
   canEdit,
   blockedReason,
   submit,
@@ -233,10 +225,51 @@ export function ProjectHubSurface({
   const g721 = sheetByNumber('G-721')
   const g901 = sheetByNumber('G-901')
   const g902 = sheetByNumber('G-902')
+  const [privacyParty, setPrivacyParty] = useState<string>('firm:mep-eor')
+  const [localFocusId, setLocalFocusId] = useState<string | null>(null)
+  const effectiveFocusRecordId = localFocusId ?? focusRecordId ?? null
+  const readerPartyId = privacyParty === '__public__' ? null : privacyParty
+
+  const handleFocusRecord = (nextSection: ProjectHubSection, recordId: string) => {
+    setLocalFocusId(recordId)
+    onSectionChange(nextSection)
+  }
 
   return (
     <div className="h-full w-full min-w-0 overflow-y-auto bg-background p-6 text-foreground" data-testid="project-hub-surface">
       <div className="mx-auto flex max-w-[1440px] flex-col gap-6">
+        {/* Hub-Wide Lineage & Multi-Firm Privacy Perspective Bar */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3.5 py-2 text-xs"
+          data-testid="hub-lineage-privacy-bar"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" className="gap-1 font-mono text-[11px]">
+              <GitBranch className="size-3 text-primary" aria-hidden />
+              lineage: main · rev {model?.revision ?? 0}
+            </Badge>
+            <span className="text-muted-foreground">
+              {projectName} · Commercial firewall active (prices &amp; Change Orders stay separate from engineering records)
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+              {readerPartyId ? <Lock className="size-3" aria-hidden /> : <Globe className="size-3" aria-hidden />}
+              Privacy View:
+            </span>
+            <Select value={privacyParty} onValueChange={setPrivacyParty}>
+              <SelectTrigger className="h-7 w-52 text-xs" data-testid="hub-privacy-perspective-select">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__public__">Public External (0 private notes)</SelectItem>
+                <SelectItem value="firm:mep-eor">Firm: MEP EOR (firm:mep-eor)</SelectItem>
+                <SelectItem value="firm:gc">Firm: General Contractor (firm:gc)</SelectItem>
+                <SelectItem value="*">All Internal Parties (Demo)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
         {section === 'schedule' && (
           <section className="flex flex-col gap-5" data-testid="hub-section-schedule">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
@@ -310,10 +343,10 @@ export function ProjectHubSurface({
               <div>
                 <h1 className="flex items-center gap-2 text-lg font-semibold">
                   <BookOpen className="size-4 text-primary" aria-hidden />
-                  Storybook &amp; Engineering Decisions
+                  Unified Storybook, Engineering Decisions &amp; PE Sign-Offs
                 </h1>
                 <p className="text-xs text-muted-foreground">
-                  Chronological audit trail of locked determinations, basis-of-design rationale, requirement overrides, and script provenance — linked to 3D elements and sheets.
+                  One cross-linked timeline across Basis-of-Design decisions, RFIs, submittals, divergences, 4D stages, PE-sealed deliverables, and your Firm Decision Library — with fail-closed party-scoped privacy.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -325,11 +358,16 @@ export function ProjectHubSurface({
                 )}
               </div>
             </div>
-            <ProvenanceStorybook
+            <UnifiedStorybookBoard
               model={model}
-              onSelect={(ids) => onShowInModel(ids, 'Storybook decision')}
+              readerPartyId={readerPartyId}
+              canEdit={canEdit}
+              blockedReason={blockedReason}
+              submit={submit}
+              focusRecordId={effectiveFocusRecordId}
+              onFocusRecord={handleFocusRecord}
+              onShowInModel={onShowInModel}
               onOpenSheet={onOpenSheet}
-              focusRecordId={focusRecordId}
             />
           </section>
         )}
@@ -341,7 +379,11 @@ export function ProjectHubSurface({
             submittals={submittals}
             divergences={divergences}
             g902={g902}
-            focusRecordId={focusRecordId}
+            canEdit={canEdit}
+            blockedReason={blockedReason}
+            submit={submit}
+            focusRecordId={effectiveFocusRecordId}
+            onFocusRecord={handleFocusRecord}
             onShowInModel={onShowInModel}
             onOpenSheet={onOpenSheet}
             onOpenDialog={onOpenDialog}
@@ -574,7 +616,11 @@ function CoordinationHubSection({
   submittals,
   divergences,
   g902,
+  canEdit,
+  blockedReason,
+  submit,
   focusRecordId,
+  onFocusRecord,
   onShowInModel,
   onOpenSheet,
   onOpenDialog,
@@ -584,11 +630,67 @@ function CoordinationHubSection({
   readonly submittals: readonly SubmittalRecord[]
   readonly divergences: readonly DivergenceRecord[]
   readonly g902: string | null
+  readonly canEdit: boolean
+  readonly blockedReason: string
+  readonly submit: SubmitCommand
   readonly focusRecordId: string | null
+  readonly onFocusRecord: (section: ProjectHubSection, recordId: string) => void
   readonly onShowInModel: (ids: readonly string[], label?: string) => void
   readonly onOpenSheet: (sheetId: string) => void
   readonly onOpenDialog: (dialog: HubDialogRequest) => void
 }) {
+  const [viewMode, setViewMode] = useState<'table' | 'board'>('board')
+  const [draggingSubId, setDraggingSubId] = useState<string | null>(null)
+  const [dropSubLane, setDropSubLane] = useState<string | null>(null)
+  const [boardMessage, setBoardMessage] = useState<string | null>(null)
+
+  const promoteRfiToDecision = (q: Question) => {
+    if (!canEdit) return
+    const detId = newId('det')
+    const anchorEl = q.anchor.elementIds?.[0]
+    const err = submit(
+      {
+        type: 'record_determination',
+        determinationId: detId,
+        subject: anchorEl ? { kind: 'element', id: anchorEl } : { kind: 'model' },
+        key: `rfi.${q.number.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+        title: `Decision from ${q.number}`,
+        value: q.answer?.trim() || 'Coordinated per RFI resolution',
+        reasoning: q.text,
+        publicNote: `Promoted from ${q.number} (${q.askOf}).`,
+        links: [{ target: { kind: 'question', id: q.id }, relation: 'decided_from', note: `Promoted from ${q.number}` }],
+        decidedBy: q.askOf,
+        decidedAt: new Date().toISOString(),
+        confidence: 'high',
+      },
+      `promote ${q.number} to Storybook decision`,
+    )
+    if (!err) {
+      setBoardMessage(`Promoted ${q.number} → linked Storybook decision.`)
+      onFocusRecord('storybook', detId)
+    } else {
+      setBoardMessage(err)
+    }
+  }
+
+  const handleDropSubmittalLane = (targetState: 'pending' | 'approved_as_noted' | 'approved' | 'revise_and_resubmit') => {
+    const subId = draggingSubId
+    setDraggingSubId(null)
+    setDropSubLane(null)
+    if (!canEdit || !subId) return
+    const err = submit(
+      {
+        type: 'review_submittal',
+        submittalId: subId,
+        state: targetState,
+        notes: `Status updated via Project Hub Kanban board (${targetState.replace(/_/g, ' ')}).`,
+        at: new Date().toISOString(),
+      },
+      `move submittal ${subId} to ${targetState.replace(/_/g, ' ')}`,
+    )
+    setBoardMessage(err ? err : `Moved submittal to ${targetState.replace(/_/g, ' ')}.`)
+  }
+
   const splitIds = (ids: readonly string[]) => {
     const live: string[] = []
     const orphaned: string[] = []
@@ -633,7 +735,29 @@ function CoordinationHubSection({
             Construction administration records anchored directly to live 3D model elements, sheets, and specification sections.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-md border bg-background p-0.5">
+            <Button
+              size="sm"
+              variant={viewMode === 'board' ? 'secondary' : 'ghost'}
+              className="h-7 px-2 text-xs"
+              onClick={() => setViewMode('board')}
+              data-testid="coord-view-board"
+            >
+              <Kanban className="size-3.5" data-icon="inline-start" />
+              DnD Board
+            </Button>
+            <Button
+              size="sm"
+              variant={viewMode === 'table' ? 'secondary' : 'ghost'}
+              className="h-7 px-2 text-xs"
+              onClick={() => setViewMode('table')}
+              data-testid="coord-view-table"
+            >
+              <Table2 className="size-3.5" data-icon="inline-start" />
+              Table
+            </Button>
+          </div>
           <Button size="sm" variant="outline" onClick={() => onOpenDialog('coordination')}>
             <ShieldCheck className="size-3.5" data-icon="inline-start" />
             Open Clashes &amp; Checklist
@@ -646,6 +770,119 @@ function CoordinationHubSection({
           )}
         </div>
       </div>
+
+      {boardMessage && (
+        <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-1.5 text-xs">
+          <Sparkles className="size-3.5 text-primary" aria-hidden />
+          <span>{boardMessage}</span>
+        </div>
+      )}
+
+      {viewMode === 'board' && (
+        <div className="flex flex-col gap-5" data-testid="coord-dnd-board">
+          {/* Interactive Submittals Review Kanban (Drag cards between lanes to issue review_submittal) */}
+          <div className="rounded-lg border p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold">Submittal Review Board (Drag &amp; Drop)</h2>
+                <p className="text-[11px] text-muted-foreground">
+                  Drag any submittal card across review lanes to record an auditable `review_submittal` state transition.
+                </p>
+              </div>
+              <Badge variant="secondary">{submittals.length}</Badge>
+            </div>
+            <div className="grid gap-3 md:grid-cols-4">
+              {(
+                [
+                  { id: 'pending', label: 'Pending Review' },
+                  { id: 'approved_as_noted', label: 'Approved as Noted' },
+                  { id: 'approved', label: 'Approved' },
+                  { id: 'revise_and_resubmit', label: 'Revise & Resubmit' },
+                ] as const
+              ).map((lane) => {
+                const cards = submittals.filter((s) => (s.state ?? 'pending') === lane.id)
+                const isOver = dropSubLane === lane.id
+                return (
+                  <div
+                    key={lane.id}
+                    onDragOver={(e) => {
+                      if (!draggingSubId) return
+                      e.preventDefault()
+                      setDropSubLane(lane.id)
+                    }}
+                    onDragLeave={() => setDropSubLane((cur) => (cur === lane.id ? null : cur))}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      handleDropSubmittalLane(lane.id)
+                    }}
+                    className={`flex min-h-32 flex-col gap-2 rounded-md border p-2.5 transition-colors ${
+                      isOver ? 'border-primary bg-primary/10 ring-1 ring-primary/40' : 'bg-muted/20'
+                    }`}
+                    data-testid={`submittal-lane-${lane.id}`}
+                  >
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span>{lane.label}</span>
+                      <Badge variant="outline" className="text-[10px]">
+                        {cards.length}
+                      </Badge>
+                    </div>
+                    {cards.length === 0 ? (
+                      <div className="flex flex-1 items-center justify-center rounded border border-dashed p-3 text-[11px] text-muted-foreground">
+                        Drop submittal here
+                      </div>
+                    ) : (
+                      cards.map((sub) => {
+                        const { live } = splitIds(sub.elementIds)
+                        return (
+                          <div
+                            key={sub.id}
+                            draggable={canEdit}
+                            onDragStart={(e) => {
+                              setDraggingSubId(sub.id)
+                              e.dataTransfer.effectAllowed = 'move'
+                            }}
+                            onDragEnd={() => {
+                              setDraggingSubId(null)
+                              setDropSubLane(null)
+                            }}
+                            className={`flex flex-col gap-1.5 rounded-md border bg-card p-2.5 text-xs shadow-xs ${
+                              focusRecordId === sub.id ? 'border-primary ring-1 ring-primary/40' : ''
+                            }`}
+                            data-testid={`submittal-card-${sub.id}`}
+                          >
+                            <div className="flex items-start gap-1.5">
+                              {canEdit && <GripVertical className="mt-0.5 size-3.5 shrink-0 cursor-grab text-muted-foreground" aria-hidden />}
+                              <div className="font-medium leading-snug">{sub.title}</div>
+                            </div>
+                            {sub.notes && <p className="text-[11px] text-muted-foreground">{sub.notes}</p>}
+                            {renderSheetChips(live, sub.id)}
+                            <div className="flex flex-wrap items-center gap-1 pt-1">
+                              {live.length > 0 && (
+                                <Button size="sm" variant="outline" className="h-6 px-1.5 text-[10px]" onClick={() => onShowInModel(live, sub.title)}>
+                                  <Focus className="size-2.5" data-icon="inline-start" />
+                                  3D ({live.length})
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 px-1.5 text-[10px]"
+                                onClick={() => onFocusRecord('storybook', sub.id)}
+                              >
+                                Storybook
+                              </Button>
+                            </div>
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* RFIs & Questions */}
       <div className="rounded-lg border p-4">
@@ -698,12 +935,24 @@ function CoordinationHubSection({
                       {q.closeBy && <div className="mt-0.5 text-[11px] text-muted-foreground">Due {q.closeBy}</div>}
                     </TableCell>
                     <TableCell className="text-right">
-                      {live.length > 0 && (
-                        <Button size="sm" variant="outline" onClick={() => onShowInModel(live, q.number ?? q.id)}>
-                          <Focus className="size-3.5" data-icon="inline-start" />
-                          Focus {live.length} in 3D
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={!canEdit}
+                          title={canEdit ? 'Promote this RFI into a linked Storybook engineering decision' : blockedReason}
+                          onClick={() => promoteRfiToDecision(q)}
+                        >
+                          <BookOpen className="size-3.5" data-icon="inline-start" />
+                          Promote → Decision
                         </Button>
-                      )}
+                        {live.length > 0 && (
+                          <Button size="sm" variant="outline" onClick={() => onShowInModel(live, q.number ?? q.id)}>
+                            <Focus className="size-3.5" data-icon="inline-start" />
+                            Focus {live.length} in 3D
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 )

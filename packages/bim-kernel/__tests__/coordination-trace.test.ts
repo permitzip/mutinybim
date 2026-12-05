@@ -33,7 +33,7 @@ describe("bidirectional coordination traceability & edit/delete impacts", () => 
 
   it("warns via coordinationImpactsFor and previewEdit when an anchored element is deleted (orphaned anchor)", () => {
     const q = model.elements["q-campus-busway-clearance"];
-    const targetId = q?.kind === "question" ? q.anchor.elementIds?.[0] : undefined;
+    const targetId = q?.kind === "question" ? (q.anchor.elementIds?.[1] ?? q.anchor.elementIds?.[0]) : undefined;
     expect(targetId).toBeTruthy();
 
     const impacts = coordinationImpactsFor(model, [], [targetId!]);

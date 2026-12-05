@@ -264,3 +264,7 @@ export * from "./annotation/survey-primitives";
 export * from "./analysis";
 // Generic 1D/2D piecewise-linear lookup tables (`TableLookup`).
 export * from "./math/table-lookup";
+// Unified Record Bedrock: typed cross-record links, party-scoped private notes, universal evidence, PE-issued deliverables & unified Storybook.
+export * from "./graph/record-bedrock";
+export * from "./graph/unified-storybook";
+export { registerBedrockRelianceSources } from "./validity/record-reliance";

@@ -93,6 +93,7 @@ export function InteractiveGantt({
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null)
   const [drag, setDrag] = useState<DragState | null>(null)
   const [dragRowId, setDragRowId] = useState<string | null>(null)
+  const [draggingSelection, setDraggingSelection] = useState(false)
   const [dropTargetRowId, setDropTargetRowId] = useState<string | null>(null)
   const [cascadeBanner, setCascadeBanner] = useState<CascadeShiftPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -321,8 +322,21 @@ export function InteractiveGantt({
     })
   }
 
-  // Vertical row drag-and-drop reordering
+  // Vertical row drag-and-drop reordering OR dropping active 3D selection onto a stage to assign 4D scope
   const handleRowDrop = (targetId: string) => {
+    if (draggingSelection && selectedIds.length > 0 && canEdit) {
+      setDraggingSelection(false)
+      setDropTargetRowId(null)
+      const target = rawById.get(targetId)
+      setError(
+        submit(
+          { type: 'set_construction_stage', elementIds: [...selectedIds], stageId: targetId },
+          `assign ${selectedIds.length} 3D element(s) to ${target?.stage.name ?? targetId}`,
+        ),
+      )
+      setSelectedStageId(targetId)
+      return
+    }
     const sourceId = dragRowId
     setDragRowId(null)
     setDropTargetRowId(null)
@@ -440,6 +454,28 @@ export function InteractiveGantt({
 
       {error && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
       {!canEdit && <p className="text-xs text-muted-foreground">{blockedReason}</p>}
+
+      {canEdit && selectedIds.length > 0 && (
+        <div
+          draggable
+          onDragStart={(e) => {
+            setDraggingSelection(true)
+            e.dataTransfer.effectAllowed = 'copy'
+          }}
+          onDragEnd={() => {
+            setDraggingSelection(false)
+            setDropTargetRowId(null)
+          }}
+          className="flex cursor-grab items-center justify-between gap-2 rounded-md border border-dashed border-primary/50 bg-primary/5 px-3 py-1.5 text-xs"
+          data-testid="gantt-drag-selection-chip"
+        >
+          <span className="flex items-center gap-1.5">
+            <GripVertical className="size-3.5 text-primary" aria-hidden />
+            <strong>{selectedIds.length} 3D element{selectedIds.length === 1 ? '' : 's'} selected</strong> — drag this bar onto any stage row below to assign 4D scope.
+          </span>
+          <Badge variant="secondary" className="text-[10px]">Drag to assign</Badge>
+        </div>
+      )}
 
       {/* Cascade dependent shift prompt after dragging a predecessor */}
       {cascadeBanner && (
@@ -617,7 +653,7 @@ export function InteractiveGantt({
                     e.dataTransfer.effectAllowed = 'move'
                   }}
                   onDragOver={(e) => {
-                    if (!dragRowId || dragRowId === st.id) return
+                    if (!draggingSelection && (!dragRowId || dragRowId === st.id)) return
                     e.preventDefault()
                     setDropTargetRowId(st.id)
                   }}
