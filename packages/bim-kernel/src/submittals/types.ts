@@ -116,6 +116,12 @@ export interface SubmittalBody {
   readonly lineageId?: string;
   /** Round 11: the delta digest of that copy the review covers (`lineageDelta`). Present with `lineageId`. */
   readonly deltaDigest?: string;
+  /** Unified Record Bedrock fields: public rationale, party-scoped private notes, cross-record links, pinned document evidence, and temporal validity. */
+  readonly publicNote?: string;
+  readonly privateNotes?: readonly import("../graph/record-bedrock").PartyPrivateNote[];
+  readonly links?: readonly import("../graph/record-bedrock").RecordLink[];
+  readonly evidence?: readonly import("../graph/document-evidence").DocumentEvidenceAnchor[];
+  readonly reliance?: import("../validity").Reliance;
 }
 
 export interface SubmittalElement extends ModelElementBase {
@@ -151,6 +157,12 @@ export interface DivergenceBody {
   /** Why that party is responsible, in their words. */
   readonly responsibilityNote?: string;
   readonly externalRefs?: readonly SubmittalExternalRef[];
+  /** Unified Record Bedrock fields. */
+  readonly publicNote?: string;
+  readonly privateNotes?: readonly import("../graph/record-bedrock").PartyPrivateNote[];
+  readonly links?: readonly import("../graph/record-bedrock").RecordLink[];
+  readonly evidence?: readonly import("../graph/document-evidence").DocumentEvidenceAnchor[];
+  readonly reliance?: import("../validity").Reliance;
 }
 
 export interface DivergenceElement extends ModelElementBase {

@@ -38,6 +38,8 @@ const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
   "model/stl": ".stl",
   "application/x-step": ".ifc",
   "model/ifc": ".ifc",
+  "image/vnd.dwg": ".dwg",
+  "image/vnd.dxf": ".dxf",
 };
 
 function sanitizeFileName(raw: string, fallbackStem: string, mime: string): string {
@@ -71,12 +73,24 @@ function defaultFileStem(model: ModelState, req: ScriptExportRequest): string {
     const name = lv && lv.kind === "level" ? lv.name : req.scope.levelId;
     return `${modelPart}-${name}`;
   }
+  if (req.scope.kind === "view") {
+    const v = model.elements[req.scope.viewId];
+    const name = v && v.kind === "view" ? v.name : req.scope.viewId;
+    return `${modelPart}-${name}`;
+  }
+  if (req.scope.kind === "sheet") {
+    const s = model.elements[req.scope.sheetId];
+    const name = s && s.kind === "sheet" ? s.number : req.scope.sheetId;
+    return `${modelPart}-${name}`;
+  }
   return modelPart;
 }
 
 function toKernelScope(scope: ScriptExportRequest["scope"]): ExportScope {
   if (scope.kind === "model") return { kind: "model" };
   if (scope.kind === "level") return { kind: "level", levelId: asElementId(scope.levelId) };
+  if (scope.kind === "view") return { kind: "view", viewId: asElementId(scope.viewId) };
+  if (scope.kind === "sheet") return { kind: "sheet", sheetId: asElementId(scope.sheetId) };
   return { kind: "elements", ids: scope.ids.map((id) => asElementId(id)) };
 }
 
@@ -88,6 +102,15 @@ async function ensureTargetLoaded(target: string): Promise<void> {
       await import(modName);
     } catch {
       // Non-fatal: exportTo will report a clear unknown-target error if IFC is unavailable.
+    }
+  }
+  if (target === "dwg" || target === "dxf" || target.endsWith(".dwg") || target.endsWith(".dxf")) {
+    try {
+      // Built-in DWG/DXF target registration when @permitzip/bim-cad is installed.
+      const modName = "@permitzip/bim-cad";
+      await import(modName);
+    } catch {
+      // Non-fatal: exportTo will report a clear unknown-target error if CAD export is unavailable.
     }
   }
 }
@@ -120,6 +143,8 @@ export async function exportScriptRequests(
         ...(req.centerAtOrigin !== undefined ? { centerAtOrigin: req.centerAtOrigin } : {}),
         ...(req.unit !== undefined ? { unit: req.unit } : {}),
         ...(req.upAxis !== undefined ? { upAxis: req.upAxis } : {}),
+        ...(req.version !== undefined ? { version: req.version } : {}),
+        ...(req.mode !== undefined ? { mode: req.mode } : {}),
       },
     });
     const bytes = artifact.bytes;

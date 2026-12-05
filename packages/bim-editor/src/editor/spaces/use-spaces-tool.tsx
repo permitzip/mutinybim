@@ -227,7 +227,7 @@ export function useSpacesTool({ projectId, model, levelId, levelName, submit, pl
 
   const dialogs = (
     <>
-      <AddUnderlayDialog open={addOpen} onOpenChange={setAddOpen} projectId={projectId} levelId={levelId} levelName={levelName} submit={submit} onPlaced={(id) => setCalibrating(id)} />
+      <AddUnderlayDialog open={addOpen} onOpenChange={setAddOpen} projectId={projectId} model={model} levelId={levelId} levelName={levelName} submit={submit} onPlaced={(id) => setCalibrating(id)} />
       {model ? (
         <SplitSpaceDialog
           line={splitLine}

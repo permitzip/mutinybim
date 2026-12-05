@@ -12,6 +12,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.pipe`](#routespipe): A pipe size: nominal diameter and material.
 - [`routes.atConnector`](#routesatconnector): A route end at a placed part's connector (equipment, a fixture, a device).
 - [`routes.atRunEnd`](#routesatrunend): A route end at an open end of a run (continue a duct or pipe).
+- [`routes.openRect`](#routesopenrect): An open rectangular section with explicit wall thickness.
+- [`routes.reviewSelection`](#routesreviewselection): Review explicit native route pieces on a system using the kernel's existing connection checks.
 - [`routes.along`](#routesalong): A duct or pipe run through the points in order; the kernel places elbows, and `slope` makes a drain fall along it. `capEnd: true` closes the run's free end with a cap (an end cap).
 - [`routes.branch`](#routesbranch): A branch off a trunk: the kernel places the tap, tee or wye where it leaves.
 - [`routes.removeBranch`](#routesremovebranch): Cleanly removes a routed branch — its segments, elbows/transitions/caps, and its hosted trunk takeoff (`tap`, `tee`, or `wye`) — while leaving the trunk intact and freeing connected part connectors.
@@ -173,6 +175,116 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, from: routes.atRunEnd("run-1-s1", "end"), points: [{ x: units.ft(30), y: units.ft(0) }] });
+  },
+});
+```
+
+</details>
+
+## routes.openRect
+
+An open rectangular section with explicit wall thickness. Use it with a registered open profile service, such as a data cable tray. It is not a duct size.
+
+```ts
+openRect(width: Measure, height: Measure, wall: Measure): RunSize
+```
+
+Topics: routing, cable tray, open section, dimensions
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+/** Synthetic cooling, cable tray and busway coordination paths with declared open ends. */
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review independent data hall cooling and electrical paths");
+    ctx.note({ publicNote: "Synthetic routes demonstrate continuity only. There are no equipment, capacity or fabrication assumptions." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const runs = [
+      { kind: "chilled_water_supply", name: "Cooling supply", y: 8, prefix: "hall-supply", domain: "pipe", size: routes.pipe(units.in(2), "steel") },
+      { kind: "chilled_water_return", name: "Cooling return", y: 24, prefix: "hall-return", domain: "pipe", size: routes.pipe(units.in(2), "steel") },
+      { kind: "electrical.data_tray", name: "Data cable tray", y: 40, prefix: "hall-tray", domain: "profile", size: routes.openRect(units.in(18), units.in(4), units.mm(2)) },
+      { kind: "electrical.busway_path", name: "Busway coordination envelope", y: 56, prefix: "hall-busway", domain: "profile", size: routes.rect(units.in(8), units.in(5)) },
+    ] as const;
+    for (const spec of runs) {
+      const system = `${spec.prefix}-system`;
+      const route = routes.along(ctx, { id: spec.prefix, level, domain: spec.domain, size: spec.size,
+        system: { id: system, kind: spec.kind, name: spec.name }, height: units.ft(11),
+        points: [{ x: units.ft(60), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y + 12) }],
+      });
+      ctx.report(spec.name, routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
+        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] }));
+    }
+    const sheet = documents.sheet(ctx, { number: "M-151", name: "DATA HALL ROUTING — SYNTHETIC", discipline: "mechanical" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("route-proof"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,
+      paragraphs: [
+        { runs: [{ text: "SYNTHETIC DATA HALL ROUTING", bold: true }] },
+        { runs: [{ text: "Four distinct native paths: supply, return, open data tray and enclosed busway envelope." }] },
+        { runs: [{ text: "Two open ends per route are intentional review boundaries." }] },
+        { runs: [{ text: "Continuity does not establish clearance, performance, manufacturability, or readback." }] },
+      ],
+    });
+  },
+});
+```
+
+</details>
+
+## routes.reviewSelection
+
+Review explicit native route pieces on a system using the kernel's existing connection checks. Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.
+
+```ts
+reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview
+```
+
+Topics: routing, continuity, system, fittings, data hall
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+/** Synthetic cooling, cable tray and busway coordination paths with declared open ends. */
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review independent data hall cooling and electrical paths");
+    ctx.note({ publicNote: "Synthetic routes demonstrate continuity only. There are no equipment, capacity or fabrication assumptions." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const runs = [
+      { kind: "chilled_water_supply", name: "Cooling supply", y: 8, prefix: "hall-supply", domain: "pipe", size: routes.pipe(units.in(2), "steel") },
+      { kind: "chilled_water_return", name: "Cooling return", y: 24, prefix: "hall-return", domain: "pipe", size: routes.pipe(units.in(2), "steel") },
+      { kind: "electrical.data_tray", name: "Data cable tray", y: 40, prefix: "hall-tray", domain: "profile", size: routes.openRect(units.in(18), units.in(4), units.mm(2)) },
+      { kind: "electrical.busway_path", name: "Busway coordination envelope", y: 56, prefix: "hall-busway", domain: "profile", size: routes.rect(units.in(8), units.in(5)) },
+    ] as const;
+    for (const spec of runs) {
+      const system = `${spec.prefix}-system`;
+      const route = routes.along(ctx, { id: spec.prefix, level, domain: spec.domain, size: spec.size,
+        system: { id: system, kind: spec.kind, name: spec.name }, height: units.ft(11),
+        points: [{ x: units.ft(60), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y + 12) }],
+      });
+      ctx.report(spec.name, routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
+        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] }));
+    }
+    const sheet = documents.sheet(ctx, { number: "M-151", name: "DATA HALL ROUTING — SYNTHETIC", discipline: "mechanical" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("route-proof"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,
+      paragraphs: [
+        { runs: [{ text: "SYNTHETIC DATA HALL ROUTING", bold: true }] },
+        { runs: [{ text: "Four distinct native paths: supply, return, open data tray and enclosed busway envelope." }] },
+        { runs: [{ text: "Two open ends per route are intentional review boundaries." }] },
+        { runs: [{ text: "Continuity does not establish clearance, performance, manufacturability, or readback." }] },
+      ],
+    });
   },
 });
 ```

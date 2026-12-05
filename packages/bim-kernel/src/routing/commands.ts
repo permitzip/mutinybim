@@ -32,12 +32,12 @@ import { elbowTakeoffMm, portWidthAxis, straightPiece, takeoffDepth } from "./fi
 import { resolveFitting } from "./fittings/library";
 import { hasSides, onItsSide, planDuctFrames } from "./orientation";
 import { RunPropagator, linkAt } from "./propagate";
-import { branchFitMessage, branchFitsTrunk, systemRules, connectorDomainOf, domainWord, fittingLabel, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
+import { branchFitMessage, branchFitsTrunk, systemRules, connectorDomainOf, domainWord, fittingLabel, profileSizeIssue, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { PIPE_TURN_TOLERANCE_DEG, partLabelOf, runLabel } from "./validate";
 import { pitchNodes } from "./pipe/commands";
 import { inPerFtLabel, isGravity, MAX_PITCH_IN_PER_FT, minSlopeFor } from "./pipe/design";
 import { branchOrientation, isPitchedOrLevel, turnOrientation } from "./pipe/gravity";
-import { FITTING_SLOTS, RUN_DOMAINS, runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
+import { FITTING_SLOTS, ROUTING_PROFILE_FEATURE, RUN_DOMAINS, runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 import { runInsulationSchema, insulationIssue, type RunInsulation } from "./run-insulation";
 import { withRouteHeight } from "./route-height";
 import { systemKindLabel } from "./system-label";
@@ -472,6 +472,15 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const cmd = withRouteHeight(model, given);
   if (!isRoutedDomain(cmd.domain)) refuse("unsupported_geometry", "Conduit routing isn't available yet; duct and pipe are");
   if (!sizeFitsDomain(cmd.size, cmd.domain)) refuse("invalid_value", `${sizeLabel(cmd.size)} isn't a ${domainWord(cmd.domain)} size`);
+  const profile = cmd.domain === "profile";
+  if (profile) {
+    if (!peerReads(ROUTING_PROFILE_FEATURE)) refuse("unsupported_geometry", "This model server does not store profile paths yet");
+    const why = profileSizeIssue(cmd.system.kind, cmd.size);
+    if (why) refuse("invalid_value", why);
+    if ((cmd.from && cmd.from.kind !== "run_end") || (cmd.to && cmd.to.kind !== "run_end") || cmd.capEnd) {
+      refuse("unsupported_geometry", "Profile paths support open ends and continuations. Equipment connections, branches and end caps are not available");
+    }
+  }
   if (cmd.size.shape === "oval" && cmd.size.width < cmd.size.height) refuse("invalid_value", "A flat oval is wider than it is tall; swap the width and height");
   if (cmd.domain !== "duct" && cmd.domain !== "pipe" && cmd.insulation) refuse("invalid_value", "Insulation goes on duct and pipe");
   const b = new RouteBuilder(model, cmd);
@@ -499,6 +508,9 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const riseSlopes = runSlopeAngles(cmd.domain, system.systemKind, cmd.size);
   let nodes = routeNodes(b, start, end, turnDepth, riseSlopes);
   if (nodes.length < 2) refuse("invalid_value", "A route needs at least two points far enough apart");
+  if (profile && (b.otherLevels.size > 0 || nodes.some((point) => Math.abs(point.z - (nodes[0]?.z ?? point.z)) > 0.001))) {
+    refuse("unsupported_geometry", "A profile path stays level. Use separate level runs instead of a riser or slope");
+  }
   const minStraight = model.settings.minStraightMm;
   const pipe = cmd.domain === "pipe";
   const gravity = pipe && isGravity(system.systemKind);
@@ -585,6 +597,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   if (end && dot3(lastLeg, end.outward) > -0.999) refuse("unsupported_geometry", `The run has to arrive at ${end.label} straight into it`);
   for (const a of [start, end]) {
     if (!a?.size) continue;
+    if (profile) refuse("profile_incompatible", "Profile paths can continue only with the same cross-section");
     const why = transitionReason(a.size, cmd.size);
     if (why) refuse("profile_incompatible", why);
   }

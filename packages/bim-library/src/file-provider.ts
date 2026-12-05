@@ -140,6 +140,8 @@ function emptyHeader(scope: LibraryScope): LibraryBundle {
     titleBlocks: [],
     keynoteTables: [],
     viewTemplates: [],
+    decisionTemplates: [],
+    stageProgramTemplates: [],
   };
 }
 

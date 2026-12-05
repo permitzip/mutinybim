@@ -18,6 +18,7 @@ export * from "./items/design-limit";
 export * from "./items/lookup-table";
 export * from "./items/element-type";
 export * from "./items/sheet-items";
+export * from "./items/decision-template";
 export * from "./items/checks";
 export * from "./package";
 export * from "./registry";

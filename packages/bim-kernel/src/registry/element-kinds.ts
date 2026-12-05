@@ -43,6 +43,7 @@ export const KERNEL_ELEMENT_KINDS = [
   "rule",
   "requirement_state",
   "observation",
+  "issued_artifact",
   "construction_stage",
   "space_separator",
   "reference_plane",

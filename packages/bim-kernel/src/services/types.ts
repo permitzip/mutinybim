@@ -45,6 +45,11 @@ export interface ServiceIfc {
   /** `IfcDistributionSystemEnum` member, or USERDEFINED with `objectType`. */
   readonly predefinedType: string;
   readonly objectType?: string;
+  /** Profile-path products: explicit IFC occurrence class and predefined type. */
+  readonly routeProfile?: {
+    readonly segment: import("../registry/types").ObjectClassIfc;
+    readonly elbow: import("../registry/types").ObjectClassIfc;
+  };
 }
 
 /** A service's default line look, read by system graphics and the category registry. Same vocabulary as `routing/system-graphics.ts`. */
@@ -65,6 +70,8 @@ export interface ServiceDef {
   readonly medium: ServiceMedium;
   readonly regime: ServiceRegime;
   readonly connector: ServiceConnector;
+  /** An independently drawn containment or equipment profile, not a load solver. */
+  readonly routeProfile?: "open" | "enclosed";
   /** Absent: no network adapter yet (the service is listed, not walked). */
   readonly adapter?: ServiceAdapterId;
   /** Parameter keys that aggregate along it (`load.va`, `load.dfu`, `load.wsfu`, `load.cfm`, `load.mbh`). */

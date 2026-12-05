@@ -21,11 +21,14 @@ export function lastOpenStorageKey(scope: LastOpenScope): string {
   return `${STORAGE_PREFIX}${proj}:${model}:${user}`
 }
 
+const HUB_SECTIONS = new Set(['storybook', 'schedule', 'pricing', 'coordination', 'change-orders', 'governance', 'versions'])
+
 function isOpenItem(value: unknown): value is OpenItem {
   if (typeof value !== 'object' || value === null || !('kind' in value)) return false
   const rec = value as Record<string, unknown>
   if (rec.kind === 'model') return rec.mode === '3d' || rec.mode === 'plan'
   if (rec.kind === 'view' || rec.kind === 'sheet') return typeof rec.id === 'string' && rec.id.trim().length > 0 && rec.id.length <= 200
+  if (rec.kind === 'hub') return typeof rec.section === 'string' && HUB_SECTIONS.has(rec.section)
   return false
 }
 

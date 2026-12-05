@@ -63,6 +63,7 @@ import "./schema-version/edit-hook";
 import "./kinds/edit-hook";
 import "./kinds/records";
 import "./services/write-gate";
+import "./validity/record-reliance";
 
 export * from "./command-core";
 
@@ -538,6 +539,10 @@ function executeCommandInternal(
     command.type === "record_determination" ||
     command.type === "supersede_determination" ||
     command.type === "set_requirement_state" ||
+    command.type === "link_records" ||
+    command.type === "set_record_notes" ||
+    command.type === "attach_record_evidence" ||
+    command.type === "record_issued_artifact" ||
     command.type === "set_model_unit_system" ||
     command.type === "set_strict_provenance"
   ) {

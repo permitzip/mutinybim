@@ -30,7 +30,10 @@ function hasLoneSurrogate(text: string): boolean {
 
 function isPlainObject(value: object): boolean {
   const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+  if (proto === Object.prototype || proto === null) return true;
+  // Plain object literal created in another JS realm (e.g. Node `vm` sandbox in bim-script-runner):
+  // its prototype is that realm's Object.prototype (whose own prototype is null) with tag "[object Object]".
+  return Object.getPrototypeOf(proto) === null && Object.prototype.toString.call(value) === "[object Object]";
 }
 
 /** Where a refused value sits ("value.payload[2].x"), built only when something is refused. */

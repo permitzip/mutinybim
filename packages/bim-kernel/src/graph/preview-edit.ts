@@ -2,6 +2,7 @@ import { executeCommand, type Command, type PackCommand } from "../commands";
 import type { CommandContext } from "../part-commands";
 import type { ModelState } from "../types";
 import { withSpaceIndexAt } from "../spaces/space-index";
+import { coordinationImpactsFor } from "./coordination-trace";
 import { dependsOn } from "./queries";
 import { GRAPH_ANSWER_LIMIT } from "./types";
 
@@ -97,11 +98,16 @@ export function previewEdit(model: ModelState, command: Command | PackCommand, o
   const answer = withSpaceIndexAt(model.elements, result.model.elements, changedIds, removedIds, () =>
     dependsOn(model, { removedIds, changedIds, after: result.model.elements, ...(options.label ? { label: options.label } : {}) }, { limit: GRAPH_ANSWER_LIMIT }),
   );
+  const coordImpacts = coordinationImpactsFor(model, changedIds, removedIds);
+  const baseReopens = answer.items.map((i) => ({ what: i.label, because: i.cause }));
+  const coordReopens = coordImpacts.map((c) => ({ what: c.label, because: `${c.message}. ${c.hint}` }));
+  const reopens = [...baseReopens, ...coordReopens].slice(0, GRAPH_ANSWER_LIMIT);
+  const extraOverflow = Math.max(0, baseReopens.length + coordReopens.length - GRAPH_ANSWER_LIMIT);
   const checked = {
     status: "checked" as const,
-    reopens: answer.items.map((i) => ({ what: i.label, because: i.cause })),
-    more: answer.more,
-    ...(answer.items.length === 0 && answer.empty ? { empty: answer.empty } : {}),
+    reopens,
+    more: answer.more + extraOverflow,
+    ...(reopens.length === 0 && answer.empty ? { empty: answer.empty } : {}),
     quantityChanges: answer.quantityDeltas.map((q) => q.label),
     changedCount: changedIds.length,
     removedIds,

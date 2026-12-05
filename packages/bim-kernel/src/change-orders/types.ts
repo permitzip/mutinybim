@@ -79,6 +79,12 @@ export interface ChangeOrder {
   readonly citation?: string;
   /** Computed from the model when shown, never typed; no money. */
   readonly quantityDeltas?: readonly QuantityDelta[];
+  /** One-way citations back to triggering model-side records (RFIs, submittals, divergences, determinations, stages, issued sets). */
+  readonly citations?: readonly import("../graph/record-bedrock").RecordLink[];
+  /** Digest-pinned backup evidence (contractor PCO PDF page, worksheet range). */
+  readonly evidence?: readonly import("../graph/document-evidence").DocumentEvidenceAnchor[];
+  readonly publicNote?: string;
+  readonly privateNotes?: readonly import("../graph/record-bedrock").PartyPrivateNote[];
 }
 
 /** One status change, append-only. */

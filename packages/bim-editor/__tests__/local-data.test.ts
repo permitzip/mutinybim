@@ -2,10 +2,10 @@ import { createLocalDataHost, jsonAnswer } from '../src/host/local-data'
 import { EditorServiceUnavailableError, isEditorServiceUnavailable, unavailableWords } from '../src/host/unavailable'
 
 describe("the standalone app's data host", () => {
-  it('serves only what one computer can: the built-in library, title blocks and preferences kept for this visit', () => {
+  it('serves only what one computer can: the built-in library, title blocks, standalone hub adapters, and preferences kept for this visit', () => {
     const host = createLocalDataHost()
-    expect(Object.keys(host).sort()).toEqual(['firmLibrary', 'layoutPrefs', 'routeDefaults', 'schedulePrefs', 'titleBlocks', 'viewPrefs'])
-    for (const absent of ['linkedModels', 'codeStudy', 'drawingSets', 'sheetImages', 'coordination', 'costSource', 'ifcExport'] as const) expect(host[absent]).toBeUndefined()
+    expect(Object.keys(host).sort()).toEqual(['changeOrders', 'costSource', 'firmLibrary', 'layoutPrefs', 'responsibilities', 'routeDefaults', 'schedulePrefs', 'signing', 'titleBlocks', 'viewPrefs'])
+    for (const absent of ['linkedModels', 'codeStudy', 'drawingSets', 'sheetImages', 'coordination', 'ifcExport'] as const) expect(host[absent]).toBeUndefined()
   })
 
   it('answers like a server: ok, status and the same body as JSON or text', async () => {

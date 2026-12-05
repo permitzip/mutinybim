@@ -76,11 +76,13 @@ describe("k14-stand-ins-gone", () => {
       return row.id === "other" ? JSON.stringify({ ...row, discipline: "general" }) : json;
     });
     // Round-13 rows stay byte for byte, in order; process piping rows (`compressed_air`, `vacuum`, `process_water`) follow them,
-    // and namespaced pack rows (`struct.gravity_load`, `civil.*`) come after.
+    // and namespaced pack rows come after.
     const builtins = base.rows.filter((r) => !/[.:]/.test(r.id));
     expect(builtins.slice(0, want.length).map((r) => JSON.stringify(r))).toEqual(want);
     expect(builtins.slice(want.length).map((r) => r.id)).toEqual(["compressed_air", "vacuum", "process_water"]);
     expect(base.rows.slice(builtins.length).map((r) => r.id)).toEqual([
+      "electrical.data_tray",
+      "electrical.busway_path",
       "struct.gravity_load",
       "civil.storm",
       "civil.water",

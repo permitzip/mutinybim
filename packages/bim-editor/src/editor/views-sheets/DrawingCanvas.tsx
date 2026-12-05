@@ -94,6 +94,7 @@ import { MarkupBar } from './MarkupBar'
 import { MarkupProperties } from './MarkupProperties'
 import { RedlineGeometry } from './RedlineGeometry'
 import { useRedlineReview } from './use-redline-review'
+import { redlineReviewRequest, type RedlineReviewRequest } from './redline-review'
 import type { BranchChannel } from '../branches/useBranches'
 import { DEFAULT_MARKUP_BRUSH, SHEET_MARKUP_SHORTCUT, applyMarkupShortcut, hitTestMarkupStroke, recognizeSmartShape, simplifyMarkupStroke, type MarkupBrushState } from './markup-tools'
 import { printSheetPdf } from './print-sheet'
@@ -181,6 +182,7 @@ interface Props {
   readonly model: ModelState
   /** Existing history channel, for named targets of this sheet's accepted redline. */
   readonly historyChannel?: BranchChannel | null
+  readonly onCompareRedline3D?: (request: RedlineReviewRequest) => void
   /** Title-block fallbacks: the project's name and number and the firm. */
   readonly sheetTitle: SheetTitle
   readonly canEdit: boolean
@@ -343,7 +345,7 @@ interface PlacedFrame {
 }
 
 /** Sheet editor and detail-view drafting canvas: the printed drawing underneath, interaction on top. */
-export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onEditSheet, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer, suppressHint = false, scalarHeatmap = null }: Props) {
+export function DrawingCanvas({ target, model, historyChannel = null, onCompareRedline3D, sheetTitle, canEdit, blockedReason, submit, onOpenView, onOpenSheet, onEditSheet, viewProperties, propertiesShortcut, tool: controlledTool, onToolChange, onToolsAvailable, backgrounds, printedPreview = false, people, selfActorId, onActivity, draft: sharedDraft, modelEdit, onActiveViewChange, onOpenTagStyles, viewportProperties, sheetImages = null, focusItem = null, placing = null, onPlaced, onPlacingCancel, spaces = null, ceilings = null, questions = null, blockFreshness, onCreateSimilar, onAutoMarkTagSimilarChange, onAddView, onPlanPointer, suppressHint = false, scalarHeatmap = null }: Props) {
   const overlayRef = useRef<SVGSVGElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const paperRef = useRef<HTMLDivElement | null>(null)
@@ -1953,7 +1955,10 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
   const selectedViewport = selection?.kind === 'viewport' ? placed.find((v) => v.viewport.id === selection.id) ?? null : null
   const selectedItem = selection?.kind === 'item' ? items.find((i) => i.id === selection.id) ?? null : null
   const selectedMarkup = selection?.kind === 'item' ? sheetMarkups.find((m) => m.id === selection.id) ?? null : null
-  const reviewedLines = useRedlineReview(model, target.kind === 'sheet' ? target.sheetId : null, !active && selectedMarkup && visibleSheetMarkups.includes(selectedMarkup) && alsoPicked.length === 0 ? selectedMarkup : null, historyChannel)
+  const reviewMarkup = !active && selectedMarkup && visibleSheetMarkups.includes(selectedMarkup) && alsoPicked.length === 0 ? selectedMarkup : null
+  const reviewSheetId = target.kind === 'sheet' ? target.sheetId : null
+  const reviewedLines = useRedlineReview(model, reviewSheetId, reviewMarkup, historyChannel)
+  const review3D = reviewSheetId && reviewMarkup ? redlineReviewRequest(model, reviewSheetId, reviewMarkup) : null
   const selectedLock = selectedItem ? (locks.get(selectedItem.id) ?? null) : null
 
   /** The open, resizing, or dragging note, laid out from the live position/box by the same engine that prints it. */
@@ -3620,6 +3625,7 @@ export function DrawingCanvas({ target, model, historyChannel = null, sheetTitle
           <MarkupProperties
             item={selectedMarkup}
             geometry={{ before: reviewedLines.before.length > 0, after: reviewedLines.after.length > 0 }}
+            onCompare3D={review3D && onCompareRedline3D ? () => onCompareRedline3D(review3D) : undefined}
             canEdit={canEdit}
             blockedReason={blockedReason}
             onUpdate={(patch) =>

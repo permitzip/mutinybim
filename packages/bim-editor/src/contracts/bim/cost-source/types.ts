@@ -40,6 +40,8 @@ export interface PriceBookSummary {
   readonly id: string
   readonly name: string
   readonly basis: PriceBookBasis
+  /** Optional AACE maturity level (`schematic_assembly` | `systems` | `detailed_line` | `contractor_bid` | `gmp_sov`). */
+  readonly basisLevel?: string
   readonly currency: string
   /** ISO date (YYYY-MM-DD). */
   readonly effectiveDate: string
@@ -50,6 +52,18 @@ export interface PriceBookSummary {
   /** For a book shared with the person's company: the projects it is shared on. Empty for their own books. */
   readonly sharedOnProjects: readonly string[]
   readonly updatedAt: string
+}
+
+/** Optional industry-standard unit cost breakdown (Material / Labor crew & hours / Equipment / Subcontract / Indirects & OH&P). */
+export interface PriceBookRateBreakdown {
+  readonly materialMinor?: number
+  readonly laborHoursPerUnit?: number
+  readonly laborRateMinor?: number
+  readonly crew?: string
+  readonly equipmentMinor?: number
+  readonly subcontractMinor?: number
+  readonly indirectPct?: number
+  readonly markupPct?: number
 }
 
 /** One unit rate. `unitRateMinor` is in the book currency's minor unit (cents). */
@@ -63,6 +77,7 @@ export interface PriceBookRate {
   /** One unit of that quantity (`ft`). */
   readonly unit: string
   readonly unitRateMinor: number
+  readonly breakdown?: PriceBookRateBreakdown
   readonly description: string | null
 }
 

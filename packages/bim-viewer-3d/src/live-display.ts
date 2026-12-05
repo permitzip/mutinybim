@@ -8,7 +8,7 @@
 import { displayResolver, elementLook, leftOutOfDisciplineView, planViewRangeExcludes, type BimElement, type DisplayContext, type ElementDisplay, type ModelState, type ViewElement } from "@permitzip/bim-kernel";
 
 /** The open view, as far as its Visibility/Graphics switches go. */
-export type CategoryView = Pick<ViewElement, "props">;
+export type CategoryView = Pick<ViewElement, "props"> & { readonly id?: string };
 
 const SHOWN: ElementDisplay = { visible: true, halftone: false, dashed: false };
 const HIDDEN: ElementDisplay = { visible: false, halftone: false, dashed: false };

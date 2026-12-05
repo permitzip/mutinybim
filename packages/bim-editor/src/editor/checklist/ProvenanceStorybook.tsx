@@ -3,9 +3,13 @@
 import { useMemo, useState } from 'react'
 import { BookOpen, Globe, History, Lock, Search, ShieldCheck, Sparkles, User } from 'lucide-react'
 import {
+  documentEvidenceOf,
+  documentLocatorWords,
   elementValues,
+  sheetsShowingElements,
   type BimElement,
   type DeterminationElement,
+  type DocumentEvidenceAnchor,
   type ModelState,
   type RequirementStateElement,
 } from '@permitzip/bim-kernel'
@@ -29,9 +33,11 @@ import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
 export interface ProvenanceStorybookProps {
   readonly model: ModelState | null
   readonly onSelect?: (ids: readonly string[]) => void
+  readonly onOpenSheet?: (sheetId: string) => void
+  readonly focusRecordId?: string | null
 }
 
-type StorybookFilter = 'all' | 'active' | 'superseded' | 'private'
+type StorybookFilter = 'all' | 'active' | 'superseded' | 'private' | 'pending-evidence'
 
 interface StorybookEntry {
   readonly id: string
@@ -52,7 +58,10 @@ interface StorybookEntry {
   readonly supersededByIds: readonly string[]
   readonly edition: string | null
   readonly confidence: string | null
+  readonly evidence?: readonly { readonly anchor: DocumentEvidenceAnchor; readonly input: string; readonly observation: string }[]
 }
+
+const hasPendingEvidence = (entry: StorybookEntry): boolean => entry.status === 'draft' && Boolean(entry.evidence?.some((item) => item.anchor.reading === 'ocr_pending'))
 
 function elementDisplayLabel(model: ModelState, id: string): string {
   const el = model.elements[id]
@@ -104,6 +113,10 @@ function buildStorybookEntries(model: ModelState | null): readonly StorybookEntr
       const privateNote = (det.privateNote ?? '').trim() || null
       const valueText = `${String(det.value)}${det.unit ? ` ${det.unit}` : ''}`
       const sortTimeMs = det.decidedAt && Number.isFinite(Date.parse(det.decidedAt)) ? Date.parse(det.decidedAt) : 0
+      const evidence = (det.inputs ?? []).flatMap((source) => {
+        const anchor = documentEvidenceOf(source.evidence)
+        return anchor ? [{ anchor, input: source.key, observation: source.value === undefined ? '' : `${source.value}${source.unit ? ` ${source.unit}` : ''}`.slice(0, 100) }] : []
+      })
 
       entries.push({
         id: el.id,
@@ -124,6 +137,7 @@ function buildStorybookEntries(model: ModelState | null): readonly StorybookEntr
         supersededByIds,
         edition: det.edition ?? null,
         confidence: det.confidence ?? null,
+        ...(evidence.length ? { evidence } : {}),
       })
     } else if (el.kind === 'requirement_state') {
       const st = (el as RequirementStateElement).state
@@ -206,23 +220,25 @@ function buildStorybookEntries(model: ModelState | null): readonly StorybookEntr
   return entries
 }
 
-export function ProvenanceStorybook({ model, onSelect }: ProvenanceStorybookProps) {
+export function ProvenanceStorybook({ model, onSelect, onOpenSheet, focusRecordId = null }: ProvenanceStorybookProps) {
   const [filter, setFilter] = useState<StorybookFilter>('all')
   const [query, setQuery] = useState('')
 
   const strictActive = model?.settings.strictProvenance === true
   const entries = useMemo(() => buildStorybookEntries(model), [model])
 
-  const activeCount = entries.filter((e) => !e.isSuperseded).length
+  const activeCount = entries.filter((e) => !e.isSuperseded && e.status !== 'draft').length
   const supersededCount = entries.filter((e) => e.isSuperseded).length
   const privateCount = entries.filter((e) => e.privateNote !== null).length
+  const pendingCount = entries.filter(hasPendingEvidence).length
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return entries.filter((e) => {
-      if (filter === 'active' && e.isSuperseded) return false
+      if (filter === 'active' && (e.isSuperseded || e.status === 'draft')) return false
       if (filter === 'superseded' && !e.isSuperseded) return false
       if (filter === 'private' && !e.privateNote) return false
+      if (filter === 'pending-evidence' && !hasPendingEvidence(e)) return false
       if (!q) return true
       return (
         e.title.toLowerCase().includes(q) ||
@@ -231,6 +247,7 @@ export function ProvenanceStorybook({ model, onSelect }: ProvenanceStorybookProp
         e.author.toLowerCase().includes(q) ||
         (e.publicNote?.toLowerCase().includes(q) ?? false) ||
         (e.privateNote?.toLowerCase().includes(q) ?? false) ||
+        e.evidence?.some(({ anchor }) => anchor.assetRef.toLowerCase().includes(q) || documentLocatorWords(anchor).toLowerCase().includes(q)) ||
         e.targetLabels.some((t) => t.label.toLowerCase().includes(q) || t.id.toLowerCase().includes(q))
       )
     })
@@ -293,6 +310,7 @@ export function ProvenanceStorybook({ model, onSelect }: ProvenanceStorybookProp
         <ToggleGroupItem value="private" data-testid="storybook-filter-private">
           Private {privateCount}
         </ToggleGroupItem>
+        {pendingCount ? <ToggleGroupItem value="pending-evidence" data-testid="storybook-filter-pending-evidence">OCR to review {pendingCount}</ToggleGroupItem> : null}
       </ToggleGroup>
 
       <div className="relative">
@@ -350,6 +368,8 @@ export function ProvenanceStorybook({ model, onSelect }: ProvenanceStorybookProp
                         </>
                       ) : entry.kind === 'script_provenance' ? (
                         'Script'
+                      ) : entry.status === 'draft' ? (
+                        'Draft'
                       ) : (
                         'Active'
                       )}
@@ -399,6 +419,32 @@ export function ProvenanceStorybook({ model, onSelect }: ProvenanceStorybookProp
                         )}
                       </span>
                     ) : null}
+                    {model && onOpenSheet && entry.targetIds.length > 0 ? (() => {
+                      const sheets = sheetsShowingElements(model, entry.targetIds).slice(0, 4)
+                      if (sheets.length === 0) return null
+                      return (
+                        <span className="inline-flex flex-wrap items-center gap-1">
+                          · Sheets:
+                          {sheets.map((s) => (
+                            <Button
+                              key={s.sheetId}
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="h-5 px-1.5 font-mono text-[10px]"
+                              title={`Open Sheet ${s.sheetNumber} — ${s.sheetTitle}`}
+                              onClick={() => onOpenSheet(s.sheetId)}
+                              data-testid={`storybook-sheet-${entry.id}-${s.sheetId}`}
+                            >
+                              {s.sheetNumber}
+                            </Button>
+                          ))}
+                        </span>
+                      )
+                    })() : null}
+                    {focusRecordId === entry.id ? (
+                      <Badge variant="default" className="h-4 px-1.5 text-[10px]">Linked from sheet</Badge>
+                    ) : null}
                   </div>
 
                   {entry.supersedesId ? (
@@ -411,6 +457,15 @@ export function ProvenanceStorybook({ model, onSelect }: ProvenanceStorybookProp
                       Superseded by <span className="font-mono">{entry.supersededByIds.join(', ')}</span>
                     </p>
                   ) : null}
+
+                  {entry.evidence?.length ? <ul className="space-y-1 text-[11px]" aria-label="Source evidence">
+                    {entry.evidence.filter(({ anchor }) => filter !== 'pending-evidence' || anchor.reading === 'ocr_pending').slice(0, 8).map(({ anchor, input, observation }, index) => <li key={`${input}-${index}`} className="rounded border p-2" data-testid="storybook-source-evidence">
+                      <p className="font-medium">{input}{observation ? ` · ${observation}` : ''}</p>
+                      <p className="break-all font-mono">{anchor.assetRef} · {documentLocatorWords(anchor)}</p>
+                      <p className="break-all font-mono text-muted-foreground">{anchor.digest}</p>
+                      {anchor.reading === 'ocr_pending' ? <Badge variant="outline">OCR to review</Badge> : null}
+                    </li>)}
+                  </ul> : null}
 
                   {entry.publicNote ? (
                     <div

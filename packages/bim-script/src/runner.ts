@@ -144,7 +144,7 @@ export function analyzeScriptOutputImpacts(beforeModel: ModelState, output: Scri
         supersededInRun.set(cmd.determinationId, cmd.newDeterminationId);
       }
     }
-    const res = withUpgradePolicy((f) => featureSet.has(f), () => executeCommand(head, batch));
+    const res = withUpgradePolicy((f) => featureSet.has(f), () => executeCommand(head, batch, { actorId: "script-runner", actor: { id: "script-runner", name: "Script", kind: "human" as const } }));
     if (!res.ok) break;
     head = res.model;
     for (const id of directTouchedIdsOf(res) ?? res.changedIds) {

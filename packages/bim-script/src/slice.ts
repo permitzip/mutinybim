@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
-import { elementLevel, surfaceBoundPlacement, withoutPrivateNote, type BimElement, type Connection, type ModelSettings, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
+import { elementLevel, relianceOfRecord, surfaceBoundPlacement, withoutPrivateNote, type BimElement, type Connection, type ModelSettings, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
 import { installedFirstPartyPacks, modelPackSet, modelStatePackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 
@@ -305,6 +305,24 @@ export function sliceModel(
     const touchesSlice = typeof subjectId === "string" && sliceAnchors.has(subjectId);
     if (isModelCode || touchesSlice) {
       elements[el.id] = el;
+    }
+  }
+  // Hydrate elements referenced by `Reliance` on any governed record already in the slice so
+  // `documents.recordValidity()` and `documents.unifiedStorybook()` never report false "was removed"
+  // staleness merely because a script omitted `"slab"` or `"part"` from `reads.kinds`.
+  const MAX_RELIANCE_HYDRATE = 250;
+  let hydratedReliance = 0;
+  for (const el of Object.values(elements)) {
+    const rel = relianceOfRecord(el);
+    if (!rel) continue;
+    for (const fact of rel.facts) {
+      if (hydratedReliance >= MAX_RELIANCE_HYDRATE) break;
+      if (elements[fact.id]) continue;
+      const target = model.elements[fact.id];
+      if (target) {
+        elements[target.id] = target;
+        hydratedReliance += 1;
+      }
     }
   }
   // Strip org/team-scoped `privateNote` by default (fail-closed) unless the host explicitly
