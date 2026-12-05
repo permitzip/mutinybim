@@ -227,7 +227,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "ctx.export",
-    summary: "Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format). The host returns links or paths in `exported_files`, with `metadata.mesh_manifest` for meshes. The writer reports effective coordinates, exact counts, and sampled IDs in scope. No edits are needed. `documents.exportModel` resolves level names and part marks.",
+    summary: "Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format). A read-only script can export the current saved revision directly. A script that changes the model or saves part types previews an `export_manifest`. Links or paths appear in `exported_files` only after explicit approval and the changes are saved. The mesh writer reports effective coordinates, exact counts, and sampled IDs in `metadata.mesh_manifest`. `documents.exportModel` resolves level names and part marks.",
     signature: "export(request: ScriptExportRequest): void",
     example: layout(`    ctx.export({ target: "glb", scope: { kind: "model" }, label: "Full model GLB", detail: "fine" });`),
     topics: ["export", "glb", "gltf", "obj", "stl", "ifc", "3d", "sketchup", "cad", "mesh", "download", "part"],
@@ -1364,7 +1364,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "documents.exportModel",
-    summary: "Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark). Single-element and part-type exports auto-center at `(0, 0, 0)` resting on the ground plane for SketchUp, Blender, and Rhino.",
+    summary: "Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark). An editing preview reports the export settings, and files are available only after approval and save. With no edits, the script can export a saved revision directly. Single-element and part-type exports auto-center at `(0, 0, 0)` resting on the ground plane for SketchUp, Blender, and Rhino.",
     signature: "exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest",
     example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });`),
     topics: ["export", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download"],
@@ -2885,6 +2885,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
       "Call `documents.exportModel(ctx, { format: \"glb\", scope: { elements: [\"RTU-1\"] }, detail: \"fine\" })` — `scope.elements` accepts element IDs, part type IDs, or part marks, and single-object exports automatically center at `(0, 0, 0)` resting on the ground plane.",
       "Use `format: \"glb\"` (default, industry-standard metres with PBR materials and clean SketchUp/Blender/Rhino/Three.js import), `format: \"obj\"` (with optional `unit: \"in\" | \"ft\" | \"mm\" | \"m\"` and `upAxis: \"y\" | \"z\"`), `format: \"stl\"` (3D printing/CAD), or `format: \"ifc\"` (whole-model BIM).",
       "Export-only scripts work with no edits: `bim_run_script` executes the export with the solid geometry engine loaded and returns download links or file paths in `exported_files`.",
+      "If the script also changes the model or saves part types, show the person the export manifest. The unchanged apply or save call requests approval. The approved files are built only from the saved model or saved library definitions.",
     ],
     uses: ["documents.exportModel", "ctx.export"],
     topics: ["export", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "sketchup", "blender", "rhino", "cad", "mesh", "part export", "download"],

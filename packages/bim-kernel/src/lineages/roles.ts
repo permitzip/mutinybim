@@ -20,7 +20,7 @@ import { LINEAGE_CAPABILITIES, LINEAGE_RETURN_POLICIES, type LineageCapability, 
 export type LineageReadRestriction = "parent_readers" | "named_only" | (string & {});
 
 export interface LineageRoleDef {
-  /** `<pack>.<name>` for an add-on's or firm's row; the nine first-party ids are bare. */
+  /** `<pack>.<name>` for an add-on's or firm's row; first-party ids are bare. */
   readonly id: LineageRoleId;
   readonly label: string;
   readonly description: string;
@@ -38,10 +38,11 @@ export interface LineageRoleDef {
 const RESPONSIBLE_ON_CONTRACTOR_COPY = { holds: ["read", "propose", "review"], ownerMayRaiseTo: ["edit"] } as const satisfies LineageRoleDef["parentResponsible"];
 const RESPONSIBLE_ON_OWN_COPY = { holds: ["read", "propose", "review"] } as const satisfies LineageRoleDef["parentResponsible"];
 
-/** The nine first-party roles, in the order a picker lists them. */
+/** The first-party roles, in the order a picker lists them. */
 export const BUILT_IN_LINEAGE_ROLES: readonly LineageRoleDef[] = Object.freeze([
   { id: "design_record", label: "Design record", description: "The design the firm issues and stamps.", defaultReturnPolicy: "never", read: "parent_readers", parentResponsible: RESPONSIBLE_ON_OWN_COPY },
   { id: "option", label: "Option", description: "Another way to do it, compared side by side; one may be merged.", defaultReturnPolicy: "merge", read: "parent_readers", parentResponsible: RESPONSIBLE_ON_OWN_COPY },
+  { id: "private_option", label: "Private option", description: "A private working copy. Reading the parent does not grant access here.", defaultReturnPolicy: "merge", read: "named_only", parentResponsible: { holds: [] } },
   { id: "proposal", label: "Proposal", description: "Changes proposed on a copy and merged when approved. Today's branches are proposals.", defaultReturnPolicy: "merge", read: "parent_readers", parentResponsible: RESPONSIBLE_ON_OWN_COPY },
   { id: "coordination", label: "Coordination", description: "Trades and the builder coordinate here; chosen parts are accepted back.", defaultReturnPolicy: "accept_back", read: "parent_readers", parentResponsible: RESPONSIBLE_ON_CONTRACTOR_COPY },
   { id: "shop", label: "Shop drawings", description: "A fabricator's or contractor's copy, reviewed and never merged; chosen parts may be accepted back.", defaultReturnPolicy: "accept_back", read: "named_only", parentResponsible: RESPONSIBLE_ON_CONTRACTOR_COPY },

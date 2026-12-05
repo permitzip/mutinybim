@@ -16,13 +16,16 @@
  * folders are removed when the model is deleted.
  */
 import { createHash } from "node:crypto";
+import { parseBranchModelId } from "@permitzip/bim-kernel";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { localDrawingSetFiles } from "@permitzip/bim-mcp-packs/drawings/local";
 import type { DrawingSetFiles, DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
 import { modelFileId, type ModelFile, type ModelFileDetail, type ModelFileKind, type ModelFiles, type ModelFileSheet, type RecordedFile } from "./model-files";
+import { copyExportDirectory, createCopyExportStore, type SavedCopyFile } from "./copy-export-store";
 
 const BASE = String.raw`projects/[^/]+/building-model`;
+const SET_MODEL_FOLDER = new RegExp(String.raw`^${BASE}/sets/([^/]+)/`);
 const PRINT_RECORD = new RegExp(String.raw`^${BASE}/sets/([^/]+)/prints/[^/]+\.json$`);
 const ISSUE_SUMMARY = new RegExp(String.raw`^${BASE}/sets/([^/]+)/issues/[^/]+\.json$`);
 const PRINT_PDF = new RegExp(String.raw`^${BASE}/sets/[^/]+/prints/[^/]+\.pdf$`);
@@ -43,6 +46,9 @@ export interface ModelFileStoreOptions {
   readonly files: ModelFiles;
   /** The app's address, for download links. */
   readonly origin: string;
+  /** Files are listed on Main. Do not write an artifact from a narrower branch audience. */
+  readonly canPublishFrom?: (modelId: string, legacy: boolean) => Promise<boolean>;
+  readonly canExportCopy?: (input: Pick<SaveModelExportInput, "personId" | "modelId" | "approvedWrite" | "revision">) => Promise<boolean>;
 }
 
 export interface BackfillResult {
@@ -65,6 +71,8 @@ export interface SaveModelExportInput {
   readonly sha256: string;
   readonly revision: number | null;
   readonly createdAt?: string;
+  /** A saved edit or part write still requires write access to this destination. */
+  readonly approvedWrite?: boolean;
 }
 
 export interface SavedModelExport {
@@ -79,6 +87,9 @@ export interface ModelFileStore {
   setFilesFor(personId: string): DrawingSetFilesFor;
   /** Stores one 3D/BIM export under `<person>/exports/<model>/`, records it in `model_files`, and returns its authenticated download link. */
   saveExport(input: SaveModelExportInput): Promise<SavedModelExport>;
+  /** Call these only after checking the exact copy, never with a base-model grant alone. */
+  copyExports(modelId: string): Promise<readonly ModelFile[]>;
+  copyExport(modelId: string, fileId: string): Promise<SavedCopyFile | null>;
   /** Gives every set stored before the table existed its row. Runs once per data folder. */
   backfill(): Promise<BackfillResult | "done_before">;
   /** Where a file's bytes are; null when they are no longer stored. */
@@ -114,6 +125,11 @@ async function names(dir: string): Promise<string[]> {
  */
 function modelOfFolder(segment: string): string {
   return segment.split("_")[0] ?? segment;
+}
+
+/** Undo the drawing set folder's encoding of the model/branch separator. */
+function sourceOfFolder(segment: string): string {
+  return segment.replace("_", "~");
 }
 
 interface SetRecord {
@@ -163,6 +179,7 @@ function detailOf(parsed: unknown): ModelFileDetail | null {
 
 export function createModelFileStore(options: ModelFileStoreOptions): ModelFileStore {
   const root = path.resolve(options.root);
+  const copies = createCopyExportStore(root, options.origin, options.canExportCopy);
 
   /** Within the store's folder, or null when `key` would leave it. */
   function inside(key: string): string | null {
@@ -173,12 +190,16 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
   const keyOf = (personId: string, relative: string) => `${personId}/sets/${relative}`;
   const downloadUrl = (fileId: string) => `${options.origin}/files/${fileId}`;
   const isSetPdf = (relative: string) => PRINT_PDF.test(relative) || ISSUE_PDF.test(relative);
+  const publishable = (source: string, legacy = false) => options.canPublishFrom?.(source, legacy) ?? Promise.resolve(true);
+  const NOT_PUBLISHABLE = "Files for this copy are not published to Main. Use an approved shared copy to publish files.";
 
   /** Saves the row for the set a record describes. "skipped": not a set record, or its PDF isn't stored. */
-  async function index(personId: string, relative: string, bytes: Uint8Array): Promise<RecordedFile | "skipped"> {
+  async function index(personId: string, relative: string, bytes: Uint8Array, legacy = false): Promise<RecordedFile | "skipped"> {
     const record = readSetRecord(relative, bytes);
     const folder = (PRINT_RECORD.exec(relative) ?? ISSUE_SUMMARY.exec(relative))?.[1];
     if (!record || !folder) return "skipped";
+    const pdfFolder = SET_MODEL_FOLDER.exec(record.pdfFile)?.[1];
+    if (!await publishable(sourceOfFolder(folder), legacy) || (pdfFolder && !await publishable(sourceOfFolder(pdfFolder), legacy))) return "skipped";
     const storageKey = keyOf(personId, record.pdfFile);
     const full = inside(storageKey);
     if (!full) return "skipped";
@@ -208,17 +229,25 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
 
   return {
     downloadUrl,
+    copyExports: copies.list,
+    copyExport: copies.get,
 
     async saveExport(input) {
-      const baseModelId = input.modelId.split("~")[0] ?? input.modelId;
-      const safePerson = input.personId.replace(/[^A-Za-z0-9._-]/g, "_");
-      const safeModel = baseModelId.replace(/[^A-Za-z0-9._-]/g, "_");
+      if (parseBranchModelId(input.modelId)) {
+        if (!options.canExportCopy) throw new Error(NOT_PUBLISHABLE);
+        // The script renderer already produced this exact safe download name.
+        return copies.save(input, input.fileName);
+      }
       const safeFile =
         input.fileName
           .normalize("NFKD")
           .replace(/[^A-Za-z0-9._-]/g, "-")
           .replace(/^[.-]+/, "")
           .slice(0, 100) || "export.glb";
+      if (input.modelId.includes("~") || !await publishable(input.modelId)) throw new Error(NOT_PUBLISHABLE);
+      const baseModelId = input.modelId;
+      const safePerson = input.personId.replace(/[^A-Za-z0-9._-]/g, "_");
+      const safeModel = baseModelId.replace(/[^A-Za-z0-9._-]/g, "_");
       const createdAt = input.createdAt ?? new Date().toISOString();
       const stamp = createdAt.replace(/[:.]/g, "-");
       const storageKey = `${safePerson}/exports/${safeModel}/${stamp}-${input.sha256.slice(0, 8)}-${safeFile}`;
@@ -257,6 +286,8 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
         const files = local(extra, projectId);
         const hosted: DrawingSetFiles = {
           async put(relative, bytes, contentType) {
+            const folder = SET_MODEL_FOLDER.exec(relative)?.[1];
+            if (folder && !await publishable(sourceOfFolder(folder))) throw new Error(NOT_PUBLISHABLE);
             const stored = await files.put(relative, bytes, contentType);
             await index(personId, relative, bytes);
             return isSetPdf(relative) ? { existed: stored.existed, downloadUrl: downloadUrl(modelFileId(keyOf(personId, relative))), expiresInSeconds: LINK_SECONDS } : stored;
@@ -296,7 +327,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
                 const relative = `projects/${project}/building-model/sets/${folder}/${records}/${name}`;
                 found += 1;
                 try {
-                  if ((await index(personId, relative, await readFile(path.join(sets, folder, records, name)))) === "saved") saved += 1;
+                  if ((await index(personId, relative, await readFile(path.join(sets, folder, records, name)), true)) === "saved") saved += 1;
                 } catch (err) {
                   failed += 1;
                   console.error("[mutinybim-web] a stored set couldn't be listed; the next start tries again", { personId, record: relative, err });
@@ -361,7 +392,8 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
     },
 
     async removeStored(modelId, files) {
-      const folders = new Set<string>();
+      const scopeDirectory = copyExportDirectory(modelId);
+      const folders = new Set<string>(scopeDirectory ? [scopeDirectory] : []);
       const bases = new Set<string>();
       for (const file of files) {
         const exp = STORED_EXPORT.exec(file.storage_key);

@@ -105,6 +105,7 @@ const REQUEST_FAILED = "The model server couldn't do that just now; see its log.
 const NO_RIGHTS = "This model server didn't say what you may do on its copies. Reconnect and try again.";
 
 function authorOf(caller: LineageCaller): AuthorRef {
+  if (caller.lineage?.personId) return { provider: UNSIGNED_PROVIDER_ID, subject: caller.lineage.personId, kind: "person" };
   return { provider: UNSIGNED_PROVIDER_ID, subject: caller.actorId, kind: caller.actor?.kind === "agent" ? "agent" : "person" };
 }
 

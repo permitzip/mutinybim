@@ -19,7 +19,7 @@ import type { ResolveBimCaller } from "../caller";
  * - Authorization: everything is theirs; `readOnly` refuses edits and
  *   library saves; `scripts: false` refuses script runs.
  * - Approval: asked through the agent client (MCP elicitation) by default;
- *   `approve: "auto"` lands everything without asking (a local demo only).
+ *   `approve: "auto"` skips asking for edits without exports (a local demo only).
  * - Script runner: a fresh capped local process per script
  *   (`LocalScriptRunner`). Local only: never host other people's scripts
  *   with it.

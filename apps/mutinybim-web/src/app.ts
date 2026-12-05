@@ -36,6 +36,7 @@ import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./as
 import type { OAuthProviderConfig, WebConfig } from "./config";
 import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
 import { isColorScheme, openDb, type Db, type ModelAccess, type ModelRow, type ShareRole, type UserRow } from "./db";
+import { withoutInternalNotesOnWire } from "./internal-note-wire";
 import { openSupabaseStore } from "./db-supabase";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
@@ -44,7 +45,7 @@ import { createModelFileStore } from "./model-file-store";
 import { downloadName } from "./model-files";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
 import { createLinkedHosts, LINK_STATE_PREFIX, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
-import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, filesPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
+import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
 import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
 import { CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
@@ -240,7 +241,15 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     void db.touchModel(modelId).catch((err: unknown) => console.error("[mutinybim-web] touching model updated_at failed", { modelId, err }));
   });
   const creator = new ModelCreator(db, path.join(config.dataDir, "models"));
-  const fileStore = createModelFileStore({ root: path.join(config.dataDir, "assistant-files"), files: db.files, origin: config.origin });
+  const fileStore = createModelFileStore({
+    root: path.join(config.dataDir, "assistant-files"), files: db.files, origin: config.origin,
+    canPublishFrom: (modelId, legacy) => models.filesCanPublishFrom(modelId, legacy),
+    canExportCopy: async ({ personId, modelId, approvedWrite, revision }) => {
+      const copy = await copyExportAccess(personId, modelId);
+      if (!copy || (approvedWrite && !copy.canWrite)) return false;
+      return (await models.headFor(baseModelOf(modelId), modelId))?.revision === revision;
+    },
+  });
   const throttle = new Throttle(20, 10 * 60_000);
   const mailer = options.mailer !== undefined ? options.mailer : config.mail ? smtpMailer(config.mail) : null;
   // A few reset emails per address per hour, so nobody can flood an inbox or keep replacing its link.
@@ -367,6 +376,13 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   // The same words whether the file never existed or its model isn't the person's to see.
   const NO_FILE = "That file isn't here. It may have been deleted with its model, or the model is no longer shared with you.";
   /** A model the person owns or that was shared with them. */
+  async function copyExportAccess(personId: string, modelId: string) {
+    const baseId = parseBranchModelId(modelId)?.baseModelId;
+    if (!baseId) return null;
+    const found = await db.accessTo(personId, baseId);
+    return found ? models.copyAdmission(baseId, modelId, personId, found.access !== "view") : null;
+  }
+
   const reachableModel = async (user: UserRow, modelId: string): Promise<{ readonly model: ModelRow; readonly access: ModelAccess }> => {
     const found = await db.accessTo(user.id, modelId);
     if (!found) throw new Refusal(404, NOT_YOURS);
@@ -1170,11 +1186,78 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     }
 
     // A model's stored files (#30): anyone who can open the model can list and download them, view-only included.
+    const copyAccessRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/copy-access(?:\/([A-Za-z0-9_-]{1,64}))?$/);
+    if (user && copyAccessRoute?.[1]) {
+      const { model } = await reachableModel(user, copyAccessRoute[1]);
+      const copies = await models.copySharing(model.id, user.id);
+      if (method === "GET" && !copyAccessRoute[2]) {
+        const usedIds = [...new Set(copies.flatMap((copy) => copy.shares.map((share) => share.userId)))];
+        const people = new Map((await Promise.all(usedIds.map((id) => db.userById(id)))).flatMap((p) => p ? [[p.id, p] as const] : []));
+        return html(res, 200, copyAccessPage(config, user, model, copies, people, url.searchParams.get("saved") === "1"), { "cache-control": "no-store" });
+      }
+      if (method === "POST" && copyAccessRoute[2]) {
+        const copyId = copyAccessRoute[2];
+        const copy = copies.find((item) => item.id === copyId);
+        if (!copy) throw new Refusal(404, "There is no private working copy you created at that address.");
+        const form = await readForm(req);
+        const decision = form.get("copy_access");
+        let target: string;
+        if (decision === "remove") {
+          target = form.get("recipient") ?? "";
+          if (!copy.shares.some((share) => share.userId === target)) throw new Refusal(404, "There is no such copy share.");
+        } else {
+          if (decision !== "read" && decision !== "edit") throw new Refusal(400, "Choose whether this person can view or edit the copy.");
+          const email = normalizeInviteEmail(form.get("email") ?? "");
+          const recipient = EMAIL_SHAPE.test(email) ? await db.userByEmail(email) : null;
+          if (!recipient || recipient.id === user.id || !recipient.email_confirmed_at || !await db.accessTo(recipient.id, model.id)) {
+            throw new Refusal(400, "Choose another person with a confirmed email address and existing model access.");
+          }
+          target = recipient.id;
+        }
+        if (!await models.changeCopyShare(model.id, { copyId, creatorId: user.id, userId: target, capability: decision === "remove" ? null : decision })) {
+          throw new Refusal(409, "That copy is no longer available for this sharing change.");
+        }
+        await refreshCopyAccess(model.id, target);
+        return redirect(res, `/models/${model.id}/copy-access?saved=1`);
+      }
+    }
+
     const filesRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files$/);
     if (user && method === "GET" && filesRoute?.[1]) {
       const { model, access } = await reachableModel(user, filesRoute[1]);
+      const branchId = url.searchParams.get("branch");
+      if (branchId !== null) {
+        const scope = `${model.id}~${branchId}`;
+        const copy = await copyExportAccess(user.id, scope);
+        if (!copy) throw new Refusal(404, NO_FILE);
+        const files = await fileStore.copyExports(scope);
+        if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
+        return html(res, 200, filesPage(config, user, model, copy.canWrite ? "edit" : "view", files, new Map(), { id: branchId, name: copy.name }), { "cache-control": "private, no-store" });
+      }
       const files = await db.files.of(model.id);
       return html(res, 200, filesPage(config, user, model, access, files, await fileStore.describe(files)));
+    }
+    const copyFileRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files\/copy\/([A-Za-z0-9_-]{1,64})\/(f-[0-9a-f]{32})$/);
+    if (user && method === "GET" && copyFileRoute?.[1] && copyFileRoute[2] && copyFileRoute[3]) {
+      const scope = `${copyFileRoute[1]}~${copyFileRoute[2]}`;
+      if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
+      const file = await fileStore.copyExport(scope, copyFileRoute[3]);
+      const stored = file ? await fileStore.open(file) : null;
+      if (!file || !stored || stored.sizeBytes !== file.size_bytes) throw new Refusal(404, NO_FILE);
+      if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
+      res.writeHead(200, {
+        "content-type": file.content_type,
+        "content-length": String(stored.sizeBytes),
+        "content-disposition": `attachment; filename="${file.download_name}"`,
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+        etag: `"${file.sha256}"`,
+      });
+      // Someone cancelling a download isn't an error.
+      await pipeline(createReadStream(stored.path), res).catch((err: unknown) => {
+        if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
+      });
+      return;
     }
     const fileRoute = pathname.match(/^\/files\/(f-[0-9a-f]{32})$/);
     if (user && method === "GET" && fileRoute?.[1]) {
@@ -1419,8 +1502,11 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     }
     const buildingModel = pathname.match(/^\/api\/projects\/([^/]+)\/building-model$/);
     if (user && method === "GET" && buildingModel?.[1]) {
-      const { model } = await reachableModel(user, decodeURIComponent(buildingModel[1]));
+      const { model, access } = await reachableModel(user, decodeURIComponent(buildingModel[1]));
       const branch = url.searchParams.get("branch");
+      if (branch && !await models.copyAdmission(model.id, `${model.id}~${branch}`, user.id, access !== "view")) {
+        return json(res, 404, { error: "No such branch on this model." });
+      }
       return json(res, 200, { projectNumber: "", references: [], authority: branch ? { url: syncUrl, modelId: `${model.id}~${branch}`, mainModelId: model.id, branchId: branch } : { url: syncUrl, modelId: model.id } });
     }
 
@@ -1430,7 +1516,8 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const rawModelId = (url.searchParams.get("model") ?? "").trim();
       if (!rawModelId) return json(res, 400, { error: "Pass ?model=<model id>." });
       const baseModelId = parseBranchModelId(rawModelId)?.baseModelId ?? rawModelId;
-      const { model } = await reachableModel(user, baseModelId);
+      const { model, access } = await reachableModel(user, baseModelId);
+      if (!await models.copyAdmission(model.id, rawModelId, user.id, access !== "view")) return json(res, 404, { error: "No such branch on this model." });
       const head = await models.headFor(model.id, rawModelId);
       if (!head) return json(res, 404, { error: "No such branch on this model." });
 
@@ -1489,9 +1576,13 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     const editorPage = pathname.match(/^\/m\/([a-z0-9-]+)\/?$/);
     if (user && method === "GET" && editorPage?.[1]) {
       const { model, access } = await reachableModel(user, editorPage[1]);
+      const branch = url.searchParams.get("branch");
+      const copy = branch ? await models.copyAdmission(model.id, `${model.id}~${branch}`, user.id, access !== "view") : undefined;
+      if (copy === null) return html(res, 404, messagePage(config, user, "Copy not found", "Switch back to Main, or open a copy shared with you."));
       if (!editor) return html(res, 503, messagePage(config, user, "The editor is off", "This server was started without the editor."));
       const owner = access === "owner" ? null : ((await db.userById(model.owner_id))?.display_name ?? "its owner");
-      const pageData = JSON.stringify({ modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, quoteLabel: config.quote?.label ?? null, access, owner, colorScheme: user.color_scheme }).replace(/</g, "\\u003c");
+      const pageAccess = copy ? (copy.canWrite ? (access === "owner" ? "owner" : "edit") : "view") : access;
+      const pageData = JSON.stringify({ modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, quoteLabel: config.quote?.label ?? null, access: pageAccess, owner, colorScheme: user.color_scheme }).replace(/</g, "\\u003c");
       return html(res, 200, editorHtml(model.name, pageData, user.color_scheme));
     }
 
@@ -1568,7 +1659,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   });
 
   /** Open model connections, by base model, so losing access disconnects at once. */
-  interface LiveModelConnection { readonly base: string; readonly userId: string; readonly access: ModelAccess; active: boolean; readonly endpoint: ModelEndpoint }
+  interface LiveModelConnection { readonly base: string; readonly modelId: string; readonly userId: string; readonly access: ModelAccess; readonly canWrite: boolean; active: boolean; readonly endpoint: ModelEndpoint }
   const live = new Map<string, Set<LiveModelConnection>>();
   function closeChanged(entry: LiveModelConnection): void {
     if (!entry.active) return;
@@ -1580,6 +1671,20 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     for (const entry of live.get(baseModelId) ?? []) {
       if (userId === null || entry.userId === userId) closeChanged(entry);
     }
+  }
+
+  /** A copy grant changes only the live connections whose copy access changed. */
+  async function refreshCopyAccess(modelId: string, userId: string): Promise<void> {
+    await Promise.all([...(live.get(modelId) ?? [])].filter((entry) => entry.userId === userId && entry.modelId !== modelId)
+      .map(async (entry) => {
+        try {
+          const next = await models.copyAdmission(modelId, entry.modelId, userId, entry.access !== "view");
+          if (next?.canWrite !== entry.canWrite) closeChanged(entry);
+        } catch (error) {
+          closeChanged(entry);
+          throw error;
+        }
+      }));
   }
 
   async function refreshMemberAccess(modelId: string, userId: string): Promise<ModelAccess | null> {
@@ -1604,12 +1709,25 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
    */
   const attach: AttachModel = (person, actorId, modelFromUrl, endpoint) => {
     let entry: LiveModelConnection | null = null;
-    const conn = { id: randomUUID(), send: (data: string) => { if (entry?.active !== false) endpoint.send(data); } };
+    const conn = {
+      id: randomUUID(),
+      send(data: string) {
+        if (entry?.active === false) return;
+        // Existing view and edit grants do not distinguish internal staff from
+        // outside reviewers. Until a grant explicitly names an internal team,
+        // only the model owner receives private note fields on this transport.
+        endpoint.send(entry?.access === "owner" ? data : withoutInternalNotesOnWire(data));
+      },
+    };
     let joined: SyncHub | null = null;
     async function current(binding: LiveModelConnection): Promise<boolean> {
       try {
         const access = await db.accessTo(person.id, binding.base);
-        if (binding.active && access?.access === binding.access) return true;
+        if (binding.active && access?.access === binding.access) {
+          if (binding.modelId === binding.base) return true;
+          const copy = await models.copyAdmission(binding.base, binding.modelId, person.id, access.access !== "view");
+          if (binding.active && copy?.canWrite === binding.canWrite) return true;
+        }
       } catch (err) {
         closeChanged(binding);
         throw err;
@@ -1636,15 +1754,17 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
             console.warn("[mutinybim-web] a model connection asked for a model its person can't reach", { userId: person.id, actorId });
             return deny(NOT_YOURS);
           }
+          const admitted = await models.copyAdmission(base, requested, person.id, found.access !== "view");
+          if (!admitted) return deny("That branch was closed or no longer exists. Switch back to Main.");
           const hub = await models.hubFor(base, requested);
           if (!hub) return deny("That branch was closed or no longer exists. Switch back to Main.");
-          entry = { base, userId: person.id, access: found.access, active: true, endpoint };
+          entry = { base, modelId: requested, userId: person.id, access: found.access, canWrite: admitted.canWrite, active: true, endpoint };
           const set = live.get(base) ?? new Set();
           set.add(entry);
           live.set(base, set);
           if (!(await current(entry))) return;
           joined = hub;
-          joined.join(conn, { actorId, canWrite: found.access !== "view" });
+          joined.join(conn, { actorId, canWrite: admitted.canWrite, reportWriteAccess: true, lineage: admitted.lineage });
         } else if (entry) {
           const message = readClientMessage(raw);
           if (message.ok && message.message.type !== "heartbeat" && message.message.type !== "presence" && !(await current(entry))) return;
@@ -1659,7 +1779,14 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   };
 
   const hostedScripts = options.scripts ?? scriptsFor(config);
-  const assistantTools = createAssistantTools({ auth: assistantAuth, db, dataDir: config.dataDir, approvals, attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf, setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input), ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}) });
+  const assistantTools = createAssistantTools({
+    auth: assistantAuth, db, dataDir: config.dataDir, approvals, attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf,
+    canEditCopy: async (personId, modelId, access) => models.copyAdmission(baseModelOf(modelId), modelId, personId, access !== "view"),
+    keepCopyExportBasis: (modelId, revision) => models.keepExactCopyRevision(baseModelOf(modelId), modelId, revision),
+    canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
+    setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
+    ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),
+  });
 
   async function connectView(user: UserRow, newKey: string | null, flash?: Flash): Promise<string> {
     const linkedLabels: string[] = [];
