@@ -151,6 +151,14 @@ const HOSTED_SCHEMAS: CoreSchemas = {
 
 /** Where a library save lands, as the approval names it. */
 const LIBRARY_NAME = "your script library";
+
+function hostedExportDestinationIssue(modelId: string | undefined): string | undefined {
+  if (!modelId) return "Give a saved model to receive these hosted files.";
+  // The current Files store indexes downloads under the base model.
+  // Do not publish a branch's contents to its potentially wider audience.
+  if (parseBranchModelId(modelId)) return "This host cannot save branch exports without sharing them on the base model's Files page.";
+  return undefined;
+}
 const NOT_YOURS = "That model isn't in your account or shared with you. It may have been deleted, or its owner stopped sharing it.";
 const viewOnlyWords = (name: string) => `You can only view “${name}”: its owner shared it with you as view-only, so nothing was changed. Ask the owner for edit access.`;
 
@@ -415,14 +423,14 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
    * otherwise the approvals page (shown by the assistant as a link when it
    * can open links), waiting a little under a minute.
    */
-  async function askPerson(server: McpServer, extraValue: unknown, person: UserRow, clientName: string, spec: { readonly modelId: string; readonly modelName: string; readonly summary: string; readonly details: readonly string[]; readonly kind: PendingApproval["kind"]; readonly key: string | null }): Promise<{ readonly answer: "approved"; readonly item?: PendingApproval } | { readonly answer: "declined" } | { readonly answer: "waiting"; readonly item: PendingApproval }> {
+  async function askPerson(server: McpServer, extraValue: unknown, person: UserRow, clientName: string, spec: { readonly modelId: string; readonly modelName: string; readonly summary: string; readonly details: readonly string[]; readonly elicitationDetails?: readonly string[]; readonly kind: PendingApproval["kind"]; readonly key: string | null }): Promise<{ readonly answer: "approved"; readonly item?: PendingApproval } | { readonly answer: "declined" } | { readonly answer: "waiting"; readonly item: PendingApproval }> {
     const extra = asExtra(extraValue);
     const elicitation = server.server.getClientCapabilities()?.elicitation;
     const canForm = Boolean(elicitation) && (Boolean(elicitation?.form) || !elicitation?.url);
     if (canForm) {
       try {
         const askedAt = Date.now();
-        const said = await approvalIoFromRequest(extraValue).confirm(`MutinyBIM: ${clientName} wants to make this change in “${spec.modelName}”: ${spec.summary}.\nApprove?`);
+        const said = await approvalIoFromRequest(extraValue).confirm([`MutinyBIM: ${clientName} wants to make this change in “${spec.modelName}”: ${spec.summary}.`, ...(spec.elicitationDetails ?? []), "Approve?"].join("\n"));
         if (said === "approved") return { answer: "approved" };
         // A "no" faster than anyone can read came from the assistant, not the person (some never show the box): ask on the approvals page.
         if (said === "declined" && Date.now() - askedAt >= INSTANT_DECLINE_MS) return { answer: "declined" };
@@ -542,9 +550,23 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (modelId && !found) return { approved: false, message: `Not applied: ${NOT_YOURS}` };
         if (found?.access === "view") return { approved: false, message: `Not applied: ${viewOnlyWords(found.model.name)}` };
         const where = found ? found.model.name : LIBRARY_NAME;
-        const key = createHash("sha256").update(canonicalJson({ tool: proposal.tool, modelId, summary: proposal.summary, reasons: proposal.reasons ?? [] })).digest("hex");
-        if (await approvals.takeApprovedRetry(person.id, key)) return { approved: true, by: "person" };
-        const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: where, summary: proposal.summary, details: proposal.reasons ?? [], kind: "retry", key });
+        const displayed = { tool: proposal.tool, modelId, summary: proposal.summary, reasons: proposal.reasons ?? [] };
+        // Keep the checked identity in the retry key. Similar-looking actions
+        // may queue different files, target a different branch or use a different revision.
+        const binding = proposal.outputEvidence ? {
+          version: "mutiny-hosted-output-approval/v1",
+          userId: person.id,
+          projectId: proposal.projectId,
+          target: parseBranchModelId(modelId) ?? { baseModelId: modelId, branchId: null },
+          ...displayed,
+          ...proposal.outputEvidence,
+        } : displayed;
+        const key = createHash("sha256").update(canonicalJson(binding)).digest("hex");
+        if (await inTurn(person.id, () => approvals.takeApprovedRetry(person.id, key))) return { approved: true, by: "person" };
+        const asked = await askPerson(server(), extra, person, grant.clientName, {
+          modelId, modelName: where, summary: proposal.summary, details: [...(proposal.reasons ?? []), ...(proposal.exportDetails ?? [])],
+          ...(proposal.exportDetails ? { elicitationDetails: proposal.exportDetails } : {}), kind: "retry", key,
+        });
         if (asked.answer === "approved") return { approved: true, by: "person" };
         if (asked.answer === "declined") return { approved: false, message: `Not applied: ${person.display_name} declined it. Nothing changed.` };
         return { approved: false, message: `Not applied yet: waiting for ${person.display_name} to approve it at ${origin}/approvals/${asked.item.id}. Tell them to open that link and press Approve, then send exactly the same request again. Nothing changed.` };
@@ -564,11 +586,11 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       caller,
       withModel: models.withModel,
       withArea: models.withArea,
-      async edit(tool, extra, args, editArgs, build) {
+      async edit(tool, extra, args, editArgs, build, afterSave) {
         const found = await accessTo(args.model_id);
         if (!found) return refused(NOT_YOURS, args.model_id);
         if (found.access === "view") return refused(viewOnlyWords(found.model.name), args.model_id);
-        return models.edit(tool, extra, args, editArgs, build);
+        return models.edit(tool, extra, args, editArgs, build, afterSave);
       },
       runner: () => runner,
       scope: (_extra, projectId) => ({ conversationId: runId, projectId }),
@@ -582,10 +604,20 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       previews: () => keptScripts,
       ...(options.saveExport
         ? {
-            exportFiles: (_extra, args, model, requests) =>
-              exportScriptRequests(model, requests, {
+            exportDestinationIssue: (args) => hostedExportDestinationIssue(args.model_id),
+            exportFiles: async (_extra, args, model, requests, context) => {
+              const modelId = args.model_id;
+              const issue = hostedExportDestinationIssue(modelId);
+              if (!modelId || issue) throw new Error(issue);
+              const authorizeDownload = async () => {
+                const found = await accessTo(modelId);
+                if (!found) throw new Error(NOT_YOURS);
+                if (context?.approvedWrite && found.access === "view") throw new Error(viewOnlyWords(found.model.name));
+              };
+              await authorizeDownload();
+              return exportScriptRequests(model, requests, {
                 async persist(artifact) {
-                  const modelId = args.model_id ?? model.modelId;
+                  await authorizeDownload();
                   const saved = await options.saveExport!({
                     personId: person.id,
                     modelId,
@@ -599,7 +631,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                   });
                   return { downloadUrl: saved.downloadUrl };
                 },
-              }),
+              });
+            },
           }
         : {}),
     };

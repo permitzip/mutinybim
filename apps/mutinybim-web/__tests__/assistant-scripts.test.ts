@@ -27,7 +27,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { toolFamily } from "@permitzip/bim-mcp";
-import { starterScriptItems } from "@permitzip/bim-script";
+import { KIT_EXAMPLE_SOURCES, starterScriptItems } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react/pure";
 import { JSDOM } from "jsdom";
@@ -220,6 +220,84 @@ afterEach(async () => {
   app = null;
   await rm(dataDir, { recursive: true, force: true });
 });
+
+test("the hosted files list and downloads stay empty until the exact export-bearing edit is approved and saved", async () => {
+  const owner = await signUp("author@example.com", "Example Author");
+  const unintended = await signUp("other@example.com", "Other User");
+  const modelId = await makeModel(owner, "Example Export Model");
+  const client = await connect(await signInAssistant(owner));
+  const other = await connect(await signInAssistant(unintended));
+  try {
+    const savedHead = () => app?.models.head(modelId);
+    const listFiles = async () => {
+      const response = await fetch(`${base}/models/${modelId}/files`, { headers: { cookie: owner } });
+      expect(response.status).toBe(200);
+      const dom = new JSDOM(await response.text());
+      try {
+        return [...dom.window.document.querySelectorAll('[data-testid="model-file"] a[download]')].map((a) => a.getAttribute("href"));
+      } finally {
+        dom.window.close();
+      }
+    };
+    const before = (await savedHead())!;
+    const source = KIT_EXAMPLE_SOURCES["export-3d-object"]!;
+    const preview = (scriptSource: string) => call(client, "bim_run_script", {
+      project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: scriptSource, reads: { levels: true } },
+    });
+    const original = await preview(source);
+    expect(original).toMatchObject({
+      status: "previewed", approval: "ask_every_time",
+      export_manifest: { destination: { model_id: modelId }, status: "pending_approval" },
+    });
+    expect(original.exported_files).toBeUndefined();
+    expect(await listFiles()).toEqual([]);
+    const originalArgs = (original.apply_with as { args: Body }).args;
+    expect(await call(other, "bim_apply_output", originalArgs)).not.toMatchObject({ status: "saved" });
+    const request = call(client, "bim_apply_output", originalArgs);
+    void request.catch(() => {});
+    const id = await waitingApproval(owner);
+    expect(await request).toMatchObject({ status: "not_approved" });
+    expect(await savedHead()).toEqual(before);
+    expect(await listFiles()).toEqual([]);
+    expect((await post(`/approvals/${id}`, { decision: "approve" }, unintended)).ok).toBe(false);
+    const card = await (await fetch(`${base}/approvals/${id}`, { headers: { cookie: owner } })).text();
+    expect(card).toContain("AHU-1.glb");
+    await approveOnPage(owner, id);
+    const changed = await preview(source.replace('"AHU-1.glb"', '"other-destination.glb"'));
+    expect(changed.label).toBe(original.label);
+    expect(changed.changes).toEqual(original.changes);
+    const changedArgs = (changed.apply_with as { args: Body }).args;
+    expect(await call(client, "bim_apply_output", changedArgs)).toMatchObject({ status: "not_approved" });
+    expect(await savedHead()).toEqual(before);
+    expect(await listFiles()).toEqual([]);
+    const saved = await call(client, "bim_apply_output", originalArgs);
+    expect(saved).toMatchObject({ status: "saved", revision: before.revision + 1 });
+    const rows = saved.exported_files as { download_url: string; target: string; revision: number; sha256: string }[];
+    expect(rows).toHaveLength(3);
+    const glb = rows.find((row) => row.target === "glb")!;
+    expect(glb.revision).toBe((await savedHead())?.revision);
+    const bytes = Buffer.from(await (await fetch(glb.download_url, { headers: { cookie: owner } })).arrayBuffer());
+    expect(bytes.subarray(0, 4).toString()).toBe("glTF");
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(glb.sha256);
+    expect((await fetch(glb.download_url, { headers: { cookie: unintended } })).ok).toBe(false);
+    const after = await listFiles();
+    expect(after.sort()).toEqual(rows.map((row) => new URL(row.download_url).pathname).sort());
+    expect(await call(client, "bim_apply_output", originalArgs)).not.toMatchObject({ status: "saved" });
+    expect((await listFiles()).sort()).toEqual(after);
+    const readOnly = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
+        ctx.export({ target: "glb", scope: { kind: "model" }, label: "Saved model", fileName: "read-only.glb" });
+      } });`;
+    const report = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: readOnly, reads: {} } });
+    expect(report).toMatchObject({ status: "reported", exported_files: [expect.objectContaining({ revision: glb.revision })] });
+    expect(report.apply_with).toBeUndefined();
+    expect(await listFiles()).toHaveLength(4);
+    expect((await savedHead())?.revision).toBe(glb.revision);
+  } finally {
+    await other.close();
+    await client.close();
+  }
+}, 120_000);
 
 test.each(["editor", "approvals page", "assistant"] as const)("the same level edit waits for one confirmation in the %s and changes only that level", async (surface) => {
   await app?.close();

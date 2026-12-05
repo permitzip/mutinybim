@@ -531,6 +531,7 @@ Export a part, type, level, or model to GLB/OBJ/STL/IFC.
 2. Call `documents.exportModel(ctx, { format: "glb", scope: { elements: ["RTU-1"] }, detail: "fine" })` — `scope.elements` accepts element IDs, part type IDs, or part marks, and single-object exports automatically center at `(0, 0, 0)` resting on the ground plane.
 3. Use `format: "glb"` (default, industry-standard metres with PBR materials and clean SketchUp/Blender/Rhino/Three.js import), `format: "obj"` (with optional `unit: "in" | "ft" | "mm" | "m"` and `upAxis: "y" | "z"`), `format: "stl"` (3D printing/CAD), or `format: "ifc"` (whole-model BIM).
 4. Export-only scripts work with no edits: `bim_run_script` executes the export with the solid geometry engine loaded and returns download links or file paths in `exported_files`.
+5. If the script also changes the model or saves part types, show the person the export manifest. The unchanged apply or save call requests approval. The approved files are built only from the saved model or saved library definitions.
 
 Uses: `documents.exportModel`, `ctx.export`
 
