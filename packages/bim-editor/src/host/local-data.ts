@@ -423,39 +423,90 @@ function memoryResponsibilities(): EditorResponsibilitiesPort {
  * demonstrates AIA-style Change Orders (separate from Designer of Record pricing) out of the box.
  */
 function memoryChangeOrders(): EditorChangeOrdersPort {
-  const viewerId = 'local-pe-1'
+  const viewerId = 'local-owner-1'
   const orders: Array<Record<string, unknown>> = [
     {
-      id: 'co-campus-001',
+      id: 'pco-campus-001',
+      contractTrack: 'construction_co',
+      number: 'PCO-001',
       target: { kind: 'version_range', fromRevision: 1, toRevision: 1200 },
-      targetWords: 'Revisions 1 → 1200 (Building B Data Hall 02 Expansion)',
-      title: 'CO-001 — Data Hall 02 Overhead 2N Busway & Liquid Cooling Loop Expansion',
-      description: 'Adds East Pod Data Hall 02 racks, 2N overhead busways, and 4" chilled-water/liquid-cooling distribution headers. Pricing evaluated independently per party via Price with…',
-      addressee: { kind: 'organization', id: '00000000-0000-4000-8000-000000000002', label: 'Apex Critical Infrastructure (GC)' },
+      targetWords: 'Bulletin ASI-002 · Building B Data Hall 02 Busway & CRAH Scope',
+      title: 'PCO-001 — Data Hall 02 Overhead 2N Busway & Liquid Cooling Expansion',
+      description:
+        'GC pricing proposal responding to Bulletin ASI-002 & RFI-101: adds East Pod Data Hall 02 4000A 2N overhead busways, two 300 kW CRAH units, and 4" chilled-water header piping. Shared record carries quantities only; each party prices privately with its own cost book.',
+      addressee: { kind: 'organization', id: '00000000-0000-4000-8000-000000000001', label: 'Campus Owner / Developer' },
       status: 'sent',
       statusKnown: 'sent',
-      statusWords: 'Sent for contractor pricing',
+      statusWords: 'Submitted by GC · Awaiting EOR review & Owner approval',
       reason: 'Owner-directed Tier III capacity expansion from 1.2 MW to 2.4 MW (Data Hall 02 pod).',
-      citation: 'ASI-002 / Drawing M-152 & E-152',
-      deltaDigest: null,
-      openedByLabel: 'Lead Engineer of Record (Local PE)',
+      citation: 'ASI-002 / RFI-101 / SUB-26-01 / Sheets E-152 & M-152',
+      deltaDigest: 'sha256:pco-campus-001-qty-delta',
+      openedByLabel: 'Apex Critical Infrastructure (GC)',
+      openedByRole: 'gc',
       openedAt: '2026-12-04T14:00:00Z',
       sentAt: '2026-12-04T15:30:00Z',
       decidedAt: null,
-      iAmAddressee: false,
+      iAmAddressee: true,
+      iOpenedIt: false,
+      addresseeHasLogin: true,
+      invitePending: false,
+      addresseeEmail: null,
+      waitingWords: 'Awaiting EOR technical scope review & Owner commercial approval',
+      linkedRecordIds: ['q-campus-busway-clearance', 'sub-campus-26-01', 'det-campus-busway-basis', 'div-campus-crah-plenum'],
+      elementIds: ['show-hall-busway-a-dh2-s1', 'show-hall-busway-a-dh2-s2', 'dc-crah-1', 'dc-crah-2'],
+      quantityDeltas: [
+        { csiCode: '26 25 00', description: '4000A 2N Overhead Feeder Busway (Data Hall 02)', deltaQty: 184, unit: 'ft', ownerUnitRate: 485, gcUnitRate: 540 },
+        { csiCode: '23 64 26', description: '300 kW Chilled-Water CRAH Units + Plenum', deltaQty: 2, unit: 'ea', ownerUnitRate: 68500, gcUnitRate: 74200 },
+        { csiCode: '23 21 13', description: '4" Insulated CHW Distribution Header Piping', deltaQty: 140, unit: 'lf', ownerUnitRate: 165, gcUnitRate: 192 },
+      ],
+    },
+    {
+      id: 'asr-campus-001',
+      contractTrack: 'design_asr',
+      number: 'ASR-001',
+      target: { kind: 'version_range', fromRevision: 1, toRevision: 1200 },
+      targetWords: 'Owner-Directed Redesign · Data Hall 02 (1.2 MW → 2.4 MW)',
+      title: 'ASR-001 — Additional Engineering Services: Data Hall 02 Redesign & IFC Re-Seal',
+      description:
+        'Separate Owner ↔ Design Firm Additional Services Request covering revised electrical short-circuit study, chilled-water hydraulic re-calc, and re-sealed Sheets E-152 / M-152. Kept strictly separate from the GC construction contract.',
+      addressee: { kind: 'organization', id: '00000000-0000-4000-8000-000000000001', label: 'Campus Owner / Developer' },
+      status: 'draft',
+      statusKnown: 'draft',
+      statusWords: 'Draft (Design Firm ↔ Owner)',
+      reason: 'Owner-requested post-DD capacity increase outside base design scope.',
+      citation: 'ASI-002 / Issued Set DD-REV-1',
+      deltaDigest: 'sha256:asr-campus-001-scope',
+      openedByLabel: 'MEP Design Firm (EOR)',
+      openedByRole: 'eor',
+      openedAt: '2026-12-04T16:15:00Z',
+      sentAt: null,
+      decidedAt: null,
+      iAmAddressee: true,
       iOpenedIt: true,
       addresseeHasLogin: true,
       invitePending: false,
       addresseeEmail: null,
-      waitingWords: 'Waiting on Apex Critical Infrastructure (GC) pricing response',
+      waitingWords: 'Draft — EOR to submit to Owner for Additional Services authorization',
+      linkedRecordIds: ['issued-campus-dd-rev1', 'det-campus-busway-basis'],
+      elementIds: ['show-hall-busway-a-dh2-s1', 'dc-crah-1'],
+      quantityDeltas: [
+        { csiCode: '01 31 00', description: 'Electrical Short-Circuit / Coordination Study Revision', deltaQty: 32, unit: 'hr', ownerUnitRate: 215, gcUnitRate: 215 },
+        { csiCode: '01 31 00', description: 'Mechanical CHW Hydraulic Re-Calc & Sheet Re-Seal', deltaQty: 24, unit: 'hr', ownerUnitRate: 205, gcUnitRate: 205 },
+      ],
     },
   ]
   const eventsByOrder = new Map<string, Array<Record<string, unknown>>>([
     [
-      'co-campus-001',
+      'pco-campus-001',
       [
-        { from: null, to: 'draft', reason: 'Opened from Building B Data Hall 02 design revision', citation: 'ASI-002', at: '2026-12-04T14:00:00Z' },
-        { from: 'draft', to: 'sent', reason: 'Issued to GC for competitive pricing against contract drawings', citation: 'M-152 / E-152', at: '2026-12-04T15:30:00Z' },
+        { from: null, to: 'draft', reason: 'GC opened PCO-001 from EOR Bulletin ASI-002 & RFI-101', citation: 'ASI-002 / RFI-101', at: '2026-12-04T14:00:00Z' },
+        { from: 'draft', to: 'sent', reason: 'GC submitted private quantity-delta pricing for EOR technical review & Owner approval', citation: 'Sheets E-152 / M-152', at: '2026-12-04T15:30:00Z' },
+      ],
+    ],
+    [
+      'asr-campus-001',
+      [
+        { from: null, to: 'draft', reason: 'EOR drafted Additional Services scope for post-DD capacity expansion', citation: 'DD-REV-1', at: '2026-12-04T16:15:00Z' },
       ],
     ],
   ])
@@ -474,33 +525,48 @@ function memoryChangeOrders(): EditorChangeOrdersPort {
     },
     open: async ({ body }) => {
       const b = body as Record<string, unknown>
-      const id = `co-local-${orders.length + 1}`
+      const track = b.contractTrack === 'design_asr' ? 'design_asr' : 'construction_co'
+      const prefix = track === 'design_asr' ? 'ASR' : 'PCO'
+      const num = String(orders.length + 1).padStart(3, '0')
+      const id = `${prefix.toLowerCase()}-local-${orders.length + 1}`
       const now = new Date().toISOString()
+      const openedByLabel =
+        typeof b.openedByLabel === 'string' && b.openedByLabel.trim()
+          ? b.openedByLabel.trim()
+          : track === 'design_asr'
+            ? 'MEP Design Firm (EOR)'
+            : 'Apex Critical Infrastructure (GC)'
       orders.unshift({
         id,
+        contractTrack: track,
+        number: `${prefix}-${num}`,
         target: b.target ?? { kind: 'version_range', fromRevision: 1, toRevision: 2 },
-        targetWords: 'Working revision range',
-        title: String(b.title ?? 'New change order'),
+        targetWords: typeof b.targetWords === 'string' && b.targetWords.trim() ? b.targetWords.trim() : 'Working revision range',
+        title: String(b.title ?? `${prefix}-${num} — New Change Order`),
         description: typeof b.description === 'string' ? b.description : null,
-        addressee: (b.addressee as Record<string, unknown>) ?? { kind: 'organization', id: '00000000-0000-4000-8000-000000000002', label: 'Apex Critical Infrastructure (GC)' },
+        addressee: (b.addressee as Record<string, unknown>) ?? { kind: 'organization', id: '00000000-0000-4000-8000-000000000001', label: 'Campus Owner / Developer' },
         status: 'draft',
         statusKnown: 'draft',
         statusWords: 'Draft',
-        reason: null,
-        citation: null,
+        reason: typeof b.reason === 'string' ? b.reason : null,
+        citation: typeof b.citation === 'string' ? b.citation : null,
         deltaDigest: typeof b.deltaDigest === 'string' ? b.deltaDigest : null,
-        openedByLabel: 'Lead Engineer of Record (Local PE)',
+        openedByLabel,
+        openedByRole: track === 'design_asr' ? 'eor' : 'gc',
         openedAt: now,
         sentAt: null,
         decidedAt: null,
-        iAmAddressee: false,
+        iAmAddressee: true,
         iOpenedIt: true,
         addresseeHasLogin: true,
         invitePending: false,
         addresseeEmail: null,
-        waitingWords: 'Draft — send when ready',
+        waitingWords: 'Draft — submit for review when ready',
+        linkedRecordIds: Array.isArray(b.linkedRecordIds) ? b.linkedRecordIds : [],
+        elementIds: Array.isArray(b.elementIds) ? b.elementIds : [],
+        quantityDeltas: Array.isArray(b.quantityDeltas) ? b.quantityDeltas : [],
       })
-      eventsByOrder.set(id, [{ from: null, to: 'draft', reason: 'Opened locally', citation: null, at: now }])
+      eventsByOrder.set(id, [{ from: null, to: 'draft', reason: `Opened by ${openedByLabel}`, citation: typeof b.citation === 'string' ? b.citation : null, at: now }])
       return jsonAnswer({ id })
     },
     setStatus: async ({ id, input }) => {
@@ -508,15 +574,27 @@ function memoryChangeOrders(): EditorChangeOrdersPort {
       if (!order) return jsonAnswer({ error: 'Change order not found.' }, 404)
       const body = input as { status: string; reason?: string; citation?: string }
       const prev = String(order.status)
+      const statusLabels: Record<string, string> = {
+        draft: 'Draft',
+        sent: 'Submitted · Awaiting EOR review & Owner approval',
+        eor_reviewed: 'EOR Technically Reviewed · Ready for Owner Approval',
+        accepted: 'Approved / Executed Change Order',
+        refused: 'Refused by Owner',
+        no_cost: 'Closed — No Cost Impact',
+        withdrawn: 'Withdrawn',
+      }
       order.status = body.status
       order.statusKnown = body.status
-      order.statusWords = body.status.replace(/_/g, ' ')
+      order.statusWords = statusLabels[body.status] ?? body.status.replace(/_/g, ' ')
       if (body.reason) order.reason = body.reason
       if (body.citation) order.citation = body.citation
+      const now = new Date().toISOString()
+      if (body.status === 'sent' && !order.sentAt) order.sentAt = now
+      if (body.status === 'accepted' || body.status === 'refused' || body.status === 'no_cost') order.decidedAt = now
       const list = eventsByOrder.get(id) ?? []
-      list.push({ from: prev, to: body.status, reason: body.reason ?? null, citation: body.citation ?? null, at: new Date().toISOString() })
+      list.push({ from: prev, to: body.status, reason: body.reason ?? `Status changed to ${body.status}`, citation: body.citation ?? null, at: now })
       eventsByOrder.set(id, list)
-      return jsonAnswer({ id, status: body.status })
+      return jsonAnswer({ id, status: body.status, order, events: list })
     },
     searchAddressees: async () =>
       jsonAnswer({

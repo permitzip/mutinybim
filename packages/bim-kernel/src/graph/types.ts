@@ -336,6 +336,12 @@ export interface RuleRecord {
   readonly publicNote?: string;
   /** Optional org/team-scoped context kept separate from public exports/snapshots. */
   readonly privateNote?: string;
+  /** Multi-firm party-scoped private notes; fail-closed filtered by `readerPartyId`. */
+  readonly privateNotes?: readonly import("./record-bedrock").PartyPrivateNote[];
+  /** Typed cross-record traceability links (e.g. `relates_to` a Storybook determination or RFI). */
+  readonly links?: readonly import("./record-bedrock").RecordLink[];
+  /** Digest-pinned document evidence (AHJ ruling PDF, code commentary excerpt). */
+  readonly evidence?: readonly import("./document-evidence").DocumentEvidenceAnchor[];
 }
 
 /** One accepted value from a source (contract 1.4.0, optional). */

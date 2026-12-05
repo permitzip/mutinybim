@@ -1,8 +1,9 @@
 'use client'
 
-import { memo, useState, type ComponentProps, type ReactNode } from 'react'
+import { memo, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { BookOpen, BookOpenCheck, Calculator, CalendarRange, FilePen, GitBranch, MessageSquareWarning } from 'lucide-react'
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
+import { useEditorHost } from '@permitzip/bim-editor/host'
 import { constructionStages, currentCodesFor, DOCUMENT_ZONE, elementsOfKind, elementValues, ORGANIZATION_ZONE, organizationOf, stageMembersOf, type DisplayContext, type GroupVisibility, type ViewElement } from '@permitzip/bim-kernel'
 import type { LoadedReference } from '@permitzip/bim-viewer-3d'
 import { Badge } from '../ui/badge'
@@ -120,6 +121,40 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
   const documents = useModelSelector(store, documentsSelector)
   const organization = useModelSelector(store, organizationSelector)
   const prefs = useLayoutPrefs()
+  const host = useEditorHost()
+  const [changeOrderCount, setChangeOrderCount] = useState<number | null>(null)
+  const [costBookCount, setCostBookCount] = useState<number | null>(null)
+
+  useEffect(() => {
+    let active = true
+    const coPort = host.data.changeOrders
+    if (coPort) {
+      coPort
+        .list({ projectId: props.projectId }, {})
+        .then((r) => r.json())
+        .then((body) => {
+          if (!active || typeof body !== 'object' || body === null) return
+          const rows = (body as { readonly orders?: readonly unknown[] }).orders
+          if (Array.isArray(rows)) setChangeOrderCount(rows.length)
+        })
+        .catch(() => {})
+    }
+    const costPort = host.data.costSource
+    if (costPort) {
+      costPort
+        .list({ projectId: props.projectId })
+        .then((r) => r.json())
+        .then((body) => {
+          if (!active || typeof body !== 'object' || body === null) return
+          const rows = (body as { readonly books?: readonly unknown[] }).books
+          if (Array.isArray(rows)) setCostBookCount(rows.length)
+        })
+        .catch(() => {})
+    }
+    return () => {
+      active = false
+    }
+  }, [host.data.changeOrders, host.data.costSource, props.projectId, props.open.kind === 'hub' ? props.open.section : null])
   return (
     <ResizableSideRail
       side="left"
@@ -182,22 +217,33 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
               ? elementValues(hubModel.elements).filter(
                   (el) =>
                     !(el as { deleted?: boolean }).deleted &&
-                    ((el as { kind?: string }).kind === 'determination' || (el as { kind?: string }).kind === 'requirement_state'),
+                    ((el as { kind?: string }).kind === 'determination' ||
+                      (el as { kind?: string }).kind === 'requirement_state' ||
+                      (el as { kind?: string }).kind === 'rule' ||
+                      (el as { kind?: string }).kind === 'issued_artifact'),
                 ).length
               : 0
             const stageCount = hubModel ? constructionStages(hubModel.elements).length : 0
             const qCount = hubModel ? elementsOfKind(hubModel.elements, 'question').length : 0
             const subCount = hubModel
-              ? elementValues(hubModel.elements).filter((el) => !(el as { deleted?: boolean }).deleted && (el as { kind?: string }).kind === 'submittal').length
+              ? elementValues(hubModel.elements).filter(
+                  (el) =>
+                    !(el as { deleted?: boolean }).deleted &&
+                    ((el as { kind?: string }).kind === 'submittal' || (el as { kind?: string }).kind === 'divergence'),
+                ).length
               : 0
-            const codeCount = hubModel ? currentCodesFor(hubModel).codesOfRecord.length : 0
+            const codeCount = hubModel
+              ? currentCodesFor(hubModel).codesOfRecord.length +
+                elementsOfKind(hubModel.elements, 'rule').length +
+                elementsOfKind(hubModel.elements, 'issued_artifact').length
+              : 0
             const groupCount = organization ? organizationOf(organization).groups.length : 0
             const hubItems = [
               { id: 'storybook' as const, label: 'Storybook & Decisions', badge: storyCount > 0 ? String(storyCount) : undefined, icon: BookOpen },
               { id: 'schedule' as const, label: '4D Schedule & Gantt', badge: stageCount > 0 ? String(stageCount) : undefined, icon: CalendarRange },
-              { id: 'pricing' as const, label: '5D Pricing & Bids', icon: Calculator },
+              { id: 'pricing' as const, label: '5D Pricing & Bids', badge: costBookCount !== null && costBookCount > 0 ? String(costBookCount) : undefined, icon: Calculator },
               { id: 'coordination' as const, label: 'RFIs & Submittals', badge: qCount + subCount > 0 ? String(qCount + subCount) : undefined, icon: MessageSquareWarning },
-              { id: 'change-orders' as const, label: 'Change Orders', icon: FilePen },
+              { id: 'change-orders' as const, label: 'Change Orders', badge: changeOrderCount !== null && changeOrderCount > 0 ? String(changeOrderCount) : undefined, icon: FilePen },
               { id: 'governance' as const, label: 'Codes & Sign-off', badge: codeCount > 0 ? String(codeCount) : undefined, icon: BookOpenCheck },
               { id: 'versions' as const, label: 'Versions & Groups', badge: groupCount > 0 ? String(groupCount) : undefined, icon: GitBranch },
             ]

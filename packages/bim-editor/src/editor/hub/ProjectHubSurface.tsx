@@ -14,12 +14,10 @@ import {
   Kanban,
   Layers3,
   Lock,
-  Plus,
   ShieldCheck,
   Sparkles,
   Table2,
   Unlock,
-  UserCheck,
 } from 'lucide-react'
 import {
   constructionStages,
@@ -42,6 +40,8 @@ import { PriceWith } from '../schedules/PriceWith'
 import { newId, type ProjectHubSection, type SubmitCommand } from '../views-sheets/types'
 import { InteractiveGantt } from './InteractiveGantt'
 import { UnifiedStorybookBoard } from './UnifiedStorybookBoard'
+import { ChangeOrdersHubSection, type HubChangeOrderRow } from './ChangeOrdersHubSection'
+import { CodesGovernanceHubSection } from './CodesGovernanceHubSection'
 
 export type HubDialogRequest =
   | 'phases'
@@ -89,16 +89,6 @@ interface DivergenceRecord {
   readonly responsibleParty?: string
   readonly responsibilityNote?: string
   readonly elementIds: readonly string[]
-}
-
-interface LocalChangeOrderRow {
-  readonly id: string
-  readonly title: string
-  readonly statusWords: string
-  readonly targetWords: string
-  readonly waitingWords?: string
-  readonly openedByLabel?: string
-  readonly addressee?: { readonly label?: string }
 }
 
 interface LocalResponsibilityRow {
@@ -188,7 +178,8 @@ export function ProjectHubSurface({
     [views],
   )
 
-  const [changeOrders, setChangeOrders] = useState<readonly LocalChangeOrderRow[]>([])
+  const [changeOrders, setChangeOrders] = useState<readonly HubChangeOrderRow[]>([])
+  const [coReloadNonce, setCoReloadNonce] = useState(0)
   const [responsibilities, setResponsibilities] = useState<readonly LocalResponsibilityRow[]>([])
 
   useEffect(() => {
@@ -200,7 +191,7 @@ export function ProjectHubSurface({
         .then((r) => r.json())
         .then((body) => {
           if (!live || typeof body !== 'object' || body === null) return
-          const rows = (body as { readonly orders?: readonly LocalChangeOrderRow[] }).orders ?? []
+          const rows = (body as { readonly orders?: readonly HubChangeOrderRow[] }).orders ?? []
           setChangeOrders(rows)
         })
         .catch(() => {})
@@ -220,7 +211,7 @@ export function ProjectHubSurface({
     return () => {
       live = false
     }
-  }, [host.data.changeOrders, host.data.responsibilities, projectId])
+  }, [host.data.changeOrders, host.data.responsibilities, projectId, coReloadNonce])
 
   const g721 = sheetByNumber('G-721')
   const g901 = sheetByNumber('G-901')
@@ -391,151 +382,30 @@ export function ProjectHubSurface({
         )}
 
         {section === 'change-orders' && (
-          <section className="flex flex-col gap-4" data-testid="hub-section-change-orders">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
-              <div>
-                <h1 className="text-lg font-semibold">Change Orders</h1>
-                <p className="text-xs text-muted-foreground">
-                  Track design revisions issued to contractors for private quantity-delta pricing and formal acceptance.
-                </p>
-              </div>
-              <Button size="sm" onClick={() => onOpenDialog('change_orders')}>
-                <Plus className="size-3.5" data-icon="inline-start" />
-                New / Manage Change Orders
-              </Button>
-            </div>
-            {changeOrders.length === 0 ? (
-              <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                No change orders opened yet.
-              </div>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Change Order</TableHead>
-                    <TableHead>Revision Scope</TableHead>
-                    <TableHead>Addressee</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {changeOrders.map((co) => (
-                    <TableRow key={co.id}>
-                      <TableCell className="font-medium">
-                        <div>{co.title}</div>
-                        {co.openedByLabel && <div className="text-xs text-muted-foreground">Opened by {co.openedByLabel}</div>}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{co.targetWords}</TableCell>
-                      <TableCell className="text-xs">{co.addressee?.label ?? '—'}</TableCell>
-                      <TableCell>
-                        <Badge variant="secondary">{co.statusWords}</Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button size="sm" variant="outline" onClick={() => onOpenDialog('change_orders')}>
-                          Open
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </section>
+          <ChangeOrdersHubSection
+            projectId={projectId}
+            model={model}
+            port={host.data.changeOrders}
+            orders={changeOrders}
+            onOrdersChanged={() => setCoReloadNonce((n) => n + 1)}
+            onShowInModel={onShowInModel}
+            onFocusRecord={handleFocusRecord}
+          />
         )}
 
         {section === 'governance' && (
-          <section className="flex flex-col gap-6" data-testid="hub-section-governance">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
-              <div>
-                <h1 className="text-lg font-semibold">Codes of Record &amp; Discipline Responsibilities</h1>
-                <p className="text-xs text-muted-foreground">
-                  Applicable design codes per discipline and the Engineer / Architect of Record accountable for each scope.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" onClick={() => onOpenDialog('codes')}>
-                  Edit Codes of Record
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => onOpenDialog('responsibilities')}>
-                  Manage Responsibilities
-                </Button>
-              </div>
-            </div>
-
-            <div className="grid gap-6 lg:grid-cols-2">
-              <div className="flex flex-col gap-2 rounded-md border p-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-semibold">Codes of Record</h2>
-                  <Badge variant="secondary">{codes.length} configured</Badge>
-                </div>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Discipline</TableHead>
-                      <TableHead>Code &amp; Edition</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {codes.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={2} className="text-xs text-muted-foreground">
-                          No discipline codes set yet. Click &quot;Edit Codes of Record&quot; to configure IBC, IMC, IPC, NEC, or ASHRAE editions.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      codes.map((c) => (
-                        <TableRow key={c.discipline}>
-                          <TableCell className="capitalize">{c.discipline.replace(/_/g, ' ')}</TableCell>
-                          <TableCell className="font-medium">
-                            {c.instrument} {c.edition}
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-
-              <div className="flex flex-col gap-2 rounded-md border p-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-                    <UserCheck className="size-4 text-muted-foreground" aria-hidden />
-                    Discipline Responsibilities
-                  </h2>
-                  <Badge variant="secondary">{responsibilities.length} active</Badge>
-                </div>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Discipline</TableHead>
-                      <TableHead>Responsible Party</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {responsibilities.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={3} className="text-xs text-muted-foreground">
-                          No discipline leads assigned yet.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      responsibilities.map((r) => (
-                        <TableRow key={r.id}>
-                          <TableCell className="capitalize">{r.discipline.replace(/_/g, ' ')}</TableCell>
-                          <TableCell className="font-medium">{r.assigneeLabel ?? 'Project Lead'}</TableCell>
-                          <TableCell>
-                            <Badge variant="secondary">{r.state ?? 'Accepted'}</Badge>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-            </div>
-          </section>
+          <CodesGovernanceHubSection
+            model={model}
+            codes={codes}
+            responsibilities={responsibilities}
+            selectedElementIds={selectedIds}
+            canEdit={canEdit}
+            blockedReason={blockedReason}
+            onSubmitCommand={submit}
+            onOpenDialog={(dlg) => onOpenDialog(dlg)}
+            onShowInModel={onShowInModel}
+            onFocusRecord={handleFocusRecord}
+          />
         )}
 
         {section === 'versions' && (

@@ -1,10 +1,11 @@
 import type { ConstructionStageElement } from "../qto/types";
 import type { DivergenceElement, SubmittalElement } from "../submittals/types";
 import { DIVERGENCE_KIND, SUBMITTAL_KIND } from "../submittals/types";
-import { isIssuedArtifactRecord, ISSUED_ARTIFACT_KIND } from "../graph/record-bedrock";
+import { isIssuedArtifactRecord, ISSUED_ARTIFACT_KIND, relianceOfRecord } from "../graph/record-bedrock";
 import { isDeterminationRecord } from "../graph/records";
 import type { DeterminationElement } from "../graph/types";
-import { registerRelianceSource } from "./index";
+import type { ModelState } from "../types";
+import { registerRelianceSource, validityOf, type Validity } from "./index";
 
 /**
  * Registers universal incremental `RelianceSource`s across every governed
@@ -35,3 +36,10 @@ export function registerBedrockRelianceSources(): void {
 
 // Auto-register on module load alongside question_answer's reliance source.
 registerBedrockRelianceSources();
+
+/** Checks incremental temporal validity (`holds` vs `may_not_hold`) for any governed record by id. */
+export function recordValidityOf(model: ModelState, recordId: string): Validity | null {
+  const rel = relianceOfRecord(model.elements[recordId]);
+  if (!rel) return null;
+  return validityOf(model.elements, rel);
+}

@@ -7,7 +7,7 @@ import { isCommercialWord } from "../questions/outcomes";
 import type { QuestionDocumentRef } from "../questions/types";
 import { elementsOfKind } from "../store";
 import type { BimElement, ElementId, ModelElementBase, ModelState } from "../types";
-import { validityOf, type Reliance, type Validity } from "../validity";
+import type { Reliance } from "../validity";
 import { CONTENT_DIGEST_RE, documentEvidenceOf, documentEvidenceSchema, type DocumentEvidenceAnchor } from "./document-evidence";
 
 /**
@@ -372,7 +372,7 @@ export interface IssuedArtifactBody extends RecordBedrockFields {
   readonly licenceRef?: string;
   /** ISO 8601 issuance timestamp. */
   readonly sealedAt: string;
-  /** Optional discipline tag (`mechanical`, `electrical`, `structural`, `architecture`, etc.). */
+  /** Optional discipline identifier registered by a trade pack or host. */
   readonly discipline?: string;
   /** Sheets included in an issued drawing set. */
   readonly sheetIds?: readonly ElementId[];
@@ -426,11 +426,4 @@ export function relianceOfRecord(el: BimElement | undefined): Reliance | null {
   if (!body) return null;
   const rel = body.reliance;
   return rel && typeof rel === "object" && "digest" in rel && "facts" in rel ? (rel as Reliance) : null;
-}
-
-/** Checks incremental temporal validity (`holds` vs `may_not_hold`) for any governed record by id. */
-export function recordValidityOf(model: ModelState, recordId: string): Validity | null {
-  const rel = relianceOfRecord(model.elements[recordId]);
-  if (!rel) return null;
-  return validityOf(model.elements, rel);
 }

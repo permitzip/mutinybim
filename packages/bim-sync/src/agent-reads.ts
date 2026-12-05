@@ -27,6 +27,10 @@ import {
   type Partition,
   type ScheduleRow,
   elementCount,
+  evidenceOfRecord,
+  linksOfRecord,
+  publicNoteOf,
+  recordValidityOf,
   bagSummary,
   catalogEntryName,
   connectionTypeOf,
@@ -330,7 +334,10 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
         title: el.title,
         ...(el.groupId ? { group_id: el.groupId } : {}),
       };
-    case "construction_stage":
+    case "construction_stage": {
+      const pubNote = publicNoteOf(el);
+      const linksCount = linksOfRecord(el).length;
+      const evCount = evidenceOfRecord(el).length;
       return {
         name: el.stage.name,
         order: el.stage.order,
@@ -343,8 +350,15 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
         ...(el.stage.percentComplete !== undefined ? { percent_complete: el.stage.percentComplete } : {}),
         ...(el.stage.dependencies?.length ? { dependencies: el.stage.dependencies.map((d) => `${d.predecessorId}:${d.type}${d.lagDays ? `${d.lagDays > 0 ? "+" : ""}${d.lagDays}d` : ""}`).join(", ") } : {}),
         ...(el.stage.segments?.length ? { split_segments: el.stage.segments.length } : {}),
+        ...(pubNote ? { public_note: pubNote.slice(0, 180) } : {}),
+        ...(linksCount > 0 ? { links_count: linksCount } : {}),
+        ...(evCount > 0 ? { evidence_count: evCount } : {}),
       };
-    case "question":
+    }
+    case "question": {
+      const pubNote = publicNoteOf(el);
+      const linksCount = linksOfRecord(el).length;
+      const evCount = evidenceOfRecord(el).length;
       return {
         number: el.number,
         status: el.status,
@@ -353,7 +367,75 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
         blocks_issue: Boolean(el.blocksIssue),
         ...(el.closeBy ? { close_by: el.closeBy } : {}),
         text: el.text.slice(0, 180),
+        ...(pubNote ? { public_note: pubNote.slice(0, 180) } : {}),
+        ...(linksCount > 0 ? { links_count: linksCount } : {}),
+        ...(evCount > 0 ? { evidence_count: evCount } : {}),
       };
+    }
+    case "determination": {
+      const det = el.determination;
+      const pubNote = publicNoteOf(el);
+      const linksCount = linksOfRecord(el).length;
+      const evCount = evidenceOfRecord(el).length;
+      const val = recordValidityOf(model, el.id);
+      return {
+        key: det.key,
+        ...(det.title ? { title: det.title } : {}),
+        value: typeof det.value === "string" || typeof det.value === "number" || typeof det.value === "boolean" ? det.value : String(det.value),
+        status: det.status,
+        subject: det.subject.id ? `${det.subject.kind}:${det.subject.id}` : det.subject.kind,
+        decided_by: det.decidedBy,
+        ...(det.edition ? { edition: det.edition } : {}),
+        ...(pubNote ? { public_note: pubNote.slice(0, 180) } : {}),
+        ...(det.libraryTemplateRef ? { library_template: `${det.libraryTemplateRef.id}@v${det.libraryTemplateRef.revision}` } : {}),
+        ...(linksCount > 0 ? { links_count: linksCount } : {}),
+        ...(evCount > 0 ? { evidence_count: evCount } : {}),
+        ...(val ? { validity: val.state } : {}),
+      };
+    }
+    case "rule": {
+      const rule = el.rule;
+      const pubNote = publicNoteOf(el);
+      const linksCount = linksOfRecord(el).length;
+      const evCount = evidenceOfRecord(el).length;
+      const anchorIds = (rule.appliesAt?.anchors ?? []).map((a) => (a.id ? `${a.kind}:${a.id}` : a.kind));
+      return {
+        rule_id: rule.ruleId,
+        title: rule.title,
+        discipline: rule.discipline,
+        citation: `${rule.citation.instrument} ${rule.citation.edition} §${rule.citation.section}`,
+        verification: rule.verification.status,
+        ...(rule.sourceRef ? { source_provider: `${rule.sourceRef.provider}:${rule.sourceRef.ref}` } : {}),
+        ...(anchorIds.length > 0 ? { anchors: anchorIds.slice(0, 6).join(", ") } : {}),
+        summary: rule.summary.slice(0, 180),
+        ...(pubNote ? { public_note: pubNote.slice(0, 180) } : {}),
+        ...(linksCount > 0 ? { links_count: linksCount } : {}),
+        ...(evCount > 0 ? { evidence_count: evCount } : {}),
+      };
+    }
+    case "issued_artifact": {
+      const art = el.artifact;
+      const pubNote = publicNoteOf(el);
+      const linksCount = linksOfRecord(el).length;
+      const evCount = evidenceOfRecord(el).length;
+      const val = recordValidityOf(model, el.id);
+      return {
+        issue_number: art.issueNumber,
+        artifact_type: art.artifactType,
+        title: art.title,
+        lineage_id: art.lineageId,
+        revision: art.revision,
+        sealed_by: art.sealedBy,
+        ...(art.licenceRef ? { licence_ref: art.licenceRef } : {}),
+        sealed_at: art.sealedAt,
+        ...(art.discipline ? { discipline: art.discipline } : {}),
+        content_digest: `${art.contentDigest.slice(0, 20)}…`,
+        ...(pubNote ? { public_note: pubNote.slice(0, 180) } : {}),
+        ...(linksCount > 0 ? { links_count: linksCount } : {}),
+        ...(evCount > 0 ? { evidence_count: evCount } : {}),
+        ...(val ? { validity: val.state } : {}),
+      };
+    }
     case "service_link":
       return { ...serviceLinkFacts(model, el), member_ids: el.members.map((m) => m.elementId).join(", ") };
     case "service_catalog":
@@ -364,21 +446,40 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
       // Submittal and divergence records sit outside the core BimElement union.
       const rec = el as unknown as Record<string, unknown>;
       if (rec.kind === "submittal" && typeof rec.submittal === "object" && rec.submittal !== null) {
-        const sub = rec.submittal as { readonly title?: string; readonly revision?: string; readonly items?: readonly unknown[]; readonly review?: { readonly state?: string } };
+        const sub = rec.submittal as {
+          readonly title?: string;
+          readonly revision?: string;
+          readonly items?: readonly { readonly review?: { readonly state?: string } }[];
+          readonly review?: { readonly state?: string };
+        };
+        const itemReviewState = sub.items?.find((i) => i.review?.state && i.review.state !== "pending")?.review?.state;
+        const effectiveState = sub.review?.state && sub.review.state !== "pending" ? sub.review.state : (itemReviewState ?? sub.review?.state);
+        const pubNote = publicNoteOf(el);
+        const linksCount = linksOfRecord(el).length;
+        const evCount = evidenceOfRecord(el).length;
         return {
           ...(sub.title ? { title: sub.title } : {}),
           ...(sub.revision ? { revision: sub.revision } : {}),
           item_count: sub.items?.length ?? 0,
-          ...(sub.review?.state ? { review_state: sub.review.state } : {}),
+          ...(effectiveState ? { review_state: effectiveState } : {}),
+          ...(pubNote ? { public_note: pubNote.slice(0, 180) } : {}),
+          ...(linksCount > 0 ? { links_count: linksCount } : {}),
+          ...(evCount > 0 ? { evidence_count: evCount } : {}),
         };
       }
       if (rec.kind === "divergence" && typeof rec.divergence === "object" && rec.divergence !== null) {
         const div = rec.divergence as { readonly approvedProduct?: { readonly label?: string; readonly submittalId?: string }; readonly notes?: string; readonly responsibleParty?: { readonly label?: string } };
+        const pubNote = publicNoteOf(el);
+        const linksCount = linksOfRecord(el).length;
+        const evCount = evidenceOfRecord(el).length;
         return {
           ...(div.approvedProduct?.label ? { approved_product: div.approvedProduct.label } : {}),
           ...(div.approvedProduct?.submittalId ? { submittal_id: div.approvedProduct.submittalId } : {}),
           ...(div.responsibleParty?.label ? { responsible_party: div.responsibleParty.label } : {}),
           ...(div.notes ? { notes: div.notes.slice(0, 180) } : {}),
+          ...(pubNote ? { public_note: pubNote.slice(0, 180) } : {}),
+          ...(linksCount > 0 ? { links_count: linksCount } : {}),
+          ...(evCount > 0 ? { evidence_count: evCount } : {}),
         };
       }
       return {};

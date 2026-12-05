@@ -2467,6 +2467,11 @@ export interface DecisionTemplateItem {
   readonly publicNote?: string; readonly firmPrivateNote?: string; readonly confidence: "high" | "medium" | "low";
   readonly edition?: string; readonly codeCitations?: readonly string[]; readonly tags?: readonly string[];
 }
+export interface CodeReferenceSummary {
+  readonly id: string; readonly provider: string; readonly ruleId: string; readonly title: string;
+  readonly summary: string; readonly discipline: string; readonly citation: string; readonly verification: string;
+  readonly anchorIds: readonly string[]; readonly linksCount: number; readonly evidenceCount: number;
+}
 `;
 
 function member(e: KitEntry): string {

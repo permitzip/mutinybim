@@ -2184,6 +2184,20 @@ export default defineScript({
     topics: ["firm library", "decision template", "export", "storybook", "standards"],
   },
   {
+    name: "documents.addCodeReference",
+    summary: "Record a model-linked project Code Reference / Study (`rule`) in your own words (never third-party code text), anchored to elements/spaces and linked to Storybook decisions or RFIs. Coexists with external `kernel.requirements_source` code library connectors.",
+    signature: "addCodeReference(ctx: ScriptContext, spec: { readonly ruleId?: string; readonly title: string; readonly summary: string; readonly discipline: string; readonly citation: { readonly instrument: string; readonly edition: string; readonly section: string; readonly jurisdiction?: string; readonly adoptedAs?: string }; readonly elementIds?: readonly string[]; readonly spaceIds?: readonly string[]; readonly verifiedBy?: string; readonly verifiedAt?: string; readonly sourceRef?: { readonly provider: string; readonly ref: string }; readonly publicNote?: string; readonly privateNotes?: readonly PartyPrivateNote[]; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string",
+    example: layout(`    ctx.note({ publicNote: "Record NEC busway code reference" });\n    const id = documents.addCodeReference(ctx, { title: "Overhead Busway Clearance", summary: "Maintain vertical access and support intervals for overhead feeder busways.", discipline: "electrical", citation: { instrument: "NFPA 70 (NEC)", edition: "2023", section: "368.10" }, verifiedBy: "K. Example, PE" });\n    ctx.report("Code ref", id);`, "{}"),
+    topics: ["code", "code study", "codemap", "rule", "citation", "requirements source", "compliance"],
+  },
+  {
+    name: "documents.codeReferences",
+    summary: "List project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` code library snapshots, optionally filtered by discipline or element id.",
+    signature: "codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }): readonly CodeReferenceSummary[]",
+    example: layout(`    const refs = documents.codeReferences(ctx);\n    ctx.report("Code references", refs.length);`, '{ levels: true, kinds: ["rule"] }'),
+    topics: ["code", "code study", "codemap", "rule", "citation", "requirements source", "compliance"],
+  },
+  {
     name: "documents.scheduleFields",
     summary: "What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.",
     signature: "scheduleFields(ctx: ScriptContext, classes?: readonly string[]): readonly ScheduleClassFields[]",

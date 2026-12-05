@@ -4046,7 +4046,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               }}
             />
           )}
-          {viewer && !showDrawing && !scheduleGridOpen && !planOpen && !(open.kind === 'model' && open.mode === 'plan') && !loadError && (
+          {viewer && !showDrawing && !scheduleGridOpen && !planOpen && open.kind !== 'hub' && !(open.kind === 'model' && open.mode === 'plan') && !loadError && (
             <OrientationControls
               trueNorthDeg={site.trueNorthDeg}
               viewer={viewer}

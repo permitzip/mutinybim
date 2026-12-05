@@ -1,4 +1,5 @@
 import type { Question } from "../questions/types";
+import { disciplineCovers } from "../disciplines/registry";
 import { elementsOfKind, elementValues } from "../store";
 import { divergencesIn, submittalsIn } from "../submittals/records";
 import type { DivergenceElement, SubmittalElement } from "../submittals/types";
@@ -132,18 +133,9 @@ function elementLevelId(levels: readonly Level[], el: BimElement): string | null
   return null;
 }
 
-/** Best-effort discipline of an element for filtering discipline-specific plan sheets. */
+/** Best-effort discipline of an element from its partition metadata (trade-agnostic). */
 function elementDiscipline(el: BimElement): string | null {
   if (el.partition?.discipline) return el.partition.discipline.toLowerCase();
-  if ("domain" in el && typeof el.domain === "string") {
-    if (el.domain === "duct") return "mechanical";
-    if (el.domain === "pipe") return "plumbing";
-    if (el.domain === "profile") return "electrical";
-  }
-  if (el.kind === "beam" || el.kind === "column") return "structure";
-  if (el.kind === "wall" || el.kind === "slab" || el.kind === "ceiling" || el.kind === "room" || el.kind === "opening") {
-    return "architecture";
-  }
   return null;
 }
 
@@ -160,9 +152,7 @@ function disciplineMatches(viewDisc: string | undefined, elDisc: string | null):
   const e = elDisc.toLowerCase();
   if (v === e) return true;
   if (v === "general" || v === "coordination" || v === "all") return true;
-  if (v === "mep" && (e === "mechanical" || e === "electrical" || e === "plumbing" || e === "fire")) return true;
-  if (v === "mechanical" && (e === "hvac" || e === "plumbing")) return true;
-  return false;
+  return disciplineCovers(v, e);
 }
 
 /** Check whether a 2D point falls inside a view's crop rectangle (when non-degenerate). */

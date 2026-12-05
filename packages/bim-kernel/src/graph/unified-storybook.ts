@@ -15,12 +15,12 @@ import {
   linksOfRecord,
   privateNotesFor,
   publicNoteOf,
-  recordValidityOf,
   type PartyPrivateNote,
   type RecordKind,
   type RecordLink,
 } from "./record-bedrock";
-import { isDeterminationRecord, isRequirementStateRecord } from "./records";
+import { recordValidityOf } from "../validity/record-reliance";
+import { isDeterminationRecord, isRequirementStateRecord, isRuleRecordElement } from "./records";
 
 /**
  * Unified Storybook & Project Decision Timeline (cross-trade, multi-firm, lineage-safe).
@@ -218,6 +218,31 @@ export function unifiedStorybook(model: ModelState, options: UnifiedStorybookOpt
       elementIds: [],
       publicNote: publicNoteOf(r),
       privateNotes: privateNotesFor(st, readerPartyId, { includeLegacyUnowned: includeLegacy }),
+      evidence: evidenceOfRecord(r),
+      explicitLinks: linksOfRecord(r),
+    });
+  }
+
+  // 2b. Local Code References & Project Code Studies (`rule` records)
+  for (const r of elementsOfKind(model.elements, "rule")) {
+    if (!isRuleRecordElement(r)) continue;
+    const rule = r.rule;
+    const citationLabel = `${rule.citation.instrument} ${rule.citation.edition} §${rule.citation.section}`;
+    const anchorIds = uniqueStrings((rule.appliesAt?.anchors ?? []).map((a) => (a.id ? a.id : undefined)));
+    register({
+      id: r.id,
+      kind: "rule",
+      commercial: false,
+      numberOrKey: citationLabel,
+      title: rule.title,
+      summary: rule.summary,
+      status: rule.verification.status,
+      author: rule.verification.by ?? rule.sourceRef?.provider ?? "Local Code Study",
+      timestamp: rule.verification.at ?? rule.correctedAt ?? null,
+      discipline: rule.discipline,
+      elementIds: anchorIds,
+      publicNote: publicNoteOf(r),
+      privateNotes: privateNotesFor(rule, readerPartyId, { includeLegacyUnowned: includeLegacy }),
       evidence: evidenceOfRecord(r),
       explicitLinks: linksOfRecord(r),
     });

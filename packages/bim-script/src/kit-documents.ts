@@ -51,6 +51,7 @@ import {
   sheetLayoutCommand,
   sheetViewports,
   sheetsShowingElements,
+  boundSnapshots,
   tagFieldNames,
   tagStylePreset,
   tagStylePresets,
@@ -2245,6 +2246,105 @@ export const documents = {
         throw new ScriptRunError(`No determination "${determinationId}" found to export as a Firm Decision Library template.`);
       }
       return decisionTemplateFromDetermination(el.determination, meta);
+    });
+  },
+  /** Record a project Code Reference / Code Study (`rule` record) in the author's own words (never copyrighted code text), optionally anchored to specific model elements/spaces and linked to Storybook decisions or RFIs. Works alongside any external `kernel.requirements_source` provider. */
+  addCodeReference(
+    ctx: ScriptContext,
+    spec: {
+      readonly ruleId?: string;
+      readonly title: string;
+      readonly summary: string;
+      readonly discipline: string;
+      readonly citation: { readonly instrument: string; readonly edition: string; readonly section: string; readonly jurisdiction?: string; readonly adoptedAs?: string };
+      readonly elementIds?: readonly string[];
+      readonly spaceIds?: readonly string[];
+      readonly verifiedBy?: string;
+      readonly verifiedAt?: string;
+      readonly sourceRef?: { readonly provider: string; readonly ref: string };
+      readonly publicNote?: string;
+      readonly privateNotes?: readonly PartyPrivateNote[];
+      readonly links?: readonly RecordLink[];
+      readonly evidence?: readonly DocumentEvidenceAnchor[];
+    },
+  ): string {
+    const ruleId = spec.ruleId?.trim() || ctx.id("code-ref");
+    const anchors = [
+      ...(spec.elementIds ?? []).map((id) => ({ kind: "element" as const, id })),
+      ...(spec.spaceIds ?? []).map((id) => ({ kind: "space" as const, id })),
+    ];
+    ctx.edit({
+      type: "add_local_rule",
+      rule: {
+        ruleId,
+        title: spec.title,
+        summary: spec.summary,
+        discipline: spec.discipline,
+        citation: spec.citation,
+        reads: [],
+        produces: [],
+        manual: true,
+        verification: spec.verifiedBy
+          ? { status: "verified", by: spec.verifiedBy, at: spec.verifiedAt ?? new Date().toISOString() }
+          : { status: "unverified" },
+        ...(anchors.length > 0 ? { appliesAt: { anchors } } : {}),
+        ...(spec.sourceRef ? { sourceRef: spec.sourceRef } : {}),
+        ...(spec.publicNote ? { publicNote: spec.publicNote } : {}),
+      },
+    });
+    const recordId = `rule:${ruleId}`;
+    for (const lnk of spec.links ?? []) {
+      ctx.edit({ type: "link_records", recordId, link: lnk });
+    }
+    for (const ev of spec.evidence ?? []) {
+      ctx.edit({ type: "attach_record_evidence", recordId, evidence: ev });
+    }
+    for (const pn of spec.privateNotes ?? []) {
+      ctx.edit({ type: "set_record_notes", recordId, privateNote: pn });
+    }
+    return recordId;
+  },
+  /** List all project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` provider snapshots, optionally filtered by discipline or element id. */
+  codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }) {
+    return onWorking(ctx, "documents.codeReferences", (model) => {
+      const local = Object.values(model.elements)
+        .filter((el) => el.kind === "rule" && !("deleted" in el && el.deleted))
+        .map((el) => {
+          const r = (el as Extract<typeof el, { kind: "rule" }>).rule;
+          return {
+            id: el.id,
+            provider: r.sourceRef?.provider ?? "local",
+            ruleId: r.ruleId,
+            title: r.title,
+            summary: r.summary,
+            discipline: r.discipline,
+            citation: `${r.citation.instrument} ${r.citation.edition} §${r.citation.section}`,
+            verification: r.verification.status,
+            anchorIds: (r.appliesAt?.anchors ?? []).flatMap((a) => (a.id ? [a.id] : [])),
+            linksCount: Array.isArray(r.links) ? r.links.length : 0,
+            evidenceCount: Array.isArray(r.evidence) ? r.evidence.length : 0,
+          };
+        });
+      const external = boundSnapshots(model.modelId).flatMap((snap) =>
+        snap.rules.map((r) => ({
+          id: `ext:${snap.source.id}:${r.ruleId}`,
+          provider: snap.source.id,
+          ruleId: r.ruleId,
+          title: r.title,
+          summary: r.summary,
+          discipline: r.discipline,
+          citation: `${r.citation.instrument} ${r.citation.edition} §${r.citation.section}`,
+          verification: r.verification.status,
+          anchorIds: (r.appliesAt?.anchors ?? []).flatMap((a) => (a.id ? [a.id] : [])),
+          linksCount: Array.isArray(r.links) ? r.links.length : 0,
+          evidenceCount: Array.isArray(r.evidence) ? r.evidence.length : 0,
+        })),
+      );
+      return [...local, ...external].filter((row) => {
+        if (options?.discipline && row.discipline !== options.discipline) return false;
+        if (options?.elementId && !row.anchorIds.includes(options.elementId)) return false;
+        return true;
+      });
     });
   },
   /** What a schedule can list and show: every class (no argument), or each named class's fields and relationships. */
