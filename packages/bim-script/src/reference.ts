@@ -1311,13 +1311,120 @@ export interface ScriptExportRequest {
 }
 export interface ExportModelSpec {
   readonly format?: string;
-  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] };
+  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string };
   readonly label?: string;
   readonly fileName?: string;
   readonly detail?: "fine" | "medium" | "coarse";
   readonly centerAtOrigin?: boolean;
   readonly unit?: "m" | "mm" | "in" | "ft";
   readonly upAxis?: "y" | "z";
+  readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
+  readonly mode?: "3d" | "2d";
+}
+export type CadUnit = "mm" | "cm" | "m" | "in" | "ft";
+export type UnderlayDisplayMode = "background" | "foreground";
+export type UnderlayColorMode = "preserve" | "halftone" | "monochrome";
+export type CadUnderlayHostSpec =
+  | { readonly kind: "level"; readonly level: string; readonly elevationOffset?: Measure }
+  | { readonly kind: "reference_plane"; readonly referencePlane: string; readonly baseElevation?: Measure }
+  | { readonly kind: "view_plane"; readonly view: string; readonly baseElevation?: Measure }
+  | {
+      readonly kind: "plane";
+      readonly origin: { readonly x: Measure; readonly y: Measure; readonly z: Measure };
+      readonly uAxis: { readonly x: number; readonly y: number; readonly z: number };
+      readonly vAxis: { readonly x: number; readonly y: number; readonly z: number };
+      readonly label?: string;
+    };
+export interface LinkCadVectorInput {
+  readonly layers: readonly { readonly name: string; readonly color?: string; readonly visible?: boolean }[];
+  readonly segments: readonly { readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly layer?: string }[];
+  readonly texts?: readonly { readonly x: number; readonly y: number; readonly text: string; readonly height?: number; readonly rotationDeg?: number; readonly layer?: string }[];
+  readonly unit?: CadUnit;
+}
+export interface UnderlayVectorData {
+  readonly layers: readonly { readonly name: string; readonly color?: string; readonly visible?: boolean }[];
+  readonly segments: readonly (readonly [number, number, number, number, number])[];
+  readonly segments3d?: readonly (readonly [number, number, number, number, number, number, number])[];
+  readonly texts?: readonly { readonly x: number; readonly y: number; readonly z?: number; readonly text: string; readonly height: number; readonly rotationDeg?: number; readonly layerIndex: number }[];
+  readonly bounds: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number; readonly minZ?: number; readonly maxZ?: number };
+  readonly cadUnit?: CadUnit;
+  readonly sourceVersion?: string;
+}
+export interface LinkCadUnderlaySpec {
+  readonly id?: string;
+  readonly name: string;
+  readonly format?: "dwg" | "dxf" | "pdf";
+  readonly ref?: string;
+  readonly page?: number;
+  readonly host: CadUnderlayHostSpec;
+  readonly vectors: UnderlayVectorData | LinkCadVectorInput;
+  readonly cadUnit?: CadUnit;
+  readonly paperScale?: string;
+  readonly modelAt?: { readonly x: Measure; readonly y: Measure };
+  readonly rotationDeg?: number;
+  readonly viewOnly?: string;
+  readonly displayMode?: UnderlayDisplayMode;
+  readonly colorMode?: UnderlayColorMode;
+  readonly hiddenLayers?: readonly string[];
+  readonly opacityPct?: number;
+  readonly locked?: boolean;
+}
+export interface EditCadUnderlayPatch {
+  readonly host?: CadUnderlayHostSpec;
+  readonly viewOnly?: string | null;
+  readonly displayMode?: UnderlayDisplayMode;
+  readonly colorMode?: UnderlayColorMode;
+  readonly hiddenLayers?: readonly string[];
+  readonly visible?: boolean;
+  readonly opacityPct?: number;
+  readonly locked?: boolean;
+  readonly modelAt?: { readonly x: Measure; readonly y: Measure };
+  readonly rotationDeg?: number;
+}
+export interface UnderlaySummary {
+  readonly id: string;
+  readonly name: string;
+  readonly format: "pdf" | "image" | "dxf" | "dwg";
+  readonly hostKind: "level" | "reference_plane" | "view_plane" | "plane";
+  readonly hostLabel: string;
+  readonly orientation: "horizontal" | "vertical" | "oblique" | null;
+  readonly calibrated: boolean;
+  readonly visible: boolean;
+  readonly locked: boolean;
+  readonly opacityPct: number;
+  readonly displayMode: UnderlayDisplayMode;
+  readonly colorMode: UnderlayColorMode;
+  readonly viewOnlyId: string | null;
+  readonly layers: readonly string[];
+  readonly hiddenLayers: readonly string[];
+  readonly segmentCount: number;
+  readonly textCount: number;
+}
+export interface UnderlayAlignmentItem {
+  readonly elementId: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly status: "aligned" | "shifted" | "unmatched";
+  readonly offsetMm: number | null;
+  readonly deltaMm: { readonly x: number; readonly y: number; readonly z: number } | null;
+  readonly angleDiffDeg: number | null;
+  readonly nearestLayer: string | null;
+  readonly hint: string;
+}
+export interface UnderlayAlignmentReport {
+  readonly underlayId: string;
+  readonly underlayName: string;
+  readonly hostKind: "level" | "reference_plane" | "view_plane" | "plane";
+  readonly hostLabel: string;
+  readonly toleranceMm: number;
+  readonly searchRadiusMm: number;
+  readonly checkedCount: number;
+  readonly alignedCount: number;
+  readonly shiftedCount: number;
+  readonly unmatchedCount: number;
+  readonly alignmentPct: number;
+  readonly items: readonly UnderlayAlignmentItem[];
+  readonly summary: string;
 }
 export interface SheetMarkupSummary {
   readonly id: string; readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;

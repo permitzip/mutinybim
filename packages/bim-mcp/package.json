@@ -33,6 +33,7 @@
   },
   "peerDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
+    "@permitzip/bim-cad": "*",
     "@permitzip/bim-editor": "*",
     "@permitzip/bim-first-party": "*",
     "@permitzip/bim-kernel": "*",
