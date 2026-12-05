@@ -322,6 +322,7 @@ interface DecisionAsk {
   readonly ids?: readonly string[];
   readonly key?: string;
   readonly superseded?: boolean;
+  readonly pendingEvidence?: boolean;
 }
 
 /** The model's code of record, which every slice carries (`sliceModel`). */
@@ -344,6 +345,7 @@ function decisionReadIssue(slice: ModelSlice, working: ModelState, call: string,
     return `${name} asked about ${outside.join(", ")}, which ${one ? "isn't" : "aren't"} in what this script reads, so neither are ${one ? "its" : "their"} decisions. Add ${outside.map((id) => `"${id}"`).join(", ")} to reads.ids, or "determination" to reads.kinds.`;
   }
   if (ask.superseded) return `${name} asked for superseded decisions, and a script's reads bring only the decisions in force on what they name. Add "determination" to reads.kinds.`;
+  if (ask.pendingEvidence) return `${name} asked for unchecked OCR across draft decisions. Add "determination" to reads.kinds.`;
   const modelWide = (ask.ids ?? []).length === 0 || ask.ids?.includes("model");
   if (modelWide && ask.key !== undefined && !modelCodeKey(ask.key)) {
     return `${name} looked for key "${ask.key}" across the whole model, and this script's reads bring only the decisions on what they name. Add "determination" to reads.kinds, or name the element the decision is about with subjectId.`;
@@ -506,7 +508,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         });
       },
       storybook(filter = {}) {
-        decisionsInReach("storybook", { ids: [...(filter.subjectId !== undefined ? [filter.subjectId] : []), ...(filter.elementIds ?? [])], key: filter.key, superseded: filter.includeSuperseded });
+        decisionsInReach("storybook", { ids: [...(filter.subjectId !== undefined ? [filter.subjectId] : []), ...(filter.elementIds ?? [])], key: filter.key, superseded: filter.includeSuperseded, pendingEvidence: filter.pendingEvidenceOnly });
         const limit = Math.max(1, Math.min(filter.limit ?? 10, MAX_STORYBOOK_LIMIT));
         return withPackSet(input.packs, () =>
           storybookIndex(working, { ...filter, limit, includePrivateNotes: allowPrivate(filter.includePrivateNotes) }),

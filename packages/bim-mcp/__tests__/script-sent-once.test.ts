@@ -18,7 +18,7 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import type { ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
+import { KIT_EXAMPLES, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
 import { KEPT_SCRIPT_ID, KEPT_SCRIPT_KEEP_MS, LOCAL_SCHEMAS, SCRIPT_EXPIRED_WORDS, createBimToolServer, type BimToolHost } from "@permitzip/bim-mcp";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalHostOptions, type LocalModelServer } from "@permitzip/bim-mcp/local";
 
@@ -253,7 +253,11 @@ describe("script-sent-once", () => {
     expect(index).not.toHaveProperty("part_definition");
     expect(index).not.toHaveProperty("recipes");
     expect(JSON.stringify(index)).not.toContain("export default defineScript({\\n");
-    expect(index.examples).toEqual(expect.arrayContaining([{ name: "rooftop-unit", title: "Rooftop unit" }]));
+    expect(index.examples).toEqual(KIT_EXAMPLES.map(({ name, title }) => ({ name, title })));
+    const featured = KIT_EXAMPLES.find((x) => x.name === "rooftop-unit");
+    if (!featured) throw new Error("Missing named sample.");
+    const fullExample = await c.call("bim_script_reference", { example: featured.name });
+    expect(fullExample).toMatchObject({ example: featured.name, title: featured.title, builds: featured.builds, source: featured.source });
     expect(index.kit).toEqual(expect.arrayContaining([expect.stringMatching(/^routes: .*\balong\b/)]));
     expect(String(index.send_once)).toContain("script_id");
 

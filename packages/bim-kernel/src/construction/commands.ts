@@ -2,7 +2,9 @@ import { z } from "zod";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { elementName, isClassifiedElement, isCoreElement } from "../elements/feature";
 import { TrackedReader } from "../model";
+import { organizationOf } from "../organization/model";
 import { GLOBAL_PARTITION } from "../partition";
+import { elementKindTable, kindNatureOf } from "../registry/element-kind-point";
 import { currentSchemaVersion } from "../schema-version/registry";
 import { draftElements } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
@@ -33,6 +35,8 @@ export const constructionCommandSchemas = [
       name,
       /** Absent: after the last stage. */
       order: z.number().int().min(0).max(100_000).optional(),
+      /** Optional parent Design Phase (`phase` element id) that this stage sequences. */
+      phaseId: id.optional(),
       zoneIds: z.array(id).max(MAX_IDS).optional(),
       classIds: z.array(id).max(MAX_IDS).optional(),
       plannedStart: isoDate.optional(),
@@ -44,6 +48,8 @@ export const constructionCommandSchemas = [
       type: z.literal("edit_construction_stage"),
       stageId: id,
       name: name.optional(),
+      /** `null` unlinks it from a design phase. */
+      phaseId: id.nullable().optional(),
       zoneIds: z.array(id).max(MAX_IDS).optional(),
       classIds: z.array(id).max(MAX_IDS).optional(),
       /** `null` clears it. */
@@ -94,7 +100,7 @@ function stageOf(e: Edit, raw: string): ConstructionStageElement {
 }
 
 function fingerprint(s: ConstructionStageBody): string {
-  return JSON.stringify([s.name, s.order, s.zoneIds ?? [], s.classIds ?? [], s.plannedStart ?? "", s.plannedFinish ?? ""]);
+  return JSON.stringify([s.name, s.order, s.phaseId ?? "", s.zoneIds ?? [], s.classIds ?? [], s.plannedStart ?? "", s.plannedFinish ?? ""]);
 }
 
 function putStage(e: Edit, el: ConstructionStageElement): void {
@@ -115,15 +121,23 @@ function nameTaken(e: Edit, stageName: string, self: string): void {
   }
 }
 
-function body(fields: { name: string; order: number; zoneIds?: readonly string[]; classIds?: readonly string[]; plannedStart?: string; plannedFinish?: string }): ConstructionStageBody {
+function body(fields: { name: string; order: number; phaseId?: string; zoneIds?: readonly string[]; classIds?: readonly string[]; plannedStart?: string; plannedFinish?: string }): ConstructionStageBody {
   return {
     name: fields.name,
     order: fields.order,
+    ...(fields.phaseId ? { phaseId: fields.phaseId } : {}),
     ...(fields.zoneIds && fields.zoneIds.length > 0 ? { zoneIds: [...new Set(fields.zoneIds)] } : {}),
     ...(fields.classIds && fields.classIds.length > 0 ? { classIds: [...new Set(fields.classIds)] } : {}),
     ...(fields.plannedStart ? { plannedStart: fields.plannedStart } : {}),
     ...(fields.plannedFinish ? { plannedFinish: fields.plannedFinish } : {}),
   };
+}
+
+function checkPhase(model: ModelState, phaseId: string | undefined): void {
+  if (!phaseId) return;
+  if (!organizationOf(model).phaseIndex.has(phaseId)) {
+    refuse("element_not_found", `There is no design phase ${phaseId}. Pick a phase from the model`, [asElementId(phaseId)]);
+  }
 }
 
 function checkZones(e: Edit, zoneIds: readonly string[] | undefined): void {
@@ -133,9 +147,11 @@ function checkZones(e: Edit, zoneIds: readonly string[] | undefined): void {
   }
 }
 
-/** Kinds that carry a stage: the building and structure kinds, ceilings, and the classed kinds (spaces, runs, parts). */
+/** Kinds that carry a stage: built core/classified kinds, ceilings, fittings, and any registered physical add-on kind. */
 function takesStage(el: BimElement): boolean {
-  return isCoreElement(el) || isClassifiedElement(el) || el.kind === "ceiling";
+  if (isCoreElement(el) || isClassifiedElement(el) || el.kind === "ceiling" || el.kind === "run_fitting") return true;
+  const row = elementKindTable().row(el.kind);
+  return row !== undefined && kindNatureOf(row) === "physical";
 }
 
 /** A record that may carry a stage (every kind `takesStage` accepts). */
@@ -164,6 +180,7 @@ export function executeConstructionCommand(model: ModelState, command: Construct
         if (e.reader.find(key)) refuse("already_exists", `${command.stageId} already exists; choose a new id for the stage`, [key]);
         nameTaken(e, command.name, command.stageId);
         checkDates(command.plannedStart, command.plannedFinish, command.name);
+        checkPhase(model, command.phaseId);
         checkZones(e, command.zoneIds);
         const existing = constructionStages(model.elements);
         const order = command.order ?? (existing.length === 0 ? 0 : Math.max(...existing.map((s) => s.stage.order)) + 1);
@@ -174,7 +191,7 @@ export function executeConstructionCommand(model: ModelState, command: Construct
           authoredRev: {},
           partition: GLOBAL_PARTITION,
           schemaVersion: currentSchemaVersion("construction_stage"),
-          stage: body({ name: command.name, order, zoneIds: command.zoneIds, classIds: command.classIds, plannedStart: command.plannedStart, plannedFinish: command.plannedFinish }),
+          stage: body({ name: command.name, order, phaseId: command.phaseId, zoneIds: command.zoneIds, classIds: command.classIds, plannedStart: command.plannedStart, plannedFinish: command.plannedFinish }),
         });
         e.summary.push(`Added stage ${command.name}`);
         return done(e);
@@ -185,9 +202,11 @@ export function executeConstructionCommand(model: ModelState, command: Construct
         if (command.name !== undefined) nameTaken(e, command.name, prior.id);
         const start = command.plannedStart === null ? undefined : (command.plannedStart ?? prior.stage.plannedStart);
         const end = command.plannedFinish === null ? undefined : (command.plannedFinish ?? prior.stage.plannedFinish);
+        const phaseId = command.phaseId === null ? undefined : (command.phaseId ?? prior.stage.phaseId);
         checkDates(start, end, nextName);
+        checkPhase(model, phaseId);
         checkZones(e, command.zoneIds);
-        const stage = body({ name: nextName, order: prior.stage.order, zoneIds: command.zoneIds ?? prior.stage.zoneIds, classIds: command.classIds ?? prior.stage.classIds, plannedStart: start, plannedFinish: end });
+        const stage = body({ name: nextName, order: prior.stage.order, phaseId, zoneIds: command.zoneIds ?? prior.stage.zoneIds, classIds: command.classIds ?? prior.stage.classIds, plannedStart: start, plannedFinish: end });
         if (fingerprint(stage) === fingerprint(prior.stage)) return done(e);
         putStage(e, { ...prior, stage });
         e.summary.push(prior.stage.name === nextName ? `Changed stage ${nextName}` : `Renamed stage ${prior.stage.name} to ${nextName}`);

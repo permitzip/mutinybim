@@ -1,3 +1,5 @@
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
+
 /**
  * The kit's reference, one entry per function an agent or engineer calls:
  * what it does, its signature (what `kitDeclarations()` emits), and a
@@ -91,6 +93,162 @@ export default defineScript({
 `;
 
 export const KIT_ENTRIES: readonly KitEntry[] = [
+  {
+    name: "cost.auditIntegrity",
+    summary: "Pricing Integrity Lint: compare the live model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.",
+    signature: "auditIntegrity(model: ModelState, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit",
+    topics: ["cost", "pricing integrity", "lint", "baseline", "drift", "visual diff", "change order", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Integrity audit helper ready", typeof cost.auditIntegrity);
+  },
+});
+`,
+  },
+  {
+    name: "cost.captureBaseline",
+    summary: "Capture an immutable, digest-pinned PricingBaseline from the current model and a PricedTakeoff. Stored outside the Designer of Record's model so later edits trigger Pricing Integrity drift findings.",
+    signature: "captureBaseline(model: ModelState, priced: PricedTakeoff): PricingBaseline",
+    topics: ["cost", "baseline", "pricing integrity", "snapshot", "reliance", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Capture baseline helper ready", typeof cost.captureBaseline);
+  },
+});
+`,
+  },
+  {
+    name: "cost.compareBids",
+    summary: "Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the live 3D model without mutating the model. Flags scope exclusions (noRate items on the contract drawings), labor hours, lowest bidder per line, and spread.",
+    signature: "compareBids(model: ModelState, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison",
+    topics: ["cost", "bids", "bid leveling", "contractor", "hot swap", "scope gaps", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Bid leveling helper ready", typeof cost.compareBids);
+  },
+});
+`,
+  },
+  {
+    name: "cost.convertCurrency",
+    summary: "Preserve an approved native currency amount beside an explicitly pinned FX display view without overwriting the approved amount.",
+    signature: "convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView",
+    topics: ["cost", "currency", "fx", "exchange rate", "pinned"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const view = cost.convertCurrency({ minor: 100000, currency: "USD" }, { fromCurrency: "USD", toCurrency: "EUR", rate: 0.92, asOfDate: "2026-12-01", sourceRef: "ECB", sourceDigest: "sha256:" + "a".repeat(64) });
+    ctx.report("Pinned currency view", view);
+  },
+});
+`,
+  },
+  {
+    name: "cost.fromPricedTakeoff",
+    summary: "Bridge a live PricedTakeoff (computed in-memory by priceTakeoff() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile(). Prices never enter the shared BIM model.",
+    signature: "fromPricedTakeoff(priced: PricedTakeoff, input: PricedTakeoffReportInput): PinnedCostReport",
+    topics: ["cost", "takeoff", "qto", "price book", "priceTakeoff", "estimate", "reconcile", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    // Pass a PricedTakeoff from priceTakeoff(model, sourceId, reader) directly into cost.fromPricedTakeoff()
+    ctx.report("Bridge ready", typeof cost.fromPricedTakeoff);
+  },
+});
+`,
+  },
+  {
+    name: "cost.price",
+    summary: "Price the live model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns). Nothing is ever written to the model.",
+    signature: "price(model: ModelState, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff",
+    topics: ["cost", "price", "labor", "material", "breakdown", "takeoff", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Price helper ready", typeof cost.price);
+  },
+});
+`,
+  },
+  {
+    name: "cost.priceDelta",
+    summary: "Price revision-to-revision quantity deltas privately per party for AIA-style change orders without storing money in the model.",
+    signature: "priceDelta(deltas: readonly QuantityDelta[], set: PackSet, sourceId: string, reader: ReaderParty, extra?: ReaderCostSources): PricedDelta",
+    topics: ["cost", "change order", "delta", "quantity delta", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Delta pricing helper ready", typeof cost.priceDelta);
+  },
+});
+`,
+  },
+  {
+    name: "cost.takeoff",
+    summary: "Compute native QTO totals from model elements grouped by classification code, stage, and type (quantities only — never prices).",
+    signature: "takeoff(elements: Readonly<Record<string, BimElement>>, options?: TakeoffOptions): readonly TakeoffTotal[]",
+    topics: ["cost", "qto", "takeoff", "quantities", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Takeoff helper ready", typeof cost.takeoff);
+  },
+});
+`,
+  },
+  {
+    name: "cost.reconcile",
+    summary: "Compare exact approved budget and detailed estimate snapshots with the same scope and currency. Report missing lines, explicit rounding tolerance, material differences and exact source rows (plus optional verified document evidence anchors). No edits or rates.",
+    signature: "reconcile(budget: PinnedCostReport, estimate: PinnedCostReport, options: { readonly roundingTolerance: MoneyAmount }): CostReconciliation",
+    topics: ["budget", "estimate", "cost reconciliation", "rollup", "rounding", "pin"],
+    example: KIT_EXAMPLE_SOURCES["budget-reconciliation"] ?? "",
+  },
+  {
+    name: "cost.reportDigest",
+    summary: "Pin a retained structured cost report's canonical JSON on the source side. A digest is not approval. Compare against the separately retained digest, not a new digest of the candidate.",
+    signature: "reportDigest(report: CostReport): string",
+    topics: ["cost", "budget", "estimate", "digest", "pin", "canonical report"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const digest = cost.reportDigest({ id: "sample-approved-budget", revision: "R1", kind: "approved_budget",
+      scope: { projectId: "sample-shed", scopeId: "phase-1", basis: "direct-costs", currency: "USD" },
+      lines: [{ category: "Shell", line: "Framing", sourceLine: "Budget!B12:F12", amount: { minor: 10000, currency: "USD" } }] });
+    ctx.report("Retain this digest beside the approved report", digest);
+  },
+});
+`,
+  },
   {
     name: "defineScript",
     summary: "A script: its kind (part, layout or route), what it reads, its typed parameters and its run. The default export of every script.",
@@ -280,6 +438,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "atRunEnd(elementId: string, port: \"start\" | \"end\" | string): RouteEnd",
     example: route(`    routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, from: routes.atRunEnd("run-1-s1", "end"), points: [{ x: units.ft(30), y: units.ft(0) }] });`),
     topics: ["continue", "extend", "run end"],
+  },
+  {
+    name: "routes.openRect",
+    summary: "An open rectangular section with explicit wall thickness. Use it with a registered open profile service, such as a data cable tray. It is not a duct size.",
+    signature: "openRect(width: Measure, height: Measure, wall: Measure): RunSize",
+    example: KIT_EXAMPLE_SOURCES["data-hall-route-review"]!,
+    topics: ["routing", "cable tray", "open section", "dimensions"],
+  },
+  {
+    name: "routes.reviewSelection",
+    summary: "Review explicit native route pieces on a system using the kernel's existing connection checks. Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.",
+    signature: "reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview",
+    example: KIT_EXAMPLE_SOURCES["data-hall-route-review"]!,
+    topics: ["routing", "continuity", "system", "fittings", "data hall"],
   },
   {
     name: "routes.along",
@@ -838,6 +1010,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "hostOnWall(ctx: ScriptContext, partIds: string | readonly string[], onWall?: WallMountSpec | \"nearest\", opts?: { maxDistance?: Measure }): readonly { partId: string; wallId: string; side: 1 | -1; stationMm: number }[]",
     example: layout(`    const w = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) } });\n    const r = equipment.place(ctx, { level: "L1", type: "builtin:duplex-receptacle@1", at: { x: units.ft(6), y: units.ft(0.5) }, height: units.in(18), mark: "R-1" });\n    equipment.hostOnWall(ctx, r.id, { wall: w, toward: { x: units.ft(6), y: units.ft(4) } });`),
     topics: ["wall host", "wall face", "rehost", "hostOnWall", "receptacle", "switch", "flush on wall", "mount on wall"],
+  },
+  {
+    name: "documents.deliverableMatrix",
+    summary: "Expand the declared deliveries by phase and discipline. Distinguish missing, waived, received and reviewed against exact artifact pins (with optional verified document evidence anchors). Signed standing is reserved for the trusted host and cannot be supplied by a script.",
+    signature: "deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence?: DeliverableEvidence): DeliverableMatrix",
+    example: KIT_EXAMPLE_SOURCES["deliverable-matrix"] ?? "",
+    topics: ["deliverable matrix", "phase", "discipline", "expected sheets", "waiver", "review"],
+  },
+  {
+    name: "documents.issuedDeliverableReceipt",
+    summary: "Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet. Being issued does not mean signed.",
+    signature: "issuedDeliverableReceipt(scope: DeliverableScope, manifest: IssuedDeliverableSheetManifest, file: { readonly modelId: string; readonly sheetId: string; readonly digest: string }): DeliverableReceipt",
+    example: KIT_EXAMPLE_SOURCES["deliverable-matrix"] ?? "",
+    topics: ["deliverable", "issue manifest", "exact sheet receipt", "digest", "drawing set"],
   },
   {
     name: "documents.sheet",
@@ -1539,10 +1725,10 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "ctx.decisions.storybook",
-    summary: "Progressive, token-bounded reader for the model's Provenance Storybook (omits `privateNote` by default unless host authorized `includePrivateNotes: true`; capped at <= 25 chapters). Filter by `subjectId`, `elementIds`, or `key` to drill down incrementally from `bim_model_summary.provenance`. The script reads the decisions in force on what its `reads` name, plus the code of record; a subject outside them, a `key` across the whole model or superseded versions need `\"determination\"` in `reads.kinds` (the call stops and says so).",
-    signature: "decisions.storybook(filter?: { subjectId?: string; elementIds?: readonly string[]; key?: string; includeSuperseded?: boolean; includePublicNotes?: boolean; includePrivateNotes?: boolean; limit?: number }): StorybookIndex",
-    example: layout(`    const story = ctx.decisions.storybook({ limit: 8 });\n    ctx.report("storybook", { active: story.activeCount, more: story.more, entries: story.entries });`),
-    topics: ["storybook", "provenance", "decisions", "incremental context", "design basis", "history"],
+    summary: "Progressive, token-bounded reader for the model's Provenance Storybook (omits `privateNote` by default unless the host authorizes it; capped at 25 chapters). `includeEvidence` gives up to four exact project-visible source locators per chapter and their total count. `pendingEvidenceOnly` lists drafts with unchecked OCR. Filter by subject, element ids or key. Read `\"determination\"` in `reads.kinds` for a whole-model key, the review queue, or superseded versions.",
+    signature: "decisions.storybook(filter?: { subjectId?: string; elementIds?: readonly string[]; key?: string; includeSuperseded?: boolean; includePublicNotes?: boolean; includePrivateNotes?: boolean; includeEvidence?: boolean; pendingEvidenceOnly?: boolean; limit?: number }): StorybookIndex",
+    example: layout(`    const story = ctx.decisions.storybook({ includeEvidence: true, limit: 8 });\n    ctx.report("storybook", { active: story.activeCount, more: story.more, entries: story.entries });`),
+    topics: ["storybook", "provenance", "decisions", "page evidence", "spreadsheet range", "OCR review", "incremental context", "design basis", "history"],
   },
   {
     name: "ctx.decisions.why",
@@ -1560,7 +1746,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "ctx.decisions.record",
-    summary: "Records an engineering determination in the model's Provenance Storybook and knowledge graph (`record_determination`) and returns its deterministic id. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits.",
+    summary: "Records an engineering determination in the model's Provenance Storybook and returns its deterministic id. An input may name an opaque project asset, exact SHA-256 digest and one 1-based PDF page with an optional normalized top-left region, an image region, or worksheet A1 range. Unchecked OCR goes on a draft only. A host must still authorize access to the actual bytes. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits.",
     signature: "decisions.record(input: RecordDecisionInput): string",
     example: layout(`    const detId = ctx.decisions.record({ subject: { kind: "model" }, key: "design_basis.note", value: "IPC 2021", reasoning: "Project code basis", publicNote: "Sized per IPC 2021", decidedBy: "PE" });\n    ctx.report("detId", detId);`),
     topics: ["record determination", "provenance", "storybook", "decision", "design basis"],
@@ -1678,6 +1864,13 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "scheduleRows(ctx: ScriptContext, schedule: string, window?: { offset?: number; limit?: number }): ScheduleRows",
     example: layout(`${UNIT}\n    const rooms = documents.schedule(ctx, { name: "Room schedule", classes: ["arch.room"], columns: ["number", "name", "area"], sort: ["number"], totals: true });\n    const read = documents.scheduleRows(ctx, rooms);\n    const m2 = read.rows.reduce((sum, r) => sum + Number(r.cells.area ?? 0), 0);\n    ctx.label(\`\${read.totalRows} rooms, \${Math.round(m2 * 10.7639)} sq ft\`);`),
     topics: ["schedule rows", "read a schedule", "totals", "room areas", "schedule values"],
+  },
+  {
+    name: "documents.mapConstructionActivities",
+    summary: "Review many-to-many links from pinned activity records to native construction stages. Cite the activity and mapping sources by ID, revision, digest and row location. A link can give context without a quantity, and payment and procurement may have no geometry. Native quantity references are shared, never summed across activities, and values are withheld from incomplete model slices. No progress or schedule changes.",
+    signature: "mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap",
+    example: KIT_EXAMPLE_SOURCES["stage-activity-map"] ?? "",
+    topics: ["construction stage", "schedule activity", "takeoff", "quantity", "procurement", "payment", "4D planning", "source receipt"],
   },
   {
     name: "documents.scheduleFields",

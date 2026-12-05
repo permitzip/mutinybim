@@ -9,6 +9,7 @@ import {
   autoDimensionCommand,
   boxAroundAabb,
   boxForRegion,
+  buildDeliverableMatrix,
   buildSheetSceneFor,
   buildViewScene,
   builtinFormTemplate,
@@ -30,6 +31,7 @@ import {
   frameForViewport,
   isAxisAlignedRectPolygon,
   isBoundFormKind,
+  issuedSheetDeliverableReceipt,
   fieldProviderRegistry,
   layoutOneLine,
   modelAabb,
@@ -58,6 +60,9 @@ import {
   type Command,
   type CategoryOverrides,
   type CropBox3d,
+  type DeliverableEvidence,
+  type DeliverableMatrix,
+  type DeliverableTemplate,
   type DetailLevel,
   type Discipline,
   type ElementId,
@@ -98,7 +103,9 @@ import {
   type ViewportTitle,
   type VisualStyle,
 } from "@permitzip/bim-kernel";
-import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
+export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
+  DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
+import { mapConstructionActivities as reviewStageLinks, openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ActivityStageMap, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
@@ -108,7 +115,7 @@ import {
   type FormatStandardNoteOptions,
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
-import { onWorking } from "./working";
+import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -1320,6 +1327,12 @@ export const documents = {
   reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
     ctx.edit({ ...input, type: "review_reference_measurement" });
   },
+  /** Show the declared checklist, not a permission to issue. Scripts cannot supply verified approvals. */
+  deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence: DeliverableEvidence = {}): DeliverableMatrix {
+    return onWorking(ctx, "documents.deliverableMatrix", (model) => buildDeliverableMatrix(model, template, evidence));
+  },
+  /** Reuse one exact issued sheet in a review matrix without interpreting issue metadata as a signature. */
+  issuedDeliverableReceipt: issuedSheetDeliverableReceipt,
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");
@@ -1915,6 +1928,12 @@ export const documents = {
       const session = openRows(model, storedDefinition(view), view.id);
       return rowsOut(view.name, session.window(Math.max(0, window.offset ?? 0), Math.min(Math.max(1, window.limit ?? 200), 2000)));
     });
+  },
+  /** Link cited activities to native stages in a planned-only report. Incomplete model slices never return stage totals. */
+  mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap {
+    const scope = sliceOf(ctx)?.complete === true ? "full" : "limited_slice";
+    try { return onWorkingWithTouched(ctx, "documents.mapConstructionActivities", (model, touched) => reviewStageLinks(model, input, { scope, basis: touched.length ? "working_preview" : "model_revision" })); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
   },
   /** What a schedule can list and show: every class (no argument), or each named class's fields and relationships. */
   scheduleFields(ctx: ScriptContext, classes?: readonly string[]): readonly ScheduleClassFields[] {

@@ -2,7 +2,7 @@
 
 import { memo, useState, type ComponentProps, type ReactNode } from 'react'
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
-import { DOCUMENT_ZONE, ORGANIZATION_ZONE, organizationOf, type DisplayContext, type GroupVisibility, type ViewElement } from '@permitzip/bim-kernel'
+import { constructionStages, DOCUMENT_ZONE, ORGANIZATION_ZONE, organizationOf, stageMembersOf, type DisplayContext, type GroupVisibility, type ViewElement } from '@permitzip/bim-kernel'
 import type { LoadedReference } from '@permitzip/bim-viewer-3d'
 import { Checkbox } from '../ui/checkbox'
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '../ui/field'
@@ -212,6 +212,57 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
                 onChange={(id, visibility) => props.onGroupVisibility(id, visibility)}
               />
             )}
+            {organization && (() => {
+              const org = organizationOf(organization)
+              const elements = live?.elements ?? organization.elements
+              const stages = constructionStages(elements)
+              const members = stageMembersOf(elements)
+              if (org.phases.length === 0 && stages.length === 0) return null
+              const unlinked = stages.filter((s) => !s.stage.phaseId || !org.phaseIndex.has(s.stage.phaseId))
+              return (
+                <div className="mt-2 flex flex-col gap-1.5 rounded-md border bg-muted/20 p-2 text-xs" data-testid="phases-and-stages-tree">
+                  <div className="font-medium text-muted-foreground">Phases &amp; 4D build stages</div>
+                  {org.phases.map((phase) => {
+                    const children = stages.filter((s) => s.stage.phaseId === phase.id)
+                    return (
+                      <div key={phase.id} className="flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between gap-1 font-medium">
+                          <span className="truncate">{phase.entry.name}</span>
+                          {phase.id === org.activePhaseId && <span className="text-[10px] text-muted-foreground">active</span>}
+                        </div>
+                        {children.map((st) => {
+                          const count = members.byStage.get(st.id)?.size ?? 0
+                          const dates = st.stage.plannedStart && st.stage.plannedFinish ? `${st.stage.plannedStart} → ${st.stage.plannedFinish}` : null
+                          return (
+                            <div key={st.id} className="ml-2.5 flex flex-col border-l pl-2 text-[11px] text-muted-foreground">
+                              <span className="truncate text-foreground">{st.stage.name}</span>
+                              <span>
+                                {count} el{count === 1 ? '' : 's'}
+                                {dates ? ` · ${dates}` : ''}
+                              </span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )
+                  })}
+                  {unlinked.length > 0 && (
+                    <div className="flex flex-col gap-0.5 border-t pt-1">
+                      <div className="text-[11px] font-medium text-muted-foreground">Unlinked stages</div>
+                      {unlinked.map((st) => {
+                        const count = members.byStage.get(st.id)?.size ?? 0
+                        return (
+                          <div key={st.id} className="ml-2.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                            <span className="truncate">{st.stage.name}</span>
+                            <span>{count}</span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
             {organization && !openView && !showDrawing && (
               <ViewPhaseFields
                 idPrefix="free"

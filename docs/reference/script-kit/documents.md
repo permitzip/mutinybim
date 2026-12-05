@@ -6,6 +6,8 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`documents.deliverableMatrix`](#documentsdeliverablematrix): Expand the declared deliveries by phase and discipline.
+- [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet.
 - [`documents.sheet`](#documentssheet): A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id.
 - [`documents.setSheet`](#documentssetsheet): Changes a sheet's number, name, title block, fields, or sidebar `discipline` / `group` / `sortOrder`.
 - [`documents.planView`](#documentsplanview): A floor plan of one level (for a discipline, scale, Revit-standard `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`, `showReferenceDisciplines`, per-category/service overrides including singleLineBelow, and `hideDrafting`); returns the view's id. `hideDrafting: ["tags"]` hides this plan's equipment labels and automatic marks; enlarged-plan callouts stay until `"callouts"` is listed.
@@ -71,6 +73,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark).
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and words, on the model as the script has it so far: cells by column id (quantities in SI), grand totals, the row count.
+- [`documents.mapConstructionActivities`](#documentsmapconstructionactivities): Review many-to-many links from pinned activity records to native construction stages.
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
 - [`documents.autoDimension`](#documentsautodimension): Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them).
@@ -84,6 +87,136 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls…) with the add-on's built-in form, filled live from the model; rules (a load read's rules.id) prints code demand factors, and optional `graphics` (`SheetTableGraphics`) controls border, dividers, headerFill, zebraStripe, and titleAlign.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
 - [`documents.profileView`](#documentsprofileview): Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands.
+
+## documents.deliverableMatrix
+
+Expand the declared deliveries by phase and discipline. Distinguish missing, waived, received and reviewed against exact artifact pins (with optional verified document evidence anchors). Signed standing is reserved for the trusted host and cannot be supplied by a script.
+
+```ts
+deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence?: DeliverableEvidence): DeliverableMatrix
+```
+
+Topics: deliverable matrix, phase, discipline, expected sheets, waiver, review
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Render a synthetic deliverables checklist. The matrix itself is read-only.
+// npm run example -- deliverable-matrix
+import { defineScript, documents, type DeliverableTemplate } from "@permitzip/bim-script";
+
+const phase = "permit";
+const template: DeliverableTemplate = {
+  id: "sample-permit-matrix", version: "1",
+  rules: [
+    { phases: [phase], disciplines: ["architecture", "mechanical"],
+      requirements: [{ id: "summary", label: "Scope report", kind: "report", requiredStanding: "reviewed" }] },
+    { phases: [phase], disciplines: ["architecture"], requirements: [
+      { id: "plan", label: "Plan PDF", kind: "sheet", sheetId: "demo-plan-source", requiredStanding: "reviewed" },
+      { id: "editable", label: "Editable design", kind: "editable", requiredStanding: "received" },
+    ] },
+    { phases: [phase], disciplines: ["mechanical"],
+      requirements: [{ id: "calc", label: "Load calculation", kind: "calculation", requiredStanding: "signed" }] },
+  ],
+  waivers: [{ phase, discipline: "mechanical", deliverable: "summary", decisionRef: "sample-waiver-1", reason: "The scope report is part of the architect's handoff." }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    // In a real review, measure this hash from the retained PDF. This fixture is synthetic.
+    const pageHash = "3".repeat(64);
+    const plan = documents.issuedDeliverableReceipt({ phase, discipline: "architecture", deliverable: "plan" },
+      { kind: "drawing_set", issueId: "sample-issue-1", modelId: "reference-design", modelRevision: 7,
+        sheetFiles: [{ sheetId: "demo-plan-source", file: "sample-plan.pdf", sha256: pageHash }] },
+      { modelId: "reference-design", sheetId: "demo-plan-source", digest: "sha256:" + pageHash });
+    const editable = { phase, discipline: "architecture", deliverable: "editable", receiptRef: "sample-model-intake",
+      artifact: { sourceId: "sample-plan.ifc", revision: "5", digest: "sha256:" + "4".repeat(64) } };
+    const matrix = documents.deliverableMatrix(ctx, template, { receipts: [plan, editable],
+      reviews: [{ phase, discipline: "architecture", deliverable: "plan", reviewRef: "sample-review-7", artifact: plan.artifact }] });
+    ctx.report("Declared deliverables", matrix);
+
+    // Optional demo display. Omit these edits to get only the report.
+    const sheet = documents.sheet(ctx, { number: "G-992", name: "Synthetic deliverable matrix" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("deliverables"), ownerId: sheet, at: { x: 70, y: 120 }, width: 500, textSize: 5,
+      paragraphs: [{ runs: [{ text: "DECLARED DELIVERABLES — DEMO", bold: true }] },
+        ...matrix.rows.map((row) => ({ runs: [{ text: row.phase + " / " + row.discipline + " / " + row.label + " — " + row.status }] })),
+        { runs: [{ text: "This matrix is not an approval to issue." }] }] });
+    ctx.note({ publicNote: "Place a synthetic deliverable matrix for review without issuing a package." });
+    ctx.label("Show the synthetic deliverable matrix");
+  },
+});
+```
+
+</details>
+
+## documents.issuedDeliverableReceipt
+
+Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet. Being issued does not mean signed.
+
+```ts
+issuedDeliverableReceipt(scope: DeliverableScope, manifest: IssuedDeliverableSheetManifest, file: { readonly modelId: string; readonly sheetId: string; readonly digest: string }): DeliverableReceipt
+```
+
+Topics: deliverable, issue manifest, exact sheet receipt, digest, drawing set
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Render a synthetic deliverables checklist. The matrix itself is read-only.
+// npm run example -- deliverable-matrix
+import { defineScript, documents, type DeliverableTemplate } from "@permitzip/bim-script";
+
+const phase = "permit";
+const template: DeliverableTemplate = {
+  id: "sample-permit-matrix", version: "1",
+  rules: [
+    { phases: [phase], disciplines: ["architecture", "mechanical"],
+      requirements: [{ id: "summary", label: "Scope report", kind: "report", requiredStanding: "reviewed" }] },
+    { phases: [phase], disciplines: ["architecture"], requirements: [
+      { id: "plan", label: "Plan PDF", kind: "sheet", sheetId: "demo-plan-source", requiredStanding: "reviewed" },
+      { id: "editable", label: "Editable design", kind: "editable", requiredStanding: "received" },
+    ] },
+    { phases: [phase], disciplines: ["mechanical"],
+      requirements: [{ id: "calc", label: "Load calculation", kind: "calculation", requiredStanding: "signed" }] },
+  ],
+  waivers: [{ phase, discipline: "mechanical", deliverable: "summary", decisionRef: "sample-waiver-1", reason: "The scope report is part of the architect's handoff." }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    // In a real review, measure this hash from the retained PDF. This fixture is synthetic.
+    const pageHash = "3".repeat(64);
+    const plan = documents.issuedDeliverableReceipt({ phase, discipline: "architecture", deliverable: "plan" },
+      { kind: "drawing_set", issueId: "sample-issue-1", modelId: "reference-design", modelRevision: 7,
+        sheetFiles: [{ sheetId: "demo-plan-source", file: "sample-plan.pdf", sha256: pageHash }] },
+      { modelId: "reference-design", sheetId: "demo-plan-source", digest: "sha256:" + pageHash });
+    const editable = { phase, discipline: "architecture", deliverable: "editable", receiptRef: "sample-model-intake",
+      artifact: { sourceId: "sample-plan.ifc", revision: "5", digest: "sha256:" + "4".repeat(64) } };
+    const matrix = documents.deliverableMatrix(ctx, template, { receipts: [plan, editable],
+      reviews: [{ phase, discipline: "architecture", deliverable: "plan", reviewRef: "sample-review-7", artifact: plan.artifact }] });
+    ctx.report("Declared deliverables", matrix);
+
+    // Optional demo display. Omit these edits to get only the report.
+    const sheet = documents.sheet(ctx, { number: "G-992", name: "Synthetic deliverable matrix" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("deliverables"), ownerId: sheet, at: { x: 70, y: 120 }, width: 500, textSize: 5,
+      paragraphs: [{ runs: [{ text: "DECLARED DELIVERABLES — DEMO", bold: true }] },
+        ...matrix.rows.map((row) => ({ runs: [{ text: row.phase + " / " + row.discipline + " / " + row.label + " — " + row.status }] })),
+        { runs: [{ text: "This matrix is not an approval to issue." }] }] });
+    ctx.note({ publicNote: "Place a synthetic deliverable matrix for review without issuing a package." });
+    ctx.label("Show the synthetic deliverable matrix");
+  },
+});
+```
+
+</details>
 
 ## documents.sheet
 
@@ -1939,6 +2072,62 @@ export default defineScript({
     const read = documents.scheduleRows(ctx, rooms);
     const m2 = read.rows.reduce((sum, r) => sum + Number(r.cells.area ?? 0), 0);
     ctx.label(`${read.totalRows} rooms, ${Math.round(m2 * 10.7639)} sq ft`);
+  },
+});
+```
+
+</details>
+
+## documents.mapConstructionActivities
+
+Review many-to-many links from pinned activity records to native construction stages. Cite the activity and mapping sources by ID, revision, digest and row location. A link can give context without a quantity, and payment and procurement may have no geometry. Native quantity references are shared, never summed across activities, and values are withheld from incomplete model slices. No progress or schedule changes.
+
+```ts
+mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap
+```
+
+Topics: construction stage, schedule activity, takeoff, quantity, procurement, payment, 4D planning, source receipt
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Review synthetic activity and link records against the Showcase construction
+ * stages. If the script receives only a model slice, it reports the links but
+ * withholds stage quantities. Run with preview_sample_sheet false for no edits.
+ */
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const activities = [
+  { id: "install-controls", label: "Install site controls", kind: "work", locator: { kind: "record", key: "install-controls" } },
+  { id: "verify-controls", label: "Review site controls", kind: "work", locator: { kind: "record", key: "verify-controls" } },
+  { id: "payment", label: "Release a planned payment", kind: "payment", locator: { kind: "record", key: "payment" } },
+  { id: "procure", label: "Order control supplies", kind: "procurement", locator: { kind: "record", key: "procure" } },
+];
+const links = [
+  { activityId: "install-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m1" }, purpose: "quantity_basis", measures: ["qto.count"] },
+  { activityId: "install-controls", stageId: "esc-stage-2", locator: { kind: "record", key: "m2" }, purpose: "context" },
+  { activityId: "verify-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m3" }, purpose: "quantity_basis", measures: ["qto.count"] },
+];
+// Bytes of each synthetic source are its JSON.stringify array above.
+const activitySource = { id: "synthetic-planned-controls", revision: "schedule-1", digest: "sha256:3a016858168f3c2727793cd3775aa181bb8d23bafcc4ab5b35bffe9625e5b3b3" };
+const mappingSource = { id: "synthetic-control-links", revision: "links-1", digest: "sha256:d8eee0792039227552c5f788c73a57df56c11892956ec81a011daacb3220d61d" };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["construction_stage", "wall", "opening", "zone", "part", "element_type", "sheet", "drawing_item"] },
+  parameters: { preview_sample_sheet: { type: "boolean", label: "Preview synthetic mapping notes sheet", default: true } },
+  run(ctx, v) {
+    const report = documents.mapConstructionActivities(ctx, { activitySource, mappingSource, activities, links });
+    ctx.report("Planned-only activity and construction stage map", report);
+    if (!v.preview_sample_sheet) return;
+    ctx.note({ publicNote: "Add a synthetic activity mapping note for review. No stages, quantity records or actual progress are changed." });
+    ctx.label("Preview synthetic activity mapping notes only");
+    const sheet = documents.sheet(ctx, { number: "G-722", name: "Synthetic activity-to-stage map" });
+    const status = (kind: string) => kind === "withheld_incomplete_slice" ? "quantity withheld from partial model" : kind.replace(/_/g, " ");
+    const lines = report.activities.flatMap((item) => item.links.length === 0 ? [`${item.label}: no geometry`] : item.links.map((link) => `${item.label} → ${link.stageId}: ${status(link.quantityStatus)}`));
+    drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(120) }, width: units.mm(380), textHeight: units.mm(4),
+      text: ["SYNTHETIC ACTIVITY MAP  /  PLANNED ONLY", ...lines, "A shared quantity reference is not another quantity."].join("\n") });
   },
 });
 ```

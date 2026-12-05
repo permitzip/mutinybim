@@ -4,6 +4,198 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Check data hall route continuity
+
+Independent native cooling supply and return systems and a review sheet. The report distinguishes selected route continuity from approved clearance, capacity or fabrication.
+
+Run it: `npm run example -- data-hall-route-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/data-hall-route-review.ts`](../../packages/bim-script/examples/data-hall-route-review.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+/** Synthetic cooling, cable tray and busway coordination paths with declared open ends. */
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Review independent data hall cooling and electrical paths");
+    ctx.note({ publicNote: "Synthetic routes demonstrate continuity only. There are no equipment, capacity or fabrication assumptions." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const runs = [
+      { kind: "chilled_water_supply", name: "Cooling supply", y: 8, prefix: "hall-supply", domain: "pipe", size: routes.pipe(units.in(2), "steel") },
+      { kind: "chilled_water_return", name: "Cooling return", y: 24, prefix: "hall-return", domain: "pipe", size: routes.pipe(units.in(2), "steel") },
+      { kind: "electrical.data_tray", name: "Data cable tray", y: 40, prefix: "hall-tray", domain: "profile", size: routes.openRect(units.in(18), units.in(4), units.mm(2)) },
+      { kind: "electrical.busway_path", name: "Busway coordination envelope", y: 56, prefix: "hall-busway", domain: "profile", size: routes.rect(units.in(8), units.in(5)) },
+    ] as const;
+    for (const spec of runs) {
+      const system = `${spec.prefix}-system`;
+      const route = routes.along(ctx, { id: spec.prefix, level, domain: spec.domain, size: spec.size,
+        system: { id: system, kind: spec.kind, name: spec.name }, height: units.ft(11),
+        points: [{ x: units.ft(60), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y + 12) }],
+      });
+      ctx.report(spec.name, routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
+        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] }));
+    }
+    const sheet = documents.sheet(ctx, { number: "M-151", name: "DATA HALL ROUTING — SYNTHETIC", discipline: "mechanical" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("route-proof"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,
+      paragraphs: [
+        { runs: [{ text: "SYNTHETIC DATA HALL ROUTING", bold: true }] },
+        { runs: [{ text: "Four distinct native paths: supply, return, open data tray and enclosed busway envelope." }] },
+        { runs: [{ text: "Two open ends per route are intentional review boundaries." }] },
+        { runs: [{ text: "Continuity does not establish clearance, performance, manufacturability, or readback." }] },
+      ],
+    });
+  },
+});
+```
+
+## Declared deliverables by phase and discipline
+
+Expands a permit template into expected sheets, calculations, reports and editable files, then lays out a synthetic review sheet. Exact receipts, a scoped waiver and matching review evidence stay distinct. Nothing is issued.
+
+Run it: `npm run example -- deliverable-matrix`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/deliverable-matrix.ts`](../../packages/bim-script/examples/deliverable-matrix.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Render a synthetic deliverables checklist. The matrix itself is read-only.
+// npm run example -- deliverable-matrix
+import { defineScript, documents, type DeliverableTemplate } from "@permitzip/bim-script";
+
+const phase = "permit";
+const template: DeliverableTemplate = {
+  id: "sample-permit-matrix", version: "1",
+  rules: [
+    { phases: [phase], disciplines: ["architecture", "mechanical"],
+      requirements: [{ id: "summary", label: "Scope report", kind: "report", requiredStanding: "reviewed" }] },
+    { phases: [phase], disciplines: ["architecture"], requirements: [
+      { id: "plan", label: "Plan PDF", kind: "sheet", sheetId: "demo-plan-source", requiredStanding: "reviewed" },
+      { id: "editable", label: "Editable design", kind: "editable", requiredStanding: "received" },
+    ] },
+    { phases: [phase], disciplines: ["mechanical"],
+      requirements: [{ id: "calc", label: "Load calculation", kind: "calculation", requiredStanding: "signed" }] },
+  ],
+  waivers: [{ phase, discipline: "mechanical", deliverable: "summary", decisionRef: "sample-waiver-1", reason: "The scope report is part of the architect's handoff." }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    // In a real review, measure this hash from the retained PDF. This fixture is synthetic.
+    const pageHash = "3".repeat(64);
+    const plan = documents.issuedDeliverableReceipt({ phase, discipline: "architecture", deliverable: "plan" },
+      { kind: "drawing_set", issueId: "sample-issue-1", modelId: "reference-design", modelRevision: 7,
+        sheetFiles: [{ sheetId: "demo-plan-source", file: "sample-plan.pdf", sha256: pageHash }] },
+      { modelId: "reference-design", sheetId: "demo-plan-source", digest: "sha256:" + pageHash });
+    const editable = { phase, discipline: "architecture", deliverable: "editable", receiptRef: "sample-model-intake",
+      artifact: { sourceId: "sample-plan.ifc", revision: "5", digest: "sha256:" + "4".repeat(64) } };
+    const matrix = documents.deliverableMatrix(ctx, template, { receipts: [plan, editable],
+      reviews: [{ phase, discipline: "architecture", deliverable: "plan", reviewRef: "sample-review-7", artifact: plan.artifact }] });
+    ctx.report("Declared deliverables", matrix);
+
+    // Optional demo display. Omit these edits to get only the report.
+    const sheet = documents.sheet(ctx, { number: "G-992", name: "Synthetic deliverable matrix" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("deliverables"), ownerId: sheet, at: { x: 70, y: 120 }, width: 500, textSize: 5,
+      paragraphs: [{ runs: [{ text: "DECLARED DELIVERABLES — DEMO", bold: true }] },
+        ...matrix.rows.map((row) => ({ runs: [{ text: row.phase + " / " + row.discipline + " / " + row.label + " — " + row.status }] })),
+        { runs: [{ text: "This matrix is not an approval to issue." }] }] });
+    ctx.note({ publicNote: "Place a synthetic deliverable matrix for review without issuing a package." });
+    ctx.label("Show the synthetic deliverable matrix");
+  },
+});
+```
+
+## Map planned activities to construction stages
+
+A synthetic plan links two activities to one native stage and an activity to a second stage, keeping payment and procurement independent of geometry. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.
+
+Run it: `npm run example -- stage-activity-map`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stage-activity-map.ts`](../../packages/bim-script/examples/stage-activity-map.ts).
+
+```ts
+/**
+ * Review synthetic activity and link records against the Showcase construction
+ * stages. If the script receives only a model slice, it reports the links but
+ * withholds stage quantities. Run with preview_sample_sheet false for no edits.
+ */
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const activities = [
+  { id: "install-controls", label: "Install site controls", kind: "work", locator: { kind: "record", key: "install-controls" } },
+  { id: "verify-controls", label: "Review site controls", kind: "work", locator: { kind: "record", key: "verify-controls" } },
+  { id: "payment", label: "Release a planned payment", kind: "payment", locator: { kind: "record", key: "payment" } },
+  { id: "procure", label: "Order control supplies", kind: "procurement", locator: { kind: "record", key: "procure" } },
+];
+const links = [
+  { activityId: "install-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m1" }, purpose: "quantity_basis", measures: ["qto.count"] },
+  { activityId: "install-controls", stageId: "esc-stage-2", locator: { kind: "record", key: "m2" }, purpose: "context" },
+  { activityId: "verify-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m3" }, purpose: "quantity_basis", measures: ["qto.count"] },
+];
+// Bytes of each synthetic source are its JSON.stringify array above.
+const activitySource = { id: "synthetic-planned-controls", revision: "schedule-1", digest: "sha256:3a016858168f3c2727793cd3775aa181bb8d23bafcc4ab5b35bffe9625e5b3b3" };
+const mappingSource = { id: "synthetic-control-links", revision: "links-1", digest: "sha256:d8eee0792039227552c5f788c73a57df56c11892956ec81a011daacb3220d61d" };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["construction_stage", "wall", "opening", "zone", "part", "element_type", "sheet", "drawing_item"] },
+  parameters: { preview_sample_sheet: { type: "boolean", label: "Preview synthetic mapping notes sheet", default: true } },
+  run(ctx, v) {
+    const report = documents.mapConstructionActivities(ctx, { activitySource, mappingSource, activities, links });
+    ctx.report("Planned-only activity and construction stage map", report);
+    if (!v.preview_sample_sheet) return;
+    ctx.note({ publicNote: "Add a synthetic activity mapping note for review. No stages, quantity records or actual progress are changed." });
+    ctx.label("Preview synthetic activity mapping notes only");
+    const sheet = documents.sheet(ctx, { number: "G-722", name: "Synthetic activity-to-stage map" });
+    const status = (kind: string) => kind === "withheld_incomplete_slice" ? "quantity withheld from partial model" : kind.replace(/_/g, " ");
+    const lines = report.activities.flatMap((item) => item.links.length === 0 ? [`${item.label}: no geometry`] : item.links.map((link) => `${item.label} → ${link.stageId}: ${status(link.quantityStatus)}`));
+    drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(120) }, width: units.mm(380), textHeight: units.mm(4),
+      text: ["SYNTHETIC ACTIVITY MAP  /  PLANNED ONLY", ...lines, "A shared quantity reference is not another quantity."].join("\n") });
+  },
+});
+```
+
+## Budget and estimate reconciliation
+
+Compares exact approved budget and detailed estimate snapshots, separating missing lines, explicit rounding tolerance, and material differences without editing the model.
+
+Run it: `npm run example -- budget-reconciliation`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/budget-reconciliation.ts`](../../packages/bim-script/examples/budget-reconciliation.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Compare the synthetic retained snapshots with no model edits and no rates.
+// npm run example -- budget-reconciliation
+import { cost, defineScript, type CostReport } from "@permitzip/bim-script";
+
+const scope = { projectId: "sample-building", scopeId: "phase-1", basis: "direct-costs-before-tax", currency: "USD" };
+const budget: CostReport = { id: "approved-budget", revision: "R2", kind: "approved_budget", scope, lines: [
+  { category: "Shell", line: "Framing", sourceLine: "Budget!B12:F12", amount: { minor: 10000, currency: "USD" } },
+  { category: "Shell", line: "Lining", sourceLine: "Budget!B13:F13", amount: { minor: 1000, currency: "USD" } },
+  { category: "Services", line: "Equipment", sourceLine: "Budget!B17:F17", amount: { minor: 2000, currency: "USD" } },
+] };
+const estimate: CostReport = { id: "detail-estimate", revision: "R5", kind: "detail_estimate", scope, lines: [
+  { category: "Shell", line: "Framing", sourceLine: "Detail!B4:G4", amount: { minor: 4500, currency: "USD" }, objectIds: ["frame-01"] },
+  { category: "Shell", line: "Framing", sourceLine: "Detail!B5:G5", amount: { minor: 5501, currency: "USD" }, objectIds: ["frame-02"] },
+  { category: "Services", line: "Equipment", sourceLine: "Detail!B8:G8", amount: { minor: 2500, currency: "USD" }, objectIds: ["equip-01"] },
+] };
+
+// These pins came from the retained structured inputs, not the current comparison run.
+const budgetDigest = "sha256:f8c4ad76c3749f0aaebc68f126f2e6fc623c24dcc1f9406c271d0462ca0bbef6";
+const estimateDigest = "sha256:e9f0a401b60ceb87edb8c3b1ae0cf5f17980cbd9322e1ff4e665f182609d8de1";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const report = cost.reconcile({ report: budget, digest: budgetDigest }, { report: estimate, digest: estimateDigest },
+      { roundingTolerance: { minor: 1, currency: "USD" } });
+    ctx.report("Budget reconciliation", report);
+  },
+});
+```
+
 ## Quantity handoff with PDF reference evidence
 
 A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.
@@ -2337,7 +2529,7 @@ export default defineScript({
   run(ctx) {
     const l1 = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
     const l2 =
-      ctx.model.levels().find((l) => l.name === "Level 2")?.id ??
+      ctx.model.levels().find((l) => l.kind === "level" && l.name === "Level 2")?.id ??
       building.level(ctx, { id: "L2", name: "Level 2", elevation: ft(12) });
 
     // 1. Place a roof that stops 8 ft short of the wall's west end, and bind the wall's top to it.
@@ -2413,6 +2605,47 @@ export default defineScript({
     const after = checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" });
     ctx.report("After roof extension", after);
     ctx.label("Wall-to-roof junction check and repair");
+  },
+});
+```
+
+## Exact drawing and worksheet evidence
+
+Two distinct readings pinned to a synthetic PDF page region and worksheet cell. A separate OCR draft remains in the Storybook review queue.
+
+Run it: `npm run example -- drawing-evidence`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drawing-evidence.ts`](../../packages/bim-script/examples/drawing-evidence.ts).
+
+```ts
+/** Pin competing synthetic measurements without letting the proposed OCR become a decision. */
+import { defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  reads: { kinds: ["determination"] },
+  run(ctx) {
+    // Both originals are in packages/bim-script/examples/fixtures. A real host
+    // resolves these project asset ids and checks bytes before opening a locator.
+    const sheet = { assetRef: "g19-synthetic-drawing.pdf", digest: "sha256:3aa0540e0bc814c2abc5cba1f3f72d05ce1331b209602f7cffd44862d17d3b35" } as const;
+    const page = { kind: "pdf_page", page: 2, region: { left: 0.1, top: 0.2, right: 0.7, bottom: 0.32 } } as const;
+    const common = { subject: { kind: "model" }, key: "demo.evidence_clearance", unit: "mm", decidedBy: "Synthetic reviewer" } as const;
+    ctx.decisions.record({ ...common, title: "Synthetic clearance from drawing", value: 950,
+      reasoning: "Read the dimension directly on the synthetic drawing and kept the conflicting cell separately.",
+      inputs: [
+        { key: "drawing.clearance", value: 950, unit: "mm", evidence: { ...sheet, reading: "direct", locator: page } },
+        { key: "schedule.clearance", value: 900, unit: "mm", evidence: {
+          assetRef: "g19-synthetic-clearances.csv", digest: "sha256:939dc5645ced5464625ae4c908b63f5ad0a09ba10953936da8b324b1127f6c92",
+          reading: "direct", locator: { kind: "worksheet_cells", sheet: "Clearances", range: "B2" },
+        } },
+      ],
+    });
+    ctx.decisions.record({ ...common, title: "Synthetic OCR reading to check", value: 905, status: "draft",
+      reasoning: "The proposed scan reading has not been checked against the original.",
+      inputs: [{ key: "scan.clearance", value: 905, unit: "mm", evidence: { ...sheet, reading: "ocr_pending", locator: page } }],
+    });
+    ctx.report("Exact drawing and cell evidence", ctx.decisions.storybook({ key: common.key, includeEvidence: true, limit: 6 }).entries);
+    ctx.report("OCR awaiting review", ctx.decisions.storybook({ key: common.key, pendingEvidenceOnly: true, limit: 6 }).entries);
+    ctx.label("Pin synthetic drawing evidence and queue the unchecked OCR reading");
   },
 });
 ```

@@ -72,6 +72,7 @@ export * from "./routing/commands";
 export * from "./routing/route-height";
 export * from "./routing/connect-commands";
 export * from "./routing/validate";
+export * from "./routing/route-review";
 export * from "./routing/derive";
 export * from "./routing/fittings/library";
 export * from "./routing/fittings/coefficients";
@@ -173,6 +174,7 @@ export * from "./ceilings/types";
 export * from "./ceilings";
 export * from "./qto/types";
 export * from "./qto";
+export * from "./drawing/deliverable-matrix";
 // Authoring helpers for add-ons: field-provider writers and readers, form-schedule grids, room-outline geometry.
 export { pushTo } from "./collections";
 export * as fieldProviderSupport from "./fields/providers/support";

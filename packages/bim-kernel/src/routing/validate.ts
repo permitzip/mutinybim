@@ -4,7 +4,7 @@ import { resolveConnectors } from "../parts";
 import type { BimElement, ElementId, ModelSettings, PartInstance } from "../types";
 import { angleBetween, connectorAccepts, dist3, partConnector, segmentLength3 } from "./geometry";
 import { domainHasFamilies, familyMismatch, fittingFamily, missingFittingFamilyOwnerWords, paramIssue } from "./fittings/library";
-import { branchFitMessage, systemRules, connectorDomainOf, domainWord, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
+import { branchFitMessage, systemRules, connectorDomainOf, domainWord, profileSizeIssue, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { orphanedFittingReason } from "./topology";
 import { hasSides, onItsSide } from "./orientation";
 import { planHeadingOk } from "./route-angles";
@@ -153,6 +153,13 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
   }
   const d = { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: el.end.z - el.start.z };
   const flat = Math.abs(d.z) < 0.01;
+  if (el.domain === "profile") {
+    const reason = profileSizeIssue(system.systemKind, el.size);
+    if (reason) issues.push({ code: "invalid_value", message: reason, elementIds: [el.id] });
+    if (!flat || el.branches.length || Object.values(el.links).some((link) => elements[link.elementId]?.kind === "part")) {
+      issues.push({ code: "unsupported_geometry", message: "Profile paths stay level and do not support branches or equipment connectors", elementIds: [el.id] });
+    }
+  }
   const plumb = Math.hypot(d.x, d.y) < 0.01;
   // A pipe turns, slopes and heads at the angles its elbows are made for (45° / 90° unless a family in force makes others).
   const pipeAngles = el.domain === "pipe" && el.size.shape === "pipe" ? pipeTurnAngles(system.systemKind, el.size) : undefined;

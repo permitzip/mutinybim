@@ -6,10 +6,11 @@ import { GLOBAL_PARTITION } from "../partition";
 import { draftElements, elementsOfKind } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
 import { checkRuleWords } from "./conformance";
+import { documentEvidenceOf, documentEvidenceSchema } from "./document-evidence";
 import { anchorOfElementId, requirementById, requirementsAt, requirementsOf } from "./engine";
 import { nameOf } from "./names";
 import { decisionImpactsFor, partsOfChangedTypes, STORYBOOK_CHANGE_NOTE_KEY } from "./queries";
-import { determinationsWritable, isDeterminationRecord, readRuleRecord, requirementStatesWritable, ruleRecordProblems, rulesWritable } from "./records";
+import { determinationEvidenceWritable, determinationsWritable, isDeterminationRecord, readRuleRecord, requirementStatesWritable, ruleRecordProblems, rulesWritable } from "./records";
 import { LOCAL_SOURCE_ID, localRuleElementId } from "./sources/local";
 import {
   KNOWN_DETERMINATION_CONFIDENCES,
@@ -68,6 +69,7 @@ const inputRef = z
     elementId: id.optional(),
     value: scalar.optional(),
     unit: unitCode.optional(),
+    evidence: documentEvidenceSchema.optional(),
   })
   .strict();
 
@@ -202,13 +204,21 @@ function subjectOf(e: Edit, s: z.infer<typeof subjectInput>): DeterminationBody[
 }
 
 function bodyOf(subject: DeterminationBody["subject"], key: string, input: DecisionInput, status: DeterminationBody["status"], supersedes?: string): DeterminationBody {
+  const inputs = (input.inputs ?? []).map((i) => {
+    if (i.evidence === undefined) return i;
+    if (!determinationEvidenceWritable()) refuse("invalid_value", `Document evidence can't be recorded yet: ${SERVER_OLD}`);
+    const evidence = documentEvidenceOf(i.evidence);
+    if (!evidence) refuse("invalid_value", `Give input ${i.key} an exact document digest and a valid page, region or cell range.`);
+    if (status !== "draft" && evidence.reading === "ocr_pending") refuse("invalid_value", "Unreviewed OCR can support a draft only. Check the original and record a new decision with a direct reading.");
+    return { ...i, evidence };
+  });
   return {
     subject,
     key,
     value: input.value,
     ...(input.unit ? { unit: input.unit } : {}),
     ...(input.title ? { title: input.title } : {}),
-    inputs: input.inputs ?? [],
+    inputs,
     reasoning: input.reasoning,
     ...(input.publicNote ? { publicNote: input.publicNote } : {}),
     ...(input.privateNote ? { privateNote: input.privateNote } : {}),
@@ -222,7 +232,8 @@ function bodyOf(subject: DeterminationBody["subject"], key: string, input: Decis
 }
 
 function determinationRecord(rid: ElementId, body: DeterminationBody): DeterminationElement {
-  return { id: rid, kind: "determination", version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, determination: body };
+  return { id: rid, kind: "determination", version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, determination: body,
+    ...(body.inputs.some((input) => input.evidence) ? { schemaVersion: 3 } : {}) };
 }
 
 function gateDeterminations(): void {

@@ -11,6 +11,7 @@ import {
   columnVerticalSpan,
   fittingBody,
   fittingMesh,
+  openSectionTubes,
   flexRings,
   insulationEnvelope,
   isBuildingStoryLevel,
@@ -357,7 +358,7 @@ function scaleBy(v: RunPoint, k: number): RunPoint {
  */
 export function runSolids(el: RunSegment | RunFitting, levelElevationMm: number, model?: ModelState): Solid[] {
   const base = { elementId: el.id, version: el.version };
-  const group: RenderGroup = el.domain === "duct" ? (el.kind === "run_segment" ? "duct" : "duct_fitting") : el.domain === "conduit" ? "electrical" : "pipe";
+  const group: RenderGroup = el.domain === "duct" ? (el.kind === "run_segment" ? "duct" : "duct_fitting") : el.domain === "conduit" || el.domain === "profile" ? "electrical" : "pipe";
   // Library fittings (duct sheet metal, pipe fittings with their hubs) draw their own body.
   if (el.kind === "run_fitting" && model && el.domain !== "conduit" && el.family !== undefined) {
     const solid = fittingMeshSolid(el, model.elements, levelElevationMm, group);
@@ -382,6 +383,12 @@ export function runSolids(el: RunSegment | RunFitting, levelElevationMm: number,
     const planLen = Math.hypot(dx, dy);
     const len = Math.hypot(planLen, dz);
     if (len === 0) return [];
+    if (el.domain === "profile" && el.size.shape === "rect" && el.size.openWallMm !== undefined) {
+      const rings = segmentRings(model?.elements ?? {}, el);
+      const tubes = openSectionTubes([{ rings: [rings.start, rings.end], faceted: true }], el.size);
+      const solid = meshSolid(el, fittingMesh({ family: null, tubes, plates: [], faces: {}, takeoffs: {} }), el.start, levelElevationMm, group);
+      return solid ? [solid] : [];
+    }
     const width = drawnWidth(el.size);
     const round = el.size.shape !== "rect";
     const height = round ? width : sizeHeight(el.size);

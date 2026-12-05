@@ -81,3 +81,34 @@ Rules for every screen, in the editor and in every app under `apps/`:
    change, then use it. Never style a local copy instead.
 5. Printed sheets and issued PDFs are the exception: paper stays black on
    white and never reads the theme.
+
+## Post-Quantum Cryptography (PQC) — urgent policy (Dec 2026)
+
+Following the **December 2026 NSA, ONCD, CISA, and NIST advisories** warning of
+immediate threats to classical RSA and 256-bit elliptic-curve cryptography
+(`P-256` / `ES256`, `Ed25519`, `X25519` / `Curve25519`), treat classical-only
+ECC and RSA as **deprecated and unsafe for new work**. See
+[`docs/CRYPTOGRAPHY.md`](docs/CRYPTOGRAPHY.md) for the full inventory and
+migration plan.
+
+- **No new classical-only ECC or RSA:** Never introduce new standalone
+  `Ed25519`, `P-256` / `ES256`, `secp256k1`, or `RSA` signing, verification, or
+  key-exchange paths.
+- **Digital signatures (for issued record drawings, formal calculations,
+  engineering reports, add-on packages, and key-log checkpoints):** Require
+  **NIST FIPS 204 (`ML-DSA-65` / `ML-DSA-87`)**, **FIPS 205 (`SLH-DSA`)**, or a
+  PQC hybrid during transition. `SignatureEnvelope`
+  (`packages/bim-kernel/src/authorship/envelope.ts`) already supports open
+  algorithm IDs and 64 KB signatures.
+- **Key establishment / transport:** Require **NIST FIPS 203 (`ML-KEM-768` /
+  `ML-KEM-1024`)** or hybrid `X25519MLKEM768` at TLS / transport boundaries.
+- **Content digests / immutable pinning:** Keep digests algorithm-agile
+  (`<alg>:<hex>` via `CONTENT_DIGEST_RE` / `parseDigest`). Accept `sha256`,
+  `sha384`, and `sha512` (prefer `sha384` / `sha512` for long-term CNSA 2.0
+  archival pinning); never accept `md5` or `sha1`.
+- **Scope clarity:** Professional Engineer (PE) signing and sealing apply
+  strictly to **issued record drawings, formal calculations, and engineering
+  reports** — never to live/editable BIM models (engineers do not seal working
+  models in practice) and never to Git commits or PRs (Git `Signed-off-by` is
+  only the Apache-2.0 DCO contributor attestation). Model-level authorship and
+  provenance records are internal design-history attribution only.
