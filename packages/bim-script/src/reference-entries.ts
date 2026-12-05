@@ -2277,6 +2277,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["civil", "zoning", "code study", "setback", "far", "impervious", "open space", "parking ratio", "ite"],
   },
   {
+    name: "civil.siteEvidencePins",
+    summary: "Capture SHA-256 pins of the precise native records in the script's model slice. A pin proves identity only.",
+    signature: "siteEvidencePins(ctx: ScriptContext, ids: readonly string[]): readonly (CivilSiteEvidencePin | null)[]",
+    example: layout(`    ctx.report("Site evidence pins", civil.siteEvidencePins(ctx, ["site", "gs-proposed-pad"]));`, '{ ids: ["site", "gs-proposed-pad"] }'),
+    topics: ["civil", "site evidence", "sha256", "pin"],
+  },
+  {
+    name: "civil.siteConstraints",
+    summary: "Compare exact site evidence to authored criteria. Report met, unmet and unresolved rows; never issue a design approval.",
+    signature: "siteConstraints(ctx: ScriptContext, spec: CivilSiteConstraintsSpec): CivilSiteConstraintsReport",
+    example: layout(`    const [site, surface] = civil.siteEvidencePins(ctx, ["site", "gs-proposed-pad"]);\n    if (!site || !surface) {\n      ctx.report("Pinned elevation", { state: "unresolved", reason: "Read the site and proposed surface first." });\n      return;\n    }\n    ctx.report("Pinned elevation", civil.siteConstraints(ctx, { site, datum: "NAVD88", rules: [{ id: "pad", basis: "Reviewed site criteria rev 1", kind: "elevation", surface, at: { x: units.ft(40), y: units.ft(50) }, minimum: units.ft(99), maximum: units.ft(102) }] }));`, '{ ids: ["site", "gs-proposed-pad"] }'),
+    topics: ["civil", "site constraints", "elevation", "access", "drainage", "utility cover"],
+  },
+  {
     name: "civil.siteCompliance",
     summary: "Combined live commercial site compliance read (zoning, E&SC, landscaping) via `civil.site_compliance`.",
     signature: "siteCompliance(ctx: ScriptContext, options?: CivilSiteComplianceSpec): unknown",

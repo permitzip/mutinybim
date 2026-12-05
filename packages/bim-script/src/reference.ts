@@ -2118,6 +2118,42 @@ export type CivilSiteZonePurpose =
   | "civil.parcel" | "civil.setback" | "civil.easement" | "civil.parking_bay"
   | "civil.pavement_area" | "civil.sidewalk" | "civil.open_space"
   | "civil.esc_lod" | "civil.esc_stockpile" | "civil.esc_seeding_zone" | "civil.landscape_bed";
+/** A hash of the exact native record visible to this script. It does not sign it or assert authorship. */
+export interface CivilSiteEvidencePin { readonly id: string; readonly sha256: string }
+
+type SiteRuleBasis = { readonly id: string; readonly basis: string };
+export type CivilSiteConstraint = SiteRuleBasis & (
+  | { readonly kind: "elevation"; readonly surface: CivilSiteEvidencePin; readonly at: { readonly x: Measure; readonly y: Measure }; readonly minimum: Measure; readonly maximum: Measure }
+  | { readonly kind: "parcel_footprint"; readonly parcel: CivilSiteEvidencePin; readonly footprint: CivilSiteEvidencePin }
+  | { readonly kind: "phase_footprint"; readonly parcel: CivilSiteEvidencePin; readonly footprint: CivilSiteEvidencePin; readonly limit: CivilSiteEvidencePin; readonly stage: CivilSiteEvidencePin }
+  | { readonly kind: "access_grade"; readonly line: CivilSiteEvidencePin; readonly maxGradePct: number; readonly maxCrossSlopePct: number }
+  | { readonly kind: "drainage_grade"; readonly line: CivilSiteEvidencePin; readonly minFallPct: number }
+  | { readonly kind: "sampled_utility_cover"; readonly surface: CivilSiteEvidencePin; readonly segment: CivilSiteEvidencePin; readonly level: CivilSiteEvidencePin; readonly system: CivilSiteEvidencePin; readonly minimum: Measure; readonly step: Measure }
+  | { readonly kind: "external_evidence"; readonly role: "foundation_ground_and_reactions" | "roof_loads_and_clearance" | "utility_owner_approval"; readonly reference: string }
+);
+
+export interface CivilSiteConstraintsSpec {
+  readonly site: CivilSiteEvidencePin;
+  readonly datum: string;
+  readonly rules: readonly CivilSiteConstraint[];
+}
+
+export interface CivilSiteConstraintsReport {
+  readonly schema: "civil-site-constraints/1";
+  readonly modelId: string;
+  readonly revision: number;
+  readonly site: CivilSiteEvidencePin;
+  readonly datum: string;
+  readonly rows: readonly {
+    readonly criterion: SiteRuleBasis & { readonly kind: CivilSiteConstraint["kind"] };
+    readonly status: "meets" | "does_not_meet" | "unresolved";
+    readonly message: string;
+    readonly measurements?: Readonly<Record<string, number>>;
+  }[];
+  readonly counts: { readonly meets: number; readonly doesNotMeet: number; readonly unresolved: number };
+  /** Canonical checksum of the report without this field, not a signature or approval. */
+  readonly sha256: string;
+}
 export interface CivilSiteZoneSpec {
   readonly id?: string; readonly name: string; readonly purpose: CivilSiteZonePurpose;
   readonly level?: string; readonly outline: readonly { readonly x: Measure | number; readonly y: Measure | number }[];
