@@ -10,7 +10,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.captureBaseline`](#costcapturebaseline): Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff.
 - [`cost.compareBids`](#costcomparebids): Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the working 3D model without mutating the model.
 - [`cost.convertCurrency`](#costconvertcurrency): Preserve an approved native currency amount beside an explicitly pinned FX display view without overwriting the approved amount.
-- [`cost.fromPricedTakeoff`](#costfrompricedtakeoff): Bridge a live PricedTakeoff (computed in-memory by priceTakeoff() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile().
+- [`cost.fromPricedTakeoff`](#costfrompricedtakeoff): Bridge a live PricedTakeoff (computed in-memory by cost.price() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile().
 - [`cost.price`](#costprice): Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
 - [`cost.priceDelta`](#costpricedelta): Price revision-to-revision quantity deltas privately per party for AIA-style change orders without storing money in the model.
 - [`cost.takeoff`](#costtakeoff): Compute native QTO totals from the working model grouped by classification code, stage, and type (quantities only — never prices).
@@ -36,7 +36,30 @@ export default defineScript({
   reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Integrity audit helper ready", typeof cost.auditIntegrity);
+    const ownerParty = { kind: "owner", id: "owner-1", label: "Campus Owner" };
+    const book = {
+      id: "owner-csi",
+      party: ownerParty,
+      basis: "estimate",
+      basisLevel: "detailed_line",
+      currency: "USD",
+      effectiveDate: "2026-12-01",
+      visibility: { kind: "party_only" as const },
+      rates: () => [
+        {
+          classification: { system: "firm:csi_2018", code: "26 25 00", label: "Busway" },
+          unitRate: { minor: 28500, currency: "USD" },
+          breakdown: { material: { minor: 18500, currency: "USD" }, labor: { hoursPerUnit: 0.45, ratePerHour: { minor: 11500, currency: "USD" }, crew: "Elec-2" } },
+          measure: "qto.length",
+          per: "ft",
+          provenance: { ownedBy: { party: "owner-1" }, source: "Owner CSI Book", date: "2026-12-01" },
+        },
+      ],
+    };
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    const baseline = cost.captureBaseline(ctx, priced);
+    const audit = cost.auditIntegrity(ctx, baseline, { reader: "owner-1", sources: [book] });
+    ctx.report("Pricing integrity", { status: audit.status, findings: audit.findings.length });
   },
 });
 ```
@@ -59,10 +82,32 @@ Topics: cost, baseline, pricing integrity, snapshot, reliance, 5d
 import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["construction_stage", "part"] },
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Capture baseline helper ready", typeof cost.captureBaseline);
+    const ownerParty = { kind: "owner", id: "owner-1", label: "Campus Owner" };
+    const book = {
+      id: "owner-csi",
+      party: ownerParty,
+      basis: "estimate",
+      basisLevel: "detailed_line",
+      currency: "USD",
+      effectiveDate: "2026-12-01",
+      visibility: { kind: "party_only" as const },
+      rates: () => [
+        {
+          classification: { system: "firm:csi_2018", code: "26 25 00", label: "Busway" },
+          unitRate: { minor: 28500, currency: "USD" },
+          breakdown: { material: { minor: 18500, currency: "USD" }, labor: { hoursPerUnit: 0.45, ratePerHour: { minor: 11500, currency: "USD" }, crew: "Elec-2" } },
+          measure: "qto.length",
+          per: "ft",
+          provenance: { ownedBy: { party: "owner-1" }, source: "Owner CSI Book", date: "2026-12-01" },
+        },
+      ],
+    };
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    const baseline = cost.captureBaseline(ctx, priced);
+    ctx.report("Captured baseline", { digest: baseline.baselineDigest.slice(0, 16), elements: Object.keys(baseline.elements).length });
   },
 });
 ```
@@ -88,7 +133,29 @@ export default defineScript({
   reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Bid leveling helper ready", typeof cost.compareBids);
+    const ownerParty = { kind: "owner", id: "owner-1", label: "Campus Owner" };
+    const book = {
+      id: "owner-csi",
+      party: ownerParty,
+      basis: "estimate",
+      basisLevel: "detailed_line",
+      currency: "USD",
+      effectiveDate: "2026-12-01",
+      visibility: { kind: "party_only" as const },
+      rates: () => [
+        {
+          classification: { system: "firm:csi_2018", code: "26 25 00", label: "Busway" },
+          unitRate: { minor: 28500, currency: "USD" },
+          breakdown: { material: { minor: 18500, currency: "USD" }, labor: { hoursPerUnit: 0.45, ratePerHour: { minor: 11500, currency: "USD" }, crew: "Elec-2" } },
+          measure: "qto.length",
+          per: "ft",
+          provenance: { ownedBy: { party: "owner-1" }, source: "Owner CSI Book", date: "2026-12-01" },
+        },
+      ],
+    };
+    const bookB = { ...book, id: "bid-b", rates: () => [] };
+    const leveled = cost.compareBids(ctx, ["owner-csi", "bid-b"], "owner-1", { sources: [book, bookB] });
+    ctx.report("Bid leveling", { sources: leveled.sources.length, lines: leveled.lines.length, gaps: leveled.scopeGaps.length });
   },
 });
 ```
@@ -124,7 +191,7 @@ export default defineScript({
 
 ## cost.fromPricedTakeoff
 
-Bridge a live PricedTakeoff (computed in-memory by priceTakeoff() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile(). Prices never enter the shared BIM model.
+Bridge a live PricedTakeoff (computed in-memory by cost.price() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile(). Prices never enter the shared BIM model.
 
 ```ts
 fromPricedTakeoff(priced: PricedTakeoff, input: PricedTakeoffReportInput): PinnedCostReport
@@ -138,11 +205,32 @@ Topics: cost, takeoff, qto, price book, priceTakeoff, estimate, reconcile, 5d
 import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    // Pass a PricedTakeoff from priceTakeoff(model, sourceId, reader) directly into cost.fromPricedTakeoff()
-    ctx.report("Bridge ready", typeof cost.fromPricedTakeoff);
+    const ownerParty = { kind: "owner", id: "owner-1", label: "Campus Owner" };
+    const book = {
+      id: "owner-csi",
+      party: ownerParty,
+      basis: "estimate",
+      basisLevel: "detailed_line",
+      currency: "USD",
+      effectiveDate: "2026-12-01",
+      visibility: { kind: "party_only" as const },
+      rates: () => [
+        {
+          classification: { system: "firm:csi_2018", code: "26 25 00", label: "Busway" },
+          unitRate: { minor: 28500, currency: "USD" },
+          breakdown: { material: { minor: 18500, currency: "USD" }, labor: { hoursPerUnit: 0.45, ratePerHour: { minor: 11500, currency: "USD" }, crew: "Elec-2" } },
+          measure: "qto.length",
+          per: "ft",
+          provenance: { ownedBy: { party: "owner-1" }, source: "Owner CSI Book", date: "2026-12-01" },
+        },
+      ],
+    };
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    const pinned = cost.fromPricedTakeoff(priced, { id: "live-qto", revision: "rev-1", scope: { projectId: "demo", scopeId: "campus", basis: "direct_cost", currency: "USD" } });
+    ctx.report("Pinned cost report", { digest: pinned.digest.slice(0, 16) });
   },
 });
 ```
@@ -168,7 +256,28 @@ export default defineScript({
   reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Price helper ready", typeof cost.price);
+    const ownerParty = { kind: "owner", id: "owner-1", label: "Campus Owner" };
+    const book = {
+      id: "owner-csi",
+      party: ownerParty,
+      basis: "estimate",
+      basisLevel: "detailed_line",
+      currency: "USD",
+      effectiveDate: "2026-12-01",
+      visibility: { kind: "party_only" as const },
+      rates: () => [
+        {
+          classification: { system: "firm:csi_2018", code: "26 25 00", label: "Busway" },
+          unitRate: { minor: 28500, currency: "USD" },
+          breakdown: { material: { minor: 18500, currency: "USD" }, labor: { hoursPerUnit: 0.45, ratePerHour: { minor: 11500, currency: "USD" }, crew: "Elec-2" } },
+          measure: "qto.length",
+          per: "ft",
+          provenance: { ownedBy: { party: "owner-1" }, source: "Owner CSI Book", date: "2026-12-01" },
+        },
+      ],
+    };
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    ctx.report("Priced takeoff", { total: priced.total, lines: priced.lines.length, laborHours: priced.breakdownTotals?.laborHours ?? 0 });
   },
 });
 ```

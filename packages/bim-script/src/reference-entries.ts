@@ -92,6 +92,27 @@ export default defineScript({
 });
 `;
 
+const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", label: "Campus Owner" };
+    const book = {
+      id: "owner-csi",
+      party: ownerParty,
+      basis: "estimate",
+      basisLevel: "detailed_line",
+      currency: "USD",
+      effectiveDate: "2026-12-01",
+      visibility: { kind: "party_only" as const },
+      rates: () => [
+        {
+          classification: { system: "firm:csi_2018", code: "26 25 00", label: "Busway" },
+          unitRate: { minor: 28500, currency: "USD" },
+          breakdown: { material: { minor: 18500, currency: "USD" }, labor: { hoursPerUnit: 0.45, ratePerHour: { minor: 11500, currency: "USD" }, crew: "Elec-2" } },
+          measure: "qto.length",
+          per: "ft",
+          provenance: { ownedBy: { party: "owner-1" }, source: "Owner CSI Book", date: "2026-12-01" },
+        },
+      ],
+    };`;
+
 const KIT_ENTRIES_ALL: readonly KitEntry[] = [
   {
     name: "cost.auditIntegrity",
@@ -104,7 +125,11 @@ export default defineScript({
   reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Integrity audit helper ready", typeof cost.auditIntegrity);
+    ${SAMPLE_COST_BOOK}
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    const baseline = cost.captureBaseline(ctx, priced);
+    const audit = cost.auditIntegrity(ctx, baseline, { reader: "owner-1", sources: [book] });
+    ctx.report("Pricing integrity", { status: audit.status, findings: audit.findings.length });
   },
 });
 `,
@@ -117,10 +142,13 @@ export default defineScript({
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { kinds: ["construction_stage", "part"] },
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Capture baseline helper ready", typeof cost.captureBaseline);
+    ${SAMPLE_COST_BOOK}
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    const baseline = cost.captureBaseline(ctx, priced);
+    ctx.report("Captured baseline", { digest: baseline.baselineDigest.slice(0, 16), elements: Object.keys(baseline.elements).length });
   },
 });
 `,
@@ -136,7 +164,10 @@ export default defineScript({
   reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Bid leveling helper ready", typeof cost.compareBids);
+    ${SAMPLE_COST_BOOK}
+    const bookB = { ...book, id: "bid-b", rates: () => [] };
+    const leveled = cost.compareBids(ctx, ["owner-csi", "bid-b"], "owner-1", { sources: [book, bookB] });
+    ctx.report("Bid leveling", { sources: leveled.sources.length, lines: leveled.lines.length, gaps: leveled.scopeGaps.length });
   },
 });
 `,
@@ -160,17 +191,19 @@ export default defineScript({
   },
   {
     name: "cost.fromPricedTakeoff",
-    summary: "Bridge a live PricedTakeoff (computed in-memory by priceTakeoff() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile(). Prices never enter the shared BIM model.",
+    summary: "Bridge a live PricedTakeoff (computed in-memory by cost.price() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile(). Prices never enter the shared BIM model.",
     signature: "fromPricedTakeoff(priced: PricedTakeoff, input: PricedTakeoffReportInput): PinnedCostReport",
     topics: ["cost", "takeoff", "qto", "price book", "priceTakeoff", "estimate", "reconcile", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    // Pass a PricedTakeoff from priceTakeoff(model, sourceId, reader) directly into cost.fromPricedTakeoff()
-    ctx.report("Bridge ready", typeof cost.fromPricedTakeoff);
+    ${SAMPLE_COST_BOOK}
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    const pinned = cost.fromPricedTakeoff(priced, { id: "live-qto", revision: "rev-1", scope: { projectId: "demo", scopeId: "campus", basis: "direct_cost", currency: "USD" } });
+    ctx.report("Pinned cost report", { digest: pinned.digest.slice(0, 16) });
   },
 });
 `,
@@ -186,7 +219,9 @@ export default defineScript({
   reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Price helper ready", typeof cost.price);
+    ${SAMPLE_COST_BOOK}
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    ctx.report("Priced takeoff", { total: priced.total, lines: priced.lines.length, laborHours: priced.breakdownTotals?.laborHours ?? 0 });
   },
 });
 `,

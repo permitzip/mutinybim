@@ -223,13 +223,21 @@ export function pricedTakeoffToCostReport(priced: PricedTakeoff, input: PricedTa
   if (priced.source.currency !== input.scope.currency) {
     throw new Error(`Priced takeoff is in ${priced.source.currency}, not ${input.scope.currency}. Match currencies before converting to a cost report.`);
   }
+  const seenLine = new Map<string, number>();
   const lines: CostReportLine[] = priced.lines.map((row) => {
     const mapped = input.lineMap?.[`${row.system}:${row.code}`] ?? input.lineMap?.[row.code];
     const objectIds = input.objectIdsByTakeoffKey?.[row.takeoffKey] ?? input.objectIdsByTakeoffKey?.[row.code];
     const cleanKey = row.takeoffKey.replace(/[\u0000-\u001f]+/g, "|");
+    const qualifier = [row.measure, row.stageId, row.typeId ?? row.quantityFrom.from].filter(Boolean).join(", ");
+    const category = mapped?.category ?? `${row.system} ${row.code}`;
+    const baseLine = mapped?.line ?? `${row.code} (${qualifier})`;
+    const pairKey = `${category}\u0000${baseLine}`;
+    const occ = (seenLine.get(pairKey) ?? 0) + 1;
+    seenLine.set(pairKey, occ);
+    const line = mapped?.line ? baseLine : occ === 1 ? baseLine : `${baseLine} #${occ}`;
     return {
-      category: mapped?.category ?? `${row.system} ${row.code}`,
-      line: mapped?.line ?? `${row.code} (${row.measure})`,
+      category,
+      line,
       sourceLine: `${priced.source.id}:${cleanKey}`,
       amount: money(row.amount.minor, row.amount.currency),
       ...(objectIds && objectIds.length > 0 ? { objectIds: [...new Set(objectIds)].sort(byId) } : {}),

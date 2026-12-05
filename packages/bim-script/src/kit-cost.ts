@@ -90,6 +90,9 @@ export const cost = {
   },
   /** Capture an immutable estimator-owned `PricingBaseline` from the working model and a `PricedTakeoff`. */
   captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline {
+    if (!priced || typeof priced !== "object" || !("source" in priced) || !priced.source) {
+      throw new ScriptRunError("cost.captureBaseline(ctx, priced) expects a PricedTakeoff returned by cost.price(ctx, sourceId, reader, options).");
+    }
     return onWorking(ctx, "cost.captureBaseline", (model) => capturePricingBaseline(model, priced));
   },
   /** Audit the working model against a captured `PricingBaseline`, returning drift findings, cost delta & `visualDiff` IDs. */

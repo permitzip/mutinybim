@@ -2313,43 +2313,64 @@ export interface CascadeShiftPreview {
 }
 export type PackSet = unknown;
 export interface Money { readonly minor: number; readonly currency: string; }
-export type ReaderParty = { readonly kind: "owner" } | { readonly kind: "firm"; readonly firmId: string } | { readonly kind: "party"; readonly partyId: string };
-export interface ReaderCostSources { readonly list?: readonly Record<string, unknown>[]; readonly byId?: Readonly<Record<string, Record<string, unknown>>>; }
+export type ReaderParty = string;
+export interface CostParty { readonly kind: string; readonly id: string; readonly label: string; }
+export interface CostProvenance { readonly ownedBy: { readonly party: string; readonly person?: string }; readonly source: string; readonly date: string; }
+export interface LaborRateComponent { readonly hoursPerUnit: number; readonly ratePerHour: Money; readonly crew?: string; }
+export interface CostRateBreakdown {
+  readonly material?: Money; readonly labor?: LaborRateComponent; readonly equipment?: Money;
+  readonly subcontract?: Money; readonly indirectPct?: number; readonly markupPct?: number;
+}
+export interface CostRate {
+  readonly classification: { readonly system: string; readonly code: string; readonly label?: string };
+  readonly stageId?: string; readonly typeId?: string; readonly unitRate: Money;
+  readonly breakdown?: CostRateBreakdown; readonly description?: string;
+  readonly measure: string; readonly per: string; readonly provenance: CostProvenance;
+}
+export interface CostSourceDef {
+  readonly id: string; readonly party: CostParty; readonly basis: string; readonly basisLevel?: string;
+  readonly currency: string; readonly effectiveDate: string;
+  readonly visibility: { readonly kind: "party_only" } | { readonly kind: "shared_with"; readonly parties: readonly string[] };
+  rates(): readonly CostRate[];
+}
+export type ReaderCostSources = readonly CostSourceDef[];
 export interface TakeoffOptions {
-  readonly scope?: { readonly kind: "all" } | { readonly kind: "level"; readonly levelId: string } | { readonly kind: "group"; readonly groupId: string } | { readonly kind: "stage"; readonly stageId: string } | { readonly kind: "elements"; readonly ids: readonly string[] };
-  readonly system?: string; readonly classificationSystem?: string;
+  readonly system?: string; readonly stageId?: string;
 }
 export interface TakeoffTotal {
-  readonly key: string; readonly classification?: string; readonly system?: string; readonly label: string;
-  readonly unit: string; readonly quantity: number; readonly elementCount: number; readonly elementIds: readonly string[];
+  readonly key: string; readonly group: { readonly label: string; readonly classification?: { readonly system: string; readonly code: string; readonly label?: string } };
+  readonly stageId: string | null; readonly typeId: string | null;
+  readonly measure: { readonly key: string; readonly unit: string }; readonly quantity: number;
+  readonly elementCount: number; readonly elementIds: readonly string[];
 }
-export interface PriceTakeoffOptions {
-  readonly sources?: readonly Record<string, unknown>[];
-  readonly classificationSystem?: string;
-  readonly scope?: TakeoffOptions["scope"];
-  readonly currency?: string;
+export interface PriceTakeoffOptions { readonly sources?: ReaderCostSources; }
+export interface PricedBreakdownTotals {
+  readonly material: Money; readonly labor: Money; readonly laborHours: number; readonly crews?: readonly string[];
+  readonly equipment: Money; readonly subcontract: Money; readonly indirects: Money; readonly markup: Money;
 }
 export interface PricedTakeoff {
-  readonly sourceId: string; readonly sourceName: string; readonly currency: string;
-  readonly total: Money; readonly materialTotal?: Money; readonly laborTotal?: Money;
-  readonly totalLaborHours?: number; readonly lines: readonly Record<string, unknown>[];
-  readonly unmatched: readonly Record<string, unknown>[];
+  readonly source: { readonly id: string; readonly party: CostParty; readonly basis: string; readonly basisLevel?: string; readonly currency: string; readonly effectiveDate: string };
+  readonly lines: readonly Record<string, unknown>[]; readonly unpriced: readonly Record<string, unknown>[];
+  readonly noRate: readonly Record<string, unknown>[]; readonly total: Money;
+  readonly breakdownTotals?: PricedBreakdownTotals; readonly totalProvenance: Record<string, unknown>;
 }
 export interface PricedDelta {
-  readonly sourceId: string; readonly currency: string; readonly netDelta: Money;
-  readonly lines: readonly Record<string, unknown>[];
+  readonly source: { readonly id: string; readonly currency: string }; readonly total: Money;
+  readonly lines: readonly Record<string, unknown>[]; readonly unpriced: readonly Record<string, unknown>[];
 }
 export interface PricedTakeoffReportInput {
-  readonly reportId?: string; readonly title?: string; readonly notes?: string;
-  readonly baseRevision?: number; readonly basis?: string; readonly currency?: string;
+  readonly id: string; readonly revision: string;
+  readonly scope: { readonly projectId: string; readonly scopeId: string; readonly basis: string; readonly currency: string };
+  readonly lineMap?: Readonly<Record<string, { readonly category: string; readonly line: string }>>;
+  readonly objectIdsByTakeoffKey?: Readonly<Record<string, readonly string[]>>;
 }
 export interface PricingBaseline {
   readonly modelId: string; readonly baseRevision: number; readonly capturedAt: string;
-  readonly baselineDigest: string; readonly systems: readonly string[];
-  readonly elements: Readonly<Record<string, Record<string, unknown>>>;
+  readonly baselineDigest: string; readonly sourceId: string; readonly systems: readonly string[];
+  readonly total: Money; readonly elements: Readonly<Record<string, Record<string, unknown>>>;
 }
 export interface AuditPricingIntegrityOptions {
-  readonly sourceId?: string; readonly reader?: ReaderParty; readonly sources?: readonly Record<string, unknown>[];
+  readonly reader?: ReaderParty; readonly sources?: ReaderCostSources;
 }
 export interface PricingIntegrityAudit {
   readonly status: "clean" | "stale"; readonly baselineDigest: string; readonly currentDigest: string;
@@ -2358,13 +2379,12 @@ export interface PricingIntegrityAudit {
   readonly counts: { readonly added: number; readonly modified: number; readonly deleted: number; readonly reclassified: number; readonly restaged: number; readonly total: number; };
   readonly costDelta?: Money;
 }
-export interface CompareCostSourcesOptions {
-  readonly sources?: readonly Record<string, unknown>[]; readonly classificationSystem?: string;
-  readonly scope?: TakeoffOptions["scope"]; readonly currency?: string;
-}
+export interface CompareCostSourcesOptions { readonly sources?: ReaderCostSources; readonly referenceSourceId?: string; }
 export interface BidLevelingComparison {
-  readonly currency: string; readonly columns: readonly Record<string, unknown>[];
-  readonly lines: readonly Record<string, unknown>[]; readonly summary: Record<string, unknown>;
+  readonly modelId: string; readonly revision: number; readonly referenceSourceId: string;
+  readonly sources: readonly Record<string, unknown>[];
+  readonly lines: readonly Record<string, unknown>[];
+  readonly scopeGaps: readonly { readonly system: string; readonly code: string; readonly stageId: string | null; readonly missingInSources: readonly string[] }[];
 }
 export interface PinnedCurrencyRate {
   readonly fromCurrency: string; readonly toCurrency: string; readonly rate: number; readonly source?: string; readonly sourceRef?: string; readonly sourceDigest?: string; readonly asOfDate?: string;
