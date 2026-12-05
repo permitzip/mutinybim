@@ -53,7 +53,7 @@ export interface ImportRuleContext {
   group(sourceId: string): ImportGroup | null;
   /** A record several products share (their type, their system), made once per key. */
   shared<T extends BimElement>(key: string, make: () => T | string): T | string;
-  /** Values the registry maps from the product's property sets (`ifc` homes on the class's fields), by parameter key. */
+  /** Values the registry maps from the product's IFC attributes or property sets (`ifc` homes on the class's fields), by parameter key. */
   values(product: ImportProduct): Readonly<Record<string, ParamValue>>;
   /**
    * Whether the file says the product is the class it resolved to, rather than `recognisedAs` (the class recognition
@@ -64,7 +64,7 @@ export interface ImportRuleContext {
   saysClass?(product: ImportProduct, recognisedAs: string | null): boolean;
   /** What every record remembers: the GlobalId and the linked model version. */
   provenance(product: ImportProduct): { readonly ifcGlobalId: string; readonly source: string };
-  /** A note for the report ("Door D-12's swing wasn't brought in"), once per text. */
+  /** A note for the report, once per text. */
   note(text: string): void;
 }
 

@@ -20,7 +20,27 @@ import type { MeasureDef } from "./types";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
+/** The measured element accounting for part of a quantity change. */
+export interface QuantityContributor {
+  readonly elementId: string;
+  /** Amount in this row's group and unit at each end. */
+  readonly before: number;
+  readonly after: number;
+  /** An element may still exist even if it leaves this group. */
+  readonly existsBefore: boolean;
+  readonly existsAfter: boolean;
+  /** Changed hosted elements that caused this element to be remeasured. */
+  readonly changedHostedIds: readonly string[];
+}
+
+/** Separate from graph answers and their script declarations, which don't carry contributor details. */
+export interface QuantityDeltaEvidence extends QuantityDelta {
+  readonly contributors?: readonly QuantityContributor[];
+}
+
 export interface QuantityDeltaOptions {
+  /** Include the measured elements that account for each row, without changing its digest. */
+  readonly explain?: boolean;
   /** Every measure, not only each class's primary one (a wall's length, a door's count). Default false. */
   readonly all?: boolean;
   /** Group by this classification system's codes. Absent: each element's first code. */
@@ -76,6 +96,7 @@ interface Acc {
   def: MeasureDef;
   group: QtoGroup;
   delta: number;
+  byElement?: Map<string, { before: number; after: number }>;
 }
 
 function addMeasured(acc: Map<string, Acc>, elements: Elements, el: BimElement, sign: 1 | -1, opts: QuantityDeltaOptions): void {
@@ -88,22 +109,38 @@ function addMeasured(acc: Map<string, Acc>, elements: Elements, el: BimElement, 
     if (v === undefined || v === 0) continue;
     const def = ruleDef;
     const key = `${ruleDef.key}\u0000${group.key}\u0000${m.sizeGroup ?? ""}`;
-    const prior = acc.get(key);
-    if (prior) prior.delta += sign * v;
-    else acc.set(key, { def: m.sizeGroup ? { ...def, from: `${def.from} (${m.sizeGroup})` } : def, group: m.sizeGroup ? { ...group, key: `${group.key}|${m.sizeGroup}`, label: `${m.sizeGroup} ${group.label}` } : group, delta: sign * v });
+    let row = acc.get(key);
+    if (row) row.delta += sign * v;
+    else {
+      row = { def: m.sizeGroup ? { ...def, from: `${def.from} (${m.sizeGroup})` } : def, group: m.sizeGroup ? { ...group, key: `${group.key}|${m.sizeGroup}`, label: `${m.sizeGroup} ${group.label}` } : group, delta: sign * v };
+      if (opts.explain) row.byElement = new Map();
+      acc.set(key, row);
+    }
+    if (row.byElement) {
+      const amounts = row.byElement.get(el.id) ?? { before: 0, after: 0 };
+      amounts[sign === -1 ? "before" : "after"] += v;
+      row.byElement.set(el.id, amounts);
+    }
   }
 }
 
 /** Quantity changes between two records of a model over the elements `ids` (and the hosts they name). */
-export function quantityDeltasBetween(before: Readonly<Record<string, BimElement>>, after: Readonly<Record<string, BimElement>>, ids: readonly string[], options: QuantityDeltaOptions = {}): QuantityDelta[] {
+export function quantityDeltasBetween(before: Readonly<Record<string, BimElement>>, after: Readonly<Record<string, BimElement>>, ids: readonly string[], options: QuantityDeltaOptions = {}): QuantityDeltaEvidence[] {
   const touched = new Set<string>(ids);
   /** Hosts named by a changed element: re-measured even when their own record is unchanged (a door removed changes its wall's net area). */
   const hosts = new Set<string>();
+  const causes = options.explain ? new Map<string, Set<string>>() : undefined;
   for (const id of ids) {
     const hb = hostIdOf(before[id]);
     const ha = hostIdOf(after[id]);
     if (hb !== null) hosts.add(hb);
     if (ha !== null) hosts.add(ha);
+    if (causes) for (const host of [hb, ha]) {
+      if (host === null) continue;
+      const changed = causes.get(host) ?? new Set<string>();
+      changed.add(id);
+      causes.set(host, changed);
+    }
   }
   for (const h of hosts) touched.add(h);
   carryHostedIndex(before, after, ids);
@@ -116,10 +153,20 @@ export function quantityDeltasBetween(before: Readonly<Record<string, BimElement
     if (a) addMeasured(acc, after, a, 1, options);
   }
   const display = options.display ?? "us";
-  const out: QuantityDelta[] = [];
-  for (const { def, group, delta } of acc.values()) {
+  const out: QuantityDeltaEvidence[] = [];
+  for (const { def, group, delta, byElement } of acc.values()) {
     if (Math.abs(delta) < 1e-9) continue;
-    out.push({ measure: def.key, group: group.key, delta, unit: def.unit, label: quantityDeltaLabel(def, group, delta, display) });
+    const contributors = byElement && [...byElement]
+      .filter(([, values]) => values.before !== values.after)
+      .sort(([x], [y]) => x.localeCompare(y))
+      .map(([elementId, values]) => ({
+        elementId,
+        ...values,
+        existsBefore: Boolean(before[elementId]),
+        existsAfter: Boolean(after[elementId]),
+        changedHostedIds: [...(causes?.get(elementId) ?? [])].sort(),
+      }));
+    out.push({ measure: def.key, group: group.key, delta, unit: def.unit, label: quantityDeltaLabel(def, group, delta, display), ...(contributors ? { contributors } : {}) });
   }
   out.sort((x, y) => x.group.localeCompare(y.group) || x.measure.localeCompare(y.measure));
   return out;

@@ -11,11 +11,10 @@
  */
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
+import { canonicalJson, DEFAULT_SETTINGS, executeCommand, isBuildingStoryLevel, modelSetupOf, parseBranchModelId, type ModelState, type Sheet } from "@permitzip/bim-kernel";
+import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { InMemoryBranchHost, type InMemoryHostSnapshot, type SyncHub } from "@permitzip/bim-sync";
-
-export type StarterKind = "blank" | "sample";
 
 /** A model with one level, the same start the tool server gives a new model. */
 export function blankModel(modelId: string): ModelState {
@@ -25,9 +24,64 @@ export function blankModel(modelId: string): ModelState {
   return { ...made.model, revision: 0 as ModelState["revision"] };
 }
 
-export function starterModel(modelId: string, kind: StarterKind): ModelState {
-  return kind === "sample" ? createShowcaseDemoModel(modelId) : blankModel(modelId);
+/** The hosted app's two registered starters, used for both creation and discovery. */
+const STARTERS = {
+  blank: { label: "A blank model", build: blankModel },
+  sample: { label: "The sample building showcase", build: createShowcaseDemoModel },
+} as const;
+
+export type StarterKind = keyof typeof STARTERS;
+export const DEFAULT_STARTER: StarterKind = "blank";
+
+export function isStarterKind(value: string): value is StarterKind {
+  return Object.hasOwn(STARTERS, value);
 }
+
+export function starterModel(modelId: string, kind: StarterKind): ModelState {
+  if (!isStarterKind(kind)) throw new Error("[mutinybim-web] that model starter is not registered");
+  return STARTERS[kind].build(modelId);
+}
+
+export interface StarterPreview {
+  readonly kind: StarterKind;
+  readonly label: string;
+  readonly levels: readonly { readonly name: string; readonly datum: boolean }[];
+  readonly sheets: readonly { readonly number: string; readonly title: string }[];
+  readonly pins: readonly { readonly id: string; readonly version: string }[];
+}
+
+const starterPreviews = new Map<StarterKind, StarterPreview | null>();
+
+/** Read each detached built-in fixture once per process. No account, reservation or model volume is touched. */
+export function previewOfStarter(kind: StarterKind): StarterPreview | null {
+  const cached = starterPreviews.get(kind);
+  if (cached !== undefined) return cached;
+  try {
+    const fixture = starterModel(`starter-preview-${kind}`, kind);
+    const elements = Object.values(fixture.elements);
+    const preview: StarterPreview = {
+      kind, label: STARTERS[kind].label,
+      levels: elements.filter((el) => el.kind === "level").sort((a, b) => a.elevationMm - b.elevationMm || a.name.localeCompare(b.name))
+        .map((level) => ({ name: level.name, datum: !isBuildingStoryLevel(level) })),
+      sheets: elements.filter((el): el is Sheet => el.kind === "sheet" && !el.deleted).sort((a, b) => a.number.localeCompare(b.number) || a.title.localeCompare(b.title))
+        .map(({ number, title }) => ({ number, title })),
+      pins: modelSetupOf(fixture).pins.map(({ id, version }) => ({ id, version })),
+    };
+    starterPreviews.set(kind, preview);
+    return preview;
+  } catch (error) {
+    console.error("[mutinybim-web] starter preview could not read its fixture", { kind, error });
+    starterPreviews.set(kind, null);
+    return null;
+  }
+}
+
+export function previewsOfStarters(): readonly StarterPreview[] {
+  return (Object.keys(STARTERS) as StarterKind[]).map(previewOfStarter).filter((preview) => preview !== null);
+}
+
+/** Available in every model on this host. These are not starter-specific model pins. */
+export const HOST_STARTER_ADDONS = FIRST_PARTY_ADDONS.map(({ manifest: { id, name, version } }) => ({ id, name, version }));
 
 /** The file's shape. A bare model (the first files this app wrote) still opens, with no branches or history. */
 const FILE_FORMAT = "mutinybim-web/model@2";

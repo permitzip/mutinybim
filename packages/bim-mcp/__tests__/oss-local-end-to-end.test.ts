@@ -14,7 +14,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { KIT_ENTRIES } from "@permitzip/bim-script";
+import { KIT_ENTRIES, KIT_EXAMPLE_SOURCES } from "@permitzip/bim-script";
+import { elementsOfKind, quantityHandoff } from "@permitzip/bim-kernel";
 import { CORE_TOOLS, LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
 import { LOCAL_RUNS_WHERE, createLocalHost, serveHttp, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
 
@@ -53,12 +54,13 @@ describe("oss-local-end-to-end: an MCP client runs a script through the open too
   });
   afterAll(() => models.close());
 
-  async function connect(): Promise<Client> {
+  async function connect(waitForPerson?: () => Promise<void>): Promise<Client> {
     const host = createLocalHost({ server: models, repoRoot: REPO_ROOT, approve: "ask" });
     const server = createBimToolServer({ host, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
     const client = new Client({ name: "oss-e2e", version: "1.0.0" }, { capabilities: { elicitation: {} } });
     client.setRequestHandler(ElicitRequestSchema, async (request) => {
       asked.push(request.params.message);
+      await waitForPerson?.();
       return answer === "approve" ? { action: "accept", content: { approve: true } } : { action: "decline" };
     });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -74,7 +76,9 @@ describe("oss-local-end-to-end: an MCP client runs a script through the open too
   });
 
   it("reference → check → run (nothing changes) → apply after the person approves → the model has the new level", async () => {
-    const client = await connect();
+    const prompted = Promise.withResolvers<void>();
+    const confirm = Promise.withResolvers<void>();
+    const client = await connect(async () => { prompted.resolve(); await confirm.promise; });
     const call = async (name: string, args: Body) => bodyOf(await client.callTool({ name, arguments: args }));
 
     const reference = await call("bim_script_reference", {});
@@ -91,13 +95,24 @@ describe("oss-local-end-to-end: an MCP client runs a script through the open too
 
     const applyWith = preview.apply_with as { tool: string; args: Body };
     expect(applyWith.tool).toBe("bim_apply_output");
-    const applied = await call(applyWith.tool, applyWith.args);
+    const applying = call(applyWith.tool, applyWith.args);
+    void applying.catch(() => {});
+    try {
+      await prompted.promise;
+      expect(await models.head("demo")).toEqual(before);
+    } finally {
+      confirm.resolve();
+    }
+    const applied = await applying;
     expect(applied).toMatchObject({ status: "saved" });
     expect(asked).toEqual([expect.stringContaining('land "')]);
 
     const after = await models.head("demo");
-    expect(after?.elements["level-2"]).toMatchObject({ kind: "level", name: "Level 2" });
-    expect(Number(after?.revision)).toBe(Number(before?.revision) + 1);
+    if (!before || !after) throw new Error("no model head");
+    expect(after.elements["level-2"]).toMatchObject({ id: "level-2", kind: "level", name: "Level 2", elevationMm: 4000 });
+    expect(Number(after.revision)).toBe(Number(before.revision) + 1);
+    const { "level-2": _created, ...others } = after.elements;
+    expect({ ...after, revision: before.revision, elements: others }).toEqual(before);
     await client.close();
   }, 120_000);
 
@@ -113,6 +128,41 @@ describe("oss-local-end-to-end: an MCP client runs a script through the open too
     expect(await models.head("demo")).toEqual(before);
     answer = "approve";
     await client.close();
+  }, 120_000);
+
+  it("rehearses the quantity handoff on a clean model, without writing until approval", async () => {
+    const modelId = "quantity-approval";
+    await models.seed(starterModel(modelId));
+    const client = await connect();
+    try {
+      const call = async (name: string, args: Body) => bodyOf(await client.callTool({ name, arguments: args }));
+      const source = KIT_EXAMPLE_SOURCES["quantity-handoff"]!;
+      const script = { source, reads: { levels: true } };
+      expect(await call("bim_check_output", { model_id: modelId, script })).toMatchObject({ status: "ok", findings: [] });
+      const before = (await models.head(modelId))!;
+      const args = { model_id: modelId, script };
+      const preview = await call("bim_run_script", args);
+      expect(preview).toMatchObject({ status: "previewed" });
+      expect(await models.head(modelId)).toEqual(before);
+      answer = "decline";
+      expect(await call("bim_apply_output", (preview.apply_with as { args: Body }).args)).toMatchObject({ status: "not_approved" });
+      expect(await models.head(modelId)).toEqual(before);
+      answer = "approve";
+      const again = await call("bim_run_script", args);
+      expect(await call("bim_apply_output", (again.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+      const after = (await models.head(modelId))!;
+      const [u] = elementsOfKind(after.elements, "drawing_underlay");
+      expect(u?.referenceMeasurements?.map((row) => [row.kind, row.quantity.value, row.review])).toEqual([
+        ["length", 5, "accepted"], ["count", 2, "pending"], ["area", 15, "pending"],
+      ]);
+      const handoff = quantityHandoff(after, { observedDigests: new Map([[u!.id, u!.source.sourceDigest!]]) });
+      expect(handoff.pdfMeasurements).toHaveLength(3);
+      expect(handoff.referenceCounts).toMatchObject({ accepted: 1, pending: 2 });
+      expect(handoff.modelQuantities.find((row) => row.measure === "qto.length")?.value).toBe(5);
+    } finally {
+      answer = "approve";
+      await client.close();
+    }
   }, 120_000);
 
   it("a part script previews part types and saves them to the library after the person approves", async () => {

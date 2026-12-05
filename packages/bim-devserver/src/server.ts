@@ -33,7 +33,7 @@ import { WebSocketServer } from "ws";
 import { asRevision, branchModelId, buildSheetScene, buildSheetSceneFor, definitionTypes, demoSheetDefinition, documentIndex, elementValues, exampleRooftopUnit, executeCommand, isBranchId, parseBranchModelId, type Command, type DrawingItem, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { createDemoModel, createPlacedDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { captureSnapshot, issueFromSnapshot, renderSheetPdf } from "@permitzip/bim-sheets";
-import { InMemoryBranchHost, type SyncHub } from "@permitzip/bim-sync";
+import { InMemoryBranchHost, kernelScheduleEvaluator, type SyncHub } from "@permitzip/bim-sync";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { AnalyticalDesignDaySolver, compileModelToEpJson, extractThermalEnvelopeAndAssumptions, HttpThermalSolver, validateEpJsonDocument } from "../../bim-pack-thermal/src";
@@ -116,7 +116,7 @@ const startingModel =
                     ? firmPartsDemo(process.env.BIM_DEV_MODEL)
                     : createDemoModel("f-a-demo");
 // Main plus branches, versions and copies, all in memory (bim-sync's in-memory branch host).
-const models = await InMemoryBranchHost.start(startingModel);
+const models = await InMemoryBranchHost.start(startingModel, { schedules: kernelScheduleEvaluator() });
 const { sequencer, hub } = models.main;
 const mainModelId = startingModel.modelId;
 

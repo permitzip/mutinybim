@@ -11,7 +11,7 @@ import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
 import { approvalTitle, type PendingApproval } from "./assistant-approvals";
 import type { AgentKeyRow, AssistantGrantRow, LinkedModelRow, ModelAccess, ModelCreation, ModelRow, SharedModelRow, ShareRow, UserRow } from "./db";
 import type { LinkedProvider, LinkedView } from "./linked-hosts";
-import type { ModelSummary } from "./models";
+import { DEFAULT_STARTER, HOST_STARTER_ADDONS, previewsOfStarters, type ModelSummary, type StarterPreview } from "./models";
 import { fileGroups, fileKindHint, fileKindLabel, formatBytes, type ModelFile, type ModelFileDetail } from "./model-files";
 import { INVITATION_DAYS, type Invitation, type InvitationCard } from "./model-invitations";
 import type { Transfer } from "./model-transfers";
@@ -628,8 +628,42 @@ function LinkedSection({ view }: { view: LinkedView }) {
   );
 }
 
+function ModelStarterPreview({ starter }: { readonly starter: StarterPreview }) {
+  const sheetsShown = starter.sheets.slice(0, 3);
+  const more = starter.sheets.length - sheetsShown.length;
+  return (
+    <Card className="gap-2 p-3" data-testid={`starter-preview-${starter.kind}`}>
+      <CardTitle className="text-base">{starter.label}</CardTitle>
+      <dl className="flex flex-col gap-2 text-sm">
+        <div>
+          <dt className="font-medium">Levels and datums</dt>
+          <dd className="text-(--mutiny-muted)">{starter.levels.length
+            ? starter.levels.map(({ name, datum }) => datum ? `${name} (datum)` : name).join(", ")
+            : "None"}</dd>
+        </div>
+        <div>
+          <dt className="font-medium">Sheets</dt>
+          <dd className="text-(--mutiny-muted)" data-testid="starter-sheet-count">{starter.sheets.length === 0
+            ? "None"
+            : `${starter.sheets.length} included`}</dd>
+          {sheetsShown.length > 0 && (
+            <dd className="text-(--mutiny-muted)">
+              {sheetsShown.map(({ number, title }) => `${number} ${title}`).join(" · ")}{more > 0 ? ` · ${more} more` : ""}
+            </dd>
+          )}
+        </div>
+        <div>
+          <dt className="font-medium">Add-ons pinned by this starter</dt>
+          <dd className="text-(--mutiny-muted)">{starter.pins.length ? starter.pins.map(({ id, version }) => `${id} ${version}`).join(", ") : "None"}</dd>
+        </div>
+      </dl>
+    </Card>
+  );
+}
+
 export function modelsPage(config: WebConfig, user: UserRow, models: readonly ModelRow[], shared: readonly SharedModelRow[], flash?: Flash, linked: LinkedModelsView = { sections: [], keyMissing: [] }, pending: readonly ModelCreation[] = [], inbox: readonly Transfer[] = [], invitations: readonly InvitationCard[] = []): string {
   const atLimit = models.length + pending.length >= config.modelLimit;
+  const starters = atLimit ? [] : previewsOfStarters();
   return page(
     <>
       <PageTitle>My models</PageTitle>
@@ -705,7 +739,7 @@ export function modelsPage(config: WebConfig, user: UserRow, models: readonly Mo
         </CardHeader>
         <CardContent>
           {models.length === 0 ? (
-            <ModelEmpty title="No models yet">Make your first one below. Start blank (one level), or from the sample building showcase (two-story creative studio with architecture, structural steel & foundations, HVAC, electrical, plumbing, live diagrams, schedules and a 19-sheet Arch D set).</ModelEmpty>
+            <ModelEmpty title="No models yet">Preview the available starters below before making your first model.</ModelEmpty>
           ) : (
             <ul className="flex flex-col gap-2" data-testid="own-models">
               {models.map((m) => (
@@ -780,24 +814,32 @@ export function modelsPage(config: WebConfig, user: UserRow, models: readonly Mo
           <CardHeader>
             <CardTitle>New model</CardTitle>
           </CardHeader>
-          <form method="post" action="/models" className="flex flex-col gap-4">
-            <input type="hidden" name="creation_key" value={randomUUID()} />
-            <TextField label="Name" name="name" required maxLength={120} placeholder="Sample Warehouse" />
-            <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1 text-sm font-medium">Start from</legend>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="radio" name="start" value="blank" defaultChecked className="accent-(--mutiny-selection)" /> A blank model with one level
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="radio" name="start" value="sample" className="accent-(--mutiny-selection)" /> The sample building showcase (two-story creative studio with architecture, structural steel & foundations, MEP systems, live diagrams, schedules and 19 Arch D sheets)
-              </label>
-            </fieldset>
-            <div>
-              <Button type="submit" size="lg">
-                Make the model
-              </Button>
-            </div>
-          </form>
+          {starters.length === 0 ? (
+            <CardDescription>No model starters are available on this server right now.</CardDescription>
+          ) : (
+            <form method="post" action="/models" className="flex flex-col gap-4">
+              <input type="hidden" name="creation_key" value={randomUUID()} />
+              <TextField label="Name" name="name" required maxLength={120} placeholder="Sample Warehouse" />
+              <Field>
+                <Label htmlFor="model-starter">Start from</Label>
+                <NativeSelect id="model-starter" name="start" aria-describedby="model-starter-hint"
+                  defaultValue={starters.some(({ kind }) => kind === DEFAULT_STARTER) ? DEFAULT_STARTER : starters[0]?.kind}>
+                  {starters.map(({ kind, label }) => <option key={kind} value={kind}>{label}</option>)}
+                </NativeSelect>
+                <FieldHint id="model-starter-hint">Preview the starter contents below. Nothing is created until you press Make the model.</FieldHint>
+              </Field>
+              <section className="grid gap-3 sm:grid-cols-2" aria-label="Starter previews">
+                {starters.map((starter) => <ModelStarterPreview key={starter.kind} starter={starter} />)}
+              </section>
+              <CardDescription>
+                Every starter uses the host&apos;s built-in add-ons: {HOST_STARTER_ADDONS.map(({ name, version }) => `${name} ${version}`).join(", ")}.
+                These are available to use and are not model-specific pins.
+              </CardDescription>
+              <div>
+                <Button type="submit" size="lg">Make the model</Button>
+              </div>
+            </form>
+          )}
         </Card>
       )}
     </>,

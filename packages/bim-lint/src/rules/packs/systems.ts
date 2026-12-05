@@ -1,4 +1,4 @@
-import { endHasLoadPoint, lengthText, levelElevationOf, resolveConnectors, routingIssues, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
+import { endHasLoadPoint, lengthText, levelElevationOf, orphanedFittingReason, resolveConnectors, routingIssues, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
 import { partPrimitives } from "../../shapes";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
@@ -44,7 +44,7 @@ export const systemRules: readonly RuleDef[] = [
     run: (ctx, el) => {
       if (el.kind !== "run_segment" && el.kind !== "run_fitting") return;
       if (el.domain !== "duct" && el.domain !== "pipe") return;
-      if (el.kind === "run_fitting" && el.fittingType === "cap") return;
+      if (el.kind === "run_fitting" && (el.fittingType === "cap" || orphanedFittingReason(ctx.model.elements, el) !== null)) return;
       const ports = el.kind === "run_fitting" ? el.ports : (["start", "end"] as const).map((id) => ({
         id, position: el[id], link: el.links[id],
       }));
@@ -59,6 +59,36 @@ export const systemRules: readonly RuleDef[] = [
         elementIds: [el.id],
         at: { level: ctx.levelNameOf(el), x_ft: feet(x), y_ft: feet(y), z_ft: feet(z + levelElevationOf(ctx.model.elements, el.levelId)) },
         message: clip(`${ctx.name(el.id)}: ${which} ${open.length === 1 ? "is" : "are"} open. Check whether to connect, cap, or leave open as designed.`),
+      });
+    },
+  },
+  {
+    id: "orphaned-fitting",
+    version: 1,
+    pack: "systems",
+    severity: "warning",
+    title: "A fitting left with no live run or a dead branch takeoff on a trunk",
+    scope: "element",
+    kinds: ["run_fitting"],
+    run: (ctx, el) => {
+      if (el.kind !== "run_fitting") return;
+      const reason = orphanedFittingReason(ctx.model.elements, el);
+      if (!reason) return;
+      const { x, y, z } = el.position;
+      const name = ctx.name(el.id);
+      const message =
+        reason === "dead_branch_takeoff"
+          ? `${name} sits on trunk ${el.host?.segmentId ?? ""} with no branch connected. Remove the dead takeoff or route a branch off it.`
+          : reason === "fitting_only_island"
+            ? `${name} connects only to other fittings with no run segment, part, or load point. Delete the abandoned fitting cluster.`
+            : `${name} has zero connected runs or parts and is floating in space. Delete the orphaned fitting.`;
+      ctx.emit({
+        rule: "orphaned-fitting",
+        severity: "warning",
+        elementIds: [el.id],
+        at: { level: ctx.levelNameOf(el), x_ft: feet(x), y_ft: feet(y), z_ft: feet(z + levelElevationOf(ctx.model.elements, el.levelId)) },
+        message: clip(message),
+        fix: { tool: "delete_elements", hint: "delete the orphaned fitting or use routes.removeBranch / routes.deleteRun" },
       });
     },
   },

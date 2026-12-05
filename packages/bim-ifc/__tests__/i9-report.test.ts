@@ -40,7 +40,7 @@ describe("i9-report", () => {
     // file names no class on them and carries no value a steel column or a deck has, so their IFC type alone doesn't make them one.
     expect(plan.report.summary).toBe("Converted 2 walls, 1 column, 1 door, 1 floor or slab, 1 roof, 1 room and 1 stair. Left 1 curtain wall and 1 steel beam as the linked model.");
     expect(plan.report).toMatchObject({ converted: 8, stayLinked: 2, levelsAdded: ["Level 2"], source: { label: "Main St shell", disciplines: ["architecture", "structure"] } });
-    expect(plan.report.notes).toEqual(["Stair: the file doesn't say which end is its foot; check its UP arrow", "D-101: its swing and leaf style weren't brought in"]);
+    expect(plan.report.notes).toEqual(["Stair: the file doesn't say which end is its foot; check its UP arrow"]);
   });
 
   it("a mechanical + sprinkler model's sentence names its own things", () => {

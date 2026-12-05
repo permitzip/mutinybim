@@ -56,9 +56,14 @@ export interface ShapeReading {
   holed?: boolean;
 }
 
+function numberList(token: StepToken | undefined, dimensions: 2 | 3): token is { readonly kind: "list"; readonly items: readonly Extract<StepToken, { kind: "number" }>[] } {
+  return token?.kind === "list" && token.items.length === dimensions && token.items.every((v) => v.kind === "number" && Number.isFinite(v.value));
+}
+
 /** Reads entity graph geometry in file units times `scale` (mm per file unit). */
 export class GeometryReader {
   private readonly placements = new Map<number, Frame>();
+  private readonly measuredPlacements = new Map<number, boolean>();
 
   constructor(
     private readonly file: StepFile,
@@ -119,6 +124,65 @@ export class GeometryReader {
     const world = compose(rel, this.axis2(e.args[1]));
     this.placements.set(e.id, world);
     return world;
+  }
+
+  /** Evidence only: do not attest a centre if reading the placement could have substituted an identity or default frame. */
+  readsLocalPlacement(t: StepToken | undefined): boolean {
+    const local = this.entity(t);
+    if (local?.type !== "IFCLOCALPLACEMENT") return false;
+    const measured = this.measuredPlacements.get(local.id);
+    if (measured !== undefined) return measured;
+    this.measuredPlacements.set(local.id, false);
+    if (!this.readsAxisPlacement(local.args[1], 3)) return false;
+    const placed = local.args[0]?.kind === "null" || this.readsLocalPlacement(local.args[0]);
+    this.measuredPlacements.set(local.id, placed);
+    return placed;
+  }
+
+  /** Evidence only: check that neither body frame nor profile frame needed a reading fallback. */
+  readsRectangularBody(t: StepToken | undefined): boolean {
+    const shape = this.entity(t);
+    if (shape?.type !== "IFCPRODUCTDEFINITIONSHAPE" || shape.args[2]?.kind !== "list") return false;
+    const bodies = shape.args[2].items.map((rep) => this.entity(rep)).filter((rep) => {
+      const label = rep?.args[1];
+      return label?.kind === "string" && label.value.toLowerCase() === "body";
+    });
+    const [rep] = bodies;
+    if (bodies.length !== 1 || rep?.type !== "IFCSHAPEREPRESENTATION") return false;
+    const items = rep.args[3];
+    if (items?.kind !== "list" || items.items.length !== 1) return false;
+    const solid = this.entity(items.items[0]);
+    if (solid?.type !== "IFCEXTRUDEDAREASOLID" || solid.args.length !== 4) return false;
+    if (solid.args[1]?.kind !== "null" && !this.readsAxisPlacement(solid.args[1], 3)) return false;
+    if (!this.readsDirection(solid.args[2], 3) || !this.positive(solid.args[3])) return false;
+    const profile = this.entity(solid.args[0]);
+    return profile?.type === "IFCRECTANGLEPROFILEDEF" && profile.args.length === 5
+      && (profile.args[2]?.kind === "null" || this.readsAxisPlacement(profile.args[2], 2))
+      && this.positive(profile.args[3]) && this.positive(profile.args[4]);
+  }
+
+  private positive(t: StepToken | undefined): boolean {
+    const value = this.num(t);
+    return value !== null && Number.isFinite(value) && value > 0;
+  }
+
+  private readsDirection(t: StepToken | undefined, dimensions: 2 | 3): boolean {
+    const direction = this.entity(t);
+    const ratios = direction?.args[0];
+    return direction?.type === "IFCDIRECTION" && numberList(ratios, dimensions)
+      && Number.isFinite(Math.hypot(...ratios.items.map((v) => v.value))) && ratios.items.some((v) => v.value !== 0);
+  }
+
+  private readsAxisPlacement(t: StepToken | undefined, dimensions: 2 | 3): boolean {
+    const axis = this.entity(t);
+    if (axis?.type !== (dimensions === 3 ? "IFCAXIS2PLACEMENT3D" : "IFCAXIS2PLACEMENT2D") || axis.args.length !== dimensions) return false;
+    const point = this.entity(axis.args[0]);
+    if (point?.type !== "IFCCARTESIANPOINT" || !numberList(point.args[0], dimensions)) return false;
+    if (axis.args.slice(1).some((dir) => dir.kind !== "null" && !this.readsDirection(dir, dimensions))) return false;
+    if (dimensions === 2) return true;
+    const z = this.direction(axis.args[1], { x: 0, y: 0, z: 1 });
+    const x = this.direction(axis.args[2], Math.abs(z.x) > 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 });
+    return Math.abs(dot(x, z)) <= 1 - 1e-12;
   }
 
   /** Read a product's (or a type's) representation items under `frame`. */

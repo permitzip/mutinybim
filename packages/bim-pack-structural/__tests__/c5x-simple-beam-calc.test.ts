@@ -7,6 +7,7 @@
  */
 import { PackSet, runPackCalc } from "@permitzip/bim-pack";
 import { installedFirstPartyPacks } from "@permitzip/bim-pack";
+import { fromSI } from "@permitzip/bim-units";
 
 /** The first-party add-ons every host installs (jest.setup.js installs them before this file loads). */
 const FIRST_PARTY_PACKS = installedFirstPartyPacks();
@@ -83,6 +84,41 @@ describe("c5x struct.simple_beam on the calc point", () => {
     const p = run({ span_ft: 20, uniform_plf: 0, point_loads: [{ p_lbf: 2000, a_ft: 10 }], elastic_modulus_ksi: 29000, moment_inertia_in4: 100 });
     expect(p.values.find((v) => v.key === "max_deflection")?.value).toBe(0.199);
     expect((p.detail as { maxDeflection: number } | null)?.maxDeflection).toBeCloseTo(((2000 * 240 ** 3) / (48 * 29e6 * 100)) * 0.0254, 12); // PL³/48EI in inches, as metres (canonical)
+  });
+
+  it("agrees with rational symmetric-load witnesses and bounds utilisation in the supported regime", () => {
+    const spanFt = 12n, spanIn = spanFt * 12n, uniformPlf = 320n;
+    const eKsi = 29_000n, inertiaIn4 = 200n, ei = eKsi * 1000n * inertiaIn4;
+    const asNumber = (n: bigint, d = 1n) => Number(n) / Number(d);
+    let previousDeflection = -1;
+    let previousMoment = -1;
+    for (const point of [0n, 400n, 800n, 1600n]) {
+      // Independent equilibrium at the midpoint. For displacement, write the
+      // uniform-load and point-load formulas over the common denominator.
+      const reaction = asNumber(uniformPlf * spanFt + point, 2n);
+      const maxMoment = asNumber(uniformPlf * spanFt ** 2n + 2n * point * spanFt, 8n);
+      const maxDeflection = asNumber(5n * uniformPlf * spanIn ** 4n + 96n * point * spanIn ** 3n, 4608n * ei);
+      const inputs = { span_ft: Number(spanFt), uniform_plf: Number(uniformPlf), point_loads: point ? [{ p_lbf: Number(point), a_ft: Number(spanFt / 2n) }] : [],
+        elastic_modulus_ksi: Number(eKsi), moment_inertia_in4: Number(inertiaIn4) };
+      const high = run({ ...inputs, allowable_moment_kip_ft: maxMoment / 500 });
+      const low = run({ ...inputs, allowable_moment_kip_ft: maxMoment / 2000 });
+      const detail = high.detail as { maxDeflection: number; maxMoment: number; maxMomentAt: number; startReaction: number; endReaction: number };
+      const actualDeflection = fromSI(detail.maxDeflection, "in");
+      const actualMoment = fromSI(detail.maxMoment, "lbf.ft");
+      expect(actualDeflection).toBeCloseTo(maxDeflection, 10);
+      expect(actualMoment).toBeCloseTo(maxMoment, 8);
+      expect(fromSI(detail.maxMomentAt, "ft")).toBeCloseTo(Number(spanFt / 2n), 10);
+      expect(fromSI(detail.startReaction, "lbf")).toBeCloseTo(reaction, 9);
+      expect(fromSI(detail.endReaction, "lbf")).toBeCloseTo(reaction, 9);
+      expect(actualMoment).toBeGreaterThan(previousMoment);
+      expect(actualDeflection).toBeGreaterThan(previousDeflection);
+      previousMoment = actualMoment;
+      previousDeflection = actualDeflection;
+      expect(high.values.find((v) => v.key === "utilisation")?.value).toBe(0.5);
+      expect(low.values.find((v) => v.key === "utilisation")?.value).toBe(2);
+      expect(high.issues.some((i) => i.severity === "error")).toBe(false);
+      expect(low.issues.some((i) => i.severity === "error")).toBe(true);
+    }
   });
 
   it("half a stiffness is an error issue in words; zero, negative or non-finite E or I is refused", () => {

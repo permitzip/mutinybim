@@ -54,7 +54,7 @@ Agent tool names can't hold dots: they are `<pack>_<verb>` (`struct_size_beam`).
 | Point id | Import | Item | Notes |
 | --- | --- | --- | --- |
 | `kernel.class` | `CLASS_POINT` | `PackClass` (an `ObjectClass` without `source`) | Merged into the registry value; `drawsUnder` puts it under a view category, `ifc` maps it for export. |
-| `kernel.service` | `SERVICE_POINT` | `ServiceRow` | What flows. `adapter` names a network adapter id; `regime` and `connector` must be ones this release walks, or the row is listed and not walked. |
+| `kernel.service` | `SERVICE_POINT` | `ServiceRow` | What flows. `adapter` names a network adapter id. Unsupported regimes or connectors are listed only. Optional `routeProfile` selects an open or enclosed rectangular path without a load solver, with optional IFC product hints on `ifc.routeProfile`. |
 | `kernel.network_adapter` | `NETWORK_ADAPTER_POINT` | `{ id, adapter?: TradeAdapter, aggregation?: NetworkAggregation }` | One face or both. `adapter` is the served-from link rules (`source`, `connectors`, `positionsNeeded`, `refusal`, `positionsRefusal`, optional typed `solve(model, ctx)`); its `trade` is the stored link trade its links carry, one of `electrical`, `plumbing`, `mechanical`. `aggregation` is a network the kernel walks and totals for any service: `quantities` (parameter keys that add up), `direction` (`toward_source`, `downstream`, `downward`), `over` (`served_from`, `physical`) and `network(model, { serviceId })` giving roots, children and each node's own quantities; a node id is an element id or `<elementId>@<port>` (a beam's `@start` / `@end`); a child listed under two parents reaches both, and the network's optional `across(child, parent, total)` says what share reaches each (applied after `edgeFactor`; `IncrementalTotals.build` takes several parents per node and honours it). Optional `solve(model, ctx)` gives a looped problem to `solveNetwork` when the item has no link rules. `serviceNetworkTotals(model, serviceId)` totals it (each key summed, `networkTotals`). Adapter ids: the three built-ins, else `<pack>.<name>`; no other bare word is reserved. Built-in adapters are asked first. |
 | `kernel.parameter_set` | `PARAMETER_SET_POINT` | `PackParameterSet` (`{ id, label, parameters: PackParameter[] }`) | Every key `<pack>.<name>`; quantities name a bim-units kind and a unit of it. They join the field registry (`fieldProviderRegistry()` in scope) so the Inspector, schedules, agent tools and IFC export (`ifc`) read them; values live in the element's `values[key]` in the parameter's unit, written with `set_element_values`. |
 | `kernel.derived_zone_rule` | `DERIVED_ZONE_RULE_POINT` | `DerivedZoneRuleDef` | `takes` (from a part's clearances) or `derive` (from any host), with `dependsOn` for caching. |
@@ -1053,6 +1053,12 @@ own words. Every name is trade-neutral.
   stores. A value the file names a parameter for and that still isn't brought in is counted in one
   report note per type, by reason; values the file names no parameter for are counted in one note
   for the whole file.
+- 1.14.0 (Dec 2 2026), additive: `ImportProduct.enumAttributes` carries IFC enumeration values
+  read from a product or its type, separately from property sets. An IFC property home on a choice
+  field can name a standard enum with `readAttribute`. That enum wins over the property set.
+  If it is not one of the model's choices, or has a user-defined label the model can't store,
+  the value is left out and the import report says why. Door operations and window partitioning
+  use this path. No stored model shape or protocol change.
 
 ## Version plan
 

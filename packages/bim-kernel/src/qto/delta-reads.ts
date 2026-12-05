@@ -1,6 +1,5 @@
-import type { QuantityDelta } from "../graph/types";
 import type { BimElement } from "../types";
-import { quantityDeltasBetween, type QuantityDeltaOptions } from "./delta";
+import { quantityDeltasBetween, type QuantityDeltaEvidence, type QuantityDeltaOptions } from "./delta";
 import { hostIdOf } from "./hosted";
 
 /**
@@ -86,6 +85,6 @@ function present(records: Sparse): Record<string, BimElement> {
 }
 
 /** The quantity deltas for `changedIds` from sparse reads at both ends. Equals `quantityDeltasBetween` over the full models. */
-export function quantityDeltaFromReads(reads: DeltaReads, changedIds: readonly string[], options: QuantityDeltaOptions = {}): QuantityDelta[] {
+export function quantityDeltaFromReads(reads: DeltaReads, changedIds: readonly string[], options: QuantityDeltaOptions = {}): QuantityDeltaEvidence[] {
   return quantityDeltasBetween(present(reads.from), present(reads.to), changedIds, options);
 }

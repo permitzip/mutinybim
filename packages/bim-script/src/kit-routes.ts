@@ -1,19 +1,27 @@
 import {
+  asElementId,
+  collectBranchElements,
+  collectRunElements,
   fittingFamilies,
   legalRunAngles,
   planOrthogonalLRoute,
+  reviewRouteSelection,
+  type BranchCollection,
   type Command,
+  type ElementId,
   type FittingFamily,
   type LegalRunAngles,
   type PipeMaterial,
   type RunAngleConstraintsInput,
+  type RunCollection,
   type RunDomain,
   type RunSize,
+  type RouteReviewInput,
   type SystemLinePattern,
   type SystemLineWeight,
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
-import type { ScriptContext } from "./context";
+import { ScriptRunError, type ScriptContext } from "./context";
 import { levelOf } from "./levels";
 import { onWorking } from "./working";
 
@@ -129,6 +137,10 @@ function levelHeightMm(ctx: ScriptContext, levelId: string): number {
 }
 
 export const routes = {
+  /** Review the selected native graph without modifying it or assuming its open ends are faults. */
+  reviewSelection(ctx: ScriptContext, input: RouteReviewInput) {
+    return onWorking(ctx, "routes.reviewSelection", (model) => reviewRouteSelection(model, input, (id) => { ctx.model.get(id); }));
+  },
   /**
    * The fitting library routing places (the model's add-ons' families
    * included): each family's id, what it fits, its shapes and parameters, and
@@ -140,6 +152,9 @@ export const routes = {
   },
   /** Sizes as the kernel stores them. */
   rect: (width: Measure, height: Measure): RunSize => ({ shape: "rect", width: mm(width, "Width"), height: mm(height, "Height") }),
+  openRect: (width: Measure, height: Measure, wall: Measure): RunSize => ({
+    shape: "rect", width: mm(width, "Width"), height: mm(height, "Height"), openWallMm: mm(wall, "Wall thickness"),
+  }),
   round: (diameter: Measure): RunSize => ({ shape: "round", diameter: mm(diameter, "Diameter") }),
   oval: (width: Measure, height: Measure): RunSize => ({ shape: "oval", width: mm(width, "Width"), height: mm(height, "Height") }),
   pipe: (nominal: Measure, material: PipeMaterial): RunSize => ({ shape: "pipe", nominalMm: mm(nominal, "Nominal size"), material }),
@@ -156,11 +171,85 @@ export const routes = {
   /**
    * A branch off a trunk: its first point is on the trunk's centreline, and
    * the kernel places the tap, tee or wye there. `face` top or bottom leaves
-   * a level trunk straight up or down; absent, it leaves from the side the
-   * next point is on.
+   * a level trunk straight up or down (points may be omitted when dropping or
+   * rising straight to a vertically aligned connector); absent, it leaves from
+   * the side the next point is on.
    */
-  branch(ctx: ScriptContext, spec: RouteSpec & { readonly trunk: string; readonly face?: "top" | "bottom" }): RouteHandle {
-    return send(ctx, command(ctx, spec, { from: { kind: "run_branch", segmentId: spec.trunk, ...(spec.face ? { face: spec.face } : {}) } }));
+  branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points"> & { readonly trunk: string; readonly face?: "top" | "bottom"; readonly points?: readonly RoutePoint[] }): RouteHandle {
+    return send(ctx, command(ctx, { ...spec, points: spec.points ?? [] }, { from: { kind: "run_branch", segmentId: spec.trunk, ...(spec.face ? { face: spec.face } : {}) } }));
+  },
+
+  /**
+   * Removes a branch cleanly — its segments, elbows/transitions/caps, and its
+   * hosted trunk takeoff (`tap`, `tee`, or `wye`) — while keeping the trunk
+   * whole and freeing any connected part connectors.
+   */
+  removeBranch(
+    ctx: ScriptContext,
+    spec: {
+      /** A branch segment id, fitting/takeoff id, `RouteHandle`, or `{ part, connector }`. */
+      readonly from: string | RouteHandle | { readonly part: string | { readonly id: string }; readonly connector: string };
+      /** Also remove nested sub-branches hosted on segments in this branch (default `true`). */
+      readonly includeSubBranches?: boolean;
+      /** Deletion policy for any remaining external links (default `"disconnect"`). */
+      readonly policy?: "disconnect" | "cascade";
+    },
+  ): BranchCollection & { readonly removedIds: readonly ElementId[] } {
+    const seed =
+      typeof spec.from === "string"
+        ? asElementId(spec.from)
+        : "segment" in spec.from
+          ? asElementId(spec.from.segment(1))
+          : { partId: asElementId(typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id), connectorId: spec.from.connector };
+    const collected = onWorking(ctx, "routes.removeBranch", (m) =>
+      collectBranchElements(m.elements, seed, { includeSubBranches: spec.includeSubBranches ?? true }),
+    );
+    if (collected.elementIds.length === 0) {
+      throw new ScriptRunError(
+        `routes.removeBranch found no run segments or fittings at ${typeof spec.from === "string" ? spec.from : "segment" in spec.from ? spec.from.prefix : `${typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id}.${spec.from.connector}`}. Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
+      );
+    }
+    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect" });
+    return { ...collected, removedIds: collected.elementIds };
+  },
+
+  /**
+   * Removes an entire routed run cleanly by id `prefix` (e.g. `"into-wc-1"`),
+   * `handle`, connected `segment`, or explicit `ids`, stripping every segment,
+   * fitting, and orphaned takeoff together.
+   */
+  deleteRun(
+    ctx: ScriptContext,
+    spec: {
+      readonly prefix?: string;
+      readonly handle?: RouteHandle;
+      readonly segment?: string;
+      readonly ids?: readonly string[];
+      /** Also remove branches hosted on deleted segments (default `true`). */
+      readonly includeSubBranches?: boolean;
+      /** Deletion policy for any remaining external links (default `"disconnect"`). */
+      readonly policy?: "disconnect" | "cascade";
+    },
+  ): RunCollection & { readonly removedIds: readonly ElementId[] } {
+    const prefix = spec.prefix ?? spec.handle?.prefix;
+    if (!prefix && !spec.segment && (!spec.ids || spec.ids.length === 0)) {
+      throw new ScriptRunError("routes.deleteRun needs `prefix`, `handle`, `segment`, or `ids`.");
+    }
+    const collected = onWorking(ctx, "routes.deleteRun", (m) =>
+      collectRunElements(m.elements, {
+        ...(prefix ? { prefix } : {}),
+        ...(spec.segment ? { segmentId: asElementId(spec.segment) } : {}),
+        ...(spec.ids ? { ids: spec.ids.map(asElementId) } : {}),
+        includeSubBranches: spec.includeSubBranches ?? true,
+      }),
+    );
+    if (collected.elementIds.length === 0) {
+      throw new ScriptRunError(
+        `routes.deleteRun found no run segments or fittings matching ${prefix ?? spec.segment ?? spec.ids?.join(", ")}. Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
+      );
+    }
+    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect" });
+    return { ...collected, removedIds: collected.elementIds };
   },
 
   /**

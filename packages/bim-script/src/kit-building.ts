@@ -1,7 +1,9 @@
 import {
   BOUNDING_ELEMENT_POINT,
+  ELEMENT_TYPES_FEATURE,
   MATERIAL_ID_KEY,
   OPENING_SILL_KEY,
+  PARTS_PACK_VALUES_FEATURE,
   SPACES_PARAMETER_RATES_FEATURE,
   TILE_2FT_MM,
   TILE_4FT_MM,
@@ -14,10 +16,12 @@ import {
   elementsOfKind,
   extractModelAnalyticalBoundaries,
   extractSpaceAnalyticalBoundaries,
+  floorRoomCoverage,
   isCoreElement,
   lengthText,
   nearestWallFace,
   planLevelSync,
+  previewGroupAssignment,
   querySurfaceElevation,
   siteBarometricPressurePa,
   siteElevationMm,
@@ -32,6 +36,8 @@ import {
   type Ceiling,
   type CeilingGrid,
   type Command,
+  type FloorRoomCoverage,
+  type GroupAssignmentReview,
   type LevelSyncPlan,
   type MaterialLayer,
   type PartHost,
@@ -55,7 +61,7 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { existingLevel, levelOf } from "./levels";
 import { ScriptReadError } from "./slice";
-import { hasSliceFeature, onWorking, onWorkingIfAny } from "./working";
+import { hasSliceFeature, onWorking, onWorkingIfAny, sliceOf } from "./working";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -741,6 +747,13 @@ export const building = {
     ctx.edit({ type: "add_architecture", levelId: levelOf(ctx, spec.level), walls: [], openings: [], casework: [], rooms: [{ roomId, number: spec.number, name: spec.name, outline: spec.outline.map((p, i) => planMm(p, `Room corner ${i + 1}`)) }] });
     return roomId;
   },
+  /** Read only. Finds unclaimed/overlapping plan area on one rectangular slab, considering only the supplied rooms. */
+  floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[]): FloorRoomCoverage {
+    if (!sliceOf(ctx)?.reads.levels) {
+      return { status: "not_checked", slabId, reason: "Set reads.levels to true so room and slab levels can be compared.", excluded: [] };
+    }
+    return floorRoomCoverage((id) => ctx.model.find(id), slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"));
+  },
   /**
    * The floor or roof under an element or point, the ceiling and roof over
    * it, and the structure above, each with its height (mm) and where it came
@@ -757,6 +770,11 @@ export const building = {
   levelSyncPlan(ctx: ScriptContext, spec: LevelSyncSpec): LevelSyncPlan {
     const storeys = storeysOf(ctx, spec);
     return onWorking(ctx, "building.levelSyncPlan", (model) => planLevelSync(model, spec.reference, storeys));
+  },
+  /** One review of assigning the eligible selected ids to one existing group; does not write. */
+  groupAssignmentReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly group: string }): GroupAssignmentReview {
+    if (sliceOf(ctx)?.complete !== true) return { ok: false, message: "Include all model kinds before reviewing group assignment, so the review sees the current group, category and element locks." };
+    return onWorking(ctx, "building.groupAssignmentReview", (model) => previewGroupAssignment(model, spec.ids, spec.group));
   },
   /** Makes the model's levels match the storeys, as one edit (levels are matched by name and height first). */
   syncLevels(ctx: ScriptContext, spec: LevelSyncSpec): void {
@@ -1950,34 +1968,55 @@ export const equipment = {
   ): void {
     const leg = spec.leg.trim().toLowerCase();
     if (!leg) throw new ScriptRunError("equipment.controlZone needs a non-empty switch-leg designation (e.g. \"a\").");
+    if (spec.controllers.length === 0 && spec.loads.length === 0) {
+      throw new ScriptRunError("equipment.controlZone needs at least one controller or load.");
+    }
     const idOf = (x: string | PlacedPart) => (typeof x === "string" ? x : x.id);
-    const filterDeclared = (partId: string, candidate: Record<string, string | number | boolean>): Record<string, string | number | boolean> => {
-      return (
-        onWorkingIfAny(ctx, (m) => {
-          const part = m.elements[partId];
-          if (part?.kind !== "part") return candidate;
-          const pt = m.elements[part.typeId];
-          if (pt?.kind !== "part_type") return candidate;
-          const allowed = new Set(pt.definition.instanceParams.map((p) => p.name));
-          const out: Record<string, string | number | boolean> = {};
-          for (const [k, v] of Object.entries(candidate)) if (allowed.has(k)) out[k] = v;
-          return out;
-        }) ?? candidate
-      );
+    const PACK_CONTROL_KEYS: Readonly<Record<string, string>> = {
+      switch_leg: "electrical.switch_leg",
+      control_type: "electrical.control_type",
+      emergency_mode: "electrical.control_emergency_mode",
+    };
+    const applyControlValues = (partId: string, candidate: Record<string, string | number | boolean>): void => {
+      const split = onWorkingIfAny(ctx, (m) => {
+        const part = m.elements[partId];
+        if (!part) throw new ScriptRunError(`equipment.controlZone: element "${partId}" was not found. Make sure "part" is in reads.kinds.`);
+        if (part.kind !== "part") throw new ScriptRunError(`equipment.controlZone: "${partId}" is a ${part.kind}, not a placed part.`);
+        const pt = m.elements[part.typeId];
+        if (pt?.kind !== "part_type") return { instance: candidate, pack: {} as Record<string, string | number | boolean> };
+        const allowed = new Set(pt.definition.instanceParams.map((p) => p.name));
+        const instance: Record<string, string | number | boolean> = {};
+        const pack: Record<string, string | number | boolean> = {};
+        for (const [k, v] of Object.entries(candidate)) {
+          if (allowed.has(k)) {
+            instance[k] = v;
+          } else if (PACK_CONTROL_KEYS[k]) {
+            pack[PACK_CONTROL_KEYS[k] as string] = v;
+          }
+        }
+        return { instance, pack };
+      }) ?? { instance: candidate, pack: {} as Record<string, string | number | boolean> };
+      if (Object.keys(split.instance).length === 0 && Object.keys(split.pack).length === 0) {
+        throw new ScriptRunError(`equipment.controlZone could not write control parameters to "${partId}".`);
+      }
+      if (Object.keys(split.instance).length > 0) ctx.edit({ type: "set_parameters", id: partId, scope: "instance", values: split.instance });
+      const canWritePackValues = hasSliceFeature(ctx, ELEMENT_TYPES_FEATURE) && hasSliceFeature(ctx, PARTS_PACK_VALUES_FEATURE);
+      const needsPackForSwitchLeg = split.instance.switch_leg === undefined && split.pack["electrical.switch_leg"] !== undefined;
+      if (Object.keys(split.pack).length > 0 && (canWritePackValues || needsPackForSwitchLeg)) {
+        ctx.edit({ type: "set_element_values", elementIds: [partId], values: split.pack });
+      }
     };
     for (const c of spec.controllers) {
       const id = idOf(c);
-      const values = filterDeclared(id, { switch_leg: leg, ...(spec.protocol ? { control_type: spec.protocol } : {}) });
-      if (Object.keys(values).length > 0) ctx.edit({ type: "set_parameters", id, scope: "instance", values });
+      applyControlValues(id, { switch_leg: leg, ...(spec.protocol ? { control_type: spec.protocol } : {}) });
     }
     for (const l of spec.loads) {
       const id = idOf(l);
-      const values = filterDeclared(id, {
+      applyControlValues(id, {
         switch_leg: leg,
         ...(spec.protocol ? { control_type: spec.protocol } : {}),
         ...(spec.emergencyMode !== undefined ? { emergency: spec.emergencyMode !== "none", emergency_mode: spec.emergencyMode } : {}),
       });
-      if (Object.keys(values).length > 0) ctx.edit({ type: "set_parameters", id, scope: "instance", values });
       if (spec.emergencyMode !== undefined) {
         const packState = onWorkingIfAny(ctx, (m) => {
           const part = m.elements[id];

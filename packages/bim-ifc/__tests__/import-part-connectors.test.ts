@@ -429,6 +429,21 @@ describe("importIfc reads ports from any file (#65)", () => {
     expect(plan.report.notes).toEqual([]);
   });
 
+  it("does not mistake the system of a pathway for the service on a part port", () => {
+    const { connectors } = foreign((t) => {
+      const host = terminal(t, "SD-1", [5000, 4000, 2700], box(t));
+      nest(t, host, [
+        { name: "Data tray", at: [0, 0, 300], facing: [0, 0, 1], kind: ".SINK.,.CABLECARRIER.,.DATA." },
+        { name: "Enclosure", at: [0, 0, 0], facing: [0, 0, -1], kind: ".SINK.,.CABLE.,$" },
+      ]);
+      t.assign(t.system("Busway coordination envelope", "ELECTRICAL"), [host.id]);
+    });
+    expect(connectors("SD-1")).toMatchObject([
+      { id: "data_tray", domain: "electrical", systemKind: "data" },
+      { id: "enclosure", domain: "electrical", systemKind: "other" },
+    ]);
+  });
+
   it("a port placed from the storey, not from its host, lands at the same point of the part", () => {
     const { connectors, plan } = foreign((t) => {
       const host = terminal(t, "SD-1", [5000, 4000, 2700], box(t), { x: [0, 1, 0] });

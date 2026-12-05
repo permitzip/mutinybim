@@ -29,13 +29,20 @@ export interface LinkedRef {
 }
 
 export interface Finding {
-  /** Stable: the rule plus the sorted element ids and linked GlobalIds. Acceptances suppress by it. */
+  /** Stable: the rule, the sorted element ids and linked GlobalIds, then the subject when there is one. Acceptances suppress by it. */
   readonly id: string;
   readonly rule: string;
   readonly severity: Severity;
   /** Ours, sorted. */
   readonly elementIds: readonly string[];
   readonly linked?: readonly LinkedRef[];
+  /**
+   * What the rule reviewed when that is not a model element: a library code,
+   * a saved table's edition, a pricing baseline digest ("pricing_baseline:<hash>").
+   * Part of the finding id so an acceptance covers this subject only and returns
+   * automatically when the reviewed subject changes.
+   */
+  readonly subject?: string;
   readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number };
   /** Plain words, at most 160 characters. */
   readonly message: string;

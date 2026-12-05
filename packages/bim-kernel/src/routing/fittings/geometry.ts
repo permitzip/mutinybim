@@ -60,6 +60,23 @@ export interface FittingBody {
   readonly lengthMm?: number;
 }
 
+/** Loft the bottom and two sides of an open rectangular section using the same fitting stations. */
+export function openSectionTubes(tubes: readonly Tube[], size: Extract<RunSize, { shape: "rect" }>): readonly Tube[] {
+  const wall = size.openWallMm;
+  if (wall === undefined || wall <= 0 || wall >= size.height || 2 * wall >= size.width) return tubes;
+  const sideA = wall / size.width, sideB = 1 - wall / size.height;
+  const baseB = wall / size.height;
+  const section = (r: Ring, a: number, b: number, shiftA: number, shiftB: number): Ring => ({
+    ...r, a: scale3(r.a, a), b: scale3(r.b, b),
+    center: add3(r.center, add3(scale3(r.a, shiftA), scale3(r.b, shiftB))),
+  });
+  return tubes.flatMap((tube) => [
+    { ...tube, rings: tube.rings.map((r) => section(r, 1, baseB, 0, baseB - 1)) },
+    { ...tube, rings: tube.rings.map((r) => section(r, sideA, sideB, sideA - 1, baseB)) },
+    { ...tube, rings: tube.rings.map((r) => section(r, sideA, sideB, 1 - sideA, baseB)) },
+  ]);
+}
+
 const Z = p3(0, 0, 1);
 const cross3 = (a: RunPoint, b: RunPoint): RunPoint => p3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 const neg3 = (a: RunPoint): RunPoint => p3(-a.x, -a.y, -a.z);
@@ -596,8 +613,12 @@ function buildFittingBody(elements: Elements, f: RunFitting): FittingBody {
   if (!rf) return emptyBody(f, null);
   if (rf.family.geometry === "pipe_fitting") return pipeFittingBody(elements, f, rf);
   switch (f.fittingType) {
-    case "elbow":
-      return elbowBody(elements, f, rf);
+    case "elbow": {
+      const body = elbowBody(elements, f, rf);
+      const profile = f.ports[0]?.size;
+      return f.domain === "profile" && profile?.shape === "rect" && profile.openWallMm !== undefined
+        ? { ...body, tubes: openSectionTubes(body.tubes, profile) } : body;
+    }
     case "transition":
       return transitionBody(elements, f, rf);
     case "offset":

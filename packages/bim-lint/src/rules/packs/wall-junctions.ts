@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: Apache-2.0
+import { fineLengthText, lengthText, surfaceBoundPlacement, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { uncoveredRoofSpans, type RoofUncoveredSpan } from "../../junction-geometry";
+import { clip, feet } from "../format";
+import type { LintElementKind, RuleContext, RuleDef } from "../registry";
+
+const TARGET = "wall-junction-target";
+const COVERAGE = "wall-junction-coverage";
+type RuleId = typeof TARGET | typeof COVERAGE;
+
+function coverageMessage({ startMm, endMm }: RoofUncoveredSpan, count: number, units: UnitSystem): string {
+  const spanMm = endMm - startMm;
+  let miss = lengthText(spanMm, units);
+  let from = lengthText(startMm, units);
+  let to = lengthText(endMm, units);
+  if (miss === lengthText(0, units) || from === to) {
+    miss = fineLengthText(spanMm, units);
+    from = fineLengthText(startMm, units);
+    to = fineLengthText(endMm, units);
+    if (miss === fineLengthText(0, units)) miss = units === "metric" ? "less than 0.1 mm" : 'less than 0.001"';
+  }
+  const location = from === to ? `near station ${from}` : `stations ${from}–${to}`;
+  const longest = count > 1 ? `, longest of ${count} spans` : "";
+  return `Bound roof misses ${miss} of the wall top in plan (${location}${longest}).`;
+}
+
+function junctionReads(): readonly LintElementKind[] {
+  const set = activePackSet();
+  return set.memo("lint.wall-junction.reads", () => {
+    const roofs = surfaceFaceKinds(set).filter((kind) => surfaceFaceRow(kind, set)?.role === "roof");
+    // Surface rows supply the installed roof kinds. The wall level locates the plan marker.
+    return ["level", ...roofs] as LintElementKind[];
+  });
+}
+
+function emitPlanFinding(ctx: RuleContext, rule: RuleId, wall: Wall, roofId: string, point: Vec2, message: string): void {
+  const level = wall.placement?.kind === "line" ? ctx.model.elements[wall.placement.levelId] : undefined;
+  const markerMm = level?.kind === "level" && Number.isFinite(level.elevationMm) ? level.elevationMm : 0;
+  ctx.emit({
+    rule, severity: "warning", elementIds: [wall.id, roofId], message: clip(message),
+    at: { level: ctx.levelNameOf(wall), x_ft: feet(point.x, 5), y_ft: feet(point.y, 5), z_ft: feet(markerMm, 5) },
+  });
+}
+
+function junctionRule(id: RuleId, title: string): RuleDef {
+  return {
+    id, title, version: 1, pack: "coordination", severity: "warning", scope: "element", kinds: ["wall"],
+    get reads() { return junctionReads(); },
+    run(ctx, wall) {
+      if (wall.kind !== "wall") return;
+      const binding = surfaceBoundPlacement(wall)?.topSurface;
+      if (!binding?.elementId || (binding.to !== "roof" && binding.to !== "structure")) return;
+
+      const roofId = binding.elementId;
+      const roof = ctx.model.elements[roofId];
+      if (id === TARGET) {
+        // A missing generic structure record might have been a slab or deck. A named roof is explicit.
+        if (!roof && binding.to === "roof") {
+          emitPlanFinding(ctx, id, wall, roofId, wall.start, "The wall top refers to a missing roof. Choose its intended roof.");
+        }
+        return;
+      }
+
+      if (!roof) return;
+      const surface = surfaceFaceRow(roof.kind);
+      if (surface?.role !== "roof") return;
+      const outline = surface.footprint(roof, ctx.model.elements);
+      if (!outline || outline.length < 3) return;
+
+      const dx = wall.end.x - wall.start.x;
+      const dy = wall.end.y - wall.start.y;
+      const length = Math.hypot(dx, dy);
+      if (!Number.isFinite(length) || length <= 0 || !Number.isFinite(wall.thickness) || wall.thickness <= 0) return;
+      const toleranceMm = ctx.config.tolerance_in * 25.4;
+      const spans = uncoveredRoofSpans(wall.start, wall.end, wall.thickness, outline)
+        .filter((span) => span.endMm - span.startMm > toleranceMm);
+      const longest = spans.reduce<(typeof spans)[number] | undefined>((best, span) =>
+        !best || span.endMm - span.startMm > best.endMm - best.startMm ? span : best, undefined);
+      if (!longest) return;
+
+      const stationFraction = (longest.startMm + longest.endMm) / (2 * length);
+      const point = { x: wall.start.x + dx * stationFraction, y: wall.start.y + dy * stationFraction };
+      const message = coverageMessage(longest, spans.length, unitSystemOf(ctx.model));
+      emitPlanFinding(ctx, id, wall, roofId, point, message);
+    },
+  };
+}
+
+export const wallJunctionRules: readonly RuleDef[] = [
+  junctionRule(TARGET, "A wall's explicitly bound roof is missing"),
+  junctionRule(COVERAGE, "A wall's bound roof stops short of the wall in plan"),
+];

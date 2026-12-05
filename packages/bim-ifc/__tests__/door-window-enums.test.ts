@@ -11,7 +11,7 @@
  * enumeration … must be upper case"), and an upper-case word the
  * enumeration doesn't have (POCKET) was written as if it were a member.
  */
-import { asElementId, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, landImport, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { ARCHITECTURE_PARAMETER_SET, DOOR_OPERATION_KEY, WINDOW_PARTITIONING_KEY } from "@permitzip/bim-pack-architecture";
 import { importIfc, ownAttributes, type ReadEntity, type StepFile } from "../src";
@@ -58,13 +58,13 @@ function opening(m: Log, elementId: string, openingType: "door" | "window" | "ca
 }
 
 /** One door and one window stating the value themselves, and one of each taking it from a type. */
-function fourWays(name: string, value: string): ModelState {
+function fourWays(name: string, value: string, partition = value): ModelState {
   const m = walled(name);
   m.ok({ type: "create_element_type", typeId: "dt", name: "Door type", forKinds: ["opening"], values: { [DOOR_OPERATION_KEY]: value } });
-  m.ok({ type: "create_element_type", typeId: "wt", name: "Window type", forKinds: ["opening"], values: { [WINDOW_PARTITIONING_KEY]: value } });
+  m.ok({ type: "create_element_type", typeId: "wt", name: "Window type", forKinds: ["opening"], values: { [WINDOW_PARTITIONING_KEY]: partition } });
   opening(m, "D1", "door", { values: { [DOOR_OPERATION_KEY]: value } });
   opening(m, "D2", "door", { typeId: "dt" });
-  opening(m, "W1", "window", { values: { [WINDOW_PARTITIONING_KEY]: value } });
+  opening(m, "W1", "window", { values: { [WINDOW_PARTITIONING_KEY]: partition } });
   opening(m, "W2", "window", { typeId: "wt" });
   return m.head;
 }
@@ -243,9 +243,27 @@ describe("read back", () => {
     const openings = plan.records.flatMap((r) => (r.kind === "opening" ? [r] : []));
     expect(openings.map((o) => `${o.openingType} ${o.mark}`).sort()).toEqual(["door D1", "door D2", "window W1", "window W2"]);
     for (const o of openings) expect(walls.has(o.hostId)).toBe(true);
-    // The door's operation comes back from the add-on's own set when it is one of the listed operations (a type's
-    // value with the door of that type); a user-defined one, and a window's, isn't one of its field's choices.
+    // The door's operation comes back from the standard enum when it is one of the listed operations.
+    // Neither input value is a window partitioning, so neither should become one.
     for (const o of openings) expect(o.values?.[DOOR_OPERATION_KEY]).toBe(value === "SLIDING_TO_LEFT" && o.openingType === "door" ? value : undefined);
     for (const o of openings) expect(o.values?.[WINDOW_PARTITIONING_KEY]).toBeUndefined();
+  });
+
+  it("keeps typed and untyped opening choices through conversion and re-export", () => {
+    const { text: ifc } = exported(fourWays("opening-round-trip", "FOLDING_TO_RIGHT", "TRIPLE_PANEL_LEFT"));
+    const host = hostModel();
+    const plan = importIfc(ifc, { model: host, referenceId: "ref", sourceKey: "v1", sourceId: "v1", label: "Round trip", disciplines: ["architecture"] });
+    const openings = plan.records.filter((r) => r.kind === "opening");
+    expect(openings).toHaveLength(4);
+    for (const o of openings) {
+      if (o.openingType === "door") expect(o.values?.[DOOR_OPERATION_KEY]).toBe("FOLDING_TO_RIGHT");
+      else expect(o.values?.[WINDOW_PARTITIONING_KEY]).toBe("TRIPLE_PANEL_LEFT");
+    }
+    expect(plan.report.notes).toEqual([]);
+    const landed = landImport(host, plan.records);
+    expect(landed.dropped).toEqual([]);
+    const { file } = exported(landed.model);
+    for (const d of ["D1", "D2"]) expect(attr(named(file, "IFCDOOR", d), "OperationType")).toBe("FOLDING_TO_RIGHT");
+    for (const w of ["W1", "W2"]) expect(attr(named(file, "IFCWINDOW", w), "PartitioningType")).toBe("TRIPLE_PANEL_LEFT");
   });
 });

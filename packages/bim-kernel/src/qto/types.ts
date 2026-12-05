@@ -98,11 +98,33 @@ export interface ClassificationAssignment {
 
 // ── Construction stages (record kind `construction_stage`) ─────────────────
 
-/** A stage of construction: work areas, classes and planned dates. Never changes a design value. */
+/** Standard CPM dependency relationship between construction stages or milestones. */
+export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
+
+/** A predecessor link on a construction stage with optional lag (positive) or fast-track lead (negative) in calendar days. */
+export interface StageDependency {
+  readonly predecessorId: string;
+  readonly type: StageDependencyType;
+  /** Calendar days: positive = lag (e.g. +7d cure), negative = lead (e.g. -10d overlap). Default 0. */
+  readonly lagDays?: number;
+}
+
+/** One discontinuous work window inside a split construction stage (e.g. rough-in → procurement hold → trim). */
+export interface StageSegment {
+  readonly start: string;
+  readonly finish: string;
+  readonly label?: string;
+}
+
+/** A stage of construction or schedule milestone: work areas, classes, optional parent design phase, CPM dependencies, baseline, and planned dates. Never changes a design value. */
 export interface ConstructionStageBody {
   readonly name: string;
   /** Sort order. */
   readonly order: number;
+  /** `"task"` (default) spans start→finish; `"milestone"` is a zero-duration diamond at `plannedStart`. */
+  readonly kind?: "task" | "milestone";
+  /** Optional parent Design Phase (`phase` element id) that this construction stage sequences. */
+  readonly phaseId?: string;
   /** Zones that are its work areas. */
   readonly zoneIds?: readonly string[];
   /** Classes built in it. */
@@ -110,6 +132,21 @@ export interface ConstructionStageBody {
   /** ISO 8601 dates. */
   readonly plannedStart?: string;
   readonly plannedFinish?: string;
+  /** Optional pinned baseline dates for slippage / ahead-of-schedule variance comparison. */
+  readonly baselineStart?: string;
+  readonly baselineFinish?: string;
+  /** Explicitly recorded progress (0..100). Never inferred from styling or geometry. */
+  readonly percentComplete?: number;
+  /** Predecessor links (`FS`/`SS`/`FF`/`SF`) with optional calendar-day lag/lead. */
+  readonly dependencies?: readonly StageDependency[];
+  /** Optional discontinuous work segments for split tasks (procurement holds, weather stops, phased restarts). */
+  readonly segments?: readonly StageSegment[];
+  /** Unified Record Bedrock fields: public notes, party-scoped private notes, cross-record links, document evidence, and temporal reliance. */
+  readonly publicNote?: string;
+  readonly privateNotes?: readonly import("../graph/record-bedrock").PartyPrivateNote[];
+  readonly links?: readonly import("../graph/record-bedrock").RecordLink[];
+  readonly evidence?: readonly import("../graph/document-evidence").DocumentEvidenceAnchor[];
+  readonly reliance?: import("../validity").Reliance;
 }
 
 export interface ConstructionStageElement extends ModelElementBase {
@@ -133,10 +170,38 @@ export interface CostParty {
 export const KNOWN_COST_BASES = ["estimate", "budget", "contract", "change_order", "actual"] as const;
 export type CostBasis = (typeof KNOWN_COST_BASES)[number] | (string & {});
 
+/** AACE / AEC estimate maturity level (schematic pro forma -> systems -> detailed CSI -> contractor bid -> GMP/SOV). */
+export const KNOWN_COST_BASIS_LEVELS = ["schematic_assembly", "systems", "detailed_line", "contractor_bid", "gmp_sov"] as const;
+export type CostBasisLevel = (typeof KNOWN_COST_BASIS_LEVELS)[number] | (string & {});
+
 /** Money in the reader's process only: an amount in minor units (cents) and an ISO 4217 currency code. Never stored in the model. */
 export interface Money {
   readonly minor: number;
   readonly currency: string;
+}
+
+/** Labor productivity and crew rate per unit of measure (e.g., 0.85 crew-hr/ft at $115/hr). */
+export interface LaborRateComponent {
+  readonly hoursPerUnit: number;
+  readonly ratePerHour: Money;
+  readonly crew?: string;
+}
+
+/**
+ * Industry-standard direct + indirect cost breakdown per unit of measure
+ * (Material / Labor / Equipment / Subcontract + Indirects & OH&P percentages).
+ * Optional so simple flat-rate price books remain concise while detailed
+ * RSMeans, union-labor, and GC bid books expose full cost build-up.
+ */
+export interface CostRateBreakdown {
+  readonly material?: Money;
+  readonly labor?: LaborRateComponent;
+  readonly equipment?: Money;
+  readonly subcontract?: Money;
+  /** General conditions / indirects percentage applied to direct cost (0–100). */
+  readonly indirectPct?: number;
+  /** Contractor overhead & profit / fee percentage applied to subtotal (0–100). */
+  readonly markupPct?: number;
 }
 
 export type CostVisibility = { readonly kind: "party_only" } | { readonly kind: "shared_with"; readonly parties: readonly string[] };
@@ -153,8 +218,11 @@ export interface CostRate {
   readonly classification: ClassificationAssignment;
   readonly stageId?: string;
   readonly typeId?: string;
-  /** Price per one unit of `measure`. */
+  /** Price per one unit of `measure` (all-in unit rate). */
   readonly unitRate: Money;
+  /** Optional industry-standard unit cost build-up (material, labor hours/crew, equipment, subcontract, indirects & OH&P). */
+  readonly breakdown?: CostRateBreakdown;
+  readonly description?: string;
   /** The `qto.*` measure it prices. */
   readonly measure: string;
   /** bim-units code of one unit of the measure. */
@@ -163,14 +231,18 @@ export interface CostRate {
 }
 
 /**
- * A party's price source (v1). The kernel multiplies its own quantities by a
+ * A party's price source (v1/v2). The kernel multiplies its own quantities by a
  * bound rate snapshot in the reader's process; money never enters model
- * state, changesets or the model server.
+ * state, changesets or the model server. Any external costing standard
+ * (UniFormat II, CSI MasterFormat, RSMeans, regional union labor, GC bid book)
+ * swaps cleanly via `COST_SOURCE_POINT`.
  */
 export interface CostSourceDef {
   readonly id: string;
   readonly party: CostParty;
   readonly basis: CostBasis;
+  /** Optional estimate maturity level (schematic pro forma -> detailed line -> contractor bid -> GMP SOV). */
+  readonly basisLevel?: CostBasisLevel;
   readonly currency: string;
   readonly effectiveDate: string;
   readonly visibility: CostVisibility;

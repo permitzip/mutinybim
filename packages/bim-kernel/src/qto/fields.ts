@@ -9,6 +9,7 @@ import type { FieldProviderRow } from "../fields/providers";
 import { constructionStageIdOf, qtoGroupOf } from "./group";
 import { BUILTIN_MEASURE_RULES, measureElement } from "./measure";
 import { isConstructionStage } from "../construction/members";
+import { firstPartyBaseRevision } from "../packs/set";
 
 /**
  * `qto.*` derived parameters as fields, on every class the kernel measures:
@@ -23,17 +24,19 @@ type Elements = Readonly<Record<string, BimElement>>;
 /** Kinds a pack's rule may measure beyond the kernel's own (links a service draws between parts). */
 const PACK_MEASURED_KINDS: readonly string[] = ["service_link"];
 
-let measuredClasses: readonly ClassId[] | null = null;
+let measuredClasses: { readonly revision: number; readonly ids: readonly ClassId[] } | undefined;
 
 /** Every built-in class whose elements a measure rule reads: recognised from a measured kind, or a part category. */
 export function qtoMeasuredClasses(): readonly ClassId[] {
-  if (measuredClasses) return measuredClasses;
+  const revision = firstPartyBaseRevision();
+  if (measuredClasses?.revision === revision) return measuredClasses.ids;
   const kinds = new Set<string>([...BUILTIN_MEASURE_RULES.flatMap((r) => r.kinds ?? []), ...PACK_MEASURED_KINDS]);
-  measuredClasses = builtinRegistry()
+  const ids = builtinRegistry()
     .listClasses()
     .filter((c) => (c.recognize?.elementKinds ?? []).some((k) => kinds.has(k)) || (c.recognize?.partCategories?.length ?? 0) > 0)
     .map((c) => c.id);
-  return measuredClasses;
+  measuredClasses = { revision, ids };
+  return ids;
 }
 
 /** What a takeoff groups an uncoded or unstaged element under, so the group has words. */
@@ -166,24 +169,26 @@ const definitions = (): readonly ProviderField[] => {
   ];
 };
 
-let provider: FieldProvider | null = null;
+let provider: { readonly revision: number; readonly value: FieldProvider } | undefined;
 
-/** The quantities provider (built on first use, after every class has registered). */
+/** The quantities provider for the currently installed first-party classes. */
 export function qtoFieldProvider(): FieldProvider {
-  provider ??= { id: "qto", fields: definitions() };
-  return provider;
+  const revision = firstPartyBaseRevision();
+  if (provider?.revision !== revision) provider = { revision, value: { id: "qto", fields: definitions() } };
+  return provider.value;
 }
 
 /** Rank among the built-in providers: after spatial, serves, placement and loads. */
 export const QTO_FIELD_PROVIDER_RANK = 80;
 
-const withQto = new WeakMap<readonly FieldProviderRow[], readonly FieldProviderRow[]>();
+const withQto = new WeakMap<readonly FieldProviderRow[], { readonly revision: number; readonly rows: readonly FieldProviderRow[] }>();
 
-/** `rows` plus the quantities provider, the same array on every call (the pack set caches by identity). */
+/** `rows` plus the quantities provider. Identity stays stable for the same installed base. */
 export function withQtoFieldProvider(rows: readonly FieldProviderRow[]): readonly FieldProviderRow[] {
+  const revision = firstPartyBaseRevision();
   const hit = withQto.get(rows);
-  if (hit) return hit;
+  if (hit?.revision === revision) return hit.rows;
   const out: readonly FieldProviderRow[] = Object.freeze([...rows, { id: "qto", provider: qtoFieldProvider(), rank: QTO_FIELD_PROVIDER_RANK }]);
-  withQto.set(rows, out);
+  withQto.set(rows, { revision, rows: out });
   return out;
 }

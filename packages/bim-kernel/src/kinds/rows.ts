@@ -89,6 +89,7 @@ export const KERNEL_KIND_ROWS: readonly ElementKindItem[] = [
   row("rule", "Rule", "record"),
   row("requirement_state", "Requirement state", "record"),
   row("observation", "Observation", "record"),
+  row("issued_artifact", "Issued deliverable", "record"),
   row("construction_stage", "Construction stage", "record"),
   row("space_separator", "Separation line", "physical", midpointOf),
   row("reference_plane", "Reference plane", "document", midpointOf),

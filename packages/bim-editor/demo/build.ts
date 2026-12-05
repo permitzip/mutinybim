@@ -48,6 +48,8 @@ export interface BuildOptions {
   readonly tsconfig?: string
   /** The page script to bundle in place of this demo's entry.tsx (another app hosting the editor). */
   readonly entry?: string
+  /** Other host UI sources with Tailwind classes, relative to the build's working directory or absolute. */
+  readonly cssSources?: readonly string[]
   /**
    * Check source times again on each call (the default, for local work). Off: keep the first good
    * build for the life of the process, as a prebuilt image wants, with no per-request disk scan.
@@ -79,10 +81,12 @@ function demoResolve(): Plugin {
   }
 }
 
-/** `entry`: another app's page script; its own Tailwind classes are added to the sheet. */
-async function buildCss(entry?: string): Promise<string> {
+/** Tailwind also needs the host page sources that aren't in the demo's base sheet. */
+async function buildCss(entry?: string, cssSources: readonly string[] = []): Promise<string> {
   const base = await readFile(STYLES, 'utf8')
-  const source = entry ? `${base}\n@source "${path.relative(DEMO_DIR, entry).split(path.sep).join('/')}";\n` : base
+  const inputs = entry ? [entry, ...cssSources] : cssSources
+  const sources = inputs.map((input) => `@source "${path.relative(DEMO_DIR, input).split(path.sep).join('/')}";\n`).join('')
+  const source = sources ? `${base}\n${sources}` : base
   const { default: tailwind } = await import('@tailwindcss/postcss')
   const result = await postcss([tailwind({ base: DEMO_DIR })]).process(source, { from: STYLES })
   return result.css
@@ -153,7 +157,7 @@ export async function buildEditorDemo(options: BuildOptions = {}): Promise<Build
     logLevel: 'warning',
     logLimit: 0,
   })
-  const css = await buildCss(options.entry)
+  const css = await buildCss(options.entry, options.cssSources)
   await writeFile(path.join(outDir, 'styles.css'), css)
 
   const outputs = Object.entries(result.metafile.outputs)
@@ -164,9 +168,10 @@ export async function buildEditorDemo(options: BuildOptions = {}): Promise<Build
     cssBytes: Buffer.byteLength(css),
     files: outputs.length,
     entryBytes: outputs.find(([file]) => file.endsWith('/app.js'))?.[1].bytes ?? 0,
-    inputs: Object.keys(result.metafile.inputs)
-      .filter((file) => !file.includes(':'))
-      .map((file) => path.resolve(REPO_ROOT, file)),
+    inputs: [...new Set([
+      ...Object.keys(result.metafile.inputs).filter((file) => !file.includes(':')).map((file) => path.resolve(REPO_ROOT, file)),
+      ...(options.cssSources ?? []).map((file) => path.resolve(file)),
+    ])],
     warnings: result.warnings.map((w) => `${w.location?.file ?? '?'}:${w.location?.line ?? '?'} ${w.text}`),
   }
   await writeFile(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2))

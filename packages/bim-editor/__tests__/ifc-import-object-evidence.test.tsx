@@ -26,6 +26,7 @@ it.each(['light', 'dark'] as const)('shows accessible, selectable outcomes under
   expect(screen.getByText('Branch element ID')).toBeVisible()
   expect(screen.getByText(rows[0].elementId)).toBeVisible()
   expect(screen.getByText('Walls')).toBeVisible()
+  expect(screen.getByText("Field fidelity wasn't checked for this object.")).toBeVisible()
 
   fireEvent.change(screen.getByLabelText('Search by IFC GlobalId'), { target: { value: rows[1].sourceId } })
   expect(screen.queryByText('Branch element ID')).toBeNull()
@@ -60,4 +61,45 @@ it('keeps older completed reports readable without object details', () => {
   render(<ImportReport report={importReportSchema.parse(summary)} />)
   expect(screen.getByText(summary.summary)).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Inspect IFC objects' })).toBeNull()
+})
+
+it('shows field-level comparisons without treating conversion as a fidelity claim', () => {
+  const fieldChecks = [
+    { label: 'Wall thickness', sourceField: "Short side of the IFC wall's rectangular profile", outcome: 'changed', sourceValue: { kind: 'length', unit: 'mm', value: 200.04 }, branchValue: { kind: 'length', unit: 'mm', value: 200 } },
+    { label: 'External', sourceField: 'Pset_WallCommon.IsExternal', outcome: 'preserved', sourceValue: { kind: 'boolean', value: false }, branchValue: { kind: 'boolean', value: false } },
+    { label: 'Load bearing', sourceField: 'Pset_WallCommon.LoadBearing', outcome: 'unread', sourceValue: null, branchValue: null },
+  ]
+  render(<MutinyThemeProvider><ImportReport report={importReportSchema.parse({ ...summary, objectEvidence: { rows: [{ ...rows[0], fieldChecks }], total: 1 } })} /></MutinyThemeProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect IFC objects' }))
+  fireEvent.click(screen.getByRole('button', { name: `${rows[0].sourceId} Converted` }))
+  expect(screen.getByRole('table', { name: 'Fields checked at import' })).toBeVisible()
+  expect(screen.getByText(/^200[.,]04 mm$/)).toBeVisible()
+  expect(screen.getByText('200 mm')).toBeVisible()
+  expect(screen.getByText('Changed')).toBeVisible()
+  expect(screen.getAllByText('No')).toHaveLength(2)
+  expect(screen.getByText('Preserved')).toBeVisible()
+  expect(screen.getByText('Unread')).toBeVisible()
+  expect(screen.getByText('Not read')).toBeVisible()
+  expect(screen.getByText('Not stored')).toBeVisible()
+  expect(screen.getByText(/Only the fields listed here were checked/)).toBeVisible()
+})
+
+it.each(['light', 'dark'] as const)('shows separate relationship, coordinates and width angle in %s', (colorScheme) => {
+  const guid = { kind: 'global-id', value: rows[1].sourceId }
+  const fieldChecks = [
+    { label: 'Host wall', sourceField: 'Wall GlobalId from one IFC fill and void relationship', outcome: 'preserved', sourceValue: guid, branchValue: guid },
+    { label: 'Plan centre Y', sourceField: 'Centre of the decoded IFC rectangular body bounds in proposal coordinates', outcome: 'changed', sourceValue: { kind: 'length', unit: 'mm', value: 50 }, branchValue: { kind: 'length', unit: 'mm', value: 0 } },
+  ]
+  const openingGeometryChecks = [
+    { label: 'Bottom elevation', sourceField: 'Bottom of the upright IFC rectangular body in proposal coordinates', outcome: 'changed', sourceValue: { kind: 'length', unit: 'mm', value: 75 }, branchValue: { kind: 'length', unit: 'mm', value: 0 } },
+    { label: 'Width axis in plan', sourceField: 'Rectangle edge matching IFC OverallWidth, in degrees from +X, modulo 180', outcome: 'changed', sourceValue: { kind: 'angle', unit: 'deg', value: 45 }, branchValue: { kind: 'angle', unit: 'deg', value: 0 } },
+  ]
+  render(<MutinyThemeProvider colorScheme={colorScheme}><ImportReport report={importReportSchema.parse({ ...summary, objectEvidence: { rows: [{ ...rows[0], entity: 'IfcDoor', fieldChecks, openingGeometryChecks }], total: 1 } })} /></MutinyThemeProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect IFC objects' }))
+  fireEvent.click(screen.getByRole('button', { name: `${rows[0].sourceId} Converted` }))
+  expect(screen.getAllByText(guid.value)).toHaveLength(2)
+  expect(screen.getByRole('row', { name: /Host wall.*Preserved/ })).toBeVisible()
+  expect(screen.getByRole('row', { name: /Plan centre Y.*50 mm.*0 mm.*Changed/ })).toBeVisible()
+  expect(screen.getByRole('row', { name: /Bottom elevation.*75 mm.*0 mm.*Changed/ })).toBeVisible()
+  expect(screen.getByRole('row', { name: /Width axis in plan.*45°.*0°.*Changed/ })).toBeVisible()
 })

@@ -1,0 +1,7 @@
+import { fileURLToPath } from "node:url";
+
+/** Shared by the hosted server's editor startup and the prebuilt container bundle. */
+export const hostedEditorInputs = {
+  entry: fileURLToPath(new URL("../client/entry.tsx", import.meta.url)),
+  cssSources: [fileURLToPath(new URL("../client/ApprovalNotices.tsx", import.meta.url))],
+};

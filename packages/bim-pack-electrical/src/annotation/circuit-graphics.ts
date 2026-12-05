@@ -25,6 +25,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { categoryLook } from "@permitzip/bim-kernel/categories";
 import { DEFAULT_TYP_LABEL_TEMPLATE, typLabelFrom, typLabelTemplateOf } from "../catalog/drafting-standard";
+import { readControlProtocol, readSwitchLeg } from "../controls/values";
 import {
   HASH_MARK_LOCATIONS,
   HASH_MARK_STYLES,
@@ -1286,13 +1287,11 @@ function isControlDevice(model: ModelState, part: PartInstance): boolean {
 }
 
 function legOf(part: PartInstance): string {
-  const v = part.values.switch_leg;
-  return typeof v === "string" ? v.trim().toLowerCase() : "";
+  return readSwitchLeg(part);
 }
 
 function controlProtocolOf(part: PartInstance): string {
-  const v = part.values.control_type;
-  return typeof v === "string" ? v.trim().toLowerCase() : "";
+  return readControlProtocol(part);
 }
 
 function isLowVoltageControl(parts: readonly PartInstance[]): boolean {

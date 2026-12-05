@@ -22,6 +22,7 @@ export * from "./part-model/intake-hood";
 export * from "./mounting-plane";
 export * from "./routing/flex";
 export * from "./routing/levels-across";
+export * from "./routing/end-measurement";
 export * from "./library/builtin";
 export * from "./library/refresh";
 export * from "./library/revit-convert";
@@ -66,10 +67,12 @@ export * from "./commands/levels";
 export * from "./routing/types";
 export * from "./routing/rules";
 export * from "./routing/geometry";
+export * from "./routing/topology";
 export * from "./routing/commands";
 export * from "./routing/route-height";
 export * from "./routing/connect-commands";
 export * from "./routing/validate";
+export * from "./routing/route-review";
 export * from "./routing/derive";
 export * from "./routing/fittings/library";
 export * from "./routing/fittings/coefficients";
@@ -171,6 +174,7 @@ export * from "./ceilings/types";
 export * from "./ceilings";
 export * from "./qto/types";
 export * from "./qto";
+export * from "./drawing/deliverable-matrix";
 // Authoring helpers for add-ons: field-provider writers and readers, form-schedule grids, room-outline geometry.
 export { pushTo } from "./collections";
 export * as fieldProviderSupport from "./fields/providers/support";
@@ -260,3 +264,7 @@ export * from "./annotation/survey-primitives";
 export * from "./analysis";
 // Generic 1D/2D piecewise-linear lookup tables (`TableLookup`).
 export * from "./math/table-lookup";
+// Unified Record Bedrock: typed cross-record links, party-scoped private notes, universal evidence, PE-issued deliverables & unified Storybook.
+export * from "./graph/record-bedrock";
+export * from "./graph/unified-storybook";
+export { recordValidityOf, registerBedrockRelianceSources } from "./validity/record-reliance";

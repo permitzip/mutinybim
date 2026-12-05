@@ -6,19 +6,26 @@ import {
   LINE_WEIGHTS_2D,
   ONE_LINE_TEXT_MM,
   TAG_FIELDS,
+  allUnderlays,
+  asElementId,
   autoDimensionCommand,
   boxAroundAabb,
   boxForRegion,
+  buildDeliverableMatrix,
   buildSheetSceneFor,
   buildViewScene,
   builtinFormTemplate,
   cameraLookingFrom,
   calloutSyncCommands,
+  coordinationImpactsFor,
+  coordinationRecordsForSheet,
+  checkUnderlayAlignment,
   createTagStyleFromPreset,
   defaultCamera,
   detailComponents,
   detailsLinkedToElement,
   diagramKinds,
+  elementCoordinationTrace,
   elementsAabb,
   elementsLinkedToDetail,
   enlargedPlanCommands,
@@ -30,6 +37,8 @@ import {
   frameForViewport,
   isAxisAlignedRectPolygon,
   isBoundFormKind,
+  issuedSheetDeliverableReceipt,
+  isCalibrated,
   fieldProviderRegistry,
   layoutOneLine,
   modelAabb,
@@ -42,23 +51,34 @@ import {
   planAutoTopDescription,
   planReachRange,
   polygonBounds,
+  resolveUnderlayFrame,
   resolveViewProps,
   sheetLayoutCommand,
   sheetViewports,
+  sheetsShowingElements,
+  boundSnapshots,
   tagFieldNames,
   tagStylePreset,
   tagStylePresets,
+  takeoffScheduleDefinition,
+  unifiedStorybook,
   unitSystemOf,
+  recordValidityOf,
   viewCamera3d,
   viewCropBox3d,
   workingAngleOf,
   type Aabb3,
   type AutoTagCategory,
+  type CadUnit,
   type Command,
   type CategoryOverrides,
   type CropBox3d,
+  type DeliverableEvidence,
+  type DeliverableMatrix,
+  type DeliverableTemplate,
   type DetailLevel,
   type Discipline,
+  type DrawingUnderlay,
   type ElementId,
   type LinkedDetailElementRef,
   type LinkedDetailRef,
@@ -86,6 +106,12 @@ import {
   type SheetTableTitleAlign,
   type StoredDiagramKind,
   type TagStylePreset,
+  type UnderlayAlignmentOptions,
+  type UnderlayAlignmentReport,
+  type UnderlayColorMode,
+  type UnderlayDisplayMode,
+  type UnderlayPlacement,
+  type UnderlayVectorData,
   type View3dCamera,
   type ViewElement,
   type ViewProjection,
@@ -96,8 +122,34 @@ import {
   type ViewType,
   type ViewportTitle,
   type VisualStyle,
+  type DocumentEvidenceAnchor,
+  type IssuedArtifactType,
+  type PartyPrivateNote,
+  type RecordLink,
+  type UnifiedStorybookOptions,
+  type UnifiedStorybookResult,
+  type Validity,
 } from "@permitzip/bim-kernel";
-import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
+import { decisionTemplateFromDetermination, type DecisionTemplateItem } from "@permitzip/bim-library";
+export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
+  DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
+import {
+  mapConstructionActivities as reviewStageLinks,
+  openSchedule,
+  pinApprovedSchedule as pinPlannedBaseline,
+  previewScheduleRebase as reviewPlannedRebase,
+  readStyledGanttCells,
+  readStyledGanttLayout,
+  reviewStyledGantt as reviewWorkbookGantt,
+  scheduleV1ToV2,
+  ScheduleDefinitionError,
+  type ActivityStageMap,
+  type ColumnValues,
+  type RowSet,
+  type ScheduleBaselinePin,
+  type ScheduleRebasePreview,
+  type StyledGanttReview,
+} from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
@@ -107,7 +159,7 @@ import {
   type FormatStandardNoteOptions,
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
-import { onWorking } from "./working";
+import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -1283,25 +1335,145 @@ function resolveSheetElement(model: ModelState, sheetRef: string): Extract<Model
 }
 
 export interface ExportModelSpec {
-  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"`, or `"<pack>.<name>"`. */
+  /** Registered export format id: `"glb"` (glTF 2.0 binary, default), `"obj"` (Wavefront OBJ), `"stl"` (Binary STL), `"ifc"`, `"dwg"` (AutoCAD DWG), `"dxf"` (AutoCAD DXF), or `"<pack>.<name>"`. */
   readonly format?: string;
-  /** What to export: `"model"` (default), `{ level: "<id or name>" }`, or `{ elements: ["<element id, part type id, or part mark>", ...] }`. */
-  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] };
+  /** What to export: `"model"` (default), `{ level: "<id or name>" }`, `{ elements: ["<id, type, or mark>", ...] }`, `{ view: "<id or name>" }` (2D CAD DWG/DXF), or `{ sheet: "<id or number>" }` (paper-space CAD DWG/DXF). */
+  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string };
   /** Human-readable label shown in the tool response. */
   readonly label?: string;
   /** Optional download file name (extension appended if omitted). */
   readonly fileName?: string;
-  /** Geometry detail level for 3D mesh exports (default `"fine"`). */
+  /** Geometry detail level for 3D mesh/CAD exports (default `"fine"` for mesh, `"medium"` for CAD). */
   readonly detail?: "fine" | "medium" | "coarse";
   /** Shift horizontal center to `(0, 0)` with base at `z = 0` (defaults to `true` for a single element or part type, `false` for multi-element/model). */
   readonly centerAtOrigin?: boolean;
-  /** Linear unit for OBJ/STL exports (`"m"` | `"mm"` | `"in"` | `"ft"`). GLB always uses metres per glTF 2.0. */
+  /** Linear unit for OBJ/STL/DWG/DXF exports (`"m"` | `"mm"` | `"in"` | `"ft"`). GLB always uses metres per glTF 2.0. */
   readonly unit?: "m" | "mm" | "in" | "ft";
   /** Up-axis for OBJ exports (`"y"` default for SketchUp/Blender/glTF, or `"z"` for CAD). */
   readonly upAxis?: "y" | "z";
+  /** AutoCAD release version for DWG/DXF exports (`"AC1015"` R2000 | `"AC1018"` R2004 default | `"AC1024"` R2010 | `"AC1032"` R2018). */
+  readonly version?: "AC1015" | "AC1018" | "AC1024" | "AC1032";
+  /** CAD export mode for model/level/elements scopes: `"3d"` (default) or `"2d"` (flat XY plan projection). */
+  readonly mode?: "3d" | "2d";
+}
+
+/** Where a linked CAD (`.dwg` / `.dxf`) or scaled vector PDF underlay sits in 3D model space. */
+export type CadUnderlayHostSpec =
+  | { readonly kind: "level"; readonly level: string; readonly elevationOffset?: Measure }
+  | { readonly kind: "reference_plane"; readonly referencePlane: string; readonly baseElevation?: Measure }
+  | { readonly kind: "view_plane"; readonly view: string; readonly baseElevation?: Measure }
+  | {
+      readonly kind: "plane";
+      readonly origin: { readonly x: Measure; readonly y: Measure; readonly z: Measure };
+      readonly uAxis: { readonly x: number; readonly y: number; readonly z: number };
+      readonly vAxis: { readonly x: number; readonly y: number; readonly z: number };
+      readonly label?: string;
+    };
+
+/** Ergonomic vector input accepted by `documents.linkCad` alongside compact `UnderlayVectorData`. */
+export interface LinkCadVectorInput {
+  readonly layers: readonly { readonly name: string; readonly color?: string; readonly visible?: boolean }[];
+  readonly segments: readonly { readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly layer?: string }[];
+  readonly texts?: readonly { readonly x: number; readonly y: number; readonly text: string; readonly height?: number; readonly rotationDeg?: number; readonly layer?: string }[];
+  readonly unit?: CadUnit;
+}
+
+export interface LinkCadUnderlaySpec {
+  /** Optional explicit underlay element id (deterministic `ctx.id(...)` used when omitted). */
+  readonly id?: string;
+  /** Display name (usually the file name, e.g. `"A-101_Arch_Background.dwg"`). */
+  readonly name: string;
+  /** File format (`"dwg"` | `"dxf"` | `"pdf"`). Default: `"dwg"`. */
+  readonly format?: "dwg" | "dxf" | "pdf";
+  /** Optional source reference/path/URI stored on the underlay record. */
+  readonly ref?: string;
+  /** Optional PDF page number (1-indexed, for `"pdf"`). */
+  readonly page?: number;
+  /** 3D host plane: a level, a reference plane, a section/elevation view plane, or an explicit 3D plane. */
+  readonly host: CadUnderlayHostSpec;
+  /** Extracted CAD/PDF vector linework + layers (`UnderlayVectorData` or object segments). */
+  readonly vectors: UnderlayVectorData | LinkCadVectorInput;
+  /** Linear CAD drawing unit (`"in"` | `"ft"` | `"mm"` | `"m"` | `"cm"`), or paper drawing scale (`"1/8\" = 1'-0\""` / `"1:100"`). Default: `cadUnit: "in"`. */
+  readonly cadUnit?: CadUnit;
+  /** Paper drawing scale for scaled vector PDFs (e.g. `"1/8\" = 1'-0\""` or `"1:100"`). Overrides `cadUnit` when supplied. */
+  readonly paperScale?: string;
+  /** Optional 2D origin offset in host-plane coordinates (`u`, `v`) where source `(0, 0)` lands. */
+  readonly modelAt?: { readonly x: Measure; readonly y: Measure };
+  /** Rotation in the host plane (degrees counter-clockwise). */
+  readonly rotationDeg?: number;
+  /** Bind this underlay to one specific view id/name only (Revit "Current view only"). Omitted = visible in 3D and all matching views. */
+  readonly viewOnly?: string;
+  /** Draw behind model elements (`"background"`, default) or over them (`"foreground"`). */
+  readonly displayMode?: UnderlayDisplayMode;
+  /** Layer color presentation: `"preserve"` (CAD colors), `"halftone"` (screened background), or `"monochrome"`. */
+  readonly colorMode?: UnderlayColorMode;
+  /** CAD layer names to switch off initially. */
+  readonly hiddenLayers?: readonly string[];
+  /** Opacity percentage `10..100` (default `55`). */
+  readonly opacityPct?: number;
+  /** Lock position after linking (default `true`). */
+  readonly locked?: boolean;
+}
+
+export interface EditCadUnderlayPatch {
+  /** Re-host onto another level, reference plane, section/elevation view plane, or 3D plane. */
+  readonly host?: CadUnderlayHostSpec;
+  /** Bind to one view id/name, or `null` to show across 3D and all matching views. */
+  readonly viewOnly?: string | null;
+  readonly displayMode?: UnderlayDisplayMode;
+  readonly colorMode?: UnderlayColorMode;
+  readonly hiddenLayers?: readonly string[];
+  readonly visible?: boolean;
+  readonly opacityPct?: number;
+  readonly locked?: boolean;
+  readonly modelAt?: { readonly x: Measure; readonly y: Measure };
+  readonly rotationDeg?: number;
+}
+
+export interface UnderlaySummary {
+  readonly id: string;
+  readonly name: string;
+  readonly format: DrawingUnderlay["source"]["format"];
+  readonly hostKind: "level" | "reference_plane" | "view_plane" | "plane";
+  readonly hostLabel: string;
+  readonly orientation: "horizontal" | "vertical" | "oblique" | null;
+  readonly calibrated: boolean;
+  readonly visible: boolean;
+  readonly locked: boolean;
+  readonly opacityPct: number;
+  readonly displayMode: UnderlayDisplayMode;
+  readonly colorMode: UnderlayColorMode;
+  readonly viewOnlyId: string | null;
+  readonly layers: readonly string[];
+  readonly hiddenLayers: readonly string[];
+  readonly segmentCount: number;
+  readonly textCount: number;
 }
 
 export const documents = {
+  /** Creates the standard takeoff schedule, with the editor's quantity-only handoff. */
+  takeoffSchedule(ctx: ScriptContext, input: { readonly name?: string; readonly id?: string } = {}): string {
+    const viewId = input.id ?? ctx.id("takeoff");
+    const definition = onWorking(ctx, "documents.takeoffSchedule", () => takeoffScheduleDefinition(input.name));
+    ctx.edit({ type: "create_view", viewId, name: definition.name, viewType: "schedule", props: { scheduleV2: definition } });
+    return viewId;
+  },
+  /** Records source geometry from a calibrated, pinned PDF. It stays pending until reviewed. */
+  recordReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "record_reference_measurement" }>, "type" | "measurementId"> & { readonly measurementId?: string }): string {
+    const measurementId = input.measurementId ?? ctx.id("measurement");
+    ctx.edit({ ...input, type: "record_reference_measurement", measurementId });
+    return measurementId;
+  },
+  /** Reviews a measurement. Accept only with the current source digest verified by the host. */
+  reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
+    ctx.edit({ ...input, type: "review_reference_measurement" });
+  },
+  /** Show the declared checklist, not a permission to issue. Scripts cannot supply verified approvals. */
+  deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence: DeliverableEvidence = {}): DeliverableMatrix {
+    return onWorking(ctx, "documents.deliverableMatrix", (model) => buildDeliverableMatrix(model, template, evidence));
+  },
+  /** Reuse one exact issued sheet in a review matrix without interpreting issue metadata as a signature. */
+  issuedDeliverableReceipt: issuedSheetDeliverableReceipt,
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");
@@ -1896,6 +2068,393 @@ export const documents = {
       if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
       const session = openRows(model, storedDefinition(view), view.id);
       return rowsOut(view.name, session.window(Math.max(0, window.offset ?? 0), Math.min(Math.max(1, window.limit ?? 200), 2000)));
+    });
+  },
+  /** Link cited activities to native stages in a planned-only report. Incomplete model slices never return stage totals. */
+  mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap {
+    const scope = sliceOf(ctx)?.complete === true ? "full" : "limited_slice";
+    try { return onWorkingWithTouched(ctx, "documents.mapConstructionActivities", (model, touched) => reviewStageLinks(model, input, { scope, basis: touched.length ? "working_preview" : "model_revision" })); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Content pin for an already-approved source snapshot. Does not approve a plan or change a model. */
+  pinApprovedSchedule(snapshot: unknown): ScheduleBaselinePin {
+    try { return pinPlannedBaseline(snapshot); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Preview a new working implementation anchor with preparation held fixed. No dates are applied. */
+  previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown }): ScheduleRebasePreview {
+    try { return reviewPlannedRebase(input); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Re-evaluate the exact cell range exported by `mutiny schedule gantt --evidence`; never reads a file or writes a model. */
+  reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview {
+    try { return reviewWorkbookGantt(readStyledGanttCells(cells), readStyledGanttLayout(layout)); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Record a construction RFI, assumption, or field-verify question anchored to model elements or a plan point. */
+  addQuestion(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly number?: string;
+      readonly type?: "question" | "assumption" | "field_verify";
+      readonly text: string;
+      readonly askOf: string;
+      readonly elementIds?: readonly string[];
+      readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } };
+      readonly blocksIssue?: boolean;
+      readonly closeBy?: string;
+    },
+  ): string {
+    const questionId = spec.id ?? ctx.id("q");
+    ctx.edit({
+      type: "add_question",
+      questions: [
+        {
+          questionId,
+          ...(spec.number ? { number: spec.number } : {}),
+          ...(spec.type ? { type: spec.type } : {}),
+          text: spec.text,
+          askOf: spec.askOf,
+          anchor: {
+            ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+            ...(spec.point ? { point: { levelId: spec.point.levelId, position: { x: spec.point.position.x, y: spec.point.position.y } } } : {}),
+          },
+          ...(spec.blocksIssue !== undefined ? { blocksIssue: spec.blocksIssue } : {}),
+          ...(spec.closeBy ? { closeBy: spec.closeBy } : {}),
+        },
+      ],
+    });
+    return questionId;
+  },
+  /** Record a vendor submittal package offered for specific model elements and specification/requirement references. */
+  addSubmittal(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly title: string;
+      readonly revision?: string;
+      readonly elementIds?: readonly string[];
+      readonly requirementRefs?: readonly string[];
+      readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[];
+    },
+  ): string {
+    const submittalId = spec.id ?? ctx.id("sub");
+    ctx.edit({
+      type: "add_submittal",
+      submittalId,
+      title: spec.title,
+      ...(spec.revision ? { revision: spec.revision } : {}),
+      offeredFor: {
+        ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.requirementRefs?.length ? { requirementRefs: [...spec.requirementRefs] } : {}),
+      },
+      items: spec.items.map((item) => ({
+        id: item.id,
+        label: item.label,
+        ...(item.externalRefs?.length ? { externalRefs: item.externalRefs.map((r) => ({ provider: r.provider, ref: r.ref })) } : {}),
+      })),
+    });
+    return submittalId;
+  },
+  /** Record an approved product / cut-sheet divergence from the contract design basis (never infers responsibility). */
+  recordDivergence(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly elementIds?: readonly string[];
+      readonly requirementRefs?: readonly string[];
+      readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string };
+      readonly notes: string;
+      readonly responsibleParty?: { readonly label: string; readonly ref?: string };
+      readonly responsibilityNote?: string;
+    },
+  ): string {
+    const divergenceId = spec.id ?? ctx.id("div");
+    ctx.edit({
+      type: "record_divergence",
+      divergenceId,
+      designBasis: {
+        ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.requirementRefs?.length ? { requirementRefs: [...spec.requirementRefs] } : {}),
+      },
+      approvedProduct: {
+        label: spec.approvedProduct.label,
+        ...(spec.approvedProduct.submittalId ? { submittalId: spec.approvedProduct.submittalId } : {}),
+        ...(spec.approvedProduct.itemId ? { itemId: spec.approvedProduct.itemId } : {}),
+      },
+      notes: spec.notes,
+      ...(spec.responsibleParty ? { responsibleParty: spec.responsibleParty } : {}),
+      ...(spec.responsibilityNote ? { responsibilityNote: spec.responsibilityNote } : {}),
+    });
+    return divergenceId;
+  },
+  /** Trace every drawing sheet, RFI/question, vendor submittal, approved divergence, and Storybook determination linked to `elementIds`. */
+  coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]) {
+    return onWorking(ctx, "documents.coordinationTrace", (model) => elementCoordinationTrace(model, elementIds));
+  },
+  /** Find every drawing sheet depicting any of `elementIds` (via plan/3D/section viewports, linked details, or direct anchors). */
+  sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]) {
+    return onWorking(ctx, "documents.sheetsForElements", (model) => sheetsShowingElements(model, elementIds));
+  },
+  /** Reverse lookup for a drawing sheet: list every RFI, submittal, divergence, and Storybook decision anchored to elements on `sheetId`. */
+  coordinationForSheet(ctx: ScriptContext, sheetId: string) {
+    return onWorking(ctx, "documents.coordinationForSheet", (model) => coordinationRecordsForSheet(model, sheetId));
+  },
+  /** Check which RFIs, submittals, or divergences would be edited or orphaned if `touchedIds` are modified or `removedIds` deleted. */
+  coordinationImpacts(ctx: ScriptContext, touchedIds: readonly string[], removedIds?: readonly string[]) {
+    return onWorking(ctx, "documents.coordinationImpacts", (model) => coordinationImpactsFor(model, touchedIds, removedIds ?? []));
+  },
+  /** Unified chronological Storybook across determinations, RFIs, submittals, divergences, 4D stages, PE-issued deliverables, and optional host Change Orders — with fail-closed party-scoped private note filtering. */
+  unifiedStorybook(ctx: ScriptContext, options?: UnifiedStorybookOptions): UnifiedStorybookResult {
+    return onWorking(ctx, "documents.unifiedStorybook", (model) => unifiedStorybook(model, options));
+  },
+  /** Add or remove a typed cross-record link on any model record (`determination`, `question`, `submittal`, `divergence`, `construction_stage`, `issued_artifact`). Enforces the commercial firewall. */
+  linkRecords(ctx: ScriptContext, recordId: string, link: RecordLink, options?: { readonly remove?: boolean }): string {
+    ctx.edit({ type: "link_records", recordId, link, ...(options?.remove ? { remove: true } : {}) });
+    return recordId;
+  },
+  /** Update `publicNote` and/or a party-scoped `privateNote` (`{ partyId, text }`) on any governed record kind. */
+  setNotes(
+    ctx: ScriptContext,
+    recordId: string,
+    notes: {
+      readonly publicNote?: string | null;
+      readonly privateNote?: { readonly partyId: string; readonly text: string | null; readonly updatedBy?: string; readonly updatedAt?: string };
+    },
+  ): string {
+    ctx.edit({
+      type: "set_record_notes",
+      recordId,
+      ...(notes.publicNote !== undefined ? { publicNote: notes.publicNote } : {}),
+      ...(notes.privateNote !== undefined ? { privateNote: notes.privateNote } : {}),
+    });
+    return recordId;
+  },
+  /** Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or workbook cell range) on any governed record kind. */
+  attachEvidence(ctx: ScriptContext, recordId: string, evidence: DocumentEvidenceAnchor, options?: { readonly remove?: boolean }): string {
+    ctx.edit({ type: "attach_record_evidence", recordId, evidence, ...(options?.remove ? { remove: true } : {}) });
+    return recordId;
+  },
+  /** Record a PE-sealed formal deliverable (`drawing_set`, `calculation`, or `engineering_report`) with automatic incremental `Reliance` snapshot. Engineers sign issued deliverables only, never raw live models. */
+  recordIssuedArtifact(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly artifactType: IssuedArtifactType;
+      readonly title: string;
+      readonly issueNumber: string;
+      readonly lineageId?: string;
+      readonly revision?: number;
+      readonly contentDigest: string;
+      readonly sealedBy: string;
+      readonly licenceRef?: string;
+      readonly sealedAt?: string;
+      readonly discipline?: string;
+      readonly sheetIds?: readonly string[];
+      readonly elementIds?: readonly string[];
+      readonly publicNote?: string;
+      readonly privateNotes?: readonly PartyPrivateNote[];
+      readonly links?: readonly RecordLink[];
+      readonly evidence?: readonly DocumentEvidenceAnchor[];
+    },
+  ): string {
+    const artifactId = spec.id ?? ctx.id("issued");
+    const modelRev = onWorking(ctx, "documents.recordIssuedArtifact", (m) => m.revision);
+    ctx.edit({
+      type: "record_issued_artifact",
+      artifactId,
+      artifact: {
+        artifactType: spec.artifactType,
+        title: spec.title,
+        issueNumber: spec.issueNumber,
+        lineageId: spec.lineageId ?? "main",
+        revision: spec.revision ?? modelRev,
+        contentDigest: spec.contentDigest,
+        sealedBy: spec.sealedBy,
+        ...(spec.licenceRef ? { licenceRef: spec.licenceRef } : {}),
+        sealedAt: spec.sealedAt ?? new Date().toISOString(),
+        ...(spec.discipline ? { discipline: spec.discipline } : {}),
+        ...(spec.sheetIds && spec.sheetIds.length > 0 ? { sheetIds: [...spec.sheetIds] } : {}),
+        ...(spec.elementIds && spec.elementIds.length > 0 ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.publicNote ? { publicNote: spec.publicNote } : {}),
+        ...(spec.privateNotes && spec.privateNotes.length > 0 ? { privateNotes: [...spec.privateNotes] } : {}),
+        ...(spec.links && spec.links.length > 0 ? { links: [...spec.links] } : {}),
+        ...(spec.evidence && spec.evidence.length > 0 ? { evidence: [...spec.evidence] } : {}),
+      },
+    });
+    return artifactId;
+  },
+  /** Check incremental temporal validity (`Reliance`) on any governed record: returns `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts. */
+  recordValidity(ctx: ScriptContext, recordId: string): Validity | null {
+    return onWorking(ctx, "documents.recordValidity", (model) => recordValidityOf(model, recordId));
+  },
+  /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
+  applyDecisionTemplate(
+    ctx: ScriptContext,
+    template: DecisionTemplateItem,
+    spec: {
+      readonly id?: string;
+      readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string };
+      readonly value?: string | number | boolean;
+      readonly decidedBy: string;
+      readonly decidedAt?: string;
+      readonly firmPartyId?: string;
+      readonly publicNote?: string;
+      readonly links?: readonly RecordLink[];
+      readonly evidence?: readonly DocumentEvidenceAnchor[];
+    },
+  ): string {
+    const determinationId = spec.id ?? ctx.id("det");
+    const subject = spec.subject ?? { kind: template.subjectKind === "model" ? "model" : "model" };
+    const privateNotes: PartyPrivateNote[] =
+      template.firmPrivateNote && spec.firmPartyId
+        ? [{ partyId: spec.firmPartyId, text: template.firmPrivateNote, updatedBy: spec.decidedBy, updatedAt: spec.decidedAt }]
+        : [];
+    ctx.edit({
+      type: "record_determination",
+      determinationId,
+      subject,
+      key: template.key,
+      title: template.name,
+      value: spec.value ?? template.defaultValue,
+      ...(template.unit ? { unit: template.unit } : {}),
+      reasoning: template.reasoning,
+      ...(spec.publicNote ?? template.publicNote ? { publicNote: spec.publicNote ?? template.publicNote } : {}),
+      ...(privateNotes.length > 0 ? { privateNotes } : {}),
+      ...(spec.links && spec.links.length > 0 ? { links: [...spec.links] } : {}),
+      ...(spec.evidence && spec.evidence.length > 0 ? { evidence: [...spec.evidence] } : {}),
+      libraryTemplateRef: {
+        id: template.id,
+        revision: template.revision,
+        ...(template.contentHash ? { contentHash: template.contentHash } : {}),
+      },
+      decidedBy: spec.decidedBy,
+      ...(spec.decidedAt ? { decidedAt: spec.decidedAt } : {}),
+      ...(template.edition ? { edition: template.edition } : {}),
+      confidence: template.confidence,
+    });
+    return determinationId;
+  },
+  /** Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`). */
+  exportDecisionTemplate(
+    ctx: ScriptContext,
+    determinationId: string,
+    meta: {
+      readonly id?: string;
+      readonly name?: string;
+      readonly discipline: string;
+      readonly revision?: number;
+      readonly firmPrivateNote?: string;
+      readonly codeCitations?: readonly string[];
+      readonly tags?: readonly string[];
+    },
+  ): DecisionTemplateItem {
+    return onWorking(ctx, "documents.exportDecisionTemplate", (model) => {
+      const el = model.elements[determinationId];
+      if (!el || el.kind !== "determination") {
+        throw new ScriptRunError(`No determination "${determinationId}" found to export as a Firm Decision Library template.`);
+      }
+      return decisionTemplateFromDetermination(el.determination, meta);
+    });
+  },
+  /** Record a project Code Reference / Code Study (`rule` record) in the author's own words (never copyrighted code text), optionally anchored to specific model elements/spaces and linked to Storybook decisions or RFIs. Works alongside any external `kernel.requirements_source` provider. */
+  addCodeReference(
+    ctx: ScriptContext,
+    spec: {
+      readonly ruleId?: string;
+      readonly title: string;
+      readonly summary: string;
+      readonly discipline: string;
+      readonly citation: { readonly instrument: string; readonly edition: string; readonly section: string; readonly jurisdiction?: string; readonly adoptedAs?: string };
+      readonly elementIds?: readonly string[];
+      readonly spaceIds?: readonly string[];
+      readonly verifiedBy?: string;
+      readonly verifiedAt?: string;
+      readonly sourceRef?: { readonly provider: string; readonly ref: string };
+      readonly publicNote?: string;
+      readonly privateNotes?: readonly PartyPrivateNote[];
+      readonly links?: readonly RecordLink[];
+      readonly evidence?: readonly DocumentEvidenceAnchor[];
+    },
+  ): string {
+    const ruleId = spec.ruleId?.trim() || ctx.id("code-ref");
+    const anchors = [
+      ...(spec.elementIds ?? []).map((id) => ({ kind: "element" as const, id })),
+      ...(spec.spaceIds ?? []).map((id) => ({ kind: "space" as const, id })),
+    ];
+    ctx.edit({
+      type: "add_local_rule",
+      rule: {
+        ruleId,
+        title: spec.title,
+        summary: spec.summary,
+        discipline: spec.discipline,
+        citation: spec.citation,
+        reads: [],
+        produces: [],
+        manual: true,
+        verification: spec.verifiedBy
+          ? { status: "verified", by: spec.verifiedBy, at: spec.verifiedAt ?? new Date().toISOString() }
+          : { status: "unverified" },
+        ...(anchors.length > 0 ? { appliesAt: { anchors } } : {}),
+        ...(spec.sourceRef ? { sourceRef: spec.sourceRef } : {}),
+        ...(spec.publicNote ? { publicNote: spec.publicNote } : {}),
+      },
+    });
+    const recordId = `rule:${ruleId}`;
+    for (const lnk of spec.links ?? []) {
+      ctx.edit({ type: "link_records", recordId, link: lnk });
+    }
+    for (const ev of spec.evidence ?? []) {
+      ctx.edit({ type: "attach_record_evidence", recordId, evidence: ev });
+    }
+    for (const pn of spec.privateNotes ?? []) {
+      ctx.edit({ type: "set_record_notes", recordId, privateNote: pn });
+    }
+    return recordId;
+  },
+  /** List all project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` provider snapshots, optionally filtered by discipline or element id. */
+  codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }) {
+    return onWorking(ctx, "documents.codeReferences", (model) => {
+      const local = Object.values(model.elements)
+        .filter((el) => el.kind === "rule" && !("deleted" in el && el.deleted))
+        .map((el) => {
+          const r = (el as Extract<typeof el, { kind: "rule" }>).rule;
+          return {
+            id: el.id,
+            provider: r.sourceRef?.provider ?? "local",
+            ruleId: r.ruleId,
+            title: r.title,
+            summary: r.summary,
+            discipline: r.discipline,
+            citation: `${r.citation.instrument} ${r.citation.edition} §${r.citation.section}`,
+            verification: r.verification.status,
+            anchorIds: (r.appliesAt?.anchors ?? []).flatMap((a) => (a.id ? [a.id] : [])),
+            linksCount: Array.isArray(r.links) ? r.links.length : 0,
+            evidenceCount: Array.isArray(r.evidence) ? r.evidence.length : 0,
+          };
+        });
+      const external = boundSnapshots(model.modelId).flatMap((snap) =>
+        snap.rules.map((r) => ({
+          id: `ext:${snap.source.id}:${r.ruleId}`,
+          provider: snap.source.id,
+          ruleId: r.ruleId,
+          title: r.title,
+          summary: r.summary,
+          discipline: r.discipline,
+          citation: `${r.citation.instrument} ${r.citation.edition} §${r.citation.section}`,
+          verification: r.verification.status,
+          anchorIds: (r.appliesAt?.anchors ?? []).flatMap((a) => (a.id ? [a.id] : [])),
+          linksCount: Array.isArray(r.links) ? r.links.length : 0,
+          evidenceCount: Array.isArray(r.evidence) ? r.evidence.length : 0,
+        })),
+      );
+      return [...local, ...external].filter((row) => {
+        if (options?.discipline && row.discipline !== options.discipline) return false;
+        if (options?.elementId && !row.anchorIds.includes(options.elementId)) return false;
+        return true;
+      });
     });
   },
   /** What a schedule can list and show: every class (no argument), or each named class's fields and relationships. */
@@ -3101,13 +3660,13 @@ export const documents = {
     return req;
   },
   /**
-   * Queues a high-detail 3D or file export (`glb`, `obj`, `stl`, `ifc`, or an
-   * add-on export target) to be written by the host and returned with a
-   * download URL or file path in `bim_run_script`'s answer.
+   * Queues a 3D mesh, BIM, or CAD export (`glb`, `obj`, `stl`, `ifc`, `dwg`,
+   * `dxf`, or an add-on export target) to be written by the host and returned
+   * with a download URL or file path in `bim_run_script`'s answer.
    */
   exportModel(ctx: ScriptContext, spec: ExportModelSpec = {}): ScriptExportRequest {
     const target = (spec.format ?? "glb").trim().toLowerCase();
-    if (!target) throw new ScriptRunError('documents.exportModel requires a non-empty format such as "glb", "obj", "stl", or "ifc".');
+    if (!target) throw new ScriptRunError('documents.exportModel requires a non-empty format such as "glb", "obj", "stl", "ifc", "dwg", or "dxf".');
     const req = onWorking(ctx, "documents.exportModel", (model): ScriptExportRequest => {
       let scope: ScriptExportRequest["scope"];
       let defaultLabel: string;
@@ -3131,6 +3690,15 @@ export const documents = {
         if (!level) throw new ScriptRunError(`Level "${rawScope.level}" was not found.`);
         scope = { kind: "level", levelId: level.id };
         defaultLabel = `${level.name} (${target.toUpperCase()})`;
+      } else if ("view" in rawScope) {
+        const v = viewIn(model, rawScope.view, "exportModel");
+        scope = { kind: "view", viewId: v.id };
+        defaultLabel = `${v.name} (${target.toUpperCase()})`;
+      } else if ("sheet" in rawScope) {
+        const sheetId = sheetIdIn(model, rawScope.sheet);
+        const s = model.elements[sheetId];
+        scope = { kind: "sheet", sheetId };
+        defaultLabel = `Sheet ${s && s.kind === "sheet" ? s.number : rawScope.sheet} (${target.toUpperCase()})`;
       } else {
         if (!Array.isArray(rawScope.elements) || rawScope.elements.length === 0) {
           throw new ScriptRunError("documents.exportModel elements scope requires at least one element id, part type id, or part mark.");
@@ -3185,9 +3753,291 @@ export const documents = {
         ...(spec.centerAtOrigin !== undefined ? { centerAtOrigin: spec.centerAtOrigin } : {}),
         ...(spec.unit !== undefined ? { unit: spec.unit } : {}),
         ...(spec.upAxis !== undefined ? { upAxis: spec.upAxis } : {}),
+        ...(spec.version !== undefined ? { version: spec.version } : {}),
+        ...(spec.mode !== undefined ? { mode: spec.mode } : {}),
       };
     });
     ctx.export(req);
     return req;
+  },
+  /** Lists every linked CAD (`.dwg` / `.dxf`), vector PDF, or image underlay on the model with its 3D host plane and layer table. */
+  underlays(ctx: ScriptContext): readonly UnderlaySummary[] {
+    return onWorking(ctx, "documents.underlays", (model) =>
+      allUnderlays(model.elements).map((u): UnderlaySummary => {
+        const frame = resolveUnderlayFrame(model.elements, u);
+        return {
+          id: u.id,
+          name: u.source.name,
+          format: u.source.format,
+          hostKind: u.placement?.kind ?? "level",
+          hostLabel: frame?.hostLabel ?? u.levelId,
+          orientation: frame?.orientation ?? null,
+          calibrated: isCalibrated(u),
+          visible: u.hidden !== true,
+          locked: u.locked ?? false,
+          opacityPct: u.opacityPct ?? 50,
+          displayMode: u.displayMode ?? "background",
+          colorMode: u.colorMode ?? "preserve",
+          viewOnlyId: u.viewOnlyId ?? null,
+          layers: u.vectors?.layers.map((l) => l.name) ?? [],
+          hiddenLayers: u.hiddenLayers ? [...u.hiddenLayers] : [],
+          segmentCount: u.vectors?.segments.length ?? 0,
+          textCount: u.vectors?.texts?.length ?? 0,
+        };
+      }),
+    );
+  },
+  /**
+   * Links a scaled CAD (`.dwg` / `.dxf`) or vector PDF underlay onto a Level,
+   * Reference Plane, Section/Elevation View Plane, or explicit 3D Plane.
+   */
+  linkCad(ctx: ScriptContext, spec: LinkCadUnderlaySpec): string {
+    const underlayId = spec.id ?? ctx.id("cad-underlay");
+    const resolved = onWorking(ctx, "documents.linkCad", (model) => {
+      const findLevelId = (ref: string): ElementId => {
+        const direct = model.elements[ref];
+        if (direct && direct.kind === "level") return direct.id;
+        const lower = ref.trim().toLowerCase();
+        for (const el of Object.values(model.elements)) {
+          if (el.kind === "level" && el.name.toLowerCase() === lower) return el.id;
+        }
+        throw new ScriptRunError(`Level "${ref}" was not found.`);
+      };
+      const firstLevelId = (): ElementId => {
+        const levels = Object.values(model.elements)
+          .filter((el): el is Extract<typeof el, { kind: "level" }> => el.kind === "level")
+          .sort((a, b) => a.elevationMm - b.elevationMm);
+        if (levels.length === 0) throw new ScriptRunError("Create at least one level before linking a CAD underlay.");
+        return levels[0]!.id;
+      };
+
+      let levelId: ElementId;
+      let placement: UnderlayPlacement;
+      if (spec.host.kind === "level") {
+        levelId = findLevelId(spec.host.level);
+        placement = {
+          kind: "level",
+          levelId,
+          ...(spec.host.elevationOffset !== undefined ? { elevationOffsetMm: mm(spec.host.elevationOffset, "Elevation offset") } : {}),
+        };
+      } else if (spec.host.kind === "reference_plane") {
+        const wanted = spec.host.referencePlane.trim();
+        const direct = model.elements[wanted];
+        let rp = direct && direct.kind === "reference_plane" ? direct : undefined;
+        if (!rp) {
+          const lower = wanted.toLowerCase();
+          for (const el of Object.values(model.elements)) {
+            if (el.kind === "reference_plane" && el.name?.toLowerCase() === lower) {
+              rp = el;
+              break;
+            }
+          }
+        }
+        if (!rp) throw new ScriptRunError(`Reference plane "${spec.host.referencePlane}" was not found.`);
+        levelId = rp.levelId;
+        placement = {
+          kind: "reference_plane",
+          referencePlaneId: rp.id,
+          ...(spec.host.baseElevation !== undefined ? { baseElevationMm: mm(spec.host.baseElevation, "Base elevation") } : {}),
+        };
+      } else if (spec.host.kind === "view_plane") {
+        const v = viewIn(model, spec.host.view, "linkCad");
+        levelId = v.props?.level ? findLevelId(v.props.level) : firstLevelId();
+        placement = {
+          kind: "view_plane",
+          viewId: v.id,
+        };
+      } else {
+        levelId = firstLevelId();
+        placement = {
+          kind: "plane",
+          origin: {
+            x: mm(spec.host.origin.x, "Plane origin x"),
+            y: mm(spec.host.origin.y, "Plane origin y"),
+            z: mm(spec.host.origin.z, "Plane origin z"),
+          },
+          uAxis: spec.host.uAxis,
+          vAxis: spec.host.vAxis,
+        };
+      }
+      const viewOnlyId = spec.viewOnly ? viewIn(model, spec.viewOnly, "linkCad").id : undefined;
+      return { levelId, placement, viewOnlyId };
+    });
+
+    const format = spec.format ?? "dwg";
+    const normalizeVectors = (input: UnderlayVectorData | LinkCadVectorInput): UnderlayVectorData => {
+      if ("bounds" in input) return input;
+      const layerList = [...input.layers];
+      const layerIdxByName = new Map<string, number>();
+      layerList.forEach((l, i) => layerIdxByName.set(l.name.toUpperCase(), i));
+      const idxOf = (name?: string): number => {
+        const key = (name?.trim() || "0").toUpperCase();
+        const hit = layerIdxByName.get(key);
+        if (hit !== undefined) return hit;
+        const idx = layerList.length;
+        layerList.push({ name: name?.trim() || "0", visible: true });
+        layerIdxByName.set(key, idx);
+        return idx;
+      };
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      const segments = input.segments.map((s): readonly [number, number, number, number, number] => {
+        minX = Math.min(minX, s.x1, s.x2);
+        minY = Math.min(minY, s.y1, s.y2);
+        maxX = Math.max(maxX, s.x1, s.x2);
+        maxY = Math.max(maxY, s.y1, s.y2);
+        return [s.x1, s.y1, s.x2, s.y2, idxOf(s.layer)];
+      });
+      const texts = input.texts?.map((t) => {
+        minX = Math.min(minX, t.x);
+        minY = Math.min(minY, t.y);
+        maxX = Math.max(maxX, t.x);
+        maxY = Math.max(maxY, t.y);
+        return {
+          x: t.x,
+          y: t.y,
+          text: t.text,
+          height: t.height ?? 1,
+          ...(t.rotationDeg !== undefined ? { rotationDeg: t.rotationDeg } : {}),
+          layerIndex: idxOf(t.layer),
+        };
+      });
+      return {
+        layers: layerList,
+        segments,
+        ...(texts && texts.length > 0 ? { texts } : {}),
+        bounds: Number.isFinite(minX) ? { minX, minY, maxX, maxY } : { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+        ...(input.unit ? { cadUnit: input.unit } : {}),
+      };
+    };
+
+    const vectors = normalizeVectors(spec.vectors);
+    const calibration = spec.paperScale
+      ? { method: "stated_scale" as const, scale: spec.paperScale }
+      : { method: "cad_units" as const, unit: spec.cadUnit ?? vectors.cadUnit ?? "in" };
+
+    ctx.edit({
+      type: "place_underlay",
+      underlayId,
+      levelId: resolved.levelId,
+      source: {
+        format,
+        provider: "local.cad",
+        ref: spec.ref?.trim() || `${underlayId}.${format}`,
+        ...(format === "pdf" ? { page: spec.page ?? 1 } : {}),
+        name: spec.name.trim(),
+      },
+      placement: resolved.placement,
+      ...(resolved.viewOnlyId ? { viewOnlyId: resolved.viewOnlyId } : {}),
+      displayMode: spec.displayMode ?? "background",
+      colorMode: spec.colorMode ?? "preserve",
+      ...(spec.hiddenLayers && spec.hiddenLayers.length > 0 ? { hiddenLayers: [...spec.hiddenLayers] } : {}),
+      vectors,
+      calibration,
+      ...(spec.modelAt ? { modelAt: { x: mm(spec.modelAt.x, "modelAt.x"), y: mm(spec.modelAt.y, "modelAt.y") } } : {}),
+      ...(spec.rotationDeg !== undefined ? { rotationDeg: spec.rotationDeg } : {}),
+      opacityPct: spec.opacityPct ?? 55,
+      locked: spec.locked ?? true,
+    });
+    return underlayId;
+  },
+  /** Updates a linked CAD/PDF underlay's 3D host plane, layer visibility, display mode, color mode, opacity, lock, or offset. */
+  editUnderlay(ctx: ScriptContext, underlayRef: string, patch: EditCadUnderlayPatch): void {
+    const resolved = onWorking(ctx, "documents.editUnderlay", (model) => {
+      const target =
+        allUnderlays(model.elements).find((u) => u.id === underlayRef || u.source.name.toLowerCase() === underlayRef.trim().toLowerCase()) ??
+        null;
+      if (!target) throw new ScriptRunError(`Underlay "${underlayRef}" was not found.`);
+
+      let placement: UnderlayPlacement | undefined;
+      if (patch.host) {
+        if (patch.host.kind === "level") {
+          const wanted = patch.host.level.trim();
+          const lv = Object.values(model.elements).find((el) => el.kind === "level" && (el.id === wanted || el.name.toLowerCase() === wanted.toLowerCase()));
+          if (!lv || lv.kind !== "level") throw new ScriptRunError(`Level "${patch.host.level}" was not found.`);
+          placement = {
+            kind: "level",
+            levelId: lv.id,
+            ...(patch.host.elevationOffset !== undefined ? { elevationOffsetMm: mm(patch.host.elevationOffset, "Elevation offset") } : {}),
+          };
+        } else if (patch.host.kind === "reference_plane") {
+          const wanted = patch.host.referencePlane.trim();
+          const rp = Object.values(model.elements).find((el) => el.kind === "reference_plane" && (el.id === wanted || el.name?.toLowerCase() === wanted.toLowerCase()));
+          if (!rp || rp.kind !== "reference_plane") throw new ScriptRunError(`Reference plane "${patch.host.referencePlane}" was not found.`);
+          placement = {
+            kind: "reference_plane",
+            referencePlaneId: rp.id,
+            ...(patch.host.baseElevation !== undefined ? { baseElevationMm: mm(patch.host.baseElevation, "Base elevation") } : {}),
+          };
+        } else if (patch.host.kind === "view_plane") {
+          const v = viewIn(model, patch.host.view, "editUnderlay");
+          placement = {
+            kind: "view_plane",
+            viewId: v.id,
+          };
+        } else {
+          placement = {
+            kind: "plane",
+            origin: {
+              x: mm(patch.host.origin.x, "Plane origin x"),
+              y: mm(patch.host.origin.y, "Plane origin y"),
+              z: mm(patch.host.origin.z, "Plane origin z"),
+            },
+            uAxis: patch.host.uAxis,
+            vAxis: patch.host.vAxis,
+          };
+        }
+      }
+      const viewOnlyId =
+        patch.viewOnly === null ? null : patch.viewOnly !== undefined ? viewIn(model, patch.viewOnly, "editUnderlay").id : undefined;
+      return { underlayId: target.id, placement, viewOnlyId };
+    });
+
+    ctx.edit({
+      type: "edit_underlay",
+      underlayId: resolved.underlayId,
+      ...(resolved.placement ? { placement: resolved.placement } : {}),
+      ...(resolved.viewOnlyId !== undefined ? { viewOnlyId: resolved.viewOnlyId } : {}),
+      ...(patch.displayMode !== undefined ? { displayMode: patch.displayMode } : {}),
+      ...(patch.colorMode !== undefined ? { colorMode: patch.colorMode } : {}),
+      ...(patch.hiddenLayers !== undefined ? { hiddenLayers: [...patch.hiddenLayers] } : {}),
+      ...(patch.visible !== undefined ? { hidden: !patch.visible } : {}),
+      ...(patch.opacityPct !== undefined ? { opacityPct: patch.opacityPct } : {}),
+      ...(patch.locked !== undefined ? { locked: patch.locked } : {}),
+      ...(patch.modelAt ? { modelAt: { x: mm(patch.modelAt.x, "modelAt.x"), y: mm(patch.modelAt.y, "modelAt.y") } } : {}),
+      ...(patch.rotationDeg !== undefined ? { rotationDeg: patch.rotationDeg } : {}),
+    });
+  },
+  /**
+   * Checks whether native 3D modeled elements (walls, columns, beams, slabs,
+   * equipment, duct/pipe runs) align with a linked CAD or vector PDF underlay
+   * in its 3D plane (floor plan, reference plane, or section/elevation).
+   */
+  checkUnderlayAlignment(
+    ctx: ScriptContext,
+    underlayRef: string,
+    opts?: {
+      readonly elementIds?: readonly string[];
+      readonly kinds?: UnderlayAlignmentOptions["kinds"];
+      readonly tolerance?: Measure;
+      readonly searchRadius?: Measure;
+      readonly angleToleranceDeg?: number;
+      readonly planeThickness?: Measure;
+    },
+  ): UnderlayAlignmentReport {
+    return onWorking(ctx, "documents.checkUnderlayAlignment", (model) => {
+      const target =
+        allUnderlays(model.elements).find((u) => u.id === underlayRef || u.source.name.toLowerCase() === underlayRef.trim().toLowerCase()) ??
+        null;
+      if (!target) throw new ScriptRunError(`Underlay "${underlayRef}" was not found.`);
+      const kernelOpts: UnderlayAlignmentOptions = {
+        ...(opts?.elementIds ? { elementIds: opts.elementIds.map((id) => asElementId(id)) } : {}),
+        ...(opts?.kinds ? { kinds: opts.kinds } : {}),
+        ...(opts?.tolerance !== undefined ? { toleranceMm: mm(opts.tolerance, "Alignment tolerance") } : {}),
+        ...(opts?.searchRadius !== undefined ? { searchRadiusMm: mm(opts.searchRadius, "Search radius") } : {}),
+        ...(opts?.angleToleranceDeg !== undefined ? { angleToleranceDeg: opts.angleToleranceDeg } : {}),
+        ...(opts?.planeThickness !== undefined ? { planeThicknessMm: mm(opts.planeThickness, "Plane thickness") } : {}),
+      };
+      return checkUnderlayAlignment(model, target.id, kernelOpts);
+    });
   },
 };

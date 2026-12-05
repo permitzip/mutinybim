@@ -60,3 +60,56 @@ describe("open duct and pipe ends", () => {
     expect(engine.run(scope, { config: config(), previous: withTerminal }).filter((f) => f.rule === rule).map((f) => f.elementIds)).toEqual([["cw-s1"]]);
   });
 });
+
+describe("orphaned run fittings (warning-level lint gate)", () => {
+  const orphanRule = "orphaned-fitting";
+
+  it("flags floating 0-link elbows and dead hosted trunk tees/wyes at warning severity and clears them when deleted", () => {
+    const m = new Model();
+    m.duct("trunk", SUPPLY, [[0, 0], [30, 0]], 9);
+    m.ok({
+      type: "route_run",
+      idPrefix: "br",
+      levelId: "lvl-1",
+      domain: "duct",
+      size: { shape: "round", diameter: 8 * IN },
+      system: SUPPLY,
+      elevationMm: 9 * FT,
+      from: { kind: "run_branch", segmentId: "trunk-s1" },
+      points: [{ x: 10 * FT, y: 0 }, { x: 10 * FT, y: 10 * FT }, { x: 18 * FT, y: 10 * FT }],
+    });
+
+    // Healthy routed branch has zero orphaned-fitting warnings.
+    expect(engineFor(m.head, []).check({ config: config() }).filter((f) => f.rule === orphanRule)).toEqual([]);
+
+    // Simulate legacy pre-existing abandoned fittings (floating 0-link elbow + dead hosted takeoff).
+    const elbow = Object.values(m.head.elements).find((e) => e.kind === "run_fitting" && e.fittingType === "elbow");
+    const takeoff = Object.values(m.head.elements).find((e) => e.kind === "run_fitting" && e.host);
+    if (elbow?.kind !== "run_fitting" || takeoff?.kind !== "run_fitting") throw new Error("Missing branch fittings");
+
+    const poisoned = {
+      ...m.head,
+      elements: {
+        ...m.head.elements,
+        [elbow.id]: { ...elbow, ports: elbow.ports.map(({ link: _drop, ...p }) => p) },
+        [takeoff.id]: {
+          ...takeoff,
+          ports: takeoff.ports.map((p) => {
+            if (p.id !== "branch") return p;
+            const { link: _drop, ...rest } = p;
+            return rest;
+          }),
+        },
+      },
+    };
+    const hits = engineFor(poisoned, []).check({ config: config() }).filter((f) => f.rule === orphanRule);
+    expect(hits).toHaveLength(2);
+    expect(hits.every((h) => h.severity === "warning")).toBe(true);
+    expect(hits.map((h) => h.elementIds[0]).sort()).toEqual([elbow.id, takeoff.id].sort());
+
+    // Deleting the branch's segments on the live model auto-prunes its elbow + takeoff, leaving zero orphans.
+    const brSegs = Object.values(m.head.elements).filter((e) => e.kind === "run_segment" && e.id.startsWith("br-")).map((e) => e.id);
+    m.ok({ type: "delete_elements", ids: brSegs, policy: "disconnect" });
+    expect(engineFor(m.head, []).check({ config: config() }).filter((f) => f.rule === orphanRule)).toEqual([]);
+  });
+});

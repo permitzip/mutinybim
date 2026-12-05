@@ -127,6 +127,24 @@ describe("sewer walk checks every branch (PR #224 + IPC 715.1 & DWV alignment)",
       ["invert_missing", [OUTFALL]],
       ["rim_missing", [OUTFALL]],
     ]);
+
+    // Missing evidence must stay visible on the actual calc sheet, not
+    // become a zero datum or a clean outfall report.
+    const spec = outfallAuditSpec(model, { subjectId: OUTFALL });
+    if ("refused" in spec) throw new Error(spec.refused);
+    expect(spec.inputs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "sewer_invert", unit: "ft", basis: "Missing — set sewer_invert on outfall" }),
+      expect.objectContaining({ key: "sewer_rim", unit: "ft", basis: "Missing — set sewer_rim on outfall" }),
+    ]));
+    const evaluation = evaluateCalcSheet(model, spec, { tables: { table: () => null }, limits: {} });
+    if ("refused" in evaluation) throw new Error(evaluation.refused);
+    expect(evaluation.missing).toEqual(expect.arrayContaining([
+      expect.stringContaining("OUTFALL invert elevation"),
+      expect.stringContaining("OUTFALL rim elevation"),
+    ]));
+    expect(evaluation.values.invert_margin).not.toEqual(expect.any(Number));
+    expect(evaluation.values.rim_margin).not.toEqual(expect.any(Number));
+    expect(evaluation.values.passes).not.toBe(1);
   });
 
   it("offers a valve only on the unprotected head of a shared basement drain", () => {
@@ -605,7 +623,7 @@ describe("sewer walk checks every branch (PR #224 + IPC 715.1 & DWV alignment)",
     expect(evalRes.values.invert_margin).toBeCloseTo(1.25, 2);
     expect(evalRes.values.rim_margin).toBeCloseTo(2.37, 2);
     expect(spec.citations[0]?.section).toBe("Gravity drainage & backwater — IPC 2021");
-    expect(spec.citations[0]?.note).toContain("IPC 715.1");
+    expect(spec.citations[0]?.note).toMatch(/IPC 715\.1 .*below upstream manhole cover; above-rim branches bypass valve/);
 
     const script = defineScript({
       kind: "edits",

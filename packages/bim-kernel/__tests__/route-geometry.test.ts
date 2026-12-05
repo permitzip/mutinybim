@@ -228,8 +228,10 @@ describe("joining existing duct", () => {
     expect(tap?.ports[0]?.size.shape).toBe("round");
     const tapped = tap?.ports[0]?.size;
     const tappedDia = tapped?.shape === "round" ? tapped.diameter : 0;
-    expect(tappedDia).toBeLessThanOrEqual(14 * IN);
-    expect(tappedDia).toBeGreaterThanOrEqual(13 * IN);
+    // Side takeoff sits on the 10"-tall side wall of the 14"×10" rectangular trunk,
+    // so the collar narrows to the side wall's height (10") and transitions up to 16".
+    expect(tappedDia).toBeLessThanOrEqual(10 * IN);
+    expect(tappedDia).toBeGreaterThanOrEqual(9 * IN);
     // The tap's branch face is on the trunk's north side: 7" off its centreline.
     expect(tap?.ports[0]?.position).toEqual({ x: 10 * FT, y: 177.8, z: 10 * FT });
     const neck = seg(m, "b-s1");

@@ -12,7 +12,7 @@ import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, t
 import { FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3 } from "../routing/geometry";
 import { hasSides, onItsSide } from "../routing/orientation";
-import { connectorDomainOf, fittingLabel, sameSize, sizeFitsDomain, sizeWidth, systemRules, transitionReason } from "../routing/rules";
+import { branchFitsTrunk, connectorDomainOf, fittingLabel, sameSize, sizeFitsDomain, systemRules, transitionReason } from "../routing/rules";
 import { convert, isUnitCode } from "@permitzip/bim-units";
 import { familyMismatch, fittingFamilies, fittingFamily, resolveParams, type FittingFamily } from "../routing/fittings/library";
 import { jointIssue, pipeParams } from "../routing/pipe/families";
@@ -358,7 +358,6 @@ const opening: ImportRuleDef = {
       // Derived from the host and offset on the edit.
       position: roundPlan({ x: host.start.x + (dx / length) * offset, y: host.start.y + (dy / length) * offset }),
     };
-    ctx.note(`${record.mark || nameOf(p)}: its swing and leaf style weren't brought in`);
     return { ok: true, records: [record] };
   },
 };
@@ -792,14 +791,15 @@ function branchFitting(p: ImportProduct, ctx: ImportRuleContext, level: Level): 
   const plumb = Math.hypot(lie.x, lie.y) < 0.01;
   // The same limit the model checks: off a level run or a round riser (pipe has its own checks, and takes them pitched too).
   if (host.domain !== "pipe" && !level0 && !(plumb && !hasSides(host.size))) return fail(plumb ? "it leaves a riser with flat sides, and a branch here leaves a level run or a round riser" : "it leaves a sloped run, and a branch here leaves a level run or a round riser");
-  const wide = sizeWidth(branch.segment.size) - sizeWidth(host.size);
-  if (rules.branchMayEqualTrunk ? wide > 0.5 : wide > -0.5) return fail(rules.branchMayEqualTrunk ? "its branch is larger than the run it leaves" : "its branch is as wide as the run it leaves, and a branch here is narrower");
   // Which way out: the way the run's own connection point for the branch faces when the file says, else the way the branch's first piece runs.
   const axis = segmentAxis(host);
   const { here, floor, facing } = on.meeting;
   const off = sub3({ x: here.x, y: here.y, z: here.z - floor }, { x: host.start.x + axis.x * on.s, y: host.start.y + axis.y * on.s, z: host.start.z + axis.z * on.s });
   const hosted = hostedOn(host, on.s, facing ? dir3(facing) : branch.away, off);
   if (typeof hosted === "string") return fail(hosted);
+  if (!branchFitsTrunk(branch.segment.size, host.size, hosted.face, rules.branchMayEqualTrunk).ok) {
+    return fail(rules.branchMayEqualTrunk ? "its branch is larger than the run it leaves" : "its branch does not fit on the face of the run it leaves");
+  }
   const at = hostedPoints(host, hosted.s, hosted.side, hosted.dir, hosted.face, hosted.t);
   if (dist3(at.branch, branch.at) > MEET_MM) return fail("its branch doesn't start on the face of the run it leaves");
   const name = p.name?.trim() ?? "";
@@ -1063,7 +1063,8 @@ interface PortKind {
 function portKind(ctx: ImportRuleContext, p: ImportProduct, port: ImportPort): PortKind | string {
   const registry = activeServiceRegistry();
   const stated = port.domain ?? null;
-  const fits = (row: ServiceRow): boolean => row.asSystem && row.connector !== "none" && (stated === null || row.connector === stated);
+  // A routing profile describes the path, not what a device opening carries.
+  const fits = (row: ServiceRow): boolean => row.asSystem && !row.routeProfile && row.connector !== "none" && (stated === null || row.connector === stated);
   // The system type the file gives the port; failing that, the systems the file puts the product in.
   let rows = port.systemType ? registry.rows.filter((row) => fits(row) && row.ifc.system === "IfcDistributionSystem" && row.ifc.predefinedType === port.systemType) : [];
   const exact = rows.length > 0;

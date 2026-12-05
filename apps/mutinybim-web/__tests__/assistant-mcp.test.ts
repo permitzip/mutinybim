@@ -16,12 +16,14 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { CORE_TOOLS, CORE_TOOL_BUDGET, PACK_CONTROL_TOOL, toolFamily } from "@permitzip/bim-mcp";
+import { AgentSession } from "@permitzip/bim-sync";
+import { WebSocket } from "ws";
 import { createApp, type App } from "../src/app";
 import { approvalTitle } from "../src/assistant-approvals";
 import { checkAuthorize, redirectUriMatches } from "../src/assistant-auth";
 import { HOSTED_PROJECT_ID } from "../src/assistant-tools";
 import type { WebConfig } from "../src/config";
-import { openDb } from "../src/db";
+import { openDb, type ShareRole } from "../src/db";
 import { DatabaseSync } from "node:sqlite";
 import { shareByInvitation } from "../__fixtures__/invitation";
 import { seedTeamShare } from "../__fixtures__/team-share";
@@ -394,6 +396,167 @@ test("an assistant lists East plant once and reads its new role in the same sess
     expect(changed).not.toContain("Mechanical");
     expect(await app.db.transfers.respond("open-offer", beaId, "accept", 5)).toMatchObject({ state: "accepted" });
   } finally { await client.close(); }
+}, 30_000);
+
+test("two teams, an overlapping member and an invited reviewer keep their exact hosted model and history scope as grants change", async () => {
+  if (!app) throw new Error("Missing test app");
+  const db = app.db;
+  async function person(name: string) {
+    const email = `${name.toLowerCase().replaceAll(" ", "-")}@example.test`;
+    const cookie = await signUp(email, name);
+    const user = await db.userByEmail(email);
+    if (!user) throw new Error(`Missing fixture account: ${name}`);
+    return { name, email, cookie, id: user.id };
+  }
+  const owner = await person("Model Owner");
+  const northMember = await person("North Member");
+  const southMember = await person("South Member");
+  const both = await person("Both Teams");
+  const guest = await person("Guest Reviewer");
+  const north = { id: await makeModel(owner.cookie, "North plant matrix"), name: "North plant matrix", datum: "North archive datum", added: "North after issue", version: "North issued history" };
+  const south = { id: await makeModel(owner.cookie, "South plant matrix"), name: "South plant matrix", datum: "South archive datum", added: "South after issue", version: "South issued history" };
+  const levelId = "matrix-datum"; // Deliberately the same element id on both models.
+  const addedId = "matrix-after-issue";
+  const sqlitePath = path.join(dataDir, "accounts.sqlite");
+  seedTeamShare(sqlitePath, { id: "north-team", name: "North engineering", ownerId: owner.id, memberId: northMember.id, modelId: north.id, role: "edit" });
+  seedTeamShare(sqlitePath, { id: "south-team", name: "South engineering", ownerId: owner.id, memberId: southMember.id, modelId: south.id, role: "view" });
+  // There are no team-management forms yet. Team fixtures seed the real roster and share tables.
+  const sqlite = new DatabaseSync(sqlitePath);
+  try {
+    const addMember = sqlite.prepare("INSERT INTO team_members(team_id, user_id, role, added_by, created_at) VALUES (?, ?, 'member', ?, ?)");
+    for (const teamId of ["north-team", "south-team"]) addMember.run(teamId, both.id, owner.id, new Date().toISOString());
+  } finally { sqlite.close(); }
+  for (const reviewer of [both, guest]) {
+    await shareByInvitation(base, dataDir, { owner: owner.cookie, recipient: reviewer.cookie, modelId: north.id, email: reviewer.email, role: "view" });
+  }
+
+  const sessions: AgentSession[] = [];
+  const assistants: Client[] = [];
+  async function editor(user: typeof owner, id: string) {
+    const session = await AgentSession.open({
+      url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId: id,
+      actor: { id: user.id, name: user.name, kind: "human" }, timeoutMs: 4_000,
+      // Unlike API key attachment, this uses the same authenticated session cookie as an editor tab.
+      socketFactory: (url, handlers) => {
+        const ws = new WebSocket(url, { headers: { cookie: user.cookie } });
+        ws.on("open", handlers.onOpen);
+        ws.on("message", (data) => handlers.onMessage(data.toString()));
+        ws.on("close", (_code, reason) => handlers.onClose(reason.toString()));
+        ws.on("error", (error) => handlers.onClose(error.message));
+        return ws;
+      },
+    });
+    sessions.push(session);
+    return session;
+  }
+  async function issueHistory(model: typeof north) {
+    const session = await editor(owner, model.id);
+    try {
+      const before = await session.edit({ type: "create_level", levelId, name: model.datum, elevationMm: 3000 }, { idempotencyKey: "matrix-pinned" });
+      expect(before.status).toBe("saved");
+      if (before.status !== "saved") throw new Error("No saved datum");
+      const saved = await session.request({ type: "version_save", name: model.version, revision: before.revision });
+      expect(saved).toMatchObject({ type: "version_saved", version: { modelId: model.id, revision: before.revision, name: model.version, savedBy: owner.id } });
+      if (saved.type !== "version_saved") throw new Error("No saved version");
+      const after = await session.edit({ type: "create_level", levelId: addedId, name: model.added, elevationMm: 6000 }, { idempotencyKey: "matrix-after" });
+      if (after.status !== "saved") throw new Error("No edit after saved version");
+      expect(after.revision).toBeGreaterThan(before.revision);
+      return { ...model, saved: saved.version, head: after.revision };
+    } finally { session.close(); }
+  }
+  async function expectHistory(session: AgentSession, model: Awaited<ReturnType<typeof issueHistory>>) {
+    expect(session.model()).toMatchObject({ modelId: model.id, revision: model.head, elements: { [addedId]: { name: model.added } } });
+    expect(await session.request({ type: "version_list" })).toMatchObject({ type: "versions", head: model.head, versions: [model.saved] });
+    expect(await session.request({ type: "state_at", revision: model.saved.revision, ids: [levelId, addedId] })).toMatchObject({
+      type: "state_at_result", revision: model.saved.revision, elements: { [levelId]: { name: model.datum }, [addedId]: null },
+    });
+  }
+  type IssuedModel = Awaited<ReturnType<typeof issueHistory>>;
+  type AccessPair = readonly [ShareRole | null, ShareRole | null];
+  async function expectReads(user: typeof owner, client: Client, models: readonly [IssuedModel, IssuedModel], access: AccessPair) {
+    const headers = { cookie: user.cookie };
+    const listing = await fetch(`${base}/models`, { headers });
+    expect(listing.status).toBe(200);
+    const page = await listing.text();
+    const tools = textOf(await client.callTool({ name: "bim_model_summary", arguments: { model_id: "list" } }));
+    for (const [i, model] of models.entries()) {
+      const other = models[i === 0 ? 1 : 0];
+      const response = await fetch(`${base}/api/hosted/models/${model.id}/summary`, { headers });
+      const answer = await client.callTool({ name: "bim_query_elements", arguments: { model_id: model.id, ids: [levelId, addedId] } });
+      const text = textOf(answer);
+      const role = access[i];
+      if (role) {
+        expect(page).toContain(model.name);
+        expect(tools).toContain(`${model.name} (model_id ${model.id}, ${role === "edit" ? "you can edit" : "view only"}, shared by ${owner.name}`);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ revision: model.head, levels: expect.arrayContaining([model.datum, model.added]) });
+        expect(answer.isError).toBeFalsy();
+        expect(text).toContain(model.datum);
+        expect(text).toContain(model.added);
+      } else {
+        expect(page).not.toContain(model.name);
+        expect(tools).not.toContain(model.id);
+        expect(response.status).toBe(404);
+        const pageError = await response.text();
+        expect(pageError).not.toContain(model.datum);
+        expect(pageError).not.toContain(model.added);
+        expect(answer.isError).toBe(true);
+        expect(text).toContain("isn't in your account or shared with you");
+        expect(text).not.toContain(model.datum);
+        expect(text).not.toContain(model.added);
+        await expect(editor(user, model.id)).rejects.toMatchObject({ code: "denied" });
+      }
+      expect(text).not.toContain(other.datum);
+    }
+  }
+
+  try {
+    const issued = [await issueHistory(north), await issueHistory(south)] as const;
+    const reviewers = [
+      { user: northMember, before: ["edit", null], after: [null, null] },
+      { user: southMember, before: [null, "view"], after: [null, "view"] },
+      { user: both, before: ["edit", "view"], after: ["view", "view"] },
+      { user: guest, before: ["view", null], after: [null, null] },
+    ] as const;
+    const signedIn = [];
+    for (const reviewer of reviewers) {
+      const client = await connect((await signInAssistant(reviewer.user.cookie)).access);
+      assistants.push(client);
+      signedIn.push({ ...reviewer, client });
+    }
+    for (const { user, client, before } of signedIn) await expectReads(user, client, issued, before);
+    const [northEditor, southEditor, bothNorth, bothSouth, guestNorth] = await Promise.all([
+      editor(northMember, north.id), editor(southMember, south.id), editor(both, north.id), editor(both, south.id), editor(guest, north.id),
+    ]);
+    await expectHistory(northEditor, issued[0]);
+    await expectHistory(guestNorth, issued[0]);
+    await expectHistory(bothNorth, issued[0]);
+    await expectHistory(southEditor, issued[1]);
+    await expectHistory(bothSouth, issued[1]);
+    expect(await guestNorth.request({ type: "version_save", name: "Not mine to save" })).toMatchObject({ type: "request_refused", reason: expect.stringContaining("not save versions") });
+
+    const removeGuest = await post(`/models/${north.id}/share/${guest.id}/delete`, {}, owner.cookie);
+    expect(removeGuest.status).toBe(200);
+    expect(await removeGuest.text()).toContain("They no longer have access.");
+    const shares = new DatabaseSync(sqlitePath);
+    try {
+      expect(shares.prepare("DELETE FROM team_shares WHERE team_id = ? AND model_id = ?").run("north-team", north.id).changes).toBe(1);
+    } finally { shares.close(); }
+
+    // Re-use the OAuth sessions. Current grants, not what the person saw at consent, govern every read.
+    for (const { user, client, after } of signedIn) await expectReads(user, client, issued, after);
+    await expect(guestNorth.request({ type: "version_list" })).rejects.toMatchObject({ code: "closed" });
+    // Roster changes are seeded directly above. The next privileged sync request rechecks them.
+    await expect(northEditor.request({ type: "state_at", revision: issued[0].saved.revision, ids: [levelId] })).rejects.toThrow("Lost the connection to the model server before it answered");
+    const alternate = await editor(both, north.id);
+    await expectHistory(alternate, issued[0]);
+    expect(await alternate.request({ type: "version_save", name: "Team edit is gone" })).toMatchObject({ type: "request_refused", reason: expect.stringContaining("not save versions") });
+    await expectHistory(southEditor, issued[1]);
+    await expectHistory(bothSouth, issued[1]);
+  } finally {
+    for (const session of sessions) session.close();
+    await Promise.all(assistants.map((client) => client.close()));
+  }
 }, 30_000);
 
 test("a model shared view-only: the assistant reads it but can't change it, and is never asked to approve", async () => {

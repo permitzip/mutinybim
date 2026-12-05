@@ -43,6 +43,8 @@ const KIT_PAGES: readonly { readonly ns: string; readonly file: string; readonly
   { ns: "markups", file: "markups", title: "markups", about: "Sheet review markups: list marked sheets, render full sheets or tight markup crops with vivid redlines over monochrome linework, add strokes, and yellow-line (mark addressed), resolve or clear review markups." },
   { ns: "drafting", file: "drafting", title: "drafting", about: "Full CAD drafting-view authoring: detail views, linework, curves, hatched/halftone/screened/masking regions, 2D components, repeating details, batt insulation, masked notes with filled NCS leaders, margin-aligned callout stacks, dimensions, modify operations, auto-crop, and layout QA." },
   { ns: "checks", file: "checks", title: "checks", about: "Checks a script runs on its own output before a person sees it." },
+  { ns: "cost", file: "cost", title: "cost", about: "5D live quantity takeoffs, party-scoped pricing, contractor bid leveling, pricing integrity drift lint, budget reconciliation, and pinned FX conversion. Prices stay strictly outside the model." },
+  { ns: "schedule", file: "schedule", title: "schedule", about: "4D construction stages, zero-duration milestones, FS/SS/FF/SF dependencies with lag/lead, split work segments, baseline slippage, WBS phase rollups, CPM critical path, and cascading date shifts." },
   { ns: "electrical", file: "electrical", title: "electrical", about: "IES LM-63 photometrics, normal illuminance, NFPA 101 / IBC emergency egress checks, and 2D plan overlays." },
   { ns: "plumbing", file: "plumbing", title: "plumbing", about: "Pack-decoupled plumbing & fuel-gas design, sizing, reports, cleanouts, vertical stacks, combustion vents, schedules, risers, and calc sheets." },
   { ns: "mechanical", file: "mechanical", title: "mechanical", about: "Pack-decoupled HVAC & mechanical design, duct/hydronic sizing, dampers, diffusers, balance reports, and mechanical schedules." },
@@ -148,14 +150,14 @@ function examplesPage(): string {
     "",
     x.builds,
     "",
-    `Run it: \`npm run example -- ${x.name}\`, or paste it to an assistant connected to the tool server. Source: [\`${KIT_EXAMPLES_PATH}/${x.name}.ts\`](../../${KIT_EXAMPLES_PATH}/${x.name}.ts).`,
+    `Run it: \`npm run example -- ${x.name}${x.fixture === "showcase" ? " --showcase" : ""}\`, or paste it to an assistant connected to the tool server${x.fixture === "showcase" ? " on the Showcase model" : ""}. Source: [\`${KIT_EXAMPLES_PATH}/${x.name}.ts\`](../../${KIT_EXAMPLES_PATH}/${x.name}.ts).`,
     "",
     "```ts",
     x.source.trimEnd(),
     "```",
     "",
   ]);
-  return page("Example scripts", "Whole scripts that each build something complete. Copy the closest one and change it.", body);
+  return page("Example scripts", "Copy and adapt a script to build, export or check a model.", body);
 }
 
 function commandsPage(): string {

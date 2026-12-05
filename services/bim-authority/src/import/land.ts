@@ -1,6 +1,7 @@
 import {
   IMPORT_CHUNK_SIZE,
   IMPORT_RETRIES,
+  checkImportFields,
   importChunks,
   importRefusals,
   keptRefusing,
@@ -134,11 +135,20 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     input.onProgress?.({ landed, total: plan.records.length, branch });
   }
   const report = withDropped(plan.report, dropped, plan.records, lostLinks, needing);
-  return { status: "done", branch, report: withObjectEvidence(plan, report, [dropped, lostLinks, needing]), revisions, landed };
+  let branchElements: ModelState["elements"] | undefined;
+  if (landed > 0 && plan.fieldProbes) {
+    try {
+      branchElements = (await sequencer.head()).elements;
+    } catch (error) {
+      // The import succeeded. Only the optional field comparison can't be made.
+      console.warn("[bim-authority/import] couldn't read the finished branch for field checks", { modelId: branch.modelId, error });
+    }
+  }
+  return { status: "done", branch, report: withObjectEvidence(plan, report, [dropped, lostLinks, needing], true, branchElements), revisions, landed };
 }
 
 /** Only finished runs have a receipt. A refused record no longer has a native element in the proposal. */
-function withObjectEvidence(plan: IfcImportPlan, report: IfcImportReport, refused: readonly (readonly ImportSetAside[])[], landed = true): IfcImportReport {
+function withObjectEvidence(plan: IfcImportPlan, report: IfcImportReport, refused: readonly (readonly ImportSetAside[])[], landed: boolean, branchElements?: ModelState["elements"]): IfcImportReport {
   if (!plan.objectEvidence) return report;
   const candidates = new Set(plan.objectEvidence.rows.flatMap((row) => row.outcome === "converted" ? [row.elementId] : []));
   const reasonOf = new Map<ElementId, string>();
@@ -153,7 +163,15 @@ function withObjectEvidence(plan: IfcImportPlan, report: IfcImportReport, refuse
     else {
       const reason = reasonOf.get(row.elementId);
       if (reason !== undefined) recordImportObjectEvidence(linked, row, { outcome: "linked", reason });
-      else if (landed) rows.push(row);
+      else if (landed) {
+        const probes = plan.fieldProbes?.get(row.elementId);
+        const element = branchElements?.[row.elementId];
+        const openingGeometry = probes?.filter((p) => p.kind === "opening-bottom" || p.kind === "opening-width-axis");
+        const fields = openingGeometry?.length ? probes?.filter((p) => p.kind !== "opening-bottom" && p.kind !== "opening-width-axis") : probes;
+        const fieldChecks = fields ? checkImportFields(fields, element, branchElements) : undefined;
+        const openingGeometryChecks = openingGeometry?.length ? checkImportFields(openingGeometry, element, branchElements) : undefined;
+        rows.push({ ...row, ...(fieldChecks ? { fieldChecks } : {}), ...(openingGeometryChecks ? { openingGeometryChecks } : {}) });
+      }
     }
   }
   return { ...report, objectEvidence: { total: plan.objectEvidence.total, rows: [...rows, ...linked] } };

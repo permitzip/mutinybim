@@ -29,7 +29,11 @@ import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { toolFamily } from "@permitzip/bim-mcp";
 import { starterScriptItems } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react/pure";
+import { JSDOM } from "jsdom";
+import { createElement } from "react";
 import { shareByInvitation } from "../__fixtures__/invitation";
+import { ApprovalNotices } from "../client/ApprovalNotices";
 import { createApp, type App } from "../src/app";
 import { HOSTED_PROJECT_ID } from "../src/assistant-tools";
 import type { WebConfig } from "../src/config";
@@ -49,7 +53,7 @@ function config(p: number): WebConfig {
   return { port: p, host: "127.0.0.1", origin: `http://127.0.0.1:${p}`, dataDir, modelLimit: 5, signupOpen: true, providers: [], quote: null, secure: false };
 }
 
-async function start(): Promise<void> {
+async function start(approvalWaitMs = 1_500): Promise<void> {
   if (!port) {
     const probe = createApp(config(0), { editor: false, scripts });
     await new Promise<void>((resolve) => probe.server.listen(0, "127.0.0.1", resolve));
@@ -58,7 +62,7 @@ async function start(): Promise<void> {
     port = address.port;
     await probe.close();
   }
-  app = createApp(config(port), { editor: false, approvalWaitMs: 1_500, scripts });
+  app = createApp(config(port), { editor: false, approvalWaitMs, scripts });
   await app.listen();
   base = `http://127.0.0.1:${port}`;
 }
@@ -94,10 +98,10 @@ async function signInAssistant(cookie: string): Promise<string> {
   return ((await token.json()) as { access_token: string }).access_token;
 }
 
-async function connect(access: string, elicit?: (message: string) => "accept" | "decline"): Promise<Client> {
+async function connect(access: string, elicit?: (message: string) => "accept" | "decline" | Promise<"accept" | "decline">): Promise<Client> {
   const client = new Client({ name: "test-assistant", version: "1.0.0" }, elicit ? { capabilities: { elicitation: {} } } : {});
   if (elicit) {
-    client.setRequestHandler(ElicitRequestSchema, async (request) => (elicit(String(request.params.message)) === "accept" ? { action: "accept", content: { approve: true } } : { action: "decline" }));
+    client.setRequestHandler(ElicitRequestSchema, async (request) => (await elicit(String(request.params.message)) === "accept" ? { action: "accept", content: { approve: true } } : { action: "decline" }));
   }
   await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", base), { requestInit: { headers: { authorization: `Bearer ${access}` } } }));
   return client;
@@ -134,6 +138,77 @@ const LEVEL_SCRIPT = (id: string, name: string, mm: number) =>
     "",
   ].join("\n");
 
+/** Mount the shipped editor notice in a browser DOM. Supply only the real session cookie from this fixture's signup. */
+async function approveInEditor(cookie: string, modelId: string, modelName: string, requestId: string, beforeClick: () => Promise<void>): Promise<void> {
+  const dom = new JSDOM("<!doctype html><body></body>", { url: `${base}/m/${modelId}`, pretendToBeVisual: true });
+  const originals = new Map<string, PropertyDescriptor | undefined>();
+  const replace = (key: string, value: unknown) => {
+    originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  };
+  const network = globalThis.fetch;
+  const answers: string[] = [];
+  replace("window", dom.window);
+  replace("document", dom.window.document);
+  // Node's fetch has no browser cookie jar or document origin. Forward only the editor's same-origin requests.
+  replace("fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (typeof input !== "string" || !input.startsWith("/") || input.startsWith("//")) return network(input, init);
+    const url = new URL(input, base);
+    if (url.pathname !== "/api/hosted/approvals/waiting" && url.pathname !== `/approvals/${requestId}`) throw new Error(`unexpected editor request: ${url.pathname}`);
+    const headers = new Headers(init?.headers);
+    headers.set("cookie", cookie);
+    if (init?.method === "POST") {
+      headers.set("origin", base);
+      answers.push(String(init.body));
+    }
+    return network(url, { ...init, headers });
+  });
+  try {
+    const ui = render(createElement(ApprovalNotices, { modelId, modelName }));
+    const button = await ui.findByRole("button", { name: "Approve" });
+    expect(ui.getByRole("region", { name: "Waiting for your approval" }).textContent).toContain("to change this model");
+    expect(ui.getByRole("link", { name: "See exactly what changes" }).getAttribute("href")).toBe(`/approvals/${requestId}`);
+    await beforeClick();
+    expect(answers).toEqual([]);
+    fireEvent.click(button);
+    // The disabled button contains a spinner while the answer is being sent. Wait for the notice itself to leave.
+    await waitFor(() => expect(ui.queryByTestId("approval-notice")).toBeNull());
+    expect(answers).toEqual(["decision=approve"]);
+  } finally {
+    cleanup();
+    dom.window.close();
+    for (const [key, original] of originals) {
+      if (original) Object.defineProperty(globalThis, key, original);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+}
+
+/** Click the actual form on the approvals page and submit what the clicked button put in the form. */
+async function approveOnPage(cookie: string, requestId: string): Promise<void> {
+  const url = `${base}/approvals/${requestId}`;
+  const html = await (await fetch(url, { headers: { cookie } })).text();
+  const dom = new JSDOM(html, { url });
+  try {
+    const button = dom.window.document.querySelector<HTMLButtonElement>('button[value="approve"]');
+    const form = button?.form;
+    if (!form || !button) throw new Error("no approval form");
+    expect(form.method).toBe("post");
+    expect(new URL(form.action).pathname).toBe(`/approvals/${requestId}`);
+    const submitted = Promise.withResolvers<Response>();
+    form.addEventListener("submit", (raw) => {
+      raw.preventDefault();
+      const event = raw as SubmitEvent;
+      const data = new dom.window.FormData(form, event.submitter);
+      void post(new URL(form.action).pathname, Object.fromEntries([...data].map(([key, value]) => [key, String(value)])), cookie).then(submitted.resolve, submitted.reject);
+    }, { once: true });
+    button.click();
+    expect((await submitted.promise).ok).toBe(true);
+  } finally {
+    dom.window.close();
+  }
+}
+
 beforeEach(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), "mutinybim-web-scripts-"));
   port = 0;
@@ -145,6 +220,59 @@ afterEach(async () => {
   app = null;
   await rm(dataDir, { recursive: true, force: true });
 });
+
+test.each(["editor", "approvals page", "assistant"] as const)("the same level edit waits for one confirmation in the %s and changes only that level", async (surface) => {
+  await app?.close();
+  await start(10_000);
+  const cookie = await signUp("sam@example.com", "Sam Example");
+  const modelName = "Sample Warehouse";
+  const modelId = await makeModel(cookie, modelName);
+  const prompt = Promise.withResolvers<string>();
+  const choice = Promise.withResolvers<"accept" | "decline">();
+  const prompts: string[] = [];
+  const client = await connect(await signInAssistant(cookie), surface === "assistant" ? (message) => {
+    prompts.push(message);
+    prompt.resolve(message);
+    return choice.promise;
+  } : undefined);
+
+  try {
+    const head = () => app?.models.head(modelId);
+    const before = await head();
+    if (!before) throw new Error("no model");
+    const script = { source: LEVEL_SCRIPT("level-2", "Level 2", 4000), reads: { levels: true } };
+    const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, script });
+    expect(preview).toMatchObject({ status: "previewed", changes: { creates: 1, edits: 0, deletes: 0 } });
+    expect(await head()).toEqual(before);
+    expect(prompts).toEqual([]);
+
+    const applying = call(client, "bim_apply_output", (preview.apply_with as { args: Body }).args);
+    void applying.catch(() => {});
+    if (surface === "assistant") {
+      expect(await Promise.race([prompt.promise, applying.then(() => { throw new Error("apply finished without asking the assistant's user"); })])).toContain(modelName);
+      expect(await head()).toEqual(before);
+      choice.resolve("accept");
+    } else {
+      const id = await waitingApproval(cookie);
+      if (surface === "editor") await approveInEditor(cookie, modelId, modelName, id, async () => { expect(await head()).toEqual(before); });
+      else {
+        expect(await head()).toEqual(before);
+        await approveOnPage(cookie, id);
+      }
+    }
+    expect(await applying).toMatchObject({ status: "saved" });
+    expect(prompts).toHaveLength(surface === "assistant" ? 1 : 0);
+    const after = await head();
+    if (!after) throw new Error("no saved model");
+    expect(Number(after.revision)).toBe(Number(before.revision) + 1);
+    expect(after.elements["level-2"]).toMatchObject({ id: "level-2", kind: "level", name: "Level 2", elevationMm: 4000 });
+    const { "level-2": _created, ...others } = after.elements;
+    expect({ ...after, revision: before.revision, elements: others }).toEqual(before);
+  } finally {
+    choice.resolve("decline");
+    await client.close();
+  }
+}, 120_000);
 
 test("the rooftop unit recipe through /mcp: reference, check, preview, then saved after the person approves", async () => {
   const cookie = await signUp("sam@example.com", "Sam Example");
@@ -273,4 +401,74 @@ test("a previewed script lands by its id after a restart, in a new session, and 
   expect(await call(again, "bim_apply_output", args)).toMatchObject({ status: "saved" });
   expect((await app?.models.head(modelId))?.elements["level-2"]).toMatchObject({ kind: "level", name: "Level 2" });
   await again.close();
+}, 120_000);
+
+test("an invited reviewer can read the shared change note but not its internal rationale, and unsharing ends the existing assistant's access", async () => {
+  const authorEmail = "engineer@firm-a.example";
+  const reviewerEmail = "coordinator@firm-b.example";
+  const publicNote = "Moved the coordination datum above the beam.";
+  const privateNote = "PILOT-INTERNAL-RATIONALE: Firm A is checking a field measurement.";
+  const author = await signUp(authorEmail, "Firm A Engineer");
+  const reviewer = await signUp(reviewerEmail, "Firm B Coordinator");
+  const modelId = await makeModel(author, "Sample Coordination Building");
+  const target = { project_id: HOSTED_PROJECT_ID, model_id: modelId };
+  const authorAssistant = await connect(await signInAssistant(author), () => "accept");
+  let reviewerAssistant: Client | undefined;
+  try {
+    const source = LEVEL_SCRIPT("coordination-datum", "Coordination datum", 4000)
+      .replace("  run(ctx) {", "  run(ctx) {\n    ctx.note(" + JSON.stringify({ publicNote, privateNote }) + ");");
+    const preview = await call(authorAssistant, "bim_run_script", { ...target, script: { source, reads: { levels: true } } });
+    expect(preview).toMatchObject({ status: "previewed" });
+    expect(JSON.stringify(preview)).not.toContain(privateNote);
+    const applied = await call(authorAssistant, "bim_apply_output", (preview.apply_with as { args: Body }).args);
+    expect(applied).toMatchObject({ status: "saved" });
+    expect(JSON.stringify(applied)).not.toContain(privateNote);
+
+    // Check what really landed, so a failed seed or dropped note cannot pass the privacy assertions.
+    const head = await app?.models.head(modelId);
+    const note = Object.values(head?.elements ?? {}).find((e) => e.kind === "determination" && e.determination.publicNote === publicNote);
+    expect(note).toMatchObject({ kind: "determination", determination: { privateNote, publicNote } });
+
+    reviewerAssistant = await connect(await signInAssistant(reviewer));
+    expect(JSON.stringify(await call(reviewerAssistant, "bim_model_summary", target))).toContain("isn't in your account or shared with you");
+    await shareByInvitation(base, dataDir, { owner: author, recipient: reviewer, modelId, email: reviewerEmail, role: "view" });
+
+    const reads = { kinds: ["determination"] };
+    const readSource = [
+      'import { defineScript } from "@permitzip/bim-script";',
+      'export default defineScript({ kind: "layout", reads: { kinds: ["determination"] }, parameters: {},',
+      '  run(ctx) {',
+      '    ctx.report("notes", ctx.decisions.storybook({ key: "script.change_note", includePublicNotes: true, includePrivateNotes: true }).entries);',
+      '  }',
+      '});',
+    ].join("\n");
+    const summary = await call(reviewerAssistant, "bim_model_summary", target);
+    expect(summary).toMatchObject({ provenance: { entries: [expect.objectContaining({ id: note?.id, hasPublicNote: true })] } });
+    expect(JSON.stringify(summary)).not.toContain(privateNote);
+    expect(JSON.stringify(summary.provenance)).not.toContain('"privateNote"');
+    const viewed = await call(reviewerAssistant, "bim_run_script", { ...target, script: { source: readSource, reads } });
+    expect(viewed).toMatchObject({ status: "reported", report: [
+      { label: "notes", value: [expect.objectContaining({ id: note?.id, publicNote })] },
+    ] });
+    expect(JSON.stringify(viewed)).not.toContain(privateNote);
+    expect(JSON.stringify(viewed.report)).not.toContain('"privateNote"');
+
+    const reviewerId = (await app?.db.userByEmail(reviewerEmail))?.id;
+    expect(reviewerId).toBeTruthy();
+    const removed = await post("/models/" + modelId + "/share/" + reviewerId + "/delete", {}, author);
+    expect(removed.status).toBe(200);
+    expect(await removed.text()).toContain("They no longer have access.");
+    const denied = await call(reviewerAssistant, "bim_model_summary", target);
+    expect(JSON.stringify(denied)).toContain("isn't in your account or shared with you");
+    expect(denied.provenance).toBeUndefined();
+    const deniedRun = await call(reviewerAssistant, "bim_run_script", { ...target, script: { source: readSource, reads } });
+    expect(JSON.stringify(deniedRun)).toContain("isn't in your account or shared with you");
+    expect(deniedRun.report).toBeUndefined();
+    // Sharing never removed the underlying note or the owner's ability to read the model.
+    const authorSummary = await call(authorAssistant, "bim_model_summary", target);
+    expect(authorSummary).toMatchObject({ provenance: { entries: [expect.objectContaining({ id: note?.id })] } });
+    expect((await app?.models.head(modelId))?.elements[note?.id ?? ""]).toMatchObject({ determination: { privateNote } });
+  } finally {
+    await Promise.all([authorAssistant.close(), reviewerAssistant?.close()]);
+  }
 }, 120_000);

@@ -96,9 +96,10 @@ const REGISTRY: Record<string, { tier: "fast" | "heavy"; status?: "planned" | "r
   "m7.erv-airflow": { tier: "fast" }, "m7.erv-leaving-air": { tier: "fast" }, "m7.load-table": { tier: "fast", status: "planned" },
   "heavy.chain-rebuild": { tier: "heavy", status: "runnable" }, "heavy.five-door-energyplus": { tier: "heavy", status: "runnable" },
 };
-// A known gap is accepted only with its recorded symptom: the bay doors found in the envelope, by mark.
-// Anything else (no door, other doors, an inconsistent net area) is an ordinary failure.
-const KNOWN_GAPS: Record<string, string> = { "bay.doors-in-envelope": "D1117-A", "bay.net-wall-area": "D1117-A" };
+// A known gap is accepted only with its recorded symptom (for the bay checks, the doors found in the envelope, by
+// mark); anything else is an ordinary failure. None is open: the bay-door gap (#433, symptom "D1117-A") closed with
+// #435. To record a new gap, add its id and symptom here and mark its row "expected": "fail" in answers.json.
+const KNOWN_GAPS: Record<string, string> = {};
 {
   const rows: any[] = Array.isArray(answersDoc.checks) ? answersDoc.checks : [];
   const ids = rows.map((c) => c?.id);
@@ -206,20 +207,27 @@ function outputProblems(env: any): string[] {
   const spaces = env.boundaries?.spaces;
   if (!Array.isArray(spaces) || spaces.length === 0) p.push("boundaries.spaces missing or empty");
   if (!Array.isArray(env.audit?.openingGeometryIssues)) p.push("audit.openingGeometryIssues missing");
-  let badSpace = 0, badCat = 0, badSub = 0, badIssue = 0, badNum = 0, dupSub = 0;
+  let badSpace = 0, badCat = 0, badSub = 0, badIssue = 0, badNum = 0, dupSub = 0, badSurfaceId = 0, dupSurface = 0;
   const num = (x: unknown) => x === undefined || (typeof x === "number" && Number.isFinite(x));
   for (const s of Array.isArray(spaces) ? spaces : []) {
     if (!isStr(s?.spaceId) || !Array.isArray(s?.surfaces)) { badSpace++; continue; }
     // Numbers must be numbers: "0" is not a closure flux of zero.
     if (!["closureFluxM2", "exteriorWallGrossAreaM2", "exteriorWallNetAreaM2", "floorAreaM2"].every((k) => num(s[k])) ||
       !(s.watertight === undefined || typeof s.watertight === "boolean")) badNum++;
-    const seen = new Set<string>();
+    // One opening may sit on two faces of a space: since #435 a window across a collinear wall join is clipped into
+    // one piece per face. So within a space every surface id must be unique (a copied surface record is a duplicate),
+    // and the same opening may appear once per surface.
+    const surfaceIds = new Set<string>(), seen = new Set<string>();
     for (const su of s.surfaces) {
       if (!CATEGORIES.has(su?.category)) badCat++;
+      if (!isStr(su?.id)) badSurfaceId++;
+      else if (surfaceIds.has(su.id)) dupSurface++;
+      else surfaceIds.add(su.id);
       for (const x of su?.subSurfaces ?? []) {
+        const key = `${su?.id}\u0000${x?.elementId}`;
         if (!isStr(x?.elementId)) badSub++;
-        else if (seen.has(x.elementId)) dupSub++;
-        else seen.add(x.elementId);
+        else if (seen.has(key)) dupSub++;
+        else seen.add(key);
       }
     }
   }
@@ -229,7 +237,9 @@ function outputProblems(env: any): string[] {
   if (badSub) p.push(`${badSub} sub-surfaces without an element id`);
   if (badIssue) p.push(`${badIssue} issues without an element id`);
   if (badNum) p.push(`${badNum} spaces with a non-numeric area or flux, or a non-boolean watertight flag`);
-  if (dupSub) p.push(`${dupSub} openings repeated within one space`);
+  if (dupSub) p.push(`${dupSub} openings repeated on one surface`);
+  if (badSurfaceId) p.push(`${badSurfaceId} surfaces without an id`);
+  if (dupSurface) p.push(`${dupSurface} surface ids repeated within one space`);
   return p;
 }
 

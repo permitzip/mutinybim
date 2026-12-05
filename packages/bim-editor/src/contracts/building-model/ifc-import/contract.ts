@@ -41,8 +41,31 @@ const classLineSchema = z.object({
 })
 
 const objectIdentity = { sourceId: z.string(), entity: z.string(), name: z.string().nullable() }
+const fieldValueSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("length"), value: z.number(), unit: z.literal("mm") }),
+  z.object({ kind: z.literal("boolean"), value: z.boolean() }),
+  z.object({ kind: z.literal("global-id"), value: z.string().regex(/^[0-3][0-9A-Za-z_$]{21}$/) }),
+])
+const fieldCheckSchema = z.object({
+  label: z.string(),
+  sourceField: z.string(),
+  outcome: z.enum(["preserved", "changed", "unread", "not-carried"]),
+  sourceValue: fieldValueSchema.nullable(),
+  branchValue: fieldValueSchema.nullable(),
+})
+const openingGeometryValueSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("length"), value: z.number(), unit: z.literal("mm") }),
+  z.object({ kind: z.literal("angle"), value: z.number().min(0).lt(180), unit: z.literal("deg") }),
+])
+const openingGeometryCheckSchema = fieldCheckSchema.extend({
+  sourceValue: openingGeometryValueSchema.nullable(),
+  branchValue: openingGeometryValueSchema.nullable(),
+})
 const objectEvidenceRowSchema = z.discriminatedUnion("outcome", [
-  z.object({ ...objectIdentity, outcome: z.literal("converted"), elementId: z.string(), classLabel: z.string() }),
+  z.object({
+    ...objectIdentity, outcome: z.literal("converted"), elementId: z.string(), classLabel: z.string(),
+    fieldChecks: z.array(fieldCheckSchema).optional(), openingGeometryChecks: z.array(openingGeometryCheckSchema).optional(),
+  }),
   z.object({ ...objectIdentity, outcome: z.literal("linked"), reason: z.string() }),
   z.object({ ...objectIdentity, outcome: z.literal("unreadable"), reason: z.string() }),
 ])

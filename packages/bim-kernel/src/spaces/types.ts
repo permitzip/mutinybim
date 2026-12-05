@@ -1,5 +1,6 @@
 import { defineExtensionPoint } from "../packs/contract";
 import type { AllocationPolicy, DensityRate } from "../requirements/types";
+import type { RunPoint } from "../routing/types";
 import type { AuthoredRevisions, ElementId, Partition, ValuedCore, Vec2 } from "../types";
 
 /**
@@ -201,6 +202,25 @@ export interface UnderlaySource {
   /** PDF: 1-based page. */
   readonly page?: number;
   readonly name: string;
+  /** Content digest of the PDF, or of the exact rendered page when the host only serves a preview. */
+  readonly sourceDigest?: string;
+}
+
+export type ReferenceMeasurementKind = "count" | "length" | "area";
+export type ReferenceMeasurementReview = "pending" | "accepted" | "omitted";
+
+/** Separate evidence, not native model quantities. Page coordinates are points with y up. */
+export interface ReferenceMeasurement {
+  readonly id: string;
+  readonly label: string;
+  readonly source: UnderlaySource & { readonly format: "pdf"; readonly page: number; readonly sourceDigest: string };
+  readonly calibration: UnderlayCalibration;
+  readonly pageSize: Vec2;
+  readonly kind: ReferenceMeasurementKind;
+  readonly points: readonly Vec2[];
+  readonly quantity: import("@permitzip/bim-units").Measure;
+  readonly review: ReferenceMeasurementReview;
+  readonly reviewNote?: string;
 }
 
 export interface UnderlayCalibration {
@@ -214,6 +234,91 @@ export interface UnderlayCalibration {
   readonly method: "two_points" | "stated_scale" | "cad_units";
 }
 
+export type UnderlayDisplayMode = "background" | "foreground";
+export type UnderlayColorMode = "preserve" | "halftone" | "monochrome";
+
+/**
+ * Where a linked CAD/PDF underlay sits in 3D model space (`underlays:cad_3d_placement`).
+ * Absent on legacy records: horizontal on `DrawingUnderlay.levelId`.
+ */
+export type UnderlayPlacement =
+  | { readonly kind: "level"; readonly levelId: ElementId; readonly elevationOffsetMm?: number }
+  | {
+      readonly kind: "reference_plane";
+      readonly referencePlaneId: ElementId;
+      /** Elevation (mm) of the underlay's local v = 0 baseline. Absent: the reference plane's level elevation. */
+      readonly baseElevationMm?: number;
+      /** Signed offset (mm) along the reference plane's normal. */
+      readonly offsetMm?: number;
+      /** Flip horizontal u-axis and normal to face the opposite side of the reference plane. */
+      readonly flipNormal?: boolean;
+    }
+  | {
+      readonly kind: "view_plane";
+      /** A section or elevation `view` whose cut plane defines the vertical 3D plane. */
+      readonly viewId: ElementId;
+      /** Signed offset (mm) along the view's look direction from the cut plane. */
+      readonly offsetMm?: number;
+    }
+  | {
+      readonly kind: "plane";
+      /** Plane origin in model millimetres. */
+      readonly origin: RunPoint;
+      /** Unit direction of source +X (horizontal in the drawing). */
+      readonly uAxis: RunPoint;
+      /** Unit direction of source +Y (vertical in the drawing). */
+      readonly vAxis: RunPoint;
+    };
+
+export interface UnderlayLayer {
+  readonly name: string;
+  /** Optional hex colour `#rrggbb` from the CAD layer table. */
+  readonly color?: string;
+  /** Initial layer visibility from the CAD file; absent means visible. */
+  readonly visible?: boolean;
+}
+
+/** 2D vector segment in source units: `[x1, y1, x2, y2, layerIndex]`. */
+export type UnderlayVectorSegment = readonly [number, number, number, number, number];
+/** 3D vector segment in source units: `[x1, y1, z1, x2, y2, z2, layerIndex]`. */
+export type UnderlayVectorSegment3d = readonly [number, number, number, number, number, number, number];
+
+export interface UnderlayVectorText {
+  readonly x: number;
+  readonly y: number;
+  readonly z?: number;
+  readonly text: string;
+  /** Text height in source units. */
+  readonly height: number;
+  readonly rotationDeg?: number;
+  readonly layerIndex: number;
+}
+
+/**
+ * Compact, self-contained vector geometry extracted from a DWG, DXF, or vector PDF
+ * in the file's own source units (CAD units or PDF points). Enables 1:1 scaled drawing
+ * in 2D plans/sections/PDFs, batched 3D viewport rendering, layer toggling, snapping,
+ * and model-vs-drawing alignment checks without requiring an external image server.
+ */
+export interface UnderlayVectorData {
+  readonly layers: readonly UnderlayLayer[];
+  readonly segments: readonly UnderlayVectorSegment[];
+  readonly segments3d?: readonly UnderlayVectorSegment3d[];
+  readonly texts?: readonly UnderlayVectorText[];
+  readonly bounds: {
+    readonly minX: number;
+    readonly minY: number;
+    readonly maxX: number;
+    readonly maxY: number;
+    readonly minZ?: number;
+    readonly maxZ?: number;
+  };
+  /** Drawing unit detected from the CAD header (`$INSUNITS`), when present. */
+  readonly cadUnit?: "mm" | "cm" | "m" | "in" | "ft";
+  /** Source format version (e.g. `"AC1032"`, `"AC1018"`, `"PDF 1.7"`). */
+  readonly sourceVersion?: string;
+}
+
 export interface DrawingUnderlay extends SpatialElementBase {
   readonly kind: "drawing_underlay";
   readonly levelId: ElementId;
@@ -224,6 +329,23 @@ export interface DrawingUnderlay extends SpatialElementBase {
   readonly opacityPct?: number;
   readonly locked?: boolean;
   readonly hidden?: boolean;
+  /** Preserved across a source or calibration change to show what was measured before. */
+  readonly referenceMeasurements?: readonly ReferenceMeasurement[];
+  /**
+   * 3D plane host (`underlays:cad_3d_placement`): horizontal level, vertical reference
+   * plane, section/elevation view plane, or explicit 3D plane. Absent: horizontal on `levelId`.
+   */
+  readonly placement?: UnderlayPlacement;
+  /** When set, shown only in this view (Revit "Current view only"). Absent: shown in 3D and all coplanar views. */
+  readonly viewOnlyId?: ElementId;
+  /** Draw behind native model geometry (`"background"`, default) or in front (`"foreground"`). */
+  readonly displayMode?: UnderlayDisplayMode;
+  /** Layer colours: `"halftone"` (default), `"preserve"`, or `"monochrome"`. */
+  readonly colorMode?: UnderlayColorMode;
+  /** CAD layer names switched off on this linked underlay. */
+  readonly hiddenLayers?: readonly string[];
+  /** Extracted vector linework and text in source units. */
+  readonly vectors?: UnderlayVectorData;
 }
 
 /**

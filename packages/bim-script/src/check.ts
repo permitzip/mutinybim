@@ -84,8 +84,9 @@ function checkIn(model: ModelState, raw: unknown, options: CheckOptions): Output
   const batches: BatchCheck[] = [];
   const touched = new Set<string>();
   let head = model;
+  const scriptCheckCtx = { actorId: "script-runner", actor: { id: "script-runner", name: "Script", kind: "human" as const } };
   for (const [index, batch] of output.batches.entries()) {
-    const preview = previewEdit(head, batch, { label: batch.label });
+    const preview = previewEdit(head, batch, { label: batch.label, context: scriptCheckCtx });
     if (preview.status === "refused") {
       batches.push({ label: batch.label, steps: batch.commands.length, status: "refused", message: preview.message, ...kernelRefusalFields(preview), reopens: [], quantityChanges: [], lint: [], fingerprint: preview.fingerprint });
       return { kind: "edits", ok: false, steps: output.steps, batches };
@@ -95,7 +96,7 @@ function checkIn(model: ModelState, raw: unknown, options: CheckOptions): Output
       batches.push({ label: batch.label, steps: batch.commands.length, status: "checked", reopens: preview.reopens, quantityChanges: preview.quantityChanges, lint: [], fingerprint: preview.fingerprint });
       break;
     }
-    const applied = executeCommand(head, batch);
+    const applied = executeCommand(head, batch, scriptCheckCtx);
     if (!applied.ok) {
       batches.push({ label: batch.label, steps: batch.commands.length, status: "refused", message: applied.error.message, ...kernelRefusalFields(applied.error), reopens: [], quantityChanges: [], lint: [], fingerprint: preview.fingerprint });
       return { kind: "edits", ok: false, steps: output.steps, batches };

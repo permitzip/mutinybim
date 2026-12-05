@@ -226,6 +226,19 @@ A plan PDF or image placed under a level to trace over; bringing in an outside m
 
 Uses: `ctx.edit`
 
+## PDF reference measurements and quantity handoff
+
+Task: quantity handoff
+
+Capture count, length and area from one calibrated PDF page as evidence separate from model quantities.
+
+1. A person opens the reference page and confirms its content digest and scale. Do not invent a hash or reuse one from a different page.
+2. Use documents.recordReferenceMeasurement with that exact digest, scale, page size and points. Page points are measured from the lower left. It remains pending.
+3. Use documents.reviewReferenceMeasurement to accept verified current evidence or omit it with a reason. Run and check the preview and wait for approval before applying.
+4. documents.takeoffSchedule creates the standard model takeoff. In its Quantity handoff dialog a person can compare selected rows and download the quantity-only snapshot.
+
+Uses: `documents.recordReferenceMeasurement`, `documents.reviewReferenceMeasurement`, `documents.takeoffSchedule`
+
 ## IFC export and import (app steps)
 
 Task: ifc export
@@ -508,18 +521,30 @@ Inspect prior design decisions and blast radius before editing, attach client-sa
 
 Uses: `ctx.decisions.why`, `ctx.decisions.dependsOn`, `ctx.decisions.storybook`, `ctx.decisions.record`, `ctx.decisions.supersede`, `ctx.note`, `documents.linkedDetails`
 
-## Export 3D
+## Export 3D/DWG
 
-Task: export 3d
+Task: export
 
-Export a part, type, level, or model to GLB/OBJ/STL/IFC.
+Export model/view/sheet to GLB/OBJ/STL/IFC/DWG/DXF.
 
-1. Read the elements you want to export (`reads: { levels: true, kinds: ["part", "part_type"] }` or `kinds: "all"` for a full-building export).
-2. Call `documents.exportModel(ctx, { format: "glb", scope: { elements: ["RTU-1"] }, detail: "fine" })` — `scope.elements` accepts element IDs, part type IDs, or part marks, and single-object exports automatically center at `(0, 0, 0)` resting on the ground plane.
-3. Use `format: "glb"` (default, industry-standard metres with PBR materials and clean SketchUp/Blender/Rhino/Three.js import), `format: "obj"` (with optional `unit: "in" | "ft" | "mm" | "m"` and `upAxis: "y" | "z"`), `format: "stl"` (3D printing/CAD), or `format: "ifc"` (whole-model BIM).
-4. Export-only scripts work with no edits: `bim_run_script` executes the export with the solid geometry engine loaded and returns download links or file paths in `exported_files`.
+1. Read the elements you want to export (`reads: { levels: true, kinds: ["part", "part_type"] }` or `kinds: "all"` for a full-building, view, or sheet export).
+2. Call `documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in" })` for 3D AutoCAD DWG (or `format: "dxf"`, with optional `version: "AC1018" | "AC1032"`, `mode: "3d" | "2d"`), or `scope: { view: "Level 1 Plan" }` / `scope: { sheet: "A-101" }` for 2D plan/section/sheet CAD drawings.
+3. Use `format: "glb"` (default, metres with PBR materials), `format: "obj"` (optional `unit` and `upAxis`), `format: "stl"`, `format: "ifc"`, `format: "dwg"`, or `format: "dxf"`.
+4. Export-only scripts work with no edits: `bim_run_script` executes the export and returns download links or file paths in `exported_files`.
 
 Uses: `documents.exportModel`, `ctx.export`
+
+## CAD link
+
+Task: cad
+
+Link CAD/PDF in 3D & check alignment.
+
+1. Link a floor plan onto a level (`host: { kind: "level", level: "Level 1" }`) or link a section/elevation onto a vertical reference plane (`host: { kind: "reference_plane", referencePlane: "Section A" }`) or section view (`host: { kind: "view_plane", view: "Section A" }`) via `documents.linkCad(ctx, ...)`.
+2. Control presentation with `displayMode: "background" | "foreground"`, `colorMode: "preserve" | "halftone" | "monochrome"`, `hiddenLayers`, `opacityPct`, and optional `viewOnly` via `documents.editUnderlay(ctx, id, ...)`.
+3. Run `documents.checkUnderlayAlignment(ctx, id, { tolerance: units.in(1) })` to inspect which native walls, columns, beams, equipment, or MEP runs match the architectural CAD linework and which are shifted or unmatched.
+
+Uses: `documents.linkCad`, `documents.editUnderlay`, `documents.underlays`, `documents.checkUnderlayAlignment`
 
 ## Connector end types
 

@@ -12,7 +12,7 @@ import { onWorkingWithTouched } from "./working";
  * so their clashes are not here.
  */
 
-export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors"] as const;
+export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions"] as const;
 export type ClashType = (typeof CLASH_TYPES)[number];
 
 export const CLASH_DETAIL_LEVELS = ["summary", "compact", "full"] as const;
@@ -29,6 +29,7 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   dedicated_space: ["dedicated-space-intrusion"],
   ceiling: ["duct-ceiling-clearance"],
   placement: ["outside-building", "floating-equipment", "buried-equipment", "no-host"],
+  junctions: ["wall-junction-target", "wall-junction-coverage"],
   connectors: ["connector-touching-not-joined", "connector-shape-size-mismatch", "connector-end-type-mismatch", "connector-service-mismatch"],
 };
 
@@ -37,7 +38,7 @@ const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1
 export interface ClashCheckSpec {
   /** "coordination" (default: hard and soft clashes, clearances), "default", "documents" or "issue". */
   readonly ruleset?: Ruleset;
-  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors"). */
+  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions"). */
   readonly types?: readonly ClashType[];
   /** Minimum severity to include ("error", "warning", or "info"). */
   readonly minSeverity?: Severity;
@@ -85,6 +86,8 @@ export interface CompactClashFinding {
   readonly elements: readonly string[];
   readonly level: string;
   readonly message: string;
+  /** What the rule reviewed when that is not a model element (a library code, a saved table, a pricing baseline); part of the finding's id. */
+  readonly subject?: string;
 }
 
 export interface ClashReport {
@@ -161,6 +164,11 @@ export function evaluateClashes(model: ModelState, options: RawClashReportOption
   });
 }
 
+/** A finding as the compact report lists it. */
+export function compactClashFinding(f: Finding): CompactClashFinding {
+  return { rule: f.rule, severity: f.severity, elements: f.elementIds, level: f.at.level, message: f.message, ...(f.subject ? { subject: f.subject } : {}) };
+}
+
 /** Formats clash findings into a summary, compact, or full report for scripts and `bim_run_script`. */
 export function evaluateClashReport(model: ModelState, options: RawClashReportOptions = {}, touchedIds: readonly string[] = []): ClashReport {
   const scope: ClashScope = options.scope ?? "all";
@@ -177,18 +185,7 @@ export function evaluateClashReport(model: ModelState, options: RawClashReportOp
     return { scope, detail, total: all.length, shown: 0, by_severity: bySeverity, by_rule: byRule };
   }
   const sliced = all.slice(0, maxFindings);
-  const findings =
-    detail === "full"
-      ? sliced
-      : sliced.map(
-          (f): CompactClashFinding => ({
-            rule: f.rule,
-            severity: f.severity,
-            elements: f.elementIds,
-            level: f.at.level,
-            message: f.message,
-          }),
-        );
+  const findings = detail === "full" ? sliced : sliced.map(compactClashFinding);
   return { scope, detail, total: all.length, shown: findings.length, by_severity: bySeverity, by_rule: byRule, findings };
 }
 

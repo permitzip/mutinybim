@@ -2,11 +2,58 @@
 
 import { useId, useState } from 'react'
 import { Button, Field, Input, Label, NativeSelect } from '@permitzip/bim-ui'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
 import type { ImportObjectEvidenceView } from '../../contracts/building-model/ifc-import/contract'
 
 const PAGE_SIZE = 8
 const OUTCOME = { converted: 'Converted', linked: 'Still linked', unreadable: 'Unreadable' } as const
 type EvidenceRow = ImportObjectEvidenceView['rows'][number]
+type ConvertedRow = Extract<EvidenceRow, { outcome: 'converted' }>
+type FieldCheck = NonNullable<ConvertedRow['fieldChecks'] | ConvertedRow['openingGeometryChecks']>[number]
+const FIELD_OUTCOME = { preserved: 'Preserved', changed: 'Changed', unread: 'Unread', 'not-carried': 'Not carried' } as const
+const formatNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6, useGrouping: false })
+
+function fieldValue(value: FieldCheck['sourceValue'], whenMissing: string): string {
+  if (value === null) return whenMissing
+  if (value.kind === 'boolean') return value.value ? 'Yes' : 'No'
+  if (value.kind === 'global-id') return value.value
+  if (value.kind === 'angle') return `${formatNumber.format(value.value)}°`
+  return `${formatNumber.format(value.value)} ${value.unit}`
+}
+
+function FieldChecks({ fields }: { readonly fields: readonly FieldCheck[] | undefined }) {
+  if (!fields?.length) return <p className="text-xs text-(--mutiny-muted)">Field fidelity wasn&apos;t checked for this object.</p>
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="font-medium">Fields checked at import</p>
+      <p className="text-xs text-(--mutiny-muted)">Only the fields listed here were checked. Conversion alone doesn&apos;t check geometry, relationships or other fields.</p>
+      <Table className="w-full table-fixed text-left text-xs" aria-label="Fields checked at import">
+        <TableCaption className="sr-only">Fields checked at import</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" className="h-auto w-2/5 px-1 py-1">Field</TableHead>
+            <TableHead scope="col" className="h-auto px-1 py-1">IFC</TableHead>
+            <TableHead scope="col" className="h-auto px-1 py-1">Branch</TableHead>
+            <TableHead scope="col" className="h-auto px-1 py-1">Result</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {fields.map((field, i) => (
+            <TableRow key={i} className="align-top">
+              <TableHead scope="row" className="h-auto whitespace-normal py-1 pl-0 pr-1 font-medium">
+                {field.label}
+                <span className="block break-words font-normal text-(--mutiny-muted)">{field.sourceField}</span>
+              </TableHead>
+              <TableCell className="whitespace-normal break-all py-1 pl-0 pr-1">{fieldValue(field.sourceValue, 'Not read')}</TableCell>
+              <TableCell className="whitespace-normal break-all py-1 pl-0 pr-1">{fieldValue(field.branchValue, 'Not stored')}</TableCell>
+              <TableCell className="whitespace-normal py-1 pl-0">{FIELD_OUTCOME[field.outcome]}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
 
 /** Source ids and outcomes of a finished proposal, distinct from the by-kind report above it. */
 export function ImportObjectEvidence({ evidence }: { readonly evidence: ImportObjectEvidenceView }) {
@@ -90,6 +137,7 @@ export function ImportObjectEvidence({ evidence }: { readonly evidence: ImportOb
                   </>
                 ) : <><dt>Reason</dt><dd>{selected.reason}</dd></>}
               </dl>
+              {selected.outcome === 'converted' && <FieldChecks fields={[...(selected.fieldChecks ?? []), ...(selected.openingGeometryChecks ?? [])]} />}
             </div>
           )}
         </div>

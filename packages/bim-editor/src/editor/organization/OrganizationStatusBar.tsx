@@ -24,11 +24,11 @@ export function OrganizationStatusBar({ model, canEdit, blockedReason, submit, o
     if (refusal) onRefused(refusal)
   }
   return (
-    <div className="flex items-center gap-4 text-xs" role="status" aria-label="Active group and phase" data-testid="organization-status-bar">
+    <div className="flex shrink-0 items-center gap-3 whitespace-nowrap text-xs" role="status" aria-label="Active group and phase" data-testid="organization-status-bar">
       <Tooltip>
         <TooltipTrigger asChild>
-          <div className="flex items-center gap-1.5">
-            <span className="text-muted-foreground">New work goes in</span>
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <span className="shrink-0 whitespace-nowrap text-muted-foreground">Group</span>
             <Select
               value={org.activeGroupId}
               disabled={!canEdit}
@@ -51,18 +51,18 @@ export function OrganizationStatusBar({ model, canEdit, blockedReason, submit, o
             </Select>
           </div>
         </TooltipTrigger>
-        <TooltipContent>{canEdit ? `New ducts, pipes and parts go in this group. Edit groups in ${MANAGE_PATH}.` : blockedReason}</TooltipContent>
+        <TooltipContent>{canEdit ? `New elements go in this work group. Edit groups in ${MANAGE_PATH}.` : blockedReason}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
-          <div className="flex items-center gap-1.5">
-            <span className="text-muted-foreground">built in</span>
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+            <span className="shrink-0 whitespace-nowrap text-muted-foreground">Phase</span>
             <Select
               value={org.activePhaseId}
               disabled={!canEdit}
               onValueChange={(id) => send(submit({ type: 'set_active_phase', phaseId: id }, `work in ${org.phases.find((p) => p.id === id)?.entry.name ?? 'that phase'}`))}
             >
-              <SelectTrigger size="sm" className="h-7 text-xs" aria-label="Active phase" data-testid="active-phase">
+              <SelectTrigger size="sm" className="h-7 max-w-56 text-xs" aria-label="Active phase" data-testid="active-phase">
                 <SelectValue placeholder={phase?.entry.name} />
               </SelectTrigger>
               <SelectContent>

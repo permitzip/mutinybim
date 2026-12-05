@@ -6,10 +6,26 @@
  * packages/bim-devserver mounts it next to the model server at /sync.
  */
 import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { PDFDocument } from 'pdf-lib'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { defaultOutDir, ensureEditorDemoBuilt, REPO_ROOT, PACKAGES_DIR, type BuildOptions, type BuildReport } from './build'
 import { MODEL_PATH } from './paths'
+import { SAMPLE_REFERENCE_FILE, SAMPLE_REFERENCE_HEIGHT, SAMPLE_REFERENCE_LINES, SAMPLE_REFERENCE_ROOT, SAMPLE_REFERENCE_WIDTH } from './quantity-reference'
+
+async function buildQuantitySamplePdf() {
+  const doc = await PDFDocument.create({ updateMetadata: false })
+  const page = doc.addPage([SAMPLE_REFERENCE_WIDTH, SAMPLE_REFERENCE_HEIGHT])
+  for (const [x1, y1, x2, y2] of SAMPLE_REFERENCE_LINES) page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 1 })
+  const bytes = await doc.save()
+  return { bytes, sourceDigest: `sha256:${createHash('sha256').update(bytes).digest('hex')}` }
+}
+
+function quantitySampleSvg() {
+  const lines = SAMPLE_REFERENCE_LINES.map(([x1, y1, x2, y2]) => `<line x1="${x1}" y1="${SAMPLE_REFERENCE_HEIGHT - y1}" x2="${x2}" y2="${SAMPLE_REFERENCE_HEIGHT - y2}" />`).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SAMPLE_REFERENCE_WIDTH}" height="${SAMPLE_REFERENCE_HEIGHT}" viewBox="0 0 ${SAMPLE_REFERENCE_WIDTH} ${SAMPLE_REFERENCE_HEIGHT}"><rect width="100%" height="100%" fill="white"/><g stroke="black">${lines}</g></svg>`
+}
 
 const TYPES: Readonly<Record<string, string>> = {
   '.js': 'text/javascript; charset=utf-8',
@@ -164,6 +180,7 @@ export function createEditorDemo(options: EditorDemoOptions): EditorDemo {
   let lastError: string | null = null
   /** Every /api request the editor made, in order of first call, with a count. */
   const apiCalls = new Map<string, number>()
+  let quantityPdf: ReturnType<typeof buildQuantitySamplePdf> | null = null
 
   const built = async (): Promise<BuildReport | null> => {
     try {
@@ -204,6 +221,18 @@ export function createEditorDemo(options: EditorDemoOptions): EditorDemo {
       return true
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return false
+    if (pathname.startsWith(`${SAMPLE_REFERENCE_ROOT}/`) && await options.mainModelId() === 'showcase-demo') {
+      if (pathname === `${SAMPLE_REFERENCE_ROOT}/preview.svg`) send(res, 200, 'image/svg+xml', quantitySampleSvg())
+      else if (pathname === `${SAMPLE_REFERENCE_ROOT}/source.pdf`) send(res, 200, 'application/pdf', (await (quantityPdf ??= buildQuantitySamplePdf())).bytes)
+      else if (pathname === `${SAMPLE_REFERENCE_ROOT}/page.json`) json(res, 200, {
+        fileId: SAMPLE_REFERENCE_FILE, name: 'Synthetic quantity plan.pdf', format: 'pdf', page: 1, pageCount: 1,
+        width: SAMPLE_REFERENCE_WIDTH, height: SAMPLE_REFERENCE_HEIGHT, sourceDigest: (await (quantityPdf ??= buildQuantitySamplePdf())).sourceDigest,
+        imageUrl: `${SAMPLE_REFERENCE_ROOT}/preview.svg`, lineworkUrl: `${SAMPLE_REFERENCE_ROOT}/linework.json`,
+      })
+      else if (pathname === `${SAMPLE_REFERENCE_ROOT}/linework.json`) json(res, 200, { segments: SAMPLE_REFERENCE_LINES })
+      else return false
+      return true
+    }
     if (pathname === '/') {
       res.writeHead(302, { location: `/m/${encodeURIComponent(await options.mainModelId())}?view=plan` })
       res.end()

@@ -13,6 +13,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { builtinIesProfile, builtinIesWeb, inferBuiltinIesId } from "./builtin-ies";
 import { cachedParseIesFile, looksLikeIesText, tryParseIesFile, type IesPhotometricWeb } from "./ies-parser";
+import { ELECTRICAL_CONTROL_ZONE_PARAM_KEYS } from "../controls/values";
 
 /**
  * Typed photometric and emergency-egress parameters for luminaires
@@ -386,7 +387,7 @@ export function resolveLuminairePhotometrics(
   // 3. Connected to an emergency / life-safety circuit or panel (unless explicitly forced off on the instance).
   const instancePackEm = part.values?.[PHOTOMETRIC_PARAM_KEYS.emergencyMode];
   const packEmModeRaw = readStr(part, def, PHOTOMETRIC_PARAM_KEYS.emergencyMode);
-  const ctrlEmModeRaw = readStr(part, def, "emergency_mode");
+  const ctrlEmModeRaw = readStr(part, def, ELECTRICAL_CONTROL_ZONE_PARAM_KEYS.emergencyMode) ?? readStr(part, def, "emergency_mode");
   const legacyEmFlag = readBool(part, def, "emergency");
   const egressFlag = readBool(part, def, PHOTOMETRIC_PARAM_KEYS.egressFixture);
   const onEmCircuit = emParts.has(part.id);

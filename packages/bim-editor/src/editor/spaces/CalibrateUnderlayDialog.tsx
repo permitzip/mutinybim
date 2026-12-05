@@ -12,6 +12,7 @@ import { Skeleton } from '../../ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { useUnderlayPageFrom } from './use-underlays'
+import type { UnderlayPageInfo } from '../../contracts/bim/underlays/formats'
 
 interface Props {
   readonly open: boolean
@@ -21,6 +22,7 @@ interface Props {
   /** Where the first picked point lands in the model (the plan's centre, or the model origin). */
   readonly modelAt: Vec2
   readonly submit: (command: Command, undoLabel: string) => string | null
+  readonly verifiedPage?: { readonly value: UnderlayPageInfo; readonly digest: string }
 }
 
 /** A typed distance in feet and inches (24'-0", 24', 288") as millimetres, or why not. */
@@ -41,8 +43,9 @@ export function distanceMm(text: string): number | string {
  * type the printed scale. Until then tracing over it is off, and the panel
  * says so.
  */
-export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underlay, modelAt, submit }: Props) {
-  const { page } = useUnderlayPageFrom(useEditorHost().data.underlays, projectId, open ? underlay : null)
+export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underlay, modelAt, submit, verifiedPage }: Props) {
+  const { page: loaded } = useUnderlayPageFrom(useEditorHost().data.underlays, projectId, open && !verifiedPage ? underlay : null)
+  const page = verifiedPage ? { state: 'ready' as const, value: verifiedPage.value } : loaded
   const [points, setPoints] = useState<Vec2[]>([])
   const [distance, setDistance] = useState('')
   const [scale, setScale] = useState(`1/8" = 1'-0"`)
@@ -81,7 +84,7 @@ export function CalibrateUnderlayDialog({ open, onOpenChange, projectId, underla
     if (reason) return
     const calibration: Extract<Command, { type: 'calibrate_underlay' }>['calibration'] =
       tab === 'points' && points[0] && points[1] && typeof parsedDistance === 'number' ? { method: 'two_points', a: points[0], b: points[1], distanceMm: parsedDistance } : { method: 'stated_scale', scale }
-    const refused = submit({ type: 'calibrate_underlay', underlayId: underlay.id, calibration, ...(underlay.calibration ? {} : { modelAt }) }, 'Set drawing scale')
+    const refused = submit({ type: 'calibrate_underlay', underlayId: underlay.id, calibration, ...(verifiedPage ? { expectedDigest: verifiedPage.digest } : {}), ...(underlay.calibration ? {} : { modelAt }) }, 'Set drawing scale')
     if (refused) {
       setRefusal(refused)
       return

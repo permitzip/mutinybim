@@ -27,7 +27,7 @@ import { clientProtocol, peerHas, PROTOCOL_FEATURES, type Protocol } from "./pro
 import { commandDigest } from "./command-digest";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { SCHEDULE_SERVER_TYPES, type ScheduleClientMessage, type ScheduleServerMessage } from "./schedules/protocol";
-import { BRANCH_SERVER_TYPES, BRANCHES_SESSIONS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
+import { BRANCH_SERVER_TYPES, BRANCHES_SESSIONS_FEATURE, HISTORY_REVISION_READS_FEATURE, type BranchClientMessage, type BranchServerMessage } from "./branches/protocol";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
@@ -428,6 +428,11 @@ export class SyncClient implements SyncAdapter {
   /** The server lists, creates and closes branches (its welcome advertised `branches:sessions`). */
   branchesAvailable(): boolean {
     return peerHas(this.serverProtocol, BRANCHES_SESSIONS_FEATURE);
+  }
+
+  /** The server answers `state_at` and `changed_between` reads. */
+  revisionReadsAvailable(): boolean {
+    return peerHas(this.serverProtocol, HISTORY_REVISION_READS_FEATURE);
   }
 
   /** The server answers `coverage_check` from its own history (its welcome advertised `history:coverage_read`). */

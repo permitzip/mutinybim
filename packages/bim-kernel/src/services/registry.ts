@@ -334,7 +334,7 @@ export function primaryQuantityKeyOf(kind: string, registry: ServiceRegistry = a
 
 /** A system row's routing rules as plain data: what `routing/rules.ts` `systemRules(kind)` answers, derived from the row. */
 export interface ServiceRoutingRules {
-  readonly domain: "duct" | "pipe" | "conduit";
+  readonly domain: import("../routing/types").RunDomain;
   /** One of the six drawn disciplines. A row of another discipline routes under its nearest drawn ancestor, else as mechanical, as an unknown kind does. */
   readonly discipline: Discipline;
   readonly label: string;
@@ -366,7 +366,7 @@ export function serviceRoutingRules(kind: string, registry: ServiceRegistry = ac
   if (!row?.asSystem) return { domain: "pipe", discipline: "mechanical", label: rawServiceLabel(kind), branch: "tee", flowUnit: "", branchMayEqualTrunk: true };
   // Listed, not walked: a connector or regime this release doesn't route still reads, as Other pipe under its own label.
   if (!walkable(row) || (row.connector !== "duct" && row.connector !== "pipe" && row.connector !== "electrical")) return { domain: "pipe", discipline: drawnDiscipline(row.discipline), label: row.label, branch: "tee", flowUnit: "", branchMayEqualTrunk: true };
-  const domain = row.connector === "duct" ? "duct" : row.connector === "electrical" ? "conduit" : "pipe";
+  const domain = row.routeProfile ? "profile" : row.connector === "duct" ? "duct" : row.connector === "electrical" ? "conduit" : "pipe";
   return {
     domain,
     discipline: drawnDiscipline(row.discipline),

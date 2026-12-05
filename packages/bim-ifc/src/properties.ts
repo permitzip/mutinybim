@@ -106,7 +106,7 @@ export type PropertyInput =
       readonly name: string;
       readonly value: number;
       readonly unit?: string;
-      readonly measure?: "IFCPOSITIVELENGTHMEASURE" | "IFCNONNEGATIVELENGTHMEASURE" | "IFCRATIOMEASURE";
+      readonly measure?: "IFCPOSITIVELENGTHMEASURE" | "IFCNONNEGATIVELENGTHMEASURE" | "IFCRATIOMEASURE" | "IFCNORMALISEDRATIOMEASURE";
       /** Written as an IfcPropertyBoundedValue with this value as its set point and no bounds, where the standard set defines a bounded value. */
       readonly bounded?: boolean;
     }

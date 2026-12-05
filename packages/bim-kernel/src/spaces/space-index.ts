@@ -383,6 +383,10 @@ export function zonesServedBy(elements: Elements, equipmentId: ElementId): Zone[
   return [...indexFor(elements).zones.values()].filter((z) => z.servedBy === equipmentId);
 }
 
+export function allUnderlays(elements: Elements): DrawingUnderlay[] {
+  return [...indexFor(elements).underlays.values()];
+}
+
 export function underlaysOnLevel(elements: Elements, levelId: ElementId): DrawingUnderlay[] {
   return [...indexFor(elements).underlays.values()].filter((u) => u.levelId === levelId);
 }

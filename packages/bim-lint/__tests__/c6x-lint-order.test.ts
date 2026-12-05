@@ -60,6 +60,7 @@ const ADDED_CIVIL = [
 /** WS-6 (#210) kernel-neutral governance lint rules: stale linked details and equipment requirements drift. */
 const ADDED_WS6 = ["linked-detail-stale", "equipment-requirements-drift"];
 const OPEN_RUN_END = "open-run-end";
+const ORPHANED_FITTING = "orphaned-fitting";
 
 /** Building-envelope & space-convexity lint rules (#304). */
 const ADDED_ENVELOPE = [
@@ -70,6 +71,9 @@ const ADDED_ENVELOPE = [
   "envelope-opening-geometry",
   "envelope-missing-thermal-zone",
 ];
+
+/** Named wall-to-roof bindings (#416) run immediately after the envelope rules. */
+const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage"];
 
 /** Plumbing DWV & venting rules added alongside WS-2/WS-3 (IPC 708, 901, 909, 910, 912, 913, 914, 916). */
 const ADDED_PLUMBING_DWV_VENTS = [
@@ -84,7 +88,7 @@ const ADDED_PLUMBING_DWV_VENTS = [
 describe("c6x-lint-order", () => {
   it("runs every rule in the batch 5c order, each unchanged", () => {
     const now = activeLintRules()
-      .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PLUMBING_DWV_VENTS.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && !ADDED_CIVIL.includes(r.id) && !ADDED_WS6.includes(r.id) && r.id !== OPEN_RUN_END && !ADDED_ENVELOPE.includes(r.id))
+      .filter((r) => !ADDED_AFTER_5C.includes(r.id) && !ADDED_ROUND_14.includes(r.id) && !ADDED_PLUMBING_WS2.includes(r.id) && !ADDED_PLUMBING_DWV_VENTS.includes(r.id) && !ADDED_PHOTOMETRICS.includes(r.id) && !ADDED_CIVIL.includes(r.id) && !ADDED_WS6.includes(r.id) && r.id !== OPEN_RUN_END && r.id !== ORPHANED_FITTING && !ADDED_ENVELOPE.includes(r.id) && !ADDED_JUNCTIONS.includes(r.id))
       .map((r): Row => [r.id, r.severity, r.pack, r.version, r.reads, r.title]);
     expect(now).toEqual(BATCH_5C);
   });
@@ -98,7 +102,7 @@ describe("c6x-lint-order", () => {
 
   it("keeps the built-in rules in that order on their own, with no add-on's rules among them", () => {
     const builtin = new Set(ALL_RULES.map((r) => r.id));
-    expect(ALL_RULES.map((r) => r.id).filter((id) => !ADDED_AFTER_5C.includes(id) && !ADDED_WS6.includes(id) && id !== OPEN_RUN_END && !ADDED_ENVELOPE.includes(id))).toEqual(BATCH_5C.map(([id]) => id).filter((id) => builtin.has(id)));
+    expect(ALL_RULES.map((r) => r.id).filter((id) => !ADDED_AFTER_5C.includes(id) && !ADDED_WS6.includes(id) && id !== OPEN_RUN_END && id !== ORPHANED_FITTING && !ADDED_ENVELOPE.includes(id) && !ADDED_JUNCTIONS.includes(id))).toEqual(BATCH_5C.map(([id]) => id).filter((id) => builtin.has(id)));
     expect(ALL_RULES.map((r) => r.id)).not.toContain("not-fed");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("sewer-floor-needs-pump");
     expect(ALL_RULES.map((r) => r.id)).not.toContain("zone-pressure-off-target");
@@ -109,6 +113,12 @@ describe("c6x-lint-order", () => {
     const tempering = ids.indexOf("makeup-air-tempering-unknown");
     expect(ids.slice(tempering + 1, tempering + 3)).toEqual(["duct-rated-crossing", "duct-ceiling-clearance"]);
     expect(ids.slice(-(1 + ADDED_CIVIL.length))).toEqual(["struct.footing_unsupported", ...ADDED_CIVIL]);
+  });
+
+  it("runs the wall junction rules together after the envelope group", () => {
+    const ids = activeLintRules().map(rule => rule.id);
+    const start = ids.indexOf("envelope-missing-thermal-zone") + 1;
+    expect(ids.slice(start, start + ADDED_JUNCTIONS.length)).toEqual(ADDED_JUNCTIONS);
   });
 
   it("ranks never decrease along the run", () => {

@@ -200,7 +200,9 @@ export interface ParameterConstraint {
 }
 
 /** IFC 4.3 home of a parameter: a property in a set, or a quantity in a quantity set. Never a reserved `Pset_` / `Qto_` name for our own sets. */
-export type ParameterIfc = { readonly pset: string; readonly property: string } | { readonly qto: string; readonly quantity: string };
+export type ParameterIfc =
+  | { readonly pset: string; readonly property: string; /** Standard enum attribute to read before the property-set fallback, when the source provides it. */ readonly readAttribute?: string }
+  | { readonly qto: string; readonly quantity: string };
 
 /**
  * The one parameter definition: a field that is a parameter. Part parameters

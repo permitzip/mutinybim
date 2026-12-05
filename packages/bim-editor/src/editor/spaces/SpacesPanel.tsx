@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { BrickWall, ChevronDown, Combine, Flame, Layers, Lock, LockOpen, PencilRuler, Plus, Rows3, ScanSearch, SquareSplitHorizontal, SquareDashed, Trash2, X, Zap } from 'lucide-react'
-import { childrenOf, elementsOfKind, isCalibrated, zonePurposeWords, type Command, type ElementId, type ModelState, type ZonePurpose } from '@permitzip/bim-kernel'
+import { allUnderlays, checkUnderlayAlignment, childrenOf, elementsOfKind, isCalibrated, resolveUnderlayFrame, zonePurposeWords, type Command, type ElementId, type ModelState, type UnderlayAlignmentReport, type UnderlayColorMode, type UnderlayDisplayMode, type ZonePurpose } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
 import { Badge } from '../../ui/badge'
@@ -131,7 +131,14 @@ export function SpacesPanel(props: Props) {
     return out
   }, [model, rows, zones])
   const [loadsFor, setLoadsFor] = useState<LoadScope | null>(null)
-  const underlays = useMemo(() => (model && levelId ? elementsOfKind(model.elements, 'drawing_underlay').filter((u) => u.levelId === levelId) : []), [model, levelId])
+  const underlays = useMemo(
+    () =>
+      model
+        ? allUnderlays(model.elements).filter((u) => u.vectors !== undefined || (levelId !== null && u.levelId === levelId))
+        : [],
+    [model, levelId],
+  )
+  const [alignmentById, setAlignmentById] = useState<Record<string, UnderlayAlignmentReport>>({})
   const roomCount = useMemo(() => (model ? elementsOfKind(model.elements, 'room').length : 0), [model])
   const [selected, setSelected] = useState<ReadonlySet<ElementId>>(new Set())
   const [zoneName, setZoneName] = useState('')
@@ -312,36 +319,127 @@ export function SpacesPanel(props: Props) {
 
       {underlays.length > 0 ? (
         <div className="flex flex-col gap-2" data-testid="spaces-underlays">
-          <h3 className="text-xs font-medium text-muted-foreground">Drawings under {levelName ?? 'this plan'}</h3>
-          <p className="text-xs text-muted-foreground" data-testid="spaces-underlay-where">Drawings show on this level’s printed drawing (view Show › Printed drawing) and while you draw spaces. The live model doesn’t show them.</p>
+          <h3 className="text-xs font-medium text-muted-foreground">Linked CAD &amp; PDF drawings ({underlays.length})</h3>
+          <p className="text-xs text-muted-foreground" data-testid="spaces-underlay-where">Vector CAD (DWG/DXF) and scaled PDF underlays render in 3D, plans, and sections in their hosted 3D plane.</p>
           {underlays.map((u) => {
             const calibrated = isCalibrated(u)
+            const frame = model ? resolveUnderlayFrame(model.elements, u) : null
+            const hiddenSet = new Set(u.hiddenLayers ?? [])
+            const alignReport = alignmentById[u.id] ?? null
             return (
               <div key={u.id} className="flex flex-col gap-2 rounded border p-2" data-testid="spaces-underlay" data-underlay={u.id} data-calibrated={calibrated}>
-                <div className="flex items-center gap-2">
-                  <span className="truncate text-sm">{u.source.name}{u.source.page ? `, page ${u.source.page}` : ''}</span>
-                  {calibrated ? <Badge variant="secondary">Scale set</Badge> : <Badge variant="destructive">Not calibrated: tracing is off</Badge>}
-                  <Button size="sm" variant={calibrated ? 'ghost' : 'default'} className="ml-auto" onClick={() => onCalibrate(u.id)} disabled={editReason !== null || u.locked === true} title={u.locked ? 'Unlock it to change its scale.' : editReason ?? undefined} data-testid="spaces-calibrate">
-                    {calibrated ? 'Rescale' : 'Set scale'}
-                  </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="truncate text-sm font-medium">{u.source.name}{u.source.page ? `, p.${u.source.page}` : ''}</span>
+                  <Badge variant="outline" className="text-[10px] uppercase">{u.source.format}</Badge>
+                  {frame && <Badge variant="secondary" className="text-[10px]">{frame.hostLabel}</Badge>}
+                  {calibrated ? <Badge variant="secondary" className="text-[10px]">Scaled</Badge> : <Badge variant="destructive" className="text-[10px]">Not calibrated</Badge>}
+                  {u.vectors && model ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="ml-auto h-7 text-xs"
+                      onClick={() => setAlignmentById((prev) => ({ ...prev, [u.id]: checkUnderlayAlignment(model, u.id) }))}
+                      data-testid="underlay-check-alignment"
+                    >
+                      Check alignment
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant={calibrated ? 'ghost' : 'default'} className="ml-auto" onClick={() => onCalibrate(u.id)} disabled={editReason !== null || u.locked === true} title={u.locked ? 'Unlock it to change its scale.' : editReason ?? undefined} data-testid="spaces-calibrate">
+                      {calibrated ? 'Rescale' : 'Set scale'}
+                    </Button>
+                  )}
                 </div>
                 {!calibrated ? <p className="text-xs text-muted-foreground">Pick two points a known distance apart, or type the printed scale. Until then spaces drawn here aren’t traced over it.</p> : null}
-                <div className="flex items-center gap-3 text-xs">
-                  <span className="w-14">Opacity</span>
-                  <Slider className="w-32" min={10} max={100} step={5} value={[u.opacityPct ?? 50]} disabled={editReason !== null} onValueCommit={(v) => send({ type: 'edit_underlay', underlayId: u.id, opacityPct: v[0] ?? 50 }, 'Underlay opacity')} aria-label={`Opacity of ${u.source.name}`} />
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="w-12">Opacity</span>
+                  <Slider className="w-24" min={10} max={100} step={5} value={[u.opacityPct ?? 50]} disabled={editReason !== null} onValueCommit={(v) => send({ type: 'edit_underlay', underlayId: u.id, opacityPct: v[0] ?? 50 }, 'Underlay opacity')} aria-label={`Opacity of ${u.source.name}`} />
+                  {u.vectors && (
+                    <>
+                      <Select
+                        value={u.displayMode ?? 'background'}
+                        disabled={editReason !== null}
+                        onValueChange={(v) => send({ type: 'edit_underlay', underlayId: u.id, displayMode: v as UnderlayDisplayMode }, 'Underlay order')}
+                      >
+                        <SelectTrigger className="h-7 w-28 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="background">Background</SelectItem>
+                          <SelectItem value="foreground">Foreground</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Select
+                        value={u.colorMode ?? 'preserve'}
+                        disabled={editReason !== null}
+                        onValueChange={(v) => send({ type: 'edit_underlay', underlayId: u.id, colorMode: v as UnderlayColorMode }, 'Underlay color')}
+                      >
+                        <SelectTrigger className="h-7 w-24 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="preserve">CAD color</SelectItem>
+                          <SelectItem value="halftone">Halftone</SelectItem>
+                          <SelectItem value="monochrome">Mono</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </>
+                  )}
                   <label className="flex items-center gap-1">
                     {u.locked ? <Lock className="size-3" /> : <LockOpen className="size-3" />}
                     <Switch checked={u.locked === true} disabled={editReason !== null} onCheckedChange={(v) => send({ type: 'edit_underlay', underlayId: u.id, locked: v }, v ? 'Lock underlay' : 'Unlock underlay')} aria-label="Lock so it can't slide" />
                     Lock
                   </label>
                   <label className="flex items-center gap-1">
-                    <Switch checked={u.hidden !== true} disabled={editReason !== null} onCheckedChange={(v) => send({ type: 'edit_underlay', underlayId: u.id, hidden: !v }, v ? 'Show underlay' : 'Hide underlay')} aria-label="Show on the printed drawing" />
-                    Show on printed drawing
+                    <Switch checked={u.hidden !== true} disabled={editReason !== null} onCheckedChange={(v) => send({ type: 'edit_underlay', underlayId: u.id, hidden: !v }, v ? 'Show underlay' : 'Hide underlay')} aria-label="Show underlay" />
+                    Visible
                   </label>
                   <Button variant="ghost" size="icon-sm" aria-label={`Remove ${u.source.name}`} disabled={editReason !== null} onClick={() => setConfirm({ title: `Remove ${u.source.name}?`, body: 'The drawing comes off this plan. Spaces traced over it keep their outlines. Undo puts it back.', command: { type: 'delete_underlays', underlayIds: [u.id] }, label: 'Remove underlay' })}>
                     <Trash2 />
                   </Button>
                 </div>
+                {u.vectors && u.vectors.layers.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    <span className="text-[11px] text-muted-foreground">Layers:</span>
+                    {u.vectors.layers.slice(0, 12).map((layer) => {
+                      const isHidden = hiddenSet.has(layer.name)
+                      return (
+                        <Button
+                          key={layer.name}
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={editReason !== null}
+                          onClick={() => {
+                            const next = new Set(hiddenSet)
+                            if (isHidden) next.delete(layer.name)
+                            else next.add(layer.name)
+                            send({ type: 'edit_underlay', underlayId: u.id, hiddenLayers: [...next] }, 'Toggle CAD layer')
+                          }}
+                          className={`h-5 gap-1 px-1.5 py-0 text-[10px] ${isHidden ? 'opacity-45 line-through' : 'bg-muted/40'}`}
+                        >
+                          {layer.color && <span className="inline-block size-2 rounded-full" style={{ backgroundColor: layer.color }} />}
+                          {layer.name}
+                        </Button>
+                      )
+                    })}
+                    {u.vectors.layers.length > 12 && (
+                      <span className="text-[10px] text-muted-foreground">+{u.vectors.layers.length - 12} more</span>
+                    )}
+                  </div>
+                )}
+                {alignReport && (
+                  <div className="flex flex-wrap items-center gap-2 rounded bg-muted/40 px-2 py-1 text-xs" data-testid="underlay-alignment-result">
+                    <span className="font-medium text-success-700">{alignReport.alignedCount} aligned</span>
+                    <span className={alignReport.shiftedCount > 0 ? 'font-medium text-warning-700' : 'text-muted-foreground'}>{alignReport.shiftedCount} shifted</span>
+                    <span className="text-muted-foreground">{alignReport.unmatchedCount} unmatched</span>
+                    {alignReport.shiftedCount > 0 && onSelectElements && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="ml-auto h-6 px-2 text-xs"
+                        onClick={() => onSelectElements(alignReport.items.filter((i) => i.status === 'shifted').map((i) => i.elementId))}
+                      >
+                        Select shifted
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
             )
           })}

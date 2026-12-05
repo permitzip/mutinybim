@@ -120,6 +120,36 @@ it.each(['light', 'dark'] as const)('downloads the exact reviewed GLB bytes once
   expect(screen.queryByRole('button', { name: 'Confirm and download GLB' })).not.toBeInTheDocument()
 })
 
+it.each([
+  { choice: /Wavefront OBJ/, format: 'OBJ', mediaType: 'model/obj' },
+  { choice: /Binary STL/, format: 'STL', mediaType: 'model/stl' },
+])('downloads the exact reviewed $format bytes without running the writer again', async ({ choice, format, mediaType }) => {
+  render(show(fixture(), ['wall-a']))
+  chooseOption('export-3d-format', choice)
+  const review = await prepare()
+  const prepared = artifact()
+  const expected = new Uint8Array(prepared.bytes)
+  expect(review.getByText(`File digest ${prepared.row.digest}`)).toBeVisible()
+  expect(review.getByText('wall-a')).toBeVisible()
+  expect(expected.byteLength).toBeGreaterThan(0)
+  expect(createUrl).not.toHaveBeenCalled()
+
+  const download = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe(`wall-a.${format.toLowerCase()}`)
+  })
+  // Change the returned writer buffer after review. Confirmation must use its copy.
+  prepared.bytes[0] = prepared.bytes[0]! ^ 0xff
+  fireEvent.click(screen.getByRole('button', { name: `Confirm and download ${format}` }))
+  expect(exportTo).toHaveBeenCalledTimes(1)
+  expect(download).toHaveBeenCalledTimes(1)
+  expect(createUrl).toHaveBeenCalledTimes(1)
+  const blob = createUrl.mock.calls[0]![0]
+  expect(blob.type).toBe(mediaType)
+  expect(await blobBytes(blob)).toEqual(expected)
+  expect(screen.queryByRole('button', { name: /Confirm and download/ })).not.toBeInTheDocument()
+})
+
+
 it('drops a prepared file when selection, model revision, working snapshot, or centering changes', async () => {
   const model = fixture()
   const { rerender } = render(show(model, ['wall-a']))

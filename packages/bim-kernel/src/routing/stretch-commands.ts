@@ -10,7 +10,7 @@ import { familyMismatch, fittingFamily, paramIssue, resolveParams } from "./fitt
 import { straightPiece } from "./fittings/geometry";
 import { add3, angleBetween, connectorAccepts, dot3, len3, partConnector, p3, round3, scale3, segmentAxis, sub3, withLink } from "./geometry";
 import { RunPropagator } from "./propagate";
-import { systemRules, domainWord, fittingLabel, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
+import { branchFitMessage, systemRules, domainWord, fittingLabel, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
 import { branchClearance, partLabelOf, runLabel } from "./validate";
 import { runSizeSchema, type MepSystem, type PortRef, type RunFitting, type RunPoint, type RunPort, type RunSegment, type RunSize } from "./types";
 
@@ -194,26 +194,10 @@ const ELBOW_FITTING_TYPE = "elbow" as const;
 const BODY_FITTINGS: ReadonlySet<RunFitting["fittingType"]> = new Set([ELBOW_FITTING_TYPE, "offset", "cap"]);
 const TAKEOFFS: ReadonlySet<RunFitting["fittingType"]> = new Set(["tap", "tee", "wye"]);
 
-function widthOf(size: RunSize): number {
-  switch (size.shape) {
-    case "rect":
-    case "oval":
-      return size.width;
-    case "round":
-      return size.diameter;
-    case "pipe":
-      return size.nominalMm;
-    case "conduit":
-      return size.tradeSizeMm;
-  }
-}
-
-/** The branch rule: an air branch is narrower than its trunk; water and drain branches may match it. */
-function branchTooBig(system: MepSystem, branch: RunSize, trunk: RunSize): string | null {
+/** The branch rule: delegated to the shared kernel face-fit contract. */
+function branchTooBig(system: MepSystem, branch: RunSize, trunk: RunSize, face?: string): string | null {
   const rules = systemRules(system.systemKind);
-  const ok = rules.branchMayEqualTrunk ? widthOf(branch) <= widthOf(trunk) + 0.5 : widthOf(branch) < widthOf(trunk) - 0.5;
-  if (ok) return null;
-  return `a ${sizeLabel(branch)} branch would be ${rules.branchMayEqualTrunk ? "larger than" : "as wide as"} its ${sizeLabel(trunk)} trunk`;
+  return branchFitMessage(branch, trunk, face, rules.branchMayEqualTrunk, "its");
 }
 
 /** Point where a segment end sits, and the direction out of the segment there. */
@@ -370,7 +354,7 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
       if (TAKEOFFS.has(other.fittingType) && other.host) {
         const host = current(ctx, other.host.segmentId);
         if (host.kind === "run_segment") {
-          const issue = branchTooBig(systemOf(ctx, seg), size, host.size);
+          const issue = branchTooBig(systemOf(ctx, seg), size, host.size, other.host.face);
           if (issue) refuse("profile_incompatible", `The ${runLabel(ctx.working, seg)} can't be ${sizeLabel(size)}: ${issue}; make the branch smaller or the trunk bigger`, [seg.id, host.id]);
         }
         put(ctx, follow({ ...other, ports: other.ports.map((p) => (p.id === link.port ? { ...p, size } : p)) }, host.kind === "run_segment" ? host.size : undefined));
@@ -441,7 +425,7 @@ function resizeStretch(model: ModelState, cmd: Extract<StretchCommand, { type: "
         if (b.kind !== "run_fitting") continue;
         const branchSize = b.ports[0]?.size;
         if (!branchSize) continue;
-        const issue = branchTooBig(systemOf(ctx, seg), branchSize, size);
+        const issue = branchTooBig(systemOf(ctx, seg), branchSize, size, b.host?.face);
         if (issue) refuse("profile_incompatible", `The ${runLabel(ctx.working, seg)} can't be ${sizeLabel(size)}: ${issue} (the ${runLabel(ctx.working, b)})`, [seg.id, b.id]);
         const refit = follow(b, size);
         if (refit !== b) put(ctx, refit);

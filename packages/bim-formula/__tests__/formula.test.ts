@@ -240,6 +240,35 @@ describe("formula language", () => {
     expect(findCycles(graph)).toEqual([["a", "b"], ["c"]]);
   });
 
+  it("keeps explicit zero, an absent required input, and a reachable cycle distinct through named calculations", () => {
+    const graph: Record<string, NamedCalculationSignature> = {
+      ...calculations,
+      "PZ.Inner": { id: "PZ.Inner", params: [{ name: "s", type: T.ft }], result: T.ft, expression: "s * 2" },
+      "PZ.Outer": { id: "PZ.Outer", params: [{ name: "s", type: T.ft }], result: T.ft, expression: "PZ.Inner(s) + 1 in" },
+      "PZ.Broken": { id: "PZ.Broken", params: [{ name: "s", type: T.ft }], result: T.ft, expression: "PZ.Missing(s)" },
+      "PZ.Cyclic": { id: "PZ.Cyclic", params: [], result: T.number, expression: "PZ.A()" },
+    };
+    const graphSchema: FormulaSchema = { ...schema, calculation: (id) => graph[id] };
+    const compiled = formulaEngine.compile("PZ.Outer({length})", graphSchema, { expect: T.ft });
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.errors));
+    const f = compiled.formula;
+    expect(f.dependencies.fields).toEqual(["length"]);
+    expect(f.dependencies.calculations).toEqual(expect.arrayContaining(["PZ.Inner", "PZ.Outer"]));
+    const inputRows = [rowFromRecord({ length: qty("length", 0, "ft") }), rowFromRecord({}), rowFromRecord({ length: qty("length", 1, "ft") })];
+    const evaluated = inputRows.map((row) => formulaEngine.evaluateRow(f, row));
+    expect(evaluated[0]).toEqual({ type: "quantity", kind: "length", value: qty("length", 1, "in") });
+    expect(evaluated[1]).toEqual({ type: "empty" });
+    expect(quantityOf(evaluated[2]!)).toBeCloseTo(qty("length", 25, "in"), 13);
+    const column = formulaEngine.evaluateColumn(f, inputsFromRows(f, inputRows));
+    if (column.type !== "quantity") throw new Error("Expected a length column");
+    expect(Array.from(column.values)).toEqual([evaluated[0], evaluated[1], evaluated[2]].map((cell) => cell?.type === "quantity" ? cell.value : NaN));
+
+    const broken = formulaEngine.compile("PZ.Broken({length})", graphSchema, { expect: T.ft });
+    expect(broken).toMatchObject({ ok: false, errors: [expect.objectContaining({ code: "unknown_calculation", message: expect.stringContaining("PZ.Missing") })] });
+    const cycle = formulaEngine.compile("PZ.Cyclic()", graphSchema, { expect: T.number });
+    expect(cycle).toMatchObject({ ok: false, errors: [expect.objectContaining({ code: "cycle", message: expect.stringContaining("PZ.A uses PZ.B uses PZ.A") })] });
+  });
+
   it("refuses input columns that disagree with the schema and handles it did not compile", () => {
     const f = compile("{length} * 2");
     expect(() => formulaEngine.evaluateColumn(f, { rowCount: 1, fields: new Map([["length", { type: "quantity", kind: "area", values: new Float64Array([1]) }]]), relations: new Map() })).toThrow("Formula input {length} should hold length quantities, got area");

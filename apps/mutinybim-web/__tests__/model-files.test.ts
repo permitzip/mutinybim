@@ -487,3 +487,42 @@ test("3D exports saved via saveExport appear in model files and download exact b
   expect(dl.headers.get("content-disposition")).toContain(".glb");
   expect(new Uint8Array(await dl.arrayBuffer())).toEqual(glbBytes);
 });
+
+test("withdrawing a live-model share denies an existing issued PDF link without changing the saved bytes", async () => {
+  const running = await start();
+  const ownerEmail = "engineer@firm-a.example";
+  const reviewerEmail = "coordinator@firm-b.example";
+  const owner = await signUp(ownerEmail, "Firm A Engineer");
+  const reviewer = await signUp(reviewerEmail, "Firm B Coordinator");
+  const modelId = await makeModel(owner, "Sample Coordination Building");
+  const bytes = pdf("approved coordination sheet");
+  const person = userId(ownerEmail);
+  const store = createModelFileStore({ root: path.join(dataDir, "assistant-files"), files: running.db.files, origin: base });
+  const sets = store.setFilesFor(person)({} as never, HOSTED_PROJECT_ID);
+  const issueId = "11111111-2222-4333-8444-555555555555";
+  const pdfFile = `${BUILDING}/issues/${issueId}/set.pdf`;
+  // Use the same write path as the issuing tool. The test above covers rendering the PDF.
+  const { downloadUrl } = await sets.put(pdfFile, bytes, "application/pdf");
+  await sets.put(`${BUILDING}/sets/${modelId}/issues/${issueId}.json`, Buffer.from(JSON.stringify({
+    issueId, name: "Approved coordination sheet", modelRevision: 12,
+    issuedAt: "2026-11-23T09:00:00.000Z", issuedBy: person, issuedByName: "Firm A Engineer", pdfFile, sheets: [],
+  })), "application/json");
+  const file = new URL(downloadUrl).pathname;
+  expect((await get(file, reviewer)).status).toBe(404);
+
+  await shareByInvitation(base, dataDir, { owner, recipient: reviewer, modelId, email: reviewerEmail, role: "view" });
+  const visible = await get(file, reviewer);
+  expect(visible.status).toBe(200);
+  expect(visible.headers.get("cache-control")).toBe("private, no-store");
+  expect(sha(new Uint8Array(await visible.arrayBuffer()))).toBe(sha(bytes));
+
+  const removed = await post("/models/" + modelId + "/share/" + userId(reviewerEmail) + "/delete", {}, owner);
+  expect(removed.status).toBe(200);
+  expect((await get("/models/" + modelId + "/files", reviewer)).status).toBe(404);
+  const denied = await get(file, reviewer);
+  expect(denied.status).toBe(404);
+  expect(await denied.text()).not.toContain("%PDF-");
+  const retained = await get(file, owner);
+  expect(retained.status).toBe(200);
+  expect(sha(new Uint8Array(await retained.arrayBuffer()))).toBe(sha(bytes));
+});

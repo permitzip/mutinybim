@@ -12,7 +12,7 @@
  * Fails on the old code: no classification or stage commands, no `qto.*`
  * fields, no template.
  */
-import { canonicalJson, executeCommand, fieldProviderRegistry, withUpgradePolicy, takeoffScheduleDefinition, takeoffTotals, type ModelState, type Wall } from "../src";
+import { builtinRegistry, canonicalJson, commandSchema, executeCommand, fieldProviderRegistry, qtoMeasuredClasses, withUpgradePolicy, takeoffScheduleDefinition, takeoffTotals, type ModelState, type Wall } from "../src";
 import { buildRowSet, validateScheduleDefinition } from "../src/schedules/engine";
 import { commit, FT, threeOffices, tryCommit } from "./q7-fixtures";
 
@@ -28,6 +28,16 @@ function staged(): ModelState {
 }
 
 describe("q7 takeoff by cost code and stage", () => {
+  it("creates its schedule within the class limit without narrowing inherited coverage", () => {
+    const def = takeoffScheduleDefinition();
+    expect(commandSchema.safeParse({ type: "create_view", viewId: "takeoff", name: def.name, viewType: "schedule", props: { scheduleV2: def } }).success).toBe(true);
+    if (def.source.kind !== "classes") throw new Error("Takeoff requires a class source");
+    const registry = builtinRegistry();
+    const expanded = (classes: readonly string[]) => new Set(classes.flatMap((id) => registry.descendants(id)));
+    expect(def.source.includeSubclasses).toBe(true);
+    expect(expanded(def.source.classes)).toEqual(expanded(qtoMeasuredClasses()));
+  });
+
   it("codes and stages never change a design value", () => {
     const before = threeOffices();
     const after = staged();

@@ -2,17 +2,20 @@ import { addMoney, convert, money, multiplyMoney, unitCandidates, zeroMoney, typ
 import { activePackSet, modelPackSet, withPackSet } from "../packs/scope";
 import type { ModelState } from "../types";
 import { takeoffTotals, type TakeoffTotal } from "../qto/takeoff";
-import type { CostBasis, CostParty, CostProvenance, CostRate, Money } from "../qto/types";
+import type { CostBasis, CostBasisLevel, CostParty, CostProvenance, CostRate, CostRateBreakdown, Money } from "../qto/types";
 import { costSourceFor, type ReaderCostSources, type ReaderParty } from "./sources";
 
-/**
- * Price a takeoff with one party's rates, in the reader's process only. The
- * model's quantities are multiplied by a snapshot of the source's rates
- * taken once per call; nothing is written to the model, a changeset or the
- * model server, and no model command accepts money. Every priced line says
- * whose number it is and which quantity it multiplied; the total says which
- * lines it adds.
- */
+/** Extended cost-component breakdown computed for a line or entire takeoff when rates supply breakdowns. */
+export interface PricedBreakdownTotals {
+  readonly material: Money;
+  readonly labor: Money;
+  readonly laborHours: number;
+  readonly crews?: readonly string[];
+  readonly equipment: Money;
+  readonly subcontract: Money;
+  readonly indirects: Money;
+  readonly markup: Money;
+}
 
 export interface PricedLine {
   /** The takeoff line it priced (`TakeoffTotal.key`). */
@@ -29,6 +32,9 @@ export interface PricedLine {
   readonly quantityFrom: { readonly from: string; readonly elementCount: number };
   readonly unitRate: Money;
   readonly amount: Money;
+  /** Present when the matched rate carries Material/Labor/Equipment/Subcontract/OH&P breakdown. */
+  readonly breakdown?: PricedBreakdownTotals;
+  readonly description?: string;
   readonly provenance: CostProvenance;
 }
 
@@ -59,12 +65,14 @@ export interface NoRateLine {
 }
 
 export interface PricedTakeoff {
-  readonly source: { readonly id: string; readonly party: CostParty; readonly basis: CostBasis; readonly currency: string; readonly effectiveDate: string };
+  readonly source: { readonly id: string; readonly party: CostParty; readonly basis: CostBasis; readonly basisLevel?: CostBasisLevel; readonly currency: string; readonly effectiveDate: string };
   readonly lines: readonly PricedLine[];
   readonly unpriced: readonly UnpricedLine[];
   /** Codes the model measures that the source has no rate for (one per code and stage). */
   readonly noRate: readonly NoRateLine[];
   readonly total: Money;
+  /** Present when at least one priced line carries a structured Material/Labor/Equipment/OH&P breakdown. */
+  readonly breakdownTotals?: PricedBreakdownTotals;
   readonly totalProvenance: DerivedTotalProvenance;
 }
 
@@ -96,6 +104,62 @@ function moneyOf(m: Money): MoneyAmount {
 
 function rateKey(rate: CostRate): string {
   return `${rate.classification.system}\u0000${rate.classification.code}\u0000${rate.measure}`;
+}
+
+function priceBreakdown(breakdown: CostRateBreakdown, quantity: number, currency: string): PricedBreakdownTotals {
+  const mat = breakdown.material ? multiplyMoney(moneyOf(breakdown.material), quantity) : zeroMoney(currency);
+  const laborHours = breakdown.labor ? breakdown.labor.hoursPerUnit * quantity : 0;
+  const lab = breakdown.labor ? multiplyMoney(moneyOf(breakdown.labor.ratePerHour), laborHours) : zeroMoney(currency);
+  const eq = breakdown.equipment ? multiplyMoney(moneyOf(breakdown.equipment), quantity) : zeroMoney(currency);
+  const sub = breakdown.subcontract ? multiplyMoney(moneyOf(breakdown.subcontract), quantity) : zeroMoney(currency);
+  const direct = addMoney(addMoney(mat, lab), addMoney(eq, sub));
+  const indirects = breakdown.indirectPct ? multiplyMoney(direct, breakdown.indirectPct / 100) : zeroMoney(currency);
+  const subtotal = addMoney(direct, indirects);
+  const markup = breakdown.markupPct ? multiplyMoney(subtotal, breakdown.markupPct / 100) : zeroMoney(currency);
+  return {
+    material: { minor: mat.minor, currency: mat.currency },
+    labor: { minor: lab.minor, currency: lab.currency },
+    laborHours: Math.round(laborHours * 100) / 100,
+    ...(breakdown.labor?.crew ? { crews: [breakdown.labor.crew] } : {}),
+    equipment: { minor: eq.minor, currency: eq.currency },
+    subcontract: { minor: sub.minor, currency: sub.currency },
+    indirects: { minor: indirects.minor, currency: indirects.currency },
+    markup: { minor: markup.minor, currency: markup.currency },
+  };
+}
+
+function sumBreakdowns(lines: readonly PricedLine[], currency: string): PricedBreakdownTotals | undefined {
+  const withBd = lines.filter((l) => l.breakdown !== undefined);
+  if (withBd.length === 0) return undefined;
+  let mat = zeroMoney(currency);
+  let lab = zeroMoney(currency);
+  let eq = zeroMoney(currency);
+  let sub = zeroMoney(currency);
+  let ind = zeroMoney(currency);
+  let mk = zeroMoney(currency);
+  let laborHours = 0;
+  const crews = new Set<string>();
+  for (const l of withBd) {
+    const b = l.breakdown!;
+    mat = addMoney(mat, moneyOf(b.material));
+    lab = addMoney(lab, moneyOf(b.labor));
+    eq = addMoney(eq, moneyOf(b.equipment));
+    sub = addMoney(sub, moneyOf(b.subcontract));
+    ind = addMoney(ind, moneyOf(b.indirects));
+    mk = addMoney(mk, moneyOf(b.markup));
+    laborHours += b.laborHours;
+    for (const c of b.crews ?? []) crews.add(c);
+  }
+  return {
+    material: { minor: mat.minor, currency: mat.currency },
+    labor: { minor: lab.minor, currency: lab.currency },
+    laborHours: Math.round(laborHours * 100) / 100,
+    ...(crews.size > 0 ? { crews: [...crews].sort() } : {}),
+    equipment: { minor: eq.minor, currency: eq.currency },
+    subcontract: { minor: sub.minor, currency: sub.currency },
+    indirects: { minor: ind.minor, currency: ind.currency },
+    markup: { minor: mk.minor, currency: mk.currency },
+  };
 }
 
 /** Price the model's takeoff with source `sourceId`, as `reader` (who must be allowed to read it). */
@@ -150,6 +214,7 @@ export function priceTakeoff(model: ModelState, sourceId: string, reader: Reader
           unpriced.push({ takeoffKey: line.key, groupLabel: line.group.label, measure: line.measure.key, reason: `The rate is per ${rate.per}, which isn't a ${line.measure.kind}` });
           continue;
         }
+        const breakdown = rate.breakdown ? priceBreakdown(rate.breakdown, quantity, source.currency) : undefined;
         const amount = multiplyMoney(moneyOf(rate.unitRate), quantity);
         total = addMoney(total, amount);
         lines.push({
@@ -164,19 +229,30 @@ export function priceTakeoff(model: ModelState, sourceId: string, reader: Reader
           quantityFrom: { from: line.measure.from, elementCount: line.elementCount },
           unitRate: { minor: rate.unitRate.minor, currency: rate.unitRate.currency },
           amount: { minor: amount.minor, currency: amount.currency },
+          ...(breakdown ? { breakdown } : {}),
+          ...(rate.description ? { description: rate.description } : {}),
           provenance: rate.provenance,
         });
       }
     }
     lines.sort((a, b) => a.code.localeCompare(b.code) || (a.stageId ?? "").localeCompare(b.stageId ?? "") || a.measure.localeCompare(b.measure));
+    const breakdownTotals = sumBreakdowns(lines, source.currency);
     return {
-      source: { id: source.id, party: source.party, basis: source.basis, currency: source.currency, effectiveDate: source.effectiveDate },
+      source: {
+        id: source.id,
+        party: source.party,
+        basis: source.basis,
+        ...(source.basisLevel ? { basisLevel: source.basisLevel } : {}),
+        currency: source.currency,
+        effectiveDate: source.effectiveDate,
+      },
       lines,
       unpriced,
       noRate: [...noRate.values()]
         .map((l) => ({ system: l.system, code: l.code, stageId: l.stageId, groupLabel: l.groupLabel, elementCount: l.elementCount }))
         .sort((a, b) => a.code.localeCompare(b.code) || (a.stageId ?? "").localeCompare(b.stageId ?? "")),
       total: { minor: total.minor, currency: total.currency },
+      ...(breakdownTotals ? { breakdownTotals } : {}),
       totalProvenance: { ownedBy: { party: source.party.id }, source: source.id, date: source.effectiveDate, lines: lines.map((l) => l.takeoffKey) },
     };
   });

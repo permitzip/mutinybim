@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { ELEMENT_KINDS, buildClassIndex, builtinRegistry, storybookIndex, type Discipline, type ModelState, type Registry } from "@permitzip/bim-kernel";
+import { ELEMENT_KINDS, buildClassIndex, builtinRegistry, storybookIndex, type BimElement, type Discipline, type ModelState, type Registry } from "@permitzip/bim-kernel";
 import { draftQuestionsEmail } from "@permitzip/bim-editor/contracts/bim/questions/draft-email";
 import { inspectNetwork, queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
 import { explain, failure, text } from "../answers";
@@ -135,7 +135,7 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
       inputSchema: {
         ...target,
         ...area,
-        kinds: z.array(z.enum(ELEMENT_KINDS)).max(ELEMENT_KINDS.length).optional(),
+        kinds: z.array(z.enum([...ELEMENT_KINDS, "submittal", "divergence"] as const)).max(ELEMENT_KINDS.length + 2).optional(),
         class: z.string().min(1).max(120).optional().describe("A class id (built-in, add-on or firm, e.g. mep.receptacle): its elements and its subclasses'."),
         discipline: z.enum(DISCIPLINES).optional(),
         ids: z.array(z.string().min(1).max(200)).max(200).optional(),
@@ -157,7 +157,7 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
             const of = new Set(members);
             ids = args.ids ? args.ids.filter((id) => of.has(id)) : [...members];
           }
-          const found = withDesignFacts(queryElements(model, { kinds: args.kinds, level, zone: args.zone, discipline: args.discipline, ids, limit: args.limit }), model);
+          const found = withDesignFacts(queryElements(model, { kinds: args.kinds as readonly BimElement["kind"][] | undefined, level, zone: args.zone, discipline: args.discipline, ids, limit: args.limit }), model);
           const graph = study
             ? study.withBound(model, () => ({
                 ...(args.why ? { why: agentWhy(model, found.rows.slice(0, 25).map((r) => r.id)) } : {}),

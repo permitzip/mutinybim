@@ -135,18 +135,19 @@ function typeEntityFor(entity: string, hinted: string | undefined): string | nul
  * Resolve the entity, predefined type, object type and type entity one element is written as. `partType`: a part's
  * type, read when its class is a part category's built-in one, so the part is written as what it is.
  */
-export function resolveIfcClass(registry: Registry, index: ClassIndex, el: BimElement, partType: PartTypeFacts | null = null): ResolvedIfcClass {
+export function resolveIfcClass(registry: Registry, index: ClassIndex, el: BimElement, partType: PartTypeFacts | null = null, routeHint?: ObjectClassIfc): ResolvedIfcClass {
   const cls = primaryClass(registry, index, el);
   const home = cls ? hintOf(registry, cls) : null;
-  const hint = home?.hint;
+  const hint = routeHint ?? home?.hint;
   const base = { classId: cls?.id ?? null, classLabel: cls?.label ?? null };
-  if (!cls || !hint) {
+  if ((!cls && !routeHint) || !hint) {
     return { ...base, entity: PROXY, predefinedType: "USERDEFINED", objectType: cls?.label ?? el.kind, typeEntity: "IfcBuildingElementProxyType", note: cls ? `class ${cls.id} has no IFC entity` : `no class recognises a ${el.kind}` };
   }
-  const refined = refine(hint.entity, el, hint, home.owner.source === "builtin" ? partType : null);
+  const refined = refine(hint.entity, el, hint, home?.owner.source === "builtin" ? partType : null);
   const entity = ifcEntityName(refined.entity);
   if (!entity || !isInstantiableEntity(entity)) {
-    return { ...base, entity: PROXY, predefinedType: "USERDEFINED", objectType: cls.label, typeEntity: "IfcBuildingElementProxyType", note: `class ${cls.id} names ${hint.entity}, which IFC4X3_ADD2 has no element entity called` };
+    return { ...base, entity: PROXY, predefinedType: "USERDEFINED", objectType: cls?.label ?? el.kind, typeEntity: "IfcBuildingElementProxyType",
+      note: `${cls ? `class ${cls.id}` : "the route profile"} names ${hint.entity}, which IFC4X3_ADD2 has no element entity called` };
   }
   const members = predefinedTypes(entity);
   const byKind = home && kindRowOf(el.kind)?.ifcPredefinedType?.(el, home.owner);
@@ -158,6 +159,6 @@ export function resolveIfcClass(registry: Registry, index: ClassIndex, el: BimEl
     objectType = objectType ?? predefinedType;
     predefinedType = members.has("USERDEFINED") ? "USERDEFINED" : null;
   }
-  if (predefinedType === "USERDEFINED" && !objectType) objectType = cls.label;
+  if (predefinedType === "USERDEFINED" && !objectType) objectType = cls?.label ?? el.kind;
   return { ...base, entity, predefinedType, objectType, typeEntity: typeEntityFor(entity, refined.ownType ? undefined : hint.typeEntity), note };
 }

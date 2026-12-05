@@ -9,6 +9,7 @@
  * @mutinybim-bare-kernel: uses `withReader` per test so bare-kernel "not loaded"
  * paths remain testable alongside registered-engine runs.
  */
+import { createHash } from "node:crypto";
 import { BUILTIN_SPACE_USES, SPACE_USE_LIBRARY_ID, SPACE_USE_RATE_TARGETS, spaceUseCatalog } from "@permitzip/bim-library";
 import { CalcRegistry, PERMITZIP_DESIGN_CRITERIA, pinSpaceUse } from "@permitzip/bim-calc";
 import {
@@ -506,11 +507,15 @@ describe("evaluateMultiZoneSystemFromModel & ventilationMultiZoneCalc end-to-end
 
     // Model mode via registered ventilation reader.
     withReader(new VentilationEngine({ uses: catalog }), () => {
-      const a = registry.run({
+      const source = JSON.stringify(m);
+      const sourceHash = createHash("sha256").update(source).digest("hex");
+      const request = {
         calc: "mech.ventilation_multi_zone",
         inputs: { unit_id: "rtu-1", standard: "ashrae_62_1" },
         model: m,
-      });
+        modelKey: sourceHash,
+      };
+      const a = registry.run(request);
       if (!a.ok) throw new Error(a.reason);
       expect(a.run.values.find((v) => v.key === "ev")?.value).toBeCloseTo(0.8325, 4);
       expect(a.run.values.find((v) => v.key === "vot_cfm")?.value).toBeCloseTo(1009.01, 2);
@@ -518,13 +523,43 @@ describe("evaluateMultiZoneSystemFromModel & ventilationMultiZoneCalc end-to-end
       expect(a.run.values.find((v) => v.key === "unit_comparison")?.value).toBe("meets");
       expect(a.run.citations.length).toBeGreaterThan(0);
 
-      // Deterministic runKey on repeated call.
-      const b = registry.run({
-        calc: "mech.ventilation_multi_zone",
-        inputs: { unit_id: "rtu-1", standard: "ashrae_62_1" },
-        model: m,
+      // Test-only receipt pairs the archived calculation with exact source
+      // bytes. A production CalcRun does not store those bytes or revision.
+      const observed = {
+        source: { bytes: source, sha256: sourceHash, id: m.modelId, revision: m.revision },
+        run: a.run,
+      };
+      const receipt: typeof observed = JSON.parse(JSON.stringify(observed));
+      expect(createHash("sha256").update(receipt.source.bytes).digest("hex")).toBe(receipt.source.sha256);
+      expect(receipt.run.calc).toMatchObject({
+        id: "mech.ventilation_multi_zone",
+        version: ventilationMultiZoneCalc.info.version,
       });
-      expect(b.ok && b.run.runKey).toBe(a.run.runKey);
+      expect(receipt.run.inputs).toEqual({
+        unit_id: "rtu-1", standard: "ashrae_62_1", method: "appendix_a", occupant_diversity_d: 1,
+      });
+      const detail = receipt.run.detail as MultiZoneVentilationResult;
+      expect(detail.unitOutdoorAirCfm).toBe(1100);
+      expect(receipt.run.values.find((v) => v.key === "vot_cfm")?.unit).toBe("cfm");
+      // Known fixture load is 840 cfm. The reported signed margin retains
+      // the comparison, not just the pass label or rounded display value.
+      expect(detail.unitMarginCfm).toBeCloseTo(1100 - 840 / 0.8325, 5);
+
+      const replayModel: ModelState = JSON.parse(receipt.source.bytes);
+      expect(replayModel.modelId).toBe(receipt.source.id);
+      expect(replayModel.revision).toBe(receipt.source.revision);
+      const b = registry.run({ ...request, model: replayModel, modelKey: receipt.source.sha256 });
+      expect(b.ok && b.run).toEqual(receipt.run);
+
+      const newerModel = { ...replayModel, revision: (replayModel.revision + 1) as ModelState["revision"] };
+      const newer = registry.run({ ...request, model: newerModel, modelKey: receipt.source.sha256 });
+      if (!newer.ok) throw new Error(newer.reason);
+      expect(newer.run.values).toEqual(receipt.run.values);
+      expect(newer.run.runKey).not.toBe(receipt.run.runKey);
+      const noPin = registry.run({ ...request, modelKey: undefined });
+      if (!noPin.ok) throw new Error(noPin.reason);
+      expect(noPin.run.values).toEqual(receipt.run.values);
+      expect(noPin.run.runKey).not.toBe(receipt.run.runKey);
     });
 
     // Standalone mode: explicit zones without unit_id (works even with no ventilation reader loaded and model: null via execute).

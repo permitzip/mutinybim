@@ -239,6 +239,10 @@ function classSolidConvexes(parts: readonly ClassSolidPart[]): Convex[] {
     const s = part.shape;
     if (s.form === "prism" && s.outline.length >= 3) {
       out.push(prismConvex(s.outline, s.z0, s.z1));
+    } else if (s.form === "run") {
+      // A straight run of one cross-section (a track, a shaft): its section swept from `a` to `b`, as a run segment is.
+      const along = sub3(s.b, s.a);
+      if (len3(along) >= 1e-6) out.push(loftConvex(ring(s.a, along, s.size), ring(s.b, along, s.size)));
     } else if (s.form === "prisms") {
       for (const b of s.blocks) {
         if (b.outline.length < 3) continue;
@@ -295,12 +299,67 @@ function pointWithinWall(x: number, y: number, z: number, w: WallBody): boolean 
   return along >= -t && along <= w.length + t && Math.abs(across) <= w.half + t && z >= w.baseZ - t && z <= w.topZ + t;
 }
 
-/** True when a class body part stays in the wall: every corner of its outline, at its bottom and its top. Other forms are kept. */
+/** True when a class body part stays in the wall: every corner of its outline, at its bottom and its top, or of a run's section at both its ends. Other forms are kept. */
 function partWithinWall(part: ClassSolidPart, w: WallBody): boolean {
   const s = part.shape;
   if (s.form === "prism") return s.outline.every((q) => pointWithinWall(q.x, q.y, s.z0, w) && pointWithinWall(q.x, q.y, s.z1, w));
   if (s.form === "prisms") return s.blocks.every((b) => b.outline.every((q) => pointWithinWall(q.x, q.y, tiltedZAt(b.z0, b.tilt0, q), w) && pointWithinWall(q.x, q.y, tiltedZAt(b.z1, b.tilt1, q), w)));
+  if (s.form === "run") {
+    const along = sub3(s.b, s.a);
+    if (len3(along) < 1e-6) return true;
+    return [...ring(s.a, along, s.size), ...ring(s.b, along, s.size)].every((q) => pointWithinWall(q.x, q.y, q.z, w));
+  }
   return false;
+}
+
+/**
+ * A run's pieces outside the host wall box `[0, w.length] x [-w.half, w.half] x [w.baseZ, w.topZ]`: its
+ * centreline is clipped to the box and its section swept along what is left on either side (none, one
+ * or two pieces). A track that starts in the wall and runs into the room keeps only its length in the
+ * room, so a duct in the wall is the wall's clash alone, as `prismOutsideWall` does for prisms.
+ */
+function runOutsideWall(a: RunPoint, b: RunPoint, size: RunSize, w: WallBody, out: Convex[]): void {
+  const along = sub3(b, a);
+  const length = len3(along);
+  if (length < 1e-6) return;
+  const toLocal = (q: RunPoint): [number, number, number] => {
+    const rx = q.x - w.start.x;
+    const ry = q.y - w.start.y;
+    return [rx * w.u.x + ry * w.u.y, ry * w.u.x - rx * w.u.y, q.z];
+  };
+  const p = toLocal(a);
+  const q = toLocal(b);
+  const lo = [0, -w.half, w.baseZ];
+  const hi = [w.length, w.half, w.topZ];
+  // Liang-Barsky: the part of a..b inside the box is [t0, t1], empty when t0 >= t1.
+  let t0 = 0;
+  let t1 = 1;
+  for (let i = 0; i < 3; i++) {
+    const p0 = p[i]!;
+    const d = q[i]! - p0;
+    if (Math.abs(d) < 1e-12) {
+      if (p0 < lo[i]! || p0 > hi[i]!) {
+        t0 = 1;
+        t1 = 0;
+        break;
+      }
+      continue;
+    }
+    const ta = (lo[i]! - p0) / d;
+    const tb = (hi[i]! - p0) / d;
+    t0 = Math.max(t0, Math.min(ta, tb));
+    t1 = Math.min(t1, Math.max(ta, tb));
+  }
+  const at = (t: number): RunPoint => ({ x: a.x + along.x * t, y: a.y + along.y * t, z: a.z + along.z * t });
+  const piece = (from: number, to: number) => {
+    if ((to - from) * length > 1e-3) out.push(loftConvex(ring(at(from), along, size), ring(at(to), along, size)));
+  };
+  if (t0 >= t1) {
+    piece(0, 1);
+    return;
+  }
+  piece(0, t0);
+  piece(t1, 1);
 }
 
 interface WallLocalPoint {
@@ -389,6 +448,8 @@ function classSolidConvexesOutsideWall(parts: readonly ClassSolidPart[], w: Wall
     const s = part.shape;
     if (s.form === "prism" && s.outline.length >= 3) {
       prismOutsideWall(s.outline, s.z0, s.z1, w, out);
+    } else if (s.form === "run") {
+      runOutsideWall(s.a, s.b, s.size, w, out);
     } else if (s.form === "prisms") {
       for (const b of s.blocks) {
         if (b.outline.length < 3) continue;

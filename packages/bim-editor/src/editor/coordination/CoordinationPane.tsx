@@ -25,6 +25,7 @@ import { groupFindings, type ElementCluster } from './group-findings'
 import { useWindowedRows, windowSlice } from '../use-windowed-rows'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { LintRulesPanel } from './LintRulesPanel'
+import { CoordinationCoverage } from './CoordinationCoverage'
 import { ProvenanceStorybook } from '../checklist/ProvenanceStorybook'
 import { ruleTitle, useCoordinationFrom, type Acceptance } from './use-coordination'
 
@@ -473,11 +474,7 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
             </AlertDescription>
           </Alert>
         )}
-        {showChecks && state.status === 'ready' && state.linkedNote && (
-          <Alert data-testid="coordination-linked-note">
-            <AlertDescription>{state.linkedNote}</AlertDescription>
-          </Alert>
-        )}
+          {showChecks && state.status === 'ready' && <CoordinationCoverage state={state} current={model} />}
         {showChecks && state.status === 'ready' && state.open.length === 0 && (
           <Empty className="border" data-testid="coordination-empty">
             <EmptyHeader>
@@ -487,7 +484,6 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
               <EmptyTitle>Nothing to coordinate</EmptyTitle>
               <EmptyDescription>
                 No findings ({RULESET_LABEL[state.settings.ruleset].toLowerCase()}) at {scopeText(state.settings, state.linkedCount)}.
-                {state.notAvailable.length > 0 ? ` Not checked yet: ${state.notAvailable.map((r) => ruleTitle(r.rule)).join('; ')}.` : ''}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

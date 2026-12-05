@@ -1,0 +1,8 @@
+{
+  "sheet": "Monthly",
+  "range": "B5:E5",
+  "labelColumn": "A",
+  "dateRow": 2,
+  "period": "month",
+  "legend": [{ "rgb": "#1D66B1", "label": "Commissioning" }]
+}

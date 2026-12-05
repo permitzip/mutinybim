@@ -31,6 +31,7 @@ export interface NewChangeOrderDialogProps {
   readonly versions: readonly VersionEntry[] | null
   /** Called with the new order's id once it is saved (and sent, if asked); `notice` says what didn't happen. */
   readonly onOpened: (id: string, notice?: string) => void
+  readonly onSelectQuantitySource?: (id: string) => boolean
 }
 
 /**
@@ -40,7 +41,7 @@ export interface NewChangeOrderDialogProps {
  * it on the project; "Send" also shows it to the party it is for. Esc and
  * Cancel close it without saving anything.
  */
-export function NewChangeOrderDialog({ open, onOpenChange, projectId, modelId, model, channel, versions, onOpened }: NewChangeOrderDialogProps) {
+export function NewChangeOrderDialog({ open, onOpenChange, projectId, modelId, model, channel, versions, onOpened, onSelectQuantitySource }: NewChangeOrderDialogProps) {
   const changeOrders = useEditorHost().data.changeOrders
   const branch: BranchRef | null = channel?.branch() ?? null
   const head = model?.revision ?? null
@@ -113,7 +114,7 @@ export function NewChangeOrderDialog({ open, onOpenChange, projectId, modelId, m
             </Select>
             {versions !== null && choices.length === 0 && !branch ? <FieldDescription>No saved version to start from yet. Save one in Manage › Versions, or open a branch.</FieldDescription> : null}
           </Field>
-          {target ? <QuantityDeltaList state={delta} onRetry={retry} /> : null}
+          {target ? <QuantityDeltaList state={delta} onRetry={retry} onSelect={onSelectQuantitySource} projectId={projectId} versions={versions} /> : null}
           <Field>
             <FieldLabel>Address to</FieldLabel>
             <AddresseePicker projectId={projectId} value={addressee} onChange={setAddressee} />

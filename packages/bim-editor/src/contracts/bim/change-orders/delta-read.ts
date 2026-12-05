@@ -5,6 +5,7 @@ import {
   type BimElement,
   type ChangeTarget,
   type QuantityDelta,
+  type QuantityDeltaEvidence,
 } from "@permitzip/bim-kernel"
 import { STATE_AT_MAX_IDS } from "@permitzip/bim-sync/branch-limits"
 
@@ -25,6 +26,9 @@ export interface HistoryReads {
 export interface QuantityDeltaRead {
   readonly changedIds: readonly string[]
   readonly deltas: readonly QuantityDelta[]
+  /** The review can also show non-primary measures without changing the order's signed quantity digest. */
+  readonly reviewDeltas: readonly QuantityDeltaEvidence[]
+  readonly evidence: { readonly from: number; readonly to: number } | null
   readonly digest: string
   /** The changed elements at the later end (removed ones at the earlier), for the coverage check. */
   readonly changedRecords: readonly BimElement[]
@@ -59,11 +63,13 @@ export async function readQuantityDelta(
   }
   if (changedIds.length > DELTA_MAX_CHANGED) throw new Error(`${changedIds.length.toLocaleString("en-US")} elements changed, more than one comparison reads. Pick a shorter range.`)
   const both = await readForQuantityDelta(changedIds, readEnd, { hostedNow: input.hostedNow, laterChanged })
+  const reviewDeltas = quantityDeltaFromReads(both, changedIds, { all: true, explain: true })
   const deltas = quantityDeltaFromReads(both, changedIds)
   const changedRecords: BimElement[] = []
   for (const id of changedIds) {
     const el = both.to[id] ?? both.from[id]
     if (el) changedRecords.push(el)
   }
-  return { changedIds, deltas, digest: deltaDigest(deltas), changedRecords }
+  const evidence = target.kind === "version_range" ? { from: target.fromRevision, to: target.toRevision } : null
+  return { changedIds, deltas, reviewDeltas, evidence, digest: deltaDigest(deltas), changedRecords }
 }

@@ -23,6 +23,7 @@ import { isTakeoffSchedule, PriceWith } from './PriceWith'
 import { ShowMainBeside } from '../branches/ShowMainBeside'
 import type { BranchChannel } from '../branches/useBranches'
 import { FormScheduleViewer } from './FormScheduleViewer'
+import { QuantityHandoffButton } from './QuantityHandoff'
 
 const PRESENCE_COLORS = ['#2563eb', '#db2777', '#16a34a', '#ea580c', '#7c3aed', '#0891b2', '#ca8a04', '#dc2626'] as const
 
@@ -158,7 +159,10 @@ export function ModelSchedulePane({ projectId, session, connected, view, actor, 
           )}
         </div>
       )}
-      {isTakeoffSchedule(definition) && <PriceWith projectId={projectId} model={model} />}
+      {isTakeoffSchedule(definition) && <div className="flex flex-wrap items-center gap-2">
+        <PriceWith projectId={projectId} model={model} onShowInModel={onShowInModel} />
+        {model && <QuantityHandoffButton model={model} projectId={projectId} submit={submit} editBlocked={editBlocked} />}
+      </div>}
       <ShowMainBeside channel={branchChannel} model={model} viewId={view.id} onShowInModel={onShowInModel} />
       {prefs.loaded ? (
         <ScheduleGrid
