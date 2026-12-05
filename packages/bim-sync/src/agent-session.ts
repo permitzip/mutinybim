@@ -2,7 +2,7 @@ import { executeCommand, type Actor, type BranchRef, type Command, type CommandE
 import { SyncClient, type BranchRequest, type MergeRequest } from "./client";
 import type { BranchServerMessage } from "./branches/protocol";
 import type { MergeServerMessage } from "./merge/messages";
-import { peerHas } from "./protocol-version";
+import { peerHas, PROTOCOL_FEATURES } from "./protocol-version";
 import { decideWithUpgrades } from "./upgrade-policy";
 import type { CommitOutcome } from "./store";
 import { syncUrlForModel } from "./sync-url";
@@ -56,6 +56,8 @@ export type AgentEditResult =
   | {
       readonly status: "saved";
       readonly revision: number;
+      /** The file-backed authority explicitly confirmed the snapshot of this revision. */
+      readonly savedSnapshot?: { readonly modelId: string };
       /** The edit was decided against a newer head than the agent read (no conflict, so it still applied). */
       readonly rebased: boolean;
       /** Elements the edit changed, as the kernel planned it on the head the agent read. */
@@ -240,7 +242,7 @@ export class AgentSession {
     if (!outcome) {
       return {
         status: "not_saved_yet",
-        message: this.client.saveState().message ?? "The model server has not confirmed this edit yet; it will be sent again with the same key",
+        message: this.client.saveState().message ?? "The model server has not confirmed this edit yet. Check the model before trying again.",
       };
     }
     if (outcome.status === "committed") {
@@ -248,6 +250,7 @@ export class AgentSession {
       return {
         status: "saved",
         revision: outcome.revision,
+        ...(peerHas(this.client.serverProtocolOf(), PROTOCOL_FEATURES.savedSnapshotReceipts) ? { savedSnapshot: { modelId: model.modelId } } : {}),
         rebased: outcome.rebased,
         changedIds,
         ...(planned.ok && planned.summary ? { summary: planned.summary } : {}),

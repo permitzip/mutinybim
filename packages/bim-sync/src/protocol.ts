@@ -121,7 +121,7 @@ export type ServerMessage =
   | { readonly type: "model_access"; readonly canWrite: boolean }
   /** `durable`: the server's durable revision when this was sent (may be below this changeset's). */
   | { readonly type: "changeset"; readonly changeset: import("@permitzip/bim-kernel").Changeset; readonly durable?: number }
-  | { readonly type: "outcome"; readonly idempotencyKey: string; readonly outcome: import("./store").CommitOutcome }
+  | { readonly type: "outcome"; readonly idempotencyKey: string; readonly outcome: import("./store").CommitOutcome; readonly savedSnapshot?: true }
   | { readonly type: "save_receipt"; readonly idempotencyKey: string; readonly outcome: import("./store").CommitOutcome | null }
   /** `serverTime` (epoch ms) and the echoed `sentAt` let the client estimate its clock offset. */
   | { readonly type: "head"; readonly revision: number; readonly serverTime?: number; readonly sentAt?: number; readonly durable?: number }

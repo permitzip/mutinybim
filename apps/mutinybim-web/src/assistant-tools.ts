@@ -69,7 +69,7 @@ export interface ModelAttachment {
 }
 
 /** Joins the app's model server as a person (app.ts: the same checks a browser's connection passes). */
-export type AttachModel = (person: UserRow, actorId: string, modelFromUrl: string | null, endpoint: ModelEndpoint) => ModelAttachment;
+export type AttachModel = (person: UserRow, actorId: string, modelFromUrl: string | null, endpoint: ModelEndpoint, savedSnapshotReceipts?: true) => ModelAttachment;
 
 export interface AssistantToolsOptions {
   readonly auth: AssistantAuthOptions;

@@ -97,6 +97,13 @@ npm run mcp                          # stdio (normally your assistant starts it;
 
 The in-memory model server keeps nothing after the server stops.
 
+When the OS-local tool server edits Main through a hosted MutinyBIM agent key,
+a supported file-backed authority returns `save_receipt` with the exact model
+and `committed_revision` only after saving that snapshot. Approval and an
+in-memory update alone do not produce it. If the save is unconfirmed, check
+the model before trying again. The in-memory demo and older authorities do
+not provide this snapshot receipt.
+
 ### Approvals
 
 Every change asks you before it lands. The server asks through your

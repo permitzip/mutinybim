@@ -27,7 +27,7 @@ import {
   validateEpJsonDocument,
 } from "@permitzip/bim-pack-thermal";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
-import { readClientMessage, type SyncHub } from "@permitzip/bim-sync";
+import { readClientMessage, type HubConnection, type SyncHub } from "@permitzip/bim-sync";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
 import { hostedEditorInputs } from "./editor-inputs";
 import { ApprovalBook, approvalTitle } from "./assistant-approvals";
@@ -1602,9 +1602,9 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
    * theirs, or "*" for a key-holding tool server naming its own runs),
    * read-only when the model was shared with them to view.
    */
-  const attach: AttachModel = (person, actorId, modelFromUrl, endpoint) => {
+  const attach: AttachModel = (person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts) => {
     let entry: LiveModelConnection | null = null;
-    const conn = { id: randomUUID(), send: (data: string) => { if (entry?.active !== false) endpoint.send(data); } };
+    let conn: HubConnection = { id: randomUUID(), send: (data: string) => { if (entry?.active !== false) endpoint.send(data); } };
     let joined: SyncHub | null = null;
     async function current(binding: LiveModelConnection): Promise<boolean> {
       try {
@@ -1643,6 +1643,11 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           set.add(entry);
           live.set(base, set);
           if (!(await current(entry))) return;
+          if (savedSnapshotReceipts && requested === base && found.access !== "view") {
+            const binding = entry;
+            conn = { ...conn, confirmSavedSnapshot: async (revision) =>
+              await current(binding) && await models.confirmSavedRevision(base, revision) && await current(binding) };
+          }
           joined = hub;
           joined.join(conn, { actorId, canWrite: found.access !== "view" });
         } else if (entry) {
@@ -1672,7 +1677,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
 
   function serveSocket(socket: WebSocket, person: UserRow, modelFromUrl: string | null, viaAgentKey: boolean): void {
     // A browser edits as its person; a key-holding tool server names its own runs (`agent:<person>:<run>`), so it may send any actor id.
-    const attachment = attach(person, viaAgentKey ? "*" : person.id, modelFromUrl, { send: (data) => socket.send(data), close: (code, reason) => socket.close(code, reason) });
+    const attachment = attach(person, viaAgentKey ? "*" : person.id, modelFromUrl, { send: (data) => socket.send(data), close: (code, reason) => socket.close(code, reason) }, viaAgentKey ? true : undefined);
     let queue: Promise<void> = Promise.resolve();
     socket.on("message", (data) => {
       const raw = data.toString();

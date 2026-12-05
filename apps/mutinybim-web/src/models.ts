@@ -9,7 +9,7 @@
  * This is the single-machine store. A deployment that outgrows it points the
  * editor at a model server with a Postgres commit store instead.
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, isBuildingStoryLevel, modelSetupOf, parseBranchModelId, type ModelState, type Sheet } from "@permitzip/bim-kernel";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
@@ -152,22 +152,47 @@ export class ModelStore {
     throw new Error(`[mutinybim-web] the saved file for model ${modelId} is not a model`);
   }
 
-  private async persist(modelId: string, opened: Open): Promise<void> {
-    await opened.host.main.sequencer.exportSnapshot();
+  private async persist(modelId: string, opened: Open, requiredRevision?: number): Promise<boolean> {
+    const main = opened.host.main.sequencer;
+    await main.exportSnapshot();
     const file: ModelFile = { format: FILE_FORMAT, host: await opened.host.snapshot() };
+    if (requiredRevision !== undefined && file.host.main.head.revision !== requiredRevision) return false;
     const target = this.file(modelId);
     const temp = `${target}.${process.pid}.tmp`;
-    await writeFile(temp, JSON.stringify(file));
+    const body = JSON.stringify(file);
+    if (requiredRevision === undefined) await writeFile(temp, body);
+    else {
+      const handle = await open(temp, "w");
+      try { await handle.writeFile(body); await handle.sync(); }
+      finally { await handle.close(); }
+      if ((await main.head()).revision !== requiredRevision) {
+        await unlink(temp);
+        return false;
+      }
+    }
     await rename(temp, target);
     this.onSaved(modelId);
+    return requiredRevision === undefined || (await main.head()).revision === requiredRevision;
+  }
+
+  /** All file writes for this model share one queue. A concurrent confirmation cannot replace a newer snapshot with old bytes. */
+  private queueSave(modelId: string, opened: Open, requiredRevision?: number): Promise<boolean> {
+    const pending = opened.saving.then(() => this.persist(modelId, opened, requiredRevision));
+    opened.saving = pending.then(() => undefined, () => undefined);
+    return pending;
+  }
+
+  /** Prove this exact Main revision reached the saved model file, or give no receipt. */
+  async confirmSavedRevision(modelId: string, revision: number): Promise<boolean> {
+    const opened = await this.served(modelId);
+    return this.queueSave(modelId, opened, revision);
   }
 
   private scheduleSave(modelId: string, opened: Open): void {
     if (opened.saveTimer) return;
     opened.saveTimer = setTimeout(() => {
       opened.saveTimer = null;
-      opened.saving = opened.saving
-        .then(() => this.persist(modelId, opened))
+      void this.queueSave(modelId, opened)
         .catch((err: unknown) => console.error("[mutinybim-web] saving a model failed; it stays in memory and is retried on the next change", { modelId, err }));
     }, 750);
   }
@@ -242,8 +267,7 @@ export class ModelStore {
       if (opened.saveTimer) {
         clearTimeout(opened.saveTimer);
         opened.saveTimer = null;
-        await opened.saving;
-        await this.persist(modelId, opened);
+        await this.queueSave(modelId, opened);
       } else {
         await opened.saving;
       }

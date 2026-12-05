@@ -7,11 +7,15 @@
  * and saved versions after a restart, and get back in with a reset link.
  */
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, rmdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { parseArgs, startCli } from "../../../packages/bim-mcp/src/cli";
 import { AgentSession, agentActor, builtinWebSocketFactory } from "@permitzip/bim-sync";
 import { createApp, type App, type AppOptions } from "../src/app";
 import type { Mail, Mailer } from "../src/mailer";
@@ -158,6 +162,86 @@ test("the model limit is enforced with a reason", async () => {
   const over = await post("/models", { name: "Four", start: "blank" }, cookie);
   expect(over.status).toBe(409);
   expect(await over.text()).toContain("up to 3 models");
+});
+
+test("the OS-local assistant gets the exact saved revision only after the agent-key authority writes it", async () => {
+  await start();
+  const cookie = await signUp("receipt@example.test");
+  const id = await makeModel(cookie, "Synthetic receipt model");
+  const key = await makeAgentKey(cookie);
+  const target = path.join(dataDir, "models", `${id}.json`);
+  const options = parseArgs(["--http", "--port", "0", "--model-server", `${base.replace(/^http/, "ws")}/sync?key=${key}`, "--model", id]);
+  if ("error" in options) throw new Error(options.error);
+  const local = await startCli(options, path.resolve(__dirname, "../../.."));
+  const client = new Client({ name: "synthetic-receipt", version: "1" }, { capabilities: { elicitation: {} } });
+  const prompt = Promise.withResolvers<string>();
+  const choice = Promise.withResolvers<void>();
+  client.setRequestHandler(ElicitRequestSchema, async (request) => {
+    prompt.resolve(String(request.params.message));
+    await choice.promise;
+    return { action: "accept", content: { approve: true } };
+  });
+  async function call(name: string, args: Record<string, unknown>) {
+    const result = await client.callTool({ name, arguments: args });
+    const first = (result as { content?: { text?: string }[] }).content?.[0]?.text;
+    if (!first) throw new Error("local tool gave no result");
+    return JSON.parse(first) as Record<string, unknown>;
+  }
+  let revision = -1;
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(local.url!)));
+    const before = await app!.models.head(id);
+    const diskBefore = await readFile(target, "utf8");
+    const source = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
+        ctx.edit({ type: "create_level", levelId: "confirmed-local-level", name: "Confirmed local level", elevationMm: 3300 });
+      } });`;
+    const preview = await call("bim_run_script", { model_id: id, script: { source, reads: { levels: true } } });
+    expect(preview).toMatchObject({ status: "previewed", apply_with: { args: { base_revision: before.revision } } });
+    expect(preview).not.toHaveProperty("save_receipt");
+    const inFlight = call("bim_apply_output", (preview.apply_with as { args: Record<string, unknown> }).args);
+    void inFlight.catch(() => {});
+    expect(await Promise.race([prompt.promise, inFlight.then(() => { throw new Error("saved without asking"); })])).toContain("Approve?");
+    expect(await app!.models.head(id)).toEqual(before);
+    expect(await readFile(target, "utf8")).toBe(diskBefore);
+    choice.resolve();
+    const saved = await inFlight;
+    revision = before.revision + 1;
+    expect(saved).toMatchObject({ status: "saved", revision, save_receipt: { kind: "confirmed_model_save", model_id: id, committed_revision: revision, basis: "authority_snapshot" } });
+    expect(JSON.stringify(saved)).not.toContain(key);
+    expect(JSON.stringify(saved)).not.toContain(dataDir);
+    const diskAfter = await readFile(target, "utf8");
+    expect(JSON.parse(diskAfter)).toMatchObject({ host: { main: { head: { revision, elements: { "confirmed-local-level": { name: "Confirmed local level" } } } } } });
+    expect(await app!.models.confirmSavedRevision(id, before.revision)).toBe(false);
+    expect(await readFile(target, "utf8")).toBe(diskAfter);
+  } finally { choice.resolve(); await client.close(); await local.close(); }
+  await app!.close();
+  await start();
+  expect(await app!.models.head(id)).toMatchObject({ revision, elements: { "confirmed-local-level": { name: "Confirmed local level" } } });
+}, 120_000);
+
+test("an in-memory change never produces an agent-key saved receipt when the actual snapshot cannot be replaced", async () => {
+  await start();
+  const cookie = await signUp("receipt-failure@example.test");
+  const id = await makeModel(cookie, "Synthetic snapshot fault");
+  const key = await makeAgentKey(cookie);
+  const session = await AgentSession.open({ url: `${base.replace(/^http/, "ws")}/sync?key=${key}`, token: "local", modelId: id, actor: agentActor("example", "disk-failure", "Synthetic assistant"), timeoutMs: 350 });
+  const target = path.join(dataDir, "models", `${id}.json`);
+  const parked = `${target}.test-copy`;
+  const revision = session.revision();
+  await rename(target, parked);
+  try {
+    await mkdir(target);
+    const result = await session.edit({ type: "create_level", levelId: "not-confirmed", name: "Unconfirmed level", elevationMm: 4300 }, { idempotencyKey: "synthetic-failure" });
+    expect(result).toMatchObject({ status: "not_saved_yet", message: expect.stringContaining("has not confirmed") });
+    expect(result).not.toHaveProperty("savedSnapshot");
+    expect((await app!.models.head(id)).revision).toBe(revision + 1);
+    expect(JSON.parse(await readFile(parked, "utf8"))).toMatchObject({ revision });
+  } finally {
+    session.close();
+    await rmdir(target);
+    await rename(parked, target);
+  }
 });
 
 test("an agent key edits the model through the model server, the edit is saved, and survives a restart", async () => {
