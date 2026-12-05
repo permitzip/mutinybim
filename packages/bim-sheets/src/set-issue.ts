@@ -65,6 +65,8 @@ export interface RenderSetOptions {
   readonly backgrounds?: ViewBackgrounds;
   readonly title: string;
   readonly renderer: string;
+  /** Override the normal model plotting choice for an independently reviewed preview. */
+  readonly monochrome?: boolean;
   readonly snapshotSha256: string;
   readonly noteFonts: NoteFontSource;
   /** Loads placed pictures; a set with a picture and no source is refused in words. */
@@ -97,6 +99,7 @@ export async function renderDrawingSet(model: ModelState, opts: RenderSetOptions
   const sheetPdfs: RenderedSheetPdf[] = [];
   const printOpts = {
     ...modelPrintOptions(model),
+    ...(opts.monochrome === undefined ? {} : { monochrome: opts.monochrome }),
     ...(opts.resolveDocumentUrl ? { resolveDocumentUrl: opts.resolveDocumentUrl } : {}),
   };
   for (const sheet of sheets) {

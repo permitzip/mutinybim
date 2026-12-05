@@ -24,6 +24,12 @@ export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
+    name: "issue-variants",
+    title: "Drawing review variants",
+    builds: "Drafts a synthetic floor plan and two explicit review selections. Owner includes two walls and an appendix; submission includes one wall and one page. No issue is made.",
+    topics: ["issue variants", "preflight", "owner", "submission", "drawing set", "review", "scope"],
+  },
+  {
     name: "quantity-handoff",
     title: "Quantity handoff with PDF reference evidence",
     builds: "A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.",

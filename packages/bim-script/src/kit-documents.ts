@@ -42,6 +42,7 @@ import {
   planAutoTopDescription,
   planReachRange,
   polygonBounds,
+  projectIssueVariant,
   resolveViewProps,
   sheetLayoutCommand,
   sheetViewports,
@@ -65,6 +66,8 @@ import {
   type LinkedDetailRef,
   type DiagramHints,
   type KeynoteBadgeShape,
+  type IssueVariantPlan,
+  type IssueVariantSelection,
   type LookFrom,
   type ModelState,
   type OneLineSpec,
@@ -98,6 +101,7 @@ import {
   type ViewportTitle,
   type VisualStyle,
 } from "@permitzip/bim-kernel";
+export type { IssueVariantPlan, IssueVariantSelection, IssueVariantSheetSelection, IssueVariantViewSelection } from "@permitzip/bim-kernel";
 import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -1303,6 +1307,11 @@ export interface ExportModelSpec {
 }
 
 export const documents = {
+  /** Preview a positive list against the working copy. Does not pin, print, approve or issue the model. */
+  issueVariantPlan(ctx: ScriptContext, selection: IssueVariantSelection): IssueVariantPlan {
+    return onWorking(ctx, "documents.issueVariantPlan", (model) => projectIssueVariant(model, selection).plan);
+  },
+
   /** Creates the standard takeoff schedule, with the editor's quantity-only handoff. */
   takeoffSchedule(ctx: ScriptContext, input: { readonly name?: string; readonly id?: string } = {}): string {
     const viewId = input.id ?? ctx.id("takeoff");

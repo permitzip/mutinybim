@@ -4,6 +4,7 @@ export * from "./pdf";
 export * from "./issue";
 export * from "./set-pdf";
 export * from "./set-issue";
+export * from "./issue-variants";
 export * from "./print-record";
 export * from "./print-notes";
 export * from "./blocks";
