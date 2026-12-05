@@ -1,4 +1,4 @@
-import { endHasLoadPoint } from "../load-points/walk-loads";
+import { loadPointAt } from "../load-points/model";
 import type { BimElement, ElementId } from "../types";
 import { linksOf } from "./geometry";
 import type { PortRef, RunFitting } from "./types";
@@ -31,13 +31,8 @@ function portHasLiveLoadPoint(
   portId: string,
   excluded?: ReadonlySet<ElementId>,
 ): boolean {
-  if (!excluded || excluded.size === 0) return endHasLoadPoint(elements, el.id, portId);
-  for (const candidate of Object.values(elements)) {
-    if (candidate.kind !== "load_point" || excluded.has(candidate.id)) continue;
-    if (candidate.host?.elementId === el.id && candidate.host.port === portId) return true;
-    if (candidate.joinedTo?.elementId === el.id && candidate.joinedTo.port === portId) return true;
-  }
-  return false;
+  const lp = loadPointAt(elements, el.id, portId);
+  return lp !== null && !excluded?.has(lp.id);
 }
 
 interface FittingComponentAnalysis {
