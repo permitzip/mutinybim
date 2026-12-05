@@ -2905,9 +2905,9 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     example: layout(`    const part = parts.part("Water Heater", { type: "50 gal", category: "mechanical_equipment" });\n    part.cylinder({ diameter: units.in(22), length: units.in(58), axis: "z" });\n    ctx.edit({ type: "save_part_types", label: "Water heater type", types: [{ typeId: "example.wh.50", definition: part.build() }] });\n    const wh = equipment.place(ctx, { level: "L1", type: "example.wh.50", at: { x: units.ft(6), y: units.ft(6) }, mark: "WH-1" });\n    const detId = ctx.decisions.record({ subject: { kind: "element", id: wh.id }, key: "sizing_basis", value: "50 gal electric", title: "WH-1 capacity basis", reasoning: "Sized for fixture peak demand.", publicNote: "50 gal electric basis per fixture demand.", privateNote: "Internal QA: confirm submittal clearance.", decidedBy: "K. Engineer, PE", confidence: "high" });\n    ctx.note({ publicNote: "Placed WH-1 and recorded initial sizing basis.", privateNote: "Internal QA: follow up on electrical feed." });\n    ctx.report("Provenance", { detId, whyCount: ctx.decisions.why(wh.id).storybook.length, linkedDetails: documents.linkedDetails(ctx, wh.id) });\n    ctx.label("Place WH-1 with decision provenance");`, '{ levels: true, kinds: ["part", "determination", "view", "sheet", "viewport"] }'),
   },
   {
-    name: "Export 3D & CAD (DWG/DXF)",
-    task: "export 3d dwg dxf cad",
-    summary: "Export a part, level, view, sheet, or full model to GLB/OBJ/STL/IFC/DWG/DXF.",
+    name: "Export 3D/DWG",
+    task: "export",
+    summary: "Export model/view/sheet to GLB/OBJ/STL/IFC/DWG/DXF.",
     steps: [
       "Read the elements you want to export (`reads: { levels: true, kinds: [\"part\", \"part_type\"] }` or `kinds: \"all\"` for a full-building, view, or sheet export).",
       "Call `documents.exportModel(ctx, { format: \"dwg\", scope: \"model\", unit: \"in\" })` for 3D AutoCAD DWG (or `format: \"dxf\"`, with optional `version: \"AC1018\" | \"AC1032\"`, `mode: \"3d\" | \"2d\"`), or `scope: { view: \"Level 1 Plan\" }` / `scope: { sheet: \"A-101\" }` for 2D plan/section/sheet CAD drawings.",
@@ -2919,9 +2919,9 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     example: layout(`    const tank = parts.part("Storage Tank", { type: "50 gal", category: "mechanical_equipment" });\n    tank.cylinder({ diameter: units.in(24), length: units.in(56), axis: "z" });\n    ctx.edit({ type: "save_part_types", label: "Storage tank type", types: [{ typeId: "example.tank.50", definition: tank.build() }] });\n    const placed = equipment.place(ctx, { level: "L1", type: "example.tank.50", at: { x: units.ft(10), y: units.ft(10) }, mark: "TK-1" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [placed.id] }, detail: "fine", fileName: "TK-1.glb" });\n    documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "model-3d.dwg" });\n    ctx.label("Place TK-1 and export GLB + DWG");`, '{ levels: true, kinds: ["part", "part_type"] }'),
   },
   {
-    name: "Link CAD / Vector PDF & Check Alignment",
-    task: "link cad dwg dxf pdf underlay alignment",
-    summary: "Link a scaled CAD or vector PDF on a level, reference plane, or section/elevation and verify 3D model alignment.",
+    name: "CAD link",
+    task: "cad",
+    summary: "Link CAD/PDF in 3D & check alignment.",
     steps: [
       "Link a floor plan onto a level (`host: { kind: \"level\", level: \"Level 1\" }`) or link a section/elevation onto a vertical reference plane (`host: { kind: \"reference_plane\", referencePlane: \"Section A\" }`) or section view (`host: { kind: \"view_plane\", view: \"Section A\" }`) via `documents.linkCad(ctx, ...)`.",
       "Control presentation with `displayMode: \"background\" | \"foreground\"`, `colorMode: \"preserve\" | \"halftone\" | \"monochrome\"`, `hiddenLayers`, `opacityPct`, and optional `viewOnly` via `documents.editUnderlay(ctx, id, ...)`.",

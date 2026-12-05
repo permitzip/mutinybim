@@ -521,11 +521,11 @@ Inspect prior design decisions and blast radius before editing, attach client-sa
 
 Uses: `ctx.decisions.why`, `ctx.decisions.dependsOn`, `ctx.decisions.storybook`, `ctx.decisions.record`, `ctx.decisions.supersede`, `ctx.note`, `documents.linkedDetails`
 
-## Export 3D & CAD (DWG/DXF)
+## Export 3D/DWG
 
-Task: export 3d dwg dxf cad
+Task: export
 
-Export a part, level, view, sheet, or full model to GLB/OBJ/STL/IFC/DWG/DXF.
+Export model/view/sheet to GLB/OBJ/STL/IFC/DWG/DXF.
 
 1. Read the elements you want to export (`reads: { levels: true, kinds: ["part", "part_type"] }` or `kinds: "all"` for a full-building, view, or sheet export).
 2. Call `documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in" })` for 3D AutoCAD DWG (or `format: "dxf"`, with optional `version: "AC1018" | "AC1032"`, `mode: "3d" | "2d"`), or `scope: { view: "Level 1 Plan" }` / `scope: { sheet: "A-101" }` for 2D plan/section/sheet CAD drawings.
@@ -534,11 +534,11 @@ Export a part, level, view, sheet, or full model to GLB/OBJ/STL/IFC/DWG/DXF.
 
 Uses: `documents.exportModel`, `ctx.export`
 
-## Link CAD / Vector PDF & Check Alignment
+## CAD link
 
-Task: link cad dwg dxf pdf underlay alignment
+Task: cad
 
-Link a scaled CAD or vector PDF on a level, reference plane, or section/elevation and verify 3D model alignment.
+Link CAD/PDF in 3D & check alignment.
 
 1. Link a floor plan onto a level (`host: { kind: "level", level: "Level 1" }`) or link a section/elevation onto a vertical reference plane (`host: { kind: "reference_plane", referencePlane: "Section A" }`) or section view (`host: { kind: "view_plane", view: "Section A" }`) via `documents.linkCad(ctx, ...)`.
 2. Control presentation with `displayMode: "background" | "foreground"`, `colorMode: "preserve" | "halftone" | "monochrome"`, `hiddenLayers`, `opacityPct`, and optional `viewOnly` via `documents.editUnderlay(ctx, id, ...)`.

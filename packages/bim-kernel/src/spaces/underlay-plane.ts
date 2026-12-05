@@ -1,4 +1,5 @@
 import { referencePlaneLabel } from "../datums/reference-plane";
+import { lengthText } from "../display-units";
 import type { RunPoint } from "../routing/types";
 import type { BimElement, ElementId, Vec2, ViewElement } from "../types";
 import { isCalibrated } from "./space-geometry";
@@ -109,7 +110,9 @@ export function resolveUnderlayHostFrame(elements: Elements, underlay: DrawingUn
         normal: { x: 0, y: 0, z: 1 },
         orientation: "horizontal",
         hostKind: "level",
-        hostLabel: placement.elevationOffsetMm ? `${lv.name} (${placement.elevationOffsetMm > 0 ? "+" : ""}${Math.round(placement.elevationOffsetMm)} mm)` : lv.name,
+        hostLabel: placement.elevationOffsetMm
+          ? `${lv.name} (${placement.elevationOffsetMm > 0 ? "+" : "-"}${lengthText(Math.abs(placement.elevationOffsetMm))})`
+          : lv.name,
         elevationMm: z,
       };
     }

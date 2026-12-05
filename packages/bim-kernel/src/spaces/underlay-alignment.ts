@@ -1,4 +1,5 @@
 import { levelOf } from "../fields/providers/spatial";
+import { fineLengthText, lengthText, unitSystemOf } from "../display-units";
 import type { RunPoint } from "../routing/types";
 import { recordsOfKinds } from "../store";
 import type { BimElement, ElementId, ModelState, Vec2 } from "../types";
@@ -223,7 +224,7 @@ function probeElement(model: ModelState, el: BimElement): ElementProbe | null {
           ? el.size.diameter / 2
           : el.size.shape === "pipe"
             ? el.size.nominalMm / 2
-            : el.size.shape === "conduit"
+            : "tradeSizeMm" in el.size
               ? el.size.tradeSizeMm / 2
               : el.size.width / 2;
       return {
@@ -423,6 +424,7 @@ export function checkUnderlayAlignment(model: ModelState, underlayId: ElementId,
 
     if (!bestHit || bestHit.dist > searchRadiusMm) {
       unmatchedCount += 1;
+      const uSys = unitSystemOf(model);
       items.push({
         elementId: el.id,
         kind: el.kind,
@@ -432,11 +434,12 @@ export function checkUnderlayAlignment(model: ModelState, underlayId: ElementId,
         deltaMm: null,
         angleDiffDeg: null,
         nearestLayer: null,
-        hint: `No CAD linework found within ${Math.round(searchRadiusMm)} mm on ${underlay.source.name}.`,
+        hint: `No CAD linework found within ${lengthText(searchRadiusMm, uSys)} on ${underlay.source.name}.`,
       });
       continue;
     }
 
+    const uSys = unitSystemOf(model);
     const offsetMm = Math.round(bestHit.dist * 10) / 10;
     const angleOk = bestHit.angleDiffDeg === null || bestHit.angleDiffDeg <= angleToleranceDeg || Math.abs(90 - bestHit.angleDiffDeg) <= angleToleranceDeg;
     const isAligned = offsetMm <= toleranceMm && angleOk;
@@ -457,10 +460,11 @@ export function checkUnderlayAlignment(model: ModelState, underlayId: ElementId,
         deltaMm: { x: 0, y: 0, z: 0 },
         angleDiffDeg: bestHit.angleDiffDeg,
         nearestLayer: bestHit.layer,
-        hint: `Aligned with layer "${bestHit.layer}" (${offsetMm} mm offset).`,
+        hint: `Aligned with layer "${bestHit.layer}" (${fineLengthText(offsetMm, uSys)} offset).`,
       });
     } else {
       shiftedCount += 1;
+      const fmtDelta = (v: number) => `${v < 0 ? "-" : ""}${fineLengthText(Math.abs(v), uSys)}`;
       items.push({
         elementId: el.id,
         kind: el.kind,
@@ -470,17 +474,18 @@ export function checkUnderlayAlignment(model: ModelState, underlayId: ElementId,
         deltaMm,
         angleDiffDeg: bestHit.angleDiffDeg,
         nearestLayer: bestHit.layer,
-        hint: `Offset ${offsetMm} mm from layer "${bestHit.layer}" (shift by dx=${deltaMm.x}, dy=${deltaMm.y}, dz=${deltaMm.z} mm).`,
+        hint: `Offset ${fineLengthText(offsetMm, uSys)} from layer "${bestHit.layer}" (shift by dx=${fmtDelta(deltaMm.x)}, dy=${fmtDelta(deltaMm.y)}, dz=${fmtDelta(deltaMm.z)}).`,
       });
     }
   }
 
+  const uSys = unitSystemOf(model);
   const checkedCount = items.length;
   const alignmentPct = checkedCount > 0 ? Math.round((alignedCount / checkedCount) * 1000) / 10 : 100;
   const summary =
     checkedCount === 0
       ? `No model elements found near ${underlay.source.name} (${frame.hostLabel}).`
-      : `${alignedCount}/${checkedCount} elements (${alignmentPct}%) align within ${toleranceMm} mm of ${underlay.source.name} (${shiftedCount} shifted, ${unmatchedCount} unmatched).`;
+      : `${alignedCount}/${checkedCount} elements (${alignmentPct}%) align within ${fineLengthText(toleranceMm, uSys)} of ${underlay.source.name} (${shiftedCount} shifted, ${unmatchedCount} unmatched).`;
 
   return {
     underlayId: underlay.id,
