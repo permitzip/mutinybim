@@ -17,7 +17,7 @@ import { CONTAINER_PROBE_REPORT_SCHEMA, ContainerScriptRunner, containerArgs, co
 
 const EMPTY: ModelSlice = { format: SLICE_FORMAT, version: 1, modelId: "none", revision: 0, reads: {}, selection: [], elements: {}, connections: [], settings: DEFAULT_SETTINGS, features: [] };
 const CAPS = { pids: 64, memoryMb: containerMemoryMb(RUNNER_CONTRACT) };
-const SEALED: ContainerProbeReport = { interfaces: [], uid: 65534, env: [], wrote: [], mountTable: true, writableMounts: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true, pidsMax: "64", memoryMax: String(CAPS.memoryMb * 1024 * 1024) };
+const SEALED: ContainerProbeReport = { interfaces: [], uid: 65534, env: [], wrote: [], mountTable: true, writableMounts: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true, seccomp: "2", pidsMax: "64", memoryMax: String(CAPS.memoryMb * 1024 * 1024) };
 const REQUEST = { source: "", scriptHash: "sha256:container-test", values: {}, slice: EMPTY };
 const IMAGE_ID = `sha256:${"ab".repeat(32)}`;
 
@@ -92,6 +92,9 @@ describe("container-runner", () => {
     expect(containerProbeProblem({ ...SEALED, uid: 1000 }, 1000, CAPS)).toBe("the script container runs as a real user (uid 1000)");
     expect(containerProbeProblem({ ...SEALED, capEff: "00000000a80425fb" }, 1000, CAPS)).toContain("keeps Linux capabilities");
     expect(containerProbeProblem({ ...SEALED, noNewPrivs: false }, 1000, CAPS)).toContain("no-new-privileges");
+    expect(containerProbeProblem({ ...SEALED, seccomp: "0" }, 1000, CAPS)).toBe("the script container has no system-call filter (seccomp 0; give the container engine a seccomp profile, and don't run it with seccomp=unconfined)");
+    expect(containerProbeProblem({ ...SEALED, seccomp: "" }, 1000, CAPS)).toContain("seccomp not reported");
+    expect(containerProbeProblem({ ...SEALED, seccomp: "1" }, 1000, CAPS)).toBeNull();
     expect(containerProbeProblem({ ...SEALED, pidsMax: "max" }, 1000, CAPS)).toBe("the script container has no process cap of 64 (the kernel says max)");
     expect(containerProbeProblem({ ...SEALED, pidsMax: "38150" }, 1000, CAPS)).toContain("no process cap");
     expect(containerProbeProblem({ ...SEALED, memoryMax: "" }, 1000, CAPS)).toBe("the script container has no memory cap of 1536 MB (the kernel says nothing)");
@@ -149,9 +152,9 @@ describe("container-runner", () => {
       for (let i = 0; i < 160 && !calls().includes("rm"); i++) await new Promise((r) => setTimeout(r, 50));
     };
 
-    it("a container the kernel killed for memory is the memory cap", async () => {
+    it("a killed container is most often the memory cap, and says it was killed", async () => {
       const runner = new ContainerScriptRunner({ cliPath: fakeCli("exit 137"), workDir: join(dir, "work") });
-      expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "cap_memory", message: "the script used more memory than this container allows" });
+      expect(await runner.run(REQUEST)).toMatchObject({ ok: false, code: "cap_memory", message: "the script container was killed, most often because the script used more memory than it allows" });
     });
 
     it("a script process the kernel killed inside the container is the memory cap", async () => {

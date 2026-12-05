@@ -5,9 +5,9 @@
  * packages/bim-script-runner/Dockerfile has no network, writes nowhere but
  * /tmp, sees no setting, runs as nobody with no capabilities and runs under
  * its process and memory caps; the check catches a container with a
- * network, one that sees settings, one with a writable root and one with
- * /dev/shm; a part script runs end to end; and the runner passes the kit's
- * conformance suite.
+ * network, one that sees settings, one with a writable root, one with
+ * /dev/shm and one without a system-call filter; a part script runs end
+ * to end; and the runner passes the kit's conformance suite.
  *
  * Runs on Linux when `docker info` works and the image is built
  * (`docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .`);
@@ -87,11 +87,11 @@ describe("container-sealed", () => {
 
     it("has no network, writes nowhere but /tmp, sees no setting, runs as nobody with no capabilities, under its caps", () => {
       const report = probeWith((args) => args);
-      expect(report).toEqual({ interfaces: [], uid: 65534, env: [], wrote: [], mountTable: true, writableMounts: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true, pidsMax: "64", memoryMax: String(CAPS.memoryMb * 1024 * 1024) });
+      expect(report).toEqual({ interfaces: [], uid: 65534, env: [], wrote: [], mountTable: true, writableMounts: [], reached: false, runner: true, request: true, capEff: "0000000000000000", noNewPrivs: true, seccomp: "2", pidsMax: "64", memoryMax: String(CAPS.memoryMb * 1024 * 1024) });
       expect(containerProbeProblem(report, process.getuid?.() ?? null, CAPS)).toBeNull();
     }, 90_000);
 
-    it("the check catches a container with a network, a writable root, a /dev/shm, or one that sees settings", () => {
+    it("the check catches a container with a network, a writable root, a /dev/shm, no system-call filter, or one that sees settings", () => {
       const networked = probeWith((args) => args.map((a, i) => (args[i - 1] === "--network" ? "bridge" : a)));
       expect(containerProbeProblem(networked, null, CAPS)).toMatch(/internet|has a network/);
       const writableRoot = probeWith((args) => args.filter((a) => a !== "--read-only"));
@@ -100,6 +100,10 @@ describe("container-sealed", () => {
       const withShm = probeWith((args) => args.filter((a, i) => a !== "--ipc" && args[i - 1] !== "--ipc"));
       expect(withShm.wrote).toContain("/dev/shm");
       expect(containerProbeProblem(withShm, null, CAPS)).toContain("/dev/shm");
+      // The capability and privilege lines read the same with seccomp off; only the Seccomp line tells.
+      const unconfined = probeWith((args) => { const out = [...args]; out.splice(out.indexOf("--entrypoint"), 0, "--security-opt", "seccomp=unconfined"); return out; });
+      expect(unconfined).toMatchObject({ seccomp: "0", capEff: "0000000000000000", noNewPrivs: true });
+      expect(containerProbeProblem(unconfined, null, CAPS)).toContain("no system-call filter (seccomp 0;");
       // node as the entrypoint, without env -i: Docker's PATH, HOSTNAME and HOME come through.
       const withEnv = probeWith((args) => {
         const out = [...args];

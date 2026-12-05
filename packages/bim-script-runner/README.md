@@ -112,19 +112,24 @@ check in it. Scripts are refused, with the reason in words, if the container:
 - sees any environment variable;
 - runs as root or as the user running `docker`;
 - keeps any Linux capability, or can gain privileges;
+- has no system-call filter (`Seccomp` in `/proc/self/status` isn't 1 or
+  2, as with `--security-opt seccomp=unconfined`). A sandboxed runtime such
+  as gVisor may report this line differently; it hasn't been tested;
 - runs with a higher process or memory limit than it was started with (the
   kernel's own numbers, from the container's cgroup);
 - can't see the runner or read its request.
 
 A failed check is tried again after `recheckAfterMs` (default five
-minutes). A missing image, a missing `docker` command and a daemon this
+minutes). A passing check holds for the life of the runner: after you change
+the container engine's settings, restart the host so the container is
+checked again. A missing image, a missing `docker` command and a daemon this
 account can't reach each say what to do.
 
 ### Limits and results
 
 | What happened | `code` |
 | --- | --- |
-| The script used more than its memory cap (V8 stopped it), or the kernel killed it or the whole container for memory | `cap_memory` |
+| The script used more than its memory cap (V8 stopped it), or the kernel killed it or the whole container for memory. A container killed from outside (`docker kill`, a daemon restart) exits the same way and reads as this too | `cap_memory` |
 | The script ran past the wall-clock cap | `cap_time` |
 | The output was larger than the output cap | `cap_output` |
 | The kernel refused an edit | `step_refused` |

@@ -178,7 +178,7 @@ export const CONTAINER_PROBE_SOURCE = [
   "let request = false; try { request = fs.readFileSync('/request.json', 'utf8') === '{}'; } catch {}",
   `const runner = ['${SCRIPT_RUNNER_FILE}', '${SCRIPT_CHILD_FILE}'].every((f) => fs.existsSync('${CONTAINER_RUNNER_DIR}/' + f));`,
   "const pidsMax = read('/sys/fs/cgroup/pids.max', '/sys/fs/cgroup/pids/pids.max'), memoryMax = read('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes');",
-  "const report = (reached) => process.stdout.write(JSON.stringify({ interfaces: Object.keys(os.networkInterfaces()).filter((n) => n !== 'lo'), uid: process.getuid(), env: Object.keys(process.env), wrote, mountTable: mounts.length > 0, writableMounts, reached, runner, request, capEff: (/^CapEff:\\s*([0-9a-f]+)/m.exec(status) || [])[1] || '', noNewPrivs: /^NoNewPrivs:\\s*1/m.test(status), pidsMax, memoryMax }) + '\\n');",
+  "const report = (reached) => process.stdout.write(JSON.stringify({ interfaces: Object.keys(os.networkInterfaces()).filter((n) => n !== 'lo'), uid: process.getuid(), env: Object.keys(process.env), wrote, mountTable: mounts.length > 0, writableMounts, reached, runner, request, capEff: (/^CapEff:\\s*([0-9a-f]+)/m.exec(status) || [])[1] || '', noNewPrivs: /^NoNewPrivs:\\s*1/m.test(status), seccomp: (/^Seccomp:\\s*(\\d+)/m.exec(status) || [])[1] || '', pidsMax, memoryMax }) + '\\n');",
   "const s = net.connect({ host: '1.1.1.1', port: 53, timeout: 3000 });",
   "s.on('connect', () => { s.destroy(); report(true); }); s.on('error', () => report(false)); s.on('timeout', () => { s.destroy(); report(false); });",
 ].join(" ");
@@ -205,6 +205,8 @@ export const CONTAINER_PROBE_REPORT_SCHEMA = z.object({
   /** The effective capabilities, as /proc/self/status gives them (hex). */
   capEff: z.string(),
   noNewPrivs: z.boolean(),
+  /** The system-call filter mode, as /proc/self/status gives it: "2" a filter (Docker's default profile), "0" none, "" not reported. */
+  seccomp: z.string(),
   /** The container's cgroup limits as the kernel holds them ("max", or "" when there is none). */
   pidsMax: z.string(),
   memoryMax: z.string(),
@@ -232,6 +234,8 @@ export function containerProbeProblem(report: ContainerProbeReport, hostUid: num
   if (report.uid === 0 || report.uid === hostUid) return `the script container runs as a real user (uid ${report.uid})`;
   if (!/^0+$/.test(report.capEff)) return `the script container keeps Linux capabilities (${report.capEff || "unknown"})`;
   if (!report.noNewPrivs) return "the script container can gain privileges (no-new-privileges is off)";
+  if (report.seccomp !== "1" && report.seccomp !== "2")
+    return `the script container has no system-call filter (seccomp ${report.seccomp || "not reported"}; give the container engine a seccomp profile, and don't run it with seccomp=unconfined)`;
   if (!/^\d+$/.test(report.pidsMax) || Number(report.pidsMax) > caps.pids) return `the script container has no process cap of ${caps.pids} (the kernel says ${report.pidsMax || "nothing"})`;
   if (!/^\d+$/.test(report.memoryMax) || Number(report.memoryMax) > caps.memoryMb * 1024 * 1024) return `the script container has no memory cap of ${caps.memoryMb} MB (the kernel says ${report.memoryMax || "nothing"})`;
   if (!report.runner) return `the script container can't see the runner (${CONTAINER_RUNNER_DIR}/${SCRIPT_RUNNER_FILE})`;
@@ -539,8 +543,9 @@ export class ContainerScriptRunner implements ScriptRunner {
     try {
       const answer = await this.container(settings, imageId, written.file, [`${CONTAINER_RUNNER_DIR}/${SCRIPT_RUNNER_FILE}`, CONTAINER_REQUEST], this.limits.wallMs + START_ALLOWANCE_MS);
       if (answer.kind !== "line") {
-        // 137: the kernel killed the supervisor itself (128 + SIGKILL), the container's memory cap.
-        if (answer.code === 137) return { ok: false, code: "cap_memory", message: "the script used more memory than this container allows", ms: ms() };
+        // 137: the supervisor was killed (128 + SIGKILL). Most often the kernel, for the container's memory cap; `docker kill` and a daemon restart
+        // exit the same way, and telling them apart would take another call to the daemon.
+        if (answer.code === 137) return { ok: false, code: "cap_memory", message: "the script container was killed, most often because the script used more memory than it allows", ms: ms() };
         // 125: the container command itself failed. The image checked was removed (a rebuild, then a prune): check the tag again before the next run,
         // unless another run has already checked a newer one.
         if (answer.code === 125 && NO_IMAGE.test(answer.message)) {
