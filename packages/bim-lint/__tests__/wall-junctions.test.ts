@@ -201,6 +201,33 @@ describe("explicit wall-to-roof attachments in default lint", () => {
     expect(hit.message).toBe(`Wall top relative to roof underside (intended ${intended}). Measured ${actualMm} mm below at the roof edge, station 0 mm.`);
   });
 
+  it("names both positions at a roof edge while they fit in the message, and otherwise the larger deviation", () => {
+    const m = twoLevels();
+    // The roof stops 80 mm short of the wall axis along stations 0–3000 and covers the axis from there on.
+    const outline = [{ x: -500, y: 80 }, { x: 3000, y: 80 }, { x: 3000, y: -500 }, { x: 6500, y: -500 }, { x: 6500, y: 1000 }, { x: -500, y: 1000 }];
+    m.ok({ type: "create_element", kind: "architecture.roof", elementId: "roof", levelId: "L2", placement: { kind: "area", outline },
+      values: { "architecture.slope_direction_deg": 90, "architecture.slope_rise": 0.5 } });
+    m.ok({ type: "create_element", kind: "wall", elementId: "wall", levelId: "L1", placement: LINE,
+      size: { thicknessMm: 200 }, topSurface: { to: "roof", elementId: "roof" } });
+    const intro = (units: "metric" | "imperial") => `Wall top relative to roof underside (intended ${lengthText(0, units)}). Measured`;
+    const imperial = (mm: number) => lengthText(mm, "imperial");
+
+    // The roof is at 4290 on its edge and at 4250 over the axis: 140 mm low at station 0, 100 mm high at station 6000.
+    const low = withStoredTop(m.head, [[0, 4150], [6000, 4350]]);
+    const metric = expectOne(check({ ...low, settings: { ...low.settings, unitSystem: "metric" } }), CLEARANCE);
+    expect(metric.message).toBe(`${intro("metric")} 140 mm below at the roof edge, station 0 mm and 100 mm above on the wall axis, station ${lengthText(6000, "metric")}.`);
+    expectMarker(metric, 0, 80, 4150);
+
+    // Imperial lengths are longer. Both positions would run past the end of the message, so the larger one stays.
+    const high = withStoredTop(m.head, [[0, 4450], [6000, 4150]]);
+    for (const [model, deviation, other, topMm] of [[low, `${imperial(140)} below`, "high", 4150], [high, `${imperial(160)} above`, "low", 4450]] as const) {
+      const hit = expectOne(check(model), CLEARANCE);
+      expect(hit.message).toBe(`${intro("imperial")} ${deviation} at the roof edge, station ${imperial(0)}; too ${other} elsewhere.`);
+      expect(hit.message.length).toBeLessThanOrEqual(160);
+      expectMarker(hit, 0, 80, topMm);
+    }
+  });
+
   it("reports both directions against the saved offset, even where an over-height wall still clears the roof", () => {
     const m = twoLevels();
     addRoof(m);
