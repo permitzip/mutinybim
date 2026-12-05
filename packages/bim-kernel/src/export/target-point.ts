@@ -21,7 +21,9 @@ import type { MeshArtifactManifest } from "./mesh-manifest";
 export type ExportScope =
   | { readonly kind: "model" }
   | { readonly kind: "level"; readonly levelId: ElementId }
-  | { readonly kind: "elements"; readonly ids: readonly ElementId[] };
+  | { readonly kind: "elements"; readonly ids: readonly ElementId[] }
+  | { readonly kind: "view"; readonly viewId: ElementId }
+  | { readonly kind: "sheet"; readonly sheetId: ElementId };
 export type ExportScopeKind = ExportScope["kind"];
 
 export interface ExportTargetInput {

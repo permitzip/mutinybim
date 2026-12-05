@@ -160,7 +160,7 @@ export function ModelSchedulePane({ projectId, session, connected, view, actor, 
         </div>
       )}
       {isTakeoffSchedule(definition) && <div className="flex flex-wrap items-center gap-2">
-        <PriceWith projectId={projectId} model={model} />
+        <PriceWith projectId={projectId} model={model} onShowInModel={onShowInModel} />
         {model && <QuantityHandoffButton model={model} projectId={projectId} submit={submit} editBlocked={editBlocked} />}
       </div>}
       <ShowMainBeside channel={branchChannel} model={model} viewId={view.id} onShowInModel={onShowInModel} />

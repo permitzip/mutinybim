@@ -25,8 +25,9 @@ export interface RunPoint {
   readonly z: number;
 }
 
-export const RUN_DOMAINS = ["duct", "pipe", "conduit"] as const;
+export const RUN_DOMAINS = ["duct", "pipe", "conduit", "profile"] as const;
 export type RunDomain = (typeof RUN_DOMAINS)[number];
+export const ROUTING_PROFILE_FEATURE = "routing:profile_paths";
 
 export const PIPE_MATERIALS = ["copper", "pex", "cpvc", "cast_iron", "pvc", "abs", "steel", "black_steel", "galvanized", "pp_r", "csst", "pe"] as const;
 export type PipeMaterial = (typeof PIPE_MATERIALS)[number];
@@ -47,7 +48,7 @@ export type ConduitType = (typeof CONDUIT_TYPES)[number];
 const mm = z.number().finite().positive().max(10_000);
 
 export const runSizeSchema = z.discriminatedUnion("shape", [
-  z.object({ shape: z.literal("rect"), width: mm, height: mm }),
+  z.object({ shape: z.literal("rect"), width: mm, height: mm, openWallMm: mm.optional() }),
   z.object({ shape: z.literal("round"), diameter: mm }),
   /** Flat oval: width across, height top to bottom (width ≥ height). */
   z.object({ shape: z.literal("oval"), width: mm, height: mm }),

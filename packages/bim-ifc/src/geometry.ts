@@ -379,6 +379,20 @@ export class GeometryWriter {
     return solid ? this.shape(solid) : null;
   }
 
+  /** One open rectangular section extruded along a level path, with no top lid. */
+  sweepOpenSection(start: Vec3, end: Vec3, width: number, height: number, wall: number): StepRef | null {
+    const dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy);
+    if (Math.abs(end.z - start.z) > 0.01 || length <= EPS || wall <= EPS || wall >= height || 2 * wall >= width) return null;
+    const x = width / 2, y = height / 2;
+    const outline = [
+      { x: -x, y: -y }, { x, y: -y }, { x, y }, { x: x - wall, y },
+      { x: x - wall, y: -y + wall }, { x: -x + wall, y: -y + wall }, { x: -x + wall, y }, { x: -x, y },
+    ];
+    const profile = this.g.add("IFCARBITRARYCLOSEDPROFILEDEF", [en("AREA"), $, this.closedPolyline(outline)]);
+    return this.shape(this.extrude(profile, this.axis(start, { x: dx / length, y: dy / length, z: 0 },
+      { x: -dy / length, y: dx / length, z: 0 }), length));
+  }
+
   /**
    * Several swept profiles as one body (a fitting drawn as a leg to each of its ports).
    * A leg with no length or no section is left out; null when none is left. `across`: as for `sweep`.

@@ -836,8 +836,7 @@
       "duct": 2
     },
     "packages/bim-kernel/src/routing/route-angles.ts": {
-      "duct": 8,
-      "conduit": 1
+      "duct": 8
     },
     "packages/bim-kernel/src/routing/route-height.ts": {
       "duct": 1
@@ -983,7 +982,7 @@
       "mbh": 1
     },
     "packages/bim-kernel/src/services/registry.ts": {
-      "duct": 8,
+      "duct": 7,
       "electrical": 4,
       "sprinkler": 3,
       "sanitary": 3,
@@ -992,7 +991,7 @@
       "fixture": 1,
       "vent": 1,
       "dfu": 2,
-      "conduit": 2,
+      "conduit": 1,
       "mechanical": 5,
       "plumbing": 1
     },

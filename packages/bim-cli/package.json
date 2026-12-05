@@ -27,6 +27,9 @@
   "scripts": {
     "type-check": "tsc -p ../tsconfig.bim.json"
   },
+  "dependencies": {
+    "fflate": "0.8.3"
+  },
   "peerDependencies": {
     "@permitzip/bim-first-party": "*",
     "@permitzip/bim-ifc": "*",

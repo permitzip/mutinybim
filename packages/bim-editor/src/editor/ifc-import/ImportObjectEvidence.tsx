@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'react'
 import { Button, Field, Input, Label, NativeSelect } from '@permitzip/bim-ui'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
 import type { ImportObjectEvidenceView } from '../../contracts/building-model/ifc-import/contract'
 
 const PAGE_SIZE = 8
@@ -26,24 +27,30 @@ function FieldChecks({ fields }: { readonly fields: readonly FieldCheck[] | unde
     <div className="flex flex-col gap-1">
       <p className="font-medium">Fields checked at import</p>
       <p className="text-xs text-(--mutiny-muted)">Only the fields listed here were checked. Conversion alone doesn&apos;t check geometry, relationships or other fields.</p>
-      <table className="w-full table-fixed text-left text-xs" aria-label="Fields checked at import">
-        <thead>
-          <tr><th scope="col" className="w-2/5">Field</th><th scope="col">IFC</th><th scope="col">Branch</th><th scope="col">Result</th></tr>
-        </thead>
-        <tbody>
+      <Table className="w-full table-fixed text-left text-xs" aria-label="Fields checked at import">
+        <TableCaption className="sr-only">Fields checked at import</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" className="h-auto w-2/5 px-1 py-1">Field</TableHead>
+            <TableHead scope="col" className="h-auto px-1 py-1">IFC</TableHead>
+            <TableHead scope="col" className="h-auto px-1 py-1">Branch</TableHead>
+            <TableHead scope="col" className="h-auto px-1 py-1">Result</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {fields.map((field, i) => (
-            <tr key={i} className="border-t border-(--mutiny-border) align-top">
-              <th scope="row" className="py-1 pr-1 font-medium">
+            <TableRow key={i} className="align-top">
+              <TableHead scope="row" className="h-auto whitespace-normal py-1 pl-0 pr-1 font-medium">
                 {field.label}
                 <span className="block break-words font-normal text-(--mutiny-muted)">{field.sourceField}</span>
-              </th>
-              <td className="break-all py-1 pr-1">{fieldValue(field.sourceValue, 'Not read')}</td>
-              <td className="break-all py-1 pr-1">{fieldValue(field.branchValue, 'Not stored')}</td>
-              <td className="py-1">{FIELD_OUTCOME[field.outcome]}</td>
-            </tr>
+              </TableHead>
+              <TableCell className="whitespace-normal break-all py-1 pl-0 pr-1">{fieldValue(field.sourceValue, 'Not read')}</TableCell>
+              <TableCell className="whitespace-normal break-all py-1 pl-0 pr-1">{fieldValue(field.branchValue, 'Not stored')}</TableCell>
+              <TableCell className="whitespace-normal py-1 pl-0">{FIELD_OUTCOME[field.outcome]}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   )
 }

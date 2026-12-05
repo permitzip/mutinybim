@@ -24,6 +24,42 @@ export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
+    name: "schedule-baseline-rebase",
+    title: "Preview nested schedule baselines",
+    builds: "A synthetic monthly and nested weekly schedule. The approved January plan stays pinned, the working implementation moves, and preparation stays on its original dates. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.",
+    topics: ["schedule", "baseline", "weekly", "monthly", "nested", "rebase", "implementation", "anchor"],
+  },
+  {
+    name: "styled-gantt-review",
+    title: "Review styled Excel schedule evidence",
+    builds: "Two planned bands from a synthetic XLSX, separated by an unknown month, with exact cell citations. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for a read-only report. Neither mode edits a model schedule.",
+    topics: ["xlsx", "excel", "gantt", "schedule", "construction", "cell evidence", "planned bands"],
+  },
+  {
+    name: "data-hall-route-review",
+    title: "Check data hall route continuity",
+    builds: "Independent native cooling supply and return systems and a review sheet. The report distinguishes selected route continuity from approved clearance, capacity or fabrication.",
+    topics: ["data hall", "routing", "system", "fittings", "continuity", "pipe"],
+  },
+  {
+    name: "deliverable-matrix",
+    title: "Declared deliverables by phase and discipline",
+    builds: "Expands a permit template into expected sheets, calculations, reports and editable files, then lays out a synthetic review sheet. Exact receipts, a scoped waiver and matching review evidence stay distinct. Nothing is issued.",
+    topics: ["deliverable matrix", "phase", "discipline", "waiver", "receipt", "approval", "sheet review"],
+  },
+  {
+    name: "stage-activity-map",
+    title: "Map planned activities to construction stages",
+    builds: "A synthetic plan links two activities to one native stage and an activity to a second stage, keeping payment and procurement independent of geometry. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.",
+    topics: ["construction stage", "schedule", "activity", "quantity", "takeoff", "procurement", "payment", "source receipt"],
+  },
+  {
+    name: "budget-reconciliation",
+    title: "Budget and estimate reconciliation",
+    builds: "Compares exact approved budget and detailed estimate snapshots, separating missing lines, explicit rounding tolerance, and material differences without editing the model.",
+    topics: ["budget", "estimate", "cost", "rollup", "reconciliation", "rounding", "pin"],
+  },
+  {
     name: "quantity-handoff",
     title: "Quantity handoff with PDF reference evidence",
     builds: "A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.",
@@ -112,6 +148,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall-to-roof junctions",
     builds: "Demonstrates detecting an uncovered roof span on an explicitly roof-bound wall with checks.clashReport({ types: [\"junctions\"] }), then repairing and verifying 0 findings.",
     topics: ["wall", "roof", "junctions", "surface binding", "coordination", "lint", "coverage"],
+  },
+  {
+    name: "drawing-evidence",
+    title: "Exact drawing and worksheet evidence",
+    builds: "Two distinct readings pinned to a synthetic PDF page region and worksheet cell. A separate OCR draft remains in the Storybook review queue.",
+    topics: ["page evidence", "worksheet cell", "pdf region", "ocr review", "decision provenance", "storybook"],
   },
 ];
 

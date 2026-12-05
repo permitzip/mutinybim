@@ -47,6 +47,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("budget reconciliation reports pinned line outcomes without applying anything", async () => {
+    const result = await run("budget-reconciliation");
+    expect(result.steps).toBe(0);
+    expect(result.model.revision).toBe(0);
+    expect(result.model.elements).toEqual({});
+    expect(result.report).toEqual([{ label: "Budget reconciliation", value: expect.objectContaining({
+      lines: expect.arrayContaining([
+        expect.objectContaining({ line: "Framing", status: "within_rounding" }),
+        expect.objectContaining({ line: "Lining", status: "missing_estimate" }),
+        expect.objectContaining({ line: "Equipment", status: "material_difference" }),
+      ]),
+      overall: expect.objectContaining({ netStatus: "incomplete", difference: null }),
+    }) }]);
+  }, 120_000);
+
+  it("deliverable-matrix: reports and places only a synthetic review sheet through the core tools", async () => {
+    const result = await run("deliverable-matrix");
+    expect(result.steps).toBe(3);
+    expect(ofKind(result.model, "sheet").map((row) => field<string>(row, "number"))).toEqual(["G-992"]);
+    expect(result.label).toBe("Show the synthetic deliverable matrix");
+  }, 120_000);
+
   it("wall-junctions CLI prints both reports and saves the repaired model", async () => {
     const out = await mkdtemp(resolve(tmpdir(), "mutinybim-example-out-"));
     try {

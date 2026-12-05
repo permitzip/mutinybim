@@ -1,14 +1,12 @@
 import { z } from "zod";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
-import { elementName, isCoreElement } from "../elements/feature";
+import { elementName, isClassifiedElement, isCoreElement } from "../elements/feature";
 import { TrackedReader } from "../model";
+import { elementKindTable, kindNatureOf } from "../registry/element-kind-point";
 import { draftElements } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
 import { classificationWritable, OLDER_PEER } from "../qto/feature";
 import type { ClassificationAssignment } from "../qto/types";
-import type { Ceiling } from "../ceilings/types";
-import type { CoreElement } from "../elements/feature";
-import type { ElementTypeElement } from "../types";
 import { readCode } from "./registry";
 import { storedClassification } from "./resolve";
 
@@ -40,15 +38,19 @@ export function isClassificationCommand(command: { readonly type: string }): com
   return TYPES.has(command.type);
 }
 
-type Classifiable = CoreElement | Ceiling | ElementTypeElement;
+type Classifiable = BimElement & { readonly classification?: readonly ClassificationAssignment[] };
 
+/** Every built element, type, fitting, part, or registered physical add-on element can carry cost/classification codes. */
 function isClassifiable(el: BimElement): el is Classifiable {
-  return isCoreElement(el) || el.kind === "ceiling" || el.kind === "element_type";
+  if (isCoreElement(el) || isClassifiedElement(el) || el.kind === "ceiling" || el.kind === "run_fitting" || el.kind === "part_type") return true;
+  const row = elementKindTable().row(el.kind);
+  return row !== undefined && kindNatureOf(row) === "physical";
 }
 
 function nameOf(el: Classifiable): string {
   if (el.kind === "ceiling") return `Ceiling ${el.id}`;
-  return elementName(el);
+  if (isCoreElement(el) || isClassifiedElement(el)) return elementName(el);
+  return `${el.kind.replace(/_/g, " ")} ${el.id}`;
 }
 
 /** The same record with only `classification` changed. */

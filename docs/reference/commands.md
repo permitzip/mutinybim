@@ -2,7 +2,7 @@
 
 # Edit commands (ctx.edit)
 
-Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 223 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
+Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 227 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
 
 | Command | From |
 | --- | --- |
@@ -19,6 +19,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`answer_question`](#answer_question) | kernel |
 | [`assign_elements_to_group`](#assign_elements_to_group) | kernel |
 | [`attach_part_to_load_point`](#attach_part_to_load_point) | kernel |
+| [`attach_record_evidence`](#attach_record_evidence) | kernel |
 | [`auto_connect_runs`](#auto_connect_runs) | kernel |
 | [`calibrate_underlay`](#calibrate_underlay) | kernel |
 | [`change_elevation`](#change_elevation) | kernel |
@@ -101,6 +102,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`freeze_stage`](#freeze_stage) | kernel |
 | [`insert_library_view`](#insert_library_view) | kernel |
 | [`join_parts`](#join_parts) | kernel |
+| [`link_records`](#link_records) | kernel |
 | [`lock_category`](#lock_category) | kernel |
 | [`lock_elements`](#lock_elements) | kernel |
 | [`lock_group`](#lock_group) | kernel |
@@ -130,6 +132,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`record_determination`](#record_determination) | kernel |
 | [`record_divergence`](#record_divergence) | kernel |
 | [`record_finding_disposition`](#record_finding_disposition) | kernel |
+| [`record_issued_artifact`](#record_issued_artifact) | kernel |
 | [`record_reference_measurement`](#record_reference_measurement) | kernel |
 | [`remove_link_members`](#remove_link_members) | kernel |
 | [`remove_viewport`](#remove_viewport) | kernel |
@@ -183,6 +186,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_project_origin`](#set_project_origin) | kernel |
 | [`set_project_parameters`](#set_project_parameters) | kernel |
 | [`set_question_status`](#set_question_status) | kernel |
+| [`set_record_notes`](#set_record_notes) | kernel |
 | [`set_requirement_state`](#set_requirement_state) | kernel |
 | [`set_run_insulation`](#set_run_insulation) | add-on |
 | [`set_sheet_properties`](#set_sheet_properties) | kernel |
@@ -250,11 +254,18 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - stageId: string
 - name: string
+- kind?: "task"|"milestone"
 - order?: number
+- phaseId?: string
 - zoneIds?: string[]
 - classIds?: string[]
 - plannedStart?: string
 - plannedFinish?: string
+- baselineStart?: string
+- baselineFinish?: string
+- percentComplete?: number
+- dependencies?: { predecessorId: string; type: "FS"|"SS"|"FF"|"SF"; lagDays?: number }[]
+- segments?: { start: string; finish: string; label?: string }[]
 
 ## add_drawing_item
 
@@ -336,6 +347,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - loadPointId: string
 - partId: string
+
+## attach_record_evidence
+
+- recordId: string
+- evidence: { assetRef: string; digest: string; reading: "direct"|"ocr_pending"; locator: { kind: "pdf_page"; page: number; region?: {…} } | { kind: "image_region"; region: {…} } | { kind: "worksheet_cells"; sheet: string; range: string } }
+- remove?: boolean
 
 ## auto_connect_runs
 
@@ -805,10 +822,17 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - stageId: string
 - name?: string
+- kind?: "task"|"milestone"
+- phaseId?: string | null
 - zoneIds?: string[]
 - classIds?: string[]
 - plannedStart?: string | null
 - plannedFinish?: string | null
+- baselineStart?: string | null
+- baselineFinish?: string | null
+- percentComplete?: number | null
+- dependencies?: { predecessorId: string; type: "FS"|"SS"|"FF"|"SF"; lagDays?: number }[] | null
+- segments?: { start: string; finish: string; label?: string }[] | null
 
 ## edit_field_block
 
@@ -914,6 +938,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - hidden?: boolean
 - modelAt?: { x: number; y: number }
 - rotationDeg?: number
+- placement?: { kind: "level"; levelId: string; elevationOffsetMm?: number } | { kind: "reference_plane"; referencePlaneId: string; baseElevationMm?: number; offsetMm?: number; flipNormal?: boolean } | { kind: "view_plane"; viewId: string; offsetMm?: number } | { kind: "plane"; origin: { x: number; y: number; z: number }; uAxis: { x: number; y: number; z: number }; vAxis: { x: number; y: number; z: number } }
+- viewOnlyId?: string | null
+- displayMode?: "background"|"foreground"
+- colorMode?: "preserve"|"halftone"|"monochrome"
+- hiddenLayers?: string[]
+- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string }
 
 ## edit_zone
 
@@ -968,6 +998,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - a: { elementId: string; port: string }
 - b: { elementId: string; port: string }
+
+## link_records
+
+- recordId: string
+- link: { target: { kind: string; id: string; lineageId?: string }; relation: string; note?: string; createdBy?: string; createdAt?: string }
+- remove?: boolean
 
 ## lock_category
 
@@ -1137,6 +1173,16 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - levelId: string
 - source: { format: "pdf"|"image"|"dxf"|"dwg"; provider: string; ref: string; page?: number; name: string; sourceDigest?: string }
 - opacityPct?: number
+- placement?: { kind: "level"; levelId: string; elevationOffsetMm?: number } | { kind: "reference_plane"; referencePlaneId: string; baseElevationMm?: number; offsetMm?: number; flipNormal?: boolean } | { kind: "view_plane"; viewId: string; offsetMm?: number } | { kind: "plane"; origin: { x: number; y: number; z: number }; uAxis: { x: number; y: number; z: number }; vAxis: { x: number; y: number; z: number } }
+- viewOnlyId?: string
+- displayMode?: "background"|"foreground"
+- colorMode?: "preserve"|"halftone"|"monochrome"
+- hiddenLayers?: string[]
+- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string }
+- calibration?: { method: "two_points"; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number } | { method: "stated_scale"; scale: string; pixelsPerInch?: number } | { method: "cad_units"; unit: "mm"|"cm"|"m"|"in"|"ft" }
+- modelAt?: { x: number; y: number }
+- rotationDeg?: number
+- locked?: boolean
 
 ## place_viewport
 
@@ -1171,10 +1217,14 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - value: number | string | boolean
 - unit?: string
 - title?: string
-- inputs?: { key: string; elementId?: string; value?: number | string | boolean; unit?: string }[]
+- inputs?: { key: string; elementId?: string; value?: number | string | boolean; unit?: string; evidence?: { assetRef: string; digest: string; reading: "direct"|"ocr_pending"; locator: {…} | {…} | {…} } }[]
 - reasoning: string
 - publicNote?: string
 - privateNote?: string
+- privateNotes?: { partyId: string; text: string; updatedBy?: string; updatedAt?: string }[]
+- links?: { target: { kind: string; id: string; lineageId?: string }; relation: string; note?: string; createdBy?: string; createdAt?: string }[]
+- evidence?: { assetRef: string; digest: string; reading: "direct"|"ocr_pending"; locator: { kind: "pdf_page"; page: number; region?: {…} } | { kind: "image_region"; region: {…} } | { kind: "worksheet_cells"; sheet: string; range: string } }[]
+- libraryTemplateRef?: { id: string; revision: number; contentHash?: string }
 - decidedBy: string
 - decidedAt?: string
 - edition?: string
@@ -1201,6 +1251,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - untilGate?: string
 - untilStage?: string
 - at?: string
+
+## record_issued_artifact
+
+- artifactId: string
+- artifact: { artifactType: "drawing_set"|"calculation"|"engineering_report"; title: string; issueNumber: string; lineageId: string; revision: number; contentDigest: string; sealedBy: string; licenceRef?: string; sealedAt: string; discipline?: string; sheetIds?: string[]; elementIds?: string[]; publicNote?: string; privateNotes?: { partyId: string; text: string; updatedBy?: string; updatedAt?: string }[]; links?: { target: {…}; relation: string; note?: string; createdBy?: string; createdAt?: string }[]; evidence?: { assetRef: string; digest: string; reading: "direct"|"ocr_pending"; locator: {…} | {…} | {…} }[] }
 
 ## record_reference_measurement
 
@@ -1255,7 +1310,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## resize_run
 
 - segmentId: string
-- profile: { shape: "rect"; width: number; height: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc" }
+- profile: { shape: "rect"; width: number; height: number; openWallMm?: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc" }
 
 ## resize_stretch
 
@@ -1263,7 +1318,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - segmentIds: string[]
 - fromMm?: number
 - toMm?: number
-- size: { shape: "rect"; width: number; height: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc" }
+- size: { shape: "rect"; width: number; height: number; openWallMm?: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc" }
 - transition?: { family: string; params?: object }
 
 ## resize_text_note
@@ -1313,7 +1368,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## route_into_flex
 
-- route: { idPrefix: string; levelId: string; zone?: string; domain: "duct"|"pipe"|"conduit"; size: { shape: "rect"; width: number; height: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc" }; elevationMm?: number; system: { id: string; kind: unknown; name?: string }; points: { x: number; y: number; elevationMm?: number }[]; riseStyle?: "45"|"60"|"vertical"|"22.5"; from?: { kind: "part"; partId: string; connectorId: string } | { kind: "run_end"; elementId: string; port: string } | { kind: "run_branch"; segmentId: string; face?: "top"|"bottom"; t?: number }; turnAtStart?: boolean; fittings?: object; slopeInPerFt?: number; flow?: "with_points"|"against_points"; insulation?: { kind: "wrap"|"liner"; thicknessMm: number; material?: string; rValue?: number; surface?: "faced"|"spray_coated" } | null }
+- route: { idPrefix: string; levelId: string; zone?: string; domain: "duct"|"pipe"|"conduit"|"profile"; size: { shape: "rect"; width: number; height: number; openWallMm?: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc" }; elevationMm?: number; system: { id: string; kind: unknown; name?: string }; points: { x: number; y: number; elevationMm?: number }[]; riseStyle?: "45"|"60"|"vertical"|"22.5"; from?: { kind: "part"; partId: string; connectorId: string } | { kind: "run_end"; elementId: string; port: string } | { kind: "run_branch"; segmentId: string; face?: "top"|"bottom"; t?: number }; turnAtStart?: boolean; fittings?: object; slopeInPerFt?: number; flow?: "with_points"|"against_points"; insulation?: { kind: "wrap"|"liner"; thicknessMm: number; material?: string; rValue?: number; surface?: "faced"|"spray_coated" } | null }
 - to: { partId: string; connectorId: string }
 
 ## route_run
@@ -1321,8 +1376,8 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - idPrefix: string
 - levelId: string
 - zone?: string
-- domain: "duct"|"pipe"|"conduit"
-- size: { shape: "rect"; width: number; height: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc" }
+- domain: "duct"|"pipe"|"conduit"|"profile"
+- size: { shape: "rect"; width: number; height: number; openWallMm?: number } | { shape: "round"; diameter: number } | { shape: "oval"; width: number; height: number } | { shape: "pipe"; nominalMm: number; material: "copper"|"pex"|"cpvc"|"cast_iron"|"pvc"|"abs"|"steel"|"black_steel"|"galvanized"|"pp_r"|"csst"|"pe"; spec?: string; materialId?: string } | { shape: "conduit"; tradeSizeMm: number; conduitType: "emt"|"rmc"|"imc"|"pvc"|"fmc" }
 - elevationMm?: number
 - system: { id: string; kind: unknown; name?: string }
 - points: { x: number; y: number; elevationMm?: number }[]
@@ -1536,6 +1591,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - status: "open"|"withdrawn"
 - at?: string
 
+## set_record_notes
+
+- recordId: string
+- publicNote?: string | null
+- privateNote?: { partyId: string; text: string | null; updatedBy?: string; updatedAt?: string }
+
 ## set_requirement_state
 
 - requirementId: string
@@ -1740,10 +1801,14 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - value: number | string | boolean
 - unit?: string
 - title?: string
-- inputs?: { key: string; elementId?: string; value?: number | string | boolean; unit?: string }[]
+- inputs?: { key: string; elementId?: string; value?: number | string | boolean; unit?: string; evidence?: { assetRef: string; digest: string; reading: "direct"|"ocr_pending"; locator: {…} | {…} | {…} } }[]
 - reasoning: string
 - publicNote?: string
 - privateNote?: string
+- privateNotes?: { partyId: string; text: string; updatedBy?: string; updatedAt?: string }[]
+- links?: { target: { kind: string; id: string; lineageId?: string }; relation: string; note?: string; createdBy?: string; createdAt?: string }[]
+- evidence?: { assetRef: string; digest: string; reading: "direct"|"ocr_pending"; locator: { kind: "pdf_page"; page: number; region?: {…} } | { kind: "image_region"; region: {…} } | { kind: "worksheet_cells"; sheet: string; range: string } }[]
+- libraryTemplateRef?: { id: string; revision: number; contentHash?: string }
 - decidedBy: string
 - decidedAt?: string
 - edition?: string

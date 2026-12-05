@@ -163,6 +163,7 @@ export function slotFor(type: FittingType, sizes: readonly RunSize[], pipe?: Pip
 export function systemDefault(system: Pick<MepSystem, "systemKind" | "domain" | "fittingDefaults">, slot: FittingSlot, size?: RunSize): FittingChoice {
   const own = system.fittingDefaults?.[slot];
   if (own) return own;
+  if (system.domain === "profile") return packFittingDefault(system.systemKind, slot) ?? { family: `profile.${slot}` };
   // A sized-air domain's slots come from its add-on's rows (its cap when a slot has none); with no add-on for the domain, the generic `<domain>.<slot>` id is kept as stored.
   if (system.domain === "duct") return packFittingDefault(system.domain, slot) ?? packFittingDefault(system.domain, "cap") ?? { family: `${system.domain}.${slot}` };
   return pipeDefaultChoice(system.systemKind as SystemKind, slot, size?.shape === "pipe" ? size : undefined);

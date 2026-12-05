@@ -1,0 +1,282 @@
+/**
+ * @jest-environment node
+ */
+import {
+  asElementId,
+  asRevision,
+  buildSheetSceneFor,
+  buildViewScene,
+  checkUnderlayAlignment,
+  DEFAULT_SETTINGS,
+  executeCommand,
+  resolveUnderlayFrame,
+  underlayWorldGeometry,
+  withUpgradePolicy,
+  type Command,
+  type ModelState,
+} from "@permitzip/bim-kernel";
+import { exportTargetDeterminismProblem, exportTo } from "@permitzip/bim-kernel/formats";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { buildVectorUnderlayBatches } from "@permitzip/bim-viewer-3d";
+import { exportDwg, exportDxf, extractPdfVectorsFromOps, parseCadFile } from "../src";
+
+installFirstPartyAddOns();
+
+const FT = 304.8;
+const STAMP = "2026-12-05T12:00:00.000Z";
+
+function runAll(base: ModelState, commands: readonly Command[]): ModelState {
+  return withUpgradePolicy(() => true, () => {
+    let m = base;
+    for (const cmd of commands) {
+      const res = executeCommand(m, cmd);
+      if (!res.ok) throw new Error(`${cmd.type} failed: ${res.error.message}`);
+      m = { ...res.model, revision: asRevision(m.revision + 1) };
+    }
+    return m;
+  });
+}
+
+function sampleBuilding(): ModelState {
+  const m: ModelState = { modelId: "cad-test", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  return runAll(m, [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "create_level", levelId: "L2", name: "Level 2", elevationMm: Math.round(12 * FT) },
+    { type: "create_element", elementId: "w-south", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 24 * FT, y: 0 } }, size: { thicknessMm: 200, heightMm: 12 * FT } },
+    { type: "create_element", elementId: "w-east", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 24 * FT, y: 0 }, end: { x: 24 * FT, y: 16 * FT } }, size: { thicknessMm: 200, heightMm: 12 * FT } },
+    { type: "create_element", elementId: "w-north", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 24 * FT, y: 16 * FT }, end: { x: 0, y: 16 * FT } }, size: { thicknessMm: 200, heightMm: 12 * FT } },
+    { type: "create_element", elementId: "w-west", kind: "wall", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 16 * FT }, end: { x: 0, y: 0 } }, size: { thicknessMm: 200, heightMm: 12 * FT } },
+    { type: "create_element", elementId: "rp-axis", kind: "reference_plane", levelId: "L1", placement: { kind: "line", start: { x: 0, y: 8 * FT }, end: { x: 24 * FT, y: 8 * FT } }, label: "Centerline Axis" },
+    { type: "create_view", viewId: "v-plan", name: "Level 1 Plan", viewType: "floor_plan", props: { level: "L1", scale: 48 } },
+    {
+      type: "create_view",
+      viewId: "v-sec",
+      name: "Building Section A-A",
+      viewType: "section",
+      props: {
+        scale: 48,
+        section: { start: { x: -2 * FT, y: 8 * FT }, end: { x: 26 * FT, y: 8 * FT }, direction: 1, depthMm: 10 * FT },
+      },
+    },
+    { type: "create_sheet", sheetId: "sheet-a1", number: "A-101", name: "PLAN & SECTION" },
+    { type: "place_viewport", viewportId: "vp-plan", sheetId: "sheet-a1", viewId: "v-plan", center: { x: 260, y: 260 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-sec", sheetId: "sheet-a1", viewId: "v-sec", center: { x: 640, y: 260 }, scale: 48 },
+  ]);
+}
+
+describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alignment", () => {
+  it("exports deterministic binary DWG (AC1015/AC1018/AC1032) and DXF across model, level, elements, view, and sheet scopes", () => {
+    const model = sampleBuilding();
+    const project = { id: model.modelId, name: "CAD Test Building" };
+
+    // Determinism via EXPORT_TARGET_POINT
+    expect(exportTargetDeterminismProblem("dwg", { model, project, timeStamp: STAMP, scope: { kind: "model" } })).toBeNull();
+    expect(exportTargetDeterminismProblem("dxf", { model, project, timeStamp: STAMP, scope: { kind: "model" } })).toBeNull();
+
+    // Binary DWG magic headers across AutoCAD releases
+    for (const version of ["AC1015", "AC1018", "AC1032"] as const) {
+      const out = exportDwg(model, { kind: "model" }, { version, unit: "in" }, STAMP);
+      const magic = Buffer.from(out.bytes.slice(0, 6)).toString("ascii");
+      expect(magic).toBe(version);
+      expect(out.counts?.faces ?? 0).toBeGreaterThan(0);
+      expect(out.layerNames).toEqual(expect.arrayContaining(["A-WALL"]));
+    }
+
+    // View scope (true-scale 2D floor plan + section)
+    const planDwg = exportTo("dwg", { model, project, timeStamp: STAMP, scope: { kind: "view", viewId: asElementId("v-plan") }, options: { unit: "ft" } });
+    expect(Buffer.from(planDwg.bytes.slice(0, 6)).toString("ascii")).toBe("AC1018");
+    expect(planDwg.row.counts.lines ?? 0).toBeGreaterThan(0);
+
+    const secDwg = exportTo("dwg", { model, project, timeStamp: STAMP, scope: { kind: "view", viewId: asElementId("v-sec") }, options: { unit: "in" } });
+    expect(secDwg.row.counts.lines ?? 0).toBeGreaterThan(0);
+
+    // Sheet scope
+    const sheetDxf = exportTo("dxf", { model, project, timeStamp: STAMP, scope: { kind: "sheet", sheetId: asElementId("sheet-a1") }, options: { unit: "in" } });
+    expect(sheetDxf.row.counts.entities ?? 0).toBeGreaterThan(10);
+    expect(Buffer.from(sheetDxf.bytes).toString("utf8")).toContain("ENTITIES");
+
+    // Elements scope
+    const elemDwg = exportDwg(model, { kind: "elements", ids: [asElementId("w-south")] }, { unit: "mm", mode: "2d" }, STAMP);
+    expect(elemDwg.counts?.edges ?? 0).toBeGreaterThan(0);
+
+    // DXF helper
+    const modelDxf = exportDxf(model, { kind: "level", levelId: asElementId("L1") }, { unit: "ft" }, STAMP);
+    expect(modelDxf.bytes.byteLength).toBeGreaterThan(500);
+  });
+
+  it("round-trips binary DWG into 3D level, reference plane, and section view_plane underlays and draws them in plan & section", () => {
+    const model = sampleBuilding();
+    const planDwg = exportDwg(model, { kind: "view", viewId: asElementId("v-plan") }, { unit: "ft" }, STAMP);
+    const parsedPlan = parseCadFile(planDwg.bytes, { fileName: "A-101_Background.dwg" });
+    expect(parsedPlan.format).toBe("dwg");
+    expect(parsedPlan.cadUnit).toBe("ft");
+    expect(parsedPlan.vectors.segments.length).toBeGreaterThan(0);
+
+    const secDwg = exportDwg(model, { kind: "view", viewId: asElementId("v-sec") }, { unit: "in" }, STAMP);
+    const parsedSec = parseCadFile(secDwg.bytes, { fileName: "A-201_Section.dwg" });
+    expect(parsedSec.format).toBe("dwg");
+    expect(parsedSec.cadUnit).toBe("in");
+    expect(parsedSec.vectors.segments.length).toBeGreaterThan(0);
+
+    const basePlanCount = buildViewScene(model, "v-plan").scene.primitives.length;
+    const baseSecCount = buildViewScene(model, "v-sec").scene.primitives.length;
+
+    const linked = runAll(model, [
+      {
+        type: "place_underlay",
+        underlayId: "cad-plan-l1",
+        levelId: "L1",
+        source: { format: "dwg", provider: "local.cad", ref: "a101.dwg", name: "A-101_Background.dwg" },
+        placement: { kind: "level", levelId: "L1" },
+        calibration: { method: "cad_units", unit: "ft" },
+        vectors: parsedPlan.vectors,
+        displayMode: "background",
+        colorMode: "halftone",
+        opacityPct: 45,
+      },
+      {
+        type: "place_underlay",
+        underlayId: "cad-sec-aa",
+        levelId: "L1",
+        source: { format: "dwg", provider: "local.cad", ref: "a201.dwg", name: "A-201_Section.dwg" },
+        placement: { kind: "view_plane", viewId: "v-sec" },
+        calibration: { method: "cad_units", unit: "in" },
+        vectors: parsedSec.vectors,
+        displayMode: "background",
+        colorMode: "preserve",
+        opacityPct: 60,
+      },
+      {
+        type: "place_underlay",
+        underlayId: "cad-ref-plane",
+        levelId: "L1",
+        source: { format: "dwg", provider: "local.cad", ref: "ref.dwg", name: "Centerline_Elevation.dwg" },
+        placement: { kind: "reference_plane", referencePlaneId: "rp-axis", baseElevationMm: 0 },
+        calibration: { method: "cad_units", unit: "in" },
+        vectors: parsedSec.vectors,
+      },
+    ]);
+
+    // Verify 3D frames
+    const uPlan = linked.elements["cad-plan-l1"];
+    const uSec = linked.elements["cad-sec-aa"];
+    const uRef = linked.elements["cad-ref-plane"];
+    expect(uPlan?.kind).toBe("drawing_underlay");
+    expect(uSec?.kind).toBe("drawing_underlay");
+    expect(uRef?.kind).toBe("drawing_underlay");
+
+    if (uPlan?.kind === "drawing_underlay" && uSec?.kind === "drawing_underlay" && uRef?.kind === "drawing_underlay") {
+      const fPlan = resolveUnderlayFrame(linked.elements, uPlan);
+      const fSec = resolveUnderlayFrame(linked.elements, uSec);
+      const fRef = resolveUnderlayFrame(linked.elements, uRef);
+      expect(fPlan?.orientation).toBe("horizontal");
+      expect(fSec?.orientation).toBe("vertical");
+      expect(fSec?.vAxis).toEqual({ x: 0, y: 0, z: 1 });
+      expect(fRef?.orientation).toBe("vertical");
+      expect(fRef?.hostLabel).toBe("Centerline Axis");
+
+      const worldSec = underlayWorldGeometry(linked.elements, uSec);
+      expect(worldSec?.segments.length).toBeGreaterThan(0);
+      // Section underlay sits in vertical plane y = 8 ft
+      expect(worldSec?.segments[0]?.a.y).toBeCloseTo(8 * FT, 1);
+    }
+
+    // Both plan view and section view draw the linked CAD geometry
+    const afterPlanCount = buildViewScene(linked, "v-plan").scene.primitives.length;
+    const afterSecCount = buildViewScene(linked, "v-sec").scene.primitives.length;
+    expect(afterPlanCount).toBeGreaterThan(basePlanCount);
+    expect(afterSecCount).toBeGreaterThan(baseSecCount);
+
+    // Sheet builds cleanly with linked CAD underlays in both viewports
+    const sheetScene = buildSheetSceneFor(linked, "sheet-a1", { projectName: "CAD Test" });
+    expect(sheetScene.primitives.length).toBeGreaterThan(afterPlanCount);
+
+    // AI alignment check: walls align cleanly with the exported floor plan DWG, while a shifted wall is flagged!
+    const withShifted = runAll(linked, [
+      {
+        type: "create_element",
+        elementId: "w-shifted",
+        kind: "wall",
+        levelId: "L1",
+        placement: { kind: "line", start: { x: 4 * FT, y: 1.2 * FT }, end: { x: 16 * FT, y: 1.2 * FT } },
+        size: { thicknessMm: 150, heightMm: 10 * FT },
+      },
+    ]);
+    const report = checkUnderlayAlignment(withShifted, asElementId("cad-plan-l1"), {
+      kinds: ["wall"],
+      toleranceMm: 60,
+      searchRadiusMm: 800,
+    });
+    expect(report.checkedCount).toBe(5);
+    expect(report.alignedCount).toBe(4);
+    expect(report.shiftedCount).toBe(1);
+    const shiftedItem = report.items.find((i) => i.elementId === "w-shifted");
+    expect(shiftedItem?.status).toBe("shifted");
+    expect(shiftedItem?.offsetMm).toBeCloseTo(190.8, 0);
+    expect(shiftedItem?.deltaMm).not.toBeNull();
+  });
+
+  it("extracts vector linework and text from a scaled PDF operator stream", () => {
+    // PDF ops matching pdfjs OPS constants: moveTo(13), lineTo(14), rectangle(19), stroke(20), constructPath(91)
+    const OPS = { save: 10, restore: 11, transform: 12, moveTo: 13, lineTo: 14, curveTo: 15, curveTo2: 16, curveTo3: 17, closePath: 18, rectangle: 19, stroke: 20, closeStroke: 21, fill: 22, eoFill: 23, fillStroke: 24, eoFillStroke: 25, closeFillStroke: 26, closeEOFillStroke: 27, endPath: 28, setStrokeRGBColor: 59, setStrokeGray: 57, setStrokeCMYKColor: 61, setFillRGBColor: 58, setFillGray: 56, setFillCMYKColor: 60, constructPath: 91 };
+    const { vectors } = extractPdfVectorsFromOps(
+      {
+        fnArray: [
+          OPS.setStrokeRGBColor,
+          OPS.moveTo,
+          OPS.lineTo,
+          OPS.stroke,
+          OPS.rectangle,
+          OPS.stroke,
+        ],
+        argsArray: [
+          [0.1, 0.2, 0.6],
+          [72, 72],
+          [288, 72],
+          [],
+          [72, 144, 144, 72],
+          [],
+        ],
+      },
+      OPS,
+      [{ str: "OFFICE 101", transform: [12, 0, 0, 12, 100, 170] }],
+      612,
+      792,
+    );
+    expect(vectors.segments.length).toBeGreaterThanOrEqual(5);
+    expect(vectors.texts?.some((t) => t.text.includes("OFFICE 101"))).toBe(true);
+  });
+
+  it("seeds Showcase with linked CAD plan + vertical section, builds 3D batches, verifies alignment, and exports DWG", () => {
+    const showcase = createShowcaseDemoModel();
+    const batches3d = buildVectorUnderlayBatches(showcase.elements, { mode: "3d" });
+    expect(batches3d.length).toBeGreaterThanOrEqual(2);
+    const planBatch = batches3d.find((b) => b.underlayId === "cad-arch-plan-l1");
+    const secBatch = batches3d.find((b) => b.underlayId === "cad-arch-sec-ew");
+    expect(planBatch).toBeDefined();
+    expect(planBatch!.segmentCount).toBeGreaterThan(20);
+    expect(secBatch).toBeDefined();
+    expect(secBatch!.segmentCount).toBeGreaterThan(10);
+
+    // Every Level 1 wall in Showcase aligns with the linked architectural floor-plan DWG
+    const align = checkUnderlayAlignment(showcase, asElementId("cad-arch-plan-l1"), {
+      kinds: ["wall"],
+      toleranceMm: 30,
+      searchRadiusMm: 500,
+    });
+    expect(align.checkedCount).toBeGreaterThan(5);
+    expect(align.alignedCount).toBe(align.checkedCount);
+    expect(align.shiftedCount).toBe(0);
+
+    // Export Showcase Building Section — East-West to binary DWG (AC1018)
+    const secDwg = exportDwg(
+      showcase,
+      { kind: "view", viewId: asElementId("view-sec-ew") },
+      { unit: "in", version: "AC1018" },
+      "2026-12-05T12:00:00Z",
+    );
+    expect(Buffer.from(secDwg.bytes.subarray(0, 6)).toString("ascii")).toBe("AC1018");
+    expect(secDwg.counts?.entities).toBeGreaterThan(50);
+  });
+});

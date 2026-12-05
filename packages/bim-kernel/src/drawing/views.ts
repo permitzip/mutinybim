@@ -29,8 +29,9 @@ import {
 } from "../documents";
 import { add, length, perp, scale, segmentSpansInOutline, sub, unit } from "../geometry";
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
-import { spacesOnLevel } from "../spaces/space-index";
+import { allUnderlays, spacesOnLevel } from "../spaces/space-index";
 import { outlineAreaMm2, spaceOutlines } from "../spaces/space-geometry";
+import { underlayMatchesPlanView, underlayMatchesSectionView, underlayWorldGeometry } from "../spaces/underlay-plane";
 import { levelOf } from "../fields/providers/level-room";
 import { anchorOf } from "../model";
 import { noteDrawing, type TextBlock } from "../annotation/text-note";
@@ -978,6 +979,77 @@ function generatedTagsShown(view: ViewElement): boolean {
   return categoryLook(view, "tags").visible && categoryLook(view, draftingCategoryId("tags")).visible;
 }
 
+/**
+ * Draw calibrated, visible vector underlays (`drawing_underlay` with `vectors`)
+ * matching `filter` into `p`, projected through `toView2d` (XY for plans,
+ * section `(u, v)` for sections/elevations). O(1) no-op when the model has no
+ * underlays.
+ */
+function drawVectorUnderlays(
+  model: ModelState,
+  p: Painter,
+  mode: "background" | "foreground",
+  matches: (u: Extract<BimElement, { kind: "drawing_underlay" }>) => boolean,
+  toView2d: (pt: { readonly x: number; readonly y: number; readonly z: number }) => Vec2,
+): void {
+  const underlays = allUnderlays(model.elements);
+  if (underlays.length === 0) return;
+  for (const u of underlays) {
+    if ((u.displayMode ?? "background") !== mode) continue;
+    if (!matches(u)) continue;
+    const geom = underlayWorldGeometry(model.elements, u);
+    if (!geom) continue;
+    const colorMode = u.colorMode ?? "halftone";
+    const opacity = u.opacityPct ?? 50;
+    const tone: Tone = colorMode === "monochrome" ? (opacity < 70 ? "halftone" : "ink") : colorMode === "preserve" ? (opacity < 55 ? "screened" : "ink") : opacity < 55 ? "screened" : "halftone";
+    const preserveColor = colorMode === "preserve";
+    for (const seg of geom.segments) {
+      const a = toView2d(seg.a);
+      const b = toView2d(seg.b);
+      const clipped = clipSegment(a, b, p.min, p.max);
+      if (!clipped) continue;
+      const color = preserveColor && seg.color ? seg.color : undefined;
+      if (p.clipPoly) {
+        for (const piece of clipSegmentToPolygon(clipped[0], clipped[1], p.clipPoly)) {
+          p.prims.push({
+            kind: "line",
+            a: p.toPaper(piece[0]),
+            b: p.toPaper(piece[1]),
+            pen: "thin",
+            ...(tone !== "ink" ? { tone } : {}),
+            ...(color ? { color } : {}),
+          });
+        }
+      } else {
+        p.prims.push({
+          kind: "line",
+          a: p.toPaper(clipped[0]),
+          b: p.toPaper(clipped[1]),
+          pen: "thin",
+          ...(tone !== "ink" ? { tone } : {}),
+          ...(color ? { color } : {}),
+        });
+      }
+    }
+    for (const t of geom.texts) {
+      const at = toView2d(t.at);
+      const paperSize = Math.max(1.2, Math.min(8, t.heightMm / p.scale));
+      if (!inside(p, at)) continue;
+      const color = preserveColor && t.color ? t.color : undefined;
+      p.prims.push({
+        kind: "text",
+        at: p.toPaper(at),
+        text: t.text,
+        size: paperSize,
+        anchor: "start",
+        ...(tone !== "ink" ? { tone } : {}),
+        ...(t.rotationDeg ? { rotate: -t.rotationDeg } : {}),
+        ...(color ? { color } : {}),
+      });
+    }
+  }
+}
+
 function drawPlan(
   model: ModelState,
   view: ViewElement,
@@ -1000,7 +1072,14 @@ function drawPlan(
   const floor = viewFloor(model, view);
   const shownAs = organizationDisplay(model, view);
   const outsideRange = planViewRangeExcludes(model, view);
-  const resolvedLevelId = viewModelLevel(model, view.props?.level)?.id ?? view.props?.level ?? "";
+  const resolvedLevel = viewModelLevel(model, view.props?.level);
+  const resolvedLevelId = resolvedLevel?.id ?? view.props?.level ?? "";
+  const planRange = planReachRange(model, view) ?? { lowMm: floor - 1, highMm: floor + 3500 };
+  const matchesPlanUnderlay = (u: Extract<BimElement, { kind: "drawing_underlay" }>) =>
+    underlayMatchesPlanView(model.elements, u, view, resolvedLevel?.id, floor, planRange.lowMm, planRange.highMm);
+  const planPt = (pt: { readonly x: number; readonly y: number; readonly z: number }): Vec2 => ({ x: pt.x, y: pt.y });
+  drawVectorUnderlays(model, p, "background", matchesPlanUnderlay, planPt);
+  const drawPlanForegroundUnderlays = () => drawVectorUnderlays(model, p, "foreground", matchesPlanUnderlay, planPt);
   const graphicsCtx = planGraphicsContext(model, { scale: frame.scale, levelId: resolvedLevelId, detail: display.detail, drawing: "view", lookingUp: ceiling, ...(view.props?.discipline ? { discipline: view.props.discipline } : {}) });
   // Other levels' work in this plan's height range, with the floor each stands on (already tested against the range).
   const reached = new Map<string, number>();
@@ -1399,6 +1478,7 @@ function drawPlan(
   if (!fillsFaces(style) && pending.length === 0 && pendingInline.length === 0 && maskedRunOwners.size === 0) {
     const idx = flushParts();
     emitRunLabels();
+    drawPlanForegroundUnderlays();
     return idx;
   }
   const projector = planProjector(ceiling);
@@ -1426,6 +1506,7 @@ function drawPlan(
   if (!drawsEdges(style)) {
     const idx = flushParts();
     emitRunLabels();
+    drawPlanForegroundUnderlays();
     return idx;
   }
   // In hidden-line plan mode (not ceiling plans) with double-line overhead runs, draw lower floor-level parts first
@@ -1511,6 +1592,7 @@ function drawPlan(
   }
   const fgStart = drawPartList(fgParts);
   emitRunLabels();
+  drawPlanForegroundUnderlays();
   return bgStart >= 0 ? bgStart : fgStart;
 }
 
@@ -1879,6 +1961,13 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
 
   drawLevelLines(model, view, p, floor);
   drawSectionGridLines(model, view, p, cut.start, cut.end, cutLen);
+  const matchesSectionUnderlay = (u: Extract<BimElement, { kind: "drawing_underlay" }>) =>
+    underlayMatchesSectionView(model.elements, u, view, cut.start, cut.end, cut.direction, cut.depthMm);
+  const sectionPt = (pt: { readonly x: number; readonly y: number; readonly z: number }): Vec2 => {
+    const pr = projector.project(pt);
+    return { x: pr.u, y: pr.v };
+  };
+  drawVectorUnderlays(model, p, "background", matchesSectionUnderlay, sectionPt);
 
   const projected: ProjectedSolid[] = [];
   const tones = new Map<string, Tone>();
@@ -1934,6 +2023,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     for (const cs of customSections) drawCustomSectionGraphics(pa, cs.el, cs.items, cs.tone, display, occluderIndex);
   });
   for (const { poly, tone } of insulationCuts) poly.forEach((q, i) => lineIn(p, q, poly[(i + 1) % poly.length] ?? q, "thin", tone, INSULATION_DASH));
+  drawVectorUnderlays(model, p, "foreground", matchesSectionUnderlay, sectionPt);
 }
 
 /**
@@ -2711,8 +2801,8 @@ export function sheetDependsOn(model: ModelState, sheetId: string): (elementId: 
     if (el.kind === "viewport") return owned.has(el.sheetId) || referenced.has(el.viewId);
     if (el.kind === "sheet") return sheetList || referenced.size > 0;
     if (el.kind === "view") return referenced.has(elementId);
-    // Circuit lines and home-run tags draw from links; typicals' copies from their group.
-    if (el.kind === "service_link" || el.kind === "organization") return true;
+    // Circuit lines and home-run tags draw from links; typicals' copies from their group; vector underlays from CAD/PDF links.
+    if (el.kind === "service_link" || el.kind === "organization" || el.kind === "drawing_underlay") return true;
     return allLevels || levels.has((el.partition ?? DEFAULT_PARTITION).level);
   };
 }

@@ -6,6 +6,8 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`documents.deliverableMatrix`](#documentsdeliverablematrix): Expand the declared deliveries by phase and discipline.
+- [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet.
 - [`documents.sheet`](#documentssheet): A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id.
 - [`documents.setSheet`](#documentssetsheet): Changes a sheet's number, name, title block, fields, or sidebar `discipline` / `group` / `sortOrder`.
 - [`documents.planView`](#documentsplanview): A floor plan of one level (for a discipline, scale, Revit-standard `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`, `showReferenceDisciplines`, per-category/service overrides including singleLineBelow, and `hideDrafting`); returns the view's id. `hideDrafting: ["tags"]` hides this plan's equipment labels and automatic marks; enlarged-plan callouts stay until `"callouts"` is listed.
@@ -69,8 +71,33 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.inspectSheetLayout`](#documentsinspectsheetlayout): Reads rendered paper-mm bounding boxes of every viewport, expanded calculation table, live legend, and sheet note on a sheet, returning overlaps and title-block/margin encroachments.
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
-- [`documents.exportModel`](#documentsexportmodel): Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark).
+- [`documents.exportModel`](#documentsexportmodel): Queues a 3D mesh, BIM, or AutoCAD CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary AutoCAD R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level (by id or name), specific elements/parts/part types (by id or mark), a 2D view (`{ view }`), or a paper-space sheet (`{ sheet }`).
+- [`documents.underlays`](#documentsunderlays): Lists every linked CAD (`.dwg` / `.dxf`), scaled vector PDF, or image underlay on the model with its 3D host plane (level, reference plane, section/elevation view plane, or explicit plane), orientation, calibration, layers, hidden layers, and display settings.
+- [`documents.linkCad`](#documentslinkcad): Links a scaled CAD (`.dwg` / `.dxf`) or vector PDF underlay onto a 3D host plane: a level (`{ kind: "level" }`), a vertical reference plane (`{ kind: "reference_plane" }`), a section or elevation view plane (`{ kind: "view_plane" }`), or an arbitrary 3D plane (`{ kind: "plane" }`).
+- [`documents.editUnderlay`](#documentseditunderlay): Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, or rotation.
+- [`documents.checkUnderlayAlignment`](#documentscheckunderlayalignment): Verifies whether native 3D modeled elements (walls, columns, beams, slabs, equipment, duct/pipe runs) align with a linked CAD or vector PDF underlay in its 3D plane (floor plan, reference plane, or section/elevation).
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and words, on the model as the script has it so far: cells by column id (quantities in SI), grand totals, the row count.
+- [`documents.mapConstructionActivities`](#documentsmapconstructionactivities): Review many-to-many links from pinned activity records to native construction stages.
+- [`documents.pinApprovedSchedule`](#documentspinapprovedschedule): Pin the exact existing approved planning snapshot (ID, revision and canonical SHA-256).
+- [`documents.previewScheduleRebase`](#documentspreviewschedulerebase): Review a new implementation anchor without changing the model or the approved schedule.
+- [`documents.reviewStyledGantt`](#documentsreviewstyledgantt): Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend.
+- [`documents.addQuestion`](#documentsaddquestion): Record an RFI, assumption, or field-verify question anchored to model elements or a plan point.
+- [`documents.addSubmittal`](#documentsaddsubmittal): Record a vendor submittal package offered for model elements and requirement references.
+- [`documents.recordDivergence`](#documentsrecorddivergence): Record a divergence between an approved submittal product / cut sheet and the contract design basis.
+- [`documents.coordinationTrace`](#documentscoordinationtrace): Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`.
+- [`documents.sheetsForElements`](#documentssheetsforelements): Find every drawing sheet depicting any of `elementIds` via plan/section/3D viewports, linked details, or direct anchors.
+- [`documents.coordinationForSheet`](#documentscoordinationforsheet): Reverse lookup for a sheet: list all RFIs, submittals, divergences, and Storybook decisions linked to elements on `sheetId`.
+- [`documents.coordinationImpacts`](#documentscoordinationimpacts): Check which RFIs, submittals, or divergences would be modified or orphaned if `touchedIds` are edited or `removedIds` deleted.
+- [`documents.unifiedStorybook`](#documentsunifiedstorybook): Read the unified chronological Storybook linking determinations, RFIs, submittals, divergences, 4D stages, PE-issued deliverables, and optional host Change Orders, with fail-closed party-scoped private-note filtering.
+- [`documents.linkRecords`](#documentslinkrecords): Add or remove a typed cross-record link (`decided_from`, `resolves`, `verifies`, `diverges_from`, `schedules`, `seals`, `relates_to`) on any governed record.
+- [`documents.setNotes`](#documentssetnotes): Set public rationale and/or a party-scoped private note (`{ partyId, text }`) on any governed record kind.
+- [`documents.attachEvidence`](#documentsattachevidence): Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or Excel cell range) on any governed record kind.
+- [`documents.recordIssuedArtifact`](#documentsrecordissuedartifact): Record a PE-sealed issued deliverable (`drawing_set`, `calculation`, or `engineering_report`) with an algorithm-agile content digest and automatic incremental `Reliance` snapshot.
+- [`documents.recordValidity`](#documentsrecordvalidity): Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.
+- [`documents.applyDecisionTemplate`](#documentsapplydecisiontemplate): Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`.
+- [`documents.exportDecisionTemplate`](#documentsexportdecisiontemplate): Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`).
+- [`documents.addCodeReference`](#documentsaddcodereference): Record a model-linked project Code Reference / Study (`rule`) in your own words (never third-party code text), anchored to elements/spaces and linked to Storybook decisions or RFIs.
+- [`documents.codeReferences`](#documentscodereferences): List project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` code library snapshots, optionally filtered by discipline or element id.
 - [`documents.scheduleFields`](#documentsschedulefields): What a schedule can list and show: every class (no argument), or each named class's fields (path, label, type, unit, how it totals) and relationships for aggregate columns.
 - [`documents.autoTag`](#documentsautotag): Tag every untagged element of `categories` (`duct`, `pipe`, `air_terminal`, `equipment`, `fixture`, `part`, `room`, `space`, `opening`) in a view as movable `DrawingItem` tags placed clear of linework and other tags.
 - [`documents.autoDimension`](#documentsautodimension): Dimensions runs, walls or grid lines in a plan or section as one edit: each (one dimension along every element) or chain (one string across them).
@@ -84,6 +111,136 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls…) with the add-on's built-in form, filled live from the model; rules (a load read's rules.id) prints code demand factors, and optional `graphics` (`SheetTableGraphics`) controls border, dividers, headerFill, zebraStripe, and titleAlign.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
 - [`documents.profileView`](#documentsprofileview): Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands.
+
+## documents.deliverableMatrix
+
+Expand the declared deliveries by phase and discipline. Distinguish missing, waived, received and reviewed against exact artifact pins (with optional verified document evidence anchors). Signed standing is reserved for the trusted host and cannot be supplied by a script.
+
+```ts
+deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence?: DeliverableEvidence): DeliverableMatrix
+```
+
+Topics: deliverable matrix, phase, discipline, expected sheets, waiver, review
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Render a synthetic deliverables checklist. The matrix itself is read-only.
+// npm run example -- deliverable-matrix
+import { defineScript, documents, type DeliverableTemplate } from "@permitzip/bim-script";
+
+const phase = "permit";
+const template: DeliverableTemplate = {
+  id: "sample-permit-matrix", version: "1",
+  rules: [
+    { phases: [phase], disciplines: ["architecture", "mechanical"],
+      requirements: [{ id: "summary", label: "Scope report", kind: "report", requiredStanding: "reviewed" }] },
+    { phases: [phase], disciplines: ["architecture"], requirements: [
+      { id: "plan", label: "Plan PDF", kind: "sheet", sheetId: "demo-plan-source", requiredStanding: "reviewed" },
+      { id: "editable", label: "Editable design", kind: "editable", requiredStanding: "received" },
+    ] },
+    { phases: [phase], disciplines: ["mechanical"],
+      requirements: [{ id: "calc", label: "Load calculation", kind: "calculation", requiredStanding: "signed" }] },
+  ],
+  waivers: [{ phase, discipline: "mechanical", deliverable: "summary", decisionRef: "sample-waiver-1", reason: "The scope report is part of the architect's handoff." }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    // In a real review, measure this hash from the retained PDF. This fixture is synthetic.
+    const pageHash = "3".repeat(64);
+    const plan = documents.issuedDeliverableReceipt({ phase, discipline: "architecture", deliverable: "plan" },
+      { kind: "drawing_set", issueId: "sample-issue-1", modelId: "reference-design", modelRevision: 7,
+        sheetFiles: [{ sheetId: "demo-plan-source", file: "sample-plan.pdf", sha256: pageHash }] },
+      { modelId: "reference-design", sheetId: "demo-plan-source", digest: "sha256:" + pageHash });
+    const editable = { phase, discipline: "architecture", deliverable: "editable", receiptRef: "sample-model-intake",
+      artifact: { sourceId: "sample-plan.ifc", revision: "5", digest: "sha256:" + "4".repeat(64) } };
+    const matrix = documents.deliverableMatrix(ctx, template, { receipts: [plan, editable],
+      reviews: [{ phase, discipline: "architecture", deliverable: "plan", reviewRef: "sample-review-7", artifact: plan.artifact }] });
+    ctx.report("Declared deliverables", matrix);
+
+    // Optional demo display. Omit these edits to get only the report.
+    const sheet = documents.sheet(ctx, { number: "G-992", name: "Synthetic deliverable matrix" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("deliverables"), ownerId: sheet, at: { x: 70, y: 120 }, width: 500, textSize: 5,
+      paragraphs: [{ runs: [{ text: "DECLARED DELIVERABLES — DEMO", bold: true }] },
+        ...matrix.rows.map((row) => ({ runs: [{ text: row.phase + " / " + row.discipline + " / " + row.label + " — " + row.status }] })),
+        { runs: [{ text: "This matrix is not an approval to issue." }] }] });
+    ctx.note({ publicNote: "Place a synthetic deliverable matrix for review without issuing a package." });
+    ctx.label("Show the synthetic deliverable matrix");
+  },
+});
+```
+
+</details>
+
+## documents.issuedDeliverableReceipt
+
+Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet. Being issued does not mean signed.
+
+```ts
+issuedDeliverableReceipt(scope: DeliverableScope, manifest: IssuedDeliverableSheetManifest, file: { readonly modelId: string; readonly sheetId: string; readonly digest: string }): DeliverableReceipt
+```
+
+Topics: deliverable, issue manifest, exact sheet receipt, digest, drawing set
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Render a synthetic deliverables checklist. The matrix itself is read-only.
+// npm run example -- deliverable-matrix
+import { defineScript, documents, type DeliverableTemplate } from "@permitzip/bim-script";
+
+const phase = "permit";
+const template: DeliverableTemplate = {
+  id: "sample-permit-matrix", version: "1",
+  rules: [
+    { phases: [phase], disciplines: ["architecture", "mechanical"],
+      requirements: [{ id: "summary", label: "Scope report", kind: "report", requiredStanding: "reviewed" }] },
+    { phases: [phase], disciplines: ["architecture"], requirements: [
+      { id: "plan", label: "Plan PDF", kind: "sheet", sheetId: "demo-plan-source", requiredStanding: "reviewed" },
+      { id: "editable", label: "Editable design", kind: "editable", requiredStanding: "received" },
+    ] },
+    { phases: [phase], disciplines: ["mechanical"],
+      requirements: [{ id: "calc", label: "Load calculation", kind: "calculation", requiredStanding: "signed" }] },
+  ],
+  waivers: [{ phase, discipline: "mechanical", deliverable: "summary", decisionRef: "sample-waiver-1", reason: "The scope report is part of the architect's handoff." }],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    // In a real review, measure this hash from the retained PDF. This fixture is synthetic.
+    const pageHash = "3".repeat(64);
+    const plan = documents.issuedDeliverableReceipt({ phase, discipline: "architecture", deliverable: "plan" },
+      { kind: "drawing_set", issueId: "sample-issue-1", modelId: "reference-design", modelRevision: 7,
+        sheetFiles: [{ sheetId: "demo-plan-source", file: "sample-plan.pdf", sha256: pageHash }] },
+      { modelId: "reference-design", sheetId: "demo-plan-source", digest: "sha256:" + pageHash });
+    const editable = { phase, discipline: "architecture", deliverable: "editable", receiptRef: "sample-model-intake",
+      artifact: { sourceId: "sample-plan.ifc", revision: "5", digest: "sha256:" + "4".repeat(64) } };
+    const matrix = documents.deliverableMatrix(ctx, template, { receipts: [plan, editable],
+      reviews: [{ phase, discipline: "architecture", deliverable: "plan", reviewRef: "sample-review-7", artifact: plan.artifact }] });
+    ctx.report("Declared deliverables", matrix);
+
+    // Optional demo display. Omit these edits to get only the report.
+    const sheet = documents.sheet(ctx, { number: "G-992", name: "Synthetic deliverable matrix" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("deliverables"), ownerId: sheet, at: { x: 70, y: 120 }, width: 500, textSize: 5,
+      paragraphs: [{ runs: [{ text: "DECLARED DELIVERABLES — DEMO", bold: true }] },
+        ...matrix.rows.map((row) => ({ runs: [{ text: row.phase + " / " + row.discipline + " / " + row.label + " — " + row.status }] })),
+        { runs: [{ text: "This matrix is not an approval to issue." }] }] });
+    ctx.note({ publicNote: "Place a synthetic deliverable matrix for review without issuing a package." });
+    ctx.label("Show the synthetic deliverable matrix");
+  },
+});
+```
+
+</details>
 
 ## documents.sheet
 
@@ -1886,13 +2043,13 @@ export default defineScript({
 
 ## documents.exportModel
 
-Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark). Single-element and part-type exports auto-center at `(0, 0, 0)` resting on the ground plane for SketchUp, Blender, and Rhino.
+Queues a 3D mesh, BIM, or AutoCAD CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary AutoCAD R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level (by id or name), specific elements/parts/part types (by id or mark), a 2D view (`{ view }`), or a paper-space sheet (`{ sheet }`).
 
 ```ts
 exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest
 ```
 
-Topics: export, export 3d, glb, gltf, obj, stl, ifc, sketchup, blender, rhino, cad, mesh, part, download
+Topics: export, export 3d, glb, gltf, obj, stl, ifc, dwg, dxf, autocad, sketchup, blender, rhino, cad, mesh, part, download
 
 <details><summary>Example script</summary>
 
@@ -1905,7 +2062,137 @@ export default defineScript({
   run(ctx) {
     const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
     const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
+    documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });
     documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });
+  },
+});
+```
+
+</details>
+
+## documents.underlays
+
+Lists every linked CAD (`.dwg` / `.dxf`), scaled vector PDF, or image underlay on the model with its 3D host plane (level, reference plane, section/elevation view plane, or explicit plane), orientation, calibration, layers, hidden layers, and display settings.
+
+```ts
+underlays(ctx: ScriptContext): readonly UnderlaySummary[]
+```
+
+Topics: underlay, cad, dwg, dxf, vector pdf, background, layers, reference plane, section
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const list = documents.underlays(ctx);
+    ctx.report("Linked underlays", list);
+  },
+});
+```
+
+</details>
+
+## documents.linkCad
+
+Links a scaled CAD (`.dwg` / `.dxf`) or vector PDF underlay onto a 3D host plane: a level (`{ kind: "level" }`), a vertical reference plane (`{ kind: "reference_plane" }`), a section or elevation view plane (`{ kind: "view_plane" }`), or an arbitrary 3D plane (`{ kind: "plane" }`). Supports background/foreground order, preserve/halftone/monochrome colors, per-layer hiding, and optional view-only binding.
+
+```ts
+linkCad(ctx: ScriptContext, spec: LinkCadUnderlaySpec): string
+```
+
+Topics: underlay, link cad, dwg, dxf, vector pdf, level, reference plane, section, elevation, background, foreground
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    const id = documents.linkCad(ctx, {
+      name: "A-101_Arch.dwg",
+      format: "dwg",
+      host: { kind: "level", level: lv },
+      cadUnit: "in",
+      displayMode: "background",
+      colorMode: "halftone",
+      vectors: { unit: "in", layers: [{ name: "A-WALL", color: "#334155", visible: true }], segments: [{ x1: 0, y1: 0, x2: 240, y2: 0, layer: "A-WALL" }] },
+    });
+    ctx.report("Linked CAD", { id });
+  },
+});
+```
+
+</details>
+
+## documents.editUnderlay
+
+Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, or rotation.
+
+```ts
+editUnderlay(ctx: ScriptContext, underlayRef: string, patch: EditCadUnderlayPatch): void
+```
+
+Topics: underlay, cad, dwg, layers, halftone, background, foreground, visibility
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    const id = documents.linkCad(ctx, {
+      name: "A-101.dwg",
+      host: { kind: "level", level: lv },
+      vectors: { unit: "in", layers: [{ name: "A-WALL", visible: true }, { name: "A-FURN", visible: true }], segments: [{ x1: 0, y1: 0, x2: 120, y2: 0, layer: "A-WALL" }] },
+    });
+    documents.editUnderlay(ctx, id, { colorMode: "halftone", hiddenLayers: ["A-FURN"], opacityPct: 45 });
+  },
+});
+```
+
+</details>
+
+## documents.checkUnderlayAlignment
+
+Verifies whether native 3D modeled elements (walls, columns, beams, slabs, equipment, duct/pipe runs) align with a linked CAD or vector PDF underlay in its 3D plane (floor plan, reference plane, or section/elevation). Returns per-element status (`aligned` | `shifted` | `unmatched`), offset in mm, angular delta, and matched CAD layer.
+
+```ts
+checkUnderlayAlignment(ctx: ScriptContext, underlayRef: string, opts?: { elementIds?: readonly string[]; kinds?: readonly string[]; tolerance?: Measure; searchRadius?: Measure; angleToleranceDeg?: number; planeThickness?: Measure }): UnderlayAlignmentReport
+```
+
+Topics: underlay, alignment, cad, dwg, pdf, qa, verify, remodel, architectural background
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });
+    building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
+    const id = documents.linkCad(ctx, {
+      name: "A-101.dwg",
+      host: { kind: "level", level: lv },
+      cadUnit: "ft",
+      vectors: { unit: "ft", layers: [{ name: "A-WALL", visible: true }], segments: [{ x1: 0, y1: 0, x2: 20, y2: 0, layer: "A-WALL" }] },
+    });
+    ctx.report("Alignment", documents.checkUnderlayAlignment(ctx, id, { tolerance: units.in(1) }));
   },
 });
 ```
@@ -1939,6 +2226,700 @@ export default defineScript({
     const read = documents.scheduleRows(ctx, rooms);
     const m2 = read.rows.reduce((sum, r) => sum + Number(r.cells.area ?? 0), 0);
     ctx.label(`${read.totalRows} rooms, ${Math.round(m2 * 10.7639)} sq ft`);
+  },
+});
+```
+
+</details>
+
+## documents.mapConstructionActivities
+
+Review many-to-many links from pinned activity records to native construction stages. Cite the activity and mapping sources by ID, revision, digest and row location. A link can give context without a quantity, and payment and procurement may have no geometry. Native quantity references are shared, never summed across activities, and values are withheld from incomplete model slices. No progress or schedule changes.
+
+```ts
+mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap
+```
+
+Topics: construction stage, schedule activity, takeoff, quantity, procurement, payment, 4D planning, source receipt
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Review synthetic activity and link records against the Showcase construction
+ * stages. If the script receives only a model slice, it reports the links but
+ * withholds stage quantities. Run with preview_sample_sheet false for no edits.
+ */
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const activities = [
+  { id: "install-controls", label: "Install site controls", kind: "work", locator: { kind: "record", key: "install-controls" } },
+  { id: "verify-controls", label: "Review site controls", kind: "work", locator: { kind: "record", key: "verify-controls" } },
+  { id: "payment", label: "Release a planned payment", kind: "payment", locator: { kind: "record", key: "payment" } },
+  { id: "procure", label: "Order control supplies", kind: "procurement", locator: { kind: "record", key: "procure" } },
+];
+const links = [
+  { activityId: "install-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m1" }, purpose: "quantity_basis", measures: ["qto.count"] },
+  { activityId: "install-controls", stageId: "esc-stage-2", locator: { kind: "record", key: "m2" }, purpose: "context" },
+  { activityId: "verify-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m3" }, purpose: "quantity_basis", measures: ["qto.count"] },
+];
+// Bytes of each synthetic source are its JSON.stringify array above.
+const activitySource = { id: "synthetic-planned-controls", revision: "schedule-1", digest: "sha256:3a016858168f3c2727793cd3775aa181bb8d23bafcc4ab5b35bffe9625e5b3b3" };
+const mappingSource = { id: "synthetic-control-links", revision: "links-1", digest: "sha256:d8eee0792039227552c5f788c73a57df56c11892956ec81a011daacb3220d61d" };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["construction_stage", "wall", "opening", "zone", "part", "element_type", "sheet", "drawing_item"] },
+  parameters: { preview_sample_sheet: { type: "boolean", label: "Preview synthetic mapping notes sheet", default: true } },
+  run(ctx, v) {
+    const report = documents.mapConstructionActivities(ctx, { activitySource, mappingSource, activities, links });
+    ctx.report("Planned-only activity and construction stage map", report);
+    if (!v.preview_sample_sheet) return;
+    ctx.note({ publicNote: "Add a synthetic activity mapping note for review. No stages, quantity records or actual progress are changed." });
+    ctx.label("Preview synthetic activity mapping notes only");
+    const sheet = documents.sheet(ctx, { number: "G-722", name: "Synthetic activity-to-stage map" });
+    const status = (kind: string) => kind === "withheld_incomplete_slice" ? "quantity withheld from partial model" : kind.replace(/_/g, " ");
+    const lines = report.activities.flatMap((item) => item.links.length === 0 ? [`${item.label}: no geometry`] : item.links.map((link) => `${item.label} → ${link.stageId}: ${status(link.quantityStatus)}`));
+    drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(120) }, width: units.mm(380), textHeight: units.mm(4),
+      text: ["SYNTHETIC ACTIVITY MAP  /  PLANNED ONLY", ...lines, "A shared quantity reference is not another quantity."].join("\n") });
+  },
+});
+```
+
+</details>
+
+## documents.pinApprovedSchedule
+
+Pin the exact existing approved planning snapshot (ID, revision and canonical SHA-256). Put the returned pin in a separate working snapshot's basedOn field. This operation does not approve any schedule.
+
+```ts
+pinApprovedSchedule(snapshot: unknown): ScheduleBaselinePin
+```
+
+Topics: schedule baseline, approved plan, content pin, schedule revision
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const pin = documents.pinApprovedSchedule({ id: "sample", revision: "approved-1", status: "approved", anchor: { id: "notice", date: "2026-01-01" }, lanes: [{ id: "main", label: "Monthly plan", unit: "month", offset: 0, bands: [{ id: "assembly", label: "Assembly", phase: "implementation", start: 0, endExclusive: 1 }] }] });
+    ctx.report("Approved schedule pin", pin);
+  },
+});
+```
+
+</details>
+
+## documents.previewScheduleRebase
+
+Review a new implementation anchor without changing the model or the approved schedule. Weekly lanes shift by whole calendar weeks and monthly lanes keep their day if it exists. Offsets are relative to the parent lane's date or the common anchor. Preparatory intervals keep their prior dates. Missing dates and overlaps with preparation call for review, not automatic changes.
+
+```ts
+previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown }): ScheduleRebasePreview
+```
+
+Topics: schedule, rebase, weekly, monthly, nested schedule, planned periods, baseline, implementation anchor
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Change the implementation anchor on a synthetic proposal, not on the
+ * approved plan. The optional G-712 notes sheet is only a demonstration.
+ * Set preview_sample_sheet to false to see the report without model edits.
+ */
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const anchor = { id: "notice-to-proceed", date: "2026-01-01" };
+const main = { id: "main", label: "Main monthly plan", unit: "month", offset: 1, bands: [
+  { id: "review", label: "Prepare scope", phase: "pre_implementation", start: -1, endExclusive: 0 },
+  { id: "assembly", label: "Building assembly", phase: "implementation", start: 0, endExclusive: 1 },
+] };
+const supplier = { id: "supplier", label: "Supplier weekly plan", parentId: "main", unit: "week", offset: -1, bands: [
+  { id: "handoff", label: "Supply handoff", phase: "pre_implementation", start: -2, endExclusive: -1 },
+  { id: "install", label: "Equipment installation", phase: "implementation", start: 1, endExclusive: 3 },
+] };
+const approved = { id: "sample-program", revision: "approved-1", status: "approved", anchor, lanes: [{ ...main, offset: 0 }] };
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {
+    requested_anchor: { type: "text", label: "Requested implementation anchor (YYYY-MM-DD)", default: "2026-03-01", maxLength: 10 },
+    preview_sample_sheet: { type: "boolean", label: "Preview a synthetic rebase notes sheet", default: true },
+  },
+  run(ctx, v) {
+    const proposed = { id: approved.id, revision: "working-2", status: "proposed", anchor, basedOn: documents.pinApprovedSchedule(approved), lanes: [main, supplier] };
+    const report = documents.previewScheduleRebase({ approved, proposed, targetAnchor: v.requested_anchor });
+    ctx.report("Planned-only schedule rebase", report);
+    if (!v.preview_sample_sheet) return;
+    ctx.note({ publicNote: "Add a synthetic note illustrating a schedule rebase preview. No approved or planned dates are changed." });
+    ctx.label("Preview synthetic schedule rebase notes only");
+    const sheet = documents.sheet(ctx, { number: "G-712", name: "Synthetic schedule rebase preview" });
+    const when = (window: (typeof report.proposed.lanes)[number]["bands"][number]["after"]) => window.kind === "dated"
+      ? `${window.start} to ${window.endExclusive}` : "unresolved";
+    const lines = report.proposed.lanes.flatMap((lane) => lane.bands.map((range) =>
+      `${range.label}: ${when(range.before)} → ${when(range.after)}${range.phase === "pre_implementation" ? " (held fixed)" : ""}`));
+    drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(120) }, width: units.mm(380), textHeight: units.mm(4),
+      text: ["SYNTHETIC REBASE  /  PLANNED ONLY", `Baseline: ${report.approved.pin.revision}; working: ${report.proposed.pin.revision}`,
+        `Requested implementation anchor: ${report.proposed.requestedAnchor}; period ends are exclusive.`, ...lines].join("\n") });
+  },
+});
+```
+
+</details>
+
+## documents.reviewStyledGantt
+
+Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend. Pass the JSON from `mutiny schedule gantt --evidence` and its layout. Reports exact cells, dates and unknowns. It opens no workbook, edits no model, and does not infer progress.
+
+```ts
+reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview
+```
+
+Topics: excel, xlsx, gantt, construction schedule, planned bands, cell evidence, spreadsheet, schedule dates
+
+<details><summary>Example script</summary>
+
+```ts
+/**
+ * Review planned dates from a small synthetic workbook. The example can preview
+ * a sample notes sheet, never an update to planned dates. Set `preview_sample_sheet`
+ * to false for just the report. For your own file, run `mutiny schedule gantt program.xlsx
+ * --layout layout.json --evidence cells.json` locally first. Replace the
+ * two sample values below with those JSON objects. Use the CLI report itself
+ * for data too large to include in a script source.
+ */
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const sampleLayout = { sheet: "Monthly", range: "B5:E5", labelColumn: "A", dateRow: 2, period: "month", legend: [{ rgb: "1D66B1", label: "Commissioning" }] };
+const unfilled = { kind: "unfilled" };
+const selected = { kind: "solid", rgb: "1D66B1", argb: "001D66B1", style: 2 };
+const period = (raw: string) => ({ value: { kind: "number", raw }, fill: unfilled });
+const sampleCells = {
+  format: "mutiny-styled-gantt-cells-v1",
+  workbookSha256: "sha256:d74bcc70c6d02e1da0dce27aacb6e1183420ff62440638453150290d8617ee6b",
+  byteLength: 5523,
+  sheet: "Monthly",
+  sheetPart: "xl/worksheets/sheet1.xml",
+  dateSystem: "1900",
+  scope: { range: "B5:E5", labelColumn: 1, dateRow: 2 },
+  cells: {
+    B2: period("46023"), C2: period("46054"), D2: period("46082"), E2: period("46113"),
+    A5: { value: { kind: "text", raw: "Equipment commissioning" }, fill: unfilled },
+    B5: { value: { kind: "blank" }, fill: selected }, C5: { value: { kind: "blank" }, fill: selected },
+    D5: { value: { kind: "blank" }, fill: unfilled }, E5: { value: { kind: "blank" }, fill: selected },
+  },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: { preview_sample_sheet: { type: "boolean", label: "Preview synthetic schedule notes sheet", default: true } },
+  run(ctx, input) {
+    const report = documents.reviewStyledGantt(sampleCells, sampleLayout);
+    // Keep tool output readable even when the supplied sheet has many rows.
+    const rows = report.rows.slice(0, 3).map((row) => ({ row: row.row, label: row.label, labelCell: row.labelCell,
+      bandCount: row.bands.length, bands: row.bands.slice(0, 6),
+      unknown: row.periods.filter((cell) => cell.confidence === "unknown").length,
+      unknownExamples: row.periods.filter((cell) => cell.confidence === "unknown").slice(0, 6) }));
+    ctx.report("Planned XLSX schedule (read only)", { workbook: report.workbook, rowCount: report.rows.length, rows });
+    if (!input.preview_sample_sheet) return;
+    ctx.note({ publicNote: "Add a synthetic workbook evidence example to illustrate planned intervals and unknown dates. No model schedule is changed." });
+    ctx.label("Preview synthetic workbook evidence notes, no schedule changes");
+    const sheet = documents.sheet(ctx, { number: "G-702", name: "Synthetic planned schedule review" });
+    drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(120) }, width: units.mm(380), textHeight: units.mm(4),
+      text: ["SYNTHETIC WORKBOOK EVIDENCE — PLANNED ONLY", `Source: ${report.workbook.sheet} ${report.workbook.scope.range}`,
+        ...rows.flatMap((row) => row.bands.map((band) => `${band.label}: ${band.start} to ${band.endExclusive} (${band.sourceCells.join(", ")}; end excluded)`)),
+        ...rows.flatMap((row) => row.unknownExamples.map((cell) => `${cell.cell}: unknown`))].join("\n") });
+  },
+});
+```
+
+</details>
+
+## documents.addQuestion
+
+Record an RFI, assumption, or field-verify question anchored to model elements or a plan point.
+
+```ts
+addQuestion(ctx: ScriptContext, spec: { readonly id?: string; readonly number?: string; readonly type?: "question" | "assumption" | "field_verify"; readonly text: string; readonly askOf: string; readonly elementIds?: readonly string[]; readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } }; readonly blocksIssue?: boolean; readonly closeBy?: string }): string
+```
+
+Topics: rfi, question, construction admin, coordination, field verify
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Log coordination RFI" });
+    const levelId = ctx.model.levels()[0]?.id ?? "L1";
+    const qId = documents.addQuestion(ctx, { number: "RFI-1", text: "Confirm ceiling clearance above busway.", askOf: "Structural EOR", point: { levelId, position: { x: 0, y: 0 } } });
+    ctx.report("Question", qId);
+  },
+});
+```
+
+</details>
+
+## documents.addSubmittal
+
+Record a vendor submittal package offered for model elements and requirement references.
+
+```ts
+addSubmittal(ctx: ScriptContext, spec: { readonly id?: string; readonly title: string; readonly revision?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[] }): string
+```
+
+Topics: submittal, cut sheet, vendor, construction admin, shop drawing
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Log equipment submittal" });
+    const subId = documents.addSubmittal(ctx, { title: "SUB-01 CRAH Cut Sheet", requirementRefs: ["CSI 23 64 26"], items: [{ id: "crah-1", label: "300 kW Downflow CRAH" }] });
+    ctx.report("Submittal", subId);
+  },
+});
+```
+
+</details>
+
+## documents.recordDivergence
+
+Record a divergence between an approved submittal product / cut sheet and the contract design basis.
+
+```ts
+recordDivergence(ctx: ScriptContext, spec: { readonly id?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string }; readonly notes: string; readonly responsibleParty?: { readonly label: string; readonly ref?: string }; readonly responsibilityNote?: string }): string
+```
+
+Topics: divergence, submittal, cut sheet, design basis, construction admin
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Record cut-sheet divergence" });
+    const divId = documents.recordDivergence(ctx, { requirementRefs: ["CSI 23 64 26 §2.3"], approvedProduct: { label: "Vendor CRAH (+6 in plenum)" }, notes: "Requires 6 in additional top clearance." });
+    ctx.report("Divergence", divId);
+  },
+});
+```
+
+</details>
+
+## documents.coordinationTrace
+
+Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`.
+
+```ts
+coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]): ElementCoordinationTrace
+```
+
+Topics: coordination, rfi, submittal, divergence, storybook, sheets, traceability
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "sheet", "view", "question"] },
+  parameters: {},
+  run(ctx) {
+    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);
+    const trace = documents.coordinationTrace(ctx, ids);
+    ctx.report("Trace", { sheets: trace.sheets.length, questions: trace.questions.length, submittals: trace.submittals.length });
+  },
+});
+```
+
+</details>
+
+## documents.sheetsForElements
+
+Find every drawing sheet depicting any of `elementIds` via plan/section/3D viewports, linked details, or direct anchors.
+
+```ts
+sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]): readonly SheetElementMatch[]
+```
+
+Topics: sheets, viewport, traceability, elements, rfi, submittal
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "sheet", "view"] },
+  parameters: {},
+  run(ctx) {
+    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);
+    const sheets = documents.sheetsForElements(ctx, ids);
+    ctx.report("Sheets", sheets.map((s) => s.sheetNumber));
+  },
+});
+```
+
+</details>
+
+## documents.coordinationForSheet
+
+Reverse lookup for a sheet: list all RFIs, submittals, divergences, and Storybook decisions linked to elements on `sheetId`.
+
+```ts
+coordinationForSheet(ctx: ScriptContext, sheetId: string): SheetCoordinationLinks | null
+```
+
+Topics: sheets, rfi, submittal, divergence, storybook, coordination
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet", "view", "question"] },
+  parameters: {},
+  run(ctx) {
+    const firstSheet = ctx.model.ofKind("sheet")[0];
+    const links = firstSheet ? documents.coordinationForSheet(ctx, firstSheet.id) : null;
+    ctx.report("Sheet coordination", links?.total ?? 0);
+  },
+});
+```
+
+</details>
+
+## documents.coordinationImpacts
+
+Check which RFIs, submittals, or divergences would be modified or orphaned if `touchedIds` are edited or `removedIds` deleted.
+
+```ts
+coordinationImpacts(ctx: ScriptContext, touchedIds: readonly string[], removedIds?: readonly string[]): readonly CoordinationImpact[]
+```
+
+Topics: coordination, orphan, impact, rfi, submittal, divergence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "question"] },
+  parameters: {},
+  run(ctx) {
+    const ids = ctx.model.ofKind("part").slice(0, 1).map((p) => p.id);
+    const impacts = documents.coordinationImpacts(ctx, ids, ids);
+    ctx.report("Impacts", impacts.length);
+  },
+});
+```
+
+</details>
+
+## documents.unifiedStorybook
+
+Read the unified chronological Storybook linking determinations, RFIs, submittals, divergences, 4D stages, PE-issued deliverables, and optional host Change Orders, with fail-closed party-scoped private-note filtering.
+
+```ts
+unifiedStorybook(ctx: ScriptContext, options?: UnifiedStorybookOptions): UnifiedStorybookResult
+```
+
+Topics: storybook, decisions, rfi, submittal, divergence, issued, privacy, traceability
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["determination", "question", "construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    const sb = documents.unifiedStorybook(ctx, { readerPartyId: "firm:mep-eor" });
+    ctx.report("Unified Storybook", { total: sb.total, stale: sb.staleCount, kinds: sb.countsByKind });
+  },
+});
+```
+
+</details>
+
+## documents.linkRecords
+
+Add or remove a typed cross-record link (`decided_from`, `resolves`, `verifies`, `diverges_from`, `schedules`, `seals`, `relates_to`) on any governed record. Enforces the commercial firewall.
+
+```ts
+linkRecords(ctx: ScriptContext, recordId: string, link: RecordLink, options?: { readonly remove?: boolean }): string
+```
+
+Topics: links, storybook, rfi, submittal, traceability, graph
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Link RFI to determination" });
+    const qId = documents.addQuestion(ctx, { number: "RFI-L1", text: "Confirm busway drop height.", askOf: "Electrical EOR", point: { levelId: ctx.model.levels()[0]?.id ?? "L1", position: { x: 0, y: 0 } } });
+    const detId = ctx.id("det");
+    ctx.edit({ type: "record_determination", determinationId: detId, subject: { kind: "model" }, key: "firm:busway.drop", value: "12 ft AFF", reasoning: "Matches ceiling grid.", decidedBy: "K. PE", confidence: "high" });
+    documents.linkRecords(ctx, detId, { target: { kind: "question", id: qId }, relation: "decided_from", note: "Resolved RFI-L1" });
+    ctx.report("Linked", { detId, qId });
+  },
+});
+```
+
+</details>
+
+## documents.setNotes
+
+Set public rationale and/or a party-scoped private note (`{ partyId, text }`) on any governed record kind. Private notes stay hidden from other firms (fail-closed).
+
+```ts
+setNotes(ctx: ScriptContext, recordId: string, notes: { readonly publicNote?: string | null; readonly privateNote?: { readonly partyId: string; readonly text: string | null; readonly updatedBy?: string; readonly updatedAt?: string } }): string
+```
+
+Topics: notes, publicNote, privateNote, privacy, multi-firm, storybook
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Annotate RFI with public & firm-private notes" });
+    const qId = documents.addQuestion(ctx, { number: "RFI-N1", text: "Confirm pad thickness.", askOf: "Structural EOR", point: { levelId: ctx.model.levels()[0]?.id ?? "L1", position: { x: 0, y: 0 } } });
+    documents.setNotes(ctx, qId, { publicNote: "Applies to all Building B pads.", privateNote: { partyId: "firm:structural", text: "Check geotech boring B-3 before releasing." } });
+    ctx.report("Notes updated", qId);
+  },
+});
+```
+
+</details>
+
+## documents.attachEvidence
+
+Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or Excel cell range) on any governed record kind.
+
+```ts
+attachEvidence(ctx: ScriptContext, recordId: string, evidence: DocumentEvidenceAnchor, options?: { readonly remove?: boolean }): string
+```
+
+Topics: evidence, pdf, excel, document, digest, submittal, rfi, storybook
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Attach PDF evidence to submittal" });
+    const subId = documents.addSubmittal(ctx, { title: "SUB-EV1 Cut Sheet", requirementRefs: ["CSI 23 64 26"], items: [{ id: "i1", label: "CRAH Unit" }] });
+    documents.attachEvidence(ctx, subId, { assetRef: "crah-cutsheet.pdf", digest: "sha256:" + "a".repeat(64), reading: "direct", locator: { kind: "pdf_page", page: 4 } });
+    ctx.report("Attached evidence", subId);
+  },
+});
+```
+
+</details>
+
+## documents.recordIssuedArtifact
+
+Record a PE-sealed issued deliverable (`drawing_set`, `calculation`, or `engineering_report`) with an algorithm-agile content digest and automatic incremental `Reliance` snapshot.
+
+```ts
+recordIssuedArtifact(ctx: ScriptContext, spec: { readonly id?: string; readonly artifactType: IssuedArtifactType; readonly title: string; readonly issueNumber: string; readonly lineageId?: string; readonly revision?: number; readonly contentDigest: string; readonly sealedBy: string; readonly licenceRef?: string; readonly sealedAt?: string; readonly discipline?: string; readonly sheetIds?: readonly string[]; readonly elementIds?: readonly string[]; readonly publicNote?: string; readonly privateNotes?: readonly PartyPrivateNote[]; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
+```
+
+Topics: sign-off, seal, pe, issued, drawing set, calculation, pqc, storybook
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Seal permit drawing set" });
+    const artId = documents.recordIssuedArtifact(ctx, { artifactType: "drawing_set", title: "Permit Set Rev 1", issueNumber: "ISSUE-01", contentDigest: "sha384:" + "b".repeat(96), sealedBy: "K. Example, PE", licenceRef: "VA PE #040201", sealedAt: "2026-12-05T18:00:00Z", discipline: "electrical" });
+    ctx.report("Issued deliverable", artId);
+  },
+});
+```
+
+</details>
+
+## documents.recordValidity
+
+Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.
+
+```ts
+recordValidity(ctx: ScriptContext, recordId: string): Validity | null
+```
+
+Topics: validity, reliance, stale, code of record, storybook, sign-off
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["determination", "issued_artifact"] },
+  parameters: {},
+  run(ctx) {
+    const sb = documents.unifiedStorybook(ctx);
+    const first = sb.entries[0];
+    const v = first ? documents.recordValidity(ctx, first.id) : null;
+    ctx.report("Validity", v?.state ?? "none");
+  },
+});
+```
+
+</details>
+
+## documents.applyDecisionTemplate
+
+Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`.
+
+```ts
+applyDecisionTemplate(ctx: ScriptContext, template: DecisionTemplateItem, spec: { readonly id?: string; readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string }; readonly value?: string | number | boolean; readonly decidedBy: string; readonly decidedAt?: string; readonly firmPartyId?: string; readonly publicNote?: string; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
+```
+
+Topics: firm library, decision template, storybook, standards, reusable
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Stamp firm decision standard" });
+    const detId = documents.applyDecisionTemplate(ctx, { id: "decision_template:firm:busway", key: "firm:busway.topology", revision: 1, name: "2N Busway Basis", discipline: "electrical", subjectKind: "model", defaultValue: "2N", reasoning: "Tier III concurrent maintainability.", publicNote: "2N overhead busway basis.", firmPrivateNote: "Verify CRAH height before IFC.", confidence: "high" }, { decidedBy: "K. Example, PE", firmPartyId: "firm:mep-eor" });
+    ctx.report("Stamped template", detId);
+  },
+});
+```
+
+</details>
+
+## documents.exportDecisionTemplate
+
+Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`).
+
+```ts
+exportDecisionTemplate(ctx: ScriptContext, determinationId: string, meta: { readonly id?: string; readonly name?: string; readonly discipline: string; readonly revision?: number; readonly firmPrivateNote?: string; readonly codeCitations?: readonly string[]; readonly tags?: readonly string[] }): DecisionTemplateItem
+```
+
+Topics: firm library, decision template, export, storybook, standards
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Export project decision to firm library" });
+    const detId = ctx.id("det");
+    ctx.edit({ type: "record_determination", determinationId: detId, subject: { kind: "model" }, key: "firm:cooling.redundancy", value: "N+1", reasoning: "Mission critical white-space cooling.", decidedBy: "K. Example, PE", confidence: "high" });
+    const tpl = documents.exportDecisionTemplate(ctx, detId, { discipline: "mechanical", tags: ["data-hall"] });
+    ctx.report("Exported template", { id: tpl.id, key: tpl.key });
+  },
+});
+```
+
+</details>
+
+## documents.addCodeReference
+
+Record a model-linked project Code Reference / Study (`rule`) in your own words (never third-party code text), anchored to elements/spaces and linked to Storybook decisions or RFIs. Coexists with external `kernel.requirements_source` code library connectors.
+
+```ts
+addCodeReference(ctx: ScriptContext, spec: { readonly ruleId?: string; readonly title: string; readonly summary: string; readonly discipline: string; readonly citation: { readonly instrument: string; readonly edition: string; readonly section: string; readonly jurisdiction?: string; readonly adoptedAs?: string }; readonly elementIds?: readonly string[]; readonly spaceIds?: readonly string[]; readonly verifiedBy?: string; readonly verifiedAt?: string; readonly sourceRef?: { readonly provider: string; readonly ref: string }; readonly publicNote?: string; readonly privateNotes?: readonly PartyPrivateNote[]; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string
+```
+
+Topics: code, code study, codemap, rule, citation, requirements source, compliance
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Record NEC busway code reference" });
+    const id = documents.addCodeReference(ctx, { title: "Overhead Busway Clearance", summary: "Maintain vertical access and support intervals for overhead feeder busways.", discipline: "electrical", citation: { instrument: "NFPA 70 (NEC)", edition: "2023", section: "368.10" }, verifiedBy: "K. Example, PE" });
+    ctx.report("Code ref", id);
+  },
+});
+```
+
+</details>
+
+## documents.codeReferences
+
+List project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` code library snapshots, optionally filtered by discipline or element id.
+
+```ts
+codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }): readonly CodeReferenceSummary[]
+```
+
+Topics: code, code study, codemap, rule, citation, requirements source, compliance
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["rule"] },
+  parameters: {},
+  run(ctx) {
+    const refs = documents.codeReferences(ctx);
+    ctx.report("Code references", refs.length);
   },
 });
 ```

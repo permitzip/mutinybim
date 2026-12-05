@@ -1,5 +1,5 @@
 import type { ConnectorDomain } from "../parts";
-import { activeServiceRegistry, serviceRoutingRules, type ServiceRegistry } from "../services/registry";
+import { activeServiceRegistry, serviceById, serviceRoutingRules, type ServiceRegistry } from "../services/registry";
 import type { Discipline } from "../types";
 import { defaultPipeSpec, pipeRow, pipeSpecLabel } from "./pipe/specs";
 import { pipeMaterialOf } from "./pipe/material-rows";
@@ -36,10 +36,12 @@ export function systemRules(kind: string): SystemRules {
 
 /** The part-connector domain a run domain plugs into. */
 export function connectorDomainOf(domain: RunDomain): ConnectorDomain {
-  return domain === "conduit" ? "electrical" : domain;
+  return domain === "conduit" || domain === "profile" ? "electrical" : domain;
 }
 
 export function sizeFitsDomain(size: RunSize, domain: RunDomain): boolean {
+  if (domain === "profile") return size.shape === "rect";
+  if (size.shape === "rect" && size.openWallMm !== undefined) return false;
   switch (size.shape) {
     case "rect":
     case "round":
@@ -52,7 +54,17 @@ export function sizeFitsDomain(size: RunSize, domain: RunDomain): boolean {
   }
 }
 
-const DOMAIN_WORD: Readonly<Record<RunDomain, string>> = { duct: "duct", pipe: "pipe", conduit: "conduit" };
+const DOMAIN_WORD: Readonly<Record<RunDomain, string>> = { duct: "duct", pipe: "pipe", conduit: "conduit", profile: "profile path" };
+
+/** Whether the authored shape fits this service's registered open or enclosed profile. */
+export function profileSizeIssue(systemKind: string, size: RunSize): string | null {
+  const profile = serviceById(systemKind)?.routeProfile;
+  if (!profile || size.shape !== "rect") return "Select a registered rectangular profile and exact dimensions";
+  const wall = size.openWallMm;
+  if (profile === "enclosed") return wall === undefined ? null : "An enclosed profile doesn't take an open wall thickness";
+  return wall !== undefined && wall < size.height && 2 * wall < size.width
+    ? null : "An open profile needs a wall thickness smaller than its height and half its width";
+}
 
 export function domainWord(domain: RunDomain): string {
   return DOMAIN_WORD[domain];
@@ -84,6 +96,7 @@ export function sameSize(a: RunSize, b: RunSize): boolean {
   const close = (x: number, y: number) => Math.abs(x - y) < 0.5;
   switch (a.shape) {
     case "rect":
+      return b.shape === "rect" && close(a.width, b.width) && close(a.height, b.height) && a.openWallMm === b.openWallMm;
     case "oval":
       return b.shape === a.shape && close(a.width, b.width) && close(a.height, b.height);
     case "round":

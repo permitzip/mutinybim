@@ -1,5 +1,7 @@
 export * from "./types";
 export * from "./space-geometry";
+export * from "./underlay-plane";
+export * from "./underlay-alignment";
 export * from "./analytical-boundaries";
 export * from "./reference-measurement";
 export * from "./space-use";

@@ -1,5 +1,6 @@
 import {
   BookOpenCheck,
+  Calculator,
   Plug,
   LogOut,
   ShieldAlert,
@@ -230,7 +231,7 @@ export interface BuildingModelRibbonContext {
   /** Model › Build › Ceiling: the ceiling plan's Ceiling tool (`ceilings/`); absent until wired. */
   readonly ceiling?: RibbonCommand
   /** Manage › Groups & phases. */
-  readonly organization: { readonly openGroups: () => void; readonly openPhases: () => void; readonly openFilters: () => void; readonly openTagStyles: () => void; readonly openConstructionStages?: () => void; readonly openAddons?: () => void; readonly openCodes?: () => void; readonly openMessageUnits?: () => void }
+  readonly organization: { readonly openGroups: () => void; readonly openPhases: () => void; readonly openFilters: () => void; readonly openTagStyles: () => void; readonly openConstructionStages?: () => void; readonly openPricing?: () => void; readonly openAddons?: () => void; readonly openCodes?: () => void; readonly openMessageUnits?: () => void }
   /** Jump to a section of the open view's properties; null when no saved view is open. `range`: plans only; `linked`: with linked models. */
   readonly viewGraphics: { readonly lines: () => void; readonly range: (() => void) | null; readonly linked: (() => void) | null } | null
   readonly coordinates: CoordinatesRibbon
@@ -687,7 +688,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
               testId: 'ribbon-print-black-only',
             },
             { id: 'export-ifc', label: 'Export IFC', icon: FileBox, description: 'Write the saved model as an IFC 4.3 file that other BIM and coordination software and contractors open: spaces, zones, systems and every element with its parameters', keywords: ['ifc', 'export', 'bim', 'coordination', 'ifc4', 'open bim'], disabledReason: null, run: () => ctx.request({ kind: 'export_ifc' }), testId: 'ribbon-export-ifc' },
-            { id: 'export-3d', label: 'Export 3D', icon: Box, description: 'Export selected objects, a level, or the full model as a high-detail GLB (glTF 2.0), OBJ, or STL 3D mesh for SketchUp, Blender, Rhino, or CAD', keywords: ['glb', 'gltf', 'obj', 'stl', '3d', 'export', 'sketchup', 'blender', 'rhino', 'cad', 'mesh', 'part'], disabledReason: null, run: () => ctx.request({ kind: 'export_3d' }), testId: 'ribbon-export-3d' },
+            { id: 'export-3d', label: 'Export 3D / DWG', icon: Box, description: 'Export selected objects, a level, a 2D view, a sheet, or the full model as AutoCAD DWG/DXF or a high-detail GLB (glTF 2.0), OBJ, or STL 3D mesh', keywords: ['dwg', 'dxf', 'autocad', 'glb', 'gltf', 'obj', 'stl', '3d', 'export', 'sketchup', 'blender', 'rhino', 'cad', 'mesh', 'part'], disabledReason: null, run: () => ctx.request({ kind: 'export_3d' }), testId: 'ribbon-export-3d' },
           ],
         },
       ],
@@ -728,7 +729,8 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
             { id: 'manage-groups', label: 'Groups', icon: Group, description: 'Create, rename, colour, lock and delete groups', keywords: ['group', 'lock', 'existing', 'new work', 'demolition', 'coordination'], run: ctx.organization.openGroups, testId: 'ribbon-manage-groups' },
             { id: 'manage-phases', label: 'Phases', icon: History, description: 'Add, rename and reorder phases (Existing, New construction…)', keywords: ['phase', 'existing', 'new construction', 'demolish'], run: ctx.organization.openPhases, testId: 'ribbon-manage-phases' },
             { id: 'phase-filters', label: 'Phase filters', icon: Filter, description: 'How new, existing, demolished and temporary work draws in views', keywords: ['phase filter', 'show all', 'show new', 'existing', 'demo', 'halftone', 'dashed'], run: ctx.organization.openFilters, testId: 'ribbon-phase-filters' },
-            ...(ctx.organization.openConstructionStages ? [{ id: 'construction-stages', label: 'Construction stages', icon: History, description: 'The order the building goes up in: add, rename, reorder and delete stages; takeoffs total by stage', keywords: ['stage', 'sequence', 'takeoff', 'work area', 'schedule of values', 'quantities'], run: ctx.organization.openConstructionStages, testId: 'ribbon-construction-stages' }] : []),
+            ...(ctx.organization.openConstructionStages ? [{ id: 'construction-stages', label: '4D Schedule & Stages', icon: History, description: 'Full-page 4D Gantt timeline, phase-linked construction stages, and staged takeoffs in Project Hub', keywords: ['stage', 'sequence', 'gantt', '4d', 'takeoff', 'work area', 'schedule of values', 'quantities'], run: ctx.organization.openConstructionStages, testId: 'ribbon-construction-stages' }] : []),
+            ...(ctx.organization.openPricing ? [{ id: 'project-pricing', label: '5D Pricing & Bids', icon: Calculator, description: 'Full-page 5D estimating, CSI/UniFormat price books, bid leveling, and pricing integrity audit in Project Hub', keywords: ['5d', 'cost', 'pricing', 'estimate', 'bid', 'leveling', 'qto', 'takeoff', 'budget', 'uniformat', 'csi'], run: ctx.organization.openPricing, testId: 'ribbon-project-pricing' }] : []),
           ],
         },
         ...(ctx.organization.openAddons

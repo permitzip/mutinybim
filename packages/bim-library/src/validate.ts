@@ -78,6 +78,8 @@ export function bundleItems(bundle: LibraryBundle): LibraryItem[] {
     ...bundle.titleBlocks.map((body) => makeItem("title_block", body)),
     ...bundle.keynoteTables.map((body) => makeItem("keynote_table", body)),
     ...bundle.viewTemplates.map((body) => makeItem("view_template", body)),
+    ...bundle.decisionTemplates.map((body) => makeItem("decision_template", body)),
+    ...bundle.stageProgramTemplates.map((body) => makeItem("stage_program_template", body)),
   ];
 }
 
@@ -101,6 +103,8 @@ export function bundleWithItems(header: LibraryBundle, items: readonly LibraryIt
     titleBlocks: items.flatMap((i) => (i.type === "title_block" ? [i.body] : [])),
     keynoteTables: items.flatMap((i) => (i.type === "keynote_table" ? [i.body] : [])),
     viewTemplates: items.flatMap((i) => (i.type === "view_template" ? [i.body] : [])),
+    decisionTemplates: items.flatMap((i) => (i.type === "decision_template" ? [i.body] : [])),
+    stageProgramTemplates: items.flatMap((i) => (i.type === "stage_program_template" ? [i.body] : [])),
   };
 }
 

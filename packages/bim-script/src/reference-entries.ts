@@ -1,3 +1,5 @@
+import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
+
 /**
  * The kit's reference, one entry per function an agent or engineer calls:
  * what it does, its signature (what `kitDeclarations()` emits), and a
@@ -90,7 +92,348 @@ export default defineScript({
 });
 `;
 
-export const KIT_ENTRIES: readonly KitEntry[] = [
+const SAMPLE_COST_BOOK = `const ownerParty = { kind: "owner", id: "owner-1", label: "Campus Owner" };
+    const book = {
+      id: "owner-csi",
+      party: ownerParty,
+      basis: "estimate",
+      basisLevel: "detailed_line",
+      currency: "USD",
+      effectiveDate: "2026-12-01",
+      visibility: { kind: "party_only" as const },
+      rates: () => [
+        {
+          classification: { system: "firm:csi_2018", code: "26 25 00", label: "Busway" },
+          unitRate: { minor: 28500, currency: "USD" },
+          breakdown: { material: { minor: 18500, currency: "USD" }, labor: { hoursPerUnit: 0.45, ratePerHour: { minor: 11500, currency: "USD" }, crew: "Elec-2" } },
+          measure: "qto.length",
+          per: "ft",
+          provenance: { ownedBy: { party: "owner-1" }, source: "Owner CSI Book", date: "2026-12-01" },
+        },
+      ],
+    };`;
+
+const KIT_ENTRIES_ALL: readonly KitEntry[] = [
+  {
+    name: "cost.auditIntegrity",
+    summary: "Pricing Integrity Lint: compare the working model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.",
+    signature: "auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit",
+    topics: ["cost", "pricing integrity", "lint", "baseline", "drift", "visual diff", "change order", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    ${SAMPLE_COST_BOOK}
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    const baseline = cost.captureBaseline(ctx, priced);
+    const audit = cost.auditIntegrity(ctx, baseline, { reader: "owner-1", sources: [book] });
+    ctx.report("Pricing integrity", { status: audit.status, findings: audit.findings.length });
+  },
+});
+`,
+  },
+  {
+    name: "cost.captureBaseline",
+    summary: "Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff. Stored outside the Designer of Record's model so later edits trigger Pricing Integrity drift findings.",
+    signature: "captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline",
+    topics: ["cost", "baseline", "pricing integrity", "snapshot", "reliance", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    ${SAMPLE_COST_BOOK}
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    const baseline = cost.captureBaseline(ctx, priced);
+    ctx.report("Captured baseline", { digest: baseline.baselineDigest.slice(0, 16), elements: Object.keys(baseline.elements).length });
+  },
+});
+`,
+  },
+  {
+    name: "cost.compareBids",
+    summary: "Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the working 3D model without mutating the model. Flags scope exclusions (noRate items on the contract drawings), labor hours, lowest bidder per line, and spread.",
+    signature: "compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison",
+    topics: ["cost", "bids", "bid leveling", "contractor", "hot swap", "scope gaps", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    ${SAMPLE_COST_BOOK}
+    const bookB = { ...book, id: "bid-b", rates: () => [] };
+    const leveled = cost.compareBids(ctx, ["owner-csi", "bid-b"], "owner-1", { sources: [book, bookB] });
+    ctx.report("Bid leveling", { sources: leveled.sources.length, lines: leveled.lines.length, gaps: leveled.scopeGaps.length });
+  },
+});
+`,
+  },
+  {
+    name: "cost.convertCurrency",
+    summary: "Preserve an approved native currency amount beside an explicitly pinned FX display view without overwriting the approved amount.",
+    signature: "convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView",
+    topics: ["cost", "currency", "fx", "exchange rate", "pinned"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const view = cost.convertCurrency({ minor: 100000, currency: "USD" }, { fromCurrency: "USD", toCurrency: "EUR", rate: 0.92, asOfDate: "2026-12-01", sourceRef: "ECB", sourceDigest: "sha256:" + "a".repeat(64) });
+    ctx.report("Pinned currency view", view);
+  },
+});
+`,
+  },
+  {
+    name: "cost.fromPricedTakeoff",
+    summary: "Bridge a live PricedTakeoff (computed in-memory by cost.price() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile(). Prices never enter the shared BIM model.",
+    signature: "fromPricedTakeoff(priced: PricedTakeoff, input: PricedTakeoffReportInput): PinnedCostReport",
+    topics: ["cost", "takeoff", "qto", "price book", "priceTakeoff", "estimate", "reconcile", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    ${SAMPLE_COST_BOOK}
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    const pinned = cost.fromPricedTakeoff(priced, { id: "live-qto", revision: "rev-1", scope: { projectId: "demo", scopeId: "campus", basis: "direct_cost", currency: "USD" } });
+    ctx.report("Pinned cost report", { digest: pinned.digest.slice(0, 16) });
+  },
+});
+`,
+  },
+  {
+    name: "cost.price",
+    summary: "Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns). Nothing is ever written to the model.",
+    signature: "price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff",
+    topics: ["cost", "price", "labor", "material", "breakdown", "takeoff", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    ${SAMPLE_COST_BOOK}
+    const priced = cost.price(ctx, "owner-csi", "owner-1", { sources: [book] });
+    ctx.report("Priced takeoff", { total: priced.total, lines: priced.lines.length, laborHours: priced.breakdownTotals?.laborHours ?? 0 });
+  },
+});
+`,
+  },
+  {
+    name: "cost.priceDelta",
+    summary: "Price revision-to-revision quantity deltas privately per party for AIA-style change orders without storing money in the model.",
+    signature: "priceDelta(deltas: readonly QuantityDelta[], set: PackSet, sourceId: string, reader: ReaderParty, extra?: ReaderCostSources): PricedDelta",
+    topics: ["cost", "change order", "delta", "quantity delta", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    ctx.report("Delta pricing helper ready", typeof cost.priceDelta);
+  },
+});
+`,
+  },
+  {
+    name: "cost.takeoff",
+    summary: "Compute native QTO totals from the working model grouped by classification code, stage, and type (quantities only — never prices). Supports CSI 2018, UniFormat II, and custom firm systems.",
+    signature: "takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]",
+    topics: ["cost", "qto", "takeoff", "quantities", "csi", "uniformat", "5d"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
+  parameters: {},
+  run(ctx) {
+    const lines = cost.takeoff(ctx, { system: "firm:csi_2018" });
+    ctx.report("Takeoff lines", lines.length);
+  },
+});
+`,
+  },
+  {
+    name: "schedule.stages",
+    summary: "List all 4D construction stages and milestones in sequence order with element counts, planned/baseline dates, dependencies, split segments, and recorded % complete.",
+    signature: "stages(ctx: ScriptContext): readonly ScheduleStageSummary[]",
+    topics: ["schedule", "4d", "gantt", "stages", "milestones", "cpm", "timeline"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "part"] },
+  parameters: {},
+  run(ctx) {
+    const list = schedule.stages(ctx);
+    ctx.report("Construction stages", list.length);
+  },
+});
+`,
+  },
+  {
+    name: "schedule.addStage",
+    summary: "Add a 4D construction stage or zero-duration milestone with optional parent Design Phase, planned/baseline dates, FS/SS/FF/SF dependencies with lag/lead, split work segments, recorded % complete, and element assignment.",
+    signature: "addStage(ctx: ScriptContext, spec: AddScheduleStageSpec): string",
+    topics: ["schedule", "4d", "gantt", "stage", "milestone", "dependency", "baseline", "split"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "organization"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Add phased construction stage and dry-in milestone" });
+    const shell = schedule.addStage(ctx, { id: "stage-shell-ex", name: "Example Shell & Core", plannedStart: "2026-06-01", plannedFinish: "2026-08-01", baselineStart: "2026-06-01", baselineFinish: "2026-07-25", percentComplete: 25 });
+    const ms = schedule.addStage(ctx, { id: "ms-dryin-ex", name: "Example Dry-In", kind: "milestone", plannedStart: "2026-08-01", dependencies: [{ predecessorId: shell, type: "FS" }] });
+    ctx.report("Added", { shell, ms });
+  },
+});
+`,
+  },
+  {
+    name: "schedule.editStage",
+    summary: "Edit a 4D construction stage's dates, task/milestone kind, parent phase, baseline dates, recorded % complete, FS/SS/FF/SF dependencies, or split work segments.",
+    signature: "editStage(ctx: ScriptContext, stageId: string, patch: EditScheduleStagePatch): void",
+    topics: ["schedule", "4d", "gantt", "edit stage", "dependencies", "baseline", "percent complete"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Create and update a construction stage" });
+    const id = schedule.addStage(ctx, { id: "stage-edit-ex", name: "Example Rough-In", plannedStart: "2026-07-01", plannedFinish: "2026-08-15" });
+    schedule.editStage(ctx, id, { percentComplete: 40, baselineStart: "2026-07-01", baselineFinish: "2026-08-10" });
+    ctx.report("Updated stage", id);
+  },
+});
+`,
+  },
+  {
+    name: "schedule.reorderStages",
+    summary: "Reorder all construction stages and milestones in the model.",
+    signature: "reorderStages(ctx: ScriptContext, stageIds: readonly string[]): void",
+    topics: ["schedule", "4d", "gantt", "reorder", "sequence", "wbs"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Verify stage reorder helper" });
+    const ids = schedule.stages(ctx).map((s) => s.id);
+    if (ids.length > 0) schedule.reorderStages(ctx, ids);
+    ctx.report("Stage count", ids.length);
+  },
+});
+`,
+  },
+  {
+    name: "schedule.assignElements",
+    summary: "Assign (or unassign with null) 3D model elements to a 4D construction stage.",
+    signature: "assignElements(ctx: ScriptContext, stageId: string | null, elementIds: readonly string[]): void",
+    topics: ["schedule", "4d", "assign", "stage", "elements"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "part"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Assign sample part to stage" });
+    const id = schedule.addStage(ctx, { id: "stage-assign-ex", name: "Example Equipment Set", plannedStart: "2026-09-01", plannedFinish: "2026-09-15" });
+    const firstPart = ctx.model.ofKind("part")[0];
+    if (firstPart) schedule.assignElements(ctx, id, [firstPart.id]);
+    ctx.report("Assigned", firstPart?.id ?? "none");
+  },
+});
+`,
+  },
+  {
+    name: "schedule.shiftStage",
+    summary: "Shift a construction stage by deltaDays (optionally cascading across downstream FS/SS/FF/SF dependents and shifting split work segments).",
+    signature: "shiftStage(ctx: ScriptContext, stageId: string, deltaDays: number, options?: { readonly cascade?: boolean }): CascadeShiftPreview",
+    topics: ["schedule", "4d", "gantt", "shift", "cascade", "drag", "reschedule"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Shift stage and cascade dependent milestone" });
+    const a = schedule.addStage(ctx, { id: "stage-shift-a", name: "Example Footings", plannedStart: "2026-05-01", plannedFinish: "2026-05-20" });
+    schedule.addStage(ctx, { id: "stage-shift-b", name: "Example Slab", plannedStart: "2026-05-20", plannedFinish: "2026-06-10", dependencies: [{ predecessorId: a, type: "FS" }] });
+    const shifted = schedule.shiftStage(ctx, a, 7, { cascade: true });
+    ctx.report("Cascaded updates", shifted.updates.length);
+  },
+});
+`,
+  },
+  {
+    name: "schedule.analyzeGantt",
+    summary: "Run the kernel Critical Path Method (CPM) engine on the working model: computes critical path, total/free float, WBS parent Design Phase summary rollups, baseline slippage, unscheduled stages, dependency violations, and cycle checks.",
+    signature: "analyzeGantt(ctx: ScriptContext, options?: { readonly dataDate?: string }): GanttScheduleAnalysis",
+    topics: ["schedule", "4d", "gantt", "cpm", "critical path", "float", "wbs", "baseline", "variance"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage", "organization", "part"] },
+  parameters: {},
+  run(ctx) {
+    const analysis = schedule.analyzeGantt(ctx);
+    ctx.report("CPM summary", { stages: analysis.stages.length, critical: analysis.criticalStageIds.length, violations: analysis.dependencyViolations.length });
+  },
+});
+`,
+  },
+  {
+    name: "schedule.previewCascadeShift",
+    summary: "Read-only preview of how shifting one stage by deltaDays cascades across downstream FS/SS/FF/SF dependents.",
+    signature: "previewCascadeShift(ctx: ScriptContext, stageId: string, deltaDays: number): CascadeShiftPreview",
+    topics: ["schedule", "4d", "gantt", "cascade", "preview", "impact", "what if"],
+    example: `import { defineScript, schedule } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["construction_stage"] },
+  parameters: {},
+  run(ctx) {
+    const first = schedule.stages(ctx).find((s) => s.plannedStart);
+    const preview = first ? schedule.previewCascadeShift(ctx, first.id, 14) : { rootStageId: "", requestedDeltaDays: 14, updates: [] };
+    ctx.report("Cascade preview", preview.updates.length);
+  },
+});
+`,
+  },
+  {
+    name: "cost.reconcile",
+    summary: "Compare exact approved budget and detailed estimate snapshots with the same scope and currency. Report missing lines, explicit rounding tolerance, material differences and exact source rows (plus optional verified document evidence anchors). No edits or rates.",
+    signature: "reconcile(budget: PinnedCostReport, estimate: PinnedCostReport, options: { readonly roundingTolerance: MoneyAmount }): CostReconciliation",
+    topics: ["budget", "estimate", "cost reconciliation", "rollup", "rounding", "pin"],
+    example: KIT_EXAMPLE_SOURCES["budget-reconciliation"] ?? "",
+  },
+  {
+    name: "cost.reportDigest",
+    summary: "Pin a retained structured cost report's canonical JSON on the source side. A digest is not approval. Compare against the separately retained digest, not a new digest of the candidate.",
+    signature: "reportDigest(report: CostReport): string",
+    topics: ["cost", "budget", "estimate", "digest", "pin", "canonical report"],
+    example: `import { cost, defineScript } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const digest = cost.reportDigest({ id: "sample-approved-budget", revision: "R1", kind: "approved_budget",
+      scope: { projectId: "sample-shed", scopeId: "phase-1", basis: "direct-costs", currency: "USD" },
+      lines: [{ category: "Shell", line: "Framing", sourceLine: "Budget!B12:F12", amount: { minor: 10000, currency: "USD" } }] });
+    ctx.report("Retain this digest beside the approved report", digest);
+  },
+});
+`,
+  },
   {
     name: "defineScript",
     summary: "A script: its kind (part, layout or route), what it reads, its typed parameters and its run. The default export of every script.",
@@ -280,6 +623,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "atRunEnd(elementId: string, port: \"start\" | \"end\" | string): RouteEnd",
     example: route(`    routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, from: routes.atRunEnd("run-1-s1", "end"), points: [{ x: units.ft(30), y: units.ft(0) }] });`),
     topics: ["continue", "extend", "run end"],
+  },
+  {
+    name: "routes.openRect",
+    summary: "An open rectangular section with explicit wall thickness. Use it with a registered open profile service, such as a data cable tray. It is not a duct size.",
+    signature: "openRect(width: Measure, height: Measure, wall: Measure): RunSize",
+    example: KIT_EXAMPLE_SOURCES["data-hall-route-review"]!,
+    topics: ["routing", "cable tray", "open section", "dimensions"],
+  },
+  {
+    name: "routes.reviewSelection",
+    summary: "Review explicit native route pieces on a system using the kernel's existing connection checks. Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.",
+    signature: "reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview",
+    example: KIT_EXAMPLE_SOURCES["data-hall-route-review"]!,
+    topics: ["routing", "continuity", "system", "fittings", "data hall"],
   },
   {
     name: "routes.along",
@@ -840,6 +1197,20 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     topics: ["wall host", "wall face", "rehost", "hostOnWall", "receptacle", "switch", "flush on wall", "mount on wall"],
   },
   {
+    name: "documents.deliverableMatrix",
+    summary: "Expand the declared deliveries by phase and discipline. Distinguish missing, waived, received and reviewed against exact artifact pins (with optional verified document evidence anchors). Signed standing is reserved for the trusted host and cannot be supplied by a script.",
+    signature: "deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence?: DeliverableEvidence): DeliverableMatrix",
+    example: KIT_EXAMPLE_SOURCES["deliverable-matrix"] ?? "",
+    topics: ["deliverable matrix", "phase", "discipline", "expected sheets", "waiver", "review"],
+  },
+  {
+    name: "documents.issuedDeliverableReceipt",
+    summary: "Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet. Being issued does not mean signed.",
+    signature: "issuedDeliverableReceipt(scope: DeliverableScope, manifest: IssuedDeliverableSheetManifest, file: { readonly modelId: string; readonly sheetId: string; readonly digest: string }): DeliverableReceipt",
+    example: KIT_EXAMPLE_SOURCES["deliverable-matrix"] ?? "",
+    topics: ["deliverable", "issue manifest", "exact sheet receipt", "digest", "drawing set"],
+  },
+  {
     name: "documents.sheet",
     summary: "A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id.",
     signature: "sheet(ctx: ScriptContext, spec: { number: string; name: string; titleBlock?: TitleBlock; fields?: Record<string, string>; discipline?: string; group?: string; sortOrder?: number; id?: string }): string",
@@ -1364,10 +1735,38 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "documents.exportModel",
-    summary: "Queues a high-detail 3D or BIM file export (`glb` glTF 2.0 binary with PBR materials, `obj` Wavefront OBJ, `stl` Binary STL, `ifc`, or any add-on export target) for the whole model, a single level (by id or name), or specific elements/parts/part types (by id or mark). Single-element and part-type exports auto-center at `(0, 0, 0)` resting on the ground plane for SketchUp, Blender, and Rhino.",
+    summary: "Queues a 3D mesh, BIM, or AutoCAD CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary AutoCAD R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level (by id or name), specific elements/parts/part types (by id or mark), a 2D view (`{ view }`), or a paper-space sheet (`{ sheet }`).",
     signature: "exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest",
-    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });`),
-    topics: ["export", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download"],
+    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });`),
+    topics: ["export", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "autocad", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download"],
+  },
+  {
+    name: "documents.underlays",
+    summary: "Lists every linked CAD (`.dwg` / `.dxf`), scaled vector PDF, or image underlay on the model with its 3D host plane (level, reference plane, section/elevation view plane, or explicit plane), orientation, calibration, layers, hidden layers, and display settings.",
+    signature: "underlays(ctx: ScriptContext): readonly UnderlaySummary[]",
+    example: layout(`    const list = documents.underlays(ctx);\n    ctx.report("Linked underlays", list);`),
+    topics: ["underlay", "cad", "dwg", "dxf", "vector pdf", "background", "layers", "reference plane", "section"],
+  },
+  {
+    name: "documents.linkCad",
+    summary: "Links a scaled CAD (`.dwg` / `.dxf`) or vector PDF underlay onto a 3D host plane: a level (`{ kind: \"level\" }`), a vertical reference plane (`{ kind: \"reference_plane\" }`), a section or elevation view plane (`{ kind: \"view_plane\" }`), or an arbitrary 3D plane (`{ kind: \"plane\" }`). Supports background/foreground order, preserve/halftone/monochrome colors, per-layer hiding, and optional view-only binding.",
+    signature: "linkCad(ctx: ScriptContext, spec: LinkCadUnderlaySpec): string",
+    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const id = documents.linkCad(ctx, {\n      name: "A-101_Arch.dwg",\n      format: "dwg",\n      host: { kind: "level", level: lv },\n      cadUnit: "in",\n      displayMode: "background",\n      colorMode: "halftone",\n      vectors: { unit: "in", layers: [{ name: "A-WALL", color: "#334155", visible: true }], segments: [{ x1: 0, y1: 0, x2: 240, y2: 0, layer: "A-WALL" }] },\n    });\n    ctx.report("Linked CAD", { id });`),
+    topics: ["underlay", "link cad", "dwg", "dxf", "vector pdf", "level", "reference plane", "section", "elevation", "background", "foreground"],
+  },
+  {
+    name: "documents.editUnderlay",
+    summary: "Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, or rotation.",
+    signature: "editUnderlay(ctx: ScriptContext, underlayRef: string, patch: EditCadUnderlayPatch): void",
+    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const id = documents.linkCad(ctx, {\n      name: "A-101.dwg",\n      host: { kind: "level", level: lv },\n      vectors: { unit: "in", layers: [{ name: "A-WALL", visible: true }, { name: "A-FURN", visible: true }], segments: [{ x1: 0, y1: 0, x2: 120, y2: 0, layer: "A-WALL" }] },\n    });\n    documents.editUnderlay(ctx, id, { colorMode: "halftone", hiddenLayers: ["A-FURN"], opacityPct: 45 });`),
+    topics: ["underlay", "cad", "dwg", "layers", "halftone", "background", "foreground", "visibility"],
+  },
+  {
+    name: "documents.checkUnderlayAlignment",
+    summary: "Verifies whether native 3D modeled elements (walls, columns, beams, slabs, equipment, duct/pipe runs) align with a linked CAD or vector PDF underlay in its 3D plane (floor plan, reference plane, or section/elevation). Returns per-element status (`aligned` | `shifted` | `unmatched`), offset in mm, angular delta, and matched CAD layer.",
+    signature: "checkUnderlayAlignment(ctx: ScriptContext, underlayRef: string, opts?: { elementIds?: readonly string[]; kinds?: readonly string[]; tolerance?: Measure; searchRadius?: Measure; angleToleranceDeg?: number; planeThickness?: Measure }): UnderlayAlignmentReport",
+    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    const id = documents.linkCad(ctx, {\n      name: "A-101.dwg",\n      host: { kind: "level", level: lv },\n      cadUnit: "ft",\n      vectors: { unit: "ft", layers: [{ name: "A-WALL", visible: true }], segments: [{ x1: 0, y1: 0, x2: 20, y2: 0, layer: "A-WALL" }] },\n    });\n    ctx.report("Alignment", documents.checkUnderlayAlignment(ctx, id, { tolerance: units.in(1) }));`),
+    topics: ["underlay", "alignment", "cad", "dwg", "pdf", "qa", "verify", "remodel", "architectural background"],
   },
   {
     name: "markups.sheetsWithMarkups",
@@ -1539,10 +1938,10 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "ctx.decisions.storybook",
-    summary: "Progressive, token-bounded reader for the model's Provenance Storybook (omits `privateNote` by default unless host authorized `includePrivateNotes: true`; capped at <= 25 chapters). Filter by `subjectId`, `elementIds`, or `key` to drill down incrementally from `bim_model_summary.provenance`. The script reads the decisions in force on what its `reads` name, plus the code of record; a subject outside them, a `key` across the whole model or superseded versions need `\"determination\"` in `reads.kinds` (the call stops and says so).",
-    signature: "decisions.storybook(filter?: { subjectId?: string; elementIds?: readonly string[]; key?: string; includeSuperseded?: boolean; includePublicNotes?: boolean; includePrivateNotes?: boolean; limit?: number }): StorybookIndex",
-    example: layout(`    const story = ctx.decisions.storybook({ limit: 8 });\n    ctx.report("storybook", { active: story.activeCount, more: story.more, entries: story.entries });`),
-    topics: ["storybook", "provenance", "decisions", "incremental context", "design basis", "history"],
+    summary: "Progressive, token-bounded reader for the model's Provenance Storybook (omits `privateNote` by default unless the host authorizes it; capped at 25 chapters). `includeEvidence` gives up to four exact project-visible source locators per chapter and their total count. `pendingEvidenceOnly` lists drafts with unchecked OCR. Filter by subject, element ids or key. Read `\"determination\"` in `reads.kinds` for a whole-model key, the review queue, or superseded versions.",
+    signature: "decisions.storybook(filter?: { subjectId?: string; elementIds?: readonly string[]; key?: string; includeSuperseded?: boolean; includePublicNotes?: boolean; includePrivateNotes?: boolean; includeEvidence?: boolean; pendingEvidenceOnly?: boolean; limit?: number }): StorybookIndex",
+    example: layout(`    const story = ctx.decisions.storybook({ includeEvidence: true, limit: 8 });\n    ctx.report("storybook", { active: story.activeCount, more: story.more, entries: story.entries });`),
+    topics: ["storybook", "provenance", "decisions", "page evidence", "spreadsheet range", "OCR review", "incremental context", "design basis", "history"],
   },
   {
     name: "ctx.decisions.why",
@@ -1560,7 +1959,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "ctx.decisions.record",
-    summary: "Records an engineering determination in the model's Provenance Storybook and knowledge graph (`record_determination`) and returns its deterministic id. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits.",
+    summary: "Records an engineering determination in the model's Provenance Storybook and returns its deterministic id. An input may name an opaque project asset, exact SHA-256 digest and one 1-based PDF page with an optional normalized top-left region, an image region, or worksheet A1 range. Unchecked OCR goes on a draft only. A host must still authorize access to the actual bytes. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits.",
     signature: "decisions.record(input: RecordDecisionInput): string",
     example: layout(`    const detId = ctx.decisions.record({ subject: { kind: "model" }, key: "design_basis.note", value: "IPC 2021", reasoning: "Project code basis", publicNote: "Sized per IPC 2021", decidedBy: "PE" });\n    ctx.report("detId", detId);`),
     topics: ["record determination", "provenance", "storybook", "decision", "design basis"],
@@ -1678,6 +2077,153 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
     signature: "scheduleRows(ctx: ScriptContext, schedule: string, window?: { offset?: number; limit?: number }): ScheduleRows",
     example: layout(`${UNIT}\n    const rooms = documents.schedule(ctx, { name: "Room schedule", classes: ["arch.room"], columns: ["number", "name", "area"], sort: ["number"], totals: true });\n    const read = documents.scheduleRows(ctx, rooms);\n    const m2 = read.rows.reduce((sum, r) => sum + Number(r.cells.area ?? 0), 0);\n    ctx.label(\`\${read.totalRows} rooms, \${Math.round(m2 * 10.7639)} sq ft\`);`),
     topics: ["schedule rows", "read a schedule", "totals", "room areas", "schedule values"],
+  },
+  {
+    name: "documents.mapConstructionActivities",
+    summary: "Review many-to-many links from pinned activity records to native construction stages. Cite the activity and mapping sources by ID, revision, digest and row location. A link can give context without a quantity, and payment and procurement may have no geometry. Native quantity references are shared, never summed across activities, and values are withheld from incomplete model slices. No progress or schedule changes.",
+    signature: "mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap",
+    example: KIT_EXAMPLE_SOURCES["stage-activity-map"] ?? "",
+    topics: ["construction stage", "schedule activity", "takeoff", "quantity", "procurement", "payment", "4D planning", "source receipt"],
+  },
+  {
+    name: "documents.pinApprovedSchedule",
+    summary: "Pin the exact existing approved planning snapshot (ID, revision and canonical SHA-256). Put the returned pin in a separate working snapshot's basedOn field. This operation does not approve any schedule.",
+    signature: "pinApprovedSchedule(snapshot: unknown): ScheduleBaselinePin",
+    example: layout(`    const pin = documents.pinApprovedSchedule({ id: "sample", revision: "approved-1", status: "approved", anchor: { id: "notice", date: "2026-01-01" }, lanes: [{ id: "main", label: "Monthly plan", unit: "month", offset: 0, bands: [{ id: "assembly", label: "Assembly", phase: "implementation", start: 0, endExclusive: 1 }] }] });\n    ctx.report("Approved schedule pin", pin);`, "{}"),
+    topics: ["schedule baseline", "approved plan", "content pin", "schedule revision"],
+  },
+  {
+    name: "documents.previewScheduleRebase",
+    summary: "Review a new implementation anchor without changing the model or the approved schedule. Weekly lanes shift by whole calendar weeks and monthly lanes keep their day if it exists. Offsets are relative to the parent lane's date or the common anchor. Preparatory intervals keep their prior dates. Missing dates and overlaps with preparation call for review, not automatic changes.",
+    signature: "previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown }): ScheduleRebasePreview",
+    example: KIT_EXAMPLE_SOURCES["schedule-baseline-rebase"] ?? "",
+    topics: ["schedule", "rebase", "weekly", "monthly", "nested schedule", "planned periods", "baseline", "implementation anchor"],
+  },
+  {
+    name: "documents.reviewStyledGantt",
+    summary: "Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend. Pass the JSON from `mutiny schedule gantt --evidence` and its layout. Reports exact cells, dates and unknowns. It opens no workbook, edits no model, and does not infer progress.",
+    signature: "reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview",
+    example: KIT_EXAMPLE_SOURCES["styled-gantt-review"] ?? "",
+    topics: ["excel", "xlsx", "gantt", "construction schedule", "planned bands", "cell evidence", "spreadsheet", "schedule dates"],
+  },
+  {
+    name: "documents.addQuestion",
+    summary: "Record an RFI, assumption, or field-verify question anchored to model elements or a plan point.",
+    signature: "addQuestion(ctx: ScriptContext, spec: { readonly id?: string; readonly number?: string; readonly type?: \"question\" | \"assumption\" | \"field_verify\"; readonly text: string; readonly askOf: string; readonly elementIds?: readonly string[]; readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } }; readonly blocksIssue?: boolean; readonly closeBy?: string }): string",
+    example: layout(`    ctx.note({ publicNote: "Log coordination RFI" });\n    const levelId = ctx.model.levels()[0]?.id ?? "L1";\n    const qId = documents.addQuestion(ctx, { number: "RFI-1", text: "Confirm ceiling clearance above busway.", askOf: "Structural EOR", point: { levelId, position: { x: 0, y: 0 } } });\n    ctx.report("Question", qId);`, "{ levels: true }"),
+    topics: ["rfi", "question", "construction admin", "coordination", "field verify"],
+  },
+  {
+    name: "documents.addSubmittal",
+    summary: "Record a vendor submittal package offered for model elements and requirement references.",
+    signature: "addSubmittal(ctx: ScriptContext, spec: { readonly id?: string; readonly title: string; readonly revision?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[] }): string",
+    example: layout(`    ctx.note({ publicNote: "Log equipment submittal" });\n    const subId = documents.addSubmittal(ctx, { title: "SUB-01 CRAH Cut Sheet", requirementRefs: ["CSI 23 64 26"], items: [{ id: "crah-1", label: "300 kW Downflow CRAH" }] });\n    ctx.report("Submittal", subId);`, "{}"),
+    topics: ["submittal", "cut sheet", "vendor", "construction admin", "shop drawing"],
+  },
+  {
+    name: "documents.recordDivergence",
+    summary: "Record a divergence between an approved submittal product / cut sheet and the contract design basis.",
+    signature: "recordDivergence(ctx: ScriptContext, spec: { readonly id?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string }; readonly notes: string; readonly responsibleParty?: { readonly label: string; readonly ref?: string }; readonly responsibilityNote?: string }): string",
+    example: layout(`    ctx.note({ publicNote: "Record cut-sheet divergence" });\n    const divId = documents.recordDivergence(ctx, { requirementRefs: ["CSI 23 64 26 §2.3"], approvedProduct: { label: "Vendor CRAH (+6 in plenum)" }, notes: "Requires 6 in additional top clearance." });\n    ctx.report("Divergence", divId);`, "{}"),
+    topics: ["divergence", "submittal", "cut sheet", "design basis", "construction admin"],
+  },
+  {
+    name: "documents.coordinationTrace",
+    summary: "Trace every drawing sheet, RFI/question, submittal, divergence, and Storybook determination linked to `elementIds`.",
+    signature: "coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]): ElementCoordinationTrace",
+    example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);\n    const trace = documents.coordinationTrace(ctx, ids);\n    ctx.report("Trace", { sheets: trace.sheets.length, questions: trace.questions.length, submittals: trace.submittals.length });`, '{ levels: true, kinds: ["part", "sheet", "view", "question"] }'),
+    topics: ["coordination", "rfi", "submittal", "divergence", "storybook", "sheets", "traceability"],
+  },
+  {
+    name: "documents.sheetsForElements",
+    summary: "Find every drawing sheet depicting any of `elementIds` via plan/section/3D viewports, linked details, or direct anchors.",
+    signature: "sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]): readonly SheetElementMatch[]",
+    example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 2).map((p) => p.id);\n    const sheets = documents.sheetsForElements(ctx, ids);\n    ctx.report("Sheets", sheets.map((s) => s.sheetNumber));`, '{ levels: true, kinds: ["part", "sheet", "view"] }'),
+    topics: ["sheets", "viewport", "traceability", "elements", "rfi", "submittal"],
+  },
+  {
+    name: "documents.coordinationForSheet",
+    summary: "Reverse lookup for a sheet: list all RFIs, submittals, divergences, and Storybook decisions linked to elements on `sheetId`.",
+    signature: "coordinationForSheet(ctx: ScriptContext, sheetId: string): SheetCoordinationLinks | null",
+    example: layout(`    const firstSheet = ctx.model.ofKind("sheet")[0];\n    const links = firstSheet ? documents.coordinationForSheet(ctx, firstSheet.id) : null;\n    ctx.report("Sheet coordination", links?.total ?? 0);`, '{ levels: true, kinds: ["sheet", "view", "question"] }'),
+    topics: ["sheets", "rfi", "submittal", "divergence", "storybook", "coordination"],
+  },
+  {
+    name: "documents.coordinationImpacts",
+    summary: "Check which RFIs, submittals, or divergences would be modified or orphaned if `touchedIds` are edited or `removedIds` deleted.",
+    signature: "coordinationImpacts(ctx: ScriptContext, touchedIds: readonly string[], removedIds?: readonly string[]): readonly CoordinationImpact[]",
+    example: layout(`    const ids = ctx.model.ofKind("part").slice(0, 1).map((p) => p.id);\n    const impacts = documents.coordinationImpacts(ctx, ids, ids);\n    ctx.report("Impacts", impacts.length);`, '{ levels: true, kinds: ["part", "question"] }'),
+    topics: ["coordination", "orphan", "impact", "rfi", "submittal", "divergence"],
+  },
+  {
+    name: "documents.unifiedStorybook",
+    summary: "Read the unified chronological Storybook linking determinations, RFIs, submittals, divergences, 4D stages, PE-issued deliverables, and optional host Change Orders, with fail-closed party-scoped private-note filtering.",
+    signature: "unifiedStorybook(ctx: ScriptContext, options?: UnifiedStorybookOptions): UnifiedStorybookResult",
+    example: layout(`    const sb = documents.unifiedStorybook(ctx, { readerPartyId: "firm:mep-eor" });\n    ctx.report("Unified Storybook", { total: sb.total, stale: sb.staleCount, kinds: sb.countsByKind });`, '{ levels: true, kinds: ["determination", "question", "construction_stage"] }'),
+    topics: ["storybook", "decisions", "rfi", "submittal", "divergence", "issued", "privacy", "traceability"],
+  },
+  {
+    name: "documents.linkRecords",
+    summary: "Add or remove a typed cross-record link (`decided_from`, `resolves`, `verifies`, `diverges_from`, `schedules`, `seals`, `relates_to`) on any governed record. Enforces the commercial firewall.",
+    signature: "linkRecords(ctx: ScriptContext, recordId: string, link: RecordLink, options?: { readonly remove?: boolean }): string",
+    example: layout(`    ctx.note({ publicNote: "Link RFI to determination" });\n    const qId = documents.addQuestion(ctx, { number: "RFI-L1", text: "Confirm busway drop height.", askOf: "Electrical EOR", point: { levelId: ctx.model.levels()[0]?.id ?? "L1", position: { x: 0, y: 0 } } });\n    const detId = ctx.id("det");\n    ctx.edit({ type: "record_determination", determinationId: detId, subject: { kind: "model" }, key: "firm:busway.drop", value: "12 ft AFF", reasoning: "Matches ceiling grid.", decidedBy: "K. PE", confidence: "high" });\n    documents.linkRecords(ctx, detId, { target: { kind: "question", id: qId }, relation: "decided_from", note: "Resolved RFI-L1" });\n    ctx.report("Linked", { detId, qId });`, "{ levels: true }"),
+    topics: ["links", "storybook", "rfi", "submittal", "traceability", "graph"],
+  },
+  {
+    name: "documents.setNotes",
+    summary: "Set public rationale and/or a party-scoped private note (`{ partyId, text }`) on any governed record kind. Private notes stay hidden from other firms (fail-closed).",
+    signature: "setNotes(ctx: ScriptContext, recordId: string, notes: { readonly publicNote?: string | null; readonly privateNote?: { readonly partyId: string; readonly text: string | null; readonly updatedBy?: string; readonly updatedAt?: string } }): string",
+    example: layout(`    ctx.note({ publicNote: "Annotate RFI with public & firm-private notes" });\n    const qId = documents.addQuestion(ctx, { number: "RFI-N1", text: "Confirm pad thickness.", askOf: "Structural EOR", point: { levelId: ctx.model.levels()[0]?.id ?? "L1", position: { x: 0, y: 0 } } });\n    documents.setNotes(ctx, qId, { publicNote: "Applies to all Building B pads.", privateNote: { partyId: "firm:structural", text: "Check geotech boring B-3 before releasing." } });\n    ctx.report("Notes updated", qId);`, "{ levels: true }"),
+    topics: ["notes", "publicNote", "privateNote", "privacy", "multi-firm", "storybook"],
+  },
+  {
+    name: "documents.attachEvidence",
+    summary: "Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or Excel cell range) on any governed record kind.",
+    signature: "attachEvidence(ctx: ScriptContext, recordId: string, evidence: DocumentEvidenceAnchor, options?: { readonly remove?: boolean }): string",
+    example: layout(`    ctx.note({ publicNote: "Attach PDF evidence to submittal" });\n    const subId = documents.addSubmittal(ctx, { title: "SUB-EV1 Cut Sheet", requirementRefs: ["CSI 23 64 26"], items: [{ id: "i1", label: "CRAH Unit" }] });\n    documents.attachEvidence(ctx, subId, { assetRef: "crah-cutsheet.pdf", digest: "sha256:" + "a".repeat(64), reading: "direct", locator: { kind: "pdf_page", page: 4 } });\n    ctx.report("Attached evidence", subId);`, "{}"),
+    topics: ["evidence", "pdf", "excel", "document", "digest", "submittal", "rfi", "storybook"],
+  },
+  {
+    name: "documents.recordIssuedArtifact",
+    summary: "Record a PE-sealed issued deliverable (`drawing_set`, `calculation`, or `engineering_report`) with an algorithm-agile content digest and automatic incremental `Reliance` snapshot.",
+    signature: "recordIssuedArtifact(ctx: ScriptContext, spec: { readonly id?: string; readonly artifactType: IssuedArtifactType; readonly title: string; readonly issueNumber: string; readonly lineageId?: string; readonly revision?: number; readonly contentDigest: string; readonly sealedBy: string; readonly licenceRef?: string; readonly sealedAt?: string; readonly discipline?: string; readonly sheetIds?: readonly string[]; readonly elementIds?: readonly string[]; readonly publicNote?: string; readonly privateNotes?: readonly PartyPrivateNote[]; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string",
+    example: layout(`    ctx.note({ publicNote: "Seal permit drawing set" });\n    const artId = documents.recordIssuedArtifact(ctx, { artifactType: "drawing_set", title: "Permit Set Rev 1", issueNumber: "ISSUE-01", contentDigest: "sha384:" + "b".repeat(96), sealedBy: "K. Example, PE", licenceRef: "VA PE #040201", sealedAt: "2026-12-05T18:00:00Z", discipline: "electrical" });\n    ctx.report("Issued deliverable", artId);`, "{}"),
+    topics: ["sign-off", "seal", "pe", "issued", "drawing set", "calculation", "pqc", "storybook"],
+  },
+  {
+    name: "documents.recordValidity",
+    summary: "Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.",
+    signature: "recordValidity(ctx: ScriptContext, recordId: string): Validity | null",
+    example: layout(`    const sb = documents.unifiedStorybook(ctx);\n    const first = sb.entries[0];\n    const v = first ? documents.recordValidity(ctx, first.id) : null;\n    ctx.report("Validity", v?.state ?? "none");`, '{ levels: true, kinds: ["determination", "issued_artifact"] }'),
+    topics: ["validity", "reliance", "stale", "code of record", "storybook", "sign-off"],
+  },
+  {
+    name: "documents.applyDecisionTemplate",
+    summary: "Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`.",
+    signature: "applyDecisionTemplate(ctx: ScriptContext, template: DecisionTemplateItem, spec: { readonly id?: string; readonly subject?: { readonly kind: \"model\" | \"space\" | \"zone\" | \"element\"; readonly id?: string }; readonly value?: string | number | boolean; readonly decidedBy: string; readonly decidedAt?: string; readonly firmPartyId?: string; readonly publicNote?: string; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string",
+    example: layout(`    ctx.note({ publicNote: "Stamp firm decision standard" });\n    const detId = documents.applyDecisionTemplate(ctx, { id: "decision_template:firm:busway", key: "firm:busway.topology", revision: 1, name: "2N Busway Basis", discipline: "electrical", subjectKind: "model", defaultValue: "2N", reasoning: "Tier III concurrent maintainability.", publicNote: "2N overhead busway basis.", firmPrivateNote: "Verify CRAH height before IFC.", confidence: "high" }, { decidedBy: "K. Example, PE", firmPartyId: "firm:mep-eor" });\n    ctx.report("Stamped template", detId);`, "{}"),
+    topics: ["firm library", "decision template", "storybook", "standards", "reusable"],
+  },
+  {
+    name: "documents.exportDecisionTemplate",
+    summary: "Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`).",
+    signature: "exportDecisionTemplate(ctx: ScriptContext, determinationId: string, meta: { readonly id?: string; readonly name?: string; readonly discipline: string; readonly revision?: number; readonly firmPrivateNote?: string; readonly codeCitations?: readonly string[]; readonly tags?: readonly string[] }): DecisionTemplateItem",
+    example: layout(`    ctx.note({ publicNote: "Export project decision to firm library" });\n    const detId = ctx.id("det");\n    ctx.edit({ type: "record_determination", determinationId: detId, subject: { kind: "model" }, key: "firm:cooling.redundancy", value: "N+1", reasoning: "Mission critical white-space cooling.", decidedBy: "K. Example, PE", confidence: "high" });\n    const tpl = documents.exportDecisionTemplate(ctx, detId, { discipline: "mechanical", tags: ["data-hall"] });\n    ctx.report("Exported template", { id: tpl.id, key: tpl.key });`, "{}"),
+    topics: ["firm library", "decision template", "export", "storybook", "standards"],
+  },
+  {
+    name: "documents.addCodeReference",
+    summary: "Record a model-linked project Code Reference / Study (`rule`) in your own words (never third-party code text), anchored to elements/spaces and linked to Storybook decisions or RFIs. Coexists with external `kernel.requirements_source` code library connectors.",
+    signature: "addCodeReference(ctx: ScriptContext, spec: { readonly ruleId?: string; readonly title: string; readonly summary: string; readonly discipline: string; readonly citation: { readonly instrument: string; readonly edition: string; readonly section: string; readonly jurisdiction?: string; readonly adoptedAs?: string }; readonly elementIds?: readonly string[]; readonly spaceIds?: readonly string[]; readonly verifiedBy?: string; readonly verifiedAt?: string; readonly sourceRef?: { readonly provider: string; readonly ref: string }; readonly publicNote?: string; readonly privateNotes?: readonly PartyPrivateNote[]; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string",
+    example: layout(`    ctx.note({ publicNote: "Record NEC busway code reference" });\n    const id = documents.addCodeReference(ctx, { title: "Overhead Busway Clearance", summary: "Maintain vertical access and support intervals for overhead feeder busways.", discipline: "electrical", citation: { instrument: "NFPA 70 (NEC)", edition: "2023", section: "368.10" }, verifiedBy: "K. Example, PE" });\n    ctx.report("Code ref", id);`, "{}"),
+    topics: ["code", "code study", "codemap", "rule", "citation", "requirements source", "compliance"],
+  },
+  {
+    name: "documents.codeReferences",
+    summary: "List project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` code library snapshots, optionally filtered by discipline or element id.",
+    signature: "codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }): readonly CodeReferenceSummary[]",
+    example: layout(`    const refs = documents.codeReferences(ctx);\n    ctx.report("Code references", refs.length);`, '{ levels: true, kinds: ["rule"] }'),
+    topics: ["code", "code study", "codemap", "rule", "citation", "requirements source", "compliance"],
   },
   {
     name: "documents.scheduleFields",
@@ -2285,6 +2831,8 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   },
 ];
 
+export const KIT_ENTRIES: readonly KitEntry[] = KIT_ENTRIES_ALL;
+
 export const KIT_RECIPES: readonly KitRecipe[] = [
   {
     name: "Part definition",
@@ -2877,17 +3425,30 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     example: layout(`    const part = parts.part("Water Heater", { type: "50 gal", category: "mechanical_equipment" });\n    part.cylinder({ diameter: units.in(22), length: units.in(58), axis: "z" });\n    ctx.edit({ type: "save_part_types", label: "Water heater type", types: [{ typeId: "example.wh.50", definition: part.build() }] });\n    const wh = equipment.place(ctx, { level: "L1", type: "example.wh.50", at: { x: units.ft(6), y: units.ft(6) }, mark: "WH-1" });\n    const detId = ctx.decisions.record({ subject: { kind: "element", id: wh.id }, key: "sizing_basis", value: "50 gal electric", title: "WH-1 capacity basis", reasoning: "Sized for fixture peak demand.", publicNote: "50 gal electric basis per fixture demand.", privateNote: "Internal QA: confirm submittal clearance.", decidedBy: "K. Engineer, PE", confidence: "high" });\n    ctx.note({ publicNote: "Placed WH-1 and recorded initial sizing basis.", privateNote: "Internal QA: follow up on electrical feed." });\n    ctx.report("Provenance", { detId, whyCount: ctx.decisions.why(wh.id).storybook.length, linkedDetails: documents.linkedDetails(ctx, wh.id) });\n    ctx.label("Place WH-1 with decision provenance");`, '{ levels: true, kinds: ["part", "determination", "view", "sheet", "viewport"] }'),
   },
   {
-    name: "Export 3D",
-    task: "export 3d",
-    summary: "Export a part, type, level, or model to GLB/OBJ/STL/IFC.",
+    name: "Export 3D/DWG",
+    task: "export",
+    summary: "Export model/view/sheet to GLB/OBJ/STL/IFC/DWG/DXF.",
     steps: [
-      "Read the elements you want to export (`reads: { levels: true, kinds: [\"part\", \"part_type\"] }` or `kinds: \"all\"` for a full-building export).",
-      "Call `documents.exportModel(ctx, { format: \"glb\", scope: { elements: [\"RTU-1\"] }, detail: \"fine\" })` — `scope.elements` accepts element IDs, part type IDs, or part marks, and single-object exports automatically center at `(0, 0, 0)` resting on the ground plane.",
-      "Use `format: \"glb\"` (default, industry-standard metres with PBR materials and clean SketchUp/Blender/Rhino/Three.js import), `format: \"obj\"` (with optional `unit: \"in\" | \"ft\" | \"mm\" | \"m\"` and `upAxis: \"y\" | \"z\"`), `format: \"stl\"` (3D printing/CAD), or `format: \"ifc\"` (whole-model BIM).",
-      "Export-only scripts work with no edits: `bim_run_script` executes the export with the solid geometry engine loaded and returns download links or file paths in `exported_files`.",
+      "Read the elements you want to export (`reads: { levels: true, kinds: [\"part\", \"part_type\"] }` or `kinds: \"all\"` for a full-building, view, or sheet export).",
+      "Call `documents.exportModel(ctx, { format: \"dwg\", scope: \"model\", unit: \"in\" })` for 3D AutoCAD DWG (or `format: \"dxf\"`, with optional `version: \"AC1018\" | \"AC1032\"`, `mode: \"3d\" | \"2d\"`), or `scope: { view: \"Level 1 Plan\" }` / `scope: { sheet: \"A-101\" }` for 2D plan/section/sheet CAD drawings.",
+      "Use `format: \"glb\"` (default, metres with PBR materials), `format: \"obj\"` (optional `unit` and `upAxis`), `format: \"stl\"`, `format: \"ifc\"`, `format: \"dwg\"`, or `format: \"dxf\"`.",
+      "Export-only scripts work with no edits: `bim_run_script` executes the export and returns download links or file paths in `exported_files`.",
     ],
     uses: ["documents.exportModel", "ctx.export"],
-    topics: ["export", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "sketchup", "blender", "rhino", "cad", "mesh", "part export", "download"],
-    example: layout(`    const tank = parts.part("Storage Tank", { type: "50 gal", category: "mechanical_equipment" });\n    tank.cylinder({ diameter: units.in(24), length: units.in(56), axis: "z" });\n    ctx.edit({ type: "save_part_types", label: "Storage tank type", types: [{ typeId: "example.tank.50", definition: tank.build() }] });\n    const placed = equipment.place(ctx, { level: "L1", type: "example.tank.50", at: { x: units.ft(10), y: units.ft(10) }, mark: "TK-1" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [placed.id] }, detail: "fine", fileName: "TK-1.glb" });\n    documents.exportModel(ctx, { format: "obj", scope: { elements: [placed.id] }, detail: "fine", unit: "in", fileName: "TK-1.obj" });\n    ctx.label("Place TK-1 and export GLB + OBJ");`, '{ levels: true, kinds: ["part", "part_type"] }'),
+    topics: ["export", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "autocad", "sketchup", "blender", "rhino", "cad", "mesh", "part export", "download"],
+    example: layout(`    const tank = parts.part("Storage Tank", { type: "50 gal", category: "mechanical_equipment" });\n    tank.cylinder({ diameter: units.in(24), length: units.in(56), axis: "z" });\n    ctx.edit({ type: "save_part_types", label: "Storage tank type", types: [{ typeId: "example.tank.50", definition: tank.build() }] });\n    const placed = equipment.place(ctx, { level: "L1", type: "example.tank.50", at: { x: units.ft(10), y: units.ft(10) }, mark: "TK-1" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [placed.id] }, detail: "fine", fileName: "TK-1.glb" });\n    documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "model-3d.dwg" });\n    ctx.label("Place TK-1 and export GLB + DWG");`, '{ levels: true, kinds: ["part", "part_type"] }'),
+  },
+  {
+    name: "CAD link",
+    task: "cad",
+    summary: "Link CAD/PDF in 3D & check alignment.",
+    steps: [
+      "Link a floor plan onto a level (`host: { kind: \"level\", level: \"Level 1\" }`) or link a section/elevation onto a vertical reference plane (`host: { kind: \"reference_plane\", referencePlane: \"Section A\" }`) or section view (`host: { kind: \"view_plane\", view: \"Section A\" }`) via `documents.linkCad(ctx, ...)`.",
+      "Control presentation with `displayMode: \"background\" | \"foreground\"`, `colorMode: \"preserve\" | \"halftone\" | \"monochrome\"`, `hiddenLayers`, `opacityPct`, and optional `viewOnly` via `documents.editUnderlay(ctx, id, ...)`.",
+      "Run `documents.checkUnderlayAlignment(ctx, id, { tolerance: units.in(1) })` to inspect which native walls, columns, beams, equipment, or MEP runs match the architectural CAD linework and which are shifted or unmatched.",
+    ],
+    uses: ["documents.linkCad", "documents.editUnderlay", "documents.underlays", "documents.checkUnderlayAlignment"],
+    topics: ["cad", "dwg", "dxf", "vector pdf", "underlay", "link cad", "section", "elevation", "reference plane", "alignment", "background", "remodel"],
+    example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    const id = documents.linkCad(ctx, {\n      name: "A-101_Arch_Plan.dwg",\n      format: "dwg",\n      host: { kind: "level", level: lv },\n      cadUnit: "ft",\n      colorMode: "halftone",\n      vectors: { unit: "ft", layers: [{ name: "A-WALL", color: "#334155", visible: true }], segments: [{ x1: 0, y1: 0, x2: 20, y2: 0, layer: "A-WALL" }] },\n    });\n    ctx.report("CAD Alignment", documents.checkUnderlayAlignment(ctx, id, { tolerance: units.in(1) }));\n    ctx.label("Link architectural CAD plan and check alignment");`, '{ levels: true, kinds: ["wall", "drawing_underlay", "reference_plane", "view"] }'),
   },
 ];

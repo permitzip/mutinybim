@@ -322,6 +322,7 @@ interface DecisionAsk {
   readonly ids?: readonly string[];
   readonly key?: string;
   readonly superseded?: boolean;
+  readonly pendingEvidence?: boolean;
 }
 
 /** The model's code of record, which every slice carries (`sliceModel`). */
@@ -344,6 +345,7 @@ function decisionReadIssue(slice: ModelSlice, working: ModelState, call: string,
     return `${name} asked about ${outside.join(", ")}, which ${one ? "isn't" : "aren't"} in what this script reads, so neither are ${one ? "its" : "their"} decisions. Add ${outside.map((id) => `"${id}"`).join(", ")} to reads.ids, or "determination" to reads.kinds.`;
   }
   if (ask.superseded) return `${name} asked for superseded decisions, and a script's reads bring only the decisions in force on what they name. Add "determination" to reads.kinds.`;
+  if (ask.pendingEvidence) return `${name} asked for unchecked OCR across draft decisions. Add "determination" to reads.kinds.`;
   const modelWide = (ask.ids ?? []).length === 0 || ask.ids?.includes("model");
   if (modelWide && ask.key !== undefined && !modelCodeKey(ask.key)) {
     return `${name} looked for key "${ask.key}" across the whole model, and this script's reads bring only the decisions on what they name. Add "determination" to reads.kinds, or name the element the decision is about with subjectId.`;
@@ -506,7 +508,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         });
       },
       storybook(filter = {}) {
-        decisionsInReach("storybook", { ids: [...(filter.subjectId !== undefined ? [filter.subjectId] : []), ...(filter.elementIds ?? [])], key: filter.key, superseded: filter.includeSuperseded });
+        decisionsInReach("storybook", { ids: [...(filter.subjectId !== undefined ? [filter.subjectId] : []), ...(filter.elementIds ?? [])], key: filter.key, superseded: filter.includeSuperseded, pendingEvidence: filter.pendingEvidenceOnly });
         const limit = Math.max(1, Math.min(filter.limit ?? 10, MAX_STORYBOOK_LIMIT));
         return withPackSet(input.packs, () =>
           storybookIndex(working, { ...filter, limit, includePrivateNotes: allowPrivate(filter.includePrivateNotes) }),
@@ -595,11 +597,17 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       }
       const target = request.target.trim();
       const scope = request.scope;
-      if (!scope || (scope.kind !== "model" && scope.kind !== "level" && scope.kind !== "elements")) {
-        throw new ScriptRunError('ctx.export requires scope: { kind: "model" } | { kind: "level", levelId } | { kind: "elements", ids }.');
+      if (!scope || (scope.kind !== "model" && scope.kind !== "level" && scope.kind !== "elements" && scope.kind !== "view" && scope.kind !== "sheet")) {
+        throw new ScriptRunError('ctx.export requires scope: { kind: "model" } | { kind: "level", levelId } | { kind: "elements", ids } | { kind: "view", viewId } | { kind: "sheet", sheetId }.');
       }
       if (scope.kind === "level" && !scope.levelId?.trim()) {
         throw new ScriptRunError('ctx.export level scope requires a non-empty levelId.');
+      }
+      if (scope.kind === "view" && !scope.viewId?.trim()) {
+        throw new ScriptRunError('ctx.export view scope requires a non-empty viewId.');
+      }
+      if (scope.kind === "sheet" && !scope.sheetId?.trim()) {
+        throw new ScriptRunError('ctx.export sheet scope requires a non-empty sheetId.');
       }
       if (scope.kind === "elements" && (!Array.isArray(scope.ids) || scope.ids.length === 0)) {
         throw new ScriptRunError('ctx.export elements scope requires at least one element or part type id.');
@@ -607,9 +615,13 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       const cleanScope =
         scope.kind === "level"
           ? { kind: "level" as const, levelId: scope.levelId.trim() }
-          : scope.kind === "elements"
-            ? { kind: "elements" as const, ids: scope.ids.map((id) => id.trim()).filter(Boolean) }
-            : { kind: "model" as const };
+          : scope.kind === "view"
+            ? { kind: "view" as const, viewId: scope.viewId.trim() }
+            : scope.kind === "sheet"
+              ? { kind: "sheet" as const, sheetId: scope.sheetId.trim() }
+              : scope.kind === "elements"
+                ? { kind: "elements" as const, ids: scope.ids.map((id) => id.trim()).filter(Boolean) }
+                : { kind: "model" as const };
       if (cleanScope.kind === "elements" && cleanScope.ids.length === 0) {
         throw new ScriptRunError('ctx.export elements scope requires at least one non-empty id.');
       }
@@ -623,6 +635,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.centerAtOrigin !== undefined ? { centerAtOrigin: request.centerAtOrigin } : {}),
         ...(request.unit !== undefined ? { unit: request.unit } : {}),
         ...(request.upAxis !== undefined ? { upAxis: request.upAxis } : {}),
+        ...(request.version !== undefined ? { version: request.version } : {}),
+        ...(request.mode !== undefined ? { mode: request.mode } : {}),
       });
     },
     calcs() {
@@ -728,7 +742,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...supersededInRun.values(),
         ...recordedInRun,
       ];
-      const execCtx = authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : undefined;
+      const execCtx = {
+        actorId: "script-runner",
+        actor: { id: "script-runner", name: "Script", kind: "human" as const },
+        ...(authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : {}),
+      };
       const result = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(working, step, execCtx)));
       if (!result.ok) {
         const outside = result.error.code === "element_not_found" ? outsideSliceWords(input.slice, working, result.error) : null;

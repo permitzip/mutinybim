@@ -52,6 +52,7 @@ import {
   spaceAreaM2,
   spaceOutlines,
   specOfSize,
+  straightPiece,
   trueNorthInPlan,
   typicalOfGroup,
   zoneBoundsOf,
@@ -1063,7 +1064,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   };
 
   const writeBuildingElement = (el: BimElement): void => {
-    const resolved = resolveIfcClass(registry, index, el, el.kind === "part" ? (partTypeOf(el)?.definition ?? null) : null);
+    const system = (el.kind === "run_segment" || el.kind === "run_fitting") && el.domain === "profile" ? els[el.systemId] : undefined;
+    const profile = system?.kind === "mep_system" ? services.byId.get(system.systemKind)?.ifc.routeProfile : undefined;
+    const routeHint = el.kind === "run_segment" ? profile?.segment : el.kind === "run_fitting" && el.fittingType === "elbow" ? profile?.elbow : undefined;
+    const resolved = resolveIfcClass(registry, index, el, el.kind === "part" ? (partTypeOf(el)?.definition ?? null) : null, routeHint);
     // A separation line bounds rooms and is never built.
     const cls: ResolvedIfcClass = el.kind === "space_separator" ? { ...resolved, entity: "IfcVirtualElement", predefinedType: "BOUNDARY", note: null } : resolved;
     const levelId = levelOf(el);
@@ -1176,13 +1180,16 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const dimensions = `${Object.values(section).map((value) => Math.round(value * 10) / 10).join("x")} mm`;
       const shapeName = s.shape === "oval" || s.shape === "round" ? ` ${s.shape}` : "";
       const name = `${dimensions}${shapeName} ${systemName || cls.classLabel || el.domain}`;
+      const bounds = el.domain === "profile" ? straightPiece(els, el) : el;
       // Flex is the tube the 3D view draws along its curve. A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
       const body = el.flex
         ? (() => {
             const mesh = fittingMesh({ family: null, tubes: [{ rings: flexRings(el), faceted: false }], plates: [], faces: {}, takeoffs: {} });
             return geo.mesh(mesh.positions, mesh.indices, false);
           })()
-        : geo.sweep(el.start, el.end, bodySectionOf(s), hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined);
+        : s.shape === "rect" && s.openWallMm !== undefined
+          ? geo.sweepOpenSection(bounds.start, bounds.end, s.width, s.height, s.openWallMm)
+          : geo.sweep(bounds.start, bounds.end, bodySectionOf(s), hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined);
       product = writeElement(el, cls, name, null, placement, body);
       for (const [dimension, value] of Object.entries(section)) {
         if (!(value > 0)) continue;
@@ -1191,6 +1198,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         const provided = cls.classId && fields.getClass(cls.classId) ? fields.field(cls.classId, path) : undefined;
         bag.put((declared ?? provided)?.ifc ?? null, { kind: "number", name: dimension, value, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" }, "MutinyBIM_Run");
       }
+      if (s.shape === "rect" && s.openWallMm !== undefined) bag.set("MutinyBIM_Run",
+        { kind: "number", name: "openWallMm", value: s.openWallMm, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" });
       if (s.shape === "pipe" && cls.entity === "IfcPipeSegment") {
         if (s.nominalMm > 0) bag.set("Pset_PipeSegmentTypeCommon", { kind: "number", name: "NominalDiameter", value: s.nominalMm, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" });
         bag.set("MutinyBIM_Run", { kind: "text", name: "material", value: s.material });
@@ -1797,6 +1806,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       for (const [connector, link] of Object.entries(el.links ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) connections.push([`${el.id}|${connector}`, `${link.elementId}|${link.port}`]);
     } else if (el.kind === "run_segment") {
       const sk = systemKindOf(el.systemId);
+      const domain = el.domain === "profile" ? (services.byId.get(sk ?? "")?.routeProfile === "open" ? "conduit" : "electrical") : el.domain;
       // A segment's placement is its level's frame, so its ports are at the run's own coordinates. Each end faces away from
       // the other; a flex end faces along its curve there.
       const at = (p: Vec3, out: Vec3, across?: Vec3) => (host.placement ? geo.placement(host.placement, geo.facing(p, out, across)) : null);
@@ -1807,8 +1817,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       // per minute; fixture units and a gas load are no flow rate, so they go on the pipe itself (`PIPE_LOADS`).
       const flowRate = el.domain === "duct" || (el.domain === "pipe" && pipeFlowUnitOf(sk, services) === "GPM");
       const facts: PortFacts = flowRate ? { ...sizeFacts(el.size), flow: el.flow } : sizeFacts(el.size);
-      writePort(el.id, "start", "Start", undefined, el.domain, sk, at(el.start, out.start, across), facts);
-      writePort(el.id, "end", "End", undefined, el.domain, sk, at(el.end, out.end, across), facts);
+      const bounds = el.domain === "profile" ? straightPiece(els, el) : el;
+      writePort(el.id, "start", "Start", undefined, domain, sk, at(bounds.start, out.start, across), facts);
+      writePort(el.id, "end", "End", undefined, domain, sk, at(bounds.end, out.end, across), facts);
       const ends: Array<readonly ["start" | "end", PortRef | undefined]> = [
         ["start", el.links.start],
         ["end", el.links.end],
@@ -1828,12 +1839,16 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       }
     } else if (el.kind === "run_fitting") {
       const sk = systemKindOf(el.systemId);
+      const domain = el.domain === "profile" ? (services.byId.get(sk ?? "")?.routeProfile === "open" ? "conduit" : "electrical") : el.domain;
       // A fitting's placement is at its own point, unturned, so a port's place is its offset from that point.
       const local = (p: Vec3): Vec3 => ({ x: p.x - el.position.x, y: p.y - el.position.y, z: p.z - el.position.z });
       const trunk = trunkOf.get(el.id);
       const widthAt = (port: RunFitting["ports"][number]): Vec3 | undefined => fittingWidthAt(els, el, port, trunk?.along);
+      const faces = el.domain === "profile" ? fittingBody(els, el).faces : undefined;
       for (const port of [...el.ports].sort(byId)) {
-        writePort(el.id, port.id, port.id, undefined, el.domain, sk, host.placement ? geo.placement(host.placement, geo.facing(local(port.position), port.direction, widthAt(port))) : null, port.size ? sizeFacts(port.size) : {});
+        const face = faces?.[port.id];
+        writePort(el.id, port.id, port.id, undefined, domain, sk, host.placement ? geo.placement(host.placement,
+          geo.facing(local(face?.center ?? port.position), face?.normal ?? port.direction, widthAt(port))) : null, port.size ? sizeFacts(port.size) : {});
         if (port.link) connections.push([`${el.id}|${port.id}`, `${port.link.elementId}|${port.link.port}`]);
       }
       if (trunk) {

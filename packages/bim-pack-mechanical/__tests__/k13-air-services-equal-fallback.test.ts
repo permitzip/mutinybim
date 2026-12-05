@@ -31,8 +31,8 @@ describe("k13-air-services-equal-fallback", () => {
     expect(systemKindIds(base)).not.toContain("supply_air");
     installFirstPartyPacks([MECHANICAL_PACK]);
     const reg = withPackServices(base, activePackSet());
-    // Post-Round-13 first-party services (`civil.*` + process piping) append after Round 13's frozen order.
-    const postRound13 = new Set(["compressed_air", "vacuum", "process_water"]);
+    // Exclude only the explicitly added post-Round-13 services, while retaining the frozen relative order.
+    const postRound13 = new Set(["compressed_air", "vacuum", "process_water", "electrical.data_tray", "electrical.busway_path"]);
     expect(systemKindIds(reg).filter((id) => !id.startsWith("civil.") && !postRound13.has(id))).toEqual(systemKindIds(ROUND13_REGISTRY));
     expect(loadServiceIds(reg)).toEqual(loadServiceIds(ROUND13_REGISTRY));
     for (const id of OURS) expect(JSON.stringify(reg.byId.get(id))).toBe(JSON.stringify(ROUND13_REGISTRY.byId.get(id)));

@@ -21,6 +21,7 @@ export function routeChoicesLike(el: RunSegment | RunFitting, current: RouteChoi
   const size = sizeOf(el)
   if (!size) return 'This piece has no size to copy.'
   if (el.domain === 'conduit') return "Conduit routing isn't available yet; duct and pipe are."
+  if (el.domain === 'profile') return 'Profile paths are drawn with the route script kit.'
   const z = el.kind === 'run_segment' ? Math.min(el.start.z, el.end.z) : el.position.z
   const base: RouteChoices = { ...current, kind: el.domain, system: el.systemId, elevationFt: feet(z), elbowFamily: '', takeoffFamily: '' }
   switch (size.shape) {

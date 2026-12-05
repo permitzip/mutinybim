@@ -69,6 +69,8 @@ describe("the three flow lists are views of one registry", () => {
     expect(SYSTEM_KINDS.slice(OLD_SYSTEM_KINDS.length)).toEqual(["grease_waste", "indirect_waste", "fire_protection_wet", "fire_protection_dry", "chilled_water_supply", "chilled_water_return", "heating_water_supply", "heating_water_return", "compressed_air", "vacuum", "process_water"]);
     expect([...systemKindIds()]).toEqual([
       ...SYSTEM_KINDS,
+      "electrical.data_tray",
+      "electrical.busway_path",
       "civil.storm",
       "civil.water",
       "civil.fire_water",
@@ -103,7 +105,13 @@ describe("the three flow lists are views of one registry", () => {
     for (const id of OLD_LOAD_SERVICES) expect(serviceWriteFeature(id, "load")).toBeNull();
     expect(serviceWriteFeature("grease_waste", "system")).toBe(SERVICES_REGISTRY_FEATURE);
     expect(serviceById("grease_waste")?.asSystem).toBe(true);
-    for (const row of firstPartyServiceRegistry().rows) if (!REGISTRY_SYSTEM_KIND_IDS.some((id) => id === row.id)) expect(row.feature).toBeUndefined();
+    for (const row of firstPartyServiceRegistry().rows) if (!REGISTRY_SYSTEM_KIND_IDS.some((id) => id === row.id)) {
+      expect(row.feature).toBe(row.routeProfile ? "routing:profile_paths" : undefined);
+      if (row.routeProfile) {
+        expect(serviceWriteFeature(row.id, "system")).toBe("routing:profile_paths");
+        expect(row.asLoad).toBe(false);
+      }
+    }
   });
 
   it("every system row has an IFC distribution type; grease and indirect waste are USERDEFINED with an object type", () => {
