@@ -89,7 +89,7 @@ export function showcaseDeliverableMatrix(model: ModelState): readonly Command[]
   const p = (text: string, bold = false) => ({ runs: [{ text, bold }] });
 
   return [
-    { type: "create_sheet", sheetId, number: "G-902", name: "CAMPUS BEP DELIVERABLE MATRIX (PHASE 1 & PHASE 2)", discipline: "general", group: "General", sortOrder: 902 },
+    { type: "create_sheet", sheetId, number: "G-902", name: "CAMPUS BEP DELIVERABLE MATRIX", discipline: "general", group: "General", sortOrder: 902 },
     {
       type: "create_text_note",
       itemId: "note-g902-matrix",

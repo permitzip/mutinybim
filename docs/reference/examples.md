@@ -4,6 +4,118 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Preview nested schedule baselines
+
+A synthetic monthly and nested weekly schedule. The approved January plan stays pinned, the working implementation moves, and preparation stays on its original dates. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.
+
+Run it: `npm run example -- schedule-baseline-rebase`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-baseline-rebase.ts`](../../packages/bim-script/examples/schedule-baseline-rebase.ts).
+
+```ts
+/**
+ * Change the implementation anchor on a synthetic proposal, not on the
+ * approved plan. The optional G-712 notes sheet is only a demonstration.
+ * Set preview_sample_sheet to false to see the report without model edits.
+ */
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const anchor = { id: "notice-to-proceed", date: "2026-01-01" };
+const main = { id: "main", label: "Main monthly plan", unit: "month", offset: 1, bands: [
+  { id: "review", label: "Prepare scope", phase: "pre_implementation", start: -1, endExclusive: 0 },
+  { id: "assembly", label: "Building assembly", phase: "implementation", start: 0, endExclusive: 1 },
+] };
+const supplier = { id: "supplier", label: "Supplier weekly plan", parentId: "main", unit: "week", offset: -1, bands: [
+  { id: "handoff", label: "Supply handoff", phase: "pre_implementation", start: -2, endExclusive: -1 },
+  { id: "install", label: "Equipment installation", phase: "implementation", start: 1, endExclusive: 3 },
+] };
+const approved = { id: "sample-program", revision: "approved-1", status: "approved", anchor, lanes: [{ ...main, offset: 0 }] };
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {
+    requested_anchor: { type: "text", label: "Requested implementation anchor (YYYY-MM-DD)", default: "2026-03-01", maxLength: 10 },
+    preview_sample_sheet: { type: "boolean", label: "Preview a synthetic rebase notes sheet", default: true },
+  },
+  run(ctx, v) {
+    const proposed = { id: approved.id, revision: "working-2", status: "proposed", anchor, basedOn: documents.pinApprovedSchedule(approved), lanes: [main, supplier] };
+    const report = documents.previewScheduleRebase({ approved, proposed, targetAnchor: v.requested_anchor });
+    ctx.report("Planned-only schedule rebase", report);
+    if (!v.preview_sample_sheet) return;
+    ctx.note({ publicNote: "Add a synthetic note illustrating a schedule rebase preview. No approved or planned dates are changed." });
+    ctx.label("Preview synthetic schedule rebase notes only");
+    const sheet = documents.sheet(ctx, { number: "G-712", name: "Synthetic schedule rebase preview" });
+    const when = (window: (typeof report.proposed.lanes)[number]["bands"][number]["after"]) => window.kind === "dated"
+      ? `${window.start} to ${window.endExclusive}` : "unresolved";
+    const lines = report.proposed.lanes.flatMap((lane) => lane.bands.map((range) =>
+      `${range.label}: ${when(range.before)} → ${when(range.after)}${range.phase === "pre_implementation" ? " (held fixed)" : ""}`));
+    drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(120) }, width: units.mm(380), textHeight: units.mm(4),
+      text: ["SYNTHETIC REBASE  /  PLANNED ONLY", `Baseline: ${report.approved.pin.revision}; working: ${report.proposed.pin.revision}`,
+        `Requested implementation anchor: ${report.proposed.requestedAnchor}; period ends are exclusive.`, ...lines].join("\n") });
+  },
+});
+```
+
+## Review styled Excel schedule evidence
+
+Two planned bands from a synthetic XLSX, separated by an unknown month, with exact cell citations. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for a read-only report. Neither mode edits a model schedule.
+
+Run it: `npm run example -- styled-gantt-review`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/styled-gantt-review.ts`](../../packages/bim-script/examples/styled-gantt-review.ts).
+
+```ts
+/**
+ * Review planned dates from a small synthetic workbook. The example can preview
+ * a sample notes sheet, never an update to planned dates. Set `preview_sample_sheet`
+ * to false for just the report. For your own file, run `mutiny schedule gantt program.xlsx
+ * --layout layout.json --evidence cells.json` locally first. Replace the
+ * two sample values below with those JSON objects. Use the CLI report itself
+ * for data too large to include in a script source.
+ */
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+const sampleLayout = { sheet: "Monthly", range: "B5:E5", labelColumn: "A", dateRow: 2, period: "month", legend: [{ rgb: "1D66B1", label: "Commissioning" }] };
+const unfilled = { kind: "unfilled" };
+const selected = { kind: "solid", rgb: "1D66B1", argb: "001D66B1", style: 2 };
+const period = (raw: string) => ({ value: { kind: "number", raw }, fill: unfilled });
+const sampleCells = {
+  format: "mutiny-styled-gantt-cells-v1",
+  workbookSha256: "sha256:d74bcc70c6d02e1da0dce27aacb6e1183420ff62440638453150290d8617ee6b",
+  byteLength: 5523,
+  sheet: "Monthly",
+  sheetPart: "xl/worksheets/sheet1.xml",
+  dateSystem: "1900",
+  scope: { range: "B5:E5", labelColumn: 1, dateRow: 2 },
+  cells: {
+    B2: period("46023"), C2: period("46054"), D2: period("46082"), E2: period("46113"),
+    A5: { value: { kind: "text", raw: "Equipment commissioning" }, fill: unfilled },
+    B5: { value: { kind: "blank" }, fill: selected }, C5: { value: { kind: "blank" }, fill: selected },
+    D5: { value: { kind: "blank" }, fill: unfilled }, E5: { value: { kind: "blank" }, fill: selected },
+  },
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: { preview_sample_sheet: { type: "boolean", label: "Preview synthetic schedule notes sheet", default: true } },
+  run(ctx, input) {
+    const report = documents.reviewStyledGantt(sampleCells, sampleLayout);
+    // Keep tool output readable even when the supplied sheet has many rows.
+    const rows = report.rows.slice(0, 3).map((row) => ({ row: row.row, label: row.label, labelCell: row.labelCell,
+      bandCount: row.bands.length, bands: row.bands.slice(0, 6),
+      unknown: row.periods.filter((cell) => cell.confidence === "unknown").length,
+      unknownExamples: row.periods.filter((cell) => cell.confidence === "unknown").slice(0, 6) }));
+    ctx.report("Planned XLSX schedule (read only)", { workbook: report.workbook, rowCount: report.rows.length, rows });
+    if (!input.preview_sample_sheet) return;
+    ctx.note({ publicNote: "Add a synthetic workbook evidence example to illustrate planned intervals and unknown dates. No model schedule is changed." });
+    ctx.label("Preview synthetic workbook evidence notes, no schedule changes");
+    const sheet = documents.sheet(ctx, { number: "G-702", name: "Synthetic planned schedule review" });
+    drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(120) }, width: units.mm(380), textHeight: units.mm(4),
+      text: ["SYNTHETIC WORKBOOK EVIDENCE — PLANNED ONLY", `Source: ${report.workbook.sheet} ${report.workbook.scope.range}`,
+        ...rows.flatMap((row) => row.bands.map((band) => `${band.label}: ${band.start} to ${band.endExclusive} (${band.sourceCells.join(", ")}; end excluded)`)),
+        ...rows.flatMap((row) => row.unknownExamples.map((cell) => `${cell.cell}: unknown`))].join("\n") });
+  },
+});
+```
+
 ## Check data hall route continuity
 
 Independent native cooling supply and return systems and a review sheet. The report distinguishes selected route continuity from approved clearance, capacity or fabrication.

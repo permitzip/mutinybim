@@ -299,16 +299,84 @@ function factsOf(el: BimElement, model: ModelState): Record<string, string | num
           ...(el.entry.defaultFor.length ? { default_for: el.entry.defaultFor.join(", ") } : {}),
         };
       }
+      if (el.entry.type === "group") {
+        return {
+          entry_type: "group",
+          name: el.entry.name,
+          locked: el.entry.locked,
+          order: el.entry.order,
+          ...(el.entry.description ? { description: el.entry.description } : {}),
+        };
+      }
+      if (el.entry.type === "phase") {
+        return {
+          entry_type: "phase",
+          name: el.entry.name,
+          order: el.entry.order,
+        };
+      }
+      if (el.entry.type === "phase_filter") {
+        return {
+          entry_type: "phase_filter",
+          name: el.entry.name,
+          order: el.entry.order,
+        };
+      }
       return { entry_type: el.entry.type };
     }
+    case "sheet":
+      return {
+        number: el.number,
+        title: el.title,
+        ...(el.groupId ? { group_id: el.groupId } : {}),
+      };
+    case "construction_stage":
+      return {
+        name: el.stage.name,
+        order: el.stage.order,
+        ...(el.stage.phaseId ? { phase_id: el.stage.phaseId } : {}),
+        ...(el.stage.plannedStart ? { planned_start: el.stage.plannedStart } : {}),
+        ...(el.stage.plannedFinish ? { planned_finish: el.stage.plannedFinish } : {}),
+      };
+    case "question":
+      return {
+        number: el.number,
+        status: el.status,
+        question_type: el.type,
+        ask_of: el.askOf,
+        blocks_issue: Boolean(el.blocksIssue),
+        ...(el.closeBy ? { close_by: el.closeBy } : {}),
+        text: el.text.slice(0, 180),
+      };
     case "service_link":
       return { ...serviceLinkFacts(model, el), member_ids: el.members.map((m) => m.elementId).join(", ") };
     case "service_catalog":
       return el.entry.type === "connection_type"
         ? { what: `connection type ${el.entry.designator}`, trade: connectionTypeTrade(el.entry), description: el.entry.description, loads: bagSummary(el.entry.quantities ?? {}), ...(typeof el.entry.loadVa === "number" && el.entry.loadVa > 0 ? { electrical: connectionTypeSummary(el.entry) } : {}), ...multiTradeSections(el.entry) }
         : { what: el.entry.type.replace(/_/g, " "), name: catalogEntryName(el.entry) };
-    default:
+    default: {
+      // Submittal and divergence records sit outside the core BimElement union.
+      const rec = el as unknown as Record<string, unknown>;
+      if (rec.kind === "submittal" && typeof rec.submittal === "object" && rec.submittal !== null) {
+        const sub = rec.submittal as { readonly title?: string; readonly revision?: string; readonly items?: readonly unknown[]; readonly review?: { readonly state?: string } };
+        return {
+          ...(sub.title ? { title: sub.title } : {}),
+          ...(sub.revision ? { revision: sub.revision } : {}),
+          item_count: sub.items?.length ?? 0,
+          ...(sub.review?.state ? { review_state: sub.review.state } : {}),
+        };
+      }
+      if (rec.kind === "divergence" && typeof rec.divergence === "object" && rec.divergence !== null) {
+        const div = rec.divergence as { readonly approvedProduct?: { readonly label?: string; readonly submittalId?: string }; readonly notes?: string; readonly responsibleParty?: { readonly label?: string } };
+        return {
+          ...(div.approvedProduct?.label ? { approved_product: div.approvedProduct.label } : {}),
+          ...(div.approvedProduct?.submittalId ? { submittal_id: div.approvedProduct.submittalId } : {}),
+          ...(div.responsibleParty?.label ? { responsible_party: div.responsibleParty.label } : {}),
+          ...(div.notes ? { notes: div.notes.slice(0, 180) } : {}),
+        };
+      }
       return {};
+    }
   }
 }
 

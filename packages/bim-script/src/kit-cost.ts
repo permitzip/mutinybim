@@ -10,7 +10,18 @@ import {
   priceTakeoff,
   reconcileCostReports,
   takeoffTotals,
+  type AuditPricingIntegrityOptions,
+  type BidLevelingComparison,
+  type CompareCostSourcesOptions,
+  type PricedTakeoff,
+  type PriceTakeoffOptions,
+  type PricingBaseline,
+  type PricingIntegrityAudit,
+  type ReaderParty,
+  type TakeoffTotal,
 } from "@permitzip/bim-kernel";
+import { ScriptRunError, type ScriptContext } from "./context";
+import { onWorking } from "./working";
 
 export type {
   AuditPricingIntegrityOptions,
@@ -48,24 +59,53 @@ export type {
 export type { MoneyAmount } from "@permitzip/bim-units";
 
 /**
- * Unified 5D cost & bid-integrity kit for scripts and agents:
- * - `takeoff`: native QTO rollups (quantities only; never writes money into the model)
- * - `price`: live in-memory pricing with a party's private `CostSourceDef` (supports Material/Labor/Equipment/OH&P breakdowns)
- * - `priceDelta`: private pricing of revision-to-revision quantity changes (change orders)
- * - `compareBids`: hot-swap & level multiple contractor bids / engineer estimates, flagging scope exclusions
- * - `captureBaseline` & `auditIntegrity`: estimator-owned pricing integrity lint + 3D/2D visual diff IDs
- * - `convertCurrency`: pinned FX view preserving the approved native amount
- * - `fromPricedTakeoff`, `reportDigest`, `reconcile`: bridge live priced QTO into budget vs. estimate reconciliation
+ * Unified 5D cost, bid-leveling & pricing-integrity kit for scripts and agents.
+ * Every model-reading helper accepts `ctx` directly (via `onWorking`), so scripts
+ * can inspect live quantities, price with private `CostSourceDef`s, level contractor
+ * bids, capture baselines, make edits, and audit pricing drift in one run without
+ * ever storing money in the shared BIM model.
  */
 export const cost = {
-  takeoff: takeoffTotals,
-  price: priceTakeoff,
+  /** Compute native QTO rollups on the working model (quantities only; never writes money). */
+  takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {
+    return onWorking(ctx, "cost.takeoff", (model) => takeoffTotals(model.elements, options));
+  },
+  /** Price the working model's QTO in-memory with one party's private `CostSourceDef`. */
+  price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff {
+    try {
+      return onWorking(ctx, "cost.price", (model) => priceTakeoff(model, sourceId, reader, options));
+    } catch (err) {
+      throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+    }
+  },
+  /** Price revision-to-revision quantity deltas privately per party for change orders. */
   priceDelta: priceQuantityDeltas,
-  compareBids: compareCostSources,
-  captureBaseline: capturePricingBaseline,
-  auditIntegrity: auditPricingIntegrity,
+  /** Hot-swap and level 2+ contractor bids or engineer estimates directly against the working model. */
+  compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison {
+    try {
+      return onWorking(ctx, "cost.compareBids", (model) => compareCostSources(model, sourceIds, reader, options));
+    } catch (err) {
+      throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+    }
+  },
+  /** Capture an immutable estimator-owned `PricingBaseline` from the working model and a `PricedTakeoff`. */
+  captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline {
+    return onWorking(ctx, "cost.captureBaseline", (model) => capturePricingBaseline(model, priced));
+  },
+  /** Audit the working model against a captured `PricingBaseline`, returning drift findings, cost delta & `visualDiff` IDs. */
+  auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit {
+    try {
+      return onWorking(ctx, "cost.auditIntegrity", (model) => auditPricingIntegrity(model, baseline, options));
+    } catch (err) {
+      throw new ScriptRunError(err instanceof Error ? err.message : String(err));
+    }
+  },
+  /** Preserve an approved native currency amount beside an explicitly pinned FX conversion view. */
   convertCurrency: convertPinnedAmount,
+  /** Bridge a live `PricedTakeoff` into a digest-pinned `detail_estimate` report for `cost.reconcile()`. */
   fromPricedTakeoff: pricedTakeoffToCostReport,
+  /** Canonical SHA-256 digest for pinning a structured `CostReport`. */
   reportDigest: costReportDigest,
+  /** Reconcile an approved budget against a detailed estimate with exact line/category rollups. */
   reconcile: reconcileCostReports,
 };

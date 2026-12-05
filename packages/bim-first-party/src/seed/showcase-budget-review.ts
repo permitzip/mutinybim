@@ -186,7 +186,7 @@ export function showcaseBudgetReview(model: ModelState): readonly Command[] {
       crop: { min: pt(-48 * FT, -40 * FT), max: pt(260 * FT, 108 * FT) },
       props: { level: "Level 1", scale: 360, cutHeightMm: 1400, discipline: "architecture" },
     },
-    { type: "create_sheet", sheetId, number: "G-901", name: "CAMPUS 5D BUDGET & LIVE QTO ESTIMATE RECONCILIATION", discipline: "general", group: "General", sortOrder: 901 },
+    { type: "create_sheet", sheetId, number: "G-901", name: "CAMPUS 5D BUDGET & LIVE QTO ESTIMATE", discipline: "general", group: "General", sortOrder: 901 },
     { type: "place_viewport", viewportId: "vp-5d-campus-key", sheetId, viewId: "view-5d-campus-key", center: { x: 385, y: 165 } },
     {
       type: "create_text_note",
@@ -208,8 +208,39 @@ export function showcaseBudgetReview(model: ModelState): readonly Command[] {
         p(
           `${report.budget.id} (${report.budget.revision}) | ${report.estimate.id} (${report.estimate.revision}) | ${fmtUsd(livePriced.total.minor)} | ${report.overall.missingLines} | ${report.overall.materialLines} | ${report.overall.netStatus === "incomplete" ? "INCOMPLETE SCOPE — NET WITHHELD" : statusLabel[report.overall.netStatus]}`,
         ),
-        p("INFO: Detailed Estimate rows above are priced LIVE from the 3D model's CSI 2018 quantities via priceTakeoff() -> pricedTakeoffToCostReport(). Open Schedules -> Campus Quantity Takeoff -> Price with... to inspect rates interactively."),
+        p("INFO: Detailed Estimate rows above are priced LIVE from the 3D model's CSI 2018 quantities via priceTakeoff() -> pricedTakeoffToCostReport(). Open Schedules -> Campus Quantity Takeoff -> Price with... to inspect Material/Labor/Crew breakdown & Contractor Bid Leveling."),
       ],
     },
+    // Native vector 5D Cost Comparison Bar Chart (Approved Budget vs. Live Priced QTO per trade category)
+    ...(() => {
+      const cx0 = 45;
+      const cx1 = 725;
+      const cy0 = 420;
+      const lblW = 155;
+      const barX0 = cx0 + lblW;
+      const barMaxW = cx1 - barX0 - 85;
+      const rowH = 22;
+      const cats = report.categories;
+      const maxMinor = Math.max(1, ...cats.flatMap((c) => [c.budget.minor, c.estimate.minor]));
+      const cy1 = cy0 + 18 + cats.length * rowH + 10;
+      const chart: Command[] = [
+        { type: "add_drawing_item", itemId: "cost-chart-frame", ownerId: sheetId, shape: "rect", points: [{ x: cx0, y: cy0 }, { x: cx1, y: cy1 }], lineStyle: { weight: "medium" } },
+        { type: "add_drawing_item", itemId: "cost-chart-hdr-bg", ownerId: sheetId, shape: "region", points: [{ x: cx0, y: cy0 }, { x: cx1, y: cy0 }, { x: cx1, y: cy0 + 14 }, { x: cx0, y: cy0 + 14 }], fill: { pattern: "solid", grey: 0.9, tone: "halftone" } },
+        { type: "add_drawing_item", itemId: "cost-chart-title", ownerId: sheetId, shape: "text", points: [{ x: cx0 + 4, y: cy0 + 9 }], text: "5D COST COMPARISON BY TRADE CATEGORY — APPROVED BUDGET (SOLID) VS. LIVE PRICED QTO (HATCHED)", textSize: 2.4 },
+      ];
+      cats.forEach((cat, idx) => {
+        const y = cy0 + 18 + idx * rowH;
+        const bw = Math.max(3, (cat.budget.minor / maxMinor) * barMaxW);
+        const ew = Math.max(3, (cat.estimate.minor / maxMinor) * barMaxW);
+        chart.push(
+          { type: "add_drawing_item", itemId: `cost-cat-lbl-${idx}`, ownerId: sheetId, shape: "text", points: [{ x: cx0 + 4, y: y + 11 }], text: cat.category, textSize: 2.1 },
+          { type: "add_drawing_item", itemId: `cost-cat-bud-${idx}`, ownerId: sheetId, shape: "region", points: [{ x: barX0, y: y + 2 }, { x: barX0 + bw, y: y + 2 }, { x: barX0 + bw, y: y + 9 }, { x: barX0, y: y + 9 }], fill: { pattern: "solid", grey: 0.25, tone: "ink" }, lineStyle: { weight: "thin" } },
+          { type: "add_drawing_item", itemId: `cost-cat-bud-txt-${idx}`, ownerId: sheetId, shape: "text", points: [{ x: barX0 + bw + 3, y: y + 7.5 }], text: `Budget: ${fmtUsd(cat.budget.minor)}`, textSize: 1.8 },
+          { type: "add_drawing_item", itemId: `cost-cat-est-${idx}`, ownerId: sheetId, shape: "region", points: [{ x: barX0, y: y + 10.5 }, { x: barX0 + ew, y: y + 10.5 }, { x: barX0 + ew, y: y + 17.5 }, { x: barX0, y: y + 17.5 }], fill: { pattern: "diagonal", grey: 0.45, spacingMm: 1.6, tone: "ink" }, lineStyle: { weight: "thin" } },
+          { type: "add_drawing_item", itemId: `cost-cat-est-txt-${idx}`, ownerId: sheetId, shape: "text", points: [{ x: barX0 + ew + 3, y: y + 16 }], text: `Live QTO: ${fmtUsd(cat.estimate.minor)}`, textSize: 1.8 },
+        );
+      });
+      return chart;
+    })(),
   ];
 }

@@ -64,7 +64,15 @@ function bookLabel(b: PriceBookSummary): string {
  * purely in the browser. Supports Material/Labor/Equipment/OH&P breakdown, side-by-side
  * Contractor Bid Leveling (flagging scope exclusions), and Pricing Integrity Audits.
  */
-export function PriceWith({ projectId, model }: { readonly projectId: string; readonly model: ModelState | null }) {
+export function PriceWith({
+  projectId,
+  model,
+  onShowInModel,
+}: {
+  readonly projectId: string
+  readonly model: ModelState | null
+  readonly onShowInModel?: (ids: readonly string[]) => void
+}) {
   const costSource = useEditorHost().data.costSource
   const priceBooksApi = useMemo(() => priceBooksApiFrom(costSource), [costSource])
   const [books, setBooks] = useState<Books>({ kind: 'loading' })
@@ -221,7 +229,13 @@ export function PriceWith({ projectId, model }: { readonly projectId: string; re
       </div>
       <p className="text-xs text-muted-foreground">Prices are worked out here in your browser from each party&apos;s book. They are never saved to the model or shared without permission.</p>
 
-      {integrityAudit && <PricingIntegrityBanner audit={integrityAudit} onDismiss={() => setBaseline(null)} />}
+      {integrityAudit && (
+        <PricingIntegrityBanner
+          audit={integrityAudit}
+          onDismiss={() => setBaseline(null)}
+          onShowInModel={onShowInModel}
+        />
+      )}
 
       {compare.kind === 'error' && (
         <Alert variant="destructive">
@@ -253,8 +267,22 @@ export function PriceWith({ projectId, model }: { readonly projectId: string; re
   )
 }
 
-function PricingIntegrityBanner({ audit, onDismiss }: { readonly audit: PricingIntegrityAudit; readonly onDismiss: () => void }) {
+function PricingIntegrityBanner({
+  audit,
+  onDismiss,
+  onShowInModel,
+}: {
+  readonly audit: PricingIntegrityAudit
+  readonly onDismiss: () => void
+  readonly onShowInModel?: (ids: readonly string[]) => void
+}) {
   const clean = audit.status === 'clean'
+  const driftedIds = Array.from(
+    new Set([
+      ...audit.visualDiff.addedIds,
+      ...audit.visualDiff.modifiedIds,
+    ]),
+  )
   return (
     <Alert variant={clean ? 'default' : 'destructive'} data-testid="pricing-integrity-banner">
       {clean ? <CheckCircle2 className="size-4" aria-hidden /> : <AlertTriangle className="size-4" aria-hidden />}
@@ -264,9 +292,22 @@ function PricingIntegrityBanner({ audit, onDismiss }: { readonly audit: PricingI
             ? `Pricing integrity verified — 0 drifted elements since Rev ${audit.baselineRevision}`
             : `Pricing drift detected since Rev ${audit.baselineRevision} (${audit.counts.total} element${audit.counts.total === 1 ? '' : 's'} changed)`}
         </span>
-        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={onDismiss}>
-          Clear baseline
-        </Button>
+        <div className="flex items-center gap-1">
+          {!clean && onShowInModel && driftedIds.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 px-2 text-xs"
+              onClick={() => onShowInModel(driftedIds)}
+              data-testid="pricing-integrity-inspect-3d"
+            >
+              Inspect {driftedIds.length} in 3D
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={onDismiss}>
+            Clear baseline
+          </Button>
+        </div>
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-1 text-xs">
         <span>

@@ -9,6 +9,7 @@ import type {
   EditorResponsibilitiesPort,
   EditorRouteDefaultsPort,
   EditorSchedulePrefsPort,
+  EditorSigningPort,
   EditorTitleBlocksPort,
   EditorViewPrefsPort,
 } from '@permitzip/bim-editor-host'
@@ -531,6 +532,25 @@ function memoryChangeOrders(): EditorChangeOrdersPort {
   }
 }
 
+/** Local standalone signing ledger: answers cleanly so Responsibilities & Sign-off screens never show host-unavailable errors. */
+function memorySigning(): EditorSigningPort {
+  const localMsg = 'Local standalone preview — hardware/PQC passkey enrolment is available when connected to a signing host.'
+  return {
+    keys: async () => jsonAnswer({ keys: [], totpEnrolled: false }),
+    beginPasskey: async () => refusal(localMsg),
+    addPasskey: async () => refusal(localMsg),
+    renamePasskey: async () => refusal(localMsg),
+    removePasskey: async () => refusal(localMsg),
+    entries: async () => jsonAnswer({ entries: [] }),
+    attachSignature: async () => refusal(localMsg),
+    attachVerification: async () => refusal(localMsg),
+    beginTotp: async () => refusal(localMsg),
+    confirmTotp: async () => jsonAnswer({ ok: false, error: localMsg }),
+    removeTotp: async () => jsonAnswer({ ok: false, error: localMsg }),
+    checkTotp: async () => jsonAnswer({ ok: false, error: localMsg }),
+  }
+}
+
 /** The standalone app's server requests: what one computer and the local model server can answer. */
 export function createLocalDataHost(parts?: LocalFirmPartsPort, drawingSets?: EditorDrawingSetsPort): EditorDataHost {
   return {
@@ -540,6 +560,7 @@ export function createLocalDataHost(parts?: LocalFirmPartsPort, drawingSets?: Ed
     costSource: memoryCostSource(),
     responsibilities: memoryResponsibilities(),
     changeOrders: memoryChangeOrders(),
+    signing: memorySigning(),
     layoutPrefs: memoryLayoutPrefs(),
     schedulePrefs: memorySchedulePrefs(),
     routeDefaults: memoryRouteDefaults(),

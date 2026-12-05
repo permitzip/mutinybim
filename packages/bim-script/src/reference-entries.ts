@@ -95,13 +95,13 @@ export default defineScript({
 export const KIT_ENTRIES: readonly KitEntry[] = [
   {
     name: "cost.auditIntegrity",
-    summary: "Pricing Integrity Lint: compare the live model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.",
-    signature: "auditIntegrity(model: ModelState, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit",
+    summary: "Pricing Integrity Lint: compare the working model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.",
+    signature: "auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit",
     topics: ["cost", "pricing integrity", "lint", "baseline", "drift", "visual diff", "change order", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
     ctx.report("Integrity audit helper ready", typeof cost.auditIntegrity);
@@ -111,13 +111,13 @@ export default defineScript({
   },
   {
     name: "cost.captureBaseline",
-    summary: "Capture an immutable, digest-pinned PricingBaseline from the current model and a PricedTakeoff. Stored outside the Designer of Record's model so later edits trigger Pricing Integrity drift findings.",
-    signature: "captureBaseline(model: ModelState, priced: PricedTakeoff): PricingBaseline",
+    summary: "Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff. Stored outside the Designer of Record's model so later edits trigger Pricing Integrity drift findings.",
+    signature: "captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline",
     topics: ["cost", "baseline", "pricing integrity", "snapshot", "reliance", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part"] },
   parameters: {},
   run(ctx) {
     ctx.report("Capture baseline helper ready", typeof cost.captureBaseline);
@@ -127,13 +127,13 @@ export default defineScript({
   },
   {
     name: "cost.compareBids",
-    summary: "Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the live 3D model without mutating the model. Flags scope exclusions (noRate items on the contract drawings), labor hours, lowest bidder per line, and spread.",
-    signature: "compareBids(model: ModelState, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison",
+    summary: "Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the working 3D model without mutating the model. Flags scope exclusions (noRate items on the contract drawings), labor hours, lowest bidder per line, and spread.",
+    signature: "compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison",
     topics: ["cost", "bids", "bid leveling", "contractor", "hot swap", "scope gaps", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
     ctx.report("Bid leveling helper ready", typeof cost.compareBids);
@@ -177,13 +177,13 @@ export default defineScript({
   },
   {
     name: "cost.price",
-    summary: "Price the live model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns). Nothing is ever written to the model.",
-    signature: "price(model: ModelState, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff",
+    summary: "Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns). Nothing is ever written to the model.",
+    signature: "price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff",
     topics: ["cost", "price", "labor", "material", "breakdown", "takeoff", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
     ctx.report("Price helper ready", typeof cost.price);
@@ -209,16 +209,17 @@ export default defineScript({
   },
   {
     name: "cost.takeoff",
-    summary: "Compute native QTO totals from model elements grouped by classification code, stage, and type (quantities only — never prices).",
-    signature: "takeoff(elements: Readonly<Record<string, BimElement>>, options?: TakeoffOptions): readonly TakeoffTotal[]",
+    summary: "Compute native QTO totals from the working model grouped by classification code, stage, and type (quantities only — never prices).",
+    signature: "takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]",
     topics: ["cost", "qto", "takeoff", "quantities", "5d"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part", "run_segment", "slab"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Takeoff helper ready", typeof cost.takeoff);
+    const totals = cost.takeoff(ctx, { system: "firm:csi_2018" });
+    ctx.report("CSI takeoff lines", totals.length);
   },
 });
 `,
@@ -1871,6 +1872,48 @@ export default defineScript({
     signature: "mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap",
     example: KIT_EXAMPLE_SOURCES["stage-activity-map"] ?? "",
     topics: ["construction stage", "schedule activity", "takeoff", "quantity", "procurement", "payment", "4D planning", "source receipt"],
+  },
+  {
+    name: "documents.pinApprovedSchedule",
+    summary: "Pin the exact existing approved planning snapshot (ID, revision and canonical SHA-256). Put the returned pin in a separate working snapshot's basedOn field. This operation does not approve any schedule.",
+    signature: "pinApprovedSchedule(snapshot: unknown): ScheduleBaselinePin",
+    example: layout(`    const pin = documents.pinApprovedSchedule({ id: "sample", revision: "approved-1", status: "approved", anchor: { id: "notice", date: "2026-01-01" }, lanes: [{ id: "main", label: "Monthly plan", unit: "month", offset: 0, bands: [{ id: "assembly", label: "Assembly", phase: "implementation", start: 0, endExclusive: 1 }] }] });\n    ctx.report("Approved schedule pin", pin);`, "{}"),
+    topics: ["schedule baseline", "approved plan", "content pin", "schedule revision"],
+  },
+  {
+    name: "documents.previewScheduleRebase",
+    summary: "Review a new implementation anchor without changing the model or the approved schedule. Weekly lanes shift by whole calendar weeks and monthly lanes keep their day if it exists. Offsets are relative to the parent lane's date or the common anchor. Preparatory intervals keep their prior dates. Missing dates and overlaps with preparation call for review, not automatic changes.",
+    signature: "previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown }): ScheduleRebasePreview",
+    example: KIT_EXAMPLE_SOURCES["schedule-baseline-rebase"] ?? "",
+    topics: ["schedule", "rebase", "weekly", "monthly", "nested schedule", "planned periods", "baseline", "implementation anchor"],
+  },
+  {
+    name: "documents.reviewStyledGantt",
+    summary: "Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend. Pass the JSON from `mutiny schedule gantt --evidence` and its layout. Reports exact cells, dates and unknowns. It opens no workbook, edits no model, and does not infer progress.",
+    signature: "reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview",
+    example: KIT_EXAMPLE_SOURCES["styled-gantt-review"] ?? "",
+    topics: ["excel", "xlsx", "gantt", "construction schedule", "planned bands", "cell evidence", "spreadsheet", "schedule dates"],
+  },
+  {
+    name: "documents.addQuestion",
+    summary: "Record an RFI, assumption, or field-verify question anchored to model elements or a plan point.",
+    signature: "addQuestion(ctx: ScriptContext, spec: { readonly id?: string; readonly number?: string; readonly type?: \"question\" | \"assumption\" | \"field_verify\"; readonly text: string; readonly askOf: string; readonly elementIds?: readonly string[]; readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } }; readonly blocksIssue?: boolean; readonly closeBy?: string }): string",
+    example: layout(`    ctx.note({ publicNote: "Log coordination RFI" });\n    const levelId = ctx.model.levels()[0]?.id ?? "L1";\n    const qId = documents.addQuestion(ctx, { number: "RFI-1", text: "Confirm ceiling clearance above busway.", askOf: "Structural EOR", point: { levelId, position: { x: 0, y: 0 } } });\n    ctx.report("Question", qId);`, "{ levels: true }"),
+    topics: ["rfi", "question", "construction admin", "coordination", "field verify"],
+  },
+  {
+    name: "documents.addSubmittal",
+    summary: "Record a vendor submittal package offered for model elements and requirement references.",
+    signature: "addSubmittal(ctx: ScriptContext, spec: { readonly id?: string; readonly title: string; readonly revision?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[] }): string",
+    example: layout(`    ctx.note({ publicNote: "Log equipment submittal" });\n    const subId = documents.addSubmittal(ctx, { title: "SUB-01 CRAH Cut Sheet", requirementRefs: ["CSI 23 64 26"], items: [{ id: "crah-1", label: "300 kW Downflow CRAH" }] });\n    ctx.report("Submittal", subId);`, "{}"),
+    topics: ["submittal", "cut sheet", "vendor", "construction admin", "shop drawing"],
+  },
+  {
+    name: "documents.recordDivergence",
+    summary: "Record a divergence between an approved submittal product / cut sheet and the contract design basis.",
+    signature: "recordDivergence(ctx: ScriptContext, spec: { readonly id?: string; readonly elementIds?: readonly string[]; readonly requirementRefs?: readonly string[]; readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string }; readonly notes: string; readonly responsibleParty?: { readonly label: string; readonly ref?: string }; readonly responsibilityNote?: string }): string",
+    example: layout(`    ctx.note({ publicNote: "Record cut-sheet divergence" });\n    const divId = documents.recordDivergence(ctx, { requirementRefs: ["CSI 23 64 26 §2.3"], approvedProduct: { label: "Vendor CRAH (+6 in plenum)" }, notes: "Requires 6 in additional top clearance." });\n    ctx.report("Divergence", divId);`, "{}"),
+    topics: ["divergence", "submittal", "cut sheet", "design basis", "construction admin"],
   },
   {
     name: "documents.scheduleFields",

@@ -13,8 +13,6 @@ import { Button } from '../ui/button'
 import { useLayoutPrefs } from './layout/LayoutPrefsProvider'
 import { LayoutSection } from './layout/LayoutSection'
 import { ResizableSideRail } from './layout/ResizableSideRail'
-import { useEditorHost } from '@permitzip/bim-editor/host'
-import { canLinkFrom, linkSourcesOf } from './linked-api'
 import { openModelPackSet } from './linked-display/open-model-disciplines'
 import type { LinkedDisplay } from './linked-display/use-linked-display'
 import type { UnplacedState } from './model-session'
@@ -120,8 +118,6 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
   const documents = useModelSelector(store, documentsSelector)
   const organization = useModelSelector(store, organizationSelector)
   const prefs = useLayoutPrefs()
-  const linkSources = linkSourcesOf(useEditorHost().data.linkedModels)
-  const canLink = canLinkFrom(linkSources) || linkSources.autodeskDocs
   return (
     <ResizableSideRail
       side="left"
@@ -202,7 +198,8 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
             </Select>
           </Field>
           <FieldSet>
-            <FieldLegend variant="label">Groups and phases</FieldLegend>
+            <FieldLegend variant="label">Work groups</FieldLegend>
+            <p className="text-[11px] text-muted-foreground">Visibility &amp; lock buckets for this view (independent of time phases).</p>
             {organization && (
               <GroupVisibilityList
                 model={organization}
@@ -212,24 +209,55 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
                 onChange={(id, visibility) => props.onGroupVisibility(id, visibility)}
               />
             )}
+          </FieldSet>
+          <FieldSet>
+            <FieldLegend variant="label">Phases &amp; 4D build stages</FieldLegend>
+            {organization && !openView && !showDrawing && (
+              <ViewPhaseFields
+                idPrefix="free"
+                model={organization}
+                context={props.freeDisplay}
+                disabledReason={null}
+                onEditFilters={props.onEditFilters}
+                onChange={(change) => {
+                  props.onFreeDisplay(change)
+                  return null
+                }}
+              />
+            )}
             {organization && (() => {
               const org = organizationOf(organization)
               const elements = live?.elements ?? organization.elements
               const stages = constructionStages(elements)
               const members = stageMembersOf(elements)
               if (org.phases.length === 0 && stages.length === 0) return null
+              const viewedPhaseId = displayContext.phaseId ?? org.phases[org.phases.length - 1]?.id
+              const canPickPhase = !openView && !showDrawing
               const unlinked = stages.filter((s) => !s.stage.phaseId || !org.phaseIndex.has(s.stage.phaseId))
               return (
-                <div className="mt-2 flex flex-col gap-1.5 rounded-md border bg-muted/20 p-2 text-xs" data-testid="phases-and-stages-tree">
-                  <div className="font-medium text-muted-foreground">Phases &amp; 4D build stages</div>
+                <div className="mt-1 flex flex-col gap-1.5 rounded-md border bg-muted/20 p-2 text-xs" data-testid="phases-and-stages-tree">
+                  <div className="text-[11px] font-medium text-muted-foreground">
+                    Timeline ({org.phases.length} phases · {stages.length} 4D stages)
+                  </div>
                   {org.phases.map((phase) => {
                     const children = stages.filter((s) => s.stage.phaseId === phase.id)
+                    const isViewed = phase.id === viewedPhaseId
+                    const isAuthoring = phase.id === org.activePhaseId
                     return (
                       <div key={phase.id} className="flex flex-col gap-0.5">
-                        <div className="flex items-center justify-between gap-1 font-medium">
+                        <button
+                          type="button"
+                          disabled={!canPickPhase}
+                          onClick={() => canPickPhase && props.onFreeDisplay({ phaseId: phase.id })}
+                          className={`flex items-center justify-between gap-1 rounded px-1 py-0.5 text-left font-medium transition-colors ${isViewed ? 'bg-accent text-accent-foreground' : canPickPhase ? 'hover:bg-muted/60' : ''}`}
+                          title={canPickPhase ? `View model as of ${phase.entry.name}` : undefined}
+                        >
                           <span className="truncate">{phase.entry.name}</span>
-                          {phase.id === org.activePhaseId && <span className="text-[10px] text-muted-foreground">active</span>}
-                        </div>
+                          <span className="flex shrink-0 items-center gap-1 text-[10px] font-normal text-muted-foreground">
+                            {isViewed && <span>viewing</span>}
+                            {isAuthoring && <span>authoring</span>}
+                          </span>
+                        </button>
                         {children.map((st) => {
                           const count = members.byStage.get(st.id)?.size ?? 0
                           const dates = st.stage.plannedStart && st.stage.plannedFinish ? `${st.stage.plannedStart} → ${st.stage.plannedFinish}` : null
@@ -263,46 +291,30 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
                 </div>
               )
             })()}
-            {organization && !openView && !showDrawing && (
-              <ViewPhaseFields
-                idPrefix="free"
-                model={organization}
-                context={props.freeDisplay}
-                disabledReason={null}
-                onEditFilters={props.onEditFilters}
-                onChange={(change) => {
-                  props.onFreeDisplay(change)
-                  return null
-                }}
-              />
-            )}
           </FieldSet>
-          <FieldSet>
-            {/* The Linked models section manages the links; this set only shows or hides them. */}
-            <FieldLegend variant="label">Linked models</FieldLegend>
-            <FieldGroup className="gap-2">
-              {props.references.length === 0 && (
-                <p className="text-xs text-muted-foreground" data-testid="references-empty-hint">
-                  {canLink ? <>None linked yet. You can model without one; Manage › Link a model brings in the architect&apos;s model when you have it.</> : 'None linked.'}
-                </p>
-              )}
-              {props.references.map((ref) => (
-                <Field key={ref.id} orientation="horizontal">
-                  <Checkbox
-                    id={`bm-ref-${ref.id}`}
-                    checked={linkedDisplay.entry(ref.id).resolved.visible}
-                    onCheckedChange={(v) => linkedDisplay.setVisible(ref.id, ref.label, v === true)}
-                  />
-                  <FieldContent>
-                    <FieldLabel htmlFor={`bm-ref-${ref.id}`} className="font-normal">
-                      {ref.label}
-                    </FieldLabel>
-                    <UnplacedNote state={props.unplaced.get(ref.id)} />
-                  </FieldContent>
-                </Field>
-              ))}
-            </FieldGroup>
-          </FieldSet>
+          {props.references.length > 0 && (
+            <FieldSet>
+              {/* The Linked models section manages the links; this set only shows or hides them when references exist. */}
+              <FieldLegend variant="label">Linked models</FieldLegend>
+              <FieldGroup className="gap-2">
+                {props.references.map((ref) => (
+                  <Field key={ref.id} orientation="horizontal">
+                    <Checkbox
+                      id={`bm-ref-${ref.id}`}
+                      checked={linkedDisplay.entry(ref.id).resolved.visible}
+                      onCheckedChange={(v) => linkedDisplay.setVisible(ref.id, ref.label, v === true)}
+                    />
+                    <FieldContent>
+                      <FieldLabel htmlFor={`bm-ref-${ref.id}`} className="font-normal">
+                        {ref.label}
+                      </FieldLabel>
+                      <UnplacedNote state={props.unplaced.get(ref.id)} />
+                    </FieldContent>
+                  </Field>
+                ))}
+              </FieldGroup>
+            </FieldSet>
+          )}
         </LayoutSection>
         <Separator />
         <LayoutSection surface={RAIL_SURFACE} id={RAIL_SECTIONS.linkedModels} title="Linked models" meta={props.references.length > 0 ? props.references.length : undefined}>

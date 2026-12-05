@@ -1,17 +1,18 @@
 import { sameOpen, type OpenItem } from './types'
 
-/** Stable key for one open sheet, view, or model mode. */
+/** Stable key for one open sheet, view, hub, or model mode. */
 export function openItemKey(item: OpenItem): string {
   if (item.kind === 'model') return `model:${item.mode}`
+  if (item.kind === 'hub') return 'hub'
   return `${item.kind}:${item.id}`
 }
 
-/** A view or sheet still in the model. Model modes always are. Unknown while the index is still loading. */
+/** A view or sheet still in the model. Model modes and the Project Hub always are. Unknown while the index is still loading. */
 export function tabStillThere(
   item: OpenItem,
   index: { readonly views: readonly { readonly id: string }[]; readonly sheets: readonly { readonly id: string }[] } | null,
 ): boolean {
-  if (item.kind === 'model' || index === null) return true
+  if (item.kind === 'model' || item.kind === 'hub' || index === null) return true
   if (item.kind === 'view') return index.views.some((view) => view.id === item.id)
   return index.sheets.some((sheet) => sheet.id === item.id)
 }
@@ -103,6 +104,9 @@ export function documentTabText(
   if (item.kind === 'model') {
     const label = item.mode === 'plan' ? 'Top-down plan' : '3D model'
     return { kindLabel: 'Model', label, title: label }
+  }
+  if (item.kind === 'hub') {
+    return { kindLabel: 'Hub', label: 'Project Hub', title: 'Project Management, 4D Schedule, 5D Pricing & Coordination Hub' }
   }
   if (item.kind === 'view') {
     const view = index?.views.find((candidate) => candidate.id === item.id)

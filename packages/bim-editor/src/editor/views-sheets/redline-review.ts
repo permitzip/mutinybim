@@ -6,6 +6,30 @@ export function appliedRevision(item: DrawingItem | null, revision: number): num
   return spec?.status === 'addressed' && spec.revisionStatus === 'accepted' && at !== undefined && at > 0 && at <= revision ? at : undefined
 }
 
+export interface RedlineReviewRequest {
+  readonly modelId: string
+  readonly sheetId: string
+  readonly itemId: string
+  readonly at: number
+  readonly ids: readonly string[]
+}
+
+/** Freeze the selected stroke's accepted target identity, not a mutable live revision proposal. */
+export function redlineReviewRequest(model: ModelState, sheetId: string, item: DrawingItem): RedlineReviewRequest | null {
+  const at = appliedRevision(item, model.revision)
+  const ids = item.markup?.revision?.targetElementIds
+  if (at === undefined || !ids?.length || item.deleted || item.shape !== 'markup' || item.ownerId !== sheetId) return null
+  return { modelId: model.modelId, sheetId, itemId: item.id, at, ids: [...new Set(ids)] }
+}
+
+export function selectedRedlineForRequest(model: ModelState, request: RedlineReviewRequest): DrawingItem | null {
+  if (model.modelId !== request.modelId) return null
+  const item = model.elements[request.itemId]
+  if (item?.kind !== 'drawing_item') return null
+  const current = redlineReviewRequest(model, request.sheetId, item)
+  return current?.at === request.at && current.ids.length === request.ids.length && current.ids.every((id, i) => id === request.ids[i]) ? item : null
+}
+
 /** Only the live sheet fades accepted ink. Print/check-set and agent renders keep their own ink settings. */
 export function fadeAppliedMarkups(scene: SheetScene, markups: readonly DrawingItem[]): SheetScene {
   const ids = new Set<string>(markups.filter((item) => appliedRevision(item, scene.revision) !== undefined).map((item) => item.id))
@@ -18,13 +42,13 @@ export function fadeAppliedMarkups(scene: SheetScene, markups: readonly DrawingI
   }
 }
 
-type RecordsAt = Readonly<Record<string, BimElement | null>>
+export type RecordsAt = Readonly<Record<string, BimElement | null>>
 
 export interface RedlineHistory {
   readonly at: number
   /** All records touched from immediately before acceptance through the displayed revision. */
   readonly before: RecordsAt
-  /** The named targets as of the application revision. */
+  /** The named targets as of the application revision, plus context rows when requested by 3D review. */
   readonly after: RecordsAt
   readonly changed: readonly string[]
   readonly verifiedThrough: number
@@ -36,7 +60,7 @@ export const NO_REVIEW_LINES: RedlineLinework = { before: [], after: [] }
 const SUPPORTED_TARGETS = new Set(['wall', 'opening', 'space', 'slab', 'ceiling', 'beam', 'column', 'footing', 'part', 'run_segment', 'run_fitting'])
 const SUPPORTED_VIEWS = new Set(['floor_plan', 'ceiling_plan', 'section', 'elevation'])
 
-function liveRecord(record: BimElement | null | undefined): BimElement | null {
+export function liveRecord(record: BimElement | null | undefined): BimElement | null {
   return record && !('deleted' in record && record.deleted) ? record : null
 }
 
@@ -60,7 +84,7 @@ function outlines(prims: readonly Primitive[]): Map<string, Outline> {
 }
 
 /** Restore just the supplied records, carrying the live drawing indexes across those writes. */
-function restoreRows(model: ModelState, rows: ReadonlyMap<string, BimElement | null>): ModelState {
+export function restoreRedlineRows(model: ModelState, rows: ReadonlyMap<string, BimElement | null>): ModelState {
   const draft = draftElements(model.elements)
   for (const [id, row] of rows) {
     if (row) draft[id] = row
@@ -71,47 +95,62 @@ function restoreRows(model: ModelState, rows: ReadonlyMap<string, BimElement | n
   return { ...model, elements }
 }
 
-/**
- * Propose the redline by rewinding only its named targets. Then verify that every proposed old line
- * actually appears in a projection with the rest of the changed records restored too. A join that
- * moved a neighbour, for example, cannot pass this check with a fictional free end cap.
- */
-export function projectRedlineChange(model: ModelState, sheetId: string, ids: readonly string[], history: RedlineHistory): RedlineLinework {
-  const { before, after, changed, verifiedThrough, at } = history
+/** The changed, supported targets must still match exactly what was saved at application. */
+export function redlineTargetRows(model: ModelState, sheetId: string, ids: readonly string[], history: RedlineHistory): Map<string, BimElement | null> | null {
+  const { before, after, verifiedThrough, at } = history
   const sheet = model.elements[sheetId]
-  if (sheet?.kind !== 'sheet' || sheet.deleted || verifiedThrough !== model.revision || at > verifiedThrough) return NO_REVIEW_LINES
+  if (sheet?.kind !== 'sheet' || sheet.deleted || verifiedThrough !== model.revision || at > verifiedThrough) return null
   const targetRows = new Map<string, BimElement | null>()
   for (const id of ids) {
-    if (!Object.hasOwn(before, id) || !Object.hasOwn(after, id)) return NO_REVIEW_LINES
+    if (!Object.hasOwn(before, id) || !Object.hasOwn(after, id)) return null
     const a = before[id]
     const b = after[id]
     if (!a && !b) continue
     const kind = a?.kind ?? b?.kind ?? ''
     if (!SUPPORTED_TARGETS.has(kind) || (a && a.id !== id) || (b && b.id !== id) || (a && b && a.kind !== b.kind)) continue
-    if (canonicalJson(liveRecord(model.elements[id])) !== canonicalJson(liveRecord(b))) return NO_REVIEW_LINES
+    if (canonicalJson(liveRecord(model.elements[id])) !== canonicalJson(liveRecord(b))) return null
     if (canonicalJson(a ?? null) !== canonicalJson(b ?? null)) targetRows.set(id, a ?? null)
   }
-  if (targetRows.size === 0) return NO_REVIEW_LINES
-  const earlierRows = new Map(targetRows)
+  return targetRows
+}
+
+/** Restore historical geometry dependencies too, excluding markup-only writes. */
+export function redlineContextRows(model: ModelState, changed: readonly string[], records: RecordsAt, targets?: ReadonlyMap<string, BimElement | null>): Map<string, BimElement | null> | null {
+  const earlierRows = new Map(targets)
   for (const id of changed) {
     if (earlierRows.has(id)) continue
-    if (!Object.hasOwn(before, id)) return NO_REVIEW_LINES
-    const row = before[id] ?? null
-    if (row && row.id !== id) return NO_REVIEW_LINES
+    if (!Object.hasOwn(records, id)) return null
+    const row = records[id] ?? null
+    if (row && row.id !== id) return null
     const now = model.elements[id] ?? null
     // Sheet ink is outside the viewport projection, so acceptance/backcheck itself is not a dependency.
     const markupOrAbsent = (el: BimElement | null) => el === null || (el.kind === 'drawing_item' && el.shape === 'markup')
     if (markupOrAbsent(row) && markupOrAbsent(now)) continue
     if (canonicalJson(row) !== canonicalJson(now)) earlierRows.set(id, row)
   }
+  return earlierRows
+}
+
+/**
+ * Propose the redline by rewinding only its named targets. Then verify that every proposed old line
+ * actually appears in a projection with the rest of the changed records restored too. A join that
+ * moved a neighbour, for example, cannot pass this check with a fictional free end cap.
+ */
+export function projectRedlineChange(model: ModelState, sheetId: string, ids: readonly string[], history: RedlineHistory): RedlineLinework {
+  const sheet = model.elements[sheetId]
+  if (sheet?.kind !== 'sheet') return NO_REVIEW_LINES
+  const targetRows = redlineTargetRows(model, sheetId, ids, history)
+  if (!targetRows?.size) return NO_REVIEW_LINES
+  const earlierRows = redlineContextRows(model, history.changed, history.before, targetRows)
+  if (!earlierRows) return NO_REVIEW_LINES
   const viewports = sheetViewports(model, sheet).filter(({ view }) => SUPPORTED_VIEWS.has(view.viewType))
   if (viewports.length === 0) return NO_REVIEW_LINES
   // The live sheet usually warmed this index already. A removed wall can be absent from today's
   // drawing, so ensure there is a source index to carry even when no live viewport drew a join.
   const [first] = targetRows.keys()
   if (first) lineJoinsOf(model.elements, first)
-  const prior = restoreRows(model, targetRows)
-  const earlier = earlierRows.size === targetRows.size ? prior : restoreRows(model, earlierRows)
+  const prior = restoreRedlineRows(model, targetRows)
+  const earlier = earlierRows.size === targetRows.size ? prior : restoreRedlineRows(model, earlierRows)
   const oldLines: Outline[] = []
   const currentLines: Outline[] = []
   const projected = (inModel: ModelState, view: (typeof viewports)[number]['view'], frame: ReturnType<typeof frameForViewport>) => {

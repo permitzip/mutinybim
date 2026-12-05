@@ -177,10 +177,12 @@ const GUARD_H = Math.round(3.5 * FT);
 
 const pt = (x: number, y: number): Vec2 => ({ x: Math.round(x), y: Math.round(y) });
 
+const SHOWCASE_SEED_ACTOR = { actorId: "campus-eor", actor: { id: "campus-eor", name: "Campus EOR", kind: "human" as const } };
+
 function runCmds(model: ModelState, commands: readonly Command[]): ModelState {
   let cur = model;
   for (const command of commands) {
-    const res = executeCommand(cur, command);
+    const res = executeCommand(cur, command, SHOWCASE_SEED_ACTOR);
     if (!res.ok) {
       const hint = "idPrefix" in command ? ` (${command.idPrefix})` : "partId" in command ? ` (${command.partId})` : "";
       throw new Error(`showcase command ${command.type}${hint} failed: ${res.error.code} — ${res.error.message}`);

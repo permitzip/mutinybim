@@ -105,7 +105,23 @@ import {
 } from "@permitzip/bim-kernel";
 export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
   DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
-import { mapConstructionActivities as reviewStageLinks, openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ActivityStageMap, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
+import {
+  mapConstructionActivities as reviewStageLinks,
+  openSchedule,
+  pinApprovedSchedule as pinPlannedBaseline,
+  previewScheduleRebase as reviewPlannedRebase,
+  readStyledGanttCells,
+  readStyledGanttLayout,
+  reviewStyledGantt as reviewWorkbookGantt,
+  scheduleV1ToV2,
+  ScheduleDefinitionError,
+  type ActivityStageMap,
+  type ColumnValues,
+  type RowSet,
+  type ScheduleBaselinePin,
+  type ScheduleRebasePreview,
+  type StyledGanttReview,
+} from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
@@ -1934,6 +1950,119 @@ export const documents = {
     const scope = sliceOf(ctx)?.complete === true ? "full" : "limited_slice";
     try { return onWorkingWithTouched(ctx, "documents.mapConstructionActivities", (model, touched) => reviewStageLinks(model, input, { scope, basis: touched.length ? "working_preview" : "model_revision" })); }
     catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Content pin for an already-approved source snapshot. Does not approve a plan or change a model. */
+  pinApprovedSchedule(snapshot: unknown): ScheduleBaselinePin {
+    try { return pinPlannedBaseline(snapshot); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Preview a new working implementation anchor with preparation held fixed. No dates are applied. */
+  previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown }): ScheduleRebasePreview {
+    try { return reviewPlannedRebase(input); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Re-evaluate the exact cell range exported by `mutiny schedule gantt --evidence`; never reads a file or writes a model. */
+  reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview {
+    try { return reviewWorkbookGantt(readStyledGanttCells(cells), readStyledGanttLayout(layout)); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Record a construction RFI, assumption, or field-verify question anchored to model elements or a plan point. */
+  addQuestion(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly number?: string;
+      readonly type?: "question" | "assumption" | "field_verify";
+      readonly text: string;
+      readonly askOf: string;
+      readonly elementIds?: readonly string[];
+      readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } };
+      readonly blocksIssue?: boolean;
+      readonly closeBy?: string;
+    },
+  ): string {
+    const questionId = spec.id ?? ctx.id("q");
+    ctx.edit({
+      type: "add_question",
+      questions: [
+        {
+          questionId,
+          ...(spec.number ? { number: spec.number } : {}),
+          ...(spec.type ? { type: spec.type } : {}),
+          text: spec.text,
+          askOf: spec.askOf,
+          anchor: {
+            ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+            ...(spec.point ? { point: { levelId: spec.point.levelId, position: { x: spec.point.position.x, y: spec.point.position.y } } } : {}),
+          },
+          ...(spec.blocksIssue !== undefined ? { blocksIssue: spec.blocksIssue } : {}),
+          ...(spec.closeBy ? { closeBy: spec.closeBy } : {}),
+        },
+      ],
+    });
+    return questionId;
+  },
+  /** Record a vendor submittal package offered for specific model elements and specification/requirement references. */
+  addSubmittal(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly title: string;
+      readonly revision?: string;
+      readonly elementIds?: readonly string[];
+      readonly requirementRefs?: readonly string[];
+      readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[];
+    },
+  ): string {
+    const submittalId = spec.id ?? ctx.id("sub");
+    ctx.edit({
+      type: "add_submittal",
+      submittalId,
+      title: spec.title,
+      ...(spec.revision ? { revision: spec.revision } : {}),
+      offeredFor: {
+        ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.requirementRefs?.length ? { requirementRefs: [...spec.requirementRefs] } : {}),
+      },
+      items: spec.items.map((item) => ({
+        id: item.id,
+        label: item.label,
+        ...(item.externalRefs?.length ? { externalRefs: item.externalRefs.map((r) => ({ provider: r.provider, ref: r.ref })) } : {}),
+      })),
+    });
+    return submittalId;
+  },
+  /** Record an approved product / cut-sheet divergence from the contract design basis (never infers responsibility). */
+  recordDivergence(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly elementIds?: readonly string[];
+      readonly requirementRefs?: readonly string[];
+      readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string };
+      readonly notes: string;
+      readonly responsibleParty?: { readonly label: string; readonly ref?: string };
+      readonly responsibilityNote?: string;
+    },
+  ): string {
+    const divergenceId = spec.id ?? ctx.id("div");
+    ctx.edit({
+      type: "record_divergence",
+      divergenceId,
+      designBasis: {
+        ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.requirementRefs?.length ? { requirementRefs: [...spec.requirementRefs] } : {}),
+      },
+      approvedProduct: {
+        label: spec.approvedProduct.label,
+        ...(spec.approvedProduct.submittalId ? { submittalId: spec.approvedProduct.submittalId } : {}),
+        ...(spec.approvedProduct.itemId ? { itemId: spec.approvedProduct.itemId } : {}),
+      },
+      notes: spec.notes,
+      ...(spec.responsibleParty ? { responsibleParty: spec.responsibleParty } : {}),
+      ...(spec.responsibilityNote ? { responsibilityNote: spec.responsibilityNote } : {}),
+    });
+    return divergenceId;
   },
   /** What a schedule can list and show: every class (no argument), or each named class's fields and relationships. */
   scheduleFields(ctx: ScriptContext, classes?: readonly string[]): readonly ScheduleClassFields[] {

@@ -335,6 +335,8 @@ export class ModelViewer3D {
   private readonly nativeRoot = new THREE.Group();
   /** Placement / move preview: drawn over the model, never picked. */
   private readonly ghostRoot = new THREE.Group();
+  private readonly redlineBeforeRoot = new THREE.Group();
+  private readonly redlineAfterRoot = new THREE.Group();
   /** Hover pre-highlight and group selection, over the model; never picked. */
   private readonly highlightRoot = new THREE.Group();
   private groundShadowPlane: THREE.Mesh | null = null;
@@ -558,7 +560,7 @@ export class ModelViewer3D {
     groundShadow.name = "architectural-ground-shadow";
     this.groundShadowPlane = groundShadow;
     this.scene.add(groundShadow);
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.markerRoot, this.ghostRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.markerRoot, this.ghostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, 0.15, 3000);
@@ -1112,6 +1114,32 @@ export class ModelViewer3D {
       this.ghostRoot.add(mesh);
     }
     this.keepInPlanCut(new THREE.Box3().setFromObject(this.ghostRoot));
+  }
+
+  /** Draw historical outlines outside live batches, picking, extents and placement previews. */
+  setRedlineComparison(sides: { readonly before: readonly Solid[]; readonly after: readonly Solid[] } | null): void {
+    for (const [root, solids, material, order] of [
+      [this.redlineBeforeRoot, sides?.before, this.palette.redlineBefore, 20],
+      [this.redlineAfterRoot, sides?.after, this.palette.redlineAfter, 21],
+    ] as const) {
+      disposeObject(root);
+      root.clear();
+      for (const solid of solids ?? []) {
+        const body = solidGeometry(solid);
+        const line = new THREE.LineSegments(new THREE.EdgesGeometry(body, 30), material);
+        body.dispose();
+        placeSolid(line, solid);
+        line.computeLineDistances();
+        line.renderOrder = order;
+        root.add(line);
+      }
+    }
+  }
+
+  /** Showing another side only changes outline visibility, not model geometry or the camera. */
+  setRedlineComparisonSide(side: "both" | "before" | "after"): void {
+    this.redlineBeforeRoot.visible = side !== "after";
+    this.redlineAfterRoot.visible = side !== "before";
   }
 
   /**
@@ -3005,6 +3033,8 @@ export class ModelViewer3D {
     this.controls.dispose();
     for (const entry of this.nativeEntries) disposeObject(entry.object);
     disposeObject(this.ghostRoot);
+    disposeObject(this.redlineBeforeRoot);
+    disposeObject(this.redlineAfterRoot);
     disposeObject(this.joinRoot);
     disposeObject(this.planSymbolRoot);
     disposeObject(this.scalarHeatmapRoot);

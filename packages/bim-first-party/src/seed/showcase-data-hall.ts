@@ -1118,7 +1118,35 @@ export function assignDataHallMepStageCommands(model: ModelState): readonly Comm
       (el.id.startsWith("dc-gen-") || el.id.startsWith("dc-tx-") || el.id.startsWith("dc-swbd-") || el.id.startsWith("dc-ups-") || el.id.startsWith("dc-batt-")),
   );
 
+  const nonModelKinds = new Set(["mep_system", "view", "sheet", "part_type", "element_type", "viewport", "level", "grid"]);
+  const buildingBPhaseIds = idsBy(
+    (el) =>
+      !nonModelKinds.has(el.kind) &&
+      (el.id.startsWith("w-dh-") ||
+        el.id.startsWith("slab-dh-") ||
+        el.id.startsWith("roof-dh-") ||
+        el.id.startsWith("col-dh-") ||
+        el.id.startsWith("bm-dh-") ||
+        el.id.startsWith("ftg-dh-") ||
+        el.id.startsWith("d-dh-") ||
+        el.id.startsWith("win-dh-") ||
+        el.id.startsWith("sp-21") ||
+        el.id.startsWith("lt-dc-") ||
+        el.id.startsWith("dc-") ||
+        el.id.startsWith("show-hall-")),
+  );
+
+  const buswayIds = idsBy((el) => el.kind === "run_segment" && el.id.startsWith("show-hall-busway"));
+  const crahIds = idsBy((el) => el.kind === "part" && el.id.startsWith("dc-crah-"));
+
   return [
+    // Rename legacy phase-named default work groups to clean scope/building work groups on the Campus Showcase
+    // so Work Groups (visibility/lock buckets) never confuse users with Design Phases / 4D Stages.
+    { type: "update_group", groupId: "grp-existing", name: "Site & Civil", description: "Campus parcel, parking, utilities, stormwater and E&SC." },
+    { type: "update_group", groupId: "grp-new", name: "Building A — Studio", description: "Phase 1 two-story commercial studio and core MEP." },
+    { type: "update_group", groupId: "grp-demolition", name: "Building B — Data Hall", description: "Phase 2 Tier III Data Center, 2N power yard and liquid cooling." },
+    ...(buildingBPhaseIds.length > 0 ? [{ type: "assign_elements_to_group" as const, ids: buildingBPhaseIds, groupId: "grp-demolition" }] : []),
+    ...(buildingBPhaseIds.length > 0 ? [{ type: "set_element_phases" as const, ids: buildingBPhaseIds, phaseCreated: "phase-2-data-center" }] : []),
     ...(mepStageIds.length > 0 ? [{ type: "set_construction_stage" as const, elementIds: mepStageIds, stageId: "stage-campus-b-mep" }] : []),
     // CSI MasterFormat 2018 (AACE Class 1/2 Detailed Estimating & Contractor Bids)
     ...classify("firm:csi_2018", "03 30 00", concreteIds),
@@ -1127,7 +1155,7 @@ export function assignDataHallMepStageCommands(model: ModelState): readonly Comm
     ...classify("firm:csi_2018", "23 74 00", idsBy((el) => el.id === "rtu-1" || el.id === "ef-1")),
     ...classify("firm:csi_2018", "23 64 26", coolingIds),
     ...classify("firm:csi_2018", "26 24 00", powerGearIds),
-    ...classify("firm:csi_2018", "26 25 00", idsBy((el) => el.kind === "run_segment" && el.id.startsWith("show-hall-busway"))),
+    ...classify("firm:csi_2018", "26 25 00", buswayIds),
     ...classify("firm:csi_2018", "27 05 36", idsBy((el) => el.kind === "run_segment" && el.id.startsWith("show-hall-tray"))),
     ...classify("firm:csi_2018", "27 11 16", idsBy((el) => el.kind === "part" && (el.id.startsWith("dc-rack-") || el.id.startsWith("dc-mmr-")))),
     // UniFormat II (AACE Class 4 Developer Schematic Pro Forma on the exact same 3D elements!)
@@ -1135,5 +1163,54 @@ export function assignDataHallMepStageCommands(model: ModelState): readonly Comm
     ...classify("firm:uniformat_ii", "B10", steelIds),
     ...classify("firm:uniformat_ii", "D30", coolingIds),
     ...classify("firm:uniformat_ii", "D50", powerGearIds),
+    // Live Construction Admin: Showcase RFI (Q-101) + Approved-as-Noted Submittal with Cut-Sheet Divergence (SUB-26-01)
+    ...(buswayIds.length > 0
+      ? [
+          {
+            type: "add_question" as const,
+            questions: [
+              {
+                questionId: "q-campus-busway-clearance",
+                type: "question" as const,
+                number: "RFI-101",
+                text: "Confirm 2N Overhead Busway (10'-4\" AFF) maintains 18\" vertical clearance above Data Hall 01 Cold Aisle Containment top plenum after CRAH coil submittal revision.",
+                askOf: "MEP & Structural EOR",
+                anchor: { elementIds: buswayIds.slice(0, 4) },
+                blocksIssue: true,
+                closeBy: "2026-10-15",
+              },
+            ],
+          },
+          {
+            type: "add_submittal" as const,
+            submittalId: "sub-campus-26-01",
+            title: "SUB-26-01 — 4000A 2N Overhead Busway & CRAH Chilled-Water Coil Cut Sheet",
+            revision: "Rev 1",
+            offeredFor: { elementIds: [...buswayIds.slice(0, 4), ...crahIds.slice(0, 2)], requirementRefs: ["CSI 26 25 00", "CSI 23 64 26"] },
+            items: [
+              { id: "item-busway", label: "4000A 2N Copper Overhead Busway (UL 857) — Vendor Cut Sheet", externalRefs: [{ provider: "cutsheet", ref: "SUB-26-01-busway-4000A.pdf" }] },
+              { id: "item-crah", label: "300 kW Downflow CRAH w/ High-Efficiency Chilled-Water Coil", externalRefs: [{ provider: "cutsheet", ref: "SUB-26-01-crah-300kw.pdf" }] },
+            ],
+          },
+          {
+            type: "review_submittal" as const,
+            submittalId: "sub-campus-26-01",
+            itemId: "item-crah",
+            state: "approved_as_noted" as const,
+            notes: "Approved as noted: manufacturer top-entry return plenum adds 6 in. height; coordinate overhead busway hanger elevation prior to Phase 2B rough-in.",
+            at: "2026-09-20T14:30:00Z",
+          },
+          {
+            type: "record_divergence" as const,
+            divergenceId: "div-campus-crah-plenum",
+            designBasis: { elementIds: [...crahIds.slice(0, 2), ...buswayIds.slice(0, 2)], requirementRefs: ["CSI 23 64 26 §2.3"] },
+            approvedProduct: { label: "Vendor 300 kW CRAH Top-Entry Plenum (+6\" height vs. basis of design)", submittalId: "sub-campus-26-01", itemId: "item-crah" },
+            notes: "Approved cut sheet requires 6\" additional top-entry plenum clearance; mechanical/electrical contractor to offset busway trapeze hangers 4\" east in Mechanical Plant & Data Hall 01 entry.",
+            responsibleParty: { label: "Mechanical & Electrical Subcontractor (Phase 2B)" },
+            responsibilityNote: "Track any hanger/busway fitting cost delta via private Change Order pricing outside the model.",
+            at: "2026-09-21T10:00:00Z",
+          },
+        ]
+      : []),
   ];
 }

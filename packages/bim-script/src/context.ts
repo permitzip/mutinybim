@@ -730,7 +730,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...supersededInRun.values(),
         ...recordedInRun,
       ];
-      const execCtx = authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : undefined;
+      const execCtx = {
+        actorId: "script-runner",
+        actor: { id: "script-runner", name: "Script", kind: "human" as const },
+        ...(authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : {}),
+      };
       const result = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(working, step, execCtx)));
       if (!result.ok) {
         const outside = result.error.code === "element_not_found" ? outsideSliceWords(input.slice, working, result.error) : null;

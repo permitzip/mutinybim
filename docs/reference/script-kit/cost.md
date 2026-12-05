@@ -6,23 +6,23 @@ Read-only reconciliation of pinned budget and estimate reports. No stored model 
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`cost.auditIntegrity`](#costauditintegrity): Pricing Integrity Lint: compare the live model against a previously captured PricingBaseline (stored outside the model).
-- [`cost.captureBaseline`](#costcapturebaseline): Capture an immutable, digest-pinned PricingBaseline from the current model and a PricedTakeoff.
-- [`cost.compareBids`](#costcomparebids): Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the live 3D model without mutating the model.
+- [`cost.auditIntegrity`](#costauditintegrity): Pricing Integrity Lint: compare the working model against a previously captured PricingBaseline (stored outside the model).
+- [`cost.captureBaseline`](#costcapturebaseline): Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff.
+- [`cost.compareBids`](#costcomparebids): Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the working 3D model without mutating the model.
 - [`cost.convertCurrency`](#costconvertcurrency): Preserve an approved native currency amount beside an explicitly pinned FX display view without overwriting the approved amount.
 - [`cost.fromPricedTakeoff`](#costfrompricedtakeoff): Bridge a live PricedTakeoff (computed in-memory by priceTakeoff() from a party's private price book against the model's QTO quantities) into a canonical, digest-pinned detail_estimate PinnedCostReport ready for cost.reconcile().
-- [`cost.price`](#costprice): Price the live model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
+- [`cost.price`](#costprice): Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
 - [`cost.priceDelta`](#costpricedelta): Price revision-to-revision quantity deltas privately per party for AIA-style change orders without storing money in the model.
-- [`cost.takeoff`](#costtakeoff): Compute native QTO totals from model elements grouped by classification code, stage, and type (quantities only — never prices).
+- [`cost.takeoff`](#costtakeoff): Compute native QTO totals from the working model grouped by classification code, stage, and type (quantities only — never prices).
 - [`cost.reconcile`](#costreconcile): Compare exact approved budget and detailed estimate snapshots with the same scope and currency.
 - [`cost.reportDigest`](#costreportdigest): Pin a retained structured cost report's canonical JSON on the source side.
 
 ## cost.auditIntegrity
 
-Pricing Integrity Lint: compare the live model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.
+Pricing Integrity Lint: compare the working model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.
 
 ```ts
-auditIntegrity(model: ModelState, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit
+auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit
 ```
 
 Topics: cost, pricing integrity, lint, baseline, drift, visual diff, change order, 5d
@@ -33,7 +33,7 @@ Topics: cost, pricing integrity, lint, baseline, drift, visual diff, change orde
 import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
     ctx.report("Integrity audit helper ready", typeof cost.auditIntegrity);
@@ -45,10 +45,10 @@ export default defineScript({
 
 ## cost.captureBaseline
 
-Capture an immutable, digest-pinned PricingBaseline from the current model and a PricedTakeoff. Stored outside the Designer of Record's model so later edits trigger Pricing Integrity drift findings.
+Capture an immutable, digest-pinned PricingBaseline from the working model and a PricedTakeoff. Stored outside the Designer of Record's model so later edits trigger Pricing Integrity drift findings.
 
 ```ts
-captureBaseline(model: ModelState, priced: PricedTakeoff): PricingBaseline
+captureBaseline(ctx: ScriptContext, priced: PricedTakeoff): PricingBaseline
 ```
 
 Topics: cost, baseline, pricing integrity, snapshot, reliance, 5d
@@ -59,7 +59,7 @@ Topics: cost, baseline, pricing integrity, snapshot, reliance, 5d
 import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part"] },
   parameters: {},
   run(ctx) {
     ctx.report("Capture baseline helper ready", typeof cost.captureBaseline);
@@ -71,10 +71,10 @@ export default defineScript({
 
 ## cost.compareBids
 
-Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the live 3D model without mutating the model. Flags scope exclusions (noRate items on the contract drawings), labor hours, lowest bidder per line, and spread.
+Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas directly against the working 3D model without mutating the model. Flags scope exclusions (noRate items on the contract drawings), labor hours, lowest bidder per line, and spread.
 
 ```ts
-compareBids(model: ModelState, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison
+compareBids(ctx: ScriptContext, sourceIds: readonly string[], reader: ReaderParty, options?: CompareCostSourcesOptions): BidLevelingComparison
 ```
 
 Topics: cost, bids, bid leveling, contractor, hot swap, scope gaps, 5d
@@ -85,7 +85,7 @@ Topics: cost, bids, bid leveling, contractor, hot swap, scope gaps, 5d
 import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
     ctx.report("Bid leveling helper ready", typeof cost.compareBids);
@@ -151,10 +151,10 @@ export default defineScript({
 
 ## cost.price
 
-Price the live model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns). Nothing is ever written to the model.
+Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns). Nothing is ever written to the model.
 
 ```ts
-price(model: ModelState, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff
+price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff
 ```
 
 Topics: cost, price, labor, material, breakdown, takeoff, 5d
@@ -165,7 +165,7 @@ Topics: cost, price, labor, material, breakdown, takeoff, 5d
 import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part", "run_segment"] },
   parameters: {},
   run(ctx) {
     ctx.report("Price helper ready", typeof cost.price);
@@ -203,10 +203,10 @@ export default defineScript({
 
 ## cost.takeoff
 
-Compute native QTO totals from model elements grouped by classification code, stage, and type (quantities only — never prices).
+Compute native QTO totals from the working model grouped by classification code, stage, and type (quantities only — never prices).
 
 ```ts
-takeoff(elements: Readonly<Record<string, BimElement>>, options?: TakeoffOptions): readonly TakeoffTotal[]
+takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]
 ```
 
 Topics: cost, qto, takeoff, quantities, 5d
@@ -217,10 +217,11 @@ Topics: cost, qto, takeoff, quantities, 5d
 import { cost, defineScript } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: {},
+  reads: { kinds: ["construction_stage", "part", "run_segment", "slab"] },
   parameters: {},
   run(ctx) {
-    ctx.report("Takeoff helper ready", typeof cost.takeoff);
+    const totals = cost.takeoff(ctx, { system: "firm:csi_2018" });
+    ctx.report("CSI takeoff lines", totals.length);
   },
 });
 ```
