@@ -1,0 +1,472 @@
+// SPDX-License-Identifier: Apache-2.0
+import { money, multiplyMoney } from "@permitzip/bim-units";
+import { canonicalBytes, payloadDigest } from "../authorship/canonical";
+import { constructionStageIdOf, qtoGroupOf } from "../qto/group";
+import { measureElement } from "../qto/measure";
+import type { CostBasisLevel, Money } from "../qto/types";
+import { elementValues } from "../store";
+import type { ModelState } from "../types";
+import { priceTakeoff, type PricedBreakdownTotals, type PricedTakeoff, type PriceTakeoffOptions } from "./price";
+import type { ReaderParty } from "./sources";
+
+// ── 1. Multi-Contractor Bid Hot-Swap & Leveling ────────────────────────────
+
+export interface BidLevelingSourceColumn {
+  readonly sourceId: string;
+  readonly partyLabel: string;
+  readonly basis: string;
+  readonly basisLevel?: CostBasisLevel;
+  readonly currency: string;
+  readonly effectiveDate: string;
+  readonly total: Money;
+  readonly breakdownTotals?: PricedBreakdownTotals;
+  readonly pricedLineCount: number;
+  readonly missingScopeCodes: readonly string[];
+  /** Difference against the reference source (first source or `referenceSourceId`), when currencies match. */
+  readonly varianceVsReference: Money | null;
+}
+
+export interface BidLevelingLine {
+  readonly system: string;
+  readonly code: string;
+  readonly stageId: string | null;
+  readonly measure: string;
+  readonly per: string;
+  readonly quantity: number;
+  /** Keyed by `sourceId`. Missing entry means that contractor excluded / did not price this scope line! */
+  readonly bySource: Readonly<Record<string, { readonly unitRate: Money; readonly amount: Money; readonly laborHours?: number } | null>>;
+  /** `sourceId` of the lowest bidder for this line (when 2+ sources priced it in the same currency). */
+  readonly lowestSourceId: string | null;
+  /** Spread between highest and lowest bid for this line. */
+  readonly spread: Money | null;
+  /** Sources that left this contract-drawing scope line unpriced. */
+  readonly missingInSources: readonly string[];
+}
+
+export interface BidLevelingComparison {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly referenceSourceId: string;
+  readonly sources: readonly BidLevelingSourceColumn[];
+  readonly lines: readonly BidLevelingLine[];
+  /** Union of scope codes present in the model that at least one source failed to price. */
+  readonly scopeGaps: readonly { readonly system: string; readonly code: string; readonly stageId: string | null; readonly missingInSources: readonly string[] }[];
+}
+
+export interface CompareCostSourcesOptions extends PriceTakeoffOptions {
+  /** Which source acts as the baseline for variance calculations (defaults to `sourceIds[0]`). */
+  readonly referenceSourceId?: string;
+}
+
+/**
+ * Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas
+ * directly against the live 3D model without mutating the model. Flags every scope
+ * exclusion (`noRate` items present on the contract drawings that a bidder omitted).
+ */
+export function compareCostSources(
+  model: ModelState,
+  sourceIds: readonly string[],
+  reader: ReaderParty,
+  options: CompareCostSourcesOptions = {},
+): BidLevelingComparison {
+  if (sourceIds.length === 0) throw new Error("Name at least one price book to compare.");
+  const uniqueIds = [...new Set(sourceIds)];
+  const pricedById = new Map<string, PricedTakeoff>();
+  for (const id of uniqueIds) pricedById.set(id, priceTakeoff(model, id, reader, options));
+
+  const referenceSourceId = options.referenceSourceId ?? uniqueIds[0]!;
+  const refPriced = pricedById.get(referenceSourceId);
+  if (!refPriced) throw new Error(`Reference source "${referenceSourceId}" is not in the comparison list.`);
+
+  const sources: BidLevelingSourceColumn[] = uniqueIds.map((id) => {
+    const p = pricedById.get(id)!;
+    const sameCurrency = p.total.currency === refPriced.total.currency;
+    const variance = sameCurrency ? { minor: p.total.minor - refPriced.total.minor, currency: p.total.currency } : null;
+    return {
+      sourceId: id,
+      partyLabel: p.source.party.label,
+      basis: p.source.basis,
+      ...(p.source.basisLevel ? { basisLevel: p.source.basisLevel } : {}),
+      currency: p.source.currency,
+      effectiveDate: p.source.effectiveDate,
+      total: p.total,
+      ...(p.breakdownTotals ? { breakdownTotals: p.breakdownTotals } : {}),
+      pricedLineCount: p.lines.length,
+      missingScopeCodes: [...new Set(p.noRate.map((n) => `${n.system}:${n.code}`))].sort(),
+      varianceVsReference: variance ? { minor: variance.minor, currency: variance.currency } : null,
+    };
+  });
+
+  // Align priced lines by (system, code, stageId, measure) across all sources
+  type Bucket = {
+    system: string;
+    code: string;
+    stageId: string | null;
+    measure: string;
+    per: string;
+    quantity: number;
+    bySource: Record<string, { readonly unitRate: Money; readonly amount: Money; readonly laborHours?: number } | null>;
+  };
+  const buckets = new Map<string, Bucket>();
+  for (const id of uniqueIds) {
+    const p = pricedById.get(id)!;
+    for (const line of p.lines) {
+      const key = `${line.system}\u0000${line.code}\u0000${line.stageId ?? ""}\u0000${line.measure}`;
+      let b = buckets.get(key);
+      if (!b) {
+        b = {
+          system: line.system,
+          code: line.code,
+          stageId: line.stageId,
+          measure: line.measure,
+          per: line.per,
+          quantity: line.quantity,
+          bySource: Object.fromEntries(uniqueIds.map((sid) => [sid, null])),
+        };
+        buckets.set(key, b);
+      }
+      const prev = b.bySource[id];
+      const addedMinor = (prev?.amount.minor ?? 0) + line.amount.minor;
+      const addedHours = (prev?.laborHours ?? 0) + (line.breakdown?.laborHours ?? 0);
+      b.bySource[id] = {
+        unitRate: line.unitRate,
+        amount: { minor: addedMinor, currency: line.amount.currency },
+        ...(addedHours > 0 ? { laborHours: Math.round(addedHours * 100) / 100 } : {}),
+      };
+    }
+  }
+
+  const lines: BidLevelingLine[] = [...buckets.values()]
+    .sort((a, b) => a.code.localeCompare(b.code) || (a.stageId ?? "").localeCompare(b.stageId ?? "") || a.measure.localeCompare(b.measure))
+    .map((b) => {
+      const present = uniqueIds.map((id) => ({ id, val: b.bySource[id] })).filter((x): x is { id: string; val: NonNullable<typeof x.val> } => x.val !== null);
+      const missingInSources = uniqueIds.filter((id) => b.bySource[id] === null);
+      const sameCurrency = present.length >= 2 && present.every((x) => x.val.amount.currency === present[0]!.val.amount.currency);
+      let lowestSourceId: string | null = null;
+      let spread: Money | null = null;
+      if (sameCurrency) {
+        const sorted = [...present].sort((a, c) => a.val.amount.minor - c.val.amount.minor);
+        lowestSourceId = sorted[0]!.id;
+        const diff = sorted[sorted.length - 1]!.val.amount.minor - sorted[0]!.val.amount.minor;
+        spread = { minor: diff, currency: sorted[0]!.val.amount.currency };
+      }
+      return {
+        system: b.system,
+        code: b.code,
+        stageId: b.stageId,
+        measure: b.measure,
+        per: b.per,
+        quantity: b.quantity,
+        bySource: b.bySource,
+        lowestSourceId,
+        spread,
+        missingInSources,
+      };
+    });
+
+  // Collect explicit scope gaps where a code exists in the model's takeoff for one source's system but is unrated
+  const gapMap = new Map<string, { system: string; code: string; stageId: string | null; missingInSources: Set<string> }>();
+  for (const id of uniqueIds) {
+    for (const nr of pricedById.get(id)!.noRate) {
+      const k = `${nr.system}\u0000${nr.code}\u0000${nr.stageId ?? ""}`;
+      let g = gapMap.get(k);
+      if (!g) {
+        g = { system: nr.system, code: nr.code, stageId: nr.stageId, missingInSources: new Set() };
+        gapMap.set(k, g);
+      }
+      g.missingInSources.add(id);
+    }
+  }
+  const scopeGaps = [...gapMap.values()]
+    .map((g) => ({ system: g.system, code: g.code, stageId: g.stageId, missingInSources: [...g.missingInSources].sort() }))
+    .sort((a, b) => a.code.localeCompare(b.code) || (a.stageId ?? "").localeCompare(b.stageId ?? ""));
+
+  return {
+    modelId: model.modelId,
+    revision: Number(model.revision),
+    referenceSourceId,
+    sources,
+    lines,
+    scopeGaps,
+  };
+}
+
+// ── 2. Pricing Integrity Linting (Reliance-based Stale-After-Edit Audit) ───
+
+export interface PricedElementSnapshot {
+  readonly elementId: string;
+  readonly kind: string;
+  readonly classificationKey: string | null;
+  readonly stageId: string | null;
+  readonly measures: Readonly<Record<string, number>>;
+  readonly digest: string;
+}
+
+/**
+ * Estimator/GC/Owner-owned pricing baseline stored OUTSIDE the shared BIM model.
+ * Records the exact model revision and per-element measurement/classification digests
+ * that a priced estimate, contractor bid, or Schedule of Values relied on.
+ */
+export interface PricingBaseline {
+  readonly schema: "mutiny.pricing-baseline/1";
+  readonly modelId: string;
+  readonly capturedRevision: number;
+  readonly sourceId: string;
+  readonly sourceParty: string;
+  readonly currency: string;
+  readonly pricedTotal: Money;
+  readonly systems: readonly string[];
+  readonly elements: Readonly<Record<string, PricedElementSnapshot>>;
+  readonly baselineDigest: string;
+}
+
+export type PricingChangeKind = "added" | "modified" | "deleted" | "reclassified" | "restaged";
+
+export interface PricingIntegrityFinding {
+  /** Stable finding ID compatible with `@permitzip/bim-lint` (`subject:pricing_baseline:<hash>`). */
+  readonly id: string;
+  readonly rule: "cost.pricing_baseline_drift";
+  readonly severity: "warning" | "error";
+  readonly changeKind: PricingChangeKind;
+  readonly elementId: string;
+  /** Reviewed baseline identity so an acceptance never hides drift against a newer baseline. */
+  readonly subject: string;
+  readonly message: string;
+  readonly before: PricedElementSnapshot | null;
+  readonly after: PricedElementSnapshot | null;
+  /** Changed native quantity values (key -> { before, after, delta }). */
+  readonly measureDeltas: Readonly<Record<string, { readonly before: number; readonly after: number; readonly delta: number }>>;
+}
+
+export interface PricingIntegrityAudit {
+  readonly modelId: string;
+  readonly baselineRevision: number;
+  readonly currentRevision: number;
+  readonly baselineDigest: string;
+  readonly status: "clean" | "stale";
+  readonly counts: {
+    readonly added: number;
+    readonly modified: number;
+    readonly deleted: number;
+    readonly reclassified: number;
+    readonly restaged: number;
+    readonly total: number;
+  };
+  /** Element IDs grouped for direct 3D / 2D visual diff highlighting. */
+  readonly visualDiff: {
+    readonly addedIds: readonly string[];
+    readonly modifiedIds: readonly string[];
+    readonly deletedIds: readonly string[];
+  };
+  readonly findings: readonly PricingIntegrityFinding[];
+  /** Present when `options.sourceId` + `options.reader` are supplied to live-reprice the current model. */
+  readonly repriced?: {
+    readonly previousTotal: Money;
+    readonly currentTotal: Money;
+    readonly costDelta: Money;
+  };
+}
+
+function elementSnapshot(model: ModelState, el: ReturnType<typeof elementValues>[number], systems: ReadonlySet<string>): PricedElementSnapshot | null {
+  if ("deleted" in el && el.deleted) return null;
+  const measured = measureElement(model.elements, el);
+  if (!measured) return null;
+  const group = qtoGroupOf(model.elements, el);
+  const c = group.classification;
+  const classificationKey = c && (systems.size === 0 || systems.has(c.system)) ? `${c.system}:${c.code}` : null;
+  if (systems.size > 0 && classificationKey === null) return null;
+  const stageId = constructionStageIdOf(el);
+  const measures: Record<string, number> = {};
+  for (const [k, v] of Object.entries(measured.values).sort(([a], [b]) => a.localeCompare(b))) {
+    if (typeof v === "number" && Number.isFinite(v)) measures[k] = Math.round(v * 1e6) / 1e6;
+  }
+  const core = { elementId: el.id, kind: el.kind, classificationKey, stageId, measures };
+  return { ...core, digest: payloadDigest(canonicalBytes(core)) };
+}
+
+/**
+ * Capture an immutable pricing baseline from the current model and a `PricedTakeoff`.
+ * Stored outside the model so the Designer of Record's model stays clean of pricing data.
+ */
+export function capturePricingBaseline(model: ModelState, priced: PricedTakeoff): PricingBaseline {
+  const systems = [...new Set(priced.lines.map((l) => l.system))].sort();
+  const sysSet = new Set(systems);
+  const elements: Record<string, PricedElementSnapshot> = {};
+  for (const el of elementValues(model.elements)) {
+    const snap = elementSnapshot(model, el, sysSet);
+    if (snap) elements[el.id] = snap;
+  }
+  const body = {
+    schema: "mutiny.pricing-baseline/1" as const,
+    modelId: model.modelId,
+    capturedRevision: Number(model.revision),
+    sourceId: priced.source.id,
+    sourceParty: priced.source.party.id,
+    currency: priced.total.currency,
+    pricedTotal: priced.total,
+    systems,
+    elements,
+  };
+  return { ...body, baselineDigest: payloadDigest(canonicalBytes(body)) };
+}
+
+export interface AuditPricingIntegrityOptions extends PriceTakeoffOptions {
+  /** Optional price source & reader to compute live cost impact alongside element drift. */
+  readonly reader?: ReaderParty;
+  readonly sourceId?: string;
+}
+
+/**
+ * Pricing Integrity Lint: compare the live model against a previously captured `PricingBaseline`.
+ * Flags every priced element that was added, modified, deleted, reclassified, or restaged since
+ * pricing — returning both lint-compatible findings (`subject: pricing_baseline:<hash>`) and
+ * `visualDiff` ID sets (`addedIds`, `modifiedIds`, `deletedIds`) for 3D & 2D highlighting.
+ */
+export function auditPricingIntegrity(
+  model: ModelState,
+  baseline: PricingBaseline,
+  options: AuditPricingIntegrityOptions = {},
+): PricingIntegrityAudit {
+  const sysSet = new Set(baseline.systems);
+  const currentMap = new Map<string, PricedElementSnapshot>();
+  for (const el of elementValues(model.elements)) {
+    const snap = elementSnapshot(model, el, sysSet);
+    if (snap) currentMap.set(el.id, snap);
+  }
+
+  const allIds = [...new Set([...Object.keys(baseline.elements), ...currentMap.keys()])].sort(); // full-scan-ok: baseline.elements is a PricingBaseline snapshot record, not a model element store
+  const subject = `pricing_baseline:${baseline.baselineDigest.slice(0, 20)}`;
+  const findings: PricingIntegrityFinding[] = [];
+  const addedIds: string[] = [];
+  const modifiedIds: string[] = [];
+  const deletedIds: string[] = [];
+  const counts = { added: 0, modified: 0, deleted: 0, reclassified: 0, restaged: 0, total: 0 };
+
+  for (const id of allIds) {
+    const before = baseline.elements[id] ?? null;
+    const after = currentMap.get(id) ?? null;
+    if (before && after && before.digest === after.digest) continue;
+
+    let changeKind: PricingChangeKind;
+    let message: string;
+    const measureDeltas: Record<string, { readonly before: number; readonly after: number; readonly delta: number }> = {};
+
+    if (!before && after) {
+      changeKind = "added";
+      counts.added++;
+      addedIds.push(id);
+      for (const [k, v] of Object.entries(after.measures)) measureDeltas[k] = { before: 0, after: v, delta: v };
+      message = `${after.kind} ${id} (${after.classificationKey ?? "unclassified"}) was added after Rev ${baseline.capturedRevision} pricing.`;
+    } else if (before && !after) {
+      changeKind = "deleted";
+      counts.deleted++;
+      deletedIds.push(id);
+      for (const [k, v] of Object.entries(before.measures)) measureDeltas[k] = { before: v, after: 0, delta: -v };
+      message = `${before.kind} ${id} (${before.classificationKey ?? "unclassified"}) was removed or uncoded after Rev ${baseline.capturedRevision} pricing.`;
+    } else {
+      const b = before!;
+      const a = after!;
+      const keys = [...new Set([...Object.keys(b.measures), ...Object.keys(a.measures)])].sort();
+      for (const k of keys) {
+        const bv = b.measures[k] ?? 0;
+        const av = a.measures[k] ?? 0;
+        if (Math.abs(av - bv) > 1e-6) measureDeltas[k] = { before: bv, after: av, delta: Math.round((av - bv) * 1e6) / 1e6 };
+      }
+      if (b.classificationKey !== a.classificationKey) {
+        changeKind = "reclassified";
+        counts.reclassified++;
+        modifiedIds.push(id);
+        message = `${a.kind} ${id} cost code changed (${b.classificationKey ?? "none"} -> ${a.classificationKey ?? "none"}) since Rev ${baseline.capturedRevision}.`;
+      } else if (b.stageId !== a.stageId && Object.keys(measureDeltas).length === 0) {
+        changeKind = "restaged";
+        counts.restaged++;
+        modifiedIds.push(id);
+        message = `${a.kind} ${id} construction stage changed (${b.stageId ?? "none"} -> ${a.stageId ?? "none"}) since Rev ${baseline.capturedRevision}.`;
+      } else {
+        changeKind = "modified";
+        counts.modified++;
+        modifiedIds.push(id);
+        const summary = Object.entries(measureDeltas)
+          .map(([k, d]) => `${k}: ${d.delta >= 0 ? "+" : ""}${d.delta}`)
+          .join(", ");
+        message = `${a.kind} ${id} geometry/quantities changed (${summary || "properties updated"}) since Rev ${baseline.capturedRevision}.`;
+      }
+    }
+
+    counts.total++;
+    findings.push({
+      id: `cost.pricing_baseline_drift:${id}|subject:${subject}`,
+      rule: "cost.pricing_baseline_drift",
+      severity: changeKind === "deleted" || changeKind === "reclassified" ? "error" : "warning",
+      changeKind,
+      elementId: id,
+      subject,
+      message,
+      before,
+      after,
+      measureDeltas,
+    });
+  }
+
+  let repriced: PricingIntegrityAudit["repriced"];
+  if (options.reader) {
+    const currentPriced = priceTakeoff(model, options.sourceId ?? baseline.sourceId, options.reader, options);
+    if (currentPriced.total.currency === baseline.pricedTotal.currency) {
+      repriced = {
+        previousTotal: baseline.pricedTotal,
+        currentTotal: currentPriced.total,
+        costDelta: { minor: currentPriced.total.minor - baseline.pricedTotal.minor, currency: currentPriced.total.currency },
+      };
+    }
+  }
+
+  return {
+    modelId: model.modelId,
+    baselineRevision: baseline.capturedRevision,
+    currentRevision: Number(model.revision),
+    baselineDigest: baseline.baselineDigest,
+    status: findings.length === 0 ? "clean" : "stale",
+    counts,
+    visualDiff: { addedIds, modifiedIds, deletedIds },
+    findings,
+    ...(repriced ? { repriced } : {}),
+  };
+}
+
+// ── 3. Pinned Currency Views (unified from #481) ───────────────────────────
+
+export interface PinnedCurrencyRate {
+  readonly fromCurrency: string;
+  readonly toCurrency: string;
+  /** Exchange rate multiplier (1 `fromCurrency` = `rate` `toCurrency`). */
+  readonly rate: number;
+  readonly asOfDate: string;
+  readonly sourceRef: string;
+  readonly sourceDigest: string;
+}
+
+export interface PinnedCurrencyView {
+  /** The approved native currency amount — never mutated or overwritten. */
+  readonly approvedNative: Money;
+  /** Derived display amount computed from the pinned FX rate. */
+  readonly converted: Money;
+  readonly fx: PinnedCurrencyRate;
+  readonly viewDigest: string;
+}
+
+/**
+ * Preserve an approved native currency amount alongside an explicitly pinned
+ * FX display view (`#481` unification). Never mutates the approved amount.
+ */
+export function convertPinnedAmount(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView {
+  if (approvedNative.currency !== fx.fromCurrency) {
+    throw new Error(`FX rate converts from ${fx.fromCurrency}, not ${approvedNative.currency}.`);
+  }
+  if (!Number.isFinite(fx.rate) || fx.rate <= 0) {
+    throw new Error("FX exchange rate must be a positive finite number.");
+  }
+  const scaled = multiplyMoney(money(approvedNative.minor, approvedNative.currency), fx.rate);
+  const converted: Money = { minor: scaled.minor, currency: fx.toCurrency };
+  const payload = { approvedNative, converted, fx };
+  return { ...payload, viewDigest: payloadDigest(canonicalBytes(payload)) };
+}

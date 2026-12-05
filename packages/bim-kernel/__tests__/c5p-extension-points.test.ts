@@ -72,6 +72,8 @@ describe("c5p kernel points outside any scope: what they answered before packs",
     expect([...BUILTIN_SERVICE_REGISTRY.byId.keys()]).toEqual(["other"]);
     for (const pack of FIRST_PARTY_PACKS) for (const c of pack.contributions) if (c.pointId === SERVICE_POINT.id) for (const row of c.items as readonly ServiceRow[]) expect(services.byId.get(row.id)).toBe(row);
     expect([...services.byId.keys()].filter((id) => /[.:]/.test(id))).toEqual([
+      "electrical.data_tray",
+      "electrical.busway_path",
       "struct.gravity_load",
       "civil.storm",
       "civil.water",

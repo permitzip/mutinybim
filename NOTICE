@@ -11,6 +11,10 @@ TRADEMARKS.md and packages/bim-ui/assets/LICENSE.md.
 Third-party material included in this repository
 -------------------------------------------------------------------------------
 
+fflate (the command-line quantity package and workbook ZIP writer)
+  Copyright (c) 2026 Arjun Barrett. MIT License.
+  https://github.com/101arrowz/fflate (license included in the installed package).
+
 Liberation Sans fonts
   Files: packages/bim-sheets/fonts/LiberationSans-Regular.ttf,
          LiberationSans-Bold.ttf, LiberationSans-Italic.ttf,

@@ -64,7 +64,7 @@ export async function runExample(source: string, options: { readonly repoRoot: s
     : options.start === "starter"
       ? starterModel(modelId)
       : { modelId, revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
-  const run = await runScriptThroughCoreTools(start, source, { repoRoot: options.repoRoot, apply: true });
+  const run = await runScriptThroughCoreTools(start, source, { repoRoot: options.repoRoot, apply: true, acceptReports: true });
   const reported = run.preview?.status === "reported";
   if (!run.ok && !reported) throw new ExampleRunError(run.stage, run.stage === "bim_check_output" ? run.checked.findings : run.stage === "bim_run_script" ? run.preview : run.applied);
   const model = run.model;
@@ -103,7 +103,7 @@ export interface CoreToolRun {
 export async function runScriptThroughCoreTools(
   start: ModelState,
   source: string,
-  options: { readonly repoRoot: string; readonly apply: boolean; readonly values?: Readonly<Record<string, string | number | boolean>> },
+  options: { readonly repoRoot: string; readonly apply: boolean; readonly acceptReports?: boolean; readonly values?: Readonly<Record<string, string | number | boolean>> },
 ): Promise<CoreToolRun> {
   const modelId = start.modelId;
   // The kernel carries no trade: duct, pipe and wire are first-party add-ons, installed before any model is decided.
@@ -128,6 +128,7 @@ export async function runScriptThroughCoreTools(
     const findings = Array.isArray(checked.findings) ? checked.findings : [];
     if (findings.length > 0) return { ok: false, stage: "bim_check_output", checked, preview: null, applied: null, model: start };
     const preview = await call("bim_run_script", { model_id: modelId, script, ...(options.values ? { values: options.values } : {}) });
+    if (options.acceptReports && preview.status === "reported") return { ok: true, stage: "bim_run_script", checked, preview, applied: null, model: await head() };
     if (preview.status !== "previewed" || !options.apply) return { ok: preview.status === "previewed", stage: "bim_run_script", checked, preview, applied: null, model: start };
     const applied = await call("bim_apply_output", (preview.apply_with as { args: Body }).args);
     return { ok: applied.status === "saved", stage: "bim_apply_output", checked, preview, applied, model: await head() };

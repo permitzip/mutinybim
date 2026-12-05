@@ -11,17 +11,21 @@ import {
   autoDimensionCommand,
   boxAroundAabb,
   boxForRegion,
+  buildDeliverableMatrix,
   buildSheetSceneFor,
   buildViewScene,
   builtinFormTemplate,
   cameraLookingFrom,
   calloutSyncCommands,
+  coordinationImpactsFor,
+  coordinationRecordsForSheet,
   checkUnderlayAlignment,
   createTagStyleFromPreset,
   defaultCamera,
   detailComponents,
   detailsLinkedToElement,
   diagramKinds,
+  elementCoordinationTrace,
   elementsAabb,
   elementsLinkedToDetail,
   enlargedPlanCommands,
@@ -33,6 +37,7 @@ import {
   frameForViewport,
   isAxisAlignedRectPolygon,
   isBoundFormKind,
+  issuedSheetDeliverableReceipt,
   isCalibrated,
   fieldProviderRegistry,
   layoutOneLine,
@@ -50,11 +55,15 @@ import {
   resolveViewProps,
   sheetLayoutCommand,
   sheetViewports,
+  sheetsShowingElements,
+  boundSnapshots,
   tagFieldNames,
   tagStylePreset,
   tagStylePresets,
   takeoffScheduleDefinition,
+  unifiedStorybook,
   unitSystemOf,
+  recordValidityOf,
   viewCamera3d,
   viewCropBox3d,
   workingAngleOf,
@@ -64,6 +73,9 @@ import {
   type Command,
   type CategoryOverrides,
   type CropBox3d,
+  type DeliverableEvidence,
+  type DeliverableMatrix,
+  type DeliverableTemplate,
   type DetailLevel,
   type Discipline,
   type DrawingUnderlay,
@@ -110,8 +122,34 @@ import {
   type ViewType,
   type ViewportTitle,
   type VisualStyle,
+  type DocumentEvidenceAnchor,
+  type IssuedArtifactType,
+  type PartyPrivateNote,
+  type RecordLink,
+  type UnifiedStorybookOptions,
+  type UnifiedStorybookResult,
+  type Validity,
 } from "@permitzip/bim-kernel";
-import { openSchedule, scheduleV1ToV2, ScheduleDefinitionError, type ColumnValues, type RowSet } from "@permitzip/bim-kernel/schedules";
+import { decisionTemplateFromDetermination, type DecisionTemplateItem } from "@permitzip/bim-library";
+export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
+  DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
+import {
+  mapConstructionActivities as reviewStageLinks,
+  openSchedule,
+  pinApprovedSchedule as pinPlannedBaseline,
+  previewScheduleRebase as reviewPlannedRebase,
+  readStyledGanttCells,
+  readStyledGanttLayout,
+  reviewStyledGantt as reviewWorkbookGantt,
+  scheduleV1ToV2,
+  ScheduleDefinitionError,
+  type ActivityStageMap,
+  type ColumnValues,
+  type RowSet,
+  type ScheduleBaselinePin,
+  type ScheduleRebasePreview,
+  type StyledGanttReview,
+} from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
@@ -121,7 +159,7 @@ import {
   type FormatStandardNoteOptions,
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
-import { onWorking } from "./working";
+import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -1430,6 +1468,12 @@ export const documents = {
   reviewReferenceMeasurement(ctx: ScriptContext, input: Omit<Extract<Command, { type: "review_reference_measurement" }>, "type">): void {
     ctx.edit({ ...input, type: "review_reference_measurement" });
   },
+  /** Show the declared checklist, not a permission to issue. Scripts cannot supply verified approvals. */
+  deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence: DeliverableEvidence = {}): DeliverableMatrix {
+    return onWorking(ctx, "documents.deliverableMatrix", (model) => buildDeliverableMatrix(model, template, evidence));
+  },
+  /** Reuse one exact issued sheet in a review matrix without interpreting issue metadata as a signature. */
+  issuedDeliverableReceipt: issuedSheetDeliverableReceipt,
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");
@@ -2024,6 +2068,393 @@ export const documents = {
       if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
       const session = openRows(model, storedDefinition(view), view.id);
       return rowsOut(view.name, session.window(Math.max(0, window.offset ?? 0), Math.min(Math.max(1, window.limit ?? 200), 2000)));
+    });
+  },
+  /** Link cited activities to native stages in a planned-only report. Incomplete model slices never return stage totals. */
+  mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap {
+    const scope = sliceOf(ctx)?.complete === true ? "full" : "limited_slice";
+    try { return onWorkingWithTouched(ctx, "documents.mapConstructionActivities", (model, touched) => reviewStageLinks(model, input, { scope, basis: touched.length ? "working_preview" : "model_revision" })); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Content pin for an already-approved source snapshot. Does not approve a plan or change a model. */
+  pinApprovedSchedule(snapshot: unknown): ScheduleBaselinePin {
+    try { return pinPlannedBaseline(snapshot); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Preview a new working implementation anchor with preparation held fixed. No dates are applied. */
+  previewScheduleRebase(input: { readonly approved: unknown; readonly proposed: unknown; readonly targetAnchor: unknown }): ScheduleRebasePreview {
+    try { return reviewPlannedRebase(input); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Re-evaluate the exact cell range exported by `mutiny schedule gantt --evidence`; never reads a file or writes a model. */
+  reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview {
+    try { return reviewWorkbookGantt(readStyledGanttCells(cells), readStyledGanttLayout(layout)); }
+    catch (error) { throw new ScriptRunError(error instanceof Error ? error.message : String(error)); }
+  },
+  /** Record a construction RFI, assumption, or field-verify question anchored to model elements or a plan point. */
+  addQuestion(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly number?: string;
+      readonly type?: "question" | "assumption" | "field_verify";
+      readonly text: string;
+      readonly askOf: string;
+      readonly elementIds?: readonly string[];
+      readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } };
+      readonly blocksIssue?: boolean;
+      readonly closeBy?: string;
+    },
+  ): string {
+    const questionId = spec.id ?? ctx.id("q");
+    ctx.edit({
+      type: "add_question",
+      questions: [
+        {
+          questionId,
+          ...(spec.number ? { number: spec.number } : {}),
+          ...(spec.type ? { type: spec.type } : {}),
+          text: spec.text,
+          askOf: spec.askOf,
+          anchor: {
+            ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+            ...(spec.point ? { point: { levelId: spec.point.levelId, position: { x: spec.point.position.x, y: spec.point.position.y } } } : {}),
+          },
+          ...(spec.blocksIssue !== undefined ? { blocksIssue: spec.blocksIssue } : {}),
+          ...(spec.closeBy ? { closeBy: spec.closeBy } : {}),
+        },
+      ],
+    });
+    return questionId;
+  },
+  /** Record a vendor submittal package offered for specific model elements and specification/requirement references. */
+  addSubmittal(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly title: string;
+      readonly revision?: string;
+      readonly elementIds?: readonly string[];
+      readonly requirementRefs?: readonly string[];
+      readonly items: readonly { readonly id: string; readonly label: string; readonly externalRefs?: readonly { readonly provider: string; readonly ref: string }[] }[];
+    },
+  ): string {
+    const submittalId = spec.id ?? ctx.id("sub");
+    ctx.edit({
+      type: "add_submittal",
+      submittalId,
+      title: spec.title,
+      ...(spec.revision ? { revision: spec.revision } : {}),
+      offeredFor: {
+        ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.requirementRefs?.length ? { requirementRefs: [...spec.requirementRefs] } : {}),
+      },
+      items: spec.items.map((item) => ({
+        id: item.id,
+        label: item.label,
+        ...(item.externalRefs?.length ? { externalRefs: item.externalRefs.map((r) => ({ provider: r.provider, ref: r.ref })) } : {}),
+      })),
+    });
+    return submittalId;
+  },
+  /** Record an approved product / cut-sheet divergence from the contract design basis (never infers responsibility). */
+  recordDivergence(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly elementIds?: readonly string[];
+      readonly requirementRefs?: readonly string[];
+      readonly approvedProduct: { readonly label: string; readonly submittalId?: string; readonly itemId?: string };
+      readonly notes: string;
+      readonly responsibleParty?: { readonly label: string; readonly ref?: string };
+      readonly responsibilityNote?: string;
+    },
+  ): string {
+    const divergenceId = spec.id ?? ctx.id("div");
+    ctx.edit({
+      type: "record_divergence",
+      divergenceId,
+      designBasis: {
+        ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.requirementRefs?.length ? { requirementRefs: [...spec.requirementRefs] } : {}),
+      },
+      approvedProduct: {
+        label: spec.approvedProduct.label,
+        ...(spec.approvedProduct.submittalId ? { submittalId: spec.approvedProduct.submittalId } : {}),
+        ...(spec.approvedProduct.itemId ? { itemId: spec.approvedProduct.itemId } : {}),
+      },
+      notes: spec.notes,
+      ...(spec.responsibleParty ? { responsibleParty: spec.responsibleParty } : {}),
+      ...(spec.responsibilityNote ? { responsibilityNote: spec.responsibilityNote } : {}),
+    });
+    return divergenceId;
+  },
+  /** Trace every drawing sheet, RFI/question, vendor submittal, approved divergence, and Storybook determination linked to `elementIds`. */
+  coordinationTrace(ctx: ScriptContext, elementIds: readonly string[]) {
+    return onWorking(ctx, "documents.coordinationTrace", (model) => elementCoordinationTrace(model, elementIds));
+  },
+  /** Find every drawing sheet depicting any of `elementIds` (via plan/3D/section viewports, linked details, or direct anchors). */
+  sheetsForElements(ctx: ScriptContext, elementIds: readonly string[]) {
+    return onWorking(ctx, "documents.sheetsForElements", (model) => sheetsShowingElements(model, elementIds));
+  },
+  /** Reverse lookup for a drawing sheet: list every RFI, submittal, divergence, and Storybook decision anchored to elements on `sheetId`. */
+  coordinationForSheet(ctx: ScriptContext, sheetId: string) {
+    return onWorking(ctx, "documents.coordinationForSheet", (model) => coordinationRecordsForSheet(model, sheetId));
+  },
+  /** Check which RFIs, submittals, or divergences would be edited or orphaned if `touchedIds` are modified or `removedIds` deleted. */
+  coordinationImpacts(ctx: ScriptContext, touchedIds: readonly string[], removedIds?: readonly string[]) {
+    return onWorking(ctx, "documents.coordinationImpacts", (model) => coordinationImpactsFor(model, touchedIds, removedIds ?? []));
+  },
+  /** Unified chronological Storybook across determinations, RFIs, submittals, divergences, 4D stages, PE-issued deliverables, and optional host Change Orders — with fail-closed party-scoped private note filtering. */
+  unifiedStorybook(ctx: ScriptContext, options?: UnifiedStorybookOptions): UnifiedStorybookResult {
+    return onWorking(ctx, "documents.unifiedStorybook", (model) => unifiedStorybook(model, options));
+  },
+  /** Add or remove a typed cross-record link on any model record (`determination`, `question`, `submittal`, `divergence`, `construction_stage`, `issued_artifact`). Enforces the commercial firewall. */
+  linkRecords(ctx: ScriptContext, recordId: string, link: RecordLink, options?: { readonly remove?: boolean }): string {
+    ctx.edit({ type: "link_records", recordId, link, ...(options?.remove ? { remove: true } : {}) });
+    return recordId;
+  },
+  /** Update `publicNote` and/or a party-scoped `privateNote` (`{ partyId, text }`) on any governed record kind. */
+  setNotes(
+    ctx: ScriptContext,
+    recordId: string,
+    notes: {
+      readonly publicNote?: string | null;
+      readonly privateNote?: { readonly partyId: string; readonly text: string | null; readonly updatedBy?: string; readonly updatedAt?: string };
+    },
+  ): string {
+    ctx.edit({
+      type: "set_record_notes",
+      recordId,
+      ...(notes.publicNote !== undefined ? { publicNote: notes.publicNote } : {}),
+      ...(notes.privateNote !== undefined ? { privateNote: notes.privateNote } : {}),
+    });
+    return recordId;
+  },
+  /** Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or workbook cell range) on any governed record kind. */
+  attachEvidence(ctx: ScriptContext, recordId: string, evidence: DocumentEvidenceAnchor, options?: { readonly remove?: boolean }): string {
+    ctx.edit({ type: "attach_record_evidence", recordId, evidence, ...(options?.remove ? { remove: true } : {}) });
+    return recordId;
+  },
+  /** Record a PE-sealed formal deliverable (`drawing_set`, `calculation`, or `engineering_report`) with automatic incremental `Reliance` snapshot. Engineers sign issued deliverables only, never raw live models. */
+  recordIssuedArtifact(
+    ctx: ScriptContext,
+    spec: {
+      readonly id?: string;
+      readonly artifactType: IssuedArtifactType;
+      readonly title: string;
+      readonly issueNumber: string;
+      readonly lineageId?: string;
+      readonly revision?: number;
+      readonly contentDigest: string;
+      readonly sealedBy: string;
+      readonly licenceRef?: string;
+      readonly sealedAt?: string;
+      readonly discipline?: string;
+      readonly sheetIds?: readonly string[];
+      readonly elementIds?: readonly string[];
+      readonly publicNote?: string;
+      readonly privateNotes?: readonly PartyPrivateNote[];
+      readonly links?: readonly RecordLink[];
+      readonly evidence?: readonly DocumentEvidenceAnchor[];
+    },
+  ): string {
+    const artifactId = spec.id ?? ctx.id("issued");
+    const modelRev = onWorking(ctx, "documents.recordIssuedArtifact", (m) => m.revision);
+    ctx.edit({
+      type: "record_issued_artifact",
+      artifactId,
+      artifact: {
+        artifactType: spec.artifactType,
+        title: spec.title,
+        issueNumber: spec.issueNumber,
+        lineageId: spec.lineageId ?? "main",
+        revision: spec.revision ?? modelRev,
+        contentDigest: spec.contentDigest,
+        sealedBy: spec.sealedBy,
+        ...(spec.licenceRef ? { licenceRef: spec.licenceRef } : {}),
+        sealedAt: spec.sealedAt ?? new Date().toISOString(),
+        ...(spec.discipline ? { discipline: spec.discipline } : {}),
+        ...(spec.sheetIds && spec.sheetIds.length > 0 ? { sheetIds: [...spec.sheetIds] } : {}),
+        ...(spec.elementIds && spec.elementIds.length > 0 ? { elementIds: [...spec.elementIds] } : {}),
+        ...(spec.publicNote ? { publicNote: spec.publicNote } : {}),
+        ...(spec.privateNotes && spec.privateNotes.length > 0 ? { privateNotes: [...spec.privateNotes] } : {}),
+        ...(spec.links && spec.links.length > 0 ? { links: [...spec.links] } : {}),
+        ...(spec.evidence && spec.evidence.length > 0 ? { evidence: [...spec.evidence] } : {}),
+      },
+    });
+    return artifactId;
+  },
+  /** Check incremental temporal validity (`Reliance`) on any governed record: returns `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts. */
+  recordValidity(ctx: ScriptContext, recordId: string): Validity | null {
+    return onWorking(ctx, "documents.recordValidity", (model) => recordValidityOf(model, recordId));
+  },
+  /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
+  applyDecisionTemplate(
+    ctx: ScriptContext,
+    template: DecisionTemplateItem,
+    spec: {
+      readonly id?: string;
+      readonly subject?: { readonly kind: "model" | "space" | "zone" | "element"; readonly id?: string };
+      readonly value?: string | number | boolean;
+      readonly decidedBy: string;
+      readonly decidedAt?: string;
+      readonly firmPartyId?: string;
+      readonly publicNote?: string;
+      readonly links?: readonly RecordLink[];
+      readonly evidence?: readonly DocumentEvidenceAnchor[];
+    },
+  ): string {
+    const determinationId = spec.id ?? ctx.id("det");
+    const subject = spec.subject ?? { kind: template.subjectKind === "model" ? "model" : "model" };
+    const privateNotes: PartyPrivateNote[] =
+      template.firmPrivateNote && spec.firmPartyId
+        ? [{ partyId: spec.firmPartyId, text: template.firmPrivateNote, updatedBy: spec.decidedBy, updatedAt: spec.decidedAt }]
+        : [];
+    ctx.edit({
+      type: "record_determination",
+      determinationId,
+      subject,
+      key: template.key,
+      title: template.name,
+      value: spec.value ?? template.defaultValue,
+      ...(template.unit ? { unit: template.unit } : {}),
+      reasoning: template.reasoning,
+      ...(spec.publicNote ?? template.publicNote ? { publicNote: spec.publicNote ?? template.publicNote } : {}),
+      ...(privateNotes.length > 0 ? { privateNotes } : {}),
+      ...(spec.links && spec.links.length > 0 ? { links: [...spec.links] } : {}),
+      ...(spec.evidence && spec.evidence.length > 0 ? { evidence: [...spec.evidence] } : {}),
+      libraryTemplateRef: {
+        id: template.id,
+        revision: template.revision,
+        ...(template.contentHash ? { contentHash: template.contentHash } : {}),
+      },
+      decidedBy: spec.decidedBy,
+      ...(spec.decidedAt ? { decidedAt: spec.decidedAt } : {}),
+      ...(template.edition ? { edition: template.edition } : {}),
+      confidence: template.confidence,
+    });
+    return determinationId;
+  },
+  /** Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`). */
+  exportDecisionTemplate(
+    ctx: ScriptContext,
+    determinationId: string,
+    meta: {
+      readonly id?: string;
+      readonly name?: string;
+      readonly discipline: string;
+      readonly revision?: number;
+      readonly firmPrivateNote?: string;
+      readonly codeCitations?: readonly string[];
+      readonly tags?: readonly string[];
+    },
+  ): DecisionTemplateItem {
+    return onWorking(ctx, "documents.exportDecisionTemplate", (model) => {
+      const el = model.elements[determinationId];
+      if (!el || el.kind !== "determination") {
+        throw new ScriptRunError(`No determination "${determinationId}" found to export as a Firm Decision Library template.`);
+      }
+      return decisionTemplateFromDetermination(el.determination, meta);
+    });
+  },
+  /** Record a project Code Reference / Code Study (`rule` record) in the author's own words (never copyrighted code text), optionally anchored to specific model elements/spaces and linked to Storybook decisions or RFIs. Works alongside any external `kernel.requirements_source` provider. */
+  addCodeReference(
+    ctx: ScriptContext,
+    spec: {
+      readonly ruleId?: string;
+      readonly title: string;
+      readonly summary: string;
+      readonly discipline: string;
+      readonly citation: { readonly instrument: string; readonly edition: string; readonly section: string; readonly jurisdiction?: string; readonly adoptedAs?: string };
+      readonly elementIds?: readonly string[];
+      readonly spaceIds?: readonly string[];
+      readonly verifiedBy?: string;
+      readonly verifiedAt?: string;
+      readonly sourceRef?: { readonly provider: string; readonly ref: string };
+      readonly publicNote?: string;
+      readonly privateNotes?: readonly PartyPrivateNote[];
+      readonly links?: readonly RecordLink[];
+      readonly evidence?: readonly DocumentEvidenceAnchor[];
+    },
+  ): string {
+    const ruleId = spec.ruleId?.trim() || ctx.id("code-ref");
+    const anchors = [
+      ...(spec.elementIds ?? []).map((id) => ({ kind: "element" as const, id })),
+      ...(spec.spaceIds ?? []).map((id) => ({ kind: "space" as const, id })),
+    ];
+    ctx.edit({
+      type: "add_local_rule",
+      rule: {
+        ruleId,
+        title: spec.title,
+        summary: spec.summary,
+        discipline: spec.discipline,
+        citation: spec.citation,
+        reads: [],
+        produces: [],
+        manual: true,
+        verification: spec.verifiedBy
+          ? { status: "verified", by: spec.verifiedBy, at: spec.verifiedAt ?? new Date().toISOString() }
+          : { status: "unverified" },
+        ...(anchors.length > 0 ? { appliesAt: { anchors } } : {}),
+        ...(spec.sourceRef ? { sourceRef: spec.sourceRef } : {}),
+        ...(spec.publicNote ? { publicNote: spec.publicNote } : {}),
+      },
+    });
+    const recordId = `rule:${ruleId}`;
+    for (const lnk of spec.links ?? []) {
+      ctx.edit({ type: "link_records", recordId, link: lnk });
+    }
+    for (const ev of spec.evidence ?? []) {
+      ctx.edit({ type: "attach_record_evidence", recordId, evidence: ev });
+    }
+    for (const pn of spec.privateNotes ?? []) {
+      ctx.edit({ type: "set_record_notes", recordId, privateNote: pn });
+    }
+    return recordId;
+  },
+  /** List all project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` provider snapshots, optionally filtered by discipline or element id. */
+  codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }) {
+    return onWorking(ctx, "documents.codeReferences", (model) => {
+      const local = Object.values(model.elements)
+        .filter((el) => el.kind === "rule" && !("deleted" in el && el.deleted))
+        .map((el) => {
+          const r = (el as Extract<typeof el, { kind: "rule" }>).rule;
+          return {
+            id: el.id,
+            provider: r.sourceRef?.provider ?? "local",
+            ruleId: r.ruleId,
+            title: r.title,
+            summary: r.summary,
+            discipline: r.discipline,
+            citation: `${r.citation.instrument} ${r.citation.edition} §${r.citation.section}`,
+            verification: r.verification.status,
+            anchorIds: (r.appliesAt?.anchors ?? []).flatMap((a) => (a.id ? [a.id] : [])),
+            linksCount: Array.isArray(r.links) ? r.links.length : 0,
+            evidenceCount: Array.isArray(r.evidence) ? r.evidence.length : 0,
+          };
+        });
+      const external = boundSnapshots(model.modelId).flatMap((snap) =>
+        snap.rules.map((r) => ({
+          id: `ext:${snap.source.id}:${r.ruleId}`,
+          provider: snap.source.id,
+          ruleId: r.ruleId,
+          title: r.title,
+          summary: r.summary,
+          discipline: r.discipline,
+          citation: `${r.citation.instrument} ${r.citation.edition} §${r.citation.section}`,
+          verification: r.verification.status,
+          anchorIds: (r.appliesAt?.anchors ?? []).flatMap((a) => (a.id ? [a.id] : [])),
+          linksCount: Array.isArray(r.links) ? r.links.length : 0,
+          evidenceCount: Array.isArray(r.evidence) ? r.evidence.length : 0,
+        })),
+      );
+      return [...local, ...external].filter((row) => {
+        if (options?.discipline && row.discipline !== options.discipline) return false;
+        if (options?.elementId && !row.anchorIds.includes(options.elementId)) return false;
+        return true;
+      });
     });
   },
   /** What a schedule can list and show: every class (no argument), or each named class's fields and relationships. */

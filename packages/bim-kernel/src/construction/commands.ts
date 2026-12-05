@@ -2,7 +2,9 @@ import { z } from "zod";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { elementName, isClassifiedElement, isCoreElement } from "../elements/feature";
 import { TrackedReader } from "../model";
+import { organizationOf } from "../organization/model";
 import { GLOBAL_PARTITION } from "../partition";
+import { elementKindTable, kindNatureOf } from "../registry/element-kind-point";
 import { currentSchemaVersion } from "../schema-version/registry";
 import { draftElements } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
@@ -21,6 +23,21 @@ import { constructionStages, isConstructionStage, stageMembersOf } from "./membe
 const id = z.string().trim().min(1).max(200);
 const name = z.string().trim().min(1).max(80);
 const isoDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}(T[0-9:.+\-Z]{0,30})?$/, "a date as YYYY-MM-DD");
+const stageKind = z.enum(["task", "milestone"]);
+const stageDependency = z
+  .object({
+    predecessorId: id,
+    type: z.enum(["FS", "SS", "FF", "SF"]),
+    lagDays: z.number().int().min(-3650).max(3650).optional(),
+  })
+  .strict();
+const stageSegment = z
+  .object({
+    start: isoDate,
+    finish: isoDate,
+    label: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
 const MAX_IDS = 500;
 const MAX_STAGES = 200;
 
@@ -31,12 +48,21 @@ export const constructionCommandSchemas = [
       /** Chosen by the sender so a retried request makes the same stage, not a second one. */
       stageId: id,
       name,
+      /** `"task"` (default) or `"milestone"` (zero-duration diamond). */
+      kind: stageKind.optional(),
       /** Absent: after the last stage. */
       order: z.number().int().min(0).max(100_000).optional(),
+      /** Optional parent Design Phase (`phase` element id) that this stage sequences. */
+      phaseId: id.optional(),
       zoneIds: z.array(id).max(MAX_IDS).optional(),
       classIds: z.array(id).max(MAX_IDS).optional(),
       plannedStart: isoDate.optional(),
       plannedFinish: isoDate.optional(),
+      baselineStart: isoDate.optional(),
+      baselineFinish: isoDate.optional(),
+      percentComplete: z.number().min(0).max(100).optional(),
+      dependencies: z.array(stageDependency).max(40).optional(),
+      segments: z.array(stageSegment).max(24).optional(),
     })
     .strict(),
   z
@@ -44,11 +70,19 @@ export const constructionCommandSchemas = [
       type: z.literal("edit_construction_stage"),
       stageId: id,
       name: name.optional(),
+      kind: stageKind.optional(),
+      /** `null` unlinks it from a design phase. */
+      phaseId: id.nullable().optional(),
       zoneIds: z.array(id).max(MAX_IDS).optional(),
       classIds: z.array(id).max(MAX_IDS).optional(),
       /** `null` clears it. */
       plannedStart: isoDate.nullable().optional(),
       plannedFinish: isoDate.nullable().optional(),
+      baselineStart: isoDate.nullable().optional(),
+      baselineFinish: isoDate.nullable().optional(),
+      percentComplete: z.number().min(0).max(100).nullable().optional(),
+      dependencies: z.array(stageDependency).max(40).nullable().optional(),
+      segments: z.array(stageSegment).max(24).nullable().optional(),
     })
     .strict(),
   /** Every stage of the model, in the new order. */
@@ -94,7 +128,21 @@ function stageOf(e: Edit, raw: string): ConstructionStageElement {
 }
 
 function fingerprint(s: ConstructionStageBody): string {
-  return JSON.stringify([s.name, s.order, s.zoneIds ?? [], s.classIds ?? [], s.plannedStart ?? "", s.plannedFinish ?? ""]);
+  return JSON.stringify([
+    s.name,
+    s.order,
+    s.kind ?? "task",
+    s.phaseId ?? "",
+    s.zoneIds ?? [],
+    s.classIds ?? [],
+    s.plannedStart ?? "",
+    s.plannedFinish ?? "",
+    s.baselineStart ?? "",
+    s.baselineFinish ?? "",
+    s.percentComplete ?? null,
+    s.dependencies ?? [],
+    s.segments ?? [],
+  ]);
 }
 
 function putStage(e: Edit, el: ConstructionStageElement): void {
@@ -107,6 +155,22 @@ function checkDates(start: string | undefined, finish: string | undefined, stage
   if (start && finish && finish.slice(0, 10) < start.slice(0, 10)) refuse("invalid_value", `${stageName} would finish (${finish.slice(0, 10)}) before it starts (${start.slice(0, 10)}). Change one of the dates`);
 }
 
+function checkSegments(segments: ConstructionStageBody["segments"], stageName: string): void {
+  for (const seg of segments ?? []) {
+    if (seg.finish.slice(0, 10) < seg.start.slice(0, 10)) {
+      refuse("invalid_value", `${stageName} has a split segment ending (${seg.finish.slice(0, 10)}) before it starts (${seg.start.slice(0, 10)}).`);
+    }
+  }
+}
+
+function checkDependencies(selfId: string, deps: ConstructionStageBody["dependencies"], stageName: string): void {
+  for (const dep of deps ?? []) {
+    if (dep.predecessorId === selfId) {
+      refuse("invalid_value", `${stageName} cannot depend on itself.`);
+    }
+  }
+}
+
 function nameTaken(e: Edit, stageName: string, self: string): void {
   const want = stageName.trim().toLowerCase();
   for (const s of constructionStages(e.reader.model.elements)) {
@@ -115,15 +179,45 @@ function nameTaken(e: Edit, stageName: string, self: string): void {
   }
 }
 
-function body(fields: { name: string; order: number; zoneIds?: readonly string[]; classIds?: readonly string[]; plannedStart?: string; plannedFinish?: string }): ConstructionStageBody {
+function body(fields: {
+  name: string;
+  order: number;
+  kind?: "task" | "milestone";
+  phaseId?: string;
+  zoneIds?: readonly string[];
+  classIds?: readonly string[];
+  plannedStart?: string;
+  plannedFinish?: string;
+  baselineStart?: string;
+  baselineFinish?: string;
+  percentComplete?: number;
+  dependencies?: ConstructionStageBody["dependencies"];
+  segments?: ConstructionStageBody["segments"];
+}): ConstructionStageBody {
+  const normalizedFinish = fields.kind === "milestone" && fields.plannedStart ? fields.plannedStart : fields.plannedFinish;
+  const normalizedBaseFinish = fields.kind === "milestone" && fields.baselineStart ? fields.baselineStart : fields.baselineFinish;
   return {
     name: fields.name,
     order: fields.order,
+    ...(fields.kind && fields.kind !== "task" ? { kind: fields.kind } : {}),
+    ...(fields.phaseId ? { phaseId: fields.phaseId } : {}),
     ...(fields.zoneIds && fields.zoneIds.length > 0 ? { zoneIds: [...new Set(fields.zoneIds)] } : {}),
     ...(fields.classIds && fields.classIds.length > 0 ? { classIds: [...new Set(fields.classIds)] } : {}),
     ...(fields.plannedStart ? { plannedStart: fields.plannedStart } : {}),
-    ...(fields.plannedFinish ? { plannedFinish: fields.plannedFinish } : {}),
+    ...(normalizedFinish ? { plannedFinish: normalizedFinish } : {}),
+    ...(fields.baselineStart ? { baselineStart: fields.baselineStart } : {}),
+    ...(normalizedBaseFinish ? { baselineFinish: normalizedBaseFinish } : {}),
+    ...(fields.percentComplete !== undefined ? { percentComplete: Math.round(fields.percentComplete * 10) / 10 } : {}),
+    ...(fields.dependencies && fields.dependencies.length > 0 ? { dependencies: fields.dependencies.map((d) => ({ predecessorId: d.predecessorId, type: d.type, ...(d.lagDays ? { lagDays: d.lagDays } : {}) })) } : {}),
+    ...(fields.segments && fields.segments.length > 0 ? { segments: fields.segments.map((seg) => ({ start: seg.start, finish: seg.finish, ...(seg.label ? { label: seg.label } : {}) })) } : {}),
   };
+}
+
+function checkPhase(model: ModelState, phaseId: string | undefined): void {
+  if (!phaseId) return;
+  if (!organizationOf(model).phaseIndex.has(phaseId)) {
+    refuse("element_not_found", `There is no design phase ${phaseId}. Pick a phase from the model`, [asElementId(phaseId)]);
+  }
 }
 
 function checkZones(e: Edit, zoneIds: readonly string[] | undefined): void {
@@ -133,9 +227,11 @@ function checkZones(e: Edit, zoneIds: readonly string[] | undefined): void {
   }
 }
 
-/** Kinds that carry a stage: the building and structure kinds, ceilings, and the classed kinds (spaces, runs, parts). */
+/** Kinds that carry a stage: built core/classified kinds, ceilings, fittings, and any registered physical add-on kind. */
 function takesStage(el: BimElement): boolean {
-  return isCoreElement(el) || isClassifiedElement(el) || el.kind === "ceiling";
+  if (isCoreElement(el) || isClassifiedElement(el) || el.kind === "ceiling" || el.kind === "run_fitting") return true;
+  const row = elementKindTable().row(el.kind);
+  return row !== undefined && kindNatureOf(row) === "physical";
 }
 
 /** A record that may carry a stage (every kind `takesStage` accepts). */
@@ -164,6 +260,10 @@ export function executeConstructionCommand(model: ModelState, command: Construct
         if (e.reader.find(key)) refuse("already_exists", `${command.stageId} already exists; choose a new id for the stage`, [key]);
         nameTaken(e, command.name, command.stageId);
         checkDates(command.plannedStart, command.plannedFinish, command.name);
+        checkDates(command.baselineStart, command.baselineFinish, `${command.name} baseline`);
+        checkSegments(command.segments, command.name);
+        checkDependencies(command.stageId, command.dependencies, command.name);
+        checkPhase(model, command.phaseId);
         checkZones(e, command.zoneIds);
         const existing = constructionStages(model.elements);
         const order = command.order ?? (existing.length === 0 ? 0 : Math.max(...existing.map((s) => s.stage.order)) + 1);
@@ -174,7 +274,21 @@ export function executeConstructionCommand(model: ModelState, command: Construct
           authoredRev: {},
           partition: GLOBAL_PARTITION,
           schemaVersion: currentSchemaVersion("construction_stage"),
-          stage: body({ name: command.name, order, zoneIds: command.zoneIds, classIds: command.classIds, plannedStart: command.plannedStart, plannedFinish: command.plannedFinish }),
+          stage: body({
+            name: command.name,
+            order,
+            kind: command.kind,
+            phaseId: command.phaseId,
+            zoneIds: command.zoneIds,
+            classIds: command.classIds,
+            plannedStart: command.plannedStart,
+            plannedFinish: command.plannedFinish,
+            baselineStart: command.baselineStart,
+            baselineFinish: command.baselineFinish,
+            percentComplete: command.percentComplete,
+            dependencies: command.dependencies,
+            segments: command.segments,
+          }),
         });
         e.summary.push(`Added stage ${command.name}`);
         return done(e);
@@ -183,11 +297,36 @@ export function executeConstructionCommand(model: ModelState, command: Construct
         const prior = stageOf(e, command.stageId);
         const nextName = command.name ?? prior.stage.name;
         if (command.name !== undefined) nameTaken(e, command.name, prior.id);
+        const kind = command.kind ?? prior.stage.kind;
         const start = command.plannedStart === null ? undefined : (command.plannedStart ?? prior.stage.plannedStart);
         const end = command.plannedFinish === null ? undefined : (command.plannedFinish ?? prior.stage.plannedFinish);
+        const baseStart = command.baselineStart === null ? undefined : (command.baselineStart ?? prior.stage.baselineStart);
+        const baseEnd = command.baselineFinish === null ? undefined : (command.baselineFinish ?? prior.stage.baselineFinish);
+        const percentComplete = command.percentComplete === null ? undefined : (command.percentComplete ?? prior.stage.percentComplete);
+        const dependencies = command.dependencies === null ? undefined : (command.dependencies ?? prior.stage.dependencies);
+        const segments = command.segments === null ? undefined : (command.segments ?? prior.stage.segments);
+        const phaseId = command.phaseId === null ? undefined : (command.phaseId ?? prior.stage.phaseId);
         checkDates(start, end, nextName);
+        checkDates(baseStart, baseEnd, `${nextName} baseline`);
+        checkSegments(segments, nextName);
+        checkDependencies(prior.id, dependencies, nextName);
+        checkPhase(model, phaseId);
         checkZones(e, command.zoneIds);
-        const stage = body({ name: nextName, order: prior.stage.order, zoneIds: command.zoneIds ?? prior.stage.zoneIds, classIds: command.classIds ?? prior.stage.classIds, plannedStart: start, plannedFinish: end });
+        const stage = body({
+          name: nextName,
+          order: prior.stage.order,
+          kind,
+          phaseId,
+          zoneIds: command.zoneIds ?? prior.stage.zoneIds,
+          classIds: command.classIds ?? prior.stage.classIds,
+          plannedStart: start,
+          plannedFinish: end,
+          baselineStart: baseStart,
+          baselineFinish: baseEnd,
+          percentComplete,
+          dependencies,
+          segments,
+        });
         if (fingerprint(stage) === fingerprint(prior.stage)) return done(e);
         putStage(e, { ...prior, stage });
         e.summary.push(prior.stage.name === nextName ? `Changed stage ${nextName}` : `Renamed stage ${prior.stage.name} to ${nextName}`);

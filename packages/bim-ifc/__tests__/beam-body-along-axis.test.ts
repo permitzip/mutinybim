@@ -85,18 +85,18 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     expect(beams(landImport(emptyModel(), back.records).model)).toHaveLength(2);
   });
 
-  it("lands every showcase beam on import (all 34 stayed linked before)", () => {
+  it("lands every showcase beam on import (all 72 campus beams convert cleanly)", () => {
     const model = createShowcaseDemoModel("beam-body-showcase");
     const level = beams(model);
-    expect(level).toHaveLength(34);
+    expect(level).toHaveLength(72);
     const { back, of } = roundTrip(model);
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 34, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 72, linked: [] });
     for (const el of level) {
       const got = of(el);
       if (got?.kind !== "beam") throw new Error(`${el.id} did not come back as a beam`);
       expect(Math.hypot(got.start.x - el.start.x, got.start.y - el.start.y)).toBeLessThan(1);
       expect(Math.hypot(got.end.x - el.end.x, got.end.y - el.end.y)).toBeLessThan(1);
     }
-    expect(beams(landImport(emptyModel(), back.records).model)).toHaveLength(34);
+    expect(beams(landImport(emptyModel(), back.records).model)).toHaveLength(72);
   }, 120_000);
 });

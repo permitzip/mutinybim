@@ -1063,7 +1063,8 @@ interface PortKind {
 function portKind(ctx: ImportRuleContext, p: ImportProduct, port: ImportPort): PortKind | string {
   const registry = activeServiceRegistry();
   const stated = port.domain ?? null;
-  const fits = (row: ServiceRow): boolean => row.asSystem && row.connector !== "none" && (stated === null || row.connector === stated);
+  // A routing profile describes the path, not what a device opening carries.
+  const fits = (row: ServiceRow): boolean => row.asSystem && !row.routeProfile && row.connector !== "none" && (stated === null || row.connector === stated);
   // The system type the file gives the port; failing that, the systems the file puts the product in.
   let rows = port.systemType ? registry.rows.filter((row) => fits(row) && row.ifc.system === "IfcDistributionSystem" && row.ifc.predefinedType === port.systemType) : [];
   const exact = rows.length > 0;

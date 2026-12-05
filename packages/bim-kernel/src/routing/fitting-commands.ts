@@ -177,7 +177,7 @@ function setCoefficient(model: ModelState, cmd: Extract<FittingCommand, { type: 
   const name = runLabel(working, f);
   const owner = systemOf(working, f);
   const effective = resolveFitting(owner, f);
-  if (f.domain === "conduit" || !effective) refuse("unsupported_geometry", `Pressure drop isn't calculated for ${f.domain} fittings, so the ${name} takes no coefficient`, [f.id]);
+  if (f.domain === "conduit" || f.domain === "profile" || !effective) refuse("unsupported_geometry", `Pressure drop isn't calculated for ${f.domain} fittings, so the ${name} takes no coefficient`, [f.id]);
   if (effective.family.loss === "not_calculated") {
     refuse(
       "unsupported_geometry",

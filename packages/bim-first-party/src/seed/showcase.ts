@@ -23,6 +23,10 @@ import {
   type ViewElement,
 } from "@permitzip/bim-kernel";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
+import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
+import { activityMapShowcaseCommands } from "./activity-map-showcase";
+import { showcaseBudgetReview } from "./showcase-budget-review";
+import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { DOOR_SCHEDULE, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE } from "@permitzip/bim-pack-architecture";
 import {
   ADA_CURB_RAMP_TYPE,
@@ -173,10 +177,12 @@ const GUARD_H = Math.round(3.5 * FT);
 
 const pt = (x: number, y: number): Vec2 => ({ x: Math.round(x), y: Math.round(y) });
 
+const SHOWCASE_SEED_ACTOR = { actorId: "campus-eor", actor: { id: "campus-eor", name: "Campus EOR", kind: "human" as const } };
+
 function runCmds(model: ModelState, commands: readonly Command[]): ModelState {
   let cur = model;
   for (const command of commands) {
-    const res = executeCommand(cur, command);
+    const res = executeCommand(cur, command, SHOWCASE_SEED_ACTOR);
     if (!res.ok) {
       const hint = "idPrefix" in command ? ` (${command.idPrefix})` : "partId" in command ? ` (${command.partId})` : "";
       throw new Error(`showcase command ${command.type}${hint} failed: ${res.error.code} — ${res.error.message}`);
@@ -234,27 +240,31 @@ const CIVIL_SITE_HIDE = {
 } as const;
 
 function buildShowcaseCivilLandXml(): string {
-  // 7 x 6 lot grid spanning x = -48'..96', y = -40'..68' covering the full 136' x 100' parcel
-  // (-44..92', -36..64') plus a clean perimeter margin around the 56' x 28' studio (0..56', 0..28').
-  // Existing grade slopes naturally from NE high (-1.10') down to SW low (-2.45') toward outfall OF-1.
-  // Proposed subgrade stays cleanly below finished site paving/turf/mulch slabs (-0.98' underside)
-  // while leveling the building pad to -1.10' and maintaining realistic 1–2% drainage slopes toward CI-1, CI-2 and OF-1.
-  const xs = [-48, -24, 0, 28, 56, 76, 96] as const;
-  const ys = [-40, -22, 0, 28, 50, 68] as const;
-  const existingZ = (x: number, y: number): number => Number((-1.75 + 0.0065 * (x - 22) + 0.0095 * (y - 14)).toFixed(2));
+  // Unified 12 × 8 campus lot grid spanning x = -48'..264', y = -40'..108' covering the full 300' × 140'
+  // PermitZIP Technology Campus (-44..256', -36..104'): Building A Studio (0..56', 0..28') on the west
+  // and Building B Tier III Data Center (112..232', -4..76') + North Equipment Yard (76..92') on the east.
+  // Building A pad & Building B pad both level cleanly at -1.10' subgrade while preserving exact Building A
+  // slopes & invert cover (-1.10'..-2.25') and sloping gently outward around Building B toward perimeter swales.
+  const xs = [-48, -24, 0, 28, 56, 76, 96, 112, 160, 208, 232, 264] as const;
+  const ys = [-40, -22, 0, 28, 50, 68, 88, 108] as const;
+  const existingZ = (x: number, y: number): number => Number((-1.75 + 0.0045 * (x - 22) + 0.0075 * (y - 14)).toFixed(2));
   const proposedGrid: readonly (readonly number[])[] = [
     // y = -40 (south street frontage / perimeter edge)
-    [-2.25, -2.05, -1.90, -1.75, -1.62, -1.52, -1.45],
-    // y = -22 (south parking swale draining west to SW outfall)
-    [-2.05, -1.85, -1.68, -1.52, -1.42, -1.35, -1.30],
-    // y = 0 (south pad edge: flat -1.10' under building 0..56')
-    [-1.85, -1.58, -1.10, -1.10, -1.10, -1.32, -1.42],
-    // y = 28 (north pad edge: flat -1.10' under building 0..56')
-    [-1.60, -1.42, -1.10, -1.10, -1.10, -1.28, -1.38],
-    // y = 50 (north boundary swale draining west to CI-2)
-    [-1.48, -1.35, -1.25, -1.18, -1.14, -1.10, -1.08],
-    // y = 68 (north perimeter buffer edge)
-    [-1.38, -1.28, -1.20, -1.14, -1.10, -1.08, -1.05],
+    [-2.25, -2.05, -1.90, -1.75, -1.62, -1.52, -1.45, -1.42, -1.40, -1.42, -1.48, -1.55],
+    // y = -22 (south parking swale draining west to SW outfall & east along campus drive)
+    [-2.05, -1.85, -1.68, -1.52, -1.42, -1.35, -1.30, -1.26, -1.24, -1.26, -1.32, -1.40],
+    // y = 0 (Building A & Building B south pad edge: flat -1.10' under both buildings)
+    [-1.85, -1.58, -1.10, -1.10, -1.10, -1.32, -1.38, -1.10, -1.10, -1.10, -1.10, -1.35],
+    // y = 28 (Building A north edge & Building B mid-hall: flat -1.10' under both buildings)
+    [-1.60, -1.42, -1.10, -1.10, -1.10, -1.28, -1.34, -1.10, -1.10, -1.10, -1.10, -1.32],
+    // y = 50 (Building A north swale & Building B north gallery: flat -1.10' under Building B)
+    [-1.48, -1.35, -1.25, -1.18, -1.14, -1.10, -1.24, -1.10, -1.10, -1.10, -1.10, -1.28],
+    // y = 68 (Building A north buffer & Building B north edge: flat -1.10' under Building B)
+    [-1.38, -1.28, -1.20, -1.14, -1.10, -1.08, -1.18, -1.10, -1.10, -1.10, -1.10, -1.24],
+    // y = 88 (Building B North Generator/Chiller Yard pad: -1.18' flat drainage)
+    [-1.32, -1.24, -1.18, -1.12, -1.08, -1.06, -1.16, -1.16, -1.16, -1.16, -1.18, -1.26],
+    // y = 108 (north campus perimeter buffer edge)
+    [-1.28, -1.20, -1.15, -1.10, -1.06, -1.04, -1.12, -1.14, -1.14, -1.16, -1.20, -1.28],
   ];
   const makeSurface = (name: string, zAt: (ix: number, iy: number, x: number, y: number) => number): string => {
     const pnts: string[] = [];
@@ -2561,14 +2571,27 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "create_3d_view",
       viewId: "view-3d-hero",
-      name: "3D Perspective — South-East Hero",
+      name: "3D Perspective — Unified Campus Hero (Buildings A & B)",
       projection: "perspective",
       camera: {
-        eye: { x: Math.round(80 * FT), y: Math.round(-44 * FT), z: Math.round(36 * FT) },
-        target: { x: Math.round(28 * FT), y: Math.round(14 * FT), z: Math.round(11 * FT) },
+        eye: { x: Math.round(108 * FT), y: Math.round(-155 * FT), z: Math.round(92 * FT) },
+        target: { x: Math.round(108 * FT), y: Math.round(32 * FT), z: Math.round(10 * FT) },
         up: { x: 0, y: 0, z: 1 },
         fovDeg: 40,
-        orthoHeightMm: Math.round(36 * FT),
+        orthoHeightMm: Math.round(110 * FT),
+      },
+    },
+    {
+      type: "create_3d_view",
+      viewId: "view-3d-data-center",
+      name: "3D Perspective — Building B Tier III Data Center",
+      projection: "perspective",
+      camera: {
+        eye: { x: Math.round(172 * FT), y: Math.round(-72 * FT), z: Math.round(58 * FT) },
+        target: { x: Math.round(172 * FT), y: Math.round(38 * FT), z: Math.round(8 * FT) },
+        up: { x: 0, y: 0, z: 1 },
+        fovDeg: 40,
+        orthoHeightMm: Math.round(64 * FT),
       },
     },
     {
@@ -4360,18 +4383,18 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [
     // Real kernel construction phases for Phased E&SC so temporary Phase 1/2 controls show ONLY on the right phased views
     // and automatically disappear on permanent Site, Grading, Utility, Landscape, and Photometric sheets!
-    { type: "create_phase", phaseId: "phase-esc-1", name: "Phase 1 — Clearing & Grading (E&SC)", after: "phase-existing" },
-    { type: "create_phase", phaseId: "phase-esc-2", name: "Phase 2 — Stabilization (E&SC)", after: "phase-esc-1" },
+    { type: "create_phase", phaseId: "phase-esc-1", name: "Site E&SC 1 — Clearing & Grading", after: "phase-existing" },
+    { type: "create_phase", phaseId: "phase-esc-2", name: "Site E&SC 2 — Stabilization", after: "phase-esc-1" },
     {
       type: "create_view",
       viewId: "view-civil-site",
       name: "Civil Site — Grading & Storm Drainage Plan",
       viewType: "floor_plan",
-      crop: { min: pt(-50 * FT, -42 * FT), max: pt(98 * FT, 70 * FT) },
+      crop: { min: pt(-52 * FT, -44 * FT), max: pt(264 * FT, 112 * FT) },
       props: {
         level: "Level 1",
         discipline: "civil",
-        scale: 120,
+        scale: 240,
         visualStyle: "wireframe",
         phaseId: "phase-new",
         phaseFilterId: "pf-complete",
@@ -4437,11 +4460,11 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-civil-utilities",
       name: "Site Utility Plan — Water, Fire & Sanitary",
       viewType: "floor_plan",
-      crop: { min: pt(-48 * FT, -38 * FT), max: pt(94 * FT, 66 * FT) },
+      crop: { min: pt(-52 * FT, -44 * FT), max: pt(264 * FT, 112 * FT) },
       props: {
         level: "Level 1",
         discipline: "civil",
-        scale: 120,
+        scale: 240,
         visualStyle: "wireframe",
         phaseId: "phase-new",
         phaseFilterId: "pf-complete",
@@ -4688,17 +4711,17 @@ function buildShowcase(modelId: string): ModelState {
   //     EXTERIOR SITE PHOTOMETRICS (Issue #318 — Sheets C-100, C-103, C-104)
   // =========================================================================
   m = runCmds(m, [
-    // Phased E&SC construction stages (kernel construction_stage records)
-    { type: "add_construction_stage", stageId: "esc-stage-1", name: "E&SC Phase 1 — Initial Clearing & Grading", order: 1, plannedStart: "2026-04-01", plannedFinish: "2026-06-15" },
-    { type: "add_construction_stage", stageId: "esc-stage-2", name: "E&SC Phase 2 — Utility & Final Stabilization", order: 2, plannedStart: "2026-06-16", plannedFinish: "2026-09-30" },
+    // Phased E&SC construction stages (linked directly to Site E&SC design phases)
+    { type: "add_construction_stage", stageId: "esc-stage-1", name: "E&SC Stage 1 — Initial Clearing & Grading", order: 1, phaseId: "phase-esc-1", plannedStart: "2026-04-01", plannedFinish: "2026-06-15" },
+    { type: "add_construction_stage", stageId: "esc-stage-2", name: "E&SC Stage 2 — Utility & Final Stabilization", order: 2, phaseId: "phase-esc-2", plannedStart: "2026-06-16", plannedFinish: "2026-09-30" },
 
-    // Commercial Parcel & Zoning Controls (136' x 100' = 13,600 ft² = 0.312 ac synthetic Parcel B-1)
+    // Unified Two-Building Campus Parcel & Zoning Controls (300' × 140' = 42,000 ft² = 0.964 ac Parcel B-1)
     {
       type: "create_zone",
       zoneId: "civil-parcel-1",
-      name: "Parcel B-1 Commercial Site",
+      name: "Parcel B-1 Unified Campus Site (Buildings A & B)",
       purpose: SITE_LAYOUT_CLASS.parcel,
-      outline: { levelId: "L1", outline: [pt(-44 * FT, -36 * FT), pt(92 * FT, -36 * FT), pt(92 * FT, 64 * FT), pt(-44 * FT, 64 * FT)] },
+      outline: { levelId: "L1", outline: [pt(-44 * FT, -36 * FT), pt(256 * FT, -36 * FT), pt(256 * FT, 104 * FT), pt(-44 * FT, 104 * FT)] },
     },
     {
       type: "set_element_values",
@@ -4722,21 +4745,21 @@ function buildShowcase(modelId: string): ModelState {
         [SITE_LAYOUT_PARAM.waterTableDepthFt]: 6.5,
       },
     },
-    // Building Setback Envelope (15' front/south, 10' sides, 12' rear/north — encloses building cleanly)
+    // Unified Campus Building Setback Envelope (15' front/south, 10' sides, 12' rear/north — encloses both buildings cleanly)
     {
       type: "create_zone",
       zoneId: "civil-setback-1",
-      name: "C-2 Building Setback Envelope",
+      name: "C-2 Campus Building Setback Envelope",
       purpose: SITE_LAYOUT_CLASS.setback,
-      outline: { levelId: "L1", outline: [pt(-34 * FT, -21 * FT), pt(82 * FT, -21 * FT), pt(82 * FT, 52 * FT), pt(-34 * FT, 52 * FT)] },
+      outline: { levelId: "L1", outline: [pt(-34 * FT, -21 * FT), pt(246 * FT, -21 * FT), pt(246 * FT, 92 * FT), pt(-34 * FT, 92 * FT)] },
     },
-    // Legal Site Easements (non-overlapping with building footprint)
+    // Legal Site Easements (non-overlapping with building footprints)
     {
       type: "create_zone",
       zoneId: "easement-pue-north",
       name: "10' Public Utility Easement (North)",
       purpose: SITE_LAYOUT_CLASS.easement,
-      outline: { levelId: "L1", outline: [pt(-44 * FT, 54 * FT), pt(92 * FT, 54 * FT), pt(92 * FT, 64 * FT), pt(-44 * FT, 64 * FT)] },
+      outline: { levelId: "L1", outline: [pt(-44 * FT, 94 * FT), pt(256 * FT, 94 * FT), pt(256 * FT, 104 * FT), pt(-44 * FT, 104 * FT)] },
     },
     {
       type: "set_element_values",
@@ -4884,7 +4907,7 @@ function buildShowcase(modelId: string): ModelState {
       typeId: "type-slab-civil-turf",
       baseOffsetMm: -220,
       size: { thicknessMm: 80 },
-      placement: { kind: "area", outline: [pt(-44 * FT, -36 * FT), pt(92 * FT, -36 * FT), pt(92 * FT, 64 * FT), pt(-44 * FT, 64 * FT)] },
+      placement: { kind: "area", outline: [pt(-44 * FT, -36 * FT), pt(256 * FT, -36 * FT), pt(256 * FT, 104 * FT), pt(-44 * FT, 104 * FT)] },
     },
     {
       type: "create_element",
@@ -4972,7 +4995,7 @@ function buildShowcase(modelId: string): ModelState {
       zoneId: "esc-lod-1",
       name: "Limit of Disturbance (LOD)",
       purpose: SITE_LAYOUT_CLASS.escLod,
-      outline: { levelId: "L1", outline: [pt(-42 * FT, -34 * FT), pt(90 * FT, -34 * FT), pt(90 * FT, 60 * FT), pt(-42 * FT, 60 * FT)] },
+      outline: { levelId: "L1", outline: [pt(-42 * FT, -34 * FT), pt(254 * FT, -34 * FT), pt(254 * FT, 102 * FT), pt(-42 * FT, 102 * FT)] },
     },
     {
       type: "set_element_values",
@@ -5031,8 +5054,8 @@ function buildShowcase(modelId: string): ModelState {
       levelId: "L1",
       vertices: [
         { xMm: Math.round(-16 * FT), yMm: Math.round(-34 * FT), elevationMm: 0 },
-        { xMm: Math.round(90 * FT), yMm: Math.round(-34 * FT), elevationMm: 0 },
-        { xMm: Math.round(90 * FT), yMm: Math.round(58 * FT), elevationMm: 0 },
+        { xMm: Math.round(254 * FT), yMm: Math.round(-34 * FT), elevationMm: 0 },
+        { xMm: Math.round(254 * FT), yMm: Math.round(102 * FT), elevationMm: 0 },
       ],
     } as unknown as Command,
     {
@@ -5187,13 +5210,13 @@ function buildShowcase(modelId: string): ModelState {
     // Exterior Full-Cutoff LED Site Lighting Poles & Entry Bollards (BUG U0 Dark-Sky Compliant, ≤ 0.50 fc at PL)
     // Placed at offsetMm: 0 so poles & bollards sit solidly on the site paving/islands (18' / 3.5' height is in part geometry!).
     ...([
-      { id: "ext-lp-1", typeId: "elec-site-pole-20ft-led", x: -12, y: -11, z: -130, rot: 90, mark: "LP-1", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-2", typeId: "elec-site-pole-20ft-led", x: 24, y: -11, z: -130, rot: 90, mark: "LP-2", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-3", typeId: "elec-site-pole-20ft-led", x: 56, y: -11, z: -130, rot: 90, mark: "LP-3", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-4", typeId: "elec-site-pole-20ft-led", x: 65, y: 12, z: -130, rot: 180, mark: "LP-4", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-5", typeId: "elec-site-pole-20ft-led", x: -18, y: 12, z: -130, rot: 0, mark: "LP-5", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-6", typeId: "elec-site-pole-20ft-led", x: 65, y: 36, z: -130, rot: 180, mark: "LP-6", profile: "site_area_pole_type5_led" },
-      { id: "ext-lp-7", typeId: "elec-site-pole-20ft-led", x: -18, y: 36, z: -130, rot: 0, mark: "LP-7", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-1", typeId: "elec-site-pole-20ft-led", x: -12, y: -11, z: -130, rot: 270, mark: "LP-1", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-2", typeId: "elec-site-pole-20ft-led", x: 24, y: -11, z: -130, rot: 270, mark: "LP-2", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-3", typeId: "elec-site-pole-20ft-led", x: 56, y: -11, z: -130, rot: 270, mark: "LP-3", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-4", typeId: "elec-site-pole-20ft-led", x: 65, y: 12, z: -130, rot: 0, mark: "LP-4", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-5", typeId: "elec-site-pole-20ft-led", x: -18, y: 12, z: -130, rot: 180, mark: "LP-5", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-6", typeId: "elec-site-pole-20ft-led", x: 65, y: 36, z: -130, rot: 0, mark: "LP-6", profile: "site_area_pole_type5_led" },
+      { id: "ext-lp-7", typeId: "elec-site-pole-20ft-led", x: -18, y: 36, z: -130, rot: 180, mark: "LP-7", profile: "site_area_pole_type5_led" },
       { id: "ext-bl-1", typeId: "elec-site-bollard-led", x: 22, y: -4, z: -25, rot: 0, mark: "BL-1", profile: "exterior_wall_pack_led" },
       { id: "ext-bl-2", typeId: "elec-site-bollard-led", x: 44, y: -4, z: -25, rot: 0, mark: "BL-2", profile: "exterior_wall_pack_led" },
     ] as const).flatMap((lum): Command[] => [
@@ -5280,17 +5303,17 @@ function buildShowcase(modelId: string): ModelState {
   } as const;
 
   m = runCmds(m, [
-    // Sheet C-100: Commercial Site Plan, Zoning Compliance, Parking/ADA §208.2 & Easements
+    // Sheet C-100: Unified Two-Building Campus Site Plan, Zoning Compliance, Parking/ADA §208.2 & Easements
     {
       type: "create_view",
       viewId: "view-civil-site-plan",
-      name: "Site Plan — Zoning, Parking & Easements",
+      name: "Site Plan — Unified Campus Zoning, Parking & Easements",
       viewType: "floor_plan",
-      crop: { min: pt(-52 * FT, -44 * FT), max: pt(100 * FT, 72 * FT) },
+      crop: { min: pt(-52 * FT, -44 * FT), max: pt(264 * FT, 112 * FT) },
       props: {
         level: "Level 1",
         discipline: "civil",
-        scale: 120,
+        scale: 240,
         visualStyle: "wireframe",
         phaseId: "phase-new",
         phaseFilterId: "pf-complete",
@@ -5331,11 +5354,11 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-civil-esc",
       name: "E&SC Plan — Phase 1 (Clearing & Grading)",
       viewType: "floor_plan",
-      crop: { min: pt(-52 * FT, -44 * FT), max: pt(100 * FT, 72 * FT) },
+      crop: { min: pt(-52 * FT, -44 * FT), max: pt(264 * FT, 112 * FT) },
       props: {
         level: "Level 1",
         discipline: "civil",
-        scale: 120,
+        scale: 240,
         visualStyle: "wireframe",
         phaseId: "phase-esc-1",
         phaseFilterId: "pf-all",
@@ -5355,11 +5378,11 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-civil-esc-p2",
       name: "E&SC Plan — Phase 2 (Stabilization)",
       viewType: "floor_plan",
-      crop: { min: pt(-52 * FT, -44 * FT), max: pt(100 * FT, 72 * FT) },
+      crop: { min: pt(-52 * FT, -44 * FT), max: pt(264 * FT, 112 * FT) },
       props: {
         level: "Level 1",
         discipline: "civil",
-        scale: 192,
+        scale: 360,
         visualStyle: "wireframe",
         phaseId: "phase-esc-2",
         phaseFilterId: "pf-complete",
@@ -5389,17 +5412,17 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-civil-esc-p2", sheetId: "sheet-c103", viewId: "view-civil-esc-p2", center: { x: 648, y: 155 } },
     { type: "place_viewport", viewportId: "vp-sched-civil-esc", sheetId: "sheet-c103", viewId: "view-sched-civil-esc", center: { x: 648, y: 385 } },
 
-    // Sheet C-104: Dedicated Site Landscape Plan
+    // Sheet C-104: Dedicated Unified Campus Site Landscape Plan
     {
       type: "create_view",
       viewId: "view-civil-landscape",
-      name: "Site Landscape & Buffer Planting Plan",
+      name: "Site Landscape & Buffer Planting Plan (Unified Campus)",
       viewType: "floor_plan",
-      crop: { min: pt(-52 * FT, -44 * FT), max: pt(100 * FT, 72 * FT) },
+      crop: { min: pt(-52 * FT, -44 * FT), max: pt(264 * FT, 112 * FT) },
       props: {
         level: "Level 1",
         discipline: "civil",
-        scale: 120,
+        scale: 240,
         visualStyle: "wireframe",
         phaseId: "phase-new",
         phaseFilterId: "pf-complete",
@@ -5433,13 +5456,13 @@ function buildShowcase(modelId: string): ModelState {
     {
       type: "create_view",
       viewId: "view-civil-landscape-lighting",
-      name: "Exterior Site Photometrics & Dark-Sky Plan",
+      name: "Exterior Site Photometrics & Dark-Sky Plan (Unified Campus)",
       viewType: "floor_plan",
-      crop: { min: pt(-52 * FT, -44 * FT), max: pt(100 * FT, 72 * FT) },
+      crop: { min: pt(-52 * FT, -44 * FT), max: pt(264 * FT, 112 * FT) },
       props: {
         level: "Level 1",
         discipline: "civil",
-        scale: 120,
+        scale: 240,
         visualStyle: "wireframe",
         phaseId: "phase-new",
         phaseFilterId: "pf-complete",
@@ -5456,7 +5479,7 @@ function buildShowcase(modelId: string): ModelState {
           showContours: true,
           showGridValues: true,
           showFailingHighlights: true,
-          gridSpacingFt: 6,
+          gridSpacingFt: 12,
           contourLevels: [0.5, 1.0, 2.0, 4.0],
         },
       },
@@ -5551,7 +5574,16 @@ function buildShowcase(modelId: string): ModelState {
     { type: "set_view_properties", viewId: "view-detail-fco", props: { lastReviewedRevision: reviewedAtRev } },
     { type: "set_view_properties", viewId: "view-detail-vtr", props: { lastReviewedRevision: reviewedAtRev } },
     { type: "set_parameters", id: "et-1", scope: "instance", values: { room: "MEP / Electrical 101 (Precharge 65 psi Verified)" } },
-    // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
+    ...showcaseDataHall(),
+  ]);
+
+  // Assign Building B Data Hall MEP segments to Phase 2B stage, then derive Campus 4D / 5D / BEP sheets
+  // from the live Showcase model state, and finally enable strict provenance governance out of the box.
+  m = runCmds(m, assignDataHallMepStageCommands(m));
+  m = runCmds(m, [
+    ...activityMapShowcaseCommands(m),
+    ...showcaseBudgetReview(m),
+    ...showcaseDeliverableMatrix(m),
     { type: "set_strict_provenance", enabled: true },
   ]);
 

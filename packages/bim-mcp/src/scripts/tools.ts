@@ -830,30 +830,25 @@ function searchHits(query: string) {
 
 /** The index an agent reads once per thread: short, with where each longer answer is. `keepsScripts`: this host names scripts by id. */
 const referenceIndex = (keepsScripts: boolean) => ({
-  start_here: 'Read this once. Start from bim_script_reference({ example: "<name>" }).',
+  start_here: 'bim_script_reference({ example: "<name>" })',
   examples: KIT_EXAMPLES.map((x) => ({ name: x.name, title: x.title })),
-  workflow: "Find a recipe → write → bim_check_output → bim_run_script (preview only) → show the preview → send apply_with unchanged for approval.",
+  workflow: "recipe → write → bim_check_output → bim_run_script → preview → bim_apply_output(apply_with).",
   ...(keepsScripts
-    ? { send_once: `Send a script's text once. Every answer about it carries script_id: next send script: { id }, and to fix an error script: { id, replace: [{ old: "<exact text>", new: "<fixed text>" }] }. apply_with.args already names the id. Worked example: bim_script_reference({ topic: "${SENDING_SCRIPTS.name}" }).` }
+    ? { send_once: `Send source once; reuse script_id as script: { id } or { id, replace: [{ old, new }] }. Topic: "${SENDING_SCRIPTS.name}".` }
     : {}),
-  read_more: "search: two full matches plus names. topic: exact function or recipe with example. command: ctx.edit fields. example: full script.",
-  prefer: "Use one script per layout: one preview, one approval, one Undo.",
-  module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script"; export default defineScript({ kind: "part" | "layout" | "route", reads, parameters, run(ctx, values) { ... } }). Import nothing else; no fetch, files, timers, Date or Math.random.',
+  read_more: "search | topic | command | example",
+  module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, cost, schedule, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script"; export default defineScript({ kind: "part"|"layout"|"route", reads, parameters, run(ctx, values) {} }). No other imports/IO.',
   kit: kitByNamespace(),
-  /** The jobs an engineer names, each with a worked example: read one with topic (topic: "Schedules") for its steps and script. */
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
-    levels: "Level args are level ids (`building.level`, `ctx.model.levels()`, `reads.levels: true`). Kit helpers also accept a unique level name; raw `ctx.edit` takes ids only.",
-    parts: 'Part scripts (`kind: "part"`) build part types: `parts.part` → bodies → `connector` → `ctx.parts.define(typeId, builder.build())`. End types: `bim_script_reference({ topic: "Connector end types" })`. Example: `topic: "PartBuilder.connector"`.',
-    part_types_in_layouts: 'Layout/route scripts list type ids in `reads.partTypes` ("acme.rtu.*" globs work) and place via `equipment.place`; never call `ctx.parts.define`.',
-    reads: 'Declare what calls read (`wall` for `building.spaceInWalls`; `run_segment`/`run_fitting`/`mep_system` when editing connected equipment). `bim_check_output` flags missing reads.',
-    provenance: 'Under `strictProvenance`, mutating scripts record `ctx.note({ publicNote, privateNote? })` or `ctx.decisions.record`. On `blocking_decisions`, confirm before `ctx.decisions.supersede`. Topic: "Provenance, locked decisions and detail staleness".',
-    see_values: "`ctx.report(label, value)` returns values in `bim_run_script` (50 reports, 16 KB/run); read-only scripts still run. Don't throw to inspect values.",
-    units: '`units.*` returns measures for kit helpers; raw `ctx.edit` takes plain mm (`units.in_(len, "mm")`).',
-    await: "Await every async call and return from `run()` when done.",
+    levels: "Use level IDs (`building.level`, `ctx.model.levels()`, `reads.levels: true`).",
+    parts: 'Part scripts: `parts.part` → bodies → `connector` → `ctx.parts.define`. Layout scripts use `reads.partTypes` + `equipment.place`.',
+    reads: 'Declare reads (`wall` for `spaceInWalls`; `run_segment`/`run_fitting`/`mep_system` for routes).',
+    provenance: '`strictProvenance`: pass `ctx.note`/`ctx.decisions.record`; clear `blocking_decisions` via `ctx.decisions.supersede`.',
+    see_values: "Use `ctx.report(label, value)` (50 reports, 16 KB/run); await async calls.",
+    units: 'Kit takes `units.*`; raw `ctx.edit` takes mm.',
   },
-  limits: "one result ≤ 500 steps (one undo step); 1 GB memory, 30 s, 2 MB output; a run that hits a cap is not run again unchanged.",
-  outside_clients: "Agents outside this server may run the open-source kit themselves and send its output to bim_apply_output ({ output, provenance }); the kernel re-checks every step and a person still approves.",
+  limits: "500 steps (one Undo), 1 GB, 30 s, 2 MB. External output accepted by bim_apply_output.",
 });
 
 /** How a gated tool reaches the person through the client (MCP elicitation), when the client can. */

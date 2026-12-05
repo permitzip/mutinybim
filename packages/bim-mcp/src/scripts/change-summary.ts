@@ -41,8 +41,9 @@ export function editsChange(head: ModelState, output: Extract<ScriptOutput, { ki
   const features = new Set(slice.features);
   let model = head;
   const changed = new Set<string>();
+  const previewCtx = { actorId: "script-runner", actor: { id: "script-runner", name: "Script", kind: "human" as const } };
   for (const batch of output.batches) {
-    const applied = withUpgradePolicy((f) => features.has(f), () => executeCommand(model, batch));
+    const applied = withUpgradePolicy((f) => features.has(f), () => executeCommand(model, batch, previewCtx));
     if (!applied.ok) return { refused: applied.error.message, kernel_code: applied.error.code, element_ids: [...applied.error.elementIds] };
     for (const id of applied.changedIds) changed.add(id);
     for (const id of applied.removedIds) changed.add(id);

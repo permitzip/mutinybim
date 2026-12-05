@@ -28,7 +28,7 @@ const DOCUMENT_ONLY_KINDS: ReadonlySet<BimElement["kind"]> = new Set(["view", "v
  * Routed runs are the same: their links live on the elements at both ends
  * (routing/), so adding, linking or removing them never rebuilds the index.
  */
-const ISOLATED_KINDS: ReadonlySet<BimElement["kind"]> = new Set(["level", "mounting_plane", "part_type", "element_type", "part", "mep_system", "run_segment", "run_fitting", "service_link", "service_catalog", "load_point", "space", "zone", "drawing_underlay", "question", "ceiling", "determination", "rule", "requirement_state", "observation", "construction_stage"]);
+const ISOLATED_KINDS: ReadonlySet<BimElement["kind"]> = new Set(["level", "mounting_plane", "part_type", "element_type", "part", "mep_system", "run_segment", "run_fitting", "service_link", "service_catalog", "load_point", "space", "zone", "drawing_underlay", "question", "ceiling", "determination", "rule", "requirement_state", "observation", "issued_artifact", "construction_stage"]);
 
 export function isIsolatedElement(el: BimElement): boolean {
   return ISOLATED_KINDS.has(el.kind);

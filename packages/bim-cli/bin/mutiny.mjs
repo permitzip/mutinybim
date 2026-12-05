@@ -4,7 +4,7 @@
 // and `npm run example` run them: run only scripts you trust. Nothing here is a
 // sealed runner for other people's scripts.
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { register } from "tsx/esm/api";
@@ -36,6 +36,22 @@ const io = {
     try {
       await writeFile(temp, bytes, { flag: "wx", flush: true });
       await rename(temp, file);
+    } finally {
+      await rm(temp, { force: true });
+    }
+  },
+  writeNewFile: async (file, bytes) => {
+    const dest = path.resolve(file);
+    const dir = path.dirname(dest);
+    await mkdir(dir, { recursive: true });
+    const temp = path.join(dir, `.${randomUUID()}.tmp`);
+    try {
+      await writeFile(temp, bytes, { flag: "wx", flush: true });
+      await link(temp, dest);
+      return true;
+    } catch (err) {
+      if (err?.code === "EEXIST") return false;
+      throw err;
     } finally {
       await rm(temp, { force: true });
     }

@@ -1,6 +1,7 @@
 import { parseJurisdiction } from "../jurisdiction";
 import { registerSchemaStep, schemaSteps, stepAllowed, type SchemaStep } from "../schema-version/registry";
 import type { BimElement } from "../types";
+import { filterPrivateNotesFor } from "./record-bedrock";
 import {
   GRAPH_DETERMINATIONS_FEATURE,
   GRAPH_REQUIREMENT_STATES_FEATURE,
@@ -41,16 +42,21 @@ import {
 const step = (kind: "determination" | "rule" | "requirement_state", feature: string): SchemaStep => ({ kind, from: 1, to: 2, name: `graph-${kind}`, feature, detect: () => false });
 
 export const DETERMINATION_RECORD_STEP = step("determination", GRAPH_DETERMINATIONS_FEATURE);
+export const DETERMINATION_EVIDENCE_STEP: SchemaStep = { kind: "determination", from: 2, to: 3, name: "determination-document-evidence", feature: "graph:document_evidence", detect: () => false };
 export const RULE_RECORD_STEP = step("rule", GRAPH_RULES_FEATURE);
 export const REQUIREMENT_STATE_RECORD_STEP = step("requirement_state", GRAPH_REQUIREMENT_STATES_FEATURE);
 
-for (const s of [DETERMINATION_RECORD_STEP, RULE_RECORD_STEP, REQUIREMENT_STATE_RECORD_STEP]) {
+for (const s of [DETERMINATION_RECORD_STEP, DETERMINATION_EVIDENCE_STEP, RULE_RECORD_STEP, REQUIREMENT_STATE_RECORD_STEP]) {
   if (!schemaSteps(s.kind).some((x) => x.name === s.name)) registerSchemaStep(s);
 }
 
 /** Whether the command being decided may store a determination (the peers read `graph:determinations`). */
 export function determinationsWritable(): boolean {
   return stepAllowed(DETERMINATION_RECORD_STEP);
+}
+
+export function determinationEvidenceWritable(): boolean {
+  return stepAllowed(DETERMINATION_EVIDENCE_STEP);
 }
 
 /** Whether the command being decided may store a local rule (the peers read `graph:rules`). */
@@ -125,19 +131,14 @@ export function publicDeterminationElement(el: DeterminationElement): Determinat
 }
 
 /**
- * Returns a determination, rule, or requirement state without its org-scoped
- * `privateNote` (or the same element when it has none, or is another kind).
- * Used by default (fail-closed) when building slices or public views unless
- * a host explicitly authorizes `includePrivateNotes: true`.
+ * Returns any supported record (`determination`, `rule`, `requirement_state`,
+ * `question`, `question_answer`, `submittal`, `divergence`, `construction_stage`,
+ * `issued_artifact`) with private notes filtered fail-closed:
+ * - No `readerPartyId` → strips ALL `privateNote` and `privateNotes`.
+ * - With `readerPartyId` → keeps ONLY `privateNotes` matching that party.
  */
-export function withoutPrivateNote(el: BimElement): BimElement {
-  const raw = el as unknown as Raw;
-  const field = el.kind === "determination" ? "determination" : el.kind === "rule" ? "rule" : el.kind === "requirement_state" ? "state" : null;
-  if (field === null) return el;
-  const body = raw[field];
-  if (!isRecord(body) || !("privateNote" in body)) return el;
-  const { privateNote: _privateNote, ...pub } = body;
-  return { ...el, [field]: pub } as BimElement;
+export function withoutPrivateNote(el: BimElement, readerPartyId?: string | null): BimElement {
+  return filterPrivateNotesFor(el, readerPartyId);
 }
 
 export function isDeterminationRecord(el: { readonly kind: string } | undefined): el is DeterminationElement {
