@@ -223,6 +223,7 @@ import type { EditorFileChrome } from '@permitzip/bim-editor-host'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { MutinyMark, MutinySplash, WindowControls, useFullscreen, useMutinyPortalContainer, useMutinyPresentation, useMutinyTheme } from '@permitzip/bim-ui'
 import { SessionChromeStore, useSessionChrome } from './state/session-chrome-store'
+import { partTypeEditBlockedReason } from './parts-list/part-edit'
 
 /** The session's sync channel (branch, version and merge requests). */
 type SurfaceSyncChannel = NonNullable<ReturnType<ModelSession['syncChannel']>>
@@ -2980,9 +2981,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     ? blockedReason
     : selection?.kind !== 'authored' || selection.element.kind !== 'part'
       ? 'Select a placed part to edit its type, or open Place part and press the pencil beside one.'
-      : !selectedPartType?.model
-        ? 'This part comes from the starter catalog and has no drawn shape to edit. Use New part to draw one.'
-        : null
+        : partTypeEditBlockedReason(selectedPartType)
   const editSelectedPart = () => {
     if (editPartBlocked === null && selectedPartType) editProjectPart(selectedPartType)
   }
