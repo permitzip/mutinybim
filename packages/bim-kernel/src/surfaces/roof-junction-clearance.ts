@@ -9,6 +9,8 @@ export interface RoofJunctionWitness {
   readonly stationMm: number;
   /** The plan point on the covered cross-section used for the measurement. */
   readonly point: Vec2;
+  /** The measurement point lies on a covered roof edge away from the wall axis. */
+  readonly offAxis: boolean;
   readonly wallTopMm: number;
   /** Bound roof face plus the saved offset, minus the stored wall top, in world millimetres. */
   readonly deltaMm: number;
@@ -246,7 +248,8 @@ export function measureRoofJunctionClearance(elements: Elements, wall: Wall, roo
         const delta = z - wallTopMm + offset;
         const point = pointAt(stationMm, side);
         if (!finitePoint(point) || !Number.isFinite(wallTopMm) || !Number.isFinite(delta)) continue;
-        const witness = { stationMm, point, wallTopMm, deltaMm: Math.abs(delta) <= EPS_MM ? 0 : delta };
+        const offAxis = Math.abs(sideAt(side, stationMm)) > EPS_MM;
+        const witness = { stationMm, point, offAxis, wallTopMm, deltaMm: Math.abs(delta) <= EPS_MM ? 0 : delta };
         if (!low || witness.deltaMm < low.deltaMm - EPS_MM) low = witness;
         if (!high || witness.deltaMm > high.deltaMm + EPS_MM) high = witness;
       }
