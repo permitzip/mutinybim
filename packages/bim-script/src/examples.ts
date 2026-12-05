@@ -24,6 +24,12 @@ export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
+    name: "asset-generation",
+    title: "One design basis for two different assets",
+    builds: "A synthetic growing hall and a transfer depot from one design-basis generator. Verify the grid, elevations, grades, cross sections and reference-only omissions before authoring model geometry.",
+    topics: ["parametric generation", "asset basis", "grid", "envelope", "section", "slope", "coordination"],
+  },
+  {
     name: "quantity-handoff",
     title: "Quantity handoff with PDF reference evidence",
     builds: "A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.",
