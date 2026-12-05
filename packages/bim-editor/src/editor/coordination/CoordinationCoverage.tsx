@@ -31,13 +31,13 @@ export function CoordinationCoverage({ state, current }: {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   return (
-    <Alert data-testid="coordination-coverage">
-      <AlertTitle>Check coverage at revision {state.revision}</AlertTitle>
-      <AlertDescription className="flex flex-col items-start gap-2">
+    <Alert data-testid="coordination-coverage" className="min-w-0 max-w-full overflow-hidden">
+      <AlertTitle className="min-w-0">Check coverage at revision {state.revision}</AlertTitle>
+      <AlertDescription className="flex min-w-0 flex-col items-start gap-2">
         <p>{coverage.rulesAvailable} configured {coverage.rulesAvailable === 1 ? 'rule' : 'rules'} available to run. This does not mean every element could be checked.</p>
         <p>{linkedWords(coverage.links)}</p>
         {coverage.rulesNotAssessable.length > 0 && (
-          <details>
+          <details className="min-w-0 max-w-full">
             <summary>{coverage.rulesNotAssessable.length} {coverage.rulesNotAssessable.length === 1 ? 'rule' : 'rules'} could not run</summary>
             <ul className="list-disc pl-5">
               {coverage.rulesNotAssessable.map(({ rule, reason }) => <li key={rule}>{ruleTitle(rule)}{reason ? ` — ${reason}` : ''}</li>)}
@@ -45,7 +45,7 @@ export function CoordinationCoverage({ state, current }: {
           </details>
         )}
         {stale && <p role="status">Wait for checks on the latest revision before downloading.</p>}
-        <Button type="button" size="sm" variant="outline" disabled={stale} onClick={download}>Download check evidence</Button>
+        <Button type="button" size="sm" variant="outline" className="max-w-full whitespace-normal text-left" disabled={stale} onClick={download}>Download check evidence</Button>
       </AlertDescription>
     </Alert>
   )

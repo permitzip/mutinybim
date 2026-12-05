@@ -74,7 +74,7 @@ const PAPER_SCALES = [
 export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelId, levelName, submit, onPlaced }: Props) {
   const underlays = useEditorHost().data.underlays
   const { files } = useUnderlayCandidatesFrom(underlays, projectId, open)
-  const [tab, setTab] = useState<'local' | 'workspace'>('local')
+  const [tab, setTab] = useState<'local' | 'workspace'>(() => (underlays ? 'workspace' : 'local'))
 
   // Workspace tab state
   const [picked, setPicked] = useState<UnderlayCandidate | null>(null)
@@ -132,6 +132,7 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
       setPdfPage('1')
       setViewOnlyId('__all__')
     } else {
+      setTab(underlays ? 'workspace' : 'local')
       const defaultHost: HostChoice | '' = levelId
         ? `level:${levelId}`
         : levels[0]
@@ -139,7 +140,7 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
           : ''
       setHostChoice(defaultHost)
     }
-  }, [open, levelId, levels])
+  }, [open, levelId, levels, underlays])
 
   useEffect(() => {
     if (!picked || picked.format !== 'pdf') {
