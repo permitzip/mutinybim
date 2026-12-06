@@ -1171,7 +1171,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - underlayId: string
 - levelId: string
-- source: { format: "pdf"|"image"|"dxf"|"dwg"; provider: string; ref: string; page?: number; name: string; sourceDigest?: string }
+- source: { format: "pdf"|"image"|"dxf"|"dwg"; provider: string; ref: string; page?: number; name: string; sourceDigest?: string; sourceFileDigest?: string }
 - opacityPct?: number
 - placement?: { kind: "level"; levelId: string; elevationOffsetMm?: number } | { kind: "reference_plane"; referencePlaneId: string; baseElevationMm?: number; offsetMm?: number; flipNormal?: boolean } | { kind: "view_plane"; viewId: string; offsetMm?: number } | { kind: "plane"; origin: { x: number; y: number; z: number }; uAxis: { x: number; y: number; z: number }; vAxis: { x: number; y: number; z: number } }
 - viewOnlyId?: string

@@ -1355,6 +1355,7 @@ export interface LinkCadUnderlaySpec {
   readonly name: string;
   readonly format?: "dwg" | "dxf" | "pdf";
   readonly ref?: string;
+  readonly sourceFileDigest?: string;
   readonly page?: number;
   readonly host: CadUnderlayHostSpec;
   readonly vectors: UnderlayVectorData | LinkCadVectorInput;
@@ -1385,6 +1386,7 @@ export interface UnderlaySummary {
   readonly id: string;
   readonly name: string;
   readonly format: "pdf" | "image" | "dxf" | "dwg";
+  readonly sourceFileDigest?: string;
   readonly hostKind: "level" | "reference_plane" | "view_plane" | "plane";
   readonly hostLabel: string;
   readonly orientation: "horizontal" | "vertical" | "oblique" | null;

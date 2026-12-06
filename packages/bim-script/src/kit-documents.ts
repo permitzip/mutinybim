@@ -1387,6 +1387,8 @@ export interface LinkCadUnderlaySpec {
   readonly format?: "dwg" | "dxf" | "pdf";
   /** Optional source reference/path/URI stored on the underlay record. */
   readonly ref?: string;
+  /** SHA-256 (sha256:<hex>) of the exact original bytes, from the reader that supplied the vectors. */
+  readonly sourceFileDigest?: string;
   /** Optional PDF page number (1-indexed, for `"pdf"`). */
   readonly page?: number;
   /** 3D host plane: a level, a reference plane, a section/elevation view plane, or an explicit 3D plane. */
@@ -1434,6 +1436,8 @@ export interface UnderlaySummary {
   readonly id: string;
   readonly name: string;
   readonly format: DrawingUnderlay["source"]["format"];
+  /** Original file SHA-256, if recorded at intake. */
+  readonly sourceFileDigest?: string;
   readonly hostKind: "level" | "reference_plane" | "view_plane" | "plane";
   readonly hostLabel: string;
   readonly orientation: "horizontal" | "vertical" | "oblique" | null;
@@ -3769,6 +3773,7 @@ export const documents = {
           id: u.id,
           name: u.source.name,
           format: u.source.format,
+          ...(u.source.sourceFileDigest !== undefined ? { sourceFileDigest: u.source.sourceFileDigest } : {}),
           hostKind: u.placement?.kind ?? "level",
           hostLabel: frame?.hostLabel ?? u.levelId,
           orientation: frame?.orientation ?? null,
@@ -3925,6 +3930,7 @@ export const documents = {
         ref: spec.ref?.trim() || `${underlayId}.${format}`,
         ...(format === "pdf" ? { page: spec.page ?? 1 } : {}),
         name: spec.name.trim(),
+        ...(spec.sourceFileDigest !== undefined ? { sourceFileDigest: spec.sourceFileDigest } : {}),
       },
       placement: resolved.placement,
       ...(resolved.viewOnlyId ? { viewOnlyId: resolved.viewOnlyId } : {}),

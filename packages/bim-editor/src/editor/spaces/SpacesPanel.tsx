@@ -22,6 +22,7 @@ import { SpaceLoadsDialog } from './SpaceLoadsDialog'
 import { SpaceLinkedEnvelope } from './SpaceLinkedEnvelope'
 import { LinkedCopiesReview } from './LinkedCopiesReview'
 import { CodeZonesList } from './CodeZonesList'
+import { UnderlaySourceCheck } from './UnderlaySourceCheck'
 import { OpenRoomsAlert } from './OpenRoomsAlert'
 import { ProposedRoomsReview } from './ProposedRoomsReview'
 import { FireAreasReview } from './FireAreasReview'
@@ -350,6 +351,9 @@ export function SpacesPanel(props: Props) {
                   )}
                 </div>
                 {!calibrated ? <p className="text-xs text-muted-foreground">Pick two points a known distance apart, or type the printed scale. Until then spaces drawn here aren’t traced over it.</p> : null}
+                {u.source.sourceFileDigest && u.source.format !== 'image' ? (
+                  <UnderlaySourceCheck key={u.source.sourceFileDigest} name={u.source.name} digest={u.source.sourceFileDigest} />
+                ) : null}
                 <div className="flex flex-wrap items-center gap-3 text-xs">
                   <span className="w-12">Opacity</span>
                   <Slider className="w-24" min={10} max={100} step={5} value={[u.opacityPct ?? 50]} disabled={editReason !== null} onValueCommit={(v) => send({ type: 'edit_underlay', underlayId: u.id, opacityPct: v[0] ?? 50 }, 'Underlay opacity')} aria-label={`Opacity of ${u.source.name}`} />
