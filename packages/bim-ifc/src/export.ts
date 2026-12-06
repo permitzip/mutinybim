@@ -1071,6 +1071,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
   const context = g.add("IFCGEOMETRICREPRESENTATIONCONTEXT", [$, str("Model"), { int: 3 }, real(1e-5), world, g.add("IFCDIRECTION", [list([real(north.x), real(north.y)])])]);
   const bodyContext = g.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [str("Body"), str("Model"), { derived: true }, { derived: true }, { derived: true }, { derived: true }, context, $, en("MODEL_VIEW"), $]);
   const geo = new GeometryWriter(g, bodyContext);
+  let axisContext: StepRef | undefined;
   const siteRecord = els["site"];
   if (siteRecord?.kind === "site") {
     if (!northKnown) warn(`${siteRecord.id}: the site's true north is not a number, so the file is written with plan north as true north. Set true north again, then export again.`);
@@ -1917,15 +1918,20 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const bounds = s.shape === "conduit" ? conduitEnds(el) : el.domain === "profile" ? straightPiece(els, el) : measuredRunPiece(els, el);
       if (bounds !== el) segmentEnds.set(el.id, bounds);
       // Flex is the tube the 3D view draws along its curve. A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
+      const flexible = !!el.flex && el.size.shape === "round" && cls.entity === "IfcDuctSegment";
       const body = el.flex
         ? (() => {
             const mesh = fittingMesh({ family: null, tubes: [{ rings: flexRings(el), faceted: false }], plates: [], faces: {}, takeoffs: {} });
-            return geo.mesh(mesh.positions, mesh.indices, false);
+            const axis = flexible ? {
+              context: axisContext ??= g.add("IFCGEOMETRICREPRESENTATIONSUBCONTEXT", [str("Axis"), str("Model"), { derived: true }, { derived: true }, { derived: true }, { derived: true }, context, $, en("MODEL_VIEW"), $]),
+              points: flexPoints(el),
+            } : undefined;
+            return geo.mesh(mesh.positions, mesh.indices, false, axis);
           })()
         : s.shape === "rect" && s.openWallMm !== undefined
           ? geo.sweepOpenSection(bounds.start, bounds.end, s.width, s.height, s.openWallMm)
           : geo.sweep(bounds.start, bounds.end, bodySectionOf(s), hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined);
-      product = writeElement(el, cls, name, null, placement, body);
+      product = writeElement(el, flexible ? { ...cls, predefinedType: "FLEXIBLESEGMENT" } : cls, name, null, placement, body);
       for (const [dimension, value] of Object.entries(section)) {
         if (!(value > 0)) continue;
         const path = `run.${dimension}`;

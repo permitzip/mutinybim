@@ -12,6 +12,7 @@ import { checkCeilingHole, checkCeilingOutline, type HoleFault } from "../ceilin
 import { CEILING_HEIGHT_MAX_MM, CEILING_HOLES_MAX, CEILING_OUTLINE_MAX_POINTS, CEILING_THICKNESS_MAX_MM, type Ceiling } from "../ceilings/types";
 import { AIR_RUN_DOMAIN, FITTING_TYPES, RUN_DOMAINS, type FittingType, type HostedOn, type RunPoint, type RunPort } from "../routing/types";
 import { angleBetween, dir3, dist3, dot3, hostedPoints, segmentAxis, segmentLength3, sub3 } from "../routing/geometry";
+import { FLEX_DOMAIN, FLEX_LENGTH_LIMIT_MM } from "../routing/flex";
 import { hasSides, onItsSide } from "../routing/orientation";
 import { matchesBranchHeading, OPPOSITE_BRANCH_PORT, oppositeHostedOn } from "../routing/hosted-double";
 import { branchFitsTrunk, connectorDomainOf, fittingLabel, flowUnitLabel, sameSize, sizeFitsDomain, systemFlowUnitCode, systemRules, transitionReason } from "../routing/rules";
@@ -1683,10 +1684,66 @@ function trimmedRunEnd(ctx: ImportRuleContext, p: ImportProduct, face: ImportPoi
   return Math.hypot(v.x - along * axis.x, v.y - along * axis.y, v.z - along * axis.z) <= MEET_MM ? at : face;
 }
 
+/** Read explicit flex only. A curved mesh or a chord is not an editable centreline. */
+function flexAxis(p: ImportProduct): { readonly points: readonly ImportPoint[]; readonly diameter: number } | string {
+  const { axis, bounds } = p.geometry;
+  if (!axis || axis.length < 3 || axis.length > 64 || !bounds) return "its flexible shape has no readable three-dimensional axis and body";
+  const start = axis[0];
+  const end = axis.at(-1);
+  if (!start || !end || dist3(start, end) <= MEET_MM) return "its flexible axis does not have two distinct ends";
+  let length = 0;
+  for (const [i, point] of axis.entries()) {
+    if (!(["x", "y", "z"] as const).every((k) => Number.isFinite(point[k]) && point[k] >= bounds.min[k] - MEET_MM && point[k] <= bounds.max[k] + MEET_MM)) return "its flexible axis leaves the body bounds";
+    const prior = axis[i - 1];
+    if (!prior) continue;
+    const leg = dist3(point, prior);
+    if (leg <= 0.1) return "its flexible axis has coincident points";
+    length += leg;
+  }
+  if (length > FLEX_LENGTH_LIMIT_MM) return "its flexible axis is longer than a flex connection can be";
+  const [a, b] = p.ports;
+  if (p.ports.length !== 2 || !a?.position || !b?.position || a.domain !== FLEX_DOMAIN || b.domain !== FLEX_DOMAIN) return "its flexible axis needs two placed ports of the right kind";
+  const matches = (at: ImportPoint, other: ImportPoint) => dist3(at, start) <= MEET_MM && dist3(other, end) <= MEET_MM;
+  if (!matches(a.position, b.position) && !matches(b.position, a.position)) return "its flexible axis does not meet the two port centres";
+  if (a.size?.shape !== "round" || b.size?.shape !== "round" || !Number.isFinite(a.size.diameter) || !Number.isFinite(b.size.diameter) || a.size.diameter <= 0 || b.size.diameter <= 0 || Math.abs(a.size.diameter - b.size.diameter) > 0.01) return "its flex ports do not say the same round size";
+  return { points: axis, diameter: a.size.diameter };
+}
+
+/** A flex duct read from its explicit Axis: the axis ends are the run's ends, the samples between are its curve. */
+function flexRun(ctx: ImportRuleContext, p: ImportProduct, level: Level, domain: RunDomain): ImportRuleResult {
+  const curve = flexAxis(p);
+  if (typeof curve === "string") return fail(curve);
+  const size: RunSize = { shape: "round", diameter: curve.diameter };
+  if (!sizeFitsDomain(size, domain)) return fail("its size needs the add-on that owns these runs' sizes (nominal size and material) to come in");
+  const system = systemFor(ctx, p, domain);
+  if (typeof system === "string") return fail(system);
+  const z = level.elevationMm;
+  // Curve samples keep their exported precision: rounding them to tenths would bend the curve the file states.
+  const atLevel = (point: ImportPoint): RunPoint => ({ x: unitPart(point.x), y: unitPart(point.y), z: unitPart(point.z - z) });
+  const start = curve.points[0];
+  const end = curve.points.at(-1);
+  if (!start || !end) return fail("its flexible axis does not have two distinct ends");
+  const record: RunSegment = {
+    ...base(ctx, p, level),
+    kind: "run_segment",
+    domain,
+    systemId: system.id,
+    levelId: level.id,
+    start: atLevel(start),
+    end: atLevel(end),
+    flex: { path: curve.points.slice(1, -1).map(atLevel) },
+    size,
+    links: {},
+    branches: [],
+    flow: 0,
+  };
+  return { ok: true, records: [record] };
+}
+
 /** A straight run segment of the class's run domain, in the system the file puts it in. */
 const runSegment: ImportRuleDef = {
   id: "kernel.run_segment",
-  label: "Straight run segments",
+  label: "Straight run segments and explicit flexible axes",
   forKinds: ["run_segment"],
   convert(p, ctx) {
     if (p.conflictingSystemLabels) return fail("its system properties disagree");
@@ -1696,6 +1753,7 @@ const runSegment: ImportRuleDef = {
     // A utility class can serve several run domains. Its explicit trade size disambiguates a round raceway.
     const domain = ctx.fields.domain ?? (pipeEntity ? "pipe" : p.runSizing?.tradeSize?.shape);
     if (!isRunDomain(domain)) return fail(`${ctx.cls.label} doesn't say what kind of run it is`);
+    if (domain === FLEX_DOMAIN && p.predefinedType === "FLEXIBLESEGMENT") return flexRun(ctx, p, level, domain);
     const read = runSweep(p.geometry, p.runLength);
     if (!read) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : "it isn't one straight piece with a constant section");
     if (typeof read === "string") return fail(read);
@@ -1802,7 +1860,9 @@ function endAt(m: RunMeeting, floorMm: number): JoinedEnd | null {
   const end = gap(m.segment.start) <= gap(m.segment.end) ? "start" : "end";
   const [from, to] = end === "start" ? [m.segment.start, m.segment.end] : [m.segment.end, m.segment.start];
   if (gap(from) > MEET_MM) return null;
-  return { product: m.product, segment: m.segment, end, at: { x: from.x, y: from.y, z: round(from.z + m.floor - floorMm) }, away: dir3(sub3(to, from)) };
+  const inner = m.segment.flex ? (end === "start" ? m.segment.flex.path[0] : m.segment.flex.path.at(-1)) : undefined;
+  const away = inner && m.facing ? { x: -m.facing.x, y: -m.facing.y, z: -m.facing.z } : dir3(sub3(inner ?? to, from));
+  return { product: m.product, segment: m.segment, end, at: { x: from.x, y: from.y, z: round(from.z + m.floor - floorMm) }, away };
 }
 
 /** Half the size of a piece's section, corner to corner: how far off its centre line a point on its faces can be. */
@@ -1813,6 +1873,7 @@ function sectionReach(size: RunSize): number {
 
 /** How far along the piece, from its start, the file joins it, when that is between its ends; null when it is at an end or off the piece. */
 function alongSide(m: RunMeeting): number | null {
+  if (m.segment.flex) return null;
   const axis = segmentAxis(m.segment);
   const from = sub3({ x: m.here.x, y: m.here.y, z: m.here.z - m.floor }, m.segment.start);
   const s = dot3(from, axis);
