@@ -44,7 +44,7 @@ import { createModelFileStore } from "./model-file-store";
 import { downloadName } from "./model-files";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
 import { createLinkedHosts, LINK_STATE_PREFIX, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
-import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, filesPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
+import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
 import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
 import { CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
@@ -1021,6 +1021,31 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         return html(res, view.status, view.body);
       }
       return redirect(res, "/models");
+    }
+
+    const forkRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork$/);
+    if (user && forkRoute?.[1] && (method === "GET" || method === "POST")) {
+      const source = await ownModel(user, forkRoute[1]);
+      if (method === "GET") return html(res, 200, forkPage(config, user, source, (await models.head(source.id)).revision));
+      const form = await readForm(req);
+      const nonce = form.get("creation_key") ?? "";
+      const name = (form.get("name") ?? "").trim();
+      const rawRevision = form.get("source_revision") ?? "";
+      const revision = Number(rawRevision);
+      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(nonce) || !name || name.length > 120 || !/^\d+$/.test(rawRevision) || !Number.isSafeInteger(revision)) {
+        throw new Refusal(400, "Open the fork form again, name the copy and confirm the source revision.");
+      }
+      const prior = await creator.forkReceipt(user.id, nonce, source.id, revision);
+      if (prior?.state === "ready" && prior.name === name) return redirect(res, `/m/${prior.model_id}?view=plan`);
+      const model = await models.head(source.id);
+      if (model.revision !== revision) throw new Refusal(409, "The original changed. Open the fork form again to review the saved revision.");
+      await ownModel(user, source.id);
+      const result = await creator.fork(user.id, nonce, name, model, config.modelLimit);
+      if (result === "quota") throw new Refusal(409, "Your account has no free model slot for this fork.");
+      if (result === "conflict") throw new Refusal(409, "This form already requested a different model. Use a fresh fork form.");
+      if (result === "busy") throw new Refusal(503, "This fork is still being created. Reopen My models or submit the same form again.");
+      if (result.state === "abandoned") throw new Refusal(410, "The fork could not be saved. Reopen the original and use a fresh form.");
+      return redirect(res, `/m/${result.model_id}?view=plan`);
     }
     const modelAction = pathname.match(/^\/models\/([a-z0-9-]+)\/(rename|delete)$/);
     if (user && method === "POST" && modelAction?.[1]) {

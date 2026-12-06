@@ -83,6 +83,78 @@ afterEach(async () => {
   await rm(dataDir, { recursive: true, force: true });
 });
 
+test("a hosted fork starts with only the reviewed design, no history, grants, or internal notes", async () => {
+  await start({ modelLimit: 2 });
+  const owner = await signUp("original-author@example.test", "Original author");
+  const reviewer = await signUp("original-reviewer@example.test", "Original reviewer");
+  const modelId = await makeModel(owner, "Original design");
+  const forkPath = `/models/${modelId}/fork`;
+  await shareByInvitation(base, dataDir, { owner, recipient: reviewer, modelId, email: "original-reviewer@example.test", role: "edit" });
+  const key = await makeAgentKey(owner);
+  const session = await AgentSession.open({
+    modelId, token: "local", url: `${base.replace(/^http/, "ws")}/sync?key=${key}`,
+    actor: agentActor("fixture", "fork", "Fork test"), socketFactory: builtinWebSocketFactory(),
+  });
+  async function form(scheme: "dark" | "light" = "light") {
+    expect((await post("/settings/scheme", { scheme }, owner)).status).toBe(303);
+    const response = await fetch(base + forkPath, { headers: { cookie: owner } });
+    expect(response.status).toBe(200);
+    const page = await response.text();
+    expect(page).toContain('data-slot="card"');
+    expect(page).toContain(`data-mutiny-scheme="${scheme}"`);
+    expect(page).toContain("--mutiny-surface");
+    expect(page).toContain("without internal notes, sharing grants");
+    const creation_key = page.match(/name="creation_key" value="([^"]+)"/)?.[1];
+    const source_revision = page.match(/name="source_revision" value="([^"]+)"/)?.[1];
+    if (!creation_key || !source_revision) throw new Error("Missing fork form data");
+    return { creation_key, source_revision, name: "Separate design" };
+  }
+  try {
+    const stale = await form("dark");
+    const privateNote = "SOURCE-INTERNAL-FORK-FIXTURE";
+    expect(await session.edit({
+      type: "record_determination", determinationId: "fork-note", subject: { kind: "model" }, key: "test.fork", value: true,
+      reasoning: "Test basis.", publicNote: "Coordination confirmed.", privateNote, decidedBy: "Engineer", confidence: "high",
+    }, { idempotencyKey: "create-fork-note" })).toMatchObject({ status: "saved" });
+    expect((await post(forkPath, stale, owner)).status).toBe(409);
+    expect((await fetch(base + forkPath, { headers: { cookie: reviewer } })).status).toBe(403);
+    expect((await post(forkPath, await form(), reviewer)).status).toBe(403);
+    expect(await session.request({ type: "branch_create", name: "Original-only option" })).toMatchObject({ type: "branch_saved" });
+    expect(await session.request({ type: "version_save", name: "Original-only pin" })).toMatchObject({ type: "version_saved" });
+
+    const exact = await form();
+    const response = await post(forkPath, exact, owner);
+    expect(response.status).toBe(303);
+    const location = response.headers.get("location") ?? "";
+    const forkId = location.match(/\/m\/([a-z0-9-]+)/)?.[1];
+    if (!forkId) throw new Error("No fork model in the redirect");
+    expect(forkId).not.toBe(modelId);
+    const copy = await app!.models.head(forkId);
+    expect(copy).toMatchObject({ modelId: forkId, revision: 0, elements: {
+      "fork-note": { version: 0, authoredRev: {}, determination: { publicNote: "Coordination confirmed." } },
+    } });
+    expect(JSON.stringify(copy)).not.toContain(privateNote);
+    expect(JSON.stringify(copy)).not.toContain(modelId);
+    expect(await app!.db.sharesOf(forkId)).toEqual([]);
+    expect(await app!.db.countModelsOf((await app!.db.userByEmail("original-author@example.test"))!.id)).toBe(2);
+    expect((await fetch(`${base}/api/hosted/models/${forkId}/summary`, { headers: { cookie: reviewer } })).status).toBe(404);
+    const forkHost = await app!.models.host(forkId);
+    const snapshot = await forkHost.snapshot();
+    expect(snapshot.main.history).toEqual([]);
+    expect(snapshot.copies).toEqual({});
+    expect(await forkHost.registry.versions(forkId)).toEqual([]);
+    expect((await app!.models.head(modelId)).elements["fork-note"]).toMatchObject({ determination: { privateNote } });
+
+    expect(await session.edit({ type: "create_level", levelId: "later-source-only", name: "Later source level", elevationMm: 3000 },
+      { idempotencyKey: "edit-later-source-only" })).toMatchObject({ status: "saved" });
+    expect((await post(forkPath, exact, owner)).headers.get("location")).toBe(location);
+    expect((await app!.models.head(forkId)).elements["later-source-only"]).toBeUndefined();
+    expect((await post(forkPath, await form(), owner)).status).toBe(409);
+  } finally {
+    session.close();
+  }
+}, 60_000);
+
 test("sign up, make a model, and see it listed; signed-out visitors are sent to log in", async () => {
   await start();
   const cookie = await signUp("sam@example.com");

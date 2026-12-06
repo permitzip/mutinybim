@@ -533,6 +533,9 @@ function OwnModel({ m }: { m: ModelRow }) {
         <Button asChild size="sm" variant="outline">
           <a href={`/models/${m.id}/files`}>Files</a>
         </Button>
+        <Button asChild size="sm" variant="ghost">
+          <a href={`/models/${m.id}/fork`}>Fork</a>
+        </Button>
         <details className="group relative">
           <summary data-slot="button" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "cursor-pointer list-none")}>
             Rename
@@ -551,6 +554,35 @@ function OwnModel({ m }: { m: ModelRow }) {
         </ConfirmForm>
       </div>
     </li>
+  );
+}
+
+export function forkPage(config: WebConfig, user: UserRow, model: ModelRow, revision: number): string {
+  return page(
+    <Card>
+      <CardHeader>
+        <CardTitle>Fork “{model.name}”</CardTitle>
+        <CardDescription>
+          Create a separate model from saved revision {revision}. The design is copied without internal notes, sharing grants,
+          history, or issued files. Edits to the new model do not affect the original.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form method="post" action={`/models/${model.id}/fork`} className="flex flex-col gap-4">
+          <input type="hidden" name="creation_key" value={randomUUID()} />
+          <input type="hidden" name="source_revision" value={revision} />
+          <Field>
+            <Label htmlFor="fork-model-name">New model name</Label>
+            <Input id="fork-model-name" name="name" required maxLength={120} defaultValue={`${model.name} copy`.slice(0, 120)} />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit">Create fork</Button>
+            <Button asChild variant="outline"><a href="/models">Cancel</a></Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>,
+    { title: "Fork model", user: frameUser(user), quote: config.quote, flash: null, narrow: true },
   );
 }
 
