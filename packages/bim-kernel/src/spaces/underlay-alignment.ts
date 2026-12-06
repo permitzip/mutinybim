@@ -130,12 +130,10 @@ function nearestPointOnSeg(p: Vec2, s: PlaneSeg): { readonly pt: Vec2; readonly 
   return { pt: { x: qx, y: qy }, dist: Math.hypot(p.x - qx, p.y - qy) };
 }
 
-function angleDiffMod90(a: Vec2, b: Vec2): number {
+function angleDiffParallel(a: Vec2, b: Vec2): number {
   const dot = Math.abs(a.x * b.x + a.y * b.y);
-  const cross = Math.abs(a.x * b.y - a.y * b.x);
-  // Distance from parallel (dot=1) or perpendicular (cross=1): angle to parallel line is acos(min(1, dot))
+  // Angle to parallel line in [0, 90] deg (0 = parallel, 90 = perpendicular).
   const deg = (Math.acos(Math.min(1, dot)) * 180) / Math.PI;
-  void cross;
   return Math.round(deg * 100) / 100;
 }
 
@@ -267,17 +265,23 @@ function queryNearest(
     const s = segs[idx]!;
     const hit = nearestPointOnSeg(pt, s);
     if (hit.dist > radiusMm) return;
-    const ang = axis2d ? angleDiffMod90(axis2d, s.dir) : null;
-    const parallelAng = ang === null ? 0 : Math.min(ang, Math.abs(90 - ang));
+    const ang = axis2d ? angleDiffParallel(axis2d, s.dir) : null;
+    // For linear elements, reject segments that are more perpendicular than parallel (e.g. crossing gridlines or T-junction walls).
+    if (ang !== null && ang > 45) return;
+    const parallelAng = ang ?? 0;
     const faceDist = halfWidthMm > 0 ? Math.min(hit.dist, Math.abs(hit.dist - halfWidthMm)) : hit.dist;
     const isAligned = faceDist <= toleranceMm && (ang === null || parallelAng <= angleToleranceDeg);
-    const bestParallelAng = bestAngle === null ? Infinity : Math.min(bestAngle, Math.abs(90 - bestAngle));
-    // An aligned parallel segment always beats a diagonal corner miter seam; otherwise rank by distance then angle.
+    const isParallel = ang === null || parallelAng <= angleToleranceDeg;
+    const bestParallelAng = bestAngle ?? Infinity;
+    const bestIsParallel = bestAngle === null || bestParallelAng <= angleToleranceDeg;
+    // Aligned parallel segments beat everything; next, parallel segments within search radius beat skewed segments; then rank by distance then angle.
     const better =
       (isAligned && !bestAligned) ||
       (isAligned === bestAligned &&
-        (faceDist < bestFaceDist - 1e-2 ||
-          (Math.abs(faceDist - bestFaceDist) <= 1e-2 && parallelAng < bestParallelAng - 1e-2)));
+        ((isParallel && !bestIsParallel) ||
+          (isParallel === bestIsParallel &&
+            (faceDist < bestFaceDist - 1e-2 ||
+              (Math.abs(faceDist - bestFaceDist) <= 1e-2 && parallelAng < bestParallelAng - 1e-2)))));
     if (better) {
       bestFaceDist = faceDist;
       bestRawDist = hit.dist;
@@ -392,87 +396,94 @@ export function checkUnderlayAlignment(model: ModelState, underlayId: ElementId,
     const halfW = probe.halfWidthMm ?? 0;
     const effectiveRadius = searchRadiusMm + halfW;
 
-    let bestHit: { readonly dist: number; readonly rawDist: number; readonly shiftU: number; readonly shiftV: number; readonly layer: string; readonly angleDiffDeg: number | null; readonly aligned: boolean } | null = null;
-    // Count the probe points (start, mid, end) that sit on parallel linework within tolerance.
-    // An element is aligned only when every probe point is; a point or partial-length match is not.
-    let alignedPoints = 0;
+    interface ProbeHit {
+      readonly dist: number;
+      readonly rawDist: number;
+      readonly shiftU: number;
+      readonly shiftV: number;
+      readonly layer: string;
+      readonly angleDiffDeg: number | null;
+      readonly aligned: boolean;
+    }
+
+    // Evaluate every probe point (e.g. start, mid, end for linear elements) against parallel CAD linework.
+    // Whole-element alignment requires every probe point to match within tolerance; a single-point or short-stub match is not aligned.
+    const probeHits: Array<ProbeHit | null> = [];
     for (const pp of projected) {
       const q = queryNearest({ x: pp.u, y: pp.v }, axis2d, halfW, toleranceMm, angleToleranceDeg, planeSegs, grid, effectiveRadius);
-      if (!q) continue;
+      if (!q || q.faceDist > searchRadiusMm) {
+        probeHits.push(null);
+        continue;
+      }
       const faceDist = q.faceDist;
-      const qPar = q.angleDiffDeg === null ? 0 : Math.min(q.angleDiffDeg, Math.abs(90 - q.angleDiffDeg));
-      const qAligned = faceDist <= toleranceMm && (q.angleDiffDeg === null || qPar <= angleToleranceDeg);
-      if (qAligned) alignedPoints += 1;
-      const bestPar = !bestHit || bestHit.angleDiffDeg === null ? Infinity : Math.min(bestHit.angleDiffDeg, Math.abs(90 - bestHit.angleDiffDeg));
-      const better =
-        !bestHit ||
-        (qAligned && !bestHit.aligned) ||
-        (qAligned === bestHit.aligned &&
-          (faceDist < bestHit.dist - 1e-2 ||
-            (Math.abs(faceDist - bestHit.dist) <= 1e-2 && qPar < bestPar - 1e-2)));
-      if (better) {
-        // Move the wall's face nearest the CAD line onto it: travel to the face when that face is the closer one, else to the centreline.
-        const usesFace = halfW > 0 && Math.abs(q.rawDist - halfW) <= q.rawDist;
-        const travel = usesFace ? q.rawDist - halfW : q.rawDist;
-        const du = q.nearestPt.x - pp.u;
-        const dv = q.nearestPt.y - pp.v;
-        const scale = q.rawDist > 1e-6 ? travel / q.rawDist : 0;
-        bestHit = {
-          dist: faceDist,
-          rawDist: q.rawDist,
-          shiftU: du * scale,
-          shiftV: dv * scale,
-          layer: q.layer,
-          angleDiffDeg: q.angleDiffDeg,
-          aligned: qAligned,
-        };
+      const qAligned = faceDist <= toleranceMm && (q.angleDiffDeg === null || q.angleDiffDeg <= angleToleranceDeg);
+      // Move the element's nearest face onto the CAD line when the face is closer than the centreline, else move the centreline.
+      const usesFace = halfW > 0 && Math.abs(q.rawDist - halfW) <= q.rawDist;
+      const travel = usesFace ? q.rawDist - halfW : q.rawDist;
+      const du = q.nearestPt.x - pp.u;
+      const dv = q.nearestPt.y - pp.v;
+      const scale = q.rawDist > 1e-6 ? travel / q.rawDist : 0;
+      probeHits.push({
+        dist: faceDist,
+        rawDist: q.rawDist,
+        shiftU: du * scale,
+        shiftV: dv * scale,
+        layer: q.layer,
+        angleDiffDeg: q.angleDiffDeg,
+        aligned: qAligned,
+      });
+    }
+
+    const matchedHits = probeHits.filter((h): h is ProbeHit => h !== null);
+    const alignedPoints = matchedHits.filter((h) => h.aligned).length;
+    const wholeMatched = projected.length > 0 && matchedHits.length === projected.length;
+    const wholeAligned = wholeMatched && alignedPoints === projected.length;
+
+    if (!wholeMatched) {
+      unmatchedCount += 1;
+      const uSys = unitSystemOf(model);
+      const hint =
+        matchedHits.length > 0
+          ? `Only ${matchedHits.length} of ${projected.length} check points matched parallel CAD linework within ${lengthText(searchRadiusMm, uSys)} on ${underlay.source.name}; a partial match is not whole-element alignment.`
+          : `No CAD linework found within ${lengthText(searchRadiusMm, uSys)} on ${underlay.source.name}.`;
+      items.push({
+        elementId: el.id,
+        kind: el.kind,
+        label: probe.label,
+        status: "unmatched",
+        offsetMm: null,
+        deltaMm: null,
+        angleDiffDeg: null,
+        nearestLayer: null,
+        hint,
+      });
+      continue;
+    }
+
+    // Whole-element worst offset across all probe points, and average rigid shift across probe points.
+    let worstHit = matchedHits[0]!;
+    let sumShiftU = 0;
+    let sumShiftV = 0;
+    for (const h of matchedHits) {
+      sumShiftU += h.shiftU;
+      sumShiftV += h.shiftV;
+      if (
+        h.dist > worstHit.dist + 1e-2 ||
+        (Math.abs(h.dist - worstHit.dist) <= 1e-2 && (h.angleDiffDeg ?? 0) > (worstHit.angleDiffDeg ?? 0))
+      ) {
+        worstHit = h;
       }
     }
-
-    const wholeAligned = projected.length > 0 && alignedPoints === projected.length;
-    const partialMatch = alignedPoints > 0 && !wholeAligned;
-
-    if (partialMatch) {
-      unmatchedCount += 1;
-      const uSys = unitSystemOf(model);
-      items.push({
-        elementId: el.id,
-        kind: el.kind,
-        label: probe.label,
-        status: "unmatched",
-        offsetMm: null,
-        deltaMm: null,
-        angleDiffDeg: null,
-        nearestLayer: null,
-        hint: `Only ${alignedPoints} of ${projected.length} check points lie on CAD linework within ${lengthText(toleranceMm, uSys)} on ${underlay.source.name}; a partial match is not whole-element alignment.`,
-      });
-      continue;
-    }
-
-    if (!bestHit || bestHit.dist > searchRadiusMm) {
-      unmatchedCount += 1;
-      const uSys = unitSystemOf(model);
-      items.push({
-        elementId: el.id,
-        kind: el.kind,
-        label: probe.label,
-        status: "unmatched",
-        offsetMm: null,
-        deltaMm: null,
-        angleDiffDeg: null,
-        nearestLayer: null,
-        hint: `No CAD linework found within ${lengthText(searchRadiusMm, uSys)} on ${underlay.source.name}.`,
-      });
-      continue;
-    }
+    const avgShiftU = sumShiftU / matchedHits.length;
+    const avgShiftV = sumShiftV / matchedHits.length;
 
     const uSys = unitSystemOf(model);
-    const offsetMm = Math.round(bestHit.dist * 10) / 10;
+    const offsetMm = Math.round(worstHit.dist * 10) / 10;
     const isAligned = wholeAligned;
     const deltaMm: RunPoint = {
-      x: Math.round((frame.uAxis.x * bestHit.shiftU + frame.vAxis.x * bestHit.shiftV) * 10) / 10,
-      y: Math.round((frame.uAxis.y * bestHit.shiftU + frame.vAxis.y * bestHit.shiftV) * 10) / 10,
-      z: Math.round((frame.uAxis.z * bestHit.shiftU + frame.vAxis.z * bestHit.shiftV) * 10) / 10,
+      x: Math.round((frame.uAxis.x * avgShiftU + frame.vAxis.x * avgShiftV) * 10) / 10,
+      y: Math.round((frame.uAxis.y * avgShiftU + frame.vAxis.y * avgShiftV) * 10) / 10,
+      z: Math.round((frame.uAxis.z * avgShiftU + frame.vAxis.z * avgShiftV) * 10) / 10,
     };
 
     if (isAligned) {
@@ -484,9 +495,9 @@ export function checkUnderlayAlignment(model: ModelState, underlayId: ElementId,
         status: "aligned",
         offsetMm,
         deltaMm: { x: 0, y: 0, z: 0 },
-        angleDiffDeg: bestHit.angleDiffDeg,
-        nearestLayer: bestHit.layer,
-        hint: `Aligned with layer "${bestHit.layer}" (${fineLengthText(offsetMm, uSys)} offset).`,
+        angleDiffDeg: worstHit.angleDiffDeg,
+        nearestLayer: worstHit.layer,
+        hint: `Aligned with layer "${worstHit.layer}" (${fineLengthText(offsetMm, uSys)} offset).`,
       });
     } else {
       shiftedCount += 1;
@@ -498,9 +509,9 @@ export function checkUnderlayAlignment(model: ModelState, underlayId: ElementId,
         status: "shifted",
         offsetMm,
         deltaMm,
-        angleDiffDeg: bestHit.angleDiffDeg,
-        nearestLayer: bestHit.layer,
-        hint: `Offset ${fineLengthText(offsetMm, uSys)} from layer "${bestHit.layer}" (shift by dx=${fmtDelta(deltaMm.x)}, dy=${fmtDelta(deltaMm.y)}, dz=${fmtDelta(deltaMm.z)}).`,
+        angleDiffDeg: worstHit.angleDiffDeg,
+        nearestLayer: worstHit.layer,
+        hint: `Offset ${fineLengthText(offsetMm, uSys)} from layer "${worstHit.layer}" (shift by dx=${fmtDelta(deltaMm.x)}, dy=${fmtDelta(deltaMm.y)}, dz=${fmtDelta(deltaMm.z)}).`,
       });
     }
   }
