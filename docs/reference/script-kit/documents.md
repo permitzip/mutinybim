@@ -7,6 +7,7 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`documents.deliverableMatrix`](#documentsdeliverablematrix): Expand the declared deliveries by phase and discipline.
+- [`documents.phaseReadiness`](#documentsphasereadiness): Review declared phase dependencies and exact deliverable inputs.
 - [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet.
 - [`documents.sheet`](#documentssheet): A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id.
 - [`documents.setSheet`](#documentssetsheet): Changes a sheet's number, name, title block, fields, or sidebar `discipline` / `group` / `sortOrder`.
@@ -171,6 +172,82 @@ export default defineScript({
         { runs: [{ text: "This matrix is not an approval to issue." }] }] });
     ctx.note({ publicNote: "Place a synthetic deliverable matrix for review without issuing a package." });
     ctx.label("Show the synthetic deliverable matrix");
+  },
+});
+```
+
+</details>
+
+## documents.phaseReadiness
+
+Review declared phase dependencies and exact deliverable inputs. Show which independent phases can proceed and which still need a joint freeze or a recipient's matching handoff receipt. This report does not authorize an issue or send files.
+
+```ts
+phaseReadiness(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly plan: PhaseReadinessPlan; readonly deliveries?: DeliverableEvidence; readonly readiness?: PhaseReadinessEvidence }): PhaseReadinessReport
+```
+
+Topics: phase readiness, freeze, prerequisite, blocked, handoff, path to readiness
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents, type DeliverableEvidence, type DeliverableScope, type DeliverableTemplate, type PhaseReadinessPlan } from "@permitzip/bim-script";
+
+const layout = { phase: "basis", discipline: "layout", deliverable: "layout" } satisfies DeliverableScope;
+const support = { phase: "basis", discipline: "support", deliverable: "support" } satisfies DeliverableScope;
+const survey = { phase: "field", discipline: "field", deliverable: "site" } satisfies DeliverableScope;
+const lead = { organizationId: "layout-studio", role: "layout lead" };
+const checker = { organizationId: "frame-studio", role: "support lead" };
+const workshop = { organizationId: "sample-workshop", role: "process designer" };
+const consultant = { organizationId: "sample-services", role: "service designer" };
+
+const template: DeliverableTemplate = {
+  id: "sample-basis-deliveries", version: "1",
+  rules: [layout, support, survey].map(({ phase, discipline, deliverable }) => ({
+    phases: [phase], disciplines: [discipline], requirements: [{ id: deliverable, label: deliverable,
+      kind: "report", requiredStanding: "reviewed" }],
+  })),
+};
+const plan: PhaseReadinessPlan = {
+  id: "sample-work-sequence", version: "1",
+  phases: [
+    { id: "basis", label: "Shared layout and support basis", deliverables: [layout, support], freezeBy: [lead, checker] },
+    { id: "field", label: "Independent field check", deliverables: [survey] },
+    { id: "process", label: "Process layout", deliverables: [], prerequisites: [{ phaseId: "basis", recipient: workshop }] },
+    { id: "services", label: "Consultant services", deliverables: [], prerequisites: [{ phaseId: "basis", recipient: consultant }] },
+  ],
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    // Sample receipts only. On a project, read the current files and keep their real review and handoff references.
+    const receipts = [layout, support, survey].map((scope, i) => ({ ...scope, receiptRef: `sample-file-${i}`,
+      artifact: { sourceId: `${scope.deliverable}.pdf`, revision: "1", digest: "sha256:" + (i + 1).toString().repeat(64) } }));
+    const deliveries: DeliverableEvidence = { receipts, reviews: receipts.map(({ artifact, ...scope }, i) =>
+      ({ ...scope, artifact, reviewRef: `sample-review-${i}` })) };
+    const initial = documents.phaseReadiness(ctx, { template, plan, deliveries });
+    const basisDigest = initial.rows.find(({ id }) => id === "basis")?.basisDigest;
+    if (!basisDigest) throw new Error("Review both source files before freezing the shared basis.");
+    const report = documents.phaseReadiness(ctx, { template, plan, deliveries, readiness: {
+      freezes: [lead, checker].map((party, i) => ({ phaseId: "basis", party, basisDigest, receiptRef: `sample-freeze-${i}` })),
+      handoffs: [{ fromPhaseId: "basis", toPhaseId: "process", recipient: workshop, basisDigest, receiptRef: "sample-received-01" }],
+    } });
+    ctx.report("Phase readiness", report);
+
+    // Optional Showcase display. The report above needs no edit or file export.
+    const sheet = documents.sheet(ctx, { number: "G-961", name: "Synthetic phase readiness" });
+    ctx.edit({ type: "create_text_note", itemId: ctx.id("readiness"), ownerId: sheet,
+      at: { x: 70, y: 120 }, width: 420, textSize: 5,
+      paragraphs: [
+        { runs: [{ text: "SAMPLE PHASE READINESS", bold: true }] },
+        ...report.rows.map((row) => ({ runs: [{ text: `${row.label} — ${row.state}${row.blockers.some(({ kind }) => kind === "missing-handoff") ? " (waiting for exact handoff receipt)" : ""}` }] })),
+      ] });
+    ctx.note({ publicNote: "Place a synthetic phase-readiness summary. It does not issue, send or share any file." });
+    ctx.label("Show the reviewed basis and pending consultant handoff");
   },
 });
 ```

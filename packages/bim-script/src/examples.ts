@@ -42,6 +42,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["data hall", "routing", "system", "fittings", "continuity", "pipe"],
   },
   {
+    name: "phase-readiness",
+    title: "Phase readiness and exact handoff",
+    builds: "Shows a shared basis with two reviewers, a matching receipt for one consultant, and a pending handoff for another.",
+    topics: ["phase readiness", "prerequisite", "handoff", "blocked", "freeze"],
+  },
+  {
     name: "deliverable-matrix",
     title: "Declared deliverables by phase and discipline",
     builds: "Expands a permit template into expected sheets, calculations, reports and editable files, then lays out a synthetic review sheet. Exact receipts, a scoped waiver and matching review evidence stay distinct. Nothing is issued.",

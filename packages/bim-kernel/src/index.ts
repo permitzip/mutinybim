@@ -175,6 +175,7 @@ export * from "./ceilings";
 export * from "./qto/types";
 export * from "./qto";
 export * from "./drawing/deliverable-matrix";
+export * from "./drawing/phase-readiness";
 // Authoring helpers for add-ons: field-provider writers and readers, form-schedule grids, room-outline geometry.
 export { pushTo } from "./collections";
 export * as fieldProviderSupport from "./fields/providers/support";

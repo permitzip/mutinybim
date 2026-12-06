@@ -788,6 +788,41 @@ export type DeliverableKind = "sheet" | "calculation" | "report" | "editable";
 export type DeliverableStatus = "missing" | "waived" | "received" | "reviewed" | "signed";
 export type DeliverableTarget = "received" | "reviewed" | "signed";
 export interface DeliverableScope { readonly phase: string; readonly discipline: string; readonly deliverable: string }
+export interface PhaseParty { readonly organizationId: string; readonly role: string }
+export interface PhaseWaiverWindow { readonly decisionRef: string; readonly expiresAt: string; readonly artifact: DeliverableArtifact | null }
+export interface PhaseDeliverable extends DeliverableScope {
+  readonly owner?: PhaseParty; readonly allowWaiver?: boolean; readonly waiverWindow?: PhaseWaiverWindow;
+}
+export interface ReadinessPhase {
+  readonly id: string; readonly label: string;
+  readonly deliverables: readonly PhaseDeliverable[];
+  readonly prerequisites?: readonly { readonly phaseId: string; readonly recipient?: PhaseParty }[];
+  readonly freezeBy?: readonly PhaseParty[];
+}
+export interface PhaseReadinessPlan { readonly id: string; readonly version: string; readonly phases: readonly ReadinessPhase[] }
+export interface PhaseFreezeReceipt {
+  readonly phaseId: string; readonly party: PhaseParty; readonly basisDigest: string; readonly receiptRef: string;
+}
+export interface PhaseHandoffReceipt {
+  readonly fromPhaseId: string; readonly toPhaseId: string; readonly recipient: PhaseParty;
+  readonly basisDigest: string; readonly receiptRef: string;
+}
+export interface PhaseReadinessEvidence {
+  readonly asOf?: string; readonly freezes?: readonly PhaseFreezeReceipt[]; readonly handoffs?: readonly PhaseHandoffReceipt[];
+}
+export type PhaseBlocker =
+  | { readonly kind: "missing-deliverable" | "review-deliverable" | "sign-deliverable" | "waiver-not-permitted" | "waiver-clock-required" | "waiver-expired" | "waiver-stale"; readonly scope: DeliverableScope; readonly owner?: PhaseParty }
+  | { readonly kind: "blocked-prerequisite"; readonly phaseId: string }
+  | { readonly kind: "missing-handoff" | "stale-handoff"; readonly phaseId: string; readonly party: PhaseParty }
+  | { readonly kind: "missing-freeze" | "stale-freeze"; readonly party: PhaseParty };
+export interface PhaseReadinessRow {
+  readonly id: string; readonly label: string; readonly state: "blocked" | "ready"; readonly basisDigest: string | null;
+  readonly blockers: readonly PhaseBlocker[]; readonly freezeReceiptRefs: readonly string[]; readonly handoffReceiptRefs: readonly string[];
+}
+export interface PhaseReadinessReport {
+  readonly modelId: string; readonly modelRevision: number; readonly planId: string; readonly planVersion: string;
+  readonly rows: readonly PhaseReadinessRow[]; readonly readyPhaseIds: readonly string[];
+}
 export interface DeliverableRequirement {
   readonly id: string; readonly label: string; readonly kind: DeliverableKind; readonly requiredStanding: DeliverableTarget; readonly sheetId?: string;
 }

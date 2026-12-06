@@ -1204,6 +1204,13 @@ export default defineScript({
     topics: ["deliverable matrix", "phase", "discipline", "expected sheets", "waiver", "review"],
   },
   {
+    name: "documents.phaseReadiness",
+    summary: "Review declared phase dependencies and exact deliverable inputs. Show which independent phases can proceed and which still need a joint freeze or a recipient's matching handoff receipt. This report does not authorize an issue or send files.",
+    signature: "phaseReadiness(ctx: ScriptContext, args: { readonly template: DeliverableTemplate; readonly plan: PhaseReadinessPlan; readonly deliveries?: DeliverableEvidence; readonly readiness?: PhaseReadinessEvidence }): PhaseReadinessReport",
+    example: KIT_EXAMPLE_SOURCES["phase-readiness"] ?? "",
+    topics: ["phase readiness", "freeze", "prerequisite", "blocked", "handoff", "path to readiness"],
+  },
+  {
     name: "documents.issuedDeliverableReceipt",
     summary: "Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet. Being issued does not mean signed.",
     signature: "issuedDeliverableReceipt(scope: DeliverableScope, manifest: IssuedDeliverableSheetManifest, file: { readonly modelId: string; readonly sheetId: string; readonly digest: string }): DeliverableReceipt",
