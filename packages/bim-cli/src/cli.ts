@@ -9,6 +9,7 @@ import { parseArgs as parseMcpArgs, startCli, starterModel, startInMemoryModelSe
 import { evaluateClashReport, KIT_EXAMPLES, kitExample } from "@permitzip/bim-script";
 import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
+import { DrawingArchiveError, reviewArchivedDrawingPairs } from "./drawing-archive";
 import { ModelFileError, modelFileText, modelIdForPath, parseModelFile } from "./model-file";
 import { makeQuantityPackage, QuantityPackageError } from "./quantity-package";
 
@@ -58,6 +59,10 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
   schedule gantt <file.xlsx> --layout <file.json> [--out <review.json>] [--evidence <cells.json>] [--json]
                                                 read styled planned bands and cite their workbook cells, without editing a model
+  review drawings <retained.model.json> <current.model.json>
+    --retained-dxf <file.dxf> --retained-dxf-id <id> --retained-pdf <file.pdf> --retained-pdf-id <id>
+    --current-dxf <file.dxf> --current-dxf-id <id> --current-pdf <file.pdf> --current-pdf-id <id>
+                                                reopen exact originals and pinned PDF pages without editing or copying any file
   mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --packs]
                                                 the tool server on this file; each saved change is written to it
   examples                                      the example scripts \`new --example\` and \`run\` take`;
@@ -305,6 +310,35 @@ async function cmdCheck(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
   return ok ? 0 : 1;
 }
 
+async function cmdReview(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
+  const [kind, retained, current] = p.positional;
+  if (kind !== "drawings" || !retained || !current || p.positional.length !== 3 || [...p.on].some((flag) => flag !== "json")) {
+    throw new UsageError("Use mutiny review drawings <retained.model.json> <current.model.json> with both original file pairs and underlay ids.");
+  }
+  const flags = ["retained-dxf", "retained-dxf-id", "retained-pdf", "retained-pdf-id", "current-dxf", "current-dxf-id", "current-pdf", "current-pdf-id"];
+  for (const flag of p.named.keys()) if (!flags.includes(flag)) throw new UsageError(`--${flag} is not a drawing review option.`);
+  for (const flag of flags) if (!p.named.get(flag)?.trim()) throw new UsageError(`--${flag} is required for drawing review.`);
+  async function bytes(path: string) {
+    const data = await io.readFileIfExists(path);
+    if (!data) throw new Refusal(`The selected archive file is unavailable: ${path}`);
+    return data;
+  }
+  async function openPair(modelPath: string, label: "retained" | "current") {
+    const [modelBytes, dxf, pdf] = await Promise.all([
+      bytes(modelPath), bytes(p.named.get(`${label}-dxf`)!), bytes(p.named.get(`${label}-pdf`)!),
+    ]);
+    return {
+      modelPath, modelBytes,
+      dxf: { underlayId: p.named.get(`${label}-dxf-id`)!, bytes: dxf },
+      pdf: { underlayId: p.named.get(`${label}-pdf-id`)!, bytes: pdf },
+    };
+  }
+  const [before, after] = await Promise.all([openPair(retained, "retained"), openPair(current, "current")]);
+  const receipt = await reviewArchivedDrawingPairs(before, after);
+  out(receipt, `Verified four original files and both pinned PDF pages for ${receipt.modelId} revisions ${receipt.retained.modelRevision} and ${receipt.current.modelRevision}. Receipt ${receipt.digest}.`);
+  return 0;
+}
+
 async function cmdExport(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
   const [format, file] = p.positional;
   if (format === "quantities") {
@@ -448,6 +482,8 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
         return await cmdExport(io, parsed, out);
       case "render":
         return await cmdRender(io, parsed, out);
+      case "review":
+        return await cmdReview(io, parsed, out);
       case "examples":
         return cmdExamples(out);
       default:
@@ -458,7 +494,7 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
       io.stderr(`${err.message}\n\n${USAGE}`);
       return 2;
     }
-    if (!(err instanceof ModelFileError) && !(err instanceof Refusal) && !(err instanceof QuantityPackageError)) console.error("[mutiny] command failed", { command, err });
+    if (!(err instanceof ModelFileError) && !(err instanceof Refusal) && !(err instanceof QuantityPackageError) && !(err instanceof DrawingArchiveError)) console.error("[mutiny] command failed", { command, err });
     io.stderr(err instanceof Error ? err.message : String(err));
     return 1;
   }

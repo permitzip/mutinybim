@@ -204,6 +204,8 @@ export interface UnderlaySource {
   readonly name: string;
   /** Content digest of the PDF, or of the exact rendered page when the host only serves a preview. */
   readonly sourceDigest?: string;
+  /** SHA-256 of exact original file bytes at intake, not a rendered PDF page or extracted vectors. */
+  readonly sourceFileDigest?: string;
 }
 
 export type ReferenceMeasurementKind = "count" | "length" | "area";

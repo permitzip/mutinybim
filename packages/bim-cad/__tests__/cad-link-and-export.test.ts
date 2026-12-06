@@ -1,6 +1,7 @@
 /**
  * @jest-environment node
  */
+import { createHash } from "node:crypto";
 import {
   asElementId,
   asRevision,
@@ -66,6 +67,29 @@ function sampleBuilding(): ModelState {
 }
 
 describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alignment", () => {
+  it("persists an original file digest separately from extracted vectors and PDF measurement evidence", () => {
+    const model = sampleBuilding();
+    const dxf = exportDxf(model, { kind: "view", viewId: asElementId("v-plan") }, { unit: "mm" }, STAMP);
+    const parsed = parseCadFile(dxf.bytes, { format: "dxf" });
+    const sourceFileDigest = `sha256:${createHash("sha256").update(dxf.bytes).digest("hex")}`;
+    const linked = runAll(model, [{
+      type: "place_underlay",
+      underlayId: "source-check",
+      levelId: "L1",
+      source: { format: "dxf", provider: "local.cad", ref: "source-check.dxf", name: "A-101.dxf", sourceFileDigest },
+      calibration: { method: "cad_units", unit: "mm" },
+      vectors: parsed.vectors,
+    }]);
+    const reopened = JSON.parse(JSON.stringify(linked)) as ModelState;
+    expect(reopened.elements["source-check"]).toMatchObject({
+      source: { sourceFileDigest },
+      vectors: { sourceVersion: parsed.sourceVersion },
+    });
+    expect(reopened.elements["source-check"]).not.toHaveProperty("source.sourceDigest");
+    const edited = runAll(reopened, [{ type: "edit_underlay", underlayId: "source-check", opacityPct: 51 }]);
+    expect(edited.elements["source-check"]).toHaveProperty("source.sourceFileDigest", sourceFileDigest);
+  });
+
   it("exports deterministic binary DWG (AC1015/AC1018/AC1032) and DXF across model, level, elements, view, and sheet scopes", () => {
     const model = sampleBuilding();
     const project = { id: model.modelId, name: "CAD Test Building" };

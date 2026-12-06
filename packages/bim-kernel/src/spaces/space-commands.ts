@@ -253,6 +253,7 @@ export const spaceCommandSchemas = [
           page: z.number().int().min(1).max(10_000).optional(),
           name: text(200).min(1),
           sourceDigest: sourceDigest.optional(),
+          sourceFileDigest: sourceDigest.optional(),
         })
         .strict(),
       opacityPct: z.number().finite().min(0).max(100).optional(),
