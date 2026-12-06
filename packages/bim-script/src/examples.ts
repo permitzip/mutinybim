@@ -60,6 +60,20 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["budget", "estimate", "cost", "rollup", "reconciliation", "rounding", "pin"],
   },
   {
+    name: "power-variant-paths",
+    title: "Compare declared grid and island source paths",
+    builds: "Read-only comparison for a saved Showcase load. A retained grid connection reaches the selected load via a declared transfer, contrary to the island alternative. Missing source evidence stays unresolved; no operation or safety claim.",
+    fixture: "showcase",
+    topics: ["power variants", "grid", "island", "source path", "pinned source"],
+  },
+  {
+    name: "power-scenario",
+    title: "Power scenario",
+    builds: "Reviews AC/DC interfaces, a native load and a separately named monthly energy scenario.",
+    fixture: "showcase",
+    topics: ["PV", "storage", "generator", "energy", "backup"],
+  },
+  {
     name: "quantity-handoff",
     title: "Quantity handoff with PDF reference evidence",
     builds: "A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.",

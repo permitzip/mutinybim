@@ -308,6 +308,87 @@ export default defineScript({
 });
 ```
 
+## Compare declared grid and island source paths
+
+Read-only comparison for a saved Showcase load. A retained grid connection reaches the selected load via a declared transfer, contrary to the island alternative. Missing source evidence stays unresolved; no operation or safety claim.
+
+Run it: `npm run example -- power-variant-paths --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/power-variant-paths.ts`](../../packages/bim-script/examples/power-variant-paths.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, electrical, type PowerVariantComparisonSpec } from "@permitzip/bim-script";
+
+const source = { underlayId: "power-scenario-sheet", digest: "sha256:" + "1".repeat(64), locator: "Synthetic operating-mode table" };
+const grid = { device: "grid", port: "out" };
+const backup = { device: "backup", port: "out" };
+const load = { device: "load", port: "power" };
+const input = { device: "transfer", port: "in" };
+const output = { device: "transfer", port: "out" };
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["rtu-1", "power-scenario-sheet"] },
+  parameters: {},
+  run(ctx) {
+    const spec: PowerVariantComparisonSpec = {
+      devices: [
+        { id: "grid", role: "grid", source, ports: [{ id: "out", direction: "output", side: "ac" }] },
+        { id: "backup", role: "generator", source, ports: [{ id: "out", direction: "output", side: "ac" }] },
+        { id: "transfer", role: "transfer", source, ports: [{ id: "in", direction: "input", side: "ac" }, { id: "out", direction: "output", side: "ac" }] },
+        { id: "load", role: "load", source, partId: "rtu-1", ports: [{ id: "power", direction: "input", side: "ac", nativeConnector: "power" }] },
+      ],
+      sources: [{ id: "grid-source", at: grid }, { id: "backup-source", at: backup }],
+      loads: [{ id: "selected-load", at: load }],
+      variants: [
+        { id: "grid-basis", mode: "normal", loads: [{ loadId: "selected-load", permittedSourceIds: ["grid-source"] }],
+          connections: [{ id: "grid-feed", from: grid, to: input, activeIn: ["normal"], source },
+            { id: "load-feed", from: output, to: load, activeIn: ["normal"], source }],
+          transfers: [{ id: "documented-transfer", device: "transfer", inputPort: "in", outputPort: "out", source }] },
+        { id: "island-alternative", mode: "island", loads: [{ loadId: "selected-load", permittedSourceIds: ["backup-source"] }],
+          connections: [{ id: "backup-feed", from: backup, to: input, activeIn: ["island"], source },
+            { id: "retained-grid-feed", from: grid, to: input, activeIn: ["island"], source },
+            { id: "load-feed", from: output, to: load, activeIn: ["island"], source }],
+          transfers: [{ id: "documented-transfer", device: "transfer", inputPort: "in", outputPort: "out", source }] },
+      ],
+    };
+    ctx.report("Declared source paths to saved load", electrical.comparePowerVariants(ctx, spec));
+  },
+});
+```
+
+## Power scenario
+
+Reviews AC/DC interfaces, a native load and a separately named monthly energy scenario.
+
+Run it: `npm run example -- power-scenario --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/power-scenario.ts`](../../packages/bim-script/examples/power-scenario.ts).
+
+```ts
+/** Review proposed interfaces alongside an existing Showcase load, without modeling new wiring. */
+import { defineScript, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["roof-east-flat", "rtu-1", "power-scenario-sheet"] },
+  parameters: {},
+  run(ctx) {
+    const source = { underlayId: "power-scenario-sheet", digest: "sha256:" + "1".repeat(64), locator: "Draft single line and scenario table" };
+    ctx.report("On-site power assumptions and gaps", electrical.powerScenario(ctx, {
+      devices: [
+        { id: "PV-1", role: "pv_string", ports: [{ id: "out", side: "dc", direction: "output" }], source,
+          roof: { id: "roof-east-flat", moduleArea: units.of("area", 16, "m2"), conditions: "Synthetic rooftop assumption", source } },
+        { id: "INV-1", role: "inverter", source, ports: [{ id: "dc", side: "dc", direction: "input" }, { id: "ac", side: "ac", direction: "output" }] },
+        { id: "RTU-1", role: "load", partId: "rtu-1", source, ports: [{ id: "power", side: "ac", direction: "input", nativeConnector: "power" }] },
+      ],
+      connections: [
+        { id: "pv-inverter", from: { device: "PV-1", port: "out" }, to: { device: "INV-1", port: "dc" }, activeIn: ["normal"], source },
+        { id: "inverter-load", from: { device: "INV-1", port: "ac" }, to: { device: "RTU-1", port: "power" }, activeIn: ["normal", "backup"], source },
+      ],
+      energy: { name: "Synthetic baseline assumptions", year: 2030, source, months: [{ month: 1, production: units.of("energy", 300, "kWh") }] },
+    }));
+  },
+});
+```
+
 ## Quantity handoff with PDF reference evidence
 
 A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.

@@ -816,6 +816,71 @@ export interface DeliverableMatrix {
   readonly rows: readonly DeliverableRow[]; readonly counts: Readonly<Record<DeliverableStatus, number>>;
   readonly outstanding: readonly DeliverableScope[]; readonly approvalsChecked: boolean;
 }
+export interface HandoffSnapshot { readonly modelId: string; readonly revision: number }
+export interface HandoffSourcePin { readonly underlayId: string; readonly digest: string; readonly locator: string }
+export interface HandoffSourceReceipt extends HandoffSourcePin { readonly status: "pinned" | "stale" | "missing" | "unverified"; readonly page?: number }
+export interface HandoffValue<K extends string = string> { readonly kind: K; readonly value: number; readonly unit: string }
+type PowerScenarioRole = "pv_string" | "inverter" | "storage" | "generator" | "transfer" | "grid" | "load";
+type PowerScenarioMode = "normal" | "backup" | "island";
+interface PowerScenarioPort { readonly id: string; readonly side: "ac" | "dc"; readonly direction: "input" | "output" | "both" }
+export interface PowerScenarioDevice {
+  readonly id: string; readonly role: PowerScenarioRole; readonly source: HandoffSourcePin; readonly partId?: string;
+  readonly ports: readonly (PowerScenarioPort & { readonly nativeConnector?: string })[];
+  readonly continuousPower?: Measure; readonly usableStorage?: Measure;
+  readonly roof?: { readonly id: string; readonly moduleArea: Measure; readonly conditions: string; readonly source: HandoffSourcePin };
+}
+export interface PowerScenarioConnection {
+  readonly id: string; readonly from: { readonly device: string; readonly port: string }; readonly to: { readonly device: string; readonly port: string };
+  readonly activeIn: readonly PowerScenarioMode[]; readonly source: HandoffSourcePin;
+}
+export interface PowerScenarioSpec {
+  readonly expected?: HandoffSnapshot; readonly devices: readonly PowerScenarioDevice[]; readonly connections: readonly PowerScenarioConnection[];
+  readonly energy?: { readonly name: string; readonly year: number; readonly source: HandoffSourcePin;
+    readonly months: readonly { readonly month: number; readonly production?: Measure; readonly consumption?: Measure }[] };
+}
+export interface PowerScenarioReport {
+  readonly schema: "onsite-power-scenario/1"; readonly purpose: "scenario_evidence_only"; readonly snapshot: HandoffSnapshot;
+  readonly devices: readonly { readonly id: string; readonly role: PowerScenarioRole; readonly partId: string | null;
+    readonly partState: "read" | "missing" | "reference_only"; readonly source: HandoffSourceReceipt;
+    readonly ports: readonly (PowerScenarioPort & { readonly native: "read" | "missing" | "not_claimed" })[];
+    readonly continuousPower: HandoffValue<"power_real"> | null; readonly usableStorage: HandoffValue<"energy"> | null;
+    readonly roof: { readonly id: string; readonly moduleArea: HandoffValue<"area"> | null; readonly conditions: string; readonly source: HandoffSourceReceipt } | null;
+    readonly unresolved: readonly string[] }[];
+  readonly connections: readonly (Omit<PowerScenarioConnection, "source"> & { readonly source: HandoffSourceReceipt;
+    readonly state: "referenced" | "unresolved"; readonly unresolved: readonly string[] })[];
+  readonly modes: readonly { readonly mode: PowerScenarioMode; readonly referencedConnectionIds: readonly string[]; readonly unresolvedConnectionIds: readonly string[] }[];
+  readonly energy: { readonly name: string; readonly year: number; readonly source: HandoffSourceReceipt; readonly purpose: "supplied_assumptions";
+    readonly months: readonly { readonly month: number; readonly production: HandoffValue<"energy"> | null; readonly consumption: HandoffValue<"energy"> | null }[];
+    readonly missingProductionMonths: readonly number[]; readonly missingConsumptionMonths: readonly number[] } | null;
+}
+interface NamedPowerPort { readonly id: string; readonly at: PowerScenarioConnection["from"] }
+export interface DeclaredPowerTransfer {
+  readonly id: string; readonly device: string; readonly inputPort: string; readonly outputPort: string; readonly source: HandoffSourcePin;
+}
+export interface DeclaredPowerVariant {
+  readonly id: string; readonly mode: PowerScenarioMode; readonly connections: readonly PowerScenarioConnection[];
+  readonly transfers: readonly DeclaredPowerTransfer[];
+  readonly loads: readonly { readonly loadId: string; readonly permittedSourceIds: readonly string[] }[];
+}
+export interface PowerVariantComparisonSpec {
+  readonly expected?: HandoffSnapshot; readonly devices: readonly PowerScenarioDevice[];
+  readonly sources: readonly NamedPowerPort[]; readonly loads: readonly NamedPowerPort[];
+  readonly variants: readonly [DeclaredPowerVariant, DeclaredPowerVariant];
+}
+interface PowerPathStep { readonly kind: "connection" | "transfer"; readonly id: string }
+interface PowerPathWitness {
+  readonly sourceId: string; readonly steps: readonly PowerPathStep[];
+  readonly blocked: readonly (PowerPathStep & { readonly reason: string })[];
+}
+interface PowerPathOutcome {
+  readonly variantId: string; readonly mode: PowerScenarioMode;
+  readonly status: "permitted_path_declared" | "prohibited_path_declared" | "path_unresolved" | "no_declared_path";
+  readonly permitted: PowerPathWitness | null; readonly prohibited: PowerPathWitness | null; readonly unresolved: PowerPathWitness | null;
+}
+export interface PowerVariantComparison {
+  readonly schema: "declared-power-variants/1"; readonly purpose: "declared_topology_only"; readonly snapshot: HandoffSnapshot;
+  readonly loads: readonly { readonly loadId: string; readonly before: PowerPathOutcome; readonly after: PowerPathOutcome }[];
+}
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface FloorRoomCoverageExclusion { readonly roomId: string; readonly code: "missing" | "unsupported" | "open" | "other_level" | "outside"; readonly reason: string }
 export interface FloorRoomCoverageRegion { readonly min: PlanPoint; readonly max: PlanPoint; readonly area: Measure; readonly roomIds: readonly string[] }
