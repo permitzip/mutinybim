@@ -123,6 +123,9 @@ import {
   type ViewportTitle,
   type VisualStyle,
   type DocumentEvidenceAnchor,
+  type DesignFactKey,
+  type DesignFactPin,
+  savedDesignFactEvidence,
   type IssuedArtifactType,
   type PartyPrivateNote,
   type RecordLink,
@@ -160,6 +163,7 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { ScriptReadError, sliceAsModel } from "./slice";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -1471,6 +1475,14 @@ export const documents = {
   /** Show the declared checklist, not a permission to issue. Scripts cannot supply verified approvals. */
   deliverableMatrix(ctx: ScriptContext, template: DeliverableTemplate, evidence: DeliverableEvidence = {}): DeliverableMatrix {
     return onWorking(ctx, "documents.deliverableMatrix", (model) => buildDeliverableMatrix(model, template, evidence));
+  },
+  /** Read public evidence pins for one fact from the saved model. This does not select or approve a baseline. */
+  designFactEvidence(ctx: ScriptContext, fact: DesignFactKey): readonly DesignFactPin[] {
+    const slice = sliceOf(ctx);
+    if (!slice?.reads.kinds?.includes("determination")) {
+      throw new ScriptReadError('Include "determination" in reads.kinds to read the saved facts.');
+    }
+    return savedDesignFactEvidence(sliceAsModel(slice), fact);
   },
   /** Reuse one exact issued sheet in a review matrix without interpreting issue metadata as a signature. */
   issuedDeliverableReceipt: issuedSheetDeliverableReceipt,

@@ -73,6 +73,7 @@ export {
 } from "./sources/local";
 export { executeGraphCommand, graphCommandSchema, graphCommandSchemas, isGraphCommand, requirementStateElementId, strictProvenanceRefusal, type GraphCommand, type StrictProvenanceOptions } from "./commands";
 export * from "./document-evidence";
+export * from "./design-variance";
 export {
   coordinationImpactsFor,
   coordinationRecordsForSheet,

@@ -811,6 +811,12 @@ export interface DeliverableRow extends DeliverableScope {
   readonly staleReviewRefs: readonly string[]; readonly waiver?: { readonly decisionRef: string; readonly reason: string };
   readonly approval?: { readonly approvalRef: string; readonly signer: { readonly subject: string; readonly provider: string; readonly displayName?: string; readonly kind: string; readonly keyId?: string } };
 }
+export interface DesignFactKey { readonly subjectKind: string; readonly subjectId: string | null; readonly key: string; }
+export interface DesignFactPin {
+  readonly id: string; readonly version: number; readonly fact: DesignFactKey; readonly status: string;
+  readonly value: string | number | boolean; readonly unit?: string;
+  readonly evidence: readonly Pick<DocumentEvidenceAnchor, "digest" | "locator" | "reading">[];
+}
 export interface DeliverableMatrix {
   readonly modelId: string; readonly modelRevision: number; readonly template: { readonly id: string; readonly version: string; readonly digest: string };
   readonly rows: readonly DeliverableRow[]; readonly counts: Readonly<Record<DeliverableStatus, number>>;
