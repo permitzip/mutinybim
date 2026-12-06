@@ -36,6 +36,7 @@ import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./as
 import type { OAuthProviderConfig, WebConfig } from "./config";
 import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
 import { isColorScheme, openDb, type Db, type ModelAccess, type ModelRow, type ShareRole, type UserRow } from "./db";
+import { withoutInternalNotesOnWire } from "./internal-note-wire";
 import { openSupabaseStore } from "./db-supabase";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
@@ -1604,7 +1605,16 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
    */
   const attach: AttachModel = (person, actorId, modelFromUrl, endpoint) => {
     let entry: LiveModelConnection | null = null;
-    const conn = { id: randomUUID(), send: (data: string) => { if (entry?.active !== false) endpoint.send(data); } };
+    const conn = {
+      id: randomUUID(),
+      send(data: string) {
+        if (entry?.active === false) return;
+        // Existing view and edit grants do not distinguish internal staff from
+        // outside reviewers. Until a grant explicitly names an internal team,
+        // only the model owner receives private note fields on this transport.
+        endpoint.send(entry?.access === "owner" ? data : withoutInternalNotesOnWire(data));
+      },
+    };
     let joined: SyncHub | null = null;
     async function current(binding: LiveModelConnection): Promise<boolean> {
       try {

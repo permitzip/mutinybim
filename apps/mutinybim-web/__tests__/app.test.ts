@@ -13,6 +13,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { AgentSession, agentActor, builtinWebSocketFactory } from "@permitzip/bim-sync";
+import WebSocket from "ws";
 import { createApp, type App, type AppOptions } from "../src/app";
 import type { Mail, Mailer } from "../src/mailer";
 import { ModelStore, starterModel } from "../src/models";
@@ -492,6 +493,77 @@ test("both open model connections reconnect with their new rights after a handov
     recipient.session.close();
   }
 });
+
+test("hosted sharing omits internal note text from editor state, live changes and revision history", async () => {
+  await start();
+  const ownerEmail = "notes-owner@example.test";
+  const guestEmail = "notes-guest@example.test";
+  const owner = await signUp(ownerEmail, "Project author");
+  const guest = await signUp(guestEmail, "External editor");
+  const modelId = await makeModel(owner, "Notes audience test");
+  await shareByInvitation(base, dataDir, { owner, recipient: guest, modelId, email: guestEmail, role: "edit" });
+  async function editor(cookie: string, email: string) {
+    const user = (await app?.db.userByEmail(email))!;
+    const frames: string[] = [];
+    const session = await AgentSession.open({
+      url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId,
+      actor: { id: user.id, kind: "human", name: user.display_name }, timeoutMs: 4000,
+      socketFactory: (url, handles) => {
+        const ws = new WebSocket(url, { headers: { cookie } });
+        ws.on("open", handles.onOpen);
+        ws.on("message", (data) => {
+          const raw = data.toString();
+          frames.push(raw);
+          handles.onMessage(raw);
+        });
+        ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+        ws.on("error", (error) => handles.onClose(error.message));
+        return ws;
+      },
+    });
+    return { session, frames };
+  }
+  const privateBefore = "INTERNAL-BOUNDARY-FIXTURE-BEFORE";
+  const privateAfter = "INTERNAL-BOUNDARY-FIXTURE-AFTER";
+  const ownerEditor = await editor(owner, ownerEmail);
+  let guestEditor: Awaited<ReturnType<typeof editor>> | undefined;
+  const saveNote = async (id: string, privateNote: string) => {
+    const saved = await ownerEditor.session.edit({
+      type: "record_determination", determinationId: id, subject: { kind: "model" },
+      key: id, reasoning: "Checked the coordination set.", publicNote: "Coordination confirmed.",
+      privateNote, value: true, decidedBy: "Project author", confidence: "high",
+    }, { idempotencyKey: "save-note-" + id });
+    expect(saved).toMatchObject({ status: "saved" });
+    if (saved.status !== "saved") throw new Error("No saved note");
+    return saved.revision;
+  };
+  try {
+    const pinned = await saveNote("note-before", privateBefore);
+    guestEditor = await editor(guest, guestEmail);
+    expect(guestEditor.session.model().elements["note-before"]).toMatchObject({ determination: { publicNote: "Coordination confirmed." } });
+    expect(JSON.stringify(guestEditor.session.model())).not.toContain(privateBefore);
+    const now = await saveNote("note-after", privateAfter);
+    const revision = await guestEditor.session.request({ type: "state_at", revision: pinned, ids: ["note-before"] });
+    expect(revision).toMatchObject({ type: "state_at_result", revision: pinned, elements: {
+      "note-before": { determination: { publicNote: "Coordination confirmed." } },
+    } });
+    const current = await guestEditor.session.request({ type: "state_at", revision: now, ids: ["note-after"] });
+    expect(current).toMatchObject({ type: "state_at_result", revision: now, elements: {
+      "note-after": { determination: { publicNote: "Coordination confirmed." } },
+    } });
+    const raw = guestEditor.frames.join("\n");
+    expect(raw).toContain('"type":"changeset"');
+    expect(raw).not.toContain("privateNote");
+    expect(raw).not.toContain(privateBefore);
+    expect(raw).not.toContain(privateAfter);
+    expect(ownerEditor.frames.join("\n")).toContain(privateAfter);
+    expect((await app?.models.head(modelId))?.elements["note-before"]).toMatchObject({ determination: { privateNote: privateBefore } });
+    expect((await app?.models.head(modelId))?.elements["note-after"]).toMatchObject({ determination: { privateNote: privateAfter } });
+  } finally {
+    guestEditor?.session.close();
+    ownerEditor.session.close();
+  }
+}, 60_000);
 
 test("branches, their edits and saved versions are on disk and come back after a restart", async () => {
   const dir = path.join(dataDir, "models");
