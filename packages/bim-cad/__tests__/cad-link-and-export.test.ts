@@ -1,6 +1,7 @@
 /**
  * @jest-environment node
  */
+import { ACadVersion, BlockRecord, CadDocument, DwgWriter, DxfWriter, Insert, Line, XYZ } from "@node-projects/acad-ts";
 import {
   asElementId,
   asRevision,
@@ -66,6 +67,39 @@ function sampleBuilding(): ModelState {
 }
 
 describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alignment", () => {
+  it.each(["dwg", "dxf"] as const)("reports unopened external declarations in a %s without dropping local geometry", (format) => {
+    const doc = new CadDocument(ACadVersion.AC1018);
+    const attach = new BlockRecord("ExternalGrid", "lookup-elsewhere/structure.dwg");
+    const overlay = new BlockRecord("ExternalLevels", "lookup-elsewhere/levels.dwg", true);
+    const local = new BlockRecord("LocalWall");
+    const line = new Line();
+    line.startPoint = new XYZ(0, 0, 0);
+    line.endPoint = new XYZ(30, 0, 0);
+    local.entities.add(line);
+    doc.blockRecords?.addRange([attach, overlay, local]);
+    doc.entities?.add(new Insert(attach));
+    doc.entities?.add(new Insert(attach));
+    doc.entities?.add(new Insert(overlay));
+    doc.entities?.add(new Insert(local));
+    const chunks: string[] = [];
+    if (format === "dxf") DxfWriter.writeToStream({ write: (chunk: string) => { chunks.push(chunk); } }, doc, false);
+    const bytes = format === "dwg" ? DwgWriter.writeToBuffer(doc) : new TextEncoder().encode(chunks.join(""));
+    const parsed = parseCadFile(bytes, { format });
+    expect(parsed.vectors.externalDrawingCount).toBe(2);
+    expect(parsed.vectors.segments).toHaveLength(1);
+    expect(parsed.warnings.join(" ")).toContain("Referenced files were not opened.");
+    expect(JSON.stringify(parsed)).not.toContain("lookup-elsewhere");
+    const linked = runAll(sampleBuilding(), [{
+      type: "place_underlay",
+      underlayId: "coverage",
+      levelId: "L1",
+      source: { format, provider: "local.cad", ref: `coverage.${format}`, name: `Coverage.${format}` },
+      calibration: { method: "cad_units", unit: "mm" },
+      vectors: parsed.vectors,
+    }]);
+    expect(JSON.parse(JSON.stringify(linked)).elements.coverage.vectors.externalDrawingCount).toBe(2);
+  });
+
   it("exports deterministic binary DWG (AC1015/AC1018/AC1032) and DXF across model, level, elements, view, and sheet scopes", () => {
     const model = sampleBuilding();
     const project = { id: model.modelId, name: "CAD Test Building" };

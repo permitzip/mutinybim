@@ -1349,6 +1349,7 @@ export interface UnderlayVectorData {
   readonly bounds: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number; readonly minZ?: number; readonly maxZ?: number };
   readonly cadUnit?: CadUnit;
   readonly sourceVersion?: string;
+  readonly externalDrawingCount?: number;
 }
 export interface LinkCadUnderlaySpec {
   readonly id?: string;
@@ -1399,6 +1400,7 @@ export interface UnderlaySummary {
   readonly hiddenLayers: readonly string[];
   readonly segmentCount: number;
   readonly textCount: number;
+  readonly externalDrawingCount?: number;
 }
 export interface UnderlayAlignmentItem {
   readonly elementId: string;

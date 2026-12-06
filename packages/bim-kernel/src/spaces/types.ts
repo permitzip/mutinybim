@@ -317,6 +317,8 @@ export interface UnderlayVectorData {
   readonly cadUnit?: "mm" | "cm" | "m" | "in" | "ft";
   /** Source format version (e.g. `"AC1032"`, `"AC1018"`, `"PDF 1.7"`). */
   readonly sourceVersion?: string;
+  /** Count of external drawing declarations in the primary CAD block table. No referenced files were opened. */
+  readonly externalDrawingCount?: number;
 }
 
 export interface DrawingUnderlay extends SpatialElementBase {

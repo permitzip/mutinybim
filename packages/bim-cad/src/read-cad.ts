@@ -1,5 +1,6 @@
 import {
   ACadVersion,
+  BlockTypeFlags,
   Arc,
   Circle,
   Color,
@@ -215,6 +216,20 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
 
   const maxSegments = Math.min(UNDERLAY_MAX_SEGMENTS, Math.max(100, opts.maxSegments ?? UNDERLAY_MAX_SEGMENTS));
   const maxTexts = Math.min(UNDERLAY_MAX_TEXTS, Math.max(50, opts.maxTexts ?? UNDERLAY_MAX_TEXTS));
+  // Count declarations in this file, not repeated inserts, and never follow
+  // paths or interpret authoring-program "resolved" flags as proof of coverage.
+  let externalDrawingCount: number | undefined;
+  if (doc.blockRecords) {
+    externalDrawingCount = 0;
+    for (const block of doc.blockRecords) {
+      if (block.blockEntity?.xRefPath?.trim() || (block.combinedFlags & (BlockTypeFlags.XRef | BlockTypeFlags.XRefOverlay))) {
+        externalDrawingCount++;
+      }
+    }
+    if (externalDrawingCount > 0) {
+      warnings.push(`External drawing declarations: ${externalDrawingCount}. Referenced files were not opened. Link them separately if needed.`);
+    }
+  }
 
   // Build layer table
   const layers: UnderlayLayer[] = [];
@@ -524,6 +539,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
     bounds,
     ...(cadUnit ? { cadUnit } : {}),
     sourceVersion,
+    ...(externalDrawingCount !== undefined ? { externalDrawingCount } : {}),
   };
 
   return {

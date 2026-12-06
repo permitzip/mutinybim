@@ -943,7 +943,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - displayMode?: "background"|"foreground"
 - colorMode?: "preserve"|"halftone"|"monochrome"
 - hiddenLayers?: string[]
-- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string }
+- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string; externalDrawingCount?: number }
 
 ## edit_zone
 
@@ -1178,7 +1178,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - displayMode?: "background"|"foreground"
 - colorMode?: "preserve"|"halftone"|"monochrome"
 - hiddenLayers?: string[]
-- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string }
+- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string; externalDrawingCount?: number }
 - calibration?: { method: "two_points"; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number } | { method: "stated_scale"; scale: string; pixelsPerInch?: number } | { method: "cad_units"; unit: "mm"|"cm"|"m"|"in"|"ft" }
 - modelAt?: { x: number; y: number }
 - rotationDeg?: number

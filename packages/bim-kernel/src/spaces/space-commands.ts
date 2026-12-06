@@ -90,6 +90,7 @@ const underlayVectorDataSchema = z.object({
   bounds: z.object({ minX: finiteNum, minY: finiteNum, maxX: finiteNum, maxY: finiteNum, minZ: finiteNum.optional(), maxZ: finiteNum.optional() }).strict(),
   cadUnit: z.enum(["mm", "cm", "m", "in", "ft"]).optional(),
   sourceVersion: text(40).optional(),
+  externalDrawingCount: z.number().int().nonnegative().optional(),
 }).strict();
 const sourceDigest = z.string().regex(REFERENCE_SOURCE_DIGEST, "Use a content digest for the drawing");
 const pdfSource = z.object({

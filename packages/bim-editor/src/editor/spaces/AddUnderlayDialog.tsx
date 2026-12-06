@@ -361,6 +361,17 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
               </div>
             )}
 
+            {localParsed && localParsed.warnings.length > 0 && (
+              <Alert data-testid="cad-intake-warnings">
+                <AlertTitle>Some drawing content may not be shown</AlertTitle>
+                <AlertDescription>
+                  <ul className="list-disc pl-4">
+                    {localParsed.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+                  </ul>
+                </AlertDescription>
+              </Alert>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label htmlFor="cad-host-plane">3D Host Plane</Label>

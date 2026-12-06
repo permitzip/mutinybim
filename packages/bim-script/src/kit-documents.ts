@@ -1448,6 +1448,8 @@ export interface UnderlaySummary {
   readonly hiddenLayers: readonly string[];
   readonly segmentCount: number;
   readonly textCount: number;
+  /** External drawings declared by the primary CAD file. Their bytes were not opened. */
+  readonly externalDrawingCount?: number;
 }
 
 export const documents = {
@@ -3783,6 +3785,7 @@ export const documents = {
           hiddenLayers: u.hiddenLayers ? [...u.hiddenLayers] : [],
           segmentCount: u.vectors?.segments.length ?? 0,
           textCount: u.vectors?.texts?.length ?? 0,
+          ...(u.vectors?.externalDrawingCount !== undefined ? { externalDrawingCount: u.vectors.externalDrawingCount } : {}),
         };
       }),
     );
