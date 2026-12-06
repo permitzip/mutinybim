@@ -2376,7 +2376,7 @@ export default defineScript({
 
 ## documents.reviewStyledGantt
 
-Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend. Pass the JSON from `mutiny schedule gantt --evidence` and its layout. Reports exact cells, dates and unknowns. It opens no workbook, edits no model, and does not infer progress.
+Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend. Pass the JSON from `mutiny schedule gantt --evidence` and its layout. Reports exact cells, dates and unknowns. An exact-source header confirmation is distinct from a date read from the workbook. It opens no workbook, edits no model, and does not infer progress.
 
 ```ts
 reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview
