@@ -3,10 +3,11 @@ import { money, multiplyMoney } from "@permitzip/bim-units";
 import { canonicalBytes, payloadDigest } from "../authorship/canonical";
 import { constructionStageIdOf, qtoGroupOf } from "../qto/group";
 import { measureElement } from "../qto/measure";
+import type { TakeoffTotal } from "../qto/takeoff";
 import type { CostBasisLevel, Money } from "../qto/types";
 import { elementValues } from "../store";
 import type { ModelState } from "../types";
-import { priceTakeoff, type PricedBreakdownTotals, type PricedTakeoff, type PriceTakeoffOptions } from "./price";
+import { evaluatePriceTakeoff, priceTakeoff, type PricedBreakdownTotals, type PricedTakeoff, type PriceTakeoffOptions } from "./price";
 import type { ReaderParty } from "./sources";
 
 // ── 1. Multi-Contractor Bid Hot-Swap & Leveling ────────────────────────────
@@ -58,10 +59,16 @@ export interface CompareCostSourcesOptions extends PriceTakeoffOptions {
   readonly referenceSourceId?: string;
 }
 
+type ScopeLine = Pick<BidLevelingLine, "system" | "code" | "stageId">;
+
+function scopeKey({ system, code, stageId }: ScopeLine): string {
+  return `${system}\u0000${code}\u0000${stageId ?? ""}`;
+}
+
 /**
  * Hot-swap and level 2+ contractor bids, engineer estimates, or schematic pro formas
- * directly against the live 3D model without mutating the model. Flags every scope
- * exclusion (`noRate` items present on the contract drawings that a bidder omitted).
+ * directly against the live 3D model without mutating the model. Flags code and
+ * stage pairs in a bidder's classification scope that the bidder did not price.
  */
 export function compareCostSources(
   model: ModelState,
@@ -71,15 +78,40 @@ export function compareCostSources(
 ): BidLevelingComparison {
   if (sourceIds.length === 0) throw new Error("Name at least one price book to compare.");
   const uniqueIds = [...new Set(sourceIds)];
-  const pricedById = new Map<string, PricedTakeoff>();
-  for (const id of uniqueIds) pricedById.set(id, priceTakeoff(model, id, reader, options));
+  const takeoffBySystem = new Map<string, readonly TakeoffTotal[]>();
+  const pricedById = new Map(uniqueIds.map((id) => [id, evaluatePriceTakeoff(model, id, reader, options, takeoffBySystem)] as const));
 
   const referenceSourceId = options.referenceSourceId ?? uniqueIds[0]!;
-  const refPriced = pricedById.get(referenceSourceId);
+  const refPriced = pricedById.get(referenceSourceId)?.priced;
   if (!refPriced) throw new Error(`Reference source "${referenceSourceId}" is not in the comparison list.`);
 
+  const scopeBySystem = new Map<string, Map<string, ScopeLine>>();
+  for (const [system, totals] of takeoffBySystem) {
+    const scope = new Map<string, ScopeLine>();
+    for (const { group, stageId } of totals) {
+      if (!group.classification) continue;
+      const line = { system, code: group.classification.code, stageId };
+      scope.set(scopeKey(line), line);
+    }
+    scopeBySystem.set(system, scope);
+  }
+  const gapMap = new Map<string, ScopeLine & { missingInSources: string[] }>();
   const sources: BidLevelingSourceColumn[] = uniqueIds.map((id) => {
-    const p = pricedById.get(id)!;
+    const { priced: p, systems } = pricedById.get(id)!;
+    // A book without rates can borrow the comparison's scope only when all
+    // classified rates in the comparison point to the same system.
+    const scopeSystems = systems.size === 0 && scopeBySystem.size === 1 ? scopeBySystem.keys() : systems;
+    const pricedKeys = new Set(p.lines.map(scopeKey));
+    const missingCodes = new Set<string>();
+    for (const system of scopeSystems) {
+      for (const [key, line] of scopeBySystem.get(system)!) {
+        if (pricedKeys.has(key)) continue;
+        missingCodes.add(`${line.system}:${line.code}`);
+        const gap = gapMap.get(key);
+        if (gap) gap.missingInSources.push(id);
+        else gapMap.set(key, { ...line, missingInSources: [id] });
+      }
+    }
     const sameCurrency = p.total.currency === refPriced.total.currency;
     const variance = sameCurrency ? { minor: p.total.minor - refPriced.total.minor, currency: p.total.currency } : null;
     return {
@@ -92,7 +124,7 @@ export function compareCostSources(
       total: p.total,
       ...(p.breakdownTotals ? { breakdownTotals: p.breakdownTotals } : {}),
       pricedLineCount: p.lines.length,
-      missingScopeCodes: [...new Set(p.noRate.map((n) => `${n.system}:${n.code}`))].sort(),
+      missingScopeCodes: [...missingCodes].sort(),
       varianceVsReference: variance ? { minor: variance.minor, currency: variance.currency } : null,
     };
   });
@@ -109,9 +141,9 @@ export function compareCostSources(
   };
   const buckets = new Map<string, Bucket>();
   for (const id of uniqueIds) {
-    const p = pricedById.get(id)!;
+    const { priced: p } = pricedById.get(id)!;
     for (const line of p.lines) {
-      const key = `${line.system}\u0000${line.code}\u0000${line.stageId ?? ""}\u0000${line.measure}`;
+      const key = `${scopeKey(line)}\u0000${line.measure}`;
       let b = buckets.get(key);
       if (!b) {
         b = {
@@ -164,21 +196,8 @@ export function compareCostSources(
       };
     });
 
-  // Collect explicit scope gaps where a code exists in the model's takeoff for one source's system but is unrated
-  const gapMap = new Map<string, { system: string; code: string; stageId: string | null; missingInSources: Set<string> }>();
-  for (const id of uniqueIds) {
-    for (const nr of pricedById.get(id)!.noRate) {
-      const k = `${nr.system}\u0000${nr.code}\u0000${nr.stageId ?? ""}`;
-      let g = gapMap.get(k);
-      if (!g) {
-        g = { system: nr.system, code: nr.code, stageId: nr.stageId, missingInSources: new Set() };
-        gapMap.set(k, g);
-      }
-      g.missingInSources.add(id);
-    }
-  }
   const scopeGaps = [...gapMap.values()]
-    .map((g) => ({ system: g.system, code: g.code, stageId: g.stageId, missingInSources: [...g.missingInSources].sort() }))
+    .map((g) => ({ ...g, missingInSources: g.missingInSources.sort() }))
     .sort((a, b) => a.code.localeCompare(b.code) || (a.stageId ?? "").localeCompare(b.stageId ?? ""));
 
   return {

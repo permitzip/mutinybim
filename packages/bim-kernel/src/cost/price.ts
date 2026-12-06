@@ -164,6 +164,17 @@ function sumBreakdowns(lines: readonly PricedLine[], currency: string): PricedBr
 
 /** Price the model's takeoff with source `sourceId`, as `reader` (who must be allowed to read it). */
 export function priceTakeoff(model: ModelState, sourceId: string, reader: ReaderParty, options: PriceTakeoffOptions = {}): PricedTakeoff {
+  return evaluatePriceTakeoff(model, sourceId, reader, options).priced;
+}
+
+/** Bid comparison reuses the classified takeoff totals across books priced against the same model. */
+export function evaluatePriceTakeoff(
+  model: ModelState,
+  sourceId: string,
+  reader: ReaderParty,
+  options: PriceTakeoffOptions,
+  takeoffBySystem?: Map<string, readonly TakeoffTotal[]>,
+): { readonly priced: PricedTakeoff; readonly systems: ReadonlySet<string> } {
   return withPackSet(modelPackSet(model.modelId), () => {
     const set = activePackSet();
     const source = costSourceFor(set, sourceId, reader, options.sources ?? []);
@@ -186,7 +197,12 @@ export function priceTakeoff(model: ModelState, sourceId: string, reader: Reader
     const noRate = new Map<string, { system: string; code: string; stageId: string | null; groupLabel: string; elementCount: number }>();
     let total = zeroMoney(source.currency);
     for (const system of systems) {
-      for (const line of takeoffTotals(model.elements, { system })) {
+      let totals = takeoffBySystem?.get(system);
+      if (!totals) {
+        totals = takeoffTotals(model.elements, { system });
+        takeoffBySystem?.set(system, totals);
+      }
+      for (const line of totals) {
         const c = line.group.classification;
         if (!c) continue;
         if (!ratedCodes.has(`${c.system}\u0000${c.code}`)) {
@@ -237,7 +253,7 @@ export function priceTakeoff(model: ModelState, sourceId: string, reader: Reader
     }
     lines.sort((a, b) => a.code.localeCompare(b.code) || (a.stageId ?? "").localeCompare(b.stageId ?? "") || a.measure.localeCompare(b.measure));
     const breakdownTotals = sumBreakdowns(lines, source.currency);
-    return {
+    const priced: PricedTakeoff = {
       source: {
         id: source.id,
         party: source.party,
@@ -255,5 +271,6 @@ export function priceTakeoff(model: ModelState, sourceId: string, reader: Reader
       ...(breakdownTotals ? { breakdownTotals } : {}),
       totalProvenance: { ownedBy: { party: source.party.id }, source: source.id, date: source.effectiveDate, lines: lines.map((l) => l.takeoffKey) },
     };
+    return { priced, systems };
   });
 }
