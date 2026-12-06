@@ -247,6 +247,120 @@ test("a set an assistant prints and issues is on the model's Files page, and dow
   expect(await (await get("/models", teammate)).text()).toContain(`href="/models/${modelId}/files"`);
 }, 120_000);
 
+test("an approved named reviewer gets just the pinned issued PDF and its shared explanation, and can be withdrawn", async () => {
+  const running = await start();
+  const ownerEmail = "issuer@firm-a.example";
+  const guestEmail = "reviewer@firm-b.example";
+  const otherEmail = "other@firm-b.example";
+  const owner = await signUp(ownerEmail, "Firm A Issuer");
+  const guest = await signUp(guestEmail, "Firm B Reviewer");
+  const other = await signUp(otherEmail, "Another Firm B Reviewer");
+  const modelId = await makeModel(owner, "Synthetic Design Model");
+  const issuer = userId(ownerEmail);
+  const a = pdf("the frozen issued coordination sheet");
+  const b = pdf("not shared with the reviewer");
+  const sets = createModelFileStore({ root: path.join(dataDir, "assistant-files"), files: running.db.files, origin: base })
+    .setFilesFor(issuer)({} as never, HOSTED_PROJECT_ID);
+  const issued = async (label: string, issueId: string, revision: number, bytes: Buffer) => {
+    const pdfFile = `${BUILDING}/issues/${issueId}/set.pdf`;
+    const { downloadUrl } = await sets.put(pdfFile, bytes, "application/pdf");
+    await sets.put(`${BUILDING}/sets/${modelId}/issues/${issueId}.json`, Buffer.from(JSON.stringify({
+      issueId, name: label, modelRevision: revision, issuedAt: "2026-11-30T10:00:00.000Z",
+      issuedBy: issuer, issuedByName: "Firm A Issuer", pdfFile, sheets: [],
+    })), "application/json");
+    return new URL(downloadUrl).pathname;
+  };
+  const sharedFile = await issued("Approved revision", "11111111-2222-4333-8444-555555555555", 12, a);
+  const manage = sharedFile + "/reviews";
+  expect(await (await get(`/models/${modelId}/files`, owner)).text()).toContain(`href="${manage}"`);
+  expect((await get(manage, guest)).status).toBe(404);
+  expect((await get(sharedFile, guest)).status).toBe(404);
+
+  const explanation = "Rerouted to clear the beam at grid C.";
+  expect((await post(manage, { email: guestEmail, explanation }, owner)).status).toBe(403);
+  write("UPDATE users SET email_confirmed_at = '2026-11-30T10:00:00Z' WHERE email = ?", ownerEmail);
+  const drafted = await post(manage, { email: guestEmail.toUpperCase(), explanation }, owner);
+  expect(drafted.status).toBe(303);
+  const preview = drafted.headers.get("location") ?? "";
+  const leaf = preview.split("/").at(-1);
+  const review = "/issued-review/" + leaf;
+  for (const scheme of ["light", "dark"]) {
+    expect((await post("/settings/scheme", { scheme }, owner)).status).toBe(303);
+    const page = await get(preview, owner);
+    expect(page.status).toBe(200);
+    const text = await page.text();
+    for (const word of [`data-mutiny-scheme="${scheme}"`, guestEmail, "Approved revision", sha(a), explanation]) expect(text).toContain(word);
+  }
+  expect((await get(review, guest)).status).toBe(404);
+  expect((await post(preview + "/approve", {}, other)).status).toBe(404);
+  // Only the stored preview is approved. A form cannot substitute another audience or payload.
+  expect((await post(preview + "/approve", { email: otherEmail, explanation: "Substituted rationale", revision: "13" }, owner)).status).toBe(303);
+  expect((await post(preview + "/approve", {}, owner)).status).toBe(409);
+  expect(await (await get(manage, owner)).text()).toContain(base + review);
+
+  expect((await get(review)).status).toBe(303);
+  expect((await get(review, guest)).status).toBe(404);
+  write("UPDATE users SET email_confirmed_at = '2026-11-30T10:00:00Z' WHERE email IN (?, ?)", guestEmail, otherEmail);
+  const wrong = await get(review, other);
+  expect(wrong.status).toBe(404);
+  expect(await wrong.text()).not.toContain("Approved revision");
+  expect((await post(review + "/accept", {}, other)).status).toBe(404);
+  expect((await get(review + "/download", guest)).status).toBe(404);
+  const acceptCard = await get(review, guest);
+  expect(acceptCard.status).toBe(200);
+  expect(await acceptCard.text()).not.toContain(explanation);
+  expect((await post(review + "/accept", {}, guest)).status).toBe(303);
+  expect(rows("SELECT 1 FROM model_shares WHERE model_id = ? AND user_id = ?", modelId, userId(guestEmail))).toEqual([]);
+
+  const laterFile = await issued("Working revision", "22222222-3333-4444-8555-666666666666", 13, b);
+  const accepted = await get(review, guest);
+  expect(accepted.status).toBe(200);
+  const acceptedPage = await accepted.text();
+  expect(acceptedPage).toContain("Approved revision");
+  expect(acceptedPage).toContain(explanation);
+  expect(acceptedPage).toContain(sha(a));
+  for (const excluded of [modelId, "Working revision", "Substituted rationale", sha(b), sharedFile]) expect(acceptedPage).not.toContain(excluded);
+  expect((await get(`/models/${modelId}/files`, guest)).status).toBe(404);
+  expect((await get(sharedFile, guest)).status).toBe(404);
+  expect((await get(laterFile, guest)).status).toBe(404);
+  const downloaded = await get(review + "/download", guest);
+  expect(downloaded.status).toBe(200);
+  expect(downloaded.headers.get("cache-control")).toBe("private, no-store");
+  expect(Buffer.from(await downloaded.arrayBuffer())).toEqual(a);
+
+  expect((await post(preview + "/withdraw", {}, guest)).status).toBe(404);
+  expect((await post(preview + "/withdraw", {}, owner)).status).toBe(303);
+  expect((await get(review, guest)).status).toBe(404);
+  expect((await get(review + "/download", guest)).status).toBe(404);
+  const retained = await get(sharedFile, owner);
+  expect(retained.status).toBe(200);
+  expect(Buffer.from(await retained.arrayBuffer())).toEqual(a);
+}, 60_000);
+
+test("a stale issued review fingerprint cannot be approved and a withdrawn preview cannot return", async () => {
+  const db = openDb(path.join(dataDir, "accounts.sqlite"));
+  try {
+    await db.createUser({ id: "owner", displayName: "Owner", email: "owner@example.test", passwordHash: null });
+    write("UPDATE users SET email_confirmed_at = '2026-11-30T10:00:00Z' WHERE id = 'owner'");
+    await db.createModel({ id: "sample", ownerId: "owner", name: "Synthetic design" });
+    const storageKey = "owner/sets/issued/scoped.pdf";
+    await db.files.record({ modelId: "sample", kind: "issued_set", name: "Set", createdBy: "owner",
+      contentType: "application/pdf", createdAt: "2026-12-03T10:00:00Z", storageKey, sizeBytes: 150, sha256: "old", revision: 12 });
+    const fileId = modelFileId(storageKey);
+    const now = "2026-12-03T10:01:00Z";
+    const expiresAt = "2026-12-03T10:02:00Z";
+    expect(await db.issuedFileReviews.draft({ id: "one", fileId, ownerId: "owner", email: "guest@example.test",
+      revision: 12, sha256: "old", explanation: "the exact explanation", now, expiresAt })).toBe(true);
+    write("UPDATE model_files SET sha256 = 'new' WHERE id = ?", fileId);
+    expect(await db.issuedFileReviews.change({ id: "one", fileId, actorId: "owner", action: "publish", now, expiresAt })).toBe(false);
+    write("UPDATE model_files SET sha256 = 'old' WHERE id = ?", fileId);
+    expect(await db.issuedFileReviews.change({ id: "one", fileId, actorId: "owner", action: "publish", now: "2026-12-03T10:03:00Z", expiresAt })).toBe(false);
+    expect(await db.issuedFileReviews.change({ id: "one", fileId, actorId: "owner", action: "withdraw", now })).toBe(true);
+    expect(await db.issuedFileReviews.change({ id: "one", fileId, actorId: "owner", action: "publish", now, expiresAt })).toBe(false);
+    expect((await db.issuedFileReviews.of(fileId, "owner"))[0]).toMatchObject({ state: "withdrawn", sha256: "old", explanation: "the exact explanation" });
+  } finally { await db.close(); }
+});
+
 test("sets stored before the table existed are listed once at start, for the model each belongs to", async () => {
   await start();
   const owner = await signUp("owner@example.com", "Olive Owner");
