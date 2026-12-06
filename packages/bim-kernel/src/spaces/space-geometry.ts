@@ -64,8 +64,7 @@ function segmentsCross(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
   return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
 }
 
-/** True when two non-adjacent edges cross (a bow tie). O(n²) on the outline's own corners, never on the model. */
-export function selfIntersects(outline: readonly Vec2[]): boolean {
+function selfIntersectsDirectly(outline: readonly Vec2[]): boolean {
   const n = outline.length;
   for (let i = 0; i < n; i++) {
     const a = outline[i] as Vec2;
@@ -73,6 +72,31 @@ export function selfIntersects(outline: readonly Vec2[]): boolean {
     for (let j = i + 2; j < n; j++) {
       if (i === 0 && j === n - 1) continue;
       if (segmentsCross(a, b, outline[j] as Vec2, outline[(j + 1) % n] as Vec2)) return true;
+    }
+  }
+  return false;
+}
+
+/** True when two non-adjacent edges cross strictly. Large outlines only test pairs with overlapping bounds. */
+export function selfIntersects(outline: readonly Vec2[]): boolean {
+  const n = outline.length;
+  // Avoid allocating and sorting on the usual small room outlines, or sorting without finite bounds.
+  if (n <= 32 || outline.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) return selfIntersectsDirectly(outline);
+
+  const edges = outline.map((a, index) => {
+    const b = outline[(index + 1) % n]!;
+    return { a, b, index, minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x), minY: Math.min(a.y, b.y), maxY: Math.max(a.y, b.y) };
+  });
+  edges.sort((a, b) => a.minX - b.minX);
+  for (let i = 0; i < n; i++) {
+    const first = edges[i]!;
+    for (let j = i + 1; j < n; j++) {
+      const second = edges[j]!;
+      if (second.minX > first.maxX) break;
+      if (second.minY > first.maxY || first.minY > second.maxY) continue;
+      const separation = Math.abs(first.index - second.index);
+      if (separation === 1 || separation === n - 1) continue;
+      if (segmentsCross(first.a, first.b, second.a, second.b)) return true;
     }
   }
   return false;
