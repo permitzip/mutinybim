@@ -25,6 +25,12 @@ import {
   detailComponents,
   detailsLinkedToElement,
   diagramKinds,
+  designOptionSelectedIds,
+  designOptionPairSheetCommands,
+  layoutDesignOptionPair,
+  measureDesignOption,
+  type DesignOptionBrief,
+  type DesignOptionEvidence,
   elementCoordinationTrace,
   elementsAabb,
   elementsLinkedToDetail,
@@ -1451,6 +1457,23 @@ export interface UnderlaySummary {
 }
 
 export const documents = {
+  /** Measure the drawn plan outlines named in a typed brief on this script's authorized slice. */
+  measureDesignOption(ctx: ScriptContext, brief: DesignOptionBrief): DesignOptionEvidence {
+    const records = Object.fromEntries(designOptionSelectedIds(brief).map((id) => [id, ctx.model.find(id)]));
+    return measureDesignOption(brief, records);
+  },
+  /** Stage a same-scale comparison sheet from two supplied reports and their brief. */
+  drawDesignOptionPair(ctx: ScriptContext, input: { readonly brief: DesignOptionBrief; readonly base: DesignOptionEvidence;
+    readonly left: DesignOptionEvidence; readonly right: DesignOptionEvidence; readonly titles: readonly [string, string]; readonly number: string }): string | null {
+    const layout = layoutDesignOptionPair(input.brief, input.base, input.left, input.right);
+    if (layout.status !== "laid_out") {
+      ctx.report("Design comparison not drawn", layout.reason);
+      return null;
+    }
+    const sheetId = ctx.id("design-option-pair");
+    for (const step of designOptionPairSheetCommands(layout, { sheetId, titles: input.titles, number: input.number })) ctx.edit(step);
+    return sheetId;
+  },
   /** Creates the standard takeoff schedule, with the editor's quantity-only handoff. */
   takeoffSchedule(ctx: ScriptContext, input: { readonly name?: string; readonly id?: string } = {}): string {
     const viewId = input.id ?? ctx.id("takeoff");
