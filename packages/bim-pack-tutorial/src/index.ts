@@ -78,3 +78,6 @@ export const PLANTER_PACK = definePack(
     contribute(TAG_STYLE_PRESET_POINT, PLANTER_TAGS),
   ],
 );
+
+/** The pack a host's opt-in add-on list loads (`MUTINYBIM_OPT_IN_ADDONS`). */
+export const addOnPack = PLANTER_PACK;

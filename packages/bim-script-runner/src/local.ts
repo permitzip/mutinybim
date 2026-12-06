@@ -25,6 +25,8 @@ export interface LocalScriptRunnerOptions {
   /** Where the two bundled files go; default a fresh temporary directory. */
   readonly outDir?: string;
   readonly tsconfig?: string | null;
+  /** The opt-in add-ons the child carries (`buildScriptRunner`); default: `MUTINYBIM_OPT_IN_ADDONS`. */
+  readonly optInAddOns?: readonly string[];
   readonly limits?: RunnerLimits;
   /** The Node binary for the script process (default: this one). */
   readonly nodePath?: string;
@@ -59,7 +61,8 @@ export class LocalScriptRunner implements ScriptRunner {
   private files(): Promise<{ readonly runner: string; readonly child: string }> {
     if (!this.built) {
       const out = this.options.outDir ?? join(realpathSync(mkdtempSync(join(tmpdir(), "mutinybim-script-runner-"))), "lib");
-      this.built = buildScriptRunner(out, this.options.repoRoot, this.options.tsconfig === undefined ? {} : { tsconfig: this.options.tsconfig }).catch((err: unknown) => {
+      const { tsconfig, optInAddOns } = this.options;
+      this.built = buildScriptRunner(out, this.options.repoRoot, { ...(tsconfig === undefined ? {} : { tsconfig }), ...(optInAddOns === undefined ? {} : { optInAddOns }) }).catch((err: unknown) => {
         this.built = null;
         throw err;
       });

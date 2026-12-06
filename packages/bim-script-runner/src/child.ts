@@ -56,8 +56,8 @@ async function runOnce(raw: string): Promise<ChildLine> {
   const parsedSlice = kit.modelSliceSchema.safeParse(slice);
   if (!parsedSlice.success) throw new Error(`The run request's slice isn't a model slice: ${parsedSlice.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`).join("; ")}.`);
   const addOns = parsedSlice.data.addOns;
-  // The add-ons load only for a run whose slice names them: a run with none starts without their code in the heap the cap limits.
-  const packs = addOns ? (await import("./addons")).installRunAddOns(addOns) : undefined;
+  // The add-ons load only for a run whose slice names them: a run with none starts without their code in the heap the cap limits, and an opt-in add-on loads only when the slice pins it.
+  const packs = addOns ? await (await import("./addons")).installRunAddOns(addOns) : undefined;
   const exportsSlot: { default?: unknown } = {};
   runInNewContext(scriptAsPlainCode(source), { __kit: kit, __exports: exportsSlot }, { filename: "script.ts" });
   const definition = exportsSlot.default;
