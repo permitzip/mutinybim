@@ -6,6 +6,7 @@ Views, sheets, schedules, tags, notes, dimensions and the rest of a drawing set.
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
+- [`documents.reviewSourceIntake`](#documentsreviewsourceintake): Review declared source mount candidates and copy/link destination conflicts without reading, renaming or writing source files.
 - [`documents.deliverableMatrix`](#documentsdeliverablematrix): Expand the declared deliveries by phase and discipline.
 - [`documents.issuedDeliverableReceipt`](#documentsissueddeliverablereceipt): Use a retained drawing-set manifest and the digest from its exact issued page to cite receipt of the sheet.
 - [`documents.sheet`](#documentssheet): A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id.
@@ -111,6 +112,37 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.formSchedule`](#documentsformschedule): A form schedule view (panel, switchboard, feeder, lighting_controls…) with the add-on's built-in form, filled live from the model; rules (a load read's rules.id) prints code demand factors, and optional `graphics` (`SheetTableGraphics`) controls border, dividers, headerFill, zebraStripe, and titleAlign.
 - [`documents.detailView`](#documentsdetailview): Creates a 2D CAD drafting detail view (default scale 16 = 3/4" = 1'-0").
 - [`documents.profileView`](#documentsprofileview): Creates a station-elevation profile view with differential horizontal and vertical scales (e.g. `horizontalScale: 600, verticalScale: 60` for `1" = 50' H, 1" = 5' V`), ground/HGL series, multi-invert structure shafts, sloped pipe runs, projected crossing ellipses, and bottom data bands.
+
+## documents.reviewSourceIntake
+
+Review declared source mount candidates and copy/link destination conflicts without reading, renaming or writing source files. A mount needs one exact verified candidate. Duplicate or occupied destinations stay blocked while unrelated rows can be ready. Only the operator's local source command can probe original bytes or record a reviewed plan.
+
+```ts
+reviewSourceIntake(input: SourceIntakeInput): SourceIntakeReview
+```
+
+Topics: source mount, relink, intake, immutable originals, alias, copy, link, collision
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const report = documents.reviewSourceIntake({
+      mounts: [{ id: "survey", pinnedFileIds: ["base"], candidates: [{ id: "example-root", status: "read-only" }] }],
+      occupiedAliases: [],
+      requests: [{ id: "base-copy", mountId: "survey", fileId: "base", destination: "Review/Base.dxf", transfer: "copy" }],
+    });
+    ctx.report("Source intake review", report);
+  },
+});
+```
+
+</details>
 
 ## documents.deliverableMatrix
 

@@ -106,6 +106,7 @@ import {
 } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, FOOTING_SCHEDULE, ROOF_ORDINARY_USE } from "@permitzip/bim-pack-structural";
 import { installFirstPartyAddOns } from "../index";
+import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
 import {
   SHOWCASE_CAFE_ISLAND,
   SHOWCASE_CONF_TABLE,
@@ -5572,6 +5573,7 @@ function buildShowcase(modelId: string): ModelState {
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
     ...showcaseDeliverableMatrix(m),
+    ...sourceIntakeShowcaseCommands(),
     { type: "set_strict_provenance", enabled: true },
   ]);
 

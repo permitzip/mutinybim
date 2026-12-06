@@ -282,6 +282,7 @@ describe("createShowcaseDemoModel", () => {
       "E-201",
       "E-202",
       "E-203",
+      "G-708",
       "G-721",
       "G-901",
       "G-902",
@@ -319,6 +320,8 @@ describe("createShowcaseDemoModel", () => {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
       if (sh.number === "E-001") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
+      } else if (sh.number === "G-708") {
+        expect(scene.textBlocks).toHaveLength(1);
       } else if (sh.number === "M-152" || sh.number === "A-151" || sh.number === "S-151" || sh.number === "E-152") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
       } else if (sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
@@ -362,6 +365,14 @@ describe("createShowcaseDemoModel", () => {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("A-151");
         expect(plainSvg).toContain("M-152");
+      }
+      if (sh.number === "G-708") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("survey: read-only");
+        expect(plainSvg).toContain("structure: ambiguous");
+        expect(plainSvg).toContain("Review/Base.dxf: ready (copy)");
+        expect(plainSvg).toContain("review/notes.TXT: collision (link)");
+        expect(plainSvg).toContain("Review/Grid.dxf: source-unavailable (link)");
       }
       if (sh.number === "C-100") {
         const plainSvg = svg.replace(/\u00a0/g, " ");

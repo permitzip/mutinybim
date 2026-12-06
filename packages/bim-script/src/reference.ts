@@ -881,6 +881,15 @@ export interface ScheduleFilter { readonly path: string; readonly op: "equals" |
 /** One schedule row: cells by column id, quantities in SI (m², L/s, W…). */
 export interface ScheduleRow { readonly key: string; readonly element: string; readonly cells: Readonly<Record<string, number | string | boolean | null>> }
 export interface ScheduleRows { readonly name: string; readonly columns: readonly { readonly id: string; readonly heading: string; readonly valueType: string; readonly quantityKind?: string }[]; readonly rows: readonly ScheduleRow[]; readonly totals: Readonly<Record<string, number | null>>; readonly totalRows: number }
+export type SourceCandidateStatus = "available" | "read-only" | "missing" | "disconnected" | "wrong";
+export type SourceMountStatus = SourceCandidateStatus | "ambiguous";
+export interface SourceCandidateWitness { readonly id: string; readonly status: SourceCandidateStatus }
+export interface SourceMountWitness { readonly id: string; readonly candidates: readonly SourceCandidateWitness[]; readonly pinnedFileIds: readonly string[] }
+export interface SourceAliasRequest { readonly id: string; readonly mountId: string; readonly fileId: string; readonly destination: string; readonly transfer: "copy" | "link" }
+export interface SourceIntakeInput { readonly mounts: readonly SourceMountWitness[]; readonly requests: readonly SourceAliasRequest[]; readonly occupiedAliases: readonly string[] }
+export interface SourceMountReview { readonly id: string; readonly status: SourceMountStatus; readonly candidateId?: string; readonly candidates: readonly SourceCandidateWitness[] }
+export interface SourceAliasReview extends SourceAliasRequest { readonly status: "ready" | "collision" | "invalid-destination" | "source-unavailable" | "file-not-pinned" }
+export interface SourceIntakeReview { readonly status: "ready" | "partial" | "blocked" | "no-actions"; readonly mounts: readonly SourceMountReview[]; readonly rows: readonly SourceAliasReview[] }
 export interface ScheduleBaselinePin { readonly id: string; readonly revision: string; readonly digest: string }
 export type ScheduleCalendarWindow = { readonly kind: "dated"; readonly start: string; readonly endExclusive: string } | { readonly kind: "unresolved"; readonly reason: "lane_anchor_outside_calendar" | "start_outside_calendar" | "end_outside_calendar" };
 export interface ScheduleRelativeBand { readonly id: string; readonly label: string; readonly phase: "pre_implementation" | "implementation"; readonly start: number; readonly endExclusive: number }

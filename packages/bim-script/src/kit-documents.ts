@@ -53,6 +53,7 @@ import {
   polygonBounds,
   resolveUnderlayFrame,
   resolveViewProps,
+  reviewSourceIntake,
   sheetLayoutCommand,
   sheetViewports,
   sheetsShowingElements,
@@ -104,6 +105,8 @@ import {
   type SheetTableGraphics,
   type SheetTableHeaderFill,
   type SheetTableTitleAlign,
+  type SourceIntakeInput,
+  type SourceIntakeReview,
   type StoredDiagramKind,
   type TagStylePreset,
   type UnderlayAlignmentOptions,
@@ -1451,6 +1454,10 @@ export interface UnderlaySummary {
 }
 
 export const documents = {
+  /** Review declared mount witnesses and copy/link alias conflicts without reading or changing source files. */
+  reviewSourceIntake(input: SourceIntakeInput): SourceIntakeReview {
+    return reviewSourceIntake(input);
+  },
   /** Creates the standard takeoff schedule, with the editor's quantity-only handoff. */
   takeoffSchedule(ctx: ScriptContext, input: { readonly name?: string; readonly id?: string } = {}): string {
     const viewId = input.id ?? ctx.id("takeoff");
