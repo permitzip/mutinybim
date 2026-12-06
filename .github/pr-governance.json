@@ -1,0 +1,135 @@
+{
+  "maintainers": ["keneek", "carter315"],
+  "bots": ["dependabot[bot]", "github-actions[bot]"],
+  "reviewers": {
+    "allowCollaboratorAssociations": ["OWNER", "MEMBER", "COLLABORATOR"],
+    "trusted": ["5hyycjb77y"],
+    "defaultReviewers": ["5hyycjb77y"],
+    "defaultTeamReviewers": [],
+    "maxAutoRequestedPerPr": 2,
+    "rotation": "round_robin"
+  },
+  "limits": {
+    "maxReadyOpenPrs": 3,
+    "maxDraftOpenPrs": 3,
+    "maxTotalOpenPrs": 5,
+    "closeNewOverLimit": true
+  },
+  "stale": {
+    "draftNudgeDays": 7,
+    "draftCloseGraceDays": 7,
+    "readyNudgeDays": 7,
+    "readyCloseGraceDays": 23,
+    "exemptLabels": ["keep-open", "ready-to-merge", "needs licensed review"]
+  },
+  "labels": {
+    "needs-review": {
+      "color": "0e8a16",
+      "description": "Ready for review; waiting on a reviewer"
+    },
+    "changes-requested": {
+      "color": "fbca04",
+      "description": "Reviewer requested changes; waiting on the author"
+    },
+    "ready-to-merge": {
+      "color": "5319e7",
+      "description": "CI green and reviewer approved; ready for maintainer merge"
+    },
+    "wip-limit": {
+      "color": "e99695",
+      "description": "Author is above the open pull request limit"
+    },
+    "stale": {
+      "color": "d4c5f9",
+      "description": "No recent activity; will close unless updated"
+    },
+    "keep-open": {
+      "color": "c5def5",
+      "description": "Exempt from automated stale pull request sweeps"
+    }
+  },
+  "areaRules": [
+    {
+      "prefixes": ["packages/bim-kernel/"],
+      "labels": ["area: kernel"],
+      "reviewers": ["5hyycjb77y"]
+    },
+    {
+      "prefixes": ["packages/bim-sync/", "services/bim-authority/"],
+      "labels": ["area: model-server"]
+    },
+    {
+      "prefixes": [
+        "packages/bim-script/",
+        "packages/bim-script-runner/",
+        "packages/bim-mcp/",
+        "packages/bim-mcp-packs/",
+        "packages/bim-plugin/",
+        "packages/bim-cli/"
+      ],
+      "labels": ["area: scripting"]
+    },
+    {
+      "prefixes": ["packages/bim-sheets/", "packages/bim-ifc/", "packages/bim-cad/"],
+      "labels": ["area: sheets"]
+    },
+    {
+      "prefixes": [
+        "packages/bim-viewer/",
+        "packages/bim-viewer-3d/",
+        "packages/bim-editor/",
+        "packages/bim-editor-host/",
+        "packages/bim-ui/",
+        "packages/bim-schedules-ui/",
+        "packages/bim-grid/",
+        "packages/bim-devserver/",
+        "apps/"
+      ],
+      "labels": ["area: viewer"]
+    },
+    {
+      "prefixes": [
+        "docs/",
+        "tools/docs/",
+        "tools/docs-site/",
+        "README.md",
+        "CONTRIBUTING.md",
+        "GOVERNANCE.md",
+        "AGENTS.md"
+      ],
+      "labels": ["area: docs"]
+    },
+    {
+      "prefixes": ["scripts/perf/", "tools/perf/", "docs/perf/", "benchmarks/"],
+      "labels": ["area: perf"]
+    },
+    {
+      "prefixes": ["packages/bim-pack-architecture/"],
+      "labels": ["area: add-on", "discipline: architecture"]
+    },
+    {
+      "prefixes": ["packages/bim-pack-structural/"],
+      "labels": ["area: add-on", "discipline: structural"]
+    },
+    {
+      "prefixes": ["packages/bim-pack-civil/", "packages/bim-pack-site/"],
+      "labels": ["area: add-on", "discipline: civil"]
+    },
+    {
+      "prefixes": ["packages/bim-pack-mechanical/", "packages/bim-pack-thermal/"],
+      "labels": ["area: add-on", "discipline: mechanical"]
+    },
+    {
+      "prefixes": ["packages/bim-pack-electrical/"],
+      "labels": ["area: add-on", "discipline: electrical"]
+    },
+    {
+      "prefixes": ["packages/bim-pack-plumbing/"],
+      "labels": ["area: add-on", "discipline: plumbing"]
+    },
+    {
+      "prefixes": ["packages/bim-pack-"],
+      "labels": ["area: add-on"]
+    }
+  ]
+}

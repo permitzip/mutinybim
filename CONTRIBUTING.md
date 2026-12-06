@@ -161,17 +161,32 @@ Every calculation must:
    on the shape. For kernel changes this saves a lot of rework. To work on an
    existing issue, comment `/claim` on it (see [Claiming an issue](#claiming-an-issue)).
 2. Keep pull requests small and focused. One idea per pull request.
-3. Fill in the pull request template.
-4. Before review, make sure:
-   - every commit is signed off;
-   - CI is green (typecheck, tests, lint);
+3. **Open pull request limit:** Each contributor may keep at most **3 ready-for-review**,
+   **3 draft**, and **5 total** open pull requests at once. Keep speculative or
+   stacked work-in-progress branches on your fork until earlier pull requests land.
+   New pull requests opened above this limit are closed automatically with a note
+   so the review queue stays manageable.
+4. Fill in the pull request template, including screenshots/clips for UI/3D/sheet
+   changes or verification output for script/calculation changes.
+5. Before marking a pull request **Ready for review**, make sure:
+   - every commit is signed off (`git commit -s`);
+   - local checks pass (`npm run typecheck`, `npm test`, `npm run lint`);
    - you added or updated tests that fail without your change;
    - you named any performance budget your change touches;
-   - feature pull requests wire the capability into the Showcase project (`npm run demo`), unify it with `@permitzip/bim-script` (plus `npm run docs`), and exercise the script API against a locally running `bim-devserver` and local `mutinybim-mcp` server to verify end-to-end behavior.
-5. A code owner must approve. The core maintainers own the kernel, sync, the
-   model server, CI and lint config. Discipline leads co-own their add-on. See
-   [GOVERNANCE.md](GOVERNANCE.md).
-6. Maintainers merge. We use squash merges and keep a linear history. The
+   - feature pull requests wire the capability into the Showcase project (`npm run demo`), unify it with `@permitzip/bim-script` (`npm run docs`), and exercise the script API against a locally running `bim-devserver` and local `mutinybim-mcp` server to verify end-to-end behavior.
+   Note: fast DCO and proof-pack checks run on drafts, while heavy CI jobs
+   (unit tests, Docker builds, perf gate) run automatically once a pull request
+   is marked **Ready for review**.
+6. **Two-stage review:** Once CI is green on a ready pull request, a trusted
+   reviewer or discipline lead reviews it (see [GOVERNANCE.md](GOVERNANCE.md)
+   and `.github/pr-governance.json`). Their approval moves the pull request to
+   `ready-to-merge` for final maintainer review and merge.
+7. **Stale pull requests:** Pull requests with no activity for 7 days receive a
+   check-in notice and the `stale` label. Draft pull requests close 7 days after
+   that notice (14 days total idle); ready pull requests close 23 days after that
+   notice (30 days total idle). Pull requests labelled `ready-to-merge`,
+   `needs licensed review`, or `keep-open` are exempt.
+8. Maintainers merge. We use squash merges and keep a linear history. The
    one exception is the proof rule: a commit that changes the Civil add-on's
    code changes nothing in `packages/bim-kernel`. Put a kernel change the
    add-on needs in its own pull request first (or its own earlier commit,
@@ -185,6 +200,12 @@ Every calculation must:
 | `help wanted` | We would welcome a contributor here. |
 | `claimed` | Someone is working on this. Comment `/claim` to take an open issue. |
 | `needs check-in` | A claimed issue is waiting on a progress update. |
+| `needs-review` | Ready-for-review pull request waiting on a reviewer. |
+| `changes-requested` | Reviewer requested changes; waiting on the author. |
+| `ready-to-merge` | CI green and reviewer approved; waiting on final maintainer merge. |
+| `wip-limit` | Author is above the per-contributor open pull request limit. |
+| `stale` | Pull request has had no recent activity and will close unless updated. |
+| `keep-open` | Exempts a pull request from automated stale sweeps. |
 | `needs licensed review` | Needs review by a licensed professional in the discipline. |
 | `kernel gap` | Must be fixed in the shared kernel, not worked around in an add-on. |
 | `discipline: architecture` · `structural` · `civil` · `fire protection` · `mechanical` · `electrical` · `plumbing` | Which trade it serves. |
