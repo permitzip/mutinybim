@@ -594,49 +594,108 @@ function formatDigestMarkdown(digest, { repo = "permitzip/mutinybim", dateIso } 
   return lines.join("\n");
 }
 
-function formatDigestDiscord(digest, { repo = "permitzip/mutinybim", dateIso } = {}) {
+function formatDiscordActor(login, discordUserIds = {}) {
+  const norm = normalizeLogin(login);
+  const id =
+    discordUserIds[login] ||
+    discordUserIds[norm] ||
+    Object.entries(discordUserIds).find(([k]) => normalizeLogin(k) === norm)?.[1];
+  const cleanId = id && String(id).trim();
+  if (cleanId && /^\d{15,25}$/.test(cleanId)) {
+    return `<@${cleanId}>`;
+  }
+  return `\`${login}\``;
+}
+
+function formatDiscordMentionToken(token) {
+  const s = String(token || "").trim();
+  if (!s) return "";
+  if (/^<@(&|!)?\d{15,25}>$/.test(s)) return s;
+  if (/^\d{15,25}$/.test(s)) return `<@${s}>`;
+  return "";
+}
+
+function formatDigestDiscord(
+  digest,
+  {
+    repo = "permitzip/mutinybim",
+    dateIso,
+    discordUserIds = {},
+    readyToMergeMentions = [],
+    needsReviewMentions = [],
+  } = {},
+) {
   const dateLabel = (dateIso || new Date().toISOString()).slice(0, 10);
+  const actor = (login) => formatDiscordActor(login, discordUserIds);
+  const rtmPing = readyToMergeMentions.map(formatDiscordMentionToken).filter(Boolean).join(" ");
+  const nrPing = needsReviewMentions.map(formatDiscordMentionToken).filter(Boolean).join(" ");
+
   const lines = [
     `**MutinyBIM PR Digest (${dateLabel})** — ${digest.readyCount} ready · ${digest.drafts.total} drafts · ${digest.staleCount} stale`,
     "",
-    `**1. Ready to merge (${digest.readyToMerge.length})**`,
+    `**1. Ready to merge (${digest.readyToMerge.length})**${digest.readyToMerge.length && rtmPing ? ` ${rtmPing}` : ""}`,
   ];
 
   if (!digest.readyToMerge.length) {
     lines.push("• None");
   } else {
     for (const pr of digest.readyToMerge.slice(0, 10)) {
-      lines.push(`• #${pr.number} ${pr.title} (@${pr.author}) <${pr.url}>`);
+      const areas = pr.labels.filter((l) => l.startsWith("area:") || l.startsWith("discipline:"));
+      const tag = areas.length ? ` [${areas.join(", ")}]` : "";
+      lines.push(`• [#${pr.number}](<${pr.url}>) ${pr.title} (${actor(pr.author)})${tag}`);
     }
     if (digest.readyToMerge.length > 10) {
       lines.push(`• …and ${digest.readyToMerge.length - 10} more`);
     }
   }
 
-  lines.push("", `**2. Needs review (${digest.needsReview.length})**`);
+  lines.push(
+    "",
+    `**2. Needs review (${digest.needsReview.length})**${digest.needsReview.length && nrPing ? ` ${nrPing}` : ""}`,
+  );
   if (!digest.needsReview.length) {
     lines.push("• None");
   } else {
     for (const pr of digest.needsReview.slice(0, 10)) {
-      lines.push(`• #${pr.number} ${pr.title} (@${pr.author}) <${pr.url}>`);
+      const areas = pr.labels.filter((l) => l.startsWith("area:") || l.startsWith("discipline:"));
+      const tag = areas.length ? ` [${areas.join(", ")}]` : "";
+      lines.push(`• [#${pr.number}](<${pr.url}>) ${pr.title} (${actor(pr.author)})${tag}`);
     }
     if (digest.needsReview.length > 10) {
       lines.push(`• …and ${digest.needsReview.length - 10} more`);
     }
   }
 
-  lines.push("", `**3. Waiting on author:** ${digest.waitingOnAuthor.length}`);
+  lines.push("", `**3. Waiting on author (${digest.waitingOnAuthor.length})**`);
+  if (!digest.waitingOnAuthor.length) {
+    lines.push("• None");
+  } else {
+    for (const pr of digest.waitingOnAuthor.slice(0, 5)) {
+      const reasons = [];
+      if (pr.ciState === "failure") reasons.push("CI red");
+      if (pr.reviewState === "CHANGES_REQUESTED" || pr.labels.includes("changes-requested")) {
+        reasons.push("changes requested");
+      }
+      if (pr.labels.includes("wip-limit")) reasons.push("over WIP limit");
+      const why = reasons.length ? ` — ${reasons.join(", ")}` : "";
+      lines.push(`• [#${pr.number}](<${pr.url}>) ${pr.title} (${actor(pr.author)})${why}`);
+    }
+    if (digest.waitingOnAuthor.length > 5) {
+      lines.push(`• …and ${digest.waitingOnAuthor.length - 5} more`);
+    }
+  }
+
   if (digest.drafts.byAuthor.length) {
     const top = digest.drafts.byAuthor
       .slice(0, 5)
-      .map((g) => `@${g.login}: ${g.count}`)
+      .map((g) => `\`${g.login}\`: ${g.count}`)
       .join(", ");
-    lines.push(`**4. Drafts (${digest.drafts.total}):** ${top}`);
+    lines.push("", `**4. Drafts (${digest.drafts.total}):** ${top}`);
   } else {
-    lines.push("**4. Drafts:** 0");
+    lines.push("", "**4. Drafts:** 0");
   }
 
-  lines.push(`<https://github.com/${repo}/pulls?q=is%3Apr+is%3Aopen+draft%3Afalse>`);
+  lines.push(`[Open ready PRs](<https://github.com/${repo}/pulls?q=is%3Apr+is%3Aopen+draft%3Afalse>) · [Ready to merge](<https://github.com/${repo}/pulls?q=is%3Apr+is%3Aopen+label%3Aready-to-merge>)`);
 
   const joined = lines.join("\n");
   if (joined.length <= 1950) return joined;

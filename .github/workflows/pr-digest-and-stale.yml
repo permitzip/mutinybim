@@ -66,6 +66,7 @@ jobs:
     timeout-minutes: 15
     env:
       DISCORD_WEBHOOK: ${{ secrets.DISCORD_PR_DIGEST_WEBHOOK }}
+      DISCORD_MENTIONS_JSON: ${{ vars.DISCORD_PR_DIGEST_MENTIONS }}
       DIGEST_ISSUE_NUMBER: ${{ vars.PR_DIGEST_ISSUE_NUMBER }}
     steps:
       - uses: actions/checkout@v7
@@ -150,16 +151,20 @@ jobs:
               let reviewState = "NONE";
               let approvers = [];
 
-              // Detailed CI + review inspection for non-draft PRs (plus review-label sync).
+              // Detailed CI + review inspection for non-draft PRs (plus area + review label sync).
               if (!pr.draft) {
-                const [ci, reviews] = await Promise.all([
+                const [ci, reviews, files] = await Promise.all([
                   getCiState(pr.head.sha),
                   github.paginate(github.rest.pulls.listReviews, {
+                    owner, repo, pull_number: pr.number, per_page: 100
+                  }),
+                  github.paginate(github.rest.pulls.listFiles, {
                     owner, repo, pull_number: pr.number, per_page: 100
                   })
                 ]);
                 ciState = ci;
                 reviewState = gov.summarizeEligibleReviewState(reviews, pr.user.login, config);
+                const areaMatch = gov.matchAreaRules(files.map((f) => f.filename), config);
                 const latestByUser = new Map();
                 for (const r of reviews) {
                   const login = r.user && r.user.login;
@@ -187,7 +192,10 @@ jobs:
                     currentLabels: labels,
                     reviewState
                   });
-                  const toAdd = patch.add.filter((n) => existingRepoLabels.has(n));
+                  const missingAreas = areaMatch.labels.filter((n) => !labels.includes(n));
+                  const toAdd = [...new Set([...patch.add, ...missingAreas])].filter((n) =>
+                    existingRepoLabels.has(n)
+                  );
                   if (toAdd.length) {
                     await github.rest.issues.addLabels({
                       owner, repo, issue_number: pr.number, labels: toAdd
@@ -299,9 +307,25 @@ jobs:
             }
 
             // Optional Discord webhook delivery.
+            // Repo variable DISCORD_PR_DIGEST_MENTIONS (optional JSON) keeps private Discord IDs
+            // out of git, e.g. {"readyToMerge":["<@123>"],"needsReview":["<@&456>"],"users":{"5hyycjb77y":"123"}}.
             const webhook = (process.env.DISCORD_WEBHOOK || "").trim();
             if (!dryRun && postDiscord && webhook) {
-              const content = gov.formatDigestDiscord(digest, { repo: `${owner}/${repo}` });
+              let mentionCfg = {};
+              const rawMentions = (process.env.DISCORD_MENTIONS_JSON || "").trim();
+              if (rawMentions) {
+                try {
+                  mentionCfg = JSON.parse(rawMentions);
+                } catch (err) {
+                  core.warning(`Ignoring invalid DISCORD_PR_DIGEST_MENTIONS JSON: ${err.message}`);
+                }
+              }
+              const content = gov.formatDigestDiscord(digest, {
+                repo: `${owner}/${repo}`,
+                discordUserIds: mentionCfg.users || {},
+                readyToMergeMentions: Array.isArray(mentionCfg.readyToMerge) ? mentionCfg.readyToMerge : [],
+                needsReviewMentions: Array.isArray(mentionCfg.needsReview) ? mentionCfg.needsReview : []
+              });
               const res = await fetch(webhook, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },

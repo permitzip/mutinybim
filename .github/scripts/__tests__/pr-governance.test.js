@@ -454,10 +454,21 @@ describe("pr-governance config and rules", () => {
       expect(md).toContain("@5hyycjb77y");
       expect(md).toContain("**@ReverseZoom2151**: 2 drafts (oldest 4d)");
 
-      const discord = gov.formatDigestDiscord(digest, { dateIso: "2026-12-06" });
+      const discord = gov.formatDigestDiscord(digest, {
+        dateIso: "2026-12-06",
+        discordUserIds: { jay23606: "123456789012345678" },
+        readyToMergeMentions: ["<@987654321098765432>"],
+        needsReviewMentions: ["<@&111222333444555666>"],
+      });
       expect(discord.length).toBeLessThanOrEqual(2000);
-      expect(discord).toContain("**1. Ready to merge (1)**");
-      expect(discord).toContain("@ReverseZoom2151: 2");
+      expect(discord).toContain("**1. Ready to merge (1)** <@987654321098765432>");
+      expect(discord).toContain("**2. Needs review (1)** <@&111222333444555666>");
+      expect(discord).toContain("<@123456789012345678>");
+      expect(discord).toContain("(`sc-frederick`)");
+      expect(discord).toContain("[area: scripting]");
+      expect(discord).toContain("`ReverseZoom2151`: 2");
+      expect(discord).not.toContain("@ReverseZoom2151");
+      expect(discord).toContain("• [#520]");
     });
   });
 });
