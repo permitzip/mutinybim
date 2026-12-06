@@ -4,6 +4,39 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Keep one space while redrawing another
+
+Checks an out-of-region outline and a permitted redraw on synthetic Showcase sheet G-907. Optionally stages only the permitted redraw.
+
+Run it: `npm run example -- guarded-space-redraw --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/guarded-space-redraw.ts`](../../packages/bim-script/examples/guarded-space-redraw.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+const rect = (x: number, y: number, w: number, h: number) =>
+  [point(x, y), point(x + w, y), point(x + w, y + h), point(x, y + h)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["L1", "sp-102", "sp-105"] },
+  parameters: { stage_redraw: { type: "boolean", label: "Preview the selected redraw for approval", default: false } },
+  run(ctx, values) {
+    ctx.label("Review one bounded outline redraw on synthetic Showcase sheet G-907");
+    const region = { min: point(14200, 6200), max: point(17200, 8600) };
+    const keepSpaceIds = ["sp-102"];
+    const blocked = building.redrawSpaceRegion(ctx, { levelId: "L1", region, keepSpaceIds,
+      spaces: [{ spaceId: "sp-105", outline: rect(14500, 6300, 3400, 2000) }] });
+    const proposal = building.redrawSpaceRegion(ctx, { levelId: "L1", region, keepSpaceIds, stage: values.stage_redraw,
+      spaces: [{ spaceId: "sp-105", outline: rect(14500, 6300, 2400, 2000) }] });
+    if (proposal.state === "staged") ctx.note({ publicNote: "Redraw only the synthetic Plotter space inside the reviewed preview rectangle." });
+    ctx.report("Out-of-region proposal", blocked);
+    ctx.report("Selected native redraw", proposal);
+  },
+});
+```
+
 ## Preview nested schedule baselines
 
 A synthetic monthly and nested weekly schedule. The approved January plan stays pinned, the working implementation moves, and preparation stays on its original dates. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.

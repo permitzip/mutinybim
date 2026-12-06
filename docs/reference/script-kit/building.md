@@ -9,6 +9,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.walls`](#buildingwalls): Walls along the points, one per leg; `closed` joins the last point to the first.
 - [`building.wall`](#buildingwall): One wall from `from` to `to`; returns its id. `height`, `top` and `base` as for building.walls: a partition run to the ceiling, an exterior wall up to the structure above.
 - [`building.floor`](#buildingfloor): A floor or structural deck slab with this outline (and optional stairwell/atrium `holes`, one-way `spanDirectionDeg`, live-load `occupancy`, `classId`, and `material`); returns its id.
+- [`building.redrawSpaceRegion`](#buildingredrawspaceregion): Review or stage replacement outlines for selected drawn spaces inside a rectangle on one native level.
 - [`building.floorRoomCoverage`](#buildingfloorroomcoverage): Read-only plan evidence for one flat, axis-aligned rectangular slab without holes and 1 to 64 explicitly named rooms or spaces.
 - [`building.roof`](#buildingroof): A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) with optional `form`, `slopeRise`, `slopeDirectionDeg`, `baseOffset`, and `material`; returns its id.
 - [`building.stair`](#buildingstair): A stair (`architecture.stair`) supporting straight runs, 90° L-shape, and 180° U-shape switchbacks with landings; returns its id.
@@ -130,6 +131,47 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     building.floor(ctx, { level: "L2", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(6), classId: "struct.floor_deck", spanDirectionDeg: 90, occupancy: "office_space", material: "architecture.concrete_slab" });
+  },
+});
+```
+
+</details>
+
+## building.redrawSpaceRegion
+
+Review or stage replacement outlines for selected drawn spaces inside a rectangle on one native level. Name the level, selected spaces, and protected spaces in reads. The kernel checks the exact model revision again at apply and refuses side effects outside the selected IDs. Stage still requires the regular preview and approval.
+
+```ts
+redrawSpaceRegion(ctx: ScriptContext, input: SpaceRegionRedraw): SpaceRegionReview
+```
+
+Topics: space redraw, region regeneration, held room, reviewed changes, outlines
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+const rect = (x: number, y: number, w: number, h: number) =>
+  [point(x, y), point(x + w, y), point(x + w, y + h), point(x, y + h)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["L1", "sp-102", "sp-105"] },
+  parameters: { stage_redraw: { type: "boolean", label: "Preview the selected redraw for approval", default: false } },
+  run(ctx, values) {
+    ctx.label("Review one bounded outline redraw on synthetic Showcase sheet G-907");
+    const region = { min: point(14200, 6200), max: point(17200, 8600) };
+    const keepSpaceIds = ["sp-102"];
+    const blocked = building.redrawSpaceRegion(ctx, { levelId: "L1", region, keepSpaceIds,
+      spaces: [{ spaceId: "sp-105", outline: rect(14500, 6300, 3400, 2000) }] });
+    const proposal = building.redrawSpaceRegion(ctx, { levelId: "L1", region, keepSpaceIds, stage: values.stage_redraw,
+      spaces: [{ spaceId: "sp-105", outline: rect(14500, 6300, 2400, 2000) }] });
+    if (proposal.state === "staged") ctx.note({ publicNote: "Redraw only the synthetic Plotter space inside the reviewed preview rectangle." });
+    ctx.report("Out-of-region proposal", blocked);
+    ctx.report("Selected native redraw", proposal);
   },
 });
 ```

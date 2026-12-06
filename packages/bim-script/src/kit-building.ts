@@ -14,6 +14,7 @@ import {
   ceilingGrid,
   ceilingGridCellCenter,
   elementsOfKind,
+  executeCommand,
   extractModelAnalyticalBoundaries,
   extractSpaceAnalyticalBoundaries,
   floorRoomCoverage,
@@ -75,6 +76,7 @@ type CreateElements = Extract<Command, { type: "create_elements" }>;
 type CreateHosted = Extract<Command, { type: "create_hosted" }>;
 type CreateSpace = Extract<Command, { type: "create_space" }>;
 type EditSpace = Extract<Command, { type: "edit_space" }>;
+type RedrawSpacesInRegion = Extract<Command, { type: "redraw_spaces_in_region" }>;
 type CreateElement = Extract<Command, { type: "create_element" }>;
 type PlacePart = Extract<Command, { type: "place_part" }>;
 type CreateLevel = Extract<Command, { type: "create_level" }>;
@@ -88,6 +90,19 @@ export interface PlanPoint {
   readonly x: Measure;
   readonly y: Measure;
 }
+
+export interface SpaceRegionRedraw {
+  readonly levelId: string;
+  readonly region: { readonly min: PlanPoint; readonly max: PlanPoint };
+  readonly keepSpaceIds: readonly string[];
+  readonly spaces: readonly { readonly spaceId: string; readonly outline: readonly PlanPoint[] }[];
+  /** Stage a native edit in the current preview only. Default: report without edits. */
+  readonly stage?: boolean;
+}
+
+export type SpaceRegionReview =
+  | { readonly state: "refused"; readonly reason: string; readonly elementIds: readonly string[] }
+  | { readonly state: "reviewed" | "staged"; readonly baseRevision: number; readonly changedIds: readonly string[]; readonly keptIds: readonly string[] };
 
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
@@ -697,6 +712,21 @@ export interface SurfaceElevationSpec {
 }
 
 export const building = {
+  /** Review or stage a bounded redraw of explicitly selected drawn spaces. */
+  redrawSpaceRegion(ctx: ScriptContext, input: SpaceRegionRedraw): SpaceRegionReview {
+    const planned = onWorking(ctx, "building.redrawSpaceRegion", (model) => {
+      const step: RedrawSpacesInRegion = { type: "redraw_spaces_in_region", modelId: model.modelId, baseRevision: model.revision,
+        levelId: input.levelId, region: { min: planMm(input.region.min, "region min"), max: planMm(input.region.max, "region max") },
+        keepSpaceIds: [...input.keepSpaceIds],
+        spaces: input.spaces.map(({ spaceId, outline }) => ({ spaceId, outline: outline.map((point) => planMm(point, "space outline")) })),
+      };
+      return { step, result: executeCommand(model, step) };
+    });
+    if (!planned.result.ok) return { state: "refused", reason: planned.result.error.message, elementIds: planned.result.error.elementIds ?? [] };
+    if (input.stage) ctx.edit(planned.step);
+    return { state: input.stage ? "staged" : "reviewed", baseRevision: planned.step.baseRevision,
+      changedIds: planned.result.changedIds, keptIds: planned.step.keepSpaceIds };
+  },
   /** Sets projected CRS, horizontal/vertical datum, linear unit (`m`, `ft`, `ftUS`), grid scale factor, and survey benchmarks on the project site. Pass `null` to clear. */
   setSiteCrs(ctx: ScriptContext, spec: SiteCrsSpec | null): void {
     if (spec === null) {
