@@ -122,14 +122,17 @@ export function ChangeOrdersHubSection({
     [filtered, selectedId],
   )
 
+  const selectedIdForEffect = selected?.id ?? null
+  const selectedStatusForEffect = selected?.status ?? null
+
   useEffect(() => {
-    if (!selected || !port) {
+    if (!selectedIdForEffect || !port) {
       setEvents([])
       return
     }
     let live = true
     port
-      .read({ projectId, id: selected.id }, {})
+      .read({ projectId, id: selectedIdForEffect }, {})
       .then((r) => r.json())
       .then((body) => {
         if (!live || typeof body !== 'object' || body === null) return
@@ -140,7 +143,7 @@ export function ChangeOrdersHubSection({
     return () => {
       live = false
     }
-  }, [port, projectId, selected?.id, selected?.status])
+  }, [port, projectId, selectedIdForEffect, selectedStatusForEffect])
 
   async function transition(nextStatus: string, defaultReason: string) {
     if (!port || !selected) return
@@ -341,12 +344,13 @@ export function ChangeOrdersHubSection({
               const isSelected = selected?.id === co.id
               const track = co.contractTrack ?? 'construction_co'
               return (
-                <button
+                <Button
                   key={co.id}
                   type="button"
+                  variant="ghost"
                   onClick={() => setSelectedId(co.id)}
-                  className={`flex flex-col gap-1.5 rounded-lg border p-3.5 text-left transition-colors ${
-                    isSelected ? 'border-primary bg-primary/5 ring-1 ring-primary/40' : 'bg-card hover:bg-muted/40'
+                  className={`h-auto w-full flex-col items-stretch gap-1.5 whitespace-normal rounded-lg border p-3.5 text-left transition-colors ${
+                    isSelected ? 'border-primary bg-primary/5 ring-1 ring-primary/40 hover:bg-primary/5' : 'bg-card hover:bg-muted/40'
                   }`}
                   data-testid={`co-list-item-${co.id}`}
                 >
@@ -368,11 +372,11 @@ export function ChangeOrdersHubSection({
                     </Badge>
                   </div>
                   <div className="text-sm font-semibold leading-snug">{co.title}</div>
-                  <div className="text-[11px] text-muted-foreground">
+                  <div className="text-[11px] font-normal text-muted-foreground">
                     Opened by <strong>{co.openedByLabel ?? 'Party'}</strong> → Addressed to <strong>{co.addressee?.label ?? 'Owner'}</strong>
                   </div>
-                  <div className="text-[11px] text-muted-foreground">{co.targetWords}</div>
-                </button>
+                  <div className="text-[11px] font-normal text-muted-foreground">{co.targetWords}</div>
+                </Button>
               )
             })}
           </div>

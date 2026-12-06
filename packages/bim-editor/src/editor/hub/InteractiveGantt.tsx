@@ -282,8 +282,10 @@ export function InteractiveGantt({
     [rawById, stages, submit],
   )
 
+  const isDragging = drag !== null
+
   useEffect(() => {
-    if (!drag) return
+    if (!isDragging) return
     const onMove = (e: PointerEvent) => {
       const cur = dragRef.current
       if (!cur) return
@@ -305,7 +307,7 @@ export function InteractiveGantt({
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
     }
-  }, [commitDrag, drag !== null, pxPerDay])
+  }, [commitDrag, isDragging, pxPerDay])
 
   const beginBarDrag = (e: React.PointerEvent, stage: GanttStageAnalysis, mode: DragMode) => {
     if (!canEdit || !stage.plannedStart) return
@@ -599,9 +601,11 @@ export function InteractiveGantt({
                       className="sticky left-0 z-20 flex shrink-0 items-center justify-between gap-2 border-r bg-muted/95 px-2.5 text-xs font-semibold backdrop-blur"
                       style={{ width: LABEL_COL_W }}
                     >
-                      <button
+                      <Button
                         type="button"
-                        className="flex min-w-0 items-center gap-1.5 text-left"
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto min-w-0 justify-start gap-1.5 px-1 py-0.5 text-left text-xs font-semibold"
                         onClick={() =>
                           setCollapsedPhases((prev) => {
                             const next = new Set(prev)
@@ -615,7 +619,7 @@ export function InteractiveGantt({
                         <span className="truncate" title={row.phaseName}>
                           {row.phaseName}
                         </span>
-                      </button>
+                      </Button>
                       <span className="shrink-0 text-[10px] font-normal text-muted-foreground">
                         {row.childCount} · {row.elementCount} el
                       </span>
@@ -998,9 +1002,11 @@ export function InteractiveGantt({
                     {lagTxt}]
                   </span>
                   {canEdit && (
-                    <button
+                    <Button
                       type="button"
-                      className="rounded p-0.5 hover:bg-destructive/20"
+                      variant="ghost"
+                      size="icon"
+                      className="size-4 p-0 hover:bg-destructive/20"
                       onClick={() => {
                         const next = selectedStage.dependencies.filter((_, i) => i !== idx)
                         setError(submit({ type: 'edit_construction_stage', stageId: selectedStage.id, dependencies: next }, `remove dependency`))
@@ -1008,7 +1014,7 @@ export function InteractiveGantt({
                       aria-label="Remove dependency"
                     >
                       <Trash2 className="size-3" />
-                    </button>
+                    </Button>
                   )}
                 </Badge>
               )

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
+import { Checkbox } from '../../ui/checkbox'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table'
@@ -268,10 +269,9 @@ export function CodesGovernanceHubSection({
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={anchorToSelection}
-                onChange={(e) => setAnchorToSelection(e.target.checked)}
+                onCheckedChange={(checked) => setAnchorToSelection(checked === true)}
                 disabled={selectedElementIds.length === 0}
               />
               {selectedElementIds.length > 0
