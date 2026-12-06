@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { exportIfc } from "@permitzip/bim-ifc";
+import { IFC4_ARCHITECTURE_SCHEMA, IFC_SCHEMA, Ifc4ArchitectureRefusal, exportIfc, exportIfc4Architecture } from "@permitzip/bim-ifc";
 import { buildSheetSceneFor, canonicalJson, elementValues, sceneToSvg, type ElementKind, type ModelState } from "@permitzip/bim-kernel";
 import { RULESETS, type Ruleset } from "@permitzip/bim-lint";
 import { renderScriptRequests } from "@permitzip/bim-mcp";
@@ -52,7 +52,7 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
                                                 check and preview a script on the model; --apply writes the file
   check <file> [--ruleset ${RULESETS.join("|")}] [--strict] [--max n]
                                                 model checks and the coordination check; exit 1 when something fails
-  export ifc <file> --out <file.ifc> [--name <project name>] [--time <iso>]
+  export ifc <file> --out <file.ifc> [--schema IFC4X3_ADD2|IFC4] [--name <project name>] [--time <iso>]
   export quantities <file> --sheet <number | id> --schedule <view id> --revision <n>
                                                 --out <file.zip> [--snapshot-sha256 <hash>]
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
@@ -328,9 +328,12 @@ async function cmdExport(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
   if (format !== "ifc") throw new UsageError("mutiny export ifc <file> --out <file.ifc>, or mutiny export quantities.");
   const target = p.named.get("out");
   if (!target) throw new UsageError("Give --out <file.ifc>.");
+  const schema = p.named.get("schema")?.toUpperCase() ?? IFC_SCHEMA;
+  if (schema !== IFC_SCHEMA && schema !== IFC4_ARCHITECTURE_SCHEMA) throw new UsageError("--schema takes IFC4X3_ADD2 or IFC4 (bounded walls and hosted openings).");
   const model = await readModel(io, file);
   const fileName = target.split(/[\\/]/).pop() ?? target;
-  const result = exportIfc({ model, project: { id: model.modelId, name: p.named.get("name") ?? model.modelId }, timeStamp: p.named.get("time") ?? (io.now ? io.now() : new Date().toISOString()), fileName });
+  const writeIfc = schema === IFC4_ARCHITECTURE_SCHEMA ? exportIfc4Architecture : exportIfc;
+  const result = writeIfc({ model, project: { id: model.modelId, name: p.named.get("name") ?? model.modelId }, timeStamp: p.named.get("time") ?? (io.now ? io.now() : new Date().toISOString()), fileName });
   await io.writeFile(target, result.bytes);
   const c = result.report.counts;
   const warnings = result.report.warnings;
@@ -458,7 +461,7 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
       io.stderr(`${err.message}\n\n${USAGE}`);
       return 2;
     }
-    if (!(err instanceof ModelFileError) && !(err instanceof Refusal) && !(err instanceof QuantityPackageError)) console.error("[mutiny] command failed", { command, err });
+    if (!(err instanceof ModelFileError) && !(err instanceof Refusal) && !(err instanceof QuantityPackageError) && !(err instanceof Ifc4ArchitectureRefusal)) console.error("[mutiny] command failed", { command, err });
     io.stderr(err instanceof Error ? err.message : String(err));
     return 1;
   }
