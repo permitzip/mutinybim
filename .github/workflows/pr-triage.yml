@@ -2,19 +2,16 @@
 # route ready PRs to trusted reviewers, and keep status labels in sync.
 # Policy & config: .github/pr-governance.json and CONTRIBUTING.md.
 #
-# Security: pull_request_target ONLY checks out the base branch (main) and
-# never executes code from the pull request head.
+# Security: uses workflow_run (after the read-only DCO workflow) instead of
+# pull_request_target so public-repo Actions security policies stay intact.
+# Only checks out .github from main and never executes PR head code.
 name: PR triage
 
 on:
-  pull_request_target:
+  workflow_run:
+    workflows: ["DCO"]
     types:
-      - opened
-      - reopened
-      - synchronize
-      - ready_for_review
-      - converted_to_draft
-      - review_requested
+      - completed
   pull_request_review:
     types:
       - submitted
@@ -25,16 +22,17 @@ on:
 
 permissions:
   contents: read
+  actions: read
   issues: write
   pull-requests: write
 
 concurrency:
-  group: pr-triage-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: pr-triage-${{ github.event.workflow_run.id || github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
   triage-pr:
-    if: github.event_name == 'pull_request_target'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -46,15 +44,101 @@ jobs:
         with:
           script: |
             const path = require("node:path");
+            const { execFileSync } = require("node:child_process");
+            const fs = require("node:fs");
+            const os = require("node:os");
             const gov = require(path.join(process.env.GITHUB_WORKSPACE, ".github/scripts/pr-governance.cjs"));
 
             const owner = context.repo.owner;
             const repo = context.repo.repo;
-            const pr = context.payload.pull_request;
-            const action = context.payload.action;
-            const pull_number = pr.number;
-            const author = pr.user && pr.user.login;
+            const run = context.payload.workflow_run;
 
+            let pull_number = null;
+            let action = "synchronize";
+
+            // Only trust the artifact if the run's head commit is on our repo; otherwise
+            // verify the resolved PR's head SHA matches workflow_run.head_sha so a malicious
+            // fork cannot spoof another PR's number inside meta.json.
+            const artifactsRes = await github.rest.actions.listWorkflowRunArtifacts({
+              owner,
+              repo,
+              run_id: run.id
+            });
+            const metaArtifact = (artifactsRes.data.artifacts || []).find(
+              (a) => a.name === "pr-triage-meta" && !a.expired
+            );
+
+            let candidateNumber = null;
+            let candidateAction = null;
+
+            if (metaArtifact) {
+              const dl = await github.rest.actions.downloadArtifact({
+                owner,
+                repo,
+                artifact_id: metaArtifact.id,
+                archive_format: "zip"
+              });
+              const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-triage-"));
+              const zipPath = path.join(tmpDir, "meta.zip");
+              fs.writeFileSync(zipPath, Buffer.from(dl.data));
+              execFileSync("unzip", ["-oq", zipPath, "-d", tmpDir]);
+              const metaRaw = fs.readFileSync(path.join(tmpDir, "meta.json"), "utf8");
+              const meta = JSON.parse(metaRaw);
+              if (Number.isInteger(meta.number) && meta.number > 0) {
+                candidateNumber = meta.number;
+              }
+              if (
+                typeof meta.action === "string" &&
+                ["opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft"].includes(meta.action)
+              ) {
+                candidateAction = meta.action;
+              }
+            }
+
+            const allOpen = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: "open", per_page: 100
+            });
+
+            // Primary verification: match against the GitHub-authenticated head_sha on open PRs.
+            let pr = null;
+            if (candidateNumber) {
+              const byNum = allOpen.find((item) => item.number === candidateNumber);
+              if (byNum && byNum.head && byNum.head.sha === run.head_sha) {
+                pr = byNum;
+              }
+            }
+            if (!pr && run.pull_requests && run.pull_requests.length) {
+              const num = run.pull_requests[0].number;
+              const byEvent = allOpen.find((item) => item.number === num);
+              if (byEvent && byEvent.head && byEvent.head.sha === run.head_sha) {
+                pr = byEvent;
+              }
+            }
+            if (!pr && run.head_sha) {
+              pr = allOpen.find((item) => item.head && item.head.sha === run.head_sha) || null;
+            }
+
+            if (!pr) {
+              core.info(`No open PR matches head_sha ${run.head_sha} for workflow_run ${run.id}; skipping.`);
+              return;
+            }
+
+            pull_number = pr.number;
+            // For action: trust candidateAction only if it matched this exact PR, or infer "opened"
+            // if the PR was created within the last 5 minutes and has no WIP/status labels yet.
+            if (candidateNumber === pull_number && candidateAction) {
+              action = candidateAction;
+            } else {
+              const ageMs = Date.now() - (Date.parse(pr.created_at || 0) || 0);
+              const hasAnyGovLabel = (pr.labels || []).some((l) =>
+                ["needs-review", "changes-requested", "ready-to-merge", "wip-limit"].includes(l.name)
+              );
+              if (ageMs >= 0 && ageMs < 5 * 60 * 1000 && !hasAnyGovLabel) {
+                action = "opened";
+              }
+            }
+
+            const author = pr.user && pr.user.login;
             if (!author || pr.state !== "open") return;
 
             const config = gov.loadGovernanceConfig(
@@ -98,9 +182,6 @@ jobs:
             }
 
             // 2. Per-contributor open-PR WIP limits (ready, draft, and total).
-            const allOpen = await github.paginate(github.rest.pulls.list, {
-              owner, repo, state: "open", per_page: 100
-            });
             const openByAuthor = allOpen.filter(
               (item) => item.user && item.user.login.toLowerCase() === author.toLowerCase()
             );
@@ -149,10 +230,7 @@ jobs:
             const reviews = await github.paginate(github.rest.pulls.listReviews, {
               owner, repo, pull_number, per_page: 100
             });
-            const reviewState =
-              action === "review_requested"
-                ? "NONE"
-                : gov.summarizeEligibleReviewState(reviews, author, config);
+            const reviewState = gov.summarizeEligibleReviewState(reviews, author, config);
 
             const statusPatch = gov.computeStatusLabelPatch({
               isDraft: Boolean(pr.draft),
