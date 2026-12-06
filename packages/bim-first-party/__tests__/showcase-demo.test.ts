@@ -282,6 +282,7 @@ describe("createShowcaseDemoModel", () => {
       "E-201",
       "E-202",
       "E-203",
+      "G-057",
       "G-721",
       "G-901",
       "G-902",
@@ -319,7 +320,7 @@ describe("createShowcaseDemoModel", () => {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
       if (sh.number === "E-001") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
-      } else if (sh.number === "M-152" || sh.number === "A-151" || sh.number === "S-151" || sh.number === "E-152") {
+      } else if (sh.number === "M-152" || sh.number === "A-151" || sh.number === "S-151" || sh.number === "E-152" || sh.number === "G-057") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
       } else if (sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
         // Expanded into bordered CAD table primitives (plus live graphical plan viewports on G-721 and G-901)
@@ -330,6 +331,14 @@ describe("createShowcaseDemoModel", () => {
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "G-057") {
+        const plain = svg.replace(/\u00a0/g, " ");
+        expect(plain).toContain("Growing hall");
+        expect(plain).toContain("Transfer depot");
+        expect(plain).toContain("reference-only");
+        expect(plain).toContain("Far section elevation 2928 mm");
+        expect(plain).toContain("Far section elevation 3392.424 mm");
+      }
       if (sh.number === "A-151") {
         expect(svg.replace(/\u00a0/g, " ")).toContain("BUILDING B — TIER III ENTERPRISE DATA CENTER");
       }
