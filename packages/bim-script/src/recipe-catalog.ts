@@ -1,0 +1,72 @@
+import { KIT_RECIPES, type KitRecipe } from "./reference-entries";
+
+export const RECIPE_STAGES = ["setup", "model", "check", "document", "exchange"] as const;
+export type RecipeStage = typeof RECIPE_STAGES[number];
+export const RECIPE_PACKS = ["architecture", "civil", "electrical", "mechanical", "plumbing"] as const;
+type RecipePack = typeof RECIPE_PACKS[number];
+
+export interface RecipePlanning {
+  readonly stage: RecipeStage;
+  readonly access?: "app" | "app_and_script";
+  readonly packs?: readonly RecipePack[];
+}
+
+// Keep classifications keyed by the exact worked recipe title, not a heuristic on search words.
+const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
+  "Part definition": { stage: "model" },
+  "Rooftop unit": { stage: "model", packs: ["mechanical"] },
+  "Water heater": { stage: "model", packs: ["plumbing"] },
+  "Electrical panel and panel schedule": { stage: "document", packs: ["electrical"] },
+  "What is on each circuit of a panel": { stage: "check", packs: ["electrical"] },
+  "Drains with slope": { stage: "model", packs: ["plumbing"] },
+  "Walls, doors and windows": { stage: "model" },
+  "Sheets per level": { stage: "document" },
+  "One script for many steps": { stage: "model" },
+  "Schedules": { stage: "document" },
+  "Rooms from walls": { stage: "model" },
+  "A refused step": { stage: "check" },
+  "Levels": { stage: "setup" },
+  "Duct routing": { stage: "model", packs: ["mechanical"] },
+  "Cap an open duct or pipe end": { stage: "model" },
+  "Pipe routing": { stage: "model", packs: ["plumbing"] },
+  "Tags": { stage: "document" },
+  "Dimensions": { stage: "document" },
+  "Checks and lint": { stage: "check" },
+  "Imports": { stage: "exchange" },
+  "PDF reference measurements and quantity handoff": { stage: "exchange", access: "app_and_script" },
+  "IFC export and import (app steps)": { stage: "exchange", access: "app" },
+  "Calculations": { stage: "check" },
+  "Receptacles by code spacing": { stage: "model", packs: ["electrical"] },
+  "Room and space schedules": { stage: "document" },
+  "Read a schedule's numbers": { stage: "document" },
+  "Rebalance a panel": { stage: "model", packs: ["electrical"] },
+  "Room circuit templates": { stage: "model", packs: ["electrical"] },
+  "Tag and dimension a plan": { stage: "document" },
+  "Pack sheets": { stage: "document" },
+  "One-line diagram": { stage: "document", packs: ["electrical"] },
+  "Size ducts from airflow": { stage: "check", packs: ["mechanical"] },
+  "Clash check": { stage: "check" },
+  "Levels from a linked model": { stage: "setup" },
+  "Catalogues": { stage: "setup" },
+  "Ceiling and floor heights": { stage: "model" },
+  "Photometrics, daylight and egress lighting": { stage: "check", packs: ["electrical"] },
+  "CAD drafting detail views": { stage: "document" },
+  "Sheet review markups": { stage: "document" },
+  "Civil LandXML grading and cut/fill": { stage: "model", packs: ["civil"] },
+  "Commercial plumbing and fuel gas kit": { stage: "model", packs: ["plumbing"] },
+  "Mechanical HVAC kit": { stage: "model", packs: ["mechanical"] },
+  "Under-slab plumbing plan views (viewBottom vs viewDepth)": { stage: "document", packs: ["plumbing"] },
+  "Schedule column and formula syntax (documents.schedule)": { stage: "document" },
+  "Write and verify a local requirement rule": { stage: "check" },
+  "Provenance, locked decisions and detail staleness": { stage: "check" },
+  "Export 3D/DWG": { stage: "exchange" },
+  "CAD link": { stage: "exchange" },
+};
+
+/** Leave unclassified recipes available through exact topic search. Coverage is enforced by a catalogue test. */
+export function recipesForStage(stage: RecipeStage): readonly { readonly recipe: KitRecipe; readonly planning: RecipePlanning }[] {
+  return KIT_RECIPES.flatMap((recipe) => {
+    const planning = Object.hasOwn(CLASSIFICATIONS, recipe.name) ? CLASSIFICATIONS[recipe.name] : undefined;
+    return planning?.stage === stage ? [{ recipe, planning }] : [];
+  });
+}

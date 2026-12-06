@@ -26,6 +26,7 @@ export * from "./kit-civil";
 export * from "./self-clash";
 export * from "./lint";
 export * from "./reference";
+export * from "./recipe-catalog";
 export * from "./starters";
 export * from "./examples";
 export * from "./standard-notes";

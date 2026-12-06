@@ -12,6 +12,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { LOCAL_SCHEMAS, createBimToolServer } from "@permitzip/bim-mcp";
+import { KIT_RECIPES, RECIPE_STAGES, recipesForStage } from "@permitzip/bim-script";
 import { createLocalHost, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -34,8 +35,9 @@ describe("reference-did-you-mean", () => {
   });
   afterEach(() => models.close());
 
-  async function reference(args: Body): Promise<Body> {
-    const server = createBimToolServer({ host: createLocalHost({ server: models, repoRoot: REPO_ROOT, runner: idleRunner, approve: "auto" }), schemas: LOCAL_SCHEMAS });
+  async function reference(args: Body, ready = true): Promise<Body> {
+    const runner = ready ? idleRunner : { ...idleRunner, availability: async () => ({ ok: false as const, reason: "Synthetic runner not installed" }) };
+    const server = createBimToolServer({ host: createLocalHost({ server: models, repoRoot: REPO_ROOT, runner, approve: "auto" }), schemas: LOCAL_SCHEMAS });
     const c = new Client({ name: "did-you-mean", version: "1.0.0" });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(b), c.connect(a)]);
@@ -43,6 +45,38 @@ describe("reference-did-you-mean", () => {
     await c.close();
     return JSON.parse(res.content?.[0]?.text ?? "{}") as Body;
   }
+
+  it("classifies every authored worked recipe exactly once", () => {
+    expect(RECIPE_STAGES.flatMap((stage) => recipesForStage(stage).map((row) => row.recipe.name)).sort())
+      .toEqual(KIT_RECIPES.map((recipe) => recipe.name).sort());
+  });
+
+  it("searches inside one stage, describes declared pack gaps and gives a stable content revision", async () => {
+    const args = { stage: "model", search: "rooftop unit", target_add_ons: ["architecture"] };
+    const answer = await reference(args);
+    expect(answer).toMatchObject({
+      stage: "model", declared_target_add_ons: ["architecture"],
+      recipes: [{
+        name: "Rooftop unit", required_add_ons: ["mechanical"], revision: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+        capability: { status: "missing_from_target", missing: ["mechanical"] },
+      }],
+    });
+    const present = await reference({ ...args, target_add_ons: ["mechanical"] });
+    expect(present.recipes).toEqual([expect.objectContaining({
+      revision: (answer.recipes as { revision: string }[])[0]?.revision,
+      capability: expect.objectContaining({ status: "needs_model_content" }),
+    })]);
+  });
+
+  it("distinguishes manual app steps from a missing script runner without affecting saved state", async () => {
+    const before = await models.head("demo");
+    const answer = await reference({ stage: "exchange" }, false);
+    expect(answer.recipes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "IFC export and import (app steps)", capability: expect.objectContaining({ status: "app_step" }) }),
+      expect.objectContaining({ name: "CAD link", capability: expect.objectContaining({ status: "script_unavailable", reason: expect.stringContaining("Synthetic runner not installed") }) }),
+    ]));
+    expect(await models.head("demo")).toEqual(before);
+  });
 
   it.each([
     ["rotate_part", "rotate_elements"],

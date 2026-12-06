@@ -14,6 +14,8 @@ import {
   KIT_ENTRIES,
   KIT_EXAMPLES,
   KIT_RECIPES,
+  RECIPE_PACKS,
+  RECIPE_STAGES,
   kitExample,
   analyzeScriptOutputImpacts,
   checkScriptOutput,
@@ -30,6 +32,7 @@ import {
   parseScriptOutput,
   partTypeItemsFromRun,
   readsWarnings,
+  recipesForStage,
   runFailureWords,
   searchReference,
   sliceAsModel,
@@ -38,6 +41,7 @@ import {
   type ModelSlice,
   type OutputCheck,
   type RawClashReportOptions,
+  type RecipeStage,
   type ScriptImpactReport,
   type ScriptOutput,
   type ScriptRunResult,
@@ -864,6 +868,34 @@ function searchHits(query: string) {
 }
 
 /** The index an agent reads once per thread: short, with where each longer answer is. `keepsScripts`: this host names scripts by id. */
+function stageAnswer(stage: RecipeStage, search: string | undefined, targetPacks: readonly string[] | undefined, blocked: string | null) {
+  const words = search?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  const supplied = targetPacks === undefined ? undefined : new Set(targetPacks);
+  const recipes = recipesForStage(stage).flatMap(({ recipe, planning }) => {
+    const text = [recipe.name, recipe.task, recipe.summary, ...recipe.topics].join(" ").toLowerCase();
+    if (!words.every((word) => text.includes(word))) return [];
+    const packs = planning.packs ?? [];
+    const missing = supplied ? packs.filter((pack) => !supplied.has(pack)) : [];
+    const capability = planning.access === "app"
+      ? { status: "app_step", reason: "A person completes this in the app." }
+      : blocked
+        ? { status: "script_unavailable", reason: blocked }
+        : missing.length > 0
+          ? { status: "missing_from_target", reason: "The declared target does not include every listed add-on.", missing }
+          : planning.access === "app_and_script"
+            ? { status: "app_and_script", reason: "Some steps are manual in the app. Check the worked example before scripting." }
+            : recipe.needsModelContent
+              ? { status: "needs_model_content", reason: "Check for the native records named in the worked example." }
+              : { status: "runner_ready", reason: "The runner can load. Project permissions, add-ons and model content are not verified here." };
+    const revision = createHash("sha256").update(canonicalJson({ recipe, planning })).digest("hex");
+    return [{ name: recipe.name, task: recipe.task, summary: recipe.summary, required_add_ons: packs, revision: `sha256:${revision}`, capability }];
+  });
+  return {
+    stage, recipes, declared_target_add_ons: targetPacks ?? null,
+    read_more: 'Use bim_script_reference({ topic: "<recipe name>" }) for the full worked example. This catalog does not enable add-ons or grant permissions.',
+  };
+}
+
 const referenceIndex = (keepsScripts: boolean) => ({
   start_here: 'bim_script_reference({ example: "<name>" })',
   examples: KIT_EXAMPLES.map((x) => ({ name: x.name, title: x.title })),
@@ -871,7 +903,7 @@ const referenceIndex = (keepsScripts: boolean) => ({
   ...(keepsScripts
     ? { send_once: `Send source once; reuse script_id as script: { id } or { id, replace: [{ old, new }] }. Topic: "${SENDING_SCRIPTS.name}".` }
     : {}),
-  read_more: "search | topic | command | example",
+  read_more: "stage | search | topic | command | example",
   module: 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, cost, schedule, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script"; export default defineScript({ kind: "part"|"layout"|"route", reads, parameters, run(ctx, values) {} }). No other imports/IO.',
   kit: kitByNamespace(),
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
@@ -924,10 +956,12 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
       title: "Script kit reference",
       annotations: READ_ONLY_TOOL,
       description:
-        'Start here before writing a script (read index once). No args: examples, workflow, kit index. search/topic/example/command: reference lookup. library: list/read saved scripts. script_id (or library:"read") + lines/grep/context: inspect lines (<=120) or search.',
+        "Read once before writing a script. No args: index. stage: recipes. search/topic/example/command: lookup. library: saved scripts. script_id: inspect.",
       inputSchema: {
         example: z.string().min(1).max(80).optional(),
         search: z.string().min(1).max(200).optional(),
+          stage: z.enum(RECIPE_STAGES).optional(),
+          target_add_ons: z.array(z.string()).optional(),
         topic: z.string().min(1).max(120).optional(),
         command: z.string().min(1).max(80).optional(),
         library: z.enum(["list", "read"]).optional(),
@@ -941,6 +975,17 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
     },
     async (args, extra) => {
       try {
+          if (args.stage || args.target_add_ons) {
+            if (!args.stage || args.example || args.command || args.topic || args.library || args.key || args.version || args.script_id || args.lines || args.grep || args.context !== undefined) {
+              return failure("Use a stage with optional search and target_add_ons, without other reference selectors.");
+            }
+            const packs = args.target_add_ons;
+            if (packs && (packs.length > RECIPE_PACKS.length || new Set(packs).size !== packs.length ||
+              packs.some((pack) => !RECIPE_PACKS.some((known) => known === pack)))) {
+              return failure("List each known target add-on at most once: " + RECIPE_PACKS.join(", ") + ".");
+            }
+            return json(stageAnswer(args.stage, args.search, args.target_add_ons, await machineWords(helpers, extra)));
+          }
         if (args.script_id && args.library) {
           return failure("Pass either script_id or library, not both.");
         }

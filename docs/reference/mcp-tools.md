@@ -12,9 +12,9 @@ Turn it on: `/mcp` (the default list).
 
 ### bim_script_reference
 
-Start here before writing a script (read index once). No args: examples, workflow, kit index. search/topic/example/command: reference lookup. library: list/read saved scripts. script_id (or library:"read") + lines/grep/context: inspect lines (<=120) or search.
+Read once before writing a script. No args: index. stage: recipes. search/topic/example/command: lookup. library: saved scripts. script_id: inspect.
 
-Input: `example`?, `search`?, `topic`?, `command`?, `library`?, `key`?, `version`?, `script_id`?, `lines`?, `grep`?, `context`?
+Input: `example`?, `search`?, `stage`?, `target_add_ons`?, `topic`?, `command`?, `library`?, `key`?, `version`?, `script_id`?, `lines`?, `grep`?, `context`?
 
 ### bim_check_output
 
