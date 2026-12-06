@@ -68,6 +68,8 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
   mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --packs]
                                                 the tool server on this file; each saved change is written to it
   audience-preflight <request.json> [--receipt <digest> --out <new-local-dir>]
+  handoff verify <manifest.json> --approval <sha256:hash> --rules <rules.json> <id> <file.pdf> [<id> <file.pdf> ...]
+                                                reopen an exact reviewed multi-discipline PDF handoff without copying or sending it
   title-block-review <original.pdf> --expect <review.json>
   examples                                      the example scripts \`new --example\` and \`run\` take`;
 
@@ -480,6 +482,23 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
         const result = await runAudiencePreflight(request, parsed.named.get("out"), parsed.named.get("receipt"));
         out(result, JSON.stringify(result, null, 2));
         return result.status === "reviewable" ? 0 : 1;
+      }
+      case "handoff": {
+        const [action, manifest, ...files] = parsed.positional;
+        const approval = parsed.named.get("approval"), rules = parsed.named.get("rules");
+        if (action !== "verify" || !manifest || !approval || !rules || files.length < 4 || files.length % 2 !== 0 ||
+            [...parsed.named.keys()].some((flag) => flag !== "approval" && flag !== "rules") || [...parsed.on].some((flag) => flag !== "json")) {
+          throw new UsageError("Use mutiny handoff verify <manifest.json> --approval <sha256:hash> --rules <rules.json> <id> <file.pdf> ...");
+        }
+        const { reviewHandoffFiles, FrozenHandoffError } = await import("./frozen-discipline-handoff");
+        try {
+          const result = await reviewHandoffFiles(io, manifest, approval, rules, files);
+          out(result, `Verified the exact ${result.audience} handoff from ${result.disciplines.length} disciplines. Nothing was sent. Receipt ${result.digest}.`);
+          return 0;
+        } catch (error) {
+          if (error instanceof FrozenHandoffError) throw new Refusal(error.message);
+          throw error;
+        }
       }
       case "title-block-review": {
         const [original] = parsed.positional, selection = parsed.named.get("expect");
