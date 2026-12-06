@@ -791,6 +791,27 @@ export interface DeliverableScope { readonly phase: string; readonly discipline:
 export interface DeliverableRequirement {
   readonly id: string; readonly label: string; readonly kind: DeliverableKind; readonly requiredStanding: DeliverableTarget; readonly sheetId?: string;
 }
+export interface DesignOptionBrief {
+  readonly title: string;
+  readonly sources: readonly string[];
+  readonly envelopeId: string;
+  readonly levelIds?: readonly string[];
+  readonly program: readonly { readonly id: string; readonly label: string; readonly minimumArea: Measure; readonly priority: "required" | "preferred"; readonly retainOutline?: boolean }[];
+}
+export type DesignOptionShape = { readonly level: string; readonly levelElevation?: Measure; readonly outline: readonly { readonly x: number; readonly y: number }[]; readonly area: Measure };
+export type DesignOptionEvidence = { readonly status: "unreviewed"; readonly reason: string } | {
+  readonly status: "measured";
+  readonly title: string;
+  readonly briefDigest: string;
+  readonly sources: readonly string[];
+  readonly scope: "selected_native_plan_outlines";
+  readonly basis: { readonly envelope: DesignOptionShape | null; readonly frame: string | null };
+  readonly program: readonly {
+    readonly id: string; readonly label: string; readonly minimumArea: Measure; readonly priority: "required" | "preferred";
+    readonly shape: DesignOptionShape | null;
+    readonly status: "met" | "below_target" | "unread" | "absent" | "unsupported";
+  }[];
+};
 export interface DeliverableTemplate {
   readonly id: string; readonly version: string;
   readonly rules: readonly { readonly phases: readonly string[]; readonly disciplines: readonly string[]; readonly requirements: readonly DeliverableRequirement[] }[];
