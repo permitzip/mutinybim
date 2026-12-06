@@ -8,14 +8,16 @@
  *   npm run mutinybench -- read <run-id>                      open the reader and save notes to the run folder
  *   npm run mutinybench -- selftest <run-id>                  check a built-in agent's run against what it must do
  *   npm run mutinybench -- check <run-id> [--requests <file>] evaluate the drafted checks (diagnostic only; writes checks.json)
+ *   npm run mutinybench -- feedback-report <study.json>     compare locally retained paired feedback metadata
  *   npm run mutinybench -- list [--requests <file.jsonl>]     the requests
  *
  * See README.md here.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { ECHO_REPLY } from "./agents/builtin";
 import { checkReport, checkRunFolder } from "./check-run";
+import { pairedFeedbackReport } from "./feedback-report";
 import { RUN_USAGE, parseRequestSet, parseRunArgs, validFolderName, type BenchRequest } from "./plan";
 import { attributionLine, readerData, serveReader, writeReader } from "./reader";
 import type { RunSummary } from "./run-one";
@@ -71,6 +73,19 @@ export function selftestProblems(agent: string, summaries: readonly RunSummary[]
 
 async function main(argv: readonly string[]): Promise<number> {
   const [first, ...rest] = argv;
+  if (first === "feedback-report") {
+    if (rest.length !== 1 || !rest[0]) {
+      say("Usage: npm run mutinybench -- feedback-report <study.json>");
+      return 2;
+    }
+    const input = statSync(rest[0]);
+    if (!input.isFile() || input.size > 4_000_000) {
+      say("Use a regular metadata JSON file no larger than 4 MB.");
+      return 2;
+    }
+    say(JSON.stringify(pairedFeedbackReport(JSON.parse(readFileSync(rest[0], "utf8"))), null, 2));
+    return 0;
+  }
   if (first === "list") {
     const at = rest.indexOf("--requests");
     const requests = parseRequestSet(readFileSync(at >= 0 && rest[at + 1] ? path.resolve(rest[at + 1] as string) : DEFAULT_REQUESTS, "utf8"));
@@ -126,7 +141,7 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   if (first === undefined || first === "--help" || first === "-h") {
     say(RUN_USAGE);
-    say("Other commands: report <run-id>, read <run-id> [--port N], selftest <run-id>, check <run-id> [--requests <file.jsonl>], list [--requests <file.jsonl>].");
+    say("Other commands: report <run-id>, read <run-id> [--port N], selftest <run-id>, check <run-id> [--requests <file.jsonl>], list [--requests <file.jsonl>], feedback-report <study.json>.");
     return first === undefined ? 2 : 0;
   }
   const options = parseRunArgs(first === "run" ? rest : argv);
