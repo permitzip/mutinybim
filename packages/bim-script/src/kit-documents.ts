@@ -160,6 +160,8 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
+import { sliceAsModel } from "./slice";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -2288,6 +2290,12 @@ export const documents = {
   /** Check incremental temporal validity (`Reliance`) on any governed record: returns `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts. */
   recordValidity(ctx: ScriptContext, recordId: string): Validity | null {
     return onWorking(ctx, "documents.recordValidity", (model) => recordValidityOf(model, recordId));
+  },
+  /** Read an explicitly selected saved clarification round without opening files or making a decision. */
+  reviewClarificationEvidence(ctx: ScriptContext, spec: ClarificationEvidenceReviewSpec): ClarificationEvidenceReview {
+    const slice = sliceOf(ctx);
+    if (!slice) throw new ScriptRunError("Open the saved question and its selected decisions before reviewing evidence.");
+    return clarificationEvidenceReview(sliceAsModel(slice), spec);
   },
   /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
   applyDecisionTemplate(

@@ -1411,6 +1411,25 @@ export interface UnderlayAlignmentItem {
   readonly nearestLayer: string | null;
   readonly hint: string;
 }
+export type ClarificationStage = "filing" | "query" | "response" | "revised_drawing";
+export interface ClarificationEvidenceReviewSpec {
+  readonly round: string; readonly questionId: string; readonly decisionIds: readonly string[];
+  readonly stages?: readonly { readonly stage: ClarificationStage; readonly recordId: string; readonly anchor: DocumentEvidenceAnchor }[];
+}
+export interface ClarificationEvidenceReview {
+  readonly round: string; readonly modelRevision: number;
+  readonly question: { readonly id: string; readonly version: number; readonly number: string; readonly status: string };
+  readonly stages: readonly { readonly stage: ClarificationStage; readonly recordId: string; readonly status: "direct_pin" | "pending_read" | "ambiguous" | "unavailable"; readonly anchor?: DocumentEvidenceAnchor }[];
+  readonly unstaged: readonly ClarificationStage[];
+  readonly claims: readonly {
+    readonly id: string; readonly version: number; readonly key: string; readonly subjectKind: string; readonly subjectId: string | null;
+    readonly value: string | number | boolean; readonly unit?: string; readonly status: "anchored" | "unanchored" | "draft" | "superseded";
+    readonly anchors: readonly DocumentEvidenceAnchor[];
+  }[];
+  readonly unavailableDecisionIds: readonly string[];
+  readonly differences: readonly { readonly leftId: string; readonly rightId: string; readonly kind: "disagreement" | "units_uncomparable" }[];
+  readonly sourceBytes: "not_opened"; readonly signatures: "not_checked";
+}
 export interface UnderlayAlignmentReport {
   readonly underlayId: string;
   readonly underlayName: string;
