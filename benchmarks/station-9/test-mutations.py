@@ -12,6 +12,7 @@ from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -35,6 +36,7 @@ with TemporaryDirectory() as tmp:
             shutil.rmtree(work)
         work.mkdir()
         shutil.copy(SRC / "run.mts", work)
+        shutil.copy(SRC / "opening-fragments.mts", work)
         (work / "model").symlink_to(SRC / "model", target_is_directory=True)
         (work / "node_modules").symlink_to(ROOT / "node_modules", target_is_directory=True)
         text_in = answers if isinstance(answers, str) else json.dumps(answers or base_answers)
@@ -144,12 +146,50 @@ with TemporaryDirectory() as tmp:
         su = next(s for s in b["surfaces"] if s.get("subSurfaces"))
         su["subSurfaces"].append(dict(su["subSurfaces"][0]))
     case("[M17] the same opening twice on one surface", 1, has="OUTPUT INVALID", output=out(dup_sub))
-    # Since #435 an opening across a collinear join is clipped into one piece per face; that is not a duplicate.
-    def split_sub(e, b):
-        su = next(s for s in b["surfaces"] if s.get("subSurfaces"))
-        other = next(s for s in b["surfaces"] if s is not su)
-        other.setdefault("subSurfaces", []).append(dict(su["subSurfaces"][0]))
-    case("one opening split across two faces of a space", 0, output=out(split_sub))
+    # The engine emits two real pieces of GV007 in room 108. A copied record on a second face is not a split.
+    def split(e):
+        room = next(s for s in e["boundaries"]["spaces"] if s["spaceId"] == "s9ac-space-L1-108")
+        pieces = [(su, p) for su in room["surfaces"] for p in su.get("subSurfaces", []) if p["elementId"] == "s9ac-win-L1-GV007"]
+        assert len(pieces) == 2
+        return sorted(pieces, key=lambda pair: min(v[1] for v in pair[1]["verticesMm"]))
+
+    assert sum(p["widthMm"] for _, p in split(ENV)) == 850
+
+    def rotate_split(e, _b):
+        angle = math.radians(37)
+        cos, sin = math.cos(angle), math.sin(angle)
+        for wall, p in split(e):
+            for entry in (wall, p):
+                entry["verticesMm"] = [[x * cos - y * sin, x * sin + y * cos, z] for x, y, z in entry["verticesMm"]]
+        next(s for s in e["boundaries"]["spaces"] if s["spaceId"] == "s9ac-space-L1-108")["surfaces"].reverse()
+    case("rotated and reordered valid split", 0, output=out(rotate_split))
+
+    def overlap_split(e, _b):
+        (_, left), (wall, right) = split(e)
+        seam = max(v[1] for v in left["verticesMm"])
+        for entry in (wall, right):
+            entry["verticesMm"] = [[x, y - 10 if y == seam else y, z] for x, y, z in entry["verticesMm"]]
+    case("two fragments overlap despite distinct IDs and containing faces", 1, has="fragments overlap", output=out(overlap_split))
+
+    def leave_split_gap(e, _b):
+        (_, left), (_, right) = split(e)
+        seam = max(v[1] for v in left["verticesMm"])
+        right["verticesMm"] = [[x, y + 10 if y == seam else y, z] for x, y, z in right["verticesMm"]]
+    case("two fragments have a gap", 1, has="fragments have a gap", output=out(leave_split_gap))
+
+    def copy_geometry(e, _b):
+        (left_wall, left), (right_wall, right) = split(e)
+        right_wall["verticesMm"] = deepcopy(left_wall["verticesMm"])
+        right["verticesMm"] = deepcopy(left["verticesMm"])
+    case("opening and wall geometry copied under distinct IDs", 1, has="fragments overlap", output=out(copy_geometry))
+
+    def forget_split_host(e, _b):
+        (left_wall, _), (_, right) = split(e)
+        right["hostSurfaceId"] = left_wall["id"]
+    case("fragment claims the wrong host", 1, has="distinct supporting faces", output=out(forget_split_host))
+
+    case("split fragment has no vertices", 1, has="need coplanar rectangular vertices",
+         output=out(lambda e, b: split(e)[1][1].pop("verticesMm")))
     # A copied surface record (same id, same sub-surfaces) must not slip through as a second face.
     def dup_surface(e, b):
         su = next(s for s in b["surfaces"] if s.get("subSurfaces"))
@@ -183,6 +223,7 @@ with TemporaryDirectory() as tmp:
     case("[T06] --tier with no value", 3, has="needs a value", args=["--tier"])
     case("[T10] answers.json not JSON", 3, has="cannot read answers.json", answers="{not json")
     case("[T28] --json aimed at an input", 3, has="would overwrite an input", args=["--json", "answers.json"], keep_answers=True)
+    case("--json aimed at the split verifier", 3, has="would overwrite an input", args=["--json", "opening-fragments.mts"])
 
     # Section 7: exit codes and CI output.
     case("export digest mismatch", 3, has="is not the one answers.json was written for", answers={**base_answers, "export": {**base_answers["export"], "sha256": "0" * 64}})
