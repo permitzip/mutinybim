@@ -31,7 +31,7 @@ import {
   runEnergyPlusEpJson,
   type ExecFileFn,
 } from "../src/runner";
-import { createThermalWorkerServer } from "../src/server";
+import { createThermalWorkerServer, timingSafeBearerMatch, verifyBearerAuthorization } from "../src/server";
 
 const SAMPLE_ERR_OK = [
   "Program Version,EnergyPlus, Version 26.1.0-6f2e40d102, YMD=2026.07.21 12:00,",
@@ -668,5 +668,102 @@ describe("AWS Lambda Container Image handler (lambda.ts)", () => {
       requestContext: { http: { method: "GET" } },
     });
     expect(notFound.statusCode).toBe(404);
+  });
+
+  it("enforces CNSA 2.0 SHA-512 constant-time Bearer auth with dual-key rotation grace and fail-closed requireAuth", async () => {
+    expect(timingSafeBearerMatch("k-current-384bit", "k-current-384bit")).toBe(true);
+    expect(timingSafeBearerMatch("k-current-384bit", "k-wrong")).toBe(false);
+    expect(timingSafeBearerMatch("", "k-current-384bit")).toBe(false);
+
+    // Fail-closed when requireAuth=true and no keys exist
+    expect(verifyBearerAuthorization("Bearer anything", [], true)).toBe(false);
+    expect(verifyBearerAuthorization(undefined, [], true)).toBe(false);
+    // Open when requireAuth=false and no keys exist (local dev)
+    expect(verifyBearerAuthorization(undefined, [], false)).toBe(true);
+
+    // Dual-key rotation grace accepts both current and previous keys
+    expect(verifyBearerAuthorization("Bearer new-key", ["new-key", "old-key"], true)).toBe(true);
+    expect(verifyBearerAuthorization("Bearer old-key", ["new-key", "old-key"], true)).toBe(true);
+    expect(verifyBearerAuthorization("Bearer wrong-key", ["new-key", "old-key"], true)).toBe(false);
+
+    // HTTP server with dynamic resolveApiKeys + requireAuth=true
+    let keys: string[] = [];
+    let shouldFailProvider = false;
+    const server = createThermalWorkerServer({
+      execFileFn: makeFakeEnergyPlusExec({ unavailable: true }),
+      requireAuth: true,
+      resolveApiKeys: async () => {
+        if (shouldFailProvider) throw new Error("secret store unreachable");
+        return keys;
+      },
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const body = JSON.stringify({ epJson: { Version: {} } });
+      // Empty key set fails closed with 401
+      const emptyRes = await nodeHttpFetch(`${baseUrl}/v1/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer any-key" },
+        body,
+      });
+      expect(emptyRes.status).toBe(401);
+
+      // Provider error fails closed with 503
+      shouldFailProvider = true;
+      const errRes = await nodeHttpFetch(`${baseUrl}/v1/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer any-key" },
+        body,
+      });
+      expect(errRes.status).toBe(503);
+
+      // Rotate to [newKey, oldKey]: both pass auth (reaching 503 energyplus_unavailable rather than 401)
+      shouldFailProvider = false;
+      keys = ["new-rotated-key", "previous-grace-key"];
+      for (const token of keys) {
+        const okRes = await nodeHttpFetch(`${baseUrl}/v1/run`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+          body,
+        });
+        expect(okRes.status).toBe(503);
+        const parsed = (await okRes.json()) as { code?: string };
+        expect(parsed.code).toBe("energyplus_unavailable");
+      }
+
+      const badRes = await nodeHttpFetch(`${baseUrl}/v1/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer retired-key" },
+        body,
+      });
+      expect(badRes.status).toBe(401);
+
+      // GET /health remains unauthenticated for container readiness probes
+      const healthRes = await nodeHttpFetch(`${baseUrl}/health`);
+      expect(healthRes.status).toBe(200);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+
+    // Lambda handler enforces the exact same dual-key + fail-closed contract
+    const guardedLambda = createLambdaHandler({
+      execFileFn: makeFakeEnergyPlusExec({ unavailable: true }),
+      requireAuth: true,
+      apiKey: "lambda-current",
+      previousApiKey: "lambda-previous",
+    });
+    const ev = (authorization?: string): LambdaHttpEvent => ({
+      rawPath: "/v1/run",
+      requestContext: { http: { method: "POST" } },
+      headers: authorization ? { authorization } : {},
+      body: JSON.stringify({ epJson: { Version: {} } }),
+    });
+    expect((await guardedLambda(ev())).statusCode).toBe(401);
+    expect((await guardedLambda(ev("Bearer wrong"))).statusCode).toBe(401);
+    expect((await guardedLambda(ev("Bearer lambda-previous"))).statusCode).toBe(503);
+    expect((await guardedLambda(ev("Bearer lambda-current"))).statusCode).toBe(503);
   });
 });

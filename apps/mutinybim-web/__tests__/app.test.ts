@@ -17,6 +17,7 @@ import { createApp, type App, type AppOptions } from "../src/app";
 import type { Mail, Mailer } from "../src/mailer";
 import { ModelStore, starterModel } from "../src/models";
 import { digest, randomToken } from "../src/secrets";
+import { createThermalWorkerFetch, isLoopbackHostname } from "../src/thermal-fetch";
 import type { WebConfig } from "../src/config";
 import type { Fetch } from "../src/oauth";
 import { shareByInvitation } from "../__fixtures__/invitation";
@@ -909,4 +910,21 @@ test("authenticated /api/thermal/* routes enforce access and serve envelope, epJ
   expect(runBody.ok).toBe(true);
   expect(runBody.counts.zones).toBeGreaterThan(0);
   expect(runBody.result.spaces.length).toBeGreaterThan(0);
+});
+
+test("createThermalWorkerFetch refuses cleartext http:// credentials to non-loopback hosts and allows loopback dev", async () => {
+  expect(isLoopbackHostname("127.0.0.1")).toBe(true);
+  expect(isLoopbackHostname("localhost")).toBe(true);
+  expect(isLoopbackHostname("thermal.example.com")).toBe(false);
+
+  const secureFetch = createThermalWorkerFetch();
+  await expect(
+    secureFetch("http://thermal.example.com/v1/run", {
+      method: "POST",
+      headers: { authorization: "Bearer secret-token" },
+      body: "{}",
+    }),
+  ).rejects.toThrow(/cleartext http:\/\//i);
+
+  await expect(secureFetch("ftp://thermal.example.com/v1/run")).rejects.toThrow(/must use https:\/\//i);
 });
