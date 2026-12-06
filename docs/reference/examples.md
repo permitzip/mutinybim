@@ -308,6 +308,71 @@ export default defineScript({
 });
 ```
 
+## Compare directed routes within a saved plan outline
+
+Compares a shortcut and detour against named receiving, staging and corridor spaces in a saved synthetic production model. If the records are absent, leaves the result unresolved.
+
+Run it: `npm run example -- material-flow-variants`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/material-flow-variants.ts`](../../packages/bim-script/examples/material-flow-variants.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["flow-receive", "flow-stage", "flow-corridor"], levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Compare declared paths in a separately saved synthetic production layout");
+    ctx.report("Directed layout alternatives", building.compareMaterialFlowAlternatives(ctx, {
+      zones: [
+        { id: "receiving", role: "receiving", spaceId: "flow-receive", label: "Receiving" },
+        { id: "staging", role: "storage", spaceId: "flow-stage", label: "Staging" },
+        { id: "circulation", role: "processing", spaceId: "flow-corridor", label: "Reviewed corridor outline" },
+      ],
+      direction: { from: "receiving", to: "staging" },
+      corridorZoneId: "circulation",
+      assumption: "This synthetic corridor outline bounds the selected centerline in plan. No equipment sweep or operational claims.",
+      minimumEdgeMargin: units.mm(500),
+      alternatives: [
+        { id: "shortcut", path: [at(2, 5), at(10, 5)] },
+        { id: "around-notch", path: [at(2, 5), at(2, 2), at(10, 2), at(10, 5)] },
+      ],
+    }));
+  },
+});
+```
+
+## Material flow review
+
+Reads two selected Showcase rooms as a synthetic handling flow and prepares a versioned footprint receipt without editing the model.
+
+Run it: `npm run example -- material-flow-review --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/material-flow-review.ts`](../../packages/bim-script/examples/material-flow-review.ts).
+
+```ts
+/** Review a synthetic handling route in the Showcase without editing the model. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["sp-103", "sp-104"], levels: true },
+  parameters: {},
+  run(ctx) {
+    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    ctx.report("Handling layout", building.materialFlow(ctx, {
+      zones: [
+        { id: "receive", role: "receiving", spaceId: "sp-103", label: "Receiving example" },
+        { id: "process", role: "processing", spaceId: "sp-104", label: "Processing example" },
+      ],
+      routes: [{ id: "route-01", from: "receive", to: "process", requiresSharedBoundary: true, path: [at(20, 10), at(50, 10)] }],
+      equipment: [],
+    }));
+  },
+});
+```
+
 ## Quantity handoff with PDF reference evidence
 
 A model wall, a takeoff schedule and count, length and area from a synthetic calibrated PDF page. The length is reviewed and the other measurements stay pending.

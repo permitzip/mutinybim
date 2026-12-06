@@ -12,6 +12,7 @@ export * from "./schemas";
 export * from "./kit-parts";
 export * from "./kit-routes";
 export * from "./kit-building";
+export type { MaterialFlowZone, MaterialFlowRoute, MaterialFlowEquipment, MaterialFlowFootprints, MaterialFlowSpec, MaterialFlowReport } from "./kit-material-flow";
 export type { FloorRoomCoverage, FloorRoomCoverageAreas, FloorRoomCoverageExclusion, FloorRoomCoverageRegion } from "@permitzip/bim-kernel";
 export * from "./kit-documents";
 export * from "./kit-markups";
