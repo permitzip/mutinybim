@@ -7,7 +7,7 @@ import { asRevision, readModelSettings, type ModelState } from "@permitzip/bim-k
  */
 
 export class ModelFileError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly kind: "invalid" | "server_backup" = "invalid") {
     super(message);
     this.name = "ModelFileError";
   }
@@ -25,7 +25,7 @@ export function parseModelFile(text: string, path: string): ModelState {
   }
   if (!isRecord(raw)) throw new ModelFileError(`${path} isn't a model: it holds no JSON object. Make one with \`mutiny new ${path}\`.`);
   if (isRecord(raw.main) && isRecord(raw.main.head)) {
-    throw new ModelFileError(`${path} is a saved model server (with its history and branches), not one model. Save the head as its own file first.`);
+    throw new ModelFileError(`${path} is a saved model server (with its history and branches), not one model. Save the head as its own file first.`, "server_backup");
   }
   const missing = [
     typeof raw.modelId === "string" && raw.modelId.length > 0 ? null : "modelId",

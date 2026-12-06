@@ -7,14 +7,38 @@ import { randomUUID } from "node:crypto";
 import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { register } from "tsx/esm/api";
-
-register();
-
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
-const { runMutiny } = await import(new URL("../src/cli.ts", import.meta.url).href);
+const argv = process.argv.slice(2);
+const doctor = argv[0] === "doctor";
+const reportStartup = (message) => {
+  const checks = [
+    { id: "cli", status: "failed", message },
+    { id: "model", status: "skipped", message: "The CLI could not start." },
+  ];
+  process.stdout.write(`${argv.includes("--json") ? JSON.stringify({ checks }, null, 2) : checks.map((c) => `${c.status}: ${c.message}`).join("\n")}\n`);
+  process.exitCode = 1;
+};
+async function loadCli() {
+  try {
+    const [major, minor] = process.versions.node.split(".").map(Number);
+    if (doctor && (major < 22 || (major === 22 && minor < 13))) {
+      reportStartup("Use Node.js 22.13 or later for this MutinyBIM install.");
+      return null;
+    }
+    const { register } = await import("tsx/esm/api");
+    register();
+    return await import(new URL("../src/cli.ts", import.meta.url).href);
+  } catch (error) {
+    if (!doctor) throw error;
+    reportStartup("The local CLI or TypeScript loader failed to load. Reinstall matching MutinyBIM packages and the tsx loader.");
+    return null;
+  }
+}
+const cli = await loadCli();
+if (!cli) await finish();
+
 // The add-on tool families are on the `mutiny mcp` server but off unless --packs names them, as in mutinybim-mcp.
-const packs = await import(new URL("../../bim-mcp-packs/src/local.ts", import.meta.url).href).catch(() => null);
+const packs = await import("@permitzip/bim-mcp-packs/local").catch(() => null);
 const packsFor = packs?.localToolPacks ? (host, dir) => [packs.localToolPacks(host, dir)] : undefined;
 
 const io = {
@@ -65,10 +89,13 @@ const io = {
     }),
 };
 
-process.exitCode = await runMutiny(process.argv.slice(2), io);
-// The tool server and the script runner leave handles open; the command is done.
-// Wait for both pipes to flush before exiting, including a large JSON answer.
-await Promise.all([process.stdout, process.stderr].map((stream) =>
-  new Promise((resolve, reject) => stream.write("", (err) => err ? reject(err) : resolve())),
-));
-process.exit(process.exitCode);
+process.exitCode = await cli.runMutiny(argv, io);
+await finish();
+
+async function finish() {
+  // The tool server and the script runner leave handles open; flush both pipes before exiting.
+  await Promise.all([process.stdout, process.stderr].map((stream) =>
+    new Promise((resolve, reject) => stream.write("", (err) => err ? reject(err) : resolve())),
+  ));
+  process.exit(process.exitCode);
+}

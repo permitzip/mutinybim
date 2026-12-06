@@ -11,6 +11,7 @@ import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
 import { ModelFileError, modelFileText, modelIdForPath, parseModelFile } from "./model-file";
 import { makeQuantityPackage, QuantityPackageError } from "./quantity-package";
+import { inspectLocalInstall } from "./doctor";
 
 /**
  * `mutiny`: work with a model file without the editor, for scripting, CI and
@@ -46,6 +47,7 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
 
   new <file> [--example <name>] [--force]       make a model file: one empty level, or what an example script builds
   info <file>                                   what the model holds: levels, sheets, element counts, open issues
+  doctor [<file>] [--require-tool-packs]        check the startup and an optional snapshot without changes
   query <file> [--kind a,b] [--level <name>] [--ids a,b] [--limit n]
                                                 elements with the facts an agent plans an edit from
   run <script.ts | example> --model <file> [--values <json>] [--apply]
@@ -67,7 +69,7 @@ class UsageError extends Error {}
 /** The command was understood and can't be done as asked: the message says why and what to do. */
 class Refusal extends Error {}
 
-const BOOLEAN_FLAGS = new Set(["apply", "json", "strict", "force"]);
+const BOOLEAN_FLAGS = new Set(["apply", "json", "strict", "force", "require-tool-packs"]);
 
 interface Parsed {
   readonly positional: readonly string[];
@@ -423,6 +425,17 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
     return command ? 0 : 2;
   }
   try {
+    if (command === "doctor") {
+      const p = parseFlags(rest);
+      if (p.positional.length > 1 || p.named.size || [...p.on].some((flag) => flag !== "json" && flag !== "require-tool-packs")) {
+        throw new UsageError("Use mutiny doctor [<file>] [--require-tool-packs] [--json].");
+      }
+      const checks = await inspectLocalInstall((file) => io.readFileIfExists(file), p.positional[0], {
+        toolPacks: !!io.packsFor, requireToolPacks: p.on.has("require-tool-packs"),
+      });
+      io.stdout(p.on.has("json") ? JSON.stringify({ checks }, null, 2) : checks.map((check) => `${check.status}: ${check.message}`).join("\n"));
+      return checks.some((check) => check.status === "failed") ? 1 : 0;
+    }
     if (command === "schedule") {
       if (rest[0] !== "gantt") throw new UsageError("Use mutiny schedule gantt.");
       return await (await import("./styled-gantt")).runStyledGanttCommand(rest.slice(1), io);
