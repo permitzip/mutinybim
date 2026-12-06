@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildSheetScene, canonicalJson, type ModelState, type SheetDefinition } from "@permitzip/bim-kernel";
 import { modelPrintOptions, renderSheetPdf, type PdfPrintOptions } from "./pdf";
+import { shareableIssueModel } from "./shareable-issue-model";
 
 export interface IssueManifest {
   readonly issueId: string;
@@ -30,19 +31,22 @@ async function writeOnce(file: string, data: string | Uint8Array): Promise<void>
 }
 
 /**
- * Step 1 of issuance: capture the complete model at one revision into an
+ * Step 1 of issuance: capture the shareable model at one revision into an
  * immutable, content-addressed snapshot file. Editing can continue afterwards.
  */
 export async function captureSnapshot(outDir: string, model: ModelState): Promise<{ file: string; sha256: string }> {
   await mkdir(outDir, { recursive: true });
-  const canonical = canonicalJson(model);
+  const canonical = canonicalJson(shareableIssueModel(model));
   const digest = sha256(canonical);
   const file = path.join(outDir, `snapshot-${digest}.json`);
   try {
     await writeOnce(file, canonical);
   } catch (err) {
     // Same content already captured (same hash) is fine; anything else is a real failure.
-    if (!(err instanceof Error && "code" in err && err.code === "EEXIST")) throw err;
+    if (!(typeof err === "object" && err !== null && "code" in err && err.code === "EEXIST")) throw err;
+    if (await readFile(file, "utf8") !== canonical) {
+      throw new Error("The existing issue snapshot does not match the saved revision. Nothing was overwritten.");
+    }
   }
   return { file, sha256: digest };
 }
@@ -62,6 +66,9 @@ export async function issueFromSnapshot(
   const canonical = await readFile(snapshotFile, "utf8");
   const snapshotSha256 = sha256(canonical);
   const model: ModelState = JSON.parse(canonical);
+  if (shareableIssueModel(model) !== model) {
+    throw new Error("This older snapshot contains internal notes. Capture the saved revision again before issuing the sheet.");
+  }
   const scene = buildSheetScene(model, sheet);
   const pdf = await renderSheetPdf(scene, {
     title: `${sheet.number} ${sheet.title}`,
