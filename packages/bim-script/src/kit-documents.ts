@@ -20,6 +20,8 @@ import {
   coordinationImpactsFor,
   coordinationRecordsForSheet,
   checkUnderlayAlignment,
+  compareUnderlayLinework,
+  reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
   defaultCamera,
   detailComponents,
@@ -108,6 +110,8 @@ import {
   type TagStylePreset,
   type UnderlayAlignmentOptions,
   type UnderlayAlignmentReport,
+  type UnderlayLineworkComparison,
+  type UnderlayOpeningImpactReport,
   type UnderlayColorMode,
   type UnderlayDisplayMode,
   type UnderlayPlacement,
@@ -160,6 +164,7 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { sliceAsModel } from "./slice";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -4039,5 +4044,16 @@ export const documents = {
       };
       return checkUnderlayAlignment(model, target.id, kernelOpts);
     });
+  },
+  /** Compares the stored linework of two placed drawing underlays, without editing either. */
+  compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number }): UnderlayLineworkComparison {
+    return onWorking(ctx, "documents.compareUnderlayLinework", (model) =>
+      compareUnderlayLinework(model, beforeId, afterId, mm(opts.grid, "Comparison grid"), opts.limit));
+  },
+  /** Checks only the persisted input snapshot, never an unapplied opening or drawing. */
+  reviewUnderlayOpeningImpacts(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly openingIds: readonly string[]; readonly grid: Measure }): UnderlayOpeningImpactReport {
+    const slice = sliceOf(ctx);
+    if (!slice) throw new ScriptRunError("Read the saved opening, host wall, level and both underlays before checking revision impacts.");
+    return reviewUnderlayOpeningImpacts(sliceAsModel(slice), beforeId, afterId, opts.openingIds, mm(opts.grid, "Comparison grid"));
   },
 };

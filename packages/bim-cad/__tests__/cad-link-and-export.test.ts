@@ -1,14 +1,17 @@
 /**
  * @jest-environment node
  */
+import { ACadVersion, CadDocument, DxfWriter, Line, XYZ } from "@node-projects/acad-ts";
 import {
   asElementId,
   asRevision,
   buildSheetSceneFor,
   buildViewScene,
   checkUnderlayAlignment,
+  compareUnderlayLinework,
   DEFAULT_SETTINGS,
   executeCommand,
+  reviewUnderlayOpeningImpacts,
   resolveUnderlayFrame,
   underlayWorldGeometry,
   withUpgradePolicy,
@@ -66,6 +69,92 @@ function sampleBuilding(): ModelState {
 }
 
 describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alignment", () => {
+  function drawing(lines: readonly (readonly [number, number, number, number, number?])[]) {
+    const doc = new CadDocument(ACadVersion.AC1018);
+    for (const [x1, y1, x2, y2, z = 0] of lines) {
+      const line = new Line();
+      line.startPoint = new XYZ(x1, y1, z);
+      line.endPoint = new XYZ(x2, y2, z);
+      doc.entities?.add(line);
+    }
+    const chunks: string[] = [];
+    DxfWriter.writeToStream({ write: (chunk: string) => { chunks.push(chunk); } }, doc, false);
+    return parseCadFile(new TextEncoder().encode(chunks.join("")), { format: "dxf" }).vectors;
+  }
+  it("compares two parsed DXF issues in the model plane, preserves duplicates and does not apply an edit", () => {
+    const before = drawing([[0, 0, 900, 0], [0, 2000, 1200, 2000], [0, 2000, 1200, 2000]]);
+    const after = drawing([[100, 0, 1000, 0], [1200, 2000, 0, 2000]]);
+    const commands = (["prior", "next", "other"] as const).map((id, i): Command => ({
+      type: "place_underlay",
+      underlayId: id,
+      levelId: id === "other" ? "L2" : "L1",
+      source: { format: "dxf", provider: "local.cad", ref: `${id}.dxf`, name: `A-101 Rev ${i + 1}.dxf` },
+      calibration: { method: "cad_units", unit: "mm" },
+      vectors: id === "prior" ? before : after,
+    }));
+    const placed = runAll(sampleBuilding(), [...commands, { type: "edit_underlay", underlayId: "prior", hidden: true }]);
+    const persisted = JSON.stringify(placed);
+    const report = compareUnderlayLinework(placed, "prior", "next", 1);
+    expect(report).toMatchObject({
+      modelRevision: placed.revision,
+      before: { underlayId: "prior", sourceName: "A-101 Rev 1.dxf" },
+      after: { underlayId: "next", sourceName: "A-101 Rev 2.dxf" },
+      scope: "stored_segments_only",
+      unchanged: 1,
+      addedCount: 1,
+      removedCount: 2,
+      added: [{ startMm: { x: 100, y: 0, z: 0 }, endMm: { x: 1000, y: 0, z: 0 }, count: 1 }],
+      truncated: false,
+    });
+    expect(compareUnderlayLinework(placed, "prior", "next", 1, 1)).toMatchObject({ removedCount: 2, truncated: true });
+    expect(() => compareUnderlayLinework(placed, "prior", "other", 1)).toThrow("different planes");
+    expect(() => compareUnderlayLinework(placed, "prior", "next", 0)).toThrow("positive comparison grid");
+    expect(JSON.stringify(placed)).toBe(persisted);
+  });
+
+  it("reports all changed DXF occurrences crossing explicitly selected saved opening footprints, not geometry on other elevations", () => {
+    const east = 24 * FT;
+    const before = drawing([
+      [-9999, 0, -9000, 0], [0, 60, 2200, 60], [4300, -50, 4600, -50],
+      [east - 30, 500, east - 30, 2400],
+    ]);
+    const after = drawing([
+      [-9999, 1, -9000, 1], [0, 80, 2200, 80], [2200, 80, 0, 80], [4300, -50, 4600, -50],
+      [4200, 0, 4700, 0, 10], [1700, 120, 1800, 125],
+      [east + 30, 500, east + 30, 2400],
+    ]);
+    const place = (id: string, vectors: typeof before, levelId = "L1"): Command => ({
+      type: "place_underlay", underlayId: id, levelId,
+      source: { format: "dxf", provider: "local.cad", ref: `${id}.dxf`, name: `${id}.dxf` },
+      calibration: { method: "cad_units", unit: "mm" }, vectors,
+    });
+    const wallOpening = (id: string, s: number, hostId = "w-south"): Command => ({
+      type: "create_hosted", elementId: id, kind: "opening", openingType: "door", hostId, s, side: 1,
+      size: { widthMm: 900, heightMm: 2100 },
+    });
+    const model = runAll(sampleBuilding(), [
+      wallOpening("selected", 1500), wallOpening("unaffected", 4500), wallOpening("turned", 1500, "w-east"),
+      place("prior", before), place("revised", after), place("higher", after, "L2"),
+    ]);
+    const frozen = JSON.stringify(model);
+    const report = reviewUnderlayOpeningImpacts(model, "prior", "revised", ["unaffected", "turned", "selected"], 1);
+    expect(report).toMatchObject({
+      modelRevision: model.revision, levelId: "L1", scope: "plan_footprint_contact_only",
+      before: { underlayId: "prior", version: model.elements.prior?.version },
+      after: { underlayId: "revised", version: model.elements.revised?.version },
+      checkedOpeningIds: ["selected", "turned", "unaffected"],
+      affected: [
+        { openingId: "selected", hostWallId: "w-south", addedOccurrences: 2, removedOccurrences: 1, addedExample: { count: 2 } },
+        { openingId: "turned", hostWallId: "w-east", addedOccurrences: 1, removedOccurrences: 1 },
+      ],
+    });
+    expect(reviewUnderlayOpeningImpacts(model, "prior", "revised", ["unaffected"], 100).affected).toEqual([]);
+    expect(() => reviewUnderlayOpeningImpacts(model, "prior", "higher", ["selected"], 1)).toThrow("same saved level");
+    expect(() => reviewUnderlayOpeningImpacts(model, "prior", "revised", ["w-south"], 1)).toThrow("not a saved native opening");
+    expect(() => reviewUnderlayOpeningImpacts(model, "prior", "revised", ["selected", "selected"], 1)).toThrow("distinct");
+    expect(JSON.stringify(model)).toBe(frozen);
+  });
+
   it("exports deterministic binary DWG (AC1015/AC1018/AC1032) and DXF across model, level, elements, view, and sheet scopes", () => {
     const model = sampleBuilding();
     const project = { id: model.modelId, name: "CAD Test Building" };

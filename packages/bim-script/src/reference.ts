@@ -1426,6 +1426,40 @@ export interface UnderlayAlignmentReport {
   readonly items: readonly UnderlayAlignmentItem[];
   readonly summary: string;
 }
+export interface UnderlayLineworkComparison {
+  readonly modelId: string;
+  readonly modelRevision: number;
+  readonly before: { readonly underlayId: string; readonly version: number; readonly sourceName: string; readonly sourceFormat: "dwg" | "dxf" | "pdf"; readonly page?: number };
+  readonly after: UnderlayLineworkComparison["before"];
+  readonly gridMm: number;
+  readonly unchanged: number;
+  readonly addedCount: number;
+  readonly removedCount: number;
+  readonly added: readonly { readonly layer: string; readonly startMm: { readonly x: number; readonly y: number; readonly z: number }; readonly endMm: { readonly x: number; readonly y: number; readonly z: number }; readonly count: number }[];
+  readonly removed: UnderlayLineworkComparison["added"];
+  readonly truncated: boolean;
+  readonly scope: "stored_segments_only";
+}
+export interface UnderlayOpeningImpactReport {
+  readonly modelId: string;
+  readonly modelRevision: number;
+  readonly before: UnderlayLineworkComparison["before"];
+  readonly after: UnderlayLineworkComparison["after"];
+  readonly levelId: string;
+  readonly gridMm: number;
+  readonly checkedOpeningIds: readonly string[];
+  readonly scope: "plan_footprint_contact_only";
+  readonly affected: readonly {
+    readonly openingId: string;
+    readonly openingVersion: number;
+    readonly hostWallId: string;
+    readonly hostWallVersion: number;
+    readonly addedOccurrences: number;
+    readonly removedOccurrences: number;
+    readonly addedExample?: UnderlayLineworkComparison["added"][number];
+    readonly removedExample?: UnderlayLineworkComparison["removed"][number];
+  }[];
+}
 export interface SheetMarkupSummary {
   readonly id: string; readonly sheetId: string; readonly sheetNumber: string; readonly sheetTitle: string;
   readonly tool: MarkupTool; readonly color: string; readonly widthMm: number; readonly status: MarkupStatus;
