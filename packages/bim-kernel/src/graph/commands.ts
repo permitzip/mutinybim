@@ -371,6 +371,25 @@ function supersedeDetermination(model: ModelState, c: Extract<GraphCommand, { ty
   return done(e);
 }
 
+/** Server-only note publication. The decision, its value and its author do not change. */
+export function publishDeterminationNote(model: ModelState, id: string, publicNote: string, approved: { readonly revision: number; readonly privateNote: string; readonly publicNote: string }): ExecuteResult {
+  return guard(() => {
+    gateDeterminations();
+    if (publicNote !== approved.publicNote) refuse("invalid_value", "The public wording differs from what was approved. Review it again.");
+    if (model.revision !== approved.revision) refuse("invalid_value", "The model changed after this note was reviewed. Review it again before publishing.");
+    const e = begin(model);
+    const rid = asElementId(id);
+    const current = existing(e, rid);
+    if (!isDeterminationRecord(current) || current.determination.status === "superseded" || current.determination.privateNote !== approved.privateNote || !approved.privateNote) {
+      refuse("invalid_value", "This determination no longer has the internal note that was reviewed.", [rid]);
+    }
+    const { privateNote: _privateNote, ...decision } = current.determination;
+    put(e, { ...current, determination: { ...decision, publicNote } }, "determination");
+    e.summary.push("Published the reviewed determination note");
+    return done(e);
+  });
+}
+
 // ---------------------------------------------------------------- reasons
 
 /** Whole reasons that only stand in for one ("n/a", "TBD"), compared without case or end punctuation. */

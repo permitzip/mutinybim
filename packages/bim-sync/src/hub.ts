@@ -76,6 +76,8 @@ const JOIN_HISTORY = 50;
 export interface ConnectionPrincipal {
   readonly actorId: string;
   readonly canWrite: boolean;
+  /** Only a host that verified this person's account may establish private-note origin. */
+  readonly verifiedNoteAccountId?: string;
   /** Tell the editor its effective write permission for this copy. */
   readonly reportWriteAccess?: boolean;
   /** Round 11 (W11): what the person holds on the copy this hub serves and every copy above it. Absent: a host that decides per model only. */
@@ -410,7 +412,7 @@ export class SyncHub {
         try {
           outcome = readOnlyReason
             ? await this.sequencer.submit(msg.request, { readOnlyReason })
-            : await this.sequencer.submit(msg.request);
+            : await this.sequencer.submit(msg.request, principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : undefined);
         } catch (err) {
           if (this.origin.get(key) === conn.id) this.origin.delete(key);
           // Not decided, not saved: say so plainly and let the client retry with the same key.

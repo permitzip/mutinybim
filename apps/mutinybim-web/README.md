@@ -258,6 +258,13 @@ disconnects any whose role changed. Only the model owner shares, renames or
 deletes. Invitations apply to native hosted models only; a linked host's
 models keep that host's own sharing.
 
+**Publish notes** in My models lets a model owner review exact public wording
+for an internal determination note they authored on Main. The approval is for
+the saved revision and note shown. The original stays in internal history,
+while the reviewed wording becomes the determination's public note. Older
+notes without verified authorship remain internal. This path does not grant
+internal-note access to ordinary shared roles or publish notes from copies.
+
 The hosted stores resolve personal and team grants together. A person with
 personal view and team edit can edit. Shared models appear once in **My
 models** and the assistant's model list, with the names of the teams through

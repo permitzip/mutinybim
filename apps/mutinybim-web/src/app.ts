@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
-import { parseBranchModelId } from "@permitzip/bim-kernel";
+import { parseAgentSubject, parseBranchModelId } from "@permitzip/bim-kernel";
 import { TOOL_FAMILIES } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
@@ -36,6 +36,8 @@ import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./as
 import type { OAuthProviderConfig, WebConfig } from "./config";
 import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
 import { isColorScheme, openDb, type Db, type ModelAccess, type ModelRow, type ShareRole, type UserRow } from "./db";
+import { withoutInternalNotesOnWire } from "./internal-note-wire";
+import { NotePublication } from "./note-publication";
 import { openSupabaseStore } from "./db-supabase";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
@@ -44,7 +46,7 @@ import { createModelFileStore } from "./model-file-store";
 import { downloadName } from "./model-files";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
 import { createLinkedHosts, LINK_STATE_PREFIX, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
-import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, filesPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
+import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, filesPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
 import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
 import { CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
@@ -254,6 +256,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   const ipOf = (req: IncomingMessage): string => clientIp(req, Boolean(config.trustProxy));
   const syncUrl = `${config.origin.replace(/^http/, "ws")}/sync`;
   const approvals = new ApprovalBook(db);
+  const notePublication = new NotePublication(db, models);
   setWaitingApprovals((userId) => approvals.cachedWaiting(userId));
   const linkedHosts = createLinkedHosts({ config, db, keys: options.linkKeys !== undefined ? options.linkKeys : readLinkKeys(), ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
   const assistantAuth: AssistantAuthOptions = { origin: config.origin, families: TOOL_FAMILIES, db, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}), ...(options.resolveHost ? { resolveHost: options.resolveHost } : {}) };
@@ -1170,6 +1173,26 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     }
 
     // A model's stored files (#30): anyone who can open the model can list and download them, view-only included.
+    const noteRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/publish-notes$/);
+    if (user && noteRoute?.[1] && (method === "GET" || method === "POST")) {
+      const owned = await db.accessTo(user.id, noteRoute[1]);
+      if (owned?.access !== "owner") throw new Refusal(404, "You cannot publish notes on this model.");
+      const notes = await notePublication.notes(owned.model.id, user.id);
+      if (method === "GET") return html(res, 200, notePublicationPage(config, user, owned.model, notes), { "cache-control": "private, no-store" });
+      const form = await readForm(req);
+      const note = notes.find((row) => row.id === form.get("note_id") && row.digest === form.get("note_digest"));
+      if (!note) throw new Refusal(409, "That note is not yours to publish at this revision. Review the current notes and try again.");
+      const publicNote = form.get("public_note")?.trim() ?? "";
+      if (!publicNote || publicNote.length > 1000) throw new Refusal(400, "Write the exact public wording, from 1 to 1000 characters.");
+      const approval = await approvals.create({
+        userId: user.id, clientName: "Your note review", modelId: owned.model.id, modelName: owned.model.name,
+        summary: `Publish the reviewed wording for “${note.title}” on Main at Rev ${note.revision}`,
+        details: [`Public wording (visible to everyone who can read the model): ${publicNote}`],
+        kind: "edit", key: null, landing: { format: "mutiny-note-publication/v1", noteId: note.id, revision: note.revision, digest: note.digest, publicNote },
+      });
+      return redirect(res, `/approvals/${approval.id}`);
+    }
+
     const filesRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files$/);
     if (user && method === "GET" && filesRoute?.[1]) {
       const { model, access } = await reachableModel(user, filesRoute[1]);
@@ -1604,7 +1627,16 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
    */
   const attach: AttachModel = (person, actorId, modelFromUrl, endpoint) => {
     let entry: LiveModelConnection | null = null;
-    const conn = { id: randomUUID(), send: (data: string) => { if (entry?.active !== false) endpoint.send(data); } };
+    const conn = {
+      id: randomUUID(),
+      send(data: string) {
+        if (entry?.active === false) return;
+        // Existing view and edit grants do not distinguish internal staff from
+        // outside reviewers. Until a grant explicitly names an internal team,
+        // only the model owner receives private note fields on this transport.
+        endpoint.send(withoutInternalNotesOnWire(data, entry?.access === "owner"));
+      },
+    };
     let joined: SyncHub | null = null;
     async function current(binding: LiveModelConnection): Promise<boolean> {
       try {
@@ -1644,7 +1676,8 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           live.set(base, set);
           if (!(await current(entry))) return;
           joined = hub;
-          joined.join(conn, { actorId, canWrite: found.access !== "view" });
+          const verifiedNoteAccountId = requested === base && (actorId === person.id || parseAgentSubject(actorId)?.personSubject === person.id) ? person.id : undefined;
+          joined.join(conn, { actorId, canWrite: found.access !== "view", ...(verifiedNoteAccountId ? { verifiedNoteAccountId } : {}) });
         } else if (entry) {
           const message = readClientMessage(raw);
           if (message.ok && message.message.type !== "heartbeat" && message.message.type !== "presence" && !(await current(entry))) return;
@@ -1659,7 +1692,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   };
 
   const hostedScripts = options.scripts ?? scriptsFor(config);
-  const assistantTools = createAssistantTools({ auth: assistantAuth, db, dataDir: config.dataDir, approvals, attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf, setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input), ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}) });
+  const assistantTools = createAssistantTools({ auth: assistantAuth, db, dataDir: config.dataDir, approvals, landNotePublication: (item, person) => notePublication.land(item, person), attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf, setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input), ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}) });
 
   async function connectView(user: UserRow, newKey: string | null, flash?: Flash): Promise<string> {
     const linkedLabels: string[] = [];

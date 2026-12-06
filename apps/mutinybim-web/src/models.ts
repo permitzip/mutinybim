@@ -235,6 +235,14 @@ export class ModelStore {
     await rename(this.file(modelId), `${this.file(modelId)}.deleted-${Date.now()}`);
   }
 
+  /** Persist an explicit release before telling the person it was saved. */
+  async saveNow(modelId: string): Promise<void> {
+    const opened = await this.served(modelId);
+    const writing = opened.saving.then(() => this.persist(modelId, opened));
+    opened.saving = writing.catch((err: unknown) => console.error("[mutinybim-web] explicit model save failed", { modelId, err }));
+    await writing;
+  }
+
   /** Saves every open model now (shutdown). */
   async flush(): Promise<void> {
     for (const [modelId, pending] of this.open) {

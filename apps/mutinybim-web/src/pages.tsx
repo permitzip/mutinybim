@@ -6,7 +6,7 @@
  */
 import type { ComponentProps, ReactNode } from "react";
 import { randomUUID } from "node:crypto";
-import { Badge, Button, buttonVariants, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator } from "@permitzip/bim-ui";
+import { Badge, Button, buttonVariants, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator, Textarea } from "@permitzip/bim-ui";
 import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
 import { approvalTitle, type PendingApproval } from "./assistant-approvals";
 import type { AgentKeyRow, AssistantGrantRow, LinkedModelRow, ModelAccess, ModelCreation, ModelRow, SharedModelRow, ShareRow, UserRow } from "./db";
@@ -15,6 +15,7 @@ import { DEFAULT_STARTER, HOST_STARTER_ADDONS, previewsOfStarters, type ModelSum
 import { fileGroups, fileKindHint, fileKindLabel, formatBytes, type ModelFile, type ModelFileDetail } from "./model-files";
 import { INVITATION_DAYS, type Invitation, type InvitationCard } from "./model-invitations";
 import type { Transfer } from "./model-transfers";
+import type { PublishableNote } from "./note-publication";
 import { formatWhen, page, waitingApprovalsOf, type Flash, type FrameUser } from "./ui";
 
 function frameUser(user: UserRow): FrameUser {
@@ -531,6 +532,9 @@ function OwnModel({ m }: { m: ModelRow }) {
           <a href={`/models/${m.id}/share`}>Share</a>
         </Button>
         <Button asChild size="sm" variant="outline">
+          <a href={`/models/${m.id}/publish-notes`}>Publish notes</a>
+        </Button>
+        <Button asChild size="sm" variant="outline">
           <a href={`/models/${m.id}/files`}>Files</a>
         </Button>
         <details className="group relative">
@@ -844,6 +848,45 @@ export function modelsPage(config: WebConfig, user: UserRow, models: readonly Mo
       )}
     </>,
     { title: "My models", user: frameUser(user), quote: config.quote, current: "models", flash: flash ?? null, scripts: ["/static/confirm.js"] },
+  );
+}
+
+/** Confidential text is shown only in the author's own protected review. */
+export function notePublicationPage(config: WebConfig, user: UserRow, model: ModelRow, notes: readonly PublishableNote[]): string {
+  return page(
+    <>
+      <PageTitle lede="Only verified determination notes you authored on Main are shown. Review the exact public wording before it becomes visible to anyone who can read the model.">Publish notes from “{model.name}”</PageTitle>
+      {notes.length === 0 ? <ModelEmpty title="No notes you can publish">Older notes without a verified author stay internal.</ModelEmpty> : notes.map((note) => (
+        <Card key={note.id}>
+          <CardHeader>
+            <CardTitle>{note.title}</CardTitle>
+            <CardDescription>Reviewed against saved model Rev {note.revision} on Main.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="rounded-(--mutiny-radius) border border-(--mutiny-border) p-3">
+              <strong>Current internal note</strong>
+              <p className="whitespace-pre-wrap">{note.privateNote}</p>
+            </div>
+            {note.publicNote ? <div className="rounded-(--mutiny-radius) border border-(--mutiny-border) p-3">
+              <strong>Current public note</strong>
+              <p className="whitespace-pre-wrap">{note.publicNote}</p>
+            </div> : null}
+            <form method="post" action={`/models/${model.id}/publish-notes`} className="flex flex-col gap-3">
+              <input type="hidden" name="note_id" value={note.id} />
+              <input type="hidden" name="note_digest" value={note.digest} />
+              <Field>
+                <Label htmlFor={`public-note-${note.id}`}>Exact wording to make public</Label>
+                <Textarea id={`public-note-${note.id}`} name="public_note" maxLength={1000} rows={4} required />
+                <FieldHint>This replaces the public note on the determination. It does not publish the original internal text unless you include it.</FieldHint>
+              </Field>
+              <div><Button type="submit">Review publication</Button></div>
+            </form>
+          </CardContent>
+        </Card>
+      ))}
+      <Button asChild variant="outline"><a href="/models">Back to My models</a></Button>
+    </>,
+    { title: "Publish my notes", user: frameUser(user), quote: config.quote, current: "models" },
   );
 }
 

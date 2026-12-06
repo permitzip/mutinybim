@@ -40,7 +40,7 @@ import { blockCommandSchemas, executeBlockCommand, isBlockCommand } from "./bloc
 import { executeSheetMarkupCommand, isSheetMarkupCommand, sheetMarkupCommandSchemas } from "./annotation/markup-commands";
 import { executeQuestionCommand, isQuestionCommand, questionCommandSchemas } from "./questions/commands";
 import { executeSubmittalCommand, isSubmittalCommand, submittalCommandSchemas } from "./submittals/commands";
-import { executeGraphCommand, graphCommandSchemas, isGraphCommand, strictProvenanceRefusal } from "./graph/commands";
+import { executeGraphCommand, graphCommandSchemas, isGraphCommand, publishDeterminationNote, strictProvenanceRefusal } from "./graph/commands";
 import { executeLifecycleCommand, isLifecycleCommand, lifecycleCommandSchemas } from "./lifecycle/commands";
 import { executeRecordFindingDisposition, recordFindingDispositionSchema } from "./findings/record";
 import { ceilingCommandSchemas, executeCeilingCommand, isCeilingCommand } from "./ceilings/commands";
@@ -388,6 +388,12 @@ export const serverCommandSchemas = strictCommands([
     discipline: z.string().min(1).max(100),
     label: z.string().trim().min(1).max(160),
   }),
+  /** Publish approved wording for an internal determination note, on the host's exact reviewed revision. */
+  z.object({
+    type: z.literal("publish_private_note"),
+    determinationId: z.string().trim().min(1).max(200),
+    publicNote: z.string().trim().min(1).max(1000),
+  }),
   /** One chunk of a linked model's import on a new branch (import/apply.ts); the records come in `CommandContext.importLanding`. */
   z.object({
     type: z.literal("import_elements"),
@@ -411,6 +417,7 @@ export const SERVER_ONLY_COMMAND_REFUSAL = "Merges land only through Merge appro
 
 /** The words a client hears for a server-only command it sent itself. */
 export function serverOnlyCommandRefusal(type: string): string {
+  if (type === "publish_private_note") return "Private notes are published only by their author on the approved publication page. Nothing changed.";
   return type === "import_elements" ? IMPORT_SERVER_ONLY_REFUSAL : SERVER_ONLY_COMMAND_REFUSAL;
 }
 
@@ -584,6 +591,11 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
     const landing = context.mergeLanding;
     if (!landing) return { ok: false, error: { code: "forbidden", message: SERVER_ONLY_COMMAND_REFUSAL, elementIds: [] } };
     return guard(() => landMergePart(model, landing.writes, { add: landing.add, remove: landing.remove }));
+  }
+  if (command.type === "publish_private_note") {
+    const approved = context.privateNotePublication;
+    if (!approved) return { ok: false, error: { code: "forbidden", message: serverOnlyCommandRefusal(command.type), elementIds: [] } };
+    return publishDeterminationNote(model, command.determinationId, command.publicNote, approved);
   }
   if (command.type === "import_elements") {
     const landing = context.importLanding;

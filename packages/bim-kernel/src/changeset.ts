@@ -28,9 +28,13 @@ import { draftElements, freezeElements } from "./store";
 import { asRevision, type BimElement, type Connection, type ElementId, type ModelSettings, type ModelState, type Revision } from "./types";
 import { nextConnections } from "./command-core";
 import type { CommandContext } from "./part-commands";
+import { isDeterminationRecord } from "./graph/records";
 
 /** What the model server hands a server-only command (`merge_branch_part`'s records); never from a client. */
-export type ServerCommandContext = Pick<CommandContext, "mergeLanding" | "importLanding">;
+export type ServerCommandContext = Pick<CommandContext, "mergeLanding" | "importLanding" | "privateNotePublication"> & {
+  /** Stable account verified by the host, never from a client command. */
+  readonly verifiedNoteAccountId?: string;
+};
 
 export const actorSchema = z.object({
   id: z.string().min(1),
@@ -83,6 +87,8 @@ export interface Changeset {
   /** True when the command was re-run on a newer head than its base. */
   readonly rebased: boolean;
   readonly committedAt: string;
+  /** Authority-only provenance for new private determinations. Not part of client history. */
+  readonly privateNoteOrigin?: { readonly accountId: string; readonly ids: readonly ElementId[] };
   /** The session that sent the command (see CommandRequest.clientSessionId). */
   readonly clientSessionId?: string;
   /** Copy differences this change settles (see CommandRequest.cites). Absent on older changesets. */
@@ -261,6 +267,20 @@ export function planCommit(
   const rebased = sinceBase.length > 0;
   const settingsChanged = exec.model.settings !== head.settings;
 
+  // Only an explicit creation can establish origin. Undo, copy/import, and
+  // incidental writes cannot attribute an older note to the current editor.
+  let privateNoteOrigin: Changeset["privateNoteOrigin"];
+  const intentType = request.command.type;
+  if (server.verifiedNoteAccountId && (intentType === "record_determination" || intentType === "supersede_determination" || intentType === "batch_edits")) {
+    const steps = request.command.type === "batch_edits" ? request.command.commands : [request.command];
+    const written = new Set(steps.flatMap((step) => step.type === "record_determination" ? [step.determinationId]
+      : step.type === "supersede_determination" ? [step.newDeterminationId] : []));
+    if (written.size > 0) {
+      const ids = changed.filter((el) => written.has(el.id) && before[el.id] === null && isDeterminationRecord(el) && el.determination.privateNote).map((el) => el.id);
+      if (ids.length > 0) privateNoteOrigin = { accountId: server.verifiedNoteAccountId, ids };
+    }
+  }
+
   const changeset: Changeset = {
     revision,
     baseRevision: request.baseRevision,
@@ -273,6 +293,7 @@ export function planCommit(
     intents: exec.intents,
     rebased,
     committedAt: now(),
+    ...(privateNoteOrigin ? { privateNoteOrigin } : {}),
     ...(request.clientSessionId ? { clientSessionId: request.clientSessionId } : {}),
     ...(request.cites && request.cites.length > 0 ? { cites: request.cites } : {}),
     before,

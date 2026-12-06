@@ -76,6 +76,7 @@ export interface AssistantToolsOptions {
   readonly db: Db;
   readonly dataDir: string;
   readonly approvals: ApprovalBook;
+  readonly landNotePublication?: (item: PendingApproval, person: UserRow) => Promise<LandingOutcome | null>;
   readonly attach: AttachModel;
   /** Where scripts run (the sealed box on the hosted server). */
   readonly scripts: HostedScripts;
@@ -610,6 +611,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const person = await db.userById(item.userId);
     const no = (words: string): LandingOutcome => ({ applied: false, words });
     if (!person) return no("That account is gone, so nothing changed.");
+    const noteResult = await options.landNotePublication?.(item, person);
+    if (noteResult) return noteResult;
     if (isForwardLanding(item.landing)) {
       const { alias, tool, args } = item.landing.forward;
       const row = options.linked ? await options.linked.byAlias(person.id, alias) : null;
