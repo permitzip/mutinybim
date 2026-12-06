@@ -1885,6 +1885,24 @@ export interface ConnectDiffusersResult {
 }
 export type NodeRef = { readonly kind: string; readonly id: string; readonly provider?: string };
 export type EvidenceRegion = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
+export interface QuestionExchangeSelection {
+  readonly questionId: string; readonly subjectId: string; readonly pdfIndex: number;
+  readonly publicTitle: string; readonly publicQuestion: string; readonly owner: string; readonly discipline: string;
+}
+export interface QuestionExchangePacket {
+  readonly schema: "mutiny-question-exchange/v1"; readonly digest: string;
+  readonly question: { readonly id: string; readonly version: number; readonly modelId: string; readonly status: string };
+  readonly subject: { readonly id: string; readonly version: number };
+  readonly pdf: { readonly sourceDigest: string; readonly locatorDigest: string; readonly page: number };
+  readonly publicTitle: string; readonly publicQuestion: string; readonly owner: string; readonly discipline: string;
+}
+export interface QuestionExchangeResponse {
+  readonly schema: "mutiny-question-exchange-response/v1"; readonly digest: string; readonly packetDigest: string;
+  readonly question: QuestionExchangePacket["question"]; readonly claimedResponder: string; readonly message: string;
+}
+export interface QuestionExchangeReplyInput {
+  readonly expectedPacketDigest: string; readonly packet: QuestionExchangePacket; readonly response: QuestionExchangeResponse;
+}
 export interface DocumentEvidenceAnchor {
   readonly assetRef: string; readonly digest: string; readonly reading: "direct" | "ocr_pending";
   readonly locator: { readonly kind: "pdf_page"; readonly page: number; readonly region?: EvidenceRegion }

@@ -92,6 +92,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.linkRecords`](#documentslinkrecords): Add or remove a typed cross-record link (`decided_from`, `resolves`, `verifies`, `diverges_from`, `schedules`, `seals`, `relates_to`) on any governed record.
 - [`documents.setNotes`](#documentssetnotes): Set public rationale and/or a party-scoped private note (`{ partyId, text }`) on any governed record kind.
 - [`documents.attachEvidence`](#documentsattachevidence): Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or Excel cell range) on any governed record kind.
+- [`documents.prepareQuestionExchange`](#documentspreparequestionexchange): Prepare portable public JSON from an exact saved question, one subject and one pinned PDF page.
+- [`documents.prepareQuestionExchangeResponse`](#documentspreparequestionexchangeresponse): Prepare a portable response to an exact packet.
+- [`documents.attachQuestionExchangeResponse`](#documentsattachquestionexchangeresponse): Preview an ordinary native question-thread reply from exact packet and response JSON.
 - [`documents.recordIssuedArtifact`](#documentsrecordissuedartifact): Record a PE-sealed issued deliverable (`drawing_set`, `calculation`, or `engineering_report`) with an algorithm-agile content digest and automatic incremental `Reliance` snapshot.
 - [`documents.recordValidity`](#documentsrecordvalidity): Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.
 - [`documents.applyDecisionTemplate`](#documentsapplydecisiontemplate): Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`.
@@ -2750,6 +2753,87 @@ export default defineScript({
     const subId = documents.addSubmittal(ctx, { title: "SUB-EV1 Cut Sheet", requirementRefs: ["CSI 23 64 26"], items: [{ id: "i1", label: "CRAH Unit" }] });
     documents.attachEvidence(ctx, subId, { assetRef: "crah-cutsheet.pdf", digest: "sha256:" + "a".repeat(64), reading: "direct", locator: { kind: "pdf_page", page: 4 } });
     ctx.report("Attached evidence", subId);
+  },
+});
+```
+
+</details>
+
+## documents.prepareQuestionExchange
+
+Prepare portable public JSON from an exact saved question, one subject and one pinned PDF page. Only the supplied wording and selected evidence pins leave the helper.
+
+```ts
+prepareQuestionExchange(ctx: ScriptContext, choice: QuestionExchangeSelection): QuestionExchangePacket
+```
+
+Topics: question, coordination, portable packet, evidence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["question", "beam"] },
+  parameters: {},
+  run(ctx) {
+    const q = ctx.model.ofKind("question").find((el) => el.id === "q-duct");
+    const beam = ctx.model.ofKind("beam").find((el) => el.id === "beam-1");
+    if (q && beam) ctx.report("Issue packet", documents.prepareQuestionExchange(ctx, { questionId: q.id, subjectId: beam.id, pdfIndex: 0, publicTitle: "Beam opening", publicQuestion: "Confirm the opening on the selected drawing.", owner: "Structure", discipline: "structure" }));
+    else ctx.report("Issue packet", "Select an existing question tied to a subject and reviewed PDF page.");
+  },
+});
+```
+
+</details>
+
+## documents.prepareQuestionExchangeResponse
+
+Prepare a portable response to an exact packet. The responder name is supplied, not authenticated. No model is read or changed.
+
+```ts
+prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse
+```
+
+Topics: question, coordination, portable reply
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Portable reply", "Pass the received packet JSON, your display name and public reply to documents.prepareQuestionExchangeResponse.");
+  },
+});
+```
+
+</details>
+
+## documents.attachQuestionExchangeResponse
+
+Preview an ordinary native question-thread reply from exact packet and response JSON. The approved packet digest must be supplied separately. Repeating an attached response adds no reply, and no response closes the question.
+
+```ts
+attachQuestionExchangeResponse(ctx: ScriptContext, exchange: QuestionExchangeReplyInput): "queued" | "duplicate"
+```
+
+Topics: question, coordination, thread reply, exact evidence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["question", "beam", "question_reply"] },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Attach reply", "Read the original question, its subject kind and question_reply. Supply the original reviewed packet hash with both received JSON envelopes, then review the native reply preview before applying.");
   },
 });
 ```

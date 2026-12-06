@@ -2184,6 +2184,27 @@ export default defineScript({
     topics: ["evidence", "pdf", "excel", "document", "digest", "submittal", "rfi", "storybook"],
   },
   {
+    name: "documents.prepareQuestionExchange",
+    summary: "Prepare portable public JSON from an exact saved question, one subject and one pinned PDF page. Only the supplied wording and selected evidence pins leave the helper.",
+    signature: "prepareQuestionExchange(ctx: ScriptContext, choice: QuestionExchangeSelection): QuestionExchangePacket",
+    example: layout(`    const q = ctx.model.ofKind("question").find((el) => el.id === "q-duct");\n    const beam = ctx.model.ofKind("beam").find((el) => el.id === "beam-1");\n    if (q && beam) ctx.report("Issue packet", documents.prepareQuestionExchange(ctx, { questionId: q.id, subjectId: beam.id, pdfIndex: 0, publicTitle: "Beam opening", publicQuestion: "Confirm the opening on the selected drawing.", owner: "Structure", discipline: "structure" }));\n    else ctx.report("Issue packet", "Select an existing question tied to a subject and reviewed PDF page.");`, '{ kinds: ["question", "beam"] }'),
+    topics: ["question", "coordination", "portable packet", "evidence"],
+  },
+  {
+    name: "documents.prepareQuestionExchangeResponse",
+    summary: "Prepare a portable response to an exact packet. The responder name is supplied, not authenticated. No model is read or changed.",
+    signature: "prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse",
+    example: layout(`    ctx.report("Portable reply", "Pass the received packet JSON, your display name and public reply to documents.prepareQuestionExchangeResponse.");`),
+    topics: ["question", "coordination", "portable reply"],
+  },
+  {
+    name: "documents.attachQuestionExchangeResponse",
+    summary: "Preview an ordinary native question-thread reply from exact packet and response JSON. The approved packet digest must be supplied separately. Repeating an attached response adds no reply, and no response closes the question.",
+    signature: "attachQuestionExchangeResponse(ctx: ScriptContext, exchange: QuestionExchangeReplyInput): \"queued\" | \"duplicate\"",
+    example: layout(`    ctx.report("Attach reply", "Read the original question, its subject kind and question_reply. Supply the original reviewed packet hash with both received JSON envelopes, then review the native reply preview before applying.");`, '{ kinds: ["question", "beam", "question_reply"] }'),
+    topics: ["question", "coordination", "thread reply", "exact evidence"],
+  },
+  {
     name: "documents.recordIssuedArtifact",
     summary: "Record a PE-sealed issued deliverable (`drawing_set`, `calculation`, or `engineering_report`) with an algorithm-agile content digest and automatic incremental `Reliance` snapshot.",
     signature: "recordIssuedArtifact(ctx: ScriptContext, spec: { readonly id?: string; readonly artifactType: IssuedArtifactType; readonly title: string; readonly issueNumber: string; readonly lineageId?: string; readonly revision?: number; readonly contentDigest: string; readonly sealedBy: string; readonly licenceRef?: string; readonly sealedAt?: string; readonly discipline?: string; readonly sheetIds?: readonly string[]; readonly elementIds?: readonly string[]; readonly publicNote?: string; readonly privateNotes?: readonly PartyPrivateNote[]; readonly links?: readonly RecordLink[]; readonly evidence?: readonly DocumentEvidenceAnchor[] }): string",

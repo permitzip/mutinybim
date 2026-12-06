@@ -50,9 +50,12 @@ import {
   planAutoTags,
   planAutoTopDescription,
   planReachRange,
+  prepareQuestionExchangePacket,
+  prepareQuestionExchangeResponse,
   polygonBounds,
   resolveUnderlayFrame,
   resolveViewProps,
+  reviewQuestionExchangeReply,
   sheetLayoutCommand,
   sheetViewports,
   sheetsShowingElements,
@@ -93,6 +96,10 @@ import {
   type ProfileSeries,
   type ProfileStructureMarker,
   type ProfileViewSpec,
+  type QuestionExchangePacket,
+  type QuestionExchangeReplyInput,
+  type QuestionExchangeResponse,
+  type QuestionExchangeSelection,
   type ScheduleColumnDef,
   type ScheduleDefinition,
   type ScheduleDefinitionV2,
@@ -160,6 +167,7 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { sliceAsModel } from "./slice";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -2235,6 +2243,23 @@ export const documents = {
   attachEvidence(ctx: ScriptContext, recordId: string, evidence: DocumentEvidenceAnchor, options?: { readonly remove?: boolean }): string {
     ctx.edit({ type: "attach_record_evidence", recordId, evidence, ...(options?.remove ? { remove: true } : {}) });
     return recordId;
+  },
+  /** Prepare public portable JSON from saved question and evidence pins. Saves and sends nothing. */
+  prepareQuestionExchange(ctx: ScriptContext, choice: QuestionExchangeSelection): QuestionExchangePacket {
+    const slice = sliceOf(ctx);
+    if (!slice) throw new ScriptRunError("Read the saved question and its selected subject before preparing an exchange.");
+    return prepareQuestionExchangePacket(sliceAsModel(slice), choice);
+  },
+  /** Draft a portable answer from a verified packet, without reading or editing a model. */
+  prepareQuestionExchangeResponse(packet: unknown, claimedResponder: string, message: string): QuestionExchangeResponse {
+    return prepareQuestionExchangeResponse(packet, claimedResponder, message);
+  },
+  /** Preview a native thread reply. A portable response never answers or closes the question. */
+  attachQuestionExchangeResponse(ctx: ScriptContext, exchange: QuestionExchangeReplyInput): "queued" | "duplicate" {
+    const checked = onWorking(ctx, "documents.attachQuestionExchangeResponse", (model) => reviewQuestionExchangeReply(model, exchange));
+    if (checked.status === "duplicate") return "duplicate";
+    ctx.edit({ type: "reply_question", questionId: exchange.packet.question.id, text: checked.text, exchange });
+    return "queued";
   },
   /** Record a PE-sealed formal deliverable (`drawing_set`, `calculation`, or `engineering_report`) with automatic incremental `Reliance` snapshot. Engineers sign issued deliverables only, never raw live models. */
   recordIssuedArtifact(
