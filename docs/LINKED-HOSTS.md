@@ -66,8 +66,11 @@ Token responses are ordinary OAuth JSON: `access_token`, `refresh_token`,
 
 - Only models the person may open, as the host decides now. `can_edit` is
   the host's answer for changing it.
-- `subject`, when present, must match the person's linked sign-in; the app
-  refuses a pass for a different account.
+- The signed-in app account that starts the link must also finish it. If that
+  changed in the meantime, start the model link again from the right account.
+- `subject`, when present, must match the person's linked sign-in. The app
+  checks it before a newly connected or refreshed pass can be used. A refused
+  new connection does not replace the previous pass.
 - `open_url` opens the model in the host (the app opens it in a new tab). An
   address on another origin than `models.list` is not shown.
 - At most 500 rows per page; `next_offset` (or `null`) for the next page.

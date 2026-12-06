@@ -12,6 +12,7 @@ import type { ModelSlice } from "./slice";
 
 interface Working {
   readonly model: () => ModelState;
+  readonly uneditedInput?: () => ModelState | undefined;
   readonly packs: PackSet | undefined;
   readonly touchedIds?: () => readonly string[];
   readonly features?: ReadonlySet<string>;
@@ -49,6 +50,13 @@ export function onWorkingWithTouched<T>(ctx: ScriptContext, helper: string, read
 export function onWorkingIfAny<T>(ctx: ScriptContext, read: (model: ModelState) => T): T | undefined {
   const w = WORKING.get(ctx);
   return w ? withPackSet(w.packs, () => read(w.model())) : undefined;
+}
+
+/** Reads the authorized input snapshot before this script stages any changes. */
+export function onUneditedInput<T>(ctx: ScriptContext, helper: string, read: (model: ModelState | undefined, slice: ModelSlice | undefined) => T): T {
+  const w = WORKING.get(ctx);
+  if (!w) throw new KitContextError(helper);
+  return withPackSet(w.packs, () => read(w.uneditedInput?.(), w.slice));
 }
 
 /** Whether the server/slice backing this script advertises a protocol feature. */

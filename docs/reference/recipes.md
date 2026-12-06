@@ -531,6 +531,7 @@ Export model/view/sheet to GLB/OBJ/STL/IFC/DWG/DXF.
 2. Call `documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in" })` for 3D AutoCAD DWG (or `format: "dxf"`, with optional `version: "AC1018" | "AC1032"`, `mode: "3d" | "2d"`), or `scope: { view: "Level 1 Plan" }` / `scope: { sheet: "A-101" }` for 2D plan/section/sheet CAD drawings.
 3. Use `format: "glb"` (default, metres with PBR materials), `format: "obj"` (optional `unit` and `upAxis`), `format: "stl"`, `format: "ifc"`, `format: "dwg"`, or `format: "dxf"`.
 4. Export-only scripts work with no edits: `bim_run_script` executes the export and returns download links or file paths in `exported_files`.
+5. If the script also changes the model or saves part types, the preview reports the export manifest and approved files are built only from the saved model or saved library definitions.
 
 Uses: `documents.exportModel`, `ctx.export`
 

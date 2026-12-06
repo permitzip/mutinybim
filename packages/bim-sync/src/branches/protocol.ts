@@ -48,11 +48,21 @@ export const branchClientMessageSchemas = [
    * revision ("head": the parent now). The wire value stays "main" for older peers; it means "the parent".
    * The answer names the revision read.
    */
-  z.object({ type: z.literal("state_at"), requestId, revision: revisionOrHead, ids: z.array(z.string().min(1).max(200)).max(STATE_AT_MAX_IDS), model: z.literal("main").optional() }),
+  z.object({
+    type: z.literal("state_at"),
+    requestId,
+    revision: revisionOrHead,
+    ids: z.array(z.string().min(1).max(200)).max(STATE_AT_MAX_IDS),
+    model: z.union([z.literal("main"), z.object({ branchId: z.string().min(1).max(64) })]).optional(),
+  }),
   z.object({
     type: z.literal("changed_between"),
     requestId,
-    from: z.union([revision, z.object({ model: z.literal("main"), revision: revisionOrHead })]),
+    from: z.union([
+      revision,
+      z.object({ model: z.literal("main"), revision: revisionOrHead }),
+      z.object({ branchId: z.string().min(1).max(64), revision: revisionOrHead }),
+    ]),
     to: z.union([revision, z.literal("head")]),
   }),
   /** Round 9: who covers a change, read by the server from its own history (`history:coverage_read`). */

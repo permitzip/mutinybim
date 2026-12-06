@@ -2,7 +2,7 @@
 name: mutinybim
 description: "MutinyBIM core: read and change a MutinyBIM building model by writing scripts with the open-source kit. Stay in this 9-tool core for reads, edits, clash checks, and PNG view/sheet renders (documents.renderView / renderSheet / markups.renderSheet) — loading extra legacy families mid-thread adds 15–27 tool schemas and resets prompt caching. Includes bim_script_reference (index, topic/command/example search, plus script_id and library lines/grep inspection), bim_check_output, bim_run_script, bim_apply_output, bim_save_part_type, and four core reads. Trigger on: building model, MutinyBIM, BIM model, script, place a part, route a duct, render a view or sheet, clash check, what's in the model, validation issues, make sheets."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server from this package (/mcp under the MutinyBIM base)."
+compatibility: "Needs the mutinybim core MCP server from this package (/mcp under the MutinyBIM base)."
 metadata:
   pack: "core"
   mcp-server: "mutinybim"

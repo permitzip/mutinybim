@@ -74,16 +74,18 @@ export function ApprovalNotices({ modelId, modelName }: { readonly modelId: stri
           <span className="min-w-0 flex-1 basis-64 break-words">
             <strong>{item.assistant}</strong> is waiting for your approval{item.modelId === modelId ? ' to change this model' : ''}: {item.title}
           </span>
-          <Button type="button" size="sm" disabled={busy !== null} onClick={() => void answer(item, 'approve')}>
-            {busy === item.id ? <Spinner /> : null}
-            Approve
-          </Button>
+          {!item.hasPlan ? (
+            <Button type="button" size="sm" disabled={busy !== null} onClick={() => void answer(item, 'approve')}>
+              {busy === item.id ? <Spinner /> : null}
+              Approve
+            </Button>
+          ) : null}
           <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => void answer(item, 'decline')}>
             Decline
           </Button>
           <Button asChild variant="ghost" size="sm">
             <a href={item.href} target="_blank" rel="noopener noreferrer">
-              See exactly what changes
+              {item.hasPlan ? "Review before and after" : "See exactly what changes"}
             </a>
           </Button>
         </div>

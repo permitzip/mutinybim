@@ -20,9 +20,11 @@ apply scripts, plus a few reads.
 - The default tool list (the core pack) is at most 10 tools.
 - New capabilities go into the script API and `bim_script_reference`, with a
   worked example, never as new default tools.
-- Extra tool families are opt-in only: `--packs <family,…>`,
-  `/packs/<family>/mcp`, or turned on in a session with `bim_enable_pack`
-  (the server then sends `notifications/tools/list_changed`).
+- **All non-core MCP servers and legacy tool families are deprecated in favor
+  of `@permitzip/bim-script`.** Only the core MCP server (`/mcp`) is supported
+  going forward; legacy families remain opt-in only for backwards
+  compatibility (`--packs <family,…>`, `/packs/<family>/mcp`, or
+  `bim_enable_pack`).
 - Never make "all tools" the default anywhere: plugin bundle, hosted app, CLI.
 - Never add a tool to the core pack without the maintainer's approval.
   `packages/bim-mcp/__tests__/core-tool-budget.test.ts` enforces the limit.

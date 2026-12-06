@@ -41,6 +41,7 @@
     "@permitzip/bim-sheets": "*",
     "@permitzip/bim-sync": "*",
     "@resvg/resvg-js": "^2.6.2",
-    "tsx": "*"
+    "tsx": "*",
+    "zod": "^4.0.0"
   }
 }

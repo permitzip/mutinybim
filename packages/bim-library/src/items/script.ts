@@ -60,6 +60,8 @@ export type ScriptParameter = z.infer<typeof scriptParameterSchema>;
  */
 export const scriptReadsSchema = z
   .object({
+    /** Every element and connection of the model (for whole-model reviews such as `wallGapRepairPreview`, `compareWallAlternatives`, and `groupAssignmentReview`). */
+    all: z.boolean().optional(),
     /** Levels and the model's settings. */
     levels: z.boolean().optional(),
     /** Every element of these kinds. */

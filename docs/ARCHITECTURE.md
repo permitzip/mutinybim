@@ -202,12 +202,13 @@ installed") and keeps the records it cannot read.
 
 ## Agent tools
 
-`packages/bim-plugin` is the one place that says which agent tools belong to
-which tool pack. It renders an Agent Plugins 1.0 package: `plugin.json`,
-`mcp.json` (one MCP server entry per pack, under a base URL you choose) and
-one Agent Skill per pack. Tools are named `bim_<verb>` for first-party tools
-and `<pack>_<verb>` for others. A host serves each pack at
-`<base>/packs/<slug>/mcp`.
+`packages/bim-plugin` is the one place that describes MutinyBIM's Agent
+Plugins 1.0 package: `plugin.json`, `mcp.json` (shipping the single core
+`/mcp` server), and Agent Skills. All non-core per-pack MCP servers
+(`<base>/packs/<slug>/mcp`) and legacy single-purpose tool packs in
+`packages/bim-mcp-packs` are **deprecated** in favor of the core MCP server +
+`@permitzip/bim-script`. Tools are named `bim_<verb>` for first-party tools
+and `<pack>_<verb>` for others.
 
 `packages/bim-mcp` is the tool server: the one implementation of the core
 tools, used by this repository's local server and by any product that hosts

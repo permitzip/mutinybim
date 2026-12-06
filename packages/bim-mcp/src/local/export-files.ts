@@ -7,7 +7,7 @@ import { exportScriptRequests } from "../scripts/export-files";
 
 /**
  * Local MCP host exporter: writes exported 3D/BIM files under `outDir/<modelId>/`
- * and returns the absolute file path in `bim_run_script`'s `exported_files` field.
+ * and returns the absolute path in the run or approved apply's `exported_files`.
  */
 export function localScriptFileExporter(outDir: string = path.join(/*turbopackIgnore: true*/ tmpdir(), "mutinybim-exports")): ScriptFileExporter {
   const root = path.resolve(/*turbopackIgnore: true*/ outDir);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
-import { elementLevel, relianceOfRecord, surfaceBoundPlacement, withoutPrivateNote, type BimElement, type Connection, type ModelSettings, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
+import { audienceWithheld as withheldFor, elementLevel, relianceOfRecord, surfaceBoundPlacement, withoutPrivateNote, type AudienceWithheld, type BimElement, type Connection, type ModelSettings, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
 import { installedFirstPartyPacks, modelPackSet, modelStatePackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 
@@ -62,6 +62,11 @@ export interface ModelSlice {
    * `privateNote` fields. Absent/false (default, fail-closed) strips `privateNote`.
    */
   readonly includePrivateNotes?: boolean;
+  /** Count-only summary of private notes withheld when this slice was stripped (`includePrivateNotes` false). Never carries note text. */
+  readonly audienceWithheld?: {
+    readonly outside: AudienceWithheld;
+    readonly byParty?: Readonly<Record<string, AudienceWithheld>>;
+  };
 }
 
 /** Options controlling how `sliceModel` builds a script's model slice. */
@@ -119,6 +124,10 @@ export const modelSliceSchema = z.object({
   calcs: z.array(z.string().min(1).max(120)).max(50).optional(),
   complete: z.literal(true).optional(),
   includePrivateNotes: z.boolean().optional(),
+  audienceWithheld: z.object({
+    outside: z.object({ records: z.number().int().min(0), notes: z.number().int().min(0) }),
+    byParty: z.record(z.string().min(1).max(120), z.object({ records: z.number().int().min(0), notes: z.number().int().min(0) })).optional(),
+  }).optional(),
 });
 
 export class ScriptReadError extends Error {
@@ -135,6 +144,7 @@ export function globMatch(pattern: string, text: string): boolean {
 }
 
 function inReads(el: BimElement, reads: ScriptReads, ids: ReadonlySet<string>): boolean {
+  if (reads.all) return true;
   if (ids.has(el.id)) return true;
   if (reads.levels && el.kind === "level") return true;
   if (reads.kinds?.includes(el.kind)) return true;
@@ -193,7 +203,7 @@ export function sliceModel(
   const includePrivateNotes = options.includePrivateNotes === true;
   const ids = new Set<string>(reads.ids === "selection" ? selection : (reads.ids ?? []));
   const calcs = modelCalcs(model, reads);
-  const whole = calcs.some((c) => c.modelKinds === undefined);
+  const whole = reads.all === true || calcs.some((c) => c.modelKinds === undefined);
   const calcKinds = new Set(calcs.flatMap((c) => c.modelKinds ?? []));
   const elements: Record<string, BimElement> = {};
   let modelElementCount = 0;
@@ -327,7 +337,33 @@ export function sliceModel(
   }
   // Strip org/team-scoped `privateNote` by default (fail-closed) unless the host explicitly
   // authorized internal notes for this caller/agent via `options.includePrivateNotes: true` (#275).
+  // Capture count-only withholding metadata before stripping so `documents.audienceWithheld`
+  // reports true counts without ever exposing a byte of private note text.
+  let sliceWithheld: ModelSlice["audienceWithheld"];
   if (!includePrivateNotes) {
+    const slicedState: ModelState = { ...model, elements };
+    const outside = withheldFor(slicedState, { readerPartyId: null });
+    if (outside.notes > 0) {
+      const partyIds = new Set<string>();
+      for (const el of Object.values(elements)) {
+        JSON.stringify(el, (key, value: unknown) => {
+          if (key === "privateNotes" && Array.isArray(value)) {
+            for (const pn of value) {
+              if (pn && typeof pn === "object" && typeof (pn as { partyId?: unknown }).partyId === "string") {
+                const id = (pn as { partyId: string }).partyId.trim();
+                if (id) partyIds.add(id);
+              }
+            }
+          }
+          return value;
+        });
+      }
+      const byParty: Record<string, AudienceWithheld> = {};
+      for (const partyId of [...partyIds].sort()) {
+        byParty[partyId] = withheldFor(slicedState, { readerPartyId: partyId });
+      }
+      sliceWithheld = { outside, ...(Object.keys(byParty).length > 0 ? { byParty } : {}) };
+    }
     for (const id in elements) {
       const el = elements[id];
       if (el) elements[id] = withoutPrivateNote(el);
@@ -356,6 +392,7 @@ export function sliceModel(
     ...(calcs.length > 0 ? { calcs: calcs.map((c) => c.id) } : {}),
     ...(Object.keys(elements).length === modelElementCount && connections.length === model.connections.length ? { complete: true } : {}),
     ...(includePrivateNotes ? { includePrivateNotes: true } : {}),
+    ...(sliceWithheld ? { audienceWithheld: sliceWithheld } : {}),
   };
 }
 
@@ -400,11 +437,11 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
       return current().elements[id];
     },
     ofKind(kind) {
-      if (!reads.kinds?.includes(kind) && !(kind === "level" && reads.levels)) throw new ScriptReadError(`This script lists every ${kind}, which its reads don't name. Add "${kind}" to reads.kinds.`);
+      if (!reads.all && !reads.kinds?.includes(kind) && !(kind === "level" && reads.levels)) throw new ScriptReadError(`This script lists every ${kind}, which its reads don't name. Add "${kind}" to reads.kinds.`);
       return all().filter((e) => e.kind === kind);
     },
     levels() {
-      if (!reads.levels) throw new ScriptReadError("This script reads the levels, which its reads don't name. Set reads.levels to true.");
+      if (!reads.all && !reads.levels) throw new ScriptReadError("This script reads the levels, which its reads don't name. Set reads.levels to true.");
       return all().filter((e) => e.kind === "level");
     },
     selection() {

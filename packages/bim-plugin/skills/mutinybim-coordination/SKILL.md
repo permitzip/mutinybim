@@ -1,12 +1,13 @@
 ---
 name: mutinybim-coordination
-description: "MutinyBIM pack for coordination: browse Autodesk Docs and link, update or unlink models, match levels to a linked model, create and update levels, read and set coordinates (project base point, survey point, true north, working angle), accept or retract a lint finding, and trace rooms. Use with the mutinybim core. Trigger on: linked model, architect's model, Autodesk Docs, levels from the link, coordinates, true north, survey point, accept finding, rooms."
+description: "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for coordination: browse Autodesk Docs and link, update or unlink models, match levels to a linked model, create and update levels, read and set coordinates (project base point, survey point, true north, working angle), accept or retract a lint finding, and trace rooms. Use with the mutinybim core. Trigger on: linked model, architect's model, Autodesk Docs, levels from the link, coordinates, true north, survey point, accept finding, rooms."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server with the coordination family turned on (bim_enable_pack, --packs coordination, or /packs/coordination/mcp under the MutinyBIM base)."
+compatibility: "DEPRECATED legacy MCP family — prefer the core mutinybim MCP server (/mcp) + @permitzip/bim-script. Needs the mutinybim MCP server with the coordination family turned on (bim_enable_pack, --packs coordination, or /packs/coordination/mcp under the MutinyBIM base)."
 metadata:
   pack: "coordination"
   mcp-server: "mutinybim"
   family: "coordination"
+  deprecated: "true"
   token-cap: "6000"
   tools: "bim_browse_autodesk_docs bim_link_from_autodesk_docs bim_update_linked_model bim_unlink_linked_model bim_sync_linked_levels bim_update_level bim_create_level bim_read_coordinates bim_preview_coordinates_edit bim_set_project_origin bim_set_survey_point bim_set_true_north bim_set_working_angle bim_lint_accept_finding bim_lint_retract_acceptance bim_trace_rooms"
 ---
@@ -204,7 +205,9 @@ tool is missing; don't substitute another.
 
 <!-- tools: rendered from the catalogue by `npm run build:files`; edit the catalogue, not this list -->
 
-## Tools in this family
+## Tools in this legacy family (deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/<family>/mcp`) and legacy tool packs are deprecated in favor of the core `mutinybim` MCP server (`/mcp`) + `@permitzip/bim-script`.
 
 | Tool |
 | --- |

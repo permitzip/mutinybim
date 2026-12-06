@@ -1,7 +1,7 @@
 'use client'
 
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
 import type { BranchRef } from '@permitzip/bim-kernel'
 import { toast } from 'sonner'
@@ -30,6 +30,10 @@ export interface BranchHeaderProps {
   readonly startFrom?: { readonly key: string; readonly nonce: number } | null
   /** The person opened a branch (or Main) here: the page's follow rule hears it (useFollowThreadBranch). */
   readonly onPersonChose?: (branchId: string | null) => void
+  /** Notified whenever the open branch list loads, so visual branch compare can target any readable copy. */
+  readonly onBranchesLoaded?: (branches: readonly BranchRef[]) => void
+  /** Always-visible actions beside the branch picker (on both Main and branches), e.g. Compare and Review Queue. */
+  readonly actions?: ReactNode
   /** Beside the picker on a branch: Propose merge to Main. */
   readonly trailing?: ReactNode
   /** Width of the browser under this band, so the picker lines up with it. Omit while that browser is collapsed to a strip. */
@@ -54,9 +58,12 @@ export function addressHere(pathname: string, search: URLSearchParams): string {
  * a branch writes `?branch=` into the page address, which the Building Model
  * reads to connect, and which the thread's workspace bookmark keeps for its agent.
  */
-export function BranchHeader({ channel, connected, canEdit, revision, versions, startFrom, onPersonChose, trailing, railWidth, children }: BranchHeaderProps) {
+export function BranchHeader({ channel, connected, canEdit, revision, versions, startFrom, onPersonChose, onBranchesLoaded, actions, trailing, railWidth, children }: BranchHeaderProps) {
   const { router, pathname, searchParams: search } = useEditorNavigation()
   const { state, reload, create, close } = useBranches(channel, connected)
+  useEffect(() => {
+    if (state.status === 'ready') onBranchesLoaded?.(state.branches)
+  }, [state, onBranchesLoaded])
   const current = channel?.branch() ?? null
   const [newOpen, setNewOpen] = useState(false)
   const [fromKey, setFromKey] = useState<string | undefined>(undefined)
@@ -93,6 +100,7 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
               setNewOpen(true)
             }}
           />
+          {actions}
           {current ? trailing : null}
         </div>
         {children}

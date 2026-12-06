@@ -40,7 +40,7 @@ import { blockCommandSchemas, executeBlockCommand, isBlockCommand } from "./bloc
 import { executeSheetMarkupCommand, isSheetMarkupCommand, sheetMarkupCommandSchemas } from "./annotation/markup-commands";
 import { executeQuestionCommand, isQuestionCommand, questionCommandSchemas } from "./questions/commands";
 import { executeSubmittalCommand, isSubmittalCommand, submittalCommandSchemas } from "./submittals/commands";
-import { executeGraphCommand, graphCommandSchemas, isGraphCommand, strictProvenanceRefusal } from "./graph/commands";
+import { executeGraphCommand, graphCommandSchemas, isGraphCommand, publishDeterminationNote, strictProvenanceRefusal } from "./graph/commands";
 import { executeLifecycleCommand, isLifecycleCommand, lifecycleCommandSchemas } from "./lifecycle/commands";
 import { executeRecordFindingDisposition, recordFindingDispositionSchema } from "./findings/record";
 import { ceilingCommandSchemas, executeCeilingCommand, isCeilingCommand } from "./ceilings/commands";
@@ -368,8 +368,12 @@ export const editBatchCommandSchemas = [
     /** What the batch does, in words, for the approval card and history ("Paste 500 CFM values"). */
     label: z.string().trim().min(1).max(160).optional(),
     commands: z.array(editStepSchema).min(1).max(MAX_EDIT_BATCH_STEPS),
+    /** A reviewed batch must be decided on this exact head, never rebased. */
+    expectedHeadRevision: z.number().int().min(0).optional(),
     /** Optional determination ids explicitly overridden by this batch when `strictProvenance` is enabled. */
     overrideDeterminationIds: z.array(z.string().min(1).max(200)).max(200).optional(),
+    /** For an exact saved-revision preview: refuse rather than rebasing this batch onto a newer head. */
+    expectedRevision: z.number().int().min(0).optional(),
   }),
 ] as const;
 
@@ -387,6 +391,12 @@ export const serverCommandSchemas = strictCommands([
     branchModelId: z.string().min(1).max(300),
     discipline: z.string().min(1).max(100),
     label: z.string().trim().min(1).max(160),
+  }),
+  /** Publish approved wording for an internal determination note, on the host's exact reviewed revision. */
+  z.object({
+    type: z.literal("publish_private_note"),
+    determinationId: z.string().trim().min(1).max(200),
+    publicNote: z.string().trim().min(1).max(1000),
   }),
   /** One chunk of a linked model's import on a new branch (import/apply.ts); the records come in `CommandContext.importLanding`. */
   z.object({
@@ -411,6 +421,7 @@ export const SERVER_ONLY_COMMAND_REFUSAL = "Merges land only through Merge appro
 
 /** The words a client hears for a server-only command it sent itself. */
 export function serverOnlyCommandRefusal(type: string): string {
+  if (type === "publish_private_note") return "Private notes are published only by their author on the approved publication page. Nothing changed.";
   return type === "import_elements" ? IMPORT_SERVER_ONLY_REFUSAL : SERVER_ONLY_COMMAND_REFUSAL;
 }
 
@@ -466,6 +477,9 @@ const packCommandRuns: StepRuns<EditStep> = {
 };
 
 function executeEditBatch(model: ModelState, command: EditBatchCommand, context: CommandContext = {}): ExecuteResult {
+  if (command.expectedRevision !== undefined && command.expectedRevision !== model.revision) {
+    return { ok: false, error: { code: "conflict", message: `The model is at Rev ${model.revision}; this edit was previewed at Rev ${command.expectedRevision}. Preview it again before applying.`, elementIds: [] } };
+  }
   const steps = command.commands;
   const undoAt = steps.findIndex((step) => step.type === "undo");
   if (undoAt >= 0) return { ok: false, error: { code: "invalid_value", message: `Step ${undoAt + 1} of ${steps.length} is an undo; undo the batch's revision on its own instead`, elementIds: [] } };
@@ -584,6 +598,11 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
     const landing = context.mergeLanding;
     if (!landing) return { ok: false, error: { code: "forbidden", message: SERVER_ONLY_COMMAND_REFUSAL, elementIds: [] } };
     return guard(() => landMergePart(model, landing.writes, { add: landing.add, remove: landing.remove }));
+  }
+  if (command.type === "publish_private_note") {
+    const approved = context.privateNotePublication;
+    if (!approved) return { ok: false, error: { code: "forbidden", message: serverOnlyCommandRefusal(command.type), elementIds: [] } };
+    return publishDeterminationNote(model, command.determinationId, command.publicNote, approved);
   }
   if (command.type === "import_elements") {
     const landing = context.importLanding;

@@ -34,6 +34,8 @@ import { asRevision, branchModelId, buildSheetScene, buildSheetSceneFor, definit
 import { createDemoModel, createPlacedDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { captureSnapshot, issueFromSnapshot, renderSheetPdf } from "@permitzip/bim-sheets";
 import { InMemoryBranchHost, kernelScheduleEvaluator, type SyncHub } from "@permitzip/bim-sync";
+import { seedShowcaseCopies } from "./showcase-copies";
+import { DevProposalQueue, seedShowcaseProposals, type EnqueueProposalInput } from "./showcase-proposals";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { AnalyticalDesignDaySolver, compileModelToEpJson, extractThermalEnvelopeAndAssumptions, HttpThermalSolver, validateEpJsonDocument } from "../../bim-pack-thermal/src";
@@ -117,8 +119,18 @@ const startingModel =
                     : createDemoModel("f-a-demo");
 // Main plus branches, versions and copies, all in memory (bim-sync's in-memory branch host).
 const models = await InMemoryBranchHost.start(startingModel, { schedules: kernelScheduleEvaluator() });
+// The Showcase Campus opens with working copies (a private MEP option, a contractor coordination copy, an owner review copy).
+if (process.env.BIM_DEV_MODEL === "showcase" && process.env.BIM_DEV_SHOWCASE_COPIES !== "0") {
+  const copies = await seedShowcaseCopies(models);
+  if (copies.length > 0) console.log("[bim-devserver] showcase working copies", copies.map((c) => `${c.name} (${c.modelId})`));
+}
 const { sequencer, hub } = models.main;
 const mainModelId = startingModel.modelId;
+const proposalQueue = new DevProposalQueue(models);
+if (process.env.BIM_DEV_MODEL === "showcase" && process.env.BIM_DEV_SHOWCASE_PROPOSALS !== "0") {
+  const seeded = await seedShowcaseProposals(proposalQueue, mainModelId);
+  if (seeded.length > 0) console.log("[bim-devserver] showcase review queue", seeded.map((p) => `${p.id}: ${p.title}`));
+}
 
 /**
  * The hub a connection's first hello names. Main, or a branch or copy made on
@@ -357,6 +369,63 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
   if (req.method === "POST" && url.pathname === "/debug/drop-next-broadcast") {
     hub.dropNextBroadcasts(1);
     return send(res, 200, "application/json", JSON.stringify({ ok: true }));
+  }
+  if (url.pathname === "/api/dev/proposals" && req.method === "GET") {
+    const targetModelId = url.searchParams.get("model") ?? undefined;
+    const proposals = await proposalQueue.list(targetModelId);
+    return send(res, 200, "application/json", JSON.stringify({ proposals }));
+  }
+  if (url.pathname === "/api/dev/proposals" && req.method === "POST") {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    try {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Partial<EnqueueProposalInput>;
+      if (!body.title || !body.agent || !Array.isArray(body.commands) || body.commands.length === 0) {
+        return send(res, 400, "application/json", JSON.stringify({ error: "Provide title, agent, and at least one command." }));
+      }
+      const created = await proposalQueue.enqueue({
+        ...(body.id ? { id: body.id } : {}),
+        title: String(body.title),
+        summary: String(body.summary ?? body.title),
+        agent: String(body.agent),
+        modelId: String(body.modelId ?? mainModelId),
+        commands: body.commands,
+        ...(body.publicNote ? { publicNote: String(body.publicNote) } : {}),
+      });
+      const view = await proposalQueue.describeById(created.id);
+      return send(res, 201, "application/json", JSON.stringify({ proposal: view }));
+    } catch (err) {
+      return send(res, 400, "application/json", JSON.stringify({ error: err instanceof Error ? err.message : "Could not enqueue proposal." }));
+    }
+  }
+  const proposalAction = /^\/api\/dev\/proposals\/([^/]+)\/(approve|return|decline)$/.exec(url.pathname);
+  if (proposalAction && req.method === "POST") {
+    const id = decodeURIComponent(proposalAction[1]!);
+    const action = proposalAction[2]!;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    let body: Record<string, unknown> = {};
+    if (chunks.length > 0) {
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      } catch {
+        return send(res, 400, "application/json", JSON.stringify({ error: "Invalid JSON body." }));
+      }
+    }
+    if (action === "approve") {
+      const result = await proposalQueue.approve(id, typeof body.actor === "string" && body.actor.trim() ? body.actor.trim() : "Reviewer");
+      return send(res, result.ok ? 200 : 409, "application/json", JSON.stringify(result));
+    }
+    if (action === "return") {
+      const result = await proposalQueue.returnForChanges(
+        id,
+        typeof body.note === "string" ? body.note : "",
+        typeof body.elementId === "string" ? body.elementId : undefined,
+      );
+      return send(res, result.ok ? 200 : 400, "application/json", JSON.stringify(result));
+    }
+    const result = await proposalQueue.decline(id);
+    return send(res, result.ok ? 200 : 409, "application/json", JSON.stringify(result));
   }
   if (req.method === "POST" && url.pathname === "/api/thermal/run") {
     const targetModelId = url.searchParams.get("model") ?? mainModelId;

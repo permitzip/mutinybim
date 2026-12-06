@@ -154,6 +154,6 @@ export function createLocalEditorHost(options: LocalEditorHostOptions): EditorHo
     links: { hrefFor: () => null },
     notify: sonnerNotifier,
     preferences: memoryPreferences(),
-    capabilities: { hostName: 'this computer', connectHint: options.connectHint ?? null, requireWriteGrant: options.requireWriteGrant },
+    capabilities: { hostName: 'this computer', connectHint: options.connectHint ?? null, requireWriteGrant: options.requireWriteGrant, agentProjectId: 'local' },
   }
 }

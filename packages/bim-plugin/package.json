@@ -11,7 +11,7 @@
     "registry": "https://npm.pkg.github.com"
   },
   "type": "module",
-  "description": "MutinyBIM as an Agent Plugins 1.0 package: the agent tool pack catalogue (the one place pack membership lives), one Agent Skill per pack and one MCP server per pack. Host-neutral; must not import any host app's code.",
+  "description": "MutinyBIM as an Agent Plugins 1.0 package: the core MCP server (/mcp) + @permitzip/bim-script skill, plus the legacy pack catalogue (non-core per-pack MCP servers and tool families are deprecated in favor of scripting). Host-neutral; must not import any host app's code.",
   "exports": {
     ".": "./src/index.ts"
   },

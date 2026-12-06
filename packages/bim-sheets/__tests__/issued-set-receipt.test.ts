@@ -1,7 +1,11 @@
 /** @jest-environment node */
 import { createHash } from "node:crypto";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { PDFDocument } from "pdf-lib";
-import { asRevision, canonicalJson, DEFAULT_SETTINGS, executeCommand, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, canonicalJson, DEFAULT_SETTINGS, demoSheetDefinition, executeCommand, GRAPH_DETERMINATIONS_FEATURE, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { captureSnapshot, issueFromSnapshot } from "../src/issue";
 import { nodeNoteFonts } from "../src/pdf";
 import { issueDrawingSet, renderDrawingSet } from "../src/set-issue";
 
@@ -64,4 +68,96 @@ it("binds rendered and issued receipts to one PDF page per selected sheet in act
   expect(manifest.snapshotSha256).toBe(sha(issued.snapshot.text));
   expect(manifest.pdfSha256).toBe(sha(issued.pdf.bytes));
   await expectPdfMatchesPages(issued.pdf.bytes, 14);
+});
+
+const privateNote = "Internal issue fixture for project staff only.";
+const publicNote = "Coordination reviewed for issue.";
+const issueOptions = {
+  ...opts, issueId: "private-note-test", name: "Test issue", issuedBy: "tester", capturedAt: "2026-01-02T00:00:00Z",
+};
+
+function modelWithNote(): ModelState {
+  const result = withUpgradePolicy(
+    (feature) => feature === GRAPH_DETERMINATIONS_FEATURE,
+    () => executeCommand(fixture(), {
+      type: "record_determination",
+      determinationId: "issue-note",
+      subject: { kind: "model" },
+      key: "issue_rationale",
+      value: true,
+      reasoning: "Drawing review",
+      publicNote,
+      privateNote,
+      decidedBy: "Engineer",
+      confidence: "high",
+    }),
+  );
+  if (!result.ok) throw new Error(result.error.message);
+  return result.model;
+}
+
+it("issues a set from the note-free snapshot and hashes the exact file recipients get", async () => {
+  const model = modelWithNote();
+  const raw = canonicalJson(model);
+  expect(raw).toContain(privateNote);
+
+  const issued = await issueDrawingSet(raw, issueOptions);
+  expect(issued.snapshot.text).toContain(publicNote);
+  expect(issued.snapshot.text).not.toContain(privateNote);
+  expect(issued.snapshot.text).not.toContain('"privateNote"');
+  const digest = sha(issued.snapshot.text);
+  expect(issued.snapshot.sha256).toBe(digest);
+  expect(digest).not.toBe(sha(raw));
+  expect(issued.manifest).toMatchObject({
+    modelId: model.modelId,
+    modelRevision: model.revision,
+    snapshotSha256: digest,
+    snapshotFile: issued.snapshot.name,
+  });
+  expect(issued.snapshot.name).toBe("snapshot-" + digest + ".json");
+  await expectPdfMatchesPages(issued.pdf.bytes, model.revision);
+  expect(canonicalJson(model)).toBe(raw);
+
+  const alreadyPublic = issued.snapshot.text + "\n";
+  const reissued = await issueDrawingSet(alreadyPublic, issueOptions);
+  expect(reissued.snapshot.text).toBe(alreadyPublic);
+  expect(reissued.manifest.snapshotSha256).toBe(sha(alreadyPublic));
+});
+
+it("captures a shareable single-sheet snapshot and will not issue an older raw one", async () => {
+  const model = modelWithNote();
+  const dir = await mkdtemp(path.join(os.tmpdir(), "mutinybim-issue-notes-"));
+  const legacy = path.join(dir, "legacy.json");
+  const raw = canonicalJson(model);
+  const issue = (snapshot: string) => issueFromSnapshot(dir, snapshot, demoSheetDefinition(), "test", issueOptions.capturedAt);
+  try {
+    await writeFile(legacy, raw);
+    expect(raw).toContain(privateNote);
+    await expect(issue(legacy)).rejects.toThrow("internal notes");
+    expect(await readdir(dir)).toEqual(["legacy.json"]);
+    expect(await readFile(legacy, "utf8")).toBe(raw);
+
+    const captured = await captureSnapshot(dir, model);
+    const text = await readFile(captured.file, "utf8");
+    expect(text).toContain(publicNote);
+    expect(text).not.toContain(privateNote);
+    expect(text).not.toContain('"privateNote"');
+    expect(captured.sha256).toBe(sha(text));
+    expect(path.basename(captured.file)).toBe("snapshot-" + captured.sha256 + ".json");
+    await expect(captureSnapshot(dir, model)).resolves.toEqual(captured);
+    await expect(issue(captured.file)).resolves.toMatchObject({
+      modelId: model.modelId,
+      modelRevision: model.revision,
+      snapshotSha256: captured.sha256,
+    });
+    expect(canonicalJson(model)).toBe(raw);
+
+    // A name alone does not make an older or damaged snapshot safe to re-use.
+    const otherDir = await mkdtemp(path.join(dir, "bad-capture-"));
+    await writeFile(path.join(otherDir, path.basename(captured.file)), raw);
+    await expect(captureSnapshot(otherDir, model)).rejects.toThrow("does not match the saved revision");
+    expect(await readFile(path.join(otherDir, path.basename(captured.file)), "utf8")).toBe(raw);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

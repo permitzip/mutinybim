@@ -11,6 +11,9 @@ import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
 import { ModelFileError, modelFileText, modelIdForPath, parseModelFile } from "./model-file";
 import { makeQuantityPackage, QuantityPackageError } from "./quantity-package";
+import { runProjectTemplate } from "./project-template";
+import { runIssueVariantsCommand } from "./issue-variants";
+import { runProjectIntake } from "./project-intake";
 
 /**
  * `mutiny`: work with a model file without the editor, for scripting, CI and
@@ -58,8 +61,14 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
   schedule gantt <file.xlsx> --layout <file.json> [--out <review.json>] [--evidence <cells.json>] [--json]
                                                 read styled planned bands and cite their workbook cells, without editing a model
+  plot-receipt <author.pdf> --expect <review.json> [--out <receipt.json>]
+  template help                                 preview a value-free reference template or scaffold a new workspace
+  variants help                                prepare two restricted review PDFs from one retained snapshot
+  intake help                                   read the project intake board or preview a discipline brief
   mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --packs]
                                                 the tool server on this file; each saved change is written to it
+  audience-preflight <request.json> [--receipt <digest> --out <new-local-dir>]
+  title-block-review <original.pdf> --expect <review.json>
   examples                                      the example scripts \`new --example\` and \`run\` take`;
 
 /** The command was not understood: the usage follows. */
@@ -430,6 +439,9 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
     // The kernel carries no trade: duct, pipe and wire are first-party add-ons, installed before any model is read.
     installFirstPartyAddOns();
     if (command === "mcp") return await cmdMcp(io, rest);
+    if (command === "template") return await runProjectTemplate(rest, io);
+    if (command === "variants") return await runIssueVariantsCommand(rest, io);
+    if (command === "intake") return await runProjectIntake(rest, io);
     const parsed = parseFlags(rest);
     const json = parsed.on.has("json");
     const out: Out = (body, text) => io.stdout(json ? JSON.stringify(body, null, 2) : text);
@@ -448,6 +460,35 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
         return await cmdExport(io, parsed, out);
       case "render":
         return await cmdRender(io, parsed, out);
+      case "plot-receipt": {
+        const [file] = parsed.positional, expectation = parsed.named.get("expect");
+        const dest = parsed.named.get("out");
+        if (!file || parsed.positional.length !== 1 || !expectation) throw new UsageError("Use mutiny plot-receipt <author.pdf> --expect <review.json> [--out <receipt.json>].");
+        if (dest && !dest.toLowerCase().endsWith(".json")) throw new UsageError("Write the receipt to a new .json file, separate from the author PDF.");
+        if (dest && await io.readFileIfExists(dest) !== null) throw new Refusal("Choose a new receipt filename. Existing files are not overwritten.");
+        const { drawings } = await import("@permitzip/bim-mcp-packs");
+        const receipt = await drawings.inspectReceivedPlot(await io.readFile(file), JSON.parse(decode(await io.readFile(expectation))));
+        const result = JSON.stringify(receipt, null, 2) + "\n";
+        if (dest) await io.writeFile(dest, encode(result));
+        out(receipt, result);
+        return receipt.assessment.status === "matches_selected_controls" ? 0 : 1;
+      }
+      case "audience-preflight": {
+        const [request] = parsed.positional;
+        const { runAudiencePreflight, AUDIENCE_PREFLIGHT_USAGE } = await import("./audience-preflight");
+        if (!request || parsed.positional.length !== 1) throw new UsageError(`Use mutiny ${AUDIENCE_PREFLIGHT_USAGE}.`);
+        const result = await runAudiencePreflight(request, parsed.named.get("out"), parsed.named.get("receipt"));
+        out(result, JSON.stringify(result, null, 2));
+        return result.status === "reviewable" ? 0 : 1;
+      }
+      case "title-block-review": {
+        const [original] = parsed.positional, selection = parsed.named.get("expect");
+        if (!original || parsed.positional.length !== 1 || !selection) throw new UsageError("Use mutiny title-block-review <original.pdf> --expect <review.json>.");
+        const { runTitleBlockReview } = await import("./title-block-review");
+        const result = await runTitleBlockReview(original, selection);
+        out(result, JSON.stringify(result, null, 2));
+        return result.status === "matches_reviewed_fields" ? 0 : 1;
+      }
       case "examples":
         return cmdExamples(out);
       default:

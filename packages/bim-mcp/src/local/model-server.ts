@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
-import { InMemoryCommitStore, Sequencer, SyncHub, builtinWebSocketFactory, type AgentSocketFactory, type HubConnection } from "@permitzip/bim-sync";
+import { InMemoryCommitStore, Sequencer, SyncHub, builtinWebSocketFactory, type AgentSocketFactory, type HubConnection, type HubOptions } from "@permitzip/bim-sync";
 
 /**
  * Where the local tool server finds models: an in-memory model server in this
@@ -34,7 +34,7 @@ function emptyModel(modelId: string): ModelState {
   return { modelId, revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 }
 
-export interface InMemoryModelServerOptions {
+export interface InMemoryModelServerOptions extends Pick<HubOptions, "protocol"> {
   /** Only sessions on seeded models can open. File-backed servers use this to hold one model. */
   readonly seededModelsOnly?: boolean;
   /** Saves a decided head before the model or the committed answer becomes visible. */
@@ -51,7 +51,7 @@ export function startInMemoryModelServer(options: InMemoryModelServerOptions = {
     const started = (async () => {
       const store = new InMemoryCommitStore(model, [], options.onCommit);
       const sequencer = await Sequencer.start(store);
-      return { sequencer, hub: new SyncHub(sequencer) };
+      return { sequencer, hub: new SyncHub(sequencer, options) };
     })();
     hosted.set(model.modelId, started);
     return started;

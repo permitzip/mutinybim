@@ -23,6 +23,51 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "technical-room-fit", title: "Technical room plan fit",
+    builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
+    topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
+  {
+    name: "audience-calendar-review",
+    title: "Consultant calendar review",
+    builds: "Projects only synthetic consultant dates, showing fixed dates, explicit calendar- and business-day offsets, pending events and estimated windows. Run report-only or preview an unissued review sheet.",
+    topics: ["calendar", "dates", "business days", "holidays", "pending event", "estimate", "audience", "consultant", "schedules"],
+  },
+  {
+    name: "discipline-brief",
+    title: "Source-pinned discipline brief",
+    builds: "A synthetic incoming-evidence board and portable brief, with an optional notes sheet showing confirmed and missing inputs.",
+    topics: ["discipline", "intake board", "portable brief", "evidence", "missing items"],
+  },
+  {
+    name: "issue-variants",
+    title: "Drawing review variants",
+    builds: "Drafts a synthetic floor plan and two explicit review selections. Owner includes two walls and an appendix; submission includes one wall and one page. No issue is made.",
+    topics: ["issue variants", "preflight", "owner", "submission", "drawing set", "review", "scope"],
+  },
+  {
+    name: "reviewed-title-block",
+    title: "Bind reviewed project and contract identifiers",
+    builds: "A synthetic native cover and index title block, with separate identifiers and an explicit administrative signature-field exception that never names a signer.",
+    topics: ["sheets", "cover", "index", "title block", "contract number", "review", "exception"],
+  },
+  {
+    name: "project-template-preview",
+    title: "Value-free project template",
+    builds: "One synthetic review sheet comparing two new project structures that keep their numbering, even when an optional discipline is turned off.",
+    topics: ["project template", "folder schema", "deliverable numbers", "review policy", "scope"],
+  },
+  {
+    name: "audience-issue-review",
+    title: "Preview audience-specific issue blockers",
+    builds: "An unissued synthetic sheet with exact blocker locations, without exposing matched text or reading a file.",
+    topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
+  },
+  {
+    name: "external-plot-review",
+    title: "Check an external author plot",
+    builds: "A synthetic receipt review sheet compares an expected A1 plot with supplied measurements of correct and shrunk content, without pretending to render or read a file.",
+    topics: ["sheets", "external plot", "PDF", "scale", "title block", "receipt"],
+  },
   {
     name: "schedule-baseline-rebase",
     title: "Preview nested schedule baselines",
@@ -70,6 +115,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Bulk group review",
     builds: "Draws three walls in different groups and previews the one eligible group assignment without applying it. One wall is locked, one is already in the target group, and the level is incompatible.",
     topics: ["group", "selection", "bulk edit", "lock", "partial"],
+  },
+  {
+    name: "wall-gap-review",
+    title: "Review a short wall gap",
+    builds: "Draws an open room with a short wall-end gap and reports one verified extension, leaving the walls as drawn for review.",
+    topics: ["walls", "room from walls", "wall gap", "repair preview", "architecture"],
+  },
+  {
+    name: "action-receipt-review",
+    title: "Exact model action review",
+    builds: "Stages a synthetic notes sheet using an exact action receipt. The file request is listed as excluded, and no model revision changes until ordinary approval. A report-only option avoids edits entirely.",
+    topics: ["action receipt", "approval", "preview", "review inputs", "excluded file"],
   },
   {
     name: "small-office",

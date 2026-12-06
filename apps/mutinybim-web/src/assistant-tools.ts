@@ -41,13 +41,15 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { canonicalJson, parseBranchModelId, type Command } from "@permitzip/bim-kernel";
-import { approvalIoFromRequest, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, type ApprovalGate, type CoreSchemas, type BimToolHost, type ResolveBimCaller, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
+import { approvalIoFromRequest, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, type ApprovalDecision, type ApprovalGate, type CoreSchemas, type BimToolHost, type ResolveBimCaller, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
 import type { DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
 import { localDrawingSetToolsHost } from "@permitzip/bim-mcp-packs/drawings/local";
 import type { AgentEditResult, AgentSocketFactory } from "@permitzip/bim-sync";
 import { agentActorId } from "@permitzip/bim-sync";
+import { requestedPlanReview, type RequestedPlanReview } from "./approval-feedback";
+import { buildScriptApprovalPlan } from "./approval-plan";
 import { APPROVAL_WAIT_MS, type ApprovalBook, type LandingOutcome, type PendingApproval } from "./assistant-approvals";
 import { bearerChallenge, exchangeToken, protectedResourceMetadata, authorizationServerMetadata, registerClient, toolPathOf, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import type { AssistantSessionRow, Db, ModelAccess, ModelRow, UserRow } from "./db";
@@ -69,14 +71,21 @@ export interface ModelAttachment {
 }
 
 /** Joins the app's model server as a person (app.ts: the same checks a browser's connection passes). */
-export type AttachModel = (person: UserRow, actorId: string, modelFromUrl: string | null, endpoint: ModelEndpoint) => ModelAttachment;
+export type AttachModel = (person: UserRow, actorId: string, modelFromUrl: string | null, endpoint: ModelEndpoint, savedSnapshotReceipts?: true) => ModelAttachment;
 
 export interface AssistantToolsOptions {
   readonly auth: AssistantAuthOptions;
   readonly db: Db;
   readonly dataDir: string;
   readonly approvals: ApprovalBook;
+  readonly landNotePublication?: (item: PendingApproval, person: UserRow) => Promise<LandingOutcome | null>;
   readonly attach: AttachModel;
+  /** Does the verified person hold edit rights on this exact copy? Null when they cannot read it. */
+  readonly canEditCopy?: (personId: string, modelId: string, base: ModelAccess) => Promise<{ readonly canWrite: boolean; readonly name: string } | null>;
+  readonly keepCopyExportBasis?: (modelId: string, revision: number) => Promise<boolean>;
+  readonly reviewRevision?: (modelId: string) => Promise<number | null>;
+  /** Can this copy use the shared file destination? */
+  readonly canPublishFilesFrom?: (modelId: string) => Promise<boolean>;
   /** Where scripts run (the sealed box on the hosted server). */
   readonly scripts: HostedScripts;
   /** How long a tool call waits for an answer on the approvals page before leaving it there (default 50 s). */
@@ -151,6 +160,12 @@ const HOSTED_SCHEMAS: CoreSchemas = {
 
 /** Where a library save lands, as the approval names it. */
 const LIBRARY_NAME = "your script library";
+
+function hostedExportDestinationIssue(modelId: string | undefined): string | undefined {
+  if (!modelId) return "Give a saved model to receive these hosted files.";
+  if (modelId.includes("~") && !parseBranchModelId(modelId)) return "Give the exact copy to receive these hosted files.";
+  return undefined;
+}
 const NOT_YOURS = "That model isn't in your account or shared with you. It may have been deleted, or its owner stopped sharing it.";
 const viewOnlyWords = (name: string) => `You can only view “${name}”: its owner shared it with you as view-only, so nothing was changed. Ask the owner for edit access.`;
 
@@ -214,10 +229,10 @@ function commandDetails(command: Command): string[] {
 /** Requests the person approved on the approvals page while the tool call now running waited; settled when that call ends. */
 const approvedInCall = new AsyncLocalStorage<Set<string>>();
 
-const NOT_APPLIED_STATUSES = new Set(["refused", "conflict", "not_approved", "stale_preview", "has_issues", "stopped"]);
+const NOT_APPLIED_STATUSES = new Set(["refused", "conflict", "not_approved", "stale_preview", "has_issues", "stopped", "not_saved_yet"]);
 
 /** Why a tool call's answer says nothing landed, or null when it landed. */
-function notApplied(result: unknown): string | null {
+function notApplied(result: unknown): { readonly reason: string; readonly unconfirmed?: true } | null {
   if (typeof result !== "object" || result === null) return null;
   const answer = result as { readonly content?: readonly { type: string; text?: string }[]; readonly isError?: boolean };
   const text = (answer.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join(" ");
@@ -235,7 +250,7 @@ function notApplied(result: unknown): string | null {
   const refused = answer.isError === true || said?.nothing_changed === true || (typeof status === "string" && NOT_APPLIED_STATUSES.has(status));
   if (!refused) return null;
   const why = typeof message === "string" ? message : text;
-  return why.slice(0, 400) || "the model didn't take it";
+  return { reason: why.slice(0, 400) || "the model didn't take it", ...(status === "not_saved_yet" ? { unconfirmed: true } : {}) };
 }
 
 function editOutcome(result: AgentEditResult): LandingOutcome {
@@ -334,6 +349,14 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
   const registrations = new Map<string, { count: number; until: number }>();
   let closing = false;
 
+  async function accessToCopy(personId: string, modelId: string): Promise<{ readonly model: ModelRow; readonly access: ModelAccess } | null> {
+    const found = await db.accessTo(personId, baseModelOf(modelId));
+    if (!found || !parseBranchModelId(modelId) || !options.canEditCopy) return found;
+    const copy = await options.canEditCopy(personId, modelId, found.access);
+    if (copy === null) return null;
+    return { model: { ...found.model, name: `${found.model.name} · ${copy.name}` }, access: copy.canWrite ? "edit" : "view" };
+  }
+
   const sweep = setInterval(() => {
     void (async () => {
       const cutoff = Date.now() - SESSION_IDLE_MS;
@@ -411,18 +434,19 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
   }
 
   /**
-   * Asks the person: the assistant's own approval box when it has one,
+   * Asks the person: the approval box for text-only requests when available,
    * otherwise the approvals page (shown by the assistant as a link when it
    * can open links), waiting a little under a minute.
    */
-  async function askPerson(server: McpServer, extraValue: unknown, person: UserRow, clientName: string, spec: { readonly modelId: string; readonly modelName: string; readonly summary: string; readonly details: readonly string[]; readonly kind: PendingApproval["kind"]; readonly key: string | null }): Promise<{ readonly answer: "approved"; readonly item?: PendingApproval } | { readonly answer: "declined" } | { readonly answer: "waiting"; readonly item: PendingApproval }> {
+  async function askPerson(server: McpServer, extraValue: unknown, person: UserRow, clientName: string, spec: { readonly modelId: string; readonly modelName: string; readonly summary: string; readonly details: readonly string[]; readonly elicitationDetails?: readonly string[]; readonly kind: PendingApproval["kind"]; readonly key: string | null; readonly plan?: RequestedPlanReview; readonly includeDetailsInPrompt?: boolean }): Promise<{ readonly answer: "approved"; readonly item?: PendingApproval } | { readonly answer: "declined" } | { readonly answer: "waiting"; readonly item: PendingApproval }> {
     const extra = asExtra(extraValue);
     const elicitation = server.server.getClientCapabilities()?.elicitation;
     const canForm = Boolean(elicitation) && (Boolean(elicitation?.form) || !elicitation?.url);
-    if (canForm) {
+    if (canForm && !spec.plan) {
       try {
         const askedAt = Date.now();
-        const said = await approvalIoFromRequest(extraValue).confirm(`MutinyBIM: ${clientName} wants to make this change in “${spec.modelName}”: ${spec.summary}.\nApprove?`);
+        const extraLines = spec.includeDetailsInPrompt ? spec.details : (spec.elicitationDetails ?? []);
+        const said = await approvalIoFromRequest(extraValue).confirm([`MutinyBIM: ${clientName} wants to make this change in “${spec.modelName}”: ${spec.summary}.`, ...extraLines, "Approve?"].join("\n"));
         if (said === "approved") return { answer: "approved" };
         // A "no" faster than anyone can read came from the assistant, not the person (some never show the box): ask on the approvals page.
         if (said === "declined" && Date.now() - askedAt >= INSTANT_DECLINE_MS) return { answer: "declined" };
@@ -431,7 +455,10 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         console.error("[mutinybim-web] the assistant's approval box failed; asking on the approvals page", { userId: person.id, err });
       }
     }
-    const item = (spec.key ? await approvals.waitingRetry(person.id, spec.key) : null) ?? (await approvals.create({ userId: person.id, clientName, modelId: spec.modelId, modelName: spec.modelName, summary: spec.summary, details: spec.details, kind: spec.kind, key: spec.key }));
+    const pending = spec.key ? await approvals.waitingRetry(person.id, spec.key) : null;
+    const recipient = pending ? requestedPlanReview(pending.landing)?.recipientGrant : undefined;
+    if (pending && recipient && recipient !== spec.plan?.recipientGrant) return { answer: "waiting", item: pending };
+    const item = pending ?? (await approvals.create({ userId: person.id, clientName, modelId: spec.modelId, modelName: spec.modelName, summary: spec.summary, details: spec.details, kind: spec.kind, key: spec.key, ...(spec.plan ? { landing: spec.plan } : {}) }));
     const link = `${origin}/approvals/${item.id}`;
     if (elicitation?.url && extra.sendRequest) {
       extra
@@ -493,7 +520,16 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const models = localModelAccess(access);
     const baseCaller = localCaller(access);
     const library = new MemoryScriptLibrary(person.id);
-    const accessTo = (modelId: string): Promise<{ readonly model: ModelRow; readonly access: ModelAccess } | null> => db.accessTo(person.id, baseModelOf(modelId));
+    const accessTo = (modelId: string) => accessToCopy(person.id, modelId);
+    async function includePrivateNotes(_extra: unknown, _projectId: string, modelId: string): Promise<boolean> {
+      // A model's team/personal view or edit grant is not an internal-note grant.
+      // Apply the same owner boundary as the browser's saved model and history,
+      // and the live admission for this exact Main or working copy.
+      const base = await db.accessTo(person.id, baseModelOf(modelId));
+      if (base?.access !== "owner") return false;
+      if (parseBranchModelId(modelId) && !(await options.canEditCopy?.(person.id, modelId, base.access))) return false;
+      return db.assistantGrantExists(grant.grantId);
+    }
     const refused = (message: string, modelId: string) => ({ content: [{ type: "text" as const, text: JSON.stringify({ status: "refused", code: "forbidden", message, element_ids: [], model_id: modelId }) }], isError: true });
 
     const caller: ResolveBimCaller = async (extra, projectId, write) => {
@@ -542,9 +578,44 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         if (modelId && !found) return { approved: false, message: `Not applied: ${NOT_YOURS}` };
         if (found?.access === "view") return { approved: false, message: `Not applied: ${viewOnlyWords(found.model.name)}` };
         const where = found ? found.model.name : LIBRARY_NAME;
-        const key = createHash("sha256").update(canonicalJson({ tool: proposal.tool, modelId, summary: proposal.summary, reasons: proposal.reasons ?? [] })).digest("hex");
-        if (await approvals.takeApprovedRetry(person.id, key)) return { approved: true, by: "person" };
-        const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: where, summary: proposal.summary, details: proposal.reasons ?? [], kind: "retry", key });
+        const displayed = { tool: proposal.tool, modelId, summary: proposal.summary, reasons: proposal.reasons ?? [], ...(proposal.previewBinding ? { previewBinding: proposal.previewBinding } : {}), ...(proposal.reviewedActionReceipt ? { reviewedActionReceipt: proposal.reviewedActionReceipt } : {}) };
+        // Keep the checked identity in the retry key. Similar-looking actions
+        // may queue different files, target a different branch or use a different revision.
+        const binding = proposal.outputEvidence ? {
+          version: "mutiny-hosted-output-approval/v1",
+          userId: person.id,
+          projectId: proposal.projectId,
+          target: parseBranchModelId(modelId) ?? { baseModelId: modelId, branchId: null },
+          ...displayed,
+          ...proposal.outputEvidence,
+        } : displayed;
+        const key = createHash("sha256").update(canonicalJson(binding)).digest("hex");
+        async function reviewReturned(): Promise<ApprovalDecision | undefined> {
+          if (!proposal.outputEvidence) return undefined;
+          const returned = await approvals.returnedReview(person.id, key);
+          if (!returned) return undefined;
+          const message = "Not applied: the person returned this checked proposal for changes. Preview a revised script for a new approval.";
+          if (returned.recipientGrant !== grant.grantId) return { approved: false, message };
+          if (!await db.assistantGrantExists(grant.grantId) || !options.reviewRevision || await options.reviewRevision(modelId) !== returned.feedback.base_revision) return { approved: false, message };
+          const still = await accessTo(modelId);
+          return still && still.access !== "view" ? { approved: false, message, reviewFeedback: returned.feedback } : { approved: false, message };
+        }
+        const prior = await reviewReturned();
+        if (prior) return prior;
+        const inCall = proposal.previewBinding ? approvedInCall.getStore() : undefined;
+        const retry = await inTurn(person.id, () => approvals.takeApprovedRetry(person.id, key, inCall !== undefined));
+        if (retry) {
+          inCall?.add(retry.id);
+          return { approved: true, by: "person" };
+        }
+        const asked = await askPerson(server(), extra, person, grant.clientName, {
+          modelId, modelName: where, summary: proposal.summary, details: [...(proposal.reasons ?? []), ...(proposal.exportDetails ?? [])],
+          ...(proposal.exportDetails ? { elicitationDetails: proposal.exportDetails } : {}), kind: "retry", key,
+          ...(proposal.planReview && proposal.outputEvidence ? { plan: { format: "script-plan/v1", baseRevision: proposal.outputEvidence.baseRevision, plan: proposal.planReview, recipientGrant: grant.grantId } } : {}),
+          includeDetailsInPrompt: Boolean(proposal.previewBinding),
+        });
+        const returned = await reviewReturned();
+        if (returned) return returned;
         if (asked.answer === "approved") return { approved: true, by: "person" };
         if (asked.answer === "declined") return { approved: false, message: `Not applied: ${person.display_name} declined it. Nothing changed.` };
         return { approved: false, message: `Not applied yet: waiting for ${person.display_name} to approve it at ${origin}/approvals/${asked.item.id}. Tell them to open that link and press Approve, then send exactly the same request again. Nothing changed.` };
@@ -564,11 +635,11 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       caller,
       withModel: models.withModel,
       withArea: models.withArea,
-      async edit(tool, extra, args, editArgs, build) {
+      async edit(tool, extra, args, editArgs, build, afterSave) {
         const found = await accessTo(args.model_id);
         if (!found) return refused(NOT_YOURS, args.model_id);
         if (found.access === "view") return refused(viewOnlyWords(found.model.name), args.model_id);
-        return models.edit(tool, extra, args, editArgs, build);
+        return models.edit(tool, extra, args, editArgs, build, afterSave);
       },
       runner: () => runner,
       scope: (_extra, projectId) => ({ conversationId: runId, projectId }),
@@ -579,13 +650,30 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         return ready.ok ? { ok: true } : { ok: false, reason: ready.reason };
       },
       approvals: approvalsGate,
+      reviewScriptPlan: buildScriptApprovalPlan,
+      includePrivateNotes,
+      reads: { includePrivateNotes },
       previews: () => keptScripts,
       ...(options.saveExport
         ? {
-            exportFiles: (_extra, args, model, requests) =>
-              exportScriptRequests(model, requests, {
+            exportDestinationIssue: (args) => hostedExportDestinationIssue(args.model_id),
+            exportFiles: async (_extra, args, model, requests, context) => {
+              const modelId = args.model_id;
+              const issue = hostedExportDestinationIssue(modelId);
+              if (!modelId || issue) throw new Error(issue);
+              if (modelId !== model.modelId) throw new Error("The generated file's source is not the selected model or copy.");
+              const authorizeDownload = async () => {
+                const found = await accessTo(modelId);
+                if (!found) throw new Error(NOT_YOURS);
+                if (context?.approvedWrite && found.access === "view") throw new Error(viewOnlyWords(found.model.name));
+              };
+              await authorizeDownload();
+              if (parseBranchModelId(modelId) && !await options.keepCopyExportBasis?.(modelId, model.revision)) {
+                throw new Error("The copy's exact saved revision is no longer available. Preview the export again.");
+              }
+              return exportScriptRequests(model, requests, {
                 async persist(artifact) {
-                  const modelId = args.model_id ?? model.modelId;
+                  await authorizeDownload();
                   const saved = await options.saveExport!({
                     personId: person.id,
                     modelId,
@@ -596,10 +684,12 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                     bytes: artifact.bytes,
                     sha256: artifact.sha256,
                     revision: artifact.revision,
+                    approvedWrite: context?.approvedWrite === true,
                   });
                   return { downloadUrl: saved.downloadUrl };
                 },
-              }),
+              });
+            },
           }
         : {}),
     };
@@ -610,6 +700,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const person = await db.userById(item.userId);
     const no = (words: string): LandingOutcome => ({ applied: false, words });
     if (!person) return no("That account is gone, so nothing changed.");
+    const noteResult = await options.landNotePublication?.(item, person);
+    if (noteResult) return noteResult;
     if (isForwardLanding(item.landing)) {
       const { alias, tool, args } = item.landing.forward;
       const row = options.linked ? await options.linked.byAlias(person.id, alias) : null;
@@ -622,7 +714,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       return result.isError ? no(`Approved, but ${hostName} didn't apply it: ${resultText(result)}`) : { applied: true, words: `Approved and applied in ${hostName}.` };
     }
     if (!isLanding(item.landing)) throw new Error("the approved change wasn't kept in a form that can be applied");
-    const found = await db.accessTo(person.id, baseModelOf(item.modelId));
+    const found = await accessToCopy(person.id, item.modelId);
     if (!found) return no(NOT_YOURS);
     if (found.access === "view") return no(viewOnlyWords(found.model.name));
     const runId = `web-approved-${randomUUID().slice(0, 8)}`;
@@ -719,8 +811,13 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       // A change approved on the approvals page while this call waited is marked applied (or not) when the call ends.
       const inner = async (args: unknown, extra: unknown): Promise<unknown> => {
         const approved = new Set<string>();
-        const settle = async (why: string | null) => {
-          for (const id of approved) await approvals.settle(person.id, id, why === null, why === null ? "Approved and applied by your assistant." : `Approved, but it wasn't applied: ${why.replace(/\.$/, "")}. Ask your assistant again.`);
+        const settle = async (why: ReturnType<typeof notApplied>) => {
+          const words = why === null
+            ? "Approved and applied by your assistant."
+            : why.unconfirmed
+              ? "Approved, but the model server hasn't confirmed it yet. Check the model before asking again."
+              : `Approved, but it wasn't applied: ${why.reason.replace(/\.$/, "")}. Ask your assistant again.`;
+          for (const id of approved) await approvals.settle(person.id, id, why === null, words);
         };
         try {
           const result: unknown = await approvedInCall.run(approved, () => (routed as (a: unknown, e: unknown) => unknown)(args, extra));
@@ -728,7 +825,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
           return result;
         } catch (err) {
           if (approved.size > 0) console.error("[mutinybim-web] a tool call failed after its change was approved", { tool: name, userId: person.id, err });
-          await settle(err instanceof Error ? err.message : String(err));
+          await settle({ reason: err instanceof Error ? err.message : String(err) });
           throw err;
         }
       };
@@ -742,7 +839,16 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     };
     const filesDir = path.join(options.dataDir, "assistant-files", person.id);
     // Sets go through the app's own store, which lists them on the model's Files page; everything else stays as local files.
-    const packsHost = options.setFiles ? { drawingSet: localDrawingSetToolsHost(filesDir, { setFiles: options.setFiles(person.id) }) } : {};
+    const packsHost = options.setFiles ? { drawingSet: localDrawingSetToolsHost(filesDir, {
+      setFiles: options.setFiles(person.id),
+      setFilesRefusal: async (_extra, _projectId, modelId) => {
+        if (!await accessToCopy(person.id, modelId)) return NOT_YOURS;
+        if (options.canPublishFilesFrom && !await options.canPublishFilesFrom(modelId)) {
+          return "This copy does not publish to the model's shared Files page. Use an approved shared copy to publish files.";
+        }
+        return null;
+      },
+    }) } : {};
     made = createBimToolServer({
       host,
       schemas: HOSTED_SCHEMAS,

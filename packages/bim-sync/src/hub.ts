@@ -42,6 +42,8 @@ import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaSe
 export interface HubConnection {
   readonly id: string;
   send(data: string): void;
+  /** Optional file-backed host acknowledgement of this connection's precise committed revision. */
+  readonly confirmSavedSnapshot?: (revision: number) => Promise<boolean>;
 }
 
 export interface HubMetrics {
@@ -76,6 +78,8 @@ const JOIN_HISTORY = 50;
 export interface ConnectionPrincipal {
   readonly actorId: string;
   readonly canWrite: boolean;
+  /** Only a host that verified this person's account may establish private-note origin. */
+  readonly verifiedNoteAccountId?: string;
   /** Tell the editor its effective write permission for this copy. */
   readonly reportWriteAccess?: boolean;
   /** Round 11 (W11): what the person holds on the copy this hub serves and every copy above it. Absent: a host that decides per model only. */
@@ -230,6 +234,10 @@ export class SyncHub {
   /** What a connection said it reads (version 1, no features, before its hello or when it said nothing). */
   peerProtocolOf(connectionId: string): Protocol {
     return peerProtocol(this.peers.get(connectionId));
+  }
+
+  private wantsSavedSnapshot(conn: HubConnection): boolean {
+    return conn.confirmSavedSnapshot !== undefined && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.savedSnapshotReceipts);
   }
 
   /** This server and every signed-in connection advertise `feature` (none connected: only this server). */
@@ -410,7 +418,7 @@ export class SyncHub {
         try {
           outcome = readOnlyReason
             ? await this.sequencer.submit(msg.request, { readOnlyReason })
-            : await this.sequencer.submit(msg.request);
+            : await this.sequencer.submit(msg.request, principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : undefined);
         } catch (err) {
           if (this.origin.get(key) === conn.id) this.origin.delete(key);
           // Not decided, not saved: say so plainly and let the client retry with the same key.
@@ -430,7 +438,17 @@ export class SyncHub {
         this.metrics.commitMs.push(performance.now() - started);
         if (outcome.status === "committed") this.metrics.commits += 1;
         else this.metrics.rejections += 1;
-        this.sendTo(conn, { type: "outcome", idempotencyKey: msg.request.idempotencyKey, outcome });
+        let savedSnapshot = false;
+        if (outcome.status === "committed" && this.wantsSavedSnapshot(conn)) {
+          try { savedSnapshot = await conn.confirmSavedSnapshot?.(outcome.revision) ?? false; }
+          catch { console.warn("[bim-sync] the host could not confirm a saved snapshot", { revision: outcome.revision }); }
+          if (!savedSnapshot) {
+            this.metrics.unsaved += 1;
+            this.sendTo(conn, { type: "unsaved", idempotencyKey: key, reason: "storage_unavailable", message: "The authority has not confirmed the saved snapshot for this edit. Check the model before trying again." });
+            return;
+          }
+        }
+        this.sendTo(conn, { type: "outcome", idempotencyKey: msg.request.idempotencyKey, outcome, ...(savedSnapshot ? { savedSnapshot: true } : {}) });
         return;
       }
       case "heartbeat": {
@@ -521,7 +539,9 @@ export class SyncHub {
     const durableRevision = this.sequencer.durableRevision(head.revision);
     const branch = this.options.branches?.current() ?? null;
     const principal = this.principals.get(conn.id);
-    const data = JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol: this.protocol,
+    const protocol = this.wantsSavedSnapshot(conn)
+      ? { ...this.protocol, features: [...this.protocol.features, PROTOCOL_FEATURES.savedSnapshotReceipts] } : this.protocol;
+    const data = JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
       ...(principal?.reportWriteAccess && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.modelWriteAccess) ? { canWrite: principal.canWrite } : {}),
       ...(branch ? { branch } : {}) } satisfies ServerMessage);
     const sent = performance.now();

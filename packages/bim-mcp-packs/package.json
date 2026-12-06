@@ -1,6 +1,7 @@
 {
   "name": "@permitzip/bim-mcp-packs",
   "version": "0.2.0",
+  "description": "DEPRECATED — legacy single-purpose MCP tool packs; use the core @permitzip/bim-mcp server + @permitzip/bim-script instead.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -42,6 +43,8 @@
     "@permitzip/bim-sync": "*",
     "@permitzip/bim-units": "*",
     "@resvg/resvg-js": "^2.6.2",
+    "fast-xml-parser": "5.12.1",
+    "fflate": "0.8.3",
     "pdfjs-dist": "6.5.438",
     "zod": "^4.0.0"
   }

@@ -59,9 +59,11 @@ export class ViewerPalette {
   readonly edge = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.28 });
   /** The selected object's edges: opaque, and drawn in every visual style. */
   readonly selectedEdge = new THREE.LineBasicMaterial();
-  /** Historical outlines are annotations, readable over the live model without depth fighting. */
-  readonly redlineBefore = new THREE.LineDashedMaterial({ depthTest: false, depthWrite: false, dashSize: 0.12, gapSize: 0.08 });
-  readonly redlineAfter = new THREE.LineBasicMaterial({ depthTest: false, depthWrite: false });
+  /** Historical outlines & ghost fills are annotations, readable over the live model without depth fighting. */
+  readonly redlineBefore = new THREE.LineDashedMaterial({ color: 0xdc2626, depthTest: false, depthWrite: false, dashSize: 0.14, gapSize: 0.08 });
+  readonly redlineAfter = new THREE.LineBasicMaterial({ color: 0x16a34a, depthTest: false, depthWrite: false });
+  readonly redlineBeforeFill = new THREE.MeshBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.26, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  readonly redlineAfterFill = new THREE.MeshBasicMaterial({ color: 0x16a34a, transparent: true, opacity: 0.26, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
   private current: ViewerColors = DEFAULT_VIEWER_COLORS;
 
   constructor(colors?: Partial<ViewerColors>) {
@@ -87,8 +89,10 @@ export class ViewerPalette {
     this.groupSelected.emissive.copy(selection).multiplyScalar(0.3);
     this.selectedEdge.color.copy(color(next.selectionOutline, d.selectionOutline, "selectionOutline"));
     const hover = color(next.hover, d.hover, "hover");
-    this.redlineBefore.color.copy(hover);
-    this.redlineAfter.color.copy(this.selectedEdge.color);
+    this.redlineBefore.color.setHex(0xdc2626);
+    this.redlineAfter.color.setHex(0x16a34a);
+    this.redlineBeforeFill.color.setHex(0xdc2626);
+    this.redlineAfterFill.color.setHex(0x16a34a);
     this.hover.color.copy(hover);
     this.hover.emissive.copy(hover).multiplyScalar(0.35);
     this.provisional.color.copy(color(next.provisional, d.provisional, "provisional"));
@@ -113,5 +117,7 @@ export class ViewerPalette {
     this.selectedEdge.dispose();
     this.redlineBefore.dispose();
     this.redlineAfter.dispose();
+    this.redlineBeforeFill.dispose();
+    this.redlineAfterFill.dispose();
   }
 }

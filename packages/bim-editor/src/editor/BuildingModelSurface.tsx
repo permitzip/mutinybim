@@ -14,7 +14,10 @@ import type { LoadedReference, ModelViewer3D, Pick as ViewerPick, SceneLightingP
 import { elevationCut, kernelToScene, livePlanCutMm, liveView, type Projection } from '@permitzip/bim-viewer-3d/light'
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
 import { Avatar, AvatarFallback } from '../ui/avatar'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
+import { GitCompare, Inbox } from 'lucide-react'
+import { useAgentProposalQueue } from './proposals/AgentProposalQueue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { undrawnLoadHint } from './schedules/loads-list'
@@ -63,6 +66,8 @@ const DivergenceBadge = dynamic(() => import('./submittals/DivergenceBadge').the
 // Sheets and detail views only: the model view never needs the drawing canvas on first load.
 const DrawingCanvas = dynamic(() => import('./views-sheets/DrawingCanvas').then((m) => m.DrawingCanvas), { ssr: false })
 const RedlineReview3D = dynamic(() => import('./views-sheets/RedlineReview3D').then((m) => m.RedlineReview3D), { ssr: false })
+const VisualBranchDiff = dynamic(() => import('./branches/VisualBranchDiff').then((m) => m.VisualBranchDiff), { ssr: false })
+const AgentProposalQueueDrawer = dynamic(() => import('./proposals/AgentProposalQueue').then((m) => m.AgentProposalQueueDrawer), { ssr: false })
 const ProjectHubSurface = dynamic(() => import('./hub/ProjectHubSurface').then((m) => m.ProjectHubSurface), { ssr: false })
 const ResponsibilitiesDialog = dynamic(() => import('./responsibilities/ResponsibilitiesDialog').then((m) => m.ResponsibilitiesDialog), { ssr: false })
 const ChangeOrdersDialog = dynamic(() => import('./change-orders/ChangeOrdersDialog').then((m) => m.ChangeOrdersDialog), { ssr: false })
@@ -96,6 +101,7 @@ const CodesOfRecordDialog = dynamic(() => import('./code-change/CodesOfRecordDia
 const MessageUnitsDialog = dynamic(() => import('./organization/MessageUnitsDialog').then((m) => m.MessageUnitsDialog), { ssr: false })
 const SheetCodeChangeBanner = dynamic(() => import('./code-change/SheetCodeChangeBanner').then((m) => m.SheetCodeChangeBanner), { ssr: false })
 const ConnectAgentDialog = dynamic(() => import('./connect-agent/ConnectAgentDialog').then((m) => m.ConnectAgentDialog), { ssr: false })
+const AssistantSelectionDialog = dynamic(() => import('./connect-agent/AssistantSelectionDialog').then((m) => m.AssistantSelectionDialog), { ssr: false })
 const ViewProperties = dynamic(() => import('./views-sheets/ViewPropertiesPanel').then((m) => m.ViewPropertiesPanel), { ssr: false, loading: () => <LoadingLine label="Loading view properties…" /> })
 // Round 11 R11-pre: the diagram properties panel loads when a diagram is first open (`ui.first_chunk.kb`).
 const DiagramProperties = dynamic(() => import('./diagrams/DiagramProperties').then((m) => m.DiagramProperties), { ssr: false, loading: () => <LoadingLine label="Loading diagram properties…" /> })
@@ -160,6 +166,8 @@ import { clipOf, copiedHint, currentClip, pasteBlocked, pasteIds, pasteNear, rem
 import { isDetailShape, type DetailShape } from './ribbon/annotate-tab'
 import type { PrintChoice } from './views-sheets/ViewsSheetsDialogs'
 import { DrawingSetRequests } from './views-sheets/DrawingSetRequests'
+import { captureAssistantSelection } from './connect-agent/selection-context'
+import { ASSISTANT_SELECTION_MAX, checkAssistantSelection, type AssistantSelectionContext } from '@permitzip/bim-kernel'
 import type { PanelRequest } from './views-sheets/ViewsSheetsPanel'
 import { sheetCategoryCommandFields } from './views-sheets/sheet-category'
 import { besidePropertiesRight, propertiesSurfaceClass } from './layout/properties-cover'
@@ -472,6 +480,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [referenceList, setReferenceList] = useState<ReferenceInfo[] | null>(null)
   const [linkOpen, setLinkOpen] = useState(false)
   const [connectAgentOpen, setConnectAgentOpen] = useState(false)
+  const [assistantSelection, setAssistantSelection] = useState<AssistantSelectionContext | null>(null)
   const [canLink, setCanLink] = useState(false)
   const [unplaced, setUnplaced] = useState<ReadonlyMap<string, UnplacedState>>(new Map())
   const [tool, setTool] = useState<BuildingModelTool>('select')
@@ -995,10 +1004,41 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const syncChannel = sessionChrome.channel
   const socketLive = connection === 'live' || connection === 'degraded'
   const authorityModelId = config?.authority?.modelId ?? null
+  const [reviewPanel, setReviewPanel] = useState<'none' | 'branch_diff' | 'proposals'>('none')
+  const [knownBranches, setKnownBranches] = useState<readonly BranchRef[]>([])
+  const proposalQueue = useAgentProposalQueue(authorityModelId)
   const readConfirmedHead = useCallback((channel: BranchChannel) => {
     const session = sessionRef.current
     return session?.syncChannel() === channel ? session.confirmedModel() : null
   }, [])
+  const assistantProjectId = hostCapabilities.agentProjectId ?? projectId
+  const assistantViewBlocked = !socketLive || !authorityModelId ? 'Wait for the model to connect before attaching a selection.' : save.pending > 0 ? 'Wait for your edits to finish saving before attaching a selection.' : null
+  const assistantSelectionBlocked = selectedIds.length > ASSISTANT_SELECTION_MAX
+    ? `Select at most ${ASSISTANT_SELECTION_MAX} model elements to attach.`
+    : assistantViewBlocked
+  const openAssistantSelection = () => {
+    const session = sessionRef.current
+    const shown = session?.confirmedModel()
+    if (!shown || !authorityModelId || assistantSelectionBlocked || (session?.syncChannel()?.pendingCount() ?? 0) > 0) {
+      toast.error(assistantSelectionBlocked ?? 'Wait for the model and your edits to finish saving, then attach the selection.')
+      return
+    }
+    const got = captureAssistantSelection({
+      model: shown, projectId: assistantProjectId, modelId: authorityModelId,
+      branchId: pageBranch ?? parseBranchModelId(projectId)?.branchId ?? null, open, ids: selectedIds,
+    })
+    if ('error' in got) toast.error(got.error)
+    else setAssistantSelection(got.context)
+  }
+  const assistantReceiptBlocked = (receipt: AssistantSelectionContext): string | null => {
+    const session = sessionRef.current
+    const shown = session?.confirmedModel()
+    if (!shown || !authorityModelId || assistantViewBlocked || (session?.syncChannel()?.pendingCount() ?? 0) > 0)
+      return assistantViewBlocked ?? 'Wait for the model and your edits to finish saving, then attach the selection again.'
+    if (authorityModelId !== receipt.model_id || (pageBranch ?? parseBranchModelId(projectId)?.branchId ?? null) !== receipt.branch_id)
+      return 'The open model or branch changed. Close this draft and attach the selection again.'
+    return checkAssistantSelection(receipt, assistantProjectId, shown)?.message ?? null
+  }
   const versions = useVersions({ channel: syncChannel, connected: socketLive, projectId, modelId: authorityModelId })
   const versionEntries = versions.state.status === 'ready' ? versions.state.entries : null
   const [historyDialog, setHistoryDialog] = useState<'versions' | 'responsibilities' | 'change_orders' | 'propose_merge' | 'copies' | null>(null)
@@ -3753,7 +3793,37 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               versions={versionEntries}
               startFrom={startFrom}
               onPersonChose={personChose}
+              onBranchesLoaded={setKnownBranches}
               railWidth={railWidth <= SIDE_RAIL_STRIP_PX ? undefined : railWidth}
+              actions={
+                <>
+                  <Button
+                    size="sm"
+                    variant={reviewPanel === 'branch_diff' ? 'secondary' : 'outline'}
+                    onClick={() => setReviewPanel((cur) => (cur === 'branch_diff' ? 'none' : 'branch_diff'))}
+                    data-testid="visual-branch-diff-toggle"
+                  >
+                    <GitCompare className="mr-1 size-3.5" aria-hidden />
+                    Compare
+                  </Button>
+                  {proposalQueue.available ? (
+                    <Button
+                      size="sm"
+                      variant={reviewPanel === 'proposals' ? 'secondary' : 'outline'}
+                      onClick={() => setReviewPanel((cur) => (cur === 'proposals' ? 'none' : 'proposals'))}
+                      data-testid="agent-proposal-queue-toggle"
+                    >
+                      <Inbox className="mr-1 size-3.5" aria-hidden />
+                      Review queue
+                      {proposalQueue.pendingCount > 0 ? (
+                        <Badge className="ml-1.5 px-1.5 py-0 text-[10px]" variant="default">
+                          {proposalQueue.pendingCount}
+                        </Badge>
+                      ) : null}
+                    </Button>
+                  ) : null}
+                </>
+              }
               trailing={
                 mergeBlocked ? (
                   <Tooltip>
@@ -4067,6 +4137,56 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   viewer={viewer}
                   channel={syncChannel}
                   onBack={() => openItem({ kind: 'sheet', id: redlineReview.sheetId }, 'drawing', false)}
+                />
+              )}
+            </ModelFromStore>
+          )}
+          {!redlineReview && reviewPanel === 'branch_diff' && (
+            <ModelFromStore store={modelStore}>
+              {(shown) => (
+                <VisualBranchDiff
+                  channel={syncChannel}
+                  connected={socketLive}
+                  model={shown}
+                  currentBranch={syncChannel?.branch() ?? null}
+                  branches={knownBranches}
+                  viewer={viewer}
+                  open
+                  onOpenChange={(isOpen) => {
+                    if (!isOpen) setReviewPanel('none')
+                  }}
+                  onShowInModel={(ids, label) => {
+                    openItem({ kind: 'model', mode: '3d' })
+                    focusElementsIn3d(ids, label)
+                  }}
+                  onOpenSheet={(sheetId) => {
+                    setReviewPanel('none')
+                    openItem({ kind: 'sheet', id: sheetId }, 'drawing', false)
+                  }}
+                />
+              )}
+            </ModelFromStore>
+          )}
+          {!redlineReview && reviewPanel === 'proposals' && proposalQueue.available && (
+            <ModelFromStore store={modelStore}>
+              {(shown) => (
+                <AgentProposalQueueDrawer
+                  queue={proposalQueue}
+                  model={shown}
+                  viewer={viewer}
+                  selectedIds={selectedIds}
+                  open
+                  onOpenChange={(isOpen) => {
+                    if (!isOpen) setReviewPanel('none')
+                  }}
+                  onShowInModel={(ids, label) => {
+                    openItem({ kind: 'model', mode: '3d' })
+                    focusElementsIn3d(ids, label)
+                  }}
+                  onOpenSheet={(sheetId) => {
+                    setReviewPanel('none')
+                    openItem({ kind: 'sheet', id: sheetId }, 'drawing', false)
+                  }}
                 />
               )}
             </ModelFromStore>
@@ -4632,6 +4752,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       <X />
                     </Button>
                   </div>
+                  {selectedIds.length > 0 && (
+                    <>
+                      <Button type="button" size="sm" variant="outline" disabled={assistantSelectionBlocked !== null} onClick={openAssistantSelection}>
+                        Ask assistant about selection
+                      </Button>
+                      {assistantSelectionBlocked ? <p className="text-xs text-muted-foreground">{assistantSelectionBlocked}</p> : null}
+                    </>
+                  )}
                   {selection.kind === 'authored' && (
                     <ModelFromStore store={modelStore}>
                       {(shown) =>
@@ -4886,6 +5014,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         </ModelFromStore>
       )}
       {connectAgentOpen && <ConnectAgentDialog open onOpenChange={setConnectAgentOpen} />}
+      {assistantSelection && (
+        <AssistantSelectionDialog
+          context={assistantSelection}
+          blocked={() => assistantReceiptBlocked(assistantSelection)}
+          onClose={() => setAssistantSelection(null)}
+          draft={host.agent?.seedComposer ? (text) => host.agent?.seedComposer?.({ text, modelRef: projectId }) : undefined}
+        />
+      )}
       {provenanceBlocked && (
         <ModelFromStore store={modelStore}>
           {(shown) => (

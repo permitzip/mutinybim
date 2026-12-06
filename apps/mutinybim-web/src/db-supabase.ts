@@ -559,6 +559,13 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
         },
       });
     },
+    async updateAssistantApproval(row, expected) {
+      const params = new URLSearchParams({ id: eq(row.id), user_id: eq(row.user_id), state: eq(expected), select: "id" });
+      const { data } = await request(`/rest/v1/assistant_approvals?${params}`, {
+        method: "PATCH", prefer: "return=representation", body: { state: row.state, outcome: row.outcome, landing: row.landing ?? null },
+      });
+      return Array.isArray(data) && data.length === 1;
+    },
     async assistantApproval(id) {
       return toApproval(await selectOne("assistant_approvals", { select: "*", id: eq(id) }));
     },

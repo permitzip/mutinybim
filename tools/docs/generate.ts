@@ -258,8 +258,16 @@ function toolsPage(tools: readonly ListedTool[]): string {
   for (const pack of BIM_TOOL_PACKS) {
     const members = pack.tools.map((n) => byName.get(n)).filter((t): t is ListedTool => Boolean(t));
     if (members.length === 0) continue;
-    const address = pack.slug === "core" ? "`/mcp` (the default list)" : `\`/packs/${pack.slug}/mcp\`, \`--packs ${pack.slug}\`, or \`bim_enable_pack\` in a session`;
-    body.push(`## ${pack.label}`, "", `Family \`${pack.slug}\`: ${pack.purpose}.`, "", `Turn it on: ${address}.`, "");
+    const isCore = pack.slug === "core";
+    const heading = isCore ? `## ${pack.label}` : `## ${pack.label} (Deprecated)`;
+    const address = isCore ? "`/mcp` (the default list)" : `\`/packs/${pack.slug}/mcp\`, \`--packs ${pack.slug}\`, or \`bim_enable_pack\` in a session`;
+    const deprecationNotice = isCore
+      ? []
+      : [
+          `> **Deprecated:** Non-core MCP servers (\`/packs/${pack.slug}/mcp\`) and legacy \`--packs\` tool families are being deprecated in favor of the core MCP server (\`/mcp\`) + [\`@permitzip/bim-script\`](script-kit/ctx.md).`,
+          "",
+        ];
+    body.push(heading, "", ...deprecationNotice, `Family \`${pack.slug}\`: ${pack.purpose}.`, "", `Turn it on: ${address}.`, "");
     for (const t of members) {
       listed.add(t.name);
       const props = Object.keys(t.inputSchema.properties ?? {});
@@ -275,7 +283,7 @@ function toolsPage(tools: readonly ListedTool[]): string {
   }
   return page(
     "Tool server (MCP) tools",
-    `What an assistant connected to the tool server can call: ${tools.length} tools. The default list is the core pack, at most ${CORE_TOOL_BUDGET} tools; every other family is opt-in. The script API is the product: an assistant works by writing a script ([the kit](script-kit/ctx.md)), not by calling many tools. \`?\` marks an optional input.`,
+    `What an assistant connected to the tool server can call: ${tools.length} tools. The default list is the core MCP server (\`/mcp\`), at most ${CORE_TOOL_BUDGET} tools; **all other single-purpose MCP servers and legacy tool families (\`/packs/<family>/mcp\`, \`--packs\`, \`packages/bim-mcp-packs\`) are deprecated in favor of the scripting kit ([the kit](script-kit/ctx.md))**. The script API is the product: an assistant works by writing a script, not by calling many tools. \`?\` marks an optional input.`,
     body,
   );
 }
@@ -300,7 +308,7 @@ function indexPage(tools: readonly ListedTool[]): string {
       "## The platform",
       "",
       `- [Add-ons](add-ons.md): ${FIRST_PARTY_ADDONS.length + 3} add-ons and what each contributes`,
-      `- [Tool server tools](mcp-tools.md): ${tools.length} MCP tools in ${BIM_TOOL_PACKS.length} families`,
+      `- [Tool server tools](mcp-tools.md): core MCP server (at most ${CORE_TOOL_BUDGET} tools) + ${tools.length} total tools across ${BIM_TOOL_PACKS.length} families (non-core MCP servers/families deprecated in favor of scripting)`,
     ],
   );
 }
@@ -312,7 +320,7 @@ function llmsTxt(tools: readonly ListedTool[]): string {
     "",
     "> Open-source, browser-based building information modeling (BIM) engine for every trade, built for many people and AI agents editing one model at once. Agents work by writing scripts with the kit (@permitzip/bim-script), checking and previewing them, and applying them after a person approves.",
     "",
-    `The tool server lists at most ${CORE_TOOL_BUDGET} core tools by default (${tools.length} in all, opt-in by family). Write a script rather than looking for a tool. Start from an example script, check it, preview it, apply it.`,
+    `The core MCP server (\`/mcp\`) lists at most ${CORE_TOOL_BUDGET} tools by default; all other single-purpose MCP servers and legacy tool families (${tools.length} tools total, opt-in via \`--packs\` / \`/packs/<family>/mcp\`) are deprecated in favor of \`@permitzip/bim-script\`. Write a script rather than looking for a tool. Start from an example script, check it, preview it, apply it.`,
     "",
     "## Start here",
     "",

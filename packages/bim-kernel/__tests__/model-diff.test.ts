@@ -1,0 +1,106 @@
+import { compareModels, compareModelSnapshots, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+
+function emptyModel(modelId: string): ModelState {
+  return { modelId, revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+}
+
+function run(state: ModelState, ...commands: readonly Command[]): ModelState {
+  return withUpgradePolicy(() => true, () => {
+    let cur = state;
+    for (const cmd of commands) {
+      const res = executeCommand(cur, cmd);
+      if (!res.ok) throw new Error(res.error.message);
+      cur = res.model;
+    }
+    return cur;
+  });
+}
+
+describe("compareModels (discipline-agnostic kernel diff bedrock)", () => {
+  test("classifies added, modified, and removed records with field-level before/after diffs", () => {
+    const base = withUpgradePolicy(() => true, () =>
+      run(
+        emptyModel("diff-test"),
+        { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+        { type: "create_level", levelId: "L2", name: "Level 2", elevationMm: 3600 },
+        {
+          type: "create_element",
+          elementId: "rec-drop",
+          kind: "wall",
+          levelId: "L1",
+          placement: { kind: "line", start: { x: 0, y: 1000 }, end: { x: 5000, y: 1000 } },
+        },
+        {
+          type: "record_determination",
+          determinationId: "det-1",
+          subject: { kind: "model" },
+          key: "basis_note",
+          title: "Design Basis",
+          value: "Rev A",
+          reasoning: "Initial basis",
+          publicNote: "Public basis",
+          privateNote: "INTERNAL SECRET — never diff",
+          decidedBy: "Reviewer",
+          confidence: "high",
+        },
+      ),
+    );
+
+    const target = run(
+      base,
+      { type: "update_level", levelId: "L2", name: "Level 2 Revised", elevationMm: 4000 },
+      { type: "delete_elements", ids: ["rec-drop"], policy: "cascade" },
+      {
+        type: "create_element",
+        elementId: "rec-new",
+        kind: "wall",
+        levelId: "L1",
+        placement: { kind: "line", start: { x: 0, y: 2000 }, end: { x: 5000, y: 2000 } },
+      },
+    );
+
+    const diff = compareModels(base, target);
+    expect(diff.counts).toEqual({ added: 1, modified: 1, removed: 1, total: 3 });
+    expect(diff.added.map((e) => e.id)).toEqual(["rec-new"]);
+    expect(diff.removed.map((e) => e.id)).toEqual(["rec-drop"]);
+    expect(diff.modified).toHaveLength(1);
+    expect(diff.modified[0]!.id).toBe("L2");
+    expect(diff.modified[0]!.fields).toEqual([
+      { path: "elevationMm", before: "3600", after: "4000" },
+      { path: "name", before: "Level 2", after: "Level 2 Revised" },
+    ]);
+    expect(JSON.stringify(diff)).not.toContain("INTERNAL SECRET");
+  });
+
+  test("ignores privateNote-only changes fail-closed so private notes never leak into diffs", () => {
+    const base = withUpgradePolicy(() => true, () =>
+      run(
+        emptyModel("diff-privacy"),
+        {
+          type: "record_determination",
+          determinationId: "det-priv",
+          subject: { kind: "model" },
+          key: "internal_only",
+          title: "Check",
+          value: "OK",
+          reasoning: "Same public reasoning",
+          privateNote: "SECRET A",
+          decidedBy: "Lead",
+          confidence: "high",
+        },
+      ),
+    );
+    const det = base.elements["det-priv"]!;
+    const mutated = Object.assign({}, det, { privateNote: "SECRET B" }) as BimElement;
+    const target: ModelState = {
+      ...base,
+      elements: {
+        ...base.elements,
+        "det-priv": mutated,
+      },
+    };
+    const diff = compareModelSnapshots(base.elements, target.elements);
+    expect(diff.counts.total).toBe(0);
+    expect(JSON.stringify(diff)).not.toContain("SECRET");
+  });
+});

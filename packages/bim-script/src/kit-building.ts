@@ -22,6 +22,7 @@ import {
   nearestWallFace,
   planLevelSync,
   previewGroupAssignment,
+  previewWallGapRepair,
   querySurfaceElevation,
   siteBarometricPressurePa,
   siteElevationMm,
@@ -53,6 +54,7 @@ import {
   type SurfacesAtResult,
   type SyncStorey,
   type Wall,
+  type WallGapRepairPreview,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
@@ -61,7 +63,10 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { existingLevel, levelOf } from "./levels";
 import { ScriptReadError } from "./slice";
+import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
 import { hasSliceFeature, onWorking, onWorkingIfAny, sliceOf } from "./working";
+
+export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -749,7 +754,7 @@ export const building = {
   },
   /** Read only. Finds unclaimed/overlapping plan area on one rectangular slab, considering only the supplied rooms. */
   floorRoomCoverage(ctx: ScriptContext, slabId: string, roomIds: readonly string[]): FloorRoomCoverage {
-    if (!sliceOf(ctx)?.reads.levels) {
+    if (!sliceOf(ctx)?.reads.levels && !sliceOf(ctx)?.reads.all) {
       return { status: "not_checked", slabId, reason: "Set reads.levels to true so room and slab levels can be compared.", excluded: [] };
     }
     return floorRoomCoverage((id) => ctx.model.find(id), slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"));
@@ -773,7 +778,7 @@ export const building = {
   },
   /** One review of assigning the eligible selected ids to one existing group; does not write. */
   groupAssignmentReview(ctx: ScriptContext, spec: { readonly ids: readonly string[]; readonly group: string }): GroupAssignmentReview {
-    if (sliceOf(ctx)?.complete !== true) return { ok: false, message: "Include all model kinds before reviewing group assignment, so the review sees the current group, category and element locks." };
+    if (sliceOf(ctx)?.complete !== true) return { ok: false, message: "Include all model kinds (set reads: { all: true }) before reviewing group assignment, so the review sees the current group, category and element locks." };
     return onWorking(ctx, "building.groupAssignmentReview", (model) => previewGroupAssignment(model, spec.ids, spec.group));
   },
   /** Makes the model's levels match the storeys, as one edit (levels are matched by name and height first). */
@@ -820,6 +825,15 @@ export const building = {
       ctx.edit({ type: "edit_space", spaceId: command.spaceId, occupants: spec.occupants });
     }
     return command.spaceId;
+  },
+  /** One short straight wall extension that closes the room at the point, or why none can be offered. Never writes. */
+  wallGapRepairPreview(ctx: ScriptContext, spec: Pick<SpaceInWallsSpec, "level" | "inside">): WallGapRepairPreview {
+    // A partial slice could hide a second candidate, a hosted opening or a
+    // room that opens when the wall moves. Don't infer uniqueness from it.
+    if (sliceOf(ctx)?.complete !== true) {
+      return { ok: false, message: "This run reads only part of the model. Set reads: { all: true } so all model elements and connections are included before checking for a wall-gap repair." };
+    }
+    return onWorking(ctx, "building.wallGapRepairPreview", (model) => previewWallGapRepair(model, asElementId(levelOf(ctx, spec.level)), planMm(spec.inside, "Point inside the room")));
   },
   /** Walls along the points (one wall per leg). `closed` joins the last point to the first; `top` runs their tops to a level, the structure above, a ceiling or a roof, `base` stands them on the slab below. */
   walls(ctx: ScriptContext, spec: ChainSpec): ChainHandle {
@@ -1219,6 +1233,10 @@ export const building = {
   /** Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`. */
   moveWall(ctx: ScriptContext, wallId: string, delta: PlanPoint, opts?: { readonly disjoin?: boolean }): void {
     ctx.edit({ type: "move_wall", wallId, delta: planMm(delta, "Delta"), ...(opts?.disjoin ? { disjoin: true } : {}) });
+  },
+  /** Compares two proposed edits on the same saved input snapshot without staging either. */
+  compareWallAlternatives(ctx: ScriptContext, spec: WallAlternativesSpec): WallAlternativesResult {
+    return compareWallAlternatives(ctx, spec);
   },
   /** Slide a hosted door or window along its host wall by a plan delta (without moving the host wall). */
   moveOpening(ctx: ScriptContext, openingId: string, delta: PlanPoint): void {

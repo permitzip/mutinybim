@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { asElementId, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, projectModelForAudience, type ModelState } from "@permitzip/bim-kernel";
 import {
   exportTo,
   type ExportedArtifact,
@@ -130,10 +130,12 @@ export async function exportScriptRequests(
   const timeStamp = opts.timeStamp ?? new Date().toISOString();
   const project = opts.project ?? { id: model.modelId || "model", name: model.modelId || "Building Model" };
   const out: ScriptExportedFile[] = [];
+  // Exported files leave the model's audience: export the outside-reader projection (no private notes).
+  const shared = projectModelForAudience(model);
   for (const req of requests) {
     await ensureTargetLoaded(req.target);
     const artifact = exportTo(req.target, {
-      model,
+      model: shared,
       project,
       timeStamp,
       scope: toKernelScope(req.scope),

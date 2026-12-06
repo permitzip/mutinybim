@@ -1,12 +1,13 @@
 ---
 name: mutinybim-views-sheets
-description: "Legacy MutinyBIM fallback family for views and sheets (18 tools; resets prompt cache mid-thread). Views, crops, 3D views, sheets, viewports, title blocks, and sheet notes are all covered by bim_run_script (documents.* / drafting.*) inside the mutinybim core — stay in core instead of enabling this pack unless you specifically need bim_set_issue_status. Trigger on: bim_set_issue_status, set issue status."
+description: "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. Legacy MutinyBIM fallback family for views and sheets (18 tools; resets prompt cache mid-thread). Views, crops, 3D views, sheets, viewports, title blocks, and sheet notes are all covered by bim_run_script (documents.* / drafting.*) inside the mutinybim core — stay in core instead of enabling this pack unless you specifically need bim_set_issue_status. Trigger on: bim_set_issue_status, set issue status."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server with the views-sheets family turned on (bim_enable_pack, --packs views-sheets, or /packs/views-sheets/mcp under the MutinyBIM base)."
+compatibility: "DEPRECATED legacy MCP family — prefer the core mutinybim MCP server (/mcp) + @permitzip/bim-script. Needs the mutinybim MCP server with the views-sheets family turned on (bim_enable_pack, --packs views-sheets, or /packs/views-sheets/mcp under the MutinyBIM base)."
 metadata:
   pack: "views_sheets"
   mcp-server: "mutinybim"
   family: "views-sheets"
+  deprecated: "true"
   token-cap: "10600"
   tools: "bim_create_view bim_set_view_properties bim_rename_view bim_duplicate_view bim_delete_view bim_create_sheet bim_set_sheet_properties bim_delete_sheet bim_place_viewport bim_edit_viewport bim_preview_sheet_layout bim_auto_layout_sheet bim_set_issue_status bim_add_sheet_note bim_edit_text_note bim_create_3d_view bim_set_3d_view_camera bim_set_3d_crop_box"
 ---
@@ -276,7 +277,9 @@ tool is missing; don't substitute another.
 
 <!-- tools: rendered from the catalogue by `npm run build:files`; edit the catalogue, not this list -->
 
-## Tools in this family
+## Tools in this legacy family (deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/<family>/mcp`) and legacy tool packs are deprecated in favor of the core `mutinybim` MCP server (`/mcp`) + `@permitzip/bim-script`.
 
 | Tool |
 | --- |

@@ -62,59 +62,71 @@ MutinyBIM is open source under the Apache License 2.0. PermitZIP maintains it
 and runs it in production in its own engineering work.
 
 **Start here:** [`packages/bim-script/examples`](packages/bim-script/examples)
-has four short scripts that each build something whole: a small office, a
-rooftop unit with its ducts, a plumbing riser and an electrical room. Run one
-with `npm run example -- rooftop-unit`, or paste it to an assistant connected
-to the tool server.
+has over 30 runnable scripts covering full buildings, MEP routing, calculations,
+drawing sets, deliverables, wall-alternative comparisons, and governance checks.
+Run one with `npm run example -- rooftop-unit`, or paste it to an assistant
+connected to the tool server.
 
-## Status: early, and honest about it
+## Current status
 
-This is the engine, not yet the full product.
+MutinyBIM is under active development and already runs end to end — from a
+zero-config local browser editor (`npm run demo`) to a durable multi-user
+Postgres model server (`services/bim-authority`), the hosted app
+([app.mutinybim.com](https://app.mutinybim.com)), a standalone CLI
+(`packages/bim-cli`), and an MCP tool server (`packages/bim-mcp`).
 
 **In this repository now**
 
-- The engine: kernel, typed units, formulas, solid geometry, sync, sheets and
-  PDF output, IFC 4.3 export, calculations, coordination lint, the firm
-  library format, and the add-on contract.
-- Trade add-ons: architecture, structural, civil, site, development (pro forma),
-  electrical, mechanical, plumbing and gas, plus fire protection inside the
+- **Shared kernel and core services:** discipline-agnostic model engine
+  (`packages/bim-kernel`), typed units (`bim-units`), unit-aware formulas
+  (`bim-formula`), solid geometry (`bim-geometry`), CAD/DXF/DWG helpers
+  (`bim-cad`), real-time sync & branching (`bim-sync`), vector PDF sheets &
+  plot verification (`bim-sheets`), IFC 4.3 export (`bim-ifc`), deterministic
+  calculation plugins (`bim-calc`), read-only coordination lint (`bim-lint`),
+  firm libraries (`bim-library`), and the versioned add-on contract (`bim-pack`).
+- **Trade add-ons:** architecture, structural, civil (grading TINs, storm &
+  site utilities, parking/photometrics), site constraints, development
+  (quantity-only pro forma), electrical (panels, circuits, feeders, fault
+  current, one-line), mechanical (air networks, ducts, ventilation), plumbing
+  and gas (water, sanitary, vent, fuel gas, risers/isometrics), thermal &
+  EnergyPlus modeling (`bim-pack-thermal`), plus fire protection inside the
   first-party bundle.
-- Viewers and UI kit: a plan editor, a 3D view, a theme and component kit, a
-  virtualized data grid and schedule screens.
-- The Building Model editor (`packages/bim-editor`): plan, 3D and sheet views,
-  placing, routing and sizing, levels, spaces, schedules, notes, sheets,
-  branches and versions. It runs in any app that implements the small host
-  contract in `packages/bim-editor-host`, and ships with a standalone host.
-- A dev server with the editor demo that runs in memory. No database, no Docker.
-- The scripting kit, with the `mutinybim-script run | check | pack` command.
-- The tool server (`packages/bim-mcp`): MutinyBIM's agent tools over the Model
-  Context Protocol (MCP), on stdio or HTTP, for Claude, ChatGPT, Cursor and
-  any other MCP client. Its main job is running the scripts an assistant
-  writes. A local script runner (`packages/bim-script-runner`) comes with it,
-  and every other tool family (parts, routing and fittings, electrical and
-  plumbing, views, sheets and drafting, schedules, coordination) is an add-on
-  pack in `packages/bim-mcp-packs`.
-- The model server: one owner per model, durable commits in Postgres, live
-  sync over WebSocket.
-- The free hosted app is in `apps/mutinybim-web`: accounts, saved models,
-  sharing, the editor, bring-your-own AI, and the tool server at `/mcp` that
-  Claude, ChatGPT and Grok connect to by address (`npm run web`).
-- A one-command local stack: `docker compose up` starts Postgres, the model
-  server on its real Postgres store, a local sign-in and the editor pointed
-  at that server.
-- A standalone model server can use browser OpenID Connect sign-in and store
-  owner, manager, editor and viewer permissions in its own Postgres database.
-  See [standalone setup](#standalone-model-server-with-browser-sign-in).
-- The performance gate: measured budgets for 250,000-element models, run on
-  every pull request that touches the kernel, sync, viewers, editor or model
-  server ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
+- **Multi-firm collaboration, branches & visual review:** working copies &
+  independent forks, copy-rights governance, fail-closed audience privacy
+  (`projectModelForAudience` strips firm-scoped private notes outside their
+  authorized party), visual 3D branch comparison (`Compare` in the editor),
+  and an in-editor **Agent Review Queue** for inspecting proposed agent edits
+  as before/after 3D overlays and property diffs before approving, returning
+  with pinned feedback, or declining.
+- **Project Hub & governance:** determinations & provenance Storybook,
+  questions/RFIs with custody, submittals & divergence checks, responsibilities,
+  deliverable matrices, exact-audience date schedules, budget/quantity reviews,
+  change orders, and issued drawing-set receipts.
+- **Viewers, schedules & Building Model editor (`packages/bim-editor`):** plan,
+  3D, section/elevation and Arch D sheet views, placing, routing and sizing,
+  live schedules (`bim-grid`, `bim-schedules-ui`), callouts, redlines, and
+  drawing control. Runs in any host implementing `packages/bim-editor-host`,
+  including the zero-setup in-memory demo (`npm run demo`).
+- **Agent-first scripting & core MCP (`bim-script`, `bim-script-runner`, `bim-mcp`,
+  `bim-plugin`):** a small core MCP server (at most 10 tools) backed by the
+  TypeScript scripting kit (`@permitzip/bim-script`), sealed per-script
+  execution, pinned editor selections, and exact action review receipts. All
+  other single-purpose MCP servers and tool packs (`packages/bim-mcp-packs`,
+  `--packs`) are **deprecated** in favor of the core MCP server + scripting kit.
+- **CLI, model server & hosted web app:** `packages/bim-cli` (`mutinybim`),
+  `services/bim-authority` (durable Postgres commits, WebSocket live sync,
+  native OIDC sign-in and per-model RBAC), `apps/mutinybim-web`
+  ([app.mutinybim.com](https://app.mutinybim.com)), and a one-command Docker
+  stack (`docker compose up`).
+- **Performance gate:** measured budgets for 250,000-element models enforced in
+  CI ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
 
-**Not in this repository yet**
+**Host-provided features**
 
-- The editor screens that need a hosted app's data (saved preferences, a
-  firm's part libraries, design limits, stored drawings, linked Revit models,
-  code studies, file storage and a built-in agent). In the local demo they say
-  "not available here"; the rest of the editor works.
+- Optional enterprise integrations (external file storage, linked Revit/ACC
+  models, hosted auth and persistent firm libraries) plug into
+  `packages/bim-editor-host`. The local demo runs standalone in memory (with
+  optional SQLite persistence for firm parts).
 
 See [ROADMAP.md](ROADMAP.md).
 
@@ -127,13 +139,14 @@ npm install
 npm run demo
 ```
 
-Open <http://127.0.0.1:3095>. The editor opens the two-story creative studio
-showcase building (architecture, smooth PBR materials, cut-out millwork, Carrier
-RTU + Greenheck exhaust fan + flex-connected Titus diffusers, 480V/208V electrical
-room + exterior wall sconces + lighting controls, stacked wet-chase restrooms +
-kitchenette + site water/sewer utilities, live schematic/riser/isometric diagrams,
-schedules, and a 12-sheet Arch D drawing set) against an in-memory model on the
-dev server. The first start
+Open <http://127.0.0.1:3095>. The editor opens the **Showcase Campus** model —
+a full multi-discipline creative studio and data hall campus (architecture,
+structural steel frame & footings, mechanical RTU/CRAH & flex ductwork,
+480V/208V electrical distribution & photometrics, plumbing/gas risers & site
+utilities, civil grading TINs, thermal envelope, Project Hub determinations &
+deliverables, 50+ Arch D drawing sheets, 3 pre-seeded working copies for visual
+branch comparison, and a seeded Agent Review Queue) against an in-memory model
+on the dev server. The first start
 builds the editor (about a minute); later starts reuse that build. Open the
 same address in a second window with `&name=Priya` added to edit together.
 Nothing is saved when you stop the server.
@@ -242,6 +255,7 @@ change the code, work in this workspace.
 | `packages/bim-units` | Typed quantities: dimensions, quantity kinds, a unit registry for every trade, explicit conversion, display profiles. No dependencies. |
 | `packages/bim-formula` | A small, pure formula language over fields with units, for schedule columns, tags and library calculations. |
 | `packages/bim-geometry` | Solid programs (profiles, extrude, revolve, join, cut, intersect) turned into triangle meshes with manifold-3d, with a mesh cache. |
+| `packages/bim-cad` | CAD/DXF geometry, layers, blocks, and 2D drawing import/export helpers. |
 
 **Kernel**
 
@@ -265,7 +279,7 @@ change the code, work in this workspace.
 | Package | What it does |
 | --- | --- |
 | `packages/bim-pack` | The one import an add-on uses: the versioned pack contract, every extension point, a test harness and the conformance suite. |
-| `packages/bim-plugin` | MutinyBIM's agent tools as an Agent Plugins 1.0 package: the tool pack catalogue, one Agent Skill and one MCP server entry per pack. |
+| `packages/bim-plugin` | MutinyBIM's Agent Plugins 1.0 package: the core MCP server (`/mcp`) + `@permitzip/bim-script` skill, plus the legacy tool-pack catalogue (non-core per-pack MCP servers and tool families are **deprecated** in favor of scripting). |
 | `packages/bim-first-party` | Installs the add-ons every host loads: electrical, plumbing and gas, mechanical, fire protection, architecture and structural. One call: `installFirstPartyAddOns()`. |
 
 **Trade add-ons**
@@ -280,6 +294,8 @@ change the code, work in this workspace.
 | `packages/bim-pack-electrical` | Panels, circuits, feeders and loads, load flow, the one-line diagram, panel schedules, symbols and electrical calcs and checks. |
 | `packages/bim-pack-mechanical` | Air networks, duct design and sizing, insulation, ventilation, pressurization and make-up air. |
 | `packages/bim-pack-plumbing` | Water, drainage, vent and fuel gas networks, fixture units, hydraulics, gas pressure zones, risers and isometrics. |
+| `packages/bim-pack-thermal` | Thermal envelopes, design-day analytical solver, and EnergyPlus (`epJSON`) export/simulation bridge. |
+| `packages/bim-pack-tutorial` | Minimal reference add-on demonstrating the pack extension points end to end. |
 
 **Viewers and UI**
 
@@ -297,11 +313,13 @@ change the code, work in this workspace.
 | --- | --- |
 | `packages/bim-script` | The scripting kit: `defineScript`, typed parameters, a recorder over kernel commands, checks, the runner contract and the `mutinybim-script` command. |
 | `packages/bim-script-runner` | Runs one script per fresh Node process with the kit's caps and an empty environment. Bundles to two files a sealed host bakes into its image; `LocalScriptRunner` runs them on your own computer, and `ContainerScriptRunner` runs them in a fresh sealed container per script for hosting other people's scripts. |
-| `packages/bim-mcp-packs` | Every tool family beyond the core as add-on packs for the tool server, each over the same caller and typed host services (where sheets are stored, the firm's part library, linked models…), with local versions for your own computer. `--packs all` serves them. |
-| `packages/bim-mcp` | The tool server: a small core tool pack (run scripts, four reads), a host interface (identity, permissions, approvals, script runner, model server), an extension point for more packs, and the `mutinybim-mcp` command (stdio or HTTP). |
+| `packages/bim-mcp-packs` | **Deprecated.** Legacy single-purpose MCP tool packs (`--packs`), being retired in favor of the core MCP server (`@permitzip/bim-mcp`) + `@permitzip/bim-script`. |
+| `packages/bim-mcp` | The core MCP tool server (at most 10 tools: run/check/apply scripts and core reads), a host interface (identity, permissions, approvals, script runner, model server), and the `mutinybim-mcp` command (stdio or HTTP). |
 | `packages/bim-editor` | The Building Model editor: its screens, vendored shadcn/ui primitives, the host provider and a standalone host for this computer. |
 | `packages/bim-editor-host` | The host contract the editor runs on (model server address, identity, storage, optional services) and its conformance check. |
-| `packages/bim-devserver` | The dev server and demo editor: an in-memory sequencer behind the real sync protocol. Not a production service. |
+| `packages/bim-devserver` | The dev server and demo editor: an in-memory sequencer behind the real sync protocol, seeded working copies, and local Agent Review Queue. Not a production service. |
+| `packages/bim-cli` | Local command-line interface (`mutinybim`) for model workflows, script execution, and author PDF plot verification. |
+| `apps/mutinybim-web` | The free hosted web application ([app.mutinybim.com](https://app.mutinybim.com)): accounts, saved models, sharing, editor, bring-your-own AI, and hosted `/mcp` endpoint. |
 | `services/bim-authority` | The model server: sign-in first, one lease-holding owner per model, durable commits in Postgres, live sync and live schedules over WebSocket. |
 
 ## Architecture in one page
@@ -337,13 +355,16 @@ client to the tool server and ask it to change the model:
 npm run mcp:http    # or let your assistant start `npm run mcp` itself (stdio)
 ```
 
-The tool server has a deliberately small tool list. Its main job is running
-scripts: the assistant reads the kit's reference, writes a script, checks
-it, runs it for a preview that changes nothing, and lands it after you
-approve in your assistant. Walls, routes, equipment, circuits, sheets and
-schedules are kit functions inside a script, not more tools, so the
-assistant's context stays small however much the kit grows. Setup for each
-assistant and a worked example: [docs/CONNECT-AN-AGENT.md](docs/CONNECT-AN-AGENT.md).
+The core tool server has a deliberately small tool list (at most 10 tools). Its
+main job is running scripts: the assistant reads the kit's reference, writes a
+script, checks it, runs it for a preview that changes nothing, and lands it
+after you approve in your assistant. Walls, routes, equipment, circuits, sheets
+and schedules are kit functions inside `@permitzip/bim-script`, not separate MCP
+servers or tools, so the assistant's context stays small however much the kit
+grows. All non-core MCP servers and legacy `--packs` tool families in
+`packages/bim-mcp-packs` are **deprecated** in favor of the core MCP server +
+scripting kit. Setup for each assistant and a worked example:
+[docs/CONNECT-AN-AGENT.md](docs/CONNECT-AN-AGENT.md).
 
 Assistants can also work without the tool server:
 
@@ -351,8 +372,11 @@ Assistants can also work without the tool server:
   slice of a model and checks the output.
 - **The sync protocol.** A program connects to the dev server (or the model
   server) over WebSocket and sends the same commands a person's editor sends.
-- **The plugin standard.** `packages/bim-plugin` describes the agent tools as
-  an Agent Plugins 1.0 package: tool packs, skills and MCP server entries.
+- **The plugin standard.** `packages/bim-plugin` describes MutinyBIM as an
+  [Agent Plugins 1.0](https://agent-plugins.org) package: `plugin.json`,
+  `mcp.json` (shipping the single core `/mcp` server), and skills. Legacy
+  per-pack MCP servers (`/packs/<slug>/mcp`) are **deprecated** in favor of
+  the core MCP server + `@permitzip/bim-script`.
 
 Agents never get more access than the person they act for. An agent edits
 under its own name, tied to that person, and nothing lands until a person

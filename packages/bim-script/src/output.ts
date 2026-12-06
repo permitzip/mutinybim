@@ -114,6 +114,8 @@ export type ScriptOutput =
       readonly decisionImpacts?: readonly ScriptDecisionImpact[];
       readonly detailImpacts?: readonly ScriptDetailImpact[];
       readonly publicNote?: string;
+      /** Stage model edits with an exact reviewed-input receipt, without persisting any requested files. */
+      readonly reviewActions?: true;
     }
   | {
       readonly kind: "part_types";
@@ -207,6 +209,7 @@ export const scriptOutputSchema = z.discriminatedUnion("kind", [
     decisionImpacts: decisionImpactsSchema,
     detailImpacts: detailImpactsSchema,
     publicNote: publicNoteSchema,
+    reviewActions: z.literal(true).optional(),
   }),
   z.object({
     kind: z.literal("part_types"),
@@ -278,6 +281,7 @@ export function parseScriptOutput(raw: unknown): ScriptOutput {
   }
   const decisionImpacts = out.decisionImpacts && out.decisionImpacts.length > 0 ? { decisionImpacts: out.decisionImpacts } : {};
   const detailImpacts = out.detailImpacts && out.detailImpacts.length > 0 ? { detailImpacts: out.detailImpacts } : {};
+  const actionPart = out.reviewActions ? { reviewActions: true as const } : {};
   let steps = 0;
   const batches = out.batches.map((b, bi): EditBatch => {
     b.commands.forEach((step, si) => {
@@ -291,7 +295,7 @@ export function parseScriptOutput(raw: unknown): ScriptOutput {
     return { type: "batch_edits", label: b.label, commands: parsed.data.commands };
   });
   if (steps !== out.steps) throw new ScriptOutputError(`The output says ${out.steps} steps but its batches hold ${steps}.`);
-  return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...exportsPart, ...decisionImpacts, ...detailImpacts, ...publicNote };
+  return { kind: "edits", label: out.label, steps, batches, ...report, ...renders, ...exportsPart, ...decisionImpacts, ...detailImpacts, ...publicNote, ...actionPart };
 }
 
 /** A runner's reports, held to the same size the kit keeps them to. */

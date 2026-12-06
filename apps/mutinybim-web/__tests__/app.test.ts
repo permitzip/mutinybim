@@ -7,12 +7,17 @@
  * and saved versions after a restart, and get back in with a reset link.
  */
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, rmdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { parseArgs, startCli } from "../../../packages/bim-mcp/src/cli";
 import { AgentSession, agentActor, builtinWebSocketFactory } from "@permitzip/bim-sync";
+import WebSocket from "ws";
 import { createApp, type App, type AppOptions } from "../src/app";
 import type { Mail, Mailer } from "../src/mailer";
 import { ModelStore, starterModel } from "../src/models";
@@ -82,6 +87,373 @@ afterEach(async () => {
   app = null;
   await rm(dataDir, { recursive: true, force: true });
 });
+
+test("a hosted fork starts with only the reviewed design, no history, grants, or internal notes", async () => {
+  await start({ modelLimit: 2 });
+  const owner = await signUp("original-author@example.test", "Original author");
+  const reviewer = await signUp("original-reviewer@example.test", "Original reviewer");
+  const modelId = await makeModel(owner, "Original design");
+  const forkPath = `/models/${modelId}/fork`;
+  await shareByInvitation(base, dataDir, { owner, recipient: reviewer, modelId, email: "original-reviewer@example.test", role: "edit" });
+  const key = await makeAgentKey(owner);
+  const session = await AgentSession.open({
+    modelId, token: "local", url: `${base.replace(/^http/, "ws")}/sync?key=${key}`,
+    actor: agentActor("fixture", "fork", "Fork test"), socketFactory: builtinWebSocketFactory(),
+  });
+  async function form(scheme: "dark" | "light" = "light") {
+    expect((await post("/settings/scheme", { scheme }, owner)).status).toBe(303);
+    const response = await fetch(base + forkPath, { headers: { cookie: owner } });
+    expect(response.status).toBe(200);
+    const page = await response.text();
+    expect(page).toContain('data-slot="card"');
+    expect(page).toContain(`data-mutiny-scheme="${scheme}"`);
+    expect(page).toContain("--mutiny-surface");
+    expect(page).toContain("without internal notes, sharing grants");
+    const creation_key = page.match(/name="creation_key" value="([^"]+)"/)?.[1];
+    const source_revision = page.match(/name="source_revision" value="([^"]+)"/)?.[1];
+    if (!creation_key || !source_revision) throw new Error("Missing fork form data");
+    return { creation_key, source_revision, name: "Separate design" };
+  }
+  try {
+    const stale = await form("dark");
+    const privateNote = "SOURCE-INTERNAL-FORK-FIXTURE";
+    expect(await session.edit({
+      type: "record_determination", determinationId: "fork-note", subject: { kind: "model" }, key: "test.fork", value: true,
+      reasoning: "Test basis.", publicNote: "Coordination confirmed.", privateNote, decidedBy: "Engineer", confidence: "high",
+    }, { idempotencyKey: "create-fork-note" })).toMatchObject({ status: "saved" });
+    expect((await post(forkPath, stale, owner)).status).toBe(409);
+    expect((await fetch(base + forkPath, { headers: { cookie: reviewer } })).status).toBe(403);
+    expect((await post(forkPath, await form(), reviewer)).status).toBe(403);
+    expect(await session.request({ type: "branch_create", name: "Original-only option" })).toMatchObject({ type: "branch_saved" });
+    expect(await session.request({ type: "version_save", name: "Original-only pin" })).toMatchObject({ type: "version_saved" });
+
+    const exact = await form();
+    const response = await post(forkPath, exact, owner);
+    expect(response.status).toBe(303);
+    const location = response.headers.get("location") ?? "";
+    const forkId = location.match(/\/m\/([a-z0-9-]+)/)?.[1];
+    if (!forkId) throw new Error("No fork model in the redirect");
+    expect(forkId).not.toBe(modelId);
+    const copy = await app!.models.head(forkId);
+    expect(copy).toMatchObject({ modelId: forkId, revision: 0, elements: {
+      "fork-note": { version: 0, authoredRev: {}, determination: { publicNote: "Coordination confirmed." } },
+    } });
+    expect(JSON.stringify(copy)).not.toContain(privateNote);
+    expect(JSON.stringify(copy)).not.toContain(modelId);
+    expect(await app!.db.sharesOf(forkId)).toEqual([]);
+    expect(await app!.db.countModelsOf((await app!.db.userByEmail("original-author@example.test"))!.id)).toBe(2);
+    expect((await fetch(`${base}/api/hosted/models/${forkId}/summary`, { headers: { cookie: reviewer } })).status).toBe(404);
+    const forkHost = await app!.models.host(forkId);
+    const snapshot = await forkHost.snapshot();
+    expect(snapshot.main.history).toEqual([]);
+    expect(snapshot.copies).toEqual({});
+    expect(await forkHost.registry.versions(forkId)).toEqual([]);
+    expect((await app!.models.head(modelId)).elements["fork-note"]).toMatchObject({ determination: { privateNote } });
+
+    expect(await session.edit({ type: "create_level", levelId: "later-source-only", name: "Later source level", elevationMm: 3000 },
+      { idempotencyKey: "edit-later-source-only" })).toMatchObject({ status: "saved" });
+    expect((await post(forkPath, exact, owner)).headers.get("location")).toBe(location);
+    expect((await app!.models.head(forkId)).elements["later-source-only"]).toBeUndefined();
+    expect((await post(forkPath, await form(), owner)).status).toBe(409);
+  } finally {
+    session.close();
+  }
+}, 60_000);
+
+test("hosted private options are editable by the creator without granting upward or wider access", async () => {
+  await start();
+  const designEmail = "base-owner@example.test";
+  const branchEmail = "copy-author@example.test";
+  const designOwner = await signUp(designEmail, "Design owner");
+  const copyAuthor = await signUp(branchEmail, "Copy author");
+  const baseId = await makeModel(designOwner, "Coordination options");
+  await shareByInvitation(base, dataDir, { owner: designOwner, recipient: copyAuthor, modelId: baseId, email: branchEmail, role: "view" });
+  const users = await Promise.all([app!.db.userByEmail(designEmail), app!.db.userByEmail(branchEmail)]);
+  async function connect(which: 0 | 1, modelId: string) {
+    const user = users[which]!;
+    return AgentSession.open({
+      url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId,
+      actor: { id: user.id, kind: "human", name: user.display_name }, timeoutMs: 4000,
+      socketFactory: (url, handles) => {
+        const ws = new WebSocket(url, { headers: { cookie: which === 0 ? designOwner : copyAuthor } });
+        ws.on("open", handles.onOpen);
+        ws.on("message", (data) => handles.onMessage(data.toString()));
+        ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+        ws.on("error", (error) => handles.onClose(error.message));
+        return ws;
+      },
+    });
+  }
+  const mainOwner = await connect(0, baseId);
+  const mainReader = await connect(1, baseId);
+  let privateEditor: AgentSession | undefined;
+  try {
+    const ordinary = await mainOwner.request({ type: "branch_create", name: "Ordinary branch" });
+    expect(ordinary.type).toBe("branch_saved");
+    const made = await mainReader.lineageRequest({ type: "lineage_create", name: "Work in progress", role: "private_option" });
+    expect(made).toMatchObject({ type: "lineage_saved", lineage: { role: "private_option", createdBy: { subject: users[1]?.id } } });
+    if (made.type !== "lineage_saved") throw new Error("Missing private option");
+    const branchId = made.lineage.id;
+    const modelId = `${baseId}~${branchId}`;
+    const ownerBranches = await mainOwner.request({ type: "branch_list" });
+    expect(JSON.stringify(ownerBranches)).toContain("Ordinary branch");
+    expect(JSON.stringify(ownerBranches)).not.toContain("Work in progress");
+    const ownerCopies = await mainOwner.lineageRequest({ type: "lineage_list" });
+    expect(JSON.stringify(ownerCopies)).not.toContain("Work in progress");
+    expect(JSON.stringify(await mainReader.lineageRequest({ type: "lineage_list" }))).toContain("Work in progress");
+    const compared = await mainOwner.lineageRequest({ type: "lineage_compare", a: made.lineage.parent!.lineageId, b: branchId });
+    expect(compared).toMatchObject({ type: "request_refused" });
+    await expect(connect(0, modelId)).rejects.toMatchObject({ code: "denied" });
+    const info = `${base}/api/projects/${baseId}/building-model?branch=${branchId}`;
+    expect((await fetch(info, { headers: { cookie: designOwner } })).status).toBe(404);
+    expect((await fetch(info, { headers: { cookie: copyAuthor } })).status).toBe(200);
+    expect((await fetch(`${base}/api/thermal/epjson?model=${modelId}`, { headers: { cookie: designOwner } })).status).toBe(404);
+    expect(await app!.models.filesCanPublishFrom(modelId)).toBe(false);
+    if (ordinary.type === "branch_saved") expect(await app!.models.filesCanPublishFrom(ordinary.branch.modelId)).toBe(true);
+
+    const command = { type: "create_level", levelId: "work-in-progress", name: "Work in progress datum", elevationMm: 3000 } as const;
+    expect(await mainReader.edit(command, { idempotencyKey: "denied-upward-edit" })).toMatchObject({ status: "refused" });
+    privateEditor = await connect(1, modelId);
+    const saved = await privateEditor.edit(command, { idempotencyKey: "allowed-private-copy-edit" });
+    expect(saved).toMatchObject({ status: "saved" });
+    expect(mainOwner.model().elements["work-in-progress"]).toBeUndefined();
+    expect(privateEditor.model().elements["work-in-progress"]).toMatchObject({ name: "Work in progress datum" });
+  } finally {
+    privateEditor?.close();
+    mainReader.close();
+    mainOwner.close();
+  }
+}, 60_000);
+
+test("private copy creators can grant, change and revoke named access without changing Main or a sibling", async () => {
+  await start();
+  const accounts = ["named-owner", "named-creator", "named-teammate", "named-outsider"];
+  const emails = accounts.map((name) => name + "@example.test");
+  const cookies: string[] = [];
+  for (const [i, email] of emails.entries()) cookies.push(await signUp(email, accounts[i]));
+  const [owner, creator, teammate, outsider] = cookies as [string, string, string, string];
+  const baseId = await makeModel(owner, "Review drawings");
+  await shareByInvitation(base, dataDir, { owner, recipient: creator, modelId: baseId, email: emails[1]!, role: "view" });
+  await shareByInvitation(base, dataDir, { owner, recipient: teammate, modelId: baseId, email: emails[2]!, role: "view" });
+  const people = await Promise.all(emails.map((email) => app!.db.userByEmail(email)));
+  await app!.db.confirmEmail(people[3]!.id, emails[3]!);
+
+  async function connect(which: 0 | 1 | 2 | 3, modelId: string) {
+    const person = people[which]!;
+    let ended!: (code: number) => void;
+    const disconnected = new Promise<number>((resolve) => { ended = resolve; });
+    const session = await AgentSession.open({
+      url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId,
+      actor: { id: person.id, kind: "human", name: person.display_name }, timeoutMs: 4000,
+      socketFactory: (url, handles) => {
+        const ws = new WebSocket(url, { headers: { cookie: cookies[which] } });
+        ws.on("open", handles.onOpen);
+        ws.on("message", (data) => handles.onMessage(data.toString()));
+        ws.on("close", (code, reason) => { ended(code); handles.onClose(reason.toString()); });
+        ws.on("error", (error) => handles.onClose(error.message));
+        return ws;
+      },
+    });
+    return { session, disconnected };
+  }
+
+  const sessions: AgentSession[] = [];
+  async function track(which: 0 | 1 | 2 | 3, modelId: string) {
+    const connection = await connect(which, modelId);
+    sessions.push(connection.session);
+    return connection;
+  }
+  async function makeCopy(on: AgentSession, name: string) {
+    const reply = await on.lineageRequest({ type: "lineage_create", name, role: "private_option" });
+    if (reply.type !== "lineage_saved") throw new Error(JSON.stringify(reply));
+    return reply.lineage.id;
+  }
+
+  const settings = `/models/${baseId}/copy-access`;
+  const api = (branchId: string, cookie: string) => fetch(`${base}/api/projects/${baseId}/building-model?branch=${branchId}`, { headers: { cookie } });
+  const connected = await track(1, baseId);
+  try {
+    const one = await makeCopy(connected.session, "Team review WIP");
+    const two = await makeCopy(connected.session, "Creator only WIP");
+    const copyId = `${baseId}~${one}`;
+    const action = `${settings}/${one}`;
+    const saved = (copy_access: string, email = emails[2]!, cookie = creator) => post(action, { email, copy_access }, cookie);
+    expect((await api(one, teammate)).status).toBe(404);
+    expect((await saved("edit", emails[2]!, owner)).status).toBe(404);
+    expect((await saved("edit", emails[3]!)).status).toBe(400);
+    expect((await saved("review")).status).toBe(400);
+    expect((await saved("read")).status).toBe(303);
+    expect((await api(one, teammate)).status).toBe(200);
+    expect((await api(two, teammate)).status).toBe(404);
+    expect((await api(one, outsider)).status).toBe(404);
+
+    const creatorId = people[1]!.id;
+    for (const scheme of ["light", "dark"] as const) {
+      await app!.db.setColorScheme(creatorId, scheme);
+      const page = await (await fetch(`${base}${settings}`, { headers: { cookie: creator } })).text();
+      expect(page).toContain(`data-mutiny-scheme="${scheme}"`);
+      expect(page).toContain("Team review WIP");
+      expect(page).toContain(emails[2]);
+      expect(page).toContain("Remove share");
+    }
+    const readerSettings = await (await fetch(`${base}${settings}`, { headers: { cookie: teammate } })).text();
+    expect(readerSettings).not.toContain("Team review WIP");
+    const before = await track(2, copyId);
+    const command = { type: "create_level", levelId: "team-pin", name: "Team datum", elevationMm: 3000 } as const;
+    expect(await before.session.edit(command, { idempotencyKey: "named-read-only" })).toMatchObject({ status: "refused" });
+
+    expect((await saved("edit")).status).toBe(303);
+    await expect(before.disconnected).resolves.toBe(4403);
+    const writer = await track(2, copyId);
+    const main = await track(2, baseId);
+    expect(await main.session.edit(command, { idempotencyKey: "no-upward-edit" })).toMatchObject({ status: "refused" });
+    expect(await writer.session.edit(command, { idempotencyKey: "named-copy-edit" })).toMatchObject({ status: "saved" });
+    expect(main.session.model().elements["team-pin"]).toBeUndefined();
+
+    for (const session of sessions) session.close();
+    await app!.close();
+    app = null;
+    await start();
+    const restarted = await track(2, copyId);
+    expect(restarted.session.model().elements["team-pin"]).toMatchObject({ name: "Team datum" });
+    const stillMain = await track(2, baseId);
+    expect((await post(action, { copy_access: "remove", recipient: people[2]!.id }, creator)).status).toBe(303);
+    await expect(restarted.disconnected).resolves.toBe(4403);
+    expect((await api(one, teammate)).status).toBe(404);
+    await expect(connect(2, copyId)).rejects.toMatchObject({ code: "denied" });
+    const list = await stillMain.session.lineageRequest({ type: "lineage_list" });
+    expect(list.type).toBe("lineages");
+    expect(JSON.stringify(list)).not.toContain("Team review WIP");
+    expect(stillMain.session.model().elements["team-pin"]).toBeUndefined();
+    const authorAgain = await track(1, copyId);
+    expect(authorAgain.session.model().elements["team-pin"]).toMatchObject({ name: "Team datum" });
+  } finally { for (const session of sessions) session.close(); }
+}, 60_000);
+
+test("only the verified author can release reviewed determination wording, with authority history across restart", async () => {
+  await start();
+  const ownerEmail = "note-owner@example.test";
+  const editorEmail = "note-editor@example.test";
+  const owner = await signUp(ownerEmail, "Account owner");
+  const editor = await signUp(editorEmail, "Different verified editor");
+  const modelId = await makeModel(owner, "Review decisions");
+  await shareByInvitation(base, dataDir, { owner, recipient: editor, modelId, email: editorEmail, role: "edit" });
+  const author = (await app!.db.userByEmail(ownerEmail))!;
+  const other = (await app!.db.userByEmail(editorEmail))!;
+  const sessions: AgentSession[] = [];
+  const wire: Record<"owner" | "editor", string[]> = { owner: [], editor: [] };
+  async function connect(which: "owner" | "editor") {
+    const [account, cookie] = which === "owner" ? [author, owner] : [other, editor];
+    const session = await AgentSession.open({
+      url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId,
+      actor: { id: account.id, kind: "human", name: account.display_name }, timeoutMs: 4000,
+      socketFactory: (url, handles) => {
+        const ws = new WebSocket(url, { headers: { cookie } });
+        ws.on("open", handles.onOpen);
+        ws.on("message", (data) => {
+          const message = data.toString();
+          wire[which].push(message);
+          handles.onMessage(message);
+        });
+        ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+        ws.on("error", (error) => handles.onClose(error.message));
+        return ws;
+      },
+    });
+    sessions.push(session);
+    return session;
+  }
+  const note = (id: string, privateNote: string) => ({
+    type: "record_determination", determinationId: id, subject: { kind: "model" }, key: id, title: id, value: true,
+    reasoning: "Engineering review",
+    // Neither account can get publishing authority by typing a name here.
+    decidedBy: "Someone else's display name", confidence: "high", publicNote: "Earlier public summary.", privateNote,
+  } as const);
+  const old = note("predates-authorship", "Synthetic older internal detail");
+  const active = note("author-verified-note", "Synthetic internal detail must stay private");
+  const foreign = note("editor-verified-note", "Synthetic note authored by another account");
+  const words = "Reviewed wording suitable for the model audience.";
+  const pagePath = `/models/${modelId}/publish-notes`;
+  const page = (cookie = owner) => fetch(base + pagePath, { headers: { cookie } });
+  async function review(publicNote = words) {
+    const html = await (await page()).text();
+    const digest = html.match(/name="note_id" value="author-verified-note"[^>]*>[^]*?name="note_digest" value="([0-9a-f]{64})"/)?.[1];
+    if (!digest) throw new Error("Missing eligible note and digest");
+    const result = await post(pagePath, { note_id: active.determinationId, note_digest: digest, public_note: publicNote }, owner);
+    expect(result.status).toBe(303);
+    return result.headers.get("location")!;
+  }
+  const answer = (location: string, decision = "approve", cookie = owner) => post(location, { decision }, cookie);
+
+  try {
+    const ownConn = await connect("owner");
+    const otherConn = await connect("editor");
+    const { main } = await app!.models.host(modelId);
+    expect(await main.sequencer.submit({
+      idempotencyKey: "note-predates-authorship", baseRevision: 0, actor: { id: author.id, name: author.display_name, kind: "human" }, command: old,
+    })).toMatchObject({ status: "committed" });
+    expect(await ownConn.edit(active, { idempotencyKey: "first-verified-note" })).toMatchObject({ status: "saved" });
+    expect(await otherConn.edit(foreign, { idempotencyKey: "other-verified-note" })).toMatchObject({ status: "saved" });
+    const kept = await main.sequencer.changesSince(0);
+    expect(kept.find((c) => c.idempotencyKey === "note-predates-authorship")?.privateNoteOrigin).toBeUndefined();
+    expect(kept.find((c) => c.idempotencyKey === "first-verified-note")?.privateNoteOrigin).toMatchObject({ accountId: author.id, ids: [active.determinationId] });
+    expect(kept.find((c) => c.idempotencyKey === "other-verified-note")?.privateNoteOrigin).toMatchObject({ accountId: other.id, ids: [foreign.determinationId] });
+
+    expect((await page(editor)).status).toBe(404);
+    for (const scheme of ["light", "dark"] as const) {
+      await app!.db.setColorScheme(author.id, scheme);
+      const response = await page();
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      const form = await response.text();
+      expect(form).toContain(`data-mutiny-scheme="${scheme}"`);
+      expect(form).toContain(active.privateNote);
+      expect(form).toContain(active.publicNote);
+      expect(form).not.toContain(old.privateNote);
+      expect(form).not.toContain(foreign.privateNote);
+      expect(form).not.toContain("privateNoteOrigin");
+    }
+    await expect((await post(pagePath, { note_id: old.determinationId, note_digest: "0".repeat(64), public_note: words }, owner)).status).toBe(409);
+    expect(await ownConn.edit({
+      type: "publish_private_note", determinationId: active.determinationId, publicNote: words,
+    }, { idempotencyKey: "refused-direct-note-publication" })).toMatchObject({ status: "refused", code: "forbidden" });
+
+    const declined = await review();
+    expect(await (await answer(declined, "decline")).text()).toContain("You declined it");
+    const stale = await review();
+    expect(await ownConn.edit({ type: "create_level", levelId: "fresh-review", name: "Review datum", elevationMm: 3000 }, { idempotencyKey: "advance-note-review" })).toMatchObject({ status: "saved" });
+    expect(await (await answer(stale)).text()).toContain("Nothing changed");
+    const approval = await review();
+    const reviewPage = await (await fetch(base + approval, { headers: { cookie: owner } })).text();
+    expect(reviewPage).toContain(words);
+    expect(reviewPage).not.toContain(active.privateNote);
+    const before = (await app!.models.head(modelId))!;
+    expect(before.elements[active.determinationId]).toMatchObject({ determination: { privateNote: active.privateNote, publicNote: active.publicNote } });
+
+    for (const session of sessions) session.close();
+    await app!.close();
+    app = null;
+    await start();
+    expect((await answer(approval, "approve", editor)).status).toBe(404);
+    const approved = await post(approval, { decision: "approve", public_note: "A different draft supplied with approval." }, owner);
+    expect(await approved.text()).toContain("Published the reviewed wording on Main");
+    const after = await app!.models.head(modelId);
+    expect(after.revision).toBe(before.revision + 1);
+    expect(after.elements[active.determinationId]).toMatchObject({ determination: { publicNote: words, value: true, decidedBy: active.decidedBy } });
+    expect(JSON.stringify(after.elements[active.determinationId])).not.toContain(active.privateNote);
+    expect(after.elements[old.determinationId]).toMatchObject({ determination: { privateNote: old.privateNote } });
+    expect(await (await answer(approval)).text()).toContain("Published the reviewed wording on Main");
+    expect((await app!.models.head(modelId)).revision).toBe(after.revision);
+    const shared = await connect("editor");
+    expect(shared.model().elements[active.determinationId]).toMatchObject({ determination: { publicNote: words } });
+    expect(JSON.stringify(shared.model())).not.toContain(old.privateNote);
+    expect(JSON.stringify(shared.model())).not.toContain(foreign.privateNote);
+    expect(wire.owner.join("\n")).toContain(active.privateNote);
+    expect(wire.owner.join("\n")).not.toContain("privateNoteOrigin");
+    expect(wire.editor.join("\n")).toContain(words);
+    expect(wire.editor.join("\n")).not.toContain(active.privateNote);
+    expect(wire.editor.join("\n")).not.toContain("privateNoteOrigin");
+  } finally { for (const session of sessions) session.close(); }
+}, 60_000);
 
 test("sign up, make a model, and see it listed; signed-out visitors are sent to log in", async () => {
   await start();
@@ -158,6 +530,86 @@ test("the model limit is enforced with a reason", async () => {
   const over = await post("/models", { name: "Four", start: "blank" }, cookie);
   expect(over.status).toBe(409);
   expect(await over.text()).toContain("up to 3 models");
+});
+
+test("the OS-local assistant gets the exact saved revision only after the agent-key authority writes it", async () => {
+  await start();
+  const cookie = await signUp("receipt@example.test");
+  const id = await makeModel(cookie, "Synthetic receipt model");
+  const key = await makeAgentKey(cookie);
+  const target = path.join(dataDir, "models", `${id}.json`);
+  const options = parseArgs(["--http", "--port", "0", "--model-server", `${base.replace(/^http/, "ws")}/sync?key=${key}`, "--model", id]);
+  if ("error" in options) throw new Error(options.error);
+  const local = await startCli(options, path.resolve(__dirname, "../../.."));
+  const client = new Client({ name: "synthetic-receipt", version: "1" }, { capabilities: { elicitation: {} } });
+  const prompt = Promise.withResolvers<string>();
+  const choice = Promise.withResolvers<void>();
+  client.setRequestHandler(ElicitRequestSchema, async (request) => {
+    prompt.resolve(String(request.params.message));
+    await choice.promise;
+    return { action: "accept", content: { approve: true } };
+  });
+  async function call(name: string, args: Record<string, unknown>) {
+    const result = await client.callTool({ name, arguments: args });
+    const first = (result as { content?: { text?: string }[] }).content?.[0]?.text;
+    if (!first) throw new Error("local tool gave no result");
+    return JSON.parse(first) as Record<string, unknown>;
+  }
+  let revision = -1;
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(local.url!)));
+    const before = await app!.models.head(id);
+    const diskBefore = await readFile(target, "utf8");
+    const source = `import { defineScript } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
+        ctx.edit({ type: "create_level", levelId: "confirmed-local-level", name: "Confirmed local level", elevationMm: 3300 });
+      } });`;
+    const preview = await call("bim_run_script", { model_id: id, script: { source, reads: { levels: true } } });
+    expect(preview).toMatchObject({ status: "previewed", apply_with: { args: { base_revision: before.revision } } });
+    expect(preview).not.toHaveProperty("save_receipt");
+    const inFlight = call("bim_apply_output", (preview.apply_with as { args: Record<string, unknown> }).args);
+    void inFlight.catch(() => {});
+    expect(await Promise.race([prompt.promise, inFlight.then(() => { throw new Error("saved without asking"); })])).toContain("Approve?");
+    expect(await app!.models.head(id)).toEqual(before);
+    expect(await readFile(target, "utf8")).toBe(diskBefore);
+    choice.resolve();
+    const saved = await inFlight;
+    revision = before.revision + 1;
+    expect(saved).toMatchObject({ status: "saved", revision, save_receipt: { kind: "confirmed_model_save", model_id: id, committed_revision: revision, basis: "authority_snapshot" } });
+    expect(JSON.stringify(saved)).not.toContain(key);
+    expect(JSON.stringify(saved)).not.toContain(dataDir);
+    const diskAfter = await readFile(target, "utf8");
+    expect(JSON.parse(diskAfter)).toMatchObject({ host: { main: { head: { revision, elements: { "confirmed-local-level": { name: "Confirmed local level" } } } } } });
+    expect(await app!.models.confirmSavedRevision(id, before.revision)).toBe(false);
+    expect(await readFile(target, "utf8")).toBe(diskAfter);
+  } finally { choice.resolve(); await client.close(); await local.close(); }
+  await app!.close();
+  await start();
+  expect(await app!.models.head(id)).toMatchObject({ revision, elements: { "confirmed-local-level": { name: "Confirmed local level" } } });
+}, 120_000);
+
+test("an in-memory change never produces an agent-key saved receipt when the actual snapshot cannot be replaced", async () => {
+  await start();
+  const cookie = await signUp("receipt-failure@example.test");
+  const id = await makeModel(cookie, "Synthetic snapshot fault");
+  const key = await makeAgentKey(cookie);
+  const session = await AgentSession.open({ url: `${base.replace(/^http/, "ws")}/sync?key=${key}`, token: "local", modelId: id, actor: agentActor("example", "disk-failure", "Synthetic assistant"), timeoutMs: 350 });
+  const target = path.join(dataDir, "models", `${id}.json`);
+  const parked = `${target}.test-copy`;
+  const revision = session.revision();
+  await rename(target, parked);
+  try {
+    await mkdir(target);
+    const result = await session.edit({ type: "create_level", levelId: "not-confirmed", name: "Unconfirmed level", elevationMm: 4300 }, { idempotencyKey: "synthetic-failure" });
+    expect(result).toMatchObject({ status: "not_saved_yet", message: expect.stringContaining("has not confirmed") });
+    expect(result).not.toHaveProperty("savedSnapshot");
+    expect((await app!.models.head(id)).revision).toBe(revision + 1);
+    expect(JSON.parse(await readFile(parked, "utf8"))).toMatchObject({ revision });
+  } finally {
+    session.close();
+    await rmdir(target);
+    await rename(parked, target);
+  }
 });
 
 test("an agent key edits the model through the model server, the edit is saved, and survives a restart", async () => {
@@ -492,6 +944,77 @@ test("both open model connections reconnect with their new rights after a handov
     recipient.session.close();
   }
 });
+
+test("hosted sharing omits internal note text from editor state, live changes and revision history", async () => {
+  await start();
+  const ownerEmail = "notes-owner@example.test";
+  const guestEmail = "notes-guest@example.test";
+  const owner = await signUp(ownerEmail, "Project author");
+  const guest = await signUp(guestEmail, "External editor");
+  const modelId = await makeModel(owner, "Notes audience test");
+  await shareByInvitation(base, dataDir, { owner, recipient: guest, modelId, email: guestEmail, role: "edit" });
+  async function editor(cookie: string, email: string) {
+    const user = (await app?.db.userByEmail(email))!;
+    const frames: string[] = [];
+    const session = await AgentSession.open({
+      url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId,
+      actor: { id: user.id, kind: "human", name: user.display_name }, timeoutMs: 4000,
+      socketFactory: (url, handles) => {
+        const ws = new WebSocket(url, { headers: { cookie } });
+        ws.on("open", handles.onOpen);
+        ws.on("message", (data) => {
+          const raw = data.toString();
+          frames.push(raw);
+          handles.onMessage(raw);
+        });
+        ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+        ws.on("error", (error) => handles.onClose(error.message));
+        return ws;
+      },
+    });
+    return { session, frames };
+  }
+  const privateBefore = "INTERNAL-BOUNDARY-FIXTURE-BEFORE";
+  const privateAfter = "INTERNAL-BOUNDARY-FIXTURE-AFTER";
+  const ownerEditor = await editor(owner, ownerEmail);
+  let guestEditor: Awaited<ReturnType<typeof editor>> | undefined;
+  const saveNote = async (id: string, privateNote: string) => {
+    const saved = await ownerEditor.session.edit({
+      type: "record_determination", determinationId: id, subject: { kind: "model" },
+      key: id, reasoning: "Checked the coordination set.", publicNote: "Coordination confirmed.",
+      privateNote, value: true, decidedBy: "Project author", confidence: "high",
+    }, { idempotencyKey: "save-note-" + id });
+    expect(saved).toMatchObject({ status: "saved" });
+    if (saved.status !== "saved") throw new Error("No saved note");
+    return saved.revision;
+  };
+  try {
+    const pinned = await saveNote("note-before", privateBefore);
+    guestEditor = await editor(guest, guestEmail);
+    expect(guestEditor.session.model().elements["note-before"]).toMatchObject({ determination: { publicNote: "Coordination confirmed." } });
+    expect(JSON.stringify(guestEditor.session.model())).not.toContain(privateBefore);
+    const now = await saveNote("note-after", privateAfter);
+    const revision = await guestEditor.session.request({ type: "state_at", revision: pinned, ids: ["note-before"] });
+    expect(revision).toMatchObject({ type: "state_at_result", revision: pinned, elements: {
+      "note-before": { determination: { publicNote: "Coordination confirmed." } },
+    } });
+    const current = await guestEditor.session.request({ type: "state_at", revision: now, ids: ["note-after"] });
+    expect(current).toMatchObject({ type: "state_at_result", revision: now, elements: {
+      "note-after": { determination: { publicNote: "Coordination confirmed." } },
+    } });
+    const raw = guestEditor.frames.join("\n");
+    expect(raw).toContain('"type":"changeset"');
+    expect(raw).not.toContain("privateNote");
+    expect(raw).not.toContain(privateBefore);
+    expect(raw).not.toContain(privateAfter);
+    expect(ownerEditor.frames.join("\n")).toContain(privateAfter);
+    expect((await app?.models.head(modelId))?.elements["note-before"]).toMatchObject({ determination: { privateNote: privateBefore } });
+    expect((await app?.models.head(modelId))?.elements["note-after"]).toMatchObject({ determination: { privateNote: privateAfter } });
+  } finally {
+    guestEditor?.session.close();
+    ownerEditor.session.close();
+  }
+}, 60_000);
 
 test("branches, their edits and saved versions are on disk and come back after a restart", async () => {
   const dir = path.join(dataDir, "models");

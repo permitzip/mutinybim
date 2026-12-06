@@ -1120,18 +1120,21 @@ export class ModelViewer3D {
     this.keepInPlanCut(new THREE.Box3().setFromObject(this.ghostRoot));
   }
 
-  /** Draw historical outlines outside live batches, picking, extents and placement previews. */
+  /** Draw historical outlines & translucent ghosts outside live batches, picking, extents and placement previews. */
   setRedlineComparison(sides: { readonly before: readonly Solid[]; readonly after: readonly Solid[] } | null): void {
-    for (const [root, solids, material, order] of [
-      [this.redlineBeforeRoot, sides?.before, this.palette.redlineBefore, 20],
-      [this.redlineAfterRoot, sides?.after, this.palette.redlineAfter, 21],
+    for (const [root, solids, lineMat, fillMat, order] of [
+      [this.redlineBeforeRoot, sides?.before, this.palette.redlineBefore, this.palette.redlineBeforeFill, 20],
+      [this.redlineAfterRoot, sides?.after, this.palette.redlineAfter, this.palette.redlineAfterFill, 21],
     ] as const) {
       disposeObject(root);
       root.clear();
       for (const solid of solids ?? []) {
         const body = solidGeometry(solid);
-        const line = new THREE.LineSegments(new THREE.EdgesGeometry(body, 30), material);
-        body.dispose();
+        const mesh = new THREE.Mesh(body, fillMat);
+        placeSolid(mesh, solid);
+        mesh.renderOrder = order - 2;
+        root.add(mesh);
+        const line = new THREE.LineSegments(new THREE.EdgesGeometry(body, 30), lineMat);
         placeSolid(line, solid);
         line.computeLineDistances();
         line.renderOrder = order;

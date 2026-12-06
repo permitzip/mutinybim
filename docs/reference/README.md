@@ -6,17 +6,17 @@ Generated from the code on every change, for people and for agents. For guides a
 
 ## Writing scripts
 
-- [Example scripts](examples.md): 22 whole scripts to copy
+- [Example scripts](examples.md): 32 whole scripts to copy
 - [Recipes](recipes.md): 48 worked tasks
-- Script kit: 360 functions
-  - [ctx: the script context](script-kit/ctx.md): 25 functions
+- Script kit: 378 functions
+  - [ctx: the script context](script-kit/ctx.md): 26 functions
   - [units](script-kit/units.md): 10 functions
-  - [building](script-kit/building.md): 44 functions
+  - [building](script-kit/building.md): 46 functions
   - [routes](script-kit/routes.md): 18 functions
   - [equipment](script-kit/equipment.md): 3 functions
-  - [parts](script-kit/parts.md): 10 functions
+  - [parts](script-kit/parts.md): 11 functions
   - [PartBuilder](script-kit/part-builder.md): 22 functions
-  - [documents](script-kit/documents.md): 105 functions
+  - [documents](script-kit/documents.md): 119 functions
   - [markups](script-kit/markups.md): 16 functions
   - [drafting](script-kit/drafting.md): 25 functions
   - [checks](script-kit/checks.md): 2 functions
@@ -35,4 +35,4 @@ Generated from the code on every change, for people and for agents. For guides a
 ## The platform
 
 - [Add-ons](add-ons.md): 10 add-ons and what each contributes
-- [Tool server tools](mcp-tools.md): 168 MCP tools in 12 families
+- [Tool server tools](mcp-tools.md): core MCP server (at most 10 tools) + 168 total tools across 12 families (non-core MCP servers/families deprecated in favor of scripting)

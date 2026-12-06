@@ -1,12 +1,13 @@
 ---
 name: mutinybim-calcs
-description: "MutinyBIM pack for calculations: list and run code calculations against the model, duct size advice from airflow, a duct system's pressure report, a pipe system's hydraulics report, fitting coefficient overrides, a pipe system's code sizing proposal, and service size from an equipment list. Use with the mutinybim core. Trigger on: calculation, calc, duct size, pressure drop, static pressure, external static, hydraulics, fixture pressure, size pipes, gas sizing, coefficient, service size."
+description: "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for calculations: list and run code calculations against the model, duct size advice from airflow, a duct system's pressure report, a pipe system's hydraulics report, fitting coefficient overrides, a pipe system's code sizing proposal, and service size from an equipment list. Use with the mutinybim core. Trigger on: calculation, calc, duct size, pressure drop, static pressure, external static, hydraulics, fixture pressure, size pipes, gas sizing, coefficient, service size."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server with the calcs family turned on (bim_enable_pack, --packs calcs, or /packs/calcs/mcp under the MutinyBIM base)."
+compatibility: "DEPRECATED legacy MCP family — prefer the core mutinybim MCP server (/mcp) + @permitzip/bim-script. Needs the mutinybim MCP server with the calcs family turned on (bim_enable_pack, --packs calcs, or /packs/calcs/mcp under the MutinyBIM base)."
 metadata:
   pack: "calcs"
   mcp-server: "mutinybim"
   family: "calcs"
+  deprecated: "true"
   token-cap: "3700"
   tools: "bim_list_calcs bim_run_calc bim_suggest_duct_size bim_pressure_report bim_pipe_report bim_set_fitting_coefficient_override bim_size_pipes bim_service_from_equipment_list"
 ---
@@ -238,7 +239,9 @@ One-line diagrams that show these sizes are `mutinybim-electrical`.
 
 <!-- tools: rendered from the catalogue by `npm run build:files`; edit the catalogue, not this list -->
 
-## Tools in this family
+## Tools in this legacy family (deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/<family>/mcp`) and legacy tool packs are deprecated in favor of the core `mutinybim` MCP server (`/mcp`) + `@permitzip/bim-script`.
 
 | Tool |
 | --- |

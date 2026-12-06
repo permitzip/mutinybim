@@ -6,15 +6,19 @@
  */
 import type { ComponentProps, ReactNode } from "react";
 import { randomUUID } from "node:crypto";
-import { Badge, Button, buttonVariants, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator } from "@permitzip/bim-ui";
+import { requestedPlanReview, returnedPlanReview } from "./approval-feedback";
+import { ApprovalPlanView, type ApprovalPlanMode } from "./approval-plan-view";
+import { approvalPlanEvidence } from "./approval-plan";
+import { Alert, Badge, Button, buttonVariants, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator, Textarea } from "@permitzip/bim-ui";
 import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
 import { approvalTitle, type PendingApproval } from "./assistant-approvals";
 import type { AgentKeyRow, AssistantGrantRow, LinkedModelRow, ModelAccess, ModelCreation, ModelRow, SharedModelRow, ShareRow, UserRow } from "./db";
 import type { LinkedProvider, LinkedView } from "./linked-hosts";
-import { DEFAULT_STARTER, HOST_STARTER_ADDONS, previewsOfStarters, type ModelSummary, type StarterPreview } from "./models";
+import { DEFAULT_STARTER, HOST_STARTER_ADDONS, previewsOfStarters, type ModelSummary, type PrivateCopySharing, type StarterPreview } from "./models";
 import { fileGroups, fileKindHint, fileKindLabel, formatBytes, type ModelFile, type ModelFileDetail } from "./model-files";
 import { INVITATION_DAYS, type Invitation, type InvitationCard } from "./model-invitations";
 import type { Transfer } from "./model-transfers";
+import type { PublishableNote } from "./note-publication";
 import { formatWhen, page, waitingApprovalsOf, type Flash, type FrameUser } from "./ui";
 
 function frameUser(user: UserRow): FrameUser {
@@ -531,7 +535,13 @@ function OwnModel({ m }: { m: ModelRow }) {
           <a href={`/models/${m.id}/share`}>Share</a>
         </Button>
         <Button asChild size="sm" variant="outline">
+          <a href={`/models/${m.id}/publish-notes`}>Publish notes</a>
+        </Button>
+        <Button asChild size="sm" variant="outline">
           <a href={`/models/${m.id}/files`}>Files</a>
+        </Button>
+        <Button asChild size="sm" variant="ghost">
+          <a href={`/models/${m.id}/fork`}>Fork</a>
         </Button>
         <details className="group relative">
           <summary data-slot="button" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "cursor-pointer list-none")}>
@@ -551,6 +561,35 @@ function OwnModel({ m }: { m: ModelRow }) {
         </ConfirmForm>
       </div>
     </li>
+  );
+}
+
+export function forkPage(config: WebConfig, user: UserRow, model: ModelRow, revision: number): string {
+  return page(
+    <Card>
+      <CardHeader>
+        <CardTitle>Fork “{model.name}”</CardTitle>
+        <CardDescription>
+          Create a separate model from saved revision {revision}. The design is copied without internal notes, sharing grants,
+          history, or issued files. Edits to the new model do not affect the original.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form method="post" action={`/models/${model.id}/fork`} className="flex flex-col gap-4">
+          <input type="hidden" name="creation_key" value={randomUUID()} />
+          <input type="hidden" name="source_revision" value={revision} />
+          <Field>
+            <Label htmlFor="fork-model-name">New model name</Label>
+            <Input id="fork-model-name" name="name" required maxLength={120} defaultValue={`${model.name} copy`.slice(0, 120)} />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit">Create fork</Button>
+            <Button asChild variant="outline"><a href="/models">Cancel</a></Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>,
+    { title: "Fork model", user: frameUser(user), quote: config.quote, flash: null, narrow: true },
   );
 }
 
@@ -847,33 +886,72 @@ export function modelsPage(config: WebConfig, user: UserRow, models: readonly Mo
   );
 }
 
+/** Confidential text is shown only in the author's own protected review. */
+export function notePublicationPage(config: WebConfig, user: UserRow, model: ModelRow, notes: readonly PublishableNote[]): string {
+  return page(
+    <>
+      <PageTitle lede="Only verified determination notes you authored on Main are shown. Review the exact public wording before it becomes visible to anyone who can read the model.">Publish notes from “{model.name}”</PageTitle>
+      {notes.length === 0 ? <ModelEmpty title="No notes you can publish">Older notes without a verified author stay internal.</ModelEmpty> : notes.map((note) => (
+        <Card key={note.id}>
+          <CardHeader>
+            <CardTitle>{note.title}</CardTitle>
+            <CardDescription>Reviewed against saved model Rev {note.revision} on Main.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="rounded-(--mutiny-radius) border border-(--mutiny-border) p-3">
+              <strong>Current internal note</strong>
+              <p className="whitespace-pre-wrap">{note.privateNote}</p>
+            </div>
+            {note.publicNote ? <div className="rounded-(--mutiny-radius) border border-(--mutiny-border) p-3">
+              <strong>Current public note</strong>
+              <p className="whitespace-pre-wrap">{note.publicNote}</p>
+            </div> : null}
+            <form method="post" action={`/models/${model.id}/publish-notes`} className="flex flex-col gap-3">
+              <input type="hidden" name="note_id" value={note.id} />
+              <input type="hidden" name="note_digest" value={note.digest} />
+              <Field>
+                <Label htmlFor={`public-note-${note.id}`}>Exact wording to make public</Label>
+                <Textarea id={`public-note-${note.id}`} name="public_note" maxLength={1000} rows={4} required />
+                <FieldHint>This replaces the public note on the determination. It does not publish the original internal text unless you include it.</FieldHint>
+              </Field>
+              <div><Button type="submit">Review publication</Button></div>
+            </form>
+          </CardContent>
+        </Card>
+      ))}
+      <Button asChild variant="outline"><a href="/models">Back to My models</a></Button>
+    </>,
+    { title: "Publish my notes", user: frameUser(user), quote: config.quote, current: "models" },
+  );
+}
+
 /** A model's stored files (#30): its printed and issued sets, for everyone who can open the model. */
-export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, access: ModelAccess, files: readonly ModelFile[], details: ReadonlyMap<string, ModelFileDetail> = new Map()): string {
+export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, access: ModelAccess, files: readonly ModelFile[], details: ReadonlyMap<string, ModelFileDetail> = new Map(), copy?: { readonly id: string; readonly name: string }): string {
   return page(
     <>
       <div className="flex flex-col gap-3">
         <nav aria-label="Where you are" className="flex flex-wrap items-center gap-2 text-sm text-(--mutiny-muted)" data-testid="files-trail">
           <a href="/models">My models</a>
           <span aria-hidden="true">›</span>
-          <a href={`/m/${model.id}?view=plan`} className="max-w-64 truncate">
-            {model.name}
+          <a href={`/m/${model.id}?view=plan${copy ? `&branch=${encodeURIComponent(copy.id)}` : ""}`} className="max-w-64 truncate">
+            {copy ? `${model.name} · ${copy.name}` : model.name}
           </a>
           <span aria-hidden="true">›</span>
           <span aria-current="page" className="font-semibold text-(--mutiny-text)">
             Files
           </span>
         </nav>
-        <PageTitle lede={access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{model.name}”</PageTitle>
+        <PageTitle lede={copy ? "Saved exports from this exact copy. Only people who can open the copy can download them." : access === "view" ? "This model’s printed and issued drawing sets. You can download them with view-only access." : "This model’s printed and issued drawing sets. Anyone the model is shared with can download them."}>Files of “{copy?.name ?? model.name}”</PageTitle>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Drawing sets</CardTitle>
-          <CardDescription>{files.length === 0 ? "Nothing stored yet." : `${files.length} ${files.length === 1 ? "file" : "files"}. Issued sets first, each list newest first.`}</CardDescription>
+          <CardTitle>{copy ? "Saved copy exports" : "Drawing sets"}</CardTitle>
+          <CardDescription>{files.length === 0 ? "Nothing stored yet." : `${files.length} ${files.length === 1 ? "file" : "files"}. ${copy ? "Newest first." : "Issued sets first, each list newest first."}`}</CardDescription>
         </CardHeader>
         <CardContent>
           {files.length === 0 ? (
             <ModelEmpty title="No files yet">
-              Sheets you draw in the editor stay in the model. A set is listed here once it is printed or issued, which an assistant connected to your account does for you. See <a href="/connect">Connect an assistant</a>.
+              {copy ? "An export appears here once it has been prepared from a saved revision of this copy." : <>Sheets you draw in the editor stay in the model. A set is listed here once it is printed or issued, which an assistant connected to your account does for you. See <a href="/connect">Connect an assistant</a>.</>}
             </ModelEmpty>
           ) : (
             <div className="flex flex-col gap-6" data-testid="model-files">
@@ -905,7 +983,7 @@ export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, acc
                               {fileKindLabel(f.kind)}
                             </Badge>
                             <Button asChild size="sm">
-                              <a href={`/files/${f.id}`} download>
+                              <a href={copy ? `/models/${model.id}/files/copy/${encodeURIComponent(copy.id)}/${f.id}` : `/files/${f.id}`} download>
                                 Download
                               </a>
                             </Button>
@@ -945,6 +1023,71 @@ export function filesPage(config: WebConfig, user: UserRow, model: ModelRow, acc
       </Card>
     </>,
     { title: `Files of ${model.name}`, user: frameUser(user), quote: config.quote, current: "models" },
+  );
+}
+
+/** The creator's private working copies, never the project or any other person's copies. */
+export function copyAccessPage(config: WebConfig, user: UserRow, model: ModelRow, copies: readonly PrivateCopySharing[], people: ReadonlyMap<string, UserRow>, saved: boolean): string {
+  return page(
+    <>
+      <PageTitle lede="Name people who already have access to the model. This changes only the selected private working copy, with no change to Main or to other copies.">Private copies of “{model.name}”</PageTitle>
+      {saved ? <Alert>Copy access saved.</Alert> : null}
+      {copies.length === 0 ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>No private working copies created by you</EmptyTitle>
+            <EmptyDescription>Open Copies in the model and choose Private option when you make a copy.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : copies.map((copy) => {
+        const copyPath = `/models/${model.id}/copy-access/${copy.id}`;
+        return (
+          <Card key={copy.id}>
+            <CardHeader>
+              <CardTitle>{copy.name}</CardTitle>
+              <CardDescription className="flex flex-wrap gap-3">
+                <a className="underline" href={`/m/${model.id}?branch=${encodeURIComponent(copy.id)}`}>Open this copy</a>
+                <a className="underline" href={`/models/${model.id}/files?branch=${encodeURIComponent(copy.id)}`}>Saved copy exports</a>
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {copy.shares.length > 0 ? (
+                <ul className="flex flex-col gap-2">
+                  {copy.shares.map((share) => (
+                    <li key={share.userId} className="flex flex-wrap items-center gap-2">
+                      <span className="grow">{people.get(share.userId)?.email ?? "Former model member"}</span>
+                      <Badge variant="outline">{share.capability === "edit" ? "Can edit" : "Can view"}</Badge>
+                      <form method="post" action={copyPath}>
+                        <input type="hidden" name="recipient" value={share.userId} />
+                        <Button type="submit" name="copy_access" value="remove" variant="outline" size="sm">Remove share</Button>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              ) : <CardDescription>Only you can open this copy so far.</CardDescription>}
+              {copy.open ? (
+                <form method="post" action={copyPath} className="flex flex-wrap items-end gap-3">
+                  <Field className="min-w-52 grow">
+                    <Label htmlFor={`copy-email-${copy.id}`}>Model member email</Label>
+                    <Input id={`copy-email-${copy.id}`} type="email" name="email" required maxLength={254} />
+                  </Field>
+                  <Field>
+                    <Label htmlFor={`copy-access-${copy.id}`}>Access</Label>
+                    <NativeSelect id={`copy-access-${copy.id}`} name="copy_access">
+                      <option value="read">Can view</option>
+                      <option value="edit">Can edit</option>
+                    </NativeSelect>
+                  </Field>
+                  <Button type="submit">Save copy access</Button>
+                </form>
+              ) : <CardDescription>This copy is closed. Existing shares can be removed.</CardDescription>}
+            </CardContent>
+          </Card>
+        );
+      })}
+      <Button asChild variant="outline"><a href={`/m/${model.id}`}>Back to Main</a></Button>
+    </>,
+    { title: "Private copy access", user: frameUser(user), quote: config.quote, current: "models" },
   );
 }
 
@@ -1495,15 +1638,15 @@ const APPROVAL_STATE_WORDS: Record<PendingApproval["state"], string> = {
   expired: "Dropped",
 };
 
-function ApprovalBadge({ state }: { state: PendingApproval["state"] }) {
-  return <Badge variant={state === "waiting" ? "default" : state === "failed" || state === "declined" ? "destructive" : "secondary"}>{APPROVAL_STATE_WORDS[state]}</Badge>;
+function ApprovalBadge({ state, returned = false }: { state: PendingApproval["state"]; returned?: boolean }) {
+  return <Badge variant={state === "waiting" ? "default" : !returned && (state === "failed" || state === "declined") ? "destructive" : "secondary"}>{returned ? "Returned for changes" : APPROVAL_STATE_WORDS[state]}</Badge>;
 }
 
-function ApprovalButtons({ item }: { item: PendingApproval }) {
+function ApprovalButtons({ item, stale = false }: { item: PendingApproval; stale?: boolean }) {
   if (item.state !== "waiting") return null;
   return (
     <form method="post" action={`/approvals/${item.id}`} className="flex flex-wrap gap-2">
-      <Button type="submit" name="decision" value="approve" data-testid="approve">
+      <Button type="submit" name="decision" value="approve" data-testid="approve" disabled={stale}>
         Approve
       </Button>
       <Button type="submit" name="decision" value="decline" variant="outline">
@@ -1536,14 +1679,14 @@ export function approvalsPage(config: WebConfig, user: UserRow, items: readonly 
                     <a href={`/approvals/${item.id}`} className="min-w-0 break-words">
                       {approvalTitle(item)}
                     </a>{" "}
-                    <ApprovalBadge state={item.state} />
+                    <ApprovalBadge state={item.state} returned={Boolean(returnedPlanReview(item.landing))} />
                   </CardTitle>
                   <CardDescription>
                     {item.clientName} · {formatWhen(new Date(item.createdAt).toISOString())}
                   </CardDescription>
                 </CardHeader>
                 {item.outcome ? <CardDescription>{item.outcome}</CardDescription> : null}
-                <ApprovalButtons item={item} />
+                {item.kind === "retry" && approvalPlanEvidence(item.landing) ? <Button asChild size="sm" variant="outline"><a href={`/approvals/${item.id}`}>Review before and after</a></Button> : <ApprovalButtons item={item} />}
               </Card>
             </li>
           ))}
@@ -1554,18 +1697,22 @@ export function approvalsPage(config: WebConfig, user: UserRow, items: readonly 
   );
 }
 
-export function approvalPage(config: WebConfig, user: UserRow, item: PendingApproval): string {
+export function approvalPage(config: WebConfig, user: UserRow, item: PendingApproval, mode: ApprovalPlanMode = "overlay", stale = false): string {
   const title = approvalTitle(item);
+  const review = item.kind === "retry" ? approvalPlanEvidence(item.landing) : undefined;
+  const canReturn = !stale && item.state === "waiting" && Boolean(requestedPlanReview(item.landing));
+  const [baseId, copyId] = item.modelId.split("~");
+  const modelHref = baseId ? `/m/${encodeURIComponent(baseId)}${copyId ? `?branch=${encodeURIComponent(copyId)}` : ""}` : null;
   // The request word for word, as the assistant sent it, under the plain title.
   const details = item.summary === title ? item.details : [item.summary, ...item.details];
   return page(
     <Card>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-2xl">
-          <span className="min-w-0 break-words">{title}</span> <ApprovalBadge state={item.state} />
+          <span className="min-w-0 break-words">{title}</span> <ApprovalBadge state={item.state} returned={Boolean(returnedPlanReview(item.landing))} />
         </CardTitle>
         <CardDescription>
-          {item.clientName} wants to make this change in {item.modelId ? <a href={`/m/${encodeURIComponent(item.modelId.split("~")[0] ?? item.modelId)}`}>“{item.modelName}”</a> : item.modelName}, asked {formatWhen(new Date(item.createdAt).toISOString())}.
+          {item.clientName} wants to make this change in {modelHref ? <a href={modelHref}>“{item.modelName}”</a> : item.modelName}, asked {formatWhen(new Date(item.createdAt).toISOString())}.
         </CardDescription>
       </CardHeader>
       {details.length > 0 ? (
@@ -1573,17 +1720,19 @@ export function approvalPage(config: WebConfig, user: UserRow, item: PendingAppr
           <code>{details.join("\n")}</code>
         </pre>
       ) : null}
+      {review ? <ApprovalPlanView id={item.id} review={review} mode={mode} canReturn={canReturn} /> : null}
+      {stale ? <Alert role="status">The saved revision changed since this proposal. Nothing changed from this request. Ask your assistant to preview it again.</Alert> : null}
       {item.outcome ? (
         <CardDescription role="status" data-testid="approval-outcome">
           {item.outcome}
         </CardDescription>
       ) : null}
-      <ApprovalButtons item={item} />
+      <ApprovalButtons item={item} stale={stale} />
       <CardFooter>
         <a href="/approvals">All approvals</a>
       </CardFooter>
     </Card>,
-    { title: "Approve a change", user: frameUser(user), quote: config.quote, current: "approvals", narrow: true },
+    { title: "Approve a change", user: frameUser(user), quote: config.quote, current: "approvals", narrow: !review, ...(canReturn ? { scripts: ["/static/approval-feedback.js"] } : {}) },
   );
 }
 

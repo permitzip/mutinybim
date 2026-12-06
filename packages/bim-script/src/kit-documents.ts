@@ -1,4 +1,17 @@
+import { projectIntake } from "./kit-project-intake";
+import { projectTemplates } from "./kit-project-template";
 import {
+  reviewTitleBlockFields,
+  reviewedDraftTitleFields,
+  type ReviewedTitleProfile,
+  type TitleFieldObservation,
+  assessAudienceIssue,
+  type AudienceEvidence,
+  type AudienceRule,
+  type IssueAudience,
+  assessExternalPlot,
+  type ExternalPlotEvidence,
+  type ExternalPlotExpectation,
   DETAIL_LINE_STYLES,
   HATCH_PATTERNS,
   KEYNOTE_FIELD,
@@ -51,8 +64,10 @@ import {
   planAutoTopDescription,
   planReachRange,
   polygonBounds,
+  projectIssueVariant,
   resolveUnderlayFrame,
   resolveViewProps,
+  reviewAudienceDates,
   sheetLayoutCommand,
   sheetViewports,
   sheetsShowingElements,
@@ -68,6 +83,8 @@ import {
   viewCropBox3d,
   workingAngleOf,
   type Aabb3,
+  type AudienceCalendarInput,
+  type AudienceCalendarReview,
   type AutoTagCategory,
   type CadUnit,
   type Command,
@@ -84,6 +101,8 @@ import {
   type LinkedDetailRef,
   type DiagramHints,
   type KeynoteBadgeShape,
+  type IssueVariantPlan,
+  type IssueVariantSelection,
   type LookFrom,
   type ModelState,
   type OneLineSpec,
@@ -129,7 +148,12 @@ import {
   type UnifiedStorybookOptions,
   type UnifiedStorybookResult,
   type Validity,
+  audienceWithheld as withheldFor,
+  findImpactedSheets as impactedSheetsForDiff,
+  type AudienceWithheld,
+  type ImpactedSheet,
 } from "@permitzip/bim-kernel";
+export type { IssueVariantPlan, IssueVariantSelection, IssueVariantSheetSelection, IssueVariantViewSelection } from "@permitzip/bim-kernel";
 import { decisionTemplateFromDetermination, type DecisionTemplateItem } from "@permitzip/bim-library";
 export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, DeliverableMatrix, DeliverableReceipt, DeliverableRequirement,
   DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
@@ -151,6 +175,8 @@ import {
   type StyledGanttReview,
 } from "@permitzip/bim-kernel/schedules";
 import { measureIn, type Measure } from "@permitzip/bim-units";
+import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
+export type { TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { ScriptExportRequest, ScriptRenderRequest } from "./output";
 import {
@@ -159,7 +185,7 @@ import {
   type FormatStandardNoteOptions,
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
-import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { onUneditedInput, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -177,6 +203,8 @@ type TagSpecOf = NonNullable<AddDrawingItem["tag"]>;
 type DimOf = NonNullable<AddDrawingItem["dim"]>;
 
 export type {
+  AudienceCalendarInput,
+  AudienceCalendarReview,
   KeynoteBadgeShape,
   SheetTableBorder,
   SheetTableDivider,
@@ -1451,6 +1479,47 @@ export interface UnderlaySummary {
 }
 
 export const documents = {
+  /**
+   * Preview exact-audience dates without changing the model or sending anything.
+   * Business-day rules need explicit weekends, holidays and coverage. Missing
+   * events remain pending, and an estimated window never becomes a deadline.
+   */
+  reviewAudienceDates(input: AudienceCalendarInput): AudienceCalendarReview {
+    return reviewAudienceDates(input);
+  },
+  ...projectIntake,
+  /** Preview a positive list against the working copy. Does not pin, print, approve or issue the model. */
+  issueVariantPlan(ctx: ScriptContext, selection: IssueVariantSelection): IssueVariantPlan {
+    return onWorking(ctx, "documents.issueVariantPlan", (model) => projectIssueVariant(model, selection).plan);
+  },
+
+  /** Uses the existing draft sheet fields; never sets names, approvals or seal statements. */
+  bindReviewedTitleBlock(ctx: ScriptContext, sheetId: string, profile: ReviewedTitleProfile): void {
+    ctx.model.get(sheetId);
+    const fields = onWorking(ctx, "documents.bindReviewedTitleBlock", (model) => {
+      const sheet = model.elements[sheetId];
+      if (sheet?.kind !== "sheet" || sheet.deleted) throw new ScriptRunError("Choose a live, unissued draft sheet.");
+      return reviewedDraftTitleFields(sheet, profile);
+    });
+    ctx.edit({ type: "set_sheet_properties", sheetId, fields });
+  },
+
+  /** Read-only checks on supplied observations. This cannot attest an original PDF or verify a signature. */
+  reviewTitleBlock(profile: ReviewedTitleProfile, discipline: string, observations: readonly TitleFieldObservation[]) {
+    return { ...reviewTitleBlockFields(profile, discipline, observations), evidenceOrigin: "supplied_observations_only" as const };
+  },
+
+  ...projectTemplates,
+  /** Preview supplied observations. Only the local host inspects and stages exact files. */
+  reviewAudienceIssue(audience: IssueAudience, rules: readonly AudienceRule[], included: readonly AudienceEvidence[]) {
+    return { ...assessAudienceIssue(audience, rules, included), evidenceOrigin: "supplied_observations_only" as const };
+  },
+
+  /** Check already supplied evidence. This does not read a PDF or claim a native render. */
+  reviewExternalPlot(expected: ExternalPlotExpectation, evidence: ExternalPlotEvidence) {
+    return { ...assessExternalPlot(expected, evidence), evidenceOrigin: "supplied_measurements_only" as const };
+  },
+
   /** Creates the standard takeoff schedule, with the editor's quantity-only handoff. */
   takeoffSchedule(ctx: ScriptContext, input: { readonly name?: string; readonly id?: string } = {}): string {
     const viewId = input.id ?? ctx.id("takeoff");
@@ -1474,6 +1543,13 @@ export const documents = {
   },
   /** Reuse one exact issued sheet in a review matrix without interpreting issue metadata as a signature. */
   issuedDeliverableReceipt: issuedSheetDeliverableReceipt,
+  /** Compare fixed native equipment against two named technical-room plans. This is measured plan evidence, not approval. */
+  technicalRoomFit(ctx: ScriptContext, input: TechnicalRoomFitSpec) {
+    ctx.model.get(input.equipmentId);
+    for (const id of input.drawingBasisIds) ctx.model.get(id);
+    return onWorking(ctx, "documents.technicalRoomFit", (model) => technicalRoomFitSchedule(model, structuredClone(input)));
+  },
+
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     const sheetId = spec.id ?? ctx.id("sheet");
@@ -2413,6 +2489,19 @@ export const documents = {
       ctx.edit({ type: "set_record_notes", recordId, privateNote: pn });
     }
     return recordId;
+  },
+  /** Before sharing, issuing or exporting: how many private notes a reader would not see. Counts only, never note text. Omit the party for an outside audience. */
+  audienceWithheld(ctx: ScriptContext, readerPartyId?: string | null): AudienceWithheld {
+    const party = readerPartyId ?? null;
+    const slice = sliceOf(ctx);
+    return onWorking(ctx, "documents.audienceWithheld", (model) => {
+      const live = withheldFor(model, { readerPartyId: party });
+      if (slice && !slice.includePrivateNotes && slice.audienceWithheld) {
+        const base = party ? (slice.audienceWithheld.byParty?.[party] ?? slice.audienceWithheld.outside) : slice.audienceWithheld.outside;
+        return { records: base.records + live.records, notes: base.notes + live.notes };
+      }
+      return live;
+    });
   },
   /** List all project Code References / Studies from both local `rule` records and any bound external `kernel.requirements_source` provider snapshots, optionally filtered by discipline or element id. */
   codeReferences(ctx: ScriptContext, options?: { readonly discipline?: string; readonly elementId?: string }) {
@@ -4038,6 +4127,33 @@ export const documents = {
         ...(opts?.planeThickness !== undefined ? { planeThicknessMm: mm(opts.planeThickness, "Plane thickness") } : {}),
       };
       return checkUnderlayAlignment(model, target.id, kernelOpts);
+    });
+  },
+  /**
+   * Lists every drawing sheet impacted by the script's staged edits (or by a
+   * specific list of element ids), with paper-space highlight boxes (mm) for
+   * each affected viewport, schedule, or sheet note.
+   */
+  impactedSheets(ctx: ScriptContext, elementIds?: readonly string[]): readonly ImpactedSheet[] {
+    return onWorking(ctx, "documents.impactedSheets", (afterModel) => {
+      const beforeModel = onUneditedInput(ctx, "documents.impactedSheets", (m) => m) ?? afterModel;
+      if (elementIds && elementIds.length > 0) {
+        const synthetic = {
+          added: [],
+          modified: elementIds.map((id) => ({
+            id,
+            kind: (afterModel.elements[id] ?? beforeModel.elements[id])?.kind ?? "element",
+            label: id,
+            status: "modified" as const,
+            fields: [],
+          })),
+          removed: [],
+          counts: { added: 0, modified: elementIds.length, removed: 0, total: elementIds.length },
+          changedIds: [...elementIds],
+        };
+        return impactedSheetsForDiff(beforeModel, afterModel, synthetic);
+      }
+      return impactedSheetsForDiff(beforeModel, afterModel);
     });
   },
 };

@@ -20,10 +20,11 @@ In this repository today:
   schedules.
 - **The Building Model editor.** `packages/bim-editor` with the host contract
   in `packages/bim-editor-host` and a standalone host.
-- **Tool server.** `packages/bim-mcp`: the core tool pack (run scripts, four
-  reads) over MCP on stdio or HTTP, with the local script runner in
-  `packages/bim-script-runner`, and every other tool family as add-on packs
-  in `packages/bim-mcp-packs` (`--packs all`).
+- **Tool server.** `packages/bim-mcp`: the core MCP tool server (at most 10
+  tools: run/check/apply scripts and four reads) over stdio or HTTP, with the
+  local script runner in `packages/bim-script-runner`. Legacy single-purpose
+  MCP servers and tool packs in `packages/bim-mcp-packs` (`--packs`) are
+  **deprecated** in favor of the core server + `@permitzip/bim-script`.
 - **Demo.** `npm install && npm run demo`: the editor on an in-memory dev
   server. No database, no Docker.
 - **The hosted app.** [app.mutinybim.com](https://app.mutinybim.com) offers

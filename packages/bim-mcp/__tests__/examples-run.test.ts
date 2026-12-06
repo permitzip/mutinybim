@@ -141,6 +141,13 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toMatch(/^Small office/);
   }, 120_000);
 
+  it("issue-variants: builds a synthetic review source without issuing either variant", async () => {
+    const result = await run("issue-variants");
+    expect(ofKind(result.model, "sheet").map((row) => field<string>(row, "number")).sort()).toEqual(["G-993", "G-994"]);
+    expect(ofKind(result.model, "wall")).toHaveLength(2);
+    expect(result.label).toBe("Build a synthetic source for two issue variants");
+  }, 120_000);
+
   it("small-office: IFC 4.3 preserves the storeys, typed walls and room identities", async () => {
     const { model } = await run("small-office");
     const { text } = exportIfc({

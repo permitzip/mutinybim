@@ -2,7 +2,7 @@
 
 # Tool server (MCP) tools
 
-What an assistant connected to the tool server can call: 168 tools. The default list is the core pack, at most 10 tools; every other family is opt-in. The script API is the product: an assistant works by writing a script ([the kit](script-kit/ctx.md)), not by calling many tools. `?` marks an optional input.
+What an assistant connected to the tool server can call: 168 tools. The default list is the core MCP server (`/mcp`), at most 10 tools; **all other single-purpose MCP servers and legacy tool families (`/packs/<family>/mcp`, `--packs`, `packages/bim-mcp-packs`) are deprecated in favor of the scripting kit ([the kit](script-kit/ctx.md))**. The script API is the product: an assistant works by writing a script, not by calling many tools. `?` marks an optional input.
 
 ## MutinyBIM core
 
@@ -24,31 +24,31 @@ Input: `project_id`?, `model_id`?, `level`?, `zone`?, `script`?, `selection`?, `
 
 ### bim_run_script
 
-Preview: run a script on this thread's sealed machine (no network, 1 GB, 30 s, 2 MB) and check its output. Saves nothing; returns changes, optional clashes, apply_with and script_id.
+Preview: run a script on this thread's sealed machine (no network, 1 GB, 30 s, 2 MB) and check its output without saving; returns changes, optional clashes, apply_with, script_id and planned exports. Read-only scripts can export the saved revision. ctx.reviewActions lists staged edits without writing files.
 
-Input: `project_id`?, `model_id`?, `level`?, `zone`?, `script`, `values`?, `selection`?, `clashes`?
+Input: `project_id`?, `model_id`?, `level`?, `zone`?, `script`, `values`?, `selection`?, `selection_context`?, `clashes`?
 
 ### bim_apply_output
 
-Land bim_run_script's apply_with.args (unchanged) as one undo step after the person approves; re-runs and lands only what was previewed. Outside clients send output + provenance instead of script.
+Land bim_run_script's apply_with.args (unchanged) as one undo step after approval; re-runs and lands only what was previewed, exporting files from the saved revision. If revision_requested, revise using review_feedback and preview again. Outside clients send output + provenance.
 
-Input: `project_id`?, `model_id`, `level`?, `zone`?, `base_revision`, `script`?, `output`?, `provenance`?, `values`?, `selection`?, `output_hash`, `label`, `steps`, `changes`, `approval`
+Input: `project_id`?, `model_id`, `level`?, `zone`?, `base_revision`, `script`?, `output`?, `provenance`?, `values`?, `selection`?, `selection_context`?, `output_hash`, `action_receipt_id`?, `label`, `steps`, `changes`, `approval`
 
 ### bim_save_part_type
 
 Save bim_run_script's part types (apply_with.args) and the script version to the firm library after the person approves; re-runs and saves only what was previewed.
 
-Input: `project_id`?, `model_id`?, `script`, `values`?, `output_hash`, `parts`, `save_as`?
+Input: `project_id`?, `model_id`?, `base_revision`?, `script`, `values`?, `output_hash`, `parts`, `save_as`?
 
 ### bim_model_summary
 
-Counts by element kind, the areas (level / zone / discipline) the model has, systems with their total airflow, serviceLinks (what feeds what, such as circuits: source panel, slots, member count, connected load; bim_query_elements on a link's id lists its members), open validation issues, the Not placed yet list (parts that exist before they are drawn, each with its circuit), a compact Provenance Storybook index (strictProvenance flag + up to 8 active decisions with drill-down hint), open questions and assumptions, the revision this was read at, and (on hosted models) the current branch and list of existing model branches. Start here, then read one area at a time.
+Counts by kind, areas (level/zone/discipline), systems, serviceLinks (circuits/feeders), open validation issues, Not placed yet list, Provenance Storybook index (strictProvenance + active decisions), open questions/assumptions, revision, and hosted branches. Start here, then read one area at a time.
 
 Input: `project_id`?, `model_id`, `level`?, `zone`?, `questions`?
 
 ### bim_query_elements
 
-List elements by kind, class, area and discipline with the facts needed to plan an edit (sizes in inches, lengths and positions in feet, airflow in CFM). A part's connectors say what serves them (its circuit) or free; a service_link row gives its source, positions and member ids. An id is only a name: a part is not placed yet only when its row says so. Returns the revision read and the total matched. Filter by level/zone on large models.
+List elements by kind, class, area and discipline (sizes in inches, lengths/positions in feet, airflow in CFM) with connector service links and revision read. Filter by level/zone on large models.
 
 Input: `project_id`?, `model_id`, `level`?, `zone`?, `kinds`?, `class`?, `discipline`?, `ids`?, `limit`?, `why`?, `if_removed`?
 
@@ -64,7 +64,9 @@ Open validation issues (disconnected connectors, undersized branches, …) with 
 
 Input: `project_id`?, `model_id`, `level`?, `zone`?, `limit`?
 
-## Model reads and everyday edits
+## Model reads and everyday edits (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/model/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `model`: Schedule rows, levels, views and sheets, linked models, surfaces; previews and the everyday part edits; pictures, printing and issuing sheets; coordination lint.
 
@@ -232,7 +234,9 @@ End of a batch: counts, findings by rule, this thread's last edits, up to 3 smal
 
 Input: `project_id`, `model_id`, `views`?, `sheets`?, `max_images`?
 
-## Drafting and annotation
+## Drafting and annotation (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/drafting/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `drafting`: Dimensions, tags, notes with leaders, detail linework and detail components.
 
@@ -340,7 +344,9 @@ Put drawing items in a detail group (they then select, move, copy and modify tog
 
 Input: `project_id`, `model_id`, `base_revision`?, `owner`, `item_ids`, `group`
 
-## Duct and pipe runs
+## Duct and pipe runs (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/ducts-pipes/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `ducts-pipes`: Route, connect, resize, slope, insulate and fit duct and pipe runs.
 
@@ -466,7 +472,9 @@ Place a valve, union, coupling, cleanout, test tee, P-trap, gas cock, drip leg o
 
 Input: `project_id`, `model_id`, `level`?, `zone`?, `base_revision`?, `at_ft`, `family`, `params`?, `element_id`?, `segment_id`?
 
-## Electrical circuits and diagrams
+## Electrical circuits and diagrams (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/electrical/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `electrical`: Panels, circuits, feeders, receptacle proposals, one-line and riser diagrams.
 
@@ -580,7 +588,9 @@ From a service size (yours or bim_service_from_equipment_list's): meter, optiona
 
 Input: `project_id`, `model_id`, `base_revision`?, `level`, `origin_ft`?, `room`?, `service_a`, `system`, `meter`?, `main_disconnect`?, `plan_only`?, `distribution`?, `equipment`?
 
-## Plumbing loads and design
+## Plumbing loads and design (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/plumbing/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `plumbing`: Fixture load points, connection types, pipe types and each pipe system's sizing.
 
@@ -616,7 +626,9 @@ One change. system_look: colour/pattern/weight (null: standard). system_sizing /
 
 Input: `project_id`, `model_id`, `base_revision`?, `action`, `system`?, `colour`?, `pattern`?, `weight`?, `sizing_mode`?, `demand_curve`?, `building_type`?, `insulation_schedule`?, `insulation_source`?, `pipe_type`?, `replaces`?, `name`?
 
-## Views and sheets
+## Views and sheets (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/views-sheets/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `views-sheets`: Views, crops, 3D views, sheets, viewports, sheet notes and layout.
 
@@ -730,7 +742,9 @@ Size, fit, or switch a saved 3D view's 3D crop box: box_ft sets it exactly; fit 
 
 Input: `project_id`, `model_id`, `base_revision`?, `view`, `box_ft`?, `fit`?, `element_ids`?, `region_ft`?, `crop_on`?, `show_box`?, `align`?
 
-## Coordination and linked models
+## Coordination and linked models (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/coordination/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `coordination`: Linked models, levels from them, coordinates, accepted findings and rooms.
 
@@ -832,7 +846,9 @@ Adds rooms (outline in feet) with a wall on each edge, doors, windows and counte
 
 Input: `project_id`, `model_id`, `base_revision`?, `level`, `rooms`, `openings`?, `casework`?, `wall_thickness_in`?
 
-## Groups, phases and typed elements
+## Groups, phases and typed elements (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/groups-phases/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `groups-phases`: Groups, locks, phases, phase filters and typed element values.
 
@@ -928,7 +944,9 @@ One change per call on walls, slabs, openings, rooms, grids, columns, beams and 
 
 Input: `project_id`, `model_id`, `level`?, `zone`?, `base_revision`?, `element_ids`?, `class`?, `type_id`?, `values`?, `place`?, `lock`?, `new_type`?, `code`?, `architecture`?
 
-## Part definitions
+## Part definitions (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/parts/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `parts`: Draft, check and save parts, the firm's part library, clearances and hosts.
 
@@ -1000,7 +1018,9 @@ A level surface at a height over a plan rectangle (feet) to place air devices on
 
 Input: `project_id`, `model_id`, `level`?, `zone`?, `base_revision`?, `plane_id`?, `level_id`?, `name`?, `height_above_level_ft`?, `corner1_x_ft`?, `corner1_y_ft`?, `corner2_x_ft`?, `corner2_y_ft`?
 
-## Calculations
+## Calculations (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/calcs/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `calcs`: Code calculations, duct size advice, duct pressure and pipe hydraulics reports, pipe sizing and service size.
 
@@ -1054,7 +1074,9 @@ Reads an equipment schedule (paste, CSV or PDF text) into rows (line = non-blank
 
 Input: `project_id`, `text`, `voltage_v`, `phases`, `classes`?, `occupancy`?, `spare_pct`?, `nec_edition`?
 
-## Schedules
+## Schedules (Deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/schedules/mcp`) and legacy `--packs` tool families are being deprecated in favor of the core MCP server (`/mcp`) + [`@permitzip/bim-script`](script-kit/ctx.md).
 
 Family `schedules`: Define schedules, edit their cells and manage the schedule library.
 

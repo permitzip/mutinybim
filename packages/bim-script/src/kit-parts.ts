@@ -14,6 +14,8 @@ import {
   partDefinition,
   partTypeDefinitionSchema,
   partTypeIssues,
+  previewPartReloadImpact,
+  type PartReloadImpact,
   planeFrame,
   rawServiceLabel,
   refreshBuiltinPartTypes,
@@ -976,6 +978,13 @@ function fixedPoint(frame: ReturnType<typeof planeFrame>, u: number, v: number):
   return [frame.origin[0] + frame.uAxis[0] * u + frame.vAxis[0] * v, frame.origin[1] + frame.uAxis[1] * u + frame.vAxis[1] * v, frame.origin[2] + frame.uAxis[2] * u + frame.vAxis[2] * v];
 }
 
+export interface PartTypeReloadSpec {
+  readonly typeId: string;
+  readonly partId: string;
+  readonly replacement: PartTypeDefinition;
+}
+
+
 export interface RegisteredSystemKind {
   /** Exact systemKind id to pass on connectors and routes (e.g. `"supply_air"`, `"domestic_cold_water"`, `"compressed_air"`, `"other"`). */
   readonly id: string;
@@ -1021,6 +1030,15 @@ export const parts = {
         discipline: row.discipline,
         lineCode: codes.get(row.id) ?? (row.lineCode && row.lineCode.length > 0 ? row.lineCode : null),
       }));
+  },
+  /** Inspect one selected instance before an existing save_part_types replacement. Never stages it. */
+  previewTypeReload(ctx: ScriptContext, spec: PartTypeReloadSpec): PartReloadImpact {
+    return onWorking(ctx, "parts.previewTypeReload", (model) => {
+      const replacement = partTypeDefinitionSchema.safeParse(spec.replacement);
+      if (!replacement.success) return { scope: "selected_instance", status: "not_checked", modelId: model.modelId, revision: model.revision,
+        typeId: spec.typeId, partId: spec.partId, reason: "The replacement does not read as a native part definition." };
+      return previewPartReloadImpact(model, spec.typeId, spec.partId, replacement.data);
+    });
   },
   /** The starter library's part types (every discipline), filtered by words in the family, type or id; place one by its id. */
   starterTypes(ctx: ScriptContext, words?: string): readonly LibraryEntry[] {

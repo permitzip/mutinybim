@@ -2,19 +2,26 @@
  * The models this app serves. Each model runs in this process behind the
  * same sync protocol the model server speaks (bim-sync's in-memory host:
  * sequencer, hub, branches and versions), opened on first use. After every
- * change (debounced) the whole model is written to one file: Main and its
- * history, every branch with its own edits, and every saved version. It is
- * read back when the model is next opened, so all of it survives a restart.
+ * change the whole model is written to one file: Main and its history, every
+ * branch with its own edits, and every saved version. It is read back when
+ * the model is next opened, so all of it survives a restart.
+ *
+ * "Saved" means "in that file". Other people see an edit at once; its author
+ * is answered, and pages are told its revision is durable, only when the
+ * write holding it has landed. Changes that arrive during a write share the
+ * next one.
  *
  * This is the single-machine store. A deployment that outgrows it points the
  * editor at a model server with a Postgres commit store instead.
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, isBuildingStoryLevel, modelSetupOf, parseBranchModelId, type ModelState, type Sheet } from "@permitzip/bim-kernel";
+import { lineageRole } from "@permitzip/bim-kernel/lineages";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { InMemoryBranchHost, type InMemoryHostSnapshot, type SyncHub } from "@permitzip/bim-sync";
+import { InMemoryBranchHost, type InMemoryHostSnapshot, type PrincipalLineage, type SyncHub } from "@permitzip/bim-sync";
+import { lineageRights, rightsOn, type LineageGrantRecord } from "@permitzip/bim-sync/lineages";
 
 /** A model with one level, the same start the tool server gives a new model. */
 export function blankModel(modelId: string): ModelState {
@@ -88,6 +95,32 @@ const FILE_FORMAT = "mutinybim-web/model@2";
 interface ModelFile {
   readonly format: typeof FILE_FORMAT;
   readonly host: InMemoryHostSnapshot;
+  readonly privateCopyShares?: unknown;
+}
+
+export type CopyShareCapability = "read" | "edit";
+
+interface CopyShare extends LineageGrantRecord {
+  readonly lineageId: string;
+  readonly userId: string;
+  readonly grantedBy: string;
+  readonly capability: CopyShareCapability;
+}
+
+export interface PrivateCopySharing {
+  readonly id: string;
+  readonly name: string;
+  readonly open: boolean;
+  readonly shares: readonly Pick<CopyShare, "userId" | "capability">[];
+}
+
+function readCopyShares(raw: unknown): readonly CopyShare[] {
+  return Array.isArray(raw) ? raw.flatMap((row: unknown) => {
+    if (typeof row !== "object" || row === null || !("lineageId" in row) || !("userId" in row) || !("grantedBy" in row) || !("capability" in row)
+      || typeof row.lineageId !== "string" || typeof row.userId !== "string" || typeof row.grantedBy !== "string"
+      || (row.capability !== "read" && row.capability !== "edit")) return [];
+    return [{ lineageId: row.lineageId, userId: row.userId, grantedBy: row.grantedBy, capability: row.capability }];
+  }) : [];
 }
 
 function isModelFile(value: unknown): value is ModelFile {
@@ -118,10 +151,97 @@ export function summarize(model: ModelState): ModelSummary {
   return { revision: model.revision, elements: Object.keys(model.elements).length, byKind, levels, connections: model.connections.length };
 }
 
+/** Writes a model's file so that a reader has the old file or the new one, never part of one. */
+export type ModelFileWriter = (target: string, data: string) => Promise<void>;
+
+async function writeThenRename(target: string, data: string): Promise<void> {
+  const temp = `${target}.${process.pid}.tmp`;
+  await writeFile(temp, data);
+  await rename(temp, target);
+}
+
+/** A failed write is tried again after this long, doubling up to the cap. */
+const RETRY_FIRST_MS = 250;
+const RETRY_MAX_MS = 5_000;
+
+/** One model's file writes, one at a time. */
+class Saver {
+  /** Settles when the write under way has ended, either way. */
+  private writing: Promise<void> = Promise.resolve();
+  /** The write that starts when that one ends. */
+  private next: Promise<void> | null = null;
+  private stopped: "deleted" | "stopping" | null = null;
+  private wake: (() => void) | null = null;
+
+  constructor(
+    private readonly modelId: string,
+    private readonly write: () => Promise<void>,
+  ) {}
+
+  /**
+   * Resolves once a write that began after this call has landed, so whatever
+   * was in memory at the call is in the file. Calls made while a write is out
+   * share the next one. A write that fails is tried again until it lands;
+   * this rejects only for a model that was deleted, or when the app is
+   * stopping and the write still fails.
+   */
+  save(): Promise<void> {
+    if (this.stopped === "deleted") return Promise.reject(new Error(`[mutinybim-web] model ${this.modelId} was deleted; it is not saved again`));
+    if (this.next) return this.next;
+    const next = this.writing.then(() => {
+      // From here the write reads the model: a later call needs a write of its own.
+      this.next = null;
+      return this.untilWritten();
+    });
+    this.next = next;
+    this.writing = next.catch(() => {});
+    return next;
+  }
+
+  private async untilWritten(): Promise<void> {
+    for (let attempt = 0; ; attempt += 1) {
+      if (this.stopped === "deleted") throw new Error(`[mutinybim-web] model ${this.modelId} was deleted; it is not saved again`);
+      try {
+        await this.write();
+        return;
+      } catch (err) {
+        const again = this.stopped === null;
+        console.error(`[mutinybim-web] saving a model failed; ${again ? "it stays in memory, nobody is told it is saved, and the write is tried again" : "the app is stopping, so its last changes are not on disk"}`, { modelId: this.modelId, attempt: attempt + 1, err });
+        if (!again) throw err;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** attempt));
+          this.wake = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+        this.wake = null;
+      }
+    }
+  }
+
+  /** `deleted`: nothing more is written. `stopping`: a write that fails is not tried again. */
+  stop(why: "deleted" | "stopping"): void {
+    if (this.stopped !== "deleted") this.stopped = why;
+    this.wake?.();
+  }
+
+  /** Nothing is being written and nothing is waiting to be. */
+  async idle(): Promise<void> {
+    for (;;) {
+      const waiting = this.next;
+      if (waiting) await waiting.catch(() => {});
+      await this.writing;
+      if (!this.next) return;
+    }
+  }
+}
+
 interface Open {
   readonly host: InMemoryBranchHost;
+  readonly saver: Saver;
   readonly stopSaving: () => void;
-  saveTimer: NodeJS.Timeout | null;
+  copyShares: readonly CopyShare[];
   saving: Promise<void>;
 }
 
@@ -131,6 +251,7 @@ export class ModelStore {
   constructor(
     private readonly dir: string,
     private readonly onSaved: (modelId: string) => void = () => {},
+    private readonly writeFileSafely: ModelFileWriter = writeThenRename,
   ) {}
 
   private file(modelId: string): string {
@@ -144,40 +265,65 @@ export class ModelStore {
     await writeFile(this.file(modelId), canonicalJson(starterModel(modelId, kind)), { flag: "wx" });
   }
 
-  private async load(modelId: string): Promise<{ readonly head: ModelState; readonly host: InMemoryHostSnapshot | null }> {
+  private async load(modelId: string): Promise<{ readonly head: ModelState; readonly host: InMemoryHostSnapshot | null; readonly copyShares: readonly CopyShare[] }> {
     const raw = await readFile(this.file(modelId), "utf8");
     const parsed: unknown = JSON.parse(raw);
-    if (isModelFile(parsed)) return { head: parsed.host.main.head, host: parsed.host };
-    if (isModelState(parsed)) return { head: parsed, host: null };
+    if (isModelFile(parsed)) return { head: parsed.host.main.head, host: parsed.host, copyShares: readCopyShares(parsed.privateCopyShares) };
+    if (isModelState(parsed)) return { head: parsed, host: null, copyShares: [] };
     throw new Error(`[mutinybim-web] the saved file for model ${modelId} is not a model`);
   }
 
-  private async persist(modelId: string, opened: Open): Promise<void> {
-    await opened.host.main.sequencer.exportSnapshot();
-    const file: ModelFile = { format: FILE_FORMAT, host: await opened.host.snapshot() };
+  private async persist(modelId: string, opened: Open, copyShares = opened.copyShares, recordActivity = true, requiredRevision?: number): Promise<boolean> {
+    const main = opened.host.main.sequencer;
+    if (requiredRevision !== undefined) await main.exportSnapshot();
+    const file: ModelFile = { format: FILE_FORMAT, host: await opened.host.snapshot(), ...(copyShares.length > 0 ? { privateCopyShares: copyShares } : {}) };
+    if (requiredRevision !== undefined && file.host.main.head.revision !== requiredRevision) return false;
     const target = this.file(modelId);
-    const temp = `${target}.${process.pid}.tmp`;
-    await writeFile(temp, JSON.stringify(file));
-    await rename(temp, target);
-    this.onSaved(modelId);
+    const body = JSON.stringify(file);
+    if (requiredRevision === undefined) {
+      await this.writeFileSafely(target, body);
+    } else {
+      const temp = `${target}.${process.pid}.tmp`;
+      const handle = await open(temp, "w");
+      try { await handle.writeFile(body); await handle.sync(); }
+      finally { await handle.close(); }
+      if ((await main.head()).revision !== requiredRevision) {
+        await unlink(temp).catch(() => {});
+        return false;
+      }
+      await rename(temp, target);
+    }
+    if (recordActivity) this.onSaved(modelId);
+    return requiredRevision === undefined || (await main.head()).revision === requiredRevision;
   }
 
-  private scheduleSave(modelId: string, opened: Open): void {
-    if (opened.saveTimer) return;
-    opened.saveTimer = setTimeout(() => {
-      opened.saveTimer = null;
-      opened.saving = opened.saving
-        .then(() => this.persist(modelId, opened))
-        .catch((err: unknown) => console.error("[mutinybim-web] saving a model failed; it stays in memory and is retried on the next change", { modelId, err }));
-    }, 750);
+  /** All file writes for this model share one queue. A concurrent confirmation cannot replace a newer snapshot with old bytes. */
+  private queueSave(modelId: string, opened: Open, requiredRevision?: number): Promise<boolean> {
+    const pending = opened.saving.then(() => this.persist(modelId, opened, opened.copyShares, true, requiredRevision));
+    opened.saving = pending.then(() => undefined, () => undefined);
+    return pending;
+  }
+
+  /** Prove this exact Main revision reached the saved model file, or give no receipt. */
+  async confirmSavedRevision(modelId: string, revision: number): Promise<boolean> {
+    const opened = await this.served(modelId);
+    return this.queueSave(modelId, opened, revision);
   }
 
   private async openModel(modelId: string): Promise<Open> {
     const saved = await this.load(modelId);
-    const host = await InMemoryBranchHost.start(saved.head, {}, null, {}, saved.host ?? undefined);
-    const opened: Open = { host, stopSaving: () => {}, saveTimer: null, saving: Promise.resolve() };
-    const stop = host.onChange(() => this.scheduleSave(modelId, opened));
-    return Object.assign(opened, { stopSaving: stop });
+    const started: { opened: Open | null } = { opened: null };
+    const saver = new Saver(modelId, async () => {
+      if (started.opened) await this.persist(modelId, started.opened);
+    });
+    // An edit is durable, and its author answered, once the write that holds it has landed (#519).
+    const host = await InMemoryBranchHost.start(saved.head, {}, null, {}, saved.host ?? undefined, { save: () => saver.save() });
+    const stopSaving = host.onChange((what) => {
+      if (what === "records") void saver.save().catch(() => {});
+    });
+    const opened: Open = { host, saver, stopSaving, copyShares: saved.copyShares, saving: Promise.resolve() };
+    started.opened = opened;
+    return opened;
   }
 
   private served(modelId: string): Promise<Open> {
@@ -193,6 +339,64 @@ export class ModelStore {
     return opened;
   }
 
+  /** Existing project grants reach the root; the shared lineage rules decide each copy. */
+  async copyAdmission(baseModelId: string, modelId: string, personId: string, canEditRoot: boolean): Promise<{ readonly lineage: PrincipalLineage; readonly canWrite: boolean; readonly name: string } | null> {
+    const opened = await this.served(baseModelId);
+    const chain = await opened.host.chainOf(modelId);
+    const here = chain?.[0];
+    if (!chain || !here) return null;
+    const rightsOf: PrincipalLineage["rightsOf"] = (on) => lineageRights({
+      userId: personId, model: { read: true, edit: canEditRoot }, chain: on, grants: opened.copyShares,
+    });
+    const rights = rightsOf(chain);
+    const mine = rightsOn(rights, here.lineage.id);
+    return mine.has("read") ? { lineage: { lineageId: here.lineage.id, personId, rights, rightsOf }, canWrite: mine.has("edit"), name: here.lineage.name } : null;
+  }
+
+  /** Copy access settings are visible only to each private working copy's creator. */
+  async copySharing(baseModelId: string, creatorId: string): Promise<readonly PrivateCopySharing[]> {
+    const opened = await this.served(baseModelId);
+    return (await opened.host.registry.rows(baseModelId))
+      .filter(({ lineage }) => lineage.parent !== null && lineage.role === "private_option" && lineage.createdBy.kind === "person" && lineage.createdBy.subject === creatorId)
+      .map(({ lineage }) => ({
+        id: lineage.id, name: lineage.name, open: lineage.state === "open",
+        shares: opened.copyShares.filter((row) => row.lineageId === lineage.id && row.grantedBy === creatorId)
+          .map(({ userId, capability }) => ({ userId, capability })),
+      }));
+  }
+
+  /** Only the creator may name another person. This never changes the model's own grants. */
+  async changeCopyShare(baseModelId: string, input: { readonly copyId: string; readonly creatorId: string; readonly userId: string; readonly capability: CopyShareCapability | null }): Promise<boolean> {
+    const opened = await this.served(baseModelId);
+    const saved = opened.saving.then(async () => {
+      const owned = (await this.copySharing(baseModelId, input.creatorId)).find((copy) => copy.id === input.copyId);
+      if (!owned || input.userId === input.creatorId || (input.capability !== null && !owned.open)) return false;
+      const previous = opened.copyShares.find((r) => r.lineageId === input.copyId && r.userId === input.userId);
+      if ((previous?.capability ?? null) === input.capability) return true;
+      const next = opened.copyShares.filter((r) => !(r.lineageId === input.copyId && r.userId === input.userId));
+      if (input.capability !== null) next.push({
+        lineageId: input.copyId, userId: input.userId, grantedBy: input.creatorId, capability: input.capability,
+      });
+      // A setting is visible to the authorizer only after its snapshot was saved.
+      await this.persist(baseModelId, opened, next);
+      opened.copyShares = next;
+      return true;
+    });
+    opened.saving = saved.then(() => undefined, () => undefined);
+    return saved;
+  }
+
+  /** Files currently publish to all readers of Main. A named-only copy or its descendants cannot use that destination. */
+  async filesCanPublishFrom(modelId: string, legacy = false): Promise<boolean> {
+    const branch = parseBranchModelId(modelId);
+    if (!branch) return !modelId.includes("~");
+    const { host } = await this.served(branch.baseModelId);
+    const chain = await host.chainOf(modelId);
+    // Older printing indexed every branch on the base, even after its
+    // metadata was deleted. Retain those existing files, not new writes.
+    return chain === null ? legacy : chain.every(({ lineage }) => lineage.parent === null || lineageRole(lineage.role)?.read === "parent_readers");
+  }
+
   /** The hub for Main or one of its branches (`<model>~<branch>`); null for a branch this process doesn't have. */
   async hubFor(baseModelId: string, requested: string | null): Promise<SyncHub | null> {
     const opened = await this.served(baseModelId);
@@ -200,6 +404,20 @@ export class ModelStore {
     const branch = await opened.host.open(requested);
     if (branch) return branch.hub;
     return parseBranchModelId(requested) ? null : opened.host.main.hub;
+  }
+
+  /** The branch may release only an exact revision present in the hosted saved snapshot. */
+  async keepExactCopyRevision(baseModelId: string, modelId: string, revision: number): Promise<boolean> {
+    const opened = await this.served(baseModelId);
+    const saved = opened.saving.then(async () => {
+      const copy = await opened.host.open(modelId);
+      if (!copy || (await copy.sequencer.head()).revision !== revision) return false;
+      // Saving the current state for a read-only export is not a model edit.
+      await this.persist(baseModelId, opened, opened.copyShares, false);
+      return (await copy.sequencer.head()).revision === revision;
+    });
+    opened.saving = saved.then(() => undefined, () => undefined);
+    return saved;
   }
 
   /** Main, its branches and saved versions for one model, opened if it isn't already. */
@@ -228,25 +446,30 @@ export class ModelStore {
     this.open.delete(modelId);
     if (pending) {
       const opened = await pending;
-      if (opened.saveTimer) clearTimeout(opened.saveTimer);
       opened.stopSaving();
-      await opened.saving;
+      // A page still connected can no longer save: its edits are refused as not saved, and the file is not written again.
+      opened.saver.stop("deleted");
+      await opened.saver.idle();
     }
     await rename(this.file(modelId), `${this.file(modelId)}.deleted-${Date.now()}`);
   }
 
-  /** Saves every open model now (shutdown). */
+  /** Persist an explicit release before telling the person it was saved. */
+  async saveNow(modelId: string): Promise<void> {
+    const opened = await this.served(modelId);
+    const writing = opened.saving.then(async () => { await this.persist(modelId, opened); });
+    opened.saving = writing.catch((err: unknown) => console.error("[mutinybim-web] explicit model save failed", { modelId, err }));
+    await writing;
+  }
+
+  /** Waits until every open model's changes are in its file (shutdown). A write that fails now is not tried again. */
   async flush(): Promise<void> {
     for (const [modelId, pending] of this.open) {
       const opened = await pending;
-      if (opened.saveTimer) {
-        clearTimeout(opened.saveTimer);
-        opened.saveTimer = null;
-        await opened.saving;
-        await this.persist(modelId, opened);
-      } else {
-        await opened.saving;
-      }
+      opened.saver.stop("stopping");
+      await opened.host.drain().catch((err: unknown) => console.error("[mutinybim-web] a model's last edits could not be saved before stopping", { modelId, err }));
+      await opened.saver.idle();
+      await opened.saving;
     }
   }
 }

@@ -13,16 +13,16 @@ import { serveHttp, serveStdio } from "./transports";
  *   mutinybim-mcp --http --port 3333               streamable HTTP at http://127.0.0.1:3333/mcp
  *   mutinybim-mcp --model-server ws://127.0.0.1:3095/sync --model f-a-demo
  *                                                  the models of a running dev server (npm run demo)
- *   mutinybim-mcp --approve auto                   a local demo: every change lands without asking
+ *   mutinybim-mcp --approve auto                   a local demo: changes without exports land without asking
  *   mutinybim-mcp --read-only                      reads and previews only
  *   mutinybim-mcp --no-scripts                     scripts refused
- *   mutinybim-mcp --packs drafting,electrical       the core plus those tool families from the start
+ *   mutinybim-mcp --packs drafting,electrical       [DEPRECATED] the core plus those legacy tool families from the start
  *   mutinybim-mcp --packs all --files ./mutinybim-files
- *                                                  the core plus every add-on tool family; sheets and sets are written under --files
+ *                                                  [DEPRECATED] the core plus every legacy add-on tool family; prefer @permitzip/bim-script
  *
- * The default is the core only (scripts do the rest). Every family is still
- * on the server, off: the agent turns one on with bim_enable_pack. Over HTTP,
- * /mcp is the core and /packs/<family>/mcp is the core plus that family.
+ * The default is the core MCP server only (`/mcp`, at most 10 tools; scripts do
+ * the rest). All non-core MCP servers (`/packs/<family>/mcp`) and legacy
+ * `--packs` tool families are deprecated in favor of `@permitzip/bim-script`.
  */
 
 export interface CliOptions {
@@ -132,14 +132,15 @@ export async function startCli(options: CliOptions, repoRoot: string, packsFor?:
   const instructions =
     `Models here: ${options.models.join(", ")} (on ${where}); project_id may be left out. ` +
     `Scripts run ${LOCAL_RUNS_WHERE}. ` +
-    (options.approve === "auto" ? "Approvals: --approve auto, so changes land without asking (a local demo). " : "Approvals: every change asks the person in their client before it lands. ") +
+    (options.approve === "auto" ? "Approvals: --approve auto, so changes without exports land without asking (a local demo). " : "Approvals: every change asks the person in their client before it lands. ") +
     (options.readOnly ? "This server is read-only. " : "");
   if (options.packs !== "none" && !packsFor) throw new Error("--packs needs the add-on packs (@permitzip/bim-mcp-packs); start the server with packages/bim-mcp/bin/mutinybim-mcp.mjs.");
   const startFamilies = options.packs === "none" ? [] : options.packs;
   const make = (families: readonly string[] | "all" = startFamilies) =>
     createBimToolServer({ host, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE, instructions, families, ...(packsFor ? { packs: packsFor(host, options.files) } : {}) });
   const log = (line: string) => process.stderr.write(`[mutinybim-mcp] ${line}\n`);
-  if (options.approve === "auto") log("--approve auto: every change lands without asking. Use this only for a local demo.");
+  if (options.packs !== "none") log("Deprecation notice: --packs and non-core MCP tool families are deprecated in favor of the core MCP server (/mcp) + @permitzip/bim-script.");
+  if (options.approve === "auto") log("--approve auto: changes without exports land without asking. Use this only for a local demo.");
   if (options.transport === "stdio") {
     const mcp = await serveStdio(() => make());
     log(`serving on stdio; models ${options.models.join(", ")} on ${where}`);

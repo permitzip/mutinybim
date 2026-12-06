@@ -18,6 +18,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Create styled mechanical sheet M-101 combining Plan Reference Notes, Equipment Schedule, and Legend." });
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     // Simple 36 ft x 24 ft studio suite

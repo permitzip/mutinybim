@@ -188,6 +188,7 @@ export function SelectionPanel({
               {definition && (
                 <PartUpdateReview
                   modelTypes={[{ typeId: el.typeId, definition }]}
+                  focus={{ model: view, partId: el.id }}
                   placedCopies={{ [el.typeId]: session.partsOfType(el.typeId) }}
                   canEdit={canEdit}
                   editBlockedReason={INSPECTOR_BLOCKED}

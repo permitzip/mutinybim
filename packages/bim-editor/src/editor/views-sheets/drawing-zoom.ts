@@ -291,6 +291,35 @@ export function useDrawingZoom(viewportRef: RefObject<HTMLDivElement | null>, pa
     [viewportRef, zoomBy],
   )
 
+  const zoomToPaperBox = useCallback(
+    (box: { readonly min: PaperMm; readonly max: PaperMm }, padMm = 28) => {
+      const { size: sz, paper: p } = env.current
+      if (sz.w <= 0 || sz.h <= 0 || p.x <= 0 || p.y <= 0) {
+        fit()
+        return
+      }
+      const fitW = fitWidthFor(sz, p)
+      if (fitW <= 0) {
+        fit()
+        return
+      }
+      const boxW = Math.max(24, box.max.x - box.min.x + padMm * 2)
+      const boxH = Math.max(18, box.max.y - box.min.y + padMm * 2)
+      const lim = zoomLimits(p.x, fitW)
+      const desiredZoom = clampZoom(Math.min(p.x / boxW, p.y / boxH, 6), lim)
+      const pxPerMm = (desiredZoom * fitW) / p.x
+      const cxMm = (box.min.x + box.max.x) / 2
+      const cyMm = (box.min.y + box.max.y) / 2
+      const target: PaperView = {
+        zoom: desiredZoom,
+        x: sz.w / 2 - cxMm * pxPerMm,
+        y: sz.h / 2 - cyMm * pxPerMm,
+      }
+      show({ ...keepOnScreen(target, sz, paperPx(target, sz, p)), fitted: false }, true)
+    },
+    [fit, show],
+  )
+
   const paperStyle: CSSProperties = {
     position: 'absolute',
     left: state.x,
@@ -311,5 +340,6 @@ export function useDrawingZoom(viewportRef: RefObject<HTMLDivElement | null>, pa
     fit,
     actualSize: () => setZoom(actualSizeZoom(paper.x, fitWidthPx)),
     setZoom,
+    zoomToPaperBox,
   }
 }

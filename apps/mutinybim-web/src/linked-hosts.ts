@@ -38,6 +38,16 @@ const HOST_TIMEOUT_MS = 8_000;
 /** Marks a sign-in state as a linked-models one (oauth_states.return_to). */
 export const LINK_STATE_PREFIX = "models:";
 
+function personStatePrefix(user: Pick<UserRow, "id">): string {
+  return `${LINK_STATE_PREFIX}${encodeURIComponent(user.id)}:`;
+}
+
+/** Where the same signed-in account that began a model link may return. */
+export function linkedReturnFor(user: Pick<UserRow, "id">, stored: string): string | null {
+  const prefix = personStatePrefix(user);
+  return stored.startsWith(prefix) ? stored.slice(prefix.length) : null;
+}
+
 export function isLinkedAlias(modelId: string): boolean {
   return (parseBranchModelId(modelId)?.baseModelId ?? modelId).startsWith(LINKED_ALIAS_PREFIX);
 }
@@ -113,7 +123,7 @@ export interface LinkedHosts {
   readonly keyMissing: boolean;
   provider(id: string): LinkedProvider | null;
   /** Where to send the person to allow the pass at the host. */
-  start(provider: LinkedProvider, returnTo: string): Promise<string>;
+  start(provider: LinkedProvider, user: UserRow, returnTo: string): Promise<string>;
   /** Trades the host's code for the pass and keeps it. */
   finish(provider: LinkedProvider, user: UserRow, code: string, codeVerifier: string): Promise<void>;
   /** The host's list for this person (cached a minute unless `fresh`). */
@@ -256,6 +266,9 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
         console.error("[mutinybim-web linked] refreshing a pass failed", { provider: provider.id, status: response.status });
         throw new HostAnswer("down", `${hostName(provider)} isn't answering right now.`);
       }
+      const source = await readList(user, provider, pass.access);
+      if (source === "wrong_account") throw await reconnect(user, provider, differentAccountWords(provider));
+      if (source === "unauthorized") throw await reconnect(user, provider, "the host refused the refreshed pass");
       await keep(user, provider, grant.client_id, pass);
       return pass.access;
     })();
@@ -278,7 +291,13 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
     }
   }
 
-  async function fetchList(user: UserRow, provider: LinkedProvider, access: string): Promise<readonly LinkedModelRow[] | "unauthorized"> {
+  type ListedRows = Parameters<Db["replaceLinkedModels"]>[2];
+
+  function differentAccountWords(provider: LinkedProvider): string {
+    return `That ${hostName(provider)} sign-in isn't the one linked to this account. Connect again with the same ${hostName(provider)} account.`;
+  }
+
+  async function readList(user: UserRow, provider: LinkedProvider, access: string): Promise<ListedRows | "unauthorized" | "wrong_account"> {
     let response: Response;
     try {
       response = await fetchImpl(provider.models.list, { headers: { authorization: `Bearer ${access}`, accept: "application/json" }, signal: AbortSignal.timeout(HOST_TIMEOUT_MS) });
@@ -294,16 +313,26 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
     const body = await readJsonBody(response);
     const subject = typeof body.subject === "string" ? body.subject : null;
     const linkedAs = await db.identitySubject(user.id, provider.id);
-    if (subject && linkedAs && subject !== linkedAs) {
-      await unlinkQuietly(user, provider);
-      throw new HostAnswer("reconnect", `That ${hostName(provider)} sign-in isn't the one linked to this account. Connect again with the same ${hostName(provider)} account.`);
-    }
+    if (!linkedAs || (subject && subject !== linkedAs)) return "wrong_account";
     const models = Array.isArray(body.models) ? body.models : [];
-    const rows = models.flatMap((m) => {
+    return models.flatMap((m) => {
       if (!isRecord(m) || typeof m.id !== "string" || typeof m.project_id !== "string" || typeof m.label !== "string") return [];
       return [{ remoteModelId: m.id, remoteProjectId: m.project_id, label: m.label.slice(0, 160), canEdit: m.can_edit === true, openUrl: openUrlFor(provider, m.open_url) }];
     });
+  }
+
+  async function keepList(user: UserRow, provider: LinkedProvider, rows: ListedRows): Promise<readonly LinkedModelRow[]> {
     return db.replaceLinkedModels(user.id, provider.id, rows, () => `${LINKED_ALIAS_PREFIX}${randomBytes(10).toString("hex")}`);
+  }
+
+  async function fetchList(user: UserRow, provider: LinkedProvider, access: string): Promise<readonly LinkedModelRow[] | "unauthorized"> {
+    const rows = await readList(user, provider, access);
+    if (rows === "unauthorized") return rows;
+    if (rows === "wrong_account") {
+      await unlinkQuietly(user, provider);
+      throw new HostAnswer("reconnect", differentAccountWords(provider));
+    }
+    return keepList(user, provider, rows);
   }
 
   async function unlinkQuietly(user: UserRow, provider: LinkedProvider): Promise<void> {
@@ -349,13 +378,13 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
     keyMissing: configured.length > 0 && !keys,
     provider: (id) => providers.find((p) => p.id === id) ?? null,
 
-    async start(provider, returnTo) {
+    async start(provider, user, returnTo) {
       const redirectUri = linkedCallbackUri(config.origin, provider);
       const metadata = await discover(provider, fetchImpl);
       const clientId = await clientIdFor(passClient(provider), metadata, redirectUri, db, fetchImpl);
       const { verifier, challenge } = pkcePair();
       const state = randomToken();
-      await db.saveOAuthState({ state, provider: provider.id, codeVerifier: verifier, returnTo: `${LINK_STATE_PREFIX}${returnTo}` });
+      await db.saveOAuthState({ state, provider: provider.id, codeVerifier: verifier, returnTo: `${personStatePrefix(user)}${returnTo}` });
       const target = new URL(metadata.authorization_endpoint);
       target.searchParams.set("response_type", "code");
       target.searchParams.set("client_id", clientId);
@@ -389,8 +418,21 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
         console.error("[mutinybim-web linked] the host didn't issue a pass", { provider: provider.id, status: response.status, error: body.error });
         throw new SignInError(`${hostName(provider)} didn't allow it${typeof body.error_description === "string" ? `: ${body.error_description}` : ""}. Try again.`);
       }
+      // A new connection must be proven before it can replace the existing
+      // account's pass or send a tool call through an already-known alias.
+      let listed: Awaited<ReturnType<typeof readList>>;
+      try {
+        listed = await readList(user, provider, pass.access);
+      } catch (err) {
+        if (err instanceof HostAnswer) throw new SignInError(err.words);
+        throw err;
+      }
+      if (listed === "wrong_account") throw new SignInError(differentAccountWords(provider));
+      if (listed === "unauthorized") throw new SignInError(`${hostName(provider)} didn't accept the new connection. Try again.`);
       await keep(user, provider, clientId, pass);
       cache.delete(cacheKey(user.id, provider.id));
+      const rows = await keepList(user, provider, listed);
+      cache.set(cacheKey(user.id, provider.id), { at: Date.now(), view: { provider, state: "ok", rows } });
       console.log("[mutinybim-web linked] a person linked their models", { provider: provider.id, userId: user.id });
     },
 
