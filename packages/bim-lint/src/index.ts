@@ -27,3 +27,4 @@ export { measurePair, penetration, distance, loftConvex, prismConvex, boxConvex,
 export { UniformGrid } from "./spatial/grid";
 export { elementShape, elementName, convexHull2 } from "./shapes";
 export { pointInPolygon, type BodyRecord, type Surface } from "./index-state";
+export { compareSharedSiteClashes } from "./shared-site-clashes";
