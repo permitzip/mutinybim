@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { FileImage, FileText, FileX, Layers, Upload } from 'lucide-react'
 import {
   elementsOfKind,
@@ -121,8 +121,12 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
     [model],
   )
 
+  // The defaults apply once per opening. `levels` changes identity on every model save, so
+  // re-applying them on each change would snap the person's chosen tab back.
+  const defaultsApplied = useRef(false)
   useEffect(() => {
     if (!open) {
+      defaultsApplied.current = false
       setPicked(null)
       setPage('1')
       setPageCount(null)
@@ -131,16 +135,28 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
       setLocalBusy(false)
       setPdfPage('1')
       setViewOnlyId('__all__')
-    } else {
-      setTab(underlays ? 'workspace' : 'local')
-      const defaultHost: HostChoice | '' = levelId
-        ? `level:${levelId}`
-        : levels[0]
-          ? `level:${levels[0].id}`
-          : ''
-      setHostChoice(defaultHost)
+      return
     }
-  }, [open, levelId, levels, underlays])
+    const defaultHost: HostChoice | '' = levelId
+      ? `level:${levelId}`
+      : levels[0]
+        ? `level:${levels[0].id}`
+        : ''
+    if (!defaultsApplied.current) {
+      defaultsApplied.current = true
+      setTab(underlays ? 'workspace' : 'local')
+      setHostChoice(defaultHost)
+    } else {
+      // A chosen host stays while it is still offered (a level, ref plane or section deleted
+      // meanwhile falls back to the default); an empty one takes the default as levels arrive.
+      const offered = new Set<string>([
+        ...levels.map((l) => `level:${l.id}`),
+        ...refPlanes.map((r) => `ref:${r.id}`),
+        ...sectionViews.map((v) => `view:${v.id}`),
+      ])
+      setHostChoice((current) => (current && offered.has(current) ? current : defaultHost))
+    }
+  }, [open, levelId, levels, refPlanes, sectionViews, underlays])
 
   useEffect(() => {
     if (!picked || picked.format !== 'pdf') {
