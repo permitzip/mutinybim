@@ -17,6 +17,9 @@ import {
   extractModelAnalyticalBoundaries,
   extractSpaceAnalyticalBoundaries,
   floorRoomCoverage,
+  nativeLevelCoverage,
+  type NativeLevelCoverage,
+  type NativeLevelCoverageRequest,
   isCoreElement,
   lengthText,
   nearestWallFace,
@@ -61,7 +64,7 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { existingLevel, levelOf } from "./levels";
 import { ScriptReadError } from "./slice";
-import { hasSliceFeature, onWorking, onWorkingIfAny, sliceOf } from "./working";
+import { hasSliceFeature, onWorking, onWorkingIfAny, onWorkingWithTouched, sliceOf } from "./working";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -88,6 +91,12 @@ export interface PlanPoint {
   readonly x: Measure;
   readonly y: Measure;
 }
+
+export type { NativeLevelCoverageRequest, NativeLevelCoverageSelection, NativeLevelCoverage, NativeLevelCoverageRow } from "@permitzip/bim-kernel";
+export interface SavedLevelCoverageSpec extends NativeLevelCoverageRequest {
+  readonly expected?: { readonly modelId: string; readonly revision: number };
+}
+export type SavedLevelCoverage = NativeLevelCoverage & { readonly snapshot: { readonly modelId: string; readonly revision: number } };
 
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
@@ -697,6 +706,24 @@ export interface SurfaceElevationSpec {
 }
 
 export const building = {
+  /** Measure only explicitly selected saved native levels; no current script edits. */
+  levelAreaCoverage(ctx: ScriptContext, input: SavedLevelCoverageSpec): SavedLevelCoverage {
+    const slice = sliceOf(ctx);
+    return onWorkingWithTouched(ctx, "building.levelAreaCoverage", (model, touched) => {
+      const snapshot = { modelId: model.modelId, revision: model.revision };
+      if (!slice || touched.length || slice.modelId !== snapshot.modelId || slice.revision !== snapshot.revision) {
+        return { state: "not_checked", reason: "Read a saved model without proposing edits in the same script.", ids: [], snapshot };
+      }
+      if (input.expected && (input.expected.modelId !== snapshot.modelId || input.expected.revision !== snapshot.revision)) {
+        return { state: "not_checked", reason: "The model or saved revision changed. Select the level evidence again.", ids: [], snapshot };
+      }
+      if (!slice.reads.levels) {
+        return { state: "not_checked", reason: "The native levels are not in this read. Add reads.levels.", ids: [], snapshot };
+      }
+      return { ...nativeLevelCoverage((id) => ctx.model.find(id), ctx.model.levels().filter((el) => el.kind === "level"), input), snapshot };
+    });
+  },
+
   /** Sets projected CRS, horizontal/vertical datum, linear unit (`m`, `ft`, `ftUS`), grid scale factor, and survey benchmarks on the project site. Pass `null` to clear. */
   setSiteCrs(ctx: ScriptContext, spec: SiteCrsSpec | null): void {
     if (spec === null) {

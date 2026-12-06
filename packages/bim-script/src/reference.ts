@@ -817,6 +817,21 @@ export interface DeliverableMatrix {
   readonly outstanding: readonly DeliverableScope[]; readonly approvalsChecked: boolean;
 }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
+export interface NativeLevelCoverageSelection {
+  readonly levelId: string; readonly role: "ordinary" | "setback" | "mezzanine" | "basement";
+  readonly slabIds: readonly string[]; readonly roomIds: readonly string[];
+}
+export interface NativeLevelCoverageRequest { readonly datumLevelId?: string; readonly levels: readonly NativeLevelCoverageSelection[] }
+interface NativeLevelAreaFields {
+  readonly grossFloorFootprint: Measure; readonly netSlabArea: Measure; readonly sharedSlabArea: Measure;
+  readonly coveredRoomArea: Measure; readonly overlappingRoomArea: Measure; readonly unclaimedSlabArea: Measure;
+}
+export interface NativeLevelCoverageRow extends NativeLevelCoverageSelection, NativeLevelAreaFields { readonly elevation: Measure }
+export type NativeLevelCoverage = { readonly state: "not_checked"; readonly reason: string; readonly ids: readonly string[] } |
+  { readonly state: "checked"; readonly scope: "selected_native_level_plans"; readonly levels: readonly NativeLevelCoverageRow[];
+    readonly totalsAcrossLevels: NativeLevelAreaFields; readonly netPlanProjection: Measure };
+export interface SavedLevelCoverageSpec extends NativeLevelCoverageRequest { readonly expected?: { readonly modelId: string; readonly revision: number } }
+export type SavedLevelCoverage = NativeLevelCoverage & { readonly snapshot: { readonly modelId: string; readonly revision: number } };
 export interface FloorRoomCoverageExclusion { readonly roomId: string; readonly code: "missing" | "unsupported" | "open" | "other_level" | "outside"; readonly reason: string }
 export interface FloorRoomCoverageRegion { readonly min: PlanPoint; readonly max: PlanPoint; readonly area: Measure; readonly roomIds: readonly string[] }
 export interface FloorRoomCoverageAreas { readonly area: Measure; readonly regionCount: number; readonly regions: readonly FloorRoomCoverageRegion[] }

@@ -9,6 +9,7 @@ export * from "./space-index";
 export * from "./space-density";
 export * from "./space-fingerprint";
 export * from "./floor-coverage";
+export * from "./level-coverage";
 export * from "./zone-servers";
 export * from "./zone-bounds";
 export * from "./derived-zones";
