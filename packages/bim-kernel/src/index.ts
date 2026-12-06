@@ -268,3 +268,6 @@ export * from "./math/table-lookup";
 export * from "./graph/record-bedrock";
 export * from "./graph/unified-storybook";
 export { recordValidityOf, registerBedrockRelianceSources } from "./validity/record-reliance";
+// Dated coordination over explicitly supplied, content-pinned native models.
+export * from "./coordination/federation";
+export * from "./coordination/federation-scene";
