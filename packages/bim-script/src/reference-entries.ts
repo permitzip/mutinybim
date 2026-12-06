@@ -2100,6 +2100,20 @@ export default defineScript({
     topics: ["schedule", "rebase", "weekly", "monthly", "nested schedule", "planned periods", "baseline", "implementation anchor"],
   },
   {
+    name: "documents.measureDesignOption",
+    summary: "Check a typed area brief against selected native plan outlines in the current script slice. Declare the slab, site and space IDs in reads. Absent or unsupported geometry is not a passed check. This does not save versions, merge options, or assess code compliance.",
+    signature: "measureDesignOption(ctx: ScriptContext, brief: DesignOptionBrief): DesignOptionEvidence",
+    example: KIT_EXAMPLE_SOURCES["design-option-brief"] ?? "",
+    topics: ["design options", "space program", "area brief", "held footprint", "branch review"],
+  },
+  {
+    name: "documents.drawDesignOptionPair",
+    summary: "Preview a same-scale comparison drawing from a typed brief and two supplied native plan-outline reports. Draws only if both options use the same frame and readable outlines on one level. Saved evidence can come from the authorized sync review. This operation does not accept or merge either option.",
+    signature: "drawDesignOptionPair(ctx: ScriptContext, input: { readonly brief: DesignOptionBrief; readonly base: DesignOptionEvidence; readonly left: DesignOptionEvidence; readonly right: DesignOptionEvidence; readonly titles: readonly [string, string]; readonly number: string }): string | null",
+    example: KIT_EXAMPLE_SOURCES["design-option-brief"] ?? "",
+    topics: ["design options", "native branch", "same scale", "side-by-side", "held footprint"],
+  },
+  {
     name: "documents.reviewStyledGantt",
     summary: "Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend. Pass the JSON from `mutiny schedule gantt --evidence` and its layout. Reports exact cells, dates and unknowns. It opens no workbook, edits no model, and does not infer progress.",
     signature: "reviewStyledGantt(cells: unknown, layout: unknown): StyledGanttReview",
