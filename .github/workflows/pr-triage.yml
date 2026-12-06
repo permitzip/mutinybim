@@ -23,6 +23,8 @@ on:
 permissions:
   contents: read
   actions: read
+  checks: read
+  statuses: read
   issues: write
   pull-requests: write
 
@@ -226,17 +228,45 @@ jobs:
               return;
             }
 
-            // 3. Status labels from live eligible reviewer decisions.
-            const reviews = await github.paginate(github.rest.pulls.listReviews, {
-              owner, repo, pull_number, per_page: 100
-            });
+            async function getCiState(sha) {
+              const [statusRes, checksRes] = await Promise.all([
+                github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: sha }),
+                github.rest.checks.listForRef({ owner, repo, ref: sha, per_page: 100 })
+              ]);
+              const runs = (checksRes.data && checksRes.data.check_runs) || [];
+              const statuses = (statusRes.data && statusRes.data.statuses) || [];
+              if (!runs.length && !statuses.length) return "unknown";
+              const badConclusions = new Set(["failure", "timed_out", "action_required", "cancelled", "startup_failure"]);
+              if (
+                statuses.some((s) => s.state === "failure" || s.state === "error") ||
+                runs.some((r) => r.status === "completed" && badConclusions.has(r.conclusion))
+              ) {
+                return "failure";
+              }
+              if (
+                statuses.some((s) => s.state === "pending") ||
+                runs.some((r) => r.status !== "completed")
+              ) {
+                return "pending";
+              }
+              return "success";
+            }
+
+            // 3. Status labels from live eligible reviewer decisions + CI state.
+            const [reviews, ciState] = await Promise.all([
+              github.paginate(github.rest.pulls.listReviews, {
+                owner, repo, pull_number, per_page: 100
+              }),
+              pr.draft ? Promise.resolve("unknown") : getCiState(pr.head.sha)
+            ]);
             const reviewState = gov.summarizeEligibleReviewState(reviews, author, config);
 
             const statusPatch = gov.computeStatusLabelPatch({
               isDraft: Boolean(pr.draft),
               overWipLimit: false,
               currentLabels,
-              reviewState
+              reviewState,
+              ciState
             });
             await addLabelsSafe(statusPatch.add);
             for (const rem of statusPatch.remove) await removeLabelSafe(rem);
@@ -310,16 +340,40 @@ jobs:
               return;
             }
 
-            const reviews = await github.paginate(github.rest.pulls.listReviews, {
-              owner, repo, pull_number: pr.number, per_page: 100
-            });
+            const [reviews, statusRes, checksRes] = await Promise.all([
+              github.paginate(github.rest.pulls.listReviews, {
+                owner, repo, pull_number: pr.number, per_page: 100
+              }),
+              github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: pr.head.sha }),
+              github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, per_page: 100 })
+            ]);
+            const runs = (checksRes.data && checksRes.data.check_runs) || [];
+            const statuses = (statusRes.data && statusRes.data.statuses) || [];
+            const badConclusions = new Set(["failure", "timed_out", "action_required", "cancelled", "startup_failure"]);
+            let ciState = "unknown";
+            if (runs.length || statuses.length) {
+              if (
+                statuses.some((s) => s.state === "failure" || s.state === "error") ||
+                runs.some((r) => r.status === "completed" && badConclusions.has(r.conclusion))
+              ) {
+                ciState = "failure";
+              } else if (
+                statuses.some((s) => s.state === "pending") ||
+                runs.some((r) => r.status !== "completed")
+              ) {
+                ciState = "pending";
+              } else {
+                ciState = "success";
+              }
+            }
             const reviewState = gov.summarizeEligibleReviewState(reviews, pr.user.login, config);
             const currentLabels = (pr.labels || []).map((l) => l.name);
             const patch = gov.computeStatusLabelPatch({
               isDraft: false,
               overWipLimit: currentLabels.includes("wip-limit"),
               currentLabels,
-              reviewState
+              reviewState,
+              ciState
             });
 
             // Fork PRs run pull_request_review with a read-only token; fail softly because
@@ -398,6 +452,30 @@ jobs:
             }
 
             const currentLabels = (pr.labels || []).map((l) => l.name);
+            const [statusRes, checksRes] = await Promise.all([
+              github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: pr.head.sha }),
+              github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, per_page: 100 })
+            ]);
+            const runs = (checksRes.data && checksRes.data.check_runs) || [];
+            const statuses = (statusRes.data && statusRes.data.statuses) || [];
+            const badConclusions = new Set(["failure", "timed_out", "action_required", "cancelled", "startup_failure"]);
+            let ciState = "unknown";
+            if (runs.length || statuses.length) {
+              if (
+                statuses.some((s) => s.state === "failure" || s.state === "error") ||
+                runs.some((r) => r.status === "completed" && badConclusions.has(r.conclusion))
+              ) {
+                ciState = "failure";
+              } else if (
+                statuses.some((s) => s.state === "pending") ||
+                runs.some((r) => r.status !== "completed")
+              ) {
+                ciState = "pending";
+              } else {
+                ciState = "success";
+              }
+            }
+
             let reviewState = "NONE";
             if (cmd === "ready") {
               reviewState = "APPROVED";
@@ -414,7 +492,8 @@ jobs:
               isDraft: Boolean(pr.draft),
               overWipLimit: false,
               currentLabels,
-              reviewState
+              reviewState,
+              ciState
             });
             if (patch.add.length) {
               await github.rest.issues.addLabels({ owner, repo, issue_number: pull_number, labels: patch.add });

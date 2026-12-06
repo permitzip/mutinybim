@@ -320,12 +320,15 @@ function summarizeEligibleReviewState(reviews, author, config) {
 
 /**
  * Compute status label additions/removals for a PR.
+ * `ready-to-merge` requires both reviewer approval AND green CI (when ciState is known);
+ * if CI is failing/pending on an approved PR, omit `ready-to-merge` until CI passes.
  */
 function computeStatusLabelPatch({
   isDraft,
   overWipLimit,
   currentLabels = [],
   reviewState = "NONE",
+  ciState = "success",
 }) {
   const have = new Set(currentLabels);
   const desired = new Set();
@@ -338,7 +341,9 @@ function computeStatusLabelPatch({
     if (reviewState === "CHANGES_REQUESTED") {
       desired.add("changes-requested");
     } else if (reviewState === "APPROVED") {
-      desired.add("ready-to-merge");
+      if (ciState === "success") {
+        desired.add("ready-to-merge");
+      }
     } else {
       desired.add("needs-review");
     }
@@ -351,6 +356,53 @@ function computeStatusLabelPatch({
     if (!desired.has(lbl) && have.has(lbl)) remove.push(lbl);
   }
   return { add, remove };
+}
+
+/**
+ * Compute a PR's last non-bot activity timestamp and last stale-nudge timestamp so
+ * the bot's own stale-nudge comment (which bumps `pr.updated_at`) never resets the
+ * inactivity timer.
+ * @param {{ pr: object, comments?: object[], reviews?: object[], lastCommitMs?: number }} input
+ * @returns {{ lastActivityMs: number, lastNudgeMs: number }}
+ */
+function computePrActivityTimestamps({
+  pr,
+  comments = [],
+  reviews = [],
+  lastCommitMs = 0,
+}) {
+  let lastActivityMs = Date.parse(pr.created_at || 0) || 0;
+  let lastNudgeMs = 0;
+
+  if (Number.isFinite(lastCommitMs) && lastCommitMs > lastActivityMs) {
+    lastActivityMs = lastCommitMs;
+  }
+
+  for (const c of comments || []) {
+    const t = Date.parse(c.created_at || 0) || 0;
+    const body = String(c.body || "");
+    if (body.includes(STALE_MARKER)) {
+      if (t > lastNudgeMs) lastNudgeMs = t;
+      continue;
+    }
+    if (body.includes(WIP_MARKER)) continue;
+    const isBotUser =
+      (c.user && c.user.type === "Bot") ||
+      normalizeLogin(c.user && c.user.login).endsWith("[bot]");
+    if (isBotUser) continue;
+    if (t > lastActivityMs) lastActivityMs = t;
+  }
+
+  for (const r of reviews || []) {
+    const isBotUser =
+      (r.user && r.user.type === "Bot") ||
+      normalizeLogin(r.user && r.user.login).endsWith("[bot]");
+    if (isBotUser) continue;
+    const t = Date.parse(r.submitted_at || r.created_at || 0) || 0;
+    if (t > lastActivityMs) lastActivityMs = t;
+  }
+
+  return { lastActivityMs, lastNudgeMs };
 }
 
 /**
@@ -719,6 +771,7 @@ module.exports = {
   buildWipLimitComment,
   summarizeEligibleReviewState,
   computeStatusLabelPatch,
+  computePrActivityTimestamps,
   parsePrTriageCommand,
   evaluateStalePr,
   buildStaleComment,

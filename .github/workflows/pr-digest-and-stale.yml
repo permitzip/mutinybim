@@ -127,18 +127,24 @@ jobs:
               return "success";
             }
 
-            async function getLastStaleNudgeMs(issueNumber) {
-              const comments = await github.paginate(github.rest.issues.listComments, {
-                owner, repo, issue_number: issueNumber, per_page: 100
-              });
-              let latest = 0;
-              for (const c of comments) {
-                if (c.body && c.body.includes(gov.STALE_MARKER)) {
-                  const t = Date.parse(c.created_at || 0) || 0;
-                  if (t > latest) latest = t;
-                }
-              }
-              return latest;
+            async function getPrActivity(pr) {
+              const [comments, reviews, commitRes] = await Promise.all([
+                github.paginate(github.rest.issues.listComments, {
+                  owner, repo, issue_number: pr.number, per_page: 100
+                }),
+                github.paginate(github.rest.pulls.listReviews, {
+                  owner, repo, pull_number: pr.number, per_page: 100
+                }),
+                github.rest.repos.getCommit({ owner, repo, ref: pr.head.sha }).catch(() => null)
+              ]);
+              const commitDate =
+                commitRes &&
+                commitRes.data &&
+                commitRes.data.commit &&
+                ((commitRes.data.commit.committer && commitRes.data.commit.committer.date) ||
+                  (commitRes.data.commit.author && commitRes.data.commit.author.date));
+              const lastCommitMs = Date.parse(commitDate || 0) || 0;
+              return gov.computePrActivityTimestamps({ pr, comments, reviews, lastCommitMs });
             }
 
             const enriched = [];
@@ -190,7 +196,8 @@ jobs:
                     isDraft: false,
                     overWipLimit: labels.includes("wip-limit"),
                     currentLabels: labels,
-                    reviewState
+                    reviewState,
+                    ciState
                   });
                   const missingAreas = areaMatch.labels.filter((n) => !labels.includes(n));
                   const toAdd = [...new Set([...patch.add, ...missingAreas])].filter((n) =>
@@ -215,12 +222,16 @@ jobs:
               }
 
               // Stale sweep (two-step: 7d nudge -> grace window -> close; capped per run).
+              // Always inspect PRs that are already marked `stale` OR have aged past the nudge
+              // threshold, using non-bot activity timestamps so our own nudge comment never
+              // resets the inactivity timer.
               if (runStale && staleApplied < MAX_STALE_ACTIONS_PER_RUN) {
-                const lastActivityMs = Date.parse(pr.updated_at || pr.created_at || 0) || nowMs;
+                const updatedMs = Date.parse(pr.updated_at || pr.created_at || 0) || nowMs;
                 const minNudgeMs =
                   (pr.draft ? config.stale.draftNudgeDays : config.stale.readyNudgeDays) * gov.DAY_MS;
-                if (nowMs - lastActivityMs >= minNudgeMs) {
-                  const lastNudgeMs = await getLastStaleNudgeMs(pr.number);
+                const maybeStale = labels.includes("stale") || nowMs - updatedMs >= minNudgeMs;
+                if (maybeStale) {
+                  const { lastActivityMs, lastNudgeMs } = await getPrActivity(pr);
                   const decision = gov.evaluateStalePr({
                     pr: { ...pr, labels },
                     nowMs,
