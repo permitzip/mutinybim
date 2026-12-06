@@ -99,6 +99,8 @@ export interface CascadeShiftPreview {
   readonly rootStageId: string;
   readonly requestedDeltaDays: number;
   readonly updates: readonly CascadeShiftItem[];
+  /** True when the shift reaches a dependency cycle, so no downstream updates are offered. */
+  readonly blockedByCycle?: boolean;
 }
 
 export interface GanttComputeOptions {
@@ -491,6 +493,24 @@ export function previewStageCascadeShift(
       list.push({ successorId: sid, dep });
       succs.set(dep.predecessorId, list);
     }
+  }
+
+  // A cycle reachable from the root has no stable downstream dates: block the cascade.
+  const onPath = new Set<string>();
+  const settled = new Set<string>();
+  const reachesCycle = (id: string): boolean => {
+    if (onPath.has(id)) return true;
+    if (settled.has(id)) return false;
+    onPath.add(id);
+    for (const { successorId } of succs.get(id) ?? []) {
+      if (reachesCycle(successorId)) return true;
+    }
+    onPath.delete(id);
+    settled.add(id);
+    return false;
+  };
+  if (reachesCycle(rootStageId)) {
+    return { rootStageId, requestedDeltaDays: delta, updates: [], blockedByCycle: true };
   }
 
   const nextStart = new Map<string, number>();

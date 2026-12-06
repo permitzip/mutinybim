@@ -164,5 +164,17 @@ describe("computeGanttSchedule & previewStageCascadeShift (CPM + edge cases)", (
     ];
     const cycRes = computeGanttSchedule(cyclic);
     expect(cycRes.cycles.length).toBeGreaterThan(0);
+
+    // A shift that reaches a dependency cycle must not produce cascade writes.
+    const cycleDownstream = previewStageCascadeShift(
+      [
+        makeStage("x", "X", 0, { plannedStart: "2026-06-01", plannedFinish: "2026-06-10", dependencies: [{ predecessorId: "y", type: "FS" }] }),
+        makeStage("y", "Y", 1, { plannedStart: "2026-06-10", plannedFinish: "2026-06-20", dependencies: [{ predecessorId: "x", type: "FS" }] }),
+        makeStage("z", "Z", 2, { plannedStart: "2026-06-20", plannedFinish: "2026-06-30", dependencies: [{ predecessorId: "y", type: "FS" }] }),
+      ],
+      "x",
+      1,
+    );
+    expect(cycleDownstream.updates).toHaveLength(0);
   });
 });

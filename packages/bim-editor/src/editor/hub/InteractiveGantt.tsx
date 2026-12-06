@@ -72,6 +72,22 @@ type DisplayRow =
   | { readonly kind: 'phase'; readonly phaseId: string; readonly phaseName: string; readonly plannedStart?: string; readonly plannedFinish?: string; readonly elementCount: number; readonly percentComplete: number; readonly hasCritical: boolean; readonly childCount: number }
   | { readonly kind: 'stage'; readonly stage: GanttStageAnalysis; readonly raw: ConstructionStageElement }
 
+/**
+ * The schedule inputs a cascade preview depends on: every stage's dependency links, and the kind and dates of every
+ * stage except the root. The root is excluded from dates because the drag itself moves it.
+ */
+function cascadeInputsKey(stages: readonly ConstructionStageElement[], rootStageId: string): string {
+  return JSON.stringify(
+    stages.map((s) => {
+      const id = String(s.id)
+      const deps = s.stage.dependencies ?? []
+      return id === rootStageId
+        ? [id, deps]
+        : [id, deps, s.stage.kind, s.stage.plannedStart ?? null, s.stage.plannedFinish ?? null]
+    }),
+  )
+}
+
 export function InteractiveGantt({
   model,
   stages,
@@ -96,6 +112,9 @@ export function InteractiveGantt({
   const [draggingSelection, setDraggingSelection] = useState(false)
   const [dropTargetRowId, setDropTargetRowId] = useState<string | null>(null)
   const [cascadeBanner, setCascadeBanner] = useState<CascadeShiftPreview | null>(null)
+  const [cascadeBlocked, setCascadeBlocked] = useState(false)
+  // Schedule inputs the open cascade preview was computed from; a change to any of them makes the preview stale.
+  const [cascadeSnapshot, setCascadeSnapshot] = useState<{ readonly rootStageId: string; readonly key: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   // Quick-add form state
@@ -275,8 +294,12 @@ export function InteractiveGantt({
         const cascade = previewStageCascadeShift(stages, final.stageId, final.currentDeltaDays)
         const downstream = cascade.updates.filter((u) => u.stageId !== final.stageId)
         setCascadeBanner(downstream.length > 0 ? cascade : null)
+        setCascadeBlocked(cascade.blockedByCycle === true)
+        setCascadeSnapshot({ rootStageId: final.stageId, key: cascadeInputsKey(stages, final.stageId) })
       } else {
         setCascadeBanner(null)
+        setCascadeBlocked(false)
+        setCascadeSnapshot(null)
       }
     },
     [rawById, stages, submit],
@@ -354,8 +377,24 @@ export function InteractiveGantt({
     setError(submit({ type: 'reorder_construction_stages', stageIds: next }, 'reorder construction stages'))
   }
 
+  // Drop an open cascade preview as soon as the schedule it was computed from changes (e.g. a dependency is added).
+  useEffect(() => {
+    if (!cascadeSnapshot) return
+    if (cascadeInputsKey(stages, cascadeSnapshot.rootStageId) === cascadeSnapshot.key) return
+    setCascadeBanner(null)
+    setCascadeBlocked(false)
+    setCascadeSnapshot(null)
+  }, [cascadeSnapshot, stages])
+
   const applyCascade = () => {
     if (!cascadeBanner) return
+    if (!cascadeSnapshot || cascadeInputsKey(stages, cascadeSnapshot.rootStageId) !== cascadeSnapshot.key) {
+      setCascadeBanner(null)
+      setCascadeBlocked(false)
+      setCascadeSnapshot(null)
+      setError('The schedule changed after this cascade was previewed, so no downstream stages were shifted. Drag the stage again to preview.')
+      return
+    }
     for (const u of cascadeBanner.updates) {
       if (u.stageId === cascadeBanner.rootStageId) continue
       const raw = rawById.get(u.stageId)
@@ -380,6 +419,7 @@ export function InteractiveGantt({
       }
     }
     setCascadeBanner(null)
+    setCascadeSnapshot(null)
   }
 
   const previewRangeFor = (stage: GanttStageAnalysis): { readonly startDay: number; readonly finishDay: number; readonly dragging: boolean; readonly delta: number } | null => {
@@ -476,6 +516,15 @@ export function InteractiveGantt({
             <strong>{selectedIds.length} 3D element{selectedIds.length === 1 ? '' : 's'} selected</strong> — drag this bar onto any stage row below to assign 4D scope.
           </span>
           <Badge variant="secondary" className="text-[10px]">Drag to assign</Badge>
+        </div>
+      )}
+
+      {cascadeBlocked && (
+        <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs" data-testid="gantt-cascade-blocked">
+          <AlertTriangle className="size-3.5 text-destructive" aria-hidden />
+          <span>
+            Downstream cascade blocked: this shift reaches a dependency cycle, so downstream stages were not shifted.
+          </span>
         </div>
       )}
 
