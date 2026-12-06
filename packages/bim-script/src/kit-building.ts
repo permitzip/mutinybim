@@ -11,9 +11,11 @@ import {
   asElementId,
   assemblyThermalSummary,
   builtinPartType,
+  canonicalJson,
   ceilingGrid,
   ceilingGridCellCenter,
   elementsOfKind,
+  executeCommand,
   extractModelAnalyticalBoundaries,
   extractSpaceAnalyticalBoundaries,
   floorRoomCoverage,
@@ -26,6 +28,7 @@ import {
   siteBarometricPressurePa,
   siteElevationMm,
   siteOf,
+  sha256HexOf,
   surfacesAt,
   unitSystemOf,
   wallFaceFrame,
@@ -61,7 +64,9 @@ import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { existingLevel, levelOf } from "./levels";
 import { ScriptReadError } from "./slice";
-import { hasSliceFeature, onWorking, onWorkingIfAny, sliceOf } from "./working";
+import { hasSliceFeature, onWorking, onWorkingIfAny, onWorkingWithTouched, sliceOf } from "./working";
+import { reviewSpaceRegionEditCarry, spaceRegionEditBasis, type SpaceRegionEditBasis, type SpaceRegionEditCarry } from "./kit-space-edit-carry";
+export type { SpaceRegionEditBasis, SpaceRegionEditCarry } from "./kit-space-edit-carry";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -75,6 +80,7 @@ type CreateElements = Extract<Command, { type: "create_elements" }>;
 type CreateHosted = Extract<Command, { type: "create_hosted" }>;
 type CreateSpace = Extract<Command, { type: "create_space" }>;
 type EditSpace = Extract<Command, { type: "edit_space" }>;
+type RedrawSpacesInRegion = Extract<Command, { type: "redraw_spaces_in_region" }>;
 type CreateElement = Extract<Command, { type: "create_element" }>;
 type PlacePart = Extract<Command, { type: "place_part" }>;
 type CreateLevel = Extract<Command, { type: "create_level" }>;
@@ -88,6 +94,45 @@ export interface PlanPoint {
   readonly x: Measure;
   readonly y: Measure;
 }
+
+export interface SpaceRegionRedraw {
+  readonly levelId: string;
+  readonly region: { readonly min: PlanPoint; readonly max: PlanPoint };
+  readonly keepSpaceIds: readonly string[];
+  readonly spaces: readonly { readonly spaceId: string; readonly outline: readonly PlanPoint[] }[];
+  /** Stage a native edit in the current preview only. Default: report without edits. */
+  readonly stage?: boolean;
+}
+
+export type SpaceRegionReview =
+  | { readonly state: "refused"; readonly reason: string; readonly elementIds: readonly string[] }
+  | { readonly state: "reviewed" | "staged"; readonly baseRevision: number; readonly changedIds: readonly string[]; readonly keptIds: readonly string[] };
+
+/** Generate placements for one drawn space without redesigning its shape. */
+export interface SpaceRegionLayout {
+  readonly levelId: string;
+  readonly region: SpaceRegionRedraw["region"];
+  readonly moveSpaceId: string;
+  readonly keepSpaceIds: readonly string[];
+  /** Carry reviewer-selected changes to saved kept rooms into the next layout. */
+  readonly carry?: SpaceRegionEditCarry;
+  /** Copy the selection from a prior report to stage one option for approval. */
+  readonly stage?: { readonly id: string; readonly inputDigest: string };
+}
+
+export interface SpaceRegionLayoutOption {
+  readonly id: string;
+  readonly min: PlanPoint;
+  readonly max: PlanPoint;
+}
+
+export type SpaceRegionLayoutReport =
+  | { readonly state: "refused"; readonly reason: string; readonly elementIds: readonly string[] }
+  | { readonly state: "reviewed" | "staged"; readonly policy: "rectangular-anchors-v1"; readonly modelId: string; readonly baseRevision: number;
+    readonly inputDigest: string; readonly moveSpaceId: string; readonly keptIds: readonly string[]; readonly options: readonly SpaceRegionLayoutOption[];
+    readonly rejected: readonly { readonly id: string; readonly reason: string }[]; readonly selectedId?: string;
+    readonly editBasis?: SpaceRegionEditBasis;
+    readonly carried?: { readonly adoptedSpaceIds: readonly string[]; readonly fromRevision: number; readonly toRevision: number } };
 
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
@@ -697,6 +742,102 @@ export interface SurfaceElevationSpec {
 }
 
 export const building = {
+  /** Review or stage a bounded redraw of explicitly selected drawn spaces. */
+  redrawSpaceRegion(ctx: ScriptContext, input: SpaceRegionRedraw): SpaceRegionReview {
+    const planned = onWorking(ctx, "building.redrawSpaceRegion", (model) => {
+      const step: RedrawSpacesInRegion = { type: "redraw_spaces_in_region", modelId: model.modelId, baseRevision: model.revision,
+        levelId: input.levelId, region: { min: planMm(input.region.min, "region min"), max: planMm(input.region.max, "region max") },
+        keepSpaceIds: [...input.keepSpaceIds],
+        spaces: input.spaces.map(({ spaceId, outline }) => ({ spaceId, outline: outline.map((point) => planMm(point, "space outline")) })),
+      };
+      return { step, result: executeCommand(model, step) };
+    });
+    if (!planned.result.ok) return { state: "refused", reason: planned.result.error.message, elementIds: planned.result.error.elementIds ?? [] };
+    if (input.stage) ctx.edit(planned.step);
+    return { state: input.stage ? "staged" : "reviewed", baseRevision: planned.step.baseRevision,
+      changedIds: planned.result.changedIds, keptIds: planned.step.keepSpaceIds };
+  },
+  /** Generate native translated options using the redraw guard on every candidate. */
+  layoutSpaceRegion(ctx: ScriptContext, input: SpaceRegionLayout): SpaceRegionLayoutReport {
+    const policy = "rectangular-anchors-v1";
+    const planned = onWorkingWithTouched(ctx, "building.layoutSpaceRegion", (model, touched): { report: SpaceRegionLayoutReport; step?: RedrawSpacesInRegion } => {
+      const refusal = (reason: string, elementIds: readonly string[] = []) => ({ report: { state: "refused", reason, elementIds } } as const);
+      const region = { min: planMm(input.region.min, "region min"), max: planMm(input.region.max, "region max") };
+      if (![region.min.x, region.min.y, region.max.x, region.max.y].every(Number.isFinite) ||
+        !(region.min.x < region.max.x && region.min.y < region.max.y)) return refusal("Draw a finite region with positive width and height.");
+      const keptIds = [...input.keepSpaceIds].sort();
+      if (keptIds.length > 16 || new Set(keptIds).size !== keptIds.length || keptIds.includes(input.moveSpaceId)) {
+        return refusal("Choose one space to move and up to 16 different spaces to keep.");
+      }
+      const drawnOutline = (id: string) => {
+        const space = model.elements[id];
+        return space?.kind === "space" && space.origin.kind === "drawn" && space.levelId === input.levelId &&
+          space.bounds.kind === "outline" && space.bounds.outline.length >= 3 && space.bounds.outline.length <= 128 &&
+          space.bounds.outline.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y)) ? space.bounds.outline : undefined;
+      };
+      const outline = drawnOutline(input.moveSpaceId);
+      if (!outline) return refusal("Read one explicitly drawn space on the reviewed level before laying it out.", [input.moveSpaceId]);
+      const held = keptIds.map((id) => ({ id, outline: drawnOutline(id) }));
+      const missing = held.filter((space) => !space.outline).map((space) => space.id);
+      if (missing.length) return refusal("Read each kept space as an explicitly drawn space on the reviewed level.", missing);
+      const baseRevision = model.revision;
+      const modelId = model.modelId;
+      const slice = sliceOf(ctx);
+      const level = ctx.model.find(input.levelId);
+      const scope = { policy, levelId: input.levelId, elevation: level?.kind === "level" ? level.elevationMm : null,
+        region, moveSpaceId: input.moveSpaceId, keptIds };
+      const editBasis = !touched.length && slice?.modelId === modelId && slice.revision === baseRevision &&
+        scope.elevation !== null && Number.isFinite(scope.elevation) ? spaceRegionEditBasis(modelId, baseRevision, scope, outline,
+          held.flatMap(({ id, outline }) => outline ? [{ id, outline }] : [])) : undefined;
+      if (input.carry !== undefined && !editBasis) return refusal("Carry edits only from the saved model, without editing in the same script.");
+      const carry = input.carry !== undefined && editBasis ? reviewSpaceRegionEditCarry(input.carry, editBasis) : undefined;
+      if (carry?.state === "conflict") return refusal(carry.reason, carry.ids.length ? carry.ids : [input.moveSpaceId]);
+      const inputDigest = "sha256:" + sha256HexOf(canonicalJson({ policy, modelId, baseRevision, levelId: input.levelId, region,
+        moveSpaceId: input.moveSpaceId, outline, held, ...(carry ? { carry } : {}) }));
+      if (input.stage && input.stage.inputDigest !== inputDigest) return refusal("The model, saved revision or layout inputs changed. Review the options again.");
+      const minX = Math.min(...outline.map((p) => p.x));
+      const minY = Math.min(...outline.map((p) => p.y));
+      const maxX = Math.max(...outline.map((p) => p.x));
+      const maxY = Math.max(...outline.map((p) => p.y));
+      const width = maxX - minX;
+      const depth = maxY - minY;
+      if (minX < region.min.x || minY < region.min.y || maxX > region.max.x || maxY > region.max.y) {
+        return refusal("The selected space must already be inside the reviewed region.", [input.moveSpaceId]);
+      }
+      // Up to nine explicit sample anchors, not an exhaustive layout search.
+      const anchors = (lo: number, hi: number, size: number) => [lo, lo + (hi - lo - size) / 2, hi - size];
+      const options: SpaceRegionLayoutOption[] = [];
+      const rejected: { id: string; reason: string }[] = [];
+      const tried = new Set<string>();
+      const point = (x: number, y: number): PlanPoint => ({ x: measure("length", x, "mm"), y: measure("length", y, "mm") });
+      let selected: RedrawSpacesInRegion | undefined;
+      anchors(region.min.y, region.max.y, depth).forEach((y, row) => {
+        anchors(region.min.x, region.max.x, width).forEach((x, col) => {
+          const key = canonicalJson([x, y]);
+          if (tried.has(key)) return;
+          tried.add(key);
+          const id = `x${col + 1}-y${row + 1}`;
+          const step: RedrawSpacesInRegion = { type: "redraw_spaces_in_region", modelId, baseRevision, levelId: input.levelId,
+            region, keepSpaceIds: keptIds, spaces: [{ spaceId: input.moveSpaceId,
+              outline: outline.map((p) => ({ x: x + (p.x - minX), y: y + (p.y - minY) })) }] };
+          const result = executeCommand(model, step);
+          if (!result.ok) {
+            rejected.push({ id, reason: result.error.message });
+            return;
+          }
+          options.push({ id, min: point(x, y), max: point(x + width, y + depth) });
+          if (input.stage?.id === id) selected = step;
+        });
+      });
+      if (input.stage && !selected) return refusal("That option is not eligible. Choose an accepted ID and its current layout digest.", [input.moveSpaceId]);
+      return { ...(selected ? { step: selected } : {}), report: { state: selected ? "staged" : "reviewed", policy, modelId, baseRevision,
+        inputDigest, moveSpaceId: input.moveSpaceId, keptIds, options, rejected, ...(input.stage ? { selectedId: input.stage.id } : {}),
+        ...(editBasis ? { editBasis } : {}), ...(carry ? { carried: { adoptedSpaceIds: carry.adoptedSpaceIds,
+          fromRevision: carry.fromRevision, toRevision: carry.toRevision } } : {}) } };
+    });
+    if (planned.step) ctx.edit(planned.step);
+    return planned.report;
+  },
   /** Sets projected CRS, horizontal/vertical datum, linear unit (`m`, `ft`, `ftUS`), grid scale factor, and survey benchmarks on the project site. Pass `null` to clear. */
   setSiteCrs(ctx: ScriptContext, spec: SiteCrsSpec | null): void {
     if (spec === null) {
