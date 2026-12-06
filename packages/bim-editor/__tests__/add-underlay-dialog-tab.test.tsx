@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen } from '@testing-library/react'
-import { DEFAULT_SETTINGS, asRevision, type ModelState } from '@permitzip/bim-kernel'
+import { DEFAULT_SETTINGS, asRevision, executeCommand, type ModelState } from '@permitzip/bim-kernel'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
 import { jsonAnswer } from '../src/host/local-data'
@@ -18,11 +18,24 @@ function modelWith(name: string): ModelState {
 }
 
 function modelWithLevels(levelIds: string[]): ModelState {
-  const elements: ModelState['elements'] = {}
+  let model: ModelState = {
+    modelId: 'underlay-tab-test',
+    revision: asRevision(0),
+    elements: {},
+    connections: [],
+    settings: DEFAULT_SETTINGS,
+  }
   levelIds.forEach((id, i) => {
-    elements[id] = { id, kind: 'level', name: `Level ${id}`, elevationMm: i * 3000, version: 1, authoredRev: asRevision(0) } as never
+    const res = executeCommand(model, {
+      type: 'create_level',
+      levelId: id,
+      name: `Level ${id}`,
+      elevationMm: i * 3000,
+    })
+    if (!res.ok) throw new Error(res.error.message)
+    model = { ...res.model, revision: asRevision(model.revision + 1) }
   })
-  return { modelId: 'underlay-tab-test', revision: asRevision(0), elements, connections: [], settings: DEFAULT_SETTINGS }
+  return model
 }
 
 function ui(model: ModelState) {
