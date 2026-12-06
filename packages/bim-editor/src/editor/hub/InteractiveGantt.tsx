@@ -96,6 +96,7 @@ export function InteractiveGantt({
   const [draggingSelection, setDraggingSelection] = useState(false)
   const [dropTargetRowId, setDropTargetRowId] = useState<string | null>(null)
   const [cascadeBanner, setCascadeBanner] = useState<CascadeShiftPreview | null>(null)
+  const [cascadeBlocked, setCascadeBlocked] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // Quick-add form state
@@ -275,8 +276,10 @@ export function InteractiveGantt({
         const cascade = previewStageCascadeShift(stages, final.stageId, final.currentDeltaDays)
         const downstream = cascade.updates.filter((u) => u.stageId !== final.stageId)
         setCascadeBanner(downstream.length > 0 ? cascade : null)
+        setCascadeBlocked(cascade.blockedByCycle === true)
       } else {
         setCascadeBanner(null)
+        setCascadeBlocked(false)
       }
     },
     [rawById, stages, submit],
@@ -476,6 +479,15 @@ export function InteractiveGantt({
             <strong>{selectedIds.length} 3D element{selectedIds.length === 1 ? '' : 's'} selected</strong> — drag this bar onto any stage row below to assign 4D scope.
           </span>
           <Badge variant="secondary" className="text-[10px]">Drag to assign</Badge>
+        </div>
+      )}
+
+      {cascadeBlocked && (
+        <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs" data-testid="gantt-cascade-blocked">
+          <AlertTriangle className="size-3.5 text-destructive" aria-hidden />
+          <span>
+            Downstream cascade blocked: this shift reaches a dependency cycle, so downstream stages were not shifted.
+          </span>
         </div>
       )}
 
