@@ -817,6 +817,22 @@ export interface DeliverableMatrix {
   readonly outstanding: readonly DeliverableScope[]; readonly approvalsChecked: boolean;
 }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
+export interface UpperFloorProgram {
+  readonly lowerLevelId: string;
+  readonly upperLevelId: string;
+  readonly upperSlabId: string;
+  readonly lowerProtectedIds: readonly string[];
+  readonly coreSpaceIds: readonly string[];
+  readonly verticalRuns: readonly { readonly segmentId: string; readonly shaftSpaceId: string }[];
+  readonly spaces: readonly { readonly spaceId: string; readonly number: string; readonly name: string; readonly min: PlanPoint; readonly max: PlanPoint }[];
+  /** A digest from an exact reviewed target. Staging still requires normal approval. */
+  readonly stageDigest?: string;
+}
+export type UpperFloorProgramReview =
+  | { readonly state: "refused"; readonly reason: string; readonly elementIds: readonly string[] }
+  | { readonly state: "reviewed" | "staged"; readonly scope: "upper_level_plan_only"; readonly modelId: string; readonly baseRevision: number;
+    readonly inputDigest: string; readonly addedSpaceIds: readonly string[]; readonly preservedIds: readonly string[] };
+
 export interface FloorRoomCoverageExclusion { readonly roomId: string; readonly code: "missing" | "unsupported" | "open" | "other_level" | "outside"; readonly reason: string }
 export interface FloorRoomCoverageRegion { readonly min: PlanPoint; readonly max: PlanPoint; readonly area: Measure; readonly roomIds: readonly string[] }
 export interface FloorRoomCoverageAreas { readonly area: Measure; readonly regionCount: number; readonly regions: readonly FloorRoomCoverageRegion[] }

@@ -4,6 +4,36 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Plan the upper floor
+
+Reviews a drawn room on a saved upper slab while keeping lower geometry and a named existing core and vertical run unchanged. No target data means no proposal.
+
+Run it: `npm run example -- upper-floor-program`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/upper-floor-program.ts`](../../packages/bim-script/examples/upper-floor-program.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { ids: ["lower", "upper", "lower-slab", "upper-slab", "core", "riser-s1"], kinds: ["space", "room"] },
+  parameters: { stage_digest: { type: "text", label: "Digest of reviewed upper program", default: "" } },
+  run(ctx, values) {
+    ctx.label("Review a partial program on the saved upper floor");
+    const result = building.upperFloorProgram(ctx, {
+      lowerLevelId: "lower", upperLevelId: "upper", upperSlabId: "upper-slab", lowerProtectedIds: ["lower-slab"], coreSpaceIds: ["core"],
+      verticalRuns: [{ segmentId: "riser-s1", shaftSpaceId: "core" }],
+      spaces: [{ spaceId: "upper-workspace", number: "201", name: "Upper workspace", min: point(4000, 1000), max: point(7000, 3500) }],
+      ...(values.stage_digest ? { stageDigest: values.stage_digest } : {}),
+    });
+    if (result.state === "staged") ctx.note({ publicNote: "Add only the reviewed upper workspace while preserving each existing record." });
+    ctx.report("Upper floor program", result);
+  },
+});
+```
+
 ## Preview nested schedule baselines
 
 A synthetic monthly and nested weekly schedule. The approved January plan stays pinned, the working implementation moves, and preparation stays on its original dates. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.

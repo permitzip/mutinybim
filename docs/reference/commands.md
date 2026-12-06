@@ -2,7 +2,7 @@
 
 # Edit commands (ctx.edit)
 
-Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 227 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
+Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 228 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
 
 | Command | From |
 | --- | --- |
@@ -16,6 +16,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`add_question`](#add_question) | kernel |
 | [`add_sheet_markup`](#add_sheet_markup) | kernel |
 | [`add_submittal`](#add_submittal) | kernel |
+| [`add_upper_floor_program`](#add_upper_floor_program) | kernel |
 | [`answer_question`](#answer_question) | kernel |
 | [`assign_elements_to_group`](#assign_elements_to_group) | kernel |
 | [`attach_part_to_load_point`](#attach_part_to_load_point) | kernel |
@@ -327,6 +328,18 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - externalRefs?: { provider: string; ref: string }[]
 - lineageId?: string
 - deltaDigest?: string
+
+## add_upper_floor_program
+
+- modelId: string
+- baseRevision: number
+- lowerLevelId: string
+- upperLevelId: string
+- upperSlabId: string
+- lowerProtectedIds: string[]
+- coreSpaceIds: string[]
+- verticalRuns: { segmentId: string; shaftSpaceId: string }[]
+- spaces: { spaceId: string; number: string; name: string; min: { x: number; y: number }; max: { x: number; y: number } }[]
 
 ## answer_question
 

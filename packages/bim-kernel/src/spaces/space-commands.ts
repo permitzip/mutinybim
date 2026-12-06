@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canonicalJson } from "../canonical";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { levelOf } from "../fields/providers/spatial";
 import { TrackedReader } from "../model";
@@ -8,6 +9,9 @@ import { connectorEndsTable } from "../kinds/ends";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
 import { spatialDesignFingerprint, SPATIAL_DESIGN_FIELD } from "./space-fingerprint";
 import {
+  boxOf,
+  inBox,
+  type Box,
   CAD_UNIT_MM,
   calibrateTwoPoints,
   cleanOutline,
@@ -169,6 +173,16 @@ const calibrationInput = z.discriminatedUnion("method", [
 
 export const spaceCommandSchemas = [
   z.object({ type: z.literal("create_space"), spaces: z.array(spaceInput).min(1).max(500) }).strict(),
+  z.object({
+    type: z.literal("add_upper_floor_program"),
+    modelId: id, baseRevision: z.number().int().nonnegative(),
+    lowerLevelId: id, upperLevelId: id, upperSlabId: id,
+    lowerProtectedIds: z.array(id).min(1).max(12),
+    coreSpaceIds: z.array(id).min(1).max(16),
+    verticalRuns: z.array(z.object({ segmentId: id, shaftSpaceId: id }).strict()).max(8),
+    spaces: z.array(z.object({ spaceId: id, number: text(40).min(1), name: text(120).min(1),
+      min: vec2, max: vec2 }).strict()).min(1).max(8),
+  }).strict(),
   z
     .object({
       type: z.literal("edit_space"),
@@ -561,6 +575,128 @@ function editSpace(model: ModelState, command: Extract<SpaceDesignCommand, { typ
   if (command.accept) what.push("accepted the proposed outline");
   e.summary.push(`Changed space ${spaceLabel(next)}${what.length > 0 ? `: ${what.join(", ")}` : ""}`);
   return done(e);
+}
+
+/** Add a partial program to one saved upper floor without modifying any existing record. */
+function addUpperFloorProgram(model: ModelState, command: Extract<SpaceDesignCommand, { type: "add_upper_floor_program" }>): ExecuteResult {
+  if (model.modelId !== command.modelId || model.revision !== command.baseRevision) {
+    refuse("invalid_value", "The model or saved revision changed. Review the upper floor program again.");
+  }
+  if (!command.spaces.length || command.spaces.length > 8 || !command.lowerProtectedIds.length || command.lowerProtectedIds.length > 12 ||
+    !command.coreSpaceIds.length || command.coreSpaceIds.length > 16 || command.verticalRuns.length > 8) {
+    refuse("invalid_value", "Review one to eight new spaces, one to twelve lower records, one to sixteen cores and up to eight vertical runs.");
+  }
+  if (new Set(command.lowerProtectedIds).size !== command.lowerProtectedIds.length ||
+    new Set(command.coreSpaceIds).size !== command.coreSpaceIds.length ||
+    new Set(command.verticalRuns.map((row) => row.segmentId)).size !== command.verticalRuns.length ||
+    new Set(command.spaces.map((row) => row.spaceId)).size !== command.spaces.length) {
+    refuse("invalid_value", "Name distinct protected records, reserved core spaces, vertical runs and new spaces.");
+  }
+  const e = begin(model);
+  const elements = model.elements;
+  const read = (key: string) => e.reader.find(asElementId(key));
+  const lower = read(command.lowerLevelId), upper = read(command.upperLevelId), slab = read(command.upperSlabId);
+  if (lower?.kind !== "level" || upper?.kind !== "level" || !Number.isFinite(lower.elevationMm) ||
+    !Number.isFinite(upper.elevationMm) || lower.elevationMm >= upper.elevationMm) {
+    refuse("invalid_value", "Choose two actual saved levels, one strictly above the other.");
+  }
+  const lowerElevation = lower.elevationMm, upperElevation = upper.elevationMm;
+  const rect = (points: readonly Vec2[], source: string): Box => {
+    const ring = cleanOutline(points);
+    const box = boxOf(ring);
+    if (ring.length !== 4 || outlineProblem(ring) || ring.some((point) =>
+      !(point.x === box.minX || point.x === box.maxX) || !(point.y === box.minY || point.y === box.maxY))) {
+      refuse("invalid_value", `Use a readable axis-aligned rectangular outline for ${source}.`);
+    }
+    return box;
+  };
+  if (slab?.kind !== "slab" || levelOf(elements, slab)?.id !== upper.id || slab.placement?.kind !== "area" ||
+    slab.placement.levelId !== upper.id || slab.placement.slope || slab.placement.offsetMm !== 0 ||
+    (slab.placement.holes?.length ?? 0) > 16) {
+    refuse("invalid_value", "Name a flat native slab at the upper level datum, with at most sixteen readable openings.");
+  }
+  const floor = rect(slab.outline, slab.id);
+  if (canonicalJson(floor) !== canonicalJson(rect(slab.placement.outline, slab.id))) {
+    refuse("invalid_value", "The saved slab outlines do not agree.");
+  }
+  for (const id of command.lowerProtectedIds) {
+    const el = read(id);
+    if (!el || levelOf(elements, el)?.id !== lower.id) refuse("invalid_value", `Read the protected lower-level record ${id}.`, [asElementId(id)]);
+  }
+  const reserved = new Map<string, Box>();
+  for (const id of command.coreSpaceIds) {
+    const el = read(id);
+    if (el?.kind !== "space" || el.origin.kind !== "drawn" || el.bounds.kind !== "outline" ||
+      (el.levelId !== lower.id && el.levelId !== upper.id)) {
+      refuse("invalid_value", `Read the drawn core or opening reference space ${id} on one of the selected levels.`, [asElementId(id)]);
+    }
+    reserved.set(id, rect(el.bounds.outline, id));
+  }
+  for (const { segmentId, shaftSpaceId } of command.verticalRuns) {
+    const run = read(segmentId), shaft = reserved.get(shaftSpaceId);
+    const level = run?.kind === "run_segment" ? read(run.levelId) : undefined;
+    if (run?.kind !== "run_segment" || !shaft || level?.kind !== "level" || run.flex ||
+      ![run.start.x, run.start.y, run.end.x, run.end.y, run.start.z, run.end.z, level.elevationMm].every(Number.isFinite) ||
+      run.start.x !== run.end.x || run.start.y !== run.end.y ||
+      Math.min(run.start.z, run.end.z) + level.elevationMm > lowerElevation ||
+      Math.max(run.start.z, run.end.z) + level.elevationMm < upperElevation ||
+      !(run.start.x > shaft.minX && run.start.x < shaft.maxX && run.start.y > shaft.minY && run.start.y < shaft.maxY) ||
+      !inBox(run.start, floor)) {
+      refuse("invalid_value", `The selected vertical run ${segmentId} must span both level datums inside the reviewed shaft ${shaftSpaceId}.`,
+        [asElementId(segmentId), asElementId(shaftSpaceId)]);
+    }
+  }
+  const upperSpaces = spacesOnLevel(elements, upper.id);
+  const oldRooms = elementsOfKind(elements, "room").filter((room) => levelOf(elements, room)?.id === upper.id);
+  if (upperSpaces.length + oldRooms.length > 64) refuse("invalid_value", "This partial program supports at most sixty-four existing upper-level spaces.");
+  const blockers: { id: string; box: Box }[] = [
+    ...(slab.placement.holes ?? []).map((outline, i) => ({ id: `slab opening ${i + 1}`, box: rect(outline, `slab opening ${i + 1}`) })),
+    ...[...reserved].map(([id, box]) => ({ id, box })),
+  ];
+  for (const space of upperSpaces) {
+    read(space.id);
+    // A scheduled space without plan geometry is not a plan obstacle.
+    if (space.bounds.kind === "none") continue;
+    if (space.bounds.kind !== "outline" || outlineProblem(space.bounds.outline)) {
+      refuse("invalid_value", `Existing upper space ${space.id} has unsupported bounds for this review.`, [space.id]);
+    }
+    blockers.push({ id: space.id, box: boxOf(space.bounds.outline) });
+  }
+  for (const room of oldRooms) {
+    read(room.id);
+    if (outlineProblem(room.outline)) refuse("invalid_value", `Existing upper room ${room.id} has unsupported bounds for this review.`, [room.id]);
+    blockers.push({ id: room.id, box: boxOf(room.outline) });
+  }
+  const made = new Map<string, Space>();
+  for (const row of command.spaces) {
+    const { min, max } = row;
+    if (!(min.x < max.x && min.y < max.y) || !inBox(min, floor) || !inBox(max, floor)) {
+      refuse("invalid_value", `The entire proposed space ${row.spaceId} must fit inside the upper slab outline.`, [asElementId(row.spaceId)]);
+    }
+    const box = { minX: min.x, minY: min.y, maxX: max.x, maxY: max.y };
+    const clash = blockers.find(({ box: other }) => Math.min(other.maxX, box.maxX) > Math.max(other.minX, box.minX) &&
+      Math.min(other.maxY, box.maxY) > Math.max(other.minY, box.minY));
+    if (clash) refuse("invalid_value", `Proposed space ${row.spaceId} overlaps ${clash.id}.`, [asElementId(row.spaceId)]);
+    blockers.push({ id: row.spaceId, box });
+    const space = newSpace(e, { spaceId: row.spaceId, number: row.number, name: row.name, levelId: upper.id,
+      outline: [min, { x: max.x, y: min.y }, max, { x: min.x, y: max.y }] });
+    made.set(space.id, space);
+    put(e, space);
+  }
+  refuseDuplicateNumbers(e, [...made.values()]);
+  e.summary.push(`Added ${plural(made.size, "space")} on the reviewed upper level without editing existing records.`);
+  const result = done(e);
+  if (result.ok && (result.changedIds.length !== made.size || result.changedIds.some((key) => !made.has(key)) ||
+    result.removedIds.length || result.addedConnections.length || result.removedConnections.length)) {
+    refuse("invalid_value", "This upper program would also change existing records or connections. Review those separately.");
+  }
+  if (result.ok) for (const [id, proposed] of made) {
+    const actual = result.model.elements[id];
+    if (actual?.kind !== "space" || canonicalJson({ ...actual, version: proposed.version, authoredRev: proposed.authoredRev }) !== canonicalJson(proposed)) {
+      refuse("invalid_value", `The native edit changed more than the proposed plan of ${id}.`, [proposed.id]);
+    }
+  }
+  return result;
 }
 
 /** An edit's optional field: `null` clears it, absent keeps what was there. */
@@ -1339,6 +1475,8 @@ export function executeSpaceDesignCommand(model: ModelState, command: SpaceDesig
     switch (command.type) {
       case "create_space":
         return createSpaces(model, command);
+      case "add_upper_floor_program":
+        return addUpperFloorProgram(model, command);
       case "edit_space":
         return editSpace(model, command);
       case "delete_spaces":

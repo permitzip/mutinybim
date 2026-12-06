@@ -24,6 +24,13 @@ export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
+    name: "upper-floor-program",
+    title: "Plan the upper floor",
+    builds: "Reviews a drawn room on a saved upper slab while keeping lower geometry and a named existing core and vertical run unchanged. No target data means no proposal.",
+    topics: ["upper floor", "level carry-forward", "retained cores", "native spaces"],
+  },
+
+  {
     name: "schedule-baseline-rebase",
     title: "Preview nested schedule baselines",
     builds: "A synthetic monthly and nested weekly schedule. The approved January plan stays pinned, the working implementation moves, and preparation stays on its original dates. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.",
