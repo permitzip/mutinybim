@@ -29,3 +29,5 @@ export * from "./reference";
 export * from "./starters";
 export * from "./examples";
 export * from "./standard-notes";
+
+export type { NativeSubsystemAssembly, NativeSubsystemAssemblyReceipt } from "@permitzip/bim-kernel";

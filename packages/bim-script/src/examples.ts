@@ -138,6 +138,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["export", "export 3d", "3d export", "exportmodel", "3d", "glb", "gltf", "obj", "stl", "sketchup", "blender", "rhino", "cad", "mesh", "part"],
   },
   {
+    name: "native-equipment-interface",
+    title: "Equipment mounts and joins",
+    builds: "Places mounted equipment on two synthetic levels. Compares the same facing ports before and after a native join, reports a different opening as incompatible, and leaves a missing route unresolved.",
+    topics: ["subsystem", "native equipment", "connector", "mount", "pose", "reciprocal link"],
+  },
+  {
+    name: "native-subsystem-layout",
+    title: "Native subsystem routes",
+    builds: "Places two synthetic assemblies on different levels. The greenhouse has hydronic and gutter routes, a screen and climate connector reference, and an unresolved fertigation route. A separate mechanical room uses the same contract for supply air.",
+    topics: ["subsystem", "native equipment", "connector", "service zone", "reference", "route evidence"],
+  },
+  {
     name: "sheet-table-graphics",
     title: "Sheet table graphics (keynotes, schedules & legends)",
     builds: "A mechanical sheet M-101 demonstrating unified SheetTableGraphics across Plan Reference Notes (hex key badges, column headers, groups, zebra striping), an equipment schedule, and a live model legend.",

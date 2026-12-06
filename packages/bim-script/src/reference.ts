@@ -823,6 +823,41 @@ export interface FloorRoomCoverageAreas { readonly area: Measure; readonly regio
 export type FloorRoomCoverage =
   | { readonly status: "not_checked"; readonly slabId: string; readonly reason: string; readonly excluded: readonly FloorRoomCoverageExclusion[] }
   | { readonly status: "checked"; readonly scope: "supplied_rooms_only"; readonly slabId: string; readonly levelId: string; readonly checkedRoomIds: readonly string[]; readonly excluded: readonly FloorRoomCoverageExclusion[]; readonly floorArea: Measure; readonly coveredArea: Measure; readonly unclaimed: FloorRoomCoverageAreas; readonly overlap: FloorRoomCoverageAreas };
+export type SubsystemMount = "as_drawn" | "turned_over" | "on_side";
+export type SubsystemProfile = { readonly shape: "round"; readonly diameter: number } | { readonly shape: "rect" | "oval"; readonly width: number; readonly height: number };
+export type SubsystemGeometryEvidence = "verified" | "incompatible" | "unresolved";
+export type SubsystemContinuityEvidence = "unjoined" | "reciprocal" | "nonreciprocal" | "missing_route" | "unresolved";
+export interface SubsystemMemberPlacement { readonly id: string; readonly type: string; readonly level: string; readonly zone: string; readonly at: PlanPoint; readonly height: Measure; readonly rotationDeg: number; readonly mount?: Exclude<SubsystemMount, "as_drawn">; readonly mark?: string; readonly values?: Record<string, string | number | boolean> }
+export type SubsystemPoint = { x: number; y: number; z: number };
+export type SubsystemTolerance = { toleranceMm: number; toleranceDeg: number };
+export type SubsystemPort = { elementId: string; port: string };
+export type SubsystemInterface = { id: string; from: SubsystemPort; to: SubsystemPort; service: string } & SubsystemTolerance & (
+  | { kind: "attachment"; connectorDomain: string }
+  | { kind: "route"; domain: "duct" | "pipe" | "conduit"; systemId: string; path?: { elementId: string; enter: string; exit: string }[] }
+);
+export interface NativeSubsystemRecipe {
+  id: string;
+  members: { id: string; role: string; typeId: string; levelId: string; zone: string; pose: { atMm: SubsystemPoint; rotationDeg: number; mount?: SubsystemMount } & SubsystemTolerance }[];
+  interfaces: SubsystemInterface[];
+}
+export interface NativeSubsystemReceipt {
+  readonly format: "mutinybim-native-subsystem-v1"; readonly modelId: string; readonly recipeId: string; readonly digest: string;
+  readonly status: "layouts_verified" | "unresolved";
+  readonly members: readonly { readonly id: string; readonly role: string; readonly observed?: { readonly typeId: string; readonly levelId: string; readonly zone: string | null; readonly atMm: SubsystemPoint; readonly rotationDeg: number; readonly mount: SubsystemMount; readonly absoluteAtMm: SubsystemPoint; readonly elementVersion: number; readonly typeVersion: number; readonly levelVersion: number }; readonly issues: readonly { readonly code: string; readonly subject: string }[] }[];
+  readonly interfaces: readonly { readonly id: string; readonly status: "unresolved" | "references_aligned" | "native_route_verified" | "native_attachment_verified"; readonly geometry: SubsystemGeometryEvidence; readonly continuity: SubsystemContinuityEvidence; readonly joints: readonly { readonly ref: SubsystemPort; readonly atMm: SubsystemPoint; readonly direction: SubsystemPoint; readonly widthDirection?: SubsystemPoint; readonly domain: string; readonly service: string | null; readonly profile: SubsystemProfile | null; readonly levelId: string; readonly elementVersion: number; readonly link?: SubsystemPort; readonly size?: RunSize }[]; readonly systemVersion?: number; readonly issues: readonly { readonly code: string; readonly subject: string }[] }[];
+}
+export interface NativeSubsystemAssembly {
+  readonly id: string;
+  readonly subsystems: { id: string; members: NativeSubsystemRecipe["members"] }[];
+  readonly boundaries: { fromSubsystem: string; toSubsystem: string; interface: SubsystemInterface }[];
+}
+export interface NativeSubsystemAssemblyReceipt {
+  readonly format: "mutinybim-native-subsystem-assembly-v1"; readonly assemblyId: string; readonly modelId: string;
+  readonly observedRevision: number; readonly status: "assembly_verified" | "unresolved"; readonly digest: string;
+  readonly subsystems: readonly { readonly id: string; readonly memberIds: readonly string[] }[];
+  readonly boundaries: readonly (NativeSubsystemReceipt["interfaces"][number] & { readonly fromSubsystem: string; readonly toSubsystem: string })[];
+  readonly members: NativeSubsystemReceipt["members"];
+}
 export interface SheetPoint { readonly x: Measure; readonly y: Measure }
 export type Dim = number | { param: string; scale?: number; add?: number } | { formula: string };
 export type Length = Measure | Dim;

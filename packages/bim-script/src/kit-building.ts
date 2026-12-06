@@ -23,6 +23,10 @@ import {
   planLevelSync,
   previewGroupAssignment,
   querySurfaceElevation,
+  reviewNativeSubsystem,
+  reviewNativeSubsystemAssembly,
+  type NativeSubsystemAssembly,
+  type NativeSubsystemAssemblyReceipt,
   siteBarometricPressurePa,
   siteElevationMm,
   siteOf,
@@ -40,6 +44,8 @@ import {
   type GroupAssignmentReview,
   type LevelSyncPlan,
   type MaterialLayer,
+  type NativeSubsystemReceipt,
+  type NativeSubsystemRecipe,
   type PartHost,
   type PinnedSpaceUse,
   type SiteCrs,
@@ -62,6 +68,8 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { existingLevel, levelOf } from "./levels";
 import { ScriptReadError } from "./slice";
 import { hasSliceFeature, onWorking, onWorkingIfAny, sliceOf } from "./working";
+
+export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -1824,6 +1832,7 @@ export interface PlaceSpec {
   readonly height?: Measure;
   readonly rotationDeg?: number;
   readonly mark?: string;
+  readonly mount?: PlacePart["mount"];
   readonly values?: NonNullable<PlacePart["values"]>;
   /** Stands on a slab or roof (its id): the part's base follows the slab's top. */
   readonly onSlab?: string;
@@ -1835,6 +1844,20 @@ export interface PlaceSpec {
   readonly onWall?: WallMountSpec | "nearest";
   readonly zone?: string;
   readonly id?: string;
+}
+
+/** A catalog member at an authored fixed pose, inside an explicit service zone. */
+export interface SubsystemMemberPlacement {
+  readonly id: string;
+  readonly type: string;
+  readonly level: string;
+  readonly zone: string;
+  readonly at: PlanPoint;
+  readonly height: Measure;
+  readonly rotationDeg: number;
+  readonly mark?: string;
+  readonly mount?: PlacePart["mount"];
+  readonly values?: PlaceSpec["values"];
 }
 
 function resolveWallMount(
@@ -1886,6 +1909,29 @@ function resolveWallMount(
 }
 
 export const equipment = {
+  /** Place a bounded assembly of already-defined native parts; it does not create, guess or route any connection. */
+  placeSubsystem(ctx: ScriptContext, members: readonly SubsystemMemberPlacement[]): readonly PlacedPart[] {
+    if (members.length < 2 || members.length > 100) throw new ScriptRunError("A subsystem layout needs 2 to 100 authored members.");
+    const seen = new Set<string>();
+    for (const member of members) {
+      if (!member.id.trim() || !member.zone.trim() || !Number.isFinite(member.rotationDeg)) {
+        throw new ScriptRunError("Each subsystem member needs an ID, a zone, and finite authored rotation.");
+      }
+      if (seen.has(member.id) || ctx.model.find(member.id)) throw new ScriptRunError(`Subsystem member "${member.id}" must have a fresh, unique model ID.`);
+      seen.add(member.id);
+    }
+    return members.map((member) => equipment.place(ctx, member));
+  },
+
+  /** Review the exact placed parts, connector references and authored route path. Unresolved interfaces are not connected. */
+  reviewSubsystem(ctx: ScriptContext, recipe: NativeSubsystemRecipe): NativeSubsystemReceipt {
+    return onWorking(ctx, "equipment.reviewSubsystem", (model) => reviewNativeSubsystem(model, recipe));
+  },
+  /** Review named boundaries between native equipment groups without authoring connections. */
+  reviewSubsystemAssembly(ctx: ScriptContext, input: NativeSubsystemAssembly): NativeSubsystemAssemblyReceipt {
+    return onWorking(ctx, "equipment.reviewSubsystemAssembly", (model) => reviewNativeSubsystemAssembly(model, input));
+  },
+
   /** Places one part (equipment, a fixture, a device) on a level; connect it with `routes.along({ from: placed.connector("supply") })`. */
   place(ctx: ScriptContext, spec: PlaceSpec): PlacedPart {
     const levelId = levelOf(ctx, spec.level);
@@ -1909,6 +1955,7 @@ export const equipment = {
       ...(spec.height ? { offsetMm: mm(spec.height, "Height") } : {}),
       ...(rotationDeg !== undefined ? { rotationDeg } : {}),
       ...(spec.mark ? { mark: spec.mark } : {}),
+      ...(spec.mount ? { mount: spec.mount } : {}),
       ...(spec.values ? { values: spec.values } : {}),
       ...(host ? { host } : {}),
       ...(spec.zone ? { zone: spec.zone } : {}),
