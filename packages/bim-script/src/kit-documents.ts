@@ -160,6 +160,8 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
+import { sliceAsModel } from "./slice";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -2288,6 +2290,21 @@ export const documents = {
   /** Check incremental temporal validity (`Reliance`) on any governed record: returns `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts. */
   recordValidity(ctx: ScriptContext, recordId: string): Validity | null {
     return onWorking(ctx, "documents.recordValidity", (model) => recordValidityOf(model, recordId));
+  },
+  /** Stages a Storybook opening review using the normal model approval path. Does not cut or resize the opening. */
+  recordOpeningReview(ctx: ScriptContext, spec: OpeningReviewSpec): string {
+    const id = spec.id ?? ctx.id("opening-review");
+    const command = onWorking(ctx, "documents.recordOpeningReview", (model) => planOpeningReview(model, id, spec));
+    ctx.edit(command);
+    return id;
+  },
+  /** Reads accepted, still-current reviews from the input snapshot. Unapplied script edits never become schedule rows. */
+  reviewedOpenings(ctx: ScriptContext, activeDrawingIds?: readonly string[]): OpeningReviewSchedule {
+    const slice = sliceOf(ctx);
+    if (!slice || (!slice.complete && !slice.reads.kinds?.includes("determination"))) {
+      throw new ScriptRunError('Read the "determination" kind to check competing opening reviews.');
+    }
+    return openingReviewSchedule(sliceAsModel(slice), activeDrawingIds);
   },
   /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
   applyDecisionTemplate(

@@ -1411,6 +1411,29 @@ export interface UnderlayAlignmentItem {
   readonly nearestLayer: string | null;
   readonly hint: string;
 }
+export interface OpeningReviewSpec {
+  readonly id?: string;
+  readonly openingId: string;
+  readonly owner: string;
+  readonly decidedBy: string;
+  readonly reason: string;
+  readonly disposition: "proposed" | "accepted";
+  readonly drawingId?: string;
+  readonly relatedElementIds?: readonly string[];
+  readonly replaces?: string;
+}
+export interface OpeningReviewSchedule {
+  readonly modelRevision: number;
+  readonly accepted: readonly {
+    readonly reviewId: string; readonly openingId: string; readonly hostId: string; readonly levelId: string; readonly mark: string;
+    readonly widthMm: number; readonly heightMm: number; readonly centerMm: { readonly x: number; readonly y: number };
+    readonly owner: string; readonly decidedBy: string; readonly inputIds: readonly string[]; readonly reviewedRevision: number;
+  }[];
+  readonly withheld: readonly {
+    readonly reviewId: string; readonly openingId: string | null;
+    readonly reason: "pending" | "superseded" | "stale" | "unchecked" | "conflicting";
+  }[];
+}
 export interface UnderlayAlignmentReport {
   readonly underlayId: string;
   readonly underlayName: string;
