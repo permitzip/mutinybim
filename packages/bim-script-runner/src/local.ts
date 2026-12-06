@@ -20,7 +20,7 @@ import { RUNNER_RESULT_SCHEMA, toScriptRunResult } from "./result";
  * machine with a deny-all network instead.
  */
 export interface LocalScriptRunnerOptions {
-  /** The checkout holding `packages/` (the runner bundles from its sources). */
+  /** Source checkout or installed package root from which the runner's sources resolve. */
   readonly repoRoot: string;
   /** Where the two bundled files go; default a fresh temporary directory. */
   readonly outDir?: string;
