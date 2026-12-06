@@ -282,6 +282,7 @@ describe("createShowcaseDemoModel", () => {
       "E-201",
       "E-202",
       "E-203",
+      "G-704",
       "G-721",
       "G-901",
       "G-902",
@@ -319,6 +320,8 @@ describe("createShowcaseDemoModel", () => {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
       if (sh.number === "E-001") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
+      } else if (sh.number === "G-704") {
+        expect(scene.textBlocks).toHaveLength(1);
       } else if (sh.number === "M-152" || sh.number === "A-151" || sh.number === "S-151" || sh.number === "E-152") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
       } else if (sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
@@ -330,6 +333,14 @@ describe("createShowcaseDemoModel", () => {
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "G-704") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("Client correspondence address: masked");
+        expect(plainSvg).toContain("Contract identifier: unconfirmed");
+        expect(plainSvg).toContain("SAMPLE-A17");
+        expect(plainSvg).toContain("Physical site for this draft: Fictional Parcel West");
+        expect(plainSvg).not.toContain("Internal contact example");
+      }
       if (sh.number === "A-151") {
         expect(svg.replace(/\u00a0/g, " ")).toContain("BUILDING B — TIER III ENTERPRISE DATA CENTER");
       }

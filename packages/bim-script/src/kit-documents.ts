@@ -51,6 +51,7 @@ import {
   planAutoTopDescription,
   planReachRange,
   polygonBounds,
+  preparePublicationReview,
   resolveUnderlayFrame,
   resolveViewProps,
   sheetLayoutCommand,
@@ -93,6 +94,8 @@ import {
   type ProfileSeries,
   type ProfileStructureMarker,
   type ProfileViewSpec,
+  type PublicationClaim,
+  type PublicationDraft,
   type ScheduleColumnDef,
   type ScheduleDefinition,
   type ScheduleDefinitionV2,
@@ -1450,7 +1453,41 @@ export interface UnderlaySummary {
   readonly textCount: number;
 }
 
+/** Proposed source-reviewed metadata and an optional fresh native publication draft. */
+export interface PublicationMetadataInput {
+  readonly claims: readonly PublicationClaim[];
+  readonly draft?: PublicationDraft;
+}
+
+export type PublicationMetadataReview = ReturnType<typeof preparePublicationReview>["report"];
+
+function publicationReview(ctx: ScriptContext, input: PublicationMetadataInput) {
+  // Receipt evidence reads only the model's declared organization slice.
+  ctx.model.ofKind("organization");
+  return onWorking(ctx, "documents.previewPublicationMetadata", (model) => preparePublicationReview(model, input));
+}
+
 export const documents = {
+  /** Preview a sourced registry and the values permitted on a fresh draft, without saving anything. */
+  previewPublicationMetadata(ctx: ScriptContext, input: PublicationMetadataInput): PublicationMetadataReview {
+    return publicationReview(ctx, input).report;
+  },
+  /** Stage registry evidence and an optional new draft for ordinary model approval. Never updates an issued set. */
+  stagePublicationMetadata(ctx: ScriptContext, input: PublicationMetadataInput, digest: string): { readonly draftId?: string } {
+    const prepared = publicationReview(ctx, input);
+    if (prepared.report.digest !== digest) throw new ScriptRunError("Review the current publication metadata again and use its exact digest.");
+    const draft = prepared.report.draft;
+    ctx.edit({ type: "set_project_publication", claims: [...prepared.claims], reviewDigest: digest,
+      expectedRevision: prepared.report.baseRevision,
+      ...(draft ? { draft: { number: draft.number, name: draft.name } } : {}),
+    });
+    if (!draft) return {};
+    const draftId = ctx.id("publication-draft");
+    ctx.edit({ type: "create_sheet", sheetId: draftId, number: draft.number, name: draft.name, discipline: "general",
+      fields: { ...draft.fields, issue_purpose: "DRAFT / NOT ISSUED" },
+    });
+    return { draftId };
+  },
   /** Creates the standard takeoff schedule, with the editor's quantity-only handoff. */
   takeoffSchedule(ctx: ScriptContext, input: { readonly name?: string; readonly id?: string } = {}): string {
     const viewId = input.id ?? ctx.id("takeoff");
