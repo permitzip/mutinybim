@@ -1769,6 +1769,13 @@ export default defineScript({
     topics: ["underlay", "alignment", "cad", "dwg", "pdf", "qa", "verify", "remodel", "architectural background"],
   },
   {
+    name: "documents.compareUnderlayLinework",
+    summary: "Compares stored segments from two placed vector underlays on the same plane. Grouping uses a millimetre grid. A moved segment is one removal and one addition. Not a source-file, entity, annotation, or external reference check.",
+    signature: "compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number }): UnderlayLineworkComparison",
+    example: layout(`    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });\n    const host = { kind: "level", level } as const;\n    const layer = { name: "A-OPENING" };\n    const before = documents.linkCad(ctx, { name: "Plan R1.dxf", format: "dxf", host, vectors: { unit: "mm", layers: [layer], segments: [{ x1: 0, y1: 0, x2: 900, y2: 0 }] } });\n    const after = documents.linkCad(ctx, { name: "Plan R2.dxf", format: "dxf", host, vectors: { unit: "mm", layers: [layer], segments: [{ x1: 100, y1: 0, x2: 1000, y2: 0 }] } });\n    ctx.report("Changed drawing segments", documents.compareUnderlayLinework(ctx, before, after, { grid: units.mm(1) }));`, '{ levels: true, kinds: ["drawing_underlay"] }'),
+    topics: ["underlay", "cad", "revision compare", "drawing changes", "linework"],
+  },
+  {
     name: "markups.sheetsWithMarkups",
     summary: "Lists every sheet in the drawing set that carries review markups matching status (default \"open\"), with counts, paper bounds, and overlapped viewports.",
     signature: "sheetsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | \"all\" }): readonly MarkedSheetSummary[]",
