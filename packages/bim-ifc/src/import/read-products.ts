@@ -811,6 +811,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   const products: ImportProduct[] = [];
   const unreadable: ImportSource["unreadable"][number][] = [];
   const unreadableObjects: ImportUnreadableObject[] | undefined = opts.collectObjectEvidence ? [] : undefined;
+  const checkedIds = opts.collectObjectEvidence ? new Set<string>() : undefined;
+  const duplicateSourceIds = opts.collectObjectEvidence ? new Set<string>() : undefined;
   const shapeless = new Map<string, number>();
   const noShape = "it has no shape of its own (its parts may come in on their own)";
   let seen = 0;
@@ -824,6 +826,10 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const entity = schemaEntity(e.type);
     // Without a placement, distinguish product occurrences from types, relationships and properties.
     if (!placed && entity !== "IfcSpace" && entity !== "IfcGrid" && (entity.endsWith("Type") || !isInstantiableEntity(entity))) continue;
+    if (checkedIds && isIfcGuid(sourceId)) {
+      if (checkedIds.has(sourceId)) duplicateSourceIds?.add(sourceId);
+      else checkedIds.add(sourceId);
+    }
     if (++seen % 2000 === 0 && opts.isCancelled?.()) throw new IfcReadCancelled();
     const spatial = e.type === "IFCSPACE";
     const type = typeOf.get(e.id);
@@ -946,7 +952,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     });
   }
   for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: noShape });
-  return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable, ...(unreadableObjects ? { unreadableObjects } : {}) };
+  return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable,
+    ...(unreadableObjects ? { unreadableObjects } : {}), ...(duplicateSourceIds ? { duplicateSourceIds: [...duplicateSourceIds] } : {}) };
 }
 
 function numberOf(t: StepToken | undefined, scale: number): number | null {

@@ -34,6 +34,7 @@ import { ShowInScheduleButton } from './schedules/ShowInScheduleButton'
 import { loadsBreakdown } from './loads/loads-breakdown'
 import { announceModelSchedules } from './schedules/use-model-schedule-tree'
 import { ModelSession, isNudgeKey, type CatalogEntry, type PlusHandle, type ProposalGhost, type DeletePlan, type ReferenceInfo, type RouteCheck, type Selection, type SlideDrag, type UndoState, type UnplacedState } from './model-session'
+import { confirmedProposalObject, type ProposalObjectFocus } from './ifc-import/proposal-object-focus'
 import { LayoutPrefsProviderFrom } from '@permitzip/bim-editor/editor/layout/LayoutPrefsProvider'
 import { SurfaceRail, RAIL_DEFAULT_WIDTH_PX, type SurfaceRailProps } from './SurfaceRail'
 import { SIDE_RAIL_STRIP_PX } from './layout/ResizableSideRail'
@@ -1003,7 +1004,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const versionEntries = versions.state.status === 'ready' ? versions.state.entries : null
   const [historyDialog, setHistoryDialog] = useState<'versions' | 'responsibilities' | 'change_orders' | 'propose_merge' | 'copies' | null>(null)
   const [startFrom, setStartFrom] = useState<{ readonly key: string; readonly nonce: number } | null>(null)
+  const [proposalFocus, setProposalFocus] = useState<{ readonly projectId: string; readonly startingBranch: string | null; readonly request: ProposalObjectFocus } | null>(null)
   const openBranch = useCallback((branchId: string | null) => router.replace(withBranch(`${pathname}?${searchParams.toString()}`, branchId)), [pathname, router, searchParams])
+  const inspectProposalObject = useCallback((request: ProposalObjectFocus) => {
+    const base = authorityModelId ? parseBranchModelId(authorityModelId)?.baseModelId ?? authorityModelId : null
+    if (!base || parseBranchModelId(request.modelId)?.baseModelId !== base) {
+      toast('This imported object is not from this model.')
+      return
+    }
+    setProposalFocus({ projectId, startingBranch: pageBranch, request })
+    if (pageBranch !== request.branchId) openBranch(request.branchId)
+  }, [authorityModelId, openBranch, pageBranch, projectId])
   // A branch switch on the same model server keeps the session; edits still saving make it wait, and the address goes back.
   const switchAuthorityUrl = config?.authority?.url ?? null
   const switchModelId = config?.authority?.modelId ?? null
@@ -1013,6 +1024,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     const stayingOn = session.liveModelId()
     const why = session.reconnect({ url: switchAuthorityUrl, modelId: switchModelId })
     if (!why) return
+    setProposalFocus(null)
     toast(why)
     openBranch(stayingOn ? (parseBranchModelId(stayingOn)?.branchId ?? null) : null)
   }, [switchAuthorityUrl, switchModelId, openBranch])
@@ -1075,6 +1087,31 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     [index, viewDisplayPrefs, requested, projectId, authorityModelId, userId],
   )
+
+  useEffect(() => {
+    if (!proposalFocus) return
+    const { request, startingBranch } = proposalFocus
+    if (proposalFocus.projectId !== projectId || pageBranch !== startingBranch && pageBranch !== request.branchId) {
+      setProposalFocus(null)
+      return
+    }
+    if (pageBranch !== request.branchId) return
+    if (connection === 'denied' || loadError) { setProposalFocus(null); return }
+    if (connection !== 'live' || !live || !viewer) return
+    if (authorityModelId !== request.modelId) return
+    const confirmed = live.confirmedModel()
+    if (confirmed?.modelId !== authorityModelId || model?.modelId !== authorityModelId) return
+    setProposalFocus(null)
+    if (!confirmedProposalObject(confirmed, authorityModelId, request)) {
+      toast('The exact import revision or object is no longer open. No object was selected.')
+      return
+    }
+    openItem({ kind: 'model', mode: '3d' })
+    void live.selectProposalObject(request, authorityModelId).then((outcome) => {
+      if (outcome === 'locked') toast('Selection filters exclude this object. Update the selection filters and try again.')
+      if (outcome === 'unavailable') toast('This imported object is no longer available in the proposal.')
+    }).catch((error: unknown) => console.error('[BuildingModelSurface] selecting the imported object failed', error))
+  }, [authorityModelId, connection, live, loadError, model?.modelId, openItem, pageBranch, projectId, proposalFocus, viewer])
 
   // Restore open tabs once the document index arrives. A link to one view skips this. A plan opening stays on the plan and brings a saved strip back around it.
   const restoredOpenScopeRef = useRef<string | null>(null)
@@ -3585,6 +3622,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     store: modelStore,
     onOpenChecklist: () => setCoordinationOpen(true),
     projectId,
+    onInspectProposalObject: inspectProposalObject,
     userId,
     loadError,
     canEdit,
