@@ -1,0 +1,6 @@
+{
+  "extends": "../../../packages/tsconfig.bim.json",
+  "compilerOptions": { "allowImportingTsExtensions": true },
+  "include": ["*.mts", "../shacl/*.mts"],
+  "exclude": []
+}
