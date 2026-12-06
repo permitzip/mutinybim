@@ -43,7 +43,7 @@ import { ModelCreator } from "./model-creation";
 import { createModelFileStore } from "./model-file-store";
 import { downloadName } from "./model-files";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
-import { createLinkedHosts, LINK_STATE_PREFIX, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
+import { createLinkedHosts, LINK_STATE_PREFIX, linkedReturnFor, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
 import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, filesPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
 import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
@@ -653,12 +653,13 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     const code = url.searchParams.get("code");
     const stateParam = url.searchParams.get("state");
     const state = stateParam ? await db.takeOAuthState(stateParam) : null;
-    if (!code || !state || state.provider !== provider.id || !state.return_to.startsWith(LINK_STATE_PREFIX)) {
+    const linkedReturn = state ? linkedReturnFor(current, state.return_to) : null;
+    if (!code || !state || state.provider !== provider.id || linkedReturn === null) {
       const view = await modelsView(current, { kind: "error", text: "That link expired or was already used. Start again." }, 400);
       return html(res, view.status, view.body);
     }
     await linkedHosts.finish(provider, current, code, state.code_verifier);
-    const returnTo = safeReturn(state.return_to.slice(LINK_STATE_PREFIX.length));
+    const returnTo = safeReturn(linkedReturn);
     return redirect(res, `${returnTo}${returnTo.includes("?") ? "&" : "?"}linked_models=${provider.id}`);
   }
 
@@ -915,7 +916,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         }
         if (method === "GET" && linkedRoute[2] === "start") {
           await db.answerLinkedOffer(user.id, provider.id);
-          return redirect(res, await linkedHosts.start(provider, returnTo));
+          return redirect(res, await linkedHosts.start(provider, user, returnTo));
         }
         if (method === "GET" && linkedRoute[2] === "callback") return await handleLinkedCallback(req, res, url, provider);
       } catch (err) {
