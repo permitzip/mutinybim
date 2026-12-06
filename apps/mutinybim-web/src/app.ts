@@ -37,6 +37,7 @@ import type { OAuthProviderConfig, WebConfig } from "./config";
 import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
 import { isColorScheme, openDb, type Db, type ModelAccess, type ModelRow, type ShareRole, type UserRow } from "./db";
 import { openSupabaseStore } from "./db-supabase";
+import { createThermalWorkerFetch } from "./thermal-fetch";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
 import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
 import { ModelCreator } from "./model-creation";
@@ -1443,7 +1444,11 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         const remoteUrl = (process.env.MUTINYBIM_THERMAL_WORKER_URL ?? process.env.THERMAL_WORKER_URL ?? "").trim();
         if (remoteUrl) {
           const apiKey = (process.env.MUTINYBIM_THERMAL_WORKER_API_KEY ?? process.env.THERMAL_WORKER_API_KEY ?? "").trim();
-          const httpSolver = new HttpThermalSolver({ endpoint: remoteUrl, ...(apiKey ? { apiKey } : {}) });
+          const httpSolver = new HttpThermalSolver({
+            endpoint: remoteUrl,
+            ...(apiKey ? { apiKey } : {}),
+            fetchFn: createThermalWorkerFetch(),
+          });
           const solved = await httpSolver.solve({ model: head });
           return json(res, solved.status === "succeeded" ? 200 : 502, {
             ok: solved.status === "succeeded",

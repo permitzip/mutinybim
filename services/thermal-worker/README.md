@@ -56,10 +56,19 @@ Returns JSON directly consumable by `HttpThermalSolver` and `parseEnergyPlusSumm
 | --- | --- |
 | `200` | Simulation completed and produced `eplustbl.json` and/or `eplustbl.csv`. |
 | `400` | Invalid JSON body or missing `epJson` object. |
-| `401` | Missing or invalid Bearer token (when `THERMAL_WORKER_API_KEY` is configured). |
+| `401` | Missing or invalid Bearer token (when `THERMAL_WORKER_API_KEY` or `THERMAL_WORKER_REQUIRE_AUTH=true` is configured). |
 | `413` | Request body exceeded the 10 MB limit. |
 | `500` | Simulation exited non-zero, timed out, or failed to emit tabular output. |
-| `503` | Native `energyplus` binary is not available on this host. |
+| `503` | Native `energyplus` binary is unavailable or the dynamic authentication key provider failed under `THERMAL_WORKER_REQUIRE_AUTH=true`. |
+
+### Authentication & Rotation (CNSA 2.0)
+
+`POST /v1/run` verifies Bearer tokens in constant time using **SHA-512** digests (`crypto.timingSafeEqual`, aligned with `docs/CRYPTOGRAPHY.md` / CNSA 2.0) across all active key slots without short-circuiting:
+
+- `THERMAL_WORKER_API_KEY`: primary active Bearer token (recommended: ≥256-bit CSPRNG secret).
+- `THERMAL_WORKER_API_KEY_PREVIOUS`: optional outgoing Bearer token accepted concurrently during zero-downtime key rotation.
+- `THERMAL_WORKER_REQUIRE_AUTH=true`: fail closed with `401 Unauthorized` if no active keys are configured (recommended for all hosted deployments).
+- Programmatic hosts can pass `resolveApiKeys: () => Promise<readonly string[]>` to `createThermalWorkerServer` / `createLambdaHandler` to load `{ current, previous }` dynamically from a KMS/AES-256 secret manager with short TTL caching. Outbound HTTPS clients should require TLS 1.3 (`minVersion: "TLSv1.3"`).
 
 ## Local Docker Quickstart
 
