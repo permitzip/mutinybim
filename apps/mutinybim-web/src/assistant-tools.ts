@@ -77,6 +77,10 @@ export interface AssistantToolsOptions {
   readonly dataDir: string;
   readonly approvals: ApprovalBook;
   readonly attach: AttachModel;
+  /** Does the verified person hold edit rights on this exact copy? Null when they cannot read it. */
+  readonly canEditCopy?: (personId: string, modelId: string, base: ModelAccess) => Promise<boolean | null>;
+  /** Can this copy use the shared file destination? */
+  readonly canPublishFilesFrom?: (modelId: string) => Promise<boolean>;
   /** Where scripts run (the sealed box on the hosted server). */
   readonly scripts: HostedScripts;
   /** How long a tool call waits for an answer on the approvals page before leaving it there (default 50 s). */
@@ -334,6 +338,14 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
   const registrations = new Map<string, { count: number; until: number }>();
   let closing = false;
 
+  async function accessToCopy(personId: string, modelId: string): Promise<{ readonly model: ModelRow; readonly access: ModelAccess } | null> {
+    const found = await db.accessTo(personId, baseModelOf(modelId));
+    if (!found || !parseBranchModelId(modelId) || !options.canEditCopy) return found;
+    const canEdit = await options.canEditCopy(personId, modelId, found.access);
+    if (canEdit === null) return null;
+    return { model: found.model, access: canEdit ? "edit" : "view" };
+  }
+
   const sweep = setInterval(() => {
     void (async () => {
       const cutoff = Date.now() - SESSION_IDLE_MS;
@@ -493,7 +505,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const models = localModelAccess(access);
     const baseCaller = localCaller(access);
     const library = new MemoryScriptLibrary(person.id);
-    const accessTo = (modelId: string): Promise<{ readonly model: ModelRow; readonly access: ModelAccess } | null> => db.accessTo(person.id, baseModelOf(modelId));
+    const accessTo = (modelId: string) => accessToCopy(person.id, modelId);
     const refused = (message: string, modelId: string) => ({ content: [{ type: "text" as const, text: JSON.stringify({ status: "refused", code: "forbidden", message, element_ids: [], model_id: modelId }) }], isError: true });
 
     const caller: ResolveBimCaller = async (extra, projectId, write) => {
@@ -622,7 +634,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       return result.isError ? no(`Approved, but ${hostName} didn't apply it: ${resultText(result)}`) : { applied: true, words: `Approved and applied in ${hostName}.` };
     }
     if (!isLanding(item.landing)) throw new Error("the approved change wasn't kept in a form that can be applied");
-    const found = await db.accessTo(person.id, baseModelOf(item.modelId));
+    const found = await accessToCopy(person.id, item.modelId);
     if (!found) return no(NOT_YOURS);
     if (found.access === "view") return no(viewOnlyWords(found.model.name));
     const runId = `web-approved-${randomUUID().slice(0, 8)}`;
@@ -742,7 +754,16 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     };
     const filesDir = path.join(options.dataDir, "assistant-files", person.id);
     // Sets go through the app's own store, which lists them on the model's Files page; everything else stays as local files.
-    const packsHost = options.setFiles ? { drawingSet: localDrawingSetToolsHost(filesDir, { setFiles: options.setFiles(person.id) }) } : {};
+    const packsHost = options.setFiles ? { drawingSet: localDrawingSetToolsHost(filesDir, {
+      setFiles: options.setFiles(person.id),
+      setFilesRefusal: async (_extra, _projectId, modelId) => {
+        if (!await accessToCopy(person.id, modelId)) return NOT_YOURS;
+        if (options.canPublishFilesFrom && !await options.canPublishFilesFrom(modelId)) {
+          return "This copy does not publish to the model's shared Files page. Use an approved shared copy to publish files.";
+        }
+        return null;
+      },
+    }) } : {};
     made = createBimToolServer({
       host,
       schemas: HOSTED_SCHEMAS,

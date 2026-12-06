@@ -258,6 +258,14 @@ disconnects any whose role changed. Only the model owner shares, renames or
 deletes. Invitations apply to native hosted models only; a linked host's
 models keep that host's own sharing.
 
+For a private working copy, use **Manage → Copies → New copy** and choose
+**Private option**. Its creator can use **Private copies** in the hosted
+editor bar to name model members by their confirmed email. A share gives that
+person view or edit access to that copy, not to Main or a sibling. They still
+need their existing model access. The creator can change or remove their copy
+access. The hosted app disconnects affected copy sessions so the new access
+applies immediately. Main stays open. Work they already saved stays on the copy.
+
 The hosted stores resolve personal and team grants together. A person with
 personal view and team edit can edit. Shared models appear once in **My
 models** and the assistant's model list, with the names of the teams through

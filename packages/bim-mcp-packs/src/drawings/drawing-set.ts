@@ -343,6 +343,8 @@ export function registerBimDrawingSetTools(server: McpServer, caller: ResolveBim
   // The same path as Views & Sheets › Print set and Issue set (./set-printing).
 
   const setContext = async (extra: Extra, projectId: string, modelId: string, write: boolean) => {
+    const noFiles = await stores.setFilesRefusal?.(extra, projectId, modelId);
+    if (noFiles) throw new Error(noFiles);
     const who = await caller(extra, projectId, write);
     const ctx: DrawingSetContext = {
       extra,

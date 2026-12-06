@@ -1,6 +1,7 @@
 import { executeCommand, type Actor, type BranchRef, type Command, type CommandError, type Connection, type ElementId, type Interest, type ModelState } from "@permitzip/bim-kernel";
-import { SyncClient, type BranchRequest, type MergeRequest } from "./client";
+import { SyncClient, type BranchRequest, type LineageRequest, type MergeRequest } from "./client";
 import type { BranchServerMessage } from "./branches/protocol";
+import type { LineageServerMessage } from "./lineages/protocol";
 import type { MergeServerMessage } from "./merge/messages";
 import { peerHas } from "./protocol-version";
 import { decideWithUpgrades } from "./upgrade-policy";
@@ -204,6 +205,12 @@ export class AgentSession {
   request(msg: BranchRequest): Promise<BranchServerMessage> {
     if (this.closedReason) return Promise.reject(new AgentSessionError("closed", `The model server closed the connection: ${this.closedReason}`));
     return this.client.request(msg);
+  }
+
+  /** Read, create or compare copies under the same authorization as the editor. */
+  lineageRequest(msg: LineageRequest): Promise<LineageServerMessage> {
+    if (this.closedReason) return Promise.reject(new AgentSessionError("closed", `The model server closed the connection: ${this.closedReason}`));
+    return this.client.lineageRequest(msg);
   }
 
   /** The model server previews and lands merges of this branch (see SyncClient.mergeRequest). */
