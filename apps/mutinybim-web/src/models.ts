@@ -12,9 +12,11 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, isBuildingStoryLevel, modelSetupOf, parseBranchModelId, type ModelState, type Sheet } from "@permitzip/bim-kernel";
+import { lineageRole } from "@permitzip/bim-kernel/lineages";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { InMemoryBranchHost, type InMemoryHostSnapshot, type SyncHub } from "@permitzip/bim-sync";
+import { InMemoryBranchHost, type InMemoryHostSnapshot, type PrincipalLineage, type SyncHub } from "@permitzip/bim-sync";
+import { lineageRights, rightsOn } from "@permitzip/bim-sync/lineages";
 
 /** A model with one level, the same start the tool server gives a new model. */
 export function blankModel(modelId: string): ModelState {
@@ -191,6 +193,31 @@ export class ModelStore {
       });
     }
     return opened;
+  }
+
+  /** Existing project grants reach the root; the shared lineage rules decide each copy. */
+  async copyAdmission(baseModelId: string, modelId: string, personId: string, canEditRoot: boolean): Promise<{ readonly lineage: PrincipalLineage; readonly canWrite: boolean } | null> {
+    const { host } = await this.served(baseModelId);
+    const chain = await host.chainOf(modelId);
+    const here = chain?.[0];
+    if (!chain || !here) return null;
+    const rightsOf: PrincipalLineage["rightsOf"] = (on) => lineageRights({
+      userId: personId, model: { read: true, edit: canEditRoot }, chain: on, grants: [],
+    });
+    const rights = rightsOf(chain);
+    const mine = rightsOn(rights, here.lineage.id);
+    return mine.has("read") ? { lineage: { lineageId: here.lineage.id, personId, rights, rightsOf }, canWrite: mine.has("edit") } : null;
+  }
+
+  /** Files currently publish to all readers of Main. A named-only copy or its descendants cannot use that destination. */
+  async filesCanPublishFrom(modelId: string, legacy = false): Promise<boolean> {
+    const branch = parseBranchModelId(modelId);
+    if (!branch) return !modelId.includes("~");
+    const { host } = await this.served(branch.baseModelId);
+    const chain = await host.chainOf(modelId);
+    // Older printing indexed every branch on the base, even after its
+    // metadata was deleted. Retain those existing files, not new writes.
+    return chain === null ? legacy : chain.every(({ lineage }) => lineage.parent === null || lineageRole(lineage.role)?.read === "parent_readers");
   }
 
   /** The hub for Main or one of its branches (`<model>~<branch>`); null for a branch this process doesn't have. */

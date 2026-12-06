@@ -240,7 +240,10 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     void db.touchModel(modelId).catch((err: unknown) => console.error("[mutinybim-web] touching model updated_at failed", { modelId, err }));
   });
   const creator = new ModelCreator(db, path.join(config.dataDir, "models"));
-  const fileStore = createModelFileStore({ root: path.join(config.dataDir, "assistant-files"), files: db.files, origin: config.origin });
+  const fileStore = createModelFileStore({
+    root: path.join(config.dataDir, "assistant-files"), files: db.files, origin: config.origin,
+    canPublishFrom: (modelId, legacy) => models.filesCanPublishFrom(modelId, legacy),
+  });
   const throttle = new Throttle(20, 10 * 60_000);
   const mailer = options.mailer !== undefined ? options.mailer : config.mail ? smtpMailer(config.mail) : null;
   // A few reset emails per address per hour, so nobody can flood an inbox or keep replacing its link.
@@ -1419,8 +1422,11 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     }
     const buildingModel = pathname.match(/^\/api\/projects\/([^/]+)\/building-model$/);
     if (user && method === "GET" && buildingModel?.[1]) {
-      const { model } = await reachableModel(user, decodeURIComponent(buildingModel[1]));
+      const { model, access } = await reachableModel(user, decodeURIComponent(buildingModel[1]));
       const branch = url.searchParams.get("branch");
+      if (branch && !await models.copyAdmission(model.id, `${model.id}~${branch}`, user.id, access !== "view")) {
+        return json(res, 404, { error: "No such branch on this model." });
+      }
       return json(res, 200, { projectNumber: "", references: [], authority: branch ? { url: syncUrl, modelId: `${model.id}~${branch}`, mainModelId: model.id, branchId: branch } : { url: syncUrl, modelId: model.id } });
     }
 
@@ -1430,7 +1436,8 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const rawModelId = (url.searchParams.get("model") ?? "").trim();
       if (!rawModelId) return json(res, 400, { error: "Pass ?model=<model id>." });
       const baseModelId = parseBranchModelId(rawModelId)?.baseModelId ?? rawModelId;
-      const { model } = await reachableModel(user, baseModelId);
+      const { model, access } = await reachableModel(user, baseModelId);
+      if (!await models.copyAdmission(model.id, rawModelId, user.id, access !== "view")) return json(res, 404, { error: "No such branch on this model." });
       const head = await models.headFor(model.id, rawModelId);
       if (!head) return json(res, 404, { error: "No such branch on this model." });
 
@@ -1489,9 +1496,13 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     const editorPage = pathname.match(/^\/m\/([a-z0-9-]+)\/?$/);
     if (user && method === "GET" && editorPage?.[1]) {
       const { model, access } = await reachableModel(user, editorPage[1]);
+      const branch = url.searchParams.get("branch");
+      const copy = branch ? await models.copyAdmission(model.id, `${model.id}~${branch}`, user.id, access !== "view") : undefined;
+      if (copy === null) return html(res, 404, messagePage(config, user, "Copy not found", "Switch back to Main, or open a copy shared with you."));
       if (!editor) return html(res, 503, messagePage(config, user, "The editor is off", "This server was started without the editor."));
       const owner = access === "owner" ? null : ((await db.userById(model.owner_id))?.display_name ?? "its owner");
-      const pageData = JSON.stringify({ modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, quoteLabel: config.quote?.label ?? null, access, owner, colorScheme: user.color_scheme }).replace(/</g, "\\u003c");
+      const pageAccess = copy ? (copy.canWrite ? (access === "owner" ? "owner" : "edit") : "view") : access;
+      const pageData = JSON.stringify({ modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, quoteLabel: config.quote?.label ?? null, access: pageAccess, owner, colorScheme: user.color_scheme }).replace(/</g, "\\u003c");
       return html(res, 200, editorHtml(model.name, pageData, user.color_scheme));
     }
 
@@ -1636,6 +1647,8 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
             console.warn("[mutinybim-web] a model connection asked for a model its person can't reach", { userId: person.id, actorId });
             return deny(NOT_YOURS);
           }
+          const admitted = await models.copyAdmission(base, requested, person.id, found.access !== "view");
+          if (!admitted) return deny("That branch was closed or no longer exists. Switch back to Main.");
           const hub = await models.hubFor(base, requested);
           if (!hub) return deny("That branch was closed or no longer exists. Switch back to Main.");
           entry = { base, userId: person.id, access: found.access, active: true, endpoint };
@@ -1644,7 +1657,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           live.set(base, set);
           if (!(await current(entry))) return;
           joined = hub;
-          joined.join(conn, { actorId, canWrite: found.access !== "view" });
+          joined.join(conn, { actorId, canWrite: admitted.canWrite, reportWriteAccess: true, lineage: admitted.lineage });
         } else if (entry) {
           const message = readClientMessage(raw);
           if (message.ok && message.message.type !== "heartbeat" && message.message.type !== "presence" && !(await current(entry))) return;
@@ -1659,7 +1672,13 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   };
 
   const hostedScripts = options.scripts ?? scriptsFor(config);
-  const assistantTools = createAssistantTools({ auth: assistantAuth, db, dataDir: config.dataDir, approvals, attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf, setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input), ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}) });
+  const assistantTools = createAssistantTools({
+    auth: assistantAuth, db, dataDir: config.dataDir, approvals, attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf,
+    canEditCopy: async (personId, modelId, access) => (await models.copyAdmission(baseModelOf(modelId), modelId, personId, access !== "view"))?.canWrite ?? null,
+    canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
+    setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
+    ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),
+  });
 
   async function connectView(user: UserRow, newKey: string | null, flash?: Flash): Promise<string> {
     const linkedLabels: string[] = [];

@@ -13,6 +13,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { AgentSession, agentActor, builtinWebSocketFactory } from "@permitzip/bim-sync";
+import WebSocket from "ws";
 import { createApp, type App, type AppOptions } from "../src/app";
 import type { Mail, Mailer } from "../src/mailer";
 import { ModelStore, starterModel } from "../src/models";
@@ -82,6 +83,71 @@ afterEach(async () => {
   app = null;
   await rm(dataDir, { recursive: true, force: true });
 });
+
+test("hosted private options are editable by the creator without granting upward or wider access", async () => {
+  await start();
+  const designEmail = "base-owner@example.test";
+  const branchEmail = "copy-author@example.test";
+  const designOwner = await signUp(designEmail, "Design owner");
+  const copyAuthor = await signUp(branchEmail, "Copy author");
+  const baseId = await makeModel(designOwner, "Coordination options");
+  await shareByInvitation(base, dataDir, { owner: designOwner, recipient: copyAuthor, modelId: baseId, email: branchEmail, role: "view" });
+  const users = await Promise.all([app!.db.userByEmail(designEmail), app!.db.userByEmail(branchEmail)]);
+  async function connect(which: 0 | 1, modelId: string) {
+    const user = users[which]!;
+    return AgentSession.open({
+      url: `${base.replace(/^http/, "ws")}/sync`, token: "local", modelId,
+      actor: { id: user.id, kind: "human", name: user.display_name }, timeoutMs: 4000,
+      socketFactory: (url, handles) => {
+        const ws = new WebSocket(url, { headers: { cookie: which === 0 ? designOwner : copyAuthor } });
+        ws.on("open", handles.onOpen);
+        ws.on("message", (data) => handles.onMessage(data.toString()));
+        ws.on("close", (_code, reason) => handles.onClose(reason.toString()));
+        ws.on("error", (error) => handles.onClose(error.message));
+        return ws;
+      },
+    });
+  }
+  const mainOwner = await connect(0, baseId);
+  const mainReader = await connect(1, baseId);
+  let privateEditor: AgentSession | undefined;
+  try {
+    const ordinary = await mainOwner.request({ type: "branch_create", name: "Ordinary branch" });
+    expect(ordinary.type).toBe("branch_saved");
+    const made = await mainReader.lineageRequest({ type: "lineage_create", name: "Work in progress", role: "private_option" });
+    expect(made).toMatchObject({ type: "lineage_saved", lineage: { role: "private_option", createdBy: { subject: users[1]?.id } } });
+    if (made.type !== "lineage_saved") throw new Error("Missing private option");
+    const branchId = made.lineage.id;
+    const modelId = `${baseId}~${branchId}`;
+    const ownerBranches = await mainOwner.request({ type: "branch_list" });
+    expect(JSON.stringify(ownerBranches)).toContain("Ordinary branch");
+    expect(JSON.stringify(ownerBranches)).not.toContain("Work in progress");
+    const ownerCopies = await mainOwner.lineageRequest({ type: "lineage_list" });
+    expect(JSON.stringify(ownerCopies)).not.toContain("Work in progress");
+    expect(JSON.stringify(await mainReader.lineageRequest({ type: "lineage_list" }))).toContain("Work in progress");
+    const compared = await mainOwner.lineageRequest({ type: "lineage_compare", a: made.lineage.parent!.lineageId, b: branchId });
+    expect(compared).toMatchObject({ type: "request_refused" });
+    await expect(connect(0, modelId)).rejects.toMatchObject({ code: "denied" });
+    const info = `${base}/api/projects/${baseId}/building-model?branch=${branchId}`;
+    expect((await fetch(info, { headers: { cookie: designOwner } })).status).toBe(404);
+    expect((await fetch(info, { headers: { cookie: copyAuthor } })).status).toBe(200);
+    expect((await fetch(`${base}/api/thermal/epjson?model=${modelId}`, { headers: { cookie: designOwner } })).status).toBe(404);
+    expect(await app!.models.filesCanPublishFrom(modelId)).toBe(false);
+    if (ordinary.type === "branch_saved") expect(await app!.models.filesCanPublishFrom(ordinary.branch.modelId)).toBe(true);
+
+    const command = { type: "create_level", levelId: "work-in-progress", name: "Work in progress datum", elevationMm: 3000 } as const;
+    expect(await mainReader.edit(command, { idempotencyKey: "denied-upward-edit" })).toMatchObject({ status: "refused" });
+    privateEditor = await connect(1, modelId);
+    const saved = await privateEditor.edit(command, { idempotencyKey: "allowed-private-copy-edit" });
+    expect(saved).toMatchObject({ status: "saved" });
+    expect(mainOwner.model().elements["work-in-progress"]).toBeUndefined();
+    expect(privateEditor.model().elements["work-in-progress"]).toMatchObject({ name: "Work in progress datum" });
+  } finally {
+    privateEditor?.close();
+    mainReader.close();
+    mainOwner.close();
+  }
+}, 60_000);
 
 test("sign up, make a model, and see it listed; signed-out visitors are sent to log in", async () => {
   await start();
