@@ -1769,6 +1769,13 @@ export default defineScript({
     topics: ["underlay", "alignment", "cad", "dwg", "pdf", "qa", "verify", "remodel", "architectural background"],
   },
   {
+    name: "documents.reviewUnderlayControls",
+    summary: "Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks. Reports residuals and an exact saved-basis digest for stale rechecks. Does not verify original files, reproject, or apply alignment.",
+    signature: "reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview",
+    example: layout(`    if (!ctx.model.find("A-101-survey") || !ctx.model.find("site")) { ctx.report("Controls", "Open the saved drawing and surveyed site first."); return; }\n    const report = documents.reviewUnderlayControls(ctx, { underlayId: "A-101-survey", crsCode: "LOCAL:1", horizontalDatum: "Sample grid", verticalDatum: "Sample datum", tolerance: units.mm(2), controls: [{ benchmarkId: "CP-1", source: { x: 0, y: 0 } }, { benchmarkId: "CP-2", source: { x: 1000, y: 0 } }] });\n    ctx.report("Controls", report);`, '{ levels: true, kinds: ["site", "drawing_underlay"] }'),
+    topics: ["survey", "underlay", "control points", "benchmark", "datum", "alignment"],
+  },
+  {
     name: "markups.sheetsWithMarkups",
     summary: "Lists every sheet in the drawing set that carries review markups matching status (default \"open\"), with counts, paper bounds, and overlapped viewports.",
     signature: "sheetsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | \"all\" }): readonly MarkedSheetSummary[]",

@@ -1411,6 +1411,24 @@ export interface UnderlayAlignmentItem {
   readonly nearestLayer: string | null;
   readonly hint: string;
 }
+export interface UnderlayControlReviewSpec {
+  readonly underlayId: string; readonly crsCode: string; readonly horizontalDatum: string; readonly verticalDatum: string;
+  readonly tolerance: Measure;
+  readonly controls: readonly { readonly benchmarkId: string; readonly source: { readonly x: number; readonly y: number; readonly z?: number } }[];
+  readonly expectedBasisDigest?: string;
+}
+export interface UnderlayControlReview {
+  readonly modelRevision: number; readonly underlayId: string; readonly basisDigest: string;
+  readonly status: "aligned" | "mismatch" | "insufficient_controls" | "stale_basis";
+  readonly sourceEvidence: "stored_underlay_vectors"; readonly sourceUnit: string; readonly toleranceMm: number;
+  readonly controls: readonly {
+    readonly benchmarkId: string;
+    readonly status: "within_tolerance" | "outside_tolerance" | "missing_source_point" | "missing_benchmark";
+    readonly actualSharedMm?: { readonly eastWest: number; readonly northSouth: number; readonly elevation: number };
+    readonly expectedSharedMm?: { readonly eastWest: number; readonly northSouth: number; readonly elevation: number };
+    readonly residualMm?: number;
+  }[];
+}
 export interface UnderlayAlignmentReport {
   readonly underlayId: string;
   readonly underlayName: string;

@@ -160,6 +160,8 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
+import { sliceAsModel } from "./slice";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -4039,5 +4041,11 @@ export const documents = {
       };
       return checkUnderlayAlignment(model, target.id, kernelOpts);
     });
+  },
+  /** Checks points on a saved underlay against exact native site benchmarks, without editing the model. */
+  reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview {
+    const slice = sliceOf(ctx);
+    if (!slice) throw new ScriptRunError("Open the saved drawing and site before reviewing controls.");
+    return underlayControlReview(sliceAsModel(slice), spec);
   },
 };
