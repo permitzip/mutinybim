@@ -285,6 +285,7 @@ describe("createShowcaseDemoModel", () => {
       "G-721",
       "G-901",
       "G-902",
+      "G-907",
       "M-101",
       "M-152",
       "M-201",
@@ -319,7 +320,7 @@ describe("createShowcaseDemoModel", () => {
       const scene = buildSheetSceneFor(model, sh.id, { projectName: "MutinyBIM Showcase" });
       if (sh.number === "E-001") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(2);
-      } else if (sh.number === "M-152" || sh.number === "A-151" || sh.number === "S-151" || sh.number === "E-152") {
+      } else if (sh.number === "M-152" || sh.number === "A-151" || sh.number === "S-151" || sh.number === "E-152" || sh.number === "G-907") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
       } else if (sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
         // Expanded into bordered CAD table primitives (plus live graphical plan viewports on G-721 and G-901)
@@ -330,6 +331,11 @@ describe("createShowcaseDemoModel", () => {
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "G-907") {
+        const plain = svg.replace(/\u00a0/g, " ");
+        expect(plain).toContain("Outside proposal refused");
+        expect(plain).toContain("Inside proposal changes only sp-105");
+      }
       if (sh.number === "A-151") {
         expect(svg.replace(/\u00a0/g, " ")).toContain("BUILDING B — TIER III ENTERPRISE DATA CENTER");
       }

@@ -62,6 +62,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("guarded-space-redraw reviews Showcase scope without editing", async () => {
+    const example = KIT_EXAMPLE_SOURCES["guarded-space-redraw"]!;
+    const result = await runExample(example, { repoRoot: REPO_ROOT, modelId: "guarded-redraw", start: "showcase" });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([
+      { label: "Out-of-region proposal", value: { state: "refused" } },
+      { label: "Selected native redraw", value: { state: "reviewed", changedIds: ["sp-105"], keptIds: ["sp-102"] } },
+    ]);
+  }, 120_000);
+
   it("deliverable-matrix: reports and places only a synthetic review sheet through the core tools", async () => {
     const result = await run("deliverable-matrix");
     expect(result.steps).toBe(3);

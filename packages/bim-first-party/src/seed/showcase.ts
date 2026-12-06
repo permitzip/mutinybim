@@ -27,6 +27,7 @@ import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-dat
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
 import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
+import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { DOOR_SCHEDULE, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE } from "@permitzip/bim-pack-architecture";
 import {
   ADA_CURB_RAMP_TYPE,
@@ -5572,6 +5573,7 @@ function buildShowcase(modelId: string): ModelState {
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
     ...showcaseDeliverableMatrix(m),
+    ...showcaseSpaceRegionReview(m),
     { type: "set_strict_provenance", enabled: true },
   ]);
 

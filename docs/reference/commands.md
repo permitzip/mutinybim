@@ -2,7 +2,7 @@
 
 # Edit commands (ctx.edit)
 
-Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 227 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
+Every single edit a script may send with `ctx.edit`, read from the kernel's own schemas and those of the add-ons in force: 228 commands. The kit functions build these for you; reach for a command directly only when no kit function fits.
 
 | Command | From |
 | --- | --- |
@@ -134,6 +134,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`record_finding_disposition`](#record_finding_disposition) | kernel |
 | [`record_issued_artifact`](#record_issued_artifact) | kernel |
 | [`record_reference_measurement`](#record_reference_measurement) | kernel |
+| [`redraw_spaces_in_region`](#redraw_spaces_in_region) | kernel |
 | [`remove_link_members`](#remove_link_members) | kernel |
 | [`remove_viewport`](#remove_viewport) | kernel |
 | [`rename_view`](#rename_view) | kernel |
@@ -1267,6 +1268,15 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - kind: "count"|"length"|"area"
 - pageSize: { x: number; y: number }
 - points: { x: number; y: number }[]
+
+## redraw_spaces_in_region
+
+- modelId: string
+- baseRevision: number
+- levelId: string
+- region: { min: { x: number; y: number }; max: { x: number; y: number } }
+- keepSpaceIds: string[]
+- spaces: { spaceId: string; outline: { x: number; y: number }[] }[]
 
 ## remove_link_members
 
