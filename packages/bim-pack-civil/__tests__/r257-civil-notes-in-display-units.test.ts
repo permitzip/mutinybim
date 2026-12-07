@@ -47,4 +47,21 @@ describe("r257 civil notes in display units", () => {
     expect(walkMessage(stormOptionsIn("metric"))).toMatch(/^Segment \S+ falls \d+ mm over [\d ]+ mm; it needs [\d ]+ mm \(269 mm more\)/);
     expect(walkMessage()).toMatch(/\(0'-10 5\/8" more\)/);
   });
+
+  it("shows distinct measured and minimum slopes on a near-threshold warning", () => {
+    const net = solveStormNetwork(syntheticSiteModel().elements, stormOptionsIn("metric"));
+    const pipe = net.pipes.find((p) => p.gravity?.status === "too_flat");
+    if (!pipe?.gravity) throw new Error("expected the synthetic site's below-minimum pipe");
+    const withSlope = (slope: number) => slopeFindings({
+      ...net,
+      pipes: [{ ...pipe, gravity: { ...pipe.gravity!, slope, minSlope: 0.005, shortfallMm: 2 } }],
+    });
+    expect(withSlope(0.0046)[0]?.message).toMatch(/0\.46\s*%.*0\.50\s*%/);
+    const [finding] = withSlope(0.00497);
+    expect(finding).toMatchObject({ rule: "civil.slope_below_minimum", elementIds: [pipe.id, pipe.from, pipe.to] });
+    expect(finding?.message).toMatch(/\(2 mm more fall\)$/);
+    const shown = [...(finding?.message ?? "").matchAll(/([0-9.]+)\s*%/g)].map((m) => Number(m[1]));
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toBeLessThan(shown[1]!);
+  });
 });
