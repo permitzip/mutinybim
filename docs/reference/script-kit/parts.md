@@ -88,7 +88,7 @@ export default defineScript({
 Updates the 2D plan symbol (`definition.symbol`, plus optional `planDisplay: "symbol" | "model" | "both"`) on an existing `part_type` in the model (by type id, family/type name, or placed part id/mark) without losing 3D geometry, connectors, or placed instances. Automatically updates every floor plan AND every Live Legend on every sheet.
 
 ```ts
-setPlanSymbol(ctx: ScriptContext, partTypeRef: string, primitives: readonly SymbolPrimitive[], opts?: { planDisplay?: "symbol" | "model" | "both" }): { typeId: string }
+setPlanSymbol(ctx: ScriptContext, partTypeRef: string, primitives: readonly PlanSymbolPrimitive[], opts?: { planDisplay?: "symbol" | "model" | "both" }): { typeId: string }
 ```
 
 Topics: plan symbol, symbol, legend, annotative, minPaperMm, paper units, update symbol, icon, gas meter, scale

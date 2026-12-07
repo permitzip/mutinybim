@@ -22,7 +22,7 @@ import {
   runPackConformance,
   type ExtensionPoint,
 } from "@permitzip/bim-pack";
-import { DIAGRAM_GRAPH_POINT, DIAGRAM_LAYOUT_POINT } from "@permitzip/bim-kernel";
+import { CLEARANCE_PURPOSE_POINT, DIAGRAM_GRAPH_POINT, DIAGRAM_LAYOUT_POINT } from "@permitzip/bim-kernel";
 import { MECHANICAL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { MECHANICAL_ADDON } from "@permitzip/bim-first-party";
 import { MECHANICAL_PACK } from "../src";
@@ -58,6 +58,8 @@ describe("the Mechanical add-on", () => {
     // Round 13 (K13 step 1.4): the duct schedule's velocity and friction read (`run_performance`).
     // Nov 7: duct size advice for scripts (`mechanical.duct_size`).
     expect(count(PACK_READ_POINT)).toBe(2);
+    // Mechanical airflow clearance purpose (`mechanical.airflow`).
+    expect(count(CLEARANCE_PURPOSE_POINT)).toBe(1);
   });
 
   it("keeps the frozen stored names: command types and block table kinds", () => {

@@ -279,14 +279,14 @@ export function PartInspector(props: PartInspectorProps) {
   const statusText = status === 'not_saved' ? 'Not saved yet: press Save changes.' : status === 'saving' ? 'Saving…' : (saveMessage ?? 'Saved')
   const editWhy = canEdit ? undefined : "Live editing isn't connected, so changes can't be saved"
   return (
-    <div className="flex flex-col gap-3" data-testid="part-properties" data-inspector="parameters">
-      <div className="flex flex-col gap-0.5">
-        <span className="text-sm font-medium">{part.mark ? `${part.mark} — ${type?.typeName ?? 'Part'}` : (type?.typeName ?? 'Part')}</span>
-        <span className="text-xs text-muted-foreground">
+    <div className="flex min-w-0 flex-col gap-3" data-testid="part-properties" data-inspector="parameters">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="min-w-0 break-words whitespace-normal text-sm font-medium">{part.mark ? `${part.mark} — ${type?.typeName ?? 'Part'}` : (type?.typeName ?? 'Part')}</span>
+        <span className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground">
           {type ? `${partGroupName(type)} · ` : ''}
           {levelName}
         </span>
-        <span className={`text-xs ${status === 'not_saved' ? 'text-warning-700' : 'text-muted-foreground'}`} role="status" data-testid="part-save-state" data-state={status}>
+        <span className={`min-w-0 break-words whitespace-normal text-xs ${status === 'not_saved' ? 'text-warning-700' : 'text-muted-foreground'}`} role="status" data-testid="part-save-state" data-state={status}>
           {statusText}
         </span>
       </div>
@@ -383,17 +383,17 @@ export function PartInspector(props: PartInspectorProps) {
         </Tooltip>
       )}
       {type && typeSections.length > 0 ? (
-        <ItemGroup className="gap-1" aria-label="Type values">
+        <ItemGroup className="min-w-0 gap-1" aria-label="Type values">
           {typeSections.flatMap((s) =>
             s.parameters.map((p) => {
               const v = storedValue(type, part, p)
               return (
-                <Item key={p.name} size="xs" data-testid={`inspector-type-${p.name}`} data-section={s.id}>
-                  <ItemContent>
-                    <ItemDescription className="text-xs">
+                <Item key={p.name} size="xs" className="min-w-0" data-testid={`inspector-type-${p.name}`} data-section={s.id}>
+                  <ItemContent className="min-w-0">
+                    <ItemDescription className="line-clamp-none min-w-0 break-words whitespace-normal text-xs">
                       {s.label} · {p.label}
                     </ItemDescription>
-                    <ItemTitle className="text-xs font-normal">{v === undefined ? '—' : formatValue(p.def, v)}</ItemTitle>
+                    <ItemTitle className="line-clamp-none block min-w-0 break-words whitespace-normal text-xs font-normal">{v === undefined ? '—' : formatValue(p.def, v)}</ItemTitle>
                   </ItemContent>
                 </Item>
               )
@@ -401,7 +401,7 @@ export function PartInspector(props: PartInspectorProps) {
           )}
         </ItemGroup>
       ) : (
-        <p className="text-xs text-muted-foreground">This type has no type values.</p>
+        <p className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground">This type has no type values.</p>
       )}
       {props.children}
       {props.spatial && (

@@ -256,25 +256,25 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
   const showWiringSection = !props.discipline || props.discipline.toLowerCase().startsWith('elec')
   const showPhotometricsSection = Boolean(props.photometrics?.photometricsMode && props.photometrics.photometricsMode !== 'off')
   return (
-    <div className="flex flex-col gap-2" data-testid="view-properties">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col">
-          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{view.viewType === 'profile' ? 'Profile' : VIEW_TYPE_LABEL[view.viewType]}</span>
-          <span className="truncate text-sm font-medium">{view.name}</span>
-          {props.level && view.viewType !== 'detail' && <span className="text-xs text-muted-foreground" data-testid="view-properties-level">Level {levelName ?? props.level}</span>}
+    <div className="flex min-w-0 flex-col gap-2" data-testid="view-properties">
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="min-w-0 break-words whitespace-normal text-xs font-medium tracking-wide text-muted-foreground uppercase">{view.viewType === 'profile' ? 'Profile' : VIEW_TYPE_LABEL[view.viewType]}</span>
+          <span className="min-w-0 break-words whitespace-normal text-sm font-medium" title={view.name}>{view.name}</span>
+          {props.level && view.viewType !== 'detail' && <span className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground" data-testid="view-properties-level">Level {levelName ?? props.level}</span>}
         </div>
-        <Button variant="ghost" size="sm" onClick={onRename} disabled={!canEdit}>
+        <Button variant="ghost" size="sm" className="shrink-0" onClick={onRename} disabled={!canEdit}>
           Rename
         </Button>
       </div>
       {quick.updating && (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status" aria-live="polite" data-testid="view-updating">
-          <Spinner className="size-3" />
-          Updating the view…
+        <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" role="status" aria-live="polite" data-testid="view-updating">
+          <Spinner className="size-3 shrink-0" />
+          <span className="min-w-0 break-words whitespace-normal">Updating the view…</span>
         </p>
       )}
       {error && (
-        <p className="text-xs text-danger-600" role="alert" data-testid="view-properties-error">
+        <p className="min-w-0 break-words whitespace-normal text-xs text-danger-600" role="alert" data-testid="view-properties-error">
           {error}
         </p>
       )}
@@ -284,7 +284,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
       {view.viewType === 'detail' && !diagram && elements && (
         <DetailLinkedElements model={{ elements }} viewId={view.id} onSelectElement={onSelectElement} />
       )}
-      {view.viewType === 'section' && <p className="text-xs text-muted-foreground">A section opens as its drawing: the cut at the line, what is beyond it, and its levels. Show the live model to edit in it.</p>}
+      {view.viewType === 'section' && <p className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground">A section opens as its drawing: the cut at the line, what is beyond it, and its levels. Show the live model to edit in it.</p>}
       {view.viewType !== 'detail' && (
         <Field>
           <FieldLabel>Show</FieldLabel>
