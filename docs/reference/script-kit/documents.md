@@ -3570,7 +3570,7 @@ Topics: sheets, impact, diff, redline, review, viewport, schedule
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { all: true },
+  reads: { kinds: ["sheet", "viewport", "part"] },
   parameters: {},
   run(ctx) {
     const sheets = documents.impactedSheets(ctx, ["dc-crah-1"]);

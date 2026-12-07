@@ -42,7 +42,7 @@ export interface ModelDiffSummary {
   readonly changedIds: readonly string[];
   /** True when `model.settings` (project metadata, units, catalogs) changed between snapshots. */
   readonly settingsChanged?: boolean;
-  /** True when `model.connections` (duct/pipe/circuit graph edges) changed between snapshots. */
+  /** True when `model.connections` (run and service-link graph edges) changed between snapshots. */
   readonly connectionsChanged?: boolean;
   /** Element IDs at the endpoints of any added or removed connections. */
   readonly connectionEndpointIds?: readonly string[];

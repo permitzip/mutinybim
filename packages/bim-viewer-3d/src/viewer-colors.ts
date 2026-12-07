@@ -19,6 +19,8 @@ export interface ViewerColors {
   readonly axisX: string;
   readonly axisY: string;
   readonly axisZ: string;
+  readonly redlineBefore?: string;
+  readonly redlineAfter?: string;
 }
 
 /** Neutral defaults for a host that passes no theme. */
@@ -87,12 +89,13 @@ export class ViewerPalette {
     this.selected.emissive.copy(selection).multiplyScalar(0.3);
     this.groupSelected.color.copy(selection);
     this.groupSelected.emissive.copy(selection).multiplyScalar(0.3);
-    this.selectedEdge.color.copy(color(next.selectionOutline, d.selectionOutline, "selectionOutline"));
+    const selectionOutline = color(next.selectionOutline, d.selectionOutline, "selectionOutline");
+    this.selectedEdge.color.copy(selectionOutline);
     const hover = color(next.hover, d.hover, "hover");
-    this.redlineBefore.color.setHex(0xdc2626);
-    this.redlineAfter.color.setHex(0x16a34a);
-    this.redlineBeforeFill.color.setHex(0xdc2626);
-    this.redlineAfterFill.color.setHex(0x16a34a);
+    this.redlineBefore.color.copy(next.redlineBefore ? color(next.redlineBefore, "#dc2626", "redlineBefore") : hover);
+    this.redlineAfter.color.copy(next.redlineAfter ? color(next.redlineAfter, "#16a34a", "redlineAfter") : selectionOutline);
+    this.redlineBeforeFill.color.setStyle(next.redlineBefore ?? "#dc2626");
+    this.redlineAfterFill.color.setStyle(next.redlineAfter ?? "#16a34a");
     this.hover.color.copy(hover);
     this.hover.emissive.copy(hover).multiplyScalar(0.35);
     this.provisional.color.copy(color(next.provisional, d.provisional, "provisional"));

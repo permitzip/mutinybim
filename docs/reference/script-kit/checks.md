@@ -77,7 +77,7 @@ export default defineScript({
 Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element, reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically.
 
 ```ts
-mergeBranches(ctx: ScriptContext, spec: { base: ModelState | Record<string, BimElement | null>; ours?: ModelState | Record<string, BimElement | null>; theirs: ModelState | Record<string, BimElement | null>; resolutions?: readonly MergeResolution[] }): MergeBranchesReport
+mergeBranches(ctx: ScriptContext, spec: { base: Record<string, unknown>; ours?: Record<string, unknown>; theirs: Record<string, unknown>; resolutions?: readonly { elementId: string; field?: string; choose: "ours" | "theirs" | "custom"; value?: unknown }[] }): { clean: boolean; autoMerged?: readonly string[]; writes: readonly { elementId: string; record: unknown }[]; alreadyOnMain: readonly string[]; conflicts: readonly { elementId: string; words: string; kind?: string; fields?: readonly { path: string; base: unknown; ours: unknown; theirs: unknown }[] }[] }
 ```
 
 Topics: merge, branch merge, merge conflicts, three-way merge, resolve conflict, rebase
@@ -91,7 +91,9 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const report = checks.mergeBranches(ctx, { base, theirs, resolutions: [{ elementId: "dc-crah-1", field: "values.serves", choose: "theirs" }] });
+    const base = {};
+    const theirs = {};
+    const report = checks.mergeBranches(ctx, { base, theirs });
     ctx.report("merge", { clean: report.clean, autoMerged: report.autoMerged, conflicts: report.conflicts });
   },
 });
@@ -104,7 +106,7 @@ export default defineScript({
 Replay a command batch authored against an earlier `base` snapshot onto the live model head: auto-refreshes targeted text-note fingerprints, preserves `originalDiff` even on conflict, and returns structured `conflicts` + `blockingDeterminationIds` (resolvable via `overrideDeterminationIds`).
 
 ```ts
-rebaseCommands(ctx: ScriptContext, spec: { base: ModelState; commands: readonly Command[]; overrideDeterminationIds?: readonly string[] }): RebaseCommandsResult
+rebaseCommands(ctx: ScriptContext, spec: { base: Record<string, unknown>; commands: readonly Record<string, unknown>[]; overrideDeterminationIds?: readonly string[] }): { status: "clean" | "rebased" | "conflict"; baseRevision: number; headRevision: number; conflicts: readonly { stepIndex: number; commandType: string; code: string; message: string; elementIds: readonly string[]; blockingDeterminationIds: readonly string[]; canResolveWithOverride: boolean }[]; canAutoRebaseWithOverrides: boolean; allBlockingDeterminationIds: readonly string[] }
 ```
 
 Topics: rebase, proposal rebase, stale proposal, model moved, conflict, overrideDeterminationIds
@@ -118,7 +120,8 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    const res = checks.rebaseCommands(ctx, { base, commands, overrideDeterminationIds: ["det-prop-crah-1b"] });
+    const base = { rev: 1, elements: {} };
+    const res = checks.rebaseCommands(ctx, { base, commands: [] });
     ctx.report("rebase", { status: res.status, conflicts: res.conflicts });
   },
 });
@@ -131,7 +134,7 @@ export default defineScript({
 Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges`, ahead/behind counts) from Main and branch commits.
 
 ```ts
-historyGraph(ctx: ScriptContext, spec: BuildHistoryGraphInput): HistoryGraph
+historyGraph(ctx: ScriptContext, spec: { mainModelId: string; mainHead: number; mainCommits: readonly Record<string, unknown>[]; branches: readonly Record<string, unknown>[]; branchCommits: Record<string, readonly Record<string, unknown>[]>; versions: readonly Record<string, unknown>[]; activeLineageId?: string }): { lanes: readonly Record<string, unknown>[]; nodes: readonly Record<string, unknown>[]; edges: readonly Record<string, unknown>[]; mainHead: number; totalCommits: number }
 ```
 
 Topics: history graph, branch graph, commit graph, git graph, versions

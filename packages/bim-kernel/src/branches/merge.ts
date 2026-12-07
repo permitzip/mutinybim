@@ -26,12 +26,49 @@ import type { ConnectionChanges, ElementAt, MergeConflict, MergeConflictKind, Me
 
 const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
 
+/**
+ * Topological / graph-coupling fields whose concurrent edits on the same element
+ * can violate cross-element invariants (such as closing a directed loop across
+ * service links or breaking host/connector backlinks). When both sides modify an
+ * element and either side changes one of these fields, never auto-merge silently.
+ */
+const GRAPH_COUPLING_MERGE_KEYS = new Set([
+  "feeds",
+  "servedBy",
+  "source",
+  "members",
+  "host",
+  "hostId",
+  "connectors",
+  "ports",
+  "connections",
+  "parentId",
+  "endpoints",
+]);
+
 function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
   return canonicalJson(a ?? null) === canonicalJson(b ?? null);
+}
+
+function collectGraphCouplingConflictFields(
+  baseObj: Record<string, unknown>,
+  oursObj: Record<string, unknown>,
+  theirsObj: Record<string, unknown>,
+): MergeFieldConflict[] {
+  const touched: MergeFieldConflict[] = [];
+  for (const key of GRAPH_COUPLING_MERGE_KEYS) {
+    const bv = key in baseObj ? baseObj[key] : undefined;
+    const ov = key in oursObj ? oursObj[key] : undefined;
+    const tv = key in theirsObj ? theirsObj[key] : undefined;
+    if (!sameValue(bv, ov) || !sameValue(bv, tv)) {
+      touched.push({ path: key, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
+    }
+  }
+  return touched;
 }
 
 /**
@@ -223,11 +260,24 @@ export function threeWayMerge(
     const baseEl = base(id);
     const kind = conflictKindOf(baseEl, ours, theirs);
     if (baseEl !== null && ours !== null && theirs !== null && baseEl.kind === ours.kind && baseEl.kind === theirs.kind) {
+      const baseRec = baseEl as unknown as Record<string, unknown>;
+      const oursRec = ours as unknown as Record<string, unknown>;
+      const theirsRec = theirs as unknown as Record<string, unknown>;
+      const graphFields = collectGraphCouplingConflictFields(baseRec, oursRec, theirsRec);
+      if (graphFields.length > 0) {
+        conflicts.push({
+          elementId: id,
+          kind,
+          fields: graphFields,
+          words: conflictWords(id, baseEl, ours, theirs),
+        });
+        continue;
+      }
       const fieldConflicts: MergeFieldConflict[] = [];
       const mergedRecord = mergeObjectThreeWay(
-        baseEl as unknown as Record<string, unknown>,
-        ours as unknown as Record<string, unknown>,
-        theirs as unknown as Record<string, unknown>,
+        baseRec,
+        oursRec,
+        theirsRec,
         "",
         fieldConflicts,
         true,

@@ -11,7 +11,7 @@
  * Built on kernel rendering primitives so it stays dynamically aligned as new
  * element kinds, schedules, diagrams, and sheet widgets are added:
  *  1. Direct sheet & sheet-owned items (notes, specs, markups, details, tags, legends, keynotes).
- *  2. Unified `drawScheduleView` diff across ALL schedule types (v1, v2 list/form, panel, index).
+ *  2. Unified `drawScheduleView` diff across ALL schedule types (v1, v2 list/form, index).
  *  3. Computed / diagram viewport diff (`buildViewScene`) for one-line, risers, air schematics, controls.
  *  4. Spatial & view-owned items (notes, details, dimensions, callouts) in every graphical view type.
  *  5. Generic recursive indirect link propagation (`part_type` -> instances, specs/RFIs/determinations -> targets, connections -> endpoints).
@@ -31,6 +31,7 @@ import { levelOf } from "../fields/providers/level-room";
 import { compareModels, type ElementDiffStatus, type ModelDiffSummary } from "../graph/model-diff";
 import { viewLevelNames } from "../levels";
 import { drawScheduleView } from "../schedules/view";
+import { elementsOfKind } from "../store";
 import { DEFAULT_PARTITION, type BimElement, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
 import { viewMapping } from "../view-mapping/mapping";
 import { elementsAabb } from "../view3d";
@@ -73,11 +74,11 @@ export interface SheetDiffScenes {
   readonly changed: boolean;
   readonly changedPrimitiveCount: number;
   readonly box: SheetPaperRect | null;
-  /** Unchanged sheet context in architectural halftone + vivid crimson (Before) + vivid emerald (After). */
+  /** Unchanged sheet context in neutral halftone + vivid crimson (Before) + vivid emerald (After). */
   readonly overlayScene: ReturnType<typeof buildSheetSceneFor> | null;
-  /** Unchanged sheet context in architectural halftone + vivid crimson (Before/Removed) only. */
+  /** Unchanged sheet context in neutral halftone + vivid crimson (Before/Removed) only. */
   readonly beforeHighlightScene: ReturnType<typeof buildSheetSceneFor> | null;
-  /** Unchanged sheet context in architectural halftone + vivid emerald (After/Added) only. */
+  /** Unchanged sheet context in neutral halftone + vivid emerald (After/Added) only. */
   readonly afterHighlightScene: ReturnType<typeof buildSheetSceneFor> | null;
   /** Full-ink original Base sheet (for Swipe / Side-by-side). */
   readonly rawBeforeScene: ReturnType<typeof buildSheetSceneFor> | null;
@@ -724,7 +725,7 @@ function diffTextBlocks(
 /**
  * Reusable kernel primitive: builds halftone-context + vivid crimson/emerald
  * diff `SheetScene` layers for a single sheet between `beforeModel` and
- * `afterModel`, so unchanged architecture/MEP/title-block/schedule/note context
+ * `afterModel`, so unchanged drawing/title-block/schedule/note context
  * stays legible in light halftone while every changed line, symbol, schedule
  * cell, note paragraph, or detail pops unmistakably.
  */
@@ -928,12 +929,12 @@ function elementLevelName(model: ModelState, el: BimElement): string | null {
   return lvl?.name ?? null;
 }
 
-const REF_SINGLE_KEYS = new Set(["id", "elementId", "sheetId", "viewId", "panelId", "circuitId", "hostId", "targetId", "subjectId"]);
+const REF_SINGLE_KEYS = new Set(["id", "elementId", "sheetId", "viewId", "hostId", "targetId", "subjectId", "sourceId"]);
 const REF_LIST_KEYS = new Set(["elementIds", "sheetIds", "viewIds", "memberIds", "spaceIds", "drawingBasisIds"]);
 
 /**
  * Generically expands changed record ids to any directly referenced target ids
- * across nested payloads (determinations, RFIs, specs, circuits, panels, links,
+ * across nested payloads (determinations, RFIs, specs, service links, forms,
  * and `part_type` -> placed instances) without maintaining a hardcoded kind list.
  */
 function expandLinkedIds(
@@ -962,7 +963,7 @@ function expandLinkedIds(
     const rec = obj as Record<string, unknown>;
     for (const [k, v] of Object.entries(rec)) {
       if (k === "privateNote" || k === "privateNotes" || k === "authoredRev" || k === "ownerId") continue;
-      if (REF_SINGLE_KEYS.has(k)) {
+      if (REF_SINGLE_KEYS.has(k) || (k.endsWith("Id") && k !== "typeId" && k !== "levelId" && k !== "modelId")) {
         addRef(v, sourceId);
       } else if (REF_LIST_KEYS.has(k) && Array.isArray(v)) {
         for (const item of v) addRef(item, sourceId);
@@ -985,8 +986,8 @@ function expandLinkedIds(
 
   if (changedPartTypeIds.size > 0) {
     for (const model of [beforeModel, afterModel]) {
-      for (const el of Object.values(model.elements)) {
-        if (!isLive(el) || el.kind !== "part") continue;
+      for (const el of elementsOfKind(model.elements, "part")) {
+        if (!isLive(el)) continue;
         const typeId = (el as unknown as { typeId?: string }).typeId;
         if (typeId && changedPartTypeIds.has(typeId) && !expanded.has(el.id)) {
           expanded.add(el.id);
@@ -1061,7 +1062,7 @@ function projectElementOntoViewport(
   };
 }
 
-/** Checks ANY schedule viewport (v1, v2 list/form, form/panel, sheet index, 4D/5D) via `drawScheduleView`. */
+/** Checks ANY schedule viewport (v1, v2 list/form, sheet index, 4D/5D) via `drawScheduleView`. */
 function scheduleViewportDiff(
   beforeModel: ModelState,
   afterModel: ModelState,
@@ -1159,11 +1160,11 @@ export function findImpactedSheets(
   const changedSet = new Set(expandedIds);
 
   const sheetIds = new Set<string>();
-  for (const el of Object.values(afterModel.elements)) {
-    if (isLive(el) && el.kind === "sheet") sheetIds.add(el.id);
+  for (const el of elementsOfKind(afterModel.elements, "sheet")) {
+    if (isLive(el)) sheetIds.add(el.id);
   }
-  for (const el of Object.values(beforeModel.elements)) {
-    if (isLive(el) && el.kind === "sheet") sheetIds.add(el.id);
+  for (const el of elementsOfKind(beforeModel.elements, "sheet")) {
+    if (isLive(el)) sheetIds.add(el.id);
   }
 
   const beforeIdx = documentIndex(beforeModel);

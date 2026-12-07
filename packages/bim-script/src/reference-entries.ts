@@ -2209,22 +2209,23 @@ export default defineScript({
     name: "checks.mergeBranches",
     summary: "Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element, reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically.",
     signature:
-      "mergeBranches(ctx: ScriptContext, spec: { base: ModelState | Record<string, BimElement | null>; ours?: ModelState | Record<string, BimElement | null>; theirs: ModelState | Record<string, BimElement | null>; resolutions?: readonly MergeResolution[] }): MergeBranchesReport",
-    example: layout(`    const report = checks.mergeBranches(ctx, { base, theirs, resolutions: [{ elementId: "dc-crah-1", field: "values.serves", choose: "theirs" }] });\n    ctx.report("merge", { clean: report.clean, autoMerged: report.autoMerged, conflicts: report.conflicts });`),
+      'mergeBranches(ctx: ScriptContext, spec: { base: Record<string, unknown>; ours?: Record<string, unknown>; theirs: Record<string, unknown>; resolutions?: readonly { elementId: string; field?: string; choose: "ours" | "theirs" | "custom"; value?: unknown }[] }): { clean: boolean; autoMerged?: readonly string[]; writes: readonly { elementId: string; record: unknown }[]; alreadyOnMain: readonly string[]; conflicts: readonly { elementId: string; words: string; kind?: string; fields?: readonly { path: string; base: unknown; ours: unknown; theirs: unknown }[] }[] }',
+    example: layout(`    const base = {};\n    const theirs = {};\n    const report = checks.mergeBranches(ctx, { base, theirs });\n    ctx.report("merge", { clean: report.clean, autoMerged: report.autoMerged, conflicts: report.conflicts });`),
     topics: ["merge", "branch merge", "merge conflicts", "three-way merge", "resolve conflict", "rebase"],
   },
   {
     name: "checks.rebaseCommands",
     summary: "Replay a command batch authored against an earlier `base` snapshot onto the live model head: auto-refreshes targeted text-note fingerprints, preserves `originalDiff` even on conflict, and returns structured `conflicts` + `blockingDeterminationIds` (resolvable via `overrideDeterminationIds`).",
     signature:
-      "rebaseCommands(ctx: ScriptContext, spec: { base: ModelState; commands: readonly Command[]; overrideDeterminationIds?: readonly string[] }): RebaseCommandsResult",
-    example: layout(`    const res = checks.rebaseCommands(ctx, { base, commands, overrideDeterminationIds: ["det-prop-crah-1b"] });\n    ctx.report("rebase", { status: res.status, conflicts: res.conflicts });`),
+      'rebaseCommands(ctx: ScriptContext, spec: { base: Record<string, unknown>; commands: readonly Record<string, unknown>[]; overrideDeterminationIds?: readonly string[] }): { status: "clean" | "rebased" | "conflict"; baseRevision: number; headRevision: number; conflicts: readonly { stepIndex: number; commandType: string; code: string; message: string; elementIds: readonly string[]; blockingDeterminationIds: readonly string[]; canResolveWithOverride: boolean }[]; canAutoRebaseWithOverrides: boolean; allBlockingDeterminationIds: readonly string[] }',
+    example: layout(`    const base = { rev: 1, elements: {} };\n    const res = checks.rebaseCommands(ctx, { base, commands: [] });\n    ctx.report("rebase", { status: res.status, conflicts: res.conflicts });`),
     topics: ["rebase", "proposal rebase", "stale proposal", "model moved", "conflict", "overrideDeterminationIds"],
   },
   {
     name: "checks.historyGraph",
     summary: "Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges`, ahead/behind counts) from Main and branch commits.",
-    signature: "historyGraph(ctx: ScriptContext, spec: BuildHistoryGraphInput): HistoryGraph",
+    signature:
+      'historyGraph(ctx: ScriptContext, spec: { mainModelId: string; mainHead: number; mainCommits: readonly Record<string, unknown>[]; branches: readonly Record<string, unknown>[]; branchCommits: Record<string, readonly Record<string, unknown>[]>; versions: readonly Record<string, unknown>[]; activeLineageId?: string }): { lanes: readonly Record<string, unknown>[]; nodes: readonly Record<string, unknown>[]; edges: readonly Record<string, unknown>[]; mainHead: number; totalCommits: number }',
     example: layout(`    const graph = checks.historyGraph(ctx, { mainModelId: "showcase-demo", mainHead: 1920, mainCommits: [], branches: [], branchCommits: {}, versions: [] });\n    ctx.report("graph", { lanes: graph.lanes.length, nodes: graph.nodes.length });`),
     topics: ["history graph", "branch graph", "commit graph", "git graph", "versions"],
   },
@@ -2386,7 +2387,7 @@ export default defineScript({
     name: "documents.impactedSheets",
     summary: "Lists every drawing sheet impacted by the script's staged edits (or a specific list of element ids), with paper-space highlight boxes (mm) for affected viewports, schedules, and sheet notes.",
     signature: "impactedSheets(ctx: ScriptContext, elementIds?: readonly string[]): readonly { readonly sheetId: string; readonly number: string; readonly name: string; readonly discipline: string; readonly changedElementIds: readonly string[]; readonly reasons: readonly string[]; readonly highlights: readonly { readonly elementId: string; readonly status: \"added\" | \"modified\" | \"removed\"; readonly label: string; readonly min: { readonly x: number; readonly y: number }; readonly max: { readonly x: number; readonly y: number }; readonly viewportId?: string }[] }[]",
-    example: layout(`    const sheets = documents.impactedSheets(ctx, ["dc-crah-1"]);\n    ctx.report("Impacted sheets", sheets.map((s) => s.number));`, "{ all: true }"),
+    example: layout(`    const sheets = documents.impactedSheets(ctx, ["dc-crah-1"]);\n    ctx.report("Impacted sheets", sheets.map((s) => s.number));`, '{ kinds: ["sheet", "viewport", "part"] }'),
     topics: ["sheets", "impact", "diff", "redline", "review", "viewport", "schedule"],
   },
   {

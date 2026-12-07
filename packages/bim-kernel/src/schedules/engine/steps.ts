@@ -8,7 +8,7 @@ import { scheduleV1ToV2 } from "./v1";
  * Column-by-column and text-patch schedule edits (`edit_schedule` steps):
  * the one way the grid's column menu, the agent's schedule tool and a script's
  * `documents.editSchedule` change what a schedule shows — covering list
- * schedules (v1 & v2) and form schedules (panel, switchboard, feeder,
+ * schedules (v1 & v2) and form schedules (tabular form, distribution, and slot-based
  * equipment connection). Each step names one change; a command carrying
  * several is one undo step.
  */
