@@ -8,10 +8,14 @@ describe("pr-governance config and rules", () => {
 
   it("loads and validates the repository pr-governance.json", () => {
     expect(config.maintainers).toContain("keneek");
-    expect(config.reviewers.trusted).toContain("5hyycjb77y");
+    expect(config.reviewers.trusted).toEqual(
+      expect.arrayContaining(["5hyycjb77y", "ReverseZoom2151"]),
+    );
+    expect(config.maintainers).not.toContain("ReverseZoom2151");
     expect(config.limits.maxReadyOpenPrs).toBe(3);
     expect(config.limits.maxDraftOpenPrs).toBe(3);
     expect(config.limits.maxTotalOpenPrs).toBe(5);
+    expect(config.limits.grandfatherDraftsBefore).toBe("2026-12-07T00:00:00Z");
     expect(config.stale.draftNudgeDays).toBe(7);
     expect(config.stale.draftCloseGraceDays).toBe(7);
     expect(config.stale.readyNudgeDays).toBe(7);
@@ -46,6 +50,36 @@ describe("pr-governance config and rules", () => {
         config,
       );
       expect(result.labels).toEqual(["area: add-on"]);
+    });
+
+    it("routes Station 9 and MutinyBench PRs between Mike and Tiberius", () => {
+      const station9 = gov.selectReviewers({
+        author: "5hyycjb77y",
+        changedFiles: ["benchmarks/station-9/heavy/chain/expected.json"],
+        isDraft: false,
+        overWipLimit: false,
+        prNumber: 637,
+        config,
+      });
+      expect(station9.reviewers).toEqual(["ReverseZoom2151"]);
+
+      const mutinybench = gov.selectReviewers({
+        author: "ReverseZoom2151",
+        changedFiles: ["tools/mutinybench/cli.ts"],
+        isDraft: false,
+        overWipLimit: false,
+        prNumber: 630,
+        config,
+      });
+      expect(mutinybench.reviewers).toEqual(["5hyycjb77y"]);
+
+      const matched = gov.matchAreaRules(
+        ["benchmarks/station-9/run.mts", "tools/mutinybench/cli.ts"],
+        config,
+      );
+      expect(matched.labels).toEqual(
+        expect.arrayContaining(["area: perf", "area: benchmarks"]),
+      );
     });
   });
 
@@ -232,6 +266,64 @@ describe("pr-governance config and rules", () => {
         config,
       });
       expect(withinLimit.overLimit).toBe(false);
+    });
+
+    it("grandfathers pre-cutoff drafts without loosening caps on new or ready PRs", () => {
+      const legacyDrafts = Array.from({ length: 12 }, (_, i) => ({
+        number: 560 + i,
+        draft: true,
+        state: "open",
+        created_at: "2026-12-06T12:00:00Z",
+      }));
+
+      // Pre-cutoff drafts do not block opening up to 3 new ready PRs.
+      const newReady = gov.evaluateWipLimits({
+        author: "ReverseZoom2151",
+        isDraft: false,
+        currentPrNumber: 660,
+        openPrsByAuthor: [
+          ...legacyDrafts,
+          { number: 655, draft: false, state: "open", created_at: "2026-12-07T15:00:00Z" },
+          { number: 656, draft: false, state: "open", created_at: "2026-12-07T15:05:00Z" },
+        ],
+        config,
+      });
+      expect(newReady.overLimit).toBe(false);
+      expect(newReady.counts).toEqual({ ready: 3, draft: 0, total: 3 });
+      expect(newReady.grandfatheredDrafts).toBe(12);
+
+      // A 4th ready PR still trips the cap even when other PRs are grandfathered.
+      const fourthReady = gov.evaluateWipLimits({
+        author: "ReverseZoom2151",
+        isDraft: false,
+        currentPrNumber: 661,
+        openPrsByAuthor: [
+          ...legacyDrafts,
+          { number: 655, draft: false, state: "open", created_at: "2026-12-07T15:00:00Z" },
+          { number: 656, draft: false, state: "open", created_at: "2026-12-07T15:05:00Z" },
+          { number: 657, draft: false, state: "open", created_at: "2026-12-07T15:10:00Z" },
+        ],
+        config,
+      });
+      expect(fourthReady.overLimit).toBe(true);
+      expect(fourthReady.reasons[0]).toMatch(/ready-for-review PRs: 4 open/);
+
+      // A 4th post-cutoff draft still trips the draft cap.
+      const fourthNewDraft = gov.evaluateWipLimits({
+        author: "ReverseZoom2151",
+        isDraft: true,
+        currentPrNumber: 664,
+        openPrsByAuthor: [
+          ...legacyDrafts,
+          { number: 661, draft: true, state: "open", created_at: "2026-12-07T15:00:00Z" },
+          { number: 662, draft: true, state: "open", created_at: "2026-12-07T15:05:00Z" },
+          { number: 663, draft: true, state: "open", created_at: "2026-12-07T15:10:00Z" },
+        ],
+        config,
+      });
+      expect(fourthNewDraft.overLimit).toBe(true);
+      expect(fourthNewDraft.counts).toEqual({ ready: 0, draft: 4, total: 4 });
+      expect(fourthNewDraft.grandfatheredDrafts).toBe(12);
     });
   });
 

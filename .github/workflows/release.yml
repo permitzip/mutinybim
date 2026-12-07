@@ -2,8 +2,10 @@ name: Release
 
 # Every merge to main whose CI passes is a release: the next version is tagged
 # v<version> on that commit with a GitHub Release, so hosts (their import
-# step) pick it up with no hand step. A maintainer may still push a
-# tag v<version> on main by hand, or run this workflow on a commit.
+# step) pick it up with no hand step. A maintainer may also trigger this
+# workflow manually on a commit on main (`workflow_dispatch`). Pushing tags
+# directly does not trigger releases so domain-owner Write access cannot
+# publish out of band.
 #
 # The version: one patch above the newest v* tag, unless the manifests on the
 # commit were set higher by hand (`npm run release:version -- <version>` in a
@@ -24,8 +26,6 @@ on:
     workflows: [CI]
     types: [completed]
     branches: [main]
-  push:
-    tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
       sha:

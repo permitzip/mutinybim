@@ -44,6 +44,12 @@ function validateConfig(cfg) {
       throw new Error(`pr-governance.limits.${key} must be a positive integer`);
     }
   }
+  if (cfg.limits && cfg.limits.grandfatherDraftsBefore != null) {
+    const raw = cfg.limits.grandfatherDraftsBefore;
+    if (typeof raw !== "string" || !Number.isFinite(Date.parse(raw))) {
+      throw new Error("pr-governance.limits.grandfatherDraftsBefore must be a valid ISO timestamp");
+    }
+  }
   for (const key of ["draftNudgeDays", "draftCloseGraceDays", "readyNudgeDays", "readyCloseGraceDays"]) {
     const val = cfg.stale && cfg.stale[key];
     if (!Number.isInteger(val) || val < 1) {
@@ -207,9 +213,19 @@ function selectReviewers({
   return { reviewers: picked, teamReviewers: pickedTeams };
 }
 
+function isGrandfatheredDraft(pr, limits) {
+  if (!pr || !pr.draft || !limits || !limits.grandfatherDraftsBefore) return false;
+  const cutoffMs = Date.parse(limits.grandfatherDraftsBefore);
+  const createdMs = Date.parse(pr.created_at || "");
+  return Number.isFinite(cutoffMs) && Number.isFinite(createdMs) && createdMs < cutoffMs;
+}
+
 /**
  * Evaluate per-contributor open PR WIP caps (ready, draft, and total).
  * `openPrsByAuthor` may or may not already contain `currentPrNumber`; we normalize cleanly.
+ * Draft PRs created before `limits.grandfatherDraftsBefore` (if set) do not count against
+ * the cap while an existing backlog is drained, whereas every ready PR and every post-cutoff
+ * PR counts strictly.
  */
 function evaluateWipLimits({
   author,
@@ -225,6 +241,7 @@ function evaluateWipLimits({
       overLimit: false,
       reasons: [],
       counts: { ready: 0, draft: 0, total: 0 },
+      grandfatheredDrafts: 0,
       limits,
     };
   }
@@ -232,8 +249,17 @@ function evaluateWipLimits({
   const others = (openPrsByAuthor || []).filter(
     (pr) => pr && pr.number !== currentPrNumber && pr.state !== "closed"
   );
-  const ready = others.filter((pr) => !pr.draft).length + (isDraft ? 0 : 1);
-  const draft = others.filter((pr) => Boolean(pr.draft)).length + (isDraft ? 1 : 0);
+  let grandfatheredDrafts = 0;
+  const countedOthers = [];
+  for (const pr of others) {
+    if (isGrandfatheredDraft(pr, limits)) {
+      grandfatheredDrafts += 1;
+    } else {
+      countedOthers.push(pr);
+    }
+  }
+  const ready = countedOthers.filter((pr) => !pr.draft).length + (isDraft ? 0 : 1);
+  const draft = countedOthers.filter((pr) => Boolean(pr.draft)).length + (isDraft ? 1 : 0);
   const total = ready + draft;
 
   const reasons = [];
@@ -252,6 +278,7 @@ function evaluateWipLimits({
     overLimit: reasons.length > 0,
     reasons,
     counts: { ready, draft, total },
+    grandfatheredDrafts,
     limits,
   };
 }

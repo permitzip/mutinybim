@@ -178,9 +178,18 @@ Every calculation must:
    (unit tests, Docker builds, perf gate) run automatically once a pull request
    is marked **Ready for review**.
 6. **Two-stage review:** Once CI is green on a ready pull request, a trusted
-   reviewer or discipline lead reviews it (see [GOVERNANCE.md](GOVERNANCE.md)
-   and `.github/pr-governance.json`). Their approval moves the pull request to
-   `ready-to-merge` for final maintainer review and merge.
+   reviewer, domain owner, or discipline lead reviews it (see
+   [GOVERNANCE.md](GOVERNANCE.md) and `.github/pr-governance.json`). Their
+   approval moves the pull request to `ready-to-merge` for final maintainer
+   review and merge (or direct peer merge for scoped benchmark domains owned in
+   `.github/CODEOWNERS`).
+   Note on fork pull requests: GitHub runs `pull_request_review` with a
+   read-only token on PRs from forks, so `needs-review` may not flip to
+   `ready-to-merge` immediately after you submit an approval. Check that your
+   review appears on the PR, covers the latest commit, and CI is green — the
+   label syncs on the next sweep (or immediately if an eligible reviewer
+   comments `/ready`). Do not submit a duplicate review just to change the
+   label.
 7. **Stale pull requests:** Pull requests with no activity for 7 days receive a
    check-in notice and the `stale` label. Draft pull requests close 7 days after
    that notice (14 days total idle); ready pull requests close 23 days after that
@@ -209,7 +218,7 @@ Every calculation must:
 | `needs licensed review` | Needs review by a licensed professional in the discipline. |
 | `kernel gap` | Must be fixed in the shared kernel, not worked around in an add-on. |
 | `discipline: architecture` · `structural` · `civil` · `fire protection` · `mechanical` · `electrical` · `plumbing` | Which trade it serves. |
-| `area: kernel` · `add-on` · `scripting` · `sheets` · `viewer` · `model-server` · `docs` · `perf` | Which part of the code it touches. |
+| `area: kernel` · `add-on` · `scripting` · `sheets` · `viewer` · `model-server` · `docs` · `perf` · `benchmarks` | Which part of the code it touches. |
 
 ## Claiming an issue
 

@@ -48,6 +48,16 @@ contributors and listed in CODEOWNERS. A discipline lead:
   or names a licensed reviewer who will;
 - helps decide what their trade needs from the shared kernel.
 
+**Domain owners (benchmarks and evals).** Trusted contributors who co-own a
+scoped non-engine folder in [`.github/CODEOWNERS`](.github/CODEOWNERS) (today
+`benchmarks/station-9/` and `tools/mutinybench/`):
+
+- peer-review and merge pull requests scoped strictly to their owned folder
+  once CI passes (self-approval is blocked by GitHub);
+- any pull request that also touches `packages/`, `services/`, `apps/`,
+  `.github/`, or root manifests still requires maintainer approval under
+  `* @keneek`.
+
 ## How decisions are made
 
 - **In public.** Decisions are made in GitHub issues and pull requests, so
