@@ -8,9 +8,9 @@
  */
 import {
   asRevision,
-  compareModels,
   executeCommand,
   noteContentFingerprint,
+  rebaseCommands,
   withoutPrivateNote,
   withUpgradePolicy,
   type BimElement,
@@ -18,10 +18,12 @@ import {
   type DrawingItem,
   type ModelDiffSummary,
   type ModelState,
+  type RebaseConflict,
 } from "@permitzip/bim-kernel";
 import type { InMemoryBranchHost } from "@permitzip/bim-sync";
 
 export type DevProposalStatus = "pending" | "approved" | "returned" | "declined";
+export type DevProposalRebaseStatus = "clean" | "rebased" | "conflict";
 
 export interface DevProposalFeedback {
   readonly note: string;
@@ -35,9 +37,10 @@ export interface DevProposalRecord {
   readonly summary: string;
   readonly agent: string;
   readonly modelId: string;
-  readonly baseRevision: number;
+  baseRevision: number;
+  baseSnapshot: ModelState;
   readonly createdAt: string;
-  readonly commands: readonly Command[];
+  commands: readonly Command[];
   readonly publicNote?: string;
   status: DevProposalStatus;
   landedRevision?: number;
@@ -53,6 +56,13 @@ export interface DevProposalView {
   readonly baseRevision: number;
   readonly currentRevision: number;
   readonly stale: boolean;
+  /** Kernel rebase verdict against current head: `"clean"`, `"rebased"`, or `"conflict"`. */
+  readonly rebaseStatus: DevProposalRebaseStatus;
+  /** Whether `diff` / `beforeElements` / `afterElements` are relative to `"head"` (clean/rebased) or `"base"` (preserved original diff during conflict). */
+  readonly diffBasis: "head" | "base";
+  readonly conflicts: readonly RebaseConflict[];
+  readonly canAutoRebaseWithOverrides: boolean;
+  readonly blockingDeterminationIds: readonly string[];
   readonly createdAt: string;
   readonly status: DevProposalStatus;
   readonly landedRevision?: number;
@@ -108,6 +118,7 @@ export class DevProposalQueue {
       agent: input.agent,
       modelId: input.modelId,
       baseRevision: Number(head.revision),
+      baseSnapshot: head,
       createdAt: this.now(),
       commands: [...input.commands],
       ...(input.publicNote ? { publicNote: input.publicNote } : {}),
@@ -138,16 +149,42 @@ export class DevProposalQueue {
     if (!served) return null;
     const head = await served.sequencer.head();
     const currentRevision = Number(head.revision);
-    const preview = rec.status === "pending" ? previewCommands(head, rec.commands) : null;
-    const after = preview?.ok ? preview.after : head;
-    const diff = preview?.ok
-      ? compareModels(head, after)
-      : { added: [], modified: [], removed: [], counts: { added: 0, modified: 0, removed: 0, total: 0 }, changedIds: [] };
+    const emptyDiff: ModelDiffSummary = { added: [], modified: [], removed: [], counts: { added: 0, modified: 0, removed: 0, total: 0 }, changedIds: [] };
+
+    let rebaseStatus: DevProposalRebaseStatus = "clean";
+    let diffBasis: "head" | "base" = "head";
+    let diff: ModelDiffSummary = emptyDiff;
+    let beforeSource: ModelState = head;
+    let afterSource: ModelState = head;
+    let conflicts: readonly RebaseConflict[] = [];
+    let canAutoRebaseWithOverrides = false;
+    let blockingDeterminationIds: readonly string[] = [];
+
+    if (rec.status === "pending") {
+      const rebased = withUpgradePolicy(() => true, () => rebaseCommands(rec.baseSnapshot, head, rec.commands));
+      rebaseStatus = rebased.status;
+      conflicts = rebased.conflicts;
+      canAutoRebaseWithOverrides = rebased.canAutoRebaseWithOverrides;
+      blockingDeterminationIds = rebased.allBlockingDeterminationIds;
+      if (rebased.status !== "conflict" && rebased.rebasedDiff && rebased.rebasedAfter) {
+        diffBasis = "head";
+        diff = rebased.rebasedDiff;
+        beforeSource = head;
+        afterSource = rebased.rebasedAfter;
+      } else if (rebased.originalDiff && rebased.originalAfter) {
+        // Conflict on moved head: preserve the full original diff so reviewers can STILL inspect 3D + sheets!
+        diffBasis = "base";
+        diff = rebased.originalDiff;
+        beforeSource = rec.baseSnapshot;
+        afterSource = rebased.originalAfter;
+      }
+    }
+
     const beforeElements: Record<string, BimElement | null> = {};
     const afterElements: Record<string, BimElement | null> = {};
     for (const id of diff.changedIds) {
-      const b = head.elements[id];
-      const a = after.elements[id];
+      const b = beforeSource.elements[id];
+      const a = afterSource.elements[id];
       beforeElements[id] = b ? withoutPrivateNote(b, null) : null;
       afterElements[id] = a ? withoutPrivateNote(a, null) : null;
     }
@@ -160,6 +197,11 @@ export class DevProposalQueue {
       baseRevision: rec.baseRevision,
       currentRevision,
       stale: rec.status === "pending" && currentRevision !== rec.baseRevision,
+      rebaseStatus,
+      diffBasis,
+      conflicts,
+      canAutoRebaseWithOverrides,
+      blockingDeterminationIds,
       createdAt: rec.createdAt,
       status: rec.status,
       ...(rec.landedRevision !== undefined ? { landedRevision: rec.landedRevision } : {}),
@@ -171,6 +213,35 @@ export class DevProposalQueue {
     };
   }
 
+  async rebase(
+    id: string,
+    options: { readonly overrideDeterminationIds?: readonly string[] } = {},
+  ): Promise<{ readonly ok: true; readonly proposal: DevProposalView } | { readonly ok: false; readonly message: string; readonly conflicts?: readonly RebaseConflict[] }> {
+    const rec = this.items.find((p) => p.id === id);
+    if (!rec) return { ok: false, message: `Proposal "${id}" was not found.` };
+    if (rec.status !== "pending") return { ok: false, message: `Proposal "${id}" is already ${rec.status}.` };
+    const served = await this.host.open(rec.modelId);
+    if (!served) return { ok: false, message: `Model "${rec.modelId}" is no longer available.` };
+    const head = await served.sequencer.head();
+    const rebased = withUpgradePolicy(() => true, () =>
+      rebaseCommands(rec.baseSnapshot, head, rec.commands, {
+        ...(options.overrideDeterminationIds ? { overrideDeterminationIds: options.overrideDeterminationIds } : {}),
+      }),
+    );
+    if (rebased.status === "conflict") {
+      return {
+        ok: false,
+        message: rebased.conflicts[0]?.message ?? "Could not rebase proposal onto current head.",
+        conflicts: rebased.conflicts,
+      };
+    }
+    rec.baseRevision = Number(head.revision);
+    rec.baseSnapshot = head;
+    rec.commands = rebased.rebasedCommands;
+    const view = await this.describe(rec);
+    return { ok: true, proposal: view! };
+  }
+
   async approve(id: string, actorName = "Reviewer"): Promise<{ readonly ok: true; readonly revision: number; readonly proposal: DevProposalView } | { readonly ok: false; readonly message: string }> {
     const rec = this.items.find((p) => p.id === id);
     if (!rec) return { ok: false, message: `Proposal "${id}" was not found.` };
@@ -178,9 +249,15 @@ export class DevProposalQueue {
     const served = await this.host.open(rec.modelId);
     if (!served) return { ok: false, message: `Model "${rec.modelId}" is no longer available.` };
     const head = await served.sequencer.head();
-    const command: Command = rec.commands.length === 1
-      ? rec.commands[0]!
-      : ({ type: "batch_edits", commands: [...rec.commands] } as Command);
+    // Auto-rebase safe changes (e.g. disjoint edits or refreshed note fingerprints) onto current head before committing.
+    const rebased = withUpgradePolicy(() => true, () => rebaseCommands(rec.baseSnapshot, head, rec.commands));
+    if (rebased.status === "conflict") {
+      return { ok: false, message: `Rebase conflict at Rev ${head.revision}: ${rebased.conflicts[0]?.message ?? "Could not apply proposal."}` };
+    }
+    const cmds = rebased.rebasedCommands;
+    const command: Command = cmds.length === 1
+      ? cmds[0]!
+      : ({ type: "batch_edits", commands: [...cmds] } as Command);
     const outcome = await withUpgradePolicy(() => true, () => served.sequencer.submit({
       idempotencyKey: `dev-proposal-${rec.id}-${head.revision}`,
       baseRevision: asRevision(Number(head.revision)),
@@ -191,6 +268,9 @@ export class DevProposalQueue {
     if (outcome.status !== "committed") {
       return { ok: false, message: `Could not apply proposal: ${outcome.error.message}` };
     }
+    rec.baseRevision = Number(head.revision);
+    rec.baseSnapshot = head;
+    rec.commands = cmds;
     rec.status = "approved";
     rec.landedRevision = Number(outcome.revision);
     const view = await this.describe(rec);

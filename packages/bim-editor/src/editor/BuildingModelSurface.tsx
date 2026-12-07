@@ -776,6 +776,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [reviewRailExpandNonce, setReviewRailExpandNonce] = useState(0)
   const [sheetDiffHost, setSheetDiffHost] = useState<HTMLDivElement | null>(null)
   const [knownBranches, setKnownBranches] = useState<readonly BranchRef[]>([])
+  const [compareBranchSeed, setCompareBranchSeed] = useState<string | null>(null)
   const proposalQueue = useAgentProposalQueue(authorityModelId)
   const reviewRailActive = !redlineReview && (reviewPanel === 'branch_diff' || (reviewPanel === 'proposals' && proposalQueue.available))
   const canShowRunMeasure = live3dOpen && !scheduleGridOpen
@@ -4522,6 +4523,39 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       else if (dialog === 'change_orders') setHistoryDialog('change_orders')
                       else if (dialog === 'coordination') setCoordinationOpen(true)
                     }}
+                    branchChannel={syncChannel}
+                    connected={socketLive}
+                    branches={knownBranches}
+                    currentBranch={syncChannel?.branch() ?? null}
+                    versions={(versionEntries ?? []).flatMap((e) =>
+                      e.kind === 'saved'
+                        ? [e.version]
+                        : e.kind === 'issued'
+                          ? [{
+                              versionId: `issued:${e.set.issueId}`,
+                              modelId: authorityModelId ?? hubModel?.modelId ?? 'main',
+                              revision: e.set.modelRevision,
+                              name: `Issued: ${e.set.name}`,
+                              savedBy: e.set.issuedByName ?? 'Issued set',
+                              savedAt: e.set.issuedAt,
+                            }]
+                          : [],
+                    )}
+                    onSaveVersion={versions.save}
+                    onOpenBranch={(branch) => {
+                      personChose(branch ? branch.branchId : null)
+                      openItem({ kind: 'model', mode: '3d' })
+                    }}
+                    onCompareBranch={(branchId) => {
+                      setCompareBranchSeed(branchId)
+                      openItem({ kind: 'model', mode: '3d' })
+                      setReviewPanel('branch_diff')
+                      setReviewRailExpandNonce((n) => n + 1)
+                    }}
+                    onCreateBranchFrom={(revision) => {
+                      const match = (versionEntries ?? []).find((e) => e.revision === revision)
+                      setStartFrom({ key: match?.key ?? 'now', nonce: Date.now() })
+                    }}
                   />
                 )}
               </ModelFromStore>
@@ -4718,10 +4752,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       model={shown}
                       currentBranch={syncChannel?.branch() ?? null}
                       branches={knownBranches}
+                      initialCompareBranchId={compareBranchSeed}
                       viewer={viewer}
                       open
                       onOpenChange={(isOpen) => {
-                        if (!isOpen) setReviewPanel('none')
+                        if (!isOpen) {
+                          setReviewPanel('none')
+                          setCompareBranchSeed(null)
+                        }
                       }}
                       onShowInModel={(ids, label) => {
                         openItem({ kind: 'model', mode: '3d' })

@@ -179,8 +179,10 @@ describe("findImpactedSheets & diffSheetScenes — universal E2E coverage", () =
 
     const beforeBlock = scenes.beforeHighlightScene?.textBlocks?.find((b) => b.itemId === "synth-spec-note");
     const afterBlock = scenes.afterHighlightScene?.textBlocks?.find((b) => b.itemId === "synth-spec-note");
+    const overlayBlock = scenes.overlayScene?.textBlocks?.find((b) => b.itemId === "synth-spec-note");
     expect(beforeBlock).toBeDefined();
     expect(afterBlock).toBeDefined();
+    expect(overlayBlock).toBeDefined();
 
     // Only the changed token ("40" -> "80") gets crimson/emerald; unchanged words stay halftone gray (#9ca3af)!
     const beforePieces = beforeBlock!.layout.lines.flatMap((l) => l.pieces);
@@ -189,11 +191,48 @@ describe("findImpactedSheets & diffSheetScenes — universal E2E coverage", () =
     expect(afterPieces.filter((p) => p.color === "#15803d").map((p) => p.text.trim())).toEqual(["80"]);
     expect(afterPieces.some((p) => p.color === "#9ca3af" && p.text.includes("All chilled water piping"))).toBe(true);
 
+    // Overlay ("Both") mode shows inline redline: crimson struck-through "40" directly before emerald "80" with zero overlap!
+    const overlayPieces = overlayBlock!.layout.lines.flatMap((l) => l.pieces);
+    const overlayStrikes = overlayBlock!.layout.lines.flatMap((l) => l.underlines);
+    const delPiece = overlayPieces.find((p) => p.color === "#dc2626" && p.text.trim() === "40");
+    const addPiece = overlayPieces.find((p) => p.color === "#15803d" && p.text.trim() === "80");
+    expect(delPiece).toBeDefined();
+    expect(addPiece).toBeDefined();
+    expect(addPiece!.x).toBeGreaterThan(delPiece!.x + delPiece!.width);
+    expect(overlayStrikes.some((s) => s.color === "#dc2626")).toBe(true);
+
     // Highlight box matches the full note layout width (240mm), never truncated to an 80mm stub!
     const impacted = findImpactedSheets(beforeModel, afterModel, compareModels(beforeModel, afterModel));
     const g706 = impacted.find((s) => s.sheetId === targetSheet.id);
     const hi = g706?.highlights.find((h) => h.elementId === "synth-spec-note");
     expect(hi).toBeDefined();
     expect((hi!.max.x - hi!.min.x)).toBeGreaterThan(200);
+  });
+
+  test("buildSheetDiffScenes stacks crimson strikethrough above emerald text for modified schedule/tag/label text primitives without collision", () => {
+    const beforeModel = createShowcaseDemoModel("showcase-text-prim-diff");
+    const res = executeCommand(beforeModel, {
+      type: "set_parameters",
+      id: "ef-1",
+      scope: "type",
+      values: { exhaust_cfm: 425, mca: 2.8 },
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const afterModel = res.model;
+
+    const m101 = Object.values(afterModel.elements).find((e) => e.kind === "sheet" && e.number === "M-101");
+    expect(m101).toBeDefined();
+    const scenes = buildSheetDiffScenes(beforeModel, afterModel, m101!.id);
+    const prims = scenes.overlayScene?.primitives ?? [];
+    const oldCfm = prims.find((p) => p.kind === "text" && p.color === "#dc2626" && p.text.includes("300"));
+    const newCfm = prims.find((p) => p.kind === "text" && p.color === "#15803d" && p.text.includes("425"));
+    expect(oldCfm).toBeDefined();
+    expect(newCfm).toBeDefined();
+    if (oldCfm?.kind === "text" && newCfm?.kind === "text") {
+      expect(newCfm.at.y).toBeGreaterThan(oldCfm.at.y + 1.0);
+    }
+    const strikeLines = prims.filter((p) => p.kind === "line" && p.color === "#dc2626");
+    expect(strikeLines.length).toBeGreaterThan(0);
   });
 });

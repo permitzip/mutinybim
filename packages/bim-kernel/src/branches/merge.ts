@@ -22,7 +22,100 @@ import { mergedPhaseOrderProblem } from "../organization/phase-order";
 import { draftElements } from "../store";
 import type { BimElement, Connection, ConnectorRef, ElementId, ModelState } from "../types";
 import type { ElementCoverage } from "../responsibility/types";
-import type { ConnectionChanges, ElementAt, MergeConflict, MergePart, MergeWrite, ThreeWayMerge } from "./merge-types";
+import type { ConnectionChanges, ElementAt, MergeConflict, MergeConflictKind, MergeFieldConflict, MergePart, MergeResolution, MergeWrite, ThreeWayMerge } from "./merge-types";
+
+const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
+
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return canonicalJson(a ?? null) === canonicalJson(b ?? null);
+}
+
+/**
+ * Recursive field-level 3-way merge over plain objects (e.g. `element`, `element.values`, `element.props`).
+ * Disjoint edits merge cleanly; conflicting edits on the same leaf path are collected into `conflicts`.
+ */
+function mergeObjectThreeWay(
+  baseObj: Record<string, unknown>,
+  oursObj: Record<string, unknown>,
+  theirsObj: Record<string, unknown>,
+  prefix: string,
+  conflicts: MergeFieldConflict[],
+  skipIgnoredTopLevel: boolean,
+): Record<string, unknown> {
+  const keys = new Set<string>([...Object.keys(baseObj), ...Object.keys(oursObj), ...Object.keys(theirsObj)]);
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (skipIgnoredTopLevel && IGNORED_MERGE_KEYS.has(key)) {
+      if (key in oursObj) out[key] = oursObj[key];
+      continue;
+    }
+    const bHas = key in baseObj;
+    const oHas = key in oursObj;
+    const tHas = key in theirsObj;
+    const bv = bHas ? baseObj[key] : undefined;
+    const ov = oHas ? oursObj[key] : undefined;
+    const tv = tHas ? theirsObj[key] : undefined;
+    const path = prefix ? `${prefix}.${key}` : key;
+
+    const oursChanged = !sameValue(bv, ov);
+    const theirsChanged = !sameValue(bv, tv);
+
+    if (!theirsChanged) {
+      if (oHas) out[key] = ov;
+      continue;
+    }
+    if (!oursChanged) {
+      if (tHas) out[key] = tv;
+      continue;
+    }
+    if (sameValue(ov, tv)) {
+      if (oHas) out[key] = ov;
+      continue;
+    }
+    // Both sides changed this key differently — recurse into nested plain maps (`values`, `props`, `fields`)
+    if (isPlainRecord(bv) && isPlainRecord(ov) && isPlainRecord(tv) && (key === "values" || key === "props" || key === "fields" || key === "typeValues")) {
+      out[key] = mergeObjectThreeWay(bv, ov, tv, path, conflicts, false);
+      continue;
+    }
+    conflicts.push({ path, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
+    if (oHas) out[key] = ov;
+  }
+  return out;
+}
+
+function setFieldAtPath(obj: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
+  const parts = path.split(".");
+  if (parts.length === 1) {
+    const next = { ...obj };
+    if (value === undefined) delete next[parts[0]!];
+    else next[parts[0]!] = value;
+    return next;
+  }
+  const [head, ...rest] = parts;
+  const child = isPlainRecord(obj[head!]) ? (obj[head!] as Record<string, unknown>) : {};
+  return { ...obj, [head!]: setFieldAtPath(child, rest.join("."), value) };
+}
+
+function getFieldAtPath(obj: Record<string, unknown> | null, path: string): unknown {
+  if (!obj) return undefined;
+  let cur: unknown = obj;
+  for (const part of path.split(".")) {
+    if (!isPlainRecord(cur)) return undefined;
+    cur = cur[part];
+  }
+  return cur;
+}
+
+function conflictKindOf(base: BimElement | null, main: BimElement | null, branch: BimElement | null): MergeConflictKind {
+  if (main === null && base !== null) return "deleted_on_main";
+  if (branch === null && base !== null) return "deleted_on_branch";
+  if (base === null) return "both_added";
+  return "both_modified";
+}
 
 /** A record's content without the per-side bookkeeping (version counters, authored-revision stamps). */
 function content(el: BimElement | null): string {
@@ -80,13 +173,13 @@ function mergeConnections(
     if (onMain.added.some((m) => m.id === c.id || sameEnds(m, c))) continue;
     const gone = [c.a.elementId, c.b.elementId].find((id) => main(id) === null && base(id) !== null);
     if (gone) {
-      conflicts.push({ elementId: gone, words: `This branch connects to ${mergeElementName(base(gone), gone)}, which was removed on Main since. Reconnect on the branch, then propose again.` });
+      conflicts.push({ elementId: gone, kind: "connection", words: `This branch connects to ${mergeElementName(base(gone), gone)}, which was removed on Main since. Reconnect on the branch, then propose again.` });
       continue;
     }
     const clash = [c.a, c.b].map((end) => mainAddedByEnd.get(endKey(end))).find((m) => m !== undefined && !sameEnds(m, c));
     if (clash) {
       const id = c.a.elementId;
-      conflicts.push({ elementId: id, words: `Main and this branch both connected ${mergeElementName(main(id), id)} at the same place, to different things. Make the branch match Main, then propose again.` });
+      conflicts.push({ elementId: id, kind: "connection", words: `Main and this branch both connected ${mergeElementName(main(id), id)} at the same place, to different things. Make the branch match Main, then propose again.` });
       continue;
     }
     add.push(c);
@@ -111,6 +204,7 @@ export function threeWayMerge(
   const mainSet: ReadonlySet<ElementId> = changedOnMain instanceof Set ? changedOnMain : new Set(changedOnMain);
   const writes: MergeWrite[] = [];
   const alreadyOnMain: ElementId[] = [];
+  const autoMerged: ElementId[] = [];
   const conflicts: MergeConflict[] = [];
   const seen = new Set<ElementId>();
   for (const id of changedOnBranch) {
@@ -126,10 +220,140 @@ export function threeWayMerge(
       alreadyOnMain.push(id);
       continue;
     }
-    conflicts.push({ elementId: id, words: conflictWords(id, base(id), ours, theirs) });
+    const baseEl = base(id);
+    const kind = conflictKindOf(baseEl, ours, theirs);
+    if (baseEl !== null && ours !== null && theirs !== null && baseEl.kind === ours.kind && baseEl.kind === theirs.kind) {
+      const fieldConflicts: MergeFieldConflict[] = [];
+      const mergedRecord = mergeObjectThreeWay(
+        baseEl as unknown as Record<string, unknown>,
+        ours as unknown as Record<string, unknown>,
+        theirs as unknown as Record<string, unknown>,
+        "",
+        fieldConflicts,
+        true,
+      ) as unknown as BimElement;
+      if (fieldConflicts.length === 0) {
+        autoMerged.push(id);
+        writes.push({ elementId: id, record: mergedRecord });
+        continue;
+      }
+      conflicts.push({
+        elementId: id,
+        kind,
+        fields: fieldConflicts,
+        words: conflictWords(id, baseEl, ours, theirs),
+      });
+      continue;
+    }
+    conflicts.push({ elementId: id, kind, words: conflictWords(id, baseEl, ours, theirs) });
   }
   const merged = connections ? mergeConnections(base, main, connections.branch, connections.main, conflicts) : { add: [], remove: [] };
-  return { writes, addConnections: merged.add, removeConnections: merged.remove, alreadyOnMain, conflicts };
+  return {
+    writes,
+    addConnections: merged.add,
+    removeConnections: merged.remove,
+    alreadyOnMain,
+    ...(autoMerged.length > 0 ? { autoMerged } : {}),
+    conflicts,
+  };
+}
+
+/**
+ * Resolves conflicts from `threeWayMerge` using explicit per-element or per-field
+ * resolutions supplied by a person or AI agent (`choose: "ours" | "theirs" | "custom"`).
+ * Any conflict not covered by `resolutions` remains in `conflicts`.
+ */
+export function resolveThreeWayMerge(
+  base: ElementAt,
+  main: ElementAt,
+  branch: ElementAt,
+  changedOnBranch: readonly ElementId[],
+  changedOnMain: ReadonlySet<ElementId> | readonly ElementId[],
+  resolutions: readonly MergeResolution[],
+  connections?: { readonly branch: ConnectionChanges; readonly main: ConnectionChanges },
+): ThreeWayMerge {
+  const initial = threeWayMerge(base, main, branch, changedOnBranch, changedOnMain, connections);
+  if (resolutions.length === 0 || initial.conflicts.length === 0) return initial;
+
+  const byElement = new Map<ElementId, MergeResolution[]>();
+  for (const r of resolutions) {
+    const list = byElement.get(r.elementId) ?? [];
+    list.push(r);
+    byElement.set(r.elementId, list);
+  }
+
+  const writes: MergeWrite[] = [...initial.writes];
+  const alreadyOnMain: ElementId[] = [...initial.alreadyOnMain];
+  const autoMerged: ElementId[] = [...(initial.autoMerged ?? [])];
+  const remainingConflicts: MergeConflict[] = [];
+
+  for (const conflict of initial.conflicts) {
+    const resList = byElement.get(conflict.elementId);
+    if (!resList || resList.length === 0 || conflict.kind === "connection") {
+      remainingConflicts.push(conflict);
+      continue;
+    }
+    const baseEl = base(conflict.elementId);
+    const ours = main(conflict.elementId);
+    const theirs = branch(conflict.elementId);
+
+    const whole = resList.find((r) => !r.field);
+    if (whole) {
+      if (whole.choose === "ours") {
+        alreadyOnMain.push(conflict.elementId);
+      } else if (whole.choose === "theirs") {
+        writes.push({ elementId: conflict.elementId, record: theirs });
+      } else if (whole.choose === "custom") {
+        writes.push({ elementId: conflict.elementId, record: (whole.value ?? null) as BimElement | null });
+      }
+      continue;
+    }
+
+    if (baseEl && ours && theirs && conflict.fields && conflict.fields.length > 0) {
+      const dummy: MergeFieldConflict[] = [];
+      let merged = mergeObjectThreeWay(
+        baseEl as unknown as Record<string, unknown>,
+        ours as unknown as Record<string, unknown>,
+        theirs as unknown as Record<string, unknown>,
+        "",
+        dummy,
+        true,
+      );
+      const unresolvedFields: MergeFieldConflict[] = [];
+      for (const fc of conflict.fields) {
+        const match = resList.find((r) => r.field === fc.path);
+        if (!match) {
+          unresolvedFields.push(fc);
+          continue;
+        }
+        const chosen =
+          match.choose === "ours"
+            ? getFieldAtPath(ours as unknown as Record<string, unknown>, fc.path)
+            : match.choose === "theirs"
+              ? getFieldAtPath(theirs as unknown as Record<string, unknown>, fc.path)
+              : match.value;
+        merged = setFieldAtPath(merged, fc.path, chosen);
+      }
+      if (unresolvedFields.length === 0) {
+        autoMerged.push(conflict.elementId);
+        writes.push({ elementId: conflict.elementId, record: merged as unknown as BimElement });
+      } else {
+        remainingConflicts.push({ ...conflict, fields: unresolvedFields });
+      }
+      continue;
+    }
+
+    remainingConflicts.push(conflict);
+  }
+
+  return {
+    writes,
+    addConnections: initial.addConnections,
+    removeConnections: initial.removeConnections,
+    alreadyOnMain,
+    ...(autoMerged.length > 0 ? { autoMerged } : {}),
+    conflicts: remainingConflicts,
+  };
 }
 
 /**

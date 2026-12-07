@@ -28,8 +28,10 @@ import {
   sheetsShowingElements,
   stageMembersOf,
   submittalsIn,
+  type BranchRef,
   type ModelState,
   type Question,
+  type SavedVersion,
 } from '@permitzip/bim-kernel'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { Badge } from '../../ui/badge'
@@ -42,6 +44,8 @@ import { InteractiveGantt } from './InteractiveGantt'
 import { UnifiedStorybookBoard } from './UnifiedStorybookBoard'
 import { ChangeOrdersHubSection, type HubChangeOrderRow } from './ChangeOrdersHubSection'
 import { CodesGovernanceHubSection } from './CodesGovernanceHubSection'
+import { BranchHistoryGraph } from './BranchHistoryGraph'
+import type { BranchChannel } from '../branches/useBranches'
 
 export type HubDialogRequest =
   | 'phases'
@@ -68,6 +72,16 @@ interface Props {
   readonly onOpenSheet: (sheetId: string) => void
   readonly onOpenView: (viewId: string) => void
   readonly onOpenDialog: (dialog: HubDialogRequest) => void
+  /** Live branch/version/history graph wiring for `Versions & Groups`. */
+  readonly branchChannel?: BranchChannel | null
+  readonly connected?: boolean
+  readonly branches?: readonly BranchRef[]
+  readonly currentBranch?: BranchRef | null
+  readonly versions?: readonly SavedVersion[]
+  readonly onSaveVersion?: (name: string) => Promise<void>
+  readonly onOpenBranch?: (branch: BranchRef | null) => void
+  readonly onCompareBranch?: (branchId: string) => void
+  readonly onCreateBranchFrom?: (revision: number, versionName?: string) => void
 }
 
 interface SubmittalRecord {
@@ -152,6 +166,15 @@ export function ProjectHubSurface({
   onOpenSheet,
   onOpenView,
   onOpenDialog,
+  branchChannel = null,
+  connected = false,
+  branches = [],
+  currentBranch = null,
+  versions = [],
+  onSaveVersion,
+  onOpenBranch,
+  onCompareBranch,
+  onCreateBranchFrom,
 }: Props) {
   const host = useEditorHost()
   const stages = useMemo(() => (model ? constructionStages(model.elements) : []), [model])
@@ -412,15 +435,15 @@ export function ProjectHubSurface({
           <section className="flex flex-col gap-6" data-testid="hub-section-versions">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
               <div>
-                <h1 className="text-lg font-semibold">Versions, Issued Sets &amp; Work Groups</h1>
+                <h1 className="text-lg font-semibold">Branches, Versions &amp; Work Groups</h1>
                 <p className="text-xs text-muted-foreground">
-                  Manage model checkpoints, branches, and scope-based visibility/lock Work Groups independently of 4D project phases.
+                  Inspect live revision history, branch lanes, and saved version checkpoints in the graph below; manage model visibility &amp; edit-lock Work Groups separately.
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <Button size="sm" variant="outline" onClick={() => onOpenDialog('versions')}>
                   <GitBranch className="size-3.5" data-icon="inline-start" />
-                  Save Version / Branch
+                  Versions &amp; Issued Sets
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => onOpenDialog('groups')}>
                   <Layers3 className="size-3.5" data-icon="inline-start" />
@@ -429,9 +452,36 @@ export function ProjectHubSurface({
               </div>
             </div>
 
+            <BranchHistoryGraph
+              model={model}
+              channel={branchChannel}
+              connected={connected}
+              branches={branches}
+              currentBranch={currentBranch}
+              versions={versions}
+              canEdit={canEdit}
+              onSaveVersion={onSaveVersion}
+              onOpenBranch={onOpenBranch}
+              onCompareBranch={onCompareBranch}
+              onCreateBranchFrom={onCreateBranchFrom}
+              onShowInModel={onShowInModel}
+              onOpenVersionsDialog={() => onOpenDialog('versions')}
+            />
+
             {org && (
-              <div className="rounded-md border p-4">
-                <h2 className="mb-3 text-sm font-semibold">Work Groups (Visibility &amp; Lock Buckets)</h2>
+              <div className="rounded-lg border p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold">Work Groups (Visibility &amp; Edit-Lock Buckets)</h2>
+                    <p className="text-xs text-muted-foreground">
+                      Scope buckets for hiding or locking parts of the model independently of Git branches and 4D project phases.
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => onOpenDialog('groups')}>
+                    <Layers3 className="size-3.5" data-icon="inline-start" />
+                    Configure groups
+                  </Button>
+                </div>
                 <Table>
                   <TableHeader>
                     <TableRow>

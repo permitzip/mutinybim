@@ -64,6 +64,16 @@ export async function seedShowcaseCopies(host: InMemoryBranchHost, now: () => st
   const root = rows.find((r) => r.lineage.id === ROOT_LINEAGE_ID)?.lineage;
   if (!root) throw new Error("showcase copies: Main has no copy row");
   const made: { name: string; modelId: string; revision: number }[] = [];
+  // Seed two milestone Saved Versions on Main so the branch & history graph displays real tags alongside branches.
+  const existingVersions = await host.registry.versions(base);
+  if (!existingVersions.some((v) => v.name === "DD Coordination Freeze")) {
+    await host.registry.saveVersion({
+      modelId: base,
+      revision: Number(head.revision),
+      name: "DD Coordination Freeze",
+      savedBy: "Project Lead",
+    });
+  }
   for (const spec of SHOWCASE_COPIES) {
     if (rows.some((r) => r.lineage.name === spec.name)) continue;
     const createdBy = { provider: "showcase", subject: spec.party, kind: "person" as const, displayName: spec.party };

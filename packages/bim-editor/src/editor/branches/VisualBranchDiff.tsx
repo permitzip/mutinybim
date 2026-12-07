@@ -13,7 +13,7 @@ import {
 } from '@permitzip/bim-kernel'
 import { STATE_AT_MAX_IDS } from '@permitzip/bim-sync/branch-limits'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
-import { Eye, FileText, Focus, GitCompare, X } from 'lucide-react'
+import { ArrowLeftRight, Eye, FileText, Focus, GitCompare, X } from 'lucide-react'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
@@ -70,6 +70,8 @@ export interface VisualBranchDiffProps {
   readonly overlayHost?: HTMLElement | null
   /** Live pixel width of the docked right-hand `]` rail for `SheetDiffViewer` layout. */
   readonly rightInsetPx?: number
+  /** Optional pre-selected branch id when opened from the Branch & History Graph. */
+  readonly initialCompareBranchId?: string | null
 }
 
 export function VisualBranchDiff({
@@ -86,13 +88,11 @@ export function VisualBranchDiff({
   docked = false,
   overlayHost = null,
   rightInsetPx = 0,
+  initialCompareBranchId = null,
 }: VisualBranchDiffProps) {
-  const options = useMemo<readonly { readonly value: string; readonly target: CompareTarget }[]>(() => {
-    const list: { value: string; target: CompareTarget }[] = []
-    if (currentBranch) {
-      list.push({ value: MAIN_VALUE, target: { kind: 'main', label: 'Main' } })
-    }
-    const openBranches = branches.filter((b) => b.state === 'open' && (!currentBranch || b.branchId !== currentBranch.branchId))
+  const allTargets = useMemo<readonly { readonly value: string; readonly target: CompareTarget }[]>(() => {
+    const list: { value: string; target: CompareTarget }[] = [{ value: MAIN_VALUE, target: { kind: 'main', label: 'Main' } }]
+    const openBranches = branches.filter((b) => b.state === 'open')
     // Put branches with actual edits (headRevision > baseRevision) first so opening Compare shows a real diff immediately.
     openBranches.sort((a, b) => {
       const aHead = (a as { headRevision?: number }).headRevision
@@ -106,14 +106,43 @@ export function VisualBranchDiff({
       list.push({ value: b.branchId, target: { kind: 'branch', branchId: b.branchId, label: b.name } })
     }
     return list
-  }, [branches, currentBranch])
+  }, [branches])
 
-  const [pickedValue, setPickedValue] = useState<string>('')
-  const userPickedRef = useRef(false)
+  const defaultBaseValue = MAIN_VALUE
+  const defaultCompareValue = useMemo(() => {
+    if (currentBranch) return currentBranch.branchId
+    return allTargets.find((t) => t.value !== MAIN_VALUE)?.value ?? MAIN_VALUE
+  }, [allTargets, currentBranch])
+
+  const [baseValue, setBaseValue] = useState<string>('')
+  const [pickedValue, setPickedValue] = useState<string>(initialCompareBranchId ?? '')
+  const userPickedRef = useRef(Boolean(initialCompareBranchId))
   const autoProbedRef = useRef(false)
+
+  useEffect(() => {
+    if (initialCompareBranchId) {
+      userPickedRef.current = true
+      setBaseValue(MAIN_VALUE)
+      setPickedValue(initialCompareBranchId)
+      setActiveSheetId(null)
+      setFocusRequest(null)
+    }
+  }, [initialCompareBranchId])
+  const activeBase = useMemo(
+    () => allTargets.find((o) => o.value === baseValue) ?? allTargets.find((o) => o.value === defaultBaseValue) ?? allTargets[0] ?? null,
+    [allTargets, baseValue, defaultBaseValue],
+  )
   const activeOption = useMemo(
-    () => options.find((o) => o.value === pickedValue) ?? options[0] ?? null,
-    [options, pickedValue],
+    () =>
+      allTargets.find((o) => o.value === pickedValue && o.value !== activeBase?.value) ??
+      allTargets.find((o) => o.value === defaultCompareValue && o.value !== activeBase?.value) ??
+      allTargets.find((o) => o.value !== activeBase?.value) ??
+      null,
+    [allTargets, pickedValue, defaultCompareValue, activeBase],
+  )
+  const options = useMemo(
+    () => allTargets.filter((o) => o.value !== activeBase?.value),
+    [allTargets, activeBase],
   )
   const [side, setSide] = useState<(typeof SIDES)[number]['side']>('both')
   const [sheetMode, setSheetMode] = useState<SheetDiffMode>('overlay')
@@ -125,12 +154,28 @@ export function VisualBranchDiff({
 
   const retry = useCallback(() => setNonce((n) => n + 1), [])
 
+  const handleSelectBase = useCallback((value: string) => {
+    userPickedRef.current = true
+    setBaseValue(value)
+    setActiveSheetId(null)
+    setFocusRequest(null)
+  }, [])
+
   const handleSelectOption = useCallback((value: string) => {
     userPickedRef.current = true
     setPickedValue(value)
     setActiveSheetId(null)
     setFocusRequest(null)
   }, [])
+
+  const handleSwapSides = useCallback(() => {
+    if (!activeBase || !activeOption) return
+    userPickedRef.current = true
+    setBaseValue(activeOption.value)
+    setPickedValue(activeBase.value)
+    setActiveSheetId(null)
+    setFocusRequest(null)
+  }, [activeBase, activeOption])
 
   // Reset auto-probe whenever drawer closes
   useEffect(() => {
@@ -143,37 +188,36 @@ export function VisualBranchDiff({
   }, [open])
 
   useEffect(() => {
-    if (!open || !connected || !channel || !model || !activeOption) {
+    if (!open || !connected || !channel || !model || !activeBase || !activeOption) {
       setLoad({ status: 'idle' })
       return
     }
     let live = true
     setLoad({ status: 'loading' })
-    const target = activeOption.target
-    const fromMsg =
-      target.kind === 'main'
+    const toEndpoint = (t: CompareTarget) =>
+      t.kind === 'main'
         ? ({ model: 'main' as const, revision: 'head' as const })
-        : ({ branchId: target.branchId, revision: 'head' as const })
-    const stateModel =
-      target.kind === 'main' ? ('main' as const) : ({ branchId: target.branchId })
+        : ({ branchId: t.branchId, revision: 'head' as const })
+    const isCurrentSession = (t: CompareTarget) =>
+      (t.kind === 'main' && !currentBranch) || (t.kind === 'branch' && currentBranch?.branchId === t.branchId)
+    const stateModelOf = (t: CompareTarget) => (t.kind === 'main' ? ('main' as const) : ({ branchId: t.branchId }))
 
-    ask(channel, { type: 'changed_between', from: fromMsg, to: 'head' }, 'changed_between_result')
+    const fromMsg = toEndpoint(activeBase.target)
+    const toMsg = isCurrentSession(activeOption.target) ? ('head' as const) : toEndpoint(activeOption.target)
+
+    ask(channel, { type: 'changed_between', from: fromMsg, to: toMsg }, 'changed_between_result')
       .then(async (changed) => {
         if (!live) return
         const ids = changed.ids.slice(0, STATE_AT_MAX_IDS)
         const truncated = changed.ids.length > STATE_AT_MAX_IDS
         if (ids.length === 0) {
-          // If the user hasn't explicitly chosen a branch yet and this default copy has 0 diffs, try the next copy that has diffs.
           if (!userPickedRef.current && !autoProbedRef.current && options.length > 1) {
             autoProbedRef.current = true
             for (const candidate of options) {
               if (candidate.value === activeOption.value) continue
-              const cFrom =
-                candidate.target.kind === 'main'
-                  ? ({ model: 'main' as const, revision: 'head' as const })
-                  : ({ branchId: candidate.target.branchId, revision: 'head' as const })
+              const cTo = isCurrentSession(candidate.target) ? ('head' as const) : toEndpoint(candidate.target)
               try {
-                const probe = await ask(channel, { type: 'changed_between', from: cFrom, to: 'head' }, 'changed_between_result')
+                const probe = await ask(channel, { type: 'changed_between', from: fromMsg, to: cTo }, 'changed_between_result')
                 if (!live) return
                 if (probe.ids.length > 0) {
                   setPickedValue(candidate.value)
@@ -194,14 +238,26 @@ export function VisualBranchDiff({
           })
           return
         }
-        const other = await ask(channel, { type: 'state_at', model: stateModel, revision: 'head', ids }, 'state_at_result')
+        const readSide = async (t: CompareTarget): Promise<{ readonly revision: number; readonly elements: Readonly<Record<string, BimElement | null>> }> => {
+          if (isCurrentSession(t)) {
+            const slice: Record<string, BimElement | null> = {}
+            for (const id of ids) slice[id] = model.elements[id] ?? null
+            return { revision: Number(model.revision), elements: slice }
+          }
+          const res = await ask(channel, { type: 'state_at', model: stateModelOf(t), revision: 'head', ids }, 'state_at_result')
+          return { revision: res.revision, elements: res.elements }
+        }
+        const [leftSnap, rightSnap] = await Promise.all([readSide(activeBase.target), readSide(activeOption.target)])
         if (!live) return
-        const currentSlice: Record<string, BimElement | null> = {}
-        for (const id of ids) currentSlice[id] = model.elements[id] ?? null
-        const beforeElements = currentBranch ? other.elements : currentSlice
-        const afterElements = currentBranch ? currentSlice : other.elements
-        const diff = compareModelSnapshots(beforeElements, afterElements, ids)
-        setLoad({ status: 'ready', targetRevision: other.revision, diff, beforeElements, afterElements, truncated })
+        const diff = compareModelSnapshots(leftSnap.elements, rightSnap.elements, ids)
+        setLoad({
+          status: 'ready',
+          targetRevision: rightSnap.revision,
+          diff,
+          beforeElements: leftSnap.elements,
+          afterElements: rightSnap.elements,
+          truncated,
+        })
       })
       .catch((err: unknown) => {
         if (!live) return
@@ -210,7 +266,7 @@ export function VisualBranchDiff({
     return () => {
       live = false
     }
-  }, [open, connected, channel, model, activeOption, currentBranch, nonce, options])
+  }, [open, connected, channel, model, activeBase, activeOption, currentBranch, nonce, options])
 
   const { beforeModel, afterModel, impactedSheets } = useMemo<{
     readonly beforeModel: ModelState | null
@@ -274,8 +330,8 @@ export function VisualBranchDiff({
 
   if (!open) return null
 
-  const baseLabel = currentBranch ? (activeOption?.target.label ?? 'Main') : 'Main'
-  const targetLabel = currentBranch ? currentBranch.name : (activeOption?.target.label ?? 'Branch')
+  const baseLabel = activeBase?.target.label ?? 'Main'
+  const targetLabel = activeOption?.target.label ?? 'Branch'
   const allRows = load.status === 'ready' ? [...load.diff.added, ...load.diff.modified, ...load.diff.removed] : []
 
   const sheetOverlay =
@@ -334,24 +390,53 @@ export function VisualBranchDiff({
         </div>
 
         <div className={docked ? 'flex flex-col gap-2 border-b border-border py-2 text-xs' : 'flex flex-col gap-2 border-b border-border px-3 py-2 text-xs'}>
-          {options.length === 0 ? (
+          {allTargets.length < 2 ? (
             <p className="text-muted-foreground">No other open working copies to compare yet. Create a branch to compare changes.</p>
           ) : (
             <>
-              <div className="flex items-center gap-2">
-                <span className="shrink-0 text-muted-foreground">Compare with</span>
-                <Select value={activeOption?.value ?? ''} onValueChange={handleSelectOption}>
-                  <SelectTrigger className="h-7 flex-1 text-xs" data-testid="visual-branch-diff-select">
-                    <SelectValue placeholder="Choose branch" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {options.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {opt.target.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-14 shrink-0 text-[11px] text-muted-foreground">Base</span>
+                  <Select value={activeBase?.value ?? ''} onValueChange={handleSelectBase}>
+                    <SelectTrigger className="h-7 flex-1 text-xs" data-testid="visual-branch-diff-base">
+                      <SelectValue placeholder="Choose base" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {allTargets.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.target.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 w-7 shrink-0 px-0"
+                    onClick={handleSwapSides}
+                    title="Swap base and compare branches"
+                    aria-label="Swap base and compare branches"
+                    data-testid="visual-branch-diff-swap"
+                  >
+                    <ArrowLeftRight className="size-3.5" aria-hidden />
+                  </Button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-14 shrink-0 text-[11px] text-muted-foreground">Compare</span>
+                  <Select value={activeOption?.value ?? ''} onValueChange={handleSelectOption}>
+                    <SelectTrigger className="h-7 flex-1 text-xs" data-testid="visual-branch-diff-select">
+                      <SelectValue placeholder="Choose branch" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {options.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.target.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
               <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
                 <span className="truncate">

@@ -1,5 +1,20 @@
 import { LintEngine, readLintConfig, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
-import { elementValues, type ModelState } from "@permitzip/bim-kernel";
+import {
+  buildHistoryGraph,
+  elementValues,
+  rebaseCommands as kernelRebaseCommands,
+  resolveThreeWayMerge,
+  threeWayMerge,
+  type BimElement,
+  type BuildHistoryGraphInput,
+  type Command,
+  type ElementId,
+  type HistoryGraph,
+  type MergeResolution,
+  type ModelState,
+  type RebaseCommandsResult,
+  type ThreeWayMerge,
+} from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { onWorkingWithTouched } from "./working";
@@ -206,6 +221,54 @@ function toRawOptions(spec: ClashCheckSpec & { readonly detail?: ClashDetailLeve
   };
 }
 
+export type ElementSnapshotMap = Readonly<Record<string, BimElement | null | undefined>>;
+
+export interface MergeBranchesSpec {
+  /** Common ancestor element map (or ModelState). */
+  readonly base: ModelState | ElementSnapshotMap;
+  /** Target side ("ours") element map; defaults to the live working model. */
+  readonly ours?: ModelState | ElementSnapshotMap;
+  /** Incoming branch ("theirs") element map (or ModelState). */
+  readonly theirs: ModelState | ElementSnapshotMap;
+  /** Optional explicit element IDs changed on `theirs` (inferred automatically when omitted). */
+  readonly changedOnTheirs?: readonly string[];
+  /** Optional explicit element IDs changed on `ours` (inferred automatically when omitted). */
+  readonly changedOnOurs?: readonly string[];
+  /** Optional per-element or per-field conflict resolutions supplied by the agent or reviewer. */
+  readonly resolutions?: readonly MergeResolution[];
+}
+
+export interface MergeBranchesReport extends ThreeWayMerge {
+  readonly clean: boolean;
+}
+
+export interface RebaseCommandsSpec {
+  /** Base model snapshot the commands were originally authored against. */
+  readonly base: ModelState;
+  /** Ordered commands to replay onto the live working model head. */
+  readonly commands: readonly Command[];
+  /** Optional governing determination IDs explicitly acknowledged during rebase. */
+  readonly overrideDeterminationIds?: readonly string[];
+}
+
+function asElementMap(src: ModelState | ElementSnapshotMap): ElementSnapshotMap {
+  return "elements" in src && typeof (src as ModelState).revision === "number"
+    ? (src as ModelState).elements
+    : (src as ElementSnapshotMap);
+}
+
+function inferChangedIds(base: ElementSnapshotMap, side: ElementSnapshotMap): ElementId[] {
+  const keys = new Set<string>([...Object.keys(base), ...Object.keys(side)]);
+  const changed: ElementId[] = [];
+  for (const id of keys) {
+    const a = base[id] ?? null;
+    const b = side[id] ?? null;
+    if (a === b) continue;
+    if (JSON.stringify(a) !== JSON.stringify(b)) changed.push(id as ElementId);
+  }
+  return changed;
+}
+
 export const checks = {
   /** Every matching finding (worst first): rule, elements, location and fix hint. Supports filtering by `types`, `minSeverity`, `scope`, tolerances, and `maxFindings`. */
   clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): readonly Finding[] {
@@ -219,5 +282,33 @@ export const checks = {
   clashReport(ctx: ScriptContext, spec: ClashReportSpec = {}): ClashReport {
     const raw = toRawOptions(spec);
     return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds));
+  },
+  /** Field-level 3-way branch merge & conflict inspection/resolution: auto-merges disjoint field edits and returns structured per-field conflicts (`base / ours / theirs`) for agents or reviewers to resolve. */
+  mergeBranches(ctx: ScriptContext, spec: MergeBranchesSpec): MergeBranchesReport {
+    return onWorkingWithTouched(ctx, "checks.mergeBranches", (model) => {
+      const baseMap = asElementMap(spec.base);
+      const oursMap = spec.ours ? asElementMap(spec.ours) : model.elements;
+      const theirsMap = asElementMap(spec.theirs);
+      const at = (m: ElementSnapshotMap) => (id: ElementId): BimElement | null => m[id] ?? null;
+      const onTheirs = (spec.changedOnTheirs ?? inferChangedIds(baseMap, theirsMap)) as ElementId[];
+      const onOurs = (spec.changedOnOurs ?? inferChangedIds(baseMap, oursMap)) as ElementId[];
+      const merged =
+        spec.resolutions && spec.resolutions.length > 0
+          ? resolveThreeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, spec.resolutions)
+          : threeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs);
+      return { ...merged, clean: merged.conflicts.length === 0 };
+    });
+  },
+  /** Rebase a command batch authored against an earlier `base` model onto the live working head; preserves `originalDiff` even on conflict and surfaces structured `conflicts` + `blockingDeterminationIds`. */
+  rebaseCommands(ctx: ScriptContext, spec: RebaseCommandsSpec): RebaseCommandsResult {
+    return onWorkingWithTouched(ctx, "checks.rebaseCommands", (model) =>
+      kernelRebaseCommands(spec.base, model, spec.commands, {
+        ...(spec.overrideDeterminationIds ? { overrideDeterminationIds: spec.overrideDeterminationIds } : {}),
+      }),
+    );
+  },
+  /** Build a deterministic Git-style branch, commit & version DAG (`lanes`, `nodes`, `edges`, ahead/behind counts) from Main + branch history. */
+  historyGraph(_ctx: ScriptContext, spec: BuildHistoryGraphInput): HistoryGraph {
+    return buildHistoryGraph(spec);
   },
 };

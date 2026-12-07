@@ -398,7 +398,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
       return send(res, 400, "application/json", JSON.stringify({ error: err instanceof Error ? err.message : "Could not enqueue proposal." }));
     }
   }
-  const proposalAction = /^\/api\/dev\/proposals\/([^/]+)\/(approve|return|decline)$/.exec(url.pathname);
+  const proposalAction = /^\/api\/dev\/proposals\/([^/]+)\/(approve|rebase|return|decline)$/.exec(url.pathname);
   if (proposalAction && req.method === "POST") {
     const id = decodeURIComponent(proposalAction[1]!);
     const action = proposalAction[2]!;
@@ -414,6 +414,13 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     }
     if (action === "approve") {
       const result = await proposalQueue.approve(id, typeof body.actor === "string" && body.actor.trim() ? body.actor.trim() : "Reviewer");
+      return send(res, result.ok ? 200 : 409, "application/json", JSON.stringify(result));
+    }
+    if (action === "rebase") {
+      const overrides = Array.isArray(body.overrideDeterminationIds)
+        ? body.overrideDeterminationIds.filter((v): v is string => typeof v === "string" && v.length > 0)
+        : undefined;
+      const result = await proposalQueue.rebase(id, { ...(overrides ? { overrideDeterminationIds: overrides } : {}) });
       return send(res, result.ok ? 200 : 409, "application/json", JSON.stringify(result));
     }
     if (action === "return") {

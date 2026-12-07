@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { BimElement, BranchRef, SavedVersion } from "@permitzip/bim-kernel";
+import type { BimElement, BranchRef, HistoryCommitSummary, SavedVersion } from "@permitzip/bim-kernel";
 import { coverageCheckSchema, type CoverageResult } from "./coverage";
 import { STATE_AT_MAX_IDS } from "./limits";
 
@@ -63,7 +63,18 @@ export const branchClientMessageSchemas = [
       z.object({ model: z.literal("main"), revision: revisionOrHead }),
       z.object({ branchId: z.string().min(1).max(64), revision: revisionOrHead }),
     ]),
-    to: z.union([revision, z.literal("head")]),
+    to: z.union([
+      revision,
+      z.literal("head"),
+      z.object({ model: z.literal("main"), revision: revisionOrHead }),
+      z.object({ branchId: z.string().min(1).max(64), revision: revisionOrHead }),
+    ]),
+  }),
+  z.object({
+    type: z.literal("history_log"),
+    requestId,
+    limit: z.number().int().min(1).max(200).optional(),
+    includeBranches: z.boolean().optional(),
   }),
   /** Round 9: who covers a change, read by the server from its own history (`history:coverage_read`). */
   coverageCheckSchema,
@@ -81,6 +92,13 @@ export type BranchServerMessage =
   | { readonly type: "version_deleted"; readonly requestId: string; readonly versionId: string }
   | { readonly type: "state_at_result"; readonly requestId: string; readonly revision: number; readonly elements: Readonly<Record<string, BimElement | null>> }
   | { readonly type: "changed_between_result"; readonly requestId: string; readonly ids: readonly string[]; readonly truncated: false }
+  | {
+      readonly type: "history_log_result";
+      readonly requestId: string;
+      readonly mainHead: number;
+      readonly mainCommits: readonly HistoryCommitSummary[];
+      readonly branchCommits: Readonly<Record<string, readonly HistoryCommitSummary[]>>;
+    }
   | CoverageResult
   /** Not done, in words a person can act on. */
   | { readonly type: "request_refused"; readonly requestId: string; readonly reason: string };
@@ -93,6 +111,7 @@ export const BRANCH_SERVER_TYPES: readonly BranchServerMessage["type"][] = [
   "version_deleted",
   "state_at_result",
   "changed_between_result",
+  "history_log_result",
   "coverage_result",
   "request_refused",
 ];

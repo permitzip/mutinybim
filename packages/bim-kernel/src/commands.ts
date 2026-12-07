@@ -476,6 +476,29 @@ const packCommandRuns: StepRuns<EditStep> = {
   },
 };
 
+function collectBatchProvenanceIds(steps: readonly unknown[]): { readonly superseded: readonly string[]; readonly overrides: readonly string[] } {
+  const superseded: string[] = [];
+  const overrides: string[] = [];
+  for (const s of steps) {
+    if (!s || typeof s !== "object") continue;
+    const rec = s as Record<string, unknown>;
+    if (rec.type === "supersede_determination" && typeof rec.determinationId === "string") {
+      superseded.push(rec.determinationId);
+    }
+    if (Array.isArray(rec.overrideDeterminationIds)) {
+      for (const id of rec.overrideDeterminationIds) {
+        if (typeof id === "string") overrides.push(id);
+      }
+    }
+    if (rec.type === "batch_edits" && Array.isArray(rec.commands)) {
+      const nested = collectBatchProvenanceIds(rec.commands);
+      superseded.push(...nested.superseded);
+      overrides.push(...nested.overrides);
+    }
+  }
+  return { superseded, overrides };
+}
+
 function executeEditBatch(model: ModelState, command: EditBatchCommand, context: CommandContext = {}): ExecuteResult {
   if (command.expectedRevision !== undefined && command.expectedRevision !== model.revision) {
     return { ok: false, error: { code: "conflict", message: `The model is at Rev ${model.revision}; this edit was previewed at Rev ${command.expectedRevision}. Preview it again before applying.`, elementIds: [] } };
@@ -489,10 +512,9 @@ function executeEditBatch(model: ModelState, command: EditBatchCommand, context:
   // strict provenance is enforced once on the aggregate batch result below.
   const res = executeSteps(model, steps, (m, step) => executeCommandInternal(m, step, who, false), command.label ?? "Batch of edits", packCommandRuns);
   if (!res.ok || model.settings.strictProvenance !== true) return res;
-  const supersededIds = steps
-    .filter((s): s is Extract<typeof s, { type: "supersede_determination" }> => s.type === "supersede_determination")
-    .map((s) => s.determinationId);
-  const overrideIds = [...(command.overrideDeterminationIds ?? []), ...(context.overrideDeterminationIds ?? [])];
+  const collected = collectBatchProvenanceIds(steps);
+  const supersededIds = [...new Set(collected.superseded)];
+  const overrideIds = [...new Set([...(command.overrideDeterminationIds ?? []), ...(context.overrideDeterminationIds ?? []), ...collected.overrides])];
   return strictProvenanceRefusal(model, res, { supersededDeterminationIds: supersededIds, overrideDeterminationIds: overrideIds });
 }
 

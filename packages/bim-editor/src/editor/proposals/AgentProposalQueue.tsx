@@ -8,8 +8,9 @@ import {
   type ImpactedSheet,
   type ModelDiffSummary,
   type ModelState,
+  type RebaseConflict,
 } from '@permitzip/bim-kernel'
-import { Check, Eye, FileText, Focus, Inbox, MessageSquareWarning, X, XCircle } from 'lucide-react'
+import { Check, Eye, FileText, Focus, GitBranch, Inbox, MessageSquareWarning, RefreshCw, X, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
@@ -30,6 +31,11 @@ export interface QueuedAgentProposal {
   readonly baseRevision: number
   readonly currentRevision: number
   readonly stale: boolean
+  readonly rebaseStatus?: 'clean' | 'rebased' | 'conflict'
+  readonly diffBasis?: 'head' | 'base'
+  readonly conflicts?: readonly RebaseConflict[]
+  readonly canAutoRebaseWithOverrides?: boolean
+  readonly blockingDeterminationIds?: readonly string[]
   readonly createdAt: string
   readonly status: 'pending' | 'approved' | 'returned' | 'declined'
   readonly landedRevision?: number
@@ -212,7 +218,7 @@ export function AgentProposalQueueDrawer({
   }, [viewer, open, side])
 
   const act = useCallback(
-    async (id: string, action: 'approve' | 'return' | 'decline', payload?: Record<string, unknown>) => {
+    async (id: string, action: 'approve' | 'rebase' | 'return' | 'decline', payload?: Record<string, unknown>) => {
       setBusyId(id)
       try {
         const res = await fetch(`/api/dev/proposals/${encodeURIComponent(id)}/${action}`, {
@@ -227,6 +233,7 @@ export function AgentProposalQueueDrawer({
         }
         setActiveSheetId(null)
         if (action === 'approve') toast.success(`Applied to model at Rev ${data.revision ?? 'head'}.`)
+        else if (action === 'rebase') toast.success('Rebased cleanly onto current head.')
         else if (action === 'return') {
           toast.info('Returned proposal to agent with your note.')
           setReturningId(null)
@@ -256,7 +263,7 @@ export function AgentProposalQueueDrawer({
         sheet={activeSheet}
         beforeModel={beforeModel}
         afterModel={afterModel}
-        baseLabel={`Current (Rev ${active.currentRevision})`}
+        baseLabel={active.diffBasis === 'base' ? `Base (Rev ${active.baseRevision})` : `Current (Rev ${active.currentRevision})`}
         targetLabel={`Proposal (${active.agent})`}
         mode={sheetMode}
         onModeChange={(m) => {
@@ -369,12 +376,59 @@ export function AgentProposalQueueDrawer({
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <strong className="text-xs font-semibold text-foreground">{active.title}</strong>
-                        {active.stale ? <Badge variant="destructive">Model moved</Badge> : null}
+                        {active.rebaseStatus === 'conflict' ? (
+                          <Badge variant="destructive" data-testid="proposal-rebase-conflict-badge">Conflict · Rev {active.baseRevision} → {active.currentRevision}</Badge>
+                        ) : active.rebaseStatus === 'rebased' ? (
+                          <Badge variant="secondary" data-testid="proposal-rebased-badge">Rebased → Rev {active.currentRevision}</Badge>
+                        ) : active.stale ? (
+                          <Badge variant="destructive">Model moved</Badge>
+                        ) : null}
                       </div>
                       <p className="text-muted-foreground">{active.summary}</p>
                       <p className="text-[11px] text-muted-foreground">
                         Proposed by <strong className="font-medium text-foreground">{active.agent}</strong> at Rev {active.baseRevision}
+                        {active.diffBasis === 'base' ? ` · showing original diff at Rev ${active.baseRevision} until rebased` : active.rebaseStatus === 'rebased' ? ` · cleanly rebased onto Rev ${active.currentRevision}` : ''}
                       </p>
+                      {active.rebaseStatus === 'conflict' && active.conflicts && active.conflicts.length > 0 ? (
+                        <div className="mt-1.5 space-y-1.5 rounded border border-destructive/40 bg-destructive/5 p-2 text-[11px]" data-testid="proposal-conflict-box">
+                          <div className="flex items-center gap-1 font-semibold text-destructive">
+                            <GitBranch className="size-3.5 shrink-0" aria-hidden />
+                            <span>Rebase conflict onto Rev {active.currentRevision}</span>
+                          </div>
+                          {active.conflicts.map((c, idx) => (
+                            <div key={`${c.stepIndex}-${idx}`} className="space-y-1 text-foreground">
+                              <p className="break-words leading-snug">{c.message}</p>
+                              {c.fieldConflicts.length > 0 ? (
+                                <ul className="space-y-0.5 pl-2 text-[10px] text-muted-foreground">
+                                  {c.fieldConflicts.slice(0, 4).map((fc) => (
+                                    <li key={fc.path}>
+                                      <code>{fc.path}</code>: head=<code>{String(fc.ours)}</code> vs proposal=<code>{String(fc.theirs)}</code>
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : null}
+                            </div>
+                          ))}
+                          {active.canAutoRebaseWithOverrides ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs"
+                              disabled={busyId !== null}
+                              onClick={() =>
+                                void act(active.id, 'rebase', {
+                                  overrideDeterminationIds: active.blockingDeterminationIds ?? [],
+                                })
+                              }
+                              data-testid="proposal-rebase"
+                            >
+                              {busyId === active.id ? <Spinner /> : <RefreshCw className="mr-1 size-3" aria-hidden />}
+                              Rebase onto Rev {active.currentRevision} &amp; acknowledge
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
 
                     {active.status === 'pending' ? (
@@ -562,7 +616,7 @@ export function AgentProposalQueueDrawer({
                             <Button
                               type="button"
                               size="sm"
-                              disabled={busyId !== null}
+                              disabled={busyId !== null || active.rebaseStatus === 'conflict'}
                               onClick={() => void act(active.id, 'approve')}
                               data-testid="proposal-approve"
                             >

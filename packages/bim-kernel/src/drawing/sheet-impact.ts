@@ -129,6 +129,146 @@ function asDiffAccentPrimitive(p: Primitive, color: string): Primitive {
   }
 }
 
+type TextPrimitive = Extract<Primitive, { readonly kind: "text" }>;
+
+/** Builds a paper-space crimson strikethrough line across any `kind: "text"` primitive (respecting anchor, vAlign, and rotation). */
+function textStrikeLine(p: TextPrimitive, color: string): Primitive {
+  const estW = Math.max(p.size * 0.6, p.text.length * p.size * 0.56);
+  const x0Local = p.anchor === "middle" ? -estW / 2 : p.anchor === "end" ? -estW : 0;
+  const x1Local = x0Local + estW;
+  const yLocal = p.vAlign === "middle" ? 0 : -p.size * 0.34;
+  const rad = ((p.rotate ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const toPaper = (lx: number, ly: number): Vec2 => ({
+    x: p.at.x + lx * cos - ly * sin,
+    y: p.at.y + lx * sin + ly * cos,
+  });
+  return {
+    kind: "line",
+    a: toPaper(x0Local, yLocal),
+    b: toPaper(x1Local, yLocal),
+    pen: "thin",
+    tone: "ink",
+    color,
+    widthMm: Math.max(0.18, p.size * 0.08),
+  };
+}
+
+/** Shifts a `kind: "text"` primitive perpendicular to its baseline (positive = visual down on paper). */
+function shiftTextPerpendicular(p: TextPrimitive, dyPaper: number): Vec2 {
+  const rad = ((p.rotate ?? 0) * Math.PI) / 180;
+  return {
+    x: p.at.x - dyPaper * Math.sin(rad),
+    y: p.at.y + dyPaper * Math.cos(rad),
+  };
+}
+
+/**
+ * Turns removed/added primitives into Before, After, and Overlay ("Both") diff layers.
+ * Pairs modified `kind: "text"` primitives at the same anchor (schedule cells, tags,
+ * labels, dimensions, keynotes, title blocks) so Overlay stacks crimson strikethrough
+ * cleanly above emerald text instead of colliding both strings on top of each other.
+ */
+function buildDiffPrimitiveLayers(
+  removed: readonly Primitive[],
+  added: readonly Primitive[],
+): {
+  readonly beforePrims: readonly Primitive[];
+  readonly afterPrims: readonly Primitive[];
+  readonly overlayPrims: readonly Primitive[];
+} {
+  const beforePrims: Primitive[] = [];
+  const afterPrims: Primitive[] = [];
+  const overlayPrims: Primitive[] = [];
+
+  const removedTexts: Array<{ idx: number; prim: TextPrimitive }> = [];
+  const addedTexts: Array<{ idx: number; prim: TextPrimitive }> = [];
+
+  for (let i = 0; i < removed.length; i++) {
+    const p = removed[i]!;
+    if (p.kind === "text") removedTexts.push({ idx: i, prim: p });
+    else {
+      const red = asDiffAccentPrimitive(p, DIFF_BEFORE_COLOR);
+      beforePrims.push(red);
+      overlayPrims.push(red);
+    }
+  }
+  for (let i = 0; i < added.length; i++) {
+    const p = added[i]!;
+    if (p.kind === "text") addedTexts.push({ idx: i, prim: p });
+    else {
+      const green = asDiffAccentPrimitive(p, DIFF_AFTER_COLOR);
+      afterPrims.push(green);
+      overlayPrims.push(green);
+    }
+  }
+
+  const matchedAdded = new Set<number>();
+  for (const r of removedTexts) {
+    const b = r.prim;
+    const tol = Math.max(2.5, b.size * 1.2);
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (let j = 0; j < addedTexts.length; j++) {
+      if (matchedAdded.has(j)) continue;
+      const a = addedTexts[j]!.prim;
+      if (a.text === b.text) continue;
+      if (Math.abs((a.rotate ?? 0) - (b.rotate ?? 0)) > 1) continue;
+      const d = Math.hypot(a.at.x - b.at.x, a.at.y - b.at.y);
+      if (d <= tol && d < bestDist) {
+        bestDist = d;
+        bestIdx = j;
+      }
+    }
+
+    const redB: TextPrimitive = { ...b, tone: "ink", color: DIFF_BEFORE_COLOR, bold: true };
+    beforePrims.push(redB, textStrikeLine(redB, DIFF_BEFORE_COLOR));
+
+    if (bestIdx >= 0) {
+      matchedAdded.add(bestIdx);
+      const a = addedTexts[bestIdx]!.prim;
+      const greenA: TextPrimitive = { ...a, tone: "ink", color: DIFF_AFTER_COLOR, bold: true };
+      afterPrims.push(greenA);
+
+      // Overlay ("Both"): stack smaller crimson strikethrough cleanly above emerald value so nothing collides even in tight schedule cells.
+      const baseSize = Math.min(b.size, a.size);
+      const oldSize = Math.max(1.2, baseSize * 0.7);
+      const newSize = Math.max(1.3, baseSize * 0.8);
+      const sep = baseSize * 0.46;
+      const stackedOld: TextPrimitive = {
+        ...b,
+        at: shiftTextPerpendicular(b, -sep),
+        size: oldSize,
+        tone: "ink",
+        color: DIFF_BEFORE_COLOR,
+        bold: false,
+      };
+      const stackedNew: TextPrimitive = {
+        ...a,
+        at: shiftTextPerpendicular(a, sep),
+        size: newSize,
+        tone: "ink",
+        color: DIFF_AFTER_COLOR,
+        bold: true,
+      };
+      overlayPrims.push(stackedOld, textStrikeLine(stackedOld, DIFF_BEFORE_COLOR), stackedNew);
+    } else {
+      overlayPrims.push(redB, textStrikeLine(redB, DIFF_BEFORE_COLOR));
+    }
+  }
+
+  for (let j = 0; j < addedTexts.length; j++) {
+    if (matchedAdded.has(j)) continue;
+    const a = addedTexts[j]!.prim;
+    const greenA: TextPrimitive = { ...a, tone: "ink", color: DIFF_AFTER_COLOR, bold: true };
+    afterPrims.push(greenA);
+    overlayPrims.push(greenA);
+  }
+
+  return { beforePrims, afterPrims, overlayPrims };
+}
+
 function partitionPrimitives(
   before: readonly Primitive[],
   after: readonly Primitive[],
@@ -311,6 +451,111 @@ function colorLineTokens(
   };
 }
 
+/**
+ * Builds an inline redline line for Overlay ("Both") mode:
+ * unchanged words in halftone gray, removed words in crimson with strikethrough,
+ * and added words in emerald — flowed left-to-right using exact glyph metrics so
+ * nothing overlaps.
+ */
+function buildInlineRedlineLine(
+  bLine: LaidOutLine,
+  aLine: LaidOutLine,
+  bToks: readonly WordToken[],
+  aToks: readonly WordToken[],
+): LaidOutLine {
+  // Compute ordered LCS anchor pairs (bi, ai)
+  const n = bToks.length;
+  const m = aToks.length;
+  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) {
+    const row = dp[i]!;
+    const nextRow = dp[i + 1]!;
+    for (let j = m - 1; j >= 0; j--) {
+      row[j] = bToks[i]!.text === aToks[j]!.text ? 1 + nextRow[j + 1]! : Math.max(nextRow[j]!, row[j + 1]!);
+    }
+  }
+  const anchors: Array<readonly [number, number]> = [];
+  let bi = 0;
+  let ai = 0;
+  while (bi < n && ai < m) {
+    if (bToks[bi]!.text === aToks[ai]!.text) {
+      anchors.push([bi, ai]);
+      bi++;
+      ai++;
+    } else if (dp[bi + 1]![ai]! >= dp[bi]![ai + 1]!) {
+      bi++;
+    } else {
+      ai++;
+    }
+  }
+  anchors.push([n, m]);
+
+  const pieces: GlyphPiece[] = [];
+  const strikes: UnderlineBar[] = [];
+  let cursorX = aLine.pieces[0]?.x ?? bLine.pieces[0]?.x ?? 0;
+
+  const pushTok = (tok: WordToken, color: string, strike: boolean) => {
+    const isWhitespace = /^\s+$/.test(tok.text);
+    const effColor = isWhitespace ? HALFTONE_INK : color;
+    if (strike && !isWhitespace && tok.width > 0) {
+      strikes.push({
+        x0: cursorX,
+        x1: cursorX + tok.width,
+        y: aLine.baseline - tok.piece.em * 0.3,
+        thickness: Math.max(0.18, tok.piece.em * 0.06),
+        color: DIFF_BEFORE_COLOR,
+      });
+    }
+    const prev = pieces[pieces.length - 1];
+    if (prev && prev.color === effColor && prev.face === tok.piece.face && prev.em === tok.piece.em && Math.abs(prev.x + prev.width - cursorX) < 0.05) {
+      pieces[pieces.length - 1] = { ...prev, text: prev.text + tok.text, width: prev.width + tok.width };
+    } else {
+      pieces.push({
+        text: tok.text,
+        x: cursorX,
+        width: tok.width,
+        baseline: aLine.baseline,
+        face: tok.piece.face,
+        em: tok.piece.em,
+        color: effColor,
+        ...(tok.piece.marker ? { marker: true as const } : {}),
+      });
+    }
+    cursorX += tok.width;
+  };
+
+  let curB = 0;
+  let curA = 0;
+  for (const [endB, endA] of anchors) {
+    const delToks = bToks.slice(curB, endB);
+    const addToks = aToks.slice(curA, endA);
+    const hasRealDel = delToks.some((t) => !/^\s+$/.test(t.text));
+    const hasRealAdd = addToks.some((t) => !/^\s+$/.test(t.text));
+
+    for (const dt of delToks) pushTok(dt, DIFF_BEFORE_COLOR, true);
+    if (hasRealDel && hasRealAdd) {
+      const sample = addToks.find((t) => !/^\s+$/.test(t.text)) ?? delToks[0]!;
+      cursorX += Math.max(0.6, sample.piece.em * 0.28);
+    }
+    for (const at of addToks) pushTok(at, DIFF_AFTER_COLOR, false);
+
+    if (endB < n && endA < m) {
+      pushTok(aToks[endA]!, HALFTONE_INK, false);
+      curB = endB + 1;
+      curA = endA + 1;
+    } else {
+      curB = endB;
+      curA = endA;
+    }
+  }
+
+  return {
+    ...aLine,
+    pieces,
+    underlines: [...aLine.underlines.map((u) => ({ ...u, color: HALFTONE_INK })), ...strikes],
+  };
+}
+
 function colorWholeLine(line: LaidOutLine, color: string): LaidOutLine {
   return {
     ...line,
@@ -397,6 +642,7 @@ function diffTextBlocks(
     let blockChanged = false;
     const bOutLines: LaidOutLine[] = [];
     const aOutLines: LaidOutLine[] = [];
+    const overlayOutLines: LaidOutLine[] = [];
     const deletedOnlyLines: LaidOutLine[] = [];
 
     for (let bi = 0; bi < b.layout.lines.length; bi++) {
@@ -425,28 +671,33 @@ function diffTextBlocks(
     for (let ai = 0; ai < a.layout.lines.length; ai++) {
       const aLine = a.layout.lines[ai]!;
       if (lineMatch.inB.has(ai)) {
-        aOutLines.push(colorWholeLine(aLine, HALFTONE_INK));
+        const half = colorWholeLine(aLine, HALFTONE_INK);
+        aOutLines.push(half);
+        overlayOutLines.push(half);
       } else {
         blockChanged = true;
         const pairedBi = pairedAToB.get(ai);
         if (pairedBi !== undefined) {
-          const bToks = tokenizeLineToWords(b.layout.lines[pairedBi]!);
+          const bLine = b.layout.lines[pairedBi]!;
+          const bToks = tokenizeLineToWords(bLine);
           const aToks = tokenizeLineToWords(aLine);
           const tokMatch = lcsMatchedIndices(bToks.map((t) => t.text), aToks.map((t) => t.text));
           const res = colorLineTokens(aLine, aToks, tokMatch.inB, DIFF_AFTER_COLOR, false);
           changedCount += Math.max(1, res.changedTokens);
           aOutLines.push(res.line);
+          overlayOutLines.push(buildInlineRedlineLine(bLine, aLine, bToks, aToks));
         } else {
           changedCount++;
-          aOutLines.push(colorWholeLine(aLine, DIFF_AFTER_COLOR));
+          const greenLine = colorWholeLine(aLine, DIFF_AFTER_COLOR);
+          aOutLines.push(greenLine);
+          overlayOutLines.push(greenLine);
         }
       }
     }
 
     beforeColored.push({ ...b, layout: { ...b.layout, lines: bOutLines } });
-    const afterBlock: TextBlock = { ...a, layout: { ...a.layout, lines: aOutLines } };
-    afterColored.push(afterBlock);
-    overlayBlocks.push(afterBlock);
+    afterColored.push({ ...a, layout: { ...a.layout, lines: aOutLines } });
+    overlayBlocks.push({ ...a, layout: { ...a.layout, lines: overlayOutLines } });
     if (deletedOnlyLines.length > 0) {
       overlayBlocks.push({ ...b, mask: false, layout: { ...b.layout, lines: deletedOnlyLines } });
     }
@@ -508,8 +759,7 @@ export function buildSheetDiffScenes(beforeModel: ModelState, afterModel: ModelS
   const tbDiff = diffTextBlocks(rawBeforeScene?.textBlocks ?? [], rawAfterScene?.textBlocks ?? []);
 
   const halftone = unchanged.map(asHalftonePrimitive);
-  const redBefore = removed.map((p) => asDiffAccentPrimitive(p, DIFF_BEFORE_COLOR));
-  const greenAfter = added.map((p) => asDiffAccentPrimitive(p, DIFF_AFTER_COLOR));
+  const { beforePrims, afterPrims, overlayPrims } = buildDiffPrimitiveLayers(removed, added);
   const mergedBox = unionBoxes([primBox, tbDiff.box].filter((b): b is SheetPaperRect => b !== null));
   const totalChanged = removed.length + added.length + tbDiff.changedCount;
 
@@ -517,12 +767,12 @@ export function buildSheetDiffScenes(beforeModel: ModelState, afterModel: ModelS
     changed: totalChanged > 0,
     changedPrimitiveCount: totalChanged,
     box: mergedBox,
-    overlayScene: { ...baseMeta, primitives: [...halftone, ...redBefore, ...greenAfter], textBlocks: tbDiff.overlayBlocks },
+    overlayScene: { ...baseMeta, primitives: [...halftone, ...overlayPrims], textBlocks: tbDiff.overlayBlocks },
     beforeHighlightScene: rawBeforeScene
-      ? { ...rawBeforeScene, primitives: [...halftone, ...redBefore], textBlocks: tbDiff.beforeBlocksColored }
+      ? { ...rawBeforeScene, primitives: [...halftone, ...beforePrims], textBlocks: tbDiff.beforeBlocksColored }
       : null,
     afterHighlightScene: rawAfterScene
-      ? { ...rawAfterScene, primitives: [...halftone, ...greenAfter], textBlocks: tbDiff.afterBlocksColored }
+      ? { ...rawAfterScene, primitives: [...halftone, ...afterPrims], textBlocks: tbDiff.afterBlocksColored }
       : null,
     rawBeforeScene,
     rawAfterScene,
@@ -969,14 +1219,27 @@ export function findImpactedSheets(
             recordHit(item.id);
             addReason(item.note ? `Sheet note ${info.status}` : `Sheet item "${info.label}" ${info.status}`);
             const box = item.markup ? markupBounds(item) : drawnItemBox(item, (p) => p);
-            if (box && !highlights.some((h) => h.elementId === item.id && !h.viewportId)) {
-              highlights.push({
-                elementId: item.id,
-                status: info.status,
-                label: info.label,
-                min: { x: box.min.x - 3, y: box.min.y - 3 },
-                max: { x: box.max.x + 3, y: box.max.y + 3 },
-              });
+            if (box) {
+              const paddedMin = { x: box.min.x - 3, y: box.min.y - 3 };
+              const paddedMax = { x: box.max.x + 3, y: box.max.y + 3 };
+              const existingIdx = highlights.findIndex((h) => h.elementId === item.id && !h.viewportId);
+              if (existingIdx < 0) {
+                highlights.push({
+                  elementId: item.id,
+                  status: info.status,
+                  label: info.label,
+                  min: paddedMin,
+                  max: paddedMax,
+                });
+              } else {
+                // Union before + after bounds so notes/items that grow vertically never get clipped by the highlight box.
+                const prev = highlights[existingIdx]!;
+                highlights[existingIdx] = {
+                  ...prev,
+                  min: { x: Math.min(prev.min.x, paddedMin.x), y: Math.min(prev.min.y, paddedMin.y) },
+                  max: { x: Math.max(prev.max.x, paddedMax.x), y: Math.max(prev.max.y, paddedMax.y) },
+                };
+              }
             }
           }
         } else if (!checkedBlocks.has(item.id) && beforeSheet && afterSheet) {

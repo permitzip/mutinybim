@@ -756,6 +756,7 @@ export class SyncClient implements SyncAdapter {
       case "version_deleted":
       case "state_at_result":
       case "changed_between_result":
+      case "history_log_result":
       case "coverage_result":
       case "request_refused":
       case "merge_preview_result":

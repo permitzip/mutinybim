@@ -8,6 +8,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`checks.clashes`](#checksclashes): Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings.
 - [`checks.clashReport`](#checksclashreport): Structured clash & clearance report with severity/rule totals and configurable verbosity (detail: 'summary' | 'compact' | 'full').
+- [`checks.mergeBranches`](#checksmergebranches): Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element, reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically.
+- [`checks.rebaseCommands`](#checksrebasecommands): Replay a command batch authored against an earlier `base` snapshot onto the live model head: auto-refreshes targeted text-note fingerprints, preserves `originalDiff` even on conflict, and returns structured `conflicts` + `blockingDeterminationIds` (resolvable via `overrideDeterminationIds`).
+- [`checks.historyGraph`](#checkshistorygraph): Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges`, ahead/behind counts) from Main and branch commits.
 
 ## checks.clashes
 
@@ -63,6 +66,87 @@ export default defineScript({
     routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(20), units.in(12)), system: { id: "ra-1", kind: "return_air" }, height: units.ft(9), points: [{ x: units.ft(15), y: units.ft(2) }, { x: units.ft(15), y: units.ft(18) }] });
     const report = checks.clashReport(ctx, { types: ["hard", "self", "clearance"], detail: "compact", maxFindings: 15 });
     ctx.report("clashes", report);
+  },
+});
+```
+
+</details>
+
+## checks.mergeBranches
+
+Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element, reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically.
+
+```ts
+mergeBranches(ctx: ScriptContext, spec: { base: ModelState | Record<string, BimElement | null>; ours?: ModelState | Record<string, BimElement | null>; theirs: ModelState | Record<string, BimElement | null>; resolutions?: readonly MergeResolution[] }): MergeBranchesReport
+```
+
+Topics: merge, branch merge, merge conflicts, three-way merge, resolve conflict, rebase
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const report = checks.mergeBranches(ctx, { base, theirs, resolutions: [{ elementId: "dc-crah-1", field: "values.serves", choose: "theirs" }] });
+    ctx.report("merge", { clean: report.clean, autoMerged: report.autoMerged, conflicts: report.conflicts });
+  },
+});
+```
+
+</details>
+
+## checks.rebaseCommands
+
+Replay a command batch authored against an earlier `base` snapshot onto the live model head: auto-refreshes targeted text-note fingerprints, preserves `originalDiff` even on conflict, and returns structured `conflicts` + `blockingDeterminationIds` (resolvable via `overrideDeterminationIds`).
+
+```ts
+rebaseCommands(ctx: ScriptContext, spec: { base: ModelState; commands: readonly Command[]; overrideDeterminationIds?: readonly string[] }): RebaseCommandsResult
+```
+
+Topics: rebase, proposal rebase, stale proposal, model moved, conflict, overrideDeterminationIds
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const res = checks.rebaseCommands(ctx, { base, commands, overrideDeterminationIds: ["det-prop-crah-1b"] });
+    ctx.report("rebase", { status: res.status, conflicts: res.conflicts });
+  },
+});
+```
+
+</details>
+
+## checks.historyGraph
+
+Build a deterministic Git-style branch, commit and saved-version DAG (`lanes`, `nodes`, `edges`, ahead/behind counts) from Main and branch commits.
+
+```ts
+historyGraph(ctx: ScriptContext, spec: BuildHistoryGraphInput): HistoryGraph
+```
+
+Topics: history graph, branch graph, commit graph, git graph, versions
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const graph = checks.historyGraph(ctx, { mainModelId: "showcase-demo", mainHead: 1920, mainCommits: [], branches: [], branchCommits: {}, versions: [] });
+    ctx.report("graph", { lanes: graph.lanes.length, nodes: graph.nodes.length });
   },
 });
 ```

@@ -43,4 +43,33 @@ describe("Showcase DevProposalQueue", () => {
     expect(afterHead.elements["dc-crah-1b-proposed"]).toBeDefined();
     expect((afterHead.elements["dc-crah-1"] as { values?: Record<string, unknown> }).values?.serves).toBe("Data Hall 01 (Primary, paired w/ CRAH-1B)");
   });
+
+  test("rebasing RFI-101 with acknowledged overrideDeterminationIds after CRAH-1B lands allows Approve & apply to commit cleanly", async () => {
+    const host = await InMemoryBranchHost.start(createShowcaseDemoModel("showcase-rebase-apply-test"));
+    const queue = new DevProposalQueue(host, () => "2026-12-06T00:00:00.000Z");
+    await seedShowcaseProposals(queue, "showcase-rebase-apply-test");
+
+    // 1. Approve CRAH-1B first (records det-prop-crah-1b governing dc-crah-1)
+    const first = await queue.approve("prop-mep-crah-standby", "Kenny PE");
+    expect(first.ok).toBe(true);
+
+    // 2. RFI-101 now surfaces a structured governance conflict while preserving its full original diff
+    const conflicted = await queue.describeById("prop-coord-rfi101-clearance");
+    expect(conflicted?.rebaseStatus).toBe("conflict");
+    expect(conflicted?.blockingDeterminationIds).toContain("det-prop-crah-1b");
+    expect(conflicted?.diff.changedIds).toContain("dc-crah-1");
+
+    // 3. Rebase RFI-101 acknowledging det-prop-crah-1b
+    const rebased = await queue.rebase("prop-coord-rfi101-clearance", {
+      overrideDeterminationIds: conflicted!.blockingDeterminationIds,
+    });
+    expect(rebased.ok).toBe(true);
+    if (rebased.ok) expect(rebased.proposal.rebaseStatus).toBe("clean");
+
+    // 4. Approve & apply now commits cleanly on the moved head!
+    const applied = await queue.approve("prop-coord-rfi101-clearance", "Kenny PE");
+    expect(applied.ok).toBe(true);
+    const finalHead = await host.main.sequencer.head();
+    expect((finalHead.elements["dc-crah-1"] as { values?: Record<string, unknown> }).values?.chw_loop).toContain("RFI-101");
+  });
 });
