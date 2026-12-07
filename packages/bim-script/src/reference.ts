@@ -913,6 +913,7 @@ export interface ImportedBodyRef { fileId: string; format: string; contentHash: 
 export interface ConnectorSpec { id: string; label: string; domain: string; systemKind: string; shape: "rect" | "round" | "none"; width?: Length; height?: Length; diameter?: Length; flow?: number; flowDirection?: "in" | "out" | "bidirectional"; endType?: string; voltage?: number; poles?: 1 | 2 | 3 }
 export type RunSize = Extract<EditCommand, { type: "route_run" }>["size"];
 export type PipeMaterial = Extract<RunSize, { shape: "pipe" }>["material"];
+export type ConduitType = Extract<RunSize, { shape: "conduit" }>["conduitType"];
 export type RouteEnd = NonNullable<Extract<EditCommand, { type: "route_run" }>["from"]>;
 export type PartTypeDefinition = Extract<EditCommand, { type: "save_part_types" }> extends { types: (infer T)[] } ? (T extends { definition: infer D } ? D : never) : never;
 export interface PartTypeReloadSpec { readonly typeId: string; readonly partId: string; readonly replacement: PartTypeDefinition }
@@ -1186,7 +1187,7 @@ export interface RouteSelectionReview {
 export interface RouteSpec {
   level: string; domain: Extract<EditCommand, { type: "route_run" }>["domain"]; size: RunSize; system: Extract<EditCommand, { type: "route_run" }>["system"];
   height?: Measure; points: { x: Measure; y: Measure; height?: Measure }[]; from?: RouteEnd; to?: RouteEnd;
-  riseStyle?: "vertical" | "45" | "60" | "22.5"; capEnd?: boolean; zone?: string; slope?: Slope; flow?: "with_points" | "against_points"; id?: string;
+  riseStyle?: "vertical" | "45" | "60" | "22.5"; capEnd?: boolean; zone?: string; fittings?: Extract<EditCommand, { type: "route_run" }>["fittings"]; slope?: Slope; flow?: "with_points" | "against_points"; id?: string;
 }
 export interface RouteHandle { readonly prefix: string; segment(n: number): string }
 export type TopSurface = "structure above" | "ceiling" | "roof";

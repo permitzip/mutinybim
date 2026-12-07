@@ -272,9 +272,11 @@ describe("route_run creates connected segments, fittings and a system atomically
     expect(above).toMatch(/faces down, so the run has to be below it/);
     expect(m.ids("bad")).toEqual([]);
     expect(m.head.elements["sys-sa"]).toBeUndefined();
-    expect(executeCommand(m.head, { type: "route_run", idPrefix: "c", levelId: "lvl-1", domain: "conduit", size: { shape: "conduit", tradeSizeMm: 19.05, conduitType: "emt" }, elevationMm: 3000, system: { id: "pw", kind: "power" }, points: [{ x: 0, y: 0 }, { x: 3000, y: 0 }] })).toMatchObject({
+    expect(executeCommand(m.head, { type: "route_run", idPrefix: "c", levelId: "lvl-1", domain: "conduit", size: { shape: "conduit", tradeSizeMm: 19.05, conduitType: "emt" }, elevationMm: 3000, system: { id: "pw", kind: "power" }, points: [{ x: 0, y: 0 }, { x: 3000, y: 0 }] })).toMatchObject({ ok: true });
+    // A size its conduit type isn't listed in is refused in words.
+    expect(executeCommand(m.head, { type: "route_run", idPrefix: "c", levelId: "lvl-1", domain: "conduit", size: { shape: "conduit", tradeSizeMm: 6 * 25.4, conduitType: "emt" }, elevationMm: 3000, system: { id: "pw", kind: "power" }, points: [{ x: 0, y: 0 }, { x: 3000, y: 0 }] })).toMatchObject({
       ok: false,
-      error: { message: "Conduit routing isn't available yet; duct and pipe are" },
+      error: { message: 'EMT is listed from 1/2" to 4" (NEC 358.20), not 6"' },
     });
   });
 

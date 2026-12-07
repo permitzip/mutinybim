@@ -154,7 +154,7 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number)
         const f = l ? model.elements[l.elementId] : undefined;
         return f?.kind === "run_fitting" && f.family !== undefined;
       });
-      const piece = el.domain !== "conduit" && fromLibrary ? straightPiece(model.elements, el) : null;
+      const piece = fromLibrary ? straightPiece(model.elements, el) : null;
       const s = piece ? lift(piece.start, z) : a;
       const e = piece ? lift(piece.end, z) : b;
       // A riser is turned the way the elbows into it turn it.
@@ -175,7 +175,7 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number)
       const centerline = el.ports.map((port) => [lift(port.position, z), center] as const);
       const size = el.ports[0]?.size;
       const pieces: Piece[] = [];
-      if (el.domain !== "conduit" && el.family !== undefined) {
+      if (el.family !== undefined) {
         for (const tube of fittingBody(model.elements, el).tubes) {
           const rings = tube.rings.map((r) => ({ ...r, center: lift(r.center, z) }));
           for (let i = 0; i + 1 < rings.length; i++) {

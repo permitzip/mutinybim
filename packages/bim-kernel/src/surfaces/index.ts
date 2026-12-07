@@ -14,3 +14,5 @@ export {
   type LinkedWallSnap,
   type LinkedWallSnapOptions,
 } from "./linked-geometry";
+export { uncoveredRoofSpans, type RoofUncoveredSpan } from "./roof-junction-plan";
+export { measureRoofJunctionClearance, type RoofJunctionClearance, type RoofJunctionWitness } from "./roof-junction-clearance";

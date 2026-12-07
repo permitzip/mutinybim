@@ -19,6 +19,7 @@ import {
   type Command,
   type ModelState,
   type Revision,
+  type RunSize,
   type Vec2,
   type ViewElement,
 } from "@permitzip/bim-kernel";
@@ -134,6 +135,7 @@ import {
 import { SHOWCASE_SHEET_MARKUPS } from "./showcase-markups";
 import { appendShowcaseDetails } from "./showcase-details";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
+import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 
 /**
  * MutinyBIM flagship default showcase model:
@@ -2814,6 +2816,18 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sec-ew", sheetId: "sheet-a201", viewId: "view-sec-ew", center: { x: 390, y: 185 } },
     { type: "place_viewport", viewportId: "vp-sec-ns", sheetId: "sheet-a201", viewId: "view-sec-ns", center: { x: 390, y: 430 } },
     { type: "place_viewport", viewportId: "vp-sec-partial-west", sheetId: "sheet-a201", viewId: "view-sec-partial-west", center: { x: 660, y: 430 } },
+    {
+      type: "create_text_note",
+      itemId: "note-a201-west-wall-heads",
+      ownerId: "sheet-a201",
+      at: { x: 610, y: 185 },
+      width: 120,
+      textSize: 2.5,
+      paragraphs: [
+        { runs: [{ text: "WEST WING — LEVEL 2", bold: true }] },
+        { runs: [{ text: "Extend wall heads to the underside of the shed roof." }] },
+      ],
+    },
 
     { type: "create_sheet", sheetId: "sheet-a301", number: "A-301", name: "EXTERIOR ELEVATIONS — SOUTH & EAST", discipline: "architecture", group: "Architectural", sortOrder: 301 },
     { type: "place_viewport", viewportId: "vp-elev-south", sheetId: "sheet-a301", viewId: "view-elev-south", center: { x: 390, y: 185 } },
@@ -3500,6 +3514,31 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-e102", number: "E-102", name: "LIGHTING & CONTROLS PLANS", discipline: "electrical", group: "Electrical", sortOrder: 502 },
     { type: "place_viewport", viewportId: "vp-elec-ltg", sheetId: "sheet-e102", viewId: "view-elec-ltg", center: { x: 230, y: 305 } },
     { type: "place_viewport", viewportId: "vp-elec-ctrl", sheetId: "sheet-e102", viewId: "view-elec-ctrl", center: { x: 600, y: 305 } },
+
+    // Sheet E-104: Site power duct bank DB-1 (conduit routing), plan of the bank from the transformer pad into MEP / Electrical Room 101.
+    {
+      type: "create_view",
+      viewId: "view-elec-site-power",
+      name: "Site Power — Duct Bank DB-1",
+      viewType: "floor_plan",
+      crop: { min: pt(-52 * FT, -8 * FT), max: pt(24 * FT, 26 * FT) },
+      props: { level: "Level 1", discipline: "electrical", scale: 96, visualStyle: "wireframe", viewBottomMm: Math.round(-12 * FT), viewDepthMm: 0 },
+    },
+    { type: "create_sheet", sheetId: "sheet-e104", number: "E-104", name: "SITE POWER DUCT BANK & CONDUIT", discipline: "electrical", group: "Electrical", sortOrder: 506 },
+    { type: "place_viewport", viewportId: "vp-elec-site-power", sheetId: "sheet-e104", viewId: "view-elec-site-power", center: { x: 330, y: 260 } },
+    {
+      type: "create_text_note",
+      itemId: "note-e104-duct-bank",
+      ownerId: "sheet-e104",
+      at: { x: 55, y: 470 },
+      width: 560,
+      paragraphs: [
+        { runs: [{ text: "DUCT BANK DB-1: 1 x 3 WAYS, 4\" SCH 40 PVC AT 7-1/2\" CENTRES, 2'-0\" MIN COVER", bold: true }] },
+        { runs: [{ text: "Each way is a routed conduit run; bends are made at the NEC Chapter 9 Table 2 minimum radius for the trade size (4\": 24\" other bends, 16\" one-shot) and a run may bend at most 360° between pull points." }] },
+        { runs: [{ text: "Way 1 ends open under the slab of MEP / Electrical Room 101 for the service stub-up; spare ways are capped. Passes under storm Line B and over the sanitary lateral." }] },
+        { runs: [{ text: "NOTE: Built-in conduit sizes and bend radii are preliminary and require review by a licensed electrical engineer prior to permit." }] },
+      ],
+    },
 
     { type: "create_sheet", sheetId: "sheet-e201", number: "E-201", name: "ELECTRICAL ONE-LINE DIAGRAM", discipline: "electrical", group: "Electrical", sortOrder: 503 },
     { type: "place_viewport", viewportId: "vp-oneline", sheetId: "sheet-e201", viewId: "view-oneline", center: { x: 420, y: 295 } },
@@ -4297,6 +4336,44 @@ function buildShowcase(modelId: string): ModelState {
     { type: "set_element_values", elementIds: ["cfh-1"], values: { [CIVIL_PARAM.rimElevation]: fh1GradeMm, [UTILITY_PARAM.designFlowGpm]: 1500 } },
     { type: "set_element_values", elementIds: ["ctsv-1"], values: { [CIVIL_PARAM.rimElevation]: tsv1GradeMm } },
     { type: "set_element_values", elementIds: ["csan-co-1"], values: { [CIVIL_PARAM.rimElevation]: sanCo1GradeMm } },
+  ]);
+
+  // Site power duct bank DB-1 (sheet E-104): a 1 x 3 bank of 4" PVC conduit at 7.5" centres, 6'-3" below the floor datum to
+  // centre (well over 2'-0" cover, the Civil add-on's dry utility minimum), from the utility transformer pad west of the site, a 45° bend, then east under the
+  // west wall into MEP / Electrical Room 101 between pad footings F1A and F1B, passing under storm Line B (st-102) and over
+  // the sanitary lateral, 3'-5" south of the buried gas service. Each way is a conduit run bent at the NEC Chapter 9 Table 2 radius for 4" (24"), and way
+  // R1C1 is left open under the slab of Room 101 for the building service stub-up; the spares are capped. Conduit routing (Electrical add-on): EMT, RMC, IMC, PVC and FMC trade sizes.
+  const dbCentre = [pt(-44.25 * FT, 13 * FT), pt(-36 * FT, 4.75 * FT), pt(3 * FT, 4.75 * FT)];
+  const dbSpacing = 7.5 * IN;
+  const dbOffset = (by: number) => {
+    const dirs = dbCentre.slice(1).map((b, i) => {
+      const a = dbCentre[i]!;
+      const l = Math.hypot(b.x - a.x, b.y - a.y);
+      return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+    });
+    return dbCentre.map((p, i) => {
+      const ns = [dirs[i - 1], dirs[i]].filter((d): d is { x: number; y: number } => d !== undefined).map((d) => ({ x: -d.y, y: d.x }));
+      const m = { x: ns.reduce((t, n) => t + n.x, 0), y: ns.reduce((t, n) => t + n.y, 0) };
+      const ml = Math.hypot(m.x, m.y);
+      const cos = (m.x * ns[0]!.x + m.y * ns[0]!.y) / ml;
+      return { x: Math.round((p.x + (m.x / ml) * (by / cos)) * 1000) / 1000, y: Math.round((p.y + (m.y / ml) * (by / cos)) * 1000) / 1000 };
+    });
+  };
+  const sitePowerSys = { id: "sys-site-power", kind: UTILITY_SERVICE.electricSite, name: "Site Power" } as const;
+  const pvc4: RunSize = { shape: "conduit", tradeSizeMm: 4 * IN, conduitType: "pvc" };
+  const dbWays = [1, 2, 3].map((col) => ({ row: 1, col, across: (2 - col) * dbSpacing, up: 0 }));
+  m = runCmds(m, [
+    ...dbWays.map((w): Command => ({
+      type: "route_run",
+      idPrefix: `db-1-r${w.row}c${w.col}`,
+      levelId: "L1",
+      domain: "conduit",
+      size: pvc4,
+      system: sitePowerSys,
+      elevationMm: Math.round(-6.25 * FT + w.up),
+      points: dbOffset(w.across),
+      ...(w.row === 1 && w.col === 1 ? {} : { capEnd: true }),
+    })),
   ]);
 
   const showcaseFireFlow = computeIsoFireFlow({ areaFt2: 18_000, constructionType: "IIB", sprinklerReductionPct: 50 });
@@ -5775,5 +5852,6 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  m = runCmds(m, showcaseInverseTrigAngleSheet());
   return m;
 }

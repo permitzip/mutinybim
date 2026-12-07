@@ -29,7 +29,7 @@ type Vocabulary = Readonly<Record<string, Partial<Record<Word, number>>>>;
 /** Run fitting types (`FITTING_TYPES`): a fitting's shape on any run, every trade's (an elbow on a pipe, a tap on a duct). */
 const FITTING_TYPES: Vocabulary = {
   "drawing/runs.ts": { elbow: 1, tap: 1 },
-  "routing/commands.ts": { elbow: 13, tap: 1 },
+  "routing/commands.ts": { elbow: 10, tap: 1 },
   "routing/connect-commands.ts": { elbow: 1 },
   "routing/fitting-commands.ts": { elbow: 11, tap: 3 },
   "routing/fittings/geometry.ts": { elbow: 2, tap: 1 },

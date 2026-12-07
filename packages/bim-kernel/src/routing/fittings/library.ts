@@ -93,6 +93,8 @@ export interface FittingFamily {
   readonly shapeChange?: "same" | "different" | "any";
   /** Elbows: turns it is made for; "any" also takes custom angles; a number-named value ("90", "60", "22.5") takes that turn only. Pipe runs turn only at angles some family made for them turns (`pipe/turn-angles.ts`). */
   readonly angles?: "45_90" | "any" | `${number}`;
+  /** Elbows made to any angle: the sharpest turn one makes (degrees). Absent: the routing limit for the domain. */
+  readonly maxTurnDeg?: number;
   readonly params: readonly FittingParamSpec[];
   readonly geometry: FittingGeometryKind;
   readonly loss: FittingLossKind;
@@ -142,7 +144,7 @@ export function slotFor(type: FittingType, sizes: readonly RunSize[], pipe?: Pip
   if (a?.shape === "pipe") return pipeSlotFor(type, pipe ?? {});
   switch (type) {
     case "elbow":
-      return a?.shape === "round" ? "elbow_round" : a?.shape === "oval" ? "elbow_oval" : "elbow_rect";
+      return !a || a.shape === "rect" ? "elbow_rect" : a.shape === "oval" ? "elbow_oval" : "elbow_round";
     case "transition": {
       const b = sizes[1];
       return a && b && a.shape !== b.shape ? "transition_shape_change" : "transition";
@@ -164,8 +166,8 @@ export function systemDefault(system: Pick<MepSystem, "systemKind" | "domain" | 
   const own = system.fittingDefaults?.[slot];
   if (own) return own;
   if (system.domain === "profile") return packFittingDefault(system.systemKind, slot) ?? { family: `profile.${slot}` };
-  // A sized-air domain's slots come from its add-on's rows (its cap when a slot has none); with no add-on for the domain, the generic `<domain>.<slot>` id is kept as stored.
-  if (system.domain === "duct") return packFittingDefault(system.domain, slot) ?? packFittingDefault(system.domain, "cap") ?? { family: `${system.domain}.${slot}` };
+  // Any other domain's slots come from its add-on's rows (its cap when a slot has none); with no add-on for the domain, the generic `<domain>.<slot>` id is kept as stored.
+  if (system.domain !== "pipe") return packFittingDefault(system.domain, slot) ?? packFittingDefault(system.domain, "cap") ?? { family: `${system.domain}.${slot}` };
   return pipeDefaultChoice(system.systemKind as SystemKind, slot, size?.shape === "pipe" ? size : undefined);
 }
 
@@ -260,9 +262,15 @@ export function familyMismatch(
   if (f.fittingType === "elbow" && family.angles === "45_90" && f.angleDeg !== undefined && Math.abs(f.angleDeg - 45) > 0.5 && Math.abs(f.angleDeg - 90) > 0.5) {
     return `${family.name} is made for 45° and 90° turns; this one turns ${f.angleDeg.toFixed(0)}°`;
   }
-  if (f.fittingType === "elbow" && f.angleDeg !== undefined && family.angles !== undefined && family.angles !== "any" && family.angles !== "45_90") {
-    const made = Number(family.angles);
-    if (Number.isFinite(made) && Math.abs(f.angleDeg - made) > 0.5) return `${family.name} turns ${family.angles}°; this turn is ${f.angleDeg.toFixed(0)}°`;
+  if (f.fittingType === "elbow" && f.angleDeg !== undefined) {
+    if (family.maxTurnDeg !== undefined && f.angleDeg > family.maxTurnDeg + 0.5) {
+      return `${family.name} turns at most ${family.maxTurnDeg}°; this turn is ${f.angleDeg.toFixed(0)}°. Make it as two turns with a straight piece between`;
+    }
+    if (family.angles !== undefined && family.angles !== "any" && family.angles !== "45_90") {
+      const made = Number(family.angles);
+      if (Number.isFinite(made) && Math.abs(f.angleDeg - made) > 0.5) return `${family.name} turns ${family.angles}°; this turn is ${f.angleDeg.toFixed(0)}°`;
+    }
   }
+
   return null;
 }

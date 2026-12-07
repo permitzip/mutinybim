@@ -14,7 +14,7 @@ import { isGravity } from "./pipe/design";
 import { isPitchedOrLevel } from "./pipe/gravity";
 import { connectorDomainOf } from "./rules";
 import { planDistanceToRun, runsNear } from "./run-index";
-import { isRoutedDomain } from "./commands";
+import { gripRoutesDomain } from "./commands";
 import { RUN_DOMAINS, type RunFitting, type RunPoint, type RunSegment, type RunSize } from "./types";
 import { partLabelOf, runLabel } from "./validate";
 
@@ -464,7 +464,7 @@ export function executeConnectIntoCommand(model: ModelState, command: ConnectInt
 // ------------------------------------------------------------------ the "+" grip on physical networks
 
 /** Connector domains a run is routed in (what the grip can offer runs for). */
-const ROUTED_CONNECTOR_DOMAINS: ReadonlySet<string> = new Set(RUN_DOMAINS.filter((domain) => domain !== "profile" && isRoutedDomain(domain)).map(connectorDomainOf));
+const ROUTED_CONNECTOR_DOMAINS: ReadonlySet<string> = new Set(RUN_DOMAINS.filter((domain) => domain !== "profile" && gripRoutesDomain(domain)).map(connectorDomainOf));
 /** Runs the grip lists for one end, nearest first. */
 const GRIP_CANDIDATES = 5;
 export const PHYSICAL_SOURCE_WORD = "run";

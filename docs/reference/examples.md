@@ -4,6 +4,112 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Inverse trig part formulas
+
+Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.
+
+Run it: `npm run example -- inverse-trig-part-formulas`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/inverse-trig-part-formulas.ts`](../../packages/bim-script/examples/inverse-trig-part-formulas.ts).
+
+```ts
+/**
+ * Two placed parts share y = 1 and the same inverse-sine / inverse-cosine
+ * inputs. Their only difference is x = ±1, so the schedule demonstrates both
+ * atan2 quadrants while reading every result from evaluated part parameters.
+ */
+import { building, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+const cases = [
+  { id: "inverse-trig.atan2-q1", mark: "ATAN2-Q1", x: 1, expected: 45 },
+  { id: "inverse-trig.atan2-q2", mark: "ATAN2-Q2", x: -1, expected: 135 },
+] as const;
+
+const expectedShared = { asin_angle: 30, acos_angle: 60, atan_angle: 45 };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "view"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Added two synthetic inverse-trig formula markers for formula readback." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const marker = parts.part("Inverse trig formula example", { type: "Formula marker", category: "generic" });
+    marker.box({ length: units.mm(80), width: units.mm(30), height: units.mm(20) });
+    const base = marker.build();
+    const definition = {
+      ...base,
+      planDisplay: "symbol" as const,
+      symbol: [...base.symbol, {
+        kind: "line" as const,
+        from: [0, 0] as const,
+        to: [
+          { formula: "100*cos(atan2_angle)" },
+          { formula: "100*sin(atan2_angle)" },
+        ] as const,
+        units: "model" as const,
+        detailLevels: ["coarse" as const],
+      }],
+      instanceParams: [
+        ...base.instanceParams,
+        { name: "atan2_y", label: "Atan2 Y", kind: "number" as const },
+        { name: "atan2_x", label: "Atan2 X", kind: "number" as const },
+        { name: "atan2_angle", label: "Atan2 angle", kind: "angle" as const, formula: "atan2(atan2_y, atan2_x)" },
+        { name: "asin_input", label: "Asin input", kind: "number" as const },
+        { name: "asin_angle", label: "Asin angle", kind: "angle" as const, formula: "asin(asin_input)" },
+        { name: "acos_input", label: "Acos input", kind: "number" as const },
+        { name: "acos_angle", label: "Acos angle", kind: "angle" as const, formula: "acos(acos_input)" },
+        { name: "atan_angle", label: "Atan of Y", kind: "angle" as const, formula: "atan(atan2_y)" },
+      ],
+      tagFields: ["mark", "atan2_angle"],
+    };
+    ctx.edit({ type: "save_part_types", label: "Define inverse trig formula marker", types: [{ typeId: "example.inverse_trig_angle_marker", definition }] });
+
+    const placed = cases.map((item, i) => equipment.place(ctx, {
+      id: item.id,
+      level,
+      type: "example.inverse_trig_angle_marker",
+      at: { x: units.mm(i * 120), y: units.mm(0) },
+      mark: item.mark,
+      values: { atan2_y: 1, atan2_x: item.x, asin_input: 0.5, acos_input: 0.5 },
+    }));
+
+    const schedule = documents.schedule(ctx, {
+      name: "Inverse trig formula results",
+      classes: ["gen.generic_model"],
+      filters: [{ path: "family", op: "equals", value: "Inverse trig formula example" }],
+      columns: ["mark",
+        { id: "atan2_angle", kind: "field", path: "param.atan2_angle", heading: "Atan2 angle" },
+        { id: "asin_angle", kind: "field", path: "param.asin_angle", heading: "Asin angle" },
+        { id: "acos_angle", kind: "field", path: "param.acos_angle", heading: "Acos angle" },
+        { id: "atan_angle", kind: "field", path: "param.atan_angle", heading: "Atan angle" }],
+      id: "inverse-trig.formula-results",
+    });
+    const rows = documents.scheduleRows(ctx, schedule).rows;
+    const actual: Record<string, typeof expectedShared & { atan2_angle: number }> = {};
+    for (let i = 0; i < placed.length; i++) {
+      const instance = placed[i]!;
+      const item = cases[i]!;
+      const row = rows.find((candidate) => candidate.element === instance.id);
+      if (!row) throw new Error(`The schedule is missing placed part ${instance.id}.`);
+      const values = {
+        atan2_angle: Number(row.cells.atan2_angle),
+        asin_angle: Number(row.cells.asin_angle),
+        acos_angle: Number(row.cells.acos_angle),
+        atan_angle: Number(row.cells.atan_angle),
+      };
+      const expected = { atan2_angle: item.expected, ...expectedShared };
+      for (const [name, value] of Object.entries(values)) {
+        if (!Number.isFinite(value) || Math.abs(value - expected[name as keyof typeof expected]) > 1e-9) {
+          throw new Error(`${instance.id} ${name} resolved to ${String(row.cells[name])}; expected ${expected[name as keyof typeof expected]} degrees.`);
+        }
+      }
+      actual[instance.id] = values;
+    }
+    ctx.report("Resolved inverse trig formulas (degrees)", actual);
+    ctx.label("Evaluate inverse trig formulas on two placed part parameters");
+  },
+});
+```
+
 ## Technical room plan fit
 
 One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.
@@ -479,6 +585,77 @@ export default defineScript({
       text: ["SYNTHETIC WORKBOOK EVIDENCE — PLANNED ONLY", `Source: ${report.workbook.sheet} ${report.workbook.scope.range}`,
         ...rows.flatMap((row) => row.bands.map((band) => `${band.label}: ${band.start} to ${band.endExclusive} (${band.sourceCells.join(", ")}; end excluded)`)),
         ...rows.flatMap((row) => row.unknownExamples.map((cell) => `${cell.cell}: unknown`))].join("\n") });
+  },
+});
+```
+
+## Duct bank and conduit
+
+A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-102.
+
+Run it: `npm run example -- duct-bank`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-bank.ts`](../../packages/bim-script/examples/duct-bank.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Site conduit and a buried duct bank (synthetic "Sample Warehouse" site).
+ *
+ * The script reads the Electrical add-on's conduit table (trade sizes, outside
+ * diameters and NEC Chapter 9 Table 2 bend radii), then routes:
+ * - a 2 x 3 duct bank of 4" PVC, 3 ft below grade, from a pad-mounted
+ *   transformer location to the building, turning 60° and 30° on the way;
+ *   every way bends at its own minimum radius;
+ * - one way's 90° stub-up into the building's electrical room;
+ * - a 3/4" EMT branch circuit run overhead inside, bent with a one-shot
+ *   bender, with a 30° kick around a column.
+ * It puts a site power plan of the routes on sheet E-102.
+ *
+ * Built-in values (trade sizes, bend radii, 360° between pull points) need
+ * checking for permit work. Run it: `npm run example -- duct-bank`.
+ */
+import { building, defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const table = ctx.read<{ products: readonly { type: string; sizes: readonly { trade: string; outsideDiameterMm: number | null; bendRadiusMm: { oneShot: number | null; other: number | null } }[] }[] }>("electrical.conduit_products", { type: "pvc" });
+    const pvc4 = table.products[0]?.sizes.find((s) => s.trade === '4"');
+    ctx.report("4 in. PVC", pvc4 ?? "not tabulated");
+
+    // The duct bank: 2 rows x 3 columns of 4" PVC at 7.5 in. centres, its centre 3 ft below grade.
+    const service = { id: "site-power", kind: "power", name: "Site power" } as const;
+    const bank = routes.ductBank(ctx, {
+      id: "db-1", level, size: routes.conduit(units.in(4), "pvc"), system: service,
+      rows: 2, columns: 3, spacing: units.in(7.5), height: ft(-3),
+      points: [at(-60, -40), at(-60, -10), at(-30, 7.32), at(-10, 7.32)],
+    });
+    ctx.report("Duct bank DB-1", { ways: bank.ways.length, width: bank.width, depth: bank.depth });
+
+    // Way r1c2 rises into the electrical room: a 90° bend up to 1 ft above the floor.
+    const riser = bank.ways.find((w) => w.row === 1 && w.column === 2);
+    if (riser) {
+      routes.along(ctx, { id: "db-1-stub", level, domain: "conduit", size: routes.conduit(units.in(4), "pvc"), system: service,
+        from: routes.atRunEnd(riser.segment(3), "end"), points: [at(-4, 7.32), { ...at(-4, 7.32), height: ft(1) }] });
+    }
+
+    // Inside: a 3/4" EMT run at 10 ft, one-shot bends, with a 30° kick around a column.
+    routes.along(ctx, {
+      id: "emt-1", level, domain: "conduit", size: routes.conduit(units.in(0.75), "emt"),
+      system: { id: "lp-1-ckt-3", kind: "power", name: "LP-1 circuit 3" }, height: ft(10),
+      fittings: { elbow_round: { family: "conduit.bend", params: { method: "one_shot" } } },
+      points: [at(2, 10), at(14, 10), at(20, 10 + 6 * Math.tan(Math.PI / 6)), at(32, 10 + 6 * Math.tan(Math.PI / 6)), at(32, 24)],
+    });
+
+    const plan = documents.planView(ctx, { level, name: "Site power plan", scale: 96, discipline: "electrical" });
+    const sheet = documents.sheet(ctx, { number: "E-102", name: "Site power and duct bank" });
+    documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(280) });
+    ctx.label(`Duct bank DB-1 (${bank.ways.length} ways of 4" PVC), a stub-up and a 3/4" EMT run`);
   },
 });
 ```
@@ -1893,7 +2070,7 @@ export default defineScript({
 });
 ```
 
-## Commercial fuel gas (hybrid 2 psi / 7 in. w.c.)
+## Fuel gas (hybrid 2 psi / 7 in. w.c.)
 
 A commercial kitchen and mechanical room supplied at 2 psi natural gas through a line pressure regulator to 7 in. w.c. appliances, with shutoff valve, drip leg, combustion exhaust/intake venting, IFGC 2021 zone-by-zone gas sizing, and a plan, live riser diagram, and gas schedules on sheet P-401.
 
@@ -2180,7 +2357,7 @@ export default defineScript({
 });
 ```
 
-## Commercial domestic water, DHWR loop & pressure loss
+## Domestic water, DHWR loop & pressure loss
 
 A commercial domestic water service with hydrant flow test curve, RPZ backflow preventer, water heater, expansion tank, insulated DHW/DHWR recirculation loop with balancing and check valves, IECC pipe insulation schedule, IPC pipe sizing & pressure-loss report, and a plan, riser diagram, and fixture schedule on sheet P-201.
 
@@ -2502,7 +2679,7 @@ export default defineScript({
 });
 ```
 
-## Commercial kitchen DWV, grease & indirect waste
+## Kitchen DWV, grease & indirect waste
 
 A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.
 
@@ -3055,17 +3232,16 @@ export default defineScript({
 
 ## Wall-to-roof junctions
 
-Demonstrates detecting an uncovered roof span on an explicitly roof-bound wall with checks.clashReport({ types: ["junctions"] }), then repairing and verifying 0 findings.
+Checks an uncovered span in plan and a 150 mm wall-top gap under a gable ridge with checks.clashReport({ types: ["junctions"] }), then verifies both repairs.
 
 Run it: `npm run example -- wall-junctions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-junctions.ts`](../../packages/bim-script/examples/wall-junctions.ts).
 
 ```ts
 /**
- * Demonstrates explicit wall-to-roof junction checks:
- * 1. Builds a 20 ft wall explicitly bound to a roof that stops 8 ft short in plan.
- * 2. Runs `checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" })`
- *    and reports the uncovered 8'-0" span.
- * 3. Extends the roof footprint to cover the full wall and re-checks to confirm 0 findings.
+ * Checks two explicitly roof-bound walls with `checks.clashReport`.
+ * A flat roof stops 8 ft short in plan. Extending it clears the coverage warning.
+ * A gable roof covers its wall in plan, but the wall top falls 150 mm short at the
+ * off-center ridge. Binding a wall segment to each side of the ridge clears that finding.
  *
  * Run locally with `npm run example -- wall-junctions`.
  */
@@ -3156,6 +3332,52 @@ export default defineScript({
 
     const after = checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" });
     ctx.report("After roof extension", after);
+
+    // Keep the gable separate from the flat-roof example. Kernel coordinates are in millimetres.
+    const gableRoofId = "roof-gable";
+    const gableWallId = "wall-gable";
+    const secondWallId = "wall-gable-east";
+    const ridgeMm = 1500;
+    const line = (fromMm: number, toMm: number) => ({
+      kind: "line" as const, start: { x: fromMm, y: 10000 }, end: { x: toMm, y: 10000 },
+    });
+    const roofLevel = ctx.model.get(l2);
+    if (roofLevel.kind !== "level") throw new Error("Expected the roof level.");
+    const bindToGable = { to: "roof", elementId: gableRoofId } as const;
+    ctx.edit({
+      type: "create_element", kind: "architecture.roof", elementId: gableRoofId, levelId: l2,
+      placement: { kind: "area", outline: [{ x: -4000, y: 9000 }, { x: 7000, y: 9000 },
+        { x: 7000, y: 11000 }, { x: -4000, y: 11000 }] },
+      values: { "architecture.roof_form": "gable", "architecture.slope_direction_deg": 0,
+        "architecture.slope_rise": 0.1, "architecture.base_offset_mm": 4000 - roofLevel.elevationMm },
+    });
+    ctx.edit({
+      type: "create_element", kind: "wall", elementId: gableWallId, levelId: l1,
+      placement: line(0, 6000), size: { thicknessMm: 200 }, topSurface: bindToGable,
+    });
+
+    // The single wall's top reaches 4400 mm at the ridge. The roof underside there is 4550 mm.
+    ctx.report("Before binding each side of the ridge", checks.clashReport(ctx, {
+      ids: [gableWallId], types: ["junctions"], detail: "full",
+    }));
+
+    // Keep the same roof and wall footprint. Giving each segment an end under the ridge
+    // lets the wall binding follow both roof slopes through that point.
+    ctx.edit({
+      type: "set_element_placement", elementId: gableWallId,
+      placement: { ...line(0, ridgeMm), levelId: l1, startOffsetMm: 0, endOffsetMm: 0,
+        lateral: "center", vertical: "bottom", topSurface: bindToGable },
+    });
+    ctx.edit({
+      type: "create_element", kind: "wall", elementId: secondWallId, levelId: l1,
+      placement: line(ridgeMm, 6000), size: { thicknessMm: 200 }, topSurface: bindToGable,
+    });
+    ctx.report("After binding each side of the ridge", checks.clashReport(ctx, {
+      ids: [gableWallId, secondWallId], types: ["junctions"], detail: "full",
+    }));
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Demonstrated and verified repairs for roof coverage in plan and clearance at an off-center gable ridge." });
+    }
     ctx.label("Wall-to-roof junction check and repair");
   },
 });

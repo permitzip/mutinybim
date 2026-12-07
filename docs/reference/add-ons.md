@@ -34,14 +34,14 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Element classes | 2 |
 | Field providers | 1 |
 | Field resolvers | 1 |
-| Fitting families | 2 |
+| Fitting families | 4 |
 | Form schedules | 10 |
 | Link-type catalogs | 1 |
 | Lint rules | 11 |
 | Load sections | 1 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 11 |
+| Pack reads | 12 |
 | Parameter sets | 3 |
 | Position policies | 1 |
 | Preview calculations | 1 |

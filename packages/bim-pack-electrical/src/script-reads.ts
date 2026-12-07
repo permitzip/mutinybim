@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { NEC_EDITIONS, PERMITZIP_DESIGN_CRITERIA, resolveNecEdition, type NecEdition } from "@permitzip/bim-calc";
-import { QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, type ModelState } from "@permitzip/bim-kernel";
+import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, type ModelState } from "@permitzip/bim-kernel";
 import { circuitTemplateOf, circuitTemplates } from "./catalog/circuit-templates";
 import { feederTypeText, feederTypes } from "./catalog/feeder-types";
 import { necElectricalRules } from "./calc/aggregation-rules";
@@ -14,6 +14,7 @@ import { distributionOf } from "./connections/systems";
 import { planCircuitTemplate } from "./connections/templates";
 import { exportRadianceScene } from "./photometrics/radiance-export";
 import { ELECTRICAL_TOOL_ARGS, type ElectricalPackRead } from "./agent-tools";
+import { CONDUIT_MAX_BENDS_DEG, CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, conduitBendRadiusMm, conduitOutsideDiameterMm } from "./conduit/products";
 
 /**
  * The Electrical add-on's whole-panel answers as pack reads, so a script
@@ -190,7 +191,32 @@ function radianceExportRead(model: ModelState, input: unknown) {
   });
 }
 
+const round3 = (v: number | null): number | null => (v === null ? null : Math.round(v * 1000) / 1000);
+const CONDUIT_INPUT = z.object({ type: z.enum(CONDUIT_TYPES).optional() }).strict();
+
+/** Conduit types, their listed trade sizes, outside diameters and bend radii, as the routing bends use them (needs licensed review). */
+function conduitProductsRead(_model: ModelState, input: unknown) {
+  const parsed = CONDUIT_INPUT.safeParse(input ?? {});
+  if (!parsed.success) return issuesIn(parsed.error);
+  const products = CONDUIT_PRODUCTS.filter((p) => !parsed.data.type || p.type === parsed.data.type);
+  return {
+    maxBendsDeg: CONDUIT_MAX_BENDS_DEG,
+    products: products.map((p) => ({
+      type: p.type,
+      name: p.name,
+      article: p.article,
+      ductBank: p.ductBank,
+      sizes: CONDUIT_TRADE_SIZES.filter((t) => t.inches >= p.minInches && t.inches <= p.maxInches).map((t) => {
+        const size = { shape: "conduit" as const, tradeSizeMm: t.inches * 25.4, conduitType: p.type };
+        return { trade: t.label, inches: t.inches, metric: t.metric, tradeSizeMm: size.tradeSizeMm, outsideDiameterMm: conduitOutsideDiameterMm(size), bendRadiusMm: { oneShot: round3(conduitBendRadiusMm(size.tradeSizeMm, "one_shot")), other: round3(conduitBendRadiusMm(size.tradeSizeMm, "other")) } };
+      }),
+    })),
+    source: "NEC 2023 raceway articles (.20 sizes, .24 bends, .26 360° between pull points) and Chapter 9 Table 2; built-in values that need checking for permit work",
+  };
+}
+
 export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
+  { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters and bend radii", run: conduitProductsRead },
   { id: "electrical.loads", label: "A panel's connected and demand loads, per phase", run: loadsRead },
   { id: "electrical.check", label: "The electrical design check", run: checkRead },
   { id: "electrical.catalog", label: "Connection types, feeder types and room templates", run: catalogRead },

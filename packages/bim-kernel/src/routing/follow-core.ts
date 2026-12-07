@@ -1,4 +1,5 @@
 import { refuse } from "../command-core";
+import { packFittingFamilyRow } from "../registry/fitting-family-point";
 import { familyMismatch, fittingFamily, missingFittingFamilyOwnerWords, resolveParams, slotFor, systemDefault } from "./fittings/library";
 import { isGravity } from "./pipe/design";
 import { pipeFittingLabel, pipeParams, type FlowTurn } from "./pipe/families";
@@ -48,7 +49,9 @@ export function chooseFitting(
   if (!family) return { fields: { family: choice.family, ...(choice.params && Object.keys(choice.params).length > 0 ? { params: { ...choice.params } } : {}) }, branchLabel: null };
   const why = familyMismatch(family, { fittingType: type, domain, sizes, systemKind: system.systemKind, ...(angleDeg !== undefined ? { angleDeg } : {}), ...(main ? { main } : {}) });
   if (why) refuse("profile_incompatible", `${system.name} places ${family.name} here, but ${why.charAt(0).toLowerCase()}${why.slice(1)}; change the system's fitting choice`);
-  const params = resolveParams(family, domain === "pipe" ? pipeParams(family, sizes[0], choice.params) : choice.params);
+  const sized = packFittingFamilyRow(family.id)?.sizedParams?.(family, sizes, choice.params);
+  const given = sized ? { ...sized, ...(choice.params ?? {}) } : choice.params;
+  const params = resolveParams(family, domain === "pipe" ? pipeParams(family, sizes[0], given) : given);
   const isBranch = type === "tap" || type === "tee" || type === "wye";
   const label = domain === "pipe" ? pipeFittingLabel(family, sizes, main) : isBranch ? family.name : null;
   return { fields: { family: family.id, ...(Object.keys(params).length > 0 ? { params } : {}) }, branchLabel: label };

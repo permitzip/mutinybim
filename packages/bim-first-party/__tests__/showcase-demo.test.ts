@@ -12,8 +12,9 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, planAutoPartMarks, resolveElementMaterial, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
+import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
@@ -31,6 +32,46 @@ describe("createShowcaseDemoModel", () => {
     const [owner, submission] = showcaseIssueVariantSelections().map((selection) => projectIssueVariant(model, selection).plan);
     expect(owner?.sheets.map((sheet) => [sheet.number, sheet.wallCount, sheet.noteCount])).toEqual([["G-903", 2, 2], ["G-904", 0, 1]]);
     expect(submission?.sheets.map((sheet) => [sheet.number, sheet.wallCount, sheet.noteCount])).toEqual([["G-903", 1, 1]]);
+  });
+
+  it("prints the atan2 formula markers from their stored part geometry and parameter tags", () => {
+    const markerType = model.elements["inverse-trig-angle-marker"];
+    const first = model.elements["inverse-trig-atan2-q1"];
+    const second = model.elements["inverse-trig-atan2-q2"];
+    expect(markerType?.kind).toBe("part_type");
+    expect(first?.kind).toBe("part");
+    expect(second?.kind).toBe("part");
+    expect(model.elements["sheet-g439-inverse-trig"]?.kind).toBe("sheet");
+    expect(model.elements["vp-g439-inverse-trig"]?.kind).toBe("viewport");
+    if (markerType?.kind !== "part_type" || first?.kind !== "part" || second?.kind !== "part") return;
+
+    const bearing = markerType.definition.instanceParams.find((p) => p.name === "atan2_angle");
+    expect(bearing?.formula).toBe("atan2(atan2_y, atan2_x)");
+    const radial = (values: typeof first.values) => resolveSymbol(markerType.definition, values).filter((symbol) => symbol.kind === "line")[1];
+    const firstRadial = radial(first.values);
+    const secondRadial = radial(second.values);
+    expect(firstRadial?.kind).toBe("line");
+    expect(secondRadial?.kind).toBe("line");
+    if (firstRadial?.kind !== "line" || secondRadial?.kind !== "line") throw new Error("the Showcase marker has no radial symbol line");
+    expect(firstRadial.to.x).toBeCloseTo(Math.SQRT1_2 * 70);
+    expect(firstRadial.to.y).toBeCloseTo(Math.SQRT1_2 * 70);
+    expect(secondRadial.to.x).toBeCloseTo(-Math.SQRT1_2 * 70);
+    expect(secondRadial.to.y).toBeCloseTo(Math.SQRT1_2 * 70);
+
+    const view = buildViewScene(model, "view-g439-inverse-trig").scene;
+    const text = view.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+    expect(text).toContain("atan2(1, 1) = 45°");
+    expect(text).toContain("atan2(1, -1) = 135°");
+    expect(view.primitives.filter((p) => p.kind === "line").length).toBeGreaterThanOrEqual(4);
+    expect(view.primitives.filter((p) => p.kind === "circle").length).toBe(2);
+
+    const sheet = buildSheetSceneFor(model, "sheet-g439-inverse-trig", { projectName: "MutinyBIM Showcase" });
+    const svg = sceneToSvg(sheet);
+    expect(svg).toContain("atan2(1, 1) = 45°");
+    expect(svg).toContain("atan2(1, -1) = 135°");
+    const existingSheetSvg = sceneToSvg(buildSheetSceneFor(model, "sheet-a101", { projectName: "MutinyBIM Showcase" }));
+    expect(existingSheetSvg).not.toContain("atan2(1, 1)");
+    expect(existingSheetSvg).not.toContain("atan2(1, -1)");
   });
 
   it("hides tags on the overall water plan and keeps the enlarged-plan callout", () => {
@@ -59,6 +100,19 @@ describe("createShowcaseDemoModel", () => {
     });
     expect(fullWidthCuts.length).toBeGreaterThanOrEqual(3);
     expect(documentIndex(model).viewportByView.get("view-sec-partial-west")?.sheetId).toBe("sheet-a201");
+  });
+
+  it("brings the Level 2 wall heads to the west shed roof shown on sheet A-201", () => {
+    const sheet = buildSheetSceneFor(model, "sheet-a201", { projectName: "Showcase" });
+    expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("underside of the shed roof");
+
+    const attached = active.filter(el => el.kind === "wall" && el.placement?.kind === "line" && el.placement.topSurface?.elementId === "roof-west-shed");
+    expect(attached.map(wall => wall.id)).toContain("w-l2-core");
+    const rules = activeLintRules().filter(rule => rule.id === "wall-junction-clearance");
+    expect(rules).toHaveLength(1);
+    const engine = new LintEngine(rules);
+    engine.build(model);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toEqual([]);
   });
 
   it("passes model validation cleanly with coordinated architecture and MEP elements", () => {
@@ -287,6 +341,7 @@ describe("createShowcaseDemoModel", () => {
       "E-001",
       "E-101",
       "E-102",
+      "E-104",
       "E-152",
       "E-201",
       "E-202",
@@ -294,6 +349,7 @@ describe("createShowcaseDemoModel", () => {
       "G-023",
       "G-024",
       "G-025",
+      "G-439",
       "G-700",
       "G-706",
       "G-721",
@@ -348,6 +404,11 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThan(60);
       } else if (sh.number === "G-706") {
         expect(scene.textBlocks).toHaveLength(1);
+      } else if (sh.number === "G-439") {
+        expect(scene.primitives.length).toBeGreaterThanOrEqual(10);
+        const svg = sceneToSvg(scene);
+        expect(svg).toContain("atan2(1, 1) = 45°");
+        expect(svg).toContain("atan2(1, -1) = 135°");
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }

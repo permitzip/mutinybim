@@ -29,7 +29,7 @@ import {
   withLink,
 } from "./geometry";
 import { elbowTakeoffMm, portWidthAxis, straightPiece, takeoffDepth } from "./fittings/geometry";
-import { resolveFitting } from "./fittings/library";
+import { domainHasFamilies, fittingFamilies, resolveFitting, slotFor, systemDefault } from "./fittings/library";
 import { hasSides, onItsSide, planDuctFrames } from "./orientation";
 import { RunPropagator, linkAt } from "./propagate";
 import { branchFitMessage, branchFitsTrunk, systemRules, connectorDomainOf, domainWord, fittingLabel, profileSizeIssue, sameSize, sizeFitsDomain, sizeLabel, transitionReason } from "./rules";
@@ -44,8 +44,8 @@ import { systemKindLabel } from "./system-label";
 import { refitTouched } from "./fitting-follow";
 import { joinParts, joinPartsCommandSchema } from "./join-parts";
 import { chooseFitting } from "./follow-core";
-import { branchLabelOnFace } from "../registry/fitting-family-point";
-import { ductLegPlanIssue, elbowTurnFor } from "./route-angles";
+import { branchLabelOnFace, packFittingFamilyRow, type FittingFamilyRow } from "../registry/fitting-family-point";
+import { anyAngleTurnLimit, ductLegPlanIssue, elbowTurnFor } from "./route-angles";
 import { isSlopeAt, pipeTurnAngles, runSlopeAngles, turnAnglesWords } from "./pipe/turn-angles";
 import { floorForPiece, floorsBetween, frameShiftMm, heightFrameOf, leavesStorey, levelsByHeight, partitionOnFloor, portInfoIn } from "./levels-across";
 
@@ -318,9 +318,12 @@ function heightAt(cmd: RouteRun, which: "start" | "end"): number {
  * How far a run has to sit below (or above) a down- (up-) facing connector to
  * turn level: the system's 90° elbow plus the shortest straight piece.
  */
+/** The fitting type a run turns with. */
+const ELBOW: RunFitting["fittingType"] = "elbow";
+
 function turnDepthMm(system: MepSystem, size: RunSize, domain: RouteRun["domain"], minStraightMm: number): number {
-  const choice = chooseFitting(system, "elbow", domain, [size], 90, undefined);
-  const rf = resolveFitting(null, { fittingType: "elbow", ports: [], domain, angleDeg: 90, ...choice.fields });
+  const choice = chooseFitting(system, ELBOW, domain, [size], 90, undefined);
+  const rf = resolveFitting(null, { fittingType: ELBOW, ports: [], domain, angleDeg: 90, ...choice.fields });
   return (rf ? elbowTakeoffMm(rf, sizeWidthOf(size), 90) : sizeWidthOf(size)) + minStraightMm;
 }
 
@@ -463,14 +466,17 @@ function legIssue(i: number, v: RunPoint, minStraight: number, pipe = false, pip
   return null;
 }
 
-/** Whether `route_run` routes in this domain (one of the run domains is drawn but not routed yet). */
-export function isRoutedDomain(domain: RunSegment["domain"]): boolean {
-  return domain !== "conduit";
+/**
+ * Whether the "+" grip offers runs for a part connector of this domain. Every
+ * run domain routes; a domain whose parts are joined by links rather than by
+ * a drawn run (the one `connectorDomainOf` shares with profiles) is left out.
+ */
+export function gripRoutesDomain(domain: RunSegment["domain"]): boolean {
+  return connectorDomainOf(domain) !== connectorDomainOf("profile");
 }
 
 function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "route_run" }>): ExecuteResult {
   const cmd = withRouteHeight(model, given);
-  if (!isRoutedDomain(cmd.domain)) refuse("unsupported_geometry", "Conduit routing isn't available yet; duct and pipe are");
   if (!sizeFitsDomain(cmd.size, cmd.domain)) refuse("invalid_value", `${sizeLabel(cmd.size)} isn't a ${domainWord(cmd.domain)} size`);
   const profile = cmd.domain === "profile";
   if (profile) {
@@ -487,6 +493,12 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const level = requireKind(b.reader.get(asElementId(cmd.levelId)), "level");
   const system = b.system();
   const rules = systemRules(system.systemKind);
+  const turnRow = turnFamilyRow(cmd.fittings ? { ...system, fittingDefaults: { ...(system.fittingDefaults ?? {}), ...cmd.fittings } } : system, cmd.size);
+  const sizeWhy = turnRow?.sizeIssue?.(cmd.size) ?? null;
+  if (sizeWhy) refuse("invalid_value", sizeWhy);
+  if ((cmd.from?.kind === "run_branch" || cmd.to?.kind === "run_branch") && domainHasFamilies(cmd.domain) && !fittingFamilies().some((f) => f.domain === cmd.domain && f.fittingTypes.includes(rules.branch))) {
+    refuse("unsupported_geometry", `${domainWord(cmd.domain)[0]?.toUpperCase()}${domainWord(cmd.domain).slice(1)} doesn't branch: no ${domainWord(cmd.domain)} fitting here makes a ${fittingLabel(rules.branch, rules, cmd.size).toLowerCase()}. End the run at a box and route on from it`);
+  }
   const insulation = cmd.domain === "duct" || cmd.domain === "pipe" ? routeInsulation(system, cmd.insulation) : undefined;
   // A branch end takes its direction from the next point, or from the other end when there is none.
   const branchFirst = cmd.from?.kind === "run_branch" && cmd.to !== undefined && cmd.to.kind !== "run_branch";
@@ -504,6 +516,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   const fitSystem: MepSystem = cmd.fittings ? { ...system, fittingDefaults: { ...(system.fittingDefaults ?? {}), ...cmd.fittings } } : system;
   const turnDepth = (a: Anchor) => turnDepthMm(fitSystem, a.size ?? cmd.size, cmd.domain, model.settings.minStraightMm);
   const pipeAngles = cmd.domain === "pipe" ? pipeTurnAngles(system.systemKind, cmd.size.shape === "pipe" ? cmd.size : undefined) : undefined;
+  const maxTurn = anyAngleTurnLimit(cmd.domain) ?? undefined;
   // Rises slope at the angles the run's elbow families are made for (`runSlopeAngles`).
   const riseSlopes = runSlopeAngles(cmd.domain, system.systemKind, cmd.size);
   let nodes = routeNodes(b, start, end, turnDepth, riseSlopes);
@@ -574,7 +587,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     const c = legs[i + 1];
     if (!a || !c) continue;
     const turn = Math.round(angleBetween(a, c) * 100) / 100;
-    const elbow = elbowTurnFor(pipe, turn, turnTol, i + 2, pipeAngles);
+    const elbow = elbowTurnFor(pipe, turn, turnTol, i + 2, pipeAngles, maxTurn);
     if (typeof elbow === "string") refuse("unsupported_geometry", elbow);
     turns.push(elbow);
   }
@@ -589,7 +602,7 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     if (hasSides(cmd.size) && (Math.abs(start.outward.z) > 1e-6 || Math.abs(firstLeg.z) > 1e-6)) {
       refuse("unsupported_geometry", `A ${sizeLabel(cmd.size)} run turns up or down from ${start.label} only after a straight piece; turn it sideways here, or route straight out and rise`, [turnOn.elementId]);
     }
-    const elbow = elbowTurnFor(pipe, Math.round(angleBetween(start.outward, firstLeg) * 100) / 100, turnTol, 1, pipeAngles);
+    const elbow = elbowTurnFor(pipe, Math.round(angleBetween(start.outward, firstLeg) * 100) / 100, turnTol, 1, pipeAngles, maxTurn);
     if (typeof elbow === "string") refuse("unsupported_geometry", elbow, [turnOn.elementId]);
     turnAtStartDeg = elbow;
   }
@@ -637,8 +650,8 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
     }
     for (const turn of frames.onSide) {
       const angle = turns[turn] ?? 90;
-      const choice = chooseFitting(fitSystem, "elbow", cmd.domain, [cmd.size, onItsSide(cmd.size)], angle, undefined);
-      const rf = resolveFitting(null, { fittingType: "elbow", ports: [], domain: cmd.domain, angleDeg: angle, ...choice.fields });
+      const choice = chooseFitting(fitSystem, ELBOW, cmd.domain, [cmd.size, onItsSide(cmd.size)], angle, undefined);
+      const rf = resolveFitting(null, { fittingType: ELBOW, ports: [], domain: cmd.domain, angleDeg: angle, ...choice.fields });
       onSideAfter.set(turn, rf ? elbowTakeoffMm(rf, sizeWidthOf(cmd.size), angle) : 0);
     }
   }
@@ -840,6 +853,8 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
       fittings[k] = { ...f, partition: partitionOnFloor(partition, floorOf(f.position.z)) };
     });
   }
+  const turnLimit = runTurnLimitIssue(fittings);
+  if (turnLimit) refuse("unsupported_geometry", turnLimit);
   for (const s of segments) b.put(s);
   for (const f of fittings) b.put(f);
   for (const el of edits.values()) b.put(el);
@@ -857,11 +872,30 @@ function routeRun(model: ModelState, given: Extract<RoutingCommand, { type: "rou
   return finish(b.reader, b.working, b.touched, authored, NO_INTENTS);
 }
 
+/** The family row a system's turns of this size are made with (its elbow slot's family), or null when no add-on here makes it. */
+function turnFamilyRow(system: MepSystem, size: RunSize): FittingFamilyRow | null {
+  if (size.shape === "pipe") return null;
+  return packFittingFamilyRow(systemDefault(system, slotFor(ELBOW, [size]), size).family);
+}
+
+/** Why the run's turns add up to more than a family placed in it allows (its `runTurnLimit`), or null. */
+function runTurnLimitIssue(fittings: readonly RunFitting[]): string | null {
+  let total = 0;
+  let limit: { readonly maxDeg: number; readonly reason: string } | null = null;
+  for (const f of fittings) {
+    if (f.fittingType !== ELBOW) continue;
+    total += f.angleDeg ?? 90;
+    const own = f.family ? packFittingFamilyRow(f.family)?.runTurnLimit : undefined;
+    if (own && (!limit || own.maxDeg < limit.maxDeg)) limit = own;
+  }
+  if (!limit || total <= limit.maxDeg + 0.5) return null;
+  return `This run turns ${Math.round(total * 10) / 10}° in all, more than ${limit.maxDeg}°: ${limit.reason}`;
+}
+
 const FITTING_WORD: Readonly<Record<RunFitting["fittingType"], string>> = { elbow: "elbow", transition: "transition", tap: "tap", tee: "tee", wye: "wye", cap: "cap", offset: "offset", accessory: "accessory" };
 
 /** "Leg 3 is 0'-6 1/8" long, but the elbow and transition there need 1'-3 1/4". Move the point or pick a shorter fitting." — or null when it fits. */
 function legTooShort(elements: Readonly<Record<string, BimElement>>, seg: RunSegment, i: number, units: UnitSystem): string | null {
-  if (seg.domain === "conduit") return null;
   const piece = straightPiece(elements, seg);
   if (piece.lengthMm >= -0.5) return null;
   const words: string[] = [];
@@ -876,7 +910,6 @@ function legTooShort(elements: Readonly<Record<string, BimElement>>, seg: RunSeg
 
 /** Null when a segment's straight piece is long enough for the fittings at its ends; else the reason, starting with a verb. */
 export function roomForFittings(elements: Readonly<Record<string, BimElement>>, seg: RunSegment, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string | null {
-  if (seg.domain === "conduit") return null;
   const piece = straightPiece(elements, seg);
   if (piece.lengthMm >= -0.5) return null;
   const need = piece.cutStart + piece.cutEnd;

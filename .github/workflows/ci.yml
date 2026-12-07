@@ -135,13 +135,14 @@ jobs:
         working-directory: services/bim-authority
         run: node "$GITHUB_WORKSPACE/.github/scripts/ci-report.cjs" run --kind lines --name "Install the model server" -- bash -c "$INSTALL"
       - name: Jest (includes the kernel trade-word ratchet, import-layer and cycle baselines)
+        # Recycle workers between suites before accumulated heap reaches Node's limit on long shards.
         # Shared runners vary several-fold in speed: tests keep their machine-relative checks and
         # skip absolute millisecond budgets, which the calibrated perf runs enforce.
         env:
           MUTINYBIM_PERF_BUDGETS: relative
         run: |
           $REPORT --kind jest --name "Jest" --json "$RUNNER_TEMP/ci-artifacts/jest-results.json" -- \
-            npx jest --shard=${{ matrix.shard }}/2 --maxWorkers=2 \
+            npx jest --shard=${{ matrix.shard }}/2 --maxWorkers=2 --workerIdleMemoryLimit=1GB \
               --json --testLocationInResults --outputFile="$RUNNER_TEMP/ci-artifacts/jest-results.json"
       - name: Upload the full log
         if: failure() || cancelled()
