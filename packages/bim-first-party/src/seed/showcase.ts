@@ -2264,8 +2264,24 @@ function buildShowcase(modelId: string): ModelState {
       points: [
         { x: Math.round(7.5 * FT) - 85, y: Math.round(19.6 * FT), elevationMm: 3060 },
         { x: Math.round(7.5 * FT) - 85, y: Math.round(16.8 * FT), elevationMm: 3060 },
-        { x: Math.round(-0.6 * FT), y: Math.round(16.8 * FT), elevationMm: 3060 },
       ],
+    },
+  ]);
+
+  // The flue's run out through the west wall continues from its open end, turning right on that end
+  // (`turnAtStart`, routes.along({ turnAtStart: true }) in the script kit): the elbow sits on the end, with no straight piece first.
+  const flueSouthSeg = findSeg(m, "wh2-flue", (s) => Math.abs(s.end.y - Math.round(16.8 * FT)) < 1 && Math.abs(s.end.z - s.start.z) < 1);
+  m = runCmds(m, [
+    {
+      type: "route_run",
+      idPrefix: "wh2-flue-out",
+      levelId: "L1",
+      domain: "duct",
+      size: { shape: "round", diameter: 3 * IN },
+      system: EA_SYS,
+      from: { kind: "run_end", elementId: flueSouthSeg, port: "end" },
+      turnAtStart: true,
+      points: [pt(-0.6 * FT, 16.8 * FT)],
     },
     {
       type: "route_run",

@@ -14,7 +14,6 @@ const { KIT_ENTRIES, KIT_RECIPES, kitDeclarations, lintScript } = kit;
 
 const NEEDS_MODEL_CONTENT = new Set([
   "routes.atConnector",
-  "routes.atRunEnd",
   "routes.connectInto",
   "equipment.place",
   "documents.editSchedule",

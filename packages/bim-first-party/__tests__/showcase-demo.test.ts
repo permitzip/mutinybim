@@ -1081,4 +1081,19 @@ describe("createShowcaseDemoModel", () => {
     expect(ctrlSvg).toContain("HP-1-7, LP-1-3");
     expect(ctrlSvg).toContain("11 FIXTURES");
   });
+
+  it("continues WH-2's flue from its open end with the elbow right on that end (route_run turnAtStart)", () => {
+    const south = model.elements["wh2-flue-s2"];
+    const elbow = model.elements["wh2-flue-out-f1"];
+    const out = model.elements["wh2-flue-out-s1"];
+    if (south?.kind !== "run_segment" || elbow?.kind !== "run_fitting" || out?.kind !== "run_segment") throw new Error("WH-2 flue run is missing");
+    expect(elbow.fittingType).toBe("elbow");
+    expect(elbow.position).toEqual(south.end);
+    expect(out.start).toEqual(south.end);
+    // Out through the west wall at the flue's height, where the single run used to end.
+    expect(out.end).toEqual({ x: Math.round(-0.6 * 304.8), y: Math.round(16.8 * 304.8), z: 3060 });
+    expect(out.links.end).toBeUndefined();
+    expect(south.links.end?.elementId).toBe(elbow.id);
+    expect(out.links.start?.elementId).toBe(elbow.id);
+  });
 });
