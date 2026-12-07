@@ -272,15 +272,17 @@ export function BranchHistoryGraph({
         {graph.lanes.map((lane) => {
           const isFiltered = filterLane === lane.lineageId
           return (
-            <button
+            <Button
               key={lane.lineageId}
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 setFilterLane((cur) => (cur === lane.lineageId ? null : lane.lineageId))
                 const tip = graph.nodes.find((n) => n.branchTips.includes(lane.lineageId))
                 if (tip) setSelectedNodeId(tip.id)
               }}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+              className={`h-auto inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
                 isFiltered ? 'border-foreground bg-accent text-foreground' : 'border-border bg-background text-muted-foreground hover:text-foreground'
               }`}
               data-testid={`graph-lane-${lane.lineageId}`}
@@ -295,7 +297,7 @@ export function BranchHistoryGraph({
               ) : (
                 <span className="font-mono text-[10px] opacity-80">r{lane.headRevision}</span>
               )}
-            </button>
+            </Button>
           )
         })}
       </div>
@@ -399,12 +401,13 @@ export function BranchHistoryGraph({
               {visibleNodes.map((node) => {
                 const isSelected = selectedNode?.id === node.id
                 return (
-                  <button
+                  <Button
                     key={node.id}
                     type="button"
+                    variant="ghost"
                     onClick={() => setSelectedNodeId(node.id)}
                     style={{ height: `${ROW_H}px` }}
-                    className={`flex w-full items-center justify-between gap-2 px-3 text-left text-xs transition-colors ${
+                    className={`flex w-full items-center justify-between gap-2 rounded-none px-3 text-left text-xs font-normal transition-colors ${
                       isSelected ? 'bg-accent/70 text-foreground' : 'hover:bg-muted/50 text-foreground'
                     }`}
                     data-testid={`graph-node-${node.id}`}
@@ -427,7 +430,7 @@ export function BranchHistoryGraph({
                       {node.tags.map((v) => (
                         <span
                           key={v.versionId}
-                          className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                          className="inline-flex shrink-0 items-center gap-1 rounded border border-warning-500/40 bg-warning-500/15 px-1.5 py-0.5 text-[10px] font-medium text-warning-700 dark:text-warning-300"
                         >
                           <Tag className="size-2.5" aria-hidden />
                           <span className="max-w-[120px] truncate">{v.name}</span>
@@ -447,7 +450,7 @@ export function BranchHistoryGraph({
                       <span className="font-mono text-[10px]">r{node.revision}</span>
                       <span className="hidden w-16 truncate text-right sm:inline">{formatShortTime(node.commit.committedAt)}</span>
                     </div>
-                  </button>
+                  </Button>
                 )
               })}
             </div>
@@ -492,7 +495,7 @@ export function BranchHistoryGraph({
                     <span className="font-mono text-foreground">+{selectedLane.aheadCount} ahead</span>
                     {selectedLane.behindCount > 0 ? (
                       <>
-                        {' '}· <span className="font-mono text-amber-600 dark:text-amber-400">-{selectedLane.behindCount} behind Main</span>
+                        {' '}· <span className="font-mono text-warning-600 dark:text-warning-400">-{selectedLane.behindCount} behind Main</span>
                       </>
                     ) : (
                       <> · up to date with Main</>

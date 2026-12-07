@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
+import { Input } from '../../ui/input'
 import { useDrawingZoom } from '../views-sheets/drawing-zoom'
 
 export type SheetDiffMode = 'overlay' | 'swipe' | 'side-by-side' | 'before' | 'after'
@@ -425,17 +426,17 @@ export function SheetDiffViewer({
             <span className="inline-block size-2.5 rounded-xs bg-zinc-400" /> Unchanged (halftone)
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="inline-block size-2.5 rounded-xs bg-red-600" /> Before / Removed ({baseLabel})
+            <span className="inline-block size-2.5 rounded-xs bg-danger-600" /> Before / Removed ({baseLabel})
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="inline-block size-2.5 rounded-xs bg-green-700" /> After / Added ({targetLabel})
+            <span className="inline-block size-2.5 rounded-xs bg-success-700" /> After / Added ({targetLabel})
           </span>
           <span className="hidden truncate text-muted-foreground/80 lg:inline">· {sheet.reasons.join(' · ')}</span>
         </div>
         {mode === 'swipe' ? (
           <label className="flex items-center gap-2 text-foreground">
             <span>{baseLabel}</span>
-            <input
+            <Input
               ref={sliderRef}
               type="range"
               min={0}
@@ -448,7 +449,7 @@ export function SheetDiffViewer({
                 applySwipeToDom(v)
                 setSwipePct(v)
               }}
-              className="w-40 accent-primary"
+              className="h-auto w-40 border-0 bg-transparent p-0 accent-primary shadow-none"
               aria-label="Swipe between base and target sheet"
               data-testid="sheet-diff-swipe-slider"
             />
@@ -470,7 +471,7 @@ export function SheetDiffViewer({
             {mode === 'side-by-side' ? (
               <div className="grid h-full w-full grid-cols-2 gap-3">
                 <div className="relative h-full w-full overflow-hidden rounded-xs border border-border bg-white shadow-md">
-                  <div className="pointer-events-none absolute left-2 top-2 z-10 rounded bg-red-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-xs">
+                  <div className="pointer-events-none absolute left-2 top-2 z-10 rounded bg-danger-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-xs">
                     Before: {baseLabel}
                   </div>
                   {beforeDisplaySvg ? (
@@ -481,7 +482,7 @@ export function SheetDiffViewer({
                   {calloutOverlay}
                 </div>
                 <div className="relative h-full w-full overflow-hidden rounded-xs border border-border bg-white shadow-md">
-                  <div className="pointer-events-none absolute left-2 top-2 z-10 rounded bg-green-700/90 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-xs">
+                  <div className="pointer-events-none absolute left-2 top-2 z-10 rounded bg-success-700/90 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-xs">
                     After: {targetLabel}
                   </div>
                   {afterDisplaySvg ? (
