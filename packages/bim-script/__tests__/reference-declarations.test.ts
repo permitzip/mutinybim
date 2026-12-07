@@ -112,7 +112,11 @@ describe("kit reference declarations and examples", () => {
           failures.push({
             name: e.name,
             error: JSON.stringify(
-              check.kind === "edits" ? check.batches.map((b) => b.message) : check.types.map((t) => t.problems),
+              check.kind === "edits"
+                ? check.batches.map((b) => b.message)
+                : check.kind === "part_types"
+                  ? check.types.map((t) => t.problems)
+                  : check.problems,
             ),
           });
         }

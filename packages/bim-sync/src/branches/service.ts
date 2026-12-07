@@ -1,6 +1,8 @@
 import {
   ForkHistoryError,
   HISTORY_MAIN_LINEAGE_ID,
+  branchAcceptsEdits,
+  branchClosedMessage,
   branchModelId,
   forkSteps,
   parseBranchModelId,
@@ -42,6 +44,8 @@ export interface BranchServiceOptions {
   readonly branch?: BranchRef | null;
   /** The model as it stands (round 9 `coverage_check` reads classes, systems and sheets from it). Absent: coverage isn't served. */
   readonly head?: () => Promise<ModelState>;
+  /** On a branch: pull/rebase Main's latest changes into this open branch without overwriting conflicts. */
+  readonly rebase?: (who: BranchCaller) => Promise<Omit<Extract<BranchServerMessage, { type: "branch_rebase_result" }>, "type" | "requestId">>;
 }
 
 /** Round 8b words, no longer said by this service (a branch session makes a copy of itself, round 11); kept for callers that still read it. */
@@ -80,12 +84,12 @@ export class BranchService {
 
   private readonly stateListeners = new Set<(ref: BranchRef) => void>();
 
-  /** The branch's record changed elsewhere (closed, merged). Listeners hear only a change of state. */
+  /** The branch's record changed elsewhere (closed, merged, rebased). Listeners hear state or base-revision changes. */
   setCurrent(ref: BranchRef): void {
     const prior = this.branch;
     if (!prior || ref.modelId !== prior.modelId) return;
     this.branch = ref;
-    if (prior.state === ref.state) return;
+    if (prior.state === ref.state && prior.baseRevision === ref.baseRevision) return;
     for (const listener of this.stateListeners) {
       try {
         listener(ref);
@@ -135,6 +139,17 @@ export class BranchService {
         const branch = await registry.close(id, who.actorId);
         this.setCurrent(branch);
         return { type: "branch_saved", requestId, branch };
+      }
+      case "branch_rebase": {
+        const branch = this.branch;
+        if (!branch) throw new BranchRefusal(NOT_ON_A_BRANCH);
+        if (!branchAcceptsEdits(branch.state)) throw new BranchRefusal(branchClosedMessage(branch.state));
+        if (!who.canWrite && !who.lineage) throw new BranchRefusal(BRANCH_EDIT_REQUIRED);
+        if (who.lineage && isLineageStore(registry)) await this.requireEditOn(registry, who.lineage, branch.branchId);
+        if (!this.opts.rebase) throw new BranchRefusal("Rebasing from Main isn't available on this model server yet.");
+        const result = await this.opts.rebase(who);
+        if (result.status === "rebased") this.setCurrent(result.branch);
+        return { type: "branch_rebase_result", requestId, ...result };
       }
       case "version_list":
         return { type: "versions", requestId, head: await this.opts.history.headRevision(), versions: await registry.versions(this.opts.modelId) };

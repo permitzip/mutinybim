@@ -62,6 +62,7 @@ const CLASSIFICATIONS: Readonly<Record<string, RecipePlanning>> = {
   "Provenance, locked decisions and detail staleness": { stage: "check" },
   "Export 3D/DWG": { stage: "exchange" },
   "CAD link": { stage: "exchange" },
+  "Hosted model branching": { stage: "setup" },
 };
 
 /** Leave unclassified recipes available through exact topic search. Coverage is enforced by a catalogue test. */

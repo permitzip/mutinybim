@@ -42,6 +42,7 @@ export type KeptValues = Readonly<Record<string, string | number | boolean>>;
 export interface KeptPreview {
   readonly projectId: string;
   readonly modelId: string | null;
+  readonly branch?: string | null;
   readonly level: string | null;
   readonly zone: string | null;
   readonly values: KeptValues;
@@ -90,14 +91,14 @@ function isValues(value: unknown): value is KeptValues {
 
 function parsePreview(value: unknown): KeptPreview | null {
   if (!isRecord(value)) return null;
-  const { projectId, modelId, level, zone, values, selection, selectionContext, outputHash, actionReceipt, at } = value;
+  const { projectId, modelId, branch, level, zone, values, selection, selectionContext, outputHash, actionReceipt, at } = value;
   if (typeof projectId !== "string" || typeof outputHash !== "string" || typeof at !== "number" || !isValues(values)) return null;
   const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
   const ids = Array.isArray(selection) ? selection.filter((s): s is string => typeof s === "string") : null;
   const pinned = selectionContext === undefined ? undefined : assistantSelectionContextSchema.safeParse(selectionContext);
   if (pinned && !pinned.success) return null;
   return {
-    projectId, modelId: text(modelId), level: text(level), zone: text(zone), values, selection: ids,
+    projectId, modelId: text(modelId), ...(branch !== undefined ? { branch: text(branch) } : {}), level: text(level), zone: text(zone), values, selection: ids,
     ...(pinned?.success ? { selectionContext: pinned.data } : {}),
     outputHash, at,
     ...(typeof actionReceipt === "string" && /^sha256:[a-f0-9]{64}$/.test(actionReceipt) ? { actionReceipt } : {}),

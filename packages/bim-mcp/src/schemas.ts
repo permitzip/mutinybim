@@ -52,6 +52,15 @@ export const BASE_REVISION = {
   base_revision: z.number().int().min(0).optional().describe("The revision you read; a newer overlapping change answers conflict."),
 };
 
+export const BRANCH_ARG = {
+  branch: z
+    .string()
+    .min(1)
+    .max(160)
+    .optional()
+    .describe('Optional hosted branch ID, exact branch name, or "main" to target instead of the thread\'s default branch.'),
+};
+
 /**
  * The same arguments with the words the trade tools (one-line, pipe sizing
  * and the rest of the trade packs) were frozen with on Oct 30: those tools

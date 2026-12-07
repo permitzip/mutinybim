@@ -15,12 +15,14 @@ import {
   NO_MODEL_ACCESS,
   NO_SUCH_MODEL,
   STORAGE_UNAVAILABLE,
+  BranchRefusal,
   BranchService,
   Sequencer,
   SyncHub,
   authorizationModelId,
   authorizeConnection,
   branchHistory,
+  computeBranchRebase,
   storeHistory,
   kernelScheduleEvaluator,
   mergeSessionHandler,
@@ -289,7 +291,12 @@ function mergeHandler(input: {
 }) {
   return mergeSessionHandler({
     source: input.source,
-    sides: async () => ({ branch: input.service.current() ?? input.branchRef, mainHistory: input.mainHistory, branchHistory: branchHistory(input.branchRef, input.store, input.mainHistory), branchHead: await input.sequencer.head() }),
+    sides: async () => ({
+      branch: input.service.current() ?? input.branchRef,
+      mainHistory: input.mainHistory,
+      branchHistory: branchHistory(() => input.service.current()?.baseRevision ?? input.branchRef.baseRevision, input.store, input.mainHistory),
+      branchHead: await input.sequencer.head(),
+    }),
     who: (connectionId, principal) => {
       const conn = input.conns.get(connectionId);
       // A merge lands on the parent: edit there decides (round 11), never edit on this copy.
@@ -378,13 +385,75 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   const t0 = performance.now();
   const sequencer = await Sequencer.start(store, config.groupCommit); // throws LeaseHeldError while another process owns the model
   const mainHistory = baseSource ? storeHistory(baseSource) : null;
+  const ownHistory = branchRef && mainHistory ? branchHistory(() => branchService?.current()?.baseRevision ?? branchRef.baseRevision, store, mainHistory) : storeHistory(store);
+  let onRebased: ((model: ModelState) => void) | null = null;
   branchService = new BranchService({
     modelId,
     registry: branchRegistry,
-    history: branchRef && mainHistory ? branchHistory(branchRef, store, mainHistory) : storeHistory(store),
+    history: ownHistory,
     ...(mainHistory ? { main: mainHistory } : {}),
     branch: branchRef,
     head: () => sequencer.head(),
+    ...(branchRef && mainHistory && baseSource && parentModelId
+      ? {
+          rebase: (who) =>
+            sequencer.serialize(async () => {
+              const current = branchService?.current() ?? branchRef;
+              const allRows = await pgLineages.rows(current.baseModelId);
+              const hasOpenChild = allRows.some(
+                (r) => r.lineage.parent?.lineageId === current.branchId && branchAcceptsEdits(r.lineage.state),
+              );
+              if (hasOpenChild) {
+                throw new BranchRefusal("This branch has open child copies forked from it. Close or merge them before rebasing.");
+              }
+              const mainHeadModel = await baseSource.head();
+              const computed = await computeBranchRebase({
+                branch: current,
+                mainHeadModel,
+                mainHistory,
+                branchHistory: ownHistory,
+                actor: {
+                  id: who.actorId,
+                  name: who.actorId,
+                  kind: who.actorId.startsWith("agent:") ? "agent" : "human",
+                },
+              });
+              if (computed.status !== "rebased") {
+                return {
+                  status: computed.status,
+                  branch: current,
+                  previousBaseRevision: computed.previousBaseRevision,
+                  baseRevision: computed.baseRevision,
+                  branchHead: computed.branchHead,
+                  mainHead: computed.mainHead,
+                  autoMergedIds: computed.autoMergedIds,
+                  conflicts: computed.conflicts,
+                  message: computed.message,
+                };
+              }
+              await store.rebaseBranch({
+                parentModelId,
+                newBaseRevision: computed.baseRevision,
+                model: computed.model,
+                ownChangeset: computed.ownChangeset,
+              });
+              const updated = (await branchRegistry.get(modelId)) ?? { ...current, baseRevision: computed.baseRevision };
+              branchChanged(updated);
+              onRebased?.(computed.model);
+              return {
+                status: "rebased",
+                branch: updated,
+                previousBaseRevision: computed.previousBaseRevision,
+                baseRevision: computed.baseRevision,
+                branchHead: computed.branchHead,
+                mainHead: computed.mainHead,
+                autoMergedIds: computed.autoMergedIds,
+                conflicts: [],
+                message: computed.message,
+              };
+            }),
+        }
+      : {}),
   });
   const service = branchService;
   // A merged or closed branch refuses edits here first; the write's own guard refuses them in the database too.
@@ -420,6 +489,10 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   const storage = store.storageFeatures();
   // The head as last committed, for what a host holds now (quantity deltas read openings through it).
   let headNow: ModelState = head;
+  onRebased = (next) => {
+    headNow = next;
+    bindServedModelState(next);
+  };
   sequencer.onCommit(() => {
     sequencer
       .head()
@@ -428,7 +501,6 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
       })
       .catch((err) => console.error("[bim-authority] reading the head after a commit failed", { modelId, err }));
   });
-  const ownHistory = branchRef && mainHistory ? branchHistory(branchRef, store, mainHistory) : storeHistory(store);
   const parentLineageId = chain?.[1]?.lineage.id ?? null;
   const merge = mergeApprovals && branchRef && mainHistory && parentModelId && parentLineageId ? mergeHandler({ modelId, branchRef, parentModelId, parentLineageId, service, sequencer, store, mainHistory, conns, source: mergeApprovals }) : null;
   const baseModelId = branchRef?.baseModelId ?? modelId;

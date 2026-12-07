@@ -817,6 +817,12 @@ export interface SourceDocumentPin { readonly id: string; readonly revision: str
 /** Whole minor units of one currency, such as USD cents. */
 export interface MoneyAmount { readonly minor: number; readonly currency: string }
 export interface CostReportScope { readonly projectId: string; readonly scopeId: string; readonly basis: string; readonly currency: string }
+/** Hosted branch metadata carried on a script slice when the model server supports branches. */
+export interface SliceBranchInfo { readonly id: string; readonly name: string; readonly state: string; readonly baseRevision: number }
+export interface BranchCreateSpec { readonly name: string; readonly fromRevision?: number }
+export interface BranchCheckoutSpec { readonly target: string }
+export interface BranchProposeMergeSpec { readonly summary?: string }
+export interface BranchRebaseFromMainSpec { readonly summary?: string }
 export interface CostReportLine { readonly category: string; readonly line: string; readonly sourceLine: string; readonly amount: MoneyAmount; readonly objectIds?: readonly string[]; readonly evidence?: DocumentEvidenceAnchor }
 export interface CostReport {
   readonly id: string; readonly revision: string; readonly kind: "approved_budget" | "detail_estimate";

@@ -370,7 +370,11 @@ export class SyncHub {
     }
     if (isBranchClientMessage(msg)) {
       const branches = this.options.branches;
-      this.sendTo(conn, branches ? await branches.handle(msg, principal) : { type: "request_refused", requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE });
+      const reply = branches ? await branches.handle(msg, principal) : { type: "request_refused" as const, requestId: msg.requestId, reason: BRANCHES_UNAVAILABLE };
+      if (reply.type === "branch_rebase_result" && reply.status === "rebased") {
+        await this.broadcastWelcome();
+      }
+      this.sendTo(conn, reply);
       return;
     }
     if (isLineageClientMessage(msg)) {
@@ -617,6 +621,19 @@ export class SyncHub {
       elements: elementCount(model.elements),
     });
     if (this.metrics.joins.length > JOIN_HISTORY) this.metrics.joins.splice(0, this.metrics.joins.length - JOIN_HISTORY);
+  }
+
+  /** Send a fresh welcome to every signed-in connection (used after a branch rebase replaces the branch head and base revision). */
+  private async broadcastWelcome(): Promise<void> {
+    const started = performance.now();
+    this.held.clear();
+    this.scheduleHeld.clear();
+    const head = await this.sequencer.head();
+    this.durable = this.sequencer.durableRevision(head.revision);
+    for (const conn of this.connections.values()) {
+      if (!this.principals.has(conn.id)) continue;
+      await this.sendWelcome(conn, started);
+    }
   }
 
   /**

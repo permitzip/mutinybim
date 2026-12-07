@@ -12,6 +12,14 @@ import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 
 export const SLICE_FORMAT = "mutinybim-slice";
 
+/** Hosted branch metadata carried on a script slice when the model server supports branches. */
+export interface SliceBranchInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly state: string;
+  readonly baseRevision: number;
+}
+
 export interface ModelSlice {
   readonly format: typeof SLICE_FORMAT;
   readonly version: 1;
@@ -67,6 +75,16 @@ export interface ModelSlice {
     readonly outside: AudienceWithheld;
     readonly byParty?: Readonly<Record<string, AudienceWithheld>>;
   };
+  /** Current hosted branch this slice was read from (null when on Main; undefined when server does not support branches). */
+  readonly branch?: SliceBranchInfo | null;
+  /** Hosted branches known on this model slice (undefined when server does not support branches). */
+  readonly branches?: readonly SliceBranchInfo[];
+  /**
+   * Optional revision used to seed deterministic `ctx.id(...)` / `ctx.random()` values.
+   * When rebasing a previewed script onto a newer disjoint HEAD, passing the preview's
+   * `base_revision` keeps newly created element IDs identical to the approved preview.
+   */
+  readonly seedRevision?: number;
 }
 
 /** Options controlling how `sliceModel` builds a script's model slice. */
@@ -77,6 +95,12 @@ export interface SliceModelOptions {
    * (default `false`, fail-closed).
    */
   readonly includePrivateNotes?: boolean;
+  /** Current hosted branch metadata when read from a branch-capable model server (null on Main). */
+  readonly branch?: SliceBranchInfo | null;
+  /** Hosted branches known on the model when read from a branch-capable model server. */
+  readonly branches?: readonly SliceBranchInfo[];
+  /** Optional revision used to seed deterministic IDs during disjoint HEAD rebase. */
+  readonly seedRevision?: number;
 }
 
 /** The calculation registry scripts run (pure: no files, no network). */
@@ -103,6 +127,12 @@ export function modelAddOns(model: ModelState): ScriptAddOn[] {
 }
 
 const scriptAddOnSchema = z.object({ id: z.string().min(1).max(200), version: z.string().min(1).max(64) });
+const sliceBranchInfoSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+  state: z.string().min(1).max(40),
+  baseRevision: z.number().int().min(0),
+});
 
 /** For reading a slice a host sent (the runner's input). Elements and settings stay the kernel's to check when commands run. */
 export const modelSliceSchema = z.object({
@@ -128,6 +158,9 @@ export const modelSliceSchema = z.object({
     outside: z.object({ records: z.number().int().min(0), notes: z.number().int().min(0) }),
     byParty: z.record(z.string().min(1).max(120), z.object({ records: z.number().int().min(0), notes: z.number().int().min(0) })).optional(),
   }).optional(),
+  branch: sliceBranchInfoSchema.nullable().optional(),
+  branches: z.array(sliceBranchInfoSchema).max(500).optional(),
+  seedRevision: z.number().int().min(0).optional(),
 });
 
 export class ScriptReadError extends Error {
@@ -393,6 +426,9 @@ export function sliceModel(
     ...(Object.keys(elements).length === modelElementCount && connections.length === model.connections.length ? { complete: true } : {}),
     ...(includePrivateNotes ? { includePrivateNotes: true } : {}),
     ...(sliceWithheld ? { audienceWithheld: sliceWithheld } : {}),
+    ...(options.branch !== undefined ? { branch: options.branch } : {}),
+    ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
+    ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),
   };
 }
 
