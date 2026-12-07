@@ -814,13 +814,13 @@ export class PostgresCommitStore implements PipelinedCommitStore {
   }): Promise<void> {
     if (!this.opts.branch) throw new BranchRefusal("Only open branches can be rebased onto Main.");
     const term = this.term;
-    if (!term) throw new StaleLeaseError();
+    if (!term) throw new StaleLeaseError(-1, -1);
     if ((this.opts.processLeaseChecks?.() ?? true) && term.expiresAt.getTime() <= Date.now()) {
-      throw new StaleLeaseError();
+      throw new StaleLeaseError(term.generation, -1);
     }
     if (!this.cache) await this.head();
     const cached = this.cache;
-    if (!cached) throw new StaleLeaseError();
+    if (!cached) throw new StaleLeaseError(term.generation, -1);
     const epoch = cached.epoch;
     const id = this.opts.modelId;
     const { parentModelId, newBaseRevision, model, ownChangeset } = input;
@@ -832,7 +832,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
           and lease_owner = ${term.owner} and lease_generation = ${term.generation}
           and lease_expires_at > clock_timestamp()
         for update`;
-      if (!guard) throw new StaleLeaseError();
+      if (!guard) throw new StaleLeaseError(term.generation, -1);
       const state = readBranchState(guard.branch_state);
       if (!branchAcceptsEdits(state)) {
         this.opts.onBranchState?.(state);

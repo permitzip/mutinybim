@@ -401,7 +401,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
               const current = branchService?.current() ?? branchRef;
               const allRows = await pgLineages.rows(current.baseModelId);
               const hasOpenChild = allRows.some(
-                (r) => r.lineage.parent?.lineageId === current.branchId && branchAcceptsEdits(r.lineage.state),
+                (r) => r.lineage.parent?.lineageId === current.branchId && r.lineage.state !== "merged" && r.lineage.state !== "closed",
               );
               if (hasOpenChild) {
                 throw new BranchRefusal("This branch has open child copies forked from it. Close or merge them before rebasing.");
