@@ -15,6 +15,10 @@
 
 <!-- The hot path this touches, if any, and its budget at 250k and 1M elements. Before and after numbers when it matters. "None" is a fine answer. -->
 
+## Evidence / verification
+
+<!-- For UI, 3D or sheet changes: paste a screenshot or short clip (light and dark). For script/MCP or calc changes: paste the script snippet or verification output. -->
+
 ## Checklist
 
 - [ ] Every commit is signed off (`git commit -s`), per the DCO.

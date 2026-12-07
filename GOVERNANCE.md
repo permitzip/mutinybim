@@ -8,6 +8,22 @@ decides what, and how that changes.
 **Contributors.** Anyone who opens an issue, reviews a pull request, writes
 docs or sends code. Every commit carries a DCO sign-off.
 
+**Reviewers (Triage).** Trusted contributors invited with GitHub's built-in
+`Triage` repository role, who help keep the pull request queue moving without
+holding direct merge access to `main`. Anyone with `Triage` (or higher) access
+on the repository is automatically recognized by the triage workflow; optional
+path-based auto-assignment is configured in
+[`.github/pr-governance.json`](.github/pr-governance.json). Reviewers:
+
+- triage issues and pull requests (labels, duplicates, stale checks);
+- review pull requests for bedrock compliance, script/showcase parity, tests,
+  and clarity;
+- approve pull requests to move them to `ready-to-merge` for final maintainer
+  review and merge (or request changes with clear feedback).
+
+Thoughtful code reviews count as active project contributions alongside merged
+pull requests.
+
 **Maintainers.** The core team. Maintainers:
 
 - review and merge pull requests;

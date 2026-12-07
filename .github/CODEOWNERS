@@ -1,2 +1,5 @@
 # Every change needs a code owner's review (branch ruleset on main).
+# Trusted reviewers with GitHub Triage access (review & approve without merge
+# permission) are routed via .github/pr-governance.json rather than CODEOWNERS,
+# because GitHub CODEOWNERS only recognizes users with Write access.
 * @keneek

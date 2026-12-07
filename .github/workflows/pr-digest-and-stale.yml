@@ -1,0 +1,348 @@
+# Daily PR digest (sorted into ready-to-merge, needs-review, waiting-on-author,
+# and collapsed drafts) plus stale PR sweep and review-label sync.
+# Policy & config: .github/pr-governance.json.
+name: PR digest and stale sweep
+
+on:
+  schedule:
+    # 09:00 America/New_York during Eastern Standard Time.
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview actions without mutating PRs or posting to Discord
+        type: boolean
+        default: true
+      run_stale_sweep:
+        description: Run the stale PR nudge/close sweep
+        type: boolean
+        default: true
+      sync_labels:
+        description: Ensure all PR governance labels exist on the repository
+        type: boolean
+        default: false
+      post_discord:
+        description: Post digest to DISCORD_PR_DIGEST_WEBHOOK if configured
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  checks: read
+  statuses: read
+
+concurrency:
+  group: pr-digest-and-stale
+  cancel-in-progress: false
+
+jobs:
+  sync-labels:
+    if: github.event_name == 'workflow_dispatch' && inputs.sync_labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const path = require("node:path");
+            const { ensureLabels } = require(
+              path.join(process.env.GITHUB_WORKSPACE, ".github/scripts/ensure-labels.cjs")
+            );
+            const result = await ensureLabels({
+              github,
+              owner: context.repo.owner,
+              repo: context.repo.repo
+            });
+            core.info(`Label sync: ${JSON.stringify(result)}`);
+
+  digest-and-stale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DISCORD_WEBHOOK: ${{ secrets.DISCORD_PR_DIGEST_WEBHOOK }}
+      DISCORD_MENTIONS_JSON: ${{ vars.DISCORD_PR_DIGEST_MENTIONS }}
+      DIGEST_ISSUE_NUMBER: ${{ vars.PR_DIGEST_ISSUE_NUMBER }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const gov = require(path.join(process.env.GITHUB_WORKSPACE, ".github/scripts/pr-governance.cjs"));
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const isManual = context.eventName === "workflow_dispatch";
+            const dryRun = isManual ? "${{ inputs.dry_run }}" === "true" : false;
+            const runStale = isManual ? "${{ inputs.run_stale_sweep }}" === "true" : true;
+            const postDiscord = isManual ? "${{ inputs.post_discord }}" === "true" : true;
+
+            const config = gov.loadGovernanceConfig(
+              path.join(process.env.GITHUB_WORKSPACE, ".github/pr-governance.json")
+            );
+            const nowMs = Date.now();
+            const MAX_STALE_ACTIONS_PER_RUN = 20;
+
+            const existingRepoLabels = new Set(
+              (await github.paginate(github.rest.issues.listLabelsForRepo, { owner, repo, per_page: 100 }))
+                .map((l) => l.name)
+            );
+
+            const openPrs = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: "open", per_page: 100
+            });
+
+            async function getCiState(sha) {
+              const [statusRes, checksRes] = await Promise.all([
+                github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: sha }),
+                github.rest.checks.listForRef({ owner, repo, ref: sha, per_page: 100 })
+              ]);
+              const runs = (checksRes.data && checksRes.data.check_runs) || [];
+              const statuses = (statusRes.data && statusRes.data.statuses) || [];
+              if (!runs.length && !statuses.length) return "unknown";
+
+              const badConclusions = new Set(["failure", "timed_out", "action_required", "cancelled", "startup_failure"]);
+              if (
+                statuses.some((s) => s.state === "failure" || s.state === "error") ||
+                runs.some((r) => r.status === "completed" && badConclusions.has(r.conclusion))
+              ) {
+                return "failure";
+              }
+              if (
+                statuses.some((s) => s.state === "pending") ||
+                runs.some((r) => r.status !== "completed")
+              ) {
+                return "pending";
+              }
+              return "success";
+            }
+
+            async function getPrActivity(pr) {
+              const [comments, reviews, commitRes] = await Promise.all([
+                github.paginate(github.rest.issues.listComments, {
+                  owner, repo, issue_number: pr.number, per_page: 100
+                }),
+                github.paginate(github.rest.pulls.listReviews, {
+                  owner, repo, pull_number: pr.number, per_page: 100
+                }),
+                github.rest.repos.getCommit({ owner, repo, ref: pr.head.sha }).catch(() => null)
+              ]);
+              const commitDate =
+                commitRes &&
+                commitRes.data &&
+                commitRes.data.commit &&
+                ((commitRes.data.commit.committer && commitRes.data.commit.committer.date) ||
+                  (commitRes.data.commit.author && commitRes.data.commit.author.date));
+              const lastCommitMs = Date.parse(commitDate || 0) || 0;
+              return gov.computePrActivityTimestamps({ pr, comments, reviews, lastCommitMs });
+            }
+
+            const enriched = [];
+            const staleActions = [];
+            let staleApplied = 0;
+
+            for (const pr of openPrs) {
+              const labels = (pr.labels || []).map((l) => l.name);
+              let ciState = "unknown";
+              let reviewState = "NONE";
+              let approvers = [];
+
+              // Detailed CI + review inspection for non-draft PRs (plus area + review label sync).
+              if (!pr.draft) {
+                const [ci, reviews, files] = await Promise.all([
+                  getCiState(pr.head.sha),
+                  github.paginate(github.rest.pulls.listReviews, {
+                    owner, repo, pull_number: pr.number, per_page: 100
+                  }),
+                  github.paginate(github.rest.pulls.listFiles, {
+                    owner, repo, pull_number: pr.number, per_page: 100
+                  })
+                ]);
+                ciState = ci;
+                reviewState = gov.summarizeEligibleReviewState(reviews, pr.user.login, config);
+                const areaMatch = gov.matchAreaRules(files.map((f) => f.filename), config);
+                const latestByUser = new Map();
+                for (const r of reviews) {
+                  const login = r.user && r.user.login;
+                  if (
+                    !login ||
+                    login.toLowerCase() === pr.user.login.toLowerCase() ||
+                    !gov.isEligibleReviewer({ login, author_association: r.author_association }, config)
+                  ) {
+                    continue;
+                  }
+                  if (r.state === "APPROVED" || r.state === "CHANGES_REQUESTED") {
+                    latestByUser.set(login, r.state);
+                  } else if (r.state === "DISMISSED") {
+                    latestByUser.delete(login);
+                  }
+                }
+                approvers = [...latestByUser.entries()]
+                  .filter(([, st]) => st === "APPROVED")
+                  .map(([login]) => login);
+
+                if (!dryRun) {
+                  const patch = gov.computeStatusLabelPatch({
+                    isDraft: false,
+                    overWipLimit: labels.includes("wip-limit"),
+                    currentLabels: labels,
+                    reviewState,
+                    ciState
+                  });
+                  const missingAreas = areaMatch.labels.filter((n) => !labels.includes(n));
+                  const toAdd = [...new Set([...patch.add, ...missingAreas])].filter((n) =>
+                    existingRepoLabels.has(n)
+                  );
+                  if (toAdd.length) {
+                    await github.rest.issues.addLabels({
+                      owner, repo, issue_number: pr.number, labels: toAdd
+                    });
+                    labels.push(...toAdd);
+                  }
+                  for (const name of patch.remove) {
+                    try {
+                      await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name });
+                      const idx = labels.indexOf(name);
+                      if (idx >= 0) labels.splice(idx, 1);
+                    } catch (err) {
+                      if (err.status !== 404) throw err;
+                    }
+                  }
+                }
+              }
+
+              // Stale sweep (two-step: 7d nudge -> grace window -> close; capped per run).
+              // Always inspect PRs that are already marked `stale` OR have aged past the nudge
+              // threshold, using non-bot activity timestamps so our own nudge comment never
+              // resets the inactivity timer.
+              if (runStale && staleApplied < MAX_STALE_ACTIONS_PER_RUN) {
+                const updatedMs = Date.parse(pr.updated_at || pr.created_at || 0) || nowMs;
+                const minNudgeMs =
+                  (pr.draft ? config.stale.draftNudgeDays : config.stale.readyNudgeDays) * gov.DAY_MS;
+                const maybeStale = labels.includes("stale") || nowMs - updatedMs >= minNudgeMs;
+                if (maybeStale) {
+                  const { lastActivityMs, lastNudgeMs } = await getPrActivity(pr);
+                  const decision = gov.evaluateStalePr({
+                    pr: { ...pr, labels },
+                    nowMs,
+                    lastActivityMs,
+                    lastNudgeMs,
+                    config
+                  });
+                  if (decision.action !== "none") {
+                    staleActions.push({ number: pr.number, draft: Boolean(pr.draft), ...decision });
+                    staleApplied += 1;
+                    if (!dryRun) {
+                      if (decision.action === "nudge") {
+                        if (existingRepoLabels.has("stale") && !labels.includes("stale")) {
+                          await github.rest.issues.addLabels({
+                            owner, repo, issue_number: pr.number, labels: ["stale"]
+                          });
+                          labels.push("stale");
+                        }
+                        await github.rest.issues.createComment({
+                          owner,
+                          repo,
+                          issue_number: pr.number,
+                          body: gov.buildStaleComment({
+                            pr,
+                            action: "nudge",
+                            idleDays: decision.idleDays,
+                            graceDays: decision.graceDays
+                          })
+                        });
+                      } else if (decision.action === "close") {
+                        await github.rest.issues.createComment({
+                          owner,
+                          repo,
+                          issue_number: pr.number,
+                          body: gov.buildStaleComment({
+                            pr,
+                            action: "close",
+                            idleDays: decision.idleDays,
+                            graceDays: decision.graceDays
+                          })
+                        });
+                        await github.rest.pulls.update({
+                          owner, repo, pull_number: pr.number, state: "closed"
+                        });
+                        continue; // Exclude just-closed PR from digest.
+                      }
+                    }
+                  }
+                }
+              }
+
+              enriched.push({
+                ...pr,
+                labels,
+                ciState,
+                reviewState,
+                approvers
+              });
+            }
+
+            const digest = gov.classifyOpenPrsForDigest({ prs: enriched, config, nowMs });
+            const markdown = gov.formatDigestMarkdown(digest, { repo: `${owner}/${repo}` });
+
+            const staleSummary = staleActions.length
+              ? `\n\n### Stale sweep (${dryRun ? "dry-run preview" : "applied"}: ${staleActions.length})\n` +
+                staleActions
+                  .map((s) => `- #${s.number} (${s.draft ? "draft" : "ready"}): **${s.action}** (${s.idleDays}d idle)`)
+                  .join("\n")
+              : `\n\n_Stale sweep (${dryRun ? "dry-run" : "live"}): no PRs due for nudge or close._`;
+
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown + staleSummary + "\n");
+            }
+
+            // Optional pinned GitHub issue digest update.
+            const issueNum = Number(process.env.DIGEST_ISSUE_NUMBER || 0);
+            if (!dryRun && Number.isInteger(issueNum) && issueNum > 0) {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: issueNum,
+                body: markdown
+              });
+            }
+
+            // Optional Discord webhook delivery.
+            // Repo variable DISCORD_PR_DIGEST_MENTIONS (optional JSON) keeps private Discord IDs
+            // out of git, e.g. {"readyToMerge":["<@123>"],"needsReview":["<@&456>"],"users":{"5hyycjb77y":"123"}}.
+            const webhook = (process.env.DISCORD_WEBHOOK || "").trim();
+            if (!dryRun && postDiscord && webhook) {
+              let mentionCfg = {};
+              const rawMentions = (process.env.DISCORD_MENTIONS_JSON || "").trim();
+              if (rawMentions) {
+                try {
+                  mentionCfg = JSON.parse(rawMentions);
+                } catch (err) {
+                  core.warning(`Ignoring invalid DISCORD_PR_DIGEST_MENTIONS JSON: ${err.message}`);
+                }
+              }
+              const content = gov.formatDigestDiscord(digest, {
+                repo: `${owner}/${repo}`,
+                discordUserIds: mentionCfg.users || {},
+                readyToMergeMentions: Array.isArray(mentionCfg.readyToMerge) ? mentionCfg.readyToMerge : [],
+                needsReviewMentions: Array.isArray(mentionCfg.needsReview) ? mentionCfg.needsReview : []
+              });
+              const res = await fetch(webhook, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ content })
+              });
+              if (!res.ok) {
+                throw new Error(`Discord webhook failed: ${res.status} ${await res.text()}`);
+              }
+            }

@@ -1,0 +1,511 @@
+# Auto-label PRs by touched area, enforce per-contributor open-PR WIP limits,
+# route ready PRs to trusted reviewers, and keep status labels in sync.
+# Policy & config: .github/pr-governance.json and CONTRIBUTING.md.
+#
+# Security: uses workflow_run (after the read-only DCO workflow) instead of
+# pull_request_target so public-repo Actions security policies stay intact.
+# Only checks out .github from main and never executes PR head code.
+name: PR triage
+
+on:
+  workflow_run:
+    workflows: ["DCO"]
+    types:
+      - completed
+  pull_request_review:
+    types:
+      - submitted
+      - dismissed
+  issue_comment:
+    types:
+      - created
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  statuses: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: pr-triage-${{ github.event.workflow_run.id || github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage-pr:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const path = require("node:path");
+            const { execFileSync } = require("node:child_process");
+            const fs = require("node:fs");
+            const os = require("node:os");
+            const gov = require(path.join(process.env.GITHUB_WORKSPACE, ".github/scripts/pr-governance.cjs"));
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const run = context.payload.workflow_run;
+
+            let pull_number = null;
+            let action = "synchronize";
+
+            // Only trust the artifact if the run's head commit is on our repo; otherwise
+            // verify the resolved PR's head SHA matches workflow_run.head_sha so a malicious
+            // fork cannot spoof another PR's number inside meta.json.
+            const artifactsRes = await github.rest.actions.listWorkflowRunArtifacts({
+              owner,
+              repo,
+              run_id: run.id
+            });
+            const metaArtifact = (artifactsRes.data.artifacts || []).find(
+              (a) => a.name === "pr-triage-meta" && !a.expired
+            );
+
+            let candidateNumber = null;
+            let candidateAction = null;
+
+            if (metaArtifact) {
+              const dl = await github.rest.actions.downloadArtifact({
+                owner,
+                repo,
+                artifact_id: metaArtifact.id,
+                archive_format: "zip"
+              });
+              const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-triage-"));
+              const zipPath = path.join(tmpDir, "meta.zip");
+              fs.writeFileSync(zipPath, Buffer.from(dl.data));
+              execFileSync("unzip", ["-oq", zipPath, "-d", tmpDir]);
+              const metaRaw = fs.readFileSync(path.join(tmpDir, "meta.json"), "utf8");
+              const meta = JSON.parse(metaRaw);
+              if (Number.isInteger(meta.number) && meta.number > 0) {
+                candidateNumber = meta.number;
+              }
+              if (
+                typeof meta.action === "string" &&
+                ["opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft"].includes(meta.action)
+              ) {
+                candidateAction = meta.action;
+              }
+            }
+
+            const allOpen = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: "open", per_page: 100
+            });
+
+            // Primary verification: match against the GitHub-authenticated head_sha on open PRs.
+            let pr = null;
+            if (candidateNumber) {
+              const byNum = allOpen.find((item) => item.number === candidateNumber);
+              if (byNum && byNum.head && byNum.head.sha === run.head_sha) {
+                pr = byNum;
+              }
+            }
+            if (!pr && run.pull_requests && run.pull_requests.length) {
+              const num = run.pull_requests[0].number;
+              const byEvent = allOpen.find((item) => item.number === num);
+              if (byEvent && byEvent.head && byEvent.head.sha === run.head_sha) {
+                pr = byEvent;
+              }
+            }
+            if (!pr && run.head_sha) {
+              pr = allOpen.find((item) => item.head && item.head.sha === run.head_sha) || null;
+            }
+
+            if (!pr) {
+              core.info(`No open PR matches head_sha ${run.head_sha} for workflow_run ${run.id}; skipping.`);
+              return;
+            }
+
+            pull_number = pr.number;
+            // For action: trust candidateAction only if it matched this exact PR, or infer "opened"
+            // if the PR was created within the last 5 minutes and has no WIP/status labels yet.
+            if (candidateNumber === pull_number && candidateAction) {
+              action = candidateAction;
+            } else {
+              const ageMs = Date.now() - (Date.parse(pr.created_at || 0) || 0);
+              const hasAnyGovLabel = (pr.labels || []).some((l) =>
+                ["needs-review", "changes-requested", "ready-to-merge", "wip-limit"].includes(l.name)
+              );
+              if (ageMs >= 0 && ageMs < 5 * 60 * 1000 && !hasAnyGovLabel) {
+                action = "opened";
+              }
+            }
+
+            const author = pr.user && pr.user.login;
+            if (!author || pr.state !== "open") return;
+
+            const config = gov.loadGovernanceConfig(
+              path.join(process.env.GITHUB_WORKSPACE, ".github/pr-governance.json")
+            );
+            if (gov.isBot(author, config)) return;
+
+            const currentLabels = (pr.labels || []).map((l) => l.name);
+            const existingRepoLabels = new Set(
+              (await github.paginate(github.rest.issues.listLabelsForRepo, { owner, repo, per_page: 100 }))
+                .map((l) => l.name)
+            );
+
+            async function addLabelsSafe(names) {
+              const valid = names.filter((n) => existingRepoLabels.has(n) && !currentLabels.includes(n));
+              if (!valid.length) return;
+              await github.rest.issues.addLabels({ owner, repo, issue_number: pull_number, labels: valid });
+              for (const n of valid) currentLabels.push(n);
+            }
+
+            async function removeLabelSafe(name) {
+              if (!currentLabels.includes(name)) return;
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: pull_number, name });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+              }
+            }
+
+            // 1. Area and discipline labels from touched paths.
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number, per_page: 100
+            });
+            const changedPaths = files.map((f) => f.filename);
+            const areaMatch = gov.matchAreaRules(changedPaths, config);
+            await addLabelsSafe(areaMatch.labels);
+
+            // Clear stale label whenever the author pushes or reopens.
+            if (action === "synchronize" || action === "reopened" || action === "ready_for_review") {
+              await removeLabelSafe("stale");
+            }
+
+            // 2. Per-contributor open-PR WIP limits (ready, draft, and total).
+            const openByAuthor = allOpen.filter(
+              (item) => item.user && item.user.login.toLowerCase() === author.toLowerCase()
+            );
+            const wipEval = gov.evaluateWipLimits({
+              author,
+              isDraft: Boolean(pr.draft),
+              currentPrNumber: pull_number,
+              openPrsByAuthor: openByAuthor,
+              config
+            });
+
+            const shouldCloseNew =
+              wipEval.overLimit &&
+              (action === "opened" || action === "reopened") &&
+              Boolean(config.limits.closeNewOverLimit);
+
+            if (wipEval.overLimit) {
+              const patch = gov.computeStatusLabelPatch({
+                isDraft: Boolean(pr.draft),
+                overWipLimit: true,
+                currentLabels,
+                reviewState: "NONE"
+              });
+              await addLabelsSafe(patch.add);
+              for (const rem of patch.remove) await removeLabelSafe(rem);
+
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner, repo, issue_number: pull_number, per_page: 100
+              });
+              const alreadyNotified = comments.some((c) => c.body && c.body.includes(gov.WIP_MARKER));
+              if (!alreadyNotified || shouldCloseNew) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: pull_number,
+                  body: gov.buildWipLimitComment({ author, evaluation: wipEval, closed: shouldCloseNew })
+                });
+              }
+              if (shouldCloseNew) {
+                await github.rest.pulls.update({ owner, repo, pull_number, state: "closed" });
+              }
+              return;
+            }
+
+            async function getCiState(sha) {
+              const [statusRes, checksRes] = await Promise.all([
+                github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: sha }),
+                github.rest.checks.listForRef({ owner, repo, ref: sha, per_page: 100 })
+              ]);
+              const runs = (checksRes.data && checksRes.data.check_runs) || [];
+              const statuses = (statusRes.data && statusRes.data.statuses) || [];
+              if (!runs.length && !statuses.length) return "unknown";
+              const badConclusions = new Set(["failure", "timed_out", "action_required", "cancelled", "startup_failure"]);
+              if (
+                statuses.some((s) => s.state === "failure" || s.state === "error") ||
+                runs.some((r) => r.status === "completed" && badConclusions.has(r.conclusion))
+              ) {
+                return "failure";
+              }
+              if (
+                statuses.some((s) => s.state === "pending") ||
+                runs.some((r) => r.status !== "completed")
+              ) {
+                return "pending";
+              }
+              return "success";
+            }
+
+            // 3. Status labels from live eligible reviewer decisions + CI state.
+            const [reviews, ciState] = await Promise.all([
+              github.paginate(github.rest.pulls.listReviews, {
+                owner, repo, pull_number, per_page: 100
+              }),
+              pr.draft ? Promise.resolve("unknown") : getCiState(pr.head.sha)
+            ]);
+            const reviewState = gov.summarizeEligibleReviewState(reviews, author, config);
+
+            const statusPatch = gov.computeStatusLabelPatch({
+              isDraft: Boolean(pr.draft),
+              overWipLimit: false,
+              currentLabels,
+              reviewState,
+              ciState
+            });
+            await addLabelsSafe(statusPatch.add);
+            for (const rem of statusPatch.remove) await removeLabelSafe(rem);
+
+            // 4. Auto-request reviewers / teams for ready PRs without a decision yet.
+            if (!pr.draft && reviewState === "NONE") {
+              const existingRequested = (pr.requested_reviewers || []).map((u) => u.login);
+              const existingTeamRequested = (pr.requested_teams || []).map((t) => t.slug);
+              const existingReviewedBy = reviews
+                .filter((r) => r.user && r.user.login && r.state !== "COMMENTED")
+                .map((r) => r.user.login);
+              const { reviewers: toRequest, teamReviewers: toRequestTeams } = gov.selectReviewers({
+                author,
+                changedFiles: changedPaths,
+                isDraft: false,
+                overWipLimit: false,
+                prNumber: pull_number,
+                existingRequested,
+                existingTeamRequested,
+                existingReviewedBy,
+                config
+              });
+              if (toRequest.length || toRequestTeams.length) {
+                try {
+                  await github.rest.pulls.requestReviewers({
+                    owner,
+                    repo,
+                    pull_number,
+                    ...(toRequest.length ? { reviewers: toRequest } : {}),
+                    ...(toRequestTeams.length ? { team_reviewers: toRequestTeams } : {})
+                  });
+                } catch (err) {
+                  // 422 happens if a reviewer/team has not yet accepted a collaborator invite.
+                  if (err.status !== 422) throw err;
+                  core.warning(`Could not request reviewers: ${err.message}`);
+                }
+              }
+            }
+
+  review-status:
+    if: github.event_name == 'pull_request_review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const path = require("node:path");
+            const gov = require(path.join(process.env.GITHUB_WORKSPACE, ".github/scripts/pr-governance.cjs"));
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const pr = context.payload.pull_request;
+            const review = context.payload.review;
+            if (!pr || pr.state !== "open" || pr.draft) return;
+
+            const config = gov.loadGovernanceConfig(
+              path.join(process.env.GITHUB_WORKSPACE, ".github/pr-governance.json")
+            );
+            const reviewer = review && review.user && review.user.login;
+            if (
+              !gov.isEligibleReviewer(
+                { login: reviewer, author_association: review && review.author_association },
+                config
+              )
+            ) {
+              return;
+            }
+
+            const [reviews, statusRes, checksRes] = await Promise.all([
+              github.paginate(github.rest.pulls.listReviews, {
+                owner, repo, pull_number: pr.number, per_page: 100
+              }),
+              github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: pr.head.sha }),
+              github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, per_page: 100 })
+            ]);
+            const runs = (checksRes.data && checksRes.data.check_runs) || [];
+            const statuses = (statusRes.data && statusRes.data.statuses) || [];
+            const badConclusions = new Set(["failure", "timed_out", "action_required", "cancelled", "startup_failure"]);
+            let ciState = "unknown";
+            if (runs.length || statuses.length) {
+              if (
+                statuses.some((s) => s.state === "failure" || s.state === "error") ||
+                runs.some((r) => r.status === "completed" && badConclusions.has(r.conclusion))
+              ) {
+                ciState = "failure";
+              } else if (
+                statuses.some((s) => s.state === "pending") ||
+                runs.some((r) => r.status !== "completed")
+              ) {
+                ciState = "pending";
+              } else {
+                ciState = "success";
+              }
+            }
+            const reviewState = gov.summarizeEligibleReviewState(reviews, pr.user.login, config);
+            const currentLabels = (pr.labels || []).map((l) => l.name);
+            const patch = gov.computeStatusLabelPatch({
+              isDraft: false,
+              overWipLimit: currentLabels.includes("wip-limit"),
+              currentLabels,
+              reviewState,
+              ciState
+            });
+
+            // Fork PRs run pull_request_review with a read-only token; fail softly because
+            // Triage reviewers can apply labels directly (or use /ready /changes) and the
+            // daily sweep also syncs status labels from live reviews.
+            try {
+              if (patch.add.length) {
+                await github.rest.issues.addLabels({
+                  owner, repo, issue_number: pr.number, labels: patch.add
+                });
+              }
+              for (const name of patch.remove) {
+                try {
+                  await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name });
+                } catch (err) {
+                  if (err.status !== 404) throw err;
+                }
+              }
+            } catch (err) {
+              if (err.status === 403) {
+                core.info("Read-only token on fork PR review event; skipping label sync here.");
+                return;
+              }
+              throw err;
+            }
+
+  comment-command:
+    if: github.event_name == 'issue_comment' && github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const path = require("node:path");
+            const gov = require(path.join(process.env.GITHUB_WORKSPACE, ".github/scripts/pr-governance.cjs"));
+
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const comment = context.payload.comment;
+            const issue = context.payload.issue;
+            const login = comment.user && comment.user.login;
+            if (!login || comment.user.type === "Bot") return;
+
+            const cmd = gov.parsePrTriageCommand(comment.body);
+            if (!cmd) return;
+
+            const config = gov.loadGovernanceConfig(
+              path.join(process.env.GITHUB_WORKSPACE, ".github/pr-governance.json")
+            );
+            if (
+              !gov.isEligibleReviewer(
+                { login, author_association: comment.author_association },
+                config
+              )
+            ) {
+              return;
+            }
+
+            const pull_number = issue.number;
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
+            if (pr.state !== "open") return;
+
+            // Prevent self-approval via /ready by non-maintainers.
+            if (
+              cmd === "ready" &&
+              pr.user &&
+              pr.user.login.toLowerCase() === login.toLowerCase() &&
+              !gov.isMaintainer(login, config)
+            ) {
+              return;
+            }
+
+            const currentLabels = (pr.labels || []).map((l) => l.name);
+            const [statusRes, checksRes] = await Promise.all([
+              github.rest.repos.getCombinedStatusForRef({ owner, repo, ref: pr.head.sha }),
+              github.rest.checks.listForRef({ owner, repo, ref: pr.head.sha, per_page: 100 })
+            ]);
+            const runs = (checksRes.data && checksRes.data.check_runs) || [];
+            const statuses = (statusRes.data && statusRes.data.statuses) || [];
+            const badConclusions = new Set(["failure", "timed_out", "action_required", "cancelled", "startup_failure"]);
+            let ciState = "unknown";
+            if (runs.length || statuses.length) {
+              if (
+                statuses.some((s) => s.state === "failure" || s.state === "error") ||
+                runs.some((r) => r.status === "completed" && badConclusions.has(r.conclusion))
+              ) {
+                ciState = "failure";
+              } else if (
+                statuses.some((s) => s.state === "pending") ||
+                runs.some((r) => r.status !== "completed")
+              ) {
+                ciState = "pending";
+              } else {
+                ciState = "success";
+              }
+            }
+
+            let reviewState = "NONE";
+            if (cmd === "ready") {
+              reviewState = "APPROVED";
+            } else if (cmd === "changes") {
+              reviewState = "CHANGES_REQUESTED";
+            } else {
+              const reviews = await github.paginate(github.rest.pulls.listReviews, {
+                owner, repo, pull_number, per_page: 100
+              });
+              reviewState = gov.summarizeEligibleReviewState(reviews, pr.user.login, config);
+            }
+
+            const patch = gov.computeStatusLabelPatch({
+              isDraft: Boolean(pr.draft),
+              overWipLimit: false,
+              currentLabels,
+              reviewState,
+              ciState
+            });
+            if (patch.add.length) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number: pull_number, labels: patch.add });
+            }
+            for (const name of [...patch.remove, "stale"]) {
+              if (!currentLabels.includes(name)) continue;
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: pull_number, name });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+              }
+            }
+            await github.rest.reactions.createForIssueComment({
+              owner, repo, comment_id: comment.id, content: "+1"
+            });
