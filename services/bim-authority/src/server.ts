@@ -44,7 +44,7 @@ import {
   type LineageStore,
 } from "@permitzip/bim-sync/lineages";
 import { LineageError, lineageModelId } from "@permitzip/bim-kernel/lineages";
-import { branchAcceptsEdits, branchClosedMessage, hostedIds, parseBranchModelId, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
+import { branchAcceptsEdits, branchClosedMessage, branchModelId, hostedIds, parseBranchModelId, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
 import { unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { bindServedModelState, ensureFirstPartyAddOns, touchesModelSetup } from "./packs";
 import { loadConfig, servedModelId, type ServedModels } from "./config";
@@ -377,12 +377,21 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   });
   const t0 = performance.now();
   const sequencer = await Sequencer.start(store, config.groupCommit); // throws LeaseHeldError while another process owns the model
+  const baseModelId = branchRef?.baseModelId ?? modelId;
   const mainHistory = baseSource ? storeHistory(baseSource) : null;
+  const historyOfBranch = async (branchId: string) => {
+    const targetModelId = branchModelId(baseModelId, branchId);
+    const ref = await branchRegistry.get(targetModelId);
+    if (!ref || ref.baseModelId !== baseModelId) return null;
+    const opened = await copyLine(pgLineages, baseModelId, branchId, lineageSourceFor);
+    return { history: opened.history, branch: ref };
+  };
   branchService = new BranchService({
     modelId,
     registry: branchRegistry,
     history: branchRef && mainHistory ? branchHistory(branchRef, store, mainHistory) : storeHistory(store),
     ...(mainHistory ? { main: mainHistory } : {}),
+    historyOfBranch,
     branch: branchRef,
     head: () => sequencer.head(),
   });
@@ -431,7 +440,6 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   const ownHistory = branchRef && mainHistory ? branchHistory(branchRef, store, mainHistory) : storeHistory(store);
   const parentLineageId = chain?.[1]?.lineage.id ?? null;
   const merge = mergeApprovals && branchRef && mainHistory && parentModelId && parentLineageId ? mergeHandler({ modelId, branchRef, parentModelId, parentLineageId, service, sequencer, store, mainHistory, conns, source: mergeApprovals }) : null;
-  const baseModelId = branchRef?.baseModelId ?? modelId;
   const lineages = new LineageService({
     baseModelId,
     lineageId: chain?.[0]?.lineage.id ?? (await pgLineages.rows(baseModelId))[0]?.lineage.id ?? "",

@@ -2,7 +2,7 @@ import { stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { DEFAULT_SETTINGS, assistantSelectionContextSchema, canonicalJson, checkAssistantSelection, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, isDeterminationRecord, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, assistantSelectionContextSchema, canonicalJson, checkAssistantSelection, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, isDeterminationRecord, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import {
   CLASH_DETAIL_LEVELS,
@@ -465,6 +465,32 @@ async function scriptReadSlice(head: ModelState, build: (model: ModelState) => M
   return resolved === head ? slice : build(resolved);
 }
 
+const MAX_SLICE_LINKED_SOURCES = 32;
+const MAX_SLICE_LINKED_ELEMENTS = 20_000;
+const LINKED_SCRIPT_USAGE_RE = /\b(?:linkedWalls|linkedOpenings|linkedSpaces|linkedElements|snapToLinkedWall|surfacesAt)\b/;
+const ARCH_LINKED_KINDS: ReadonlySet<string> = new Set(["wall", "curtain_wall", "door", "window", "opening", "space", "slab", "roof", "covering"]);
+
+function boundLinkedSources(sources: readonly LinkedSurfaceSource[]): readonly LinkedSurfaceSource[] {
+  const limited = sources.slice(0, MAX_SLICE_LINKED_SOURCES);
+  let total = 0;
+  for (const s of limited) total += s.elements.length;
+  if (total <= MAX_SLICE_LINKED_ELEMENTS) return limited;
+  // When very large linked models exceed the per-run cap, keep architectural shell/openings/spaces/surfaces first.
+  let remaining = MAX_SLICE_LINKED_ELEMENTS;
+  const out: LinkedSurfaceSource[] = [];
+  for (const s of limited) {
+    if (remaining <= 0) break;
+    const primary = s.elements.filter((e) => ARCH_LINKED_KINDS.has(e.kind.toLowerCase()));
+    const rest = s.elements.filter((e) => !ARCH_LINKED_KINDS.has(e.kind.toLowerCase()));
+    const kept = [...primary, ...rest].slice(0, remaining);
+    remaining -= kept.length;
+    if (kept.length > 0) {
+      out.push({ ...s, elements: kept });
+    }
+  }
+  return out;
+}
+
 /** Read the identical allowed slice for a preview, re-run and a post-approval freshness check. */
 async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: { project_id: string; model_id?: string; level?: string; zone?: string; selection?: string[]; selection_context?: AssistantSelectionContext }, script: ResolvedScript): Promise<ScriptInput> {
   const pin = args.selection_context;
@@ -488,9 +514,24 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const patterns = script.reads.partTypes ?? [];
     const library = patterns.length > 0 ? libraryPartTypesFor(await (await helpers.library(extra)).partTypes(), patterns) : {};
     const includePrivateNotes = (await helpers.includePrivateNotes?.(extra, args.project_id, head.modelId)) === true;
+    let linkedSources: readonly LinkedSurfaceSource[] | undefined;
+    const wantsLinked = script.reads.linked === true || script.reads.all === true || LINKED_SCRIPT_USAGE_RE.test(script.source);
+    if (helpers.linkedSurfaces && wantsLinked) {
+      try {
+        const fetched = await helpers.linkedSurfaces(extra, args.project_id);
+        if (fetched.sources.length > 0) {
+          linkedSources = boundLinkedSources(fetched.sources);
+        }
+      } catch {
+        // Linked-surface failure must not block unrelated script runs; ctx.model.linked* gracefully sees [].
+      }
+    }
     const readSurfaces = scopedSurfaceReader(helpers, extra, modelArgs, head);
     const slice = await scriptReadSlice(head, (model) =>
-      sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, { includePrivateNotes }), readSurfaces);
+      sliceModel(model, script.reads, pin?.element_ids ?? args.selection ?? [], features, library, {
+        includePrivateNotes,
+        ...(linkedSources ? { linkedSources } : {}),
+      }), readSurfaces);
     return { slice, head, readSurfaces, branch: session.branch?.()?.branchId };
   });
 }

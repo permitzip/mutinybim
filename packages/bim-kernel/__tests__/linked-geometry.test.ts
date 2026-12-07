@@ -1,0 +1,258 @@
+import {
+  extractLinkedOpenings,
+  extractLinkedSpaces,
+  extractLinkedWalls,
+  snapToLinkedWallFace,
+  wallFaceFrame,
+  type LinkedSurfaceSource,
+} from "../src";
+
+function rotatedRectHull(
+  cx: number,
+  cy: number,
+  lengthMm: number,
+  thicknessMm: number,
+  angleDeg: number,
+): { readonly hull: readonly number[]; readonly box: readonly [number, number, number, number, number, number] } {
+  const rad = (angleDeg * Math.PI) / 180;
+  const ux = Math.cos(rad);
+  const uy = Math.sin(rad);
+  const nx = -uy;
+  const ny = ux;
+  const hl = lengthMm / 2;
+  const ht = thicknessMm / 2;
+  const corners = [
+    { x: cx - ux * hl - nx * ht, y: cy - uy * hl - ny * ht },
+    { x: cx + ux * hl - nx * ht, y: cy + uy * hl - ny * ht },
+    { x: cx + ux * hl + nx * ht, y: cy + uy * hl + ny * ht },
+    { x: cx - ux * hl + nx * ht, y: cy - uy * hl + ny * ht },
+  ];
+  const xs = corners.map((c) => c.x);
+  const ys = corners.map((c) => c.y);
+  return {
+    hull: corners.flatMap((c) => [c.x, c.y]),
+    box: [Math.min(...xs), Math.min(...ys), 0, Math.max(...xs), Math.max(...ys), 3000],
+  };
+}
+
+const ARCH_SOURCE: LinkedSurfaceSource = {
+  modelId: "arch-1",
+  label: "Architecture.ifc",
+  revision: "rev-1",
+  elements: [
+    // Level 1 horizontal south wall (0..6000 along X, y in [-100, 100], z in [0, 3600])
+    {
+      globalId: "w-l1-south",
+      name: "Exterior Wall South",
+      ifcClass: "IfcWallStandardCase",
+      kind: "wall",
+      box: [0, -100, 0, 6000, 100, 3600],
+    },
+    // Level 1 vertical east wall (x in [5900, 6100], y in [0, 4000], z in [0, 3600])
+    {
+      globalId: "w-l1-east",
+      name: "Exterior Wall East",
+      ifcClass: "IfcWall",
+      kind: "wall",
+      box: [5900, 0, 0, 6100, 4000, 3600],
+    },
+    // Level 2 horizontal wall (z in [3600, 7200])
+    {
+      globalId: "w-l2-south",
+      name: "L2 South Wall",
+      ifcClass: "IfcCurtainWall",
+      kind: "curtain_wall",
+      box: [0, -100, 3600, 6000, 100, 7200],
+    },
+    // Level 1 door (width 900, z in [0, 2100])
+    {
+      globalId: "d-l1-101",
+      name: "Entry Door 101",
+      ifcClass: "IfcDoor",
+      kind: "door",
+      box: [1000, -100, 0, 1900, 100, 2100],
+    },
+    // Level 1 window (sill at 900 mm, head at 2100 mm)
+    {
+      globalId: "win-l1-101",
+      name: "South Window W1",
+      ifcClass: "IfcWindow",
+      kind: "window",
+      box: [3000, -100, 900, 4500, 100, 2100],
+    },
+    // Level 1 wall opening
+    {
+      globalId: "op-l1-101",
+      name: "Pass-Through Opening",
+      ifcClass: "IfcOpeningElement",
+      kind: "opening",
+      box: [5900, 1500, 1000, 6100, 2700, 2200],
+    },
+    // Level 2 window (sill at 4500 mm, head at 5700 mm)
+    {
+      globalId: "win-l2-201",
+      name: "L2 Window W2",
+      ifcClass: "IfcWindow",
+      kind: "window",
+      box: [3000, -100, 4500, 4500, 100, 5700],
+    },
+    // Level 1 space (6m x 4m = 24 m2)
+    {
+      globalId: "sp-l1-101",
+      name: "Office 101",
+      ifcClass: "IfcSpace",
+      kind: "space",
+      box: [0, 0, 0, 6000, 4000, 3000],
+    },
+    // Level 2 space with explicit clockwise hull (should normalize CCW and compute 12 m2)
+    {
+      globalId: "sp-l2-201",
+      name: "Conference 201",
+      ifcClass: "IfcSpace",
+      kind: "space",
+      box: [0, 0, 3600, 4000, 3000, 6600],
+      hull: [0, 0, 0, 3000, 4000, 3000, 4000, 0],
+    },
+    // Non-wall/non-opening slab element (should not appear in walls/openings/spaces)
+    {
+      globalId: "slab-l1",
+      name: "L1 Slab",
+      ifcClass: "IfcSlab",
+      kind: "slab",
+      box: [0, 0, -200, 6000, 4000, 0],
+    },
+  ],
+};
+
+describe("linked architectural geometry extraction & wall-face snapping", () => {
+  it("extracts walls by elevation, excluding lower-storey walls ending at the upper floor", () => {
+    const l1Walls = extractLinkedWalls([ARCH_SOURCE], { elevationMm: 0 });
+    expect(l1Walls.map((w) => w.globalId)).toEqual(["w-l1-south", "w-l1-east"]);
+
+    const south = l1Walls[0]!;
+    expect(south.lengthMm).toBe(6000);
+    expect(south.thicknessMm).toBe(200);
+    expect(south.baseMm).toBe(0);
+    expect(south.topMm).toBe(3600);
+    expect(Math.hypot(south.unitDir.x, south.unitDir.y)).toBeCloseTo(1, 5);
+    expect(south.unitDir.x * south.normalLeft.x + south.unitDir.y * south.normalLeft.y).toBeCloseTo(0, 5);
+
+    const l2Walls = extractLinkedWalls([ARCH_SOURCE], { elevationMm: 3600 });
+    expect(l2Walls.map((w) => w.globalId)).toEqual(["w-l2-south"]);
+  });
+
+  it("extracts rotated wall centerlines and thicknesses from convex plan hulls", () => {
+    const diag = rotatedRectHull(2000, 2000, 4000, 200, 45);
+    const source: LinkedSurfaceSource = {
+      modelId: "arch-diag",
+      label: "Diag.ifc",
+      elements: [
+        {
+          globalId: "w-diag",
+          name: "Diagonal Partition",
+          ifcClass: "IfcWall",
+          kind: "wall",
+          box: diag.box,
+          hull: diag.hull,
+        },
+      ],
+    };
+    const [wall] = extractLinkedWalls([source]);
+    expect(wall).toBeDefined();
+    expect(wall!.lengthMm).toBeCloseTo(4000, 0);
+    expect(wall!.thicknessMm).toBeCloseTo(200, 0);
+    expect(Math.abs(wall!.unitDir.x)).toBeCloseTo(Math.SQRT1_2, 3);
+    expect(Math.abs(wall!.unitDir.y)).toBeCloseTo(Math.SQRT1_2, 3);
+  });
+
+  it("extracts doors, windows (including elevated sills on the level), and openings with kind filter", () => {
+    const l1All = extractLinkedOpenings([ARCH_SOURCE], { elevationMm: 0 });
+    expect(l1All.map((o) => [o.globalId, o.openingKind])).toEqual([
+      ["d-l1-101", "door"],
+      ["win-l1-101", "window"],
+      ["op-l1-101", "opening"],
+    ]);
+    expect(l1All[0]!.widthMm).toBe(900);
+    expect(l1All[0]!.center).toEqual({ x: 1450, y: 0 });
+    expect(l1All[1]!.widthMm).toBe(1500);
+
+    const l1Doors = extractLinkedOpenings([ARCH_SOURCE], { elevationMm: 0, kind: "door" });
+    expect(l1Doors.map((o) => o.globalId)).toEqual(["d-l1-101"]);
+
+    const l2Openings = extractLinkedOpenings([ARCH_SOURCE], { elevationMm: 3600 });
+    expect(l2Openings.map((o) => o.globalId)).toEqual(["win-l2-201"]);
+  });
+
+  it("extracts spaces with CCW polygons and areas in m2", () => {
+    const l1Spaces = extractLinkedSpaces([ARCH_SOURCE], { elevationMm: 0 });
+    expect(l1Spaces).toHaveLength(1);
+    expect(l1Spaces[0]!.name).toBe("Office 101");
+    expect(l1Spaces[0]!.areaM2).toBeCloseTo(24, 3);
+    expect(l1Spaces[0]!.polygon).toHaveLength(4);
+
+    const l2Spaces = extractLinkedSpaces([ARCH_SOURCE], { elevationMm: 3600 });
+    expect(l2Spaces).toHaveLength(1);
+    expect(l2Spaces[0]!.name).toBe("Conference 201");
+    expect(l2Spaces[0]!.areaM2).toBeCloseTo(12, 3);
+  });
+
+  it("snaps points flush to linked wall finish faces with +Y outward rotation matching native wallFaceFrame", () => {
+    const walls = extractLinkedWalls([ARCH_SOURCE], { elevationMm: 0 });
+
+    // Probe inside room north of the south wall (y = 350 -> snaps to y = +100 face, normal = (0, +1))
+    const snapNorth = snapToLinkedWallFace({ x: 2500, y: 350 }, walls, { maxDistanceMm: 500 });
+    expect(snapNorth).not.toBeNull();
+    expect(snapNorth!.wall.globalId).toBe("w-l1-south");
+    expect(snapNorth!.pointOnFace).toEqual({ x: 2500, y: 100 });
+    expect(snapNorth!.normal.x).toBeCloseTo(0, 5);
+    expect(snapNorth!.normal.y).toBeCloseTo(1, 5);
+    expect(snapNorth!.distanceMm).toBeCloseTo(250, 1);
+
+    // Local +Y vector (0, 1) rotated CCW by rotationDeg must match snap.normal
+    const radN = (snapNorth!.rotationDeg * Math.PI) / 180;
+    expect(-Math.sin(radN)).toBeCloseTo(snapNorth!.normal.x, 5);
+    expect(Math.cos(radN)).toBeCloseTo(snapNorth!.normal.y, 5);
+
+    // Matches native kernel wallFaceFrame identically
+    const nativeFrame = wallFaceFrame(
+      { start: snapNorth!.wall.start, end: snapNorth!.wall.end, thickness: snapNorth!.wall.thicknessMm },
+      snapNorth!.stationMm,
+      snapNorth!.side,
+    );
+    expect(snapNorth!.pointOnFace).toEqual(nativeFrame.position);
+    expect(snapNorth!.rotationDeg).toBe(nativeFrame.rotationDeg);
+
+    // Probe south of the south wall (y = -300 -> snaps to y = -100 face, normal = (0, -1), +Y faces south)
+    const snapSouth = snapToLinkedWallFace({ x: 2500, y: -300 }, walls, { maxDistanceMm: 500 });
+    expect(snapSouth).not.toBeNull();
+    expect(snapSouth!.pointOnFace).toEqual({ x: 2500, y: -100 });
+    expect(snapSouth!.normal.y).toBeCloseTo(-1, 5);
+    const radS = (snapSouth!.rotationDeg * Math.PI) / 180;
+    expect(-Math.sin(radS)).toBeCloseTo(0, 5);
+    expect(Math.cos(radS)).toBeCloseTo(-1, 5);
+
+    // Probe inside room west of east wall (x = 5700, y = 2000 -> snaps to x = 5900 face, normal = (-1, 0))
+    const snapWestOfEast = snapToLinkedWallFace({ x: 5700, y: 2000 }, walls, { maxDistanceMm: 500 });
+    expect(snapWestOfEast).not.toBeNull();
+    expect(snapWestOfEast!.wall.globalId).toBe("w-l1-east");
+    expect(snapWestOfEast!.pointOnFace).toEqual({ x: 5900, y: 2000 });
+    expect(snapWestOfEast!.normal.x).toBeCloseTo(-1, 5);
+    expect(snapWestOfEast!.normal.y).toBeCloseTo(0, 5);
+    const radW = (snapWestOfEast!.rotationDeg * Math.PI) / 180;
+    expect(-Math.sin(radW)).toBeCloseTo(-1, 5);
+    expect(Math.cos(radW)).toBeCloseTo(0, 5);
+
+    // preferRoomSidePoint forces the room-facing side even when probe sits slightly on the opposite side
+    const snapForced = snapToLinkedWallFace({ x: 2500, y: -20 }, walls, {
+      maxDistanceMm: 500,
+      preferRoomSidePoint: { x: 2500, y: 2000 },
+    });
+    expect(snapForced).not.toBeNull();
+    expect(snapForced!.pointOnFace).toEqual({ x: 2500, y: 100 });
+    expect(snapForced!.normal.y).toBeCloseTo(1, 5);
+
+    // Out of maxDistanceMm range returns null
+    const snapFar = snapToLinkedWallFace({ x: 2500, y: 2000 }, walls, { maxDistanceMm: 300 });
+    expect(snapFar).toBeNull();
+  });
+});

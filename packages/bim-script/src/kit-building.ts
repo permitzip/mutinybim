@@ -762,11 +762,18 @@ export const building = {
   /**
    * The floor or roof under an element or point, the ceiling and roof over
    * it, and the structure above, each with its height (mm) and where it came
-   * from. The model's own surfaces; a linked model's slabs are the host's.
+   * from. Reads both this model's surfaces and any linked sources attached to the run.
    */
   surfacesAt(ctx: ScriptContext, target: SurfacesTargetSpec): Extract<SurfacesAtResult, { ok: true }> {
+    const linked = sliceOf(ctx)?.linkedSources ?? [];
     const result = onWorking(ctx, "building.surfacesAt", (model) =>
-      surfacesAt(model, "element" in target ? { elementId: asElementId(target.element) } : { point: planMm(target.at, "Point"), ...(target.level ? { levelId: asElementId(levelOf(ctx, target.level)) } : {}), ...(target.elevation ? { elevationMm: mm(target.elevation, "Elevation") } : {}) }),
+      surfacesAt(
+        model,
+        "element" in target
+          ? { elementId: asElementId(target.element) }
+          : { point: planMm(target.at, "Point"), ...(target.level ? { levelId: asElementId(levelOf(ctx, target.level)) } : {}), ...(target.elevation ? { elevationMm: mm(target.elevation, "Elevation") } : {}) },
+        linked,
+      ),
     );
     if (!result.ok) throw new ScriptRunError(result.reason);
     return result;

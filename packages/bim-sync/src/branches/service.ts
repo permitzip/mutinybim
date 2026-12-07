@@ -255,26 +255,38 @@ export class BranchService {
         const rawMain = await main.changesBetween(mainFrom, mainHead);
         const mainCommits = rawMain.slice(-limit).map((cs) => summarizeChangeset(cs, HISTORY_MAIN_LINEAGE_ID));
         const branchCommits: Record<string, readonly HistoryCommitSummary[]> = {};
-        if (includeBranches && this.opts.historyOfBranch) {
-          const visible = who.lineage && isLineageStore(registry)
-            ? await this.readableBranches(registry, who.lineage)
-            : await registry.list(this.baseModelId);
-          for (const b of visible) {
-            try {
-              const opened = await this.branchHistoryOf(b.branchId, who);
-              const bHead = await opened.history.headRevision();
-              if (bHead > b.baseRevision) {
-                const from = Math.max(b.baseRevision, bHead - limit);
-                const rawB = await opened.history.changesBetween(from, bHead);
-                branchCommits[b.branchId] = rawB
-                  .filter((cs) => Number(cs.revision) > b.baseRevision)
-                  .slice(-limit)
-                  .map((cs) => summarizeChangeset(cs, b.branchId));
-              } else {
+        if (includeBranches) {
+          const readBranchOwn = async (branch: BranchRef, history: HistoryReader): Promise<readonly HistoryCommitSummary[]> => {
+            const bHead = await history.headRevision();
+            if (bHead <= branch.baseRevision) return [];
+            const from = Math.max(branch.baseRevision, bHead - limit);
+            const rawB = await history.changesBetween(from, bHead);
+            return rawB
+              .filter((cs) => Number(cs.revision) > branch.baseRevision)
+              .slice(-limit)
+              .map((cs) => summarizeChangeset(cs, branch.branchId));
+          };
+          if (this.opts.historyOfBranch) {
+            const visible = who.lineage && isLineageStore(registry)
+              ? await this.readableBranches(registry, who.lineage)
+              : await registry.list(this.baseModelId);
+            for (const b of visible) {
+              try {
+                if (this.branch && b.branchId === this.branch.branchId) {
+                  branchCommits[b.branchId] = await readBranchOwn(b, this.opts.history);
+                } else {
+                  const opened = await this.branchHistoryOf(b.branchId, who);
+                  branchCommits[b.branchId] = await readBranchOwn(b, opened.history);
+                }
+              } catch {
                 branchCommits[b.branchId] = [];
               }
+            }
+          } else if (this.branch) {
+            try {
+              branchCommits[this.branch.branchId] = await readBranchOwn(this.branch, this.opts.history);
             } catch {
-              branchCommits[b.branchId] = [];
+              branchCommits[this.branch.branchId] = [];
             }
           }
         }

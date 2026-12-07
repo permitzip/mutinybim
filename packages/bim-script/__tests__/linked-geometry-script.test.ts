@@ -1,0 +1,174 @@
+import { DEFAULT_SETTINGS, asRevision, type BimElement, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
+import {
+  building,
+  defineScript,
+  kitDeclarations,
+  modelSliceSchema,
+  runScript,
+  searchReference,
+  sliceModel,
+  units,
+} from "../src";
+
+function baseModel(): ModelState {
+  const els = [
+    { id: "L1", version: 1, authoredRev: {}, kind: "level", name: "Level 1", elevationMm: 0 },
+    { id: "L2", version: 1, authoredRev: {}, kind: "level", name: "Level 2", elevationMm: 3600 },
+  ] as unknown as BimElement[];
+  return {
+    modelId: "linked-script-test",
+    revision: asRevision(1),
+    elements: Object.fromEntries(els.map((e) => [e.id, e])),
+    connections: [],
+    settings: DEFAULT_SETTINGS,
+  };
+}
+
+const LINKED_SOURCES: readonly LinkedSurfaceSource[] = [
+  {
+    modelId: "arch-ifc-1",
+    label: "Architectural.ifc",
+    revision: "v3",
+    elements: [
+      {
+        globalId: "w-1",
+        name: "North Corridor Wall",
+        ifcClass: "IfcWallStandardCase",
+        kind: "wall",
+        box: [0, 3900, 0, 8000, 4100, 3600],
+      },
+      {
+        globalId: "w-2",
+        name: "L2 Corridor Wall",
+        ifcClass: "IfcWallStandardCase",
+        kind: "wall",
+        box: [0, 3900, 3600, 8000, 4100, 7200],
+      },
+      {
+        globalId: "d-1",
+        name: "Door 101",
+        ifcClass: "IfcDoor",
+        kind: "door",
+        box: [2000, 3900, 0, 2900, 4100, 2100],
+      },
+      {
+        globalId: "win-1",
+        name: "Window 101",
+        ifcClass: "IfcWindow",
+        kind: "window",
+        box: [5000, 3900, 900, 6500, 4100, 2100],
+      },
+      {
+        globalId: "sp-1",
+        name: "Exam Room 101",
+        ifcClass: "IfcSpace",
+        kind: "space",
+        box: [0, 0, 0, 4000, 4000, 3000],
+      },
+      {
+        globalId: "clg-1",
+        name: "ACT Ceiling 9ft",
+        ifcClass: "IfcCovering",
+        kind: "covering",
+        box: [0, 0, 2743, 8000, 4000, 2768],
+      },
+    ],
+  },
+];
+
+describe("bim-script linked architectural geometry & wall-face snapping", () => {
+  it("exposes linkedWalls, linkedOpenings, linkedSpaces, linkedElements, snapToLinkedWall, and surfacesAt through the slice", async () => {
+    const model = baseModel();
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true, linked: true },
+      parameters: {},
+      run(ctx) {
+        const l1WallsById = ctx.model.linkedWalls({ levelId: "L1" });
+        const l1WallsByName = ctx.model.linkedWalls({ levelId: "Level 1" });
+        const l2Walls = ctx.model.linkedWalls({ levelId: "L2" });
+        const doors = ctx.model.linkedOpenings({ levelId: "L1", kind: "door" });
+        const allOpenings = ctx.model.linkedOpenings({ levelId: "L1" });
+        const spaces = ctx.model.linkedSpaces({ levelId: "L1" });
+        const coverings = ctx.model.linkedElements({ levelId: "L1", ifcClass: "IfcCovering" });
+        const snap = ctx.model.snapToLinkedWall({ x: 3000, y: 3650 }, { levelId: "L1", maxDistanceMm: 500 });
+        const surfaces = building.surfacesAt(ctx, { at: { x: units.mm(2000), y: units.mm(2000) }, level: "L1" });
+
+        ctx.report("linked_summary", {
+          l1WallIds: l1WallsById.map((w) => w.globalId),
+          l1WallIdsByName: l1WallsByName.map((w) => w.globalId),
+          l2WallIds: l2Walls.map((w) => w.globalId),
+          doorIds: doors.map((d) => d.globalId),
+          openingCount: allOpenings.length,
+          spaceAreaM2: spaces[0]?.areaM2 ?? 0,
+          coveringCount: coverings.length,
+          snap: snap
+            ? {
+                wallId: snap.wall.globalId,
+                pointOnFace: snap.pointOnFace,
+                normal: snap.normal,
+                rotationDeg: snap.rotationDeg,
+                distanceMm: snap.distanceMm,
+              }
+            : null,
+          linkedCeilingMm: surfaces.ceiling?.elevationMm ?? null,
+        });
+      },
+    });
+
+    const slice = sliceModel(model, script.manifest.reads, [], [], {}, { linkedSources: LINKED_SOURCES });
+    // Slice schema validation round-trips linkedSources cleanly
+    const parsedSlice = modelSliceSchema.parse(slice);
+    expect(parsedSlice.linkedSources).toHaveLength(1);
+
+    const output = await runScript(script, { slice: parsedSlice, values: {}, scriptHash: "linked-geom-script-test" });
+    expect(output.kind).toBe("edits");
+    if (output.kind !== "edits") return;
+    const report = output.report?.find((r) => r.label === "linked_summary")?.value as Record<string, unknown>;
+    expect(report).toBeDefined();
+    expect(report.l1WallIds).toEqual(["w-1"]);
+    expect(report.l1WallIdsByName).toEqual(["w-1"]);
+    expect(report.l2WallIds).toEqual(["w-2"]);
+    expect(report.doorIds).toEqual(["d-1"]);
+    expect(report.openingCount).toBe(2);
+    expect(report.spaceAreaM2).toBeCloseTo(16, 3);
+    expect(report.coveringCount).toBe(1);
+    expect(report.linkedCeilingMm).toBe(2743);
+
+    const snap = report.snap as {
+      wallId: string;
+      pointOnFace: { x: number; y: number };
+      normal: { x: number; y: number };
+      rotationDeg: number;
+      distanceMm: number;
+    };
+    expect(snap).not.toBeNull();
+    expect(snap.wallId).toBe("w-1");
+    expect(snap.pointOnFace).toEqual({ x: 3000, y: 3900 });
+    expect(snap.normal.x).toBeCloseTo(0, 5);
+    expect(snap.normal.y).toBeCloseTo(-1, 5);
+    expect(snap.distanceMm).toBeCloseTo(250, 1);
+    // +Y rotated by rotationDeg points into room along (0, -1)
+    const rad = (snap.rotationDeg * Math.PI) / 180;
+    expect(-Math.sin(rad)).toBeCloseTo(0, 5);
+    expect(Math.cos(rad)).toBeCloseTo(-1, 5);
+  });
+
+  it("documents ctx.model.linked* and snapToLinkedWall in reference search and kitDeclarations()", () => {
+    const hits = searchReference("linked", 25);
+    const names = hits.map((h) => h.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "ctx.model.linkedWalls",
+        "ctx.model.linkedOpenings",
+        "ctx.model.linkedSpaces",
+        "ctx.model.linkedElements",
+        "ctx.model.snapToLinkedWall",
+      ]),
+    );
+
+    const dts = kitDeclarations();
+    expect(dts).toContain("linkedWalls(filter?: LinkedWallsFilter): readonly LinkedWallSegment[]");
+    expect(dts).toContain("snapToLinkedWall(point: { readonly x: number; readonly y: number }, opts?: LinkedWallSnapScriptOptions): LinkedWallSnap | null");
+  });
+});

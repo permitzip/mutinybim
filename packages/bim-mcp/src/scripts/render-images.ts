@@ -14,6 +14,7 @@ import {
   type ModelState,
   type SheetScene,
   type Vec2,
+  type ViewBackgrounds,
   type ViewElement,
   type ViewFrame,
 } from "@permitzip/bim-kernel";
@@ -211,6 +212,36 @@ async function rasterizeScene(
   };
 }
 
+export interface RenderScriptRequestsOptions {
+  readonly fontDirs?: readonly string[];
+  /** Pre-cut linked-model architectural backgrounds keyed by view id (`ViewBackgrounds`). */
+  readonly backgrounds?: ViewBackgrounds;
+  /**
+   * Optional lazy loader for linked-model backgrounds. Invoked once per
+   * `renderScriptRequests` call with the deduplicated list of views touched by
+   * the requests (standalone views and every viewport's view on requested sheets).
+   */
+  readonly loadBackgrounds?: (views: readonly ViewElement[]) => Promise<ViewBackgrounds>;
+}
+
+function collectTargetViews(model: ModelState, requests: readonly ScriptRenderRequest[]): ViewElement[] {
+  const seen = new Map<string, ViewElement>();
+  for (const req of requests) {
+    if (req.kind === "sheet") {
+      const sheet = model.elements[req.targetId];
+      if (!sheet || sheet.kind !== "sheet" || sheet.deleted) continue;
+      for (const { view } of sheetViewports(model, sheet)) {
+        if (!view.deleted && !seen.has(view.id)) seen.set(view.id, view);
+      }
+    } else {
+      const view = model.elements[req.targetId];
+      if (!view || view.kind !== "view" || view.deleted) continue;
+      if (!seen.has(view.id)) seen.set(view.id, view);
+    }
+  }
+  return [...seen.values()];
+}
+
 /**
  * Default host-side image renderer for `bim_run_script` (`ctx.render` / `markups.renderSheet`).
  * Renders each requested sheet or view at the requested region/DPI using `@permitzip/bim-kernel`
@@ -219,10 +250,16 @@ async function rasterizeScene(
 export async function renderScriptRequests(
   model: ModelState,
   requests: readonly ScriptRenderRequest[],
-  opts: { readonly fontDirs?: readonly string[] } = {},
+  opts: RenderScriptRequestsOptions = {},
 ): Promise<readonly ScriptRenderedImage[]> {
   if (requests.length === 0) return [];
   const fontDirs = opts.fontDirs ?? [];
+  const targetViews = opts.loadBackgrounds ? collectTargetViews(model, requests) : [];
+  const loadedBackgrounds = opts.loadBackgrounds && targetViews.length > 0 ? await opts.loadBackgrounds(targetViews) : undefined;
+  const backgrounds: ViewBackgrounds = loadedBackgrounds
+    ? { ...loadedBackgrounds, ...(opts.backgrounds ?? {}) }
+    : (opts.backgrounds ?? {});
+  const hasBackgrounds = Object.keys(backgrounds).length > 0;
   const out: ScriptRenderedImage[] = [];
   for (const req of requests) {
     if (req.kind === "sheet") {
@@ -232,6 +269,7 @@ export async function renderScriptRequests(
         projectName: model.modelId || "Building Model",
         projectNumber: "",
         firmName: "",
+        ...(hasBackgrounds ? { backgrounds } : {}),
         includeMarkups: req.includeMarkups ?? true,
         includeResolvedMarkups: req.includeResolvedMarkups ?? false,
       });
@@ -251,7 +289,7 @@ export async function renderScriptRequests(
     } else {
       const view = model.elements[req.targetId];
       if (!view || view.kind !== "view" || view.deleted) continue;
-      const { scene, frame } = buildViewScene(model, view.id);
+      const { scene, frame } = buildViewScene(model, view.id, backgrounds[view.id] ?? []);
       const rendered = await rasterizeScene(scene, req, highlightBoxesForView(model, view, frame, req.highlightIds), fontDirs);
       out.push({
         label: req.label,
