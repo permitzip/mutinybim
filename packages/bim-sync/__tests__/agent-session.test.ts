@@ -82,9 +82,9 @@ describe("agent principal", () => {
     const agent = agentActor("avery", "conv-1", "Agent");
     expect(agent.id).toBe("agent:avery:conv-1");
     expect(agentOnBehalfOf(agent.id)).toBe("avery");
-    expect(principalFor(agent, "avery")).toEqual({ ok: true, actorId: "agent:avery:conv-1" });
+    expect(principalFor(agent, "avery")).toEqual({ ok: true, actorId: "agent:avery:conv-1", actorKind: "agent" });
     expect(principalFor(agent, "priya").ok).toBe(false);
-    expect(principalFor(avery, "avery")).toEqual({ ok: true, actorId: "avery" });
+    expect(principalFor(avery, "avery")).toEqual({ ok: true, actorId: "avery", actorKind: "human" });
     expect(principalFor({ ...avery, id: "priya" }, "avery").ok).toBe(false);
   });
 });

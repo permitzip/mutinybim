@@ -333,7 +333,7 @@ export class SyncClient implements SyncAdapter {
 
   constructor(
     private readonly transport: Transport,
-    private readonly actor: Actor,
+    private actor: Actor,
     private readonly events: SyncClientEvents = {},
     private readonly heartbeatMs = 10_000,
     private readonly auth: SyncClientOptions = {},
@@ -542,6 +542,11 @@ export class SyncClient implements SyncAdapter {
           return;
         }
         this.branchRef = msg.branch ?? null;
+        if (msg.actor) {
+          this.actor = msg.actor;
+          this.pending = this.pending.map((req) => ({ ...req, actor: msg.actor! }));
+          for (const [k, req] of this.submitted) this.submitted.set(k, { ...req, actor: msg.actor });
+        }
         this.events.onWriteAccess?.(msg.canWrite);
         const heldRevision = this.confirmed?.revision;
         const welcomeRevision = msg.model.revision;

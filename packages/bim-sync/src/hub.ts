@@ -21,6 +21,7 @@ import {
   type ModelState,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
+import { agentOnBehalfOf } from "./agent-principal";
 import { messageErrorReply, readClientMessage, type ClientMessage, type Presence, type ServerMessage, type SessionReport } from "./protocol";
 import { peerHas, peerProtocol, PROTOCOL_FEATURES, serverProtocol, type Protocol } from "./protocol-version";
 import { CellHoldBoard } from "./schedules/cell-holds";
@@ -77,6 +78,18 @@ const JOIN_HISTORY = 50;
 /** Who a connection is, once its login has been checked for this model's project. */
 export interface ConnectionPrincipal {
   readonly actorId: string;
+  /**
+   * Authoritative actor kind bound at authentication ("human" or "agent").
+   * When omitted on a non-wildcard principal, `effectiveActorKind` derives it
+   * from `actorId` (`agent:...` is always `"agent"`, anything else `"human"`).
+   */
+  readonly actorKind?: Actor["kind"];
+  /**
+   * Server-bound authoritative actor stamped onto hello, commands, presence,
+   * merges, and lineage acts (used for agent-key connections where the host
+   * binds the connection to `agent:<userId>:<runId>` regardless of local CLI defaults).
+   */
+  readonly canonicalActor?: Actor;
   readonly canWrite: boolean;
   /** Only a host that verified this person's account may establish private-note origin. */
   readonly verifiedNoteAccountId?: string;
@@ -84,6 +97,17 @@ export interface ConnectionPrincipal {
   readonly reportWriteAccess?: boolean;
   /** Round 11 (W11): what the person holds on the copy this hub serves and every copy above it. Absent: a host that decides per model only. */
   readonly lineage?: PrincipalLineage;
+}
+
+/**
+ * Authoritative actor kind for a connection principal, or null for an
+ * unauthenticated local wildcard (`actorId === "*"`).
+ */
+export function effectiveActorKind(principal: ConnectionPrincipal): Actor["kind"] | null {
+  if (principal.canonicalActor) return principal.canonicalActor.kind;
+  if (principal.actorKind) return principal.actorKind;
+  if (principal.actorId === "*") return null;
+  return agentOnBehalfOf(principal.actorId) !== null ? "agent" : "human";
 }
 
 export type AuthorizeHello = (hello: Extract<ClientMessage, { type: "hello" }>) => Promise<
@@ -223,8 +247,12 @@ export class SyncHub {
    */
   join(conn: HubConnection, principal?: ConnectionPrincipal): void {
     this.connections.set(conn.id, conn);
-    if (principal) this.principals.set(conn.id, principal);
-    else if (!this.options.authorize) this.principals.set(conn.id, { actorId: "*", canWrite: true });
+    if (principal) {
+      this.principals.set(conn.id, principal);
+      if (principal.canonicalActor) this.actors.set(conn.id, principal.canonicalActor);
+    } else if (!this.options.authorize) {
+      this.principals.set(conn.id, { actorId: "*", canWrite: true });
+    }
   }
 
   principalOf(connectionId: string): ConnectionPrincipal | null {
@@ -347,12 +375,12 @@ export class SyncHub {
     }
     if (isLineageClientMessage(msg)) {
       const lineages = this.options.lineages;
-      this.sendTo(conn, lineages ? await lineages.handle(msg, { actorId: principal.actorId, connectionId: conn.id, actor: this.actors.get(conn.id) ?? null, ...(principal.lineage ? { lineage: principal.lineage } : {}) }) : { type: "request_refused", requestId: msg.requestId, reason: LINEAGE_OLDER_SERVER_WORDS[LINEAGES_ROLES_FEATURE] ?? "" });
+      this.sendTo(conn, lineages ? await lineages.handle(msg, { actorId: principal.canonicalActor?.id ?? principal.actorId, connectionId: conn.id, actor: this.boundActor(conn.id, principal), ...(principal.lineage ? { lineage: principal.lineage } : {}) }) : { type: "request_refused", requestId: msg.requestId, reason: LINEAGE_OLDER_SERVER_WORDS[LINEAGES_ROLES_FEATURE] ?? "" });
       return;
     }
     if (msg.type === "merge_preview" || msg.type === "merge_apply") {
       const merge = this.options.merge;
-      this.sendTo(conn, merge ? await merge(msg, { connectionId: conn.id, principal, actor: this.actors.get(conn.id) ?? null }) : { type: "merge_refused", requestId: msg.requestId, message: MERGE_UNAVAILABLE });
+      this.sendTo(conn, merge ? await merge(msg, { connectionId: conn.id, principal, actor: this.boundActor(conn.id, principal) }) : { type: "merge_refused", requestId: msg.requestId, message: MERGE_UNAVAILABLE });
       return;
     }
     if (msg.type === "quantity_delta") {
@@ -362,7 +390,25 @@ export class SyncHub {
     }
     switch (msg.type) {
       case "hello": {
-        this.actors.set(conn.id, msg.actor);
+        const expectedKind = effectiveActorKind(principal);
+        const existing = this.actors.get(conn.id);
+        if (principal.canonicalActor) {
+          if (msg.actor.kind !== principal.canonicalActor.kind) {
+            this.sendTo(conn, { type: "denied", reason: "You cannot change who you are on an open connection" });
+            return;
+          }
+          this.actors.set(conn.id, principal.canonicalActor);
+        } else {
+          if (principal.actorId !== "*" && (msg.actor.id !== principal.actorId || (expectedKind !== null && msg.actor.kind !== expectedKind))) {
+            this.sendTo(conn, { type: "denied", reason: existing ? "You cannot change who you are on an open connection" : "You can only edit as yourself" });
+            return;
+          }
+          if (existing && (existing.id !== msg.actor.id || existing.kind !== msg.actor.kind || existing.provider !== msg.actor.provider)) {
+            this.sendTo(conn, { type: "denied", reason: "You cannot change who you are on an open connection" });
+            return;
+          }
+          this.actors.set(conn.id, msg.actor);
+        }
         if (msg.protocol) this.peers.set(conn.id, msg.protocol);
         else this.peers.delete(conn.id);
         // Interest is set before reading the head, so every later commit is filtered the new way.
@@ -387,7 +433,10 @@ export class SyncHub {
           this.sendTo(conn, { type: "outcome", idempotencyKey: msg.request.idempotencyKey, outcome: { status: "rejected", error: { code: "forbidden", message: serverOnlyCommandRefusal(msg.request.command.type), elementIds: [] } } });
           return;
         }
-        const wrongActor = principal.actorId !== "*" && principal.actorId !== msg.request.actor.id;
+        const expectedKind = effectiveActorKind(principal);
+        const wrongActor = principal.canonicalActor
+          ? msg.request.actor.kind !== principal.canonicalActor.kind
+          : principal.actorId !== "*" && (principal.actorId !== msg.request.actor.id || (expectedKind !== null && msg.request.actor.kind !== expectedKind));
         const readOnlyReason = principal.canWrite ? undefined : principal.lineage
           ? readOnlyWords(principal.lineage.rights, principal.lineage.lineageId)
           : "You can view this model but not edit it. Ask a project admin for model editing access.";
@@ -406,19 +455,20 @@ export class SyncHub {
           });
           return;
         }
+        const request = principal.canonicalActor ? { ...msg.request, actor: principal.canonicalActor } : msg.request;
         if (this.halted) {
           this.metrics.unsaved += 1;
-          this.sendTo(conn, { type: "unsaved", idempotencyKey: msg.request.idempotencyKey, reason: "not_owner", message: this.halted });
+          this.sendTo(conn, { type: "unsaved", idempotencyKey: request.idempotencyKey, reason: "not_owner", message: this.halted });
           return;
         }
         const started = performance.now();
-        const key = msg.request.idempotencyKey;
+        const key = request.idempotencyKey;
         this.origin.set(key, conn.id);
         let outcome;
         try {
           outcome = readOnlyReason
-            ? await this.sequencer.submit(msg.request, { readOnlyReason })
-            : await this.sequencer.submit(msg.request, principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : undefined);
+            ? await this.sequencer.submit(request, { readOnlyReason })
+            : await this.sequencer.submit(request, principal.verifiedNoteAccountId ? { verifiedNoteAccountId: principal.verifiedNoteAccountId } : undefined);
         } catch (err) {
           if (this.origin.get(key) === conn.id) this.origin.delete(key);
           // Not decided, not saved: say so plainly and let the client retry with the same key.
@@ -497,10 +547,20 @@ export class SyncHub {
         });
         return;
       }
-      case "presence":
-        this.presence.set(conn.id, msg.presence);
-        this.broadcast({ type: "presence", presence: msg.presence, connectionId: conn.id }, conn.id);
+      case "presence": {
+        let presence: Presence = msg.presence;
+        if (principal.canonicalActor) {
+          presence = { ...msg.presence, actor: principal.canonicalActor };
+        } else if (principal.actorId !== "*") {
+          const expectedKind = effectiveActorKind(principal);
+          if (msg.presence.actor.id !== principal.actorId || (expectedKind !== null && msg.presence.actor.kind !== expectedKind)) {
+            return;
+          }
+        }
+        this.presence.set(conn.id, presence);
+        this.broadcast({ type: "presence", presence, connectionId: conn.id }, conn.id);
         return;
+      }
       case "schedule_open":
         if (!this.schedules) {
           this.sendTo(conn, { type: "schedule_closed", subscriptionId: msg.subscriptionId, reason: "closed", message: SCHEDULES_UNAVAILABLE });
@@ -542,6 +602,7 @@ export class SyncHub {
     const protocol = this.wantsSavedSnapshot(conn)
       ? { ...this.protocol, features: [...this.protocol.features, PROTOCOL_FEATURES.savedSnapshotReceipts] } : this.protocol;
     const data = JSON.stringify({ type: "welcome", model, ...(interest ? { interest } : {}), durableRevision, protocol,
+      ...(principal?.canonicalActor ? { actor: principal.canonicalActor } : {}),
       ...(principal?.reportWriteAccess && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.modelWriteAccess) ? { canWrite: principal.canWrite } : {}),
       ...(branch ? { branch } : {}) } satisfies ServerMessage);
     const sent = performance.now();
@@ -558,12 +619,25 @@ export class SyncHub {
     if (this.metrics.joins.length > JOIN_HISTORY) this.metrics.joins.splice(0, this.metrics.joins.length - JOIN_HISTORY);
   }
 
+  /**
+   * Authoritative actor for this connection: canonicalActor when the host bound one,
+   * otherwise the actor recorded from its verified hello (never a mismatched id or kind).
+   */
+  private boundActor(connectionId: string, principal: ConnectionPrincipal): Actor | null {
+    if (principal.canonicalActor) return principal.canonicalActor;
+    const said = this.actors.get(connectionId);
+    if (!said) return null;
+    if (principal.actorId !== "*") {
+      const expectedKind = effectiveActorKind(principal);
+      if (said.id !== principal.actorId || (expectedKind !== null && said.kind !== expectedKind)) return null;
+    }
+    return said;
+  }
+
   /** The name and colour others see on this connection's cell holds. */
   private actorRef(connectionId: string, principal: ConnectionPrincipal): ActorRef {
-    const said = this.actors.get(connectionId);
-    // A connection authorized as someone is shown as that someone, whatever its hello claimed.
-    const actor = said && (principal.actorId === "*" || principal.actorId === said.id) ? said : null;
-    const id = actor?.id ?? principal.actorId;
+    const actor = this.boundActor(connectionId, principal);
+    const id = actor?.id ?? principal.canonicalActor?.id ?? principal.actorId;
     return { id, name: actor ? (actor.kind === "agent" ? `${actor.name} (agent)` : actor.name) : id, color: actorColor(id) };
   }
 
@@ -613,7 +687,8 @@ export class SyncHub {
     for (const conn of this.connections.values()) {
       const principal = this.principals.get(conn.id);
       if (!principal) continue;
-      const own = sender === conn.id || (principal.actorId !== "*" && principal.actorId === cs.actor.id);
+      const boundId = principal.canonicalActor?.id ?? principal.actorId;
+      const own = sender === conn.id || (boundId !== "*" && boundId === cs.actor.id);
       const queue = this.held.get(conn.id);
       if (queue && queue.length > 0) queue.push({ cs, own });
       else if (own && cs.revision > this.durable) this.held.set(conn.id, [{ cs, own }]);

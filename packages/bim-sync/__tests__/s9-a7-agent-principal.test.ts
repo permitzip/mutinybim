@@ -15,14 +15,14 @@ describe("s9-a7-agent-principal", () => {
   });
 
   it("a person editing as themselves, and their agent, are allowed as before", () => {
-    expect(principalFor({ id: "u1", name: "J. Rao", kind: "human" }, "u1")).toEqual({ ok: true, actorId: "u1" });
-    expect(principalFor({ id: "agent:u1:run-1", name: "Agent", kind: "agent" }, "u1")).toEqual({ ok: true, actorId: "agent:u1:run-1" });
+    expect(principalFor({ id: "u1", name: "J. Rao", kind: "human" }, "u1")).toEqual({ ok: true, actorId: "u1", actorKind: "human" });
+    expect(principalFor({ id: "agent:u1:run-1", name: "Agent", kind: "agent" }, "u1")).toEqual({ ok: true, actorId: "agent:u1:run-1", actorKind: "agent" });
   });
 
   it("an actor naming another provider than the session's is refused", () => {
     const actor = actorSchema.parse({ id: "u1", name: "J. Rao", kind: "human", provider: "acme.oidc" });
     expect(principalFor(actor, "u1")).toMatchObject({ ok: false });
     expect(principalFor(actor, "u1", "host")).toMatchObject({ ok: false });
-    expect(principalFor(actor, "u1", "acme.oidc")).toEqual({ ok: true, actorId: "u1" });
+    expect(principalFor(actor, "u1", "acme.oidc")).toEqual({ ok: true, actorId: "u1", actorKind: "human" });
   });
 });

@@ -10,7 +10,7 @@
  */
 import type { OAuthProviderConfig } from "./config";
 import type { Db } from "./db";
-import { pkcePair, randomToken } from "./secrets";
+import { bindOAuthState, pkcePair, randomToken } from "./secrets";
 
 export interface ProviderMetadata {
   readonly authorization_endpoint: string;
@@ -131,13 +131,14 @@ export async function clientIdFor(provider: OAuthProviderConfig, metadata: Provi
 }
 
 /** Where to send the person, plus the state saved to finish the sign-in when they come back. */
-export async function startSignIn(input: { provider: OAuthProviderConfig; redirectUri: string; returnTo: string; db: Db; fetchImpl?: Fetch }): Promise<string> {
+export async function startSignIn(input: { provider: OAuthProviderConfig; redirectUri: string; returnTo: string; db: Db; browserNonce?: string; fetchImpl?: Fetch }): Promise<string> {
   const fetchImpl = input.fetchImpl ?? fetch;
   const metadata = await discover(input.provider, fetchImpl);
   const clientId = await clientIdFor(input.provider, metadata, input.redirectUri, input.db, fetchImpl);
   const { verifier, challenge } = pkcePair();
   const state = randomToken();
-  await input.db.saveOAuthState({ state, provider: input.provider.id, codeVerifier: verifier, returnTo: input.returnTo });
+  const storedState = input.browserNonce ? bindOAuthState(state, input.browserNonce) : state;
+  await input.db.saveOAuthState({ state: storedState, provider: input.provider.id, codeVerifier: verifier, returnTo: input.returnTo });
   const target = new URL(metadata.authorization_endpoint);
   target.searchParams.set("response_type", "code");
   target.searchParams.set("client_id", clientId);

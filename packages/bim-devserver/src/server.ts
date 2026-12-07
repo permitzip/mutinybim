@@ -400,7 +400,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
   }
   const proposalAction = /^\/api\/dev\/proposals\/([^/]+)\/(approve|rebase|return|decline)$/.exec(url.pathname);
   if (proposalAction && req.method === "POST") {
-    const id = decodeURIComponent(proposalAction[1]!);
+    let id: string;
+    try {
+      id = decodeURIComponent(proposalAction[1]!);
+    } catch {
+      return send(res, 400, "application/json", JSON.stringify({ error: "Invalid proposal id." }));
+    }
     const action = proposalAction[2]!;
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -617,7 +622,7 @@ async function main() {
     });
   });
 
-  const wss = new WebSocketServer({ server, path: "/sync" });
+  const wss = new WebSocketServer({ server, path: "/sync", maxPayload: 8 * 1024 * 1024 });
   wss.on("connection", (socket) => {
     const conn = { id: randomUUID(), send: (data: string) => socket.send(data) };
     // One address serves Main and every branch (as the model server does): the first hello names the model.

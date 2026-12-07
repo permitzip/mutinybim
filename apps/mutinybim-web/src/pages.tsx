@@ -12,7 +12,7 @@ import { approvalPlanEvidence } from "./approval-plan";
 import { Alert, Badge, Button, buttonVariants, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Field, FieldHint, Input, Label, NativeSelect, Separator, Textarea } from "@permitzip/bim-ui";
 import type { OAuthProviderConfig, QuoteConfig, WebConfig } from "./config";
 import { approvalTitle, type PendingApproval } from "./assistant-approvals";
-import type { AgentKeyRow, AssistantGrantRow, LinkedModelRow, ModelAccess, ModelCreation, ModelRow, SharedModelRow, ShareRow, UserRow } from "./db";
+import type { ActiveSessionRow, AgentKeyRow, AssistantGrantRow, LinkedModelRow, ModelAccess, ModelCreation, ModelRow, SharedModelRow, ShareRow, UserRow } from "./db";
 import type { LinkedProvider, LinkedView } from "./linked-hosts";
 import { DEFAULT_STARTER, HOST_STARTER_ADDONS, previewsOfStarters, type ModelSummary, type PrivateCopySharing, type StarterPreview } from "./models";
 import { fileGroups, fileKindHint, fileKindLabel, formatBytes, type ModelFile, type ModelFileDetail } from "./model-files";
@@ -1299,7 +1299,35 @@ function LinkedModelsSwitch({ provider, state }: { provider: LinkedProvider; sta
   );
 }
 
-export function settingsPage(config: WebConfig, user: UserRow, linked: readonly string[], options: { flash?: Flash; passwordFree?: boolean; mail?: boolean; linkedModels?: readonly { readonly provider: LinkedProvider; readonly state: LinkedSwitch }[] } = {}): string {
+export interface SettingsSessionItem extends ActiveSessionRow {
+  /** Number of live WebSocket model tabs currently open on this server for this session. */
+  readonly liveModels?: number;
+}
+
+function sessionViaLabel(via: string, providers: readonly OAuthProviderConfig[]): string {
+  if (via === "password") return "Password";
+  if (via === "reset" || via === "recovery") return "Password reset";
+  if (via === "google") return "Google";
+  if (via === "supabase") return "Email";
+  const match = providers.find((p) => p.id === via);
+  return match ? providerName(match) : via;
+}
+
+export function settingsPage(
+  config: WebConfig,
+  user: UserRow,
+  linked: readonly string[],
+  options: {
+    flash?: Flash;
+    passwordFree?: boolean;
+    mail?: boolean;
+    linkedModels?: readonly { readonly provider: LinkedProvider; readonly state: LinkedSwitch }[];
+    sessions?: readonly SettingsSessionItem[];
+  } = {},
+): string {
+  const canUnlinkProvider = Boolean(user.password_hash) || linked.length > 1;
+  const activeSessions = options.sessions ?? [];
+  const hasOtherSessions = activeSessions.some((s) => !s.current);
   return page(
     <>
       <PageTitle>Settings</PageTitle>
@@ -1343,13 +1371,25 @@ export function settingsPage(config: WebConfig, user: UserRow, linked: readonly 
                   </li>
                 ) : null}
                 {config.providers.map((p) => {
-                  const switchFor = linked.includes(p.id) ? options.linkedModels?.find((m) => m.provider.id === p.id) : undefined;
+                  const isLinked = linked.includes(p.id);
+                  const switchFor = isLinked ? options.linkedModels?.find((m) => m.provider.id === p.id) : undefined;
                   return (
                     <li key={p.id} className="flex flex-col gap-1.5">
                       <div className="flex flex-wrap items-center gap-2 text-sm">
                         <strong>{providerName(p)}</strong>
-                        {linked.includes(p.id) ? (
-                          <Badge>Linked</Badge>
+                        {isLinked ? (
+                          <>
+                            <Badge>Linked</Badge>
+                            {canUnlinkProvider ? (
+                              <form method="post" action={`/settings/identities/${p.id}/unlink`}>
+                                <Button type="submit" size="sm" variant="outline">
+                                  Unlink
+                                </Button>
+                              </form>
+                            ) : (
+                              <span className="text-xs text-(--mutiny-muted)">Set a password first to unlink</span>
+                            )}
+                          </>
                         ) : (
                           <>
                             <Badge variant="secondary">Not linked</Badge>
@@ -1368,14 +1408,60 @@ export function settingsPage(config: WebConfig, user: UserRow, linked: readonly 
           </>
         ) : null}
       </Card>
+      <Card id="sessions">
+        <CardHeader>
+          <CardTitle>Active sessions</CardTitle>
+          <CardDescription>
+            Browsers signed in to your account. Ending a session signs out that browser and closes its open model tabs right away.
+          </CardDescription>
+        </CardHeader>
+        {activeSessions.length === 0 ? (
+          <p className="text-sm text-(--mutiny-muted)">No active browser sessions recorded.</p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <ul className="flex flex-col gap-2">
+              {activeSessions.map((s) => (
+                <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-(--mutiny-border) px-3 py-2 text-sm">
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong>{s.label}</strong>
+                      {s.current ? <Badge>This browser</Badge> : null}
+                      {s.liveModels && s.liveModels > 0 ? (
+                        <Badge variant="secondary">{s.liveModels === 1 ? "1 open model" : `${s.liveModels} open models`}</Badge>
+                      ) : null}
+                    </div>
+                    <span className="text-xs text-(--mutiny-muted)">
+                      Signed in via {sessionViaLabel(s.via, config.providers)} · started {formatWhen(s.created_at)} · last active {formatWhen(s.last_seen_at)}
+                    </span>
+                  </div>
+                  <form method="post" action={`/settings/sessions/${encodeURIComponent(s.id)}/revoke`}>
+                    <Button type="submit" size="sm" variant="outline">
+                      {s.current ? "Sign out" : "Revoke"}
+                    </Button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+            {hasOtherSessions ? (
+              <div>
+                <form method="post" action="/settings/sessions/revoke-others">
+                  <Button type="submit" size="sm" variant="outline">
+                    Sign out all other browsers
+                  </Button>
+                </form>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </Card>
       <Card id="password">
         <CardHeader>
           <CardTitle>Password</CardTitle>
           <CardDescription>
             {config.supabase
-              ? "Changing it signs you out on every other device. Signed up with Google? Use Forgot your password to set an email password."
+              ? "Changing it signs out all other browsers, revokes all agent keys and AI assistant connections, and closes their open model sessions. Signed up with Google? Use Forgot your password to set an email password."
               : user.password_hash
-                ? "Changing it signs you out on every other device."
+                ? "Changing it signs out all other browsers, revokes all agent keys and AI assistant connections, and closes their open model sessions."
                 : "You sign in through a linked account. Set a password to also log in with your email."}
           </CardDescription>
         </CardHeader>

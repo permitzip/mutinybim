@@ -64,7 +64,9 @@ async function exchange(claim: ClaimedSignIn, code: string, endpoints: Awaited<R
   if (!response.ok) throw new SignInFailure("Provider exchange failed (HTTP " + response.status + ")");
   const { id_token } = z.object({ id_token: z.string() }).parse(await response.json());
   const { payload } = await jwtVerify(id_token, endpoints.keys, { issuer: claim.issuer, audience: claim.clientId,
-    algorithms: ["RS256", "ES256", "PS256"], requiredClaims: ["exp", "iat", "sub", "nonce"] });
+    // CNSA 1.0 interim (P-384/ES384, RSA-3072+ with SHA-384/512) preferred alongside legacy IdP RS256/ES256/PS256 interop.
+    algorithms: ["ES384", "ES512", "RS384", "RS512", "PS384", "PS512", "RS256", "ES256", "PS256"],
+    requiredClaims: ["exp", "iat", "sub", "nonce"] });
   if (payload.nonce !== claim.nonce || !payload.sub || payload.sub.length > 255 ||
       ((Array.isArray(payload.aud) && payload.aud.length > 1) || payload.azp !== undefined) && payload.azp !== claim.clientId) {
     throw new SignInFailure("Provider identity did not match this sign-in");

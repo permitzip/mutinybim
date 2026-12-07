@@ -338,6 +338,8 @@ export interface AssistantTools {
   handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean>;
   /** Ends a person's assistant sessions for one grant (they signed it out). */
   endGrant(grantId: string): void;
+  /** Ends every assistant session for a person (password changed or reset). */
+  endUser(userId: string): void;
   close(): Promise<void>;
 }
 
@@ -1004,8 +1006,13 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     for (const [id, s] of sessions) if (s.grantId === grantId) void closeSession(id);
   }
 
+  function endUser(userId: string): void {
+    for (const [id, s] of sessions) if (s.userId === userId) void closeSession(id);
+  }
+
   return {
     endGrant,
+    endUser,
     async handle(req, res, url) {
       const { pathname } = url;
       const method = req.method ?? "GET";

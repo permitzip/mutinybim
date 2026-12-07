@@ -26,7 +26,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { LinkedModelsConfig, OAuthProviderConfig, WebConfig } from "./config";
 import type { Db, LinkedModelRow, UserRow } from "./db";
 import { clientIdFor, discover, SignInError, type Fetch } from "./oauth";
-import { pkcePair, randomToken } from "./secrets";
+import { bindOAuthState, pkcePair, randomToken } from "./secrets";
 
 export type LinkedProvider = OAuthProviderConfig & { readonly models: LinkedModelsConfig };
 
@@ -123,7 +123,7 @@ export interface LinkedHosts {
   readonly keyMissing: boolean;
   provider(id: string): LinkedProvider | null;
   /** Where to send the person to allow the pass at the host. */
-  start(provider: LinkedProvider, user: UserRow, returnTo: string): Promise<string>;
+  start(provider: LinkedProvider, user: UserRow, returnTo: string, browserNonce?: string): Promise<string>;
   /** Trades the host's code for the pass and keeps it. */
   finish(provider: LinkedProvider, user: UserRow, code: string, codeVerifier: string): Promise<void>;
   /** The host's list for this person (cached a minute unless `fresh`). */
@@ -378,13 +378,14 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
     keyMissing: configured.length > 0 && !keys,
     provider: (id) => providers.find((p) => p.id === id) ?? null,
 
-    async start(provider, user, returnTo) {
+    async start(provider, user, returnTo, browserNonce) {
       const redirectUri = linkedCallbackUri(config.origin, provider);
       const metadata = await discover(provider, fetchImpl);
       const clientId = await clientIdFor(passClient(provider), metadata, redirectUri, db, fetchImpl);
       const { verifier, challenge } = pkcePair();
       const state = randomToken();
-      await db.saveOAuthState({ state, provider: provider.id, codeVerifier: verifier, returnTo: `${personStatePrefix(user)}${returnTo}` });
+      const storedState = browserNonce ? bindOAuthState(state, browserNonce) : state;
+      await db.saveOAuthState({ state: storedState, provider: provider.id, codeVerifier: verifier, returnTo: `${personStatePrefix(user)}${returnTo}` });
       const target = new URL(metadata.authorization_endpoint);
       target.searchParams.set("response_type", "code");
       target.searchParams.set("client_id", clientId);

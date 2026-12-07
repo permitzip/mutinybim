@@ -117,7 +117,14 @@ export class ImportService {
   async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
     const m = url.pathname.match(/^\/models\/([^/]+)\/import(?:\/([0-9a-f-]{36})(\/cancel)?)?$/);
     if (!m?.[1]) return false;
-    const modelId = this.deps.servedModelId(decodeURIComponent(m[1]));
+    let decodedModel: string;
+    try {
+      decodedModel = decodeURIComponent(m[1]);
+    } catch {
+      json(res, 400, { error: "Invalid model id." });
+      return true;
+    }
+    const modelId = this.deps.servedModelId(decodedModel);
     if (!modelId || parseBranchModelId(modelId)) {
       json(res, 404, { error: "Propose changes starts from a project's main model on this server." });
       return true;

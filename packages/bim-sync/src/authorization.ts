@@ -190,7 +190,7 @@ export async function authorizeConnection(
   if (!input.lineage) {
     return {
       ok: true,
-      principal: { actorId: who.actorId, canWrite: grant.capabilities.has("model.edit") },
+      principal: { actorId: who.actorId, actorKind: who.actorKind, canWrite: grant.capabilities.has("model.edit") },
       capabilities: grant.capabilities,
     };
   }
@@ -202,7 +202,7 @@ export async function authorizeConnection(
   if (!mine.has("read")) return { ok: false, reason: LINEAGE_RIGHTS_WORDS.noRead };
   return {
     ok: true,
-    principal: { actorId: who.actorId, canWrite: mine.has("edit"), lineage: { lineageId: here.lineage.id, rights: decided.rights, rightsOf: decided.rightsOf } },
+    principal: { actorId: who.actorId, actorKind: who.actorKind, canWrite: mine.has("edit"), lineage: { lineageId: here.lineage.id, rights: decided.rights, rightsOf: decided.rightsOf } },
     capabilities: grant.capabilities,
   };
 }

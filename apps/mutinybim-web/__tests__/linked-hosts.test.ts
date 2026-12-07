@@ -185,11 +185,21 @@ async function post(pathname: string, form: Record<string, string>, cookie = "")
 
 const page = async (pathname: string, cookie: string) => (await fetch(`${base}${pathname}`, { headers: { cookie } })).text();
 
+function oauthBindCookie(res: Response): string {
+  const cookies = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [res.headers.get("set-cookie") ?? ""];
+  for (const header of cookies) {
+    const match = header.match(/mutinybim_oauth_bind=[^;]+/);
+    if (match) return match[0];
+  }
+  return "";
+}
+
 /** Logs in with the host, then (unless `skipModels`) allows the models pass the app offers next. */
 async function signInWithHost(options: { readonly skipModels?: boolean } = {}): Promise<string> {
   const begin = await fetch(`${base}/auth/example/start?return_to=%2Fmodels`, { redirect: "manual" });
   const state = new URL(begin.headers.get("location") ?? "").searchParams.get("state") ?? "";
-  const back = await fetch(`${base}/auth/example/callback?code=identity-code&state=${state}`, { redirect: "manual" });
+  const bind = oauthBindCookie(begin);
+  const back = await fetch(`${base}/auth/example/callback?code=identity-code&state=${state}`, { redirect: "manual", headers: { cookie: bind } });
   expect(back.status).toBe(303);
   expect(back.headers.get("location")).toBe("/auth/example/models/offer?return_to=%2Fmodels");
   const cookie = (back.headers.get("set-cookie") ?? "").match(/mutinybim_session=[^;]+/)?.[0] ?? "";
@@ -204,7 +214,11 @@ async function signInWithHost(options: { readonly skipModels?: boolean } = {}): 
   expect(authorize.origin + authorize.pathname).toBe(`${host.url}/authorize`);
   expect(authorize.searchParams.get("scope")).toBe("bim:models");
   expect(authorize.searchParams.get("redirect_uri")).toBe(`${base}/auth/example/models/callback`);
-  const linked = await fetch(`${base}/auth/example/models/callback?code=models-code&state=${authorize.searchParams.get("state")}`, { redirect: "manual", headers: { cookie } });
+  const linkBind = oauthBindCookie(allow);
+  const linked = await fetch(`${base}/auth/example/models/callback?code=models-code&state=${authorize.searchParams.get("state")}`, {
+    redirect: "manual",
+    headers: { cookie: [cookie, linkBind].filter(Boolean).join("; ") },
+  });
   expect(linked.status).toBe(303);
   expect(linked.headers.get("location")).toBe("/models?linked_models=example");
   return cookie;
@@ -277,7 +291,7 @@ test("right after the first sign-in: one extra Allow, then the host's projects u
   // The next sign-in doesn't ask again.
   const begin = await fetch(`${base}/auth/example/start?return_to=%2Fmodels`, { redirect: "manual" });
   const state = new URL(begin.headers.get("location") ?? "").searchParams.get("state") ?? "";
-  const again = await fetch(`${base}/auth/example/callback?code=identity-code&state=${state}`, { redirect: "manual" });
+  const again = await fetch(`${base}/auth/example/callback?code=identity-code&state=${state}`, { redirect: "manual", headers: { cookie: oauthBindCookie(begin) } });
   expect(again.headers.get("location")).toBe("/models");
 });
 
@@ -288,7 +302,10 @@ test("not now, then later from My models; host down; reconnect", async () => {
 
   const allow = await fetch(`${base}/auth/example/models/start?return_to=%2Fmodels`, { redirect: "manual", headers: { cookie } });
   const state = new URL(allow.headers.get("location") ?? "").searchParams.get("state");
-  await fetch(`${base}/auth/example/models/callback?code=models-code&state=${state}`, { redirect: "manual", headers: { cookie } });
+  await fetch(`${base}/auth/example/models/callback?code=models-code&state=${state}`, {
+    redirect: "manual",
+    headers: { cookie: [cookie, oauthBindCookie(allow)].filter(Boolean).join("; ") },
+  });
   expect(await page("/models", cookie)).toContain("9901 Sample Warehouse");
 
   host.listStatus = 503;
@@ -304,28 +321,32 @@ test("not now, then later from My models; host down; reconnect", async () => {
   expect(reconnect).toContain("Reconnect");
 });
 
-async function beginLink(cookie: string): Promise<string> {
+async function beginLink(cookie: string): Promise<{ readonly state: string; readonly bind: string }> {
   const started = await fetch(`${base}/auth/example/models/start?return_to=%2Fmodels`, { redirect: "manual", headers: { cookie } });
   expect(started.status).toBe(303);
-  return new URL(started.headers.get("location") ?? "").searchParams.get("state") ?? "";
+  return { state: new URL(started.headers.get("location") ?? "").searchParams.get("state") ?? "", bind: oauthBindCookie(started) };
 }
 
-function finishLink(cookie: string, state: string): Promise<Response> {
-  return fetch(`${base}/auth/example/models/callback?code=models-code&state=${encodeURIComponent(state)}`, { redirect: "manual", headers: { cookie } });
+function finishLink(cookie: string, state: string, bind = ""): Promise<Response> {
+  return fetch(`${base}/auth/example/models/callback?code=models-code&state=${encodeURIComponent(state)}`, {
+    redirect: "manual",
+    headers: { cookie: [cookie, bind].filter(Boolean).join("; ") },
+  });
 }
 
 test("only the signed-in person who started the model link can complete it", async () => {
   await start();
   const pat = await signInWithHost({ skipModels: true });
-  const state = await beginLink(pat);
-  expect(state).not.toBe("");
+  const started = await beginLink(pat);
+  expect(started.state).not.toBe("");
   const otherAccount = await post("/signup", { name: "Riley Other", email: "riley@example.com", password: "correct-horse" });
   const otherCookie = (otherAccount.headers.get("set-cookie") ?? "").match(/mutinybim_session=[^;]+/)?.[0] ?? "";
   expect(otherCookie).not.toBe("");
 
-  expect((await finishLink(otherCookie, state)).status).toBe(400);
+  expect((await finishLink(otherCookie, started.state, started.bind)).status).toBe(400);
   expect(host.tokenExchanges).toBe(0);
-  const retry = await finishLink(pat, await beginLink(pat));
+  const retryStart = await beginLink(pat);
+  const retry = await finishLink(pat, retryStart.state, retryStart.bind);
   expect(retry.status).toBe(303);
   expect(host.tokenExchanges).toBe(1);
 });
@@ -341,7 +362,8 @@ test("a connection returned for another source account does not replace a proven
 
   host.subject = "another-host-person";
   host.accessToken = "other-person-pass";
-  const refused = await finishLink(cookie, await beginLink(cookie));
+  const started = await beginLink(cookie);
+  const refused = await finishLink(cookie, started.state, started.bind);
   expect(refused.status).toBe(502);
   expect(await refused.text()).toContain("Connect again with the same Example account.");
   expect(await app!.db.linkedGrant(user!.id, "example")).toEqual(saved);
@@ -460,7 +482,7 @@ test("with no link key the feature is off and says so; the person's own models a
   await start(null);
   const begin = await fetch(`${base}/auth/example/start?return_to=%2Fmodels`, { redirect: "manual" });
   const state = new URL(begin.headers.get("location") ?? "").searchParams.get("state") ?? "";
-  const back = await fetch(`${base}/auth/example/callback?code=identity-code&state=${state}`, { redirect: "manual" });
+  const back = await fetch(`${base}/auth/example/callback?code=identity-code&state=${state}`, { redirect: "manual", headers: { cookie: oauthBindCookie(begin) } });
   expect(back.headers.get("location")).toBe("/models");
   const cookie = (back.headers.get("set-cookie") ?? "").match(/mutinybim_session=[^;]+/)?.[0] ?? "";
   const models = await page("/models", cookie);

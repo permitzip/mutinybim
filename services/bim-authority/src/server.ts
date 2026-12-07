@@ -588,8 +588,14 @@ async function admit(
 
 // ----------------------------------------------------------------- sockets
 
+const MAX_WS_PAYLOAD = 8 * 1024 * 1024;
+const PRE_AUTH_MAX_BYTES = 64 * 1024;
+const PRE_AUTH_TIMEOUT_MS = 15_000;
+const PRE_AUTH_MAX_QUEUED = 8;
+
 const wss = new WebSocketServer({
   noServer: true,
+  maxPayload: MAX_WS_PAYLOAD,
   // A zone welcome is ~2 MB of JSON at 250k elements; compressed it crosses an ocean in far fewer round trips.
   perMessageDeflate: { threshold: 1024, zlibDeflateOptions: { level: 1 }, serverNoContextTakeover: true, clientNoContextTakeover: true },
 });
@@ -608,6 +614,19 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
   let helloAt = 0;
   let cold = false;
   let welcomed = false;
+  let preAuthFrames = 0;
+  let authTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    authTimer = null;
+    if (!live && socket.readyState === socket.OPEN) {
+      deny(socket, "Sign in timed out", 4008);
+    }
+  }, PRE_AUTH_TIMEOUT_MS);
+  authTimer.unref();
+  const clearAuthTimer = () => {
+    if (!authTimer) return;
+    clearTimeout(authTimer);
+    authTimer = null;
+  };
   const hubConn = {
     id,
     send: (data: string) => {
@@ -620,12 +639,31 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
   };
   let queue: Promise<void> = Promise.resolve();
   function leave(): void {
+    clearAuthTimer();
     if (!live) return;
     live.runtime.conns.delete(id);
     live.runtime.hub.leave(hubConn);
     live = null;
   }
   socket.on("message", (data) => {
+    if (!live) {
+      const byteLength = Buffer.isBuffer(data)
+        ? data.byteLength
+        : Array.isArray(data)
+          ? data.reduce((sum, part) => sum + part.byteLength, 0)
+          : data.byteLength;
+      if (byteLength > PRE_AUTH_MAX_BYTES) {
+        clearAuthTimer();
+        socket.close(1009, "hello too large");
+        return;
+      }
+      preAuthFrames += 1;
+      if (preAuthFrames > PRE_AUTH_MAX_QUEUED) {
+        clearAuthTimer();
+        socket.close(1008, "too many messages before sign-in");
+        return;
+      }
+    }
     const raw = data.toString();
     // One message at a time per connection, so hello is fully handled before anything after it.
     queue = queue
@@ -649,6 +687,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
         const admitted = await admit(msg, urlModel, urlProject);
         if (socket.readyState !== socket.OPEN) return;
         if (!admitted.ok) {
+          clearAuthTimer();
           if (admitted.unavailable) {
             socket.send(JSON.stringify({ type: "unavailable", message: admitted.reason }));
             socket.close(4002, "access check unavailable");
@@ -664,6 +703,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
         try {
           got = await runtimeFor(admission.modelId);
         } catch (err) {
+          clearAuthTimer();
           if (err instanceof LeaseHeldError) {
             counters.leaseHeldAtJoin += 1;
             socket.send(JSON.stringify({ type: "unavailable", message: OPENING_ELSEWHERE }));
@@ -681,6 +721,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
           return;
         }
         if (socket.readyState !== socket.OPEN) return;
+        clearAuthTimer();
         cold = got.cold;
         const conn: LiveConn = {
           id,
@@ -790,7 +831,7 @@ async function recheckAccess(): Promise<void> {
         conn.canWrite = canWrite;
         if (!canWrite) counters.downgraded += 1;
       }
-      runtime.hub.setPrincipal(conn.id, { actorId: conn.actor.id, canWrite, lineage: copy.lineage });
+      runtime.hub.setPrincipal(conn.id, { actorId: conn.actor.id, actorKind: conn.actor.kind, canWrite, lineage: copy.lineage });
     }
   }
 }
@@ -951,10 +992,20 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
     const reply = await nativeMembershipRequest(req, memberRoute[1], served, nativeMembers, url.searchParams.get("personId"));
     return json(res, reply.status, reply.body, { "cache-control": "no-store", ...reply.headers });
   }
+function safeDecodePathParam(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
   // Load and warm a model before anyone waits on it (perf gate: cold vs warm). Editors only.
   const prepare = url.pathname.match(/^\/models\/([^/]+)\/prepare$/);
   if (req.method === "POST" && prepare?.[1]) {
-    const modelId = servedModelId(served, decodeURIComponent(prepare[1]));
+    const decoded = safeDecodePathParam(prepare[1]);
+    if (decoded === null) return json(res, 400, { error: "Invalid model id" });
+    const modelId = servedModelId(served, decoded);
     if (!modelId) return json(res, 404, { error: "No such model on this server" });
     if (!(await authorizeBearer(req, modelId))) return json(res, 403, { error: "Only people who can edit this model can prepare it" });
     const route = await routeFor(modelId, req);
@@ -972,7 +1023,9 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
   if (await imports.handle(req, res, url)) return;
   const drop = url.pathname.match(/^\/debug\/models\/([^/]+)\/drop-next-broadcast$/);
   if (config.drills && req.method === "POST" && drop?.[1]) {
-    const modelId = servedModelId(served, decodeURIComponent(drop[1]));
+    const decoded = safeDecodePathParam(drop[1]);
+    if (decoded === null) return json(res, 400, { error: "Invalid model id" });
+    const modelId = servedModelId(served, decoded);
     if (!modelId || !(await authorizeBearer(req, modelId))) return json(res, 403, { error: "Only people who can edit this model can run drills" });
     const runtime = models.get(modelId);
     if (!runtime) return json(res, 404, { error: "This server is not serving that model right now" });
@@ -981,7 +1034,9 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
   }
   const checks = url.pathname.match(/^\/debug\/models\/([^/]+)\/process-lease-checks$/);
   if (config.drills && req.method === "POST" && checks?.[1]) {
-    const modelId = servedModelId(served, decodeURIComponent(checks[1]));
+    const decoded = safeDecodePathParam(checks[1]);
+    if (decoded === null) return json(res, 400, { error: "Invalid model id" });
+    const modelId = servedModelId(served, decoded);
     if (!modelId || !(await authorizeBearer(req, modelId))) return json(res, 403, { error: "Only people who can edit this model can run drills" });
     const enabled = url.searchParams.get("enabled") !== "0";
     if (enabled) processChecksOff.delete(modelId);
@@ -993,11 +1048,18 @@ async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<vo
 }
 
 function rejectUpgrade(socket: Duplex, status: number, reason: string, headers: Record<string, string> = {}): void {
+  if (socket.destroyed || !socket.writable) return;
   const extra = Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join("");
   socket.end(`HTTP/1.1 ${status} ${reason}\r\n${extra}Content-Length: 0\r\nConnection: close\r\n\r\n`);
 }
 
 server.on("upgrade", (req, socket, head) => {
+  // Attach an error handler before any await: http.Server detaches its own listener on upgrade,
+  // so a client TCP RST during an async routing lookup would otherwise crash the process.
+  const onPreUpgradeError = () => {
+    socket.destroy();
+  };
+  socket.on("error", onPreUpgradeError);
   const url = new URL(req.url ?? "/", "http://localhost");
   if (url.pathname !== "/sync") return rejectUpgrade(socket, 404, "Not Found");
   const requested = url.searchParams.get("model");
@@ -1006,7 +1068,9 @@ server.on("upgrade", (req, socket, head) => {
   const routed = modelId ? routeFor(modelId, req) : Promise.resolve(null);
   routed
     .then((route) => {
+      if (socket.destroyed || !socket.writable) return;
       if (route) return rejectUpgrade(socket, route.status, route.status === 409 ? "Conflict" : "Service Unavailable", route.headers);
+      socket.off("error", onPreUpgradeError);
       wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, req, requested, url.searchParams.get("project")));
     })
     .catch((err) => {

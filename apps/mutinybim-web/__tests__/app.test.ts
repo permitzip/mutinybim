@@ -99,7 +99,7 @@ test("a hosted fork starts with only the reviewed design, no history, grants, or
   const key = await makeAgentKey(owner);
   const session = await AgentSession.open({
     modelId, token: "local", url: `${base.replace(/^http/, "ws")}/sync?key=${key}`,
-    actor: agentActor("fixture", "fork", "Fork test"), socketFactory: builtinWebSocketFactory(),
+    actor: agentActor("local-user", "fork", "Fork test"), socketFactory: builtinWebSocketFactory(),
   });
   async function form(scheme: "dark" | "light" = "light") {
     expect((await post("/settings/scheme", { scheme }, owner)).status).toBe(303);
@@ -594,7 +594,7 @@ test("an in-memory change never produces an agent-key saved receipt when the act
   const cookie = await signUp("receipt-failure@example.test");
   const id = await makeModel(cookie, "Synthetic snapshot fault");
   const key = await makeAgentKey(cookie);
-  const session = await AgentSession.open({ url: `${base.replace(/^http/, "ws")}/sync?key=${key}`, token: "local", modelId: id, actor: agentActor("example", "disk-failure", "Synthetic assistant"), timeoutMs: 350 });
+  const session = await AgentSession.open({ url: `${base.replace(/^http/, "ws")}/sync?key=${key}`, token: "local", modelId: id, actor: agentActor("local-user", "disk-failure", "Synthetic assistant"), timeoutMs: 350 });
   const target = path.join(dataDir, "models", `${id}.json`);
   const parked = `${target}.test-copy`;
   const revision = session.revision();
@@ -620,7 +620,7 @@ test("an agent key edits the model through the model server, the edit is saved, 
   const key = await makeAgentKey(cookie);
   const syncUrl = `${base.replace(/^http/, "ws")}/sync?key=${key}`;
 
-  const session = await AgentSession.open({ url: syncUrl, token: "local", modelId: id, actor: agentActor("sam", "run-1", "Test assistant"), socketFactory: builtinWebSocketFactory() });
+  const session = await AgentSession.open({ url: syncUrl, token: "local", modelId: id, actor: agentActor("local-user", "run-1", "Test assistant"), socketFactory: builtinWebSocketFactory() });
   const result = await session.edit({ type: "create_level", levelId: "level-2", name: "Level 2", elevationMm: 4000 }, { idempotencyKey: "add-level-2" });
   expect(result).toMatchObject({ status: "saved" });
   session.close();
@@ -682,14 +682,28 @@ test("Log in with a provider: registers itself, signs in through UserInfo, and m
   expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
   expect(authorize.searchParams.get("redirect_uri")).toBe(`${base}/auth/example/callback`);
 
-  const back = await fetch(`${base}/auth/example/callback?code=code-abc&state=${authorize.searchParams.get("state")}`, { redirect: "manual" });
+  const oauthBindCookie = (res: Response): string => {
+    const list = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [res.headers.get("set-cookie") ?? ""];
+    for (const h of list) {
+      const m = h.match(/mutinybim_oauth_bind=[^;]+/);
+      if (m) return m[0];
+    }
+    return "";
+  };
+  const back = await fetch(`${base}/auth/example/callback?code=code-abc&state=${authorize.searchParams.get("state")}`, {
+    redirect: "manual",
+    headers: { cookie: oauthBindCookie(begin) },
+  });
   expect(back.status).toBe(303);
   expect(back.headers.get("location")).toBe("/models");
   const cookie = sessionCookie(back);
   expect(await (await fetch(`${base}/models`, { headers: { cookie } })).text()).toContain("Pat Example");
   expect((await app?.db.userByIdentity("example", "person-1"))?.email_confirmed_at).toEqual(expect.any(String));
 
-  const replay = await fetch(`${base}/auth/example/callback?code=code-abc&state=${authorize.searchParams.get("state")}`, { redirect: "manual" });
+  const replay = await fetch(`${base}/auth/example/callback?code=code-abc&state=${authorize.searchParams.get("state")}`, {
+    redirect: "manual",
+    headers: { cookie: oauthBindCookie(begin) },
+  });
   expect(replay.status).toBe(400);
   expect(calls.filter((c) => c.endsWith("/register"))).toHaveLength(1);
 });
@@ -712,7 +726,12 @@ test("OIDC confirms only the linked identity's current email on sign-in or expli
     const begin = await fetch(`${base}/auth/org/start${linkCookie ? "?link=1" : ""}`, options);
     expect(begin.status).toBe(303);
     const state = new URL(begin.headers.get("location") ?? "").searchParams.get("state");
-    return fetch(`${base}/auth/org/callback?code=ok&state=${state}`, options);
+    const setCookies = typeof begin.headers.getSetCookie === "function" ? begin.headers.getSetCookie() : [begin.headers.get("set-cookie") ?? ""];
+    const bind = setCookies.map((h) => h.match(/mutinybim_oauth_bind=[^;]+/)?.[0] ?? "").find(Boolean) ?? "";
+    return fetch(`${base}/auth/org/callback?code=ok&state=${state}`, {
+      redirect: "manual",
+      headers: { cookie: [linkCookie, bind].filter(Boolean).join("; ") },
+    });
   }
   const confirmation = async (email: string) => (await app?.db.userByEmail(email))?.email_confirmed_at;
 
@@ -746,7 +765,7 @@ test("OIDC confirms only the linked identity's current email on sign-in or expli
 });
 
 async function agentEdit(key: string, modelId: string, levelId: string): Promise<unknown> {
-  const session = await AgentSession.open({ url: `${base.replace(/^http/, "ws")}/sync?key=${key}`, token: "local", modelId, actor: agentActor("x", `run-${levelId}`, "Test assistant"), socketFactory: builtinWebSocketFactory() });
+  const session = await AgentSession.open({ url: `${base.replace(/^http/, "ws")}/sync?key=${key}`, token: "local", modelId, actor: agentActor("local-user", `run-${levelId}`, "Test assistant"), socketFactory: builtinWebSocketFactory() });
   try {
     return await session.edit({ type: "create_level", levelId, name: levelId, elevationMm: 4000 }, { idempotencyKey: `add-${levelId}` });
   } finally {
@@ -815,7 +834,7 @@ test("East plant team edit survives personal unsharing, while the original hando
   expect((await post(`/models/${own}/delete`, {}, bea)).status).toBe(303);
   const key = await makeAgentKey(bea);
   const session = await AgentSession.open({ url: `${base.replace(/^http/, "ws")}/sync?key=${key}`, token: "local",
-    modelId: id, actor: agentActor("bea", "team-edit", "Bea"), socketFactory: builtinWebSocketFactory() });
+    modelId: id, actor: agentActor("local-user", "team-edit", "Bea"), socketFactory: builtinWebSocketFactory() });
   try {
     await shareByInvitation(base, dataDir, { owner: alex, recipient: bea, modelId: id, email: "bea@example.test", role: "view" });
     expect((await post(offer, terms, alex)).status).toBe(303);
@@ -923,7 +942,7 @@ test("both open model connections reconnect with their new rights after a handov
     const closed = new Promise<string>((resolve) => { notify = resolve; });
     const connect = builtinWebSocketFactory();
     const session = await AgentSession.open({
-      modelId: id, token: "local", url: `${base.replace(/^http/, "ws")}/sync?key=${key}`, actor: agentActor(person, "run", person),
+      modelId: id, token: "local", url: `${base.replace(/^http/, "ws")}/sync?key=${key}`, actor: agentActor("local-user", "run", person),
       socketFactory: (url, handlers) => connect(url, { ...handlers, onClose(reason) { handlers.onClose(reason); notify(reason); } }),
     });
     return { session, closed };
