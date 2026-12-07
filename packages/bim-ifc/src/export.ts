@@ -1051,7 +1051,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const home = homes.find([q.key, `param.${p.name}`]);
       const input: PropertyInput =
         typeof v === "number" ? (q.valueType === "quantity" ? { kind: "number", name: p.label, value: v, ...(q.storedUnit ? { unit: q.storedUnit } : {}) } : { kind: "number", name: p.label, value: v }) : typeof v === "boolean" ? { kind: "bool", name: p.label, value: v } : { kind: "text", name: p.label, value: v };
-      const at = bag.put(home, input);
+      // Two parameters may share a label: the second value then takes a name of its own instead of replacing the first.
+      const at = bag.put(home, input, UNMAPPED_PARAMETER_SET, p.name);
       // A value under its label alone doesn't say which parameter it is of, so its key goes beside it. One in a standard home the reader maps back to this same parameter needs none.
       if (at.set === UNMAPPED_PARAMETER_SET || !isHomedPartParameter(baselinePartParameter(at.set, at.name), p)) putParameterKey(bag, at, { name: p.name, kind: p.kind, ...(p.unit !== undefined ? { unit: p.unit } : {}), label: p.label });
     }
