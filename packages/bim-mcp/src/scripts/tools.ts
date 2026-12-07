@@ -977,23 +977,23 @@ const referenceIndex = (keepsScripts: boolean) => ({
   start_here: 'bim_script_reference({ example: "<name>" })',
   // "name: title", one string each: the same facts as objects, in fewer tokens (the index has a size budget).
   examples: KIT_EXAMPLES.map((x) => `${x.name}: ${x.title}`),
-  workflow: "recipe → write → bim_check_output → bim_run_script → preview → bim_apply_output(apply_with).",
+  workflow: "recipe -> write -> bim_check_output -> bim_run_script -> bim_apply_output(apply_with)",
   ...(keepsScripts
-    ? { send_once: `Reuse script_id: script: { id } or { id, replace: [{ old, new }] }. Topic: "${SENDING_SCRIPTS.name}".` }
+    ? { send_once: `Reuse script_id: {id} or {id,replace:[{old,new}]}. Topic: "${SENDING_SCRIPTS.name}".` }
     : {}),
-  read_more: "stage | search | topic | command | example",
-  module: 'import { defineScript } from "@permitzip/bim-script"; export default defineScript({ kind: "part"|"layout"|"route", reads, parameters, run(ctx, values) {} }). Add namespaces from kit to the import. No other imports/IO.',
+  read_more: "stage|search|topic|command|example",
+  module: 'import { defineScript, ...kit } from "@permitzip/bim-script"; export default defineScript({ kind: "part"|"layout"|"route", reads, parameters, run(ctx, values) {} }). No other imports/IO.',
   kit: kitByNamespace(),
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
-    levels: "Use level IDs (`building.level`, `ctx.model.levels()`, `reads.levels: true`).",
-    parts: 'Part scripts: `parts.part` → bodies → `connector` → `ctx.parts.define`. Layout: `reads.partTypes` + `equipment.place`.',
-    reads: 'Declare reads (`wall` for `spaceInWalls`; `run_segment`/`run_fitting`/`mep_system` for routes).',
-    provenance: '`strictProvenance`: pass `ctx.note`/`ctx.decisions.record`; clear `blocking_decisions` via `ctx.decisions.supersede`.',
-    see_values: "`ctx.report(label, value)`: 50 reports, 16 KB/run. Await async calls.",
-    units: 'Kit takes `units.*`; raw `ctx.edit` takes mm.',
+    levels: "Use level IDs (`building.level`, `ctx.model.levels()`, `reads.levels:true`).",
+    parts: "Part: `parts.part`->bodies->`connector`->`ctx.parts.define`. Layout: `reads.partTypes`+`equipment.place`.",
+    reads: "Declare reads (`wall` for `spaceInWalls`; `run_segment`/`run_fitting`/`mep_system` for routes).",
+    provenance: "`strictProvenance`: `ctx.note`/`ctx.decisions.record`; clear `blocking_decisions` via `ctx.decisions.supersede`.",
+    see_values: "`ctx.report(label,val)`: 50 reports, 16KB/run. Await async calls.",
+    units: "Kit takes `units.*`; raw `ctx.edit` takes mm.",
   },
-  limits: "500 steps (one Undo), 1 GB, 30 s, 2 MB. bim_apply_output accepts external output.",
+  limits: "500 steps (1 Undo), 1 GB, 30s, 2 MB. bim_apply_output accepts external output.",
 });
 
 /** How a gated tool reaches the person through the client (MCP elicitation), when the client can. */
