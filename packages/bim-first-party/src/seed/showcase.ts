@@ -135,6 +135,7 @@ import {
 import { SHOWCASE_SHEET_MARKUPS } from "./showcase-markups";
 import { appendShowcaseDetails } from "./showcase-details";
 import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
+import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 
 /**
  * MutinyBIM flagship default showcase model:
@@ -2815,6 +2816,18 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sec-ew", sheetId: "sheet-a201", viewId: "view-sec-ew", center: { x: 390, y: 185 } },
     { type: "place_viewport", viewportId: "vp-sec-ns", sheetId: "sheet-a201", viewId: "view-sec-ns", center: { x: 390, y: 430 } },
     { type: "place_viewport", viewportId: "vp-sec-partial-west", sheetId: "sheet-a201", viewId: "view-sec-partial-west", center: { x: 660, y: 430 } },
+    {
+      type: "create_text_note",
+      itemId: "note-a201-west-wall-heads",
+      ownerId: "sheet-a201",
+      at: { x: 610, y: 185 },
+      width: 120,
+      textSize: 2.5,
+      paragraphs: [
+        { runs: [{ text: "WEST WING — LEVEL 2", bold: true }] },
+        { runs: [{ text: "Extend wall heads to the underside of the shed roof." }] },
+      ],
+    },
 
     { type: "create_sheet", sheetId: "sheet-a301", number: "A-301", name: "EXTERIOR ELEVATIONS — SOUTH & EAST", discipline: "architecture", group: "Architectural", sortOrder: 301 },
     { type: "place_viewport", viewportId: "vp-elev-south", sheetId: "sheet-a301", viewId: "view-elev-south", center: { x: 390, y: 185 } },
@@ -5839,5 +5852,6 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  m = runCmds(m, showcaseInverseTrigAngleSheet());
   return m;
 }

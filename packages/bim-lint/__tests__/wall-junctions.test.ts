@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { DEFAULT_PHASE_ID, asRevision, displayContextOf, displayResolver, lengthText, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { DEFAULT_PHASE_ID, asRevision, displayContextOf, displayResolver, lengthText, surfaceBoundPlacement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { element, twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit, type Finding } from "../src";
 
 const TARGET = "wall-junction-target";
 const COVERAGE = "wall-junction-coverage";
+const CLEARANCE = "wall-junction-clearance";
 const LINE = { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } as const;
 function rectangle(fromX: number, fromY = -500): Vec2[] {
   return [{ x: fromX, y: fromY }, { x: 6500, y: fromY }, { x: 6500, y: 1000 }, { x: fromX, y: 1000 }];
@@ -29,6 +30,20 @@ function expectOne(findings: readonly Finding[], rule: string): Finding {
   expect(findings[0]).toMatchObject({ rule, elementIds: ["roof", "wall"] });
   expect(findings[0]!.fix).toBeUndefined();
   return findings[0]!;
+}
+
+/** Reproduce an imported or stale stored body without re-running the native attachment solver. */
+function withStoredTop(model: ModelState, stations: readonly [number, number][]): ModelState {
+  const wall = element(model, "wall");
+  if (wall.kind !== "wall") throw new Error("Expected the fixture's wall");
+  const bodyProfile = stations.map(([atMm, topMm]) => ({ atMm, baseMm: 0, topMm }));
+  return { ...model, elements: { ...model.elements, wall: { ...wall, bodyProfile, height: Math.max(...bodyProfile.map(p => p.topMm)) } } };
+}
+
+function expectMarker(hit: Finding, xMm: number, yMm: number, zMm: number): void {
+  expect(hit.at.x_ft * 304.8).toBeCloseTo(xMm, 2);
+  expect(hit.at.y_ft * 304.8).toBeCloseTo(yMm, 2);
+  expect(hit.at.z_ft * 304.8).toBeCloseTo(zMm, 2);
 }
 
 describe("explicit wall-to-roof attachments in default lint", () => {
@@ -144,6 +159,127 @@ describe("explicit wall-to-roof attachments in default lint", () => {
     expect(display(element(m.head, "roof")).visible).toBe(false);
     expect(display(element(m.head, "wall")).visible).toBe(true);
     expect(check(m.head)).toEqual([]);
+  });
+
+  it("finds the 150 mm gap at an off-centre gable ridge on a raised storey", () => {
+    const m = twoLevels();
+    m.ok({ type: "update_level", levelId: "L1", elevationMm: 3000 });
+    const outline = [{ x: -4000, y: -1000 }, { x: 7000, y: -1000 }, { x: 7000, y: 1000 }, { x: -4000, y: 1000 }];
+    m.ok({ type: "create_element", kind: "architecture.roof", elementId: "roof", levelId: "L2", placement: { kind: "area", outline },
+      values: { "architecture.roof_form": "gable", "architecture.slope_direction_deg": 0, "architecture.slope_rise": 0.1 } });
+    addWall(m, "wall", 0, "structure");
+    // At the ridge x=1500 the roof is at 4550; the native wall between its saved stations is at 4400.
+    for (const units of ["metric", "imperial"] as const) {
+      const model = { ...m.head, settings: { ...m.head.settings, unitSystem: units } };
+      const hit = expectOne(check(model), CLEARANCE);
+      expect(hit.severity).toBe("warning");
+      expect(hit.message).toContain(`${lengthText(150, units)} below`);
+      expect(hit.message).toContain(`station ${lengthText(1500, units)}`);
+      expectMarker(hit, 1500, 0, 4400);
+    }
+  });
+
+  it.each([
+    { offsetMm: 0, wallTopMm: 3963, actualMm: 37, intendedMm: 0 },
+    { offsetMm: -150, wallTopMm: 3813, actualMm: 187, intendedMm: 150 },
+  ])("reports the roof-edge gap of a freshly bound wall with offset $offsetMm mm", ({ offsetMm, wallTopMm, actualMm, intendedMm }) => {
+    const m = twoLevels();
+    m.ok({ type: "create_element", kind: "architecture.roof", elementId: "roof", levelId: "L2",
+      placement: { kind: "area", outline: rectangle(-500, 75) },
+      values: { "architecture.slope_direction_deg": 90, "architecture.slope_rise": 0.5 } });
+    m.ok({ type: "create_element", kind: "wall", elementId: "wall", levelId: "L1", placement: LINE,
+      size: { thicknessMm: 200 }, topSurface: { to: "roof", elementId: "roof", offsetMm } });
+    // The binder samples the axis at y=0. Only the outer 25 mm of this wall is under the roof, whose edge is at z=4000.
+    const wall = element(m.head, "wall");
+    expect(wall).toMatchObject({ height: wallTopMm, placement: { topSurface: { to: "roof", elementId: "roof" } } });
+    expect(surfaceBoundPlacement(wall)?.topSurface?.offsetMm ?? 0).toBe(offsetMm);
+    const model: ModelState = { ...m.head, settings: { ...m.head.settings, unitSystem: "metric" } };
+    const hit = expectOne(check(model), CLEARANCE);
+    expect(hit.severity).toBe("warning");
+    expectMarker(hit, 0, 75, wallTopMm);
+    const intended = intendedMm === 0 ? "0 mm" : `${intendedMm} mm below`;
+    expect(hit.message).toBe(`Wall top relative to roof underside (intended ${intended}). Measured ${actualMm} mm below at the roof edge, station 0 mm.`);
+  });
+
+  it("names both positions at a roof edge while they fit in the message, and otherwise the larger deviation", () => {
+    const m = twoLevels();
+    // The roof stops 80 mm short of the wall axis along stations 0–3000 and covers the axis from there on.
+    const outline = [{ x: -500, y: 80 }, { x: 3000, y: 80 }, { x: 3000, y: -500 }, { x: 6500, y: -500 }, { x: 6500, y: 1000 }, { x: -500, y: 1000 }];
+    m.ok({ type: "create_element", kind: "architecture.roof", elementId: "roof", levelId: "L2", placement: { kind: "area", outline },
+      values: { "architecture.slope_direction_deg": 90, "architecture.slope_rise": 0.5 } });
+    m.ok({ type: "create_element", kind: "wall", elementId: "wall", levelId: "L1", placement: LINE,
+      size: { thicknessMm: 200 }, topSurface: { to: "roof", elementId: "roof" } });
+    const intro = (units: "metric" | "imperial") => `Wall top relative to roof underside (intended ${lengthText(0, units)}). Measured`;
+    const imperial = (mm: number) => lengthText(mm, "imperial");
+
+    // The roof is at 4290 on its edge and at 4250 over the axis: 140 mm low at station 0, 100 mm high at station 6000.
+    const low = withStoredTop(m.head, [[0, 4150], [6000, 4350]]);
+    const metric = expectOne(check({ ...low, settings: { ...low.settings, unitSystem: "metric" } }), CLEARANCE);
+    expect(metric.message).toBe(`${intro("metric")} 140 mm below at the roof edge, station 0 mm and 100 mm above on the wall axis, station ${lengthText(6000, "metric")}.`);
+    expectMarker(metric, 0, 80, 4150);
+
+    // Imperial lengths are longer. Both positions would run past the end of the message, so the larger one stays.
+    const high = withStoredTop(m.head, [[0, 4450], [6000, 4150]]);
+    for (const [model, deviation, other, topMm] of [[low, `${imperial(140)} below`, "high", 4150], [high, `${imperial(160)} above`, "low", 4450]] as const) {
+      const hit = expectOne(check(model), CLEARANCE);
+      expect(hit.message).toBe(`${intro("imperial")} ${deviation} at the roof edge, station ${imperial(0)}; too ${other} elsewhere.`);
+      expect(hit.message.length).toBeLessThanOrEqual(160);
+      expectMarker(hit, 0, 80, topMm);
+    }
+  });
+
+  it("reports both directions against the saved offset, even where an over-height wall still clears the roof", () => {
+    const m = twoLevels();
+    addRoof(m);
+    addWall(m, "wall", -150);
+    // Intended top is 3850. At x=4200 the wall still clears the roof by 50 mm but is 100 mm too tall.
+    const model = withStoredTop(m.head, [[0, 3850], [1200, 3800], [4200, 3950], [6000, 3850]]);
+    const hit = expectOne(check(model), CLEARANCE);
+    expect(hit.message).toContain(`${lengthText(50, "imperial")} below at station ${lengthText(1200, "imperial")}`);
+    expect(hit.message).toContain(`${lengthText(100, "imperial")} above at station ${lengthText(4200, "imperial")}`);
+    expectMarker(hit, 4200, 0, 3950);
+  });
+
+  it("measures vertical deviations only inside the named roof's covered spans", () => {
+    const m = twoLevels();
+    addRoof(m, "roof", rectangle(2500));
+    addRoof(m, "other-roof");
+    addWall(m);
+    const onlyOutside = withStoredTop(m.head, [[0, 3400], [2500, 4000], [6000, 4000]]);
+    expectOne(check(onlyOutside), COVERAGE);
+    const alsoInside = withStoredTop(m.head, [[0, 3400], [2500, 4000], [4800, 4050], [6000, 4000]]);
+    const findings = check(alsoInside);
+    expect(findings.map(f => f.rule).sort()).toEqual([CLEARANCE, COVERAGE].sort());
+    const hit = expectOne(findings.filter(f => f.rule === CLEARANCE), CLEARANCE);
+    expect(hit.message).toContain(`${lengthText(50, "imperial")} above`);
+    expect(hit.message).not.toContain("below");
+    expectMarker(hit, 4800, 0, 4050);
+  });
+
+  it("uses the chosen top face and tolerance, and rechecks after only the target level moves", () => {
+    const m = twoLevels();
+    m.ok({ type: "create_element", kind: "architecture.roof", elementId: "roof", levelId: "L2",
+      placement: { kind: "area", outline: rectangle(-500) }, size: { thicknessMm: 200 } });
+    m.ok({ type: "create_element", kind: "wall", elementId: "wall", levelId: "L1", placement: LINE,
+      topSurface: { to: "roof", elementId: "roof", face: "top" } });
+    const initial = m.head;
+    expect(element(initial, "wall")).toMatchObject({ height: 4200 });
+    expect(check(initial, 0)).toEqual([]);
+    const engine = new LintEngine();
+    engine.build(initial);
+    m.ok({ type: "update_level", levelId: "L2", elevationMm: 4050.8 });
+    const stale = { ...m.head, elements: { ...m.head.elements, wall: element(initial, "wall") } };
+    expect(check(stale, 2)).toEqual([]);
+    const afterEdit = (next: ModelState, previous: ModelState, changed: string[]) => {
+      engine.advance(next, changed);
+      return junctions(engine.run({ box: null, documents: [], changed }, { config: DEFAULT_LINT_CONFIG, previous }));
+    };
+    const changed = afterEdit(stale, initial, ["L2"]);
+    expectOne(changed, CLEARANCE);
+    expect(changed).toEqual(check(stale));
+    const repaired = { ...m.head, revision: asRevision(stale.revision + 1) };
+    expect(afterEdit(repaired, stale, ["wall"])).toEqual([]);
+    expect(check(repaired)).toEqual([]);
   });
 
   it("finds the deleted roof incrementally and clears after the wall is attached to a replacement", () => {

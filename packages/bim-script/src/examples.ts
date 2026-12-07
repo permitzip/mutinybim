@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
+    builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
+    topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
   { name: "technical-room-fit", title: "Technical room plan fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
@@ -209,8 +212,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-junctions",
     title: "Wall-to-roof junctions",
-    builds: "Demonstrates detecting an uncovered roof span on an explicitly roof-bound wall with checks.clashReport({ types: [\"junctions\"] }), then repairing and verifying 0 findings.",
-    topics: ["wall", "roof", "junctions", "surface binding", "coordination", "lint", "coverage"],
+    builds: "Checks an uncovered span in plan and a 150 mm wall-top gap under a gable ridge with checks.clashReport({ types: [\"junctions\"] }), then verifies both repairs.",
+    topics: ["wall", "roof", "gable", "ridge", "junctions", "surface binding", "coordination", "lint", "coverage", "clearance"],
   },
   {
     name: "drawing-evidence",

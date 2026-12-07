@@ -612,9 +612,12 @@ function hipPlanes(r: RoofRecord): {
   const tl: Vec2 = { x: b.x0, y: b.y1 };
   const faces: { poly: Vec2[]; low: Vec2; rise: Vec2 }[] = [];
   const ridges: [Vec2, Vec2][] = [];
+  // On a square plan the ridge is one point. Its two ends are measured in from opposite sides, so rounding can leave
+  // them a hair apart or swapped, which opens a gap or a crossing where the four faces meet. Both ends are that point.
+  const pointRidge = Math.abs(w - h) <= 1e-6;
   if (w >= h) {
     const rL: Vec2 = { x: b.x0 + inset, y: (b.y0 + b.y1) / 2 };
-    const rR: Vec2 = { x: b.x1 - inset, y: (b.y0 + b.y1) / 2 };
+    const rR: Vec2 = pointRidge ? rL : { x: b.x1 - inset, y: (b.y0 + b.y1) / 2 };
     faces.push(
       { poly: [bl, br, rR, rL], low: bl, rise: { x: 0, y: rise } },
       { poly: [tr, tl, rL, rR], low: tr, rise: { x: 0, y: -rise } },
@@ -624,7 +627,7 @@ function hipPlanes(r: RoofRecord): {
     ridges.push([rL, rR], [bl, rL], [tl, rL], [br, rR], [tr, rR]);
   } else {
     const rB: Vec2 = { x: (b.x0 + b.x1) / 2, y: b.y0 + inset };
-    const rT: Vec2 = { x: (b.x0 + b.x1) / 2, y: b.y1 - inset };
+    const rT: Vec2 = pointRidge ? rB : { x: (b.x0 + b.x1) / 2, y: b.y1 - inset };
     faces.push(
       { poly: [tl, bl, rB, rT], low: bl, rise: { x: rise, y: 0 } },
       { poly: [br, tr, rT, rB], low: br, rise: { x: -rise, y: 0 } },
@@ -654,30 +657,64 @@ export function roofPlane(r: RoofRecord): { readonly low: Vec2; readonly rise: V
   return { low, rise: { x: u.x * r.slope.rise, y: u.y * r.slope.rise } };
 }
 
+interface RoofFaceGeometry {
+  readonly facets: readonly (readonly Vec2[])[];
+  undersideAt(baseMm: number, p: Vec2): number;
+}
+
+function roofFaceGeometry(r: RoofRecord): RoofFaceGeometry {
+  const form = roofFormOf(r);
+  const gable = form === "gable" ? gableSpec(r) : null;
+  if (gable) return {
+    facets: [gable.negHalf.poly, gable.posHalf.poly],
+    undersideAt(baseMm, p) {
+      const s = p.x * gable.u.x + p.y * gable.u.y;
+      const half = s <= gable.sMid ? gable.negHalf : gable.posHalf;
+      return baseMm + half.rise.x * (p.x - half.low.x) + half.rise.y * (p.y - half.low.y);
+    },
+  };
+  const hip = form === "hip" ? hipPlanes(r) : null;
+  if (hip) return {
+    facets: hip.faces.map((face) => face.poly),
+    undersideAt: (baseMm, p) => baseMm + hip.heightAt(p),
+  };
+  const plane = roofPlane(r);
+  return {
+    facets: [r.outline],
+    undersideAt: (baseMm, p) => baseMm + (plane ? plane.rise.x * (p.x - plane.low.x) + plane.rise.y * (p.y - plane.low.y) : 0),
+  };
+}
+
+function roofFacePair(roof: RoofRecord, geometry: RoofFaceGeometry, levelMm: number, p: Vec2): FacePair {
+  const underside = geometry.undersideAt(levelMm + roof.baseOffsetMm, p);
+  return { underside, top: underside + roof.thicknessMm };
+}
+
 /** A roof's underside and top at a plan point, mm above project zero (supports flat, shed, gable, and hip). */
 export function roofFaceAt(r: RoofRecord, elements: Elements, p: Vec2): FacePair | null {
   const level = elevationOf(elements, r.levelId);
-  if (level === null) return null;
-  const form = roofFormOf(r);
-  if (form === "gable" && r.slope) {
-    const g = gableSpec(r);
-    if (g) {
-      const s = p.x * g.u.x + p.y * g.u.y;
-      const half = s <= g.sMid ? g.negHalf : g.posHalf;
-      const underside = level + r.baseOffsetMm + half.rise.x * (p.x - half.low.x) + half.rise.y * (p.y - half.low.y);
-      return { underside, top: underside + r.thicknessMm };
-    }
-  }
-  if (form === "hip" && r.slope) {
-    const hp = hipPlanes(r);
-    if (hp) {
-      const underside = level + r.baseOffsetMm + hp.heightAt(p);
-      return { underside, top: underside + r.thicknessMm };
-    }
-  }
-  const plane = roofPlane(r);
-  const underside = level + r.baseOffsetMm + (plane ? plane.rise.x * (p.x - plane.low.x) + plane.rise.y * (p.y - plane.low.y) : 0);
-  return { underside, top: underside + r.thicknessMm };
+  return level === null ? null : roofFacePair(r, roofFaceGeometry(r), level, p);
+}
+
+interface StoredRoofSurface {
+  readonly roof: RoofRecord;
+  readonly geometry: RoofFaceGeometry;
+}
+
+// Revisions reuse untouched immutable records. Levels remain a separate lookup in the caller's elements.
+const storedRoofSurfaces = new WeakMap<BimElement, StoredRoofSurface | null>();
+
+function storedRoofSurface(el: BimElement): StoredRoofSurface | null {
+  const cached = storedRoofSurfaces.get(el);
+  if (cached !== undefined) return cached;
+  const roof = asRoof(el);
+  let geometry: RoofFaceGeometry | undefined;
+  const surface: StoredRoofSurface | null = roof && {
+    roof,
+    get geometry() { return geometry ??= roofFaceGeometry(roof); },
+  };
+  storedRoofSurfaces.set(el, surface);
+  return surface;
 }
 
 /** Roofs offer their faces (`kernel.surface_face`): a wall runs to a roof's underside, sloped or flat; a parapet stands on its top. */
@@ -686,12 +723,19 @@ export const ROOF_SURFACE_FACE_ROW: SurfaceFaceRow = {
   label: "Roof",
   role: "roof",
   footprint: (el) => {
-    const r = asRoof(el);
+    const r = storedRoofSurface(el)?.roof;
     return r && r.outline.length >= 3 ? r.outline : null;
   },
+  planarFacets(el) {
+    const surface = storedRoofSurface(el);
+    return surface && surface.roof.outline.length >= 3 ? surface.geometry.facets : null;
+  },
   faceAt(el, elements, p) {
-    const r = asRoof(el);
-    return r ? roofFaceAt(r, elements, p) : null;
+    const surface = storedRoofSurface(el);
+    if (!surface) return null;
+    const { roof } = surface;
+    const level = elevationOf(elements, roof.levelId);
+    return level === null ? null : roofFacePair(roof, surface.geometry, level, p);
   },
 };
 

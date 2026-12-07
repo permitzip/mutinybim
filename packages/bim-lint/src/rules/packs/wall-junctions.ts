@@ -1,14 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fineLengthText, lengthText, surfaceBoundPlacement, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, type UnitSystem, type Vec2, type Wall } from "@permitzip/bim-kernel";
+import {
+  fineLengthText, lengthText, measureRoofJunctionClearance, surfaceBoundPlacement, surfaceFaceKinds, surfaceFaceRow,
+  uncoveredRoofSpans, unitSystemOf, type BimElement, type RoofJunctionWitness, type RoofUncoveredSpan, type SurfaceBinding,
+  type UnitSystem, type Vec2, type Wall,
+} from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
-import { uncoveredRoofSpans, type RoofUncoveredSpan } from "../../junction-geometry";
 import { clip, feet } from "../format";
 import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 
 const TARGET = "wall-junction-target";
 const COVERAGE = "wall-junction-coverage";
 const BASE_TARGET = "wall-junction-base-target";
-type RuleId = typeof TARGET | typeof COVERAGE;
+const CLEARANCE = "wall-junction-clearance";
+const ROUND_OFF_MM = 1e-6;
+type RuleId = typeof TARGET | typeof COVERAGE | typeof CLEARANCE;
+
+function finePositiveLength(mm: number, units: UnitSystem): string {
+  const fine = fineLengthText(mm, units);
+  if (fine !== fineLengthText(0, units)) return fine;
+  return units === "metric" ? "less than 0.1 mm" : 'less than 0.001"';
+}
 
 function coverageMessage({ startMm, endMm }: RoofUncoveredSpan, count: number, units: UnitSystem): string {
   const spanMm = endMm - startMm;
@@ -16,10 +27,9 @@ function coverageMessage({ startMm, endMm }: RoofUncoveredSpan, count: number, u
   let from = lengthText(startMm, units);
   let to = lengthText(endMm, units);
   if (miss === lengthText(0, units) || from === to) {
-    miss = fineLengthText(spanMm, units);
+    miss = finePositiveLength(spanMm, units);
     from = fineLengthText(startMm, units);
     to = fineLengthText(endMm, units);
-    if (miss === fineLengthText(0, units)) miss = units === "metric" ? "less than 0.1 mm" : 'less than 0.001"';
   }
   const location = from === to ? `near station ${from}` : `stations ${from}–${to}`;
   const longest = count > 1 ? `, longest of ${count} spans` : "";
@@ -35,13 +45,58 @@ function junctionReads(): readonly LintElementKind[] {
   });
 }
 
-function emitPlanFinding(ctx: RuleContext, rule: RuleId | typeof BASE_TARGET, wall: Wall, targetId: string, point: Vec2, message: string): void {
-  const level = wall.placement?.kind === "line" ? ctx.model.elements[wall.placement.levelId] : undefined;
-  const markerMm = level?.kind === "level" && Number.isFinite(level.elevationMm) ? level.elevationMm : 0;
+function emitFinding(ctx: RuleContext, rule: RuleId | typeof BASE_TARGET, wall: Wall, targetId: string, point: Vec2, markerMm: number, message: string): void {
   ctx.emit({
     rule, severity: "warning", elementIds: [wall.id, targetId], message: clip(message),
     at: { level: ctx.levelNameOf(wall), x_ft: feet(point.x, 5), y_ft: feet(point.y, 5), z_ft: feet(markerMm, 5) },
   });
+}
+
+function emitPlanFinding(ctx: RuleContext, rule: RuleId | typeof BASE_TARGET, wall: Wall, targetId: string, point: Vec2, message: string): void {
+  const level = wall.placement?.kind === "line" ? ctx.model.elements[wall.placement.levelId] : undefined;
+  const markerMm = level?.kind === "level" && Number.isFinite(level.elevationMm) ? level.elevationMm : 0;
+  emitFinding(ctx, rule, wall, targetId, point, markerMm, message);
+}
+
+/** Keep a positive distance visible when the model's ordinary dimensions round it to zero. */
+function clearanceLength(mm: number, units: UnitSystem): string {
+  const rounded = lengthText(mm, units);
+  if (mm === 0 || rounded !== lengthText(0, units)) return rounded;
+  return finePositiveLength(mm, units);
+}
+
+function relativeHeight(mm: number, units: UnitSystem): string {
+  if (Math.abs(mm) <= ROUND_OFF_MM) return lengthText(0, units);
+  return `${clearanceLength(Math.abs(mm), units)} ${mm < 0 ? "below" : "above"}`;
+}
+
+function clearanceMessage(witnesses: readonly RoofJunctionWitness[], marker: RoofJunctionWitness, binding: SurfaceBinding, units: UnitSystem): string {
+  if (witnesses.some(w => w.offAxis)) {
+    const offset = binding.offsetMm ?? 0;
+    const position = (w: RoofJunctionWitness) => {
+      const location = w.offAxis ? "at the roof edge" : "on the wall axis";
+      return `${relativeHeight(offset - w.deltaMm, units)} ${location}, station ${clearanceLength(w.stationMm, units)}`;
+    };
+    const intro = `Wall top relative to roof ${binding.face ?? "underside"} (intended ${relativeHeight(offset, units)}). Measured `;
+    const all = `${intro}${witnesses.map(position).join(" and ")}.`;
+    if (witnesses.length < 2 || clip(all) === all) return all;
+    // Both positions do not fit in one message. Keep the larger deviation, where the marker is, and say which way the other goes.
+    return `${intro}${position(marker)}; too ${marker.deltaMm > 0 ? "high" : "low"} elsewhere.`;
+  }
+  const deviations = witnesses.map(w => `${relativeHeight(-w.deltaMm, units)} at station ${clearanceLength(w.stationMm, units)}`);
+  return `Wall top is ${deviations.join(" and ")} (roof height with saved offset).`;
+}
+
+function checkVerticalClearance(ctx: RuleContext, wall: Wall, roof: BimElement, binding: SurfaceBinding, toleranceMm: number): void {
+  const { low, high } = measureRoofJunctionClearance(ctx.model.elements, wall, roof);
+  const threshold = toleranceMm + ROUND_OFF_MM;
+  const below = high && high.deltaMm > threshold ? high : null;
+  const above = low && low.deltaMm < -threshold ? low : null;
+  const marker = below && (!above || below.deltaMm >= -above.deltaMm) ? below : above;
+  if (!marker) return;
+
+  const witnesses = [below, above].filter(w => w !== null);
+  emitFinding(ctx, CLEARANCE, wall, roof.id, marker.point, marker.wallTopMm, clearanceMessage(witnesses, marker, binding, unitSystemOf(ctx.model)));
 }
 
 function junctionRule(id: RuleId, title: string): RuleDef {
@@ -64,6 +119,11 @@ function junctionRule(id: RuleId, title: string): RuleDef {
       }
 
       if (!roof) return;
+      const toleranceMm = ctx.config.tolerance_in * 25.4;
+      if (id === CLEARANCE) {
+        checkVerticalClearance(ctx, wall, roof, binding, toleranceMm);
+        return;
+      }
       const surface = surfaceFaceRow(roof.kind);
       if (surface?.role !== "roof") return;
       const outline = surface.footprint(roof, ctx.model.elements);
@@ -73,7 +133,6 @@ function junctionRule(id: RuleId, title: string): RuleDef {
       const dy = wall.end.y - wall.start.y;
       const length = Math.hypot(dx, dy);
       if (!Number.isFinite(length) || length <= 0 || !Number.isFinite(wall.thickness) || wall.thickness <= 0) return;
-      const toleranceMm = ctx.config.tolerance_in * 25.4;
       const spans = uncoveredRoofSpans(wall.start, wall.end, wall.thickness, outline)
         .filter((span) => span.endMm - span.startMm > toleranceMm);
       const longest = spans.reduce<(typeof spans)[number] | undefined>((best, span) =>
@@ -110,4 +169,5 @@ export const wallJunctionRules: readonly RuleDef[] = [
   junctionRule(TARGET, "A wall's explicitly bound roof is missing"),
   junctionRule(COVERAGE, "A wall's bound roof stops short of the wall in plan"),
   missingBaseTarget,
+  junctionRule(CLEARANCE, "A wall top differs from its intended roof height"),
 ];

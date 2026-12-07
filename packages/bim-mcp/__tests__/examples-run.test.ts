@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, type ClashReport } from "@permitzip/bim-script";
 import { runExample, type ExampleRun } from "../src/examples";
 
@@ -62,6 +62,30 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {
+    const result = await run("inverse-trig-part-formulas");
+    expect(result.report).toEqual([{
+      label: "Resolved inverse trig formulas (degrees)",
+      value: {
+        "inverse-trig.atan2-q1": { atan2_angle: 45, asin_angle: 30, acos_angle: 60, atan_angle: 45 },
+        "inverse-trig.atan2-q2": { atan2_angle: 135, asin_angle: 30, acos_angle: 60, atan_angle: 45 },
+      },
+    }]);
+    const parts = ofKind(result.model, "part");
+    expect(parts.map((part) => field<string>(part, "id")).sort()).toEqual(["inverse-trig.atan2-q1", "inverse-trig.atan2-q2"]);
+    const type = ofKind(result.model, "part_type").find((element) => field<string>(element, "id") === "example.inverse_trig_angle_marker");
+    expect(type).toBeDefined();
+    expect(field<{ instanceParams: readonly { name: string; formula?: string }[] }>(type, "definition")?.instanceParams)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: "atan2_angle", formula: "atan2(atan2_y, atan2_x)" }),
+        expect.objectContaining({ name: "asin_angle", formula: "asin(asin_input)" }),
+        expect.objectContaining({ name: "acos_angle", formula: "acos(acos_input)" }),
+        expect.objectContaining({ name: "atan_angle", formula: "atan(atan2_y)" }),
+      ]));
+    expect(field<{ symbol: readonly { kind: string; to?: readonly unknown[] }[] }>(type, "definition")?.symbol)
+      .toContainEqual(expect.objectContaining({ kind: "line", to: [{ formula: "100*cos(atan2_angle)" }, { formula: "100*sin(atan2_angle)" }] }));
+  }, 120_000);
+
   it("deliverable-matrix: reports and places only a synthetic review sheet through the core tools", async () => {
     const result = await run("deliverable-matrix");
     expect(result.steps).toBe(3);
@@ -69,7 +93,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.label).toBe("Show the synthetic deliverable matrix");
   }, 120_000);
 
-  it("wall-junctions CLI prints both reports and saves the repaired model", async () => {
+  it("wall-junctions CLI reports plan coverage and gable clearance, then saves both repairs", async () => {
     const out = await mkdtemp(resolve(tmpdir(), "mutinybim-example-out-"));
     try {
       const { stdout } = await runExampleCli(process.execPath, [EXAMPLE_CLI, "wall-junctions", "--out", out], { cwd: REPO_ROOT, timeout: 60_000 });
@@ -82,22 +106,49 @@ describe("examples: every showcase script runs through the core tools", () => {
       expect(report).toEqual([
         { label: "Before roof extension", value: expect.objectContaining({ total: 1, by_rule: { "wall-junction-coverage": 1 } }) },
         { label: "After roof extension", value: expect.objectContaining({ total: 0 }) },
+        { label: "Before binding each side of the ridge", value: expect.objectContaining({ total: 1, by_rule: { "wall-junction-clearance": 1 } }) },
+        { label: "After binding each side of the ridge", value: expect.objectContaining({ total: 0 }) },
       ]);
 
-      const walls = ofKind(model, "wall");
-      const roofs = ofKind(model, "architecture.roof");
-      expect(walls).toHaveLength(1);
-      expect(roofs).toHaveLength(1);
-      const [wall] = walls;
-      const [roof] = roofs;
-      expect(wall).toMatchObject({ placement: { topSurface: { to: "roof", elementId: roof!.id } } });
-      const finding = report[0]?.value.findings?.[0];
-      if (!finding || !("elementIds" in finding)) throw new Error("Expected the full before finding");
-      expect(finding.elementIds).toContain(wall!.id);
-      expect(finding.elementIds).not.toContain(roof!.id);
+      expect(ofKind(model, "wall").map(({ id }) => id).sort()).toEqual(["wall-1", "wall-gable", "wall-gable-east"]);
+      expect(ofKind(model, "architecture.roof").map(({ id }) => id).sort()).toEqual(["roof-full", "roof-gable"]);
+      expect(ofKind(model, "determination")).toHaveLength(0);
+      expect(model.elements["wall-1"]).toMatchObject({ placement: { topSurface: { to: "roof", elementId: "roof-full" } } });
+      expect(report[0]?.value.findings?.[0]).toMatchObject({
+        elementIds: ["roof-1", "wall-1"], message: expect.stringContaining(lengthText(8 * 304.8, "imperial")),
+      });
+      expect(model.elements["roof-gable"]).toMatchObject({ form: "gable" });
+      expect(model.elements["wall-gable"]).toMatchObject({
+        end: { x: 1500, y: 10000 }, placement: { topSurface: { to: "roof", elementId: "roof-gable" } },
+        bodyProfile: expect.arrayContaining([expect.objectContaining({ atMm: 1500, topMm: 4550 })]),
+      });
+      expect(model.elements["wall-gable-east"]).toMatchObject({
+        start: { x: 1500, y: 10000 }, placement: { topSurface: { to: "roof", elementId: "roof-gable" } },
+        bodyProfile: expect.arrayContaining([expect.objectContaining({ atMm: 0, topMm: 4550 })]),
+      });
+      const clearance = report[2]?.value.findings?.[0];
+      if (!clearance || !("at" in clearance)) throw new Error("Expected the full gable clearance finding");
+      expect(clearance.elementIds).toEqual(["roof-gable", "wall-gable"]);
+      expect(clearance.message).toContain(`${lengthText(150, "imperial")} below at station ${lengthText(1500, "imperial")}`);
+      expect(clearance.at.x_ft * 304.8).toBeCloseTo(1500, 2);
+      expect(clearance.at.z_ft * 304.8).toBeCloseTo(4400, 2);
     } finally {
       await rm(out, { recursive: true, force: true });
     }
+  }, 120_000);
+
+  it("wall-junctions adds a work note when Showcase requires strict provenance", async () => {
+    const { model, report } = await runExample(KIT_EXAMPLE_SOURCES["wall-junctions"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "wall-junctions-showcase", start: "showcase",
+    });
+    expect(model.settings.strictProvenance).toBe(true);
+    expect(ofKind(model, "determination")).toContainEqual(expect.objectContaining({
+      determination: expect.objectContaining({
+        key: "script.change_note",
+        publicNote: "Demonstrated and verified repairs for roof coverage in plan and clearance at an off-center gable ridge.",
+      }),
+    }));
+    expect(report?.map(({ value }) => (value as ClashReport).total)).toEqual([1, 0, 1, 0]);
   }, 120_000);
 
   it("report-only CLI prints the report without saving a model", async () => {

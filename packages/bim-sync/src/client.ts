@@ -510,7 +510,8 @@ export class SyncClient implements SyncAdapter {
   }
 
   checkHead(): void {
-    if (!this.confirmed) return;
+    // A reconnect keeps the old view until its welcome. Don't compare this socket's head with that old view.
+    if (!this.confirmed || this.helloAt !== null) return;
     this.headCheckBases.push(this.confirmed.revision);
     if (this.headCheckBases.length > 32) this.headCheckBases.shift();
     this.send({ type: "heartbeat", lastRevision: this.confirmed.revision, sentAt: Date.now() });
