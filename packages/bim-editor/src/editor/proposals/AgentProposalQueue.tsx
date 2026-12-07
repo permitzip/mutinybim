@@ -62,18 +62,20 @@ export interface UseAgentProposalQueueResult {
   readonly refresh: () => Promise<void>
 }
 
-export function useAgentProposalQueue(modelId: string | null): UseAgentProposalQueueResult {
+export function useAgentProposalQueue(modelId: string | null, enabled = false): UseAgentProposalQueueResult {
   const [available, setAvailable] = useState(false)
   const [proposals, setProposals] = useState<readonly QueuedAgentProposal[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const lastJsonRef = useRef<string>('')
+  const missingRef = useRef(false)
 
   const refresh = useCallback(async () => {
-    if (!modelId || typeof fetch !== 'function') return
+    if (!enabled || !modelId || missingRef.current || typeof fetch !== 'function') return
     try {
       const res = await fetch(`/api/dev/proposals?model=${encodeURIComponent(modelId)}`, { cache: 'no-store' })
       if (res.status === 404) {
+        missingRef.current = true
         setAvailable(false)
         if (lastJsonRef.current !== '[]') {
           lastJsonRef.current = '[]'
@@ -96,17 +98,22 @@ export function useAgentProposalQueue(modelId: string | null): UseAgentProposalQ
     } finally {
       setLoading(false)
     }
-  }, [modelId])
+  }, [enabled, modelId])
 
   useEffect(() => {
-    if (!modelId) return
+    missingRef.current = false
+    if (!enabled || !modelId) {
+      setAvailable(false)
+      setLoading(false)
+      return
+    }
     setLoading(true)
     void refresh()
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh()
+      if (document.visibilityState === 'visible' && !missingRef.current) void refresh()
     }, POLL_MS)
     return () => window.clearInterval(timer)
-  }, [modelId, refresh])
+  }, [enabled, modelId, refresh])
 
   const pendingCount = useMemo(() => proposals.filter((p) => p.status === 'pending').length, [proposals])
   return { available, proposals, pendingCount, loading, error, refresh }

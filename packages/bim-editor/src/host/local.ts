@@ -30,6 +30,8 @@ export interface LocalEditorHostOptions {
   /** The authority issued this tab a native session and serves model memberships. */
   readonly nativeMembership?: boolean
   readonly requireWriteGrant?: boolean
+  /** True when running against the local dev server that serves /api/dev/proposals. */
+  readonly devProposalQueue?: boolean
   /** The local model server's WebSocket address, e.g. `ws://127.0.0.1:3095/sync`. */
   readonly authorityUrl: string
   readonly userId?: string
@@ -154,6 +156,6 @@ export function createLocalEditorHost(options: LocalEditorHostOptions): EditorHo
     links: { hrefFor: () => null },
     notify: sonnerNotifier,
     preferences: memoryPreferences(),
-    capabilities: { hostName: 'this computer', connectHint: options.connectHint ?? null, requireWriteGrant: options.requireWriteGrant, agentProjectId: 'local' },
+    capabilities: { hostName: 'this computer', connectHint: options.connectHint ?? null, requireWriteGrant: options.requireWriteGrant, ...(options.devProposalQueue ? { devProposalQueue: true } : {}), agentProjectId: 'local' },
   }
 }

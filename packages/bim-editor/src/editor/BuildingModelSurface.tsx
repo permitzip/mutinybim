@@ -777,7 +777,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [sheetDiffHost, setSheetDiffHost] = useState<HTMLDivElement | null>(null)
   const [knownBranches, setKnownBranches] = useState<readonly BranchRef[]>([])
   const [compareBranchSeed, setCompareBranchSeed] = useState<string | null>(null)
-  const proposalQueue = useAgentProposalQueue(authorityModelId)
+  const proposalQueue = useAgentProposalQueue(authorityModelId, Boolean(host.capabilities.devProposalQueue))
   const reviewRailActive = !redlineReview && (reviewDrawer === 'branch_diff' || (reviewDrawer === 'proposals' && proposalQueue.available))
   const canShowRunMeasure = live3dOpen && !scheduleGridOpen
   const propertiesOpen = reviewRailActive || selection !== null || (!showDrawing && openView !== null) || (canShowRunMeasure && runEndPins !== null)
