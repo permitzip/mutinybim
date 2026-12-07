@@ -223,13 +223,13 @@ export function SelectionPanel({
   const info = describe(selection.element)
   return (
     <>
-      <span className="text-sm font-medium">{info.title}</span>
-      <ItemGroup className="gap-1">
+      <span className="min-w-0 break-words whitespace-normal text-sm font-medium">{info.title}</span>
+      <ItemGroup className="min-w-0 gap-1">
         {info.rows.map(([k, v]) => (
-          <Item key={k} size="sm">
-            <ItemContent>
-              <ItemDescription className="text-xs">{k}</ItemDescription>
-              <ItemTitle className="text-xs font-normal">{v}</ItemTitle>
+          <Item key={k} size="sm" className="min-w-0">
+            <ItemContent className="min-w-0">
+              <ItemDescription className="line-clamp-none min-w-0 break-words whitespace-normal text-xs">{k}</ItemDescription>
+              <ItemTitle className="line-clamp-none block min-w-0 break-words whitespace-normal text-xs font-normal">{v}</ItemTitle>
             </ItemContent>
           </Item>
         ))}
@@ -248,7 +248,7 @@ export function SelectionPanel({
       )}
       {view && session && <WhySection model={view} elementId={el.id} canEdit={canEdit} blockedReason={INSPECTOR_BLOCKED} actorName={session.actorName()} submit={(c) => session.submitCommand(c)} />}
       {view && el.kind === 'space' ? <SpaceBoundaryProperties model={view} spaceId={el.id} onSelectElement={session ? (id) => void session.selectElement(id).catch((err: unknown) => console.error('[SelectionPanel] selecting a wall of the space failed', { id, err })) : undefined} /> : null}
-      {selection.element.kind === 'tap' && <p className="text-xs text-muted-foreground">Drag it in the view to slide the branch along the trunk.</p>}
+      {selection.element.kind === 'tap' && <p className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground">Drag it in the view to slide the branch along the trunk.</p>}
       {selection.element.kind === 'duct_segment' && selection.element.profile.shape === 'rect' && (
         <ResizeForm key={selection.element.id + selection.element.version} element={selection.element} onResize={onResize} canEdit={canEdit} />
       )}
@@ -287,15 +287,15 @@ function ComputedFieldsSection({ model, element }: { readonly model: ModelState;
   return (
     <>
       {[...groups.entries()].map(([group, rows]) => (
-        <div key={group} className="flex flex-col gap-1.5">
+        <div key={group} className="flex min-w-0 flex-col gap-1.5">
           <Separator />
-          <span className="text-xs font-medium text-muted-foreground">{group}</span>
-          <ItemGroup className="gap-1">
+          <span className="min-w-0 break-words whitespace-normal text-xs font-medium text-muted-foreground">{group}</span>
+          <ItemGroup className="min-w-0 gap-1">
             {rows.map(([k, v]) => (
-              <Item key={k} size="sm">
-                <ItemContent>
-                  <ItemDescription className="text-xs">{k}</ItemDescription>
-                  <ItemTitle className="text-xs font-normal">{v}</ItemTitle>
+              <Item key={k} size="sm" className="min-w-0">
+                <ItemContent className="min-w-0">
+                  <ItemDescription className="line-clamp-none min-w-0 break-words whitespace-normal text-xs">{k}</ItemDescription>
+                  <ItemTitle className="line-clamp-none block min-w-0 break-words whitespace-normal text-xs font-normal">{v}</ItemTitle>
                 </ItemContent>
               </Item>
             ))}

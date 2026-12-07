@@ -77,27 +77,27 @@ export function filterSections(sections: readonly Section[], query: string): Sec
 
 function SectionList({ sections, open, onOpenChange, filtering }: { sections: readonly Section[]; open: string[]; onOpenChange: (v: string[]) => void; filtering: boolean }) {
   return (
-    <Accordion type="multiple" value={filtering ? sections.map((s) => s.key) : open} onValueChange={(value) => !filtering && onOpenChange(value)}>
+    <Accordion type="multiple" value={filtering ? sections.map((s) => s.key) : open} onValueChange={(value) => !filtering && onOpenChange(value)} className="min-w-0">
       {sections.map((section) => (
-        <AccordionItem key={section.key} value={section.key}>
-          <AccordionTrigger className="py-2 text-xs">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate">{section.title}</span>
+        <AccordionItem key={section.key} value={section.key} className="min-w-0">
+          <AccordionTrigger className="min-w-0 py-2 text-xs">
+            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span className="min-w-0 truncate" title={section.title}>{section.title}</span>
               {section.badge && (
-                <Badge variant={section.badge === 'Type' ? 'secondary' : 'outline'} className="text-[10px]">
+                <Badge variant={section.badge === 'Type' ? 'secondary' : 'outline'} className="shrink-0 text-[10px]">
                   {section.badge}
                 </Badge>
               )}
-              <span className="text-muted-foreground">{section.rows.length}</span>
+              <span className="shrink-0 text-muted-foreground">{section.rows.length}</span>
             </span>
           </AccordionTrigger>
-          <AccordionContent>
-            <ItemGroup className="gap-1">
+          <AccordionContent className="min-w-0">
+            <ItemGroup className="min-w-0 gap-1">
               {section.rows.map((row, i) => (
-                <Item key={`${row.name}-${i}`} size="sm">
-                  <ItemContent>
-                    <ItemDescription className="text-xs">{row.name}</ItemDescription>
-                    <ItemTitle className="text-xs font-normal break-all">{row.value || '—'}</ItemTitle>
+                <Item key={`${row.name}-${i}`} size="sm" className="min-w-0">
+                  <ItemContent className="min-w-0">
+                    <ItemDescription className="line-clamp-none min-w-0 break-words whitespace-normal text-xs">{row.name}</ItemDescription>
+                    <ItemTitle className="line-clamp-none block min-w-0 break-words whitespace-normal text-xs font-normal">{row.value || '—'}</ItemTitle>
                   </ItemContent>
                 </Item>
               ))}
@@ -111,9 +111,9 @@ function SectionList({ sections, open, onOpenChange, filtering }: { sections: re
 
 function SourceHeading({ children, detail }: { children: string; detail?: string | null }) {
   return (
-    <div className="flex items-baseline justify-between gap-2 pt-1">
-      <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{children}</span>
-      {detail && <span className="text-[10px] text-muted-foreground">{detail}</span>}
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pt-1">
+      <span className="min-w-0 break-words whitespace-normal text-xs font-medium tracking-wide text-muted-foreground uppercase">{children}</span>
+      {detail && <span className="min-w-0 break-words whitespace-normal text-[10px] text-muted-foreground">{detail}</span>}
     </div>
   )
 }
@@ -155,10 +155,12 @@ export function LinkedElementProperties({
   const noRevitAnywhere = !revitData && revit?.status !== 'loading' && revit?.status !== 'error'
 
   return (
-    <>
-      <div className="flex flex-col gap-0.5">
-        <span className="text-sm font-medium break-all">{name}</span>
-        <span className="text-xs text-muted-foreground">{referenceLabel} · read only</span>
+    <div className="flex min-w-0 flex-col gap-3" data-testid="linked-element-properties">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="min-w-0 break-words whitespace-normal text-sm font-medium">{name}</span>
+        <span className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground" data-testid="linked-element-readonly">
+          {referenceLabel} · read only
+        </span>
       </div>
 
       {unplaced && (
@@ -181,9 +183,9 @@ export function LinkedElementProperties({
       )}
 
       {revit?.status === 'loading' && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-          <Spinner />
-          Loading Revit parameters…
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" role="status">
+          <Spinner className="shrink-0" />
+          <span className="min-w-0 break-words whitespace-normal">Loading Revit parameters…</span>
         </div>
       )}
 
@@ -196,13 +198,13 @@ export function LinkedElementProperties({
       )}
 
       {noRevitAnywhere && !hasIfcPsets && (properties || unplaced) && (
-        <Empty className="border p-4">
-          <EmptyHeader>
+        <Empty className="min-w-0 border p-4" data-testid="revit-unavailable-empty">
+          <EmptyHeader className="w-full min-w-0">
             <EmptyMedia variant="icon">
               <ListX />
             </EmptyMedia>
-            <EmptyTitle className="text-sm">No Revit parameters on this element</EmptyTitle>
-            <EmptyDescription className="text-xs">
+            <EmptyTitle className="w-full min-w-0 break-words whitespace-normal text-sm">No Revit parameters on this element</EmptyTitle>
+            <EmptyDescription className="w-full min-w-0 break-words whitespace-normal text-xs" data-testid="revit-unavailable-message">
               {revit?.status === 'unavailable'
                 ? revit.message
                 : 'This linked model was exported without its Revit parameters. Export it again from Revit to see type and instance values here.'}
@@ -211,27 +213,31 @@ export function LinkedElementProperties({
         </Empty>
       )}
 
-      {noRevitAnywhere && hasIfcPsets && revit?.status === 'unavailable' && <p className="text-xs text-muted-foreground">{revit.message}</p>}
+      {noRevitAnywhere && hasIfcPsets && revit?.status === 'unavailable' && (
+        <p className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground" data-testid="revit-unavailable-message">
+          {revit.message}
+        </p>
+      )}
 
       {canFilter && (
-        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter properties" aria-label="Filter properties" className="h-8 text-xs" />
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter properties" aria-label="Filter properties" className="h-8 min-w-0 text-xs" />
       )}
 
       {canFilter && filtering && visibleRevit.length === 0 && visibleIfc.length === 0 && (
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground" role="status">
-          <span>No properties match “{query.trim()}”.</span>
-          <Button variant="ghost" size="sm" onClick={() => setQuery('')}>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground" role="status">
+          <span className="min-w-0 break-words whitespace-normal">No properties match “{query.trim()}”.</span>
+          <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setQuery('')}>
             Clear filter
           </Button>
         </div>
       )}
 
       {revitData && (visibleRevit.length > 0 || !filtering) && (
-        <div className="flex flex-col gap-1" data-testid="revit-parameters">
+        <div className="flex min-w-0 flex-col gap-1" data-testid="revit-parameters">
           <SourceHeading detail={exportedLabel(revitData.exportedAt)}>From Revit</SourceHeading>
           <SectionList sections={visibleRevit} open={open} onOpenChange={setOpen} filtering={filtering} />
           {emptyCount > 0 && (
-            <Button variant="ghost" size="sm" className="self-start text-xs" onClick={() => setShowEmpty((v) => !v)} aria-pressed={showEmpty}>
+            <Button variant="ghost" size="sm" className="h-auto max-w-full self-start whitespace-normal text-left text-xs" onClick={() => setShowEmpty((v) => !v)} aria-pressed={showEmpty}>
               {showEmpty ? 'Hide parameters with no value' : `Show ${emptyCount} parameter${emptyCount === 1 ? '' : 's'} with no value`}
             </Button>
           )}
@@ -239,11 +245,11 @@ export function LinkedElementProperties({
       )}
 
       {visibleIfc.length > 0 && (
-        <div className="flex flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-1">
           {revitData && <SourceHeading>From the IFC file</SourceHeading>}
           <SectionList sections={visibleIfc} open={open} onOpenChange={setOpen} filtering={filtering} />
         </div>
       )}
-    </>
+    </div>
   )
 }

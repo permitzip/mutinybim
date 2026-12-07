@@ -340,8 +340,10 @@ export interface FormScheduleSpec {
   readonly kind: string;
   /** The view's name. Absent: a schedule of one element is named for that element; any other kind uses the kind's label. */
   readonly name?: string;
-  /** The element it is the schedule of (a panel), for a kind bound to one. */
-  readonly element?: string;
+  /** The element it is the schedule of (a panel), for a kind bound to one (element id string or `{ id }` handle). */
+  readonly element?: string | { readonly id: string };
+  /** Alias for `element` (element id string or `{ id }` handle). */
+  readonly elementId?: string | { readonly id: string };
   /** Demand rules to print by (a load read's `rules.id`); absent: connected load only. */
   readonly rules?: string;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
@@ -349,11 +351,22 @@ export interface FormScheduleSpec {
   readonly id?: string;
 }
 
+function extractElementRefId(ref: string | { readonly id: string } | undefined): string | undefined {
+  if (typeof ref === "string") return ref.trim() || undefined;
+  if (ref && typeof ref === "object" && typeof ref.id === "string") return ref.id.trim() || undefined;
+  return undefined;
+}
+
+function resolveFormScheduleElementId(spec: Pick<FormScheduleSpec, "element" | "elementId">): string | undefined {
+  return extractElementRefId(spec.element) ?? extractElementRefId(spec.elementId);
+}
+
 /** The view name for a new form schedule: the given name, or the add-on's name for that element, made unique against the model's views. */
 function formScheduleViewName(model: ModelState, spec: FormScheduleSpec): string {
   const given = spec.name?.trim();
   if (given) return given;
-  const equipment = spec.element ? fieldText(model.elements, spec.element, "name").trim() : "";
+  const resolvedElementId = resolveFormScheduleElementId(spec);
+  const equipment = resolvedElementId ? fieldText(model.elements, resolvedElementId, "name").trim() : "";
   const base = (equipment && generatedBoundScheduleName(spec.kind, equipment)) || formScheduleKindLabel(spec.kind);
   const taken = new Set(documentIndex(model).views.map((view) => view.name.trim().toLowerCase()));
   if (base.length <= 120 && !taken.has(base.toLowerCase())) return base;
@@ -2734,10 +2747,13 @@ export const documents = {
     const viewId = spec.id ?? ctx.id("schedule");
     const planned = onWorking(ctx, "documents.formSchedule", (model) => {
       if (!formScheduleKinds().includes(spec.kind)) throw new ScriptRunError(`No form schedule "${spec.kind}" on this model. documents.formKinds(ctx) lists them.`);
-      if (isBoundFormKind(spec.kind) && !spec.element) throw new ScriptRunError(`A ${spec.kind} schedule is the schedule of one element: give element.`);
+      const resolvedElementId = resolveFormScheduleElementId(spec);
+      if (isBoundFormKind(spec.kind) && !resolvedElementId) {
+        throw new ScriptRunError(`A ${spec.kind} schedule is the schedule of one element: pass element or elementId (an element id string or { id } handle).`);
+      }
       const formSchedule = {
         kind: spec.kind,
-        ...(spec.element ? { elementId: spec.element } : {}),
+        ...(resolvedElementId ? { elementId: resolvedElementId } : {}),
         template: builtinFormTemplate(spec.kind),
         ...(spec.rules ? { rules: spec.rules } : {}),
         ...(spec.graphics ? { graphics: spec.graphics } : {}),

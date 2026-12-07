@@ -113,6 +113,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Block tables | 6 |
 | Built-in part types | 9 |
 | Calculations | 12 |
+| Clearance purposes | 1 |
 | Commands | 6 |
 | Connector end types | 4 |
 | Connector faces | 1 |

@@ -428,6 +428,28 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     decisions: {
       record(rec) {
+        const subject: unknown = rec?.subject;
+        const validKinds = new Set<string>(["space", "zone", "element", "model"]);
+        if (
+          !subject ||
+          typeof subject !== "object" ||
+          Array.isArray(subject) ||
+          !("kind" in subject) ||
+          typeof (subject as { kind?: unknown }).kind !== "string" ||
+          !validKinds.has((subject as { kind: string }).kind)
+        ) {
+          const shown = subject === undefined ? "undefined" : JSON.stringify(subject);
+          throw new ScriptRunError(
+            `ctx.decisions.record: invalid subject (${shown}). Expected { kind: "space" | "zone" | "element" | "model", id: string } (omit id when kind is "model").`,
+          );
+        }
+        const subjectKind = (subject as { kind: "space" | "zone" | "element" | "model" }).kind;
+        const subjectId = (subject as { id?: unknown }).id;
+        if (subjectKind !== "model" && (typeof subjectId !== "string" || !subjectId.trim())) {
+          throw new ScriptRunError(
+            `ctx.decisions.record: subject with kind "${subjectKind}" requires a non-empty string id. Expected { kind: "space" | "zone" | "element" | "model", id: string }.`,
+          );
+        }
         const determinationId = rec.determinationId?.trim() || ctx.id("det");
         ctx.edit({
           type: "record_determination",

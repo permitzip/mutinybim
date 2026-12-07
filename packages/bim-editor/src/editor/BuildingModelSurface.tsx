@@ -3579,7 +3579,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     })
   }
   const headerStatus = (
-    <div className="flex items-center gap-2">
+    <div className="flex shrink-0 items-center gap-2">
       {others.length > 0 && (
         <div className="flex -space-x-2" aria-label={`${others.length} other ${others.length === 1 ? 'person' : 'people'} here`}>
           {others.slice(0, 5).map(([id, p]) => (
@@ -3776,8 +3776,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       <MemoRibbon tabs={ribbonTabs} quick={ribbonQuick} value={ribbonTab} onValueChange={onRibbonTab} trailingSlotId={hosted ? undefined : ribbonTrailingId} />
       {hosted ? null : (
         <RibbonTrailing targetId={ribbonTrailingId}>
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm" data-testid="open-title">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 truncate text-sm" data-testid="open-title">
               {openTitle}
             </span>
             {headerStatus}

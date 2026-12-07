@@ -60,7 +60,10 @@ describe("c11 clearance purposes are rows", () => {
 
   it("without the add-on its purpose is read and named, never written or guessed", () => {
     expect(clearanceZoneSchema.safeParse(ZONE).success).toBe(true);
-    expect(partTypeIssues(typeWith(ZONE)).map((i) => i.message)).toEqual(['Hatch lift: its purpose "c11acc.hatch_lift" comes from an add-on this model doesn\'t have']);
+    const issues = partTypeIssues(typeWith(ZONE)).map((i) => i.message);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(/^Hatch lift: its purpose "c11acc\.hatch_lift" comes from an add-on this model doesn't have; available: /);
+    expect(issues[0]).toContain("service_access");
     expect(derivedZoneRule("clearance:c11acc.hatch_lift")).toBeNull();
     expect(clearancePurposeLabel("c11acc.hatch_lift")).toBe("c11acc.hatch lift (from an add-on this model doesn't have)");
   });
