@@ -183,13 +183,17 @@ function memoryViewPrefs(): EditorViewPrefsPort {
  * Schematic (UniFormat II) -> CD (CSI 2018) progression, and Contractor Bid Hot-Swap Leveling.
  * Rates never enter the shared BIM model.
  */
-function memoryCostSource(): EditorCostSourcePort {
-  const viewerCo = { organizationId: '00000000-0000-4000-8000-000000000001', name: 'Campus Engineer & Estimator (Local)' }
+function memoryCostSource(seedShowcase = false): EditorCostSourcePort {
+  const viewerCo = {
+    organizationId: '00000000-0000-4000-8000-000000000001',
+    name: seedShowcase ? 'Campus Engineer & Estimator (Local)' : 'Local Estimator',
+  }
   const apexCo = { organizationId: '00000000-0000-4000-8000-000000000002', name: 'Apex Critical Infrastructure (GC Bid A)' }
   const summitCo = { organizationId: '00000000-0000-4000-8000-000000000003', name: 'Summit Mission Critical (GC Bid B)' }
   const devCo = { organizationId: '00000000-0000-4000-8000-000000000004', name: 'Campus Owner Pro Forma' }
 
-  const books = [
+  const books = seedShowcase
+    ? [
     {
       id: 'campus-ref-2026',
       name: "Engineer's Estimate — Detailed CSI 2018",
@@ -243,8 +247,10 @@ function memoryCostSource(): EditorCostSourcePort {
       updatedAt: '2026-11-15T00:00:00Z',
     },
   ]
+    : []
 
-  const ratesByBook: Readonly<Record<string, readonly unknown[]>> = {
+  const ratesByBook: Readonly<Record<string, readonly unknown[]>> = seedShowcase
+    ? {
     'campus-ref-2026': [
       {
         system: 'firm:csi_2018', code: '03 30 00', stageId: null, typeKey: null, measure: 'qto.volume', unit: 'yd3', unitRateMinor: 68_500,
@@ -328,6 +334,7 @@ function memoryCostSource(): EditorCostSourcePort {
       { system: 'firm:uniformat_ii', code: 'D50', stageId: null, typeKey: null, measure: 'qto.count', unit: 'ea', unitRateMinor: 8_900_000, description: 'UniFormat II D50 — 2N Electrical & Critical Power Allowance' },
     ],
   }
+    : {}
 
   return {
     list: async () => jsonAnswer({ companies: [{ ...viewerCo, via: 'membership' }], canWrite: false, books }),
@@ -350,10 +357,11 @@ function memoryCostSource(): EditorCostSourcePort {
  * Local in-memory responsibilities & merge-review adapter (`#33`) so standalone / devserver
  * Checklist and Responsibilities screens work cleanly without unavailable-host error cards.
  */
-function memoryResponsibilities(): EditorResponsibilitiesPort {
+function memoryResponsibilities(seedShowcase = false): EditorResponsibilitiesPort {
   const viewerId = 'local-pe-1'
   const powers = { canName: true, canApprove: true, canPropose: true }
-  const responsibilities = [
+  const responsibilities = seedShowcase
+    ? [
     {
       id: 'resp-lead-mep',
       partyKind: 'person' as const,
@@ -393,16 +401,17 @@ function memoryResponsibilities(): EditorResponsibilitiesPort {
       isMine: true,
     },
   ]
+    : []
   return {
     list: async ({ projectId }) =>
       jsonAnswer({
         modelId: projectId,
         viewerId,
         powers,
-        leads: [{ ref: viewerId, label: 'Lead Engineer of Record (Local PE)' }],
-        deciders: [{ id: viewerId, label: 'Lead Engineer of Record (Local PE)' }],
+        leads: seedShowcase ? [{ ref: viewerId, label: 'Lead Engineer of Record (Local PE)' }] : [],
+        deciders: seedShowcase ? [{ id: viewerId, label: 'Lead Engineer of Record (Local PE)' }] : [],
         canDecideRequests: true,
-        candidates: [{ id: viewerId, label: 'Lead Engineer of Record (Local PE)', email: null }],
+        candidates: seedShowcase ? [{ id: viewerId, label: 'Lead Engineer of Record (Local PE)', email: null }] : [],
         firms: [],
         responsibilities,
       }),
@@ -422,9 +431,10 @@ function memoryResponsibilities(): EditorResponsibilitiesPort {
  * Local in-memory Change Orders & Change Significance adapter (`#33`) so standalone / devserver
  * demonstrates AIA-style Change Orders (separate from Designer of Record pricing) out of the box.
  */
-function memoryChangeOrders(): EditorChangeOrdersPort {
+function memoryChangeOrders(seedShowcase = false): EditorChangeOrdersPort {
   const viewerId = 'local-owner-1'
-  const orders: Array<Record<string, unknown>> = [
+  const orders: Array<Record<string, unknown>> = seedShowcase
+    ? [
     {
       id: 'pco-campus-001',
       contractTrack: 'construction_co',
@@ -495,21 +505,26 @@ function memoryChangeOrders(): EditorChangeOrdersPort {
       ],
     },
   ]
-  const eventsByOrder = new Map<string, Array<Record<string, unknown>>>([
-    [
-      'pco-campus-001',
-      [
-        { from: null, to: 'draft', reason: 'GC opened PCO-001 from EOR Bulletin ASI-002 & RFI-101', citation: 'ASI-002 / RFI-101', at: '2026-12-04T14:00:00Z' },
-        { from: 'draft', to: 'sent', reason: 'GC submitted private quantity-delta pricing for EOR technical review & Owner approval', citation: 'Sheets E-152 / M-152', at: '2026-12-04T15:30:00Z' },
-      ],
-    ],
-    [
-      'asr-campus-001',
-      [
-        { from: null, to: 'draft', reason: 'EOR drafted Additional Services scope for post-DD capacity expansion', citation: 'DD-REV-1', at: '2026-12-04T16:15:00Z' },
-      ],
-    ],
-  ])
+    : []
+  const eventsByOrder = new Map<string, Array<Record<string, unknown>>>(
+    seedShowcase
+      ? [
+          [
+            'pco-campus-001',
+            [
+              { from: null, to: 'draft', reason: 'GC opened PCO-001 from EOR Bulletin ASI-002 & RFI-101', citation: 'ASI-002 / RFI-101', at: '2026-12-04T14:00:00Z' },
+              { from: 'draft', to: 'sent', reason: 'GC submitted private quantity-delta pricing for EOR technical review & Owner approval', citation: 'Sheets E-152 / M-152', at: '2026-12-04T15:30:00Z' },
+            ],
+          ],
+          [
+            'asr-campus-001',
+            [
+              { from: null, to: 'draft', reason: 'EOR drafted Additional Services scope for post-DD capacity expansion', citation: 'DD-REV-1', at: '2026-12-04T16:15:00Z' },
+            ],
+          ],
+        ]
+      : [],
+  )
   return {
     significance: async ({ projectId }) => jsonAnswer({ modelId: projectId, viewerId, current: [], mine: [] }),
     classify: async () => jsonAnswer({ id: `sig-${Date.now()}`, targetKey: 'local', kind: 'design_change' }),
@@ -534,8 +549,8 @@ function memoryChangeOrders(): EditorChangeOrdersPort {
         typeof b.openedByLabel === 'string' && b.openedByLabel.trim()
           ? b.openedByLabel.trim()
           : track === 'design_asr'
-            ? 'MEP Design Firm (EOR)'
-            : 'Apex Critical Infrastructure (GC)'
+            ? 'Design Firm (EOR)'
+            : 'General Contractor (GC)'
       orders.unshift({
         id,
         contractTrack: track,
@@ -544,7 +559,7 @@ function memoryChangeOrders(): EditorChangeOrdersPort {
         targetWords: typeof b.targetWords === 'string' && b.targetWords.trim() ? b.targetWords.trim() : 'Working revision range',
         title: String(b.title ?? `${prefix}-${num} — New Change Order`),
         description: typeof b.description === 'string' ? b.description : null,
-        addressee: (b.addressee as Record<string, unknown>) ?? { kind: 'organization', id: '00000000-0000-4000-8000-000000000001', label: 'Campus Owner / Developer' },
+        addressee: (b.addressee as Record<string, unknown>) ?? { kind: 'organization', id: '00000000-0000-4000-8000-000000000001', label: 'Owner / Developer' },
         status: 'draft',
         statusKnown: 'draft',
         statusWords: 'Draft',
@@ -598,10 +613,12 @@ function memoryChangeOrders(): EditorChangeOrdersPort {
     },
     searchAddressees: async () =>
       jsonAnswer({
-        options: [
-          { kind: 'organization', id: '00000000-0000-4000-8000-000000000002', label: 'Apex Critical Infrastructure (GC Bid A)', detail: 'General Contractor' },
-          { kind: 'organization', id: '00000000-0000-4000-8000-000000000003', label: 'Summit Mission Critical (GC Bid B)', detail: 'General Contractor' },
-        ],
+        options: seedShowcase
+          ? [
+              { kind: 'organization', id: '00000000-0000-4000-8000-000000000002', label: 'Apex Critical Infrastructure (GC Bid A)', detail: 'General Contractor' },
+              { kind: 'organization', id: '00000000-0000-4000-8000-000000000003', label: 'Summit Mission Critical (GC Bid B)', detail: 'General Contractor' },
+            ]
+          : [],
         note: null,
       }),
     invite: async () => refusal(NO_FIRM_LIBRARY),
@@ -629,15 +646,25 @@ function memorySigning(): EditorSigningPort {
   }
 }
 
+export interface LocalDataHostOptions {
+  /** Seed Showcase demo records (Change Orders, reference price books, responsibilities). Must stay false for real projects. */
+  readonly showcaseSeed?: boolean
+}
+
 /** The standalone app's server requests: what one computer and the local model server can answer. */
-export function createLocalDataHost(parts?: LocalFirmPartsPort, drawingSets?: EditorDrawingSetsPort): EditorDataHost {
+export function createLocalDataHost(
+  parts?: LocalFirmPartsPort,
+  drawingSets?: EditorDrawingSetsPort,
+  options?: LocalDataHostOptions,
+): EditorDataHost {
+  const seedShowcase = Boolean(options?.showcaseSeed)
   return {
     firmLibrary: localFirmLibrary(parts),
     ...(drawingSets && { drawingSets }),
     titleBlocks: localTitleBlocks,
-    costSource: memoryCostSource(),
-    responsibilities: memoryResponsibilities(),
-    changeOrders: memoryChangeOrders(),
+    costSource: memoryCostSource(seedShowcase),
+    responsibilities: memoryResponsibilities(seedShowcase),
+    changeOrders: memoryChangeOrders(seedShowcase),
     signing: memorySigning(),
     layoutPrefs: memoryLayoutPrefs(),
     schedulePrefs: memorySchedulePrefs(),

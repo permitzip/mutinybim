@@ -171,10 +171,10 @@ export function ChangeOrdersHubSection({
     try {
       const openedByLabel =
         newTrack === 'design_asr'
-          ? 'MEP Design Firm (EOR)'
+          ? 'Design Firm (EOR)'
           : actingRole === 'owner'
-            ? 'Campus Owner / Developer (RFP / PR)'
-            : 'Apex Critical Infrastructure (GC)'
+            ? 'Owner / Developer (RFP / PR)'
+            : 'General Contractor (GC)'
       const res = await port.open({
         projectId,
         body: {
@@ -187,7 +187,7 @@ export function ChangeOrdersHubSection({
           addressee: {
             kind: 'organization',
             id: '00000000-0000-4000-8000-000000000001',
-            label: 'Campus Owner / Developer',
+            label: 'Owner / Developer',
           },
         },
       })
@@ -242,7 +242,7 @@ export function ChangeOrdersHubSection({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="owner">Campus Owner (Approver)</SelectItem>
+                <SelectItem value="owner">Owner (Approver)</SelectItem>
                 <SelectItem value="gc">General Contractor (Prices CO)</SelectItem>
                 <SelectItem value="eor">Engineer of Record (Reviews Scope)</SelectItem>
               </SelectContent>
@@ -548,7 +548,7 @@ export function ChangeOrdersHubSection({
                   Actions for active role:{' '}
                   <span className="text-primary">
                     {actingRole === 'owner'
-                      ? 'Campus Owner (Final Approver)'
+                      ? 'Owner (Final Approver)'
                       : actingRole === 'gc'
                         ? 'General Contractor (Submits Pricing)'
                         : 'Engineer of Record (Technical Scope Reviewer)'}
@@ -574,7 +574,7 @@ export function ChangeOrdersHubSection({
                     <Button
                       size="sm"
                       disabled={busy}
-                      onClick={() => transition('eor_reviewed', 'EOR verified quantity delta matches Bulletin ASI-002 & Sheets E-152/M-152')}
+                      onClick={() => transition('eor_reviewed', 'EOR verified quantity delta against referenced scope')}
                     >
                       <ShieldCheck className="size-3.5" data-icon="inline-start" />
                       Record EOR Technical Review
@@ -611,7 +611,7 @@ export function ChangeOrdersHubSection({
                   )}
                   {actingRole !== 'owner' && selected.status === 'eor_reviewed' && (
                     <span className="self-center text-xs text-muted-foreground">
-                      Switch &quot;Acting as&quot; to <strong>Campus Owner</strong> above to execute or refuse this reviewed CO.
+                      Switch &quot;Acting as&quot; to <strong>Owner</strong> above to execute or refuse this reviewed CO.
                     </span>
                   )}
                 </div>

@@ -55,6 +55,27 @@ describe("the standalone app's data host", () => {
     const read = (await (await routeDefaults?.read({ projectId: 'demo' }))?.json()) as { defaults: { domain: string; thisProject: unknown }[] }
     expect(read.defaults.find((d) => d.domain === 'duct')?.thisProject).toBeNull()
   })
+
+  it('starts empty for real models by default and only seeds Showcase fixtures when showcaseSeed is true', async () => {
+    const clean = createLocalDataHost()
+    const cleanOrders = (await (await clean.changeOrders?.list({ projectId: 'm-real-project' }, {}))?.json()) as { orders: unknown[] }
+    const cleanAddressees = (await (await clean.changeOrders?.searchAddressees({ projectId: 'm-real-project', q: '' }, {}))?.json()) as { options: unknown[] }
+    const cleanBooks = (await (await clean.costSource?.list({ projectId: 'm-real-project' }))?.json()) as { books: unknown[] }
+    const cleanResp = (await (await clean.responsibilities?.list({ projectId: 'm-real-project' }, {}))?.json()) as { responsibilities: unknown[]; leads: unknown[] }
+    expect(cleanOrders.orders).toEqual([])
+    expect(cleanAddressees.options).toEqual([])
+    expect(cleanBooks.books).toEqual([])
+    expect(cleanResp.responsibilities).toEqual([])
+    expect(cleanResp.leads).toEqual([])
+
+    const seeded = createLocalDataHost(undefined, undefined, { showcaseSeed: true })
+    const seededOrders = (await (await seeded.changeOrders?.list({ projectId: 'showcase-demo' }, {}))?.json()) as { orders: { id: string }[] }
+    const seededBooks = (await (await seeded.costSource?.list({ projectId: 'showcase-demo' }))?.json()) as { books: { id: string }[] }
+    const seededResp = (await (await seeded.responsibilities?.list({ projectId: 'showcase-demo' }, {}))?.json()) as { responsibilities: { id: string }[] }
+    expect(seededOrders.orders.map((o) => o.id)).toEqual(['pco-campus-001', 'asr-campus-001'])
+    expect(seededBooks.books.length).toBe(4)
+    expect(seededResp.responsibilities.length).toBe(2)
+  })
 })
 
 describe('"not available here"', () => {
