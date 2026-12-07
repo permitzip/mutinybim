@@ -102,11 +102,11 @@ describe("script-refusal-codes: a step the kernel refuses carries its code and e
     expect(got.message).toContain(`Step ${steps + 2} (`);
   });
 
-  it("conduit routing isn't available: unsupported_geometry, and no element to name", async () => {
+  it("a conduit bent past 360° between pull points: unsupported_geometry, and no element to name", async () => {
     const got = await stoppedBy((ctx) => {
-      routes.along(ctx, { level: "L1", domain: "conduit" as "duct", size: routes.round(units.in(1)), system: { id: "pw-1", kind: "power" as "supply_air" }, height: units.ft(9), points: [at(0, 0), at(10, 0)] });
+      routes.along(ctx, { level: "L1", domain: "conduit", size: routes.conduit(units.in(1), "emt"), system: { id: "pw-1", kind: "power" }, height: units.ft(9), points: [at(0, 0), at(20, 0), at(20, 20), at(0, 20), at(0, 5), at(10, 5), at(10, 15)] });
     });
-    expect(got.message).toBe("Step 1 (route_run) was refused: Conduit routing isn't available yet; duct and pipe are");
+    expect(got.message).toMatch(/^Step 1 \(route_run\) was refused: This run turns 450° in all, more than 360°: conduit may bend at most 360° between pull points/);
     expect(got.refusal).toEqual({ kernel_code: "unsupported_geometry", element_ids: [] });
   });
 

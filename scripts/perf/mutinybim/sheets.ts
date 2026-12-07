@@ -11,6 +11,8 @@
  * Prints one `@@perf-result` JSON line. Run through run.ts, one tier per process.
  */
 import {
+  SHEET_MARKUPS_FEATURE,
+  buildSheetBaseScene,
   buildSheetSceneFor,
   buildViewScene,
   commandSchema,
@@ -18,6 +20,7 @@ import {
   documentIndex,
   executeCommand,
   frameForViewport,
+  hitTestMarkups,
   drawDimension,
   layoutSheet,
   modelToPaper,
@@ -26,17 +29,23 @@ import {
   planAutoTags,
   planCommit,
   scheduleTable,
+  sheetBaseSceneStats,
+  sheetMarkupPrimitives,
+  simplifyStroke,
   viewWindow,
   windowPaperSize,
   sliceModel,
   warmModel,
+  withUpgradePolicy,
   type Command,
+  type DrawingItem,
   type ModelState,
   type Primitive,
   type ModifyOp,
   type SnapKind,
   type ViewCommand,
 } from "@permitzip/bim-kernel";
+import { LiveStrokePathBuilder } from "../../../packages/bim-editor/src/editor/views-sheets/markup-tools";
 import { FULL_BIM_TIERS, createFullBimModel } from "@permitzip/bim-first-party/seed";
 import { renderSheetPdfWith } from "../../../packages/bim-sheets/src/pdf-core";
 import { nodeNoteFonts } from "../../../packages/bim-sheets/src/pdf";
@@ -468,6 +477,114 @@ async function main(): Promise<void> {
     styleRedraw.push(t.ms);
     styledTags = t.value.scene.primitives.filter((q) => q.kind === "text").length;
   }
+  // Sheet review markups (freehand capture, RDP simplify, commit, overlay update with 0 base rebuilds, eraser hit-test).
+  const sheetTitleOpts = { projectName: "Perf", projectNumber: "250K", firmName: "MutinyBIM" };
+  // Prime the printable base sheet scene on the pilot sheet (`perf-sheet`) and warm JIT paths.
+  buildSheetBaseScene(head, "perf-sheet", sheetTitleOpts);
+  const raw4k = Array.from({ length: 4000 }, (_, k) => ({
+    x: 40 + (k % 400) * 1.6,
+    y: 40 + Math.sin(k * 0.35) * 30 + Math.floor(k / 400) * 35,
+  }));
+  // Warm LiveStrokePathBuilder and simplifyStroke so warm-cache p95 measures steady-state execution, not first-call JIT or prior-suite GC.
+  for (let w = 0; w < 2; w++) {
+    const warmBuilder = new LiveStrokePathBuilder({ x: 40, y: 40 });
+    for (let k = 1; k < 2000; k++) {
+      warmBuilder.append({ x: 40 + (k % 500) * 1.4, y: 40 + Math.sin(k * 0.2) * 25 + Math.floor(k / 500) * 40 });
+      if (k % 4 === 0) warmBuilder.flush();
+    }
+    warmBuilder.flush();
+    simplifyStroke(raw4k, 0.5, 400);
+  }
+  const markupStrokeAppend: number[] = [];
+  for (let i = 0; i < samplesPerRun; i++) {
+    const t = timeSync(() => {
+      const builder = new LiveStrokePathBuilder({ x: 40, y: 40 });
+      let updates = 0;
+      for (let k = 1; k < 2000; k++) {
+        builder.append({ x: 40 + (k % 500) * 1.4, y: 40 + Math.sin(k * 0.2) * 25 + Math.floor(k / 500) * 40 });
+        if (k % 4 === 0) updates += builder.flush().length;
+      }
+      updates += builder.flush().length;
+      return updates;
+    });
+    markupStrokeAppend.push(t.ms);
+  }
+  const markupStrokeSimplify: number[] = [];
+  for (let i = 0; i < samplesPerRun; i++) {
+    const t = timeSync(() => simplifyStroke(raw4k, 0.5, 400));
+    if (t.value.length > 400) throw new Error(`[perf] simplifyStroke exceeded maxPoints: ${t.value.length}`);
+    markupStrokeSimplify.push(t.ms);
+  }
+  // Seed 200 markups on perf-sheet, tracking base-sheet rebuilds (must be 0!).
+  const buildsBeforeMarkups = sheetBaseSceneStats().builds;
+  let maxMarkupAffected = 0;
+  const markupCommit: number[] = [];
+  const markupOverlayUpdate: number[] = [];
+  let overlayPrims = 0;
+  for (let k = 0; k < 200 + samplesPerRun; k++) {
+    const pts = Array.from({ length: 120 }, (_, j) => ({
+      x: 40 + j * 4,
+      y: 40 + (k % 30) * 16 + Math.sin(j * 0.25) * 5,
+    }));
+    const cmd = commandSchema.parse({
+      type: "add_sheet_markup",
+      itemId: `perf-mk-${k}`,
+      sheetId: "perf-sheet",
+      points: pts,
+      markup: { tool: "marker", color: "#dc2626", widthMm: 2.4, status: "open" },
+    });
+    seq += 1;
+    const tCommit = timeSync(() =>
+      withUpgradePolicy(
+        (f) => f === SHEET_MARKUPS_FEATURE,
+        () => planCommit(head, [], { idempotencyKey: `perf-sheets-${seq}`, baseRevision: head.revision, actor, command: cmd }),
+      ),
+    );
+    if (!tCommit.value.ok) throw new Error(`[perf] add_sheet_markup refused: ${tCommit.value.error.message}`);
+    maxMarkupAffected = Math.max(maxMarkupAffected, tCommit.value.changeset.elements.length);
+    head = tCommit.value.model;
+    if (k >= 200) {
+      markupCommit.push(tCommit.ms);
+      const after = head;
+      const tOverlay = timeSync(() => {
+        const base = buildSheetBaseScene(after, "perf-sheet", sheetTitleOpts);
+        const mkPrims = sheetMarkupPrimitives(after, "perf-sheet", { includeResolved: false });
+        return { base, count: mkPrims.length };
+      });
+      markupOverlayUpdate.push(tOverlay.ms);
+      overlayPrims = tOverlay.value.count;
+    }
+  }
+  const baseSheetRebuildsOnStroke = sheetBaseSceneStats().builds - buildsBeforeMarkups;
+
+  // Eraser hit-test across 500 markups x 300 points each (60 pointer moves per sample).
+  const erasePool: DrawingItem[] = Array.from({ length: 500 }, (_, k) => ({
+    id: `perf-erase-mk-${k}` as DrawingItem["id"],
+    kind: "drawing_item",
+    ownerId: "perf-sheet" as DrawingItem["ownerId"],
+    shape: "markup",
+    version: 0,
+    authoredRev: {},
+    points: Array.from({ length: 300 }, (_, j) => ({ x: 20 + j * 2, y: 20 + (k % 40) * 12 })),
+    markup: { tool: "marker", color: "#dc2626", widthMm: 2.4, status: "open" },
+  }));
+  // Warm AABB cache and JIT once (matches real session where strokes are cached on first touch).
+  for (let w = 0; w < 3; w++) hitTestMarkups(erasePool, { x: 820, y: 580 }, 3);
+  const markupEraseHitTest: number[] = [];
+  for (let i = 0; i < samplesPerRun; i++) {
+    const t0 = performance.now();
+    for (let move = 0; move < 60; move++) {
+      hitTestMarkups(erasePool, { x: 820 + (move % 10), y: 580 }, 3);
+    }
+    markupEraseHitTest.push((performance.now() - t0) / 60);
+  }
+
+  add("markup.stroke.append.2000", markupStrokeAppend, { totalElements }, "LiveStrokePathBuilder appending 2,000 samples with 500 chunked SVG path flushes.");
+  add("markup.stroke.simplify.4000", markupStrokeSimplify, { totalElements }, "simplifyStroke (iterative index-range RDP) on a 4,000-point raw stroke to <=400 points.");
+  add("markup.commit.add", markupCommit, { totalElements, affectedElements: maxMarkupAffected }, "planCommit(add_sheet_markup, 120 pts) on the 250k pilot sheet with 200+ existing markups.");
+  add("markup.sheet.overlay_update.200", markupOverlayUpdate, { totalElements, visibleSolids: overlayPrims }, "buildSheetBaseScene (cached) + sheetMarkupPrimitives after committing one stroke onto a sheet with 200+ markups.");
+  add("markup.erase.hittest.500", markupEraseHitTest, { totalElements }, "hitTestMarkups per pointermove across 500 strokes x 300 pts (mean of 60 moves per sample).");
+
   add("tag.style.edit.10k", styleEdit, { totalElements, visibleSolids: tagTargets.length }, "planCommit of update_tag_style (lines and text size) on a model where 10,000 tags in one plan name that style. One edit, whatever the tag count. visibleSolids = tags naming the style.");
   add("tag.style.redraw.10k", styleRedraw, { totalElements, visibleSolids: styledTags }, "buildViewScene on the plan of the whole top level holding those 10,000 styled tags, right after the style edit. visibleSolids = text primitives drawn.");
   add("sheet.regen", regen, counts, "Committed resize_run on the zone trunk, then buildSheetSceneFor on the new head: plan of the whole level cropped to one zone, a section, a 20-item detail, a note and the title block. visibleSolids = scene primitives.");
@@ -486,6 +603,10 @@ async function main(): Promise<void> {
     participants: 1,
     workload: { tier, totalElements, level, zone: zoneName, levelElements, samplesPerRun, setupCommits: 29 + 1, sheet: "M-101 (plan + section + detail + note)" },
     samples,
+    invariants: {
+      "markup.baseSheetRebuildsOnStroke": baseSheetRebuildsOnStroke,
+      "editAffected.add_sheet_markup": maxMarkupAffected,
+    },
     info: {
       generateMs: round(generated.ms, 1),
       setupMs: round(setup.ms, 1),

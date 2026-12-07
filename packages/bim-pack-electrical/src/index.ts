@@ -10,6 +10,8 @@ export * from "./controls/values";
 export * from "./catalog";
 export * from "./facets";
 export * from "./services/rows";
+export * from "./conduit/products";
+export * from "./conduit/fittings";
 export * from "./design-limits";
 export * from "./measure";
 export * from "./agent-tools";

@@ -55,7 +55,7 @@ const EXAMPLES: Readonly<Record<string, () => PartTypeDefinition>> = {
 
 const FIELD_GUIDE = [
   "Lengths are millimetres in the part's own frame: x along the part's facing (front is +x), y to its left, z up from the insertion point. Angles are degrees.",
-  "A dimension is a number, {param, scale?, add?} or {formula} (e.g. \"length / 4\", \"curb_height + 2in\"). Formula functions: if, min, max, abs, sqrt, round, floor, ceil, sin, cos, tan.",
+  "A dimension is a number, {param, scale?, add?} or {formula} (e.g. \"length / 4\", \"curb_height + 2in\"). Formula functions: if, min, max, abs, sqrt, round, floor, ceil, sin, cos, tan, asin, acos, atan, atan2 (angles in degrees).",
   "Parameters: kind number | length | angle | text | boolean | choice | material; a parameter with a formula is computed and can't be set.",
   "model.referencePlanes: {id, name, axis x|y|z, offset}. Built in: center_lr (x=0), center_fb (y=0), base (z=0).",
   "Sketch on a plane: base-plane sketches use u=x, v=y; planes square to x use u=y, v=z (normal +x); planes square to y use u=x, v=z (normal -y).",

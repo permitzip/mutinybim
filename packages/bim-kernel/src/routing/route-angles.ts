@@ -2,6 +2,8 @@ import type { SystemKind } from "../parts";
 import type { Vec2 } from "../types";
 import { DEFAULT_PIPE_TURN_ANGLES, pipeTurnAngles, planStepsFor, turnAnglesWords } from "./pipe/turn-angles";
 import type { RunDomain, RunPoint, RunSize } from "./types";
+import { activePackSet } from "../packs/scope";
+import { fittingFamilies } from "./fittings/library";
 
 /**
  * The angles routed runs may take.
@@ -39,8 +41,23 @@ export function ductLegPlanIssue(i: number, v: RunPoint, pipe: boolean, angles: 
   const deg = (((Math.atan2(v.y, v.x) * 180) / Math.PI) + 360) % 360;
   const steps = planStepsFor(angles);
   if (headingOnSteps(deg, steps)) return null;
-  if (steps.length === 1 && steps[0] === 45) return `Leg ${i + 1} runs at ${deg.toFixed(0)}°; draw pipe east-west, north-south or at 45°`;
-  return `Leg ${i + 1} runs at ${deg.toFixed(0)}°; this run's pipe elbows turn ${turnAnglesWords(angles)}, so draw it at a multiple of ${turnAnglesWords(steps)} from east-west`;
+  // Nearly on a legal heading (a point a hair off line): say how far off, since a rounded "180°" reads as legal.
+  const near = nearestStepHeading(deg, steps);
+  const off = Math.abs(deg - near);
+  const at = off < 1 ? `${deg.toFixed(2)}°, ${off.toFixed(2)}° off ${(near % 360).toFixed(0)}°` : `${deg.toFixed(0)}°`;
+  const fix = off < 1 ? `; line its points up on ${(near % 360).toFixed(0)}°` : "";
+  if (steps.length === 1 && steps[0] === 45) return `Leg ${i + 1} runs at ${at}; draw pipe east-west, north-south or at 45°${fix}`;
+  return `Leg ${i + 1} runs at ${at}; this run's pipe elbows turn ${turnAnglesWords(angles)}, so draw it at a multiple of ${turnAnglesWords(steps)} from east-west${fix}`;
+}
+
+/** The heading on `steps` nearest `deg` (0 to 360°). */
+function nearestStepHeading(deg: number, steps: readonly number[]): number {
+  let best = Number.NaN;
+  for (const step of steps) {
+    const h = Math.round(deg / step) * step;
+    if (Number.isNaN(best) || Math.abs(deg - h) < Math.abs(deg - best)) best = h;
+  }
+  return Number.isNaN(best) ? deg : best;
 }
 
 function headingOnSteps(deg: number, steps: readonly number[]): boolean {
@@ -50,21 +67,40 @@ function headingOnSteps(deg: number, steps: readonly number[]): boolean {
   });
 }
 
+/**
+ * Elbows of `domain` made to any angle in the set in force: the sharpest
+ * turn they make, or null when no such family is in force. A domain whose
+ * add-on makes its turns that way (field bends) heads any way in plan.
+ */
+export function anyAngleTurnLimit(domain: RunDomain): number | null {
+  if (domain === "pipe") return null;
+  return activePackSet().memo(`kernel.any_angle_turn#${domain}`, () => {
+    let most: number | null = null;
+    for (const f of fittingFamilies()) {
+      if (f.domain !== domain || f.angles !== "any") continue; // only turning fittings say what they turn
+      const max = f.maxTurnDeg ?? MAX_DUCT_TURN_DEG;
+      most = most === null ? max : Math.max(most, max);
+    }
+    return most;
+  });
+}
+
 /** True when a routed segment's plan heading is one routing makes. `angles`: a pipe's turns (45° and 90° when absent). */
 export function planHeadingOk(domain: RunDomain, d: RunPoint, angles: readonly number[] = DEFAULT_PIPE_TURN_ANGLES): boolean {
   if (domain === "duct" || domain === "profile") return true;
+  if (anyAngleTurnLimit(domain) !== null) return true;
   return headingOnSteps((Math.atan2(d.y, d.x) * 180) / Math.PI + 360, planStepsFor(angles));
 }
 
 /** The elbow angle for a turn of `turn` degrees at point `at`, or the reason no elbow makes it. `angles`: a pipe's turns (45° and 90° when absent). */
-export function elbowTurnFor(pipe: boolean, turn: number, tolDeg: number, at: number, angles: readonly number[] = DEFAULT_PIPE_TURN_ANGLES): number | string {
+export function elbowTurnFor(pipe: boolean, turn: number, tolDeg: number, at: number, angles: readonly number[] = DEFAULT_PIPE_TURN_ANGLES, maxTurnDeg: number = MAX_DUCT_TURN_DEG): number | string {
   if (pipe) {
     let best: number | null = null;
     for (const a of angles) if (Math.abs(turn - a) <= tolDeg && (best === null || Math.abs(turn - a) < Math.abs(turn - best))) best = a;
     if (best === null) return `The turn at point ${at} is ${turn.toFixed(0)}°; this run's pipe elbows turn ${turnAnglesWords(angles)}`;
     return best;
   }
-  if (turn > MAX_DUCT_TURN_DEG + 0.5) return `The turn at point ${at} is ${turn.toFixed(0)}°; an elbow turns at most ${MAX_DUCT_TURN_DEG}°, so turn it in two elbows with a straight piece between`;
+  if (turn > maxTurnDeg + 0.5) return `The turn at point ${at} is ${turn.toFixed(0)}°; an elbow turns at most ${maxTurnDeg}°, so turn it in two elbows with a straight piece between`;
   return Math.round(turn * 100) / 100;
 }
 
@@ -162,7 +198,7 @@ export function legalRunAngles(input: RunAngleConstraintsInput): LegalRunAngles 
       turnAnglesDeg: [],
       planStepsDeg: [],
       headingsDeg: routeSnapHeadings(),
-      maxTurnDeg: MAX_DUCT_TURN_DEG,
+      maxTurnDeg: anyAngleTurnLimit(input.domain) ?? MAX_DUCT_TURN_DEG,
     };
   }
   const turns = input.domain === "pipe" ? pipeTurnAngles(input.systemKind, input.size?.shape === "pipe" ? input.size : undefined) : DEFAULT_PIPE_TURN_ANGLES;

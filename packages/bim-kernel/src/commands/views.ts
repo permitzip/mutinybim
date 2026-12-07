@@ -77,6 +77,8 @@ import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fiel
 import { dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
 import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
+import { carryClassIndexes } from "../registry/recognition";
+import { carryRevision } from "../revision-carry";
 import { referenceDisplaySchema } from "../reference-display";
 import { boxFollowingPlanCrop, view3dPropsProblem, view3dPropsShape, withDefault3d, withoutWorking } from "../view3d";
 import { executeView3dCommand, isView3dCommand, view3dCommandSchemas } from "./view3d";
@@ -1431,10 +1433,12 @@ function finishDocs(reader: TrackedReader, working: Record<string, BimElement>, 
   const issue = check.refusal;
   if (issue) return { ok: false, error: { code: issue.code, message: issue.message, elementIds: issue.elementIds } };
   markKnownIssues(derived.model, check.open);
-  // A local prediction is drawn straight away (the sheet follows a crop drag); don't re-index the whole model for it.
+  // A local prediction is drawn straight away (the sheet follows a crop drag); carry every kernel index rather than rebuilding cold.
   sharePartitionIndex(base.elements, derived.model.elements, changed);
   shareDocumentIndex(base.elements, derived.model, changed);
   carryOrganization(base.elements, derived.model.elements, changed);
+  carryClassIndexes(base.elements, derived.model.elements, changed);
+  carryRevision(base.elements, derived.model.elements, changed);
   const res: ExecuteOk = {
     ok: true,
     model: derived.model,

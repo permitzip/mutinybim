@@ -50,13 +50,20 @@ type RowArg = z.infer<typeof rowArg>;
 export function previewRows(proposal: IntakeProposal, markField = "mark"): { rows: (RowArg & { readonly ticked: boolean; readonly check_this: readonly string[] })[]; kept_as_text: readonly string[] } {
   const rows = proposal.rows.slice(0, MAX_ROWS).map((r) => {
     const { [markField]: mark, ...values } = r.values;
+    const rawMark = mark !== undefined ? String(mark) : undefined;
+    const markTooLong = rawMark !== undefined && rawMark.length > 40;
+    const markHeading = r.cells.find((c) => c.field === markField)?.heading || proposal.columns.find((c) => c.field === markField)?.heading || markField;
+    const checkThis = r.cells.filter((c) => !c.sure).map((c) => `${c.heading || `column ${c.column + 1}`}: "${c.text}"`);
+    if (markTooLong) {
+      checkThis.push(`${markHeading}: "${rawMark}" (shortened to 40 characters)`);
+    }
     return {
       key: r.key,
       page: r.page + 1,
-      ...(mark !== undefined ? { mark: String(mark).slice(0, 40) } : {}),
+      ...(rawMark !== undefined ? { mark: rawMark.slice(0, 40) } : {}),
       values,
-      ticked: r.sure,
-      check_this: r.cells.filter((c) => !c.sure).map((c) => `${c.heading || `column ${c.column + 1}`}: "${c.text}"`),
+      ticked: r.sure && !markTooLong,
+      check_this: checkThis,
     };
   });
   return { rows, kept_as_text: proposal.columns.filter((c) => c.field === null).map((c) => c.heading) };

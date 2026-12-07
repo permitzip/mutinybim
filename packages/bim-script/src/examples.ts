@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
+    builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
+    topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
   { name: "technical-room-fit", title: "Technical room plan fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
@@ -79,6 +82,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Review styled Excel schedule evidence",
     builds: "Two planned bands from a synthetic XLSX, separated by an unknown month, with exact cell citations. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for a read-only report. Neither mode edits a model schedule.",
     topics: ["xlsx", "excel", "gantt", "schedule", "construction", "cell evidence", "planned bands"],
+  },
+  {
+    name: "duct-bank",
+    title: "Duct bank and conduit",
+    builds: "A 2 x 3 duct bank of 4 in. PVC buried 3 ft below grade, bending at each way's minimum radius from the add-on's conduit table, with a 90° stub-up into the building. Inside, a 3/4 in. EMT run with one-shot bends and a 30° kick. A site power plan on sheet E-102.",
+    topics: ["conduit", "duct bank", "ductbank", "emt", "pvc", "rmc", "raceway", "bend radius", "stub-up", "site electric", "underground", "below grade"],
   },
   {
     name: "data-hall-route-review",
@@ -172,19 +181,19 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "fuel-gas-hybrid-pressure",
-    title: "Commercial fuel gas (hybrid 2 psi / 7 in. w.c.)",
+    title: "Fuel gas (hybrid 2 psi / 7 in. w.c.)",
     builds: "A commercial kitchen and mechanical room supplied at 2 psi natural gas through a line pressure regulator to 7 in. w.c. appliances, with shutoff valve, drip leg, combustion exhaust/intake venting, IFGC 2021 zone-by-zone gas sizing, and a plan, live riser diagram, and gas schedules on sheet P-401.",
     topics: ["plumbing", "fuel gas", "gas", "hybrid pressure", "2 psi", "regulator", "ifgc", "gas sizing", "combustion vent", "riser"],
   },
   {
     name: "domestic-water-recirc-pressure-loss",
-    title: "Commercial domestic water, DHWR loop & pressure loss",
+    title: "Domestic water, DHWR loop & pressure loss",
     builds: "A commercial domestic water service with hydrant flow test curve, RPZ backflow preventer, water heater, expansion tank, insulated DHW/DHWR recirculation loop with balancing and check valves, IECC pipe insulation schedule, IPC pipe sizing & pressure-loss report, and a plan, riser diagram, and fixture schedule on sheet P-201.",
     topics: ["plumbing", "domestic water", "dhwr", "recirculation", "rpz", "backflow", "pressure loss", "flow test", "water heater", "insulation", "riser"],
   },
   {
     name: "commercial-kitchen-dwv-grease",
-    title: "Commercial kitchen DWV, grease & indirect waste",
+    title: "Kitchen DWV, grease & indirect waste",
     builds: "A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.",
     topics: ["plumbing", "dwv", "sanitary", "grease waste", "grease interceptor", "indirect waste", "cleanouts", "stack", "under-slab", "riser"],
   },
@@ -203,8 +212,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-junctions",
     title: "Wall-to-roof junctions",
-    builds: "Demonstrates detecting an uncovered roof span on an explicitly roof-bound wall with checks.clashReport({ types: [\"junctions\"] }), then repairing and verifying 0 findings.",
-    topics: ["wall", "roof", "junctions", "surface binding", "coordination", "lint", "coverage"],
+    builds: "Checks an uncovered span in plan and a 150 mm wall-top gap under a gable ridge with checks.clashReport({ types: [\"junctions\"] }), then verifies both repairs.",
+    topics: ["wall", "roof", "gable", "ridge", "junctions", "surface binding", "coordination", "lint", "coverage", "clearance"],
   },
   {
     name: "drawing-evidence",

@@ -40,7 +40,8 @@ polylines; corners locked to planes with `on_plane`), and features in order
 Rows of `model.types` are the sizes. Lengths are **millimetres** in the
 part's own frame (x = the way it faces, y = its left, z = up from the
 insertion point); formulas accept `12in` / `2ft` and `if, min, max, abs,
-sqrt, round, floor, ceil, sin, cos, tan`. A parameter with a `formula` is
+sqrt, round, floor, ceil, sin, cos, tan, asin, acos, atan, atan2` (angles in
+degrees). A parameter with a `formula` is
 computed. Connectors: `domain` duct / pipe / electrical, `systemKind`,
 `position` (dimensions), outward `direction`, `shape` with sizes, `flow`,
 `flowDirection` in / out / bidirectional, `widthAxis` for rectangles.

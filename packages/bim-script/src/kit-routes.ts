@@ -4,10 +4,13 @@ import {
   collectRunElements,
   fittingFamilies,
   legalRunAngles,
+  lengthText,
   planOrthogonalLRoute,
+  unitSystemOf,
   reviewRouteSelection,
   type BranchCollection,
   type Command,
+  type ConduitType,
   type ElementId,
   type FittingFamily,
   type LegalRunAngles,
@@ -129,6 +132,78 @@ function send(ctx: ScriptContext, cmd: RouteRun): RouteHandle {
   return handle(cmd);
 }
 
+/** A duct bank: conduits of one size in rows and columns, routed side by side along one centreline. */
+export interface DuctBankSpec {
+  /** The level the bank is drawn on (its id); a buried bank's `height` is below it. */
+  readonly level: string;
+  /** Every way's size: `routes.conduit(units.in(4), "pvc")`. */
+  readonly size: RunSize;
+  readonly system: RouteRun["system"];
+  /** Rows (stacked, row 1 on top) and columns (side by side, column 1 on the left looking along the route). */
+  readonly rows: number;
+  readonly columns: number;
+  /** Centre to centre, between rows and between columns. */
+  readonly spacing: Measure;
+  /** Height of the bank's centre above the level (negative: below it). */
+  readonly height: Measure;
+  /** The bank's centreline in plan, level from end to end; the kernel bends every way at each turn. */
+  readonly points: readonly { readonly x: Measure; readonly y: Measure }[];
+  /** Cap the far end of every way (spares). */
+  readonly capEnds?: boolean;
+  readonly zone?: string;
+  readonly fittings?: RouteRun["fittings"];
+  /** New ids start with this; each way is `<id>-r<row>c<col>`. */
+  readonly id?: string;
+}
+
+/** What `routes.ductBank` routed: each way's handle (row by row) and the bank's outline across. */
+export interface DuctBankHandle {
+  readonly prefix: string;
+  readonly ways: readonly (RouteHandle & { readonly row: number; readonly column: number })[];
+  /** Outside width and height of the conduits as laid (centre spacing plus one outside diameter), before any concrete encasement. */
+  readonly width: Measure;
+  readonly depth: Measure;
+}
+
+/** The conduit's outside diameter from the add-on's product table, or its trade size where the table has none. */
+function conduitOdMm(ctx: ScriptContext, size: RunSize): number {
+  if (size.shape !== "conduit") throw new ScriptRunError("A duct bank is made of conduit: give `size: routes.conduit(units.in(4), \"pvc\")`.");
+  const got = ctx.read<{ products?: readonly { type: string; ductBank: boolean; sizes: readonly { tradeSizeMm: number; outsideDiameterMm: number | null }[] }[]; refused?: string }>("electrical.conduit_products", { type: size.conduitType });
+  const product = got.products?.[0];
+  if (product && !product.ductBank) throw new ScriptRunError(`${size.conduitType.toUpperCase()} isn't laid in duct banks; use rigid conduit (PVC, RMC or IMC).`);
+  const row = product?.sizes.find((r) => Math.abs(r.tradeSizeMm - size.tradeSizeMm) < 0.5);
+  return row?.outsideDiameterMm ?? size.tradeSizeMm;
+}
+
+/** `pts` offset `by` mm to the left of travel, square to each leg, mitred at the turns. */
+function offsetPolyline(pts: readonly { x: number; y: number }[], by: number): { x: number; y: number }[] {
+  if (Math.abs(by) < 1e-9) return pts.map((p) => ({ ...p }));
+  const dirs: { x: number; y: number }[] = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    if (l < 1e-6) throw new ScriptRunError(`Duct bank points ${i + 1} and ${i + 2} are the same point.`);
+    dirs.push({ x: (b.x - a.x) / l, y: (b.y - a.y) / l });
+  }
+  const left = (d: { x: number; y: number }) => ({ x: -d.y, y: d.x });
+  return pts.map((p, i) => {
+    const before = dirs[i - 1];
+    const after = dirs[i];
+    if (!before || !after) {
+      const n = left((before ?? after)!);
+      return { x: p.x + n.x * by, y: p.y + n.y * by };
+    }
+    const n1 = left(before);
+    const n2 = left(after);
+    const m = { x: n1.x + n2.x, y: n1.y + n2.y };
+    const ml = Math.hypot(m.x, m.y);
+    if (ml < 1e-6) throw new ScriptRunError(`The duct bank doubles back at point ${i + 1}.`);
+    const cos = (m.x * n1.x + m.y * n1.y) / ml;
+    return { x: p.x + (m.x / ml) * (by / cos), y: p.y + (m.y / ml) * (by / cos) };
+  });
+}
+
 function levelHeightMm(ctx: ScriptContext, levelId: string): number {
   const level = ctx.model.get(levelOf(ctx, levelId));
   const h = level.kind === "level" ? Reflect.get(level, "elevationMm") : undefined;
@@ -158,6 +233,8 @@ export const routes = {
   round: (diameter: Measure): RunSize => ({ shape: "round", diameter: mm(diameter, "Diameter") }),
   oval: (width: Measure, height: Measure): RunSize => ({ shape: "oval", width: mm(width, "Width"), height: mm(height, "Height") }),
   pipe: (nominal: Measure, material: PipeMaterial): RunSize => ({ shape: "pipe", nominalMm: mm(nominal, "Nominal size"), material }),
+  /** Conduit by trade size and type: `routes.conduit(units.in(0.75), "emt")`. The Electrical add-on refuses a size the type isn't listed in. */
+  conduit: (tradeSize: Measure, type: ConduitType): RunSize => ({ shape: "conduit", tradeSizeMm: mm(tradeSize, "Trade size"), conduitType: type }),
 
   /** Route ends. */
   atConnector: (partId: string, connectorId: string): Endpoint => ({ kind: "part", partId, connectorId }),
@@ -261,6 +338,49 @@ export const routes = {
     const idPrefix = spec.id ?? ctx.id("into");
     ctx.edit({ type: "connect_into", from: spec.from.map((f) => ({ elementId: f.elementId, port: f.port })), into: spec.into, idPrefix });
     return idPrefix;
+  },
+
+  /**
+   * A duct bank: `rows` x `columns` conduits of one size, `spacing` centre to
+   * centre, routed side by side along the bank's centreline at `height` (below
+   * the level for a buried bank). Each way is its own conduit run
+   * (`<id>-r<row>c<col>`), so the kernel bends every way at each turn at its
+   * own radius and refuses a bank that bends past 360° between pull points.
+   * Route each way's stub-up from its end with `routes.along({ from: routes.atRunEnd(...) })`.
+   */
+  ductBank(ctx: ScriptContext, spec: DuctBankSpec): DuctBankHandle {
+    const rows = Math.round(spec.rows);
+    const columns = Math.round(spec.columns);
+    if (rows < 1 || columns < 1 || rows * columns > 64) throw new ScriptRunError("A duct bank has 1 to 64 ways: give whole `rows` and `columns`.");
+    if (spec.points.length < 2) throw new ScriptRunError("A duct bank needs at least two points.");
+    const spacing = mm(spec.spacing, "Spacing");
+    const od = conduitOdMm(ctx, spec.size);
+    if (rows * columns > 1 && spacing < od + 0.5) {
+      const units = onWorking(ctx, "routes.ductBank", (m) => unitSystemOf(m));
+      throw new ScriptRunError(`Spacing ${lengthText(spacing, units)} is less than the conduit's ${lengthText(od, units)} outside diameter; the ways would touch.`);
+    }
+    const centre = spec.points.map((p, i) => ({ x: mm(p.x, `Point ${i + 1} x`), y: mm(p.y, `Point ${i + 1} y`) }));
+    const height = mm(spec.height, "Height");
+    const prefix = spec.id ?? ctx.id("bank");
+    const ways: (RouteHandle & { row: number; column: number })[] = [];
+    const len = (v: number): Measure => ({ kind: "length", value: v / 1000 });
+    for (let r = 1; r <= rows; r++) {
+      for (let c = 1; c <= columns; c++) {
+        const across = ((columns + 1) / 2 - c) * spacing;
+        const up = ((rows + 1) / 2 - r) * spacing;
+        const line = offsetPolyline(centre, across);
+        const cmd = command(ctx, {
+          level: spec.level, domain: "conduit", size: spec.size, system: spec.system, height: len(height + up),
+          points: line.map((p) => ({ x: len(p.x), y: len(p.y) })),
+          ...(spec.capEnds ? { capEnd: true } : {}),
+          ...(spec.zone ? { zone: spec.zone } : {}),
+          ...(spec.fittings ? { fittings: spec.fittings } : {}),
+          id: `${prefix}-r${r}c${c}`,
+        });
+        ways.push({ ...send(ctx, cmd), row: r, column: c });
+      }
+    }
+    return { prefix, ways, width: len((columns - 1) * spacing + od), depth: len((rows - 1) * spacing + od) };
   },
 
   /**

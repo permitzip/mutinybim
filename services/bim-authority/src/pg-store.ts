@@ -380,8 +380,12 @@ export class PostgresCommitStore implements PipelinedCommitStore {
 
   /** Hello / heartbeat / export only, never the commit path. */
   async head(): Promise<ModelState> {
+    return (await this.headSnapshot()).model;
+  }
+
+  async headSnapshot(): Promise<CachedHead> {
     // Decided edits not yet written are ahead of the database on purpose; the next write checks it hasn't moved.
-    if (this.cache && this.unflushed.length > 0) return this.cache.model;
+    if (this.cache && this.unflushed.length > 0) return this.cache;
     const cached = this.cache;
     if (cached) {
       const [row] = await this.sql<{ revision: string; epoch: string }[]>`
@@ -389,8 +393,8 @@ export class PostgresCommitStore implements PipelinedCommitStore {
       // This authority decided an edit while the row was being read: the head moved here, not outside, and the
       // edit's write is queued. Reloading now would drop it and fail the next group write.
       const now = this.cache;
-      if (now && (now !== cached || this.unflushed.length > 0)) return now.model;
-      if (now && row && row.epoch === cached.epoch && Number(row.revision) === cached.model.revision) return cached.model;
+      if (now && (now !== cached || this.unflushed.length > 0)) return now;
+      if (now && row && row.epoch === cached.epoch && Number(row.revision) === cached.model.revision) return cached;
       if (now) {
         console.error("[bim-authority] head moved outside this authority; reloading", {
           modelId: this.opts.modelId,
@@ -416,10 +420,10 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     const head = await this.headLoading;
     // Edits decided on the old cache while it loaded are still queued: adopting would drop them. The lease
     // fence refuses their write if the head really moved, and the model is handed off as for any stale write.
-    if (this.unflushed.length > 0 && this.cache) return this.cache.model;
+    if (this.unflushed.length > 0 && this.cache) return this.cache;
     this.adopt(head);
     this.scheduleValidationState();
-    return head.model;
+    return head;
   }
 
   async changesSince(revision: number): Promise<readonly Changeset[]> {

@@ -118,8 +118,12 @@ export class PropertyBag {
   readonly psets = new Map<string, Map<string, PropertyInput>>();
   readonly qtos = new Map<string, Map<string, PropertyInput & { readonly kind: "number" }>>();
 
-  /** Put a value in its home, or `fallbackSet` under `fallbackName`. A later value of the same set and name wins. Answers where it went. */
-  put(home: ParameterIfc | null, input: PropertyInput, fallbackSet = UNMAPPED_PARAMETER_SET): { readonly set: string; readonly name: string } {
+  /**
+   * Put a value in its home, or `fallbackSet` under its name. A later value of the same set and name wins, unless `fallbackKey`
+   * is given: then a value whose name is taken in `fallbackSet` goes under the first free `name [fallbackKey]`, `name [fallbackKey] 2`, …
+   * Answers where it went.
+   */
+  put(home: ParameterIfc | null, input: PropertyInput, fallbackSet = UNMAPPED_PARAMETER_SET, fallbackKey?: string): { readonly set: string; readonly name: string } {
     if (home && "qto" in home && input.kind === "number") {
       this.qto(home.qto).set(home.quantity, { ...input, name: home.quantity });
       return { set: home.qto, name: home.quantity };
@@ -128,8 +132,11 @@ export class PropertyBag {
       this.pset(home.pset).set(home.property, { ...input, name: home.property });
       return { set: home.pset, name: home.property };
     }
-    this.pset(fallbackSet).set(input.name, input);
-    return { set: fallbackSet, name: input.name };
+    const values = this.pset(fallbackSet);
+    let name = input.name;
+    if (fallbackKey !== undefined) for (let n = 1; values.has(name); n++) name = `${input.name} [${fallbackKey}]${n > 1 ? ` ${n}` : ""}`;
+    values.set(name, { ...input, name });
+    return { set: fallbackSet, name };
   }
 
   set(setName: string, input: PropertyInput): void {

@@ -1,5 +1,5 @@
 export { BUILTIN_PLANES, DETAIL_LEVELS, PLANE_AXES, featureSchema, partModelSchema, partTypeRowSchema, referencePlaneSchema, sketchConstraintSchema, sketchEntitySchema, sketchPointSchema, sketchSchema, type PartFeature, type PartModel, type PartTypeRow, type PlaneAxis, type ReferencePlane, type Sketch, type SketchConstraint, type SketchEntity } from "./schema";
-export { FormulaError, evaluateFormula, formulaNames, parseFormula, type FormulaNode } from "./formula";
+export { FormulaError, PARTS_FORMULA_INVERSE_TRIG_FEATURE, evaluateFormula, formulaNames, parseFormula, usesInverseTrig, type FormulaNode } from "./formula";
 export { solveSketch, sketchProfile, expandedEntities, type SketchInputs, type SketchSolution, type SolveStatus, type Uv } from "./sketch";
 export { DEFAULT_CIRCULAR_SEGMENTS, allPlanes, featureShows, modelDims, planeFrame, planeLineIn, resolvePartModel, resolveSketchSet, type ModelIssue, type ResolvedPartModel, type ResolvedSketch } from "./resolve";
 export { PartGeometryUnavailableError, PartModelError, partConvexPieces, partGeometryReady, partMesh, partMeshKey, setPartMeshProvider, type PartMeshProvider } from "./engine";

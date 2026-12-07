@@ -2,6 +2,8 @@ import {
   DEFAULT_MARKER_COLOR,
   DEFAULT_MARKER_WIDTH_MM,
   MARKUP_WIDTH_PRESETS,
+  hitTestMarkup,
+  simplifyStroke,
   type DrawingItem,
   type MarkupSmartShape,
   type MarkupTool,
@@ -116,47 +118,13 @@ function pointToSegmentDistance(p: Vec2, a: Vec2, b: Vec2): number {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
 }
 
-/** Ramer-Douglas-Peucker simplification keeping stroke shape crisp within the kernel's 500-point budget. */
+/**
+ * Ramer-Douglas-Peucker simplification keeping stroke shape crisp within the
+ * kernel's 500-point budget. Delegates to `@permitzip/bim-kernel`'s iterative
+ * index-range `simplifyStroke` (zero `.slice()` / spread allocations).
+ */
 export function simplifyMarkupStroke(points: readonly Vec2[], toleranceMm = 0.55, maxPoints = 400): Vec2[] {
-  if (points.length <= 2) return points.map((p) => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 }))
-
-  const rdp = (pts: readonly Vec2[], eps: number): Vec2[] => {
-    if (pts.length <= 2) return [...pts]
-    const first = pts[0]!
-    const last = pts[pts.length - 1]!
-    let maxDist = -1
-    let maxIdx = 0
-    for (let i = 1; i < pts.length - 1; i++) {
-      const d = pointToSegmentDistance(pts[i]!, first, last)
-      if (d > maxDist) {
-        maxDist = d
-        maxIdx = i
-      }
-    }
-    if (maxDist > eps) {
-      const left = rdp(pts.slice(0, maxIdx + 1), eps)
-      const right = rdp(pts.slice(maxIdx), eps)
-      return [...left.slice(0, -1), ...right]
-    }
-    return [first, last]
-  }
-
-  let eps = toleranceMm
-  let simplified = rdp(points, eps)
-  while (simplified.length > maxPoints && eps < 12) {
-    eps *= 1.5
-    simplified = rdp(points, eps)
-  }
-  if (simplified.length > maxPoints) {
-    // Fallback uniform decimation while keeping start and end exact.
-    const step = (simplified.length - 1) / (maxPoints - 1)
-    const decimated: Vec2[] = []
-    for (let i = 0; i < maxPoints; i++) {
-      decimated.push(simplified[Math.min(simplified.length - 1, Math.round(i * step))]!)
-    }
-    simplified = decimated
-  }
-  return simplified.map((p) => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 }))
+  return simplifyStroke(points, toleranceMm, maxPoints)
 }
 
 /**
@@ -289,16 +257,129 @@ export function recognizeSmartShape(points: readonly Vec2[]): { readonly points:
   return { points: [...points] }
 }
 
-/** Hit-tests a paper-mm click/drag point against a sheet markup stroke. */
+/** Hit-tests a paper-mm click/drag point against a sheet markup stroke (O(1) AABB reject via kernel). */
 export function hitTestMarkupStroke(item: DrawingItem, atMm: Vec2, baseReachMm: number): boolean {
   if (item.deleted || item.shape !== 'markup' || item.points.length === 0) return false
-  const reach = Math.max(baseReachMm, (item.markup?.widthMm ?? DEFAULT_MARKER_WIDTH_MM) * 0.75 + 2)
-  if (item.points.length === 1) {
-    const p = item.points[0]!
-    return Math.hypot(atMm.x - p.x, atMm.y - p.y) <= reach
+  // Kernel `hitTestMarkup` computes reach = max(extraReachMm, widthMm * 0.75 + extraReachMm).
+  // Preserve `max(baseReachMm, widthMm * 0.75 + 2)` semantics while benefiting from kernel's cached AABB.
+  const halfStroke = (item.markup?.widthMm ?? DEFAULT_MARKER_WIDTH_MM) * 0.75
+  const extra = Math.max(2, baseReachMm - halfStroke)
+  return hitTestMarkup(item, atMm, extra)
+}
+
+/** Max points per active SVG path chunk: keeps every pointermove & rAF DOM update strictly O(1). */
+export const LIVE_STROKE_CHUNK_SIZE = 32
+
+const r2 = (v: number): number => Math.round(v * 100) / 100
+
+/** Minimum paper-mm distance squared between consecutive freehand stroke samples. */
+export const MIN_MARKUP_SAMPLE_MM_SQ = 0.45 * 0.45
+
+export interface LiveStrokeChunkUpdate {
+  /** Zero-based index of the chunk `<path>` to update (if >= existing DOM paths, create a new `<path>`). */
+  readonly chunkIndex: number
+  /** SVG path `d` attribute for that chunk (at most `LIVE_STROKE_CHUNK_SIZE` quadratic segments). */
+  readonly d: string
+}
+
+/**
+ * O(1)-amortized incremental freehand stroke builder for live ink preview.
+ *
+ * Instead of copying `points[]` and re-joining an O(P) SVG `points` string on
+ * every pointermove (which is O(P^2) over a stroke), this mutates `points` in
+ * place and splits the smooth quadratic Bézier path into fixed-size chunks
+ * (`LIVE_STROKE_CHUNK_SIZE`). Each pointermove / rAF flush touches at most one
+ * or two bounded chunks regardless of total stroke length.
+ */
+export class LiveStrokePathBuilder {
+  readonly points: Vec2[] = []
+  private chunkStart = 0
+  private chunkIndex = 0
+  private lastFlushedLen = 0
+  /** Already-formatted `M... Q...` prefix for the current active chunk up to `activeCurveEnd`. */
+  private activePrefix = ''
+  /** Highest point index `i` whose quadratic curve `Q p[i] mid(p[i],p[i+1])` is already in `activePrefix`. */
+  private activeCurveEnd = 0
+  private readonly minStepSq: number
+  private readonly chunkSize: number
+
+  constructor(start?: Vec2, opts?: { readonly minStepMm?: number; readonly chunkSize?: number }) {
+    const step = opts?.minStepMm ?? 0.45
+    this.minStepSq = step * step
+    this.chunkSize = Math.max(8, opts?.chunkSize ?? LIVE_STROKE_CHUNK_SIZE)
+    if (start) this.points.push(start)
   }
-  for (let i = 1; i < item.points.length; i++) {
-    if (pointToSegmentDistance(atMm, item.points[i - 1]!, item.points[i]!) <= reach) return true
+
+  /** Append one paper-mm sample in O(1). Returns true if accepted (moved past threshold). */
+  append(at: Vec2): boolean {
+    const n = this.points.length
+    if (n > 0) {
+      const prev = this.points[n - 1]!
+      const dx = at.x - prev.x
+      const dy = at.y - prev.y
+      if (dx * dx + dy * dy < this.minStepSq) return false
+    }
+    this.points.push(at)
+    return true
   }
-  return false
+
+  /**
+   * Build the minimal set of SVG `<path d="...">` updates since the last flush.
+   * Each chunk starts and ends on exact quadratic midpoints so sealed chunks join
+   * with C1 tangent continuity and zero seam. Every sample is formatted once (true O(1)).
+   */
+  flush(): LiveStrokeChunkUpdate[] {
+    const n = this.points.length
+    if (n < 2 || n === this.lastFlushedLen) return []
+    const updates: LiveStrokeChunkUpdate[] = []
+    // Seal any full chunks first, advancing chunkStart while keeping overlap for C1 continuity.
+    while (n - this.chunkStart > this.chunkSize) {
+      const endExclusive = this.chunkStart + this.chunkSize
+      this.advanceActivePrefix(endExclusive)
+      updates.push({ chunkIndex: this.chunkIndex, d: this.activePrefix })
+      this.chunkStart = endExclusive - 2
+      this.chunkIndex += 1
+      this.activePrefix = ''
+      this.activeCurveEnd = this.chunkStart
+    }
+    const d = this.activeChunkPath(n)
+    updates.push({ chunkIndex: this.chunkIndex, d })
+    this.lastFlushedLen = n
+    return updates
+  }
+
+  private advanceActivePrefix(endExclusive: number): void {
+    const pts = this.points
+    if (this.activePrefix.length === 0) {
+      if (this.chunkStart === 0) {
+        const p0 = pts[0]!
+        this.activePrefix = `M${r2(p0.x)} ${r2(p0.y)}`
+      } else {
+        // Begin at the exact midpoint where the prior sealed chunk ended.
+        const p0 = pts[this.chunkStart]!
+        const p1 = pts[this.chunkStart + 1]!
+        this.activePrefix = `M${r2((p0.x + p1.x) * 0.5)} ${r2((p0.y + p1.y) * 0.5)}`
+      }
+      this.activeCurveEnd = this.chunkStart
+    }
+    const lastCurveIdx = endExclusive - 2
+    for (let i = this.activeCurveEnd + 1; i <= lastCurveIdx; i++) {
+      const cur = pts[i]!
+      const next = pts[i + 1]!
+      this.activePrefix += ` Q${r2(cur.x)} ${r2(cur.y)} ${r2((cur.x + next.x) * 0.5)} ${r2((cur.y + next.y) * 0.5)}`
+    }
+    if (lastCurveIdx > this.activeCurveEnd) this.activeCurveEnd = lastCurveIdx
+  }
+
+  private activeChunkPath(endExclusive: number): string {
+    const pts = this.points
+    if (this.chunkStart === 0 && endExclusive === 2) {
+      const p0 = pts[0]!
+      const p1 = pts[1]!
+      return `M${r2(p0.x)} ${r2(p0.y)} L${r2(p1.x)} ${r2(p1.y)}`
+    }
+    this.advanceActivePrefix(endExclusive)
+    const last = pts[endExclusive - 1]!
+    return `${this.activePrefix} L${r2(last.x)} ${r2(last.y)}`
+  }
 }

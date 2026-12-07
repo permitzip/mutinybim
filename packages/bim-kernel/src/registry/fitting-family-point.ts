@@ -51,6 +51,24 @@ export interface FittingFamilyRow {
   readonly label?: (family: FittingFamily, sizes: readonly RunSize[], main: RunSize | undefined) => string;
   /** Contract 1.12.0 (additive): words printed after a hosted branch's name when it leaves its run through `face` ("rise from the top"); null for none. Absent: the name alone. */
   readonly faceWords?: (face: string) => string | null;
+  /**
+   * Contract 1.14.0 (additive): parameters that follow the fitting's size (a
+   * bend whose radius is set per product size), merged under the system's
+   * own choice when the fitting is placed. Absent: the family's defaults.
+   */
+  readonly sizedParams?: (family: FittingFamily, sizes: readonly RunSize[], given: Readonly<Record<string, number | string>> | undefined) => Readonly<Record<string, number | string>>;
+  /**
+   * Contract 1.14.0 (additive): why a run of `size` can't be drawn on a system
+   * whose turns this family makes (a size the product isn't made in), or null.
+   * Checked when a route starts, so a straight run is held to it too.
+   */
+  readonly sizeIssue?: (size: RunSize) => string | null;
+  /**
+   * Contract 1.14.0 (additive): the most a run made with this family may turn
+   * in all, counting every one of its turns, and why, in words that end in
+   * what to do instead. Absent: no limit.
+   */
+  readonly runTurnLimit?: { readonly maxDeg: number; readonly reason: string };
 }
 
 export const FITTING_FAMILY_POINT = defineExtensionPoint<FittingFamilyRow>({
