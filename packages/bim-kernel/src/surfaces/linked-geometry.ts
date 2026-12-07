@@ -5,7 +5,7 @@ import type { Vec2 } from "../types";
 import type { LinkedSurfaceElement, LinkedSurfaceSource } from "./surfaces-at";
 
 /**
- * Pure architectural geometry primitives extracted from linked model sources
+ * Pure spatial geometry primitives extracted from linked model sources
  * (`LinkedSurfaceSource[]`): walls, openings (doors, windows, voids), spaces,
  * and wall-face snapping using the kernel's native `wall_face` convention
  * (local +Y pointing outward from the finish face into the adjacent room).

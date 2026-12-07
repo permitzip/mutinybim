@@ -46,7 +46,7 @@ The model as far as the script's reads go. Elements: `ctx.model.ofKind("part")` 
 readonly model: SliceReader
 ```
 
-Topics: read, model, levels, selection, find, ofKind, of kind, elements, all elements, elements of a kind, query, filter, get, by id, linked, linked walls, snapToLinkedWall
+Topics: read, model, model elements, levels, selection, find, ofKind, of kind, elements, all elements, elements of a kind, query, filter, get, by id, linked, linked walls, snapToLinkedWall
 
 <details><summary>Example script</summary>
 
