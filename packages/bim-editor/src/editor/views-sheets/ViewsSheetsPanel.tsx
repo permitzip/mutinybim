@@ -25,7 +25,7 @@ import { Input } from '../../ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../ui/item'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { VIEW_DRAG_TYPE, VIEW_TYPE_LABEL, sameOpen, type CreatableViewType, type OpenItem } from './types'
-import { SHEET_DISCIPLINE_NONE, disciplineDisplayLabel, sheetDisciplineChoices, sheetGroupLabel } from './sheet-category'
+import { SHEET_DISCIPLINE_NONE, disciplineDisplayLabel, sheetDisciplineChoices, sheetGroupLabel, suggestSheetDiscipline } from './sheet-category'
 
 export type PanelRequest =
   | { readonly kind: 'new_view'; readonly viewType: CreatableViewType }
@@ -318,9 +318,11 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
     [index],
   )
   const sheetGroups = useMemo(() => {
-    const hasGrouping = sheets.some((s) => Boolean(s.props?.group?.trim() || s.props?.discipline?.trim()))
+    const labelOf = (s: Sheet): string => sheetGroupLabel(s.props?.group, s.props?.discipline, s.number)
+    const hasGrouping = sheets.some(
+      (s) => Boolean(s.props?.group?.trim() || s.props?.discipline?.trim() || suggestSheetDiscipline(s.number)),
+    )
     if (!hasGrouping) return null
-    const labelOf = (s: Sheet): string => sheetGroupLabel(s.props?.group, s.props?.discipline)
     const buckets = new Map<string, { readonly label: string; minSort: number; readonly items: Sheet[] }>()
     for (const s of sheets) {
       const label = labelOf(s)
