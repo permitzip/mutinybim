@@ -73,6 +73,8 @@ export interface ApprovalIo {
 export interface ApprovalGate {
   /** Shown in the server's description of itself. */
   readonly mode: "host_decided" | "elicitation" | "auto";
+  /** When true, approvals are bound to the exact previewed base_revision (e.g. deferred retry approvals), so advancing HEAD returns stale_preview instead of rebasing disjoint previews. */
+  readonly pinBaseRevision?: boolean;
   decide(extra: unknown, proposal: ApprovalProposal, io: ApprovalIo): Promise<ApprovalDecision>;
 }
 

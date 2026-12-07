@@ -55,7 +55,7 @@ import { elicitationApproval, type ApprovalIo, type ApprovalProposal } from "../
 import {
   NO_BRANCHES_MESSAGE,
   listSessionBranches,
-  normalizeBranchModelArgs,
+  validateBranchModelArgs,
   rebaseBranchSession,
   resolveBranchTarget,
   sessionBranchActions,
@@ -491,7 +491,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     const empty = sliceAsModel(EMPTY_SLICE);
     return { slice: sliceModel(empty, {}, [], []), head: empty };
   }
-  const modelArgs = normalizeBranchModelArgs({
+  const modelArgs = validateBranchModelArgs({
     project_id: args.project_id,
     model_id: args.model_id,
     ...(args.branch !== undefined ? { branch: args.branch } : {}),
@@ -1309,7 +1309,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
           if (excerpt && scriptId) body.fix_hint = inspectHint(scriptId);
         }
         if ((args.script || args.output) && args.model_id && args.project_id) {
-          const modelArgs = normalizeBranchModelArgs({
+          const modelArgs = validateBranchModelArgs({
             project_id: args.project_id,
             model_id: args.model_id,
             ...(args.branch !== undefined ? { branch: args.branch } : {}),
@@ -1378,7 +1378,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
     {
       title: "Run a script (preview)",
       annotations: READ_ONLY_TOOL,
-      description: `Preview: run a script ${options.runsWhere ?? SEALED_MACHINE_WORDS} and check its output without saving; returns changes, optional clashes, apply_with, script_id and planned exports. Read-only scripts can export the saved revision. ctx.reviewActions lists staged edits without writing files.`,
+      description: `Preview a script ${options.runsWhere ?? SEALED_MACHINE_WORDS} without saving; returns changes, clashes, apply_with, script_id, and planned exports. Read-only scripts can export the saved revision.`,
       inputSchema: { project_id: target.project_id, model_id: target.model_id.optional(), ...BRANCH_ARG, ...area, script: scriptArg, values: valuesArg, selection: selectionArg, selection_context: selectionContextArg, clashes: clashesArg },
     },
     async (args, extra) => {
@@ -1395,7 +1395,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         const parsedPin = parseSelectionContext(args.selection_context);
         if (!parsedPin.ok) return json({ status: "refused", message: parsedPin.message, nothing_changed: true });
         const pin = parsedPin.context;
-        const normTarget = args.model_id && !pin ? normalizeBranchModelArgs({ model_id: args.model_id, ...(args.branch !== undefined ? { branch: args.branch } : {}) }) : null;
+        const normTarget = args.model_id && !pin ? validateBranchModelArgs({ model_id: args.model_id, ...(args.branch !== undefined ? { branch: args.branch } : {}) }) : null;
         const effectiveModelId = normTarget ? normTarget.model_id : args.model_id;
         const effectiveBranch = normTarget ? normTarget.branch : args.branch;
         const runSeed = pinnedOutputHash(resolved.script.seed, pin);
@@ -1728,7 +1728,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
     {
       title: "Apply a script result",
       annotations: CHANGING_TOOL,
-      description: "Land bim_run_script's apply_with.args (unchanged) as one undo step after approval; re-runs and lands only what was previewed, exporting files from the saved revision. If revision_requested, revise using review_feedback and preview again. Outside clients send output + provenance.",
+      description: "Land apply_with.args unchanged as one undo step after approval; re-runs to verify preview and exports from saved revision. On revision_requested, revise and re-preview. Outside clients pass output+provenance.",
       inputSchema: {
         ...target,
         ...BRANCH_ARG,
@@ -1756,7 +1756,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         if (args.output && args.action_receipt_id) return json({
           status: "refused", message: "Use the action receipt with the kept script preview, not outside output.", nothing_changed: true, ...unattempted,
         });
-        if (args.output) return await applyOutsideOutput(helpers, extra, normalizeBranchModelArgs(args), (proposal) => gate(helpers, server, extra, proposal));
+        if (args.output) return await applyOutsideOutput(helpers, extra, validateBranchModelArgs(args), (proposal) => gate(helpers, server, extra, proposal));
         if (!args.script) return json({ status: "refused", message: "Give script (bim_run_script's apply_with.args) or, from an outside client, output with provenance.", nothing_changed: true });
         const blocked = await machineWords(helpers, extra);
         if (blocked) return json({ status: "refused", message: blocked, nothing_changed: true });
@@ -1766,11 +1766,12 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         const parsedPin = parseSelectionContext(args.selection_context);
         if (!parsedPin.ok) return json({ status: "refused", message: parsedPin.message, nothing_changed: true, ...unattempted });
         const pin = parsedPin.context;
-        const normArgs = pin ? args : normalizeBranchModelArgs(args);
+        const normArgs = pin ? args : validateBranchModelArgs(args);
         const pinnedArgs = { ...normArgs, selection_context: pin };
         const bound = landingRun(resolved.script, pinnedArgs);
         if (!bound.ok) return json({ status: "refused", message: bound.message, nothing_changed: true, ...unattempted });
-        const target = { ...pinnedArgs, selection: bound.selection, ...(!pin && !args.action_receipt_id ? { seedRevision: args.base_revision } : {}) };
+        const strictRevision = Boolean(pin || args.action_receipt_id || helpers.approvals.pinBaseRevision);
+        const target = { ...pinnedArgs, selection: bound.selection, ...(!strictRevision ? { seedRevision: args.base_revision } : {}) };
         const run = await runScriptFor(helpers, extra, target, resolved.script, bound.values);
         if (pin && !run.slice.features.includes(PROTOCOL_FEATURES.exactBatchRevision))
           return json({ status: "refused", code: "selection_context_unsupported", message: "This model server cannot apply an edit pinned to a saved revision yet. Nothing changed.", nothing_changed: true, ...unattempted });
@@ -1778,9 +1779,9 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
         const allowPriv = run.slice.includePrivateNotes === true;
         if ("stopped" in got) return json({ ...stoppedBody(got.stopped, false, undefined, run.head, allowPriv, resolved.script.source), ...unattempted });
         if ("refused" in got) return json({ status: "refused", message: clip(got.refused), kernel_code: got.kernel_code, element_ids: got.element_ids, ...blockingDecisionFields(got.refused, run.head, allowPriv), nothing_changed: true, ...unattempted });
-        const differs = mismatch(pinnedArgs, got, run);
+        const differs = mismatch(pinnedArgs, got, run, strictRevision);
         if (differs) return json({ ...differs, nothing_changed: true, ...unattempted });
-        const rebasedFrom = !pin && !args.action_receipt_id && run.slice.revision > args.base_revision ? args.base_revision : undefined;
+        const rebasedFrom = !strictRevision && run.slice.revision > args.base_revision ? args.base_revision : undefined;
         if (got.output.kind === "branch_action") {
           const branchAction = got.output.branchAction;
           const liveProblem = validateBranchActionLive(branchAction, run);
@@ -2310,9 +2311,9 @@ function differingFields(args: { label: string; steps: number; changes: { create
  * (label, steps, changes, approval) is refused and named: send apply_with.args
  * unchanged.
  */
-function mismatch(args: { output_hash: string; label: string; steps: number; changes: { creates: number; edits: number; deletes: number }; approval: string; base_revision: number; selection_context?: AssistantSelectionContext | undefined; action_receipt_id?: string | undefined }, got: Checked, run: RunOnModel): { status: "stale_preview" | "refused"; message: string; next: string } | null {
+function mismatch(args: { output_hash: string; label: string; steps: number; changes: { creates: number; edits: number; deletes: number }; approval: string; base_revision: number; selection_context?: AssistantSelectionContext | undefined; action_receipt_id?: string | undefined }, got: Checked, run: RunOnModel, strictRevisionOverride = false): { status: "stale_preview" | "refused"; message: string; next: string } | null {
   const rerun = "Run bim_run_script again and show the person the new preview.";
-  const strictRevision = args.selection_context !== undefined || args.action_receipt_id !== undefined;
+  const strictRevision = strictRevisionOverride || args.selection_context !== undefined || args.action_receipt_id !== undefined;
   if (run.slice.revision < args.base_revision || (strictRevision && run.slice.revision !== args.base_revision)) {
     return { status: "stale_preview", message: `The model is at Rev ${run.slice.revision}; the preview read Rev ${args.base_revision}.`, next: rerun };
   }

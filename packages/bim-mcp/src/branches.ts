@@ -91,12 +91,12 @@ export const NO_BRANCHES_MESSAGE =
   "Branches need a hosted MutinyBIM model server; this server edits Main only.";
 
 /**
- * Normalizes `model_id` + optional `branch`: if an agent passes a composite
- * branch model ID like `"site-6271~624678f6c9ef"` directly as `model_id`,
- * gracefully splits it into `{ model_id: "site-6271", branch: "624678f6c9ef" }`
- * unless a conflicting `branch` argument was also supplied.
+ * Validates `model_id` + optional `branch` without rewriting a composite
+ * `<base>~<branchId>` `model_id` (preserving composite IDs for hosted apps that
+ * route and gate approvals directly by composite `model_id`). Throws if both a
+ * composite `model_id` and a conflicting `branch` argument are supplied.
  */
-export function normalizeBranchModelArgs<T extends { readonly model_id: string; readonly branch?: string }>(
+export function validateBranchModelArgs<T extends { readonly model_id: string; readonly branch?: string }>(
   args: T,
 ): T {
   const explicitBranch = args.branch !== undefined ? args.branch.trim() : undefined;
@@ -114,8 +114,28 @@ export function normalizeBranchModelArgs<T extends { readonly model_id: string; 
       );
     }
   }
+  if (args.branch !== undefined) {
+    const rest = { ...args };
+    delete (rest as { branch?: string }).branch;
+    return rest;
+  }
+  return args;
+}
+
+/**
+ * Normalizes `model_id` + optional `branch`: if an agent passes a composite
+ * branch model ID like `"site-6271~624678f6c9ef"` directly as `model_id`,
+ * gracefully splits it into `{ model_id: "site-6271", branch: "624678f6c9ef" }`
+ * unless a conflicting `branch` argument was also supplied.
+ */
+export function normalizeBranchModelArgs<T extends { readonly model_id: string; readonly branch?: string }>(
+  args: T,
+): T {
+  const validated = validateBranchModelArgs(args);
+  const parsed = parseBranchModelId(validated.model_id);
+  if (!parsed) return validated;
   return {
-    ...args,
+    ...validated,
     model_id: parsed.baseModelId,
     branch: parsed.branchId,
   };

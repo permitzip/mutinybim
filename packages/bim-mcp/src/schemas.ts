@@ -53,12 +53,7 @@ export const BASE_REVISION = {
 };
 
 export const BRANCH_ARG = {
-  branch: z
-    .string()
-    .min(1)
-    .max(160)
-    .optional()
-    .describe('Optional hosted branch ID, exact branch name, or "main" to target instead of the thread\'s default branch.'),
+  branch: z.string().min(1).max(160).optional(),
 };
 
 /**

@@ -240,7 +240,8 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       branch: { id: branchId, name: "Option B" },
     });
     const compositeApplyArgs = (compositeRun.apply_with as { args: Body }).args;
-    expect(compositeApplyArgs).toMatchObject({ model_id: "demo", branch: branchId });
+    expect(compositeApplyArgs).toMatchObject({ model_id: `demo~${branchId}` });
+    expect(compositeApplyArgs.branch).toBeUndefined();
     expect(await call("bim_apply_output", compositeApplyArgs)).toMatchObject({ status: "saved" });
     expect((await models.head(`demo~${branchId}`))?.elements["level-composite"]).toMatchObject({
       kind: "level",

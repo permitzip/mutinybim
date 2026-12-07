@@ -5,7 +5,7 @@ import { draftQuestionsEmail } from "@permitzip/bim-editor/contracts/bim/questio
 import { inspectNetwork, queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
 import { explain, failure, text } from "../answers";
 import { READ_ONLY_TOOL } from "../annotations";
-import { normalizeBranchModelArgs } from "../branches";
+import { validateBranchModelArgs } from "../branches";
 import type { ReadToolHost, RequirementsBinding } from "../host";
 import { BRANCH_ARG, PROJECT_SCHEMAS, area, type CoreSchemas } from "../schemas";
 import { notPlacedYet, questionsList, servedFromLinks, withDesignFacts } from "./design-reads";
@@ -48,7 +48,7 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
       title: "Summarize a MutinyBIM model",
       annotations: READ_ONLY_TOOL,
       description:
-        "Counts by kind, areas (level/zone/discipline), systems, serviceLinks (circuits/feeders), open validation issues, Not placed yet list, Provenance Storybook index (strictProvenance + active decisions), open questions/assumptions, revision, and hosted branches. Start here, then read one area at a time.",
+        "Counts by kind, areas, systems, serviceLinks, open issues, not-placed list, provenance/decisions, questions, revision, and branches. Start here, then read one area at a time.",
       inputSchema: {
         ...target,
         ...BRANCH_ARG,
@@ -58,7 +58,7 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
     },
     async (args, extra) => {
       try {
-        const targetArgs = normalizeBranchModelArgs(args);
+        const targetArgs = validateBranchModelArgs(args);
         const ask = args.questions && args.questions.toLowerCase() !== "all" ? args.questions : null;
         return await host.withArea(extra, targetArgs, async (s) => {
           const projectName = (ask && host.reads?.projectLabel ? await host.reads.projectLabel(extra, args.project_id) : "") || "this project";
@@ -134,7 +134,7 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
       title: "Find MutinyBIM elements",
       annotations: READ_ONLY_TOOL,
       description:
-        "List elements by kind, class, area and discipline (sizes in inches, lengths/positions in feet, airflow in CFM) with connector service links and revision read. Filter by level/zone on large models.",
+        "List elements by kind, class, area, and discipline (inches, feet, CFM) with service links and revision. Filter by level/zone on large models.",
       inputSchema: {
         ...target,
         ...BRANCH_ARG,
@@ -150,7 +150,7 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
     },
     async (args, extra) => {
       try {
-        const targetArgs = normalizeBranchModelArgs(args);
+        const targetArgs = validateBranchModelArgs(args);
         return await host.withArea(extra, targetArgs, async (s, level) => {
           const library = args.class ? await (host.reads?.classRegistry?.(extra, args.project_id) ?? Promise.resolve({ registry: builtinRegistry() })) : null;
           const study = args.why || args.if_removed ? await (host.reads?.requirements?.(extra, args.project_id) ?? Promise.resolve(MODEL_OWN_REQUIREMENTS)) : null;
@@ -188,12 +188,12 @@ export function registerBimNetworkReadTools(server: McpServer, host: ReadToolHos
       title: "Inspect a connected system",
       annotations: READ_ONLY_TOOL,
       description:
-        "For one element: what it connects to, and the path from it up to its equipment with airflow on each piece. Use before editing a branch, run or terminal.",
+        "Connections and upstream path to equipment with airflow for one element. Use before editing a branch, run, or terminal.",
       inputSchema: { ...target, ...BRANCH_ARG, ...area, element_id: z.string().min(1).max(200) },
     },
     async (args, extra) => {
       try {
-        const targetArgs = normalizeBranchModelArgs(args);
+        const targetArgs = validateBranchModelArgs(args);
         return await host.withArea(extra, targetArgs, async (s) => {
           const found = inspectNetwork(s.model(), args.element_id);
           return found ? text(found) : failure(`No element ${args.element_id} in this model (or not in the area you loaded).`);
@@ -209,12 +209,12 @@ export function registerBimNetworkReadTools(server: McpServer, host: ReadToolHos
     {
       title: "List MutinyBIM validation issues",
       annotations: READ_ONLY_TOOL,
-      description: "Open validation issues (disconnected connectors, undersized branches, …) with the elements involved and the revision read.",
+      description: "Open validation issues (disconnected connectors, undersized branches, …) with element IDs and revision.",
       inputSchema: { ...target, ...BRANCH_ARG, ...area, limit: z.number().int().min(1).max(500).optional() },
     },
     async (args, extra) => {
       try {
-        const targetArgs = normalizeBranchModelArgs(args);
+        const targetArgs = validateBranchModelArgs(args);
         return await host.withArea(extra, targetArgs, async (s) => text(validationIssues(s.model(), args.limit)));
       } catch (err) {
         return explain(err, "bim_validation_issues");
