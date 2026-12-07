@@ -1,7 +1,7 @@
-import type { ModelState } from "@permitzip/bim-kernel";
+import { withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import type { ScriptContext } from "./context";
-import type { ModelSlice } from "./slice";
+import { ScriptReadError, type ModelSlice } from "./slice";
 
 /**
  * The working copy behind a running script's context, for the kit's own
@@ -32,31 +32,58 @@ export class KitContextError extends Error {
   }
 }
 
-/** The script's model as it is now (its own edits included), inside the model's add-ons. */
+function runInWorkingScope<T>(w: Working, fn: () => T): T {
+  const run = w.features ? () => withUpgradePolicy((f) => w.features!.has(f), fn) : fn;
+  return withPackSet(w.packs, run);
+}
+
+/** The script's model as it is now (its own edits included), inside the model's add-ons and server feature policy. */
 export function onWorking<T>(ctx: ScriptContext, helper: string, read: (model: ModelState) => T): T {
   const w = WORKING.get(ctx);
   if (!w) throw new KitContextError(helper);
-  return withPackSet(w.packs, () => read(w.model()));
+  return runInWorkingScope(w, () => read(w.model()));
+}
+
+/**
+ * Like `onWorking`, but refuses to run against a partial slice (`ScriptReadError`).
+ * Use this primitive for every whole-model helper (diffs, 3-way merges, command rebasing,
+ * whole-model audits) so a record omitted from a partial `reads` slice can never be
+ * misread as deleted or absent.
+ */
+export function onCompleteWorking<T>(
+  ctx: ScriptContext,
+  helper: string,
+  read: (model: ModelState, touchedIds: readonly string[]) => T,
+  incompleteMessage?: string,
+): T {
+  const w = WORKING.get(ctx);
+  if (!w) throw new KitContextError(helper);
+  if (w.slice?.complete !== true) {
+    throw new ScriptReadError(
+      incompleteMessage ?? `${helper} needs a complete working model. Set reads: { all: true } and run the script again.`,
+    );
+  }
+  return runInWorkingScope(w, () => read(w.model(), w.touchedIds ? w.touchedIds() : []));
 }
 
 /** Like `onWorking`, also supplying the element IDs created/edited so far by the running script. */
 export function onWorkingWithTouched<T>(ctx: ScriptContext, helper: string, read: (model: ModelState, touchedIds: readonly string[]) => T): T {
   const w = WORKING.get(ctx);
   if (!w) throw new KitContextError(helper);
-  return withPackSet(w.packs, () => read(w.model(), w.touchedIds ? w.touchedIds() : []));
+  return runInWorkingScope(w, () => read(w.model(), w.touchedIds ? w.touchedIds() : []));
 }
 
 /** Like `onWorking`, but undefined (no error) for a context with no working copy behind it (a test's hand-made one). */
 export function onWorkingIfAny<T>(ctx: ScriptContext, read: (model: ModelState) => T): T | undefined {
   const w = WORKING.get(ctx);
-  return w ? withPackSet(w.packs, () => read(w.model())) : undefined;
+  return w ? runInWorkingScope(w, () => read(w.model())) : undefined;
 }
 
 /** Reads the authorized input snapshot before this script stages any changes. */
 export function onUneditedInput<T>(ctx: ScriptContext, helper: string, read: (model: ModelState | undefined, slice: ModelSlice | undefined) => T): T {
   const w = WORKING.get(ctx);
   if (!w) throw new KitContextError(helper);
-  return withPackSet(w.packs, () => read(w.uneditedInput?.(), w.slice));
+  return runInWorkingScope(w, () => read(w.uneditedInput?.(), w.slice));
 }
 
 /** Whether the server/slice backing this script advertises a protocol feature. */

@@ -2207,18 +2207,18 @@ export default defineScript({
   },
   {
     name: "checks.mergeBranches",
-    summary: "Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element, reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically.",
+    summary: "Field-level 3-way merge of two branch snapshots against a common base: auto-merges disjoint field edits on the same element, reports structured per-field conflicts (base / ours / theirs), and accepts explicit `resolutions` (`ours` | `theirs` | `custom`) so agents can inspect and resolve merge conflicts deterministically. When calling this helper with a partial read, supply the complete `ours` snapshot explicitly.",
     signature:
       'mergeBranches(ctx: ScriptContext, spec: { base: Record<string, unknown>; ours?: Record<string, unknown>; theirs: Record<string, unknown>; resolutions?: readonly { elementId: string; field?: string; choose: "ours" | "theirs" | "custom"; value?: unknown }[] }): { clean: boolean; autoMerged?: readonly string[]; writes: readonly { elementId: string; record: unknown }[]; alreadyOnMain: readonly string[]; conflicts: readonly { elementId: string; words: string; kind?: string; fields?: readonly { path: string; base: unknown; ours: unknown; theirs: unknown }[] }[] }',
-    example: layout(`    const base = {};\n    const theirs = {};\n    const report = checks.mergeBranches(ctx, { base, theirs });\n    ctx.report("merge", { clean: report.clean, autoMerged: report.autoMerged, conflicts: report.conflicts });`),
+    example: layout(`    const base = {};\n    const ours = {};\n    const theirs = {};\n    const report = checks.mergeBranches(ctx, { base, ours, theirs });\n    ctx.report("merge", { clean: report.clean, autoMerged: report.autoMerged, conflicts: report.conflicts });`),
     topics: ["merge", "branch merge", "merge conflicts", "three-way merge", "resolve conflict", "rebase"],
   },
   {
     name: "checks.rebaseCommands",
-    summary: "Replay a command batch authored against an earlier `base` snapshot onto the live model head: auto-refreshes targeted text-note fingerprints, preserves `originalDiff` even on conflict, and returns structured `conflicts` + `blockingDeterminationIds` (resolvable via `overrideDeterminationIds`).",
+    summary: "Replay a command batch authored against an earlier `base` snapshot onto the live model head (or an explicit `head` snapshot): auto-refreshes targeted text-note fingerprints, preserves `originalDiff` even on conflict, and returns structured `conflicts` + `blockingDeterminationIds` (resolvable via `overrideDeterminationIds`). When calling this helper with a partial read, supply the complete `head` snapshot explicitly.",
     signature:
-      'rebaseCommands(ctx: ScriptContext, spec: { base: Record<string, unknown>; commands: readonly Record<string, unknown>[]; overrideDeterminationIds?: readonly string[] }): { status: "clean" | "rebased" | "conflict"; baseRevision: number; headRevision: number; conflicts: readonly { stepIndex: number; commandType: string; code: string; message: string; elementIds: readonly string[]; blockingDeterminationIds: readonly string[]; canResolveWithOverride: boolean }[]; canAutoRebaseWithOverrides: boolean; allBlockingDeterminationIds: readonly string[] }',
-    example: layout(`    const base = { rev: 1, elements: {} };\n    const res = checks.rebaseCommands(ctx, { base, commands: [] });\n    ctx.report("rebase", { status: res.status, conflicts: res.conflicts });`),
+      'rebaseCommands(ctx: ScriptContext, spec: { base: Record<string, unknown>; head?: Record<string, unknown>; commands: readonly Record<string, unknown>[]; overrideDeterminationIds?: readonly string[] }): { status: "clean" | "rebased" | "conflict"; baseRevision: number; headRevision: number; conflicts: readonly { stepIndex: number; commandType: string; code: string; message: string; elementIds: readonly string[]; blockingDeterminationIds: readonly string[]; canResolveWithOverride: boolean }[]; canAutoRebaseWithOverrides: boolean; allBlockingDeterminationIds: readonly string[] }',
+    example: layout(`    const base = { rev: 1, elements: {} };\n    const res = checks.rebaseCommands(ctx, { base, head: base, commands: [] });\n    ctx.report("rebase", { status: res.status, conflicts: res.conflicts });`),
     topics: ["rebase", "proposal rebase", "stale proposal", "model moved", "conflict", "overrideDeterminationIds"],
   },
   {

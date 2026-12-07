@@ -17,7 +17,8 @@ import {
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
-import { onWorkingWithTouched } from "./working";
+import { ScriptReadError } from "./slice";
+import { onCompleteWorking, onWorkingWithTouched } from "./working";
 
 /**
  * `checks`: the coordination check (clashes, clearances, documents) on the
@@ -245,13 +246,28 @@ export interface MergeBranchesReport extends ThreeWayMerge {
 export interface RebaseCommandsSpec {
   /** Base model snapshot the commands were originally authored against. */
   readonly base: ModelState;
-  /** Ordered commands to replay onto the live working model head. */
+  /** Optional explicit target head model snapshot; defaults to the live working model (requires a complete read). */
+  readonly head?: ModelState;
+  /** Ordered commands to replay onto the target head. */
   readonly commands: readonly Command[];
   /** Optional governing determination IDs explicitly acknowledged during rebase. */
   readonly overrideDeterminationIds?: readonly string[];
 }
 
-function asElementMap(src: ModelState | ElementSnapshotMap): ElementSnapshotMap {
+function assertNotPartialSlice(src: unknown, label: string, helper: string): void {
+  if (
+    src &&
+    typeof src === "object" &&
+    "reads" in src &&
+    "elements" in src &&
+    (src as { complete?: unknown }).complete !== true
+  ) {
+    throw new ScriptReadError(`${helper} cannot use an incomplete model slice for ${label}. Set reads: { all: true } or pass a complete snapshot.`);
+  }
+}
+
+function asElementMap(src: ModelState | ElementSnapshotMap, label: string, helper: string): ElementSnapshotMap {
+  assertNotPartialSlice(src, label, helper);
   return "elements" in src && typeof (src as ModelState).revision === "number"
     ? (src as ModelState).elements
     : (src as ElementSnapshotMap);
@@ -285,10 +301,10 @@ export const checks = {
   },
   /** Field-level 3-way branch merge & conflict inspection/resolution: auto-merges disjoint field edits and returns structured per-field conflicts (`base / ours / theirs`) for agents or reviewers to resolve. */
   mergeBranches(ctx: ScriptContext, spec: MergeBranchesSpec): MergeBranchesReport {
-    return onWorkingWithTouched(ctx, "checks.mergeBranches", (model) => {
-      const baseMap = asElementMap(spec.base);
-      const oursMap = spec.ours ? asElementMap(spec.ours) : model.elements;
-      const theirsMap = asElementMap(spec.theirs);
+    const runMerge = (model: ModelState): MergeBranchesReport => {
+      const baseMap = asElementMap(spec.base, "base", "checks.mergeBranches");
+      const oursMap = spec.ours !== undefined ? asElementMap(spec.ours, "ours", "checks.mergeBranches") : model.elements;
+      const theirsMap = asElementMap(spec.theirs, "theirs", "checks.mergeBranches");
       const at = (m: ElementSnapshotMap) => (id: ElementId): BimElement | null => m[id] ?? null;
       const onTheirs = (spec.changedOnTheirs ?? inferChangedIds(baseMap, theirsMap)) as ElementId[];
       const onOurs = (spec.changedOnOurs ?? inferChangedIds(baseMap, oursMap)) as ElementId[];
@@ -297,15 +313,34 @@ export const checks = {
           ? resolveThreeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, spec.resolutions)
           : threeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs);
       return { ...merged, clean: merged.conflicts.length === 0 };
-    });
+    };
+    // A partial read can omit an existing record; that is not a deletion.
+    return spec.ours === undefined
+      ? onCompleteWorking(
+          ctx,
+          "checks.mergeBranches",
+          runMerge,
+          "checks.mergeBranches needs a complete working model when ours is omitted. Set reads: { all: true } or supply the full ours snapshot.",
+        )
+      : onWorkingWithTouched(ctx, "checks.mergeBranches", runMerge);
   },
-  /** Rebase a command batch authored against an earlier `base` model onto the live working head; preserves `originalDiff` even on conflict and surfaces structured `conflicts` + `blockingDeterminationIds`. */
+  /** Rebase a command batch authored against an earlier `base` model onto the live working head (or an explicit `head` snapshot); preserves `originalDiff` even on conflict and surfaces structured `conflicts` + `blockingDeterminationIds`. */
   rebaseCommands(ctx: ScriptContext, spec: RebaseCommandsSpec): RebaseCommandsResult {
-    return onWorkingWithTouched(ctx, "checks.rebaseCommands", (model) =>
-      kernelRebaseCommands(spec.base, model, spec.commands, {
+    assertNotPartialSlice(spec.base, "base", "checks.rebaseCommands");
+    if (spec.head !== undefined) assertNotPartialSlice(spec.head, "head", "checks.rebaseCommands");
+    const runRebase = (model: ModelState): RebaseCommandsResult =>
+      kernelRebaseCommands(spec.base, spec.head ?? model, spec.commands, {
         ...(spec.overrideDeterminationIds ? { overrideDeterminationIds: spec.overrideDeterminationIds } : {}),
-      }),
-    );
+      });
+    // A partial read can hide existing records or active governing determinations on head.
+    return spec.head === undefined
+      ? onCompleteWorking(
+          ctx,
+          "checks.rebaseCommands",
+          runRebase,
+          "checks.rebaseCommands needs a complete working model when head is omitted. Set reads: { all: true } or supply the full head snapshot.",
+        )
+      : onWorkingWithTouched(ctx, "checks.rebaseCommands", runRebase);
   },
   /** Build a deterministic Git-style branch, commit & version DAG (`lanes`, `nodes`, `edges`, ahead/behind counts) from Main + branch history. */
   historyGraph(_ctx: ScriptContext, spec: BuildHistoryGraphInput): HistoryGraph {
