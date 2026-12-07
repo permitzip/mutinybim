@@ -151,23 +151,51 @@ export function markupOpacity(spec: Pick<SheetMarkupSpec, "tool" | "opacity">): 
   return spec.tool === "highlighter" ? DEFAULT_HIGHLIGHTER_OPACITY : DEFAULT_MARKER_OPACITY;
 }
 
-/** Paper-mm bounding box of a sheet markup item (expanded by stroke half-width). */
-export function markupBounds(item: Pick<DrawingItem, "points" | "markup">): { readonly min: Vec2; readonly max: Vec2 } | null {
-  if (item.points.length === 0) return null;
+export interface MarkupBounds {
+  readonly min: Vec2;
+  readonly max: Vec2;
+}
+
+interface RawPointBounds {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+const rawBoundsCache = new WeakMap<readonly Vec2[], RawPointBounds | null>();
+
+function rawPointBounds(points: readonly Vec2[]): RawPointBounds | null {
+  const cached = rawBoundsCache.get(points);
+  if (cached !== undefined) return cached;
+  if (points.length === 0) {
+    rawBoundsCache.set(points, null);
+    return null;
+  }
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const p of item.points) {
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
     if (p.x < minX) minX = p.x;
     if (p.y < minY) minY = p.y;
     if (p.x > maxX) maxX = p.x;
     if (p.y > maxY) maxY = p.y;
   }
+  const computed: RawPointBounds = { minX, minY, maxX, maxY };
+  rawBoundsCache.set(points, computed);
+  return computed;
+}
+
+/** Paper-mm bounding box of a sheet markup item (expanded by stroke half-width). Cached per points array. */
+export function markupBounds(item: Pick<DrawingItem, "points" | "markup">): MarkupBounds | null {
+  const raw = rawPointBounds(item.points);
+  if (!raw) return null;
   const pad = Math.max(1, (item.markup?.widthMm ?? DEFAULT_MARKER_WIDTH_MM) * (item.markup?.status === "addressed" ? 1.4 : 0.6));
   return {
-    min: { x: minX - pad, y: minY - pad },
-    max: { x: maxX + pad, y: maxY + pad },
+    min: { x: raw.minX - pad, y: raw.minY - pad },
+    max: { x: raw.maxX + pad, y: raw.maxY + pad },
   };
 }
 
@@ -257,48 +285,221 @@ function pointToSegmentDistSq(p: Vec2, a: Vec2, b: Vec2): number {
   return ex * ex + ey * ey;
 }
 
-function rdp(points: readonly Vec2[], tolSq: number): Vec2[] {
-  if (points.length <= 2) return [...points];
-  const first = points[0];
-  const last = points[points.length - 1];
-  if (!first || !last) return [...points];
-  let maxDistSq = -1;
-  let splitIdx = 0;
-  for (let i = 1; i < points.length - 1; i++) {
-    const p = points[i];
-    if (!p) continue;
-    const dSq = pointToSegmentDistSq(p, first, last);
-    if (dSq > maxDistSq) {
-      maxDistSq = dSq;
-      splitIdx = i;
-    }
-  }
-  if (maxDistSq > tolSq && splitIdx > 0 && splitIdx < points.length - 1) {
-    const left = rdp(points.slice(0, splitIdx + 1), tolSq);
-    const right = rdp(points.slice(splitIdx), tolSq);
-    return [...left.slice(0, -1), ...right];
-  }
-  return [first, last];
+/** Module-scoped reusable typed-array scratch buffers (synchronous, non-reentrant) to avoid per-stroke ArrayBuffer GC pauses. */
+let rdpKeepScratch = new Uint8Array(0);
+let vwScratchCap = 0;
+let vwPrev = new Int32Array(0);
+let vwNext = new Int32Array(0);
+let vwRemoved = new Uint8Array(0);
+let vwArea = new Float64Array(0);
+let vwHeap = new Int32Array(0);
+let vwPos = new Int32Array(0);
+
+function ensureRdpKeep(n: number): Uint8Array {
+  if (rdpKeepScratch.length < n) rdpKeepScratch = new Uint8Array(Math.max(n, rdpKeepScratch.length * 2, 1024));
+  rdpKeepScratch.fill(0, 0, n);
+  return rdpKeepScratch;
+}
+
+function ensureVwScratch(n: number): void {
+  if (vwScratchCap >= n) return;
+  const cap = Math.max(n, vwScratchCap * 2, 1024);
+  vwScratchCap = cap;
+  vwPrev = new Int32Array(cap);
+  vwNext = new Int32Array(cap);
+  vwRemoved = new Uint8Array(cap);
+  vwArea = new Float64Array(cap);
+  vwHeap = new Int32Array(cap);
+  vwPos = new Int32Array(cap);
 }
 
 /**
- * Compact a raw mouse/stylus stroke in paper mm using Ramer-Douglas-Peucker
- * while preserving natural handwriting fidelity and staying under `maxPoints`.
+ * Iterative index-range Ramer-Douglas-Peucker simplification with squared distance.
+ * Avoids recursive `.slice()` / spread allocations and deep call stacks on long strokes.
+ */
+function rdp(points: readonly Vec2[], tolSq: number): Vec2[] {
+  const n = points.length;
+  if (n <= 2) return [...points];
+  const keep = ensureRdpKeep(n);
+  keep[0] = 1;
+  keep[n - 1] = 1;
+  // Explicit index-pair stack: [start0, end0, start1, end1, ...]
+  const stack: number[] = [0, n - 1];
+  while (stack.length >= 2) {
+    const end = stack.pop()!;
+    const start = stack.pop()!;
+    const first = points[start]!;
+    const last = points[end]!;
+    let maxDistSq = -1;
+    let splitIdx = -1;
+    for (let i = start + 1; i < end; i++) {
+      const dSq = pointToSegmentDistSq(points[i]!, first, last);
+      if (dSq > maxDistSq) {
+        maxDistSq = dSq;
+        splitIdx = i;
+      }
+    }
+    if (maxDistSq > tolSq && splitIdx > start && splitIdx < end) {
+      keep[splitIdx] = 1;
+      stack.push(start, splitIdx, splitIdx, end);
+    }
+  }
+  const out: Vec2[] = [];
+  for (let i = 0; i < n; i++) {
+    if (keep[i]) out.push(points[i]!);
+  }
+  return out;
+}
+
+/**
+ * Guaranteed O(N log N) Visvalingam-Whyatt pre-reduction using pooled typed arrays and a binary min-heap.
+ * Eliminates RDP's O(N²) worst-case pivot degeneration on long curved/spiral strokes while preserving
+ * endpoints and high-curvature corners before the final tolerance-exact RDP pass.
+ */
+function vwReduce(points: readonly Vec2[], targetCount: number): Vec2[] {
+  const n = points.length;
+  if (n <= targetCount || targetCount < 2) return [...points];
+  ensureVwScratch(n);
+  const prev = vwPrev;
+  const next = vwNext;
+  const removed = vwRemoved;
+  const area = vwArea;
+  const heap = vwHeap;
+  const pos = vwPos;
+  removed.fill(0, 0, n);
+  pos.fill(-1, 0, n);
+  let heapSize = 0;
+
+  const triArea2 = (i: number): number => {
+    const a = points[prev[i]!]!;
+    const b = points[i]!;
+    const c = points[next[i]!]!;
+    return Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
+  };
+  const swap = (i: number, j: number) => {
+    const pi = heap[i]!;
+    const pj = heap[j]!;
+    heap[i] = pj;
+    heap[j] = pi;
+    pos[pj] = i;
+    pos[pi] = j;
+  };
+  const siftUp = (idx: number) => {
+    let i = idx;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (area[heap[i]!]! >= area[heap[parent]!]!) break;
+      swap(i, parent);
+      i = parent;
+    }
+  };
+  const siftDown = (idx: number) => {
+    let i = idx;
+    for (;;) {
+      const left = (i << 1) + 1;
+      if (left >= heapSize) break;
+      const right = left + 1;
+      const smallest = right < heapSize && area[heap[right]!]! < area[heap[left]!]! ? right : left;
+      if (area[heap[i]!]! <= area[heap[smallest]!]!) break;
+      swap(i, smallest);
+      i = smallest;
+    }
+  };
+  const updateKey = (ptIdx: number, newArea: number) => {
+    const oldArea = area[ptIdx]!;
+    area[ptIdx] = newArea;
+    const h = pos[ptIdx]!;
+    if (h < 0) return;
+    if (newArea < oldArea) siftUp(h);
+    else if (newArea > oldArea) siftDown(h);
+  };
+
+  for (let i = 0; i < n; i++) {
+    prev[i] = i - 1;
+    next[i] = i + 1;
+  }
+  next[n - 1] = -1;
+  for (let i = 1; i < n - 1; i++) {
+    area[i] = triArea2(i);
+    heap[heapSize] = i;
+    pos[i] = heapSize;
+    siftUp(heapSize);
+    heapSize++;
+  }
+
+  let remaining = n;
+  let maxDroppedArea = 0;
+  while (remaining > targetCount && heapSize > 0) {
+    const idx = heap[0]!;
+    const last = heap[--heapSize]!;
+    if (heapSize > 0) {
+      heap[0] = last;
+      pos[last] = 0;
+      siftDown(0);
+    }
+    pos[idx] = -1;
+    removed[idx] = 1;
+    remaining--;
+    if (area[idx]! > maxDroppedArea) maxDroppedArea = area[idx]!;
+    const p = prev[idx]!;
+    const q = next[idx]!;
+    if (p >= 0) next[p] = q;
+    if (q >= 0) prev[q] = p;
+    if (p > 0 && !removed[p]) {
+      const a = triArea2(p);
+      updateKey(p, a < maxDroppedArea ? maxDroppedArea : a);
+    }
+    if (q >= 0 && q < n - 1 && !removed[q]) {
+      const a = triArea2(q);
+      updateKey(q, a < maxDroppedArea ? maxDroppedArea : a);
+    }
+  }
+
+  const out: Vec2[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!removed[i]) out.push(points[i]!);
+  }
+  return out;
+}
+
+/**
+ * Compact a raw mouse/stylus stroke in paper mm using iterative index-range
+ * Ramer-Douglas-Peucker while preserving natural handwriting fidelity and
+ * staying under `maxPoints`.
  */
 export function simplifyStroke(points: readonly Vec2[], toleranceMm = 0.55, maxPoints = 450): Vec2[] {
   if (points.length <= 2) return points.map((p) => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 }));
-  // Drop near-duplicate adjacent samples first.
+  // Drop near-duplicate adjacent samples first using squared distance (no sqrt).
+  const minStepSq = 0.25 * 0.25;
   const deduped: Vec2[] = [];
-  for (const p of points) {
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
     const prev = deduped[deduped.length - 1];
-    if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) >= 0.25) deduped.push(p);
+    if (!prev) {
+      deduped.push(p);
+      continue;
+    }
+    const dx = p.x - prev.x;
+    const dy = p.y - prev.y;
+    if (dx * dx + dy * dy >= minStepSq) deduped.push(p);
+  }
+  const lastRaw = points[points.length - 1]!;
+  const lastDeduped = deduped[deduped.length - 1];
+  if (lastDeduped && (lastDeduped.x !== lastRaw.x || lastDeduped.y !== lastRaw.y)) {
+    const dx = lastRaw.x - lastDeduped.x;
+    const dy = lastRaw.y - lastDeduped.y;
+    if (dx * dx + dy * dy > 1e-6) deduped.push(lastRaw);
   }
   if (deduped.length <= 2) return deduped.map((p) => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 }));
   let tol = toleranceMm;
-  let simplified = rdp(deduped, tol * tol);
+  // Cap very long strokes in O(N log N) via Visvalingam-Whyatt before RDP so even pathological spirals stay <2ms.
+  const vwCap = Math.max(maxPoints * 2, 512);
+  const working = deduped.length > vwCap ? vwReduce(deduped, vwCap) : deduped;
+  let simplified = rdp(working, tol * tol);
+  // Re-simplify the already reduced polyline when escalating tolerance so work shrinks monotonically.
   while (simplified.length > maxPoints && tol < 20) {
     tol *= 1.5;
-    simplified = rdp(deduped, tol * tol);
+    simplified = rdp(simplified, tol * tol);
   }
   if (simplified.length > maxPoints) {
     const step = (simplified.length - 1) / (maxPoints - 1);
@@ -460,21 +661,45 @@ export function recognizeSmartShape(points: readonly Vec2[]): { readonly shape: 
   return null;
 }
 
-/** Hit-test whether a paper-mm point `at` falls within `reachMm` of a markup stroke. */
+/**
+ * Hit-test whether a paper-mm point `at` falls within `reachMm` of a markup stroke.
+ * Uses cached O(1) AABB rejection before scanning polyline segments with squared distance.
+ */
 export function hitTestMarkup(item: Pick<DrawingItem, "points" | "markup">, at: Vec2, extraReachMm = 2.5): boolean {
-  if (item.points.length === 0) return false;
+  const pts = item.points;
+  if (pts.length === 0) return false;
   const reach = Math.max(extraReachMm, (item.markup?.widthMm ?? DEFAULT_MARKER_WIDTH_MM) * 0.75 + extraReachMm);
+  const raw = rawPointBounds(pts);
+  if (raw && (at.x < raw.minX - reach || at.x > raw.maxX + reach || at.y < raw.minY - reach || at.y > raw.maxY + reach)) {
+    return false;
+  }
   const reachSq = reach * reach;
-  if (item.points.length === 1) {
-    const p = item.points[0];
+  if (pts.length === 1) {
+    const p = pts[0];
     return p !== undefined && (p.x - at.x) * (p.x - at.x) + (p.y - at.y) * (p.y - at.y) <= reachSq;
   }
   const closed = item.markup?.smartShape === "circle" || item.markup?.smartShape === "rect";
-  const count = closed ? item.points.length : item.points.length - 1;
+  const count = closed ? pts.length : pts.length - 1;
   for (let i = 0; i < count; i++) {
-    const a = item.points[i];
-    const b = item.points[(i + 1) % item.points.length];
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
     if (a && b && pointToSegmentDistSq(at, a, b) <= reachSq) return true;
   }
   return false;
+}
+
+/** Find the top-most live markup stroke in `items` hit by `at` (skipping any ids in `exclude`). */
+export function hitTestMarkups<T extends Pick<DrawingItem, "id" | "deleted" | "shape" | "points" | "markup">>(
+  items: readonly T[],
+  at: Vec2,
+  extraReachMm = 2.5,
+  exclude?: ReadonlySet<string>,
+): T | null {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!;
+    if (item.deleted || item.shape !== "markup") continue;
+    if (exclude?.has(item.id)) continue;
+    if (hitTestMarkup(item, at, extraReachMm)) return item;
+  }
+  return null;
 }

@@ -3125,6 +3125,68 @@
       "p95": 2000,
       "status": "active",
       "ciBudgetFactor": 1
+    },
+    "markup.stroke.append.2000": {
+      "label": "Freehand markup live capture: append 2,000 pointer samples into chunked quadratic SVG paths (500 animation frames, O(1) amortized)",
+      "unit": "ms",
+      "scope": "in-process",
+      "cache": "warm",
+      "p50": 4,
+      "p95": 12,
+      "status": "active"
+    },
+    "markup.stroke.simplify.4000": {
+      "label": "Simplify a 4,000-point raw freehand markup stroke to <=400 points on release (O(N log N) Visvalingam-Whyatt + iterative index-range RDP)",
+      "unit": "ms",
+      "scope": "in-process",
+      "cache": "warm",
+      "p50": 3,
+      "p95": 8,
+      "status": "active"
+    },
+    "markup.commit.add": {
+      "label": "Commit one add_sheet_markup stroke (120 pts) onto a busy sheet on the 250k tier",
+      "unit": "ms",
+      "scope": "in-process",
+      "cache": "warm",
+      "p50": 4,
+      "p95": 10,
+      "status": "active"
+    },
+    "markup.sheet.overlay_update.200": {
+      "label": "Update a busy sheet's markup overlay after committing a stroke with 200 existing markups (base printable sheet scene carried in O(1))",
+      "unit": "ms",
+      "scope": "in-process",
+      "cache": "warm",
+      "p50": 4,
+      "p95": 10,
+      "status": "active"
+    },
+    "markup.erase.hittest.500": {
+      "label": "Eraser pointermove hit-test across 500 sheet markups (300 pts each), per move (cached AABB reject + squared segment distance)",
+      "unit": "ms",
+      "scope": "in-process",
+      "cache": "warm",
+      "p50": 0.25,
+      "p95": 2,
+      "status": "active",
+      "tolerance": {
+        "rel": {
+          "p50": 0.25,
+          "p95": 0.5
+        },
+        "absFloor": 0.1
+      }
+    },
+    "markup.draw.frame": {
+      "label": "Browser frame time while drawing a continuous freehand markup stroke on a busy sheet (reference laptop, 60+ fps)",
+      "unit": "frameMs",
+      "scope": "browser",
+      "cache": "warm",
+      "p50": 8,
+      "p95": 16.67,
+      "status": "pending",
+      "measures": "Playwright browser frame-time trace while drawing a continuous marker stroke on a busy sheet (pending browser harness)."
     }
   },
   "knownBudgetFailures": {
@@ -3306,6 +3368,22 @@
     "ui.first_chunk.kb": {
       "label": "kB in the Building Model surface's static first-load import graph: own source files plus each npm package's entry file, type-only and dynamic imports excluded",
       "max": 9586
+    },
+    "markup.baseSheetRebuildsOnStroke": {
+      "label": "Base printable sheet scene rebuilds triggered by adding, updating, or erasing non-printing review markups on that sheet",
+      "max": 0
+    },
+    "markup.pdfRerendersOnStroke": {
+      "label": "PrintedPdfLayer PDF regenerations triggered by adding, updating, or erasing non-printing review markups",
+      "max": 0
+    },
+    "markup.canvasRerendersPerPointerMove": {
+      "label": "Full DrawingCanvas React renders per pointermove during an active freehand markup stroke",
+      "max": 0
+    },
+    "editAffected.add_sheet_markup": {
+      "label": "Elements in an add_sheet_markup changeset (the single markup drawing_item only)",
+      "max": 1
     }
   }
 }
