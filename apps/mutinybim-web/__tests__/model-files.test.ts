@@ -412,6 +412,7 @@ test("the copier carries file rows to Postgres with the maker's remapped account
   const sqlitePath = path.join(dataDir, "accounts.sqlite");
   const sqlite = openDb(sqlitePath);
   await sqlite.createUser({ id: "local-ada", email: "ada@example.com", displayName: "Ada", passwordHash: null });
+  await sqlite.confirmEmail("local-ada", "ada@example.com");
   await sqlite.createModel({ id: "mdl-1", ownerId: "local-ada", name: "Studio" });
   await sqlite.files.record({ modelId: "mdl-1", createdBy: "local-ada", kind: "printed_set", name: "Printed set", contentType: "application/pdf", sizeBytes: 9, sha256: "abc",
     revision: 1, createdAt: "2026-11-30T10:00:00.000Z", storageKey: "local-ada/sets/x.pdf" });
@@ -419,7 +420,7 @@ test("the copier carries file rows to Postgres with the maker's remapped account
   const posted: { path: string; body: unknown }[] = [];
   const fetchImpl: Fetch = async (input, init) => {
     const url = new URL(String(input));
-    if (url.pathname === "/rest/v1/users" && (init?.method ?? "GET") === "GET") return Response.json([{ id: "pg-ada", email: "ada@example.com", password_hash: null }]);
+    if (url.pathname === "/rest/v1/users" && (init?.method ?? "GET") === "GET") return Response.json([{ id: "pg-ada", email: "ada@example.com", password_hash: null, email_confirmed_at: "2026-11-01T00:00:00.000Z" }]);
     posted.push({ path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
     return new Response(null, { status: 204 });
   };

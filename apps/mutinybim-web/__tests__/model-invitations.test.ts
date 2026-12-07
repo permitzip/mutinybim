@@ -712,13 +712,14 @@ test("the copier carries invitations to Postgres with the inviter's remapped acc
   const sqlitePath = path.join(dataDir, "accounts.sqlite");
   const sqlite = openDb(sqlitePath);
   await sqlite.createUser({ id: "local-ada", email: "ada@example.com", displayName: "Ada", passwordHash: null });
+  await sqlite.confirmEmail("local-ada", "ada@example.com");
   await sqlite.createModel({ id: "mdl-1", ownerId: "local-ada", name: "Studio" });
   await sqlite.invitations.create({ id: "i-1", modelId: "mdl-1", ownerId: "local-ada", email: "bea@example.test", role: "view", tokenHash: "kept-digest", expiresAt: new Date(Date.now() + 86_400_000) });
   await sqlite.close();
   const posted: { path: string; body: unknown }[] = [];
   const fetchImpl: Fetch = async (input, init) => {
     const url = new URL(String(input));
-    if (url.pathname === "/rest/v1/users" && (init?.method ?? "GET") === "GET") return Response.json([{ id: "pg-ada", email: "ada@example.com", password_hash: null }]);
+    if (url.pathname === "/rest/v1/users" && (init?.method ?? "GET") === "GET") return Response.json([{ id: "pg-ada", email: "ada@example.com", password_hash: null, email_confirmed_at: "2026-11-01T00:00:00.000Z" }]);
     posted.push({ path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : null });
     return new Response(null, { status: 204 });
   };

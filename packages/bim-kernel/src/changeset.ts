@@ -37,7 +37,7 @@ export type ServerCommandContext = Pick<CommandContext, "mergeLanding" | "import
 };
 
 export const actorSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1).max(200),
   name: z.string().min(1).max(80),
   kind: z.enum(["human", "agent"]),
   /**

@@ -8,7 +8,7 @@
  * - Already-joined SyncHub connections cannot swap actor identity/kind/provider
  *   via a second `hello` frame or bypass the agent merge gate.
  */
-import { type Actor } from "@permitzip/bim-kernel";
+import { actorSchema, type Actor } from "@permitzip/bim-kernel";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import {
   InMemoryCommitStore,
@@ -17,6 +17,7 @@ import {
   SyncClient,
   SyncHub,
   agentActor,
+  clientMessageSchema,
   mergeSessionHandler,
   principalForAgentKey,
   type HubConnection,
@@ -287,5 +288,43 @@ describe("SyncHub immutable connection identity (Finding 4)", () => {
         message: MERGE_NEEDS_PERSON,
       }),
     );
+  });
+
+  it("caps actor.id length at 200 characters across actorSchema, hello, command, and presence (Item 4)", () => {
+    const okId = "a".repeat(200);
+    const tooLongId = "a".repeat(201);
+
+    expect(actorSchema.safeParse({ id: okId, name: "Alice", kind: "human" }).success).toBe(true);
+    expect(actorSchema.safeParse({ id: tooLongId, name: "Alice", kind: "human" }).success).toBe(false);
+
+    expect(
+      clientMessageSchema.safeParse({
+        type: "hello",
+        lastRevision: 0,
+        actor: { id: tooLongId, name: "Alice", kind: "human" },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      clientMessageSchema.safeParse({
+        type: "presence",
+        presence: {
+          actor: { id: tooLongId, name: "Alice", kind: "human" },
+          activity: { kind: "idle" },
+        },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      clientMessageSchema.safeParse({
+        type: "command",
+        request: {
+          idempotencyKey: "test-key-000001",
+          baseRevision: 0,
+          actor: { id: tooLongId, name: "Alice", kind: "human" },
+          command: { type: "create_level", levelId: "lvl-1", name: "L1", elevationMm: 0 },
+        },
+      }).success,
+    ).toBe(false);
   });
 });

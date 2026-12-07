@@ -535,6 +535,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     const id = this.opts.modelId;
     const keys = run.commits.map((c) => c.idempotencyKey);
     const answers = run.commits.map((c) => ({ key: c.idempotencyKey, actorId: c.actorId, outcome: c.outcome }));
+    const hasWrites = logged.length > 0;
     let nextSettings: ModelSettings | undefined;
     for (const entry of logged) {
       if (entry.c.settings) nextSettings = entry.c.settings;
@@ -544,7 +545,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
         select m.id from bim.models m
         where m.id = ${id} and m.revision = ${expected} and m.created_at::text = ${epoch}::text
           and m.lease_owner = ${term.owner} and m.lease_generation = ${term.generation}
-          and m.lease_expires_at > clock_timestamp() ${this.takesEdits(this.sql)}
+          and m.lease_expires_at > clock_timestamp() ${hasWrites ? this.takesEdits(this.sql) : this.sql``}
           and not exists (select 1 from bim.command_outcomes o where o.model_id = ${id} and o.idempotency_key = any(${this.sql.array(keys)}::text[]))
           and not exists (select 1 from bim.changesets c where c.model_id = ${id} and c.idempotency_key = any(${this.sql.array(keys)}::text[]))
         for update of m
