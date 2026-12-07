@@ -14,7 +14,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## checks.clashes
 
-Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings. The junctions filter reports missing named roofs and uncovered wall spans.
+Configurable coordination & clash check on the model as the script has it so far: filter by clash types (hard, self, soft, clearance, dedicated_space, ceiling, placement, connectors, junctions), minSeverity, level, ids, tolerances and maxFindings. The junctions filter reports missing named roofs, missing wall-base targets, and uncovered wall-top spans.
 
 ```ts
 clashes(ctx: ScriptContext, spec?: { ruleset?: "default" | "coordination" | "documents" | "issue"; types?: readonly ClashType[]; minSeverity?: "error" | "warning" | "info"; scope?: "touched" | "level" | "all"; level?: string; ids?: readonly string[]; tolerance?: Measure; softClearance?: Measure; structureClearance?: Measure; maxFindings?: number; skipRules?: readonly string[] }): readonly Finding[]

@@ -1,4 +1,4 @@
-import { unitSystemOf } from "../display-units";
+import { lengthText, unitSystemOf } from "../display-units";
 import { isRepetitiveDevicePartCategory } from "../categories/registry";
 import { disciplineCovers, disciplineDef } from "../disciplines/registry";
 import { linkedAnchorModelsOf, withLinkedReferenceModels } from "../reference-geometry/linked-anchors";
@@ -2239,6 +2239,7 @@ function drawCutShape(p: Painter, polyIn: readonly Vec2[], s: ElementSolid, tone
 
 /** Level datum lines across a section with Revit circular target heads in the right margin (supports per-view drag extensions). */
 function drawLevelLines(model: ModelState, view: ViewElement, p: Painter, floor: number): void {
+  const units = unitSystemOf(model);
   const levels = modelLevels(model).map((l) => ({ name: l.name, elevationMm: l.elevationMm }));
   const own = view.props?.level;
   if (own && !levels.some((l) => Math.abs(l.elevationMm - floor) < 5)) levels.push({ name: own, elevationMm: floor });
@@ -2278,7 +2279,7 @@ function drawLevelLines(model: ModelState, view: ViewElement, p: Painter, floor:
     p.prims.push({ kind: "line", a: { x: c.x, y: c.y - r * 1.35 }, b: { x: c.x, y: c.y + r * 1.35 }, pen: "thin" });
     const sign = l.elevationMm < 0 ? "-" : "";
     const nameStr = l.name.toUpperCase();
-    const elevStr = `EL. ${sign}${feetInches(l.elevationMm)}`;
+    const elevStr = `EL. ${units === "metric" ? lengthText(l.elevationMm, units) : sign + feetInches(l.elevationMm)}`;
     // Crisp white-masked callout sitting cleanly beside the right datum target
     const tx = c.x + r + 1.8;
     const estW = Math.max(nameStr.length, elevStr.length) * 1.55 + 1.5;

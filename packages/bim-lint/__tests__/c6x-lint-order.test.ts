@@ -72,8 +72,8 @@ const ADDED_ENVELOPE = [
   "envelope-missing-thermal-zone",
 ];
 
-/** Named wall-to-roof bindings (#416) run immediately after the envelope rules. */
-const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage"];
+/** Named wall surface bindings (#416, #561) run immediately after the envelope rules. */
+const ADDED_JUNCTIONS = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target"];
 
 /** Plumbing DWV & venting rules added alongside WS-2/WS-3 (IPC 708, 901, 909, 910, 912, 913, 914, 916). */
 const ADDED_PLUMBING_DWV_VENTS = [

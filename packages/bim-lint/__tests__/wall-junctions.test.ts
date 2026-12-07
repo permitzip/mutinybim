@@ -2,7 +2,7 @@
 /** @jest-environment node */
 import { DEFAULT_PHASE_ID, asRevision, displayContextOf, displayResolver, lengthText, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { element, twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "../src";
+import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit, type Finding } from "../src";
 
 const TARGET = "wall-junction-target";
 const COVERAGE = "wall-junction-coverage";
@@ -167,6 +167,76 @@ describe("explicit wall-to-roof attachments in default lint", () => {
     m.ok({ type: "set_element_placement", elementId: "wall", placement: { ...wall.placement, topSurface: { to: "roof", elementId: "other-roof" } } });
     engine.advance(m.head, ["wall"]);
     expect(junctions(engine.run(scope(["wall"]), { config: DEFAULT_LINT_CONFIG, previous: missing }))).toEqual([]);
+    expect(check(m.head)).toEqual([]);
+  });
+});
+
+const BASE_TARGET = "wall-junction-base-target";
+
+describe("explicit wall base attachments in default lint (#561)", () => {
+  function buildBase() {
+    const m = twoLevels();
+    for (const elementId of ["slab", "replacement"]) {
+      m.ok({ type: "create_element", kind: "slab", elementId, levelId: "L1",
+        placement: { kind: "area", outline: rectangle(-500) }, size: { thicknessMm: 200 } });
+    }
+    m.ok({ type: "create_element", kind: "wall", elementId: "wall", levelId: "L2", placement: LINE,
+      baseSurface: { to: "floor", elementId: "slab" } });
+    m.ok({ type: "create_element", kind: "wall", elementId: "auto-wall", levelId: "L1", placement: LINE,
+      baseSurface: { to: "floor" } });
+    return m;
+  }
+
+  it("leaves automatic selection and an existing cross-storey target clear", () => {
+    const m = buildBase();
+    expect(check(m.head)).toEqual([]);
+    const engine = new LintEngine();
+    engine.build(m.head);
+    expect(junctions(engine.check({ config: DEFAULT_LINT_CONFIG, level: "Level 2" }))).toEqual([]);
+  });
+
+  it("warns at the wall start without moving it when the explicit support is deleted", () => {
+    const m = buildBase();
+    const before = m.head;
+    m.ok({ type: "delete_elements", ids: ["slab"], policy: "disconnect" });
+    const after = m.head;
+    expect(element(after, "wall")).toEqual(element(before, "wall"));
+    const findings = check(after);
+    expect(findings).toEqual([expect.objectContaining({
+      rule: BASE_TARGET, severity: "warning", elementIds: ["slab", "wall"],
+      at: { level: "Level 2", x_ft: 0, y_ft: 0, z_ft: 13.12336 },
+    })]);
+    expect(findings[0]!.fix).toBeUndefined();
+    const engine = new LintEngine();
+    engine.build(after);
+    expect(junctions(engine.check({ config: DEFAULT_LINT_CONFIG, level: "Level 2" }))).toEqual(findings);
+    expect(junctions(engine.check({ config: DEFAULT_LINT_CONFIG, level: "Level 1" }))).toEqual([]);
+  });
+
+  it("finds a deleted target even with no scope box, then clears it on reattachment", () => {
+    const m = buildBase();
+    const before = m.head;
+    const engine = new LintEngine();
+    engine.build(before);
+    m.ok({ type: "delete_elements", ids: ["slab"], policy: "disconnect" });
+    const missing = m.head;
+    const block = lintEdit(engine, { before, after: missing, changedIds: ["slab"],
+      options: { config: DEFAULT_LINT_CONFIG }, budgetMs: 10_000 });
+    expect(block.status).toBe("ok");
+    expect(block.new.filter(f => f.rule === BASE_TARGET)).toEqual([
+      expect.objectContaining({ rule: BASE_TARGET, sev: "warning", ids: ["slab", "wall"] }),
+    ]);
+    const scoped = engine.run({ box: null, documents: [], changed: ["slab"] },
+      { config: DEFAULT_LINT_CONFIG, previous: before });
+    expect(junctions(scoped)).toEqual(check(missing));
+    const wall = element(missing, "wall");
+    if (wall.kind !== "wall" || wall.placement?.kind !== "line") throw new Error("Expected a line-placed wall");
+    m.ok({ type: "set_element_placement", elementId: "wall",
+      placement: { ...wall.placement, baseSurface: { to: "floor", elementId: "replacement" } } });
+    const restored = lintEdit(engine, { before: missing, after: m.head, changedIds: ["wall"],
+      options: { config: DEFAULT_LINT_CONFIG }, budgetMs: 10_000 });
+    expect(restored.status).toBe("ok");
+    expect(restored.resolved).toContain(check(missing)[0]!.id);
     expect(check(m.head)).toEqual([]);
   });
 });

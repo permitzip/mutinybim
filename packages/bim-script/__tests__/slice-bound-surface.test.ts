@@ -69,4 +69,16 @@ describe("slice-bound-surface: a wall's named roof comes with the wall", () => {
     expect(boundBody(m.head)).toMatchObject({ ok: true, heightMm: 4000 });
     expect(boundBody(sliced)).toEqual(boundBody(m.head));
   });
+
+  it("reports a missing named base through the junctions kit filter on a wall-only slice", () => {
+    const m = twoLevels();
+    m.ok({ type: "create_element", kind: "slab", elementId: "slab", levelId: "L1", placement: { kind: "area", outline: OUTLINE }, size: { thicknessMm: 200 } });
+    m.ok({ type: "create_element", kind: "wall", elementId: "wall", levelId: "L2", placement: LINE, baseSurface: { to: "floor", elementId: "slab" } });
+    const wallSlice = () => sliceAsModel(sliceModel(m.head, { ids: ["wall"] }));
+    expect(junctions(wallSlice())).toEqual([]);
+    m.ok({ type: "delete_elements", ids: ["slab"], policy: "disconnect" });
+    const findings = evaluateClashes(m.head, { types: ["junctions"], level: "Level 2" });
+    expect(findings.map(f => f.rule)).toEqual(["wall-junction-base-target"]);
+    expect(junctions(wallSlice())).toEqual(findings);
+  });
 });

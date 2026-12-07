@@ -7,6 +7,7 @@ import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 
 const TARGET = "wall-junction-target";
 const COVERAGE = "wall-junction-coverage";
+const BASE_TARGET = "wall-junction-base-target";
 type RuleId = typeof TARGET | typeof COVERAGE;
 
 function coverageMessage({ startMm, endMm }: RoofUncoveredSpan, count: number, units: UnitSystem): string {
@@ -34,11 +35,11 @@ function junctionReads(): readonly LintElementKind[] {
   });
 }
 
-function emitPlanFinding(ctx: RuleContext, rule: RuleId, wall: Wall, roofId: string, point: Vec2, message: string): void {
+function emitPlanFinding(ctx: RuleContext, rule: RuleId | typeof BASE_TARGET, wall: Wall, targetId: string, point: Vec2, message: string): void {
   const level = wall.placement?.kind === "line" ? ctx.model.elements[wall.placement.levelId] : undefined;
   const markerMm = level?.kind === "level" && Number.isFinite(level.elevationMm) ? level.elevationMm : 0;
   ctx.emit({
-    rule, severity: "warning", elementIds: [wall.id, roofId], message: clip(message),
+    rule, severity: "warning", elementIds: [wall.id, targetId], message: clip(message),
     at: { level: ctx.levelNameOf(wall), x_ft: feet(point.x, 5), y_ft: feet(point.y, 5), z_ft: feet(markerMm, 5) },
   });
 }
@@ -87,7 +88,26 @@ function junctionRule(id: RuleId, title: string): RuleDef {
   };
 }
 
+const missingBaseTarget: RuleDef = {
+  id: BASE_TARGET, title: "A wall's explicitly bound base target is missing",
+  version: 1, pack: "coordination", severity: "warning", scope: "element", kinds: ["wall"],
+  get reads() {
+    const set = activePackSet();
+    return set.memo("lint.wall-junction.baseReads", () =>
+      ["level", ...surfaceFaceKinds(set)] as LintElementKind[]);
+  },
+  run(ctx, wall) {
+    if (wall.kind !== "wall") return;
+    const targetId = surfaceBoundPlacement(wall)?.baseSurface?.elementId;
+    if (targetId !== undefined && !ctx.model.elements[targetId]) {
+      emitPlanFinding(ctx, BASE_TARGET, wall, targetId, wall.start,
+        "The element this wall base was attached to is missing. Choose a new target.");
+    }
+  },
+};
+
 export const wallJunctionRules: readonly RuleDef[] = [
   junctionRule(TARGET, "A wall's explicitly bound roof is missing"),
   junctionRule(COVERAGE, "A wall's bound roof stops short of the wall in plan"),
+  missingBaseTarget,
 ];

@@ -1,3 +1,4 @@
+import type { UnitSystem } from "../display-units";
 import type { ViewCategory } from "../documents";
 import type { SolidRole } from "../drawing/solids";
 import type { Tilt } from "../geometry";
@@ -90,6 +91,8 @@ export type PlanPen = "thin" | "medium" | "wide" | "cut";
 
 export interface PlanGraphicsContext {
   readonly elements: Elements;
+  /** Model display units for automatic labels; omitted by older callers. */
+  readonly unitSystem?: UnitSystem;
   /** The view's scale denominator (100 for 1:100). */
   readonly scale: number;
   readonly levelId: string;
