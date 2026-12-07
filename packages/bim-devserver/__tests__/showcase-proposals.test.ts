@@ -36,7 +36,7 @@ describe("Showcase DevProposalQueue", () => {
     }
     expect((await host.main.sequencer.head()).revision).toBe(beforeHead.revision);
 
-    const approved = await queue.approve("prop-mep-crah-standby", "Kenny PE");
+    const approved = await queue.approve("prop-mep-crah-standby", "Avery PE");
     expect(approved.ok).toBe(true);
     const afterHead = await host.main.sequencer.head();
     expect(Number(afterHead.revision)).toBe(Number(beforeHead.revision) + 1);
@@ -50,7 +50,7 @@ describe("Showcase DevProposalQueue", () => {
     await seedShowcaseProposals(queue, "showcase-rebase-apply-test");
 
     // 1. Approve CRAH-1B first (records det-prop-crah-1b governing dc-crah-1)
-    const first = await queue.approve("prop-mep-crah-standby", "Kenny PE");
+    const first = await queue.approve("prop-mep-crah-standby", "Avery PE");
     expect(first.ok).toBe(true);
 
     // 2. RFI-101 now surfaces a structured governance conflict while preserving its full original diff
@@ -67,7 +67,7 @@ describe("Showcase DevProposalQueue", () => {
     if (rebased.ok) expect(rebased.proposal.rebaseStatus).toBe("clean");
 
     // 4. Approve & apply now commits cleanly on the moved head!
-    const applied = await queue.approve("prop-coord-rfi101-clearance", "Kenny PE");
+    const applied = await queue.approve("prop-coord-rfi101-clearance", "Avery PE");
     expect(applied.ok).toBe(true);
     const finalHead = await host.main.sequencer.head();
     expect((finalHead.elements["dc-crah-1"] as { values?: Record<string, unknown> }).values?.chw_loop).toContain("RFI-101");
