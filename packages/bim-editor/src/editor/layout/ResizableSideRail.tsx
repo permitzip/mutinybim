@@ -149,7 +149,7 @@ export function ResizableSideRail({ side, surface, title, defaultWidthPx, shortc
           </span>
         </>
       ) : null}
-      <div className={collapsed ? 'hidden' : cn('flex min-h-0 flex-1 flex-col overflow-y-auto', bodyClassName)} aria-hidden={collapsed || undefined}>
+      <div className={collapsed ? 'hidden' : cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto', bodyClassName)} aria-hidden={collapsed || undefined}>
         <div className={cn('-mb-1 flex shrink-0 items-center', side === 'right' ? 'justify-start' : 'justify-end')}>
           <Tooltip>
             <TooltipTrigger asChild>

@@ -44,10 +44,10 @@ export type ParameterDecls = Readonly<Record<string, ParameterDecl>>;
 export type ValueOf<P extends ParameterDecl> = P extends { type: "quantity" } ? Measure : P extends { type: "number" } ? number : P extends { type: "boolean" } ? boolean : string;
 export type ValuesOf<P extends ParameterDecls> = { readonly [K in keyof P]: ValueOf<P[K]> };
 
-export interface ScriptSpec<P extends ParameterDecls> {
+export interface ScriptSpec<P extends ParameterDecls = Record<string, never>> {
   readonly kind: ScriptKind;
-  readonly reads: ScriptReads;
-  readonly parameters: P;
+  readonly reads?: ScriptReads;
+  readonly parameters?: P;
   readonly presets?: readonly ScriptPreset[];
   /** Optional default two-layer provenance notes for runs of this script (`privateNote` is saved on the run's change note, as `ctx.note` does). */
   readonly notes?: WorkNotes;
@@ -85,10 +85,22 @@ function storedParameter(name: string, decl: ParameterDecl): ScriptParameter {
   return { ...out, ...(dv !== undefined ? { default: dv } : {}), ...(minv !== undefined ? { min: minv } : {}), ...(maxv !== undefined ? { max: maxv } : {}) };
 }
 
-export function defineScript<P extends ParameterDecls>(spec: ScriptSpec<P>): ScriptDefinition {
+export function defineScript<P extends ParameterDecls = Record<string, never>>(spec: ScriptSpec<P>): ScriptDefinition {
+  if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+    throw new ScriptDefinitionError(
+      `defineScript expects an object { kind: "part" | "layout" | "route", reads?, parameters?, run(ctx, values) }, got ${spec === null ? "null" : typeof spec}.`,
+    );
+  }
+  if (typeof spec.run !== "function") {
+    throw new ScriptDefinitionError(`defineScript needs a run(ctx, values) function.`);
+  }
+  const rawParams = spec.parameters ?? ({} as P);
+  if (typeof rawParams !== "object" || Array.isArray(rawParams)) {
+    throw new ScriptDefinitionError(`defineScript parameters must be an object (got ${typeof rawParams}).`);
+  }
   const parameters: Record<string, ScriptParameter> = {};
-  for (const [name, decl] of Object.entries(spec.parameters)) parameters[name] = storedParameter(name, decl);
-  const parsed = scriptManifestSchema.safeParse({ kind: spec.kind, parameters, presets: spec.presets ?? [], reads: spec.reads });
+  for (const [name, decl] of Object.entries(rawParams)) parameters[name] = storedParameter(name, decl);
+  const parsed = scriptManifestSchema.safeParse({ kind: spec.kind, parameters, presets: spec.presets ?? [], reads: spec.reads ?? {} });
   if (!parsed.success) throw new ScriptDefinitionError(`This script's manifest isn't valid: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(top)"} ${i.message}`).join("; ")}.`);
   const manifest = parsed.data;
   return {

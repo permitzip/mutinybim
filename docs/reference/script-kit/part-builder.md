@@ -6,10 +6,10 @@ The builder `parts.part()` returns: boxes, extrusions, sweeps, connectors and pa
 
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
-- [`PartBuilder.planSymbol`](#partbuilderplansymbol): Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: "paper"` (pure annotative symbols like receptacles/switches), `units: "model"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8" plans), `detailLevels`, `fill: "mask" | "solid"`, conditional `when` rules, `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts.
+- [`PartBuilder.planSymbol`](#partbuilderplansymbol): Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: "paper"` (pure annotative symbols like receptacles/switches), `units: "model"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8" plans), `detailLevels`, `fill: "mask" | "solid"`, conditional `when` rules, `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts. `polyline` defaults `closed` to `false` when omitted; `rect` also accepts `{ min: [x1, y1], max: [x2, y2] }` as a shorthand for `center` + `size`.
 - [`PartBuilder.param`](#partbuilderparam): A type parameter; pass the returned dimension to a body or connector and it follows the parameter on every size.
 - [`PartBuilder.box`](#partbuilderbox): A box standing on the base.
-- [`PartBuilder.cylinder`](#partbuildercylinder): A cylinder along x, y or z (z stands on the base): a tank, a water heater, a fan.
+- [`PartBuilder.cylinder`](#partbuildercylinder): A cylinder along x, y or z (default "z", standing on the base): a tank, a water heater, a fan.
 - [`PartBuilder.transition`](#partbuildertransition): A taper along x between two rectangular openings: width and height both change (fromHeight / toHeight), and offset moves the outlet.
 - [`PartBuilder.connector`](#partbuilderconnector): A connector on a face, pointing out of it: duct, pipe, gas or electrical, with its registered `systemKind` (e.g. `"supply_air"`, `"domestic_cold_water"`, `"natural_gas"`, `"compressed_air"`, `"vacuum"`, `"process_water"`, `"power"`, `"other"` — inspect live via `parts.systemKinds(domain?)` or `bim_script_reference({ topic: "Connector system kinds" })`), size, and `endType` (use exact add-on IDs for duct and pipe — e.g. `"mechanical.slip"`, `"mechanical.flanged"`, `"plumbing_gas.sweat"`, `"plumbing_gas.threaded"`, `"plumbing_gas.flare"`, `"mechanical.brazed"`; full live list via `bim_script_reference({ topic: "Connector end types" })`; omit `endType` for electrical `shape: "none"`).
 - [`PartBuilder.build`](#partbuilderbuild): The part-type definition, checked with the kernel's schema and part rules (a problem fails here, in the kernel's words).
@@ -24,7 +24,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.importBody`](#partbuilderimportbody): A body from a vendor's glTF or OBJ library file, pinned by its content hash (read sanitized and size-capped by the host); at places its origin, turn turns it about z.
 - [`PartBuilder.symbol`](#partbuildersymbol): Plan symbol drawn instead of the solid at chosen detail levels: shapes, lines, texts, optional paper-space scaling (`units: "paper"`), minimum plotted paper floor (`minPaperMm` on model-size symbols so true-scale equipment stays legible when zoomed out), opaque white mask (`mask: true`), solid black fill (`filled: true`), and pen weight.
 - [`PartBuilder.symbolRef`](#partbuildersymbolref): Attach a registered plan symbol from SYMBOL_POINT (e.g. electrical.plan_duplex, electrical.plan_gfci, electrical.plan_switch, electrical.plan_occ_sensor, electrical.plan_downlight_em) at chosen detail levels.
-- [`PartBuilder.clearance`](#partbuilderclearance): Space kept clear in front of a face (service access, combustibles, working space); never solid, checked by clash.
+- [`PartBuilder.clearance`](#partbuilderclearance): Space kept clear in front of a face (service_access, combustible, economizer_access, working_space, keep_out, dedicated_space, mechanical.airflow — or shorthand "airflow" when the mechanical add-on is loaded); never solid, checked by clash.
 - [`PartBuilder.connectorAt`](#partbuilderconnectorat): A connector at an exact point of the part (x to the front, y to the left, z up), facing out of a face: an outlet on a section, a stub on a hood.
 - [`PartBuilder.instanceParam`](#partbuilderinstanceparam): A value each placed copy carries for itself (a panel's name, its mains), with an optional default; shown in properties and schedules, not in the shape.
 - [`PartBuilder.draft`](#partbuilderdraft): The definition as built so far, unchecked.
@@ -53,10 +53,10 @@ Exact `endType` IDs declared by the active first-party add-ons (read from `conne
 
 ## PartBuilder.planSymbol
 
-Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: "paper"` (pure annotative symbols like receptacles/switches), `units: "model"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8" plans), `detailLevels`, `fill: "mask" | "solid"`, conditional `when` rules, `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts.
+Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: "paper"` (pure annotative symbols like receptacles/switches), `units: "model"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8" plans), `detailLevels`, `fill: "mask" | "solid"`, conditional `when` rules, `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts. `polyline` defaults `closed` to `false` when omitted; `rect` also accepts `{ min: [x1, y1], max: [x2, y2] }` as a shorthand for `center` + `size`.
 
 ```ts
-planSymbol(primitives: readonly SymbolPrimitive[]): PartBuilder
+planSymbol(primitives: readonly PlanSymbolPrimitive[]): PartBuilder
 ```
 
 Topics: plan symbol, annotative, paper units, minPaperMm, conditional symbol, when, mask, circle, wall_face
@@ -140,10 +140,10 @@ export default defineScript({
 
 ## PartBuilder.cylinder
 
-A cylinder along x, y or z (z stands on the base): a tank, a water heater, a fan.
+A cylinder along x, y or z (default "z", standing on the base): a tank, a water heater, a fan. Accepts `length` or `height`.
 
 ```ts
-cylinder(spec: { diameter: Length; length: Length; axis: "x" | "y" | "z" }, at?: { x?: Length; y?: Length; z?: Length } & BodyOptions): PartBuilder
+cylinder(spec: { diameter: Length; length?: Length; height?: Length; axis?: "x" | "y" | "z" }, at?: { x?: Length; y?: Length; z?: Length } & BodyOptions): PartBuilder
 ```
 
 Topics: cylinder, tank, water heater, fan, round body
@@ -576,13 +576,13 @@ export default defineScript({
 
 ## PartBuilder.clearance
 
-Space kept clear in front of a face (service access, combustibles, working space); never solid, checked by clash.
+Space kept clear in front of a face (service_access, combustible, economizer_access, working_space, keep_out, dedicated_space, mechanical.airflow — or shorthand "airflow" when the mechanical add-on is loaded); never solid, checked by clash.
 
 ```ts
 clearance(zone: { id: string; name: string; purpose: string; face: Face; depth: Length; width?: Length; height?: Length; fromFloor?: boolean }): PartBuilder
 ```
 
-Topics: clearance, service access, working space, keep clear
+Topics: clearance, service access, working space, keep clear, airflow
 
 <details><summary>Example script</summary>
 

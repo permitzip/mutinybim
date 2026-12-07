@@ -17,11 +17,15 @@ export function disciplineDisplayLabel(raw: string | undefined): string {
   return disciplineLabel(d)
 }
 
-/** Sheets sidebar heading: a browser group wins, then the discipline, then Other. */
-export function sheetGroupLabel(group: string | undefined, discipline: string | undefined): string {
+/**
+ * Sheets sidebar heading: a browser group wins, then the discipline, then the
+ * discipline the sheet number suggests (E-101 reads as Electrical even when
+ * none was stored), then Other.
+ */
+export function sheetGroupLabel(group: string | undefined, discipline: string | undefined, number?: string): string {
   const heading = group?.trim()
   if (heading) return heading
-  const d = discipline?.trim()
+  const d = discipline?.trim() || suggestSheetDiscipline(number ?? '')
   if (!d) return 'Other'
   return disciplineDisplayLabel(d)
 }

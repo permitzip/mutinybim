@@ -8,7 +8,7 @@ import { createLocalEditorHost } from '../src/host/local'
 import { TooltipProvider } from '../src/ui/tooltip'
 import { SheetDialog } from '../src/editor/views-sheets/ViewsSheetsDialogs'
 import { ViewsSheetsPanel } from '../src/editor/views-sheets/ViewsSheetsPanel'
-import { sheetCategoryCommandFields, suggestSheetDiscipline } from '../src/editor/views-sheets/sheet-category'
+import { sheetCategoryCommandFields, sheetGroupLabel, suggestSheetDiscipline } from '../src/editor/views-sheets/sheet-category'
 
 const id = (s: string) => asElementId(s)
 
@@ -68,6 +68,14 @@ describe('Sheet category and browser group', () => {
     const group = row.closest('[data-slot="collapsible"]')
     return group?.querySelector('[data-slot="collapsible-trigger"]')?.textContent ?? ''
   }
+
+  test('sidebar group falls back to the number-suggested discipline when none is stored', () => {
+    expect(sheetGroupLabel(undefined, undefined, 'E-101')).toBe('Electrical')
+    expect(sheetGroupLabel(undefined, undefined, 'M-101')).toBe('Mechanical')
+    expect(sheetGroupLabel(undefined, undefined, 'Q-1')).toBe('Other')
+    expect(sheetGroupLabel(undefined, 'structure', 'E-101')).toBe('Structural')
+    expect(sheetGroupLabel('Power plans', undefined, 'E-101')).toBe('Power plans')
+  })
 
   test('suggestSheetDiscipline reads prefixes from the discipline registry', () => {
     expect(suggestSheetDiscipline('E-101')).toBe('electrical')
@@ -151,7 +159,7 @@ describe('Sheet category and browser group', () => {
     expect(sheetCategoryCommandFields({ discipline: null, group: null }, 'edit')).toEqual({ discipline: null, group: null })
   })
 
-  test('ViewsSheetsPanel moves a sheet from Other into Electrical and lets a browser group override the heading', () => {
+  test('ViewsSheetsPanel groups an unset E- sheet under Electrical from its number and lets a browser group override the heading', () => {
     let m = modelWithLevel()
     m = run(m, { type: 'create_sheet', sheetId: 's-arch', number: 'A-101', name: 'Floor plan', discipline: 'architecture' })
     m = run(m, { type: 'create_sheet', sheetId: 's-power', number: 'E-101', name: 'Power plan' })
@@ -160,7 +168,7 @@ describe('Sheet category and browser group', () => {
 
     expect(screen.getByTestId('sheet-groups')).toBeInTheDocument()
     expect(sheetHeading('sheet-row-A-101')).toMatch(/Architectural/)
-    expect(sheetHeading('sheet-row-E-101')).toMatch(/Other/)
+    expect(sheetHeading('sheet-row-E-101')).toMatch(/Electrical/)
     expect(sheetHeading('sheet-row-FP-101')).toMatch(/Fire protection/)
 
     const electrical = run(m, { type: 'set_sheet_properties', sheetId: 's-power', discipline: 'electrical' })
