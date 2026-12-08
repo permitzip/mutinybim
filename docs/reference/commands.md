@@ -951,7 +951,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - displayMode?: "background"|"foreground"
 - colorMode?: "preserve"|"halftone"|"monochrome"
 - hiddenLayers?: string[]
-- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string }
+- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string; externalDrawingCount?: number }
 
 ## edit_zone
 
@@ -1179,14 +1179,14 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - underlayId: string
 - levelId: string
-- source: { format: "pdf"|"image"|"dxf"|"dwg"; provider: string; ref: string; page?: number; name: string; sourceDigest?: string }
+- source: { format: "pdf"|"image"|"dxf"|"dwg"; provider: string; ref: string; page?: number; name: string; sourceDigest?: string; sourceFileDigest?: string }
 - opacityPct?: number
 - placement?: { kind: "level"; levelId: string; elevationOffsetMm?: number } | { kind: "reference_plane"; referencePlaneId: string; baseElevationMm?: number; offsetMm?: number; flipNormal?: boolean } | { kind: "view_plane"; viewId: string; offsetMm?: number } | { kind: "plane"; origin: { x: number; y: number; z: number }; uAxis: { x: number; y: number; z: number }; vAxis: { x: number; y: number; z: number } }
 - viewOnlyId?: string
 - displayMode?: "background"|"foreground"
 - colorMode?: "preserve"|"halftone"|"monochrome"
 - hiddenLayers?: string[]
-- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string }
+- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string; externalDrawingCount?: number }
 - calibration?: { method: "two_points"; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number } | { method: "stated_scale"; scale: string; pixelsPerInch?: number } | { method: "cad_units"; unit: "mm"|"cm"|"m"|"in"|"ft" }
 - modelAt?: { x: number; y: number }
 - rotationDeg?: number

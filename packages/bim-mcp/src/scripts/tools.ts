@@ -1087,23 +1087,21 @@ const referenceIndex = (keepsScripts: boolean) => ({
   start_here: 'bim_script_reference({example:"<name>"})',
   // "name: title", one string each: the same facts as objects, in fewer tokens (the index has a size budget).
   examples: KIT_EXAMPLES.map((x) => `${x.name}: ${x.title}`),
-  workflow: "recipe->write->bim_check_output->bim_run_script->bim_apply_output(apply_with)",
-  ...(keepsScripts
-    ? { send_once: `Reuse script_id:{id}|{id,replace:[{old,new}]}. Topic:"${SENDING_SCRIPTS.name}".` }
-    : {}),
+  workflow: "recipe->bim_check_output->bim_run_script->bim_apply_output",
+  ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
   read_more: "stage|namespace|search|topic|command|example",
-  module: 'import {defineScript,...kit} from "@permitzip/bim-script"; export default defineScript({kind:"part"|"layout"|"route",reads,parameters,run(ctx,v){}}). No other imports/IO.',
+  module: 'import {defineScript,...kit} from "@permitzip/bim-script"; export default defineScript({kind,reads,parameters,run(ctx,v){}})',
   kit: kitByNamespace(),
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
-    levels: "Level IDs (`building.level`,`ctx.model.levels()`,`reads.levels:true`).",
-    parts: "Part:`parts.part`->bodies->`connector`->`ctx.parts.define`. Layout:`reads.partTypes`+`equipment.place`.",
-    reads: "Declare reads (`wall`->`spaceInWalls`; `run_segment`/`run_fitting`/`mep_system`->routes).",
-    provenance: "`strictProvenance`:`ctx.note`/`ctx.decisions.record`; clear `blocking_decisions` via `ctx.decisions.supersede`.",
-    see_values: "`ctx.report(label,val)`:50/16KB. Await async.",
-    units: "Kit:`units.*`;`ctx.edit`:mm.",
+    levels: "Level IDs:building.level/ctx.model.levels()/reads.levels:true",
+    parts: "parts.part->bodies->connector->ctx.parts.define; reads.partTypes+equipment.place",
+    reads: "Declare reads (wall->spaceInWalls; run_segment/run_fitting/mep_system->routes)",
+    provenance: "strictProvenance:ctx.note/ctx.decisions.record; clear blocking_decisions via ctx.decisions.supersede",
+    see_values: "ctx.report(k,v):50/16KB; await async",
+    units: "Kit:units.*; ctx.edit:mm",
   },
-  limits: "500 steps(1 Undo),1GB,30s,2MB.",
+  limits: "500 steps,1GB,30s,2MB",
 });
 
 /** How a gated tool reaches the person through the client (MCP elicitation), when the client can. */
