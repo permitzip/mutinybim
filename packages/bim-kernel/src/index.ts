@@ -245,6 +245,8 @@ export { planGraphicsOf, planGraphicsContext, graphicSegments } from "./drawing/
 // sheet sets, schedule edit steps, library views and the round's peer feature ids.
 export * from "./routing/connect-into";
 export * from "./part-model/schema-2";
+// Part model schema 3: bodies, joints and closures (a part that moves), with every schema version's union and guards.
+export * from "./part-model/schema-3";
 export * from "./commands/sheet-sets";
 export * from "./commands/document-steps";
 export * from "./contract-features";

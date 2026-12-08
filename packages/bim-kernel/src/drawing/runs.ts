@@ -12,6 +12,7 @@ import type { Pen } from "./sheet";
 import { drawInsulationPlan } from "./insulation";
 import { styleOfSystemId, systemLineCode } from "../routing/system-graphics";
 import { partClearances } from "../spatial";
+import { clearanceLabel } from "../part-model/clearance";
 import { runViewCategory } from "../categories/element";
 import type { DetailLevel } from "../part-model/schema";
 import { resolveTextStyle } from "../organization/model";
@@ -1763,7 +1764,7 @@ export function drawPartClearancesBatch(
 /** A placed part's clearance zones in plan: a dashed outline each, with wrapped text kept strictly inside the zone. */
 export function drawPartClearances(model: ModelState, part: PartInstance, line: LineFn, text: TextFn, viewScale = DEFAULT_SYMBOL_SCALE, takenBoxes?: PartLabelStore): void {
   const zones: BatchedClearanceZone[] = partClearances(model, part).map((z) => ({
-    name: z.name,
+    name: clearanceLabel(z),
     corners: z.corners,
     line,
     text,

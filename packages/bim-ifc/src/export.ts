@@ -36,7 +36,7 @@ import {
   organizationOf,
   parameterOfParamDef,
   partGeometryReady,
-  partMesh,
+  partBodyMeshes,
   phaseStatusAt,
   pipeMaterialOf,
   placementOf,
@@ -1134,8 +1134,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
           try {
             if (type.definition.model && partGeometryReady()) {
               // The same solid the screen, sheets and clash read; its feature boxes are for picking only.
-              const local = partMesh(type.definition, el.values, "fine");
-              body = geo.mesh(mountedPositions(local.positions, el.mount), local.indices, true);
+              // One item per rigid piece: a part that doesn't move has one, a part that moves one per body.
+              const bodies = partBodyMeshes(type.definition, el.values, "fine");
+              body = geo.meshes(bodies.map((b) => ({ positions: mountedPositions(b.mesh.positions, el.mount), indices: b.mesh.indices })), true);
             } else {
               if (type.definition.model) warn(`${el.id}: the geometry engine isn't loaded, so its modeled body is written as its box`);
               const box = localBounds(resolveGeometry(type.definition, el.values));

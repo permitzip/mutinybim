@@ -3,7 +3,7 @@ import { isRegistryIdShape } from "../ids";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
-import { dimSchema, type Dim } from "../part-dim";
+import { dimSchema, PARAM_NAME, type Dim } from "../part-dim";
 
 /**
  * Clearance volumes: the space a part needs kept free around it (service
@@ -228,6 +228,16 @@ export interface ResolvedClearance {
   readonly max: V3;
   /** True when this placed part changed or added it. */
   readonly overridden: boolean;
+  /** A travel's swept space whose box holds only at the sweep's tested states, and why (`PartSweepResult.uncertified`). */
+  readonly uncertified?: string;
+  /** Proven enclosure of an uncertified travel, in the same mounted local frame as min and max. */
+  readonly reach?: PartBox;
+}
+
+/** A zone's name as a drawing labels it: a swept space whose box holds only at its tested states says so. */
+export function clearanceLabel(zone: Pick<ResolvedClearance, "name" | "uncertified" | "reach">): string {
+  if (!zone.uncertified) return zone.name;
+  return `${zone.name} (${zone.reach ? "uncertified" : "uncertified, no proven reach"})`;
 }
 
 interface PartBox {
@@ -383,9 +393,47 @@ function purposeIssue(purpose: string): string | null {
  * others; they are kept clear whatever position the part is in. Of the other
  * positions, the placed part's `positionId` names the one it is in (absent:
  * the first listed).
+ *
+ * A position can also name the parameter values that put the part there
+ * (`stacked: { fold_q: 1 }`). The part is in such a position exactly when its
+ * values are those, so the name and the shape can't disagree;
+ * `set_part_position` writes them. A `travel` position can name a `sweep`: a
+ * parameter and the range it moves through. For a part with bodies and
+ * joints the kernel then works out the swept space from the bodies
+ * (`part-model/motion.ts`), and the coordination check steps the same range.
  */
 export const PART_POSITION_ROLES = ["open", "closed", "travel"] as const;
 export type PartPositionRole = (typeof PART_POSITION_ROLES)[number] | (string & {});
+
+/** A peer that advertises this stores positions that name values or a sweep; an older one would refuse the record. */
+export const PARTS_POSITION_VALUES_FEATURE = "parts:position_values_1";
+
+/** The most steps a sweep may be tested in. */
+export const MAX_SWEEP_STEPS = 3600;
+
+/**
+ * A range one parameter moves through: what a `travel` position sweeps, and
+ * what the coordination check steps. Tested at `steps + 1` evenly spaced
+ * values, the two ends included.
+ */
+export const partSweepSchema = z
+  .object({
+    /** The instance parameter that drives the motion (a number, a length or an angle the part's values can set). */
+    param: z.string().regex(PARAM_NAME),
+    from: z.number().finite(),
+    to: z.number().finite(),
+    /** How many equal steps the range is tested in; absent: `DEFAULT_SWEEP_STEPS`. */
+    steps: z.number().int().min(1).max(MAX_SWEEP_STEPS).optional(),
+    /** What the swept space is kept clear for; absent: `keep_out`. */
+    purpose: purposeIdSchema.optional(),
+    /** The parameter a finding reads the travel in, when the driver itself says little (`fold_deg`, an angle, for a driver that runs 0 to 1). A number, a length or an angle of the part; absent: the driver. */
+    reportAs: z.string().regex(PARAM_NAME).optional(),
+  })
+  .strict();
+export type PartSweep = z.infer<typeof partSweepSchema>;
+
+/** A parameter value a position names (the same shape a part's own values take). */
+const positionValueSchema = z.union([z.number().finite(), z.string().max(400), z.boolean()]);
 
 export const partPositionSchema = z
   .object({
@@ -394,17 +442,40 @@ export const partPositionSchema = z
     role: z.string().refine(isRegistryIdShape, "a position role such as open, closed or travel, or an add-on's (<pack>.<name>)"),
     /** The space it takes in this position beyond the part's body. A closed position often takes none. */
     envelopes: z.array(clearanceZoneSchema).max(8),
+    /** The instance parameter values that put the part in this position. Not for a travel position. */
+    values: z.record(z.string().regex(PARAM_NAME), positionValueSchema).optional(),
+    /** A travel position only: the parameter range the part moves through. */
+    sweep: partSweepSchema.optional(),
   })
   .strict();
 export type PartPosition = z.infer<typeof partPositionSchema>;
 
 export const partPositionsSchema = z.array(partPositionSchema).max(8);
 
-/** The position a placed part is in: its own `positionId` when the type has it, else the first position that isn't travel. */
-export function currentPosition(positions: readonly PartPosition[] | undefined, positionId: string | undefined): PartPosition | null {
+/** Whether a part whose values `valueOf` reads is where a position's `values` put it (numbers to a billionth). */
+export function positionValuesMatch(values: Readonly<Record<string, number | string | boolean>>, valueOf: (name: string) => number | string | boolean | undefined): boolean {
+  return Object.entries(values).every(([name, want]) => {
+    const has = valueOf(name);
+    return typeof want === "number" && typeof has === "number" ? Math.abs(want - has) <= 1e-9 : want === has;
+  });
+}
+
+/**
+ * The position a placed part is in: its own `positionId` when the type has
+ * it, else the first position that isn't travel. A position that names
+ * values counts only while the part's values are those (`valueOf` reads
+ * them), so a part moved between its positions is in none and keeps only
+ * its travel envelopes. Without `valueOf`, values aren't looked at.
+ */
+export function currentPosition(positions: readonly PartPosition[] | undefined, positionId: string | undefined, valueOf?: (name: string) => number | string | boolean | undefined): PartPosition | null {
   if (!positions?.length) return null;
-  const own = positionId === undefined ? undefined : positions.find((p) => p.id === positionId && p.role !== "travel");
-  return own ?? positions.find((p) => p.role !== "travel") ?? null;
+  const candidates = positions.filter((p) => p.role !== "travel" && (!p.values || !valueOf || positionValuesMatch(p.values, valueOf)));
+  const own = candidates.find((p) => p.id === positionId);
+  if (own) return own;
+  // Named for a position its values have since left, and in no other that names values: between positions, not back in the first one listed.
+  const left = positionId !== undefined && positions.some((p) => p.id === positionId && p.role !== "travel" && p.values !== undefined);
+  if (left && !candidates.some((p) => p.values !== undefined)) return null;
+  return candidates[0] ?? null;
 }
 
 /** A resolved envelope remembers the position it belongs to. */
@@ -417,9 +488,9 @@ export interface ResolvedEnvelope extends ResolvedClearance {
  * position's, and the current position's. Ids are `<position>.<envelope>` so
  * they never meet a clearance id.
  */
-export function resolvePositionEnvelopes(positions: readonly PartPosition[] | undefined, positionId: string | undefined, box: PartBox, dim: (d: Dim) => number): ResolvedEnvelope[] {
+export function resolvePositionEnvelopes(positions: readonly PartPosition[] | undefined, positionId: string | undefined, box: PartBox, dim: (d: Dim) => number, valueOf?: (name: string) => number | string | boolean | undefined): ResolvedEnvelope[] {
   if (!positions?.length) return [];
-  const current = currentPosition(positions, positionId);
+  const current = currentPosition(positions, positionId, valueOf);
   const out: ResolvedEnvelope[] = [];
   for (const p of positions) {
     if (p.role !== "travel" && p !== current) continue;
@@ -437,6 +508,14 @@ export function partPositionIssues(positions: readonly PartPosition[] | undefine
     if (ids.has(p.id)) issues.push({ field: `positions.${p.id}`, message: `Position ${p.id} is defined twice` });
     ids.add(p.id);
     for (const i of clearanceZoneIssues(p.envelopes)) issues.push({ field: `positions.${p.id}.${i.field.replace(/^clearances\./, "")}`, message: `${p.name}: ${i.message}` });
+    if (p.role === "travel" && p.values !== undefined) issues.push({ field: `positions.${p.id}.values`, message: `${p.name} is the travel between positions, so it names no values; give it a sweep (a parameter and its range)` });
+    if (p.role !== "travel" && p.sweep !== undefined) issues.push({ field: `positions.${p.id}.sweep`, message: `${p.name} is a position the part stays in, so it has no sweep; name its values, and give the sweep to a travel position` });
+    if (p.sweep && p.envelopes.some((z) => z.id === "swept")) issues.push({ field: `positions.${p.id}.swept`, message: `${p.name} has a sweep, whose space is its envelope "swept"; give the envelope drawn with that id another` });
+    if (p.sweep && p.sweep.from === p.sweep.to) issues.push({ field: `positions.${p.id}.sweep`, message: `${p.name} sweeps ${p.sweep.param} from ${p.sweep.from} to ${p.sweep.to}: a sweep needs two different ends` });
+    if (p.sweep?.purpose !== undefined) {
+      const purpose = purposeIssue(p.sweep.purpose);
+      if (purpose) issues.push({ field: `positions.${p.id}.sweep`, message: `${p.name}: ${purpose}` });
+    }
   }
   if (positions.every((p) => p.role === "travel")) issues.push({ field: "positions", message: "Give at least one position the part can be in (open, closed…), not only travel" });
   return issues;

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "./canonical";
+import { unitSystemOf } from "./display-units";
 import { round, roundVec } from "./geometry";
 import { TrackedReader, requireKind } from "./model";
 import { networkOf } from "./network";
@@ -331,7 +332,7 @@ function partTypeFor(reader: TrackedReader, working: Record<string, BimElement>,
   if (!command.partType) {
     refuse("element_not_found", `Part type ${command.typeId} isn't in this model yet; send its definition with the ${verb === "place" ? "placement" : "plan"} to add it`, [typeId]);
   }
-  const first = partTypeIssues(command.partType)[0];
+  const first = partTypeIssues(command.partType, unitSystemOf(reader.model))[0];
   if (first) refuse("invalid_value", `${command.partType.typeName}: ${first.message}`, [typeId]);
   const type: PartTypeElement = { id: typeId, kind: "part_type", version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, definition: command.partType };
   working[typeId] = type;
@@ -859,7 +860,7 @@ function setParameters(model: ModelState, command: Extract<PartCommand, { type: 
       }
     }
     const definition = { ...type.definition, ...(typeParams !== type.definition.typeParams ? { typeParams } : {}), typeValues };
-    const first = partTypeIssues(definition)[0];
+    const first = partTypeIssues(definition, unitSystemOf(model))[0];
     if (first) refuse("invalid_value", `${definition.typeName}: ${first.message}`, [type.id]);
     working[type.id] = { ...type, definition };
     for (const name of Object.keys(changes)) {

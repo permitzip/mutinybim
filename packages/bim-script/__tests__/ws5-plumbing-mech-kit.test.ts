@@ -1270,6 +1270,29 @@ describe("#277 / #271: the worked examples pass their own checks", () => {
     expect(reportValue(output!, "issues")).toContainEqual(expect.objectContaining({ elementIds: [main.id] }));
   });
 
+  it("names the pipes on a gas zone's own sizing issues in sizeSystem issues", async () => {
+    const { model } = await execScript(emptyModel("gas-issue-ids", false), fuelGasHybridExample, { skipSelfClash: true });
+    const read = defineScript({
+      kind: "layout",
+      parameters: {},
+      reads: { levels: true, kinds: ["run_segment", "run_fitting", "part", "part_type", "mep_system"], calc: ["plumbing.gas_system"] },
+      run(ctx) {
+        ctx.report("issues", plumbing.sizeSystem(ctx, { system: "gas-1", fuelGasEdition: "2021" }).issues);
+      },
+    });
+    const { output } = await execScript(model, read, { skipSelfClash: true });
+    const issues = reportValue(output!, "issues") as { message: string; elementIds: readonly string[] }[];
+    // The zone from the meter has no table bundled for its pressure, so its pipes are sized by the equation.
+    const equation = issues.filter((i) => /sized by the equation only/.test(i.message));
+    expect(equation).not.toEqual([]);
+    const gasPipes = new Set(Object.values(model.elements).filter((e) => e.kind === "run_segment" && e.systemId === "gas-1").map((e) => String(e.id)));
+    for (const i of equation) {
+      expect(i.elementIds.length).toBeGreaterThan(0);
+      for (const id of i.elementIds) expect(gasPipes.has(id)).toBe(true);
+    }
+    expect(issues.filter((i) => i.elementIds.length === 0)).toEqual([]);
+  });
+
   it("fuel-gas-hybrid-pressure: every appliance is downstream of the line regulator, and the model has no check errors", async () => {
     const { output, model } = await execScript(emptyModel("ex-gas-own", false), fuelGasHybridExample, { skipSelfClash: true });
     expect((output?.report ?? []).filter((r) => /not all connected/.test(r.label))).toEqual([]);

@@ -2164,6 +2164,11 @@ function resolveWallMount(
 }
 
 export const equipment = {
+  /** Put placed parts in a named position of their respective types. */
+  setPosition(ctx: ScriptContext, partIds: string | readonly string[], position: string): void {
+    ctx.edit({ type: "set_part_position", ids: typeof partIds === "string" ? [partIds] : [...partIds], position });
+  },
+
   /** Places one part (equipment, a fixture, a device) on a level; connect it with `routes.along({ from: placed.connector("supply") })`. */
   place(ctx: ScriptContext, spec: PlaceSpec): PlacedPart {
     const levelId = levelOf(ctx, spec.level);

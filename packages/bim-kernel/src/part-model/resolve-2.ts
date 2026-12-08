@@ -1,7 +1,8 @@
 import type { Frame, LoftSection, Loop, Mat4Tuple, SolidStep, Vec3Tuple } from "@permitzip/bim-geometry";
 import type { Dim } from "../part-dim";
-import { importedBody } from "./bodies";
-import { allPlanes, boundsOf, DEFAULT_CIRCULAR_SEGMENTS, inFrame, resolveSketchSet, safeNum, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
+import { effectiveImportedBody } from "./bodies";
+import { applyMat4 as apply, mulMat4 as mul } from "./mat4";
+import { allPlanes, boundsOf, DEFAULT_CIRCULAR_SEGMENTS, float32Ulp, inFrame, resolveSketchSet, safeNum, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 import type { DetailLevel, PlaneAxis } from "./schema";
 import type { PartFeature2, PartModel2, PartProfile } from "./schema-2";
 import { expandedEntities, sketchProfile, type Uv } from "./sketch";
@@ -22,7 +23,7 @@ const MAX_PATTERN_COUNT = 200;
 export const CHORD_TOLERANCE_MM = 0.5;
 const TOL = 0.5;
 
-type Bounds = { readonly id: string; readonly min: Vec3Tuple; readonly max: Vec3Tuple };
+export type Bounds = { readonly id: string; readonly min: Vec3Tuple; readonly max: Vec3Tuple };
 
 const add = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub = (a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -42,22 +43,55 @@ function rotate(v: Vec3Tuple, k: Vec3Tuple, rad: number): Vec3Tuple {
   return add(add(scale(v, c), scale(cross(k, v), s)), scale(k, dot(k, v) * (1 - c)));
 }
 
-function mul(a: Mat4Tuple, b: Mat4Tuple): Mat4Tuple {
-  const out = new Array<number>(16).fill(0);
-  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) out[c * 4 + r] = (out[c * 4 + r] ?? 0) + (a[k * 4 + r] ?? 0) * (b[c * 4 + k] ?? 0);
-  return out as unknown as Mat4Tuple;
+/** Endpoints and coordinate extrema of a profile vertex's circular path. */
+function arcExtrema(pts: Vec3Tuple[], point: Vec3Tuple, center: Vec3Tuple, axis: Vec3Tuple, startDeg: number, endDeg: number): void {
+  const rel = sub(point, center);
+  const radial = sub(rel, scale(axis, dot(axis, rel)));
+  const tangent = cross(axis, rel);
+  const start = ((startDeg % 360) * Math.PI) / 180;
+  const end = start + ((endDeg - startDeg) * Math.PI) / 180;
+  const at = (angle: number) => add(center, rotate(rel, axis, angle));
+  pts.push(at(start), at(end));
+  // Each coordinate is a constant plus radial[i] cos(t) + tangent[i] sin(t).
+  for (const i of [0, 1, 2] as const) {
+    const peak = Math.atan2(tangent[i], radial[i]);
+    const first = peak + Math.PI * Math.ceil((start - peak) / Math.PI);
+    for (let t = first; t <= end; t += Math.PI) pts.push(at(t));
+  }
 }
 
-function apply(m: Mat4Tuple, p: Vec3Tuple): Vec3Tuple {
-  return [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
+/** Analytic arc extrema are in doubles. Pad for mesh construction about the axis and Float32 storage. */
+function arcMeshBounds(pts: readonly Vec3Tuple[], scaleMm: number): Pick<Bounds, "min" | "max"> {
+  const box = boundsOf(pts);
+  const pad = 2 * float32Ulp(Math.max(scaleMm, ...box.min.map(Math.abs), ...box.max.map(Math.abs)));
+  return { min: [box.min[0] - pad, box.min[1] - pad, box.min[2] - pad], max: [box.max[0] + pad, box.max[1] + pad, box.max[2] + pad] };
 }
 
-const translation = (t: Vec3Tuple): Mat4Tuple => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[2], 1];
+export { apply, mul };
+
+export const translation = (t: Vec3Tuple): Mat4Tuple => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, t[0], t[1], t[2], 1];
 
 /** Turn by `deg` about an axis through `center`. */
-function rotation(axis: Vec3Tuple, deg: number, center: Vec3Tuple = [0, 0, 0]): Mat4Tuple {
+export function rotation(axis: Vec3Tuple, deg: number, center: Vec3Tuple = [0, 0, 0]): Mat4Tuple {
   const k = unit(axis);
   const rad = (deg * Math.PI) / 180;
+  // Preserve the invariant coordinate exactly. A point anywhere along this axis defines the same turn.
+  for (const i of [0, 1, 2] as const) {
+    const j = (i + 1) % 3;
+    const h = (i + 2) % 3;
+    if (Math.abs(k[i]) !== 1 || k[j] !== 0 || k[h] !== 0) continue;
+    const c = Math.cos(rad);
+    const s = k[i] * Math.sin(rad);
+    const r = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    r[5 * j] = r[5 * h] = c;
+    r[4 * j + h] = s;
+    r[4 * h + j] = -s;
+    const u = center[j]!;
+    const v = center[h]!;
+    r[12 + j] = u - (c * u - s * v);
+    r[12 + h] = v - (s * u + c * v);
+    return r as unknown as Mat4Tuple;
+  }
   const x = rotate([1, 0, 0], k, rad);
   const y = rotate([0, 1, 0], k, rad);
   const z = rotate([0, 0, 1], k, rad);
@@ -65,7 +99,7 @@ function rotation(axis: Vec3Tuple, deg: number, center: Vec3Tuple = [0, 0, 0]): 
   return mul(translation(center), mul(r, translation(scale(center, -1))));
 }
 
-const AXIS: Readonly<Record<PlaneAxis, Vec3Tuple>> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+export const AXIS: Readonly<Record<PlaneAxis, Vec3Tuple>> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
 function mirrorAcross(axis: PlaneAxis, offset: number): Mat4Tuple {
   const m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -75,7 +109,7 @@ function mirrorAcross(axis: PlaneAxis, offset: number): Mat4Tuple {
   return m as unknown as Mat4Tuple;
 }
 
-function boxCorners(b: { min: Vec3Tuple; max: Vec3Tuple }): Vec3Tuple[] {
+export function boxCorners(b: { min: Vec3Tuple; max: Vec3Tuple }): Vec3Tuple[] {
   const out: Vec3Tuple[] = [];
   for (const x of [b.min[0], b.max[0]]) for (const y of [b.min[1], b.max[1]]) for (const z of [b.min[2], b.max[2]]) out.push([x, y, z]);
   return out;
@@ -211,7 +245,26 @@ function moved(f: Frame, by: (v: Vec3Tuple) => Vec3Tuple, origin: Vec3Tuple): Fr
   return { origin, uAxis: by(f.uAxis), vAxis: by(f.vAxis), normal: by(f.normal) };
 }
 
-export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): ResolvedPartModel {
+/** The parts of a solid-program model its features resolve from (schema 2, and schema 3, which adds bodies and joints over the same features). */
+export type SolidProgramModel = Pick<PartModel2, "referencePlanes" | "sketches" | "profiles" | "features" | "symbols" | "types">;
+
+/** A solid-program model's features, each resolved to its own steps and bounds, in feature order. */
+export interface ResolvedSolidFeatures {
+  readonly sketches: Map<string, ResolvedSketch>;
+  /** Each resolved feature's steps (a repeat feature's are its copies), by feature id. */
+  readonly stepsBy: ReadonlyMap<string, readonly SolidStep[]>;
+  /** Each resolved feature's solid bounds, by feature id. */
+  readonly boundsBy: ReadonlyMap<string, readonly Bounds[]>;
+  /** The resolved features' ids, in the model's order. */
+  readonly order: readonly string[];
+  readonly segments: number;
+  readonly issues: ModelIssue[];
+  readonly notes: string[];
+  readonly unloaded: ModelIssue[];
+}
+
+/** Resolve every feature of a solid-program model to numeric steps, without yet putting them in one program. */
+export function resolveSolidFeatures(model: SolidProgramModel, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): ResolvedSolidFeatures {
   const detail = options.detail ?? "fine";
   const segments = options.circularSegments ?? DEFAULT_CIRCULAR_SEGMENTS;
   const issues: ModelIssue[] = [];
@@ -292,27 +345,27 @@ export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string
           issues.push({ field: f.id, message: `"${f.name}" revolves about ${f.axis}, which must be a line with length in its profile's sketch` });
           break;
         }
-        const startDeg = safe(f.startAngle, `"${f.name}" start angle`);
-        const endDeg = safe(f.endAngle, `"${f.name}" end angle`);
-        if (startDeg === null || endDeg === null) break;
-        if (!(endDeg > startDeg) || endDeg - startDeg > 360) {
+        const start = safe(f.startAngle, `"${f.name}" start angle`);
+        const end = safe(f.endAngle, `"${f.name}" end angle`);
+        if (start === null || end === null) break;
+        const sweep = end - start;
+        if (!(sweep > 0) || sweep > 360) {
           issues.push({ field: f.id, message: `"${f.name}" must turn more than 0° and at most 360°` });
           break;
         }
+        // Reduce before converting to radians, and keep the sweep measured from the original angles.
+        const startDeg = start % 360;
+        const endDeg = startDeg + sweep;
         const l = Math.hypot(b.u - a.u, b.v - a.v);
         const d = { u: (b.u - a.u) / l, v: (b.v - a.v) / l };
         const loops = [p.outer, ...p.holes];
         if (visible) steps.push({ id: f.id, operation: f.operation, op: { kind: "revolve", frame: p.rs.frame, loops, axisPoint: [a.u, a.v], axisDirection: [d.u, d.v], startDeg, endDeg } });
         if (f.operation === "join") {
-          // The full turn's box: every profile point at every quarter of its circle.
           const c0 = inFrame(p.rs.frame, a.u, a.v, 0);
           const k = unit(sub(inFrame(p.rs.frame, b.u, b.v, 0), c0));
           const pts: Vec3Tuple[] = [];
-          for (const [u, v] of p.outer) {
-            const q = inFrame(p.rs.frame, u, v, 0);
-            for (let i = 0; i < 8; i++) pts.push(add(c0, rotate(sub(q, c0), k, (i * Math.PI) / 4)));
-          }
-          bounds.push({ id: f.id, ...boundsOf(pts) });
+          for (const [u, v] of p.outer) arcExtrema(pts, inFrame(p.rs.frame, u, v, 0), c0, k, startDeg, endDeg);
+          bounds.push({ id: f.id, ...arcMeshBounds(pts, len(c0) + len(p.rs.frame.origin)) });
         }
         break;
       }
@@ -338,6 +391,7 @@ export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string
         }
         const loops = [p.outer, ...p.holes];
         const pts: Vec3Tuple[] = [];
+        let arcScale = 0;
         const sample = (fr: Frame) => {
           for (const [u, v] of p.outer) pts.push(inFrame(fr, u, v, 0));
         };
@@ -358,24 +412,31 @@ export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string
             if (L < 1e-6) continue;
             const t = unit(sub(seg.b, seg.a));
             const along = dot(frame.normal, t) > 0;
-            if (visible) steps.push({ id, operation: f.operation, op: { kind: "extrude", frame, loops, start: along ? 0 : -L, end: along ? L : 0 } });
+            const start = along ? 0 : -L;
+            const end = along ? L : 0;
+            if (visible) steps.push({ id, operation: f.operation, op: { kind: "extrude", frame, loops, start, end } });
+            // The emitted extrusion follows the profile normal. The path tangent only advances the next frame.
+            for (const [u, v] of p.outer) pts.push(inFrame(frame, u, v, along ? end : start));
             frame = moved(frame, (v) => v, add(frame.origin, scale(t, L)));
           } else {
             const c = seg.center as Vec3Tuple;
             const k = seg.axis as Vec3Tuple;
             const deg = seg.angleDeg ?? 0;
             const rel = sub(c, frame.origin);
-            if (visible) steps.push({ id, operation: f.operation, op: { kind: "revolve", frame, loops, axisPoint: [dot(rel, frame.uAxis), dot(rel, frame.vAxis)], axisDirection: [dot(k, frame.uAxis), dot(k, frame.vAxis)], startDeg: 0, endDeg: deg } });
-            for (let s = 1; s <= 8; s++) {
-              const rad = (((deg * s) / 8) * Math.PI) / 180;
-              sample(moved(frame, (v) => rotate(v, k, rad), add(c, rotate(sub(frame.origin, c), k, rad))));
-            }
+            const axisPoint = [dot(rel, frame.uAxis), dot(rel, frame.vAxis)] as const;
+            const axisDirection = [dot(k, frame.uAxis), dot(k, frame.vAxis)] as const;
+            if (visible) steps.push({ id, operation: f.operation, op: { kind: "revolve", frame, loops, axisPoint, axisDirection, startDeg: 0, endDeg: deg } });
+            // The revolve uses the axis projected into the profile plane.
+            const center = inFrame(frame, ...axisPoint, 0);
+            const axis = unit(add(scale(frame.uAxis, axisDirection[0]), scale(frame.vAxis, axisDirection[1])));
+            arcScale = Math.max(arcScale, len(center) + len(frame.origin));
+            for (const [u, v] of p.outer) arcExtrema(pts, inFrame(frame, u, v, 0), center, axis, 0, deg);
             const rad = (deg * Math.PI) / 180;
             frame = moved(frame, (v) => rotate(v, k, rad), add(c, rotate(sub(frame.origin, c), k, rad)));
           }
           sample(frame);
         }
-        if (ok && f.operation === "join") bounds.push({ id: f.id, ...boundsOf(pts) });
+        if (ok && f.operation === "join") bounds.push({ id: f.id, ...(arcScale > 0 || chain.some((s) => s.kind === "arc") ? arcMeshBounds(pts, arcScale) : boundsOf(pts)) });
         if (!ok) steps.length = 0;
         break;
       }
@@ -402,7 +463,7 @@ export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string
         const z = safe(f.at.z, `"${f.name}" z`);
         const turn = f.rotationDeg === undefined ? 0 : safe(f.rotationDeg, `"${f.name}" turn`);
         if (x === null || y === null || z === null || turn === null) break;
-        const body = importedBody(f.body, detail) ?? importedBody(f.body, "fine");
+        const body = effectiveImportedBody(f.body, detail);
         if (!body) {
           unloaded.push({ field: f.id, message: `"${f.name}": its body file (${f.body.format}, ${f.body.contentHash.slice(0, 12)}) isn't loaded here, so the part can't be drawn yet` });
           break;
@@ -470,11 +531,11 @@ export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string
     order.push(f.id);
   }
 
-  // A repeated feature's own steps stay; its copies follow it in the program, in feature order.
-  const steps = order.flatMap((id) => stepsBy.get(id) ?? []);
-  const featureBounds = order.flatMap((id) => boundsBy.get(id) ?? []);
-  const firstShown = steps[0];
-  if (firstShown && firstShown.operation !== "join" && unloaded.length === 0) issues.push({ field: firstShown.id, message: "The first solid feature must add material (join); there is nothing yet to cut or intersect" });
+  return { sketches, stepsBy, boundsBy, order, segments, issues, notes, unloaded };
+}
+
+/** What a solid-program model must have whatever its features made: something solid, symbols on real sketches, sizes named once. */
+export function solidModelIssues(model: SolidProgramModel, sketches: ReadonlyMap<string, ResolvedSketch>, issues: ModelIssue[]): void {
   if (model.features.length > 0 && !model.features.some((f) => f.kind !== "pattern" && f.kind !== "mirror" && f.operation === "join")) issues.push({ field: "features", message: "The model has no solid feature; add one that joins" });
   for (const s of model.symbols) if (s.sketch !== undefined && !sketches.has(s.sketch)) issues.push({ field: s.id, message: `Symbol "${s.name}" draws sketch ${s.sketch}, which doesn't exist or has a problem` });
   const rowNames = new Set<string>();
@@ -482,6 +543,16 @@ export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string
     if (rowNames.has(row.name)) issues.push({ field: row.name, message: `The types table lists ${row.name} twice` });
     rowNames.add(row.name);
   }
+}
+
+export function resolvePartModel2(model: PartModel2, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): ResolvedPartModel {
+  const { sketches, stepsBy, boundsBy, order, segments, issues, notes, unloaded } = resolveSolidFeatures(model, num, options);
+  // A repeated feature's own steps stay; its copies follow it in the program, in feature order.
+  const steps = order.flatMap((id) => stepsBy.get(id) ?? []);
+  const featureBounds = order.flatMap((id) => boundsBy.get(id) ?? []);
+  const firstShown = steps[0];
+  if (firstShown && firstShown.operation !== "join" && unloaded.length === 0) issues.push({ field: firstShown.id, message: "The first solid feature must add material (join); there is nothing yet to cut or intersect" });
+  solidModelIssues(model, sketches, issues);
   return { sketches, program: { steps, circularSegments: segments }, featureBounds, issues, notes, unloaded };
 }
 
@@ -490,7 +561,7 @@ function round(v: number): number {
 }
 
 /** Every dimension in a schema 2 model (for finding the parameters it reads). */
-export function modelDims2(model: PartModel2): Dim[] {
+export function modelDims2(model: SolidProgramModel): Dim[] {
   const out: Dim[] = [];
   for (const p of model.referencePlanes) out.push(p.offset);
   for (const s of model.sketches) {

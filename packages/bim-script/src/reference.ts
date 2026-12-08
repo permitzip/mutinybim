@@ -935,6 +935,8 @@ export type PartReloadImpact = { readonly scope: "selected_instance"; readonly m
     readonly connectedRun?: { readonly connectorId: string; readonly reason: string };
   });
 export type PartCategory = PartTypeDefinition["category"];
+export type Mechanism = Pick<Extract<NonNullable<PartTypeDefinition["model"]>, { schema: 3 }>, "bodies" | "joints" | "closures">;
+export type PartPosition = NonNullable<PartTypeDefinition["positions"]>[number];
 /** One value a calculation returns (by key: "size_in", "velocity_fpm"). */
 export interface CalcValue { readonly key: string; readonly label: string; readonly value: number | string | boolean | null; readonly unit: string | null }
 /** A calculation's answer: its values, and what it flagged. */
