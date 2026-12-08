@@ -60,6 +60,7 @@ import {
   resolveBranchTarget,
   sessionBranchActions,
   toSliceBranchInfo,
+  withBranchRouting,
 } from "../branches";
 import { libraryPartTypesFor } from "./library-parts";
 import type { LibrarySaveResult, ModelArgs, ScriptExportedFile, ScriptLibrary, ScriptRenderedImage, ScriptToolHost, ToolResult } from "../host";
@@ -841,7 +842,9 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
   }
   const name = current ? `"${current.name}" (${current.branchId})` : "current branch";
   if (action.action === "rebase_from_main") {
-    return `pull/rebase latest Main updates into branch ${name} on model ${modelId}${action.summary ? `: ${action.summary}` : ""}`;
+    const resCount = action.resolutions?.length ?? 0;
+    const resNote = resCount > 0 ? ` with ${resCount} conflict resolution${resCount === 1 ? "" : "s"}` : "";
+    return `pull/rebase latest Main updates into branch ${name} on model ${modelId}${resNote}${action.summary ? `: ${action.summary}` : ""}`;
   }
   return `propose merging branch ${name} into Main on model ${modelId}${action.summary ? `: ${action.summary}` : ""}`;
 }
@@ -1137,7 +1140,8 @@ export interface ScriptToolOptions {
   readonly runsWhere?: string;
 }
 
-export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHelpers, options: ScriptToolOptions = {}): void {
+export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptToolHelpers, options: ScriptToolOptions = {}): void {
+  const helpers = withBranchRouting(rawHelpers);
   const target = { project_id: (options.schemas ?? PROJECT_SCHEMAS).scripts.project_id, model_id: MODEL_ID };
   server.registerTool(
     "bim_script_reference",
@@ -1862,6 +1866,7 @@ export function registerBimScriptTools(server: McpServer, helpers: ScriptToolHel
                 return rebaseFn({
                   session,
                   ...(branchAction.summary ? { summary: branchAction.summary } : {}),
+                  ...(branchAction.resolutions && branchAction.resolutions.length > 0 ? { resolutions: branchAction.resolutions } : {}),
                 });
               }
               return branchActions.proposeMerge({

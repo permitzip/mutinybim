@@ -2,7 +2,7 @@ import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server
 import { z } from "zod";
 import { BIM_TOOL_PACKS, CORE_PACK_ID, bimPack, bimPackOfTool } from "@permitzip/bim-plugin";
 import type { BimToolHost } from "./host";
-import type { BranchActions } from "./branches";
+import { withBranchRouting, type BranchActions } from "./branches";
 import { registerBimNetworkReadTools, registerBimSummaryReadTools } from "./reads/tools";
 import type { CoreSchemas } from "./schemas";
 import { HOST_STEP_TOOL_NAMES, LEGACY_TOOL_SCRIPT_EQUIVALENTS, isHostStepTool, withLegacyToolNudge } from "./scripts/coverage";
@@ -69,7 +69,7 @@ export interface CoreToolOptions extends ScriptToolOptions {
 
 /** Registers the core pack on a server a host already has (its own transport, auth and middleware). */
 export function registerBimCoreTools(server: McpServer, host: BimToolHost, options: CoreToolOptions = {}): void {
-  const effectiveHost: BimToolHost = options.branches ? { ...host, branches: options.branches } : host;
+  const effectiveHost: BimToolHost = withBranchRouting(options.branches ? { ...host, branches: options.branches } : host);
   registerBimScriptTools(server, effectiveHost, options);
   registerBimSummaryReadTools(server, effectiveHost, options);
   registerBimNetworkReadTools(server, effectiveHost, options);

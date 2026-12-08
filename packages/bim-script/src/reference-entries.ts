@@ -3209,10 +3209,10 @@ export default defineScript({
   },
   {
     name: "branches.rebaseFromMain",
-    summary: "Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge without overwriting conflicts. Run in its own script without model edits.",
+    summary: "Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge. Pass optional `resolutions` (`{ elementId, field?, choose: 'ours' | 'theirs' | 'custom', value? }`, where `ours` = Main and `theirs` = branch) to resolve real conflicts deterministically. Run in its own script without model edits.",
     signature: "rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void",
-    example: layout(`    branches.rebaseFromMain(ctx, { summary: "Pull latest Main updates into this branch" });\n    ctx.label("Rebase current branch from Main");`, "{}"),
-    topics: ["branch", "branches", "rebase", "pull from main", "update from main", "sync main", "hosted branch"],
+    example: layout(`    branches.rebaseFromMain(ctx, {\n      summary: "Pull latest Main updates into this branch",\n      // Optional explicit conflict resolutions (ours = Main, theirs = branch):\n      // resolutions: [{ elementId: "part-1", choose: "ours" }],\n    });\n    ctx.label("Rebase current branch from Main");`, "{}"),
+    topics: ["branch", "branches", "rebase", "pull from main", "update from main", "sync main", "hosted branch", "resolutions", "conflicts"],
   },
 ];
 

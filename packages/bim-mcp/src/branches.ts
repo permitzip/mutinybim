@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { branchAcceptsEdits, parseBranchModelId, type BranchRef, type MergeConflict } from "@permitzip/bim-kernel";
-import type { SliceBranchInfo } from "@permitzip/bim-script";
+import { branchAcceptsEdits, branchModelId, parseBranchModelId, type BranchRef, type MergeConflict } from "@permitzip/bim-kernel";
+import type { ScriptBranchRebaseResolution, SliceBranchInfo } from "@permitzip/bim-script";
 import type { AgentSession } from "@permitzip/bim-sync";
 import type { Extra } from "./caller";
+import type { ModelAccess, ModelArgs, ToolResult } from "./host";
 
 /**
  * Hosted model branching contracts and standalone session helpers for MCP tools.
@@ -71,10 +72,11 @@ export interface CallerBranchActions {
     readonly session: AgentSession;
     readonly target: string;
   }): Promise<AgentBranchResult>;
-  /** Pull/rebase Main's latest changes into the current open branch without overwriting conflicts. */
+  /** Pull/rebase Main's latest changes into the current open branch, optionally supplying explicit conflict resolutions (`ours` = Main, `theirs` = branch). */
   rebaseFromMain?(input: {
     readonly session: AgentSession;
     readonly summary?: string;
+    readonly resolutions?: readonly ScriptBranchRebaseResolution[];
   }): Promise<AgentBranchResult>;
   /** Propose this thread's branch to Main; people approve it. */
   proposeMerge(input: {
@@ -261,8 +263,9 @@ function baseModelIdOf(session: AgentSession): string {
 export async function rebaseBranchSession(input: {
   readonly session: AgentSession;
   readonly summary?: string;
+  readonly resolutions?: readonly ScriptBranchRebaseResolution[];
 }): Promise<AgentBranchResult> {
-  const { session, summary } = input;
+  const { session, summary, resolutions } = input;
   if (!session.branchesAvailable()) {
     return { status: "refused", message: NO_BRANCHES_MESSAGE };
   }
@@ -279,7 +282,10 @@ export async function rebaseBranchSession(input: {
       message: `Branch "${current.name}" (${current.branchId}) is ${current.state} and cannot be rebased.`,
     };
   }
-  const reply = await session.request({ type: "branch_rebase" });
+  const reply = await session.request({
+    type: "branch_rebase",
+    ...(resolutions && resolutions.length > 0 ? { resolutions: [...resolutions] } : {}),
+  });
   if (reply.type === "request_refused") {
     return { status: "refused", message: reply.reason };
   }
@@ -377,8 +383,12 @@ export function sessionBranchActions(store?: ActiveBranchStore): BranchActions {
         };
       },
 
-      async rebaseFromMain({ session, summary }) {
-        return rebaseBranchSession({ session, ...(summary !== undefined ? { summary } : {}) });
+      async rebaseFromMain({ session, summary, resolutions }) {
+        return rebaseBranchSession({
+          session,
+          ...(summary !== undefined ? { summary } : {}),
+          ...(resolutions && resolutions.length > 0 ? { resolutions } : {}),
+        });
       },
 
       async proposeMerge({ session, summary }) {
@@ -414,4 +424,145 @@ export function sessionBranchActions(store?: ActiveBranchStore): BranchActions {
       },
     };
   };
+}
+
+const BRANCH_ROUTED = Symbol.for("@permitzip/bim-mcp/branch-routed");
+
+type BranchRoutableHost = {
+  readonly withModel?: ModelAccess["withModel"];
+  readonly withArea?: ModelAccess["withArea"];
+  readonly edit?: ModelAccess["edit"];
+};
+
+type ProbeOpener = <T>(
+  extra: unknown,
+  args: { project_id: string; model_id: string; branch?: string },
+  work: (session: AgentSession) => Promise<T>,
+) => Promise<T>;
+
+function isToolResultLike(value: unknown): value is ToolResult {
+  return typeof value === "object" && value !== null && Array.isArray((value as ToolResult).content);
+}
+
+function toolResultErrorText(result: ToolResult): string {
+  const first = result.content[0];
+  return first && first.type === "text" && first.text.trim().length > 0
+    ? first.text
+    : "Failed to open model session while resolving branch target.";
+}
+
+function makeProbeOpener(host: BranchRoutableHost): ProbeOpener | null {
+  if (host.withModel) {
+    const open = host.withModel.bind(host);
+    return (extra, args, work) => open(extra, args, work);
+  }
+  if (host.withArea) {
+    const openArea = host.withArea.bind(host);
+    return async <T>(
+      extra: unknown,
+      args: { project_id: string; model_id: string; branch?: string },
+      work: (session: AgentSession) => Promise<T>,
+    ): Promise<T> => {
+      let ran = false;
+      let outcome!: T;
+      const res = await openArea(extra, args, async (session) => {
+        ran = true;
+        outcome = await work(session);
+        return outcome;
+      });
+      if (ran) return outcome;
+      if (isToolResultLike(res)) throw new Error(toolResultErrorText(res));
+      return res;
+    };
+  }
+  return null;
+}
+
+async function resolveRoutedModelArgs<T extends ModelArgs>(
+  openProbe: ProbeOpener | null,
+  extra: unknown,
+  rawArgs: T,
+  activeBranches?: ActiveBranchStore,
+): Promise<T> {
+  const validated = validateBranchModelArgs(rawArgs);
+  if (parseBranchModelId(validated.model_id)) {
+    return validated;
+  }
+  const baseModelId = validated.model_id;
+  if (validated.branch !== undefined) {
+    if (validated.branch.trim().toLowerCase() === "main") {
+      return { ...validated, model_id: baseModelId, branch: "main" };
+    }
+    if (!openProbe) return validated;
+    const targetBranch = validated.branch;
+    const resolvedBranchId = await openProbe(
+      extra,
+      { project_id: validated.project_id, model_id: baseModelId, branch: "main" },
+      async (probe) => {
+        if (!probe.branchesAvailable()) {
+          throw new Error(`This model server does not support hosted branches; cannot target branch "${targetBranch}".`);
+        }
+        const known = await listSessionBranches(probe);
+        const resolved = resolveBranchTarget(known, targetBranch);
+        if (!resolved.ok) throw new Error(resolved.message);
+        return resolved.branchId;
+      },
+    );
+    const next = {
+      ...validated,
+      model_id: resolvedBranchId ? branchModelId(baseModelId, resolvedBranchId) : baseModelId,
+    };
+    delete (next as { branch?: string }).branch;
+    return next;
+  }
+  const activeBranchId = activeBranches?.get(callerBranchKey(extra), baseModelId) ?? null;
+  if (activeBranchId) {
+    return { ...validated, model_id: branchModelId(baseModelId, activeBranchId) };
+  }
+  return validated;
+}
+
+/**
+ * Wraps a host's `withModel` / `withArea` / `edit` once so every MCP host
+ * automatically supports `args.branch` (`"main"`, branch ID, composite
+ * `<base>~<id>`, or exact branch name) without duplicating branch-target
+ * lookup logic per host. Idempotent: wrapping an already-wrapped host is a
+ * no-op.
+ */
+export function withBranchRouting<H extends BranchRoutableHost>(
+  host: H,
+  options: { readonly activeBranches?: ActiveBranchStore } = {},
+): H {
+  if (Reflect.get(host, BRANCH_ROUTED) === true) return host;
+  const openProbe = makeProbeOpener(host);
+  const { activeBranches } = options;
+  const routed: H = {
+    ...host,
+    ...(host.withModel
+      ? {
+          withModel: async (extra, args, work) => {
+            const targetArgs = await resolveRoutedModelArgs(openProbe, extra, args, activeBranches);
+            return host.withModel!(extra, targetArgs, work);
+          },
+        }
+      : {}),
+    ...(host.withArea
+      ? {
+          withArea: async (extra, args, work) => {
+            const targetArgs = await resolveRoutedModelArgs(openProbe, extra, args, activeBranches);
+            return host.withArea!(extra, targetArgs, work);
+          },
+        }
+      : {}),
+    ...(host.edit
+      ? {
+          edit: async (tool, extra, args, editArgs, build, afterSave) => {
+            const targetArgs = await resolveRoutedModelArgs(openProbe, extra, args, activeBranches);
+            return host.edit!(tool, extra, targetArgs, editArgs, build, afterSave);
+          },
+        }
+      : {}),
+  };
+  Object.defineProperty(routed, BRANCH_ROUTED, { value: true, enumerable: false });
+  return routed;
 }

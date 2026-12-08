@@ -410,7 +410,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     head: () => sequencer.head(),
     ...(branchRef && mainHistory && baseSource && parentModelId
       ? {
-          rebase: (who) =>
+          rebase: (who, resolutions) =>
             sequencer.serialize(async () => {
               const current = branchService?.current() ?? branchRef;
               const allRows = await pgLineages.rows(current.baseModelId);
@@ -426,6 +426,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
                 mainHeadModel,
                 mainHistory,
                 branchHistory: ownHistory,
+                ...(resolutions && resolutions.length > 0 ? { resolutions } : {}),
                 actor: {
                   id: who.actorId,
                   name: who.actorId,

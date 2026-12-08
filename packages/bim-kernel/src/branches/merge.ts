@@ -50,8 +50,11 @@ function derivedTotalKeysOf(el: BimElement): ReadonlySet<string> {
 /**
  * Topological / graph-coupling fields whose concurrent edits on the same element
  * can violate cross-element invariants (such as closing a directed loop across
- * service links or breaking host/connector backlinks). When both sides modify an
- * element and either side changes one of these fields, never auto-merge silently.
+ * service links or breaking host/connector backlinks). When BOTH sides modify
+ * graph-coupling fields on the same element differently, never auto-merge silently.
+ * When only ONE side changes graph-coupling fields and the other side edits
+ * unrelated non-graph fields (e.g. `constructionStageId`, `classification`,
+ * `values`), let field-level 3-way merge combine them cleanly.
  */
 const GRAPH_COUPLING_MERGE_KEYS = new Set([
   "feeds",
@@ -80,15 +83,23 @@ function collectGraphCouplingConflictFields(
   oursObj: Record<string, unknown>,
   theirsObj: Record<string, unknown>,
 ): MergeFieldConflict[] {
+  let oursChanged = false;
+  let theirsChanged = false;
   const touched: MergeFieldConflict[] = [];
   for (const key of GRAPH_COUPLING_MERGE_KEYS) {
     const bv = key in baseObj ? baseObj[key] : undefined;
     const ov = key in oursObj ? oursObj[key] : undefined;
     const tv = key in theirsObj ? theirsObj[key] : undefined;
-    if (!sameValue(bv, ov) || !sameValue(bv, tv)) {
+    const oChanged = !sameValue(bv, ov);
+    const tChanged = !sameValue(bv, tv);
+    if (oChanged) oursChanged = true;
+    if (tChanged) theirsChanged = true;
+    if (oChanged || tChanged) {
       touched.push({ path: key, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
     }
   }
+  if (!oursChanged || !theirsChanged) return [];
+  if (touched.every((f) => sameValue(f.ours, f.theirs))) return [];
   return touched;
 }
 
@@ -270,16 +281,28 @@ export function threeWayMerge(
     if (seen.has(id)) continue;
     seen.add(id);
     const theirs = branch(id);
+    const baseEl = base(id);
+    if (content(baseEl) === content(theirs)) {
+      // Branch edited and later reverted this element back to its base state:
+      // net no-op on the branch, so keep Main's state without conflict.
+      alreadyOnMain.push(id);
+      continue;
+    }
     if (!mainSet.has(id)) {
       writes.push({ elementId: id, record: theirs });
       continue;
     }
     const ours = main(id);
+    if (content(baseEl) === content(ours)) {
+      // Main edited and later reverted this element back to its base state:
+      // net no-op on Main, so take the branch's change without conflict.
+      writes.push({ elementId: id, record: theirs });
+      continue;
+    }
     if (content(ours) === content(theirs)) {
       alreadyOnMain.push(id);
       continue;
     }
-    const baseEl = base(id);
     const kind = conflictKindOf(baseEl, ours, theirs);
     if (baseEl !== null && ours !== null && theirs !== null && baseEl.kind === ours.kind && baseEl.kind === theirs.kind) {
       const baseRec = baseEl as unknown as Record<string, unknown>;

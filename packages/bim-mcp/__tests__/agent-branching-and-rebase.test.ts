@@ -18,6 +18,7 @@ import {
   LOCAL_SCHEMAS,
   createBimToolServer,
   normalizeBranchModelArgs,
+  withBranchRouting,
 } from "@permitzip/bim-mcp";
 import {
   LOCAL_RUNS_WHERE,
@@ -537,6 +538,26 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
     const branchAfterConflict = await models.head(`demo~${branchId}`);
     expect((branchAfterConflict?.elements["level-shared-676"] as { name?: string } | undefined)?.name).toBe("Shared (Branch)");
 
+    // Resolve the conflict explicitly via branches.rebaseFromMain(ctx, { resolutions }) taking Main ("ours").
+    const resolvePreview = await call("bim_run_script", {
+      model_id: "demo",
+      script: {
+        source: branchScript(
+          'branches.rebaseFromMain(ctx, { summary: "Accept Main level name", resolutions: [{ elementId: "level-shared-676", choose: "ours" }] });',
+        ),
+        reads: {},
+      },
+    });
+    const resolveResult = await call("bim_apply_output", (resolvePreview.apply_with as { args: Body }).args);
+    expect(resolveResult).toMatchObject({
+      status: "saved",
+      kind: "branch_action",
+      action: "rebase_from_main",
+      branch_result: "rebased",
+    });
+    const branchAfterResolve = await models.head(`demo~${branchId}`);
+    expect((branchAfterResolve?.elements["level-shared-676"] as { name?: string } | undefined)?.name).toBe("Shared (Main)");
+
     // Return active thread to Main cleanly.
     const backToMain = await call("bim_run_script", {
       model_id: "demo",
@@ -548,4 +569,54 @@ describe("hosted branching (#672) and disjoint-changeset rebase (#669)", () => {
       branch: null,
     });
   }, 180_000);
+
+  test("withBranchRouting resolves branch by name, id, or main automatically for custom hosts that ignore args.branch", async () => {
+    const routingModels = startInMemoryModelServer({ branches: true, seededModelsOnly: true });
+    await routingModels.seed(starterModel("demo"));
+    try {
+      const baseHost = createLocalHost({ server: routingModels, repoRoot: REPO_ROOT, approve: "auto" });
+
+      // Create an open branch named "Update 4D and 5D" via the local host.
+      let branchId = "";
+      await baseHost.withModel({}, { project_id: "local", model_id: "demo" }, async (s) => {
+        const reply = await s.request({ type: "branch_create", name: "Update 4D and 5D" });
+        if (reply.type !== "branch_saved") throw new Error("expected branch_saved");
+        branchId = reply.branch.branchId;
+      });
+      expect(branchId).toBeTruthy();
+
+      // Minimal custom host that ONLY inspects args.model_id (deliberately strips args.branch,
+      // simulating a hosted adapter that only understands `<base>` and `<base>~<branchId>`).
+      const seenArgs: Array<{ model_id: string; branch?: string }> = [];
+      const minimalHost = withBranchRouting({
+        withModel: (extra, args, work) => {
+          seenArgs.push({ model_id: args.model_id, ...(args.branch !== undefined ? { branch: args.branch } : {}) });
+          return baseHost.withModel(extra, { project_id: args.project_id, model_id: args.model_id }, work);
+        },
+        withArea: (extra, args, work) => {
+          seenArgs.push({ model_id: args.model_id, ...(args.branch !== undefined ? { branch: args.branch } : {}) });
+          return baseHost.withArea(extra, { project_id: args.project_id, model_id: args.model_id }, work);
+        },
+      });
+
+      // 1. Target by exact branch name ("Update 4D and 5D")
+      const byName = await minimalHost.withArea({}, { project_id: "local", model_id: "demo", branch: "Update 4D and 5D" }, async (s) => s.branch()?.branchId ?? null);
+      expect(byName).toBe(branchId);
+
+      // 2. Target by branch ID
+      const byId = await minimalHost.withModel({}, { project_id: "local", model_id: "demo", branch: branchId }, async (s) => s.branch()?.name ?? null);
+      expect(byId).toBe("Update 4D and 5D");
+
+      // 3. Target explicit "main" -> preserves branch: "main" and opens base model
+      seenArgs.length = 0;
+      const onMain = await minimalHost.withModel({}, { project_id: "local", model_id: "demo", branch: "main" }, async (s) => s.branch());
+      expect(onMain).toBeNull();
+      expect(seenArgs).toEqual([{ model_id: "demo", branch: "main" }]);
+
+      // 4. Idempotent: wrapping an already-wrapped host returns the exact same reference
+      expect(withBranchRouting(minimalHost)).toBe(minimalHost);
+    } finally {
+      await routingModels.close();
+    }
+  });
 });
