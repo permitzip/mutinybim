@@ -8,50 +8,14 @@
  * loads only the add-ons its model pins, so an add-on nobody pinned never
  * runs its code.
  */
-export const OPT_IN_ADDONS_ENV = "MUTINYBIM_OPT_IN_ADDONS";
+import { checkOptInList, optInAddOnNames as readOptInAddOnNames, type OptInAddOn, type OptInProbe } from "@permitzip/bim-kernel/packs";
 
-/** The build's inventory of the opt-in add-ons it carries, beside the two bundle files; a host can compare it at start-up. */
-export const OPT_IN_INVENTORY_FILE = "opt-in-addons.json";
-
-const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
-
-/** One carried opt-in add-on: the module the build was given, and its add-on's id and version. */
-export interface OptInAddOn {
-  readonly package: string;
-  readonly id: string;
-  readonly version: string;
-}
+// The list's reader and check are shared with the model server (`@permitzip/bim-kernel/packs`, `opt-in-list.ts`).
+export { OPT_IN_ADDONS_ENV, OPT_IN_INVENTORY_FILE, type OptInAddOn, type OptInProbe, type OptInProbeEntry } from "@permitzip/bim-kernel/packs";
 
 /** The package names the list holds, in order, without repeats; throws naming any entry that isn't a package name. */
 export function optInAddOnNames(env: Readonly<Record<string, string | undefined>> = process.env): readonly string[] {
-  const names = [
-    ...new Set(
-      (env[OPT_IN_ADDONS_ENV] ?? "")
-        .split(",")
-        .map((n) => n.trim())
-        .filter((n) => n.length > 0),
-    ),
-  ];
-  const bad = names.filter((n) => !PACKAGE_NAME.test(n));
-  if (bad.length > 0) throw new Error(`${OPT_IN_ADDONS_ENV} lists add-on packages by name, separated by commas. Not a package name: ${bad.join(", ")}.`);
-  return names;
-}
-
-/** What the probe reports for one listed module. */
-export interface OptInProbeEntry {
-  readonly package: string;
-  /** The module threw while loading. */
-  readonly loadError?: string;
-  readonly hasPack?: boolean;
-  readonly id?: unknown;
-  readonly version?: unknown;
-  readonly firstParty?: boolean;
-}
-
-/** What the probe prints: the first-party add-on ids, and each listed module's add-on. */
-export interface OptInProbe {
-  readonly firstPartyIds: readonly string[];
-  readonly entries: readonly OptInProbeEntry[];
+  return readOptInAddOnNames(env);
 }
 
 /**
@@ -64,6 +28,7 @@ export function optInProbeModule(specifiers: readonly string[]): string {
   return [
     'import { writeFileSync } from "node:fs";',
     'import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";',
+    'import { optInProbeEntry } from "@permitzip/bim-kernel/packs";',
     "const listed: [string, () => Promise<Record<string, unknown>>][] = [",
     ...loaders,
     "];",
@@ -71,10 +36,7 @@ export function optInProbeModule(specifiers: readonly string[]): string {
     "  const entries: unknown[] = [];",
     "  for (const [name, load] of listed) {",
     "    try {",
-    "      const pack = (await load()).addOnPack as { manifest?: { id?: unknown; version?: unknown; firstParty?: unknown }; contributions?: unknown } | undefined;",
-    "      const manifest = pack?.manifest;",
-    "      const hasPack = typeof manifest === 'object' && manifest !== null && Array.isArray(pack?.contributions);",
-    "      entries.push(hasPack ? { package: name, hasPack, id: manifest.id, version: manifest.version, firstParty: manifest.firstParty === true } : { package: name, hasPack });",
+    "      entries.push(optInProbeEntry(name, await load()));",
     "    } catch (err) {",
     "      entries.push({ package: name, loadError: err instanceof Error ? err.message : String(err) });",
     "    }",
@@ -89,23 +51,7 @@ export function optInProbeModule(specifiers: readonly string[]): string {
 
 /** The carried add-ons, in list order; throws, naming every problem, when a module won't load, has no add-on, is first-party, or repeats an id. */
 export function checkOptInProbe(probe: OptInProbe): readonly OptInAddOn[] {
-  const problems: string[] = [];
-  const firstParty = new Set(probe.firstPartyIds);
-  const seen = new Map<string, string>();
-  const carried: OptInAddOn[] = [];
-  for (const entry of probe.entries) {
-    const name = entry.package;
-    if (entry.loadError !== undefined) problems.push(`${name} threw while loading (${entry.loadError})`);
-    else if (!entry.hasPack) problems.push(`${name} has no add-on (its package needs an addOnPack export)`);
-    else if (typeof entry.id !== "string" || typeof entry.version !== "string") problems.push(`${name}'s addOnPack has no id or version`);
-    else if (entry.firstParty) problems.push(`${name}'s add-on ${entry.id} is first-party, and the runner already carries it`);
-    else if (firstParty.has(entry.id)) problems.push(`${name}'s add-on uses the id ${entry.id}, which a first-party add-on has`);
-    else if (seen.has(entry.id)) problems.push(`${name}'s add-on uses the id ${entry.id}, as ${seen.get(entry.id)} does`);
-    else {
-      seen.set(entry.id, name);
-      carried.push({ package: name, id: entry.id, version: entry.version });
-    }
-  }
+  const { carried, problems } = checkOptInList(probe);
   if (problems.length > 0) throw new Error(`The script machine's opt-in add-on list is wrong: ${problems.join("; ")}.`);
   return carried;
 }

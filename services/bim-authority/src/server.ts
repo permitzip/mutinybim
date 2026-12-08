@@ -48,7 +48,8 @@ import {
 import { LineageError, lineageModelId } from "@permitzip/bim-kernel/lineages";
 import { branchAcceptsEdits, branchClosedMessage, branchModelId, hostedIds, parseBranchModelId, warmModel, type Actor, type BranchRef, type Changeset, type ModelState, type WarmTimings } from "@permitzip/bim-kernel";
 import { unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
-import { bindServedModelState, ensureFirstPartyAddOns, touchesModelSetup } from "./packs";
+import { bindServedModelState, ensureFirstPartyAddOns, setInstalledPacks, touchesModelSetup } from "./packs";
+import { loadOptInAddOns } from "./opt-in";
 import { loadConfig, servedModelId, type ServedModels } from "./config";
 import { OPENING_ELSEWHERE, RECONNECTING, REFRESHING_SIGN_IN, REVOKED, WRONG_MODEL } from "./messages";
 import { connect, LeaseHeldError, loadHeadTimed, PostgresCommitStore } from "./pg-store";
@@ -76,6 +77,10 @@ import { ImportService, PgImportRuns, convertInThread, proposalOwnerCanWrite } f
 /** The optional plug-in supplies sign-in and permissions for a hosted installation. */
 const hostModule = process.env.MUTINYBIM_AUTH_MODE === "native" ? null : await loadModelServerHostModule(process.env.MUTINYBIM_AUTHORIZER_MODULE);
 const config = loadConfig(process.env, { forbiddenDbRefDigests: hostModule?.forbiddenDbRefDigests ?? [] });
+// The opt-in add-ons (MUTINYBIM_OPT_IN_ADDONS), checked against the script runner's list when one is named; a wrong list stops the start like any other [config] error.
+const optIn = await loadOptInAddOns(process.env);
+setInstalledPacks(optIn.packs);
+if (optIn.carried.length > 0) console.log(`[bim-authority] opt-in add-ons available (on only where a model pins them): ${optIn.carried.map((a) => `${a.id} ${a.version} (${a.package})`).join(", ")}${optIn.comparedWith ? `; matches the script runner's ${optIn.comparedWith}` : ""}`);
 const sql = connect(config.dbUrl, 8);
 const nativeBrowser = config.authMode === "native" ? nativeBrowserRoutes(sql, process.env, config.local) : null;
 const nativeMembers = config.authMode === "native" ? new PgNativeModelMembers(sql) : null;

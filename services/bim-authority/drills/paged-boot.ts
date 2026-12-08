@@ -17,7 +17,7 @@ import { canonicalJson, executeCommand, warmModel, withUpgradePolicy, type BimEl
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { BOOT_PAGE_SIZE, connect, loadHeadTimed } from "../src/pg-store";
-import { INSTALLED_PACKS, bindServedModelState, ensureFirstPartyAddOns } from "../src/packs";
+import { installedPacks, bindServedModelState, ensureFirstPartyAddOns } from "../src/packs";
 
 const url = process.env.BIM_BOOT_DRILL_DB_URL;
 if (!url) throw new Error("Set BIM_BOOT_DRILL_DB_URL to the model database (read only)");
@@ -84,7 +84,7 @@ if (process.env.BIM_BOOT_DRILL_ADDONS === "1") {
   // command under this server's features; each open then reads them as if they were stored rows.
   const setupRecords = await sql.begin("isolation level repeatable read read only", async (tx) => {
     const loaded = (await loadHeadTimed(tx, modelId, BOOT_PAGE_SIZE)).head.model;
-    const switched = INSTALLED_PACKS.reduce((m: ModelState, pack) => {
+    const switched = installedPacks().reduce((m: ModelState, pack) => {
       const r = withUpgradePolicy((f) => SERVER_FEATURES.includes(f), () => executeCommand(m, { type: "set_model_addon", packId: pack.manifest.id, version: pack.manifest.version, on: true }));
       if (!r.ok) throw new Error(`switching ${pack.manifest.id} on refused: ${r.error.message}`);
       return r.model;
@@ -109,7 +109,7 @@ if (process.env.BIM_BOOT_DRILL_ADDONS === "1") {
     on.push(await open(true));
   }
   const ratio = median(on) / median(off);
-  console.log(`open with add-ons off: median ${median(off).toFixed(2)} ms; with ${INSTALLED_PACKS.map((p) => p.manifest.id).join(" + ")} on: median ${median(on).toFixed(2)} ms over ${runs} (${Object.keys(setupRecords).length} setup records); ratio ${ratio.toFixed(3)} (budget <= 1.05)`);
+  console.log(`open with add-ons off: median ${median(off).toFixed(2)} ms; with ${installedPacks().map((p) => p.manifest.id).join(" + ")} on: median ${median(on).toFixed(2)} ms over ${runs} (${Object.keys(setupRecords).length} setup records); ratio ${ratio.toFixed(3)} (budget <= 1.05)`);
   if (ratio > 1.05) ok = false;
 }
 console.log(ok ? "PASS: paged boot equals full boot" : "FAIL");

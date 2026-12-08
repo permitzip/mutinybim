@@ -6,7 +6,9 @@ import { FIRST_PARTY_ADDONS, installFirstPartyAddOns } from '@permitzip/bim-firs
  * The add-ons this deployment can open models with, beyond the
  * first-party trades. Structural (round 14) and Civil are first-party (on in
  * every model); additional Preview or outside add-ons join here. The model
- * server keeps the same list (`services/bim-authority/src/packs.ts`).
+ * server and the script runner read theirs from `MUTINYBIM_OPT_IN_ADDONS`
+ * (#447, `optInAddOnNames` in `@permitzip/bim-kernel/packs`); this list is
+ * still edited by hand, because each host bundles the editor itself.
  */
 export const INSTALLED_PACKS: readonly Pack[] = []
 

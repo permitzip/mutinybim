@@ -8,7 +8,7 @@
  */
 import { DEFAULT_SETTINGS, DISCIPLINE_POINT, addonSetupId, commandSchema, installModelSetupHost, planCommit, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { activePackSet, definePack, unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
-import { INSTALLED_PACKS, bindServedModelState, ensureFirstPartyAddOns, touchesModelSetup } from "../packs";
+import { installedPacks, bindServedModelState, ensureFirstPartyAddOns, touchesModelSetup } from "../packs";
 
 const TEST_PREVIEW_PACK = definePack({ id: "zz", name: "Preview test", version: "0.1.0", kernel: "^1.0.0" }, []);
 
@@ -32,7 +32,7 @@ beforeAll(() => {
   installModelSetupHost(() => [TEST_PREVIEW_PACK]);
 });
 afterAll(() => {
-  installModelSetupHost(() => INSTALLED_PACKS);
+  installModelSetupHost(installedPacks);
 });
 afterEach(() => {
   unbindModelPacks("x8-served");

@@ -7,7 +7,7 @@
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { activePackSet, definePack, unbindModelPacks, withModelPacks } from "@permitzip/bim-kernel/packs";
 import { CLASS_POINT } from "@permitzip/bim-kernel/registry";
-import { INSTALLED_PACKS, bindServedModelPacks } from "../packs";
+import { installedPacks, bindServedModelPacks } from "../packs";
 
 const zz = definePack({ id: "zz", name: "Test add-on", version: "1.0.0", kernel: "^1.0.0" }, []);
 
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 it("ships Structural (round 14) and Civil as first-party add-ons active on every served model", () => {
-  expect(INSTALLED_PACKS.map((p) => p.manifest.id)).toEqual([]);
+  expect(installedPacks().map((p) => p.manifest.id)).toEqual([]);
   bindServedModelPacks("m-plain", DEFAULT_SETTINGS);
   expect(withModelPacks("m-plain", () => [activePackSet().has("civil"), activePackSet().packItems(CLASS_POINT).some((c) => c.id.startsWith("civil.")), activePackSet().packItems(CLASS_POINT).some((c) => c.id === "struct.beam_steel")])).toEqual([true, true, true]);
 });
