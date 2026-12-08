@@ -398,6 +398,79 @@ describe("NFPA 101 §7.9.2.1 / IBC §1008.3.5 emergency egress pass/fail, calcs,
     return runCmds(m, fixtures);
   }
 
+  it("separates unsampled routes, missing emergency fixtures, and measured threshold failures", () => {
+    const registry = builtinCalcRegistry();
+    const noRoutes = registry.run({ calc: "electrical.photometrics_egress", model: emptyModel(), inputs: {} });
+    expect(noRoutes.ok).toBe(true);
+    if (!noRoutes.ok) throw new Error(noRoutes.reason);
+    expect(noRoutes.run.values).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "status", value: "NOT CHECKED" }),
+      expect.objectContaining({ key: "initial_avg_fc", value: null }),
+      expect.objectContaining({ key: "end_90min_min_fc", value: null }),
+    ]));
+    expect(noRoutes.run.detail).toMatchObject({ modelId: "phot-test", revision: 0, basis: "configured_model_criteria",
+      coverage: { checkedPaths: 0, status: "not_checked", scope: "model_and_explicit" } });
+
+    const dark = buildCorridorModel({ emergencyMode: "none", fixtureCount: 1 });
+    const darkRun = registry.run({ calc: "electrical.photometrics_egress", model: dark, inputs: {} });
+    if (!darkRun.ok) throw new Error(darkRun.reason);
+    expect(darkRun.run.values).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "status", value: "NOT CHECKED" }),
+      expect.objectContaining({ key: "not_checked_paths", value: 1 }),
+      expect.objectContaining({ key: "failing_paths", value: 0 }),
+    ]));
+    expect(darkRun.run.detail).toMatchObject({ paths: [{ evidence: { status: "not_checked", reason: "no_eligible_fixture", candidateFixtureIds: [] } }] });
+
+    const dim = buildCorridorModel({ emergencyMode: "battery_pack", fixtureCount: 1, emergencyLumens: 10 });
+    const dimRun = registry.run({ calc: "electrical.photometrics_egress", model: dim, inputs: {} });
+    if (!dimRun.ok) throw new Error(dimRun.reason);
+    expect(dimRun.run.values).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: "status", value: "FAIL" }),
+      expect.objectContaining({ key: "not_checked_paths", value: 0 }),
+      expect.objectContaining({ key: "failing_paths", value: 1 }),
+    ]));
+    expect(dimRun.run.detail).toMatchObject({ paths: [{ evidence: { status: "fail", candidateFixtureIds: ["em-1"] } }] });
+  });
+
+  it("does not retarget explicit route evidence to another level and keeps excluded routes separate", () => {
+    const m = runCmds(buildCorridorModel({ emergencyMode: "battery_pack", fixtureCount: 2, emergencyLumens: 1400 }), [
+      { type: "create_level", levelId: "L2", name: "Upper", elevationMm: 4000 },
+    ]);
+    const outline = [{ x: 0, y: 0 }, { x: 30 * FT, y: 0 }, { x: 30 * FT, y: 6 * FT }, { x: 0, y: 6 * FT }];
+    const paths = [
+      { id: "valid", name: "Read this path", levelId: "L1", outline },
+      { id: "missing", name: "Missing level", levelId: "deleted-storey", outline },
+      { id: "upper", name: "Not part of this filter", levelId: "L2", outline },
+      { id: "contradiction", name: "Mismatched ID and label", levelId: "L1", levelName: "Upper", outline },
+      { id: "duplicate", name: "First duplicate", levelId: "L1", outline },
+      { id: "duplicate", name: "Second duplicate", levelId: "L1", outline },
+    ];
+    const result = evaluateEgressPhotometrics(m, { explicitOnly: true, level: "L1", egressPaths: paths });
+    expect(result.paths).toMatchObject([{ pathId: "valid", levelId: "L1", evidence: { status: "pass", candidateFixtureIds: ["em-1", "em-2"] } }]);
+    expect(result.coverage).toEqual({
+      status: "not_checked", scope: "explicit_only", levelFilter: "L1", checkedPaths: 1, uncheckedPaths: 3,
+      ignoredByLevelFilter: ["upper"], uncheckedRoutes: [
+        { pathId: "missing", reason: "unresolved_level" }, { pathId: "contradiction", reason: "unresolved_level" },
+        { pathId: "duplicate", reason: "duplicate_path_id" },
+      ],
+    });
+    const missingChoice = evaluateEgressPhotometrics(m, { explicitOnly: true, egressPaths: [{ id: "no-level", name: "Unbound", outline }] });
+    expect(missingChoice.paths).toEqual([]);
+    expect(missingChoice.coverage.uncheckedRoutes).toEqual([{ pathId: "no-level", reason: "unresolved_level" }]);
+  });
+
+  it("keeps explicit-only and reflectance inputs isolated in the current revision cache", () => {
+    const m = buildCorridorModel({ emergencyMode: "battery_pack", fixtureCount: 2, emergencyLumens: 1400 });
+    const automatic = evaluateEgressPhotometrics(m);
+    expect(automatic.coverage.status).toBe("pass");
+    const explicit = evaluateEgressPhotometrics(m, { explicitOnly: true, egressPaths: [] });
+    expect(explicit).toMatchObject({ coverage: { status: "not_checked", scope: "explicit_only" }, paths: [] });
+    expect(evaluateEgressPhotometrics(m)).toBe(automatic);
+    const black = evaluateEgressPhotometrics(m, { interReflectance: true, reflectances: { ceiling: 0, wall: 0, floor: 0 } });
+    const reflective = evaluateEgressPhotometrics(m, { interReflectance: true, reflectances: { ceiling: 0.8, wall: 0.5, floor: 0.2 } });
+    expect(reflective.overallAvgFc).toBeGreaterThan(black.overallAvgFc);
+  });
+
   it("passes NFPA 101 initial and 90-min checks with 2 battery-backed corridor fixtures and populates calcs + schedules", () => {
     const m = buildCorridorModel({ emergencyMode: "battery_pack", emergencyLumens: 1400, fixtureCount: 2 });
     const reg = builtinCalcRegistry();
@@ -455,7 +528,7 @@ describe("NFPA 101 §7.9.2.1 / IBC §1008.3.5 emergency egress pass/fail, calcs,
     expect(egGen.paths[0]!.avgFc90Min).toBeCloseTo(egGen.paths[0]!.avgFc, 2);
 
     // Render failing egress plan to SVG and verify contours, grid numbers, and bold crimson fail highlights (#dc2626)
-    const withView = runCmds(failingBattery, [
+    const renderPlan = (model: ModelState) => runCmds(model, [
       {
         type: "create_view",
         viewId: "v-egress",
@@ -473,6 +546,7 @@ describe("NFPA 101 §7.9.2.1 / IBC §1008.3.5 emergency egress pass/fail, calcs,
       { type: "place_viewport", viewportId: "vp-eg", sheetId: "sh-eg", viewId: "v-egress", center: { x: 400, y: 300 } },
     ]);
 
+    const withView = renderPlan(failingBattery);
     const view = withView.elements[asElementId("v-egress")] as ViewElement;
     expect(view.props?.photometrics?.photometricsMode).toBe("egress");
 
@@ -485,6 +559,14 @@ describe("NFPA 101 §7.9.2.1 / IBC §1008.3.5 emergency egress pass/fail, calcs,
     expect(svg).toContain("0.1 fc");
     expect(svg).toContain("#dc2626"); // crimson fail highlight border
     expect(svg).toContain("#fee2e2"); // crimson fail highlight fill
+    const withoutEmergency = renderPlan(buildCorridorModel({ emergencyMode: "none", fixtureCount: 1 }));
+    const uncheckedSvg = sceneToSvg(buildSheetSceneFor(withoutEmergency, "sh-eg", { projectName: "Egress Test" }));
+    expect(uncheckedSvg).toContain("MODELED EGRESS LIGHTING - NOT CHECKED");
+    expect(uncheckedSvg).not.toContain("EGRESS LIGHTING (NFPA 101) — FAIL");
+    const schedule = evaluateFormSchedule(withoutEmergency, { kind: "egress_lighting_compliance", template: builtinFormTemplate("egress_lighting_compliance") });
+    expect(JSON.stringify(schedule.grid.rows[0])).toContain("NOT CHECKED");
+    expect(JSON.stringify(schedule.grid.rows[0])).not.toContain("0.00 / 0.00");
+
   });
 });
 

@@ -20,11 +20,32 @@ import { finish, type ExecuteResult } from "../command-core";
 import { TrackedReader } from "../model";
 import { mergedPhaseOrderProblem } from "../organization/phase-order";
 import { draftElements } from "../store";
+import { treeNetwork } from "../tree-network";
 import type { BimElement, Connection, ConnectorRef, ElementId, ModelState } from "../types";
 import type { ElementCoverage } from "../responsibility/types";
 import type { ConnectionChanges, ElementAt, MergeConflict, MergeConflictKind, MergeFieldConflict, MergePart, MergeResolution, MergeWrite, ThreeWayMerge } from "./merge-types";
 
 const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
+
+/**
+ * Top-level keys written by registered derived tree totals (`recomputeDerived`).
+ * Because derived totals are always recomputed from authored values on commit,
+ * concurrent edits to disjoint leaves on the same shared upstream trunk or source
+ * must not falsely conflict on these fields.
+ */
+function derivedTotalKeysOf(el: BimElement): ReadonlySet<string> {
+  const keys = new Set<string>();
+  const rec = el as unknown as Record<string, unknown>;
+  for (const total of treeNetwork().totals) {
+    const stored = total.stored(el);
+    if (stored === undefined) continue;
+    const probe = total.withTotal(el, stored + 1) as unknown as Record<string, unknown>;
+    for (const key of Object.keys(probe)) {
+      if (probe[key] !== rec[key]) keys.add(key);
+    }
+  }
+  return keys;
+}
 
 /**
  * Topological / graph-coupling fields whose concurrent edits on the same element
@@ -82,11 +103,12 @@ function mergeObjectThreeWay(
   prefix: string,
   conflicts: MergeFieldConflict[],
   skipIgnoredTopLevel: boolean,
+  derivedKeys?: ReadonlySet<string>,
 ): Record<string, unknown> {
   const keys = new Set<string>([...Object.keys(baseObj), ...Object.keys(oursObj), ...Object.keys(theirsObj)]);
   const out: Record<string, unknown> = {};
   for (const key of keys) {
-    if (skipIgnoredTopLevel && IGNORED_MERGE_KEYS.has(key)) {
+    if (skipIgnoredTopLevel && (IGNORED_MERGE_KEYS.has(key) || derivedKeys?.has(key))) {
       if (key in oursObj) out[key] = oursObj[key];
       continue;
     }
@@ -274,6 +296,7 @@ export function threeWayMerge(
         continue;
       }
       const fieldConflicts: MergeFieldConflict[] = [];
+      const derivedKeys = derivedTotalKeysOf(ours);
       const mergedRecord = mergeObjectThreeWay(
         baseRec,
         oursRec,
@@ -281,8 +304,13 @@ export function threeWayMerge(
         "",
         fieldConflicts,
         true,
+        derivedKeys,
       ) as unknown as BimElement;
       if (fieldConflicts.length === 0) {
+        if (content(mergedRecord) === content(ours)) {
+          alreadyOnMain.push(id);
+          continue;
+        }
         autoMerged.push(id);
         writes.push({ elementId: id, record: mergedRecord });
         continue;

@@ -196,6 +196,16 @@ export class Sequencer {
     return { revision: model.revision, model, canonical: canonicalJson(model) };
   }
 
+  /** Run an exclusive model-level operation (such as rebasing a branch) serialized with all commits after draining pending writes. */
+  serialize<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(async () => {
+      if (this.group) await this.drain();
+      return fn();
+    });
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
   private _upgradePolicy: UpgradePolicy = () => false;
 
   /** Which gated record upgrades may write while deciding (the hub: features every connected peer reads). */

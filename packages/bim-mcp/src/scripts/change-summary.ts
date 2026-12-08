@@ -34,6 +34,15 @@ export function partTypesChange(output: Extract<ScriptOutput, { kind: "part_type
   return { summary, tier: scriptApprovalTier(summary), changedIds: [] };
 }
 
+export function branchActionChange(output: Extract<ScriptOutput, { kind: "branch_action" }>): ScriptChangeReport {
+  const summary: ScriptChangeSummary = { creates: 0, edits: 0, deletes: 0, crossSystem: false, touchesSignoffs: false, insidePreviewedScope: true };
+  const tier: ScriptApprovalTier =
+    output.branchAction.action === "propose_merge"
+      ? { tier: "ask_every_time", reasons: ["Proposing a merge to Main requires approval each time."] }
+      : { tier: "session_allowed" };
+  return { summary, tier, changedIds: [] };
+}
+
 /** A batch the kernel refuses on the head: its words, and beside them its code and the elements it named. */
 export interface ScriptChangeRefusal {
   readonly refused: string;

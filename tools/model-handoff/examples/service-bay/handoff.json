@@ -1,0 +1,31 @@
+{
+  "runtime": {
+    "revision": "957f9e38e860a5553ce3bd590bca7bcd33861236",
+    "node": "22.23.3",
+    "lock": "sha256:d827549d8b5e1061241191d74f46a9ed6c7d7cc97b2e627ef200c3f79686d2d7"
+  },
+  "start": "blank",
+  "model": "service-bay.model.json",
+  "export": {
+    "schema": "IFC4X3_ADD2",
+    "file": "service-bay.ifc",
+    "project": "Synthetic service bay",
+    "timestamp": "2026-01-01T00:00:00Z"
+  },
+  "checks": {
+    "native": [
+      { "id": "platform", "kind": "level" },
+      { "id": "pad", "kind": "slab" },
+      { "id": "service-wall-1", "kind": "wall" },
+      { "id": "access-door", "kind": "opening" }
+    ],
+    "ifc": {
+      "IFCSLAB": 1,
+      "IFCWALL": 1,
+      "IFCDOOR": 1,
+      "IFCOPENINGELEMENT": 1,
+      "IFCRELVOIDSELEMENT": 1,
+      "IFCRELFILLSELEMENT": 1
+    }
+  }
+}

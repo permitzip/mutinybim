@@ -31,6 +31,8 @@ export interface BranchRegistry {
   create(input: { readonly baseModelId: string; readonly name: string; readonly baseRevision: number; readonly createdBy: string }): Promise<BranchRef>;
   /** Close an open branch (nothing reaches Main); releases its history pin. */
   close(branchModelId: string, closedBy: string): Promise<BranchRef>;
+  /** Advance an open branch's base revision (and its history pin) after a clean rebase onto its parent. */
+  rebase?(branchModelId: string, baseRevision: number): Promise<BranchRef>;
   versions(modelId: string): Promise<readonly SavedVersion[]>;
   /** Name a version; its history is kept until the version is deleted. */
   saveVersion(input: { readonly modelId: string; readonly revision: number; readonly name: string; readonly savedBy: string }): Promise<SavedVersion>;
@@ -140,6 +142,11 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     return ref ? readBranchState(ref.state) : null;
   }
 
+  /** The branch's current base revision without a round trip (updates live on rebase). */
+  baseRevisionOf(branchModelId: string): number | null {
+    return this.branches.get(branchModelId)?.baseRevision ?? null;
+  }
+
   onChange(listener: (ref: BranchRef) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -245,6 +252,21 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     this.pins.get(this.pinnedOn.get(id) ?? ref.baseModelId)?.delete(`branch:${id}`);
     this.emit(closed);
     return closed;
+  }
+
+  /** Advance an open branch's base revision and move its history pin after a clean rebase onto its parent. */
+  async rebase(id: string, baseRevision: number): Promise<BranchRef> {
+    const ref = this.branches.get(id);
+    if (!ref) throw new BranchRefusal(NO_SUCH_BRANCH);
+    if (ref.state !== "open" && ref.state !== "merge_proposed") throw new BranchRefusal(BRANCH_NOT_OPEN);
+    if (!Number.isInteger(baseRevision) || baseRevision < ref.baseRevision) {
+      throw new BranchRefusal(`Cannot rebase branch "${ref.name}" backwards from version ${ref.baseRevision} to ${baseRevision}.`);
+    }
+    const updated: BranchRef = { ...ref, baseRevision };
+    this.branches.set(id, updated);
+    this.pin(this.pinnedOn.get(id) ?? ref.baseModelId, `branch:${id}`, baseRevision);
+    this.emit(updated);
+    return updated;
   }
 
   /** Lane M's merge marks a branch merged; exposed here so the write gate can be proven. */

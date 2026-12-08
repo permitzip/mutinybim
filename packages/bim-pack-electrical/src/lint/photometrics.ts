@@ -169,7 +169,9 @@ export const PHOTOMETRIC_LINT_RULES: readonly RuleDef[] = [
             y_ft: pt ? Math.round((pt.yMm / 304.8) * 10) / 10 : 0,
             z_ft: Math.round((zMm / 304.8) * 10) / 10,
           },
-          message: `${path.name}: ${path.failReasons.join("; ")} (init ${path.avgFc}/${path.minFc} fc; 90m ${path.avgFc90Min}/${path.minFc90Min} fc).`.slice(0, 160),
+          message: path.evidence.status === "not_checked"
+            ? `${path.name}: not checked (${path.evidence.reason.replaceAll("_", " ")}).`.slice(0, 160)
+            : `${path.name}: ${path.failReasons.join("; ")} (init ${path.avgFc}/${path.minFc} fc; 90m ${path.avgFc90Min}/${path.minFc90Min} fc).`.slice(0, 160),
           fix: {
             tool: "bim_run_script",
             hint: "Add emergency stairwell luminaires or assign battery/generator emergency lumens with electrical.setLuminaireIes.",
@@ -200,7 +202,9 @@ export const PHOTOMETRIC_LINT_RULES: readonly RuleDef[] = [
           y_ft: pt ? Math.round((pt.yMm / 304.8) * 10) / 10 : 0,
           z_ft: Math.round((path.levelElevationMm / 304.8) * 10) / 10,
         },
-        message: `${path.name}: ${path.failReasons.join("; ")} (init ${path.avgFc}/${path.minFc} fc; 90m ${path.avgFc90Min}/${path.minFc90Min} fc).`.slice(0, 160),
+        message: path.evidence.status === "not_checked"
+            ? `${path.name}: not checked (${path.evidence.reason.replaceAll("_", " ")}).`.slice(0, 160)
+            : `${path.name}: ${path.failReasons.join("; ")} (init ${path.avgFc}/${path.minFc} fc; 90m ${path.avgFc90Min}/${path.minFc90Min} fc).`.slice(0, 160),
         fix: {
           tool: "bim_run_script",
           hint: "Assign emergency battery packs or generator circuits via electrical.setLuminaireIes, or add an exit/emergency combo unit.",

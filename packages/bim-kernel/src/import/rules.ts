@@ -113,7 +113,14 @@ const slab: ImportRuleDef = {
     if (typeof level === "string") return fail(level);
     const prism = verticalPrism(p.geometry);
     if (!prism) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : "it isn't flat (sloped or shaped)");
-    const record: Slab = { ...base(ctx, p, level), kind: "slab", outline: prism.outline.map(roundPlan), thickness: round(prism.top - prism.bottom) };
+    const outline = prism.outline.map(roundPlan);
+    // Native slabs are placed by their top face. The IFC extrusion may start on
+    // either face, and containment alone does not place its solid at storey height.
+    const offsetMm = steady(prism.top - level.elevationMm);
+    const record: Slab = {
+      ...base(ctx, p, level), kind: "slab", outline, thickness: round(prism.top - prism.bottom),
+      ...(offsetMm ? { placement: { kind: "area", levelId: level.id, outline, offsetMm, vertical: "top" } } : {}),
+    };
     return { ok: true, records: [record] };
   },
 };

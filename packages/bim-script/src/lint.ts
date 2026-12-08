@@ -2,6 +2,7 @@ import { BOUNDING_ELEMENT_POINT } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { scriptSourceFindings, type ScriptReads, type ScriptSourceFinding } from "@permitzip/bim-library";
 import { units } from "./define";
+import { branches } from "./kit-branches";
 import { building, equipment } from "./kit-building";
 import { civil } from "./kit-civil";
 import { checks } from "./kit-checks";
@@ -83,7 +84,7 @@ export interface ScriptKitWarning {
   readonly message: string;
 }
 
-const KIT_NAMESPACES: Readonly<Record<string, object>> = { units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil };
+const KIT_NAMESPACES: Readonly<Record<string, object>> = { units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, branches };
 const KIT_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\s*["']@permitzip\/bim-script["'];?/;
 
 /** Up to four real names close to a wrong one: those that contain it or are contained in it first, then those that start the same. */
@@ -122,7 +123,7 @@ export function kitUseWarnings(source: string): ScriptKitWarning[] {
   const commented = (line: number) => /^\s*(\/\/|\*|\/\*)/.test(lines[line - 1] ?? "");
   const seen = new Set<string>();
 
-  for (const m of source.matchAll(/(?<![.\w$"'`])(units|routes|parts|building|equipment|documents|markups|drafting|checks|electrical|plumbing|mechanical|civil)\.([A-Za-z_$][\w$]*)/g)) {
+  for (const m of source.matchAll(/(?<![.\w$"'`])(units|routes|parts|building|equipment|documents|markups|drafting|checks|electrical|plumbing|mechanical|civil|branches)\.([A-Za-z_$][\w$]*)/g)) {
     const ns = m[1] ?? "";
     const member = m[2] ?? "";
     const kit = KIT_NAMESPACES[ns];

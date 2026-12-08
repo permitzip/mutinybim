@@ -104,8 +104,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "stage-activity-map",
     title: "Map planned activities to construction stages",
-    builds: "A synthetic plan links two activities to one native stage and an activity to a second stage, keeping payment and procurement independent of geometry. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.",
-    topics: ["construction stage", "schedule", "activity", "quantity", "takeoff", "procurement", "payment", "source receipt"],
+    builds: "A synthetic plan declares primary and reference use of a shared native quantity and keeps payment, procurement and two milestones independent of geometry. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.",
+    topics: ["construction stage", "schedule", "activity", "quantity", "takeoff", "procurement", "payment", "milestone", "source receipt"],
   },
   {
     name: "budget-reconciliation",

@@ -14,25 +14,25 @@ Turn it on: `/mcp` (the default list).
 
 Read once before writing a script. No args: index. stage: recipes. search/topic/example/command: lookup. library: saved scripts. script_id: inspect.
 
-Input: `example`?, `search`?, `stage`?, `target_add_ons`?, `topic`?, `command`?, `library`?, `key`?, `version`?, `script_id`?, `lines`?, `grep`?, `context`?
+Input: `example`?, `namespace`?, `search`?, `stage`?, `target_add_ons`?, `topic`?, `command`?, `library`?, `key`?, `version`?, `script_id`?, `lines`?, `grep`?, `context`?
 
 ### bim_check_output
 
 Lint and syntax of a script with line numbers, kit calls and commands that don't exist, and what its reads send (with model_id); or the kernel's checks on an output. Runs and saves nothing. The answer's script_id names the script in later calls.
 
-Input: `project_id`?, `model_id`?, `level`?, `zone`?, `script`?, `selection`?, `output`?
+Input: `project_id`?, `model_id`?, `branch`?, `level`?, `zone`?, `script`?, `selection`?, `output`?
 
 ### bim_run_script
 
-Preview: run a script on this thread's sealed machine (no network, 1 GB, 30 s, 2 MB) and check its output without saving; returns changes, optional clashes, apply_with, script_id and planned exports. Read-only scripts can export the saved revision. ctx.reviewActions lists staged edits without writing files.
+Preview a script on this thread's sealed machine (no network, 1 GB, 30 s, 2 MB) without saving; returns changes, clashes, apply_with, script_id, and planned exports. Read-only scripts can export the saved revision.
 
-Input: `project_id`?, `model_id`?, `level`?, `zone`?, `script`, `values`?, `selection`?, `selection_context`?, `clashes`?
+Input: `project_id`?, `model_id`?, `branch`?, `level`?, `zone`?, `script`, `values`?, `selection`?, `selection_context`?, `clashes`?
 
 ### bim_apply_output
 
-Land bim_run_script's apply_with.args (unchanged) as one undo step after approval; re-runs and lands only what was previewed, exporting files from the saved revision. If revision_requested, revise using review_feedback and preview again. Outside clients send output + provenance.
+Land apply_with.args unchanged as one undo step after approval; re-runs to verify preview and exports from saved revision. On revision_requested, revise and re-preview. Outside clients pass output+provenance.
 
-Input: `project_id`?, `model_id`, `level`?, `zone`?, `base_revision`, `script`?, `output`?, `provenance`?, `values`?, `selection`?, `selection_context`?, `output_hash`, `action_receipt_id`?, `label`, `steps`, `changes`, `approval`
+Input: `project_id`?, `model_id`, `branch`?, `level`?, `zone`?, `base_revision`, `script`?, `output`?, `provenance`?, `values`?, `selection`?, `selection_context`?, `output_hash`, `action_receipt_id`?, `label`, `steps`, `changes`, `approval`
 
 ### bim_save_part_type
 
@@ -42,27 +42,27 @@ Input: `project_id`?, `model_id`?, `base_revision`?, `script`, `values`?, `outpu
 
 ### bim_model_summary
 
-Counts by kind, areas (level/zone/discipline), systems, serviceLinks (circuits/feeders), open validation issues, Not placed yet list, Provenance Storybook index (strictProvenance + active decisions), open questions/assumptions, revision, and hosted branches. Start here, then read one area at a time.
+Counts by kind, areas, systems, serviceLinks, open issues, not-placed list, provenance/decisions, questions, revision, and branches. Start here, then read one area at a time.
 
-Input: `project_id`?, `model_id`, `level`?, `zone`?, `questions`?
+Input: `project_id`?, `model_id`, `branch`?, `level`?, `zone`?, `questions`?
 
 ### bim_query_elements
 
-List elements by kind, class, area and discipline (sizes in inches, lengths/positions in feet, airflow in CFM) with connector service links and revision read. Filter by level/zone on large models.
+List elements by kind, class, area, and discipline (inches, feet, CFM) with service links and revision. Filter by level/zone on large models.
 
-Input: `project_id`?, `model_id`, `level`?, `zone`?, `kinds`?, `class`?, `discipline`?, `ids`?, `limit`?, `why`?, `if_removed`?
+Input: `project_id`?, `model_id`, `branch`?, `level`?, `zone`?, `kinds`?, `class`?, `discipline`?, `ids`?, `limit`?, `why`?, `if_removed`?
 
 ### bim_inspect_network
 
-For one element: what it connects to, and the path from it up to its equipment with airflow on each piece. Use before editing a branch, run or terminal.
+Connections and upstream path to equipment with airflow for one element. Use before editing a branch, run, or terminal.
 
-Input: `project_id`?, `model_id`, `level`?, `zone`?, `element_id`
+Input: `project_id`?, `model_id`, `branch`?, `level`?, `zone`?, `element_id`
 
 ### bim_validation_issues
 
-Open validation issues (disconnected connectors, undersized branches, …) with the elements involved and the revision read.
+Open validation issues (disconnected connectors, undersized branches, …) with element IDs and revision.
 
-Input: `project_id`?, `model_id`, `level`?, `zone`?, `limit`?
+Input: `project_id`?, `model_id`, `branch`?, `level`?, `zone`?, `limit`?
 
 ## Model reads and everyday edits (Deprecated)
 
