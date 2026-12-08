@@ -879,16 +879,17 @@ function ManageViewTemplatesDialog({
                 const isSelected = selected?.id === t.id
                 const isActive = boundTemplate?.id === t.id
                 return (
-                  <button
+                  <Button
                     key={t.id}
                     type="button"
+                    variant="ghost"
                     role="option"
                     aria-selected={isSelected}
                     data-testid={`vt-manage-item-${t.id}`}
                     onClick={() => setSelectedId(t.id)}
-                    className={`flex min-w-0 flex-col gap-0.5 rounded-md border px-2.5 py-2 text-left text-xs transition-colors ${
+                    className={`h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0.5 rounded-md border px-2.5 py-2 text-left text-xs font-normal transition-colors ${
                       isSelected
-                        ? 'border-border bg-muted font-medium text-foreground'
+                        ? 'border-border bg-muted font-medium text-foreground hover:bg-muted'
                         : 'border-transparent hover:bg-muted/50 text-foreground'
                     }`}
                   >
@@ -903,7 +904,7 @@ function ManageViewTemplatesDialog({
                     <span className="text-[11px] font-normal text-muted-foreground">
                       {count === 0 ? 'Unused' : count === 1 ? '1 view' : `${count} views`} · {t.locks.length} lock{t.locks.length === 1 ? '' : 's'}
                     </span>
-                  </button>
+                  </Button>
                 )
               })}
               {canEdit && (
