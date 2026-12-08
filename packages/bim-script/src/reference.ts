@@ -1050,6 +1050,13 @@ export interface OneLineNode { readonly id: string; readonly kind: string; reado
 export interface SurfaceAt { readonly role: string; readonly elevationMm: number; readonly aboveFloorMm: number | null; readonly source: unknown }
 export interface SurfacesAt { readonly point: { readonly x: number; readonly y: number }; readonly probeMm: number; readonly level: { readonly id: string; readonly name: string; readonly elevationMm: number } | null; readonly floor: SurfaceAt | null; readonly ceiling: SurfaceAt | null; readonly roof: SurfaceAt | null; readonly structureAbove: SurfaceAt | null; readonly notes: readonly string[] }
 export interface LevelSyncPlan { readonly rows: readonly { readonly storeyId: string; readonly storeyName: string; readonly elevationMm: number; readonly action: "add" | "update" | "match" | "unchanged"; readonly levelId: string; readonly name: string }[]; readonly orphaned: readonly { readonly levelId: string; readonly name: string; readonly elevationMm: number }[]; readonly changes: boolean }
+export interface LoadTemplateItemSpec { readonly connectionType?: string; readonly count?: number; readonly service?: string; readonly label?: string; readonly values?: Readonly<Record<string, unknown>> }
+export interface LoadTemplateSpec { readonly key: string; readonly name: string; readonly description?: string; readonly items?: readonly LoadTemplateItemSpec[]; readonly sourceGroupId?: string; readonly replaces?: string }
+export interface LoadTemplateSummary { readonly key: string; readonly name: string; readonly description: string; readonly sourceGroupId?: string; readonly itemCount: number; readonly perInstance: Readonly<Record<string, unknown>>; readonly byService: Readonly<Record<string, Readonly<Record<string, unknown>>>>; readonly linkedLoadCount: number; readonly linkedLoadIds: readonly string[]; readonly rolledUp: Readonly<Record<string, unknown>> }
+export type TemplateLoadAnchorSpec = { readonly kind: "none" } | { readonly kind: "space"; readonly space: string } | { readonly kind: "zone"; readonly zone: string } | { readonly kind: "run_end"; readonly hostId: string; readonly port: string } | { readonly kind: "point"; readonly level: string; readonly at: PlanPoint } | { readonly kind: "part"; readonly partId: string; readonly connector?: string };
+export interface TemplateLoadInstanceSpec { readonly id?: string; readonly anchor?: TemplateLoadAnchorSpec; readonly service?: string; readonly count?: number; readonly servedBy?: string; readonly values?: Readonly<Record<string, unknown>>; readonly mark?: string; readonly note?: string }
+export interface PlaceTemplateLoadsSpec { readonly template: string; readonly instances: readonly TemplateLoadInstanceSpec[] }
+export interface PlaceTemplateLoadsResult { readonly templateKey: string; readonly ids: readonly string[]; readonly instances: readonly { readonly id: string; readonly mark: string | null; readonly service: string | null; readonly bag: Readonly<Record<string, unknown>> }[]; readonly rolledUp: Readonly<Record<string, unknown>> }
 /** One free end on the plan; coordinates are model millimetres. */
 export interface WallGapEnd {
   readonly wallId: string;
@@ -2789,15 +2796,18 @@ export interface PricedBreakdownTotals {
   readonly material: Money; readonly labor: Money; readonly laborHours: number; readonly crews?: readonly string[];
   readonly equipment: Money; readonly subcontract: Money; readonly indirects: Money; readonly markup: Money;
 }
+export type PricingCoverageStatus = "complete" | "partial" | "unpriced";
+export interface PricingCoverage { readonly status: PricingCoverageStatus; readonly pricedCount: number; readonly unpricedCount: number; }
 export interface PricedTakeoff {
   readonly source: { readonly id: string; readonly party: CostParty; readonly basis: string; readonly basisLevel?: string; readonly currency: string; readonly effectiveDate: string };
   readonly lines: readonly Record<string, unknown>[]; readonly unpriced: readonly Record<string, unknown>[];
-  readonly noRate: readonly Record<string, unknown>[]; readonly total: Money;
+  readonly noRate: readonly Record<string, unknown>[]; readonly total: Money; readonly coverage: PricingCoverage;
   readonly breakdownTotals?: PricedBreakdownTotals; readonly totalProvenance: Record<string, unknown>;
 }
 export interface PricedDelta {
   readonly source: { readonly id: string; readonly currency: string }; readonly total: Money;
-  readonly lines: readonly Record<string, unknown>[]; readonly unpriced: readonly Record<string, unknown>[];
+  readonly coverage: PricingCoverage;
+  readonly lines: readonly Record<string, unknown>[]; readonly noRate: readonly Record<string, unknown>[];
 }
 export interface PricedTakeoffReportInput {
   readonly id: string; readonly revision: string;
@@ -2821,6 +2831,9 @@ export interface PricingIntegrityAudit {
   readonly costDelta?: Money;
 }
 export interface CompareCostSourcesOptions { readonly sources?: ReaderCostSources; readonly referenceSourceId?: string; }
+export interface BidLevelingSourceCell {
+  readonly unitRate: Money; readonly amount: Money; readonly quantity: number; readonly isBlendedRate?: boolean; readonly laborHours?: number;
+}
 export interface BidLevelingComparison {
   readonly modelId: string; readonly revision: number; readonly referenceSourceId: string;
   readonly sources: readonly Record<string, unknown>[];

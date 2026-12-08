@@ -84,6 +84,8 @@ export interface LoadLifecycleFields {
   /** The logical source before anything is drawn: panel P1, WH-1, the gas meter, RTU-2. */
   readonly servedBy?: ElementId;
   readonly source?: LoadSource;
+  /** Optional `load_template` catalog key whose rolled-up quantities this load tracks live. */
+  readonly templateKey?: string;
   /** "1" DCW capped for future tenant": counts in sizing, flagged as future. */
   readonly future?: boolean;
 }
