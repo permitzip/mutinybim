@@ -58,8 +58,18 @@ export const faultCurrentInput = z
           voltage_v: z.number().positive().max(1000).describe("Secondary line-to-line voltage."),
           phases: z.union([z.literal(1), z.literal(3)]),
           impedance_pct: z.number().positive().max(20).describe("Nameplate %Z."),
-          primary_available_a: z.number().positive().max(500_000).optional().describe("Fault current available at the primary; absent means an infinite bus (conservative)."),
-          primary_voltage_v: z.number().positive().max(50_000).optional(),
+          primary_available_a: z
+            .number()
+            .positive()
+            .max(500_000)
+            .optional()
+            .describe("Fault current available at the primary, A (requires primary_voltage_v); absent means an infinite bus (conservative)."),
+          primary_voltage_v: z
+            .number()
+            .positive()
+            .max(500_000)
+            .optional()
+            .describe("Primary line-to-line voltage, V (required when primary_available_a is given)."),
         })
         .strict(),
     ]),
@@ -81,7 +91,16 @@ export const faultCurrentInput = z
       .min(1)
       .max(500),
   })
-  .strict();
+  .strict()
+  .superRefine((val, ctx) => {
+    if (val.source.kind === "transformer" && val.source.primary_available_a !== undefined && val.source.primary_voltage_v === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["source", "primary_voltage_v"],
+        message: "primary_voltage_v is required when primary_available_a is given (needed to refer primary fault current through the transformer voltage ratio).",
+      });
+    }
+  });
 
 export type FaultCurrentInput = z.infer<typeof faultCurrentInput>;
 
@@ -115,9 +134,46 @@ export function faultCurrent(input: FaultCurrentInput): CalcOutput<FaultCurrentD
   } else {
     const fla = (src.kva * 1000) / (phases === 3 ? SQRT3 * e : e);
     const z = src.impedance_pct / 100;
-    sourceA = src.primary_available_a ? fla / Math.sqrt(z * z + (fla / src.primary_available_a) ** 2) : fla / z;
-    steps.push({ label: "Transformer secondary", detail: `${src.kva} kVA at ${e} V: ${round(fla, 0)} A full load ÷ ${src.impedance_pct}% Z${src.primary_available_a ? `, with ${Math.round(src.primary_available_a).toLocaleString("en-US")} A at the primary` : " (infinite bus)"} = ${Math.round(sourceA).toLocaleString("en-US")} A`, cite: [METHOD] });
-    if (!src.primary_available_a) issues.push({ severity: "info", message: "Infinite primary assumed: the secondary fault current is the most it can be.", cite: [METHOD] });
+    const infBusA = fla / z;
+    if (src.primary_available_a !== undefined) {
+      const pv = src.primary_voltage_v;
+      if (pv === undefined || !Number.isFinite(pv) || pv <= 0) {
+        issues.push({
+          severity: "error",
+          message: "primary_voltage_v is required (positive V) when primary_available_a is given so primary fault current can be referred through the transformer turns ratio.",
+          cite: [METHOD],
+        });
+        return { values, steps, issues, detail: { sourceA: 0, nodes: [] } };
+      }
+      const step = transformerFaultStep(src.primary_available_a, {
+        kva: src.kva,
+        primaryV: pv,
+        secondaryV: e,
+        impedancePct: src.impedance_pct,
+        phases,
+      });
+      sourceA = step.availableA;
+      steps.push({
+        label: "Transformer secondary",
+        detail: `${src.kva} kVA, ${pv.toLocaleString("en-US")} V to ${e} V (${phases === 3 ? "3-phase" : "1-phase"}), ${src.impedance_pct}% Z: ${round(fla, 0)} A FLA (infinite bus ${Math.round(infBusA).toLocaleString("en-US")} A), with ${Math.round(src.primary_available_a).toLocaleString("en-US")} A at ${pv.toLocaleString("en-US")} V primary → f = ${round(step.f, 4)}, M = ${round(step.m, 4)} = ${Math.round(sourceA).toLocaleString("en-US")} A`,
+        cite: [METHOD],
+      });
+    } else {
+      sourceA = infBusA;
+      steps.push({
+        label: "Transformer secondary",
+        detail: `${src.kva} kVA at ${e} V: ${round(fla, 0)} A full load ÷ ${src.impedance_pct}% Z (infinite bus) = ${Math.round(sourceA).toLocaleString("en-US")} A`,
+        cite: [METHOD],
+      });
+      issues.push({ severity: "info", message: "Infinite primary assumed: the secondary fault current is the most it can be.", cite: [METHOD] });
+    }
+    if (phases === 1) {
+      issues.push({
+        severity: "info",
+        message: "Single-phase transformer fault current is line-to-line; on a 120/240 V center-tapped transformer, line-to-neutral fault current at the secondary terminals can be up to ~1.5x line-to-line.",
+        cite: [METHOD],
+      });
+    }
   }
   values.push({ key: "source_a", label: "Available fault current at the source", value: Math.round(sourceA), unit: "A", cite: [METHOD] });
 
@@ -224,6 +280,9 @@ export function conductorFaultStep(startA: number, run: { readonly lengthFt: num
 
 /** A transformer by the point-to-point method: f = I·Vp·√3·%Z / (100,000·kVA) three-phase, I·Vp·%Z / (100,000·kVA) single-phase; M = 1 / (1 + f); I secondary = Vp / Vs · M · I primary. */
 export function transformerFaultStep(primaryA: number, t: { readonly kva: number; readonly primaryV: number; readonly secondaryV: number; readonly impedancePct: number; readonly phases: 1 | 3 }): { readonly f: number; readonly m: number; readonly availableA: number } {
+  if (!(primaryA > 0 && t.kva > 0 && t.primaryV > 0 && t.secondaryV > 0 && t.impedancePct > 0) || !Number.isFinite(primaryA) || !Number.isFinite(t.kva) || !Number.isFinite(t.primaryV) || !Number.isFinite(t.secondaryV) || !Number.isFinite(t.impedancePct)) {
+    throw new RangeError("transformerFaultStep requires finite positive primaryA, kva, primaryV, secondaryV, and impedancePct");
+  }
   const f = (primaryA * t.primaryV * (t.phases === 3 ? SQRT3 : 1) * t.impedancePct) / (100_000 * t.kva);
   const m = 1 / (1 + f);
   return { f, m, availableA: (t.primaryV / t.secondaryV) * m * primaryA };
