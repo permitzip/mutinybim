@@ -1095,13 +1095,13 @@ const referenceIndex = (keepsScripts: boolean) => ({
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
     levels: "Level IDs:`building.level`/`ctx.model.levels()`/`reads.levels:true`.",
-    parts: "Part:`parts.part`->bodies->`connector`->`ctx.parts.define`; layout:`reads.partTypes`+`equipment.place`.",
+    parts: "`parts.part`->bodies->`connector`->`ctx.parts.define`; `reads.partTypes`+`equipment.place`.",
     reads: "Declare reads (`wall`->`spaceInWalls`; `run_segment`/`run_fitting`/`mep_system`->routes).",
-    provenance: "`strictProvenance`:`ctx.note`/`ctx.decisions.record`; supersede blockers.",
-    see_values: "`ctx.report(k,v)`:50/16KB. Await async.",
+    provenance: "`strictProvenance`:`ctx.note`/`ctx.decisions.record`; clear `blocking_decisions` via `ctx.decisions.supersede`.",
+    see_values: "`ctx.report(k,v)`:50/16KB; await async.",
     units: "Kit:`units.*`; `ctx.edit`:mm.",
   },
-  limits: "500 steps(1 Undo),1GB,30s,2MB.",
+  limits: "500 steps,1GB,30s,2MB.",
 });
 
 /** How a gated tool reaches the person through the client (MCP elicitation), when the client can. */
