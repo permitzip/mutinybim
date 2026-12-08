@@ -57,7 +57,7 @@ describe("a8b-envelope-round-trip", () => {
   it("the strict writer refuses malformed digests, signatures and kept fields that shadow a known one", () => {
     const read = readSignatureEnvelope(FOREIGN);
     if (!read.ok) throw new Error(read.reason);
-    expect(() => writeSignatureEnvelope({ ...read.value, payloadDigest: "sha256:XYZ" })).toThrow(/sha256:<64 lowercase hex>/);
+    expect(() => writeSignatureEnvelope({ ...read.value, payloadDigest: "sha256:XYZ" })).toThrow(/complete sha256, sha384, or sha512 digest/);
     expect(() => writeSignatureEnvelope({ ...read.value, signature: "not base64url!" })).toThrow(/base64url/);
     expect(() => writeSignatureEnvelope({ ...read.value, signedAt: "yesterday" })).toThrow(/ISO 8601/);
     expect(() => writeSignatureEnvelope({ ...read.value, extensions: { alg: "none" } })).toThrow(/signature field/);

@@ -195,8 +195,50 @@ export function payloadDigest(payload: Uint8Array): string {
   return `sha256:${sha256HexOf(payload)}`;
 }
 
-/** `{ alg, hex }` of a `<alg>:<hex>` digest, or null when it isn't one. Any algorithm name is read; only `sha256` is computed here. */
+/** `{ alg, hex }` of a `<alg>:<hex>` digest, or null when it isn't one. This only checks wire syntax, not algorithm support. */
 export function parseDigest(digest: string): { readonly alg: string; readonly hex: string } | null {
   const m = /^([a-z0-9][a-z0-9-]{0,31}):([0-9a-f]{16,256})$/.exec(digest);
   return m?.[1] && m[2] ? { alg: m[1], hex: m[2] } : null;
+}
+
+export type ContentDigestAlgorithm = "sha256" | "sha384" | "sha512";
+export type ContentDigest = `${ContentDigestAlgorithm}:${string}`;
+
+/** Exact lowercase digests for supported content algorithms, not signature algorithms. */
+export const CONTENT_DIGEST_RE = /^(?:sha256:[a-f0-9]{64}|sha384:[a-f0-9]{96}|sha512:[a-f0-9]{128})$/;
+export const ARCHIVAL_CONTENT_DIGEST_ALGORITHM = "sha512";
+
+/** Read an exact supported content pin without changing the tolerant envelope parser. */
+export function parseContentDigest(digest: string): { readonly alg: ContentDigestAlgorithm; readonly hex: string } | null {
+  if (!CONTENT_DIGEST_RE.test(digest)) return null;
+  const parsed = parseDigest(digest);
+  if (!parsed || (parsed.alg !== "sha256" && parsed.alg !== "sha384" && parsed.alg !== "sha512")) return null;
+  return { alg: parsed.alg, hex: parsed.hex };
+}
+
+/** Compute a content pin for exact bytes (or UTF-8 text). New archival pins default to SHA-512. */
+export async function contentDigestOf(
+  input: Uint8Array | string,
+  algorithm: ContentDigestAlgorithm = ARCHIVAL_CONTENT_DIGEST_ALGORITHM,
+  subtle: Pick<SubtleCrypto, "digest"> | null = globalThis.crypto?.subtle ?? null,
+): Promise<ContentDigest> {
+  if (algorithm === "sha256") return `sha256:${sha256HexOf(input)}`;
+  if (algorithm !== "sha384" && algorithm !== "sha512") throw new Error("This content digest algorithm is not supported.");
+  if (!subtle) throw new Error(`This host cannot check a ${algorithm} content digest without Web Crypto.`);
+  const bytes = typeof input === "string" ? utf8Bytes(input) : input;
+  // Copy precisely the selected bytes, including when input is a Buffer or a subarray.
+  const digest = await subtle.digest(algorithm === "sha384" ? "SHA-384" : "SHA-512", Uint8Array.from(bytes).buffer);
+  const encoded = `${algorithm}:${toHex(new Uint8Array(digest))}` as const;
+  if (!parseContentDigest(encoded)) throw new Error(`This host returned the wrong length for a ${algorithm} content digest.`);
+  return encoded;
+}
+
+/** Check historical content with the algorithm recorded on the pin, not the current write default. */
+export async function matchesContentDigest(
+  input: Uint8Array | string,
+  pin: string,
+  subtle?: Pick<SubtleCrypto, "digest"> | null,
+): Promise<boolean> {
+  const parsed = parseContentDigest(pin);
+  return parsed !== null && (await contentDigestOf(input, parsed.alg, subtle)) === pin;
 }

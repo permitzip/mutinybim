@@ -225,6 +225,7 @@ export function buildDeliverableMatrix(
     if (receipt.evidence !== undefined) {
       const checkedEvidence = documentEvidenceOf(receipt.evidence);
       if (!checkedEvidence) throw new Error("Give each deliverable receipt a valid document evidence anchor.");
+      if (checkedEvidence.digest !== receipt.artifact.digest) throw new Error("A deliverable receipt's document locator must point to the exact received file digest.");
       evidenceAnchor = checkedEvidence;
     }
     receipts.set(key, {
