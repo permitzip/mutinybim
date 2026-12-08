@@ -75,10 +75,13 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.renderSheet`](#documentsrendersheet): Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.renderView`](#documentsrenderview): Queues a PNG image of one view (by id or exact name) to be rasterized by the host and returned directly in bim_run_script's answer.
 - [`documents.exportModel`](#documentsexportmodel): Queues a 3D mesh, BIM, or AutoCAD CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary AutoCAD R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a paper-space sheet (`{ sheet }`).
-- [`documents.underlays`](#documentsunderlays): Lists every linked CAD (`.dwg` / `.dxf`), scaled vector PDF, or image underlay on the model with its 3D host plane (level, reference plane, section/elevation view plane, or explicit plane), orientation, calibration, layers, hidden layers, and display settings.
-- [`documents.linkCad`](#documentslinkcad): Links a scaled CAD (`.dwg` / `.dxf`) or vector PDF underlay onto a 3D host plane: a level (`{ kind: "level" }`), a vertical reference plane (`{ kind: "reference_plane" }`), a section or elevation view plane (`{ kind: "view_plane" }`), or an arbitrary 3D plane (`{ kind: "plane" }`).
+- [`documents.underlays`](#documentsunderlays): Lists linked CAD, PDF, and image underlays with their 3D host plane, orientation, calibration, layers, and display settings.
+- [`documents.linkCad`](#documentslinkcad): Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane.
 - [`documents.editUnderlay`](#documentseditunderlay): Updates a linked CAD or vector PDF underlay's 3D host plane, view-only binding, display order (`background`/`foreground`), color mode (`preserve`/`halftone`/`monochrome`), hidden layers, visibility, opacity, lock, offset, or rotation.
 - [`documents.checkUnderlayAlignment`](#documentscheckunderlayalignment): Verifies whether native 3D modeled elements (walls, columns, beams, slabs, equipment, duct/pipe runs) align with a linked CAD or vector PDF underlay in its 3D plane (floor plan, reference plane, or section/elevation).
+- [`documents.compareUnderlayLinework`](#documentscompareunderlaylinework): Compares stored segments from two placed vector underlays on the same plane.
+- [`documents.reviewUnderlayOpeningImpacts`](#documentsreviewunderlayopeningimpacts): Check named saved wall openings on the level shared by two saved CAD or vector PDF underlays.
+- [`documents.reviewUnderlayControls`](#documentsreviewunderlaycontrols): Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks.
 - [`documents.projectIntakeBoard`](#documentsprojectintakeboard): Classify explicitly supplied project document metadata.
 - [`documents.portableDisciplineBrief`](#documentsportabledisciplinebrief): Prepare a discipline-scoped structured and Markdown review brief using exact confirmed source revisions.
 - [`documents.bindReviewedTitleBlock`](#documentsbindreviewedtitleblock): Preview a reviewed project name, project number and separate contract number on a selected unissued native sheet, cover or index.
@@ -105,6 +108,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setNotes`](#documentssetnotes): Set public rationale and/or a party-scoped private note (`{ partyId, text }`) on any governed record kind.
 - [`documents.attachEvidence`](#documentsattachevidence): Attach or remove a digest-pinned `DocumentEvidenceAnchor` (PDF page/crop, image region, or Excel cell range) on any governed record kind.
 - [`documents.recordIssuedArtifact`](#documentsrecordissuedartifact): Record a PE-sealed issued deliverable (`drawing_set`, `calculation`, or `engineering_report`) with an algorithm-agile content digest and automatic incremental `Reliance` snapshot.
+- [`documents.recordOpeningReview`](#documentsrecordopeningreview): Stages a proposed or accepted Storybook review of an existing opening.
+- [`documents.reviewedOpenings`](#documentsreviewedopenings): Reads the accepted opening schedule from the saved input slice.
+- [`documents.reviewClarificationEvidence`](#documentsreviewclarificationevidence): Read a saved question’s explicitly selected clarification stages and linked decisions.
 - [`documents.recordValidity`](#documentsrecordvalidity): Check incremental temporal validity (`Reliance`) on any governed record: reports `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts.
 - [`documents.applyDecisionTemplate`](#documentsapplydecisiontemplate): Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`.
 - [`documents.exportDecisionTemplate`](#documentsexportdecisiontemplate): Extract a live project Storybook determination into a reusable Firm Decision Library template (`DecisionTemplateItem`).
@@ -2228,7 +2234,7 @@ export default defineScript({
 
 ## documents.underlays
 
-Lists every linked CAD (`.dwg` / `.dxf`), scaled vector PDF, or image underlay on the model with its 3D host plane (level, reference plane, section/elevation view plane, or explicit plane), orientation, calibration, layers, hidden layers, and display settings.
+Lists linked CAD, PDF, and image underlays with their 3D host plane, orientation, calibration, layers, and display settings. Where recorded, externalDrawingCount lists declarations in the primary CAD file. It does not mean the referenced files were opened.
 
 ```ts
 underlays(ctx: ScriptContext): readonly UnderlaySummary[]
@@ -2255,7 +2261,7 @@ export default defineScript({
 
 ## documents.linkCad
 
-Links a scaled CAD (`.dwg` / `.dxf`) or vector PDF underlay onto a 3D host plane: a level (`{ kind: "level" }`), a vertical reference plane (`{ kind: "reference_plane" }`), a section or elevation view plane (`{ kind: "view_plane" }`), or an arbitrary 3D plane (`{ kind: "plane" }`). Supports background/foreground order, preserve/halftone/monochrome colors, per-layer hiding, and optional view-only binding.
+Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane. Supports display order, color, layers and view-only binding. Pass sourceFileDigest when the exact original file SHA-256 is available. The digest does not store the file.
 
 ```ts
 linkCad(ctx: ScriptContext, spec: LinkCadUnderlaySpec): string
@@ -2349,6 +2355,98 @@ export default defineScript({
       vectors: { unit: "ft", layers: [{ name: "A-WALL", visible: true }], segments: [{ x1: 0, y1: 0, x2: 20, y2: 0, layer: "A-WALL" }] },
     });
     ctx.report("Alignment", documents.checkUnderlayAlignment(ctx, id, { tolerance: units.in(1) }));
+  },
+});
+```
+
+</details>
+
+## documents.compareUnderlayLinework
+
+Compares stored segments from two placed vector underlays on the same plane. Grouping uses a millimetre grid. A moved segment is one removal and one addition. Not a source-file, entity, annotation, or external reference check.
+
+```ts
+compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number }): UnderlayLineworkComparison
+```
+
+Topics: underlay, cad, revision compare, drawing changes, linework
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const host = { kind: "level", level } as const;
+    const layer = { name: "A-OPENING" };
+    const before = documents.linkCad(ctx, { name: "Plan R1.dxf", format: "dxf", host, vectors: { unit: "mm", layers: [layer], segments: [{ x1: 0, y1: 0, x2: 900, y2: 0 }] } });
+    const after = documents.linkCad(ctx, { name: "Plan R2.dxf", format: "dxf", host, vectors: { unit: "mm", layers: [layer], segments: [{ x1: 100, y1: 0, x2: 1000, y2: 0 }] } });
+    ctx.report("Changed drawing segments", documents.compareUnderlayLinework(ctx, before, after, { grid: units.mm(1) }));
+  },
+});
+```
+
+</details>
+
+## documents.reviewUnderlayOpeningImpacts
+
+Check named saved wall openings on the level shared by two saved CAD or vector PDF underlays. List only openings whose plan footprint contacts changed stored linework. This is a review hint, not a source match, approval, or quantity change.
+
+```ts
+reviewUnderlayOpeningImpacts(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly openingIds: readonly string[]; readonly grid: Measure }): UnderlayOpeningImpactReport
+```
+
+Topics: underlay, revision compare, opening, drawing changes
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["drawing_underlay", "opening", "wall"] },
+  parameters: {},
+  run(ctx) {
+    const before = ctx.model.ofKind("drawing_underlay").find((el) => el.id === "plan-r1");
+    const after = ctx.model.ofKind("drawing_underlay").find((el) => el.id === "plan-r2");
+    const opening = ctx.model.ofKind("opening").find((el) => el.id === "door-entry");
+    if (before && after && opening) {
+      ctx.report("Opening revision contacts", documents.reviewUnderlayOpeningImpacts(ctx, before.id, after.id, { openingIds: [opening.id], grid: units.mm(1) }));
+    } else {
+      ctx.report("Opening revision contacts", "Choose two saved underlays and a saved opening on their level.");
+    }
+  },
+});
+```
+
+</details>
+
+## documents.reviewUnderlayControls
+
+Check stored endpoints on a level-hosted CAD or vector PDF underlay against saved site benchmarks. Reports residuals and an exact saved-basis digest for stale rechecks. Does not verify original files, reproject, or apply alignment.
+
+```ts
+reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview
+```
+
+Topics: survey, underlay, control points, benchmark, datum, alignment
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    if (!ctx.model.find("A-101-survey") || !ctx.model.find("site")) { ctx.report("Controls", "Open the saved drawing and surveyed site first."); return; }
+    const report = documents.reviewUnderlayControls(ctx, { underlayId: "A-101-survey", crsCode: "LOCAL:1", horizontalDatum: "Sample grid", verticalDatum: "Sample datum", tolerance: units.mm(2), controls: [{ benchmarkId: "CP-1", source: { x: 0, y: 0 } }, { benchmarkId: "CP-2", source: { x: 1000, y: 0 } }] });
+    ctx.report("Controls", report);
   },
 });
 ```
@@ -3411,6 +3509,91 @@ export default defineScript({
     ctx.note({ publicNote: "Seal permit drawing set" });
     const artId = documents.recordIssuedArtifact(ctx, { artifactType: "drawing_set", title: "Permit Set Rev 1", issueNumber: "ISSUE-01", contentDigest: "sha384:" + "b".repeat(96), sealedBy: "K. Example, PE", licenceRef: "VA PE #040201", sealedAt: "2026-12-05T18:00:00Z", discipline: "electrical" });
     ctx.report("Issued deliverable", artId);
+  },
+});
+```
+
+</details>
+
+## documents.recordOpeningReview
+
+Stages a proposed or accepted Storybook review of an existing opening. Pins its wall, level and any supplied drawing and related elements. Applying uses normal approval. No host cut or permit approval.
+
+```ts
+recordOpeningReview(ctx: ScriptContext, spec: OpeningReviewSpec): string
+```
+
+Topics: opening, review, coordination, approval, evidence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "wall", "determination"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.mm(0) });
+    const walls = building.walls(ctx, { level, points: [{ x: units.mm(0), y: units.mm(0) }, { x: units.mm(4000), y: units.mm(0) }], thickness: units.mm(150), height: units.mm(2600) });
+    const door = building.door(ctx, { wall: walls.element(1), along: units.mm(1700), width: units.mm(900), mark: "D-101" });
+    ctx.report("Opening review", documents.recordOpeningReview(ctx, { openingId: door, owner: "Architecture", decidedBy: "Sample reviewer", reason: "Opening position reviewed on the native wall.", disposition: "proposed" }));
+  },
+});
+```
+
+</details>
+
+## documents.reviewedOpenings
+
+Reads the accepted opening schedule from the saved input slice. Withholds draft, stale, competing and unchecked reviews. Explicitly supply the reviewed active drawing IDs for drawing-dependent rows.
+
+```ts
+reviewedOpenings(ctx: ScriptContext, activeDrawingIds?: readonly string[]): OpeningReviewSchedule
+```
+
+Topics: opening, schedule, review, coordination, evidence
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["determination", "opening", "wall", "drawing_underlay"] },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Accepted opening reviews", documents.reviewedOpenings(ctx));
+  },
+});
+```
+
+</details>
+
+## documents.reviewClarificationEvidence
+
+Read a saved question’s explicitly selected clarification stages and linked decisions. Compare like claims only, preserve competing values, and flag missing or pending locators without reading source bytes, checking signatures, or resolving the question.
+
+```ts
+reviewClarificationEvidence(ctx: ScriptContext, spec: ClarificationEvidenceReviewSpec): ClarificationEvidenceReview
+```
+
+Topics: clarification, RFI, document evidence, disagreement, source trace
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["question", "determination"] },
+  parameters: {},
+  run(ctx) {
+    const q = ctx.model.ofKind("question").find((item) => item.number === "RFI-1");
+    if (!q) { ctx.report("Clarification review", "Load a saved RFI-1 and its recorded decisions."); return; }
+    const filing = { assetRef: "g19-synthetic-drawing.pdf", digest: "sha256:3aa0540e0bc814c2abc5cba1f3f72d05ce1331b209602f7cffd44862d17d3b35", reading: "direct", locator: { kind: "pdf_page", page: 2 } } as const;
+    const stages = [{ stage: "filing" as const, recordId: "opening-width-original", anchor: filing }];
+    ctx.report("Clarification review", documents.reviewClarificationEvidence(ctx, { round: "First clarification", questionId: q.id, decisionIds: ["opening-width-original", "opening-width-response"], stages }));
   },
 });
 ```

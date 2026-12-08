@@ -1,11 +1,25 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { ACadVersion, BlockRecord, CadDocument, DxfWriter, Insert } from '@node-projects/acad-ts'
+import { createHash } from 'node:crypto'
+import { parseCadFile } from '@permitzip/bim-cad'
 import { DEFAULT_SETTINGS, asRevision, executeCommand, type ModelState } from '@permitzip/bim-kernel'
+import { MutinyThemeProvider } from '@permitzip/bim-ui'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
 import { jsonAnswer } from '../src/host/local-data'
 import { TooltipProvider } from '../src/ui/tooltip'
 import { AddUnderlayDialog } from '../src/editor/spaces/AddUnderlayDialog'
+
+// This suite checks the editor-to-reader-to-command handoff. Real DXF
+// decoding and persistence are covered in the CAD package's native tests.
+jest.mock('@permitzip/bim-cad', () => ({
+  parseCadFile: jest.fn(() => ({
+    format: 'dxf',
+    vectors: { layers: [{ name: '0' }], segments: [[0, 0, 10, 0, 0]], bounds: { minX: 0, minY: 0, maxX: 10, maxY: 0 } },
+    warnings: [],
+  })),
+}))
 
 const underlays = {
   candidates: jest.fn(async () => jsonAnswer({ files: [] })),
@@ -38,12 +52,12 @@ function modelWithLevels(levelIds: string[]): ModelState {
   return model
 }
 
-function ui(model: ModelState) {
+function ui(model: ModelState, submit = () => null) {
   const host = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync', underlays })
   return (
     <EditorHostProvider host={host}>
       <TooltipProvider>
-        <AddUnderlayDialog open onOpenChange={() => {}} projectId="sample-warehouse" model={model} levelId={null} levelName={null} submit={() => null} onPlaced={() => {}} />
+        <AddUnderlayDialog open onOpenChange={() => {}} projectId="sample-warehouse" model={model} levelId={null} levelName={null} submit={submit} onPlaced={() => {}} />
       </TooltipProvider>
     </EditorHostProvider>
   )
@@ -69,5 +83,58 @@ describe('Add underlay picker tab', () => {
     expect(screen.getByTestId('cad-host-plane').textContent).toContain('Level L1')
     rerender(ui(modelWithLevels(['L2'])))
     expect(screen.getByTestId('cad-host-plane').textContent).toContain('Level L2')
+  })
+
+  it('binds original DXF bytes, not the filename or normalized linework, to the native placement', async () => {
+    const submit = jest.fn(() => null)
+    render(ui(modelWithLevels(['L1']), submit))
+    fireEvent.mouseDown(screen.getByTestId('underlay-tab-local'))
+    fireEvent.click(screen.getByTestId('underlay-tab-local'))
+    const dxf = [
+      '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES', '0', 'LINE', '8', '0',
+      '10', '0', '20', '0', '30', '0', '11', '10', '21', '0', '31', '0',
+      '0', 'ENDSEC', '0', 'EOF', '',
+    ].join('\n')
+    const bytes = Uint8Array.from(dxf, (c) => c.charCodeAt(0))
+    fireEvent.change(screen.getByTestId('cad-file-input'), {
+      target: { files: [{ name: 'A-101.dxf', arrayBuffer: async () => bytes.buffer }] },
+    })
+    const link = screen.getByTestId('add-underlay-link-cad') as HTMLButtonElement
+    await waitFor(() => expect(link.disabled).toBe(false))
+    fireEvent.click(link)
+    expect(parseCadFile).toHaveBeenCalledWith(bytes, { fileName: 'A-101.dxf' })
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'place_underlay',
+        source: expect.objectContaining({ name: 'A-101.dxf', sourceFileDigest: `sha256:${createHash('sha256').update(bytes).digest('hex')}` }),
+      }),
+      expect.any(String),
+    )
+  })
+
+  it.each(['light', 'dark'] as const)('shows the native reader’s external drawing warning in %s mode', async (colorScheme) => {
+    const actualCad = jest.requireActual<typeof import('@permitzip/bim-cad')>('@permitzip/bim-cad')
+    ;(parseCadFile as jest.Mock).mockImplementationOnce(actualCad.parseCadFile)
+    const doc = new CadDocument(ACadVersion.AC1018)
+    const external = new BlockRecord('ExternalStructure', 'external/structure.dwg')
+    doc.blockRecords?.add(external)
+    doc.entities?.add(new Insert(external))
+    const chunks: string[] = []
+    DxfWriter.writeToStream({ write: (chunk: string) => { chunks.push(chunk) } }, doc, false)
+    const bytes = new TextEncoder().encode(chunks.join(''))
+    render(
+      <MutinyThemeProvider colorScheme={colorScheme}>
+        {ui(modelWithLevels(['L1']))}
+      </MutinyThemeProvider>,
+    )
+    fireEvent.mouseDown(screen.getByTestId('underlay-tab-local'))
+    fireEvent.click(screen.getByTestId('underlay-tab-local'))
+    fireEvent.change(screen.getByTestId('cad-file-input'), {
+      target: { files: [{ name: 'A-101.dxf', arrayBuffer: async () => bytes.buffer }] },
+    })
+    const warning = await screen.findByTestId('cad-intake-warnings')
+    expect(warning.textContent).toContain('External drawing declarations: 1. Referenced files were not opened.')
+    expect(warning.textContent).not.toContain('external/structure.dwg')
   })
 })

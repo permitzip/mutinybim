@@ -33,6 +33,8 @@ import {
   coordinationImpactsFor,
   coordinationRecordsForSheet,
   checkUnderlayAlignment,
+  compareUnderlayLinework,
+  reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
   defaultCamera,
   detailComponents,
@@ -127,6 +129,8 @@ import {
   type TagStylePreset,
   type UnderlayAlignmentOptions,
   type UnderlayAlignmentReport,
+  type UnderlayLineworkComparison,
+  type UnderlayOpeningImpactReport,
   type UnderlayColorMode,
   type UnderlayDisplayMode,
   type UnderlayPlacement,
@@ -187,6 +191,10 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { onUneditedInput, onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
+import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
+import { sliceAsModel } from "./slice";
+import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -1446,6 +1454,8 @@ export interface LinkCadUnderlaySpec {
   readonly format?: "dwg" | "dxf" | "pdf";
   /** Optional source reference/path/URI stored on the underlay record. */
   readonly ref?: string;
+  /** SHA-256 (sha256:<hex>) of the exact original bytes, from the reader that supplied the vectors. */
+  readonly sourceFileDigest?: string;
   /** Optional PDF page number (1-indexed, for `"pdf"`). */
   readonly page?: number;
   /** 3D host plane: a level, a reference plane, a section/elevation view plane, or an explicit 3D plane. */
@@ -1493,6 +1503,8 @@ export interface UnderlaySummary {
   readonly id: string;
   readonly name: string;
   readonly format: DrawingUnderlay["source"]["format"];
+  /** Original file SHA-256, if recorded at intake. */
+  readonly sourceFileDigest?: string;
   readonly hostKind: "level" | "reference_plane" | "view_plane" | "plane";
   readonly hostLabel: string;
   readonly orientation: "horizontal" | "vertical" | "oblique" | null;
@@ -1507,6 +1519,8 @@ export interface UnderlaySummary {
   readonly hiddenLayers: readonly string[];
   readonly segmentCount: number;
   readonly textCount: number;
+  /** External drawings declared by the primary CAD file. Their bytes were not opened. */
+  readonly externalDrawingCount?: number;
 }
 
 export const documents = {
@@ -2398,6 +2412,27 @@ export const documents = {
   /** Check incremental temporal validity (`Reliance`) on any governed record: returns `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts. */
   recordValidity(ctx: ScriptContext, recordId: string): Validity | null {
     return onWorking(ctx, "documents.recordValidity", (model) => recordValidityOf(model, recordId));
+  },
+  /** Stages a Storybook opening review using the normal model approval path. Does not cut or resize the opening. */
+  recordOpeningReview(ctx: ScriptContext, spec: OpeningReviewSpec): string {
+    const id = spec.id ?? ctx.id("opening-review");
+    const command = onWorking(ctx, "documents.recordOpeningReview", (model) => planOpeningReview(model, id, spec));
+    ctx.edit(command);
+    return id;
+  },
+  /** Reads accepted, still-current reviews from the input snapshot. Unapplied script edits never become schedule rows. */
+  reviewedOpenings(ctx: ScriptContext, activeDrawingIds?: readonly string[]): OpeningReviewSchedule {
+    const slice = sliceOf(ctx);
+    if (!slice || (!slice.complete && !slice.reads.kinds?.includes("determination"))) {
+      throw new ScriptRunError('Read the "determination" kind to check competing opening reviews.');
+    }
+    return openingReviewSchedule(sliceAsModel(slice), activeDrawingIds);
+  },
+  /** Read an explicitly selected saved clarification round without opening files or making a decision. */
+  reviewClarificationEvidence(ctx: ScriptContext, spec: ClarificationEvidenceReviewSpec): ClarificationEvidenceReview {
+    const slice = sliceOf(ctx);
+    if (!slice) throw new ScriptRunError("Open the saved question and its selected decisions before reviewing evidence.");
+    return clarificationEvidenceReview(sliceAsModel(slice), spec);
   },
   /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
   applyDecisionTemplate(
@@ -3931,6 +3966,7 @@ export const documents = {
           id: u.id,
           name: u.source.name,
           format: u.source.format,
+          ...(u.source.sourceFileDigest !== undefined ? { sourceFileDigest: u.source.sourceFileDigest } : {}),
           hostKind: u.placement?.kind ?? "level",
           hostLabel: frame?.hostLabel ?? u.levelId,
           orientation: frame?.orientation ?? null,
@@ -3945,6 +3981,7 @@ export const documents = {
           hiddenLayers: u.hiddenLayers ? [...u.hiddenLayers] : [],
           segmentCount: u.vectors?.segments.length ?? 0,
           textCount: u.vectors?.texts?.length ?? 0,
+          ...(u.vectors?.externalDrawingCount !== undefined ? { externalDrawingCount: u.vectors.externalDrawingCount } : {}),
         };
       }),
     );
@@ -4087,6 +4124,7 @@ export const documents = {
         ref: spec.ref?.trim() || `${underlayId}.${format}`,
         ...(format === "pdf" ? { page: spec.page ?? 1 } : {}),
         name: spec.name.trim(),
+        ...(spec.sourceFileDigest !== undefined ? { sourceFileDigest: spec.sourceFileDigest } : {}),
       },
       placement: resolved.placement,
       ...(resolved.viewOnlyId ? { viewOnlyId: resolved.viewOnlyId } : {}),
@@ -4228,5 +4266,22 @@ export const documents = {
       }
       return impactedSheetsForDiff(beforeModel, afterModel);
     });
+  },
+  /** Compares the stored linework of two placed drawing underlays, without editing either. */
+  compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number }): UnderlayLineworkComparison {
+    return onWorking(ctx, "documents.compareUnderlayLinework", (model) =>
+      compareUnderlayLinework(model, beforeId, afterId, mm(opts.grid, "Comparison grid"), opts.limit));
+  },
+  /** Checks only the persisted input snapshot, never an unapplied opening or drawing. */
+  reviewUnderlayOpeningImpacts(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly openingIds: readonly string[]; readonly grid: Measure }): UnderlayOpeningImpactReport {
+    const slice = sliceOf(ctx);
+    if (!slice) throw new ScriptRunError("Read the saved opening, host wall, level and both underlays before checking revision impacts.");
+    return reviewUnderlayOpeningImpacts(sliceAsModel(slice), beforeId, afterId, opts.openingIds, mm(opts.grid, "Comparison grid"));
+  },
+  /** Checks points on a saved underlay against exact native site benchmarks, without editing the model. */
+  reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview {
+    const slice = sliceOf(ctx);
+    if (!slice) throw new ScriptRunError("Open the saved drawing and site before reviewing controls.");
+    return underlayControlReview(sliceAsModel(slice), spec);
   },
 };

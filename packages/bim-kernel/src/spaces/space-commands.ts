@@ -90,6 +90,7 @@ const underlayVectorDataSchema = z.object({
   bounds: z.object({ minX: finiteNum, minY: finiteNum, maxX: finiteNum, maxY: finiteNum, minZ: finiteNum.optional(), maxZ: finiteNum.optional() }).strict(),
   cadUnit: z.enum(["mm", "cm", "m", "in", "ft"]).optional(),
   sourceVersion: text(40).optional(),
+  externalDrawingCount: z.number().int().nonnegative().optional(),
 }).strict();
 const sourceDigest = z.string().regex(REFERENCE_SOURCE_DIGEST, "Use a content digest for the drawing");
 const pdfSource = z.object({
@@ -253,6 +254,7 @@ export const spaceCommandSchemas = [
           page: z.number().int().min(1).max(10_000).optional(),
           name: text(200).min(1),
           sourceDigest: sourceDigest.optional(),
+          sourceFileDigest: sourceDigest.optional(),
         })
         .strict(),
       opacityPct: z.number().finite().min(0).max(100).optional(),
