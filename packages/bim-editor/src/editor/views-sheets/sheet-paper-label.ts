@@ -10,7 +10,7 @@ const PAPER_NAMES: Readonly<Record<TitleBlockType, string>> = {
   iso_a4_mutinybim: 'ISO A4',
 }
 
-/** Keep the customary inch dimensions for ARCH and ANSI paper and show the exact ISO dimensions in millimetres. */
+/** Preserve the customary dimensions for legacy paper and show the exact ISO dimensions in millimetres. */
 export function builtInTitleBlockLabel(format: TitleBlockType): string {
   const { x, y } = PAPER_SIZES[format]
   const dimensions = format.startsWith('iso_') ? `${x} × ${y} mm` : `${Math.round(x / 25.4)}" x ${Math.round(y / 25.4)}"`
