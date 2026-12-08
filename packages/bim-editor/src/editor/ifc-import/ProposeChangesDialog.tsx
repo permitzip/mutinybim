@@ -13,12 +13,14 @@ import { Input } from '../../ui/input'
 import { Progress } from '../../ui/progress'
 import { ScrollArea } from '../../ui/scroll-area'
 import { Spinner } from '../../ui/spinner'
+import { ImportHandoff } from './ImportHandoff'
 import { withBranch } from '../../contracts/building-model/branch-href'
 import { linkedDisciplinesLabel } from '../../contracts/building-model/linked-contract'
 import { PROPOSE_WORDS, type ImportReportView, type ProposeProgress, type ProposeState } from '../../contracts/building-model/ifc-import/contract'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { fetchProposalProgressFrom, fetchProposeStateFrom, startProposalFrom, stopProposalFrom } from './propose-api'
 import { ImportObjectEvidence } from './ImportObjectEvidence'
+import type { ProposalObjectFocus } from './proposal-object-focus'
 
 /**
  * Linked models › a model › Propose changes to this model (round 9 I9): the
@@ -42,22 +44,24 @@ export function ProposeChangesDialog({
   reference,
   set,
   onClose,
+  onInspectObject,
 }: {
   readonly projectId: string
   readonly reference: { readonly id: string; readonly label: string } | null
   readonly set?: PackSet
   readonly onClose: () => void
+  readonly onInspectObject?: (target: ProposalObjectFocus) => void
 }) {
   return (
     <Dialog open={reference !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg" data-testid="propose-changes-dialog">
-        {reference && <ProposeFlow key={reference.id} projectId={projectId} reference={reference} set={set} onClose={onClose} />}
+        {reference && <ProposeFlow key={reference.id} projectId={projectId} reference={reference} set={set} onClose={onClose} onInspectObject={onInspectObject} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function ProposeFlow({ projectId, reference, set, onClose }: { readonly projectId: string; readonly reference: { readonly id: string; readonly label: string }; readonly set?: PackSet; readonly onClose: () => void }) {
+function ProposeFlow({ projectId, reference, set, onClose, onInspectObject }: { readonly projectId: string; readonly reference: { readonly id: string; readonly label: string }; readonly set?: PackSet; readonly onClose: () => void; readonly onInspectObject?: (target: ProposalObjectFocus) => void }) {
   const ifcImport = useEditorHost().data.ifcImport
   const { router, pathname, searchParams } = useEditorNavigation()
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -194,7 +198,8 @@ function ProposeFlow({ projectId, reference, set, onClose }: { readonly projectI
   const describe = [disciplines, state.reference.contributor].filter(Boolean).join(' · ')
 
   if (phase.kind === 'running') {
-    return <RunningView label={state.reference.label} describe={describe} phase={phase} pollError={pollError} onStop={() => void stop()} onOpen={openBranch} onClose={onClose} onAgain={() => void start(state)} />
+    return <RunningView label={state.reference.label} describe={describe} phase={phase} pollError={pollError} onStop={() => void stop()} onOpen={openBranch} onClose={onClose} onAgain={() => void start(state)}
+      onInspectObject={onInspectObject ? (target) => { onClose(); onInspectObject(target) } : undefined} />
   }
 
   const alreadyAccepted = state.agreement.acceptedAt !== null
@@ -263,6 +268,7 @@ function RunningView({
   onOpen,
   onClose,
   onAgain,
+  onInspectObject,
 }: {
   readonly label: string
   readonly describe: string
@@ -272,6 +278,7 @@ function RunningView({
   readonly onOpen: (branchId: string) => void
   readonly onClose: () => void
   readonly onAgain: () => void
+  readonly onInspectObject?: (target: ProposalObjectFocus) => void
 }) {
   const p = phase.progress
   const status = p?.status ?? 'converting'
@@ -296,13 +303,14 @@ function RunningView({
         </Alert>
       )}
       {status === 'done' && <p className="text-sm font-medium">{PROPOSE_WORDS.done}</p>}
+      {status === 'done' && p?.report && p.branchId && <ImportHandoff report={p.report} branchId={p.branchId} />}
       {(status === 'failed' || status === 'cancelled') && (
         <Alert variant={status === 'failed' ? 'destructive' : 'default'}>
           <AlertTitle>{status === 'failed' ? "It didn't finish" : PROPOSE_WORDS.stopped}</AlertTitle>
           <AlertDescription>{p?.error ?? 'Main didn\u2019t change.'}</AlertDescription>
         </Alert>
       )}
-      {p?.report && <ImportReport report={p.report} />}
+      {p?.report && <ImportReport report={p.report} focus={status === 'done' && p.branchId && onInspectObject ? { branchId: p.branchId, inspect: onInspectObject } : undefined} />}
       <DialogFooter>
         {inFlight ? (
           <>
@@ -341,7 +349,9 @@ function RunningView({
 }
 
 /** What converted and what stays as the linked model, by kind, with the reasons. */
-export function ImportReport({ report }: { readonly report: ImportReportView }) {
+export function ImportReport({ report, focus }: { readonly report: ImportReportView; readonly focus?: {
+  readonly branchId: string; readonly inspect: (target: ProposalObjectFocus) => void
+} }) {
   const left = report.classes.filter((c) => c.linked.length > 0)
   return (
     <div className="flex flex-col gap-2 text-sm" data-testid="propose-report">
@@ -360,7 +370,7 @@ export function ImportReport({ report }: { readonly report: ImportReportView }) 
         </ScrollArea>
       )}
       {report.notes.length > 0 && <p className="text-muted-foreground text-xs">{report.notes.slice(0, 5).join('. ')}{report.notes.length > 5 ? ` (and ${report.notes.length - 5} more)` : ''}.</p>}
-      {report.objectEvidence && <ImportObjectEvidence evidence={report.objectEvidence} />}
+      {report.objectEvidence && <ImportObjectEvidence evidence={report.objectEvidence} focus={focus ? { ...focus, sourceVersion: report.source.id } : undefined} />}
     </div>
   )
 }
