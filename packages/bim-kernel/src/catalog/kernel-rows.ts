@@ -3,7 +3,7 @@ import type { BimElement } from "../types";
 import { loadPointFingerprint } from "../load-points/fingerprint";
 import type { CatalogEntryTypeRow, CatalogEntryUse } from "./entry-point";
 import { connectionFieldProblems, withConnectionFieldDefaults } from "./connection-field-point";
-import { CATALOG_TRADES, connectionTypeSchema, connectionTypeTrade, loadPolicyEntrySchema, type CatalogTrade } from "./types";
+import { CATALOG_TRADES, connectionTypeSchema, connectionTypeTrade, loadPolicyEntrySchema, loadTemplateEntrySchema, type CatalogTrade } from "./types";
 
 const isCatalogTrade = (t: string): t is CatalogTrade => (CATALOG_TRADES as readonly string[]).includes(t);
 
@@ -40,6 +40,17 @@ const connectionTypeWriteSchema = connectionTypeSchema
   })
   .transform((entry) => withConnectionFieldDefaults(entry));
 
+/** Load points referencing a load template by `templateKey`. */
+function loadTemplateUses(elements: Readonly<Record<string, BimElement>>, key: string): CatalogEntryUse[] {
+  const out: CatalogEntryUse[] = [];
+  for (const el of elementValues(elements)) {
+    if (el.kind === "load_point" && el.templateKey && catalogKey(el.templateKey) === key) {
+      out.push({ id: el.id, name: el.mark ? `load point ${el.mark}` : "a load point" });
+    }
+  }
+  return out;
+}
+
 export const KERNEL_CATALOG_ROWS: readonly CatalogEntryTypeRow[] = [
   {
     type: "connection_type",
@@ -66,4 +77,27 @@ export const KERNEL_CATALOG_ROWS: readonly CatalogEntryTypeRow[] = [
   },
   // Stored before rows existed with the first trade's word; frozen.
   { type: "load_policy", idPrefix: "loads", label: "Load allocation", schema: loadPolicyEntrySchema, nameOf: (entry) => field(entry, "name"), trade: () => CATALOG_TRADES[0] },
+  {
+    type: "load_template",
+    idPrefix: "template",
+    label: "Load template",
+    schema: loadTemplateEntrySchema,
+    nameOf: (entry) => field(entry, "key"),
+    summary: (entry) => {
+      const name = field(entry, "name");
+      const k = field(entry, "key");
+      return name && name !== k ? `${k} — ${name}` : k;
+    },
+    references: {
+      plural: "linked load points",
+      find: loadTemplateUses,
+      rename: (el, name) => {
+        if (el.kind === "load_point") {
+          const next = { ...el, templateKey: name };
+          return { element: next, authored: { field: "load_point", value: loadPointFingerprint(next) } };
+        }
+        return null;
+      },
+    },
+  },
 ];
