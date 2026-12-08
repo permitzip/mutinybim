@@ -715,6 +715,26 @@ export interface SurfaceElevationSpec {
   readonly pick?: "highest" | "lowest" | "first";
 }
 
+/** Every option `building.stair` reads. The `satisfies` keeps it in step with the spec type. */
+const STAIR_OPTIONS: ReadonlySet<string> = new Set(
+  Object.keys({
+    level: true,
+    from: true,
+    to: true,
+    width: true,
+    topLevel: true,
+    risers: true,
+    flightRisers: true,
+    flight1Risers: true,
+    form: true,
+    turn: true,
+    landingDepth: true,
+    wellGap: true,
+    material: true,
+    id: true,
+  } satisfies Record<keyof Parameters<typeof building.stair>[1], true>),
+);
+
 export const building = {
   /** Sets projected CRS, horizontal/vertical datum, linear unit (`m`, `ft`, `ftUS`), grid scale factor, and survey benchmarks on the project site. Pass `null` to clear. */
   setSiteCrs(ctx: ScriptContext, spec: SiteCrsSpec | null): void {
@@ -966,6 +986,15 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    // A spec passed as a variable escapes TypeScript's excess-property check, so a
+    // misspelled option (`widht`) would otherwise be ignored without a word.
+    const unknown = Object.keys(spec).filter((key) => !STAIR_OPTIONS.has(key));
+    if (unknown.length > 0) {
+      throw new Error(
+        `Unknown stair option${unknown.length > 1 ? "s" : ""} ${unknown.map((key) => `"${key}"`).join(", ")}. ` +
+          `Use ${[...STAIR_OPTIONS].join(", ")}.`,
+      );
+    }
     const size = sizeMm({ width: spec.width });
     const landingDepthMm = spec.landingDepth !== undefined ? mm(spec.landingDepth, "Stair landing depth") : undefined;
     const wellGapMm = spec.wellGap !== undefined ? mm(spec.wellGap, "Stair well gap") : undefined;

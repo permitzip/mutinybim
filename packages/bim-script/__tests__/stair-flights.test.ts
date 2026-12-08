@@ -108,4 +108,39 @@ describe("building.stair unequal two-flight splits in bim-script", () => {
       }),
     ).rejects.toThrow(/does not match flightRisers sum/);
   });
+
+  function stairWidthPreview(option: "width" | "widht") {
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true },
+      parameters: {},
+      run(ctx) {
+        const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0), id: "L1" });
+        const topLevel = building.level(ctx, { name: "Level 2", elevation: units.mm(3600), id: "L2" });
+        const spec = {
+          id: "stair-width",
+          level,
+          topLevel,
+          from: { x: units.mm(0), y: units.mm(0) },
+          to: { x: units.mm(4000), y: units.mm(0) },
+          [option]: units.mm(1200),
+        };
+        building.stair(ctx, spec);
+      },
+    });
+    const base = emptyModel();
+    return runScript(script, {
+      slice: sliceModel(base, script.manifest.reads, [], [ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, KINDS_ADDON_SHAPES_FEATURE]),
+      values: {},
+      scriptHash: `sha256:stair-option-${option}`,
+    });
+  }
+
+  it("accepts a correctly spelled stair width", async () => {
+    await expect(stairWidthPreview("width")).resolves.toMatchObject({ kind: "edits" });
+  });
+
+  it("refuses a misspelled stair width at runtime and names the unknown option", async () => {
+    await expect(stairWidthPreview("widht")).rejects.toThrow(/widht/i);
+  });
 });
