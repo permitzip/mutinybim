@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { money, multiplyMoney } from "@permitzip/bim-units";
+import { convert, money, multiplyMoney, unitCandidates, type UnitCode } from "@permitzip/bim-units";
 import { canonicalBytes, payloadDigest } from "../authorship/canonical";
 import { constructionStageIdOf, qtoGroupOf } from "../qto/group";
 import { measureElement } from "../qto/measure";
@@ -27,6 +27,17 @@ export interface BidLevelingSourceColumn {
   readonly varianceVsReference: Money | null;
 }
 
+export interface BidLevelingSourceCell {
+  /** Exact rate when all lines for this source shared one rate, or blended average (`amount / quantity`) when rates differed. */
+  readonly unitRate: Money;
+  readonly amount: Money;
+  /** Total quantity priced by this source for this row (in the row's `per` unit). */
+  readonly quantity: number;
+  /** True when `unitRate` is a blended average across multiple lines with different rates or converted units. */
+  readonly isBlendedRate?: boolean;
+  readonly laborHours?: number;
+}
+
 export interface BidLevelingLine {
   readonly system: string;
   readonly code: string;
@@ -35,7 +46,7 @@ export interface BidLevelingLine {
   readonly per: string;
   readonly quantity: number;
   /** Keyed by `sourceId`. Missing entry means that contractor excluded / did not price this scope line! */
-  readonly bySource: Readonly<Record<string, { readonly unitRate: Money; readonly amount: Money; readonly laborHours?: number } | null>>;
+  readonly bySource: Readonly<Record<string, BidLevelingSourceCell | null>>;
   /** `sourceId` of the lowest bidder for this line (when 2+ sources priced it in the same currency). */
   readonly lowestSourceId: string | null;
   /** Spread between highest and lowest bid for this line. */
@@ -129,18 +140,30 @@ export function compareCostSources(
     };
   });
 
-  // Align priced lines by (system, code, stageId, measure) across all sources
+  // Align priced lines by (system, code, stageId, measure) across all sources,
+  // summing per-source quantities and computing blended unit rates when lines differ.
+  type SourceAccumulator = {
+    quantity: number;
+    amountMinor: number;
+    currency: string;
+    laborHours: number;
+    firstUnitRate: Money;
+    distinctRateMinors: Set<number>;
+    unitConverted: boolean;
+  };
   type Bucket = {
     system: string;
     code: string;
     stageId: string | null;
     measure: string;
     per: string;
-    quantity: number;
-    bySource: Record<string, { readonly unitRate: Money; readonly amount: Money; readonly laborHours?: number } | null>;
+    bySource: Record<string, SourceAccumulator | null>;
   };
+  const asUnit = (code: string): UnitCode | null => unitCandidates(code).find((c) => c === code) ?? null;
+  // Visit the reference source first so each bucket's canonical `per` unit follows the baseline when available.
+  const orderedIds = [referenceSourceId, ...uniqueIds.filter((id) => id !== referenceSourceId)];
   const buckets = new Map<string, Bucket>();
-  for (const id of uniqueIds) {
+  for (const id of orderedIds) {
     const { priced: p } = pricedById.get(id)!;
     for (const line of p.lines) {
       const key = `${scopeKey(line)}\u0000${line.measure}`;
@@ -152,27 +175,72 @@ export function compareCostSources(
           stageId: line.stageId,
           measure: line.measure,
           per: line.per,
-          quantity: line.quantity,
           bySource: Object.fromEntries(uniqueIds.map((sid) => [sid, null])),
         };
         buckets.set(key, b);
       }
+      let qtyInBucketUnit = line.quantity;
+      let convertedUnit = false;
+      if (line.per !== b.per) {
+        const fromUnit = asUnit(line.per);
+        const toUnit = asUnit(b.per);
+        if (fromUnit && toUnit) {
+          try {
+            qtyInBucketUnit = convert(line.quantity, fromUnit, toUnit);
+            convertedUnit = true;
+          } catch {
+            // Incompatible unit families; fall back to raw quantity.
+          }
+        }
+      }
       const prev = b.bySource[id];
-      const addedMinor = (prev?.amount.minor ?? 0) + line.amount.minor;
-      const addedHours = (prev?.laborHours ?? 0) + (line.breakdown?.laborHours ?? 0);
-      b.bySource[id] = {
-        unitRate: line.unitRate,
-        amount: { minor: addedMinor, currency: line.amount.currency },
-        ...(addedHours > 0 ? { laborHours: Math.round(addedHours * 100) / 100 } : {}),
-      };
+      if (!prev) {
+        b.bySource[id] = {
+          quantity: qtyInBucketUnit,
+          amountMinor: line.amount.minor,
+          currency: line.amount.currency,
+          laborHours: line.breakdown?.laborHours ?? 0,
+          firstUnitRate: line.unitRate,
+          distinctRateMinors: new Set([line.unitRate.minor]),
+          unitConverted: convertedUnit,
+        };
+      } else {
+        prev.quantity += qtyInBucketUnit;
+        prev.amountMinor += line.amount.minor;
+        prev.laborHours += line.breakdown?.laborHours ?? 0;
+        prev.distinctRateMinors.add(line.unitRate.minor);
+        if (convertedUnit) prev.unitConverted = true;
+      }
     }
   }
 
   const lines: BidLevelingLine[] = [...buckets.values()]
     .sort((a, b) => a.code.localeCompare(b.code) || (a.stageId ?? "").localeCompare(b.stageId ?? "") || a.measure.localeCompare(b.measure))
     .map((b) => {
-      const present = uniqueIds.map((id) => ({ id, val: b.bySource[id] })).filter((x): x is { id: string; val: NonNullable<typeof x.val> } => x.val !== null);
-      const missingInSources = uniqueIds.filter((id) => b.bySource[id] === null);
+      const finalized: Record<string, BidLevelingSourceCell | null> = {};
+      for (const id of uniqueIds) {
+        const acc = b.bySource[id];
+        if (!acc) {
+          finalized[id] = null;
+          continue;
+        }
+        const isBlended = acc.distinctRateMinors.size > 1 || acc.unitConverted;
+        const unitRate: Money =
+          isBlended && Math.abs(acc.quantity) > 1e-12
+            ? { minor: Math.round(acc.amountMinor / acc.quantity), currency: acc.currency }
+            : acc.firstUnitRate;
+        finalized[id] = {
+          unitRate,
+          amount: { minor: acc.amountMinor, currency: acc.currency },
+          quantity: acc.quantity,
+          ...(isBlended ? { isBlendedRate: true } : {}),
+          ...(acc.laborHours > 0 ? { laborHours: Math.round(acc.laborHours * 100) / 100 } : {}),
+        };
+      }
+      const present = uniqueIds.map((id) => ({ id, val: finalized[id] })).filter((x): x is { id: string; val: BidLevelingSourceCell } => x.val !== null);
+      const missingInSources = uniqueIds.filter((id) => finalized[id] === null);
+      const refCell = finalized[referenceSourceId];
+      const rowQuantity = refCell ? refCell.quantity : present.reduce((max, x) => (x.val.quantity > max ? x.val.quantity : max), 0);
       const sameCurrency = present.length >= 2 && present.every((x) => x.val.amount.currency === present[0]!.val.amount.currency);
       let lowestSourceId: string | null = null;
       let spread: Money | null = null;
@@ -188,8 +256,8 @@ export function compareCostSources(
         stageId: b.stageId,
         measure: b.measure,
         per: b.per,
-        quantity: b.quantity,
-        bySource: b.bySource,
+        quantity: rowQuantity,
+        bySource: finalized,
         lowestSourceId,
         spread,
         missingInSources,

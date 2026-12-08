@@ -2691,15 +2691,18 @@ export interface PricedBreakdownTotals {
   readonly material: Money; readonly labor: Money; readonly laborHours: number; readonly crews?: readonly string[];
   readonly equipment: Money; readonly subcontract: Money; readonly indirects: Money; readonly markup: Money;
 }
+export type PricingCoverageStatus = "complete" | "partial" | "unpriced";
+export interface PricingCoverage { readonly status: PricingCoverageStatus; readonly pricedCount: number; readonly unpricedCount: number; }
 export interface PricedTakeoff {
   readonly source: { readonly id: string; readonly party: CostParty; readonly basis: string; readonly basisLevel?: string; readonly currency: string; readonly effectiveDate: string };
   readonly lines: readonly Record<string, unknown>[]; readonly unpriced: readonly Record<string, unknown>[];
-  readonly noRate: readonly Record<string, unknown>[]; readonly total: Money;
+  readonly noRate: readonly Record<string, unknown>[]; readonly total: Money; readonly coverage: PricingCoverage;
   readonly breakdownTotals?: PricedBreakdownTotals; readonly totalProvenance: Record<string, unknown>;
 }
 export interface PricedDelta {
   readonly source: { readonly id: string; readonly currency: string }; readonly total: Money;
-  readonly lines: readonly Record<string, unknown>[]; readonly unpriced: readonly Record<string, unknown>[];
+  readonly coverage: PricingCoverage;
+  readonly lines: readonly Record<string, unknown>[]; readonly noRate: readonly Record<string, unknown>[];
 }
 export interface PricedTakeoffReportInput {
   readonly id: string; readonly revision: string;
@@ -2723,6 +2726,9 @@ export interface PricingIntegrityAudit {
   readonly costDelta?: Money;
 }
 export interface CompareCostSourcesOptions { readonly sources?: ReaderCostSources; readonly referenceSourceId?: string; }
+export interface BidLevelingSourceCell {
+  readonly unitRate: Money; readonly amount: Money; readonly quantity: number; readonly isBlendedRate?: boolean; readonly laborHours?: number;
+}
 export interface BidLevelingComparison {
   readonly modelId: string; readonly revision: number; readonly referenceSourceId: string;
   readonly sources: readonly Record<string, unknown>[];

@@ -105,6 +105,7 @@ it("bridges a live PricedTakeoff into a pinned detail_estimate CostReport for re
     unpriced: [],
     noRate: [],
     total: usd(50_000),
+    coverage: { status: "complete", pricedCount: 1, unpricedCount: 0 },
     totalProvenance: { ownedBy: { party: "org-1" }, source: "firm-book-1", date: "2026-12-01", lines: ["firm:csi_2018\u001f03 30 00\u001fqto.volume\u001fstage-1"] },
   };
   const pinnedEstimate = pricedTakeoffToCostReport(priced, {

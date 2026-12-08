@@ -9,7 +9,7 @@ import {
   type CostRate,
   type CostSourceDef,
 } from "../src";
-import { commit, threeOffices } from "./q7-fixtures";
+import { commit, threeOffices, typeRecord } from "./q7-fixtures";
 
 const usd = (minor: number) => ({ minor, currency: "USD" });
 
@@ -253,5 +253,139 @@ describe("extensible 5D costing, bid leveling, pricing integrity lint & pinned c
     expect(view.approvedNative).toEqual(usd(100_000));
     expect(view.converted).toEqual({ minor: 92_000, currency: "EUR" });
     expect(view.viewDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
+  });
+
+  it("reports unpriced element groups when a book knows a code but no rate fits type, stage, or measure (#682)", () => {
+    const reader = "org-reader";
+    const system = "firm:test_bid_codes";
+    const prov = { ownedBy: { party: reader }, source: "synthetic", date: "2026-12-01" };
+
+    // 1. Type mismatch: rate exists only for t-other, while 5 walls are t-1hr
+    const typeOnlyBook = makeSource("book-type", "GC Type Book", [
+      { classification: { system, code: "TEST-01" }, measure: "qto.count", per: "ea", unitRate: usd(10_000), typeId: "t-other", provenance: prov },
+    ]);
+    const mType = commit(threeOffices(), {
+      type: "set_classification",
+      elementIds: ["W-11", "W-12", "W-13", "W-14", "W-15"],
+      system,
+      code: "TEST-01",
+    });
+    const pType = priceTakeoff(mType, "book-type", reader, { sources: [typeOnlyBook] });
+    expect(pType.lines).toHaveLength(0);
+    expect(pType.noRate).toHaveLength(0);
+    expect(pType.unpriced).toHaveLength(1);
+    expect(pType.unpriced[0]).toMatchObject({
+      code: "TEST-01",
+      elementCount: 5,
+      reason: expect.stringMatching(/t-other/),
+    });
+    expect(pType.coverage).toEqual({ status: "unpriced", pricedCount: 0, unpricedCount: 1 });
+
+    // 2. Stage mismatch: rate exists only for stage "new", while 2 walls are in stage "demo"
+    let mStage = commit(mType, { type: "add_construction_stage", stageId: "new", name: "New" });
+    mStage = commit(mStage, { type: "add_construction_stage", stageId: "demo", name: "Demo" });
+    mStage = commit(mStage, { type: "set_construction_stage", elementIds: ["W-11", "W-12", "W-13"], stageId: "new" });
+    mStage = commit(mStage, { type: "set_construction_stage", elementIds: ["W-14", "W-15"], stageId: "demo" });
+    const stageBook = makeSource("book-stage", "GC Stage Book", [
+      { classification: { system, code: "TEST-01" }, measure: "qto.count", per: "ea", unitRate: usd(10_000), stageId: "new", provenance: prov },
+    ]);
+    const pStage = priceTakeoff(mStage, "book-stage", reader, { sources: [stageBook] });
+    expect(pStage.total).toEqual(usd(30_000));
+    expect(pStage.lines).toHaveLength(1);
+    expect(pStage.unpriced).toHaveLength(1);
+    expect(pStage.unpriced[0]).toMatchObject({
+      code: "TEST-01",
+      stageId: "demo",
+      elementCount: 2,
+      reason: expect.stringMatching(/stage new.*demo/i),
+    });
+    expect(pStage.coverage).toEqual({ status: "partial", pricedCount: 1, unpricedCount: 1 });
+
+    // 3. Measure mismatch: pricing walls by length never flags their count/area, while a missing measure is flagged
+    const lengthBook = makeSource("book-len", "GC Length Book", [
+      { classification: { system, code: "TEST-01" }, measure: "qto.length", per: "ft", unitRate: usd(5_000), provenance: prov },
+    ]);
+    const pLength = priceTakeoff(mType, "book-len", reader, { sources: [lengthBook] });
+    expect(pLength.lines).toHaveLength(1);
+    expect(pLength.unpriced).toHaveLength(0);
+    expect(pLength.coverage).toEqual({ status: "complete", pricedCount: 1, unpricedCount: 0 });
+
+    // Doors D-12..D-14 have count and area but no volume -> volume-only rate flags them cleanly
+    const mDoors = commit(threeOffices(), {
+      type: "set_classification",
+      elementIds: ["D-12", "D-13", "D-14"],
+      system,
+      code: "TEST-01",
+    });
+    const volumeOnlyBook = makeSource("book-vol", "GC Volume Book", [
+      { classification: { system, code: "TEST-01" }, measure: "qto.volume", per: "yd3", unitRate: usd(25_000), provenance: prov },
+    ]);
+    const pVol = priceTakeoff(mDoors, "book-vol", reader, { sources: [volumeOnlyBook] });
+    expect(pVol.lines).toHaveLength(0);
+    expect(pVol.unpriced).toHaveLength(1);
+    expect(pVol.unpriced[0]).toMatchObject({
+      code: "TEST-01",
+      elementCount: 3,
+      reason: expect.stringMatching(/volume.*3 elements have no volume/i),
+    });
+    expect(pVol.coverage).toEqual({ status: "unpriced", pricedCount: 0, unpricedCount: 1 });
+  });
+
+  it("sums quantities per source and computes blended unit rates in compareCostSources across types (#684)", () => {
+    const reader = "org-reader";
+    const system = "firm:test_bid_codes";
+    const prov = { ownedBy: { party: reader }, source: "bids", date: "2026-12-01" };
+
+    // Five walls coded PART-01: 3 of t-1hr (W-11, W-12, W-13) and 2 of t-2hr (W-14, W-15)
+    const base = threeOffices();
+    let m: typeof base = {
+      ...base,
+      elements: { ...base.elements, "t-2hr": typeRecord("t-2hr", "2-Hr Partition") },
+    };
+    m = commit(m, { type: "set_element_type", elementIds: ["W-14", "W-15"], typeId: "t-2hr" });
+    m = commit(m, {
+      type: "set_classification",
+      elementIds: ["W-11", "W-12", "W-13", "W-14", "W-15"],
+      system,
+      code: "PART-01",
+    });
+
+    const bidA = makeSource("bid-a", "Bid A (Flat)", [
+      { classification: { system, code: "PART-01" }, measure: "qto.count", per: "ea", unitRate: usd(10_000), provenance: prov },
+    ]);
+    const bidB = makeSource("bid-b", "Bid B (By Type)", [
+      { classification: { system, code: "PART-01" }, measure: "qto.count", per: "ea", typeId: "t-1hr", unitRate: usd(9_000), provenance: prov },
+      { classification: { system, code: "PART-01" }, measure: "qto.count", per: "ea", typeId: "t-2hr", unitRate: usd(20_000), provenance: prov },
+    ]);
+    const bidPartial = makeSource("bid-partial", "Bid C (Only 1-hr)", [
+      { classification: { system, code: "PART-01" }, measure: "qto.count", per: "ea", typeId: "t-1hr", unitRate: usd(9_000), provenance: prov },
+    ]);
+
+    const result = compareCostSources(m, ["bid-a", "bid-b", "bid-partial"], reader, { sources: [bidA, bidB, bidPartial] });
+    expect(result.lines).toHaveLength(1);
+    const line = result.lines[0]!;
+    expect(line.quantity).toBe(5);
+
+    // Bid A: 5 ea @ $100 flat = $500
+    expect(line.bySource["bid-a"]).toEqual({
+      quantity: 5,
+      unitRate: usd(10_000),
+      amount: usd(50_000),
+    });
+
+    // Bid B: 3 @ $90 + 2 @ $200 = $670 across 5 ea -> $134.00/ea blended rate (5 * $134 = $670)
+    expect(line.bySource["bid-b"]).toEqual({
+      quantity: 5,
+      unitRate: usd(13_400),
+      amount: usd(67_000),
+      isBlendedRate: true,
+    });
+
+    // Bid C: priced only 3 of the 5 walls
+    expect(line.bySource["bid-partial"]).toEqual({
+      quantity: 3,
+      unitRate: usd(9_000),
+      amount: usd(27_000),
+    });
   });
 });
