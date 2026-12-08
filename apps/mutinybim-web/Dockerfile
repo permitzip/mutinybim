@@ -3,8 +3,9 @@
 FROM node:22-bookworm-slim
 
 # bubblewrap and prlimit: the sealed box each outside assistant's script runs in (src/script-sandbox.ts).
+# fonts-liberation: Liberation Sans for @resvg/resvg-js inline PNG renders of sheets, views and markups.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends bubblewrap util-linux \
+  && apt-get install -y --no-install-recommends bubblewrap util-linux fonts-liberation \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
