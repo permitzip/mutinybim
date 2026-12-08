@@ -12,6 +12,7 @@ import {
   VIEW_CATEGORIES,
   NOTE_LIMITS,
   STANDARD_SCALES,
+  TITLE_BLOCK_TYPES,
   buildSheetSceneFor,
   canonicalJson,
   parseBranchModelId,
@@ -681,13 +682,13 @@ export function registerBimViewTools(server: McpServer, caller: ResolveBimCaller
     "bim_create_sheet",
     {
       title: "Create a sheet",
-      description: "Create a sheet with a number, name, title block (ARCH D 36x24 by default, or ANSI B 17x11) and title block fields (client, address, drawn_by, checked_by, date, status). Refused if the number is taken.",
+      description: "Create a sheet with a number, name, title block (ARCH D by default, ANSI B, or ISO A0 through A4 in landscape) and title block fields (client, address, drawn_by, checked_by, date, status). Refused if the number is taken.",
       inputSchema: {
         ...target,
         ...baseRevision,
         number: z.string().trim().min(1).max(40),
         name: z.string().trim().min(1).max(200),
-        title_block: z.enum(["arch_d_mutinybim", "ansi_b_mutinybim"]).optional(),
+        title_block: z.enum(TITLE_BLOCK_TYPES).optional(),
         fields: z.record(z.string().min(1).max(40), z.string().max(200)).optional(),
       },
     },

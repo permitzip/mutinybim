@@ -1332,10 +1332,10 @@ export default defineScript({
   },
   {
     name: "documents.sheet",
-    summary: "A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id.",
+    summary: "A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id. Built-in title blocks include ARCH D (default), ANSI B, and landscape ISO A0 through A4 (iso_a0_mutinybim through iso_a4_mutinybim).",
     signature: "sheet(ctx: ScriptContext, spec: { number: string; name: string; titleBlock?: TitleBlock; fields?: Record<string, string>; discipline?: string; group?: string; sortOrder?: number; id?: string }): string",
-    example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });`),
-    topics: ["sheet", "drawing", "title block", "sheets", "sheet group", "sheet discipline", "sort order"],
+    example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", titleBlock: "iso_a1_mutinybim", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });`),
+    topics: ["sheet", "drawing", "title block", "sheets", "sheet group", "sheet discipline", "sort order", "ISO 216", "DIN A"],
   },
   {
     name: "documents.setSheet",

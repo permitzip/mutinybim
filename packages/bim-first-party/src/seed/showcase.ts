@@ -2812,6 +2812,13 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-a104", number: "A-104", name: "REFLECTED CEILING PLAN", discipline: "architecture", group: "Architectural", sortOrder: 104 },
     { type: "place_viewport", viewportId: "vp-rcp-l1", sheetId: "sheet-a104", viewId: "view-rcp-l1", center: { x: 410, y: 305 } },
 
+    { type: "create_view", viewId: "view-plan-l1-overview", name: "Level 1 — 1:200 overview", viewType: "floor_plan",
+      crop: { min: pt(-11 * FT, -11 * FT), max: pt(W_ALL + 11 * FT, D_ALL + 11 * FT) },
+      props: { level: "Level 1", scale: 200, viewTemplateId: "vt-arch-plan" } },
+    { type: "create_sheet", sheetId: "sheet-a105", number: "A-105", name: "LEVEL 1 OVERVIEW", discipline: "architecture",
+      group: "Architectural", sortOrder: 105, titleBlock: "iso_a3_mutinybim" },
+    { type: "place_viewport", viewportId: "vp-plan-l1-overview", sheetId: "sheet-a105", viewId: "view-plan-l1-overview", center: { x: 170, y: 145 }, titleOffsetMm: { x: 0, y: 16 } },
+
     { type: "create_sheet", sheetId: "sheet-a201", number: "A-201", name: "BUILDING SECTIONS", discipline: "architecture", group: "Architectural", sortOrder: 201 },
     { type: "place_viewport", viewportId: "vp-sec-ew", sheetId: "sheet-a201", viewId: "view-sec-ew", center: { x: 390, y: 185 } },
     { type: "place_viewport", viewportId: "vp-sec-ns", sheetId: "sheet-a201", viewId: "view-sec-ns", center: { x: 390, y: 430 } },

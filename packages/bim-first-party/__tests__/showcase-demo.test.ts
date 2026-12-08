@@ -319,13 +319,14 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all expected Arch D sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
+  it("renders all expected sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
       "A-102",
       "A-103",
       "A-104",
+      "A-105",
       "A-151",
       "A-201",
       "A-301",
@@ -415,6 +416,10 @@ describe("createShowcaseDemoModel", () => {
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "A-105") {
+        expect(sh.props?.titleBlock).toBe("iso_a3_mutinybim");
+        expect(svg).toContain('viewBox="0 0 420 297"');
+      }
       if (sh.number === "G-024") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
         expect(svg.replace(/\u00a0/g, " ")).toContain("AUTHOR PDF REVIEW");

@@ -666,7 +666,7 @@ Input: `project_id`, `model_id`, `base_revision`?, `view`, `if_placed`?
 
 ### bim_create_sheet
 
-Create a sheet with a number, name, title block (ARCH D 36x24 by default, or ANSI B 17x11) and title block fields (client, address, drawn_by, checked_by, date, status). Refused if the number is taken.
+Create a sheet with a number, name, title block (ARCH D by default, ANSI B, or ISO A0 through A4 in landscape) and title block fields (client, address, drawn_by, checked_by, date, status). Refused if the number is taken.
 
 Input: `project_id`, `model_id`, `base_revision`?, `number`, `name`, `title_block`?, `fields`?
 
