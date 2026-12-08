@@ -6,7 +6,7 @@ import type { ScheduleColumnDef, ScheduleDefinitionV2 } from "./definition";
 import { fieldProviderRegistry } from "../fields/providers";
 import { buildRowSet, ScheduleDefinitionError, scheduleProfile, type ScheduleEngineContext, type ScheduleModel } from "./engine/session";
 import { V1_SCHEDULE_PROFILE_ID } from "./engine/v1";
-import type { CellValue, ColumnValues, RowGroup, RowSet, RowSetColumn } from "./engine/types";
+import { SCHEDULE_VARIES_TEXT, type CellValue, type ColumnValues, type RowGroup, type RowSet, type RowSetColumn } from "./engine/types";
 import { drawFormTable, formTable, type FormTable } from "./forms/layout";
 import { builtinFormTemplate, formScheduleRow } from "./forms/evaluate";
 import type { FormScheduleDefinition } from "./forms/types";
@@ -118,11 +118,16 @@ function paperColumns(rows: RowSet, def: ScheduleDefinitionV2, profile: DisplayP
     }
     const text = textOf(column, d, profile);
     const values = rows.values.get(column.id);
+    const varying = rows.varying?.get(column.id);
     const kind = column.quantityKind;
     out.push({
       ...base,
       heading: column.heading,
-      item: (i) => text(cellAt(values, i)),
+      item: (i) => {
+        const key = rows.rowKeys[i];
+        if (key !== undefined && varying?.has(key)) return SCHEDULE_VARIES_TEXT;
+        return text(cellAt(values, i));
+      },
       ...(d?.total && kind
         ? {
             total: (totals: ReadonlyMap<string, Measure | null>) => {

@@ -118,11 +118,11 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
   const scope = target.kind === "parameter" ? target.scope : "instance";
 
   if (scope === "type") {
-    const typeIds = [...new Set(rowElements.flatMap((el) => (el.kind === "part" ? [el.typeId] : [])))];
+    const typeIds = [...new Set(rowElements.flatMap((el) => (el.kind === "part" ? [el.typeId] : el.kind === "part_type" ? [el.id] : [])))];
     if (typeIds.length === 0) return { ok: false, reason: `"${type.label}" belongs to a part type, and this row has no part.` };
     const commands: Command[] = [];
     for (const typeId of typeIds) {
-      const representative = rowElements.find((el) => el.kind === "part" && el.typeId === typeId);
+      const representative = rowElements.find((el) => (el.kind === "part" && el.typeId === typeId) || (el.kind === "part_type" && el.id === typeId));
       if (!representative) continue;
       const c = commandFor(target, representative, v.value, "type");
       if (!c.ok) return c;
@@ -131,8 +131,13 @@ export function planFieldEdit(elements: Elements, rowElements: readonly BimEleme
     const wanted = new Set(typeIds);
     const affected = elementsOfKind(elements, "part").filter((p) => wanted.has(p.typeId)).map((p) => p.id);
     const names = typeIds.map((t) => typeName(elements, t)).join(", ");
-    const confirm = affected.length > 1 || typeIds.length > 1 ? `Changes all ${affected.length} parts of type ${names}` : null;
-    return { ok: true, commands, scope, affectedElementIds: affected, confirm };
+    const confirm =
+      affected.length > 1 || (affected.length > 0 && typeIds.length > 1)
+        ? `Changes all ${affected.length} parts of type ${names}`
+        : typeIds.length > 1
+          ? `Changes all ${typeIds.length} types (${names})`
+          : null;
+    return { ok: true, commands, scope, affectedElementIds: affected.length > 0 ? affected : typeIds, confirm };
   }
 
   const commands: Command[] = [];

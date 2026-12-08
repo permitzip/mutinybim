@@ -166,6 +166,7 @@ import {
   readStyledGanttCells,
   readStyledGanttLayout,
   reviewStyledGantt as reviewWorkbookGantt,
+  SCHEDULE_VARIES_TEXT,
   scheduleV1ToV2,
   ScheduleDefinitionError,
   type ActivityStageMap,
@@ -223,6 +224,8 @@ export interface ScheduleSpec {
   readonly columns: readonly string[];
   /** The title printed above it; absent: the name. */
   readonly title?: string;
+  /** False: combine matching rows into grouped rows with a count column (default true). */
+  readonly itemize?: boolean;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
   readonly graphics?: SheetTableGraphics;
   readonly id?: string;
@@ -248,6 +251,8 @@ export interface ClassScheduleSpec {
   readonly groups?: readonly (string | { readonly path: string; readonly header?: boolean; readonly footer?: boolean; readonly totals?: boolean })[];
   /** A grand total row, and a total on every column whose field adds up (area, occupants, airflow). */
   readonly totals?: boolean;
+  /** False: combine matching/grouped rows into one row with a count column (default true). */
+  readonly itemize?: boolean;
   /** Include subclasses of each class (default yes). */
   readonly includeSubclasses?: boolean;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
@@ -260,7 +265,24 @@ export interface ScheduleRow {
   readonly key: string;
   /** The element the row is (the first one, for a combined row). */
   readonly element: string;
+  /** Every element combined into a grouped (`itemize: false`) row. Absent on itemized rows. */
+  readonly elements?: readonly string[];
   readonly cells: Readonly<Record<string, number | string | boolean | null>>;
+}
+
+export interface ScheduleCellEditSpec {
+  /** Row key from `documents.scheduleRows(ctx, schedule).rows[i].key`. */
+  readonly row: string;
+  /** Column id or heading from `documents.scheduleRows(ctx, schedule).columns`. */
+  readonly column: string;
+  /** New value: SI number or `Measure` (e.g. `units.in(10)`) for quantities, string/boolean, or `null` to clear. */
+  readonly value: number | string | boolean | Measure | null;
+}
+
+export interface ScheduleCellEditResult {
+  readonly edited: number;
+  readonly affectedElementIds: readonly string[];
+  readonly scopes: readonly ("instance" | "type")[];
 }
 
 export interface ScheduleRows {
@@ -1160,7 +1182,7 @@ function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefini
     sort: (spec.sort ?? []).map((s) => (typeof s === "string" ? { path: s, direction: "asc" as const } : s)),
     groups: (spec.groups ?? []).map((g): ScheduleGroup => (typeof g === "string" ? { path: g, header: true, footer: false, totals: false } : { path: g.path, header: g.header ?? true, footer: g.footer ?? false, totals: g.totals ?? false })),
     grandTotals: spec.totals ?? false,
-    itemize: true,
+    itemize: spec.itemize ?? true,
     presentation: { kind: "list" },
     display: { textSizeMm: 2.38, emptyText: "NONE", ...(spec.graphics ? { graphics: spec.graphics } : {}) },
   };
@@ -1181,7 +1203,24 @@ function cellAt(values: ColumnValues | undefined, i: number): number | string | 
 
 function rowsOut(name: string, set: RowSet): ScheduleRows {
   const columns = set.columns.map((c) => ({ id: c.id, heading: c.heading, valueType: c.valueType, ...(c.quantityKind ? { quantityKind: c.quantityKind } : {}) }));
-  const rows = set.rowKeys.map((key, i) => ({ key, element: set.elementIds[i] ?? "", cells: Object.fromEntries(set.columns.map((c) => [c.id, c.kind === "expand" ? (set.children.get(c.id)?.get(key)?.rowCount ?? 0) : cellAt(set.values.get(c.id), i)])) }));
+  const rows = set.rowKeys.map((key, i) => {
+    const rowEls = set.rowElementIds?.[i];
+    return {
+      key,
+      element: set.elementIds[i] ?? "",
+      ...(rowEls ? { elements: rowEls } : {}),
+      cells: Object.fromEntries(
+        set.columns.map((c) => [
+          c.id,
+          c.kind === "expand"
+            ? (set.children.get(c.id)?.get(key)?.rowCount ?? 0)
+            : set.varying?.get(c.id)?.has(key)
+              ? SCHEDULE_VARIES_TEXT
+              : cellAt(set.values.get(c.id), i),
+        ]),
+      ),
+    };
+  });
   const totals = Object.fromEntries([...(set.totals ?? new Map())].map(([id, m]) => [id, m ? m.value : null]));
   return { name, columns, rows, totals, totalRows: set.window?.totalRows ?? set.rowCount };
 }
@@ -2163,6 +2202,7 @@ export const documents = {
               category: spec.category,
               title: spec.title ?? spec.name,
               columns: spec.columns.map((field) => ({ field })),
+              ...(spec.itemize !== undefined ? { itemize: spec.itemize } : {}),
               ...(spec.graphics ? { graphics: spec.graphics } : {}),
             });
             return spec.graphics ? { ...v1, display: { ...v1.display, graphics: spec.graphics } } : v1;
@@ -2179,6 +2219,37 @@ export const documents = {
       const session = openRows(model, storedDefinition(view), view.id);
       return rowsOut(view.name, session.window(Math.max(0, window.offset ?? 0), Math.min(Math.max(1, window.limit ?? 200), 2000)));
     });
+  },
+  /**
+   * Edits cells on a list schedule through each column's kernel field writer —
+   * supporting type-scoped `part_type` `typeParams` columns and grouped
+   * (`itemize: false`) rows (updating all instances of the type or all items on
+   * the grouped row in one script edit).
+   */
+  editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[]): ScheduleCellEditResult {
+    if (edits.length === 0) throw new ScriptRunError("editScheduleCells requires at least one cell edit.");
+    const planned = onWorking(ctx, "documents.editScheduleCells", (model) => {
+      const view = viewIn(model, schedule, "schedule view");
+      if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
+      const session = openRows(model, storedDefinition(view), view.id);
+      const columns = session.rows().columns;
+      const commands: Command[] = [];
+      const affected = new Set<string>();
+      const scopes = new Set<"instance" | "type">();
+      for (const e of edits) {
+        const col = columns.find((c) => c.id === e.column) ?? columns.find((c) => c.heading.toLowerCase() === e.column.toLowerCase());
+        if (!col) throw new ScriptRunError(`No column "${e.column}" in schedule "${view.name}".`);
+        const raw = typeof e.value === "object" && e.value !== null && "value" in e.value ? e.value.value : e.value;
+        const plan = session.planEdit({ rowKey: e.row, columnId: col.id, value: raw });
+        if (!plan.ok) throw new ScriptRunError(plan.reason);
+        commands.push(...plan.commands);
+        for (const id of plan.affectedElementIds) affected.add(id);
+        scopes.add(plan.scope);
+      }
+      return { commands, affectedElementIds: [...affected], scopes: [...scopes] };
+    });
+    for (const cmd of planned.commands) ctx.edit(cmd);
+    return { edited: edits.length, affectedElementIds: planned.affectedElementIds, scopes: planned.scopes };
   },
   /** Link cited activities to native stages in a planned-only report. Incomplete model slices never return stage totals. */
   mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap {

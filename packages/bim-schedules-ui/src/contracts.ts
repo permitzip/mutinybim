@@ -161,6 +161,10 @@ export interface RowSet {
   readonly children: ReadonlyMap<ColumnId, ReadonlyMap<RowKey, RowSet>>;
   readonly highlights?: ReadonlyMap<ColumnId, ReadonlyMap<RowKey, RowHighlight>>;
   readonly totals?: ReadonlyMap<ColumnId, Measure | null>;
+  /** Combined rows (itemize off): every element behind each row. */
+  readonly rowElementIds?: readonly (readonly ElementId[])[];
+  /** Grouped rows (itemize off): columns whose underlying elements disagree on a row (shown as `<varies>`). */
+  readonly varying?: ReadonlyMap<ColumnId, ReadonlySet<RowKey>>;
 }
 
 /** A single cell value on the wire: SI number for quantities. */
@@ -171,6 +175,8 @@ export interface RowUpsert {
   readonly elementId: ElementId;
   readonly values: Readonly<Record<ColumnId, CellValue>>;
   readonly children?: Readonly<Record<ColumnId, RowSet>>;
+  readonly elementIds?: readonly ElementId[];
+  readonly varying?: readonly ColumnId[];
 }
 
 /** Incremental change to an open schedule. Applying it equals rebuilding (E's property test). */
@@ -244,8 +250,17 @@ export interface TypeScopeImpact {
   readonly columnHeading: string;
 }
 
+/** What an instance-scope edit on a grouped (`itemize: false`) row touches: every item combined into that row. */
+export interface GroupedRowImpact {
+  readonly rowKey: RowKey;
+  readonly itemCount: number;
+  readonly columnHeading: string;
+  readonly message: string;
+}
+
 export interface EditPreview {
   readonly typeScope: readonly TypeScopeImpact[];
+  readonly groupedRows?: readonly GroupedRowImpact[];
   readonly refusals: readonly (CellRef & { readonly reason: string })[];
 }
 
