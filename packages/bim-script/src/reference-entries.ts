@@ -1380,6 +1380,13 @@ export default defineScript({
     topics: ["view template", "list templates", "audit view"],
   },
   {
+    name: "documents.deleteViewTemplate",
+    summary: "Deletes a view template (by id or name) and detaches any views currently bound to it.",
+    signature: "deleteViewTemplate(ctx: ScriptContext, templateRef: string): void",
+    example: layout(`    const tpl = documents.viewTemplate(ctx, { name: "Temp Plan Template", locks: ["discipline"], discipline: "electrical" });\n    documents.deleteViewTemplate(ctx, tpl);`),
+    topics: ["view template", "delete template", "remove template"],
+  },
+  {
     name: "documents.viewSettings",
     summary: "Inspects a view's effective settings (resolved through any bound `view_template`, returning `viewTemplateId`, `viewTemplateName`, `lockedGroups`, effective view range low/high mm & auto top description, browserGroup, sortOrder, and categoryOverrides).",
     signature: "viewSettings(ctx: ScriptContext, viewRef: string): ViewSettingsReport",

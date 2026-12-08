@@ -18,6 +18,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.viewTemplate`](#documentsviewtemplate): Creates or updates a reusable first-class view template (`kind: "view_template"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`). `hideDrafting` is copied onto bound views when `category_overrides` is locked; `"tags"` hides equipment labels and automatic marks, and enlarged-plan callouts stay until `"callouts"` is listed.
 - [`documents.applyViewTemplate`](#documentsapplyviewtemplate): Binds a view template (by id or name) live to one or many views, or passes `null` to detach the template while keeping the view editable.
 - [`documents.viewTemplates`](#documentsviewtemplates): Lists all active view templates in the model with their locks, applicable view types, library source id, and bound view ids.
+- [`documents.deleteViewTemplate`](#documentsdeleteviewtemplate): Deletes a view template (by id or name) and detaches any views currently bound to it.
 - [`documents.viewSettings`](#documentsviewsettings): Inspects a view's effective settings (resolved through any bound `view_template`, returning `viewTemplateId`, `viewTemplateName`, `lockedGroups`, effective view range low/high mm & auto top description, browserGroup, sortOrder, and categoryOverrides).
 - [`documents.ceilingView`](#documentsceilingview): A reflected ceiling plan of one level; returns the view's id.
 - [`documents.sectionView`](#documentssectionview): A vertical building section cut from `from` to `to` (direction +1 left / -1 right, depth default 20 ft); supports `referencingView`, `showInDisciplines` (e.g. `["architecture"]` to filter which discipline plans print the section marker), `categoryOverrides` (e.g. `{ pipe: { detailLevel: "fine" } }`), `headExt`/`tailExt`, `splitGap`, explicit `crop`, and `levelLeftExtMm`/`levelRightExtMm`.
@@ -582,6 +583,33 @@ export default defineScript({
   run(ctx) {
     const templates = documents.viewTemplates(ctx);
     ctx.report("View templates", { count: templates.length, names: templates.map((t) => t.name) });
+  },
+});
+```
+
+</details>
+
+## documents.deleteViewTemplate
+
+Deletes a view template (by id or name) and detaches any views currently bound to it.
+
+```ts
+deleteViewTemplate(ctx: ScriptContext, templateRef: string): void
+```
+
+Topics: view template, delete template, remove template
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const tpl = documents.viewTemplate(ctx, { name: "Temp Plan Template", locks: ["discipline"], discipline: "electrical" });
+    documents.deleteViewTemplate(ctx, tpl);
   },
 });
 ```

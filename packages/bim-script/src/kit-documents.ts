@@ -2047,6 +2047,11 @@ export const documents = {
         }));
     });
   },
+  /** Deletes a view template (by id or name) and detaches any views currently bound to it. */
+  deleteViewTemplate(ctx: ScriptContext, templateRef: string): void {
+    const viewTemplateId = onWorking(ctx, "documents.deleteViewTemplate", (m) => viewTemplateIn(m, templateRef).id);
+    ctx.edit({ type: "delete_view_template", viewTemplateId });
+  },
   /** Inspects a view's effective settings (resolved through any bound `view_template`, including view range in mm, locked groups, browser group/sortOrder, and overrides). */
   viewSettings(ctx: ScriptContext, viewRef: string): ViewSettingsReport {
     return onWorking(ctx, "documents.viewSettings", (m) => {
