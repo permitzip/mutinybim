@@ -3092,6 +3092,64 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-mech-roof", sheetId: "sheet-m201", viewId: "view-mech-roof", center: { x: 245, y: 305 } },
     { type: "place_viewport", viewportId: "vp-diag-air", sheetId: "sheet-m201", viewId: "view-diag-air", center: { x: 620, y: 305 } },
 
+    // ---- Typical Unit Load Template + Synced Load Points (#656) ----
+    {
+      type: "save_catalog_entry",
+      entry: {
+        type: "load_template",
+        key: "UNIT-1BR",
+        name: "1-Bedroom Typical Unit",
+        description: "Reusable multifamily unit load profile (1 WC, 1 LAV, 1 SHW, 1 KS + unit electrical demand)",
+        items: [
+          { count: 1, label: "Water closet", service: "cold_water", values: { wsfu_cold: 2.2, wsfu_total: 2.2 } },
+          { count: 1, label: "Water closet waste", service: "sanitary", values: { dfu: 3 } },
+          { count: 1, label: "Lavatory", service: "cold_water", values: { wsfu_cold: 0.7, wsfu_total: 1.0 } },
+          { count: 1, label: "Lavatory hot", service: "hot_water", values: { wsfu_hot: 0.7 } },
+          { count: 1, label: "Lavatory waste", service: "sanitary", values: { dfu: 1 } },
+          { count: 1, label: "Kitchen sink", service: "cold_water", values: { wsfu_cold: 1.5, wsfu_total: 2.0 } },
+          { count: 1, label: "Kitchen sink hot", service: "hot_water", values: { wsfu_hot: 1.5 } },
+          { count: 1, label: "Kitchen sink waste", service: "sanitary", values: { dfu: 2 } },
+          { count: 1, label: "Unit electrical demand", service: "power", values: { va: 11500 } },
+        ],
+      },
+    },
+    {
+      type: "create_load",
+      loads: [
+        {
+          id: "lp-typical-unit-201-cw",
+          anchor: { kind: "none" },
+          templateKey: "UNIT-1BR",
+          service: "cold_water",
+          mark: "UNIT-201-CW",
+          note: "Synced typical 1BR cold-water riser tie-in",
+        },
+        {
+          id: "lp-typical-unit-202-cw",
+          anchor: { kind: "none" },
+          templateKey: "UNIT-1BR",
+          service: "cold_water",
+          mark: "UNIT-202-CW",
+          note: "Synced typical 1BR cold-water riser tie-in",
+        },
+        {
+          id: "lp-typical-unit-201-san",
+          anchor: { kind: "none" },
+          templateKey: "UNIT-1BR",
+          service: "sanitary",
+          mark: "UNIT-201-SAN",
+          note: "Synced typical 1BR sanitary stack tie-in",
+        },
+        {
+          id: "lp-typical-unit-202-san",
+          anchor: { kind: "none" },
+          templateKey: "UNIT-1BR",
+          service: "sanitary",
+          mark: "UNIT-202-SAN",
+          note: "Synced typical 1BR sanitary stack tie-in",
+        },
+      ],
+    },
     // ---- Mechanical Thermal & Ventilation Zones, Calculated HVAC Load Points & Sheet M-301 (#307) ----
     // Partition conditioned L1 (sp-102..105) and L2 (sp-201..203) spaces across two RTU-1 zones (excluding exterior sp-204 Balcony Terrace)
     // so ASHRAE 62.1-2019 Normative Appendix A evaluates real multi-zone system ventilation efficiency Ev without double-counting OA.

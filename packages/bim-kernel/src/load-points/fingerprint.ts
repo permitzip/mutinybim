@@ -23,6 +23,7 @@ export function loadPointFingerprint(lp: LoadRecord): string {
     ...(lp.count !== undefined ? { count: lp.count } : {}),
     ...(lp.servedBy ? { servedBy: lp.servedBy } : {}),
     ...(lp.source ? { source: lp.source } : {}),
+    ...(lp.templateKey ? { templateKey: lp.templateKey } : {}),
     ...(lp.future ? { future: true } : {}),
   });
 }

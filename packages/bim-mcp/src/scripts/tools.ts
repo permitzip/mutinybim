@@ -1084,26 +1084,26 @@ function stageAnswer(stage: RecipeStage, search: string | undefined, targetPacks
 }
 
 const referenceIndex = (keepsScripts: boolean) => ({
-  start_here: 'bim_script_reference({ example: "<name>" })',
+  start_here: 'bim_script_reference({example:"<name>"})',
   // "name: title", one string each: the same facts as objects, in fewer tokens (the index has a size budget).
   examples: KIT_EXAMPLES.map((x) => `${x.name}: ${x.title}`),
   workflow: "recipe->write->bim_check_output->bim_run_script->bim_apply_output(apply_with)",
   ...(keepsScripts
-    ? { send_once: `Reuse script_id: {id}|{id,replace:[{old,new}]}. Topic:"${SENDING_SCRIPTS.name}".` }
+    ? { send_once: `Reuse script_id:{id}|{id,replace:[{old,new}]}. Topic:"${SENDING_SCRIPTS.name}".` }
     : {}),
   read_more: "stage|namespace|search|topic|command|example",
-  module: 'import { defineScript, ...kit } from "@permitzip/bim-script"; export default defineScript({ kind:"part"|"layout"|"route", reads, parameters, run(ctx,v){} }). No other imports/IO.',
+  module: 'import {defineScript,...kit} from "@permitzip/bim-script"; export default defineScript({kind:"part"|"layout"|"route",reads,parameters,run(ctx,v){}}). No other imports/IO.',
   kit: kitByNamespace(),
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
-    levels: "Use level IDs (`building.level`, `ctx.model.levels()`, `reads.levels:true`).",
+    levels: "Level IDs (`building.level`,`ctx.model.levels()`,`reads.levels:true`).",
     parts: "Part:`parts.part`->bodies->`connector`->`ctx.parts.define`. Layout:`reads.partTypes`+`equipment.place`.",
-    reads: "Declare reads (`wall` for `spaceInWalls`; `run_segment`/`run_fitting`/`mep_system` for routes).",
+    reads: "Declare reads (`wall`->`spaceInWalls`; `run_segment`/`run_fitting`/`mep_system`->routes).",
     provenance: "`strictProvenance`:`ctx.note`/`ctx.decisions.record`; clear `blocking_decisions` via `ctx.decisions.supersede`.",
-    see_values: "`ctx.report(label,val)`: 50/16KB. Await async calls.",
-    units: "Kit:`units.*`; `ctx.edit`:mm.",
+    see_values: "`ctx.report(label,val)`:50/16KB. Await async.",
+    units: "Kit:`units.*`;`ctx.edit`:mm.",
   },
-  limits: "500 steps (1 Undo), 1GB, 30s, 2MB. bim_apply_output takes external output.",
+  limits: "500 steps(1 Undo),1GB,30s,2MB.",
 });
 
 /** How a gated tool reaches the person through the client (MCP elicitation), when the client can. */
