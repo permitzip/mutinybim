@@ -1,13 +1,13 @@
 /** @jest-environment node */
 import { asElementId, canonicalJson, type ModelState } from "../src";
 import { endCleanupsOf } from "../src/joins/point";
-import { twoLevels } from "./a13a-fixtures";
+import { element, twoLevels } from "./a13a-fixtures";
 
-// The receiving wall is 200 mm thick, so its north face is y = 100 mm.
-function walls(partitionX: number, partitionStartY: number) {
+// The receiving wall is 200 mm thick unless a case says otherwise, so its north face is y = 100 mm.
+function walls(partitionX: number, partitionStartY: number, receivingThicknessMm = 200) {
   const m = twoLevels();
   m.ok({ type: "create_element", kind: "wall", elementId: "receiving", levelId: "L1",
-    placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } }, size: { thicknessMm: 200 } });
+    placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } }, size: { thicknessMm: receivingThicknessMm } });
   m.ok({ type: "create_element", kind: "wall", elementId: "partition", levelId: "L1",
     placement: { kind: "line", start: { x: partitionX, y: partitionStartY }, end: { x: partitionX, y: 3000 } },
     size: { thicknessMm: 200 } });
@@ -48,5 +48,45 @@ describe("wall-to-wall junction intent in a saved model (#416)", () => {
     expect(savedStart(m.head)).toMatchObject({ style: "tee", with: ["receiving"] });
     m.ok({ type: "set_element_values", elementIds: ["partition"], values: { "join.disallow_start": true } });
     expect(savedStart(m.head)).toMatchObject({ style: "free", with: [] });
+  });
+});
+
+describe("a tee lost through an edit to the receiving wall (#416)", () => {
+  it("thinning the receiving wall opens the tee, and the result equals a designed gap", () => {
+    const formerlyJoined = walls(2000, 100);
+    // A 100 mm receiving wall has its face at y = 50 mm, so this partition starts 50 mm clear of it.
+    const designedGap = walls(2000, 100, 100);
+    expect(savedStart(formerlyJoined.head)).toMatchObject({ style: "tee", with: ["receiving"] });
+    expect(savedStart(designedGap.head)).toMatchObject({ style: "free", with: [] });
+    const partition = canonicalJson(element(formerlyJoined.head, "partition"));
+
+    // At 140 mm the face is y = 70 mm: 30 mm short of the partition, which no command touched.
+    for (const m of [formerlyJoined, designedGap]) {
+      m.ok({ type: "set_element_thickness", elementIds: ["receiving"], thicknessMm: 140 });
+      expect(savedStart(m.head)).toMatchObject({ style: "free", with: [] });
+    }
+    expect(canonicalJson(element(formerlyJoined.head, "partition"))).toBe(partition);
+    expect(canonicalJson(formerlyJoined.head)).toBe(canonicalJson(designedGap.head));
+  });
+
+  it("moving the receiving wall carries the tee unless the move says disjoin", () => {
+    const carried = walls(2000, 100);
+    carried.ok({ type: "move_wall", wallId: "receiving", delta: { x: 0, y: -30 } });
+    expect(savedStart(carried.head)).toMatchObject({ style: "tee", with: ["receiving"] });
+    expect(element(carried.head, "partition")).toMatchObject({ start: { x: 2000, y: 70 } });
+
+    const disjoined = walls(2000, 100);
+    disjoined.ok({ type: "move_wall", wallId: "receiving", delta: { x: 0, y: -30 }, disjoin: true });
+    expect(savedStart(disjoined.head)).toMatchObject({ style: "free", with: [] });
+  });
+
+  it("placing the receiving wall 30 mm away leaves the partition behind", () => {
+    const m = walls(2000, 100);
+    m.ok({ type: "set_element_placement", elementId: "receiving", placement: {
+      kind: "line", levelId: "L1", start: { x: 0, y: -30 }, end: { x: 4000, y: -30 },
+      startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom",
+    } });
+    expect(savedStart(m.head)).toMatchObject({ style: "free", with: [] });
+    expect(element(m.head, "partition")).toMatchObject({ start: { x: 2000, y: 100 } });
   });
 });
