@@ -719,6 +719,21 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   // Runs: cut links to what stays; cascade caps the run ends it leaves open. Trunks stay whole when a branch goes.
   const runs = applyRunDelete(working, runPlan, command.policy === "cascade");
   const served = applyServiceDelete(reader, working, plan.removed, servicePlan);
+  // Disconnect keeps a zone whose serving unit goes, so the zone must stop naming that unit.
+  const unservedZones: ElementId[] = [];
+  if (command.policy === "disconnect") {
+    for (const el of elementsOfKind(model.elements, "zone")) {
+      if (plan.removed.has(el.id)) continue;
+      // Start from the working copy, which earlier steps may already have written to.
+      const current = working[el.id];
+      if (current?.kind !== "zone" || !current.servedBy || !plan.removed.has(current.servedBy)) continue;
+      // Record the zone's version in the commit's read set, as the other rewrites above do.
+      reader.get(el.id);
+      const { servedBy: _gone, ...rest } = current;
+      working[el.id] = rest;
+      unservedZones.push(el.id);
+    }
+  }
   // Parts that stood on a deleted slab stay where they are; their host now names a slab that is gone.
   const stranded = partsHostedOn(model, plan.removed);
   const summary = [
@@ -726,7 +741,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     ...(prunedFittings.length > 0 ? [`Pruned ${plural(prunedFittings.length, "orphaned fitting")}`] : []),
     ...(stranded.length > 0 ? [`${plural(stranded.length, "part")} stood on it and now ${stranded.length === 1 ? "has" : "have"} nothing under ${stranded.length === 1 ? "it" : "them"}`] : []),
   ];
-  return finish(reader, working, [...runs.touched, ...served, ...sheetsTouched], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
+  return finish(reader, working, [...runs.touched, ...served, ...sheetsTouched, ...unservedZones], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
 }
 
 function mergeValues(

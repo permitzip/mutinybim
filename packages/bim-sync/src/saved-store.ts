@@ -115,4 +115,23 @@ export class SavedInMemoryCommitStore extends InMemoryCommitStore implements Pip
     }
     return { outcome: commit.outcome, ...(commit.changeset ? { changeset: commit.changeset } : {}), replayed: false };
   }
+
+  override async replaceBranchState(model: ModelState, ownHistory: readonly Changeset[]): Promise<void> {
+    const prevModel = this.model;
+    const prevLog = [...this.log];
+    const prevOutcomes = new Map(this.outcomes);
+    const prevDurable = this.durable;
+    await super.replaceBranchState(model, ownHistory);
+    try {
+      await this.save();
+      this.durable = model.revision;
+    } catch (err) {
+      this.model = prevModel;
+      this.log.splice(0, this.log.length, ...prevLog);
+      this.outcomes.clear();
+      for (const [k, v] of prevOutcomes) this.outcomes.set(k, v);
+      this.durable = prevDurable;
+      throw err;
+    }
+  }
 }

@@ -228,9 +228,9 @@ export const photometricsNormalCalc = defineCalc({
 
 export const photometricsEgressCalc = defineCalc({
   id: "electrical.photometrics_egress",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "electrical",
-  title: "Emergency / egress lighting compliance (NFPA 101 §7.9.2.1 / IBC §1008.3.5)",
+  title: "Modeled egress lighting against configured criteria (NFPA 101 / IBC basis)",
   summary:
     'Evaluates emergency/egress floor-plane (Z = 0" AFF) illuminance using strictly emergency-backed luminaires (battery pack, generator circuit, inverter, or emergency circuit) along corridors, stairs, exit discharge pads, and explicit egress paths against NFPA 101 §7.9.2.1 & IBC §1008.3.5 initial (≥1.0 fc avg, ≥0.1 fc min, ≤40:1) and 90-minute end-of-discharge (≥0.6 fc avg, ≥0.06 fc min, ≤40:1) criteria.',
   codeFamily: null,
@@ -270,8 +270,13 @@ export const photometricsEgressCalc = defineCalc({
         cite: [CITE_NFPA_101],
       });
     }
+    for (const route of detail.coverage.uncheckedRoutes) {
+      issues.push({ severity: "warning", message: `Requested route ${route.pathId} was not checked (${route.reason.replaceAll("_", " ")}).`, cite: [] });
+    }
     for (const path of detail.paths) {
-      if (!path.pass) {
+      if (path.evidence.status === "not_checked") {
+        issues.push({ severity: "warning", message: `${path.name} (${path.levelName}) was not checked (${path.evidence.reason.replaceAll("_", " ")}).`, cite: [] });
+      } else if (path.evidence.status === "fail") {
         issues.push({
           severity: "error",
           message: `${path.name} (${path.levelName}): ${path.failReasons.join("; ")}`,
@@ -288,25 +293,31 @@ export const photometricsEgressCalc = defineCalc({
       },
       ...detail.paths.map((path) => ({
         label: `${path.name} (${path.levelName})`,
-        detail: `EM fixtures: ${path.emergencyFixtureCount} | Z = ${path.workplaneHeightIn}" AFF | Initial ${path.avgFc} avg / ${path.minFc} min (${path.maxMinRatio}:1) | 90-min ${path.avgFc90Min} avg / ${path.minFc90Min} min (${path.maxMinRatio90Min}:1) — ${path.pass ? "PASS" : "FAIL"}.`,
+        detail: path.evidence.status === "not_checked" ? `Not checked: ${path.evidence.reason.replaceAll("_", " ")}.` : `EM fixtures: ${path.emergencyFixtureCount} | Z = ${path.workplaneHeightIn}" AFF | Initial ${path.avgFc} avg / ${path.minFc} min (${path.maxMinRatio}:1) | 90-min ${path.avgFc90Min} avg / ${path.minFc90Min} min (${path.maxMinRatio90Min}:1) — ${path.pass ? "PASS" : "FAIL"}.`,
         cite: [CITE_NFPA_101, CITE_IBC_1008],
       })),
     ];
 
+    const aggregateChecked = detail.coverage.status !== "not_checked";
+    const measured = (n: number) => aggregateChecked ? round(n, 2) : null;
     const values: CalcValue[] = [
-      { key: "initial_avg_fc", label: "Initial average egress illuminance", value: round(detail.overallAvgFc, 2), unit: "fc", cite: [CITE_NFPA_101] },
-      { key: "initial_min_fc", label: "Initial minimum egress illuminance", value: round(detail.overallMinFc, 2), unit: "fc", cite: [CITE_NFPA_101] },
-      { key: "initial_max_min_ratio", label: "Initial max:min uniformity ratio", value: round(detail.overallMaxMinRatio, 2), unit: "ratio", cite: [CITE_NFPA_101] },
-      { key: "end_90min_avg_fc", label: "90-min average egress illuminance", value: round(detail.overallAvgFc90Min, 2), unit: "fc", cite: [CITE_NFPA_101] },
-      { key: "end_90min_min_fc", label: "90-min minimum egress illuminance", value: round(detail.overallMinFc90Min, 2), unit: "fc", cite: [CITE_NFPA_101] },
-      { key: "end_90min_max_min_ratio", label: "90-min max:min uniformity ratio", value: round(detail.overallMaxMinRatio90Min, 2), unit: "ratio", cite: [CITE_NFPA_101] },
+      { key: "initial_avg_fc", label: "Initial average egress illuminance", value: measured(detail.overallAvgFc), unit: "fc", cite: [CITE_NFPA_101] },
+      { key: "initial_min_fc", label: "Initial minimum egress illuminance", value: measured(detail.overallMinFc), unit: "fc", cite: [CITE_NFPA_101] },
+      { key: "initial_max_min_ratio", label: "Initial max:min uniformity ratio", value: measured(detail.overallMaxMinRatio), unit: "ratio", cite: [CITE_NFPA_101] },
+      { key: "end_90min_avg_fc", label: "90-min average egress illuminance", value: measured(detail.overallAvgFc90Min), unit: "fc", cite: [CITE_NFPA_101] },
+      { key: "end_90min_min_fc", label: "90-min minimum egress illuminance", value: measured(detail.overallMinFc90Min), unit: "fc", cite: [CITE_NFPA_101] },
+      { key: "end_90min_max_min_ratio", label: "90-min max:min uniformity ratio", value: measured(detail.overallMaxMinRatio90Min), unit: "ratio", cite: [CITE_NFPA_101] },
       { key: "emergency_fixtures", label: "Emergency-backed luminaires", value: detail.emergencyFixtureCount, unit: "ea", cite: [CITE_NFPA_101] },
-      { key: "passing_paths", label: "Passing egress paths", value: detail.passingPaths, unit: "ea", cite: [CITE_IBC_1008] },
-      { key: "failing_paths", label: "Failing egress paths", value: detail.failingPaths, unit: "ea", cite: [CITE_IBC_1008] },
-      { key: "status", label: "NFPA 101 / IBC egress status", value: detail.pass ? "PASS" : "FAIL", unit: null, cite: [CITE_NFPA_101, CITE_IBC_1008] },
+      { key: "passing_paths", label: "Passing egress paths", value: detail.paths.filter((path) => path.evidence.status === "pass").length, unit: "ea", cite: [CITE_IBC_1008] },
+      { key: "failing_paths", label: "Failing egress paths", value: detail.paths.filter((path) => path.evidence.status === "fail").length, unit: "ea", cite: [CITE_IBC_1008] },
+      { key: "not_checked_paths", label: "Egress paths not checked", value: detail.coverage.uncheckedPaths, unit: "ea", cite: [] },
+      { key: "status", label: "Modeled egress status against configured limits", value: aggregateChecked ? (detail.pass ? "PASS" : "FAIL") : "NOT CHECKED", unit: null, cite: [CITE_NFPA_101, CITE_IBC_1008] },
     ];
 
-    return { values, steps, issues, detail };
+    return {
+      values, steps, issues,
+      detail: { ...detail, modelId: ctx.model.modelId, revision: ctx.model.revision, basis: "configured_model_criteria" },
+    };
   },
 });
 

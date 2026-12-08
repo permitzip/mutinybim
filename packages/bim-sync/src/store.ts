@@ -142,6 +142,19 @@ export class InMemoryCommitStore implements CommitStore {
     return { head: this.model, history: [...this.log] };
   }
 
+  /** Replace a branch store's head and own changesets atomically after a clean rebase onto its parent. */
+  async replaceBranchState(model: ModelState, ownHistory: readonly Changeset[]): Promise<void> {
+    await this.withPersistence(async () => {
+      if (this.persistHead) await this.persistHead(model);
+      this.model = model;
+      this.log.splice(0, this.log.length, ...ownHistory);
+      this.outcomes.clear();
+      for (const cs of this.log) {
+        this.outcomes.set(cs.idempotencyKey, { status: "committed", revision: cs.revision, rebased: cs.rebased });
+      }
+    });
+  }
+
   async transact(
     generation: number,
     idempotencyKey: string,

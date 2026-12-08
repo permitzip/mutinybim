@@ -11,7 +11,7 @@
  * Fails on round 8b's code: there was no import command, no server path to
  * land one and no proposal owner.
  */
-import { IMPORT_SERVER_ONLY_REFUSAL, executeCommand, type Actor, type ModelState } from "@permitzip/bim-kernel";
+import { IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, IMPORT_SERVER_ONLY_REFUSAL, executeCommand, type Actor, type ModelState } from "@permitzip/bim-kernel";
 import { InMemoryBranchHost } from "@permitzip/bim-sync";
 import { exportIfc, readIfcSource, readStep } from "@permitzip/bim-ifc";
 import { twoLevels } from "../../../../packages/bim-kernel/__tests__/a13a-fixtures";
@@ -61,6 +61,7 @@ describe("i9-import-on-branch", () => {
     expect(imported.map((e) => e.kind).sort()).toEqual(["architecture.roof", "architecture.stair", "column", "level", "opening", "room", "slab", "wall", "wall"]);
     const receipt = result.report.objectEvidence;
     expect(receipt?.total).toBe(10);
+    expect(receipt?.landing).toEqual({ modelId: result.branch.modelId, revision: head?.revision });
     expect(receipt?.rows).toHaveLength(10);
     const byName = new Map(receipt?.rows.map((row) => [row.name, row]));
     const wall = byName.get("Wall A");
@@ -77,6 +78,27 @@ describe("i9-import-on-branch", () => {
     expect(after.revision).toBe(before.revision);
     expect(Object.keys(after.elements).some((id) => id.startsWith("imp."))).toBe(false);
     expect(result.branch).toMatchObject({ baseModelId: "site-1", name: "Proposal: Main St shell", createdBy: rao.id, state: "open" });
+  });
+
+  it("marks a duplicate converted source id even when the colliding unreadable object is beyond the receipt sample", async () => {
+    const text = IfcText.start("mm");
+    text.storey("Level 1", 0);
+    text.wall("Level 1", "Converted wall", [0, 0], 6000, 200, 3000);
+    const read = () => readIfcSource(text.text(), { sourceId: "duplicate-source", label: "Duplicate test", disciplines: ["architecture"], collectObjectEvidence: true });
+    const productId = read().products.find((p) => p.name === "Converted wall")!.sourceId;
+    for (let i = 0; i < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME; i++) {
+      text.add("IFCWALL", `${text.guid()},$,'Unread before duplicate',$,$,$,$,$,.STANDARD.`);
+    }
+    text.add("IFCWALL", `'${productId}',$,'Unread duplicate',$,$,$,$,$,.STANDARD.`);
+    const parsed = read();
+    expect(parsed.unreadableObjects?.some((row) => row.sourceId === productId)).toBe(false);
+    expect(parsed.duplicateSourceIds).toEqual([productId]);
+    const host = await InMemoryBranchHost.start(main());
+    const result = await landImportOnBranch(depsFor(host), { main: await host.main.store.head(), source: parsed,
+      referenceId: "ref-duplicate", sourceKey: "dup", branchName: "Duplicate source", actor: rao });
+    if (result.status !== "done") throw new Error(`expected done, got ${result.status}`);
+    expect(result.report.objectEvidence?.rows.find((row) => row.sourceId === productId))
+      .toMatchObject({ outcome: "converted", ambiguousSource: true });
   });
 
   it("Cancel between chunks closes the half-made branch and leaves Main alone", async () => {

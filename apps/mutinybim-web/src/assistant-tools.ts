@@ -573,6 +573,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
 
     const approvalsGate: ApprovalGate = {
       mode: "elicitation",
+      pinBaseRevision: true,
       async decide(extra, proposal) {
         const modelId = proposal.modelId ?? "";
         // A library save (a script's part types) changes no model: only the person's own library.

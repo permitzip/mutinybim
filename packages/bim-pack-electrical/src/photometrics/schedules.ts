@@ -103,16 +103,17 @@ export function evaluateEgressComplianceSchedule(
   const result = evaluateEgressPhotometrics(model, { gridSpacingFt: 2, workplaneHeightIn: 0 });
   const T = result.thresholds;
   const rows = result.paths.map((p) => {
+    const checked = p.evidence.status !== "not_checked";
     const map: Readonly<Record<string, string>> = {
       path: p.name,
       level: p.levelName,
       mode: "Emergency (0\" AFF)",
       target_fc: `${T.initialAvgFc.toFixed(1)} / ${T.initialMinFc.toFixed(1)} fc`,
-      init_fc: `${p.avgFc.toFixed(2)} / ${p.minFc.toFixed(2)}`,
-      end90_fc: `${p.avgFc90Min.toFixed(2)} / ${p.minFc90Min.toFixed(2)}`,
-      calc_max: p.maxFc.toFixed(2),
-      max_min: `${p.maxMinRatio.toFixed(1)}:1`,
-      status: p.pass ? "PASS" : "FAIL",
+      init_fc: checked ? `${p.avgFc.toFixed(2)} / ${p.minFc.toFixed(2)}` : "",
+      end90_fc: checked ? `${p.avgFc90Min.toFixed(2)} / ${p.minFc90Min.toFixed(2)}` : "",
+      calc_max: checked ? p.maxFc.toFixed(2) : "",
+      max_min: checked ? `${p.maxMinRatio.toFixed(1)}:1` : "",
+      status: !checked ? "NOT CHECKED" : p.pass ? "PASS" : "FAIL",
     };
     return {
       ids: [p.pathId],

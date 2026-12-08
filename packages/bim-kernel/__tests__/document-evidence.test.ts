@@ -1,8 +1,8 @@
 /** @jest-environment node */
-import { createHash } from "node:crypto";
+import { createHash, webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { asRevision, DEFAULT_SETTINGS, decisionImpactsFor, documentLocatorWords, resolveDocumentEvidence, storybookIndex, type DocumentEvidenceAnchor } from "../src";
+import { asRevision, DEFAULT_SETTINGS, decisionImpactsFor, documentLocatorWords, resolveDocumentEvidence, resolvePinnedDocumentEvidence, storybookIndex, type DocumentEvidenceAnchor } from "../src";
 import { Log } from "./a13a-fixtures";
 
 const fixtures = path.resolve(__dirname, "../../bim-script/examples/fixtures");
@@ -33,6 +33,22 @@ test("open a page or cell evidence anchor against the exact authorized bytes", (
   expect(resolveDocumentEvidence(cell, sheet)).toEqual(cell);
   expect(documentLocatorWords(cell)).toBe("Clearances!B2");
   expect(() => resolveDocumentEvidence({ ...cell, locator: { kind: "worksheet_cells", sheet: "Clearances", range: "B2:C2" } }, sheet)).toThrow("does not contain the evidence range");
+});
+
+test.each(["sha256", "sha384", "sha512"] as const)("open a %s evidence anchor without relaxing asset, byte or locator checks", async (algorithm) => {
+  const subtle = webcrypto.subtle as unknown as SubtleCrypto;
+  const bytes = Buffer.from(pdf);
+  const source = { kind: "pdf" as const, assetRef: pdfRef.assetRef, bytes, pages: 2 };
+  const anchor = { ...pdfRef, digest: `${algorithm}:${createHash(algorithm).update(bytes).digest("hex")}` };
+  await expect(resolvePinnedDocumentEvidence(anchor, source, subtle)).resolves.toEqual(anchor);
+  await expect(resolvePinnedDocumentEvidence(anchor, { ...source, pages: 1 }, subtle)).rejects.toThrow("does not contain the evidence page");
+  await expect(resolvePinnedDocumentEvidence(anchor, { ...source, assetRef: "other" }, subtle)).rejects.toThrow("referenced project asset");
+  bytes[0] = (bytes[0] ?? 0) ^ 1;
+  await expect(resolvePinnedDocumentEvidence(anchor, source, subtle)).rejects.toThrow("exact bytes");
+  if (algorithm !== "sha256") {
+    await expect(resolvePinnedDocumentEvidence(anchor, source, null)).rejects.toThrow("without Web Crypto");
+    expect(() => resolveDocumentEvidence(anchor, source)).toThrow("exact bytes");
+  }
 });
 
 test("lasting native decisions keep competing anchored inputs and unreviewed OCR in an explicit draft queue", () => {

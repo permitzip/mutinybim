@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { Box, Download } from 'lucide-react'
 import { toast } from 'sonner'
 import {
+  allUnderlays,
   asElementId,
   elementsOfKind,
   type ModelState,
@@ -36,6 +37,11 @@ type ScopeChoice = 'selected' | 'model' | `level:${string}` | `view:${string}` |
 
 const isCadFormat = (f: Export3dFormat): f is 'dwg' | 'dxf' => f === 'dwg' || f === 'dxf'
 
+interface ReferenceExclusions {
+  readonly ifcLinks: readonly string[]
+  readonly drawingUnderlays: readonly string[]
+}
+
 interface ExportContext {
   readonly model: ModelState
   readonly key: string
@@ -46,7 +52,7 @@ type ExportReview =
   | { readonly state: 'outdated'; readonly context: ExportContext }
   | { readonly state: 'failed'; readonly context: ExportContext; readonly message: string }
   | { readonly state: 'review'; readonly context: ExportContext; readonly row: ExportArtifactRow; readonly manifest: MeshArtifactManifest | null;
-      readonly scopeName: string; readonly blob: Blob | null }
+      readonly scopeName: string; readonly blob: Blob | null; readonly references: ReferenceExclusions }
   | { readonly state: 'downloaded'; readonly context: ExportContext; readonly fileName: string }
 
 const sameContext = (a: ExportContext, b: ExportContext) => a.model === b.model && a.key === b.key
@@ -105,7 +111,7 @@ function MeshIds({ sample }: { readonly sample: MeshIdSample }) {
   </>
 }
 
-function ArtifactReview({ row, manifest, scopeName, sectionRef }: Pick<Extract<ExportReview, { state: 'review' }>, 'row' | 'manifest' | 'scopeName'> & {
+function ArtifactReview({ row, manifest, scopeName, references, sectionRef }: Pick<Extract<ExportReview, { state: 'review' }>, 'row' | 'manifest' | 'scopeName' | 'references'> & {
   readonly sectionRef: Ref<HTMLElement>
 }) {
   if (!manifest) {
@@ -118,7 +124,8 @@ function ArtifactReview({ row, manifest, scopeName, sectionRef }: Pick<Extract<E
         <span>{formatBytes(row.byteLength)} · {entities.toLocaleString()} entities · {layers.toLocaleString()} layers</span>
       </div>
       <dl className="grid gap-1">
-        <div><dt className="inline font-medium">Scope </dt><dd className="inline">{scopeName} · working model revision {row.revision}</dd></div>
+        <div><dt className="inline font-medium">Scope </dt><dd className="inline">{scopeName} · saved model revision {row.revision}</dd></div>
+        <div><dt className="inline font-medium">Saved model ID </dt><dd className="inline break-all">{row.modelId}</dd></div>
         <div><dt className="inline font-medium">Format </dt><dd className="inline">{row.target.toUpperCase()} ({row.mediaType})</dd></div>
       </dl>
       {row.warnings.length > 0 && <div>
@@ -138,7 +145,8 @@ function ArtifactReview({ row, manifest, scopeName, sectionRef }: Pick<Extract<E
       <span>{formatBytes(row.byteLength)} · {(row.counts.triangles ?? 0).toLocaleString()} triangles</span>
     </div>
     <dl className="grid gap-1">
-      <div><dt className="inline font-medium">Scope </dt><dd className="inline">{scopeName} · working model revision {row.revision}</dd></div>
+      <div><dt className="inline font-medium">Scope </dt><dd className="inline">{scopeName} · saved model revision {row.revision}</dd></div>
+      <div><dt className="inline font-medium">Saved model ID </dt><dd className="inline break-all">{row.modelId}</dd></div>
       <div><dt className="inline font-medium">Coordinates </dt><dd className="inline">{manifest.unit}, {manifest.upAxis.toUpperCase()}-up, right handed · {SOURCE_FRAMES[manifest.sourceFrame]}. {originLabel}
         {row.target === 'stl' ? ' STL does not store a unit label.' : ''}</dd></div>
       <div><dt className="inline font-medium">Geometry detail </dt><dd className="inline">{manifest.detail}</dd></div>
@@ -156,6 +164,14 @@ function ArtifactReview({ row, manifest, scopeName, sectionRef }: Pick<Extract<E
         </li>)}
       </ul>
     </div> : <p>No exclusions reported in this scope.</p>}
+    <div>
+      <strong>References outside this native export</strong>
+      <p>Linked IFC models and drawing underlays are not geometry from the saved model.</p>
+      <ul className="grid gap-1">
+        <li>Linked IFC references not written: {references.ifcLinks.length.toLocaleString()}</li>
+        <li>Drawing underlays not written: {references.drawingUnderlays.length.toLocaleString()}</li>
+      </ul>
+    </div>
     {row.warnings.length > 0 && <div>
       <strong>Writer notes ({row.warnings.length.toLocaleString()})</strong>
       <ul>{row.warnings.slice(0, 3).map((text, i) => <li key={i} className="break-words text-muted-foreground">{text}</li>)}</ul>
@@ -167,15 +183,23 @@ function ArtifactReview({ row, manifest, scopeName, sectionRef }: Pick<Extract<E
 
 export function Export3dDialog({
   model,
+  isCurrentSavedModel,
+  referenceIds = [],
   projectName,
   selectedIds = [],
   onClose,
 }: {
   readonly model: ModelState
+  readonly isCurrentSavedModel: () => boolean
+  readonly referenceIds?: readonly string[]
   readonly projectName?: string
   readonly selectedIds?: readonly string[]
   readonly onClose: () => void
 }) {
+  const references = useMemo<ReferenceExclusions>(() => ({
+    ifcLinks: [...new Set(referenceIds)].sort(),
+    drawingUnderlays: allUnderlays(model.elements).filter((underlay) => !('deleted' in underlay && underlay.deleted)).map((underlay) => underlay.id).sort(),
+  }), [model.elements, referenceIds])
   const levels = useMemo(
     () =>
       elementsOfKind(model.elements, 'level')
@@ -208,7 +232,7 @@ export function Export3dDialog({
   const [centerAtOrigin, setCenterAtOrigin] = useState<boolean>(hasSelection && selectedIds.length === 1)
   const [result, setResult] = useState<ExportReview | null>(null)
   const [downloadError, setDownloadError] = useState<string | null>(null)
-  const inputKey = JSON.stringify([model.modelId, model.revision, projectName, selectedIds, scopeChoice, format, detail, unit, upAxis, cadVersion, cadMode, centerAtOrigin])
+  const inputKey = JSON.stringify([model.modelId, model.revision, projectName, selectedIds, scopeChoice, format, detail, unit, upAxis, cadVersion, cadMode, centerAtOrigin, references])
   const context: ExportContext = { model, key: inputKey }
   const latest = useRef(context)
   latest.current = context
@@ -251,10 +275,19 @@ export function Export3dDialog({
 
   const prepare = async () => {
     if (active.current || scopeProblem) return
+    if (!isCurrentSavedModel()) {
+      setResult({ state: 'outdated', context })
+      return
+    }
     const request = context
     active.current = request
     downloadable.current = null
     const isCurrent = () => active.current === request && sameContext(latest.current, request)
+    const stillSaved = () => {
+      if (isCurrentSavedModel()) return true
+      if (isCurrent()) setResult({ state: 'outdated', context: request })
+      return false
+    }
     setResult({ state: 'preparing', context: request })
     setDownloadError(null)
     try {
@@ -298,7 +331,7 @@ export function Export3dDialog({
         await import('@permitzip/bim-cad')
       }
       await initPartGeometry()
-      if (!isCurrent()) return
+      if (!isCurrent() || !stillSaved()) return
       const fileName = `${stem}.${format}`
       const { bytes, row } = exportTo(format, {
         model,
@@ -314,6 +347,10 @@ export function Export3dDialog({
           ...(isCadFormat(format) ? { version: cadVersion, mode: cadMode } : {}),
         },
       })
+      if (row.modelId !== model.modelId || row.revision !== model.revision || row.target !== format ||
+          JSON.stringify(row.scope) !== JSON.stringify(scope) || row.byteLength !== bytes.byteLength) {
+        throw new Error('The prepared file did not match the saved model and selected scope. No file was downloaded.')
+      }
       const manifest = row.meshManifest ?? null
       if (!isCadFormat(format) && !manifest) throw new Error('The writer did not return review evidence. No file was downloaded.')
       // Blob snapshots the bytes now. Confirmation only sends this one cached file, never runs the writer again.
@@ -321,8 +358,8 @@ export function Export3dDialog({
         ? bytes.byteLength > 0 && (row.counts.entities ?? 0) > 0
         : (manifest?.included.count ?? 0) > 0 && (row.counts.triangles ?? 0) > 0
       const blob = hasContent ? new Blob([new Uint8Array(bytes)], { type: row.mediaType }) : null
-      if (isCurrent()) {
-        const review = { state: 'review', context: request, row, manifest, scopeName, blob } as const
+      if (isCurrent() && stillSaved()) {
+        const review = { state: 'review', context: request, row, manifest, scopeName, references, blob } as const
         downloadable.current = blob ? review : null
         setResult(review)
       }
@@ -341,6 +378,10 @@ export function Export3dDialog({
   const downloadPrepared = () => {
     if (current?.state !== 'review' || !current.blob || downloadable.current !== current || !sameContext(latest.current, current.context)) return
     downloadable.current = null
+    if (!isCurrentSavedModel()) {
+      setResult({ state: 'outdated', context })
+      return
+    }
     try {
       triggerDownload(current.blob, current.row.fileName)
       setResult({ state: 'downloaded', context: current.context, fileName: current.row.fileName })
@@ -360,7 +401,7 @@ export function Export3dDialog({
             Export 3D Model / AutoCAD DWG
           </DialogTitle>
           <DialogDescription>
-            Export the building model, a level, selected objects, or a 2D view/sheet to AutoCAD DWG/DXF or 3D mesh (GLB, OBJ, STL).
+            Export from saved revision {model.revision}. Working edits and previews are not included. Choose the model, a level, selected objects, or a 2D view/sheet.
           </DialogDescription>
         </DialogHeader>
 
@@ -523,7 +564,7 @@ export function Export3dDialog({
             </Alert>
           )}
 
-          {current?.state === 'review' && <ArtifactReview row={current.row} manifest={current.manifest} scopeName={current.scopeName} sectionRef={reviewSection} />}
+          {current?.state === 'review' && <ArtifactReview row={current.row} manifest={current.manifest} scopeName={current.scopeName} references={current.references} sectionRef={reviewSection} />}
           {current?.state === 'outdated' && <p role="status" className="text-sm">The model or selection changed. Prepare another export preview.</p>}
           {current?.state === 'downloaded' && <p role="status" className="text-sm">Download started for {current.fileName}.</p>}
         </div>

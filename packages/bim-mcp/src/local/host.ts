@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { RUNNER_CONTRACT, type ScriptRunner } from "@permitzip/bim-script";
 import { autoApproval, elicitationApproval, type ApprovalGate } from "../approvals";
+import { createActiveBranchStore, sessionBranchActions, type BranchActions } from "../branches";
 import type { BimToolHost, ScriptRunnerAvailability, ScriptRunnerHost } from "../host";
 import { MemoryScriptLibrary } from "./library";
 import { MemoryScriptPreviewStore } from "../scripts/previews";
@@ -44,6 +45,8 @@ export interface LocalHostOptions {
   readonly includePrivateNotes?: boolean;
   /** Optional directory where local script exports (`ctx.export` / `documents.exportModel`) are written. Defaults to `<tmpdir>/mutinybim-exports`. */
   readonly exportsDir?: string;
+  /** Optional hosted branch actions override (default: `sessionBranchActions` backed by an in-memory per-session branch bookmark map). */
+  readonly branches?: BranchActions;
 }
 
 export const LOCAL_RUNS_WHERE = "in a fresh local process (1 GB, 30 s, 2 MB; this computer only, not network-sealed)";
@@ -60,7 +63,8 @@ export interface LocalHost extends BimToolHost {
 export function createLocalHost(options: LocalHostOptions): LocalHost {
   const person = options.person ?? "local-user";
   const runId = `local-${randomUUID().slice(0, 8)}`;
-  const access = { server: options.server, person, runId, ...(options.readOnly ? { readOnly: true } : {}), ...(options.partGeometry ? { partGeometry: options.partGeometry } : {}) };
+  const activeBranches = createActiveBranchStore();
+  const access = { server: options.server, person, runId, activeBranches, ...(options.readOnly ? { readOnly: true } : {}), ...(options.partGeometry ? { partGeometry: options.partGeometry } : {}) };
   const models = localModelAccess(access);
   const library = new MemoryScriptLibrary(person);
   const kept = new MemoryScriptPreviewStore();
@@ -93,6 +97,7 @@ export function createLocalHost(options: LocalHostOptions): LocalHost {
     previews: () => kept,
     renderImages: (_extra, _args, model, requests) => renderScriptRequests(model, requests),
     exportFiles: localScriptFileExporter(options.exportsDir),
+    branches: options.branches ?? sessionBranchActions(activeBranches),
     ...(allowPrivateNotes
       ? {
           includePrivateNotes: () => true,

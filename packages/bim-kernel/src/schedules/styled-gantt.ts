@@ -1,3 +1,17 @@
+export interface GanttHeaderConfirmation {
+  readonly header: string;
+  readonly start: string;
+  /** A reviewer-supplied reference, not a verified signature. */
+  readonly reviewRef: string;
+}
+
+export interface GanttHeaderConfirmations {
+  readonly workbookSha256: string;
+  readonly sheet: string;
+  readonly period: "week" | "month";
+  readonly headers: readonly GanttHeaderConfirmation[];
+}
+
 export interface StyledGanttLayout {
   readonly sheet: string;
   /** Inclusive body range containing only timeline columns, e.g. C7:J40. */
@@ -8,6 +22,8 @@ export interface StyledGanttLayout {
   /** An explicit interpretation, never a guess from the visual color. */
   readonly legend: readonly { readonly rgb: string; readonly label: string }[];
   readonly stageByRow?: Readonly<Record<string, string>>;
+  /** Resolve only named unreadable header cells in this exact workbook. */
+  readonly confirmedDates?: GanttHeaderConfirmations;
 }
 
 export type GanttCellValue = { readonly kind: "text" | "date" | "number"; readonly raw: string } | { readonly kind: "formula" | "unknown" | "blank" };
@@ -26,20 +42,21 @@ export interface StyledGanttEvidence {
 }
 
 type DatePeriod = { readonly start: string; readonly endExclusive: string };
-type PeriodEvidence = { readonly status: "known"; readonly header: string } & DatePeriod
+type PeriodEvidence = { readonly status: "known"; readonly header: string; readonly reviewRef?: string } & DatePeriod
   | { readonly status: "unknown"; readonly header: string; readonly reason: "missing_date" | "unsupported_date" | "conflicting_date" };
+type GanttConfidence = "explicit_fill_and_period" | "explicit_fill_and_confirmed_period";
 type UnknownReason = "unfilled" | "unknown_color" | "unsupported_fill" | "inherited_fill" | "conditional_fill" | "merged_cell" | "unknown_period";
 
 export type GanttCellReview = {
   readonly cell: string;
   readonly period: PeriodEvidence;
   readonly fill: GanttCellFill;
-} & ({ readonly confidence: "explicit_fill_and_period"; readonly label: string } | { readonly confidence: "unknown"; readonly reason: UnknownReason });
+} & ({ readonly confidence: GanttConfidence; readonly label: string } | { readonly confidence: "unknown"; readonly reason: UnknownReason });
 
 export interface GanttBand extends DatePeriod {
   readonly label: string;
   readonly rgb: string;
-  readonly confidence: "explicit_fill_and_period";
+  readonly confidence: GanttConfidence;
   readonly sourceCells: readonly string[];
 }
 
@@ -63,7 +80,7 @@ export function readStyledGanttLayout(value: unknown): StyledGanttLayout {
     || typeof value.dateRow !== "number" || (value.period !== "week" && value.period !== "month") || !Array.isArray(value.legend)) {
     throw new Error("Supply a JSON layout with sheet, range, labelColumn, dateRow, period and a legend of RGB values with labels.");
   }
-  const expected = new Set(["sheet", "range", "labelColumn", "dateRow", "period", "legend", "stageByRow"]);
+  const expected = new Set(["sheet", "range", "labelColumn", "dateRow", "period", "legend", "stageByRow", "confirmedDates"]);
   if (Object.keys(value).some((key) => !expected.has(key))) throw new Error("The Gantt layout has an unknown setting.");
   const legend = value.legend.map((item: unknown) => {
     if (!object(item) || typeof item.rgb !== "string" || typeof item.label !== "string") throw new Error("Each legend entry needs an rgb string and a label string.");
@@ -77,7 +94,26 @@ export function readStyledGanttLayout(value: unknown): StyledGanttLayout {
       return [row, id];
     }));
   }
-  return { sheet: value.sheet, range: value.range, labelColumn: value.labelColumn, dateRow: value.dateRow, period: value.period, legend, ...(stageByRow ? { stageByRow } : {}) };
+  const confirmedDates = value.confirmedDates === undefined ? undefined : readHeaderConfirmations(value.confirmedDates);
+  return { sheet: value.sheet, range: value.range, labelColumn: value.labelColumn, dateRow: value.dateRow, period: value.period, legend,
+    ...(stageByRow ? { stageByRow } : {}), ...(confirmedDates ? { confirmedDates } : {}) };
+}
+
+function readHeaderConfirmations(value: unknown): GanttHeaderConfirmations {
+  if (!object(value) || typeof value.workbookSha256 !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.workbookSha256) ||
+    typeof value.sheet !== "string" || (value.period !== "week" && value.period !== "month") ||
+    !Array.isArray(value.headers) || value.headers.length < 1 || value.headers.length > MAX_EXCEL_COL) {
+    throw new Error("Provide reviewed dates for one exact workbook hash, sheet and period.");
+  }
+  const headers = value.headers.map((entry: unknown): GanttHeaderConfirmation => {
+    if (!object(entry) || typeof entry.header !== "string" || typeof entry.start !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(entry.start) || typeof entry.reviewRef !== "string" ||
+      !entry.reviewRef || entry.reviewRef.trim() !== entry.reviewRef || entry.reviewRef.length > 240 || /\p{Cc}/u.test(entry.reviewRef)) {
+      throw new Error("Each confirmed date needs an exact header cell, ISO date and review reference.");
+    }
+    return { header: entry.header, start: entry.start, reviewRef: entry.reviewRef };
+  });
+  return { workbookSha256: value.workbookSha256, sheet: value.sheet, period: value.period, headers };
 }
 
 /** Read exported evidence structurally. This does not reverify the original digest without the workbook. */
@@ -200,12 +236,34 @@ export function reviewStyledGantt(evidence: StyledGanttEvidence, layout: StyledG
   if (evidence.scope?.range !== selected.scope.range || evidence.scope.labelColumn !== selected.scope.labelColumn || evidence.scope.dateRow !== selected.scope.dateRow) throw new Error("The layout does not match the retained workbook cell range, labels or date row.");
 
   const { firstColumn, lastColumn, firstRow, lastRow, labelColumn, legend } = selected;
+  const confirmedDates = layout.confirmedDates === undefined ? undefined : readHeaderConfirmations(layout.confirmedDates);
+  const confirmed = new Map<string, GanttHeaderConfirmation>();
+  if (confirmedDates) {
+    if (confirmedDates.workbookSha256 !== evidence.workbookSha256 || confirmedDates.sheet !== evidence.sheet || confirmedDates.period !== layout.period) {
+      throw new Error("Confirmed dates must name this exact workbook revision, sheet and period.");
+    }
+    for (const entry of confirmedDates.headers) {
+      const pos = ganttCellPosition(entry.header);
+      if (!pos || ganttCellAddress(pos.column, pos.row) !== entry.header || pos.row !== layout.dateRow ||
+        pos.column < firstColumn || pos.column > lastColumn || confirmed.has(entry.header)) {
+        throw new Error("Name each selected header cell at most once in the confirmed dates.");
+      }
+      if (!dateOf({ kind: "text", raw: entry.start }, evidence.dateSystem, layout.period) || !moved(entry.start, 1, layout.period)) {
+        throw new Error("A confirmed date must start a valid period on the selected axis.");
+      }
+      if (!Object.hasOwn(evidence.cells, entry.header)) throw new Error("The confirmed date must retain the original header cell evidence.");
+      confirmed.set(entry.header, entry);
+    }
+  }
   const columns = Array.from({ length: lastColumn - firstColumn + 1 }, (_, index) => {
     const column = firstColumn + index;
     const header = ganttCellAddress(column, layout.dateRow);
     const cell = evidence.cells[header] ?? blank;
     const date = cell.fill.kind === "merged" ? null : dateOf(cell.value, evidence.dateSystem, layout.period);
-    return { column, header, date, missing: cell.value.kind === "blank" && cell.fill.kind !== "merged" };
+    const confirmation = confirmed.get(header);
+    if (date && confirmation) throw new Error(`The readable workbook date in ${header} cannot be replaced by a confirmation.`);
+    return { column, header, date: date ?? confirmation?.start ?? null, confirmation,
+      missing: cell.value.kind === "blank" && cell.fill.kind !== "merged" };
   });
   const conflicts = new Set<number>();
   let last: (typeof columns)[number] | undefined;
@@ -222,7 +280,8 @@ export function reviewStyledGantt(evidence: StyledGanttEvidence, layout: StyledG
     if (conflicts.has(column.column)) return { header, status: "unknown", reason: "conflicting_date" };
     const endExclusive = date ? moved(date, 1, layout.period) : null;
     if (!date || !endExclusive) return { header, status: "unknown", reason: column.missing ? "missing_date" : "unsupported_date" };
-    return { header, status: "known", start: date, endExclusive };
+    return { header, status: "known", start: date, endExclusive,
+      ...(column.confirmation ? { reviewRef: column.confirmation.reviewRef } : {}) };
   }
 
   const rows = [];
@@ -238,12 +297,13 @@ export function reviewStyledGantt(evidence: StyledGanttEvidence, layout: StyledG
       const fill = evidence.cells[cell]?.fill ?? blank.fill;
       const name = fill.kind === "solid" ? legend.get(fill.rgb) : undefined;
       if (fill.kind === "solid" && name && period.status === "known") {
-        periods.push({ cell, period, fill, confidence: "explicit_fill_and_period", label: name });
+        const confidence: GanttConfidence = period.reviewRef ? "explicit_fill_and_confirmed_period" : "explicit_fill_and_period";
+        periods.push({ cell, period, fill, confidence, label: name });
         const prior = bands.at(-1);
-        if (prior?.endExclusive === period.start && prior.rgb === fill.rgb && prior.sourceCells.at(-1) === ganttCellAddress(column.column - 1, row)) {
+        if (prior?.endExclusive === period.start && prior.rgb === fill.rgb && prior.confidence === confidence && prior.sourceCells.at(-1) === ganttCellAddress(column.column - 1, row)) {
           prior.endExclusive = period.endExclusive;
           prior.sourceCells.push(cell);
-        } else bands.push({ label: name, rgb: fill.rgb, confidence: "explicit_fill_and_period", start: period.start, endExclusive: period.endExclusive, sourceCells: [cell] });
+        } else bands.push({ label: name, rgb: fill.rgb, confidence, start: period.start, endExclusive: period.endExclusive, sourceCells: [cell] });
       } else {
         const reason: UnknownReason = fill.kind === "solid" ? name ? "unknown_period" : "unknown_color"
           : fill.kind === "unfilled" ? "unfilled" : fill.kind === "merged" ? "merged_cell" : `${fill.kind}_fill`;
@@ -254,5 +314,5 @@ export function reviewStyledGantt(evidence: StyledGanttEvidence, layout: StyledG
     rows.push({ row, label, labelCell, ...(stageId ? { stageId } : {}), periods, bands });
   }
   const { cells: _cells, ...workbook } = evidence;
-  return { format: "mutiny-styled-gantt-review-v1", workbook, layout: { ...layout, legend: [...legend].map(([rgb, label]) => ({ rgb, label })) }, rows };
+  return { format: "mutiny-styled-gantt-review-v1", workbook, layout: { ...layout, ...(confirmedDates ? { confirmedDates } : {}), legend: [...legend].map(([rgb, label]) => ({ rgb, label })) }, rows };
 }

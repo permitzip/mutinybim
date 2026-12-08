@@ -19,6 +19,7 @@ export {
   type LinkedWallsFilter,
   type ModelSlice,
   type ScriptAddOn,
+  type SliceBranchInfo,
   type SliceModelOptions,
   type SliceReader,
 } from "./slice";
@@ -43,6 +44,7 @@ export * from "./kit-electrical";
 export * from "./kit-plumbing";
 export * from "./kit-mechanical";
 export * from "./kit-civil";
+export { branches, type BranchCheckoutSpec, type BranchCreateSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec } from "./kit-branches";
 export * from "./self-clash";
 export * from "./lint";
 export * from "./reference";

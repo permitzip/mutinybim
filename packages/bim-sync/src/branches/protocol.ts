@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { BimElement, BranchRef, HistoryCommitSummary, SavedVersion } from "@permitzip/bim-kernel";
+import type { BimElement, BranchRef, HistoryCommitSummary, MergeConflict, SavedVersion } from "@permitzip/bim-kernel";
 import { coverageCheckSchema, type CoverageResult } from "./coverage";
 import { STATE_AT_MAX_IDS } from "./limits";
 
@@ -40,6 +40,8 @@ export const branchClientMessageSchemas = [
   /** From the head, or from a saved or issued version. On a copy's session: a copy of that copy. */
   z.object({ type: z.literal("branch_create"), requestId, name: z.string().trim().min(1).max(80), fromRevision: revision.optional() }),
   z.object({ type: z.literal("branch_close"), requestId, branchId: z.string().min(1).max(64) }),
+  /** Pull/rebase the parent's (Main's) latest changes into the current open branch without overwriting conflicts. */
+  z.object({ type: z.literal("branch_rebase"), requestId }),
   z.object({ type: z.literal("version_list"), requestId }),
   z.object({ type: z.literal("version_save"), requestId, name: z.string().trim().min(1).max(80), revision: revision.optional() }),
   z.object({ type: z.literal("version_delete"), requestId, versionId: z.string().min(1).max(100) }),
@@ -87,6 +89,19 @@ export const BRANCH_CLIENT_TYPES: ReadonlySet<string> = new Set(branchClientMess
 export type BranchServerMessage =
   | { readonly type: "branches"; readonly requestId: string; readonly branches: readonly BranchRef[] }
   | { readonly type: "branch_saved"; readonly requestId: string; readonly branch: BranchRef }
+  | {
+      readonly type: "branch_rebase_result";
+      readonly requestId: string;
+      readonly status: "rebased" | "up_to_date" | "conflict";
+      readonly branch: BranchRef;
+      readonly previousBaseRevision: number;
+      readonly baseRevision: number;
+      readonly branchHead: number;
+      readonly mainHead: number;
+      readonly autoMergedIds: readonly string[];
+      readonly conflicts: readonly MergeConflict[];
+      readonly message: string;
+    }
   | { readonly type: "versions"; readonly requestId: string; readonly head: number; readonly versions: readonly SavedVersion[] }
   | { readonly type: "version_saved"; readonly requestId: string; readonly version: SavedVersion }
   | { readonly type: "version_deleted"; readonly requestId: string; readonly versionId: string }
@@ -106,6 +121,7 @@ export type BranchServerMessage =
 export const BRANCH_SERVER_TYPES: readonly BranchServerMessage["type"][] = [
   "branches",
   "branch_saved",
+  "branch_rebase_result",
   "versions",
   "version_saved",
   "version_deleted",

@@ -154,3 +154,42 @@ test("the actual synthetic workbook agrees with the script kit and its reference
   expect(report.rows[0]!.bands.map((band) => band.sourceCells)).toEqual([["B5", "C5"], ["E5"]]);
   expect(() => documents.reviewStyledGantt(report, layout)).toThrow("workbook cell evidence JSON");
 });
+
+test("uses source-bound manual header dates without promoting formula caches, merged fills or blank columns", () => {
+  const formulas = '<c r="C2"><f>DATE(2030,1,1)</f><v>47484</v></c>';
+  const bytes = workbook(`<row r="2">${inline("B2", "2026-01-05")}${formulas}${inline("D2", "2026-01-19")}</row><row r="5">${fill("B5")}${fill("C5")}${fill("D5")}${fill("E5")}</row>`,
+    { extraSheetXml: '<mergeCells><mergeCell ref="D2:E2"/></mergeCells>' });
+  const retained = readXlsxGanttEvidence(bytes, weeks);
+  const review = reviewStyledGantt(retained, weeks);
+  expect(review.rows[0]!.bands.map((band) => band.sourceCells)).toEqual([["B5"]]);
+  expect(retained.cells.C2?.value).toEqual({ kind: "formula" });
+  expect(retained.cells.D2?.fill).toEqual({ kind: "merged" });
+  const confirmedDates = { workbookSha256: retained.workbookSha256, sheet: weeks.sheet, period: weeks.period, headers: [
+    { header: "C2", start: "2026-01-12", reviewRef: "axis-review-formula" },
+    { header: "D2", start: "2026-01-19", reviewRef: "axis-review-merged" },
+  ] };
+  const reviewed: StyledGanttLayout = { ...weeks, confirmedDates };
+  const result = documents.reviewStyledGantt(JSON.parse(JSON.stringify(retained)), JSON.parse(JSON.stringify(reviewed)));
+  expect(result.rows[0]!.bands).toMatchObject([
+    { sourceCells: ["B5"], confidence: "explicit_fill_and_period", start: "2026-01-05", endExclusive: "2026-01-12" },
+    { sourceCells: ["C5", "D5"], confidence: "explicit_fill_and_confirmed_period", start: "2026-01-12", endExclusive: "2026-01-26" },
+  ]);
+  expect(result.rows[0]!.periods).toMatchObject([
+    { period: { header: "B2", status: "known" } },
+    { period: { header: "C2", status: "known", reviewRef: "axis-review-formula" } },
+    { period: { header: "D2", status: "known", reviewRef: "axis-review-merged" } },
+    { period: { header: "E2", status: "unknown", reason: "unsupported_date" } },
+  ]);
+  const revised = readXlsxGanttEvidence(workbook(`<row r="2">${inline("B2", "2026-01-05")}${formulas}</row><row r="5">${fill("B5", 2)}</row>`), weeks);
+  expect(() => reviewStyledGantt(revised, reviewed)).toThrow("exact workbook revision");
+  expect(() => reviewStyledGantt(retained, { ...reviewed, confirmedDates: { ...confirmedDates, sheet: "Other" } })).toThrow("exact workbook revision");
+  const headers = [{ ...confirmedDates.headers[0]!, header: "B2" }];
+  expect(() => reviewStyledGantt(retained, { ...reviewed, confirmedDates: { ...confirmedDates, headers } })).toThrow("cannot be replaced");
+  const exact = JSON.parse(JSON.stringify(retained)) as { cells: Record<string, unknown> } & StyledGanttEvidence;
+  delete exact.cells.C2;
+  expect(() => reviewStyledGantt(exact, reviewed)).toThrow("original header cell evidence");
+  const conflicting = [{ ...confirmedDates.headers[0]!, start: "2026-01-14" }];
+  const conflict = reviewStyledGantt(retained, { ...reviewed, confirmedDates: { ...confirmedDates, headers: conflicting } });
+  expect(conflict.rows[0]!.bands).toEqual([]);
+  expect(conflict.rows[0]!.periods[1]).toMatchObject({ period: { reason: "conflicting_date" } });
+});

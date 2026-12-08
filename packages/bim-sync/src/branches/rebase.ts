@@ -1,0 +1,219 @@
+import {
+  asBranchState,
+  asElementId,
+  branchAcceptsEdits,
+  branchClosedMessage,
+  planCommit,
+  threeWayMerge,
+  type Actor,
+  type BimElement,
+  type BranchRef,
+  type Changeset,
+  type ElementId,
+  type MergeConflict,
+  type ModelState,
+} from "@permitzip/bim-kernel";
+import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
+import type { HistoryReader } from "./history";
+import { BranchRefusal } from "./registry";
+
+/**
+ * Host-independent branch rebase engine: pulls the parent's (Main's) latest
+ * revision into an open branch using the kernel's field-level three-way merge.
+ *
+ * - If Main has not advanced past `branch.baseRevision`, returns `up_to_date`.
+ * - If Main and the branch modified conflicting fields (or deleted/edited the
+ *   same element or connected the same port differently), returns `conflict`
+ *   with structured `MergeConflict[]` and mutates nothing.
+ * - If disjoint or cleanly auto-merged, returns the rebased `ModelState` and
+ *   optional single rebased `Changeset` (null for fast-forward) ready for the
+ *   backing store (`InMemoryBranchHost` or `PostgresCommitStore`) to persist
+ *   atomically while advancing `baseRevision` to `mainHead`.
+ */
+
+export interface ComputeBranchRebaseInput {
+  readonly branch: BranchRef;
+  /** Consistent head state of the parent (Main) to rebase onto. */
+  readonly mainHeadModel: ModelState;
+  readonly mainHistory: HistoryReader;
+  readonly branchHistory: HistoryReader;
+  readonly actor: Actor;
+  readonly now?: () => string;
+}
+
+export type ComputedBranchRebase =
+  | {
+      readonly status: "up_to_date";
+      readonly previousBaseRevision: number;
+      readonly baseRevision: number;
+      readonly branchHead: number;
+      readonly mainHead: number;
+      readonly autoMergedIds: readonly ElementId[];
+      readonly conflicts: readonly MergeConflict[];
+      readonly message: string;
+    }
+  | {
+      readonly status: "conflict";
+      readonly previousBaseRevision: number;
+      readonly baseRevision: number;
+      readonly branchHead: number;
+      readonly mainHead: number;
+      readonly autoMergedIds: readonly ElementId[];
+      readonly conflicts: readonly MergeConflict[];
+      readonly message: string;
+    }
+  | {
+      readonly status: "rebased";
+      readonly previousBaseRevision: number;
+      readonly baseRevision: number;
+      readonly branchHead: number;
+      readonly mainHead: number;
+      readonly model: ModelState;
+      readonly ownChangeset: Changeset | null;
+      readonly autoMergedIds: readonly ElementId[];
+      readonly conflicts: readonly MergeConflict[];
+      readonly message: string;
+    };
+
+function touchedIds(changesets: readonly Changeset[]): ElementId[] {
+  const ids = new Set<ElementId>();
+  for (const cs of changesets) {
+    for (const el of cs.elements) ids.add(el.id);
+    for (const id of cs.removedIds ?? []) ids.add(id);
+  }
+  return [...ids];
+}
+
+export async function computeBranchRebase(input: ComputeBranchRebaseInput): Promise<ComputedBranchRebase> {
+  const { branch, mainHeadModel, mainHistory, branchHistory, actor, now } = input;
+  if (!branchAcceptsEdits(branch.state)) {
+    throw new BranchRefusal(branchClosedMessage(branch.state));
+  }
+
+  const oldBase = branch.baseRevision;
+  const mainHead = mainHeadModel.revision;
+  const branchHead = await branchHistory.headRevision();
+
+  if (mainHead <= oldBase) {
+    return {
+      status: "up_to_date",
+      previousBaseRevision: oldBase,
+      baseRevision: oldBase,
+      branchHead,
+      mainHead,
+      autoMergedIds: [],
+      conflicts: [],
+      message: `Branch "${branch.name}" is already up to date with Main (Rev ${mainHead}).`,
+    };
+  }
+
+  const [mainChanges, branchChanges] = await Promise.all([
+    mainHistory.changesBetween(oldBase, mainHead),
+    branchHistory.changesBetween(oldBase, branchHead),
+  ]);
+
+  const onBranch = touchedIds(branchChanges);
+  const onMain = new Set(touchedIds(mainChanges));
+  const both = [...new Set<ElementId>([...onBranch, ...onMain])];
+
+  const [atBase, atBranch] = await Promise.all([
+    both.length > 0 ? mainHistory.elementsAt(oldBase, both) : Promise.resolve({} as Record<string, BimElement | null>),
+    onBranch.length > 0 ? branchHistory.elementsAt(branchHead, onBranch) : Promise.resolve({} as Record<string, BimElement | null>),
+  ]);
+
+  const readBase = (id: ElementId): BimElement | null => atBase[id] ?? null;
+  const readMain = (id: ElementId): BimElement | null => mainHeadModel.elements[id] ?? null;
+  const readBranch = (id: ElementId): BimElement | null => atBranch[id] ?? null;
+
+  const merged = threeWayMerge(readBase, readMain, readBranch, onBranch, onMain, {
+    branch: netConnectionChanges(branchChanges, oldBase, branchHead),
+    main: netConnectionChanges(mainChanges, oldBase, mainHead),
+  });
+
+  const autoMergedIds = merged.autoMerged ?? [];
+
+  if (merged.conflicts.length > 0) {
+    return {
+      status: "conflict",
+      previousBaseRevision: oldBase,
+      baseRevision: oldBase,
+      branchHead,
+      mainHead,
+      autoMergedIds,
+      conflicts: merged.conflicts,
+      message: `Cannot rebase "${branch.name}" onto Main Rev ${mainHead}: ${merged.conflicts.length} conflict${merged.conflicts.length === 1 ? "" : "s"} found. Nothing was changed.`,
+    };
+  }
+
+  const branchSettings = [...branchChanges].reverse().find((cs) => cs.settings !== undefined)?.settings;
+  const mainChangedSettings = mainChanges.some((cs) => cs.settings !== undefined);
+  const baseBranch = asBranchState(mainHeadModel, branch.modelId);
+  const rebasedFork: ModelState =
+    branchSettings && !mainChangedSettings ? { ...baseBranch, settings: branchSettings } : baseBranch;
+
+  const hasWrites =
+    merged.writes.length > 0 || merged.addConnections.length > 0 || merged.removeConnections.length > 0;
+
+  if (!hasWrites) {
+    return {
+      status: "rebased",
+      previousBaseRevision: oldBase,
+      baseRevision: mainHead,
+      branchHead: mainHead,
+      mainHead,
+      model: rebasedFork,
+      ownChangeset: null,
+      autoMergedIds,
+      conflicts: [],
+      message: `Rebased "${branch.name}" onto Main Rev ${mainHead} (fast-forward from Rev ${oldBase}).`,
+    };
+  }
+
+  const decision = planCommit(
+    rebasedFork,
+    [],
+    {
+      idempotencyKey: `rebase-${branch.branchId}-${oldBase}-to-${mainHead}-${globalThis.crypto.randomUUID()}`.slice(0, 128),
+      baseRevision: mainHead,
+      actor,
+      command: {
+        type: "merge_branch_part",
+        branchModelId: branch.modelId,
+        discipline: "rebase",
+        label: `Rebase "${branch.name}" onto Main Rev ${mainHead}`.slice(0, 160),
+      },
+    },
+    now,
+    [],
+    { mergeLanding: { writes: merged.writes, add: merged.addConnections, remove: merged.removeConnections } },
+  );
+
+  if (!decision.ok) {
+    const conflictEl = decision.error.elementIds[0] ?? asElementId("model");
+    return {
+      status: "conflict",
+      previousBaseRevision: oldBase,
+      baseRevision: oldBase,
+      branchHead,
+      mainHead,
+      autoMergedIds,
+      conflicts: [{ elementId: conflictEl, words: decision.error.message }],
+      message: `Cannot rebase "${branch.name}" onto Main Rev ${mainHead}: ${decision.error.message}`,
+    };
+  }
+
+  const ownChangeset: Changeset = { ...decision.changeset, rebased: true };
+  const autoPart = autoMergedIds.length > 0 ? `, ${autoMergedIds.length} auto-merged` : "";
+  return {
+    status: "rebased",
+    previousBaseRevision: oldBase,
+    baseRevision: mainHead,
+    branchHead: decision.model.revision,
+    mainHead,
+    model: decision.model,
+    ownChangeset,
+    autoMergedIds,
+    conflicts: [],
+    message: `Rebased "${branch.name}" onto Main Rev ${mainHead} (from Rev ${oldBase}; ${merged.writes.length} record${merged.writes.length === 1 ? "" : "s"} replayed${autoPart}).`,
+  };
+}
