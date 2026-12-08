@@ -107,7 +107,7 @@ export interface OrganizationLock {
  * applies to every command (through `lockRefusal`), so a merge preview that
  * reads it predicts the landing's refusal exactly.
  */
-export function organizationLocksOn(base: ModelState, working: Readonly<Record<string, BimElement>>, ids: readonly ElementId[]): OrganizationLock[] {
+export function organizationLocksOn(base: Pick<ModelState, "elements" | "connections">, working: Readonly<Record<string, BimElement>>, ids: readonly ElementId[]): OrganizationLock[] {
   const org = organizationOf(base);
   const hasGroupLock = org.groups.some((g) => g.entry.locked);
   const hasElementLock = org.lockedElementIds.size > 0;
