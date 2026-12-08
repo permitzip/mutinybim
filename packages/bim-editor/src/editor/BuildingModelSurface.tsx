@@ -4595,6 +4595,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       setReviewDrawer('branch_diff')
                       setReviewRailExpandNonce((n) => n + 1)
                     }}
+                    onProposeMerge={() => setHistoryDialog('propose_merge')}
                     onCreateBranchFrom={(revision) => {
                       const match = (versionEntries ?? []).find((e) => e.revision === revision)
                       setStartFrom({ key: match?.key ?? 'now', nonce: Date.now() })
