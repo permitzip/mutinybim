@@ -64,6 +64,7 @@ const openingGeometryCheckSchema = fieldCheckSchema.extend({
 const objectEvidenceRowSchema = z.discriminatedUnion("outcome", [
   z.object({
     ...objectIdentity, outcome: z.literal("converted"), elementId: z.string(), classLabel: z.string(),
+    ambiguousSource: z.literal(true).optional(),
     fieldChecks: z.array(fieldCheckSchema).optional(), openingGeometryChecks: z.array(openingGeometryCheckSchema).optional(),
   }),
   z.object({ ...objectIdentity, outcome: z.literal("linked"), reason: z.string() }),
@@ -78,7 +79,10 @@ export const importReportSchema = z.object({
   classes: z.array(classLineSchema),
   notes: z.array(z.string()),
   summary: z.string(),
-  objectEvidence: z.object({ total: z.number(), rows: z.array(objectEvidenceRowSchema) }).optional(),
+  objectEvidence: z.object({
+    total: z.number(), rows: z.array(objectEvidenceRowSchema),
+    landing: z.object({ modelId: z.string(), revision: z.number().int().nonnegative() }).optional(),
+  }).optional(),
 })
 export type ImportReportView = z.infer<typeof importReportSchema>
 export type ImportObjectEvidenceView = NonNullable<ImportReportView["objectEvidence"]>

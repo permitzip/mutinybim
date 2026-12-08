@@ -7,7 +7,7 @@ import type { BranchRef } from '@permitzip/bim-kernel'
 import { toast } from 'sonner'
 import { withBranch } from '../../contracts/building-model/branch-href'
 import type { VersionEntry } from '../../contracts/building-model/branch-versions'
-import { BranchBanner } from './BranchBanner'
+import { BranchBanner, type BranchRebaseConflictBanner } from './BranchBanner'
 import { BranchPicker } from './BranchPicker'
 import { useBranches, type BranchChannel } from './useBranches'
 
@@ -60,7 +60,7 @@ export function addressHere(pathname: string, search: URLSearchParams): string {
  */
 export function BranchHeader({ channel, connected, canEdit, revision, versions, startFrom, onPersonChose, onBranchesLoaded, actions, trailing, railWidth, children }: BranchHeaderProps) {
   const { router, pathname, searchParams: search } = useEditorNavigation()
-  const { state, reload, create, close } = useBranches(channel, connected)
+  const { state, reload, create, close, rebaseFromMain } = useBranches(channel, connected)
   useEffect(() => {
     if (state.status === 'ready') onBranchesLoaded?.(state.branches)
   }, [state, onBranchesLoaded])
@@ -69,6 +69,12 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
   const [fromKey, setFromKey] = useState<string | undefined>(undefined)
   const [closing, setClosing] = useState<BranchRef | null>(null)
   const [seenStart, setSeenStart] = useState<number | null>(null)
+  const [updatingFromMain, setUpdatingFromMain] = useState(false)
+  const [rebaseConflict, setRebaseConflict] = useState<BranchRebaseConflictBanner | null>(null)
+
+  useEffect(() => {
+    setRebaseConflict(null)
+  }, [current?.modelId])
 
   if (startFrom && startFrom.nonce !== seenStart) {
     setSeenStart(startFrom.nonce)
@@ -84,6 +90,26 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
     },
     [onPersonChose, pathname, router, search],
   )
+
+  const handleUpdateFromMain = useCallback(async () => {
+    setRebaseConflict(null)
+    setUpdatingFromMain(true)
+    try {
+      const reply = await rebaseFromMain()
+      if (reply.status === 'rebased') {
+        toast.success(reply.message)
+      } else if (reply.status === 'up_to_date') {
+        toast.info(reply.message)
+      } else {
+        setRebaseConflict({ message: reply.message, conflicts: reply.conflicts })
+        toast.error(reply.message)
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't update branch from Main.")
+    } finally {
+      setUpdatingFromMain(false)
+    }
+  }, [rebaseFromMain])
 
   return (
     <div className="flex flex-col border-b border-border" data-testid="building-model-branches">
@@ -107,7 +133,14 @@ export function BranchHeader({ channel, connected, canEdit, revision, versions, 
       </div>
       {current ? (
         <div className="border-t border-border px-3 py-1.5">
-          <BranchBanner branch={current} onBackToMain={() => open(null)} {...(canEdit ? { onClose: () => setClosing(current) } : {})} />
+          <BranchBanner
+            branch={current}
+            onBackToMain={() => open(null)}
+            {...(canEdit ? { onClose: () => setClosing(current) } : {})}
+            {...(canEdit && connected ? { onUpdateFromMain: handleUpdateFromMain, updatingFromMain } : {})}
+            rebaseConflict={rebaseConflict}
+            onDismissConflict={() => setRebaseConflict(null)}
+          />
         </div>
       ) : null}
       <NewBranchDialog

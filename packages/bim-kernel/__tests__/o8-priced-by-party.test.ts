@@ -58,7 +58,9 @@ describe("o8-priced-by-party", () => {
     const owner = priceQuantityDeltas(deltas, EMPTY_SET, "book.owner", "owner-dev", [GC, OWNER]);
     // 20 ft at the general rate; the stage-only rate is not used for a change summed across stages.
     expect(gc.total).toEqual({ minor: 85_000, currency: "USD" });
+    expect(gc.coverage).toEqual({ status: "complete", pricedCount: 1, unpricedCount: 0 });
     expect(owner.total).toEqual({ minor: 120_000, currency: "USD" });
+    expect(owner.coverage).toEqual({ status: "complete", pricedCount: 1, unpricedCount: 0 });
     expect(gc.source.party.id).toBe("gc-acme");
     expect(owner.lines[0]?.quantity).toBeCloseTo(20, 6);
   });
@@ -77,5 +79,6 @@ describe("o8-priced-by-party", () => {
     expect(priced.lines).toEqual([]);
     expect(priced.noRate.length).toBe(byType.length);
     expect(priced.total).toEqual({ minor: 0, currency: "USD" });
+    expect(priced.coverage).toEqual({ status: "unpriced", pricedCount: 0, unpricedCount: byType.length });
   });
 });

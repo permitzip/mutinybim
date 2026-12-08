@@ -7,3 +7,4 @@ export * from "./findings";
 export * from "./synthetic";
 export * from "./system-fit";
 export * from "./starter-types";
+export * from "./template";

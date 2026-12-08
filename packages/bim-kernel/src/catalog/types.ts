@@ -89,8 +89,47 @@ export const loadPolicyEntrySchema = z.object({
 });
 export type LoadPolicyEntry = z.infer<typeof loadPolicyEntrySchema>;
 
+/** One item inside a reusable `load_template` profile (a connection type count and/or direct quantity values). */
+export const loadTemplateItemSchema = z
+  .object({
+    /** Optional connection type designator ("WC-FT", "LAV", "E.05") whose quantities are multiplied by `count`. */
+    connectionType: key(20).optional(),
+    /** Whole-number multiplier for this item (default 1). */
+    count: z.number().int().min(1).max(10_000).default(1),
+    /** Optional load service this item contributes to (restricts projection when a linked load targets a service). */
+    service: z.string().trim().min(1).max(60).optional(),
+    /** Optional short label for schedules and reports ("Fixture A", "Range"). */
+    label: text(80).optional(),
+    /** Direct quantities or per-item overrides on top of `connectionType`. */
+    values: quantityBagSchema.optional(),
+  })
+  .strict();
+export type LoadTemplateItem = z.infer<typeof loadTemplateItemSchema>;
+
 /**
- * Stored record types by id. The kernel's two are here; an add-on that
+ * Reusable unit/assembly load profile (`service_catalog` entry `etype:template:<KEY>`).
+ * Linked `load_point` instances reference `key` via `templateKey` and resolve their
+ * quantities live from `items` and/or a detailed `sourceGroupId` group, so editing the
+ * template updates every linked instance across all levels without duplicating 3D geometry.
+ */
+export const loadTemplateEntrySchema = z
+  .object({
+    type: z.literal("load_template"),
+    /** Short stable designator ("UNIT-1BR", "UNIT-2BR", "STUDIO"). */
+    key: key(40),
+    /** Human-readable name ("1-Bedroom Typical Unit"). */
+    name: key(120),
+    description: text(240).default(""),
+    /** Explicit bill of connection types and/or inline quantity entries per instance. */
+    items: z.array(loadTemplateItemSchema).max(100).default([]),
+    /** Optional organization group id whose non-template `load_point` members feed this template live. */
+    sourceGroupId: key(200).optional(),
+  })
+  .strict();
+export type LoadTemplateEntry = z.infer<typeof loadTemplateEntrySchema>;
+
+/**
+ * Stored record types by id. The kernel's own are here; an add-on that
  * registers a record type adds its entry type with a module augmentation
  * (`declare module "@permitzip/bim-kernel" { interface CatalogEntryTypes { … } }`),
  * so typed reads (`catalogRecords(model, "<type>")`) narrow without the
@@ -99,6 +138,7 @@ export type LoadPolicyEntry = z.infer<typeof loadPolicyEntrySchema>;
 export interface CatalogEntryTypes {
   connection_type: ConnectionTypeEntry;
   load_policy: LoadPolicyEntry;
+  load_template: LoadTemplateEntry;
 }
 
 export type CatalogEntryType = keyof CatalogEntryTypes & string;

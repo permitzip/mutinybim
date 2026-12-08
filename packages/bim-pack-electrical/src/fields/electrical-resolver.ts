@@ -137,10 +137,13 @@ const num = (v: number): string => (Number.isInteger(v) ? String(v) : String(Mat
 const n0 = (v: number) => Math.round(v).toLocaleString("en-US");
 const kva = (va: number) => (Math.round(va / 10) / 100).toFixed(2);
 
-/** "480Y/277V", "208Y/120V", "120/240V", "480V". */
+/** "480Y/277V", "208Y/120V", "240/120V Δ", "120/240V", "480V". */
 export function voltageSystemText(s: VoltageSystem): string {
   if (s.lineToNeutral === null || s.lineToNeutral === s.lineToLine) return `${s.lineToLine}V`;
-  if (s.phases === 3) return `${s.lineToLine}Y/${s.lineToNeutral}V`;
+  if (s.phases === 3) {
+    if (s.lineToLine === 240 && s.lineToNeutral === 120) return "240/120V Δ";
+    return `${s.lineToLine}Y/${s.lineToNeutral}V`;
+  }
   return `${s.lineToNeutral}/${s.lineToLine}V`;
 }
 

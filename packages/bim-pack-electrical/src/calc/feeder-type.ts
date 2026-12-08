@@ -2,7 +2,7 @@ import { type FeederTypeEntry } from "../catalog/feeder-types";
 import { vaPerAmp } from "../connections/engine";
 import { type VoltageSystem } from "../connections/systems";
 import type { NecEdition, CalcOutput, DesignCriteria } from "@permitzip/bim-calc";
-import { sizeCircuit, type CircuitSystem, type SizeCircuitDetail } from "./size-circuit";
+import { CIRCUIT_SYSTEM_SPEC, sizeCircuit, type CircuitSystem, type SizeCircuitDetail } from "./size-circuit";
 
 /**
  * A feeder type from a load: the circuit sizing every feeder uses (breaker,
@@ -36,11 +36,12 @@ export interface FeederSizing {
   readonly refusal: string | null;
 }
 
-function circuitSystem(s: VoltageSystem): { readonly system: CircuitSystem; readonly volts: number; readonly neutral: boolean } {
-  const neutral = s.lineToNeutral !== null && s.lineToNeutral !== s.lineToLine && s.wires >= 3;
-  if (s.phases === 3) return { system: neutral ? "3ph_4w" : "3ph_3w", volts: s.lineToLine, neutral };
-  if (s.wires === 2) return { system: "1ph_2w", volts: s.lineToLine, neutral: true };
-  return { system: "1ph_2pole", volts: s.lineToLine, neutral };
+function circuitSystem(s: VoltageSystem): { readonly system: CircuitSystem; readonly volts: number } {
+  const hasNeutral = s.lineToNeutral !== null && (s.wires >= 3 || s.lineToNeutral === s.lineToLine);
+  if (s.phases === 3) return { system: hasNeutral ? "3ph_4w" : "3ph_3w", volts: s.lineToLine };
+  if (s.wires >= 3 && hasNeutral) return { system: "1ph_3w", volts: s.lineToLine };
+  if (s.wires === 2 && hasNeutral) return { system: "1ph_2w", volts: s.lineToNeutral ?? s.lineToLine };
+  return { system: "1ph_2pole", volts: s.lineToLine };
 }
 
 export function proposeFeederType(nec: NecEdition, criteria: DesignCriteria, req: FeederSizingRequest): FeederSizing {
@@ -63,8 +64,9 @@ export function proposeFeederType(nec: NecEdition, criteria: DesignCriteria, req
   const d = run.detail;
   const error = run.issues.find((i) => i.severity === "error");
   if (error || !d.chosen || !d.egc) return { entry: null, run, refusal: error?.message ?? "The feeder couldn't be sized from that load." };
-  const poles = sys.system === "3ph_3w" || sys.system === "3ph_4w" ? 3 : sys.system === "1ph_2pole" ? 2 : 1;
-  const hasNeutral = sys.neutral && sys.system !== "1ph_2w" ? true : sys.system === "1ph_2w";
+  const spec = CIRCUIT_SYSTEM_SPEC[sys.system];
+  const poles = spec.hots as 1 | 2 | 3;
+  const hasNeutral = spec.neutral;
   const mark = req.mark ?? `F${d.ocpdA}${hasNeutral ? "" : "T"}`;
   const belowGrade = req.conduitBelowGrade && req.conduitBelowGrade !== (req.conduit ?? "emt") ? req.conduitBelowGrade : null;
   const cite = [...new Set(run.steps.flatMap((s) => s.cite.map((c) => c.text)))].slice(0, 16);
@@ -72,12 +74,12 @@ export function proposeFeederType(nec: NecEdition, criteria: DesignCriteria, req
     type: "feeder_type",
     mark,
     ratingA: d.ocpdA,
-    poles: poles as 1 | 2 | 3,
+    poles,
     conductors: { sets: d.sets, phaseSize: d.chosen.size, ...(hasNeutral ? { neutralSize: d.chosen.size } : {}), groundSize: d.egc.size, material: (req.material ?? "copper") === "copper" ? "cu" : "al" },
     insulation: "THHN",
     conduit: d.fill?.conduit ? { type: req.conduit ?? "emt", tradeSize: d.fill.conduit.tradeSize } : null,
     conduitBelowGrade: belowGrade && d.fill?.conduit ? { type: belowGrade, tradeSize: d.fill.conduit.tradeSize } : null,
-    description: `${hasNeutral ? "" : "3-wire, no neutral; "}sized for ${Math.round(d.requiredA)} A${req.lengthFt !== undefined ? ` over ${req.lengthFt} ft` : ""}`.slice(0, 160),
+    description: `${hasNeutral ? "" : `${poles}-wire, no neutral; `}sized for ${Math.round(d.requiredA)} A${req.lengthFt !== undefined ? ` over ${req.lengthFt} ft` : ""}`.slice(0, 160),
     basis: { source: "calc", text: (d.description ?? "").slice(0, 400), cite },
   };
   return { entry, run, refusal: null };

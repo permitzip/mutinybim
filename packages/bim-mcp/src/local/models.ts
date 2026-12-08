@@ -1,10 +1,17 @@
-import type { Interest } from "@permitzip/bim-kernel";
+import { branchModelId, type Interest } from "@permitzip/bim-kernel";
 import { AgentSession, PROTOCOL_FEATURES, agentActor } from "@permitzip/bim-sync";
 import { editResultBody, explain, failure, text } from "../answers";
 import { editIdempotencyKey, type ResolveBimCaller } from "../caller";
 import { approvalIoFromRequest, type ApprovalGate } from "../approvals";
 import { withAreaSessionVia, interestOf } from "../area";
-import type { ModelAccess } from "../host";
+import {
+  callerBranchKey,
+  listSessionBranches,
+  normalizeBranchModelArgs,
+  resolveBranchTarget,
+  type ActiveBranchStore,
+} from "../branches";
+import type { ModelAccess, ModelArgs } from "../host";
 import type { LocalModelServer } from "./model-server";
 
 export interface LocalModelAccessOptions {
@@ -21,6 +28,8 @@ export interface LocalModelAccessOptions {
   readonly approvals?: ApprovalGate;
   /** The agent's name on its changes and in the editor's list of who is here (default "Local agent"). */
   readonly agentName?: string;
+  /** Optional per-caller active hosted branch map used when no explicit `branch` argument is supplied. */
+  readonly activeBranches?: ActiveBranchStore;
 }
 
 export const LOCAL_AGENT_NAME = "Local agent";
@@ -46,7 +55,7 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
   // the model commit. Keep in-flight exports pinned until they finish.
   const pendingEffects = new Map<string, Promise<Record<string, unknown>>>();
   const completedEffects = new Map<string, Record<string, unknown>>();
-  const session = async <T>(modelId: string, interest: Interest | undefined, work: (s: AgentSession) => Promise<T>): Promise<T> => {
+  const openRaw = async <T>(modelId: string, interest: Interest | undefined, work: (s: AgentSession) => Promise<T>): Promise<T> => {
     options.server.assertModel?.(modelId);
     const s = await AgentSession.open({ url: options.server.url, token: "local", modelId, actor: agentActor(options.person, options.runId, agentName), interest, socketFactory: options.server.socketFactory });
     try {
@@ -56,21 +65,55 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
       s.close();
     }
   };
+  const resolveSessionModelId = async (extra: unknown, args: ModelArgs): Promise<{ readonly baseModelId: string; readonly sessionModelId: string }> => {
+    const norm = normalizeBranchModelArgs(args);
+    const baseModelId = norm.model_id;
+    options.server.assertModel?.(baseModelId);
+    if (norm.branch !== undefined) {
+      if (norm.branch.trim().toLowerCase() === "main") {
+        return { baseModelId, sessionModelId: baseModelId };
+      }
+      const resolvedBranchId = await openRaw(baseModelId, undefined, async (probe) => {
+        if (!probe.branchesAvailable()) {
+          throw new Error(`This model server does not support hosted branches; cannot target branch "${norm.branch}".`);
+        }
+        const known = await listSessionBranches(probe);
+        const resolved = resolveBranchTarget(known, norm.branch!);
+        if (!resolved.ok) throw new Error(resolved.message);
+        return resolved.branchId;
+      });
+      return {
+        baseModelId,
+        sessionModelId: resolvedBranchId ? branchModelId(baseModelId, resolvedBranchId) : baseModelId,
+      };
+    }
+    const activeBranchId = options.activeBranches?.get(callerBranchKey(extra), baseModelId) ?? null;
+    return {
+      baseModelId,
+      sessionModelId: activeBranchId ? branchModelId(baseModelId, activeBranchId) : baseModelId,
+    };
+  };
+  const session = async <T>(extra: unknown, args: ModelArgs, interest: Interest | undefined, work: (s: AgentSession) => Promise<T>): Promise<T> => {
+    const { sessionModelId } = await resolveSessionModelId(extra, args);
+    return openRaw(sessionModelId, interest, work);
+  };
   return {
-    withModel: (_extra, args, work) => session(args.model_id, interestOf(args.level, args.zone), work),
-    withArea: (_extra, args, work) => withAreaSessionVia((interest, w) => session(args.model_id, interest, w), args, work),
-    async edit(tool, _extra, args, editArgs, build, afterSave) {
+    withModel: (extra, args, work) => session(extra, args, interestOf(args.level, args.zone), work),
+    withArea: (extra, args, work) => withAreaSessionVia((interest, w) => session(extra, args, interest, w), args, work),
+    async edit(tool, extra, args, editArgs, build, afterSave) {
       try {
-        if (options.readOnly) return { ...text({ status: "refused", code: "read_only", message: READ_ONLY_REFUSAL, element_ids: [], model_id: args.model_id }), isError: true };
+        const norm = normalizeBranchModelArgs(args);
+        if (options.readOnly) return { ...text({ status: "refused", code: "read_only", message: READ_ONLY_REFUSAL, element_ids: [], model_id: norm.model_id }), isError: true };
         return await withAreaSessionVia(
-          (interest, w) => session(args.model_id, interest, w),
-          args,
+          (interest, w) => session(extra, norm, interest, w),
+          norm,
           async (s) => {
-            const base = args.base_revision ?? s.revision();
-            const idempotencyKey = editIdempotencyKey(options.runId, tool, { model_id: args.model_id, args: editArgs }, base);
+            const base = norm.base_revision ?? s.revision();
+            const sessionModelId = s.model().modelId;
+            const idempotencyKey = editIdempotencyKey(options.runId, tool, { model_id: sessionModelId, args: editArgs }, base);
             const built = build(s.model(), idempotencyKey);
             if (!built.ok) {
-              if (built.code) return { ...text({ status: "refused", code: built.code, message: built.message, element_ids: built.elementIds ?? [], model_id: args.model_id }), isError: true };
+              if (built.code) return { ...text({ status: "refused", code: built.code, message: built.message, element_ids: built.elementIds ?? [], model_id: sessionModelId }), isError: true };
               return failure(built.message);
             }
             if (built.command.type === "batch_edits" && built.command.expectedRevision !== undefined &&
@@ -100,7 +143,7 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
                 followUp = await effect;
               }
             }
-            return text({ ...editResultBody(result, args.model_id), command: built.command.type, ...followUp });
+            return text({ ...editResultBody(result, sessionModelId), command: built.command.type, ...followUp });
           },
         );
       } catch (err) {

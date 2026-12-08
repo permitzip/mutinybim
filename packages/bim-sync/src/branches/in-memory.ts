@@ -19,8 +19,9 @@ import { SyncHub, type HubOptions } from "../hub";
 import { Sequencer } from "../sequencer";
 import { InMemoryCommitStore } from "../store";
 import { SavedInMemoryCommitStore } from "../saved-store";
-import { storeHistory, type HistoryReader } from "./history";
-import { InMemoryBranchRegistry, type InMemoryRegistrySnapshot } from "./registry";
+import { branchHistory, storeHistory, type HistoryReader } from "./history";
+import { computeBranchRebase } from "./rebase";
+import { BranchRefusal, InMemoryBranchRegistry, type InMemoryRegistrySnapshot } from "./registry";
 import { BranchService } from "./service";
 import type { MergeApprovalSource } from "../merge/engine";
 import { sequencerLander } from "../merge/lander";
@@ -343,7 +344,7 @@ export class InMemoryBranchHost {
       return branchAcceptsEdits(state) ? null : branchClosedMessage(state);
     });
     const parentHistory = (await this.line(parentRow.lineage.id)).history;
-    const ownHistory = lineageHistory([{ lineage: { id: "own", parent: { lineageId: "parent", revision: pin } } }, { lineage: { id: "parent", parent: null } }], (id) => (id === "own" ? storeHistory(store) : parentHistory));
+    const ownHistory = branchHistory(() => this.registry.baseRevisionOf(modelId) ?? pin, store, parentHistory);
     const service = new BranchService({
       modelId,
       registry: this.registry,
@@ -358,6 +359,58 @@ export class InMemoryBranchHost {
       },
       branch: ref,
       head: () => sequencer.head(),
+      rebase: (who) =>
+        sequencer.serialize(async () => {
+          const current = (await this.registry.get(modelId)) ?? ref;
+          const allRows = await this.registry.rows(base);
+          const hasOpenChild = allRows.some(
+            (r) => r.lineage.parent?.lineageId === current.branchId && r.lineage.state !== "merged" && r.lineage.state !== "closed",
+          );
+          if (hasOpenChild) {
+            throw new BranchRefusal("This branch has open child copies forked from it. Close or merge them before rebasing.");
+          }
+          const mainHeadModel = await parent.store.head();
+          const computed = await computeBranchRebase({
+            branch: current,
+            mainHeadModel,
+            mainHistory: parentHistory,
+            branchHistory: ownHistory,
+            actor: {
+              id: who.actorId,
+              name: who.actorId,
+              kind: who.actorId.startsWith("agent:") ? "agent" : "human",
+            },
+          });
+          if (computed.status !== "rebased") {
+            return {
+              status: computed.status,
+              branch: current,
+              previousBaseRevision: computed.previousBaseRevision,
+              baseRevision: computed.baseRevision,
+              branchHead: computed.branchHead,
+              mainHead: computed.mainHead,
+              autoMergedIds: computed.autoMergedIds,
+              conflicts: computed.conflicts,
+              message: computed.message,
+            };
+          }
+          const ownNext = computed.ownChangeset ? [computed.ownChangeset] : [];
+          await store.replaceBranchState(computed.model, ownNext);
+          this.ownLog.set(modelId, ownNext);
+          const updated = await this.registry.rebase(modelId, computed.baseRevision);
+          this.changed("edit");
+          return {
+            status: "rebased",
+            branch: updated,
+            previousBaseRevision: computed.previousBaseRevision,
+            baseRevision: computed.baseRevision,
+            branchHead: computed.branchHead,
+            mainHead: computed.mainHead,
+            autoMergedIds: computed.autoMergedIds,
+            conflicts: [],
+            message: computed.message,
+          };
+        }),
     });
     this.registry.onChange((changed) => service.setCurrent(changed));
     const source = this.mergeSource;

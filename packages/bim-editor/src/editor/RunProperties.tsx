@@ -69,10 +69,10 @@ export function RunProperties({ element: el, model, canEdit, onResize, onDelete,
   }
   const sectionProps: RunSectionProps = { model, element: el, canEdit, actorName, onCommand, onResize, ...(projectId ? { projectId } : {}) }
   return (
-    <div className="flex flex-col gap-3" data-testid="run-properties">
-      <div className="flex flex-col gap-0.5">
-        <span className="text-sm font-medium">{runLabel(model.elements, el).replace(/^./, (c) => c.toUpperCase())}</span>
-        {system?.kind === 'mep_system' && <span className="text-xs text-muted-foreground">{system.name}</span>}
+    <div className="flex min-w-0 flex-col gap-3" data-testid="run-properties">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="min-w-0 break-words whitespace-normal text-sm font-medium">{runLabel(model.elements, el).replace(/^./, (c) => c.toUpperCase())}</span>
+        {system?.kind === 'mep_system' && <span className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground">{system.name}</span>}
       </div>
       {/* Surface Size control immediately at the top so engineers can resize pipes/ducts without scrolling past inline accessories. */}
       {el.kind === 'run_segment' && <RunResizeForm key={`${el.id}:${el.version}`} segment={el} canEdit={canEdit} onResize={onResize} compact />}
@@ -84,12 +84,12 @@ export function RunProperties({ element: el, model, canEdit, onResize, onDelete,
         </Button>
       )}
       <RunSections props={sectionProps} own={[]} leading />
-      <ItemGroup className="gap-1">
+      <ItemGroup className="min-w-0 gap-1">
         {rows.map(([k, v]) => (
-          <Item key={k} size="sm">
-            <ItemContent>
-              <ItemDescription className="text-xs">{k}</ItemDescription>
-              <ItemTitle className="text-xs font-normal">{v}</ItemTitle>
+          <Item key={k} size="sm" className="min-w-0">
+            <ItemContent className="min-w-0">
+              <ItemDescription className="line-clamp-none min-w-0 break-words whitespace-normal text-xs">{k}</ItemDescription>
+              <ItemTitle className="line-clamp-none block min-w-0 break-words whitespace-normal text-xs font-normal">{v}</ItemTitle>
             </ItemContent>
           </Item>
         ))}

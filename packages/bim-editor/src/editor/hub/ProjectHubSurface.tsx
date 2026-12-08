@@ -249,6 +249,9 @@ export function ProjectHubSurface({
     onSectionChange(nextSection)
   }
 
+  const activeLineageLabel = currentBranch ? currentBranch.name : 'main'
+  const activeLineageRev = model?.revision ?? (currentBranch ? currentBranch.baseRevision : 0)
+
   return (
     <div className="h-full w-full min-w-0 overflow-y-auto bg-background p-6 text-foreground" data-testid="project-hub-surface">
       <div className="mx-auto flex max-w-[1440px] flex-col gap-6">
@@ -258,9 +261,9 @@ export function ProjectHubSurface({
           data-testid="hub-lineage-privacy-bar"
         >
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="gap-1 font-mono text-[11px]">
+            <Badge variant="outline" className="gap-1 font-mono text-[11px]" data-testid="hub-lineage-badge">
               <GitBranch className="size-3 text-primary" aria-hidden />
-              lineage: main · rev {model?.revision ?? 0}
+              lineage: {activeLineageLabel} · rev {activeLineageRev}
             </Badge>
             <span className="text-muted-foreground">
               {projectName} · Commercial firewall active (prices &amp; Change Orders stay separate from engineering records)

@@ -14,6 +14,7 @@ import {
   paramValueSchema,
   partTypeDefinitionSchema,
   partTypeIssues,
+  type ParamDef,
 } from "./parts";
 import { GLOBAL_PARTITION, disciplineSchema } from "./partition";
 import { downgradeShippedBuiltinEndTypes } from "./services/write-gate";
@@ -718,6 +719,21 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   // Runs: cut links to what stays; cascade caps the run ends it leaves open. Trunks stay whole when a branch goes.
   const runs = applyRunDelete(working, runPlan, command.policy === "cascade");
   const served = applyServiceDelete(reader, working, plan.removed, servicePlan);
+  // Disconnect keeps a zone whose serving unit goes, so the zone must stop naming that unit.
+  const unservedZones: ElementId[] = [];
+  if (command.policy === "disconnect") {
+    for (const el of elementsOfKind(model.elements, "zone")) {
+      if (plan.removed.has(el.id)) continue;
+      // Start from the working copy, which earlier steps may already have written to.
+      const current = working[el.id];
+      if (current?.kind !== "zone" || !current.servedBy || !plan.removed.has(current.servedBy)) continue;
+      // Record the zone's version in the commit's read set, as the other rewrites above do.
+      reader.get(el.id);
+      const { servedBy: _gone, ...rest } = current;
+      working[el.id] = rest;
+      unservedZones.push(el.id);
+    }
+  }
   // Parts that stood on a deleted slab stay where they are; their host now names a slab that is gone.
   const stranded = partsHostedOn(model, plan.removed);
   const summary = [
@@ -725,7 +741,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     ...(prunedFittings.length > 0 ? [`Pruned ${plural(prunedFittings.length, "orphaned fitting")}`] : []),
     ...(stranded.length > 0 ? [`${plural(stranded.length, "part")} stood on it and now ${stranded.length === 1 ? "has" : "have"} nothing under ${stranded.length === 1 ? "it" : "them"}`] : []),
   ];
-  return finish(reader, working, [...runs.touched, ...served, ...sheetsTouched], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
+  return finish(reader, working, [...runs.touched, ...served, ...sheetsTouched, ...unservedZones], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
 }
 
 function mergeValues(
@@ -764,6 +780,43 @@ function renameBoundScheduleViews(reader: TrackedReader, working: Record<string,
   return { ids, summary };
 }
 
+function paramLabelFromName(name: string): string {
+  const words = name.replace(/_/g, " ").trim();
+  return words.length === 0 ? name : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function compatibleParamDef(def: ParamDef, value: ParamValue): boolean {
+  if (def.formula) return false;
+  if (typeof value === "number") return def.kind === "number" || def.kind === "length" || def.kind === "angle";
+  if (typeof value === "boolean") return def.kind === "boolean";
+  return def.kind === "text" || (def.kind === "choice" && (!def.choices || def.choices.includes(value)));
+}
+
+function peerTypeParamDef(elements: ModelState["elements"], category: string, name: string, value: ParamValue): ParamDef | null {
+  let fallback: ParamDef | null = null;
+  for (const pt of elementsOfKind(elements, "part_type")) {
+    const found = pt.definition.typeParams.find((p) => p.name === name);
+    if (!found || !compatibleParamDef(found, value)) continue;
+    const copy: ParamDef = {
+      name: found.name,
+      label: found.label,
+      kind: found.kind,
+      ...(found.unit !== undefined ? { unit: found.unit } : {}),
+      ...(found.choices !== undefined ? { choices: [...found.choices] } : {}),
+      ...(found.min !== undefined ? { min: found.min } : {}),
+      ...(found.max !== undefined ? { max: found.max } : {}),
+    };
+    if (pt.definition.category === category) return copy;
+    if (!fallback) fallback = copy;
+  }
+  return fallback;
+}
+
+function inferredTypeParamDef(name: string, value: ParamValue): ParamDef {
+  const kind: ParamDef["kind"] = typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "text";
+  return { name, label: paramLabelFromName(name), kind };
+}
+
 function setParameters(model: ModelState, command: Extract<PartCommand, { type: "set_parameters" }>): ExecuteResult {
   const reader = new TrackedReader(model);
   const el = reader.get(asElementId(command.id));
@@ -793,13 +846,19 @@ function setParameters(model: ModelState, command: Extract<PartCommand, { type: 
     }
     const typeValues = mergeValues(type.definition.typeValues, changes);
     const known = new Set(type.definition.typeParams.map((p) => p.name));
+    let typeParams = type.definition.typeParams;
     for (const name of Object.keys(changes)) {
       if (!known.has(name)) {
         const isInstance = type.definition.instanceParams.some((p) => p.name === name);
-        refuse("invalid_value", isInstance ? `${name} is set on each part, not on the type` : `${type.definition.typeName} has no type parameter ${name}`, [type.id]);
+        if (isInstance) refuse("invalid_value", `${name} is set on each part, not on the type`, [type.id]);
+        const value = changes[name];
+        if (value === null || value === undefined) continue;
+        const added = peerTypeParamDef(model.elements, type.definition.category, name, value) ?? inferredTypeParamDef(name, value);
+        typeParams = [...typeParams, added];
+        known.add(name);
       }
     }
-    const definition = { ...type.definition, typeValues };
+    const definition = { ...type.definition, ...(typeParams !== type.definition.typeParams ? { typeParams } : {}), typeValues };
     const first = partTypeIssues(definition)[0];
     if (first) refuse("invalid_value", `${definition.typeName}: ${first.message}`, [type.id]);
     working[type.id] = { ...type, definition };

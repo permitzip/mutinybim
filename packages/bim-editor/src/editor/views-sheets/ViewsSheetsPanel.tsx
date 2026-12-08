@@ -25,7 +25,7 @@ import { Input } from '../../ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '../../ui/item'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { VIEW_DRAG_TYPE, VIEW_TYPE_LABEL, sameOpen, type CreatableViewType, type OpenItem } from './types'
-import { SHEET_DISCIPLINE_NONE, disciplineDisplayLabel, sheetDisciplineChoices, sheetGroupLabel } from './sheet-category'
+import { SHEET_DISCIPLINE_NONE, disciplineDisplayLabel, sheetDisciplineChoices, sheetGroupLabel, suggestSheetDiscipline } from './sheet-category'
 
 export type PanelRequest =
   | { readonly kind: 'new_view'; readonly viewType: CreatableViewType }
@@ -318,9 +318,11 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
     [index],
   )
   const sheetGroups = useMemo(() => {
-    const hasGrouping = sheets.some((s) => Boolean(s.props?.group?.trim() || s.props?.discipline?.trim()))
+    const labelOf = (s: Sheet): string => sheetGroupLabel(s.props?.group, s.props?.discipline, s.number)
+    const hasGrouping = sheets.some(
+      (s) => Boolean(s.props?.group?.trim() || s.props?.discipline?.trim() || suggestSheetDiscipline(s.number)),
+    )
     if (!hasGrouping) return null
-    const labelOf = (s: Sheet): string => sheetGroupLabel(s.props?.group, s.props?.discipline)
     const buckets = new Map<string, { readonly label: string; minSort: number; readonly items: Sheet[] }>()
     for (const s of sheets) {
       const label = labelOf(s)
@@ -337,7 +339,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
   }, [sheets])
 
   return (
-    <section className="flex flex-col gap-2" aria-label="Views and sheets" data-testid={headerless ? undefined : 'views-sheets-panel'}>
+    <section className="flex min-w-0 flex-col gap-2" aria-label="Views and sheets" data-testid={headerless ? undefined : 'views-sheets-panel'}>
       {!headerless && (
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-medium">Views and sheets</h2>
@@ -420,6 +422,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                                   key={view.id}
                                   view={view}
                                   levelName={viewLevelLabel(model, view)}
+                                  groupedByLevel={viewGroupBy === 'level'}
                                   onSheet={sheetNumberOf.get(view.id) ?? null}
                                   staleReason={staleDetailReasons.get(view.id) ?? null}
                                   active={open.kind === 'view' && open.id === view.id}
@@ -437,6 +440,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                               key={view.id}
                               view={view}
                               levelName={viewLevelLabel(model, view)}
+                              groupedByLevel={viewGroupBy === 'level'}
                               onSheet={sheetNumberOf.get(view.id) ?? null}
                               staleReason={staleDetailReasons.get(view.id) ?? null}
                               active={open.kind === 'view' && open.id === view.id}
@@ -459,6 +463,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                             key={view.id}
                             view={view}
                             levelName={viewLevelLabel(model, view)}
+                            groupedByLevel={false}
                             onSheet={sheetNumberOf.get(view.id) ?? null}
                             staleReason={staleDetailReasons.get(view.id) ?? null}
                             active={open.kind === 'view' && open.id === view.id}
@@ -559,6 +564,19 @@ export function viewLevelLabel(model: ModelState | null, view: ViewElement): str
   return (model ? canonicalViewLevel(model, level) : level) ?? null
 }
 
+/**
+ * Level suffix shown beside a view name in the sidebar: omitted when already grouped
+ * by level or when the view name already contains the level name (case-insensitive),
+ * so long view titles keep horizontal room instead of repeating the level.
+ */
+export function viewRowLevelSuffix(viewName: string, levelName: string | null, groupedByLevel = false): string | null {
+  if (groupedByLevel || !levelName) return null
+  const trimmedLevel = levelName.trim()
+  if (!trimmedLevel) return null
+  if (viewName.trim().toLowerCase().includes(trimmedLevel.toLowerCase())) return null
+  return trimmedLevel
+}
+
 function byLevelThenName(model: ModelState | null) {
   return (a: ViewElement, b: ViewElement): number =>
     (viewLevelLabel(model, a) ?? '').localeCompare(viewLevelLabel(model, b) ?? '', undefined, { numeric: true }) || a.name.localeCompare(b.name, undefined, { numeric: true })
@@ -567,16 +585,16 @@ function byLevelThenName(model: ModelState | null) {
 function Group({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
   const [open, setOpen] = useState(true)
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
+    <Collapsible open={open} onOpenChange={setOpen} className="min-w-0">
       <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm" className="w-full justify-start px-1 text-xs font-medium text-muted-foreground">
+        <Button variant="ghost" size="sm" className="w-full min-w-0 justify-start px-1 text-xs font-medium text-muted-foreground">
           {open ? <ChevronDown data-icon="inline-start" /> : <ChevronRight data-icon="inline-start" />}
-          {title}
-          <span className="ml-auto tabular-nums">{count}</span>
+          <span className="min-w-0 truncate">{title}</span>
+          <span className="ml-auto shrink-0 tabular-nums">{count}</span>
         </Button>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <ItemGroup className="gap-0.5">{children}</ItemGroup>
+        <ItemGroup className="min-w-0 gap-0.5">{children}</ItemGroup>
       </CollapsibleContent>
     </Collapsible>
   )
@@ -585,8 +603,8 @@ function Group({ title, count, children }: { title: string; count: number; child
 function OpenRow({ label, description, active, onOpen, testId }: { label: string; description: string; active: boolean; onOpen: () => void; testId: string }) {
   return (
     <Item asChild size="xs" variant={active ? 'muted' : 'default'}>
-      <Button variant="ghost" className="h-auto justify-start" aria-current={active ? 'page' : undefined} title="Open in a tab" data-testid={testId} onClick={onOpen}>
-        <ItemContent>
+      <Button variant="ghost" className="h-auto min-w-0 justify-start" aria-current={active ? 'page' : undefined} title={`${label} — ${description}`} data-testid={testId} onClick={onOpen}>
+        <ItemContent className="min-w-0">
           <ItemTitle className="text-xs">{label}</ItemTitle>
           <ItemDescription className="text-xs">{description}</ItemDescription>
         </ItemContent>
@@ -598,6 +616,7 @@ function OpenRow({ label, description, active, onOpen, testId }: { label: string
 function ViewRow({
   view,
   levelName,
+  groupedByLevel,
   onSheet,
   staleReason,
   active,
@@ -609,6 +628,7 @@ function ViewRow({
 }: {
   view: ViewElement
   levelName: string | null
+  groupedByLevel: boolean
   onSheet: string | null
   staleReason: string | null
   active: boolean
@@ -622,6 +642,8 @@ function ViewRow({
   const [draftName, setDraftName] = useState(view.name)
   const draggable = canEdit && onSheet === null && !renaming
   const viewTypeLabel = view.viewType === 'profile' ? 'Profile' : VIEW_TYPE_LABEL[view.viewType]
+  const levelSuffix = viewRowLevelSuffix(view.name, levelName, groupedByLevel)
+  const tooltipHeading = levelSuffix ? `${view.name} (${levelSuffix})` : view.name
 
   const beginInlineRename = () => {
     if (!canEdit) return
@@ -641,7 +663,7 @@ function ViewRow({
   }
 
   return (
-    <Item size="xs" variant={active ? 'muted' : 'default'} className="flex-nowrap gap-1 py-0.5 pl-2 pr-0.5" data-testid={`view-row-${view.id}`}>
+    <Item size="xs" variant={active ? 'muted' : 'default'} className="min-w-0 flex-nowrap gap-0.5 py-0.5 pl-1.5 pr-0.5" data-testid={`view-row-${view.id}`}>
       {renaming ? (
         <Input
           value={draftName}
@@ -669,8 +691,9 @@ function ViewRow({
             <Button
               variant="ghost"
               size="sm"
-              className="min-w-0 flex-1 justify-start px-1 font-normal"
+              className="min-w-0 flex-1 justify-start gap-1 overflow-hidden px-1 font-normal"
               aria-current={active ? 'page' : undefined}
+              title={view.name}
               onClick={onOpen}
               draggable={draggable}
               onDragStart={(e) => {
@@ -678,16 +701,20 @@ function ViewRow({
                 e.dataTransfer.effectAllowed = 'copy'
               }}
             >
-              <span className="truncate">{view.name}</span>
-              {levelName && <span className="shrink-0 text-muted-foreground">{levelName}</span>}
+              <span className="min-w-0 flex-1 truncate text-left">{view.name}</span>
+              {levelSuffix && (
+                <span className="min-w-0 max-w-[35%] shrink truncate text-[11px] text-muted-foreground" data-testid={`view-level-${view.id}`}>
+                  {levelSuffix}
+                </span>
+              )}
             </Button>
           </TooltipTrigger>
           <TooltipContent>
             {onSheet
-              ? `${viewTypeLabel}. On sheet ${onSheet}. Click to open it in a tab.${canEdit ? ' Rename it from the menu.' : ''}`
+              ? `${tooltipHeading} · ${viewTypeLabel}. On sheet ${onSheet}. Click to open it in a tab.${canEdit ? ' Rename it from the menu.' : ''}`
               : canEdit
-                ? `${viewTypeLabel}. Click to open it in a tab. Rename it from the menu, or drag it onto an open sheet.`
-                : `${viewTypeLabel}. Click to open it in a tab.`}
+                ? `${tooltipHeading} · ${viewTypeLabel}. Click to open it in a tab. Rename it from the menu, or drag it onto an open sheet.`
+                : `${tooltipHeading} · ${viewTypeLabel}. Click to open it in a tab.`}
           </TooltipContent>
         </Tooltip>
       )}
@@ -696,7 +723,7 @@ function ViewRow({
           <TooltipTrigger asChild>
             <Badge
               variant="destructive"
-              className="shrink-0 text-[10px]"
+              className="shrink-0 px-1.5 py-0 text-[10px]"
               data-testid={`view-stale-badge-${view.id}`}
             >
               Stale
@@ -706,11 +733,11 @@ function ViewRow({
         </Tooltip>
       )}
       {onSheet && (
-        <Badge variant="outline" className="shrink-0 text-[10px]">
+        <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
           {onSheet}
         </Badge>
       )}
-      <ItemActions>
+      <ItemActions className="shrink-0">
         <RowMenu
           label={`Actions for view ${view.name}`}
           canEdit={canEdit}
@@ -743,16 +770,24 @@ function SheetRow({
   onOpen: () => void
   onRequest: (request: PanelRequest) => void
 }) {
+  const fullName = sheet.title ? `${sheet.number} — ${sheet.title}` : sheet.number
   return (
-    <Item size="xs" variant={active ? 'muted' : 'default'} className="flex-nowrap gap-1 py-0.5 pl-2 pr-0.5" data-testid={`sheet-row-${sheet.number}`}>
-      <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start px-1 font-normal" aria-current={active ? 'page' : undefined} title="Open in a tab" onClick={onOpen}>
+    <Item size="xs" variant={active ? 'muted' : 'default'} className="min-w-0 flex-nowrap gap-0.5 py-0.5 pl-1.5 pr-0.5" data-testid={`sheet-row-${sheet.number}`}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="min-w-0 flex-1 justify-start gap-1.5 overflow-hidden px-1 font-normal"
+        aria-current={active ? 'page' : undefined}
+        title={fullName}
+        onClick={onOpen}
+      >
         <span className="shrink-0 font-medium">{sheet.number}</span>
-        <span className="truncate text-muted-foreground">{sheet.title}</span>
+        <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{sheet.title}</span>
       </Button>
-      <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums" aria-label={`${viewCount} views placed`}>
+      <span className="shrink-0 px-0.5 text-[10px] text-muted-foreground tabular-nums" aria-label={`${viewCount} views placed`} title={`${viewCount} ${viewCount === 1 ? 'view' : 'views'} placed`}>
         {viewCount}
       </span>
-      <ItemActions>
+      <ItemActions className="shrink-0">
         <SheetRowMenu sheet={sheet} canEdit={canEdit} blockedReason={blockedReason} onRequest={onRequest} />
       </ItemActions>
     </Item>

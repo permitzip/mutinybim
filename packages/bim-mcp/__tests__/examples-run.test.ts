@@ -62,6 +62,30 @@ describe("examples: every showcase script runs through the core tools", () => {
     }) }]);
   }, 120_000);
 
+  it("inverse trig part formulas resolve both atan2 quadrants and known values on the model", async () => {
+    const result = await run("inverse-trig-part-formulas");
+    expect(result.report).toEqual([{
+      label: "Resolved inverse trig formulas (degrees)",
+      value: {
+        "inverse-trig.atan2-q1": { atan2_angle: 45, asin_angle: 30, acos_angle: 60, atan_angle: 45 },
+        "inverse-trig.atan2-q2": { atan2_angle: 135, asin_angle: 30, acos_angle: 60, atan_angle: 45 },
+      },
+    }]);
+    const parts = ofKind(result.model, "part");
+    expect(parts.map((part) => field<string>(part, "id")).sort()).toEqual(["inverse-trig.atan2-q1", "inverse-trig.atan2-q2"]);
+    const type = ofKind(result.model, "part_type").find((element) => field<string>(element, "id") === "example.inverse_trig_angle_marker");
+    expect(type).toBeDefined();
+    expect(field<{ instanceParams: readonly { name: string; formula?: string }[] }>(type, "definition")?.instanceParams)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: "atan2_angle", formula: "atan2(atan2_y, atan2_x)" }),
+        expect.objectContaining({ name: "asin_angle", formula: "asin(asin_input)" }),
+        expect.objectContaining({ name: "acos_angle", formula: "acos(acos_input)" }),
+        expect.objectContaining({ name: "atan_angle", formula: "atan(atan2_y)" }),
+      ]));
+    expect(field<{ symbol: readonly { kind: string; to?: readonly unknown[] }[] }>(type, "definition")?.symbol)
+      .toContainEqual(expect.objectContaining({ kind: "line", to: [{ formula: "100*cos(atan2_angle)" }, { formula: "100*sin(atan2_angle)" }] }));
+  }, 120_000);
+
   it("deliverable-matrix: reports and places only a synthetic review sheet through the core tools", async () => {
     const result = await run("deliverable-matrix");
     expect(result.steps).toBe(3);

@@ -7,6 +7,7 @@ import type {
   EditingPresence,
   EditOutcome,
   EditPreview,
+  GroupedRowImpact,
   RowPatch,
   RowSet,
   RowSetColumn,
@@ -29,9 +30,13 @@ import { EDITING_CELL_MAX_TTL_MS } from "../contracts";
 export interface MockRow {
   readonly key: string;
   readonly elementId: string;
+  /** Grouped (`itemize: false`) row: every element combined into this row. */
+  readonly elementIds?: readonly string[];
   /** Type the row's part belongs to, for type-scope columns. */
   readonly typeId?: string;
   readonly values: Readonly<Record<string, CellValue>>;
+  /** Columns on this grouped row whose elements disagree (shown as `<varies>`). */
+  readonly varying?: readonly string[];
   /** `expand` column id → child rows. */
   readonly children?: Readonly<Record<string, readonly MockRow[]>>;
 }
@@ -53,8 +58,10 @@ export interface MockSchedule {
 interface MutableRow {
   key: string;
   elementId: string;
+  elementIds?: string[];
   typeId?: string;
   values: Record<string, CellValue>;
+  varying?: Set<string>;
   children?: Record<string, MutableRow[]>;
 }
 
@@ -62,8 +69,10 @@ function toMutable(r: MockRow): MutableRow {
   return {
     key: r.key,
     elementId: r.elementId,
+    ...(r.elementIds ? { elementIds: [...r.elementIds] } : {}),
     ...(r.typeId ? { typeId: r.typeId } : {}),
     values: { ...r.values },
+    ...(r.varying && r.varying.length > 0 ? { varying: new Set(r.varying) } : {}),
     ...(r.children ? { children: Object.fromEntries(Object.entries(r.children).map(([c, rows]) => [c, rows.map(toMutable)])) } : {}),
   };
 }
@@ -101,7 +110,28 @@ function toRowSet(viewId: string, revision: number, columns: readonly RowSetColu
     }
     children.set(c.id, byParent);
   }
-  return { viewId, revision, columns, rowCount: rows.length, rowKeys: rows.map((r) => r.key), elementIds: rows.map((r) => r.elementId), values, children };
+  const hasGrouped = rows.some((r) => r.elementIds !== undefined);
+  const varying = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (!r.varying) continue;
+    for (const colId of r.varying) {
+      let set = varying.get(colId);
+      if (!set) varying.set(colId, (set = new Set()));
+      set.add(r.key);
+    }
+  }
+  return {
+    viewId,
+    revision,
+    columns,
+    rowCount: rows.length,
+    rowKeys: rows.map((r) => r.key),
+    elementIds: rows.map((r) => r.elementId),
+    values,
+    children,
+    ...(hasGrouped ? { rowElementIds: rows.map((r) => r.elementIds ?? [r.elementId]) } : {}),
+    ...(varying.size > 0 ? { varying } : {}),
+  };
 }
 
 export interface MockScheduleConnection extends ScheduleConnection {
@@ -127,8 +157,21 @@ export interface MockConnectionOptions {
   readonly openDelayMs?: number;
 }
 
+function asMockRow(row: MutableRow): MockRow {
+  return {
+    key: row.key,
+    elementId: row.elementId,
+    ...(row.elementIds ? { elementIds: row.elementIds } : {}),
+    ...(row.typeId ? { typeId: row.typeId } : {}),
+    values: row.values,
+    ...(row.varying && row.varying.size > 0 ? { varying: [...row.varying] } : {}),
+    ...(row.children ? { children: Object.fromEntries(Object.entries(row.children).map(([c, kids]) => [c, kids.map(asMockRow)])) } : {}),
+  };
+}
+
 export function createMockScheduleConnection(options: MockConnectionOptions): MockScheduleConnection {
-  const state = new Map<string, { spec: MockSchedule; rows: MutableRow[]; revision: number; undo: { rowKey: string; columnId: string; parent?: CellRef["parent"]; before: CellValue }[][]; redo: { rowKey: string; columnId: string; parent?: CellRef["parent"]; before: CellValue }[][] }>();
+  type UndoEntry = { rowKey: string; columnId: string; parent?: CellRef["parent"]; before: CellValue; wasVarying: boolean };
+  const state = new Map<string, { spec: MockSchedule; rows: MutableRow[]; revision: number; undo: UndoEntry[][]; redo: UndoEntry[][] }>();
   for (const s of options.schedules) state.set(s.viewId, { spec: s, rows: s.rows.map(toMutable), revision: 1, undo: [], redo: [] });
   const listeners = new Map<string, Set<(e: ScheduleEvent) => void>>();
   const presence = new Map<string, EditingPresence[]>();
@@ -154,25 +197,39 @@ export function createMockScheduleConnection(options: MockConnectionOptions): Mo
   };
 
   const upsertFor = (s: { spec: MockSchedule; revision: number }, row: MutableRow): RowUpsert => {
-    const derived = s.spec.derive?.(row) ?? {};
+    const derived = s.spec.derive?.(asMockRow(row)) ?? {};
     Object.assign(row.values, derived);
     const children: Record<string, RowSet> = {};
     for (const c of s.spec.columns) {
       if (c.kind === "expand" && c.childColumns && row.children?.[c.id]) children[c.id] = toRowSet(s.spec.viewId, s.revision, c.childColumns, row.children[c.id] ?? []);
     }
-    return { rowKey: row.key, elementId: row.elementId, values: { ...row.values }, ...(Object.keys(children).length ? { children } : {}) };
+    return {
+      rowKey: row.key,
+      elementId: row.elementId,
+      values: { ...row.values },
+      ...(Object.keys(children).length ? { children } : {}),
+      ...(row.elementIds ? { elementIds: [...row.elementIds] } : {}),
+      ...(row.varying !== undefined ? { varying: [...row.varying] } : {}),
+    };
   };
 
-  const applyEdits = (viewId: string, writes: { ref: CellRef; value: CellValue }[], recordUndo: boolean) => {
+  const applyEdits = (viewId: string, writes: { ref: CellRef; value: CellValue; restoreVarying?: boolean }[], recordUndo: boolean) => {
     const s = state.get(viewId);
     if (!s) return;
     const touched = new Map<string, MutableRow>();
-    const undoStep: { rowKey: string; columnId: string; parent?: CellRef["parent"]; before: CellValue }[] = [];
-    for (const { ref, value } of writes) {
+    const undoStep: UndoEntry[] = [];
+    for (const { ref, value, restoreVarying } of writes) {
       const row = findRow(s, ref);
       if (!row) continue;
-      undoStep.push({ rowKey: ref.rowKey, columnId: ref.columnId, ...(ref.parent ? { parent: ref.parent } : {}), before: row.values[ref.columnId] ?? null });
+      const wasVarying = row.varying?.has(ref.columnId) ?? false;
+      undoStep.push({ rowKey: ref.rowKey, columnId: ref.columnId, ...(ref.parent ? { parent: ref.parent } : {}), before: row.values[ref.columnId] ?? null, wasVarying });
       row.values[ref.columnId] = value;
+      if (restoreVarying) {
+        row.varying ??= new Set();
+        row.varying.add(ref.columnId);
+      } else if (row.varying) {
+        row.varying.delete(ref.columnId);
+      }
       const top = ref.parent ? s.rows.find((r) => r.key === ref.parent?.rowKey) : row;
       if (top) touched.set(top.key, top);
     }
@@ -187,10 +244,11 @@ export function createMockScheduleConnection(options: MockConnectionOptions): Mo
     return undoStep;
   };
 
-  /** Expands type-scope edits to every row of the same type (the blast radius). */
+  /** Expands type-scope edits to every row of the same type and collects grouped-row instance impacts. */
   const expand = (spec: MockSchedule, rows: MutableRow[], batch: CellEditBatch) => {
     const writes: { ref: CellRef; value: CellValue }[] = [];
     const impacts = new Map<string, { typeLabel: string; instanceCount: number; columnHeading: string }>();
+    const groupedRows: GroupedRowImpact[] = [];
     const refusals: (CellRef & { reason: string })[] = [];
     for (const e of batch.edits) {
       const column = columnFor(spec, e);
@@ -203,18 +261,32 @@ export function createMockScheduleConnection(options: MockConnectionOptions): Mo
         refusals.push({ rowKey: e.rowKey, columnId: e.columnId, ...(e.parent ? { parent: e.parent } : {}), reason: column.lockedReason ?? "This value is calculated." });
         continue;
       }
-      const refusal = spec.validate?.(row, e.columnId, e.value);
+      const refusal = spec.validate?.(asMockRow(row), e.columnId, e.value);
       if (refusal) {
         refusals.push({ rowKey: e.rowKey, columnId: e.columnId, ...(e.parent ? { parent: e.parent } : {}), reason: refusal });
         continue;
       }
       if (column.writer.scope === "type" && row.typeId && !e.parent) {
         const t = spec.types?.[row.typeId];
-        impacts.set(`${row.typeId}|${column.id}`, { typeLabel: t?.label ?? row.typeId, instanceCount: t?.instanceCount ?? rows.filter((r) => r.typeId === row.typeId).length, columnHeading: column.heading });
+        const rowTotal = rows.filter((r) => r.typeId === row.typeId).reduce((n, r) => n + (r.elementIds?.length ?? 1), 0);
+        const instanceCount = t?.instanceCount ?? rowTotal;
+        if (instanceCount > 1) {
+          impacts.set(`${row.typeId}|${column.id}`, { typeLabel: t?.label ?? row.typeId, instanceCount, columnHeading: column.heading });
+        }
         for (const r of rows) if (r.typeId === row.typeId) writes.push({ ref: { rowKey: r.key, columnId: e.columnId }, value: e.value });
-      } else writes.push({ ref: e, value: e.value });
+      } else {
+        if (!e.parent && row.elementIds && row.elementIds.length > 1) {
+          groupedRows.push({
+            rowKey: row.key,
+            itemCount: row.elementIds.length,
+            columnHeading: column.heading,
+            message: `Changes all ${row.elementIds.length} items on this row`,
+          });
+        }
+        writes.push({ ref: e, value: e.value });
+      }
     }
-    return { writes, impacts: [...impacts.values()], refusals };
+    return { writes, impacts: [...impacts.values()], groupedRows, refusals };
   };
 
   const connection: MockScheduleConnection = {
@@ -259,8 +331,8 @@ export function createMockScheduleConnection(options: MockConnectionOptions): Mo
         },
         async preview(batch): Promise<EditPreview> {
           if (!s) return { typeScope: [], refusals: [] };
-          const { impacts, refusals } = expand(s.spec, s.rows, batch);
-          return { typeScope: impacts, refusals };
+          const { impacts, groupedRows, refusals } = expand(s.spec, s.rows, batch);
+          return { typeScope: impacts, ...(groupedRows.length > 0 ? { groupedRows } : {}), refusals };
         },
         edit(batch): Promise<EditOutcome> {
           sent.push(batch);
@@ -281,7 +353,7 @@ export function createMockScheduleConnection(options: MockConnectionOptions): Mo
         async explain(cell) {
           if (!s) return null;
           const row = findRow(s, cell);
-          return row ? (s.spec.explain?.(row, cell.columnId) ?? null) : null;
+          return row ? (s.spec.explain?.(asMockRow(row), cell.columnId) ?? null) : null;
         },
         undo() {
           if (!s) return;
@@ -289,7 +361,7 @@ export function createMockScheduleConnection(options: MockConnectionOptions): Mo
           if (!step) return;
           const redoStep = applyEdits(
             viewId,
-            step.map((u) => ({ ref: { rowKey: u.rowKey, columnId: u.columnId, ...(u.parent ? { parent: u.parent } : {}) }, value: u.before })),
+            step.map((u) => ({ ref: { rowKey: u.rowKey, columnId: u.columnId, ...(u.parent ? { parent: u.parent } : {}) }, value: u.before, restoreVarying: u.wasVarying })),
             false,
           );
           if (redoStep) s.redo.push(redoStep);
@@ -300,7 +372,7 @@ export function createMockScheduleConnection(options: MockConnectionOptions): Mo
           if (!step) return;
           const undoStep = applyEdits(
             viewId,
-            step.map((u) => ({ ref: { rowKey: u.rowKey, columnId: u.columnId, ...(u.parent ? { parent: u.parent } : {}) }, value: u.before })),
+            step.map((u) => ({ ref: { rowKey: u.rowKey, columnId: u.columnId, ...(u.parent ? { parent: u.parent } : {}) }, value: u.before, restoreVarying: u.wasVarying })),
             false,
           );
           if (undoStep) s.undo.push(undoStep);

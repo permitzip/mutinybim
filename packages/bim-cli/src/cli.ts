@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { exportIfc } from "@permitzip/bim-ifc";
-import { buildSheetSceneFor, canonicalJson, elementValues, sceneToSvg, type ElementKind, type ModelState } from "@permitzip/bim-kernel";
-import { RULESETS, type Ruleset } from "@permitzip/bim-lint";
+import { buildSheetSceneFor, canonicalJson, elementValues, payloadDigest, sceneToSvg, type ElementKind, type ModelState } from "@permitzip/bim-kernel";
+import { compareSharedSiteClashes, RULESETS, type Ruleset } from "@permitzip/bim-lint";
 import { renderScriptRequests } from "@permitzip/bim-mcp";
 import { runExample, runScriptThroughCoreTools, type CoreToolRun } from "@permitzip/bim-mcp/examples";
 import { parseArgs as parseMcpArgs, startCli, starterModel, startInMemoryModelServer, type LocalPacksFactory } from "@permitzip/bim-mcp/local";
 import { evaluateClashReport, KIT_EXAMPLES, kitExample } from "@permitzip/bim-script";
 import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
+import { DrawingArchiveError, reviewArchivedDrawingPairs } from "./drawing-archive";
 import { ModelFileError, modelFileText, modelIdForPath, parseModelFile } from "./model-file";
 import { makeQuantityPackage, QuantityPackageError } from "./quantity-package";
 import { runProjectTemplate } from "./project-template";
@@ -55,12 +56,19 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
                                                 check and preview a script on the model; --apply writes the file
   check <file> [--ruleset ${RULESETS.join("|")}] [--strict] [--max n]
                                                 model checks and the coordination check; exit 1 when something fails
+  site-clashes <first.model.json> <second.model.json> --first-sha256 <sha256:hash> --second-sha256 <sha256:hash>
+    --first-ids <id,id,...> --second-ids <id,id,...> --search-mm <n> [--section-z-mm <n>]
+                                                inspect selected cross-source clashes in the common saved datum, without model edits
   export ifc <file> --out <file.ifc> [--name <project name>] [--time <iso>]
   export quantities <file> --sheet <number | id> --schedule <view id> --revision <n>
                                                 --out <file.zip> [--snapshot-sha256 <hash>]
   render sheet <number | id> --model <file> --out <file.svg | .png | .pdf> [--dpi n]
   schedule gantt <file.xlsx> --layout <file.json> [--out <review.json>] [--evidence <cells.json>] [--json]
                                                 read styled planned bands and cite their workbook cells, without editing a model
+  review drawings <retained.model.json> <current.model.json>
+    --retained-dxf <file.dxf> --retained-dxf-id <id> --retained-pdf <file.pdf> --retained-pdf-id <id>
+    --current-dxf <file.dxf> --current-dxf-id <id> --current-pdf <file.pdf> --current-pdf-id <id>
+                                                reopen exact originals and pinned PDF pages without editing or copying any file
   plot-receipt <author.pdf> --expect <review.json> [--out <receipt.json>]
   template help                                 preview a value-free reference template or scaffold a new workspace
   variants help                                prepare two restricted review PDFs from one retained snapshot
@@ -314,6 +322,62 @@ async function cmdCheck(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
   return ok ? 0 : 1;
 }
 
+async function cmdSiteClashes(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
+  const [first, second] = p.positional;
+  const flags = ["first-sha256", "second-sha256", "first-ids", "second-ids", "search-mm"];
+  if (!first || !second || p.positional.length !== 2 || flags.some((key) => !p.named.get(key)) ||
+    [...p.named.keys()].some((key) => !flags.includes(key) && key !== "section-z-mm") || [...p.on].some((flag) => flag !== "json")) {
+    throw new UsageError("Use mutiny site-clashes with two saved models, their source hashes, both sets of element IDs, and a search distance in millimetres.");
+  }
+  async function reopen(path: string, label: "first" | "second") {
+    const bytes = await io.readFileIfExists(path);
+    if (!bytes) throw new Refusal(`The selected ${label} model is unavailable.`);
+    const digest = payloadDigest(bytes);
+    if (digest !== p.named.get(`${label}-sha256`)) throw new Refusal(`The ${label} model bytes do not match the selected source hash.`);
+    return { digest, model: parseModelFile(decode(bytes), path), ids: p.named.get(`${label}-ids`)!.split(",").map((id) => id.trim()) };
+  }
+  const [a, b] = await Promise.all([reopen(first, "first"), reopen(second, "second")]);
+  try {
+    const section = p.named.get("section-z-mm");
+    const result = compareSharedSiteClashes(a.model, b.model, a.ids, b.ids, Number(p.named.get("search-mm")),
+      section === undefined ? undefined : Number(section));
+    out({ ...result, first: { ...result.first, sha256: a.digest }, second: { ...result.second, sha256: b.digest } },
+      `Found ${plural(result.candidates.length, "candidate")} in the selected shared-site evidence. ${result.pairs.unavailable} unavailable pairs. This is not a clearance check.`);
+    return 0;
+  } catch (error) {
+    throw new Refusal(error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function cmdReview(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
+  const [kind, retained, current] = p.positional;
+  if (kind !== "drawings" || !retained || !current || p.positional.length !== 3 || [...p.on].some((flag) => flag !== "json")) {
+    throw new UsageError("Use mutiny review drawings <retained.model.json> <current.model.json> with both original file pairs and underlay ids.");
+  }
+  const flags = ["retained-dxf", "retained-dxf-id", "retained-pdf", "retained-pdf-id", "current-dxf", "current-dxf-id", "current-pdf", "current-pdf-id"];
+  for (const flag of p.named.keys()) if (!flags.includes(flag)) throw new UsageError(`--${flag} is not a drawing review option.`);
+  for (const flag of flags) if (!p.named.get(flag)?.trim()) throw new UsageError(`--${flag} is required for drawing review.`);
+  async function bytes(path: string) {
+    const data = await io.readFileIfExists(path);
+    if (!data) throw new Refusal(`The selected archive file is unavailable: ${path}`);
+    return data;
+  }
+  async function openPair(modelPath: string, label: "retained" | "current") {
+    const [modelBytes, dxf, pdf] = await Promise.all([
+      bytes(modelPath), bytes(p.named.get(`${label}-dxf`)!), bytes(p.named.get(`${label}-pdf`)!),
+    ]);
+    return {
+      modelPath, modelBytes,
+      dxf: { underlayId: p.named.get(`${label}-dxf-id`)!, bytes: dxf },
+      pdf: { underlayId: p.named.get(`${label}-pdf-id`)!, bytes: pdf },
+    };
+  }
+  const [before, after] = await Promise.all([openPair(retained, "retained"), openPair(current, "current")]);
+  const receipt = await reviewArchivedDrawingPairs(before, after);
+  out(receipt, `Verified four original files and both pinned PDF pages for ${receipt.modelId} revisions ${receipt.retained.modelRevision} and ${receipt.current.modelRevision}. Receipt ${receipt.digest}.`);
+  return 0;
+}
+
 async function cmdExport(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
   const [format, file] = p.positional;
   if (format === "quantities") {
@@ -446,6 +510,8 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
     const json = parsed.on.has("json");
     const out: Out = (body, text) => io.stdout(json ? JSON.stringify(body, null, 2) : text);
     switch (command) {
+      case "site-clashes":
+        return await cmdSiteClashes(io, parsed, out);
       case "new":
         return await cmdNew(io, parsed, out);
       case "info":
@@ -460,6 +526,8 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
         return await cmdExport(io, parsed, out);
       case "render":
         return await cmdRender(io, parsed, out);
+      case "review":
+        return await cmdReview(io, parsed, out);
       case "plot-receipt": {
         const [file] = parsed.positional, expectation = parsed.named.get("expect");
         const dest = parsed.named.get("out");
@@ -499,7 +567,7 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
       io.stderr(`${err.message}\n\n${USAGE}`);
       return 2;
     }
-    if (!(err instanceof ModelFileError) && !(err instanceof Refusal) && !(err instanceof QuantityPackageError)) console.error("[mutiny] command failed", { command, err });
+    if (!(err instanceof ModelFileError) && !(err instanceof Refusal) && !(err instanceof QuantityPackageError) && !(err instanceof DrawingArchiveError)) console.error("[mutiny] command failed", { command, err });
     io.stderr(err instanceof Error ? err.message : String(err));
     return 1;
   }

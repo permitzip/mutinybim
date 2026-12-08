@@ -14,7 +14,7 @@ import {
   type PartTypeDefinition,
   type PartView,
 } from "@permitzip/bim-kernel";
-import { parseScriptOutput, type ScriptOutput } from "./output";
+import { parseScriptOutput, type ScriptBranchAction, type ScriptOutput } from "./output";
 import { kernelRefusalFields, type ScriptRefusal } from "./refusal";
 
 /**
@@ -67,7 +67,8 @@ export interface PartCheck {
 
 export type OutputCheck =
   | { readonly kind: "edits"; readonly ok: boolean; readonly steps: number; readonly batches: readonly BatchCheck[] }
-  | { readonly kind: "part_types"; readonly ok: boolean; readonly types: readonly PartCheck[] };
+  | { readonly kind: "part_types"; readonly ok: boolean; readonly types: readonly PartCheck[] }
+  | { readonly kind: "branch_action"; readonly ok: boolean; readonly action: ScriptBranchAction; readonly problems: readonly string[] };
 
 /** Checks a script's output (raw JSON from a runner, or the kit's own) against `model`. Never commits. */
 export function checkScriptOutput(model: ModelState, raw: unknown, options: CheckOptions = {}): OutputCheck {
@@ -80,6 +81,14 @@ function checkIn(model: ModelState, raw: unknown, options: CheckOptions): Output
   if (output.kind === "part_types") {
     const types = output.types.map((t) => checkPart(t.typeId, t.definition, options.pictures ?? true));
     return { kind: "part_types", ok: types.every((t) => t.problems.length === 0), types };
+  }
+  if (output.kind === "branch_action") {
+    const problems: string[] = [];
+    const action = output.branchAction;
+    if (action.action === "create" && action.fromRevision !== undefined && action.fromRevision > Number(model.revision)) {
+      problems.push(`fromRevision (${action.fromRevision}) is newer than the model's current revision (${Number(model.revision)}).`);
+    }
+    return { kind: "branch_action", ok: problems.length === 0, action, problems };
   }
   const batches: BatchCheck[] = [];
   const touched = new Set<string>();

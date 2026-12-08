@@ -53,6 +53,7 @@ import {
   jsonBytes,
   stepRefusal,
   type EditStep,
+  type ScriptBranchAction,
   type ScriptDecisionImpact,
   type ScriptDetailImpact,
   type ScriptExportRequest,
@@ -63,7 +64,9 @@ import {
 import type { WorkNotes } from "./provenance";
 import { markScriptRefusal } from "./refusal";
 import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceReader, type ModelSlice, type SliceReader } from "./slice";
-import { bindWorking } from "./working";
+import { ScriptBuildError, bindWorking } from "./working";
+
+export { ScriptBuildError };
 
 /** A calculation a script can run (`ctx.calcs()`). */
 export interface ScriptCalcInfo {
@@ -368,7 +371,7 @@ const GRAPH_RECORD_KINDS: ReadonlySet<string> = new Set(["determination", "rule"
  */
 export async function runScript(definition: ScriptDefinition, input: RunScriptInput): Promise<ScriptOutput> {
   const kind = definition.manifest.kind;
-  const seed: RunSeed = { scriptHash: input.scriptHash, values: input.values, revision: input.slice.revision };
+  const seed: RunSeed = { scriptHash: input.scriptHash, values: input.values, revision: input.slice.seedRevision ?? input.slice.revision };
   const random = seededRandom(seed);
   let counter = 0;
   const hostAllowsPrivateNotes = input.slice.includePrivateNotes === true;
@@ -394,6 +397,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const recordedInRun = new Set<string>();
   const types: { typeId: string; definition: PartTypeDefinition }[] = [];
   const typeIds = new Set<string>();
+  let branchAction: ScriptBranchAction | null = null;
+  const BRANCH_MIXED_ERROR = "Create, switch, or merge a branch in its own script first, then run your edit script on that branch.";
   let label = "";
   let publicNote = definition.notes?.publicNote?.trim() ?? "";
   let privateNote = definition.notes?.privateNote?.trim() ?? "";
@@ -428,6 +433,28 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     decisions: {
       record(rec) {
+        const subject: unknown = rec?.subject;
+        const validKinds = new Set<string>(["space", "zone", "element", "model"]);
+        if (
+          !subject ||
+          typeof subject !== "object" ||
+          Array.isArray(subject) ||
+          !("kind" in subject) ||
+          typeof (subject as { kind?: unknown }).kind !== "string" ||
+          !validKinds.has((subject as { kind: string }).kind)
+        ) {
+          const shown = subject === undefined ? "undefined" : JSON.stringify(subject);
+          throw new ScriptRunError(
+            `ctx.decisions.record: invalid subject (${shown}). Expected { kind: "space" | "zone" | "element" | "model", id: string } (omit id when kind is "model").`,
+          );
+        }
+        const subjectKind = (subject as { kind: "space" | "zone" | "element" | "model" }).kind;
+        const subjectId = (subject as { id?: unknown }).id;
+        if (subjectKind !== "model" && (typeof subjectId !== "string" || !subjectId.trim())) {
+          throw new ScriptRunError(
+            `ctx.decisions.record: subject with kind "${subjectKind}" requires a non-empty string id. Expected { kind: "space" | "zone" | "element" | "model", id: string }.`,
+          );
+        }
         const determinationId = rec.determinationId?.trim() || ctx.id("det");
         ctx.edit({
           type: "record_determination",
@@ -736,6 +763,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
     edit(command) {
       if (kind === "part") throw new ScriptRunError("A part script makes part types (ctx.parts.define), not edits.");
+      if (branchAction !== null) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
       const n = steps.length + 1;
       const why = stepRefusal(command);
       if (why) throw new ScriptRunError(`Step ${n}: ${why}`);
@@ -797,6 +825,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     parts: {
       define(typeId, def) {
         if (kind !== "part") throw new ScriptRunError("Only a part script defines part types.");
+        if (branchAction !== null) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
         if (typeIds.has(typeId)) throw new ScriptRunError(`Part type ${typeId} is defined twice.`);
         typeIds.add(typeId);
         types.push({ typeId, definition: def });
@@ -806,6 +835,13 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   bindWorking(ctx, {
     model: () => working, uneditedInput: () => steps.length || types.length ? undefined : initialModel,
     packs: input.packs, touchedIds: () => [...touched], features, slice: input.slice,
+    recordBranchAction(action) {
+      if (steps.length > 0 || types.length > 0) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
+      if (branchAction !== null) {
+        throw new ScriptBuildError("A script can emit at most one branch action per run. Create, switch, rebase, or merge a branch in separate scripts.");
+      }
+      branchAction = action;
+    },
   });
   try {
     await definition.runWith(ctx, input.values);
@@ -813,7 +849,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     throw withReports(err, reports);
   }
   const hasSubstantiveModelEdit = steps.some((s) => !GRAPH_ONLY_COMMAND_TYPES.has(s.type));
-  const keepsChangeNote = kind !== "part" && steps.length > 0 && serverReads(GRAPH_DETERMINATIONS_FEATURE);
+  const keepsChangeNote = kind !== "part" && branchAction === null && steps.length > 0 && serverReads(GRAPH_DETERMINATIONS_FEATURE);
   if (privateNote && !keepsChangeNote) {
     const because = !serverReads(GRAPH_DETERMINATIONS_FEATURE) && steps.length > 0 ? "this model's server doesn't keep decisions yet" : "this run saves no edits to the model";
     throw withReports(
@@ -828,6 +864,32 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const exportPart = exportsList.length > 0 ? { exports: exportsList } : {};
   const actionPart = reviewActions ? { reviewActions: true as const } : {};
   const publicNotePart = publicNote ? { publicNote } : {};
+  const pendingBranch = branchAction as ScriptBranchAction | null;
+  if (pendingBranch !== null) {
+    if (steps.length > 0 || types.length > 0) throw withReports(new ScriptBuildError(BRANCH_MIXED_ERROR), reports);
+    const chosen: ScriptBranchAction = pendingBranch;
+    const defaultBranchLabel =
+      chosen.action === "create"
+        ? `Create branch "${chosen.name}"${chosen.fromRevision !== undefined ? ` from Rev ${chosen.fromRevision}` : ""}`
+        : chosen.action === "checkout"
+          ? chosen.target.toLowerCase() === "main"
+            ? "Switch to Main"
+            : `Switch to branch "${chosen.target}"`
+          : chosen.action === "rebase_from_main"
+            ? chosen.summary
+              ? `Rebase from Main: ${chosen.summary}`
+              : "Rebase current branch from Main"
+            : chosen.summary
+              ? `Propose merge: ${chosen.summary}`
+              : "Propose merge to Main";
+    return {
+      kind: "branch_action",
+      label: (label || defaultBranchLabel).slice(0, 160),
+      branchAction: chosen,
+      ...report,
+      ...publicNotePart,
+    };
+  }
   if (kind === "part") {
     if (types.length === 0) throw withReports(new ScriptRunError("The part script defined no part types."), reports);
     return { kind: "part_types", types, ...report, ...renderPart, ...exportPart, ...publicNotePart };

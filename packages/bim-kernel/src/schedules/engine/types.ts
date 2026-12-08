@@ -19,6 +19,9 @@ import type { ScheduleColumnKind } from "../definition";
 export type RowKey = string;
 export type ColumnId = string;
 
+/** Printed cell marker when elements combined into a grouped (`itemize: false`) row disagree on a column's value. */
+export const SCHEDULE_VARIES_TEXT = "<varies>";
+
 export type ValueType = "quantity" | "text" | "boolean" | "choice";
 
 /** How a cell's value gets back into the model (§4 `writer`). `null` on a column: locked. */
@@ -106,6 +109,8 @@ export interface RowSet {
   readonly groups?: readonly RowGroup[];
   /** Combined rows (itemize off): every element behind each row. Absent: one element per row. */
   readonly rowElementIds?: readonly (readonly string[])[];
+  /** Grouped rows (itemize off): columns whose underlying elements disagree on a row (shown as `<varies>`). */
+  readonly varying?: ReadonlyMap<ColumnId, ReadonlySet<RowKey>>;
   /** Present on a window (`ScheduleSession.window`): where these rows start and how many the schedule has. Group starts stay schedule-wide. */
   readonly window?: { readonly offset: number; readonly totalRows: number };
 }
@@ -120,6 +125,8 @@ export interface RowUpsert {
   readonly children?: Readonly<Record<ColumnId, RowSet>>;
   readonly highlights?: Readonly<Record<ColumnId, RowHighlight | null>>;
   readonly elementIds?: readonly string[];
+  /** Columns on this grouped row whose elements disagree (empty clears any prior `<varies>` state on the row). */
+  readonly varying?: readonly ColumnId[];
 }
 
 /** Incremental change to an open schedule. Applying it equals rebuilding (the engine's property test). */

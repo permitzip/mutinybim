@@ -1,6 +1,7 @@
 import { withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import type { ScriptContext } from "./context";
+import type { ScriptBranchAction } from "./output";
 import { ScriptReadError, type ModelSlice } from "./slice";
 
 /**
@@ -17,6 +18,7 @@ interface Working {
   readonly touchedIds?: () => readonly string[];
   readonly features?: ReadonlySet<string>;
   readonly slice?: ModelSlice;
+  readonly recordBranchAction?: (action: ScriptBranchAction) => void;
 }
 
 const WORKING = new WeakMap<ScriptContext, Working>();
@@ -29,6 +31,14 @@ export class KitContextError extends Error {
   constructor(helper: string) {
     super(`${helper} plans on the running script's model: call it with the ctx your script's run was given.`);
     this.name = "KitContextError";
+  }
+}
+
+/** Thrown by script kit builders when a script spec or combination of actions is invalid. */
+export class ScriptBuildError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ScriptBuildError";
   }
 }
 
@@ -94,4 +104,18 @@ export function hasSliceFeature(ctx: ScriptContext, feature: string): boolean {
 /** The input slice backing this script, when run through `runScript`. */
 export function sliceOf(ctx: ScriptContext): ModelSlice | undefined {
   return WORKING.get(ctx)?.slice;
+}
+
+/** The input slice backing this script, throwing `KitContextError` when called outside `runScript`. */
+export function workingSlice(ctx: ScriptContext, helper: string): ModelSlice | undefined {
+  const w = WORKING.get(ctx);
+  if (!w) throw new KitContextError(helper);
+  return w.slice;
+}
+
+/** Records a hosted branch lifecycle action on the running script context. */
+export function recordBranchAction(ctx: ScriptContext, helper: string, action: ScriptBranchAction): void {
+  const w = WORKING.get(ctx);
+  if (!w || !w.recordBranchAction) throw new KitContextError(helper);
+  w.recordBranchAction(action);
 }

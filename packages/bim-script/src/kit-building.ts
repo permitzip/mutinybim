@@ -7,31 +7,41 @@ import {
   SPACES_PARAMETER_RATES_FEATURE,
   TILE_2FT_MM,
   TILE_4FT_MM,
+  addTotals,
   allMaterials,
   asElementId,
   assemblyThermalSummary,
+  bagFromTotals,
   builtinPartType,
   ceilingGrid,
   ceilingGridCellCenter,
+  connectionTypeOf,
   elementsOfKind,
   extractModelAnalyticalBoundaries,
   extractSpaceAnalyticalBoundaries,
   floorRoomCoverage,
   isCoreElement,
   lengthText,
+  loadPointQuantities,
+  loadTemplates as readLoadTemplates,
+  loadValueOf,
+  modelSpaceLocator,
   nearestWallFace,
   planLevelSync,
   previewGroupAssignment,
   previewWallGapRepair,
   querySurfaceElevation,
+  resolveLoadTemplate,
   siteBarometricPressurePa,
   siteElevationMm,
   siteOf,
+  starterConnectionType,
   surfacesAt,
   unitSystemOf,
   wallFaceFrame,
   wallFaceSideToward,
   wallStationOf,
+  ZERO_TOTALS,
   type AnalyticalSurface,
   type AssemblyThermalSummary,
   type Ceiling,
@@ -40,9 +50,13 @@ import {
   type FloorRoomCoverage,
   type GroupAssignmentReview,
   type LevelSyncPlan,
+  type LoadAnchor,
+  type LoadService,
+  type LoadTemplateItem,
   type MaterialLayer,
   type PartHost,
   type PinnedSpaceUse,
+  type QuantityBag,
   type SiteCrs,
   type SiteLinearUnit,
   type SurfaceSample,
@@ -762,11 +776,18 @@ export const building = {
   /**
    * The floor or roof under an element or point, the ceiling and roof over
    * it, and the structure above, each with its height (mm) and where it came
-   * from. The model's own surfaces; a linked model's slabs are the host's.
+   * from. Reads both this model's surfaces and any linked sources attached to the run.
    */
   surfacesAt(ctx: ScriptContext, target: SurfacesTargetSpec): Extract<SurfacesAtResult, { ok: true }> {
+    const linked = sliceOf(ctx)?.linkedSources ?? [];
     const result = onWorking(ctx, "building.surfacesAt", (model) =>
-      surfacesAt(model, "element" in target ? { elementId: asElementId(target.element) } : { point: planMm(target.at, "Point"), ...(target.level ? { levelId: asElementId(levelOf(ctx, target.level)) } : {}), ...(target.elevation ? { elevationMm: mm(target.elevation, "Elevation") } : {}) }),
+      surfacesAt(
+        model,
+        "element" in target
+          ? { elementId: asElementId(target.element) }
+          : { point: planMm(target.at, "Point"), ...(target.level ? { levelId: asElementId(levelOf(ctx, target.level)) } : {}), ...(target.elevation ? { elevationMm: mm(target.elevation, "Elevation") } : {}) },
+        linked,
+      ),
     );
     if (!result.ok) throw new ScriptRunError(result.reason);
     return result;
@@ -1698,7 +1719,246 @@ export const building = {
       };
     });
   },
+
+  /**
+   * Defines or updates a reusable unit/assembly `load_template` in the service catalog.
+   * Any `load_point` instances referencing `spec.key` via `templateKey` resolve their
+   * quantities live from `items` and/or `sourceGroupId`. Missing starter connection types
+   * named in `items` (e.g. `"WC-FT"`, `"LAV"`, `"SHW"`, `"KS"`) are adopted automatically.
+   */
+  loadTemplate(ctx: ScriptContext, spec: LoadTemplateSpec): LoadTemplateSummary {
+    const items: LoadTemplateItem[] = (spec.items ?? []).map((item) => ({
+      ...(item.connectionType ? { connectionType: item.connectionType } : {}),
+      count: item.count ?? 1,
+      ...(item.service ? { service: item.service } : {}),
+      ...(item.label ? { label: item.label } : {}),
+      ...(item.values ? { values: item.values } : {}),
+    }));
+    // Auto-adopt missing starter connection types referenced by the template's items.
+    const missingStarters = onWorkingIfAny(ctx, (model) => {
+      const needed: string[] = [];
+      for (const item of items) {
+        if (!item.connectionType) continue;
+        if (connectionTypeOf(model.elements, item.connectionType)) continue;
+        if (starterConnectionType(item.connectionType) && !needed.includes(item.connectionType)) {
+          needed.push(item.connectionType);
+        }
+      }
+      return needed;
+    }) ?? [];
+    for (const designator of missingStarters) {
+      const starter = starterConnectionType(designator);
+      if (starter) ctx.edit({ type: "save_connection_type", entry: starter } as Command);
+    }
+    ctx.edit({
+      type: "save_catalog_entry",
+      entry: {
+        type: "load_template",
+        key: spec.key,
+        name: spec.name,
+        description: spec.description ?? "",
+        items,
+        ...(spec.sourceGroupId ? { sourceGroupId: spec.sourceGroupId } : {}),
+      },
+      ...(spec.replaces ? { replaces: spec.replaces } : {}),
+    } as Command);
+    return onWorking(ctx, "building.loadTemplate", (model) => {
+      const resolved = resolveLoadTemplate(model.elements, spec.key);
+      if (!resolved) throw new ScriptRunError(`Load template "${spec.key}" was not found after saving.`);
+      const locator = modelSpaceLocator(model.elements);
+      let rolledUp = ZERO_TOTALS;
+      for (const id of resolved.linkedLoadIds) {
+        const lp = model.elements[id];
+        if (lp?.kind === "load_point") rolledUp = addTotals(rolledUp, loadValueOf(model.elements, lp, locator));
+      }
+      return {
+        key: resolved.entry.key,
+        name: resolved.entry.name,
+        description: resolved.entry.description,
+        ...(resolved.entry.sourceGroupId ? { sourceGroupId: resolved.entry.sourceGroupId } : {}),
+        itemCount: resolved.entry.items.length,
+        perInstance: resolved.bag,
+        byService: resolved.byService,
+        linkedLoadCount: resolved.linkedLoadCount,
+        linkedLoadIds: resolved.linkedLoadIds,
+        rolledUp: bagFromTotals(rolledUp),
+      };
+    });
+  },
+
+  /** Lists all `load_template` definitions with live per-instance quantities and rolled-up building totals across linked load points. */
+  loadTemplates(ctx: ScriptContext): readonly LoadTemplateSummary[] {
+    return onWorking(ctx, "building.loadTemplates", (model) => {
+      const locator = modelSpaceLocator(model.elements);
+      return readLoadTemplates(model).flatMap((rec) => {
+        const resolved = resolveLoadTemplate(model.elements, rec.entry.key);
+        if (!resolved) return [];
+        let rolledUp = ZERO_TOTALS;
+        for (const id of resolved.linkedLoadIds) {
+          const lp = model.elements[id];
+          if (lp?.kind === "load_point") rolledUp = addTotals(rolledUp, loadValueOf(model.elements, lp, locator));
+        }
+        return [{
+          key: resolved.entry.key,
+          name: resolved.entry.name,
+          description: resolved.entry.description,
+          ...(resolved.entry.sourceGroupId ? { sourceGroupId: resolved.entry.sourceGroupId } : {}),
+          itemCount: resolved.entry.items.length,
+          perInstance: resolved.bag,
+          byService: resolved.byService,
+          linkedLoadCount: resolved.linkedLoadCount,
+          linkedLoadIds: resolved.linkedLoadIds,
+          rolledUp: bagFromTotals(rolledUp),
+        }];
+      });
+    });
+  },
+
+  /**
+   * Instantiates or updates synced `load_point` instances referencing a `load_template`
+   * across run ends, spaces, zones, plan points, parts, or unhosted summary rows.
+   * Each instance inherits live template quantities projected to its service/host.
+   */
+  placeTemplateLoads(ctx: ScriptContext, spec: PlaceTemplateLoadsSpec): PlaceTemplateLoadsResult {
+    if (spec.instances.length === 0) throw new ScriptRunError("building.placeTemplateLoads requires at least one instance.");
+    const toKernelAnchor = (anchor: TemplateLoadAnchorSpec | undefined): LoadAnchor => {
+      if (!anchor || anchor.kind === "none") return { kind: "none" };
+      if (anchor.kind === "space") return { kind: "space", id: asElementId(anchor.space) };
+      if (anchor.kind === "zone") return { kind: "zone", id: asElementId(anchor.zone) };
+      if (anchor.kind === "run_end") return { kind: "run_end", hostId: asElementId(anchor.hostId), port: anchor.port };
+      if (anchor.kind === "point") return { kind: "point", levelId: asElementId(levelOf(ctx, anchor.level)), position: planMm(anchor.at, "Template load position") };
+      return { kind: "part", partId: asElementId(anchor.partId), ...(anchor.connector ? { connector: anchor.connector } : {}) };
+    };
+    const toCreate: Array<Record<string, unknown>> = [];
+    const ids: string[] = [];
+    for (const inst of spec.instances) {
+      const id = inst.id ?? ctx.id("lp-tpl");
+      ids.push(id);
+      const existing = onWorkingIfAny(ctx, (model) => model.elements[id]?.kind === "load_point") === true;
+      const count = inst.count !== undefined && inst.count > 1 ? inst.count : undefined;
+      if (existing) {
+        ctx.edit({
+          type: "edit_load_point",
+          loadId: id,
+          templateKey: spec.template,
+          ...(inst.service ? { service: inst.service } : {}),
+          ...(count ? { basis: "count", count } : {}),
+          ...(inst.servedBy ? { servedBy: inst.servedBy } : {}),
+          ...(inst.values ? { values: inst.values } : {}),
+          ...(inst.mark ? { mark: inst.mark } : {}),
+          ...(inst.note ? { note: inst.note } : {}),
+        } as Command);
+      } else {
+        toCreate.push({
+          id,
+          anchor: toKernelAnchor(inst.anchor),
+          templateKey: spec.template,
+          ...(inst.service ? { service: inst.service } : {}),
+          ...(count ? { basis: "count", count } : {}),
+          ...(inst.servedBy ? { servedBy: inst.servedBy } : {}),
+          ...(inst.values ? { values: inst.values } : {}),
+          ...(inst.mark ? { mark: inst.mark } : {}),
+          ...(inst.note ? { note: inst.note } : {}),
+        });
+      }
+    }
+    if (toCreate.length > 0) {
+      ctx.edit({ type: "create_load", loads: toCreate } as Command);
+    }
+    return onWorking(ctx, "building.placeTemplateLoads", (model) => {
+      const locator = modelSpaceLocator(model.elements);
+      let rolledUp = ZERO_TOTALS;
+      const instances = ids.map((id) => {
+        const lp = model.elements[id];
+        if (lp?.kind !== "load_point") return { id, mark: null, service: null, bag: {} as QuantityBag };
+        rolledUp = addTotals(rolledUp, loadValueOf(model.elements, lp, locator));
+        return {
+          id,
+          mark: lp.mark ?? null,
+          service: lp.service ?? null,
+          bag: loadPointQuantities(model.elements, lp),
+        };
+      });
+      return {
+        templateKey: spec.template,
+        ids,
+        instances,
+        rolledUp: bagFromTotals(rolledUp),
+      };
+    });
+  },
+
+  /** Deletes an unused `load_template` from the catalog (refused if any `load_point` still references it). */
+  deleteLoadTemplate(ctx: ScriptContext, key: string): void {
+    ctx.edit({ type: "delete_catalog_entry", entryType: "load_template", name: key } as Command);
+  },
 };
+
+export interface LoadTemplateItemSpec {
+  readonly connectionType?: string;
+  readonly count?: number;
+  readonly service?: LoadService;
+  readonly label?: string;
+  readonly values?: QuantityBag;
+}
+
+export interface LoadTemplateSpec {
+  readonly key: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly items?: readonly LoadTemplateItemSpec[];
+  readonly sourceGroupId?: string;
+  readonly replaces?: string;
+}
+
+export interface LoadTemplateSummary {
+  readonly key: string;
+  readonly name: string;
+  readonly description: string;
+  readonly sourceGroupId?: string;
+  readonly itemCount: number;
+  readonly perInstance: QuantityBag;
+  readonly byService: Readonly<Record<string, QuantityBag>>;
+  readonly linkedLoadCount: number;
+  readonly linkedLoadIds: readonly string[];
+  readonly rolledUp: QuantityBag;
+}
+
+export type TemplateLoadAnchorSpec =
+  | { readonly kind: "none" }
+  | { readonly kind: "space"; readonly space: string }
+  | { readonly kind: "zone"; readonly zone: string }
+  | { readonly kind: "run_end"; readonly hostId: string; readonly port: string }
+  | { readonly kind: "point"; readonly level: string; readonly at: PlanPoint }
+  | { readonly kind: "part"; readonly partId: string; readonly connector?: string };
+
+export interface TemplateLoadInstanceSpec {
+  readonly id?: string;
+  readonly anchor?: TemplateLoadAnchorSpec;
+  readonly service?: LoadService;
+  readonly count?: number;
+  readonly servedBy?: string;
+  readonly values?: QuantityBag;
+  readonly mark?: string;
+  readonly note?: string;
+}
+
+export interface PlaceTemplateLoadsSpec {
+  readonly template: string;
+  readonly instances: readonly TemplateLoadInstanceSpec[];
+}
+
+export interface PlaceTemplateLoadsResult {
+  readonly templateKey: string;
+  readonly ids: readonly string[];
+  readonly instances: readonly {
+    readonly id: string;
+    readonly mark: string | null;
+    readonly service: string | null;
+    readonly bag: QuantityBag;
+  }[];
+  readonly rolledUp: QuantityBag;
+}
 
 export interface BuildingSpaceBoundariesReport {
   readonly spaces: readonly SpaceAnalyticalBoundaries[];

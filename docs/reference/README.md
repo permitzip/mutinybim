@@ -6,17 +6,17 @@ Generated from the code on every change, for people and for agents. For guides a
 
 ## Writing scripts
 
-- [Example scripts](examples.md): 34 whole scripts to copy
-- [Recipes](recipes.md): 48 worked tasks
-- Script kit: 383 functions
-  - [ctx: the script context](script-kit/ctx.md): 26 functions
+- [Example scripts](examples.md): 35 whole scripts to copy
+- [Recipes](recipes.md): 49 worked tasks
+- Script kit: 406 functions
+  - [ctx: the script context](script-kit/ctx.md): 31 functions
   - [units](script-kit/units.md): 10 functions
-  - [building](script-kit/building.md): 46 functions
+  - [building](script-kit/building.md): 50 functions
   - [routes](script-kit/routes.md): 20 functions
   - [equipment](script-kit/equipment.md): 3 functions
   - [parts](script-kit/parts.md): 11 functions
   - [PartBuilder](script-kit/part-builder.md): 22 functions
-  - [documents](script-kit/documents.md): 119 functions
+  - [documents](script-kit/documents.md): 127 functions
   - [markups](script-kit/markups.md): 16 functions
   - [drafting](script-kit/drafting.md): 25 functions
   - [checks](script-kit/checks.md): 5 functions
@@ -26,6 +26,7 @@ Generated from the code on every change, for people and for agents. For guides a
   - [plumbing](script-kit/plumbing.md): 12 functions
   - [mechanical](script-kit/mechanical.md): 11 functions
   - [civil](script-kit/civil.md): 27 functions
+  - [branches](script-kit/branches.md): 6 functions
   - [defineScript](script-kit/define-script.md): 2 functions
 - [Edit commands](commands.md): 227 commands `ctx.edit` takes
 - [Calcs](calcs.md): 55 calculations `ctx.calc` runs

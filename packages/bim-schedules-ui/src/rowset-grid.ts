@@ -37,12 +37,14 @@ export interface GridModelInput {
   readonly onGoToSource?: (column: RowSetColumn, cell: CellRef) => void;
 }
 
+export const VARIES_TEXT = "<varies>";
+
 export interface GridModel {
   readonly columns: readonly GridColumn[];
   readonly rows: GridRows;
   readonly hierarchical: boolean;
-  /** The schedule cell behind a grid cell, plus its column (child column for sub-rows). */
-  resolve(gridRowKey: string, gridColumnId: string): { ref: CellRef; column: RowSetColumn | null; elementId: string | null };
+  /** The schedule cell behind a grid cell, plus its column (child column for sub-rows) and all elements on the row. */
+  resolve(gridRowKey: string, gridColumnId: string): { ref: CellRef; column: RowSetColumn | null; elementId: string | null; elementIds: readonly string[] };
 }
 
 function editorFor(column: RowSetColumn): GridColumn["editor"] {
@@ -214,9 +216,15 @@ export function buildGridModel(input: GridModelInput): GridModel {
           const n = rowSet.children.get(parentCol.id)?.get(parentKey)?.rowCount ?? 0;
           return decorate(ref, parentCol, { display: String(n), state: "locked", lockedReason: lockedReasonFor(parentCol) });
         }
-        const display = formatValue(rowSet.values.get(columnId), parentCol, p, units);
+        const isVarying = rowSet.varying?.get(columnId)?.has(parentKey) ?? false;
+        const display = isVarying ? VARIES_TEXT : formatValue(rowSet.values.get(columnId), parentCol, p, units);
         const hl = rowSet.highlights?.get(columnId)?.get(parentKey);
-        const base: GridCell = { display, state: parentCol.writer ? "editable" : "locked", ...(hl ? { highlight: hl } : {}) };
+        const base: GridCell = {
+          display,
+          ...(isVarying ? { editText: "" } : {}),
+          state: parentCol.writer ? "editable" : "locked",
+          ...(hl ? { highlight: hl } : {}),
+        };
         return decorate(ref, parentCol, base);
       }
       // A child row of the expanded sub-list: child columns sit under parent columns by position.
@@ -249,14 +257,23 @@ export function buildGridModel(input: GridModelInput): GridModel {
         const childCol = childAt[colIndex] ?? null;
         const sub = expandChildren?.get(parentKey);
         const ci = sub ? sub.rowKeys.indexOf(childKey) : -1;
+        const childEl = sub && ci >= 0 ? (sub.elementIds[ci] ?? null) : null;
         return {
           ref: { rowKey: childKey, columnId: childCol?.id ?? gridColumnId, parent: { rowKey: parentKey, columnId: expandColumn.id } },
           column: childCol,
-          elementId: sub && ci >= 0 ? (sub.elementIds[ci] ?? null) : null,
+          elementId: childEl,
+          elementIds: childEl ? [childEl] : [],
         };
       }
       const i = rowIndexOf(rowSet).get(gridRowKey) ?? -1;
-      return { ref: { rowKey: gridRowKey, columnId: gridColumnId }, column: cols[colIndexById.get(gridColumnId) ?? -1] ?? null, elementId: i >= 0 ? (rowSet.elementIds[i] ?? null) : null };
+      const elementId = i >= 0 ? (rowSet.elementIds[i] ?? null) : null;
+      const rowEls = i >= 0 ? rowSet.rowElementIds?.[i] : undefined;
+      return {
+        ref: { rowKey: gridRowKey, columnId: gridColumnId },
+        column: cols[colIndexById.get(gridColumnId) ?? -1] ?? null,
+        elementId,
+        elementIds: rowEls && rowEls.length > 0 ? rowEls : elementId ? [elementId] : [],
+      };
     },
   };
 }
@@ -325,6 +342,16 @@ export function rowSetToCsv(rowSet: RowSet, units: ScheduleUnits): string {
     return esc(unit ? `${c.heading} (${unit})` : c.heading);
   });
   const lines = [head.join(",")];
-  for (let i = 0; i < rowSet.rowCount; i++) lines.push(cols.map((c) => esc(formatValue(rowSet.values.get(c.id), c, i, units))).join(","));
+  for (let i = 0; i < rowSet.rowCount; i++) {
+    const key = rowSet.rowKeys[i];
+    lines.push(
+      cols
+        .map((c) => {
+          if (key !== undefined && rowSet.varying?.get(c.id)?.has(key)) return esc(VARIES_TEXT);
+          return esc(formatValue(rowSet.values.get(c.id), c, i, units));
+        })
+        .join(","),
+    );
+  }
   return lines.join("\n");
 }

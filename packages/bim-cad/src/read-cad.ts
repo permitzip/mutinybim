@@ -1,21 +1,31 @@
 import {
   ACadVersion,
+  BlockTypeFlags,
   Arc,
   Circle,
   Color,
+  Dimension,
   DwgReader,
+  DwgReaderConfiguration,
   DxfReader,
+  DxfReaderConfiguration,
   Ellipse,
   Face3D,
   Insert,
+  Leader,
   Line,
   LwPolyline,
   MText,
+  MultiLeader,
+  Ole2Frame,
   Polyline2D,
   Polyline3D,
+  ProxyEntity,
   Solid,
   Spline,
+  TableEntity,
   TextEntity,
+  UnknownEntity,
   UnitsType,
   Vertex2D,
   Vertex3D,
@@ -53,7 +63,17 @@ export interface ReadCadResult {
   readonly has3d: boolean;
   readonly vectors: UnderlayVectorData;
   readonly entityCounts: Readonly<Record<string, number>>;
+  /** Occurrences seen in the visible model-space walk, including repeated block inserts. */
+  readonly annotationCoverage: readonly CadAnnotationCoverage[];
   readonly warnings: readonly string[];
+}
+
+export interface CadAnnotationCoverage {
+  readonly kind: "label" | "table" | "dimension" | "leader" | "embedded-object" | "proxy" | "unknown";
+  readonly status: "label-only" | "block-graphics-only" | "not-read";
+  readonly occurrences: number;
+  /** First source handle seen, when available. It is local to this drawing. */
+  readonly sampleHandle?: string;
 }
 
 interface Transform3 {
@@ -207,7 +227,11 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   const warnings: string[] = [];
   let doc: CadDocument;
   try {
-    doc = format === "dwg" ? new DwgReader(new Uint8Array(bytes).buffer).read() : new DxfReader(bytes).read();
+    const config = format === "dwg" ? new DwgReaderConfiguration() : new DxfReaderConfiguration();
+    config.keepUnknownEntities = true;
+    doc = config instanceof DwgReaderConfiguration
+      ? DwgReader.readFromStreamWithConfig(new Uint8Array(bytes).buffer, config)
+      : DxfReader.readFromStreamWithConfig(bytes, config);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(`Could not parse ${format.toUpperCase()} file${opts.fileName ? ` "${opts.fileName}"` : ""}: ${reason}`);
@@ -215,6 +239,20 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
 
   const maxSegments = Math.min(UNDERLAY_MAX_SEGMENTS, Math.max(100, opts.maxSegments ?? UNDERLAY_MAX_SEGMENTS));
   const maxTexts = Math.min(UNDERLAY_MAX_TEXTS, Math.max(50, opts.maxTexts ?? UNDERLAY_MAX_TEXTS));
+  // Count declarations in this file, not repeated inserts, and never follow
+  // paths or interpret authoring-program "resolved" flags as proof of coverage.
+  let externalDrawingCount: number | undefined;
+  if (doc.blockRecords) {
+    externalDrawingCount = 0;
+    for (const block of doc.blockRecords) {
+      if (block.blockEntity?.xRefPath?.trim() || (block.combinedFlags & (BlockTypeFlags.XRef | BlockTypeFlags.XRefOverlay))) {
+        externalDrawingCount++;
+      }
+    }
+    if (externalDrawingCount > 0) {
+      warnings.push(`External drawing declarations: ${externalDrawingCount}. Referenced files were not opened. Link them separately if needed.`);
+    }
+  }
 
   // Build layer table
   const layers: UnderlayLayer[] = [];
@@ -242,7 +280,14 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   const segments2d: UnderlayVectorSegment[] = [];
   const segments3d: UnderlayVectorSegment3d[] = [];
   const texts: UnderlayVectorText[] = [];
-  const entityCounts: Record<string, number> = {};
+  const entityCounts = new Map<string, number>();
+  const coverage = new Map<string, CadAnnotationCoverage>();
+  const noteCoverage = (ent: Entity, kind: CadAnnotationCoverage["kind"], status: CadAnnotationCoverage["status"]) => {
+    const key = `${kind}:${status}`;
+    const existing = coverage.get(key);
+    const sampleHandle = existing?.sampleHandle ?? (Number.isSafeInteger(ent.handle) && ent.handle > 0 ? ent.handle.toString(16).toUpperCase() : undefined);
+    coverage.set(key, { kind, status, occurrences: (existing?.occurrences ?? 0) + 1, ...(sampleHandle ? { sampleHandle } : {}) });
+  };
   let has3d = false;
   let truncatedSegments = false;
   let truncatedTexts = false;
@@ -309,7 +354,17 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   const visitEntity = (ent: Entity, xform: Transform3, parentLayerIdx: number, depth: number): void => {
     if (ent.isInvisible) return;
     const typeName = ent.objectName || ent.constructor?.name || "ENTITY";
-    entityCounts[typeName] = (entityCounts[typeName] ?? 0) + 1;
+    entityCounts.set(typeName, (entityCounts.get(typeName) ?? 0) + 1);
+    const unreadKind = ent instanceof Dimension ? "dimension"
+      : ent instanceof Leader || ent instanceof MultiLeader ? "leader"
+      : ent instanceof Ole2Frame || typeName === "OLEFRAME" ? "embedded-object"
+      : ent instanceof ProxyEntity ? "proxy"
+      : ent instanceof UnknownEntity ? "unknown"
+      : undefined;
+    if (unreadKind) {
+      noteCoverage(ent, unreadKind, "not-read");
+      return;
+    }
     const rawLayerName = ent.layer?.name;
     const layerIdx = rawLayerName && rawLayerName !== "0" ? ensureLayer(rawLayerName, colorToHex(ent.layer?.color)) : parentLayerIdx;
 
@@ -450,19 +505,20 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
       return;
     }
 
-    if (ent instanceof TextEntity) {
+    if (ent instanceof TextEntity || ent instanceof MText) {
+      const before = texts.length;
       addText(xyzOf(ent.insertPoint), ent.value ?? "", Number(ent.height ?? 100), Number(ent.rotation ?? 0), layerIdx, xform);
-      return;
-    }
-
-    if (ent instanceof MText) {
-      addText(xyzOf(ent.insertPoint), ent.value ?? "", Number(ent.height ?? 100), Number(ent.rotation ?? 0), layerIdx, xform);
+      noteCoverage(ent, "label", texts.length > before ? "label-only" : "not-read");
       return;
     }
 
     if (ent instanceof Insert && depth < 8) {
       const block = ent.block;
-      if (!block) return;
+      if (!block) {
+        if (ent instanceof TableEntity) noteCoverage(ent, "table", "not-read");
+        return;
+      }
+      const before = segments2d.length + segments3d.length + texts.length;
       const ins = xyzOf(ent.insertPoint);
       const origin = xyzOf(block.blockEntity?.basePoint);
       const sx = Number(ent.xScale ?? 1) || 1;
@@ -490,6 +546,11 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
           }
         }
       }
+      if (ent instanceof TableEntity) {
+        noteCoverage(ent, "table", segments2d.length + segments3d.length + texts.length > before ? "block-graphics-only" : "not-read");
+      }
+    } else if (ent instanceof TableEntity) {
+      noteCoverage(ent, "table", "not-read");
     }
   };
 
@@ -502,6 +563,19 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
   }
   if (truncatedTexts) {
     warnings.push(`CAD file exceeded ${maxTexts.toLocaleString("en-US")} text annotations; remaining texts were truncated.`);
+  }
+  const annotationCoverage = [...coverage].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, row]) => row);
+  const annotationNames: Record<CadAnnotationCoverage["kind"], string> = {
+    label: "text label", table: "table", dimension: "dimension", leader: "leader",
+    "embedded-object": "embedded object", proxy: "proxy object", unknown: "unknown drawing object",
+  };
+  for (const row of annotationCoverage) {
+    if (row.kind === "label") continue;
+    const count = `${row.occurrences} ${annotationNames[row.kind]}${row.occurrences === 1 ? "" : "s"}`;
+    const example = row.sampleHandle ? ` (for example drawing handle ${row.sampleHandle})` : "";
+    warnings.push(row.status === "block-graphics-only"
+      ? `CAD showed block graphics for ${count}${example}, but did not read the table cells. Check their values in the source drawing.`
+      : `CAD did not read ${count}${example}. Check the source drawing before relying on its annotations.`);
   }
 
   const cadUnit = unitsTypeToCadUnit(doc.header?.insUnits);
@@ -524,6 +598,7 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
     bounds,
     ...(cadUnit ? { cadUnit } : {}),
     sourceVersion,
+    ...(externalDrawingCount !== undefined ? { externalDrawingCount } : {}),
   };
 
   return {
@@ -532,7 +607,8 @@ export function parseCadFile(bytes: Uint8Array, opts: ReadCadOptions = {}): Read
     ...(cadUnit ? { cadUnit } : {}),
     has3d,
     vectors,
-    entityCounts,
+    entityCounts: Object.fromEntries(entityCounts),
+    annotationCoverage,
     warnings,
   };
 }

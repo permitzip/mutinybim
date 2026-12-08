@@ -79,6 +79,29 @@ describe("formulas", () => {
     expect(() => parseFormula("width $ 2")).toThrow(/can't be used/);
     expect(() => ev("1 / 0")).toThrow(/Division by zero/);
   });
+
+  it("inverse trigonometry answers in degrees", () => {
+    expect(ev("asin(0.5)")).toBeCloseTo(30, 12);
+    expect(ev("acos(0.5)")).toBeCloseTo(60, 12);
+    expect(ev("atan(1)")).toBeCloseTo(45, 12);
+    expect(ev("atan2(1, -1)")).toBeCloseTo(135, 12);
+    expect(ev("atan2(-1, -1)")).toBeCloseTo(-135, 12);
+    expect(ev("atan2(0, 0)")).toBe(0);
+    expect(ev("sin(asin(x))", { x: 0.3 })).toBeCloseTo(0.3, 12);
+    // A two-link reach: the angle the first link makes with the line to the target.
+    expect(ev("acos((a^2 + d^2 - b^2) / (2 * a * d))", { a: 300, b: 400, d: 500 })).toBeCloseTo(53.13010235, 6);
+  });
+
+  it("asin and acos take a value a rounding hair past 1, and refuse more", () => {
+    expect(ev("acos(1 + 1e-12)")).toBe(0);
+    expect(ev("asin(-1 - 1e-12)")).toBe(-90);
+    expect(() => ev("acos(1.01)")).toThrow(/acos\(\) takes a value from -1 to 1/);
+    expect(() => ev("asin(-2)")).toThrow(/asin\(\) takes a value from -1 to 1/);
+    // Past the slack but within the rounding of what is shown: the number still shows which end it broke.
+    expect(() => ev("acos(1.0000001)")).toThrow(/takes a value from -1 to 1, not 1\.0000001$/);
+    expect(() => ev("asin(-1.0000001)")).toThrow(/not -1\.0000001$/);
+    expect(() => parseFormula("atan2(1)")).toThrow(/atan2\(\) takes 2 values/);
+  });
 });
 
 describe("sketch solver", () => {

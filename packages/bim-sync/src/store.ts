@@ -78,11 +78,19 @@ export interface TransactResult {
  * against the current head so validation and commit see the same state
  * (R2, R3). Rejections are recorded too, so a retry gets the same answer.
  */
+export interface StoreHeadSnapshot {
+  readonly model: ModelState;
+  /** Stable for the life of a model, including across commits. A store recreation supplies a new epoch. */
+  readonly epoch?: string;
+}
+
 export interface CommitStore {
   /** Some stores must decide and publish each edit in a durable transaction, even when grouping is requested. */
   readonly allowsGroupCommit?: boolean;
   acquireLease(): Promise<number>;
   head(): Promise<ModelState>;
+  /** Stores that can recreate a model read its epoch and state from the same snapshot. */
+  headSnapshot?(): Promise<StoreHeadSnapshot>;
   changesSince(revision: number): Promise<readonly Changeset[]>;
   transact(
     generation: number,
@@ -132,6 +140,19 @@ export class InMemoryCommitStore implements CommitStore {
   /** The head and the changesets that led to it, read in one step: a host saving both must not catch an edit between two reads. */
   headWithHistory(): { readonly head: ModelState; readonly history: readonly Changeset[] } {
     return { head: this.model, history: [...this.log] };
+  }
+
+  /** Replace a branch store's head and own changesets atomically after a clean rebase onto its parent. */
+  async replaceBranchState(model: ModelState, ownHistory: readonly Changeset[]): Promise<void> {
+    await this.withPersistence(async () => {
+      if (this.persistHead) await this.persistHead(model);
+      this.model = model;
+      this.log.splice(0, this.log.length, ...ownHistory);
+      this.outcomes.clear();
+      for (const cs of this.log) {
+        this.outcomes.set(cs.idempotencyKey, { status: "committed", revision: cs.revision, rebased: cs.rebased });
+      }
+    });
   }
 
   async transact(

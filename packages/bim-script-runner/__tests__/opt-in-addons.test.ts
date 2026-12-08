@@ -55,7 +55,7 @@ describe("checkOptInProbe", () => {
     const first = firstPartyIds[0]!;
     const entries = [good, { package: "a", loadError: "boom" }, { package: "b", hasPack: false }, { ...good, package: "c", firstParty: true, id: "c1" }, { ...good, package: "d", id: first }, { ...good, package: "e" }];
     expect(() => checkOptInProbe({ firstPartyIds, entries })).toThrow(
-      `The script machine's opt-in add-on list is wrong: a threw while loading (boom); b has no add-on (its package needs an addOnPack export); c's add-on c1 is first-party, and the runner already carries it; d's add-on uses the id ${first}, which a first-party add-on has; e's add-on uses the id garden, as @acme/bim-pack-garden does.`,
+      `The script machine's opt-in add-on list is wrong: a threw while loading (boom); b has no add-on (its package needs an addOnPack export); c's add-on c1 is first-party, and every host already carries it; d's add-on uses the id ${first}, which a first-party add-on has; e's add-on uses the id garden, as @acme/bim-pack-garden does.`,
     );
   });
 });

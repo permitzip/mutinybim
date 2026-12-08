@@ -27,6 +27,47 @@ function rebuildColumn(col: ColumnValues, cells: readonly CellValue[]): ColumnVa
   return { type: "text", values: cells.map((c) => (c === null ? null : String(c))) };
 }
 
+function patchVaryingInPlace(
+  before: ReadonlyMap<ColumnId, ReadonlySet<RowKey>> | undefined,
+  upserts: readonly RowPatch["upserts"][number][],
+): Map<ColumnId, Set<RowKey>> | undefined {
+  if (!before && !upserts.some((u) => u.varying !== undefined && u.varying.length > 0)) return undefined;
+  let next: Map<ColumnId, Set<RowKey>> | undefined = before ? new Map([...before].map(([col, set]) => [col, new Set(set)])) : undefined;
+  for (const u of upserts) {
+    if (u.varying === undefined) continue;
+    if (next) for (const set of next.values()) set.delete(u.rowKey);
+    for (const col of u.varying) {
+      next ??= new Map();
+      let set = next.get(col);
+      if (!set) next.set(col, (set = new Set()));
+      set.add(u.rowKey);
+    }
+  }
+  if (next) for (const [col, set] of next) if (set.size === 0) next.delete(col);
+  return next && next.size > 0 ? next : undefined;
+}
+
+function rebuildVarying(
+  before: ReadonlyMap<ColumnId, ReadonlySet<RowKey>> | undefined,
+  order: readonly RowKey[],
+  upserts: ReadonlyMap<RowKey, RowPatch["upserts"][number]>,
+): Map<ColumnId, Set<RowKey>> | undefined {
+  const cols = new Set<ColumnId>([...(before?.keys() ?? []), ...[...upserts.values()].flatMap((u) => u.varying ?? [])]);
+  if (cols.size === 0) return undefined;
+  const next = new Map<ColumnId, Set<RowKey>>();
+  for (const col of cols) {
+    const prev = before?.get(col);
+    const set = new Set<RowKey>();
+    for (const k of order) {
+      const u = upserts.get(k);
+      const isVarying = u ? (u.varying !== undefined ? u.varying.includes(col) : false) : (prev?.has(k) ?? false);
+      if (isVarying) set.add(k);
+    }
+    if (set.size > 0) next.set(col, set);
+  }
+  return next.size > 0 ? next : undefined;
+}
+
 /** Rows stay where they are (no order, no removes, every upsert already present): copy each column and write the upserted cells. */
 function patchInPlace(rows: RowSet, patch: RowPatch): RowSet | null {
   if (patch.order || patch.removes.length > 0) return null;
@@ -110,6 +151,7 @@ function patchInPlace(rows: RowSet, patch: RowPatch): RowSet | null {
   });
   const totals = patch.totals ? new Map<ColumnId, Measure | null>(Object.entries(patch.totals)) : rows.totals;
   const groups = patch.groups ?? rows.groups;
+  const varying = patchVaryingInPlace(rows.varying, patch.upserts);
   return {
     viewId: rows.viewId,
     revision: patch.toRevision,
@@ -123,6 +165,7 @@ function patchInPlace(rows: RowSet, patch: RowPatch): RowSet | null {
     ...(totals ? { totals } : {}),
     ...(groups ? { groups } : {}),
     ...(rowElementIds ? { rowElementIds } : {}),
+    ...(varying ? { varying } : {}),
   };
 }
 
@@ -188,6 +231,7 @@ function applyInPlace(rows: RowSet, patch: RowPatch): RowSet | null {
   });
   const totals = patch.totals ? new Map<ColumnId, Measure | null>(Object.entries(patch.totals)) : rows.totals;
   const groups = patch.groups ?? rows.groups;
+  const varying = patchVaryingInPlace(rows.varying, patch.upserts);
   return {
     viewId: rows.viewId,
     revision: patch.toRevision,
@@ -201,6 +245,7 @@ function applyInPlace(rows: RowSet, patch: RowPatch): RowSet | null {
     ...(totals ? { totals } : {}),
     ...(groups ? { groups } : {}),
     ...(rowElementIds ? { rowElementIds } : {}),
+    ...(varying ? { varying } : {}),
   };
 }
 
@@ -268,6 +313,7 @@ export function applyRowPatch(rows: RowSet, patch: RowPatch): RowSet {
   const rowElementIds = rows.rowElementIds ? order.map((k) => upserts.get(k)?.elementIds ?? rows.rowElementIds?.[indexOf.get(k) ?? -1] ?? [k]) : undefined;
   const totals = patch.totals ? new Map<ColumnId, Measure | null>(Object.entries(patch.totals)) : rows.totals;
   const groups = patch.groups ?? rows.groups;
+  const varying = rebuildVarying(rows.varying, order, upserts);
   return {
     viewId: rows.viewId,
     revision: patch.toRevision,
@@ -281,6 +327,7 @@ export function applyRowPatch(rows: RowSet, patch: RowPatch): RowSet {
     ...(totals ? { totals } : {}),
     ...(groups ? { groups } : {}),
     ...(rowElementIds ? { rowElementIds } : {}),
+    ...(varying ? { varying } : {}),
   };
 }
 

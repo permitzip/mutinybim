@@ -1,4 +1,5 @@
 export type * from "./types";
+export { SCHEDULE_VARIES_TEXT } from "./types";
 export { openSchedule, buildRowSet, validateScheduleDefinition, scheduleProfile, ScheduleDefinitionError, type ScheduleSession, type ScheduleEngineContext, type ScheduleModel } from "./session";
 export { planFieldEdit, type CellEditPlan, type ScheduleCellEdit } from "./edit";
 export { applyRowPatch, scheduleChangeFromChangeset } from "./patch";

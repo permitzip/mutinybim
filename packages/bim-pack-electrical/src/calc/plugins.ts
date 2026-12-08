@@ -30,7 +30,7 @@ const temp = z.union([z.literal(60), z.literal(75), z.literal(90)]);
 
 export const sizeCircuitCalc = defineCalc({
   id: "nec.size_circuit",
-  version: "1.1.0",
+  version: "1.2.0",
   domain: "electrical",
   title: "Size a branch circuit or feeder (NEC)",
   summary:
@@ -119,7 +119,7 @@ const vdInput = z
 
 export const voltageDropCalc = defineCalc({
   id: "nec.voltage_drop",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "electrical",
   title: "Voltage drop (NEC Chapter 9 Table 9)",
   summary: "Effective impedance Ze = R x PF + XL x sin(arccos PF) from Chapter 9 Table 9 (75°C, by raceway), then 2 x I x Ze x L single-phase or √3 x I x Ze x L three-phase; percent of the nominal voltage, against the design target.",
@@ -261,7 +261,7 @@ export const serviceSizeCalc = defineCalc({
 
 export const faultCurrentCalc = defineCalc({
   id: "elec.fault_current_p2p",
-  version: "0.1.0",
+  version: "0.2.0",
   domain: "electrical",
   title: "Available fault current, point-to-point (preview)",
   summary:

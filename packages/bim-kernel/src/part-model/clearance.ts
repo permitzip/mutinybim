@@ -145,7 +145,7 @@ export type ClearanceBasis = z.infer<typeof clearanceBasisSchema>;
 export const clearanceZoneSchema = z
   .object({
     id: zoneIdSchema,
-    name: z.string().trim().min(1).max(60),
+    name: z.string().trim().min(1).max(120),
     purpose: purposeIdSchema,
     face: z.enum(CLEARANCE_FACES),
     /** How far the zone reaches out from the face. */
@@ -181,7 +181,7 @@ export const clearanceZonesSchema = z.array(clearanceZoneSchema).max(12);
 export const clearanceOverrideSchema = z
   .object({
     off: z.boolean().optional(),
-    name: z.string().trim().min(1).max(60).optional(),
+    name: z.string().trim().min(1).max(120).optional(),
     purpose: purposeIdSchema.optional(),
     face: z.enum(CLEARANCE_FACES).optional(),
     depth: z.number().finite().min(0).max(30_000).optional(),
@@ -363,7 +363,9 @@ export function clearanceZoneIssues(zones: readonly ClearanceZone[] | undefined)
 
 /** Why a zone's purpose can't be written on this model, or null (strict writer; readers keep any purpose). */
 function purposeIssue(purpose: string): string | null {
-  return clearancePurpose(purpose) ? null : `its purpose "${purpose}" comes from an add-on this model doesn't have`;
+  if (clearancePurpose(purpose)) return null;
+  const available = Array.from(clearancePurposeTable().keys()).join(", ");
+  return `its purpose "${purpose}" comes from an add-on this model doesn't have; available: ${available}`;
 }
 
 // ------------------------------------------------------------------ positions
@@ -388,7 +390,7 @@ export type PartPositionRole = (typeof PART_POSITION_ROLES)[number] | (string & 
 export const partPositionSchema = z
   .object({
     id: zoneIdSchema,
-    name: z.string().trim().min(1).max(60),
+    name: z.string().trim().min(1).max(120),
     role: z.string().refine(isRegistryIdShape, "a position role such as open, closed or travel, or an add-on's (<pack>.<name>)"),
     /** The space it takes in this position beyond the part's body. A closed position often takes none. */
     envelopes: z.array(clearanceZoneSchema).max(8),

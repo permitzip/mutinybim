@@ -20,6 +20,7 @@ import {
   clientMessageSchema,
   mergeSessionHandler,
   principalForAgentKey,
+  SavedInMemoryCommitStore,
   type HubConnection,
 } from "../src";
 
@@ -155,6 +156,43 @@ describe("principalForAgentKey (Finding 2)", () => {
 });
 
 describe("SyncHub immutable connection identity (Finding 4)", () => {
+  it("holds unsaved revisions for every peer bound to the same canonical actor", async () => {
+    const actor = agentActor(ALICE_ID, "run-shared", "Alice Agent");
+    const start = createDemoModel("site-canonical-visibility");
+    let releaseSave!: () => void;
+    let saveStarted!: () => void;
+    const started = new Promise<void>((resolve) => { saveStarted = resolve; });
+    const saved = new Promise<void>((resolve) => { releaseSave = resolve; });
+    const sequencer = await Sequencer.start(new SavedInMemoryCommitStore(start, [], async () => {
+      saveStarted();
+      await saved;
+    }));
+    const hub = new SyncHub(sequencer);
+    const first: HubConnection = { id: "conn-alias-a", send() {} };
+    const second: HubConnection = { id: "conn-alias-b", send() {} };
+    hub.join(first, { actorId: "principal-alias-a", canonicalActor: actor, canWrite: true });
+    hub.join(second, { actorId: "principal-alias-b", canonicalActor: actor, canWrite: true });
+
+    const revision = start.revision + 1;
+    const commit = sequencer.submit({
+      idempotencyKey: "canonical-visibility-1",
+      baseRevision: start.revision,
+      actor,
+      command: { type: "create_level", levelId: "lvl-canonical-visibility", name: "Canonical visibility", elevationMm: 0 },
+    });
+    await started;
+
+    const visibleRevision = (connectionId: string, head: number) =>
+      (hub as unknown as { visibleRevision(id: string, revision: number): number }).visibleRevision(connectionId, head);
+    expect(visibleRevision(first.id, revision)).toBe(revision - 1);
+    expect(visibleRevision(second.id, revision)).toBe(revision - 1);
+
+    releaseSave();
+    await expect(commit).resolves.toMatchObject({ status: "committed", revision });
+    expect(visibleRevision(first.id, revision)).toBe(revision);
+    expect(visibleRevision(second.id, revision)).toBe(revision);
+  });
+
   it("refuses a second hello that tries to change actor id, kind, or provider", async () => {
     const alice: Actor = { id: ALICE_ID, name: "Alice", kind: "human" };
     const agent = agentActor(ALICE_ID, "run-9", "Alice Agent");

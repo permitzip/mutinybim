@@ -98,11 +98,13 @@ Each listed package exports its pack as `addOnPack`; the tutorial does:
 export const addOnPack = PLANTER_PACK;
 ```
 
-So far only the script runner reads the list, when it is built. The build
-loads each listed package once to check its `addOnPack`, and a bad list
-(a package that won't load, no `addOnPack`, a first-party id, an id listed
-twice) stops the build with the reason. Where the runner is built decides
-where you set the list:
+Two hosts read the list, with the same reader and the same checks: the
+script runner when it is built, and the model server
+(`services/bim-authority`) when it starts. Each loads every listed package
+once to check its `addOnPack`, and a bad list (a package that won't load,
+no `addOnPack`, a first-party id, an id listed twice) stops the build or
+the start with the reason. Where the runner is built decides where you set
+the list:
 
 - **Your own computer.** A local host builds the runner the first time it
   runs a script, so set the list in that host's environment:
@@ -127,9 +129,29 @@ Scripts there can then use the pack on a model that pins it. Carrying a
 pack doesn't switch it on: a model that doesn't pin it doesn't get it, and
 its code doesn't even load.
 
-The editor and the demo server don't read the list yet. For this local
-exercise, explicitly make the pack available on **both** of them. These are
-temporary checkout edits, not changes to ship in a production host.
+**The model server.** Set the same list where it starts:
+
+```sh
+MUTINYBIM_OPT_IN_ADDONS=@permitzip/bim-pack-tutorial \
+MUTINYBIM_OPT_IN_INVENTORY=/usr/local/lib/mutinybim/script-runner \
+  npm --prefix services/bim-authority start
+```
+
+Each listed package must resolve from `services/bim-authority`; in a
+checkout it does, and the supplied image copies none, so your own image
+copies them in. `MUTINYBIM_OPT_IN_INVENTORY` names the runner's build
+folder (or its `opt-in-addons.json`). When it is set, the server compares
+its list with the runner's and refuses to start if any add-on's package,
+id or version differs, so a script never runs with add-ons the server
+lacks, or the reverse. Unset, the server starts and says it didn't compare.
+As on the runner, a listed add-on is available, not on: a model the server
+serves gets it only by pinning it.
+
+The editor and the demo server don't read the list yet: each host bundles
+the editor itself, so the list would have to reach every host's build.
+For this local exercise, explicitly make the pack available on **both** of
+them. These are temporary checkout edits, not changes to ship in a
+production host.
 
 In `packages/bim-editor/src/contracts/building-model/installed-packs.ts`,
 add this import:

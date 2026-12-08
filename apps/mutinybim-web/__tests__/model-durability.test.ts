@@ -42,7 +42,7 @@ interface Page {
 }
 
 /** A page on an in-process link to a hub, as the app's socket is after sign-in. */
-function page(hub: SyncHub, modelId: string): Page {
+function page(hub: SyncHub, modelId: string, actor: Actor = sam): Page {
   const outcomes: CommitOutcome[] = [];
   const messages: ServerMessage[] = [];
   const id = `page-${(seq += 1)}`;
@@ -55,12 +55,12 @@ function page(hub: SyncHub, modelId: string): Page {
   };
   const client: SyncClient = new SyncClient(
     { send: (data) => void hub.handle(conn, data), close: () => hub.leave(conn) },
-    sam,
+    actor,
     { onOutcome: (_req, outcome) => outcomes.push(outcome) },
     60_000,
     { clientSessionId: `${id}-session`, meter: null, modelId },
   );
-  hub.join(conn, { actorId: sam.id, canWrite: true });
+  hub.join(conn, { actorId: actor.id, canWrite: true });
   client.opened();
   return { client, outcomes, messages };
 }
@@ -121,7 +121,7 @@ test("an edit's author is answered only once the file has the edit, and a second
   await store.flush();
 });
 
-test("while the file write is out, others see the edit but nobody is told it is saved", async () => {
+test("a new page for the same actor waits for disk; a different actor sees the edit as unsaved", async () => {
   const writer = heldWriter();
   const store = new ModelStore(dir, () => {}, writer.write);
   await store.create("m-durable-2", "blank");
@@ -133,9 +133,11 @@ test("while the file write is out, others see the edit but nobody is told it is 
   writer.hold();
   a.client.submit(level("level-2", 3000));
   await settle();
-  const b = page(hub, "m-durable-2");
+  const sameActor = page(hub, "m-durable-2");
+  const b = page(hub, "m-durable-2", { id: "lee", name: "Lee", kind: "human" });
   await settle();
-  // The second page sees the edit, and is told it is not on disk yet.
+  expect(sameActor.messages.some((m) => m.type === "welcome")).toBe(false);
+  // The different actor sees the edit, but is told it is not on disk yet.
   expect(Object.keys(welcomeOf(b).model.elements)).toContain("level-2");
   expect(welcomeOf(b).model.revision).toBe(1);
   expect(welcomeOf(b).durableRevision).toBe(0);
@@ -154,6 +156,11 @@ test("while the file write is out, others see the edit but nobody is told it is 
   expect(await onDisk("m-durable-2")).toBe(3);
   expect(writer.state.writes).toBeLessThanOrEqual(2);
   await store.flush();
+  for (let i = 0; i < 200 && !sameActor.messages.some((m) => m.type === "welcome"); i++) await settle();
+  const welcome = welcomeOf(sameActor);
+  expect(Object.keys(welcome.model.elements)).toContain("level-2");
+  expect(welcome.durableRevision).toBeGreaterThanOrEqual(1);
+  expect(welcome.durableRevision).toBeLessThanOrEqual(await onDisk("m-durable-2"));
 });
 
 test("a write that fails is tried again; the author is answered when it lands, not before", async () => {

@@ -70,6 +70,7 @@ export function applyRowPatch(rows: RowSet, patch: RowPatch): RowSet {
 
   let rowKeys = rows.rowKeys;
   let elementIds = rows.elementIds;
+  let rowElementIds = rows.rowElementIds ? rows.rowElementIds.slice() : undefined;
   const values = new Map<string, ColumnValues>();
 
   if (!structural) {
@@ -79,11 +80,13 @@ export function applyRowPatch(rows: RowSet, patch: RowPatch): RowSet {
   } else {
     const extendedKeys = [...rows.rowKeys, ...inserts.map((u) => u.rowKey)];
     const extendedEls = [...rows.elementIds, ...inserts.map((u) => u.elementId)];
+    const extendedRowEls = rows.rowElementIds ? [...rows.rowElementIds, ...inserts.map((u) => u.elementIds ?? [u.elementId])] : undefined;
     const extIndex = new Map(extendedKeys.map((k, i) => [k, i] as const));
     const keys = patch.order ? patch.order.filter((k) => extIndex.has(k) && !removes.has(k)) : extendedKeys.filter((k) => !removes.has(k));
     const order = keys.map((k) => extIndex.get(k) ?? -1);
     rowKeys = keys;
     elementIds = order.map((i) => extendedEls[i] ?? "");
+    rowElementIds = extendedRowEls ? order.map((i) => extendedRowEls[i] ?? []) : undefined;
     for (const [id, col] of rows.values) {
       const extended = cloneColumn(col, extendedKeys.length);
       values.set(id, pick(extended, order));
@@ -92,12 +95,25 @@ export function applyRowPatch(rows: RowSet, patch: RowPatch): RowSet {
 
   const finalIndex = new Map(rowKeys.map((k, i) => [k, i] as const));
   const children = new Map(rows.children);
+  let varying: Map<string, Set<string>> | undefined = rows.varying
+    ? new Map([...rows.varying].map(([col, set]) => [col, new Set([...set].filter((k) => finalIndex.has(k)))]))
+    : undefined;
   for (const u of patch.upserts) {
     const i = finalIndex.get(u.rowKey);
     if (i === undefined) continue;
+    if (rowElementIds && u.elementIds) rowElementIds[i] = u.elementIds;
     for (const [c, v] of Object.entries(u.values)) {
       const col = values.get(c);
       if (col) setCell(col, i, v);
+    }
+    if (u.varying !== undefined) {
+      if (varying) for (const set of varying.values()) set.delete(u.rowKey);
+      for (const c of u.varying) {
+        varying ??= new Map();
+        let set = varying.get(c);
+        if (!set) varying.set(c, (set = new Set()));
+        set.add(u.rowKey);
+      }
     }
     if (u.children) {
       for (const [c, sub] of Object.entries(u.children)) {
@@ -106,6 +122,10 @@ export function applyRowPatch(rows: RowSet, patch: RowPatch): RowSet {
         children.set(c, byParent);
       }
     }
+  }
+  if (varying) {
+    for (const [c, set] of varying) if (set.size === 0) varying.delete(c);
+    if (varying.size === 0) varying = undefined;
   }
   for (const k of removes) {
     for (const [c, byParent] of children) {
@@ -118,5 +138,17 @@ export function applyRowPatch(rows: RowSet, patch: RowPatch): RowSet {
   }
 
   const totals = patch.totals ? new Map([...(rows.totals ?? new Map()), ...Object.entries(patch.totals)]) : rows.totals;
-  return { ...rows, revision: patch.toRevision, rowCount: rowKeys.length, rowKeys, elementIds, values, children, ...(totals ? { totals } : {}) };
+  const { varying: _prevVarying, rowElementIds: _prevRowElIds, ...rest } = rows;
+  return {
+    ...rest,
+    revision: patch.toRevision,
+    rowCount: rowKeys.length,
+    rowKeys,
+    elementIds,
+    values,
+    children,
+    ...(totals ? { totals } : {}),
+    ...(rowElementIds ? { rowElementIds } : {}),
+    ...(varying ? { varying } : {}),
+  };
 }

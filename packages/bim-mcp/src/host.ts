@@ -1,8 +1,9 @@
-import type { AuthorRef, Command, ModelState, Registry } from "@permitzip/bim-kernel";
+import type { AuthorRef, Command, LinkedSurfaceSource, ModelState, Registry } from "@permitzip/bim-kernel";
 import type { PartTypeItem, ScriptItem } from "@permitzip/bim-library";
 import type { ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
 import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
 import type { ApprovalGate } from "./approvals";
+import type { BranchActions } from "./branches";
 import type { ScriptPreviewStore } from "./scripts/previews";
 
 /**
@@ -93,7 +94,15 @@ export type BuiltCommand =
   | { readonly ok: false; readonly message: string; readonly code?: string; readonly elementIds?: readonly string[] };
 
 // db-shape: MCP tool arguments (which model to open), not a database row
-export type ModelArgs = { project_id: string; model_id: string; level?: string; zone?: string; base_revision?: number };
+export type ModelArgs = {
+  project_id: string;
+  model_id: string;
+  /** Optional hosted branch ID, exact branch name, or "main" to target instead of the thread's default branch. */
+  branch?: string;
+  level?: string;
+  zone?: string;
+  base_revision?: number;
+};
 
 export interface ModelAccess {
   /** The model as the caller reads it (the host checks read access first); the session closes after `work`. */
@@ -227,6 +236,14 @@ export interface ScriptToolHost {
    * Fail-closed: absent or false strips `privateNote`.
    */
   includePrivateNotes?(extra: unknown, projectId: string, modelId: string): boolean | Promise<boolean>;
+  /** Optional hosted branch lifecycle actions (defaults to `sessionBranchActions` talking directly to the model server). */
+  readonly branches?: BranchActions;
+  /**
+   * Optional host-side provider of linked IFC/architectural surface sources for
+   * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,
+   * `snapToLinkedWall`, and `building.surfacesAt`.
+   */
+  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
   now?(): Date;
 }
 

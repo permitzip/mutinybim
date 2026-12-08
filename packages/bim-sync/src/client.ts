@@ -510,7 +510,8 @@ export class SyncClient implements SyncAdapter {
   }
 
   checkHead(): void {
-    if (!this.confirmed) return;
+    // A reconnect keeps the old view until its welcome. Don't compare this socket's head with that old view.
+    if (!this.confirmed || this.helloAt !== null) return;
     this.headCheckBases.push(this.confirmed.revision);
     if (this.headCheckBases.length > 32) this.headCheckBases.shift();
     this.send({ type: "heartbeat", lastRevision: this.confirmed.revision, sentAt: Date.now() });
@@ -541,7 +542,13 @@ export class SyncClient implements SyncAdapter {
           this.events.onDenied?.(NO_SUCH_MODEL);
           return;
         }
+        const priorBranch = this.branchRef;
         this.branchRef = msg.branch ?? null;
+        const rebasedBranch =
+          priorBranch !== null &&
+          msg.branch !== undefined &&
+          priorBranch.modelId === msg.branch.modelId &&
+          priorBranch.baseRevision !== msg.branch.baseRevision;
         if (msg.actor) {
           this.actor = msg.actor;
           this.pending = this.pending.map((req) => ({ ...req, actor: msg.actor! }));
@@ -550,8 +557,8 @@ export class SyncClient implements SyncAdapter {
         this.events.onWriteAccess?.(msg.canWrite);
         const heldRevision = this.confirmed?.revision;
         const welcomeRevision = msg.model.revision;
-        if (heldRevision !== undefined && welcomeRevision < heldRevision && welcomeRevision >= this.durableRevision) {
-          // Edits we were shown never became durable (the server stopped first). The fresh copy
+        if (rebasedBranch || (heldRevision !== undefined && welcomeRevision < heldRevision && welcomeRevision >= this.durableRevision)) {
+          // Edits we were shown never became durable (or the branch rebased onto a newer Main). The fresh copy
           // replaces them; our own unsaved edits are re-run on it, so send them from its revision.
           this.rebasePending(welcomeRevision);
         }
@@ -559,8 +566,8 @@ export class SyncClient implements SyncAdapter {
         this.serverProtocol = msg.protocol;
         this.markReceiptOnly(msg.canWrite);
         this.confirmed = sliceModel(withReadableSettings(msg.model), this.interest);
-        // A fresh copy: earlier changesets stay true unless the model went backwards.
-        this.history = this.history.filter((cs) => cs.revision <= msg.model.revision);
+        // A fresh copy: earlier changesets stay true unless the model went backwards or the branch rebased.
+        this.history = rebasedBranch ? [] : this.history.filter((cs) => cs.revision <= msg.model.revision);
         this.pendingArea = null;
         this.storageMessage = null;
         this.setStatus("live");
@@ -581,6 +588,7 @@ export class SyncClient implements SyncAdapter {
         if (this.helloAt !== null) this.meter?.recordJoin(now() - this.helloAt, this.welcomed);
         this.helloAt = null;
         this.welcomed = true;
+        if (rebasedBranch && msg.branch) this.events.onBranchState?.(msg.branch);
         this.emitView();
         this.emitSaveState();
         // An early clock sample, so remote-visibility numbers start with the session.
@@ -756,6 +764,7 @@ export class SyncClient implements SyncAdapter {
         return;
       case "branches":
       case "branch_saved":
+      case "branch_rebase_result":
       case "versions":
       case "version_saved":
       case "version_deleted":
@@ -782,6 +791,7 @@ export class SyncClient implements SyncAdapter {
         clearTimeout(pending.timer);
         this.requests.delete(msg.requestId);
         if (msg.type === "branch_saved" && this.branchRef?.modelId === msg.branch.modelId) this.branchRef = msg.branch;
+        if (msg.type === "branch_rebase_result" && msg.status === "rebased" && this.branchRef?.modelId === msg.branch.modelId) this.branchRef = msg.branch;
         pending.resolve(msg);
         return;
       }

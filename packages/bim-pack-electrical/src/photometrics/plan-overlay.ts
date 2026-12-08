@@ -230,6 +230,7 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
   let legendTitle = "";
   let legendMetrics = "";
   let overallPass = false;
+  let overallChecked = true;
   let siteResult: ReturnType<typeof evaluateExteriorSitePhotometrics> | null = null;
 
   if (mode === "site") {
@@ -262,11 +263,13 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
       workplaneHeightIn: hints.workplaneHeightIn ?? 0,
     });
     // Draw stair zones first so true 3D stair tread readings always take label priority over adjacent room boundaries
-    for (const p of res.paths) if (p.kind === "stair") zones.push(p);
-    for (const p of res.paths) if (p.kind !== "stair") zones.push(p);
+    const checkedPaths = res.paths.filter((path) => path.evidence.status !== "not_checked");
+    for (const p of checkedPaths) if (p.kind === "stair") zones.push(p);
+    for (const p of checkedPaths) if (p.kind !== "stair") zones.push(p);
     overallPass = res.pass;
-    legendTitle = `EGRESS LIGHTING (NFPA 101) — ${res.pass ? "PASS" : "FAIL"}`;
-    legendMetrics = `INIT ${res.overallAvgFc.toFixed(1)} AVG / ${res.overallMinFc.toFixed(2)} MIN FC | 90-MIN ${res.overallAvgFc90Min.toFixed(1)} / ${res.overallMinFc90Min.toFixed(2)} FC`;
+    overallChecked = res.coverage.status !== "not_checked";
+    legendTitle = overallChecked ? `EGRESS LIGHTING (NFPA 101) — ${res.pass ? "PASS" : "FAIL"}` : "MODELED EGRESS LIGHTING - NOT CHECKED";
+    legendMetrics = !overallChecked ? "Incomplete route or emergency fixture evidence" : `INIT ${res.overallAvgFc.toFixed(1)} AVG / ${res.overallMinFc.toFixed(2)} MIN FC | 90-MIN ${res.overallAvgFc90Min.toFixed(1)} / ${res.overallMinFc90Min.toFixed(2)} FC`;
   } else {
     const res = evaluateNormalPhotometrics(ctx.model, {
       ...(levelFilter ? { level: levelFilter } : {}),
@@ -288,7 +291,7 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
     legendMetrics = `AVG ${res.overallAvgFc.toFixed(1)} FC | MIN ${res.overallMinFc.toFixed(1)} FC | LPD ${res.overallLpdWPerSqFt.toFixed(2)} W/SF`;
   }
 
-  if (zones.length === 0) return;
+  if (zones.length === 0 && overallChecked) return;
 
   const prims: Primitive[] = ctx.prims;
 
@@ -458,7 +461,7 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
   if (badgeW >= 36 && ctx.window.max.y - ctx.window.min.y >= 20) {
     const bx = ctx.window.max.x - badgeW - 2.0;
     const by = ctx.window.min.y + 1.5;
-    const accent = overallPass ? "#0f766e" : "#dc2626";
+    const accent = !overallChecked ? "#334155" : overallPass ? "#0f766e" : "#dc2626";
     prims.push({
       kind: "fill",
       points: [

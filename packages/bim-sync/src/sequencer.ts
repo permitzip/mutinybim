@@ -1,7 +1,7 @@
 import { canonicalJson, planCommit, type Changeset, type CommandRequest, type CommitDecision, type ModelState, type ServerCommandContext, type UpgradePolicy } from "@permitzip/bim-kernel";
 import { decideWithUpgrades } from "./upgrade-policy";
 import { isPipelinedStore, type DecidedCommit, type PipelinedCommitStore } from "./group-commit";
-import { PipelineBrokenError, StaleLeaseError, keyReusedOutcome, mergeHistory, withoutCommandDigest, type CommitOutcome, type CommitStore } from "./store";
+import { PipelineBrokenError, StaleLeaseError, keyReusedOutcome, mergeHistory, withoutCommandDigest, type CommitOutcome, type CommitStore, type StoreHeadSnapshot } from "./store";
 import { commandDigest } from "./command-digest";
 import { PointReadsBuilder } from "./point-reads-idle";
 
@@ -120,6 +120,10 @@ export class Sequencer {
     return this.store.head();
   }
 
+  async headSnapshot(): Promise<StoreHeadSnapshot> {
+    return this.store.headSnapshot ? this.store.headSnapshot() : { model: await this.store.head() };
+  }
+
   changesSince(revision: number): Promise<readonly Changeset[]> {
     return this.store.changesSince(revision);
   }
@@ -190,6 +194,16 @@ export class Sequencer {
     if (this.group) await this.queue.then(() => this.drain());
     const model = await this.store.head();
     return { revision: model.revision, model, canonical: canonicalJson(model) };
+  }
+
+  /** Run an exclusive model-level operation (such as rebasing a branch) serialized with all commits after draining pending writes. */
+  serialize<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(async () => {
+      if (this.group) await this.drain();
+      return fn();
+    });
+    this.queue = run.catch(() => {});
+    return run;
   }
 
   private _upgradePolicy: UpgradePolicy = () => false;

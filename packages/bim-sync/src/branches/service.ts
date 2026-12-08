@@ -1,6 +1,8 @@
 import {
   ForkHistoryError,
   HISTORY_MAIN_LINEAGE_ID,
+  branchAcceptsEdits,
+  branchClosedMessage,
   branchModelId,
   forkSteps,
   parseBranchModelId,
@@ -42,13 +44,26 @@ export interface BranchServiceOptions {
   readonly branch?: BranchRef | null;
   /** The model as it stands (round 9 `coverage_check` reads classes, systems and sheets from it). Absent: coverage isn't served. */
   readonly head?: () => Promise<ModelState>;
+  /** On a branch: pull/rebase Main's latest changes into this open branch without overwriting conflicts. */
+  readonly rebase?: (who: BranchCaller) => Promise<Omit<Extract<BranchServerMessage, { type: "branch_rebase_result" }>, "type" | "requestId">>;
 }
 
 /** Round 8b words, no longer said by this service (a branch session makes a copy of itself, round 11); kept for callers that still read it. */
 export const START_BRANCH_FROM_MAIN = "Branches start from Main. Switch back to Main, then start a new branch.";
 export const NOT_ON_A_BRANCH = "This session is on Main, so there is no Main to compare with. Open a branch first.";
+export const HISTORY_EDIT_PENDING = "This revision includes an edit of yours that is still being saved. Try again when it is saved.";
 const REQUEST_FAILED = "The model server couldn't do that just now; see its log. Try again.";
 const NO_SUCH_COPY = "That copy no longer exists. Pick another from the list.";
+
+/**
+ * Whether a `state_at` read names the copy this service serves (no model; "main" while on Main; this copy's own id). Only
+ * that history holds the caller's edits still being saved, so only that read is held back until they are.
+ */
+export function stateAtReadsThisCopy(model: "main" | { readonly branchId: string } | undefined, current: BranchRef | null): boolean {
+  if (model === undefined) return true;
+  if (model === "main") return current === null;
+  return current !== null && model.branchId === current.branchId;
+}
 
 function isLineageStore(registry: BranchRegistry): registry is BranchRegistry & LineageStore {
   return typeof Reflect.get(registry, "rows") === "function" && typeof Reflect.get(registry, "createCopy") === "function";
@@ -80,12 +95,12 @@ export class BranchService {
 
   private readonly stateListeners = new Set<(ref: BranchRef) => void>();
 
-  /** The branch's record changed elsewhere (closed, merged). Listeners hear only a change of state. */
+  /** The branch's record changed elsewhere (closed, merged, rebased). Listeners hear state or base-revision changes. */
   setCurrent(ref: BranchRef): void {
     const prior = this.branch;
     if (!prior || ref.modelId !== prior.modelId) return;
     this.branch = ref;
-    if (prior.state === ref.state) return;
+    if (prior.state === ref.state && prior.baseRevision === ref.baseRevision) return;
     for (const listener of this.stateListeners) {
       try {
         listener(ref);
@@ -101,10 +116,10 @@ export class BranchService {
     return () => this.stateListeners.delete(listener);
   }
 
-  async handle(msg: BranchClientMessage, who: BranchCaller): Promise<BranchServerMessage> {
+  async handle(msg: BranchClientMessage, who: BranchCaller, visibleRevision?: (head: number) => number): Promise<BranchServerMessage> {
     const { requestId } = msg;
     try {
-      return await this.answer(msg, who);
+      return await this.answer(msg, who, visibleRevision);
     } catch (err) {
       if (err instanceof BranchRefusal || err instanceof ForkHistoryError || err instanceof CoverageRefusal) return { type: "request_refused", requestId, reason: err.message };
       console.error("[bim-sync] branch request failed", { type: msg.type, modelId: this.opts.modelId, err });
@@ -112,7 +127,7 @@ export class BranchService {
     }
   }
 
-  private async answer(msg: BranchClientMessage, who: BranchCaller): Promise<BranchServerMessage> {
+  private async answer(msg: BranchClientMessage, who: BranchCaller, visibleRevision?: (head: number) => number): Promise<BranchServerMessage> {
     const { requestId } = msg;
     const registry = this.opts.registry;
     switch (msg.type) {
@@ -135,6 +150,17 @@ export class BranchService {
         const branch = await registry.close(id, who.actorId);
         this.setCurrent(branch);
         return { type: "branch_saved", requestId, branch };
+      }
+      case "branch_rebase": {
+        const branch = this.branch;
+        if (!branch) throw new BranchRefusal(NOT_ON_A_BRANCH);
+        if (!branchAcceptsEdits(branch.state)) throw new BranchRefusal(branchClosedMessage(branch.state));
+        if (!who.canWrite && !who.lineage) throw new BranchRefusal(BRANCH_EDIT_REQUIRED);
+        if (who.lineage && isLineageStore(registry)) await this.requireEditOn(registry, who.lineage, branch.branchId);
+        if (!this.opts.rebase) throw new BranchRefusal("Rebasing from Main isn't available on this model server yet.");
+        const result = await this.opts.rebase(who);
+        if (result.status === "rebased") this.setCurrent(result.branch);
+        return { type: "branch_rebase_result", requestId, ...result };
       }
       case "version_list":
         return { type: "versions", requestId, head: await this.opts.history.headRevision(), versions: await registry.versions(this.opts.modelId) };
@@ -159,7 +185,14 @@ export class BranchService {
         } else {
           history = this.opts.history;
         }
-        const at = msg.revision === "head" ? await history.headRevision() : msg.revision;
+        // Only a read of this copy can show the caller's own edit that is still being saved; Main and other copies keep their own.
+        const visible = stateAtReadsThisCopy(msg.model, this.branch) ? visibleRevision : undefined;
+        let at = msg.revision;
+        if (at === "head") {
+          const head = await history.headRevision();
+          at = visible?.(head) ?? head;
+        }
+        if (visible && visible(at) < at) throw new BranchRefusal(HISTORY_EDIT_PENDING);
         return { type: "state_at_result", requestId, revision: at, elements: await history.elementsAt(at, msg.ids) };
       }
       case "changed_between": {
@@ -255,26 +288,38 @@ export class BranchService {
         const rawMain = await main.changesBetween(mainFrom, mainHead);
         const mainCommits = rawMain.slice(-limit).map((cs) => summarizeChangeset(cs, HISTORY_MAIN_LINEAGE_ID));
         const branchCommits: Record<string, readonly HistoryCommitSummary[]> = {};
-        if (includeBranches && this.opts.historyOfBranch) {
-          const visible = who.lineage && isLineageStore(registry)
-            ? await this.readableBranches(registry, who.lineage)
-            : await registry.list(this.baseModelId);
-          for (const b of visible) {
-            try {
-              const opened = await this.branchHistoryOf(b.branchId, who);
-              const bHead = await opened.history.headRevision();
-              if (bHead > b.baseRevision) {
-                const from = Math.max(b.baseRevision, bHead - limit);
-                const rawB = await opened.history.changesBetween(from, bHead);
-                branchCommits[b.branchId] = rawB
-                  .filter((cs) => Number(cs.revision) > b.baseRevision)
-                  .slice(-limit)
-                  .map((cs) => summarizeChangeset(cs, b.branchId));
-              } else {
+        if (includeBranches) {
+          const readBranchOwn = async (branch: BranchRef, history: HistoryReader): Promise<readonly HistoryCommitSummary[]> => {
+            const bHead = await history.headRevision();
+            if (bHead <= branch.baseRevision) return [];
+            const from = Math.max(branch.baseRevision, bHead - limit);
+            const rawB = await history.changesBetween(from, bHead);
+            return rawB
+              .filter((cs) => Number(cs.revision) > branch.baseRevision)
+              .slice(-limit)
+              .map((cs) => summarizeChangeset(cs, branch.branchId));
+          };
+          if (this.opts.historyOfBranch) {
+            const visible = who.lineage && isLineageStore(registry)
+              ? await this.readableBranches(registry, who.lineage)
+              : await registry.list(this.baseModelId);
+            for (const b of visible) {
+              try {
+                if (this.branch && b.branchId === this.branch.branchId) {
+                  branchCommits[b.branchId] = await readBranchOwn(b, this.opts.history);
+                } else {
+                  const opened = await this.branchHistoryOf(b.branchId, who);
+                  branchCommits[b.branchId] = await readBranchOwn(b, opened.history);
+                }
+              } catch {
                 branchCommits[b.branchId] = [];
               }
+            }
+          } else if (this.branch) {
+            try {
+              branchCommits[this.branch.branchId] = await readBranchOwn(this.branch, this.opts.history);
             } catch {
-              branchCommits[b.branchId] = [];
+              branchCommits[this.branch.branchId] = [];
             }
           }
         }

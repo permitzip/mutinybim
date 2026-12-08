@@ -161,6 +161,7 @@ export * from "./balance";
 export * from "./spaces";
 export { previewWallGapRepair, type WallGapEnd, type WallGapRepairPreview } from "./spaces/wall-gap-repair";
 export * from "./surfaces";
+export { flatSlabTopOffsetMm } from "./placement/slab-top";
 export * from "./blocks";
 export * from "./questions";
 export * from "./submittals";
@@ -182,6 +183,7 @@ export * from "./qto/types";
 export * from "./qto";
 export * from "./drawing/issue-variants";
 export * from "./drawing/deliverable-matrix";
+export * from "./drawing/deliverable-approval";
 // Authoring helpers for add-ons: field-provider writers and readers, form-schedule grids, room-outline geometry.
 export { pushTo } from "./collections";
 export * as fieldProviderSupport from "./fields/providers/support";

@@ -552,11 +552,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## create_load
 
-- loads: { id: string; anchor?: { kind: "none" } | { kind: "space"; id: string } | { kind: "zone"; id: string } | { kind: "run_end"; hostId: string; port: string } | { kind: "point"; levelId: string; position: {…} } | { kind: "part"; partId: string; connector?: string }; connectionType?: string; values?: { wsfu_cold?: number; wsfu_hot?: number; wsfu_total?: number; dfu?: number; gpm_fixed?: number; gph_demand?: number; mbh?: number; min_inlet_pressure?: number; cfm?: number; va?: number; sizes?: {…}; custom?: {…}[] }; mark?: string; schematic?: boolean; note?: string; service?: "power"|"cold_water"|"hot_water"|"sanitary"|"grease_waste"|"gas"|"supply_air"|"outside_air"|"exhaust_air"|"heat_gain"; basis?: "lump"|"density"|"count"|"calc"; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; count?: number; servedBy?: string; source?: { kind: "code"|"calc"|"engineer"|"client"|"vendor_doc"; ref: string }; future?: boolean }[]
+- loads: { id: string; anchor?: { kind: "none" } | { kind: "space"; id: string } | { kind: "zone"; id: string } | { kind: "run_end"; hostId: string; port: string } | { kind: "point"; levelId: string; position: {…} } | { kind: "part"; partId: string; connector?: string }; connectionType?: string; values?: { wsfu_cold?: number; wsfu_hot?: number; wsfu_total?: number; dfu?: number; gpm_fixed?: number; gph_demand?: number; mbh?: number; min_inlet_pressure?: number; cfm?: number; va?: number; sizes?: {…}; custom?: {…}[] }; mark?: string; schematic?: boolean; note?: string; service?: "power"|"cold_water"|"hot_water"|"sanitary"|"grease_waste"|"gas"|"supply_air"|"outside_air"|"exhaust_air"|"heat_gain"; basis?: "lump"|"density"|"count"|"calc"; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; count?: number; servedBy?: string; source?: { kind: "code"|"calc"|"engineer"|"client"|"vendor_doc"; ref: string }; templateKey?: string; future?: boolean }[]
 
 ## create_load_point
 
-- points: { hostId: string; port: string; connectionType?: string; values?: { wsfu_cold?: number; wsfu_hot?: number; wsfu_total?: number; dfu?: number; gpm_fixed?: number; gph_demand?: number; mbh?: number; min_inlet_pressure?: number; cfm?: number; va?: number; sizes?: {…}; custom?: {…}[] }; mark?: string; schematic?: boolean; note?: string }[]
+- points: { hostId: string; port: string; connectionType?: string; templateKey?: string; values?: { wsfu_cold?: number; wsfu_hot?: number; wsfu_total?: number; dfu?: number; gpm_fixed?: number; gph_demand?: number; mbh?: number; min_inlet_pressure?: number; cfm?: number; va?: number; sizes?: {…}; custom?: {…}[] }; mark?: string; schematic?: boolean; note?: string }[]
 
 ## create_mounting_plane
 
@@ -863,8 +863,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - count?: number
 - servedBy?: string
 - source?: { kind: "code"|"calc"|"engineer"|"client"|"vendor_doc"; ref: string }
+- templateKey?: string
 - future?: boolean
 - clearServedBy?: boolean
+- clearTemplateKey?: boolean
 
 ## edit_local_rule
 
@@ -949,7 +951,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - displayMode?: "background"|"foreground"
 - colorMode?: "preserve"|"halftone"|"monochrome"
 - hiddenLayers?: string[]
-- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string }
+- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string; externalDrawingCount?: number }
 
 ## edit_zone
 
@@ -1177,14 +1179,14 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - underlayId: string
 - levelId: string
-- source: { format: "pdf"|"image"|"dxf"|"dwg"; provider: string; ref: string; page?: number; name: string; sourceDigest?: string }
+- source: { format: "pdf"|"image"|"dxf"|"dwg"; provider: string; ref: string; page?: number; name: string; sourceDigest?: string; sourceFileDigest?: string }
 - opacityPct?: number
 - placement?: { kind: "level"; levelId: string; elevationOffsetMm?: number } | { kind: "reference_plane"; referencePlaneId: string; baseElevationMm?: number; offsetMm?: number; flipNormal?: boolean } | { kind: "view_plane"; viewId: string; offsetMm?: number } | { kind: "plane"; origin: { x: number; y: number; z: number }; uAxis: { x: number; y: number; z: number }; vAxis: { x: number; y: number; z: number } }
 - viewOnlyId?: string
 - displayMode?: "background"|"foreground"
 - colorMode?: "preserve"|"halftone"|"monochrome"
 - hiddenLayers?: string[]
-- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string }
+- vectors?: { layers: { name: string; color?: string; visible?: boolean }[]; segments: unknown[][]; segments3d?: unknown[][]; texts?: { x: number; y: number; z?: number; text: string; height: number; rotationDeg?: number; layerIndex: number }[]; bounds: { minX: number; minY: number; maxX: number; maxY: number; minZ?: number; maxZ?: number }; cadUnit?: "mm"|"cm"|"m"|"in"|"ft"; sourceVersion?: string; externalDrawingCount?: number }
 - calibration?: { method: "two_points"; a: { x: number; y: number }; b: { x: number; y: number }; distanceMm: number } | { method: "stated_scale"; scale: string; pixelsPerInch?: number } | { method: "cad_units"; unit: "mm"|"cm"|"m"|"in"|"ft" }
 - modelAt?: { x: number; y: number }
 - rotationDeg?: number
@@ -1776,12 +1778,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - loadId?: string
 - loadPointId?: string
-- into: { id: string; anchor?: { kind: "none" } | { kind: "space"; id: string } | { kind: "zone"; id: string } | { kind: "run_end"; hostId: string; port: string } | { kind: "point"; levelId: string; position: {…} } | { kind: "part"; partId: string; connector?: string }; connectionType?: string; values: { wsfu_cold?: number; wsfu_hot?: number; wsfu_total?: number; dfu?: number; gpm_fixed?: number; gph_demand?: number; mbh?: number; min_inlet_pressure?: number; cfm?: number; va?: number; sizes?: {…}; custom?: {…}[] }; mark?: string; schematic?: boolean; note?: string; service?: "power"|"cold_water"|"hot_water"|"sanitary"|"grease_waste"|"gas"|"supply_air"|"outside_air"|"exhaust_air"|"heat_gain"; basis?: "lump"|"density"|"count"|"calc"; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; count?: number; servedBy?: string; source?: { kind: "code"|"calc"|"engineer"|"client"|"vendor_doc"; ref: string }; future?: boolean }[]
+- into: { id: string; anchor?: { kind: "none" } | { kind: "space"; id: string } | { kind: "zone"; id: string } | { kind: "run_end"; hostId: string; port: string } | { kind: "point"; levelId: string; position: {…} } | { kind: "part"; partId: string; connector?: string }; connectionType?: string; values: { wsfu_cold?: number; wsfu_hot?: number; wsfu_total?: number; dfu?: number; gpm_fixed?: number; gph_demand?: number; mbh?: number; min_inlet_pressure?: number; cfm?: number; va?: number; sizes?: {…}; custom?: {…}[] }; mark?: string; schematic?: boolean; note?: string; service?: "power"|"cold_water"|"hot_water"|"sanitary"|"grease_waste"|"gas"|"supply_air"|"outside_air"|"exhaust_air"|"heat_gain"; basis?: "lump"|"density"|"count"|"calc"; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; count?: number; servedBy?: string; source?: { kind: "code"|"calc"|"engineer"|"client"|"vendor_doc"; ref: string }; templateKey?: string; future?: boolean }[]
 
 ## split_load_point
 
 - loadPointId: string
-- into: { hostId: string; port: string; connectionType?: string; values: { wsfu_cold?: number; wsfu_hot?: number; wsfu_total?: number; dfu?: number; gpm_fixed?: number; gph_demand?: number; mbh?: number; min_inlet_pressure?: number; cfm?: number; va?: number; sizes?: {…}; custom?: {…}[] }; mark?: string; schematic?: boolean; note?: string }[]
+- into: { hostId: string; port: string; connectionType?: string; templateKey?: string; values: { wsfu_cold?: number; wsfu_hot?: number; wsfu_total?: number; dfu?: number; gpm_fixed?: number; gph_demand?: number; mbh?: number; min_inlet_pressure?: number; cfm?: number; va?: number; sizes?: {…}; custom?: {…}[] }; mark?: string; schematic?: boolean; note?: string }[]
 
 ## split_run
 

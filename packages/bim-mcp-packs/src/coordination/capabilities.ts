@@ -1,6 +1,5 @@
-import type { BranchRef, LinkedSurfaceSource, ModelState } from "@permitzip/bim-kernel";
+import type { LinkedSurfaceSource, ModelState } from "@permitzip/bim-kernel";
 import type { LinkedModelIndex, LintConfig, LintEngine } from "@permitzip/bim-lint";
-import type { AgentSession } from "@permitzip/bim-sync";
 import type { Extra } from "../runtime";
 
 /**
@@ -107,23 +106,6 @@ export interface LintToolsHost {
 export type LinkedSurfaceSources = (extra: Extra, projectId: string) => Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
 
 // ---------------------------------------------------------------------------
-// Branches
+// Branches (canonical contracts live in @permitzip/bim-mcp)
 
-export type AgentBranchResult =
-  | { readonly status: "started"; readonly branch: BranchRef; readonly thread: "switched" | "no_thread" | "not_switched"; readonly message: string }
-  | { readonly status: "checked_out"; readonly branch: BranchRef | null; readonly thread: "switched" | "no_thread" | "not_switched"; readonly message: string }
-  | { readonly status: "proposed"; readonly proposalId: string; readonly message: string }
-  | { readonly status: "refused"; readonly message: string };
-
-/** The branch actions open to one caller, behind the person's Approve. */
-export interface CallerBranchActions {
-  /** Start a branch from Main (the session is on Main), then point this thread at it. */
-  start(input: { readonly session: AgentSession; readonly name: string; readonly fromVersion?: number }): Promise<AgentBranchResult>;
-  /** Switch this thread onto an existing open branch (by id or name), or "main" to return to Main. */
-  checkout(input: { readonly session: AgentSession; readonly target: string }): Promise<AgentBranchResult>;
-  /** Propose this thread's branch to Main; people approve it. */
-  proposeMerge(input: { readonly session: AgentSession; readonly userId: string }): Promise<AgentBranchResult>;
-}
-
-/** The branch actions for a caller on a project (resolved after the caller's own checks; throws when they can't be). */
-export type BranchActions = (extra: Extra, projectId: string) => Promise<CallerBranchActions>;
+export type { AgentBranchResult, BranchActions, CallerBranchActions } from "@permitzip/bim-mcp";
