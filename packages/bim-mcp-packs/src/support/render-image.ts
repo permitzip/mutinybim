@@ -120,7 +120,14 @@ export function renderSceneImage(
   const resvg = new Resvg(doc, {
     fitTo: { mode: "width", value: widthPx },
     background: "#ffffff",
-    font: { fontFiles: noteFonts(opts.fontDir), loadSystemFonts: false, defaultFontFamily: "Liberation Sans" },
+    font: {
+      fontFiles: noteFonts(opts.fontDir),
+      loadSystemFonts: false,
+      defaultFontFamily: "Liberation Sans",
+      sansSerifFamily: "Liberation Sans",
+      serifFamily: "Liberation Sans",
+      monospaceFamily: "Liberation Sans",
+    },
   });
   const rendered = resvg.render();
   return { png: Buffer.from(rendered.asPng()), widthPx: rendered.width, heightPx: rendered.height, region, dpi: Math.round(dpi * 10) / 10 };
