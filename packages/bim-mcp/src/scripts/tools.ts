@@ -1113,7 +1113,7 @@ const referenceIndex = (keepsScripts: boolean) => ({
   workflow: "recipe->bim_check_output->bim_run_script->bim_apply_output",
   ...(keepsScripts ? { send_once: `script_id:{id}|{id,replace:[{old,new}]}; topic:"${SENDING_SCRIPTS.name}"` } : {}),
   read_more: "stage|namespace|search|topic|command|example",
-  module: 'import {defineScript,...kit} from "@permitzip/bim-script"; export default defineScript({kind,reads,parameters,run(ctx,v){}})',
+  module: "Copy the defineScript module from a start_here example.",
   kit: kitByNamespace(),
   tasks: Object.fromEntries([...KIT_RECIPES, connectorEndTypesRecipe()].map((r) => [r.task, r.name])),
   rules: {
