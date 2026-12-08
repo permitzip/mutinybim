@@ -1,7 +1,8 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, asRevision, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asRevision, flatSlabTopOffsetMm, verticalPrism, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { danglingReferences, exportIfc, readStep, type ReadEntity, type StepFile } from "../src";
+import { danglingReferences, exportIfc, readIfcSource, readStep, type ReadEntity, type StepFile } from "../src";
+import { elementSolids } from "../../bim-viewer-3d/src/native-geometry";
 import { num, ofType, ref, refs, text } from "./a13a-ifc-support";
 
 // A sample roof deck with two stair openings. All dimensions are millimetres.
@@ -72,5 +73,31 @@ describe("IFC slab through openings", () => {
     expect(profile.type).toBe("IFCARBITRARYCLOSEDPROFILEDEF");
     expect(ofType(file, "IFCARBITRARYPROFILEDEFWITHVOIDS")).toEqual([]);
     expect(Buffer.from(bytes).equals(Buffer.from(exported(model).bytes))).toBe(true);
+  });
+});
+
+describe("the same flat slab placement in native and IFC geometry", () => {
+  it.each([
+    { vertical: "top", offsetMm: 400, bottom: 3850, top: 4000 },
+    { vertical: "center", offsetMm: 400, bottom: 3925, top: 4075 },
+    { vertical: "bottom", offsetMm: -350, bottom: 3250, top: 3400 },
+  ] as const)("uses the authored $vertical face and preserves XY and depth", ({ vertical, offsetMm, bottom, top }) => {
+    const m = new Log(slabModel());
+    m.ok({ type: "set_element_placement", elementId: "deck", placement: { kind: "area", levelId: "roof", outline: OUTLINE, offsetMm, vertical } });
+    const model = m.head;
+    const slab = model.elements.deck;
+    if (slab?.kind !== "slab") throw new Error("Missing test slab.");
+    expect(flatSlabTopOffsetMm(slab)).toBe(top - 3600);
+    const display = elementSolids(slab, undefined, model)[0];
+    if (display?.shape !== "box") throw new Error("Missing rectangular slab display.");
+    expect(display.center[1]).toBeCloseTo((top + bottom) / 2000, 9);
+    expect(display.size[1]).toBeCloseTo(0.15, 9);
+
+    const artifact = exportIfc({ model, project: { id: "sample-deck", name: "Synthetic slab" }, timeStamp: "2026-01-01T00:00:00Z", fileName: "synthetic.ifc" });
+    const source = readIfcSource(artifact.text, { sourceId: "synthetic", label: "Synthetic slab", disciplines: ["architecture"] });
+    const product = source.products.find((p) => p.sourceId === artifact.report.globalIds.deck);
+    const prism = product && verticalPrism(product.geometry);
+    expect(prism).toMatchObject({ bottom, top });
+    expect(prism?.outline).toEqual(OUTLINE);
   });
 });

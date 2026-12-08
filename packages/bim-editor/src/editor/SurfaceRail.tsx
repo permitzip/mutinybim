@@ -97,6 +97,7 @@ export interface SurfaceRailProps {
   readonly onViewChange: LinkedModelsProps['onViewChange']
   readonly onCanEditChange: LinkedModelsProps['onCanEditChange']
   readonly fixtureReferences: LinkedModelsProps['fixtureReferences']
+  readonly onInspectProposalObject?: LinkedModelsProps['onInspectProposalObject']
   /** Rail › Checklist (what the code studies say still needs attention). */
   readonly onOpenChecklist?: () => void
   /** Optional override for the left rail collapse shortcut (default `[`; pass `null` to disable). */
@@ -439,6 +440,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
             onViewChange={props.onViewChange}
             onCanEditChange={props.onCanEditChange}
             fixtureReferences={props.fixtureReferences}
+            onInspectProposalObject={props.onInspectProposalObject}
             displayControl={(ref) => <LinkedModelDisplaySelect display={linkedDisplay} referenceId={ref.id} label={ref.label} />}
             disciplineSet={() => openModelPackSet(props.store)}
           />

@@ -10,6 +10,7 @@ import type { DetailLevel } from "../part-model/schema";
 import { mountedPositions } from "../part-mount";
 import { placedGeometry, placedIntakePrimitives } from "../part-placed";
 import { localBounds, partToWorld, resolveGeometry, type ResolvedPrimitive } from "../parts";
+import { flatSlabTopOffsetMm } from "../placement/slab-top";
 import { wallBodyProfile } from "../placement/surface-bind";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
@@ -996,7 +997,8 @@ function appendElementGeometry(
     case "slab": {
       if (el.outline.length < 3 || !(el.thickness > 0)) return "handled";
       const holes = el.placement?.kind === "area" && el.placement.holes ? el.placement.holes : [];
-      appendPrism(builder, el.outline, holes, floorMm - el.thickness, floorMm);
+      const top = floorMm + flatSlabTopOffsetMm(el);
+      appendPrism(builder, el.outline, holes, top - el.thickness, top);
       return "handled";
     }
     case "ceiling": {
