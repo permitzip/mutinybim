@@ -14,7 +14,7 @@ export { BASE_REVISION, BRANCH_ARG, TRADE_BASE_REVISION, TRADE_TARGET, PROJECT_S
 export { interestOf, withAreaSessionVia, type SessionOpener } from "./area";
 export { resolveAreaLevel, resolveLevelRef } from "./level-ref";
 export { registerBimScriptTools, approvalIo, SEALED_MACHINE_WORDS, type ScriptToolHelpers, type ScriptToolOptions } from "./scripts/tools";
-export { renderScriptRequests } from "./scripts/render-images";
+export { renderScriptRequests, type RenderScriptRequestsOptions } from "./scripts/render-images";
 export {
   exportScriptRequests,
   type ExportArtifactToPersist,

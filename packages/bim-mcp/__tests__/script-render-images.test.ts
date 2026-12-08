@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
+import { sheetViewports, type SheetReference, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
 import { defineScript, documents, markups, runScript, sliceModel } from "@permitzip/bim-script";
 import { renderScriptRequests } from "../src/scripts/render-images";
 
@@ -64,5 +65,81 @@ describe("bim_run_script sheet markup PNG rendering", () => {
     for (const img of images) {
       expect(img.png.subarray(0, 4).toString("hex")).toBe("89504e47");
     }
+  });
+
+  it("loads and renders linked architectural backgrounds for both sheet viewports and standalone views", async () => {
+    const model = createShowcaseDemoModel("showcase-linked-bg-render-test");
+    const sheet = model.elements["sheet-m101"];
+    expect(sheet?.kind).toBe("sheet");
+    if (!sheet || sheet.kind !== "sheet") return;
+    const sheetViews = sheetViewports(model, sheet).map((v) => v.view);
+    const planView = sheetViews.find((v) => v.viewType === "floor_plan") ?? sheetViews[0];
+    expect(planView).toBeDefined();
+    if (!planView) return;
+
+    const makeBackground = (view: ViewElement): SheetReference => ({
+      plan: {
+        id: `bg-${view.id}`,
+        source: { file: "Architecture.ifc", sha256: "abc123" },
+        level: { name: view.props?.level ?? "L1", elevationMm: view.props?.levelElevationMm ?? 0 },
+        cutHeightMm: 1200,
+        bounds: { min: { x: 0, y: 0 }, max: { x: 20000, y: 15000 } },
+        layers: [
+          {
+            id: "arch-walls",
+            discipline: "architecture",
+            kind: "cut",
+            category: "wall",
+            segments: [
+              0, 0, 20000, 0,
+              20000, 0, 20000, 15000,
+              20000, 15000, 0, 15000,
+              0, 15000, 0, 0,
+              0, 7500, 20000, 7500,
+              10000, 0, 10000, 15000,
+            ],
+          },
+        ],
+        labels: [{ text: "LINKED ARCH BACKGROUND", at: { x: 5000, y: 5000 } }],
+      },
+      pen: "heavy",
+      tone: "ink",
+    });
+
+    const requests = [
+      { kind: "sheet" as const, targetId: sheet.id, label: "M-101 with linked bg", dpi: 72, maxPx: 800 },
+      { kind: "view" as const, targetId: planView.id, label: "Plan view with linked bg", dpi: 72, maxPx: 800 },
+    ];
+
+    const plainImages = await renderScriptRequests(model, requests);
+
+    const requestedViewIds: string[] = [];
+    const loadBackgrounds = jest.fn(async (views: readonly ViewElement[]): Promise<ViewBackgrounds> => {
+      requestedViewIds.push(...views.map((v) => v.id));
+      const out: Record<string, readonly SheetReference[]> = {};
+      for (const v of views) out[v.id] = [makeBackground(v)];
+      return out;
+    });
+
+    const bgImages = await renderScriptRequests(model, requests, { loadBackgrounds });
+
+    // Loader called once with deduplicated views across both the sheet viewports and standalone view request
+    expect(loadBackgrounds).toHaveBeenCalledTimes(1);
+    expect(requestedViewIds).toContain(planView.id);
+    expect(new Set(requestedViewIds).size).toBe(requestedViewIds.length);
+    for (const sv of sheetViews) expect(requestedViewIds).toContain(sv.id);
+
+    expect(bgImages).toHaveLength(2);
+    expect(bgImages[0]!.png.subarray(0, 4).toString("hex")).toBe("89504e47");
+    expect(bgImages[1]!.png.subarray(0, 4).toString("hex")).toBe("89504e47");
+    // Background linework must produce visibly different rasterized PNG bytes for both sheet and view renders
+    expect(Buffer.compare(plainImages[0]!.png, bgImages[0]!.png)).not.toBe(0);
+    expect(Buffer.compare(plainImages[1]!.png, bgImages[1]!.png)).not.toBe(0);
+
+    // Direct `backgrounds` option also works without `loadBackgrounds`
+    const directImages = await renderScriptRequests(model, [requests[1]!], {
+      backgrounds: { [planView.id]: [makeBackground(planView)] },
+    });
+    expect(Buffer.compare(directImages[0]!.png, bgImages[1]!.png)).toBe(0);
   });
 });

@@ -1,7 +1,28 @@
 export * from "./define";
 export * from "./determinism";
 export { scriptRefusalOf, scriptRefusalSchema, type ScriptRefusal } from "./refusal";
-export { SLICE_FORMAT, MAX_SLICE_LIBRARY_PARTS, modelAddOns, modelSliceSchema, ScriptReadError, globMatch, sliceModel, sliceAsModel, sliceReader, type ModelSlice, type ScriptAddOn, type SliceBranchInfo, type SliceModelOptions, type SliceReader } from "./slice";
+export {
+  SLICE_FORMAT,
+  MAX_SLICE_LIBRARY_PARTS,
+  modelAddOns,
+  modelSliceSchema,
+  ScriptReadError,
+  globMatch,
+  sliceModel,
+  sliceAsModel,
+  sliceReader,
+  type LinkedElementsFilter,
+  type LinkedModelElement,
+  type LinkedOpeningsFilter,
+  type LinkedSpacesFilter,
+  type LinkedWallSnapScriptOptions,
+  type LinkedWallsFilter,
+  type ModelSlice,
+  type ScriptAddOn,
+  type SliceBranchInfo,
+  type SliceModelOptions,
+  type SliceReader,
+} from "./slice";
 export * from "./output";
 export * from "./context";
 export * from "./check";

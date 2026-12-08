@@ -1,6 +1,30 @@
 import { z } from "zod";
 import { builtinCalcRegistry, type CalcInfo } from "@permitzip/bim-calc";
-import { audienceWithheld as withheldFor, elementLevel, relianceOfRecord, surfaceBoundPlacement, withoutPrivateNote, type AudienceWithheld, type BimElement, type Connection, type ModelSettings, type ModelState, type PartTypeDefinition, type Revision } from "@permitzip/bim-kernel";
+import {
+  audienceWithheld as withheldFor,
+  elementLevel,
+  extractLinkedOpenings,
+  extractLinkedSpaces,
+  extractLinkedWalls,
+  relianceOfRecord,
+  snapToLinkedWallFace,
+  surfaceBoundPlacement,
+  withoutPrivateNote,
+  type AudienceWithheld,
+  type BimElement,
+  type Connection,
+  type LinkedOpening,
+  type LinkedOpeningKind,
+  type LinkedSpace,
+  type LinkedSurfaceElement,
+  type LinkedSurfaceSource,
+  type LinkedWallSegment,
+  type LinkedWallSnap,
+  type ModelSettings,
+  type ModelState,
+  type PartTypeDefinition,
+  type Revision,
+} from "@permitzip/bim-kernel";
 import { installedFirstPartyPacks, modelPackSet, modelStatePackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 
@@ -85,6 +109,8 @@ export interface ModelSlice {
    * `base_revision` keeps newly created element IDs identical to the approved preview.
    */
   readonly seedRevision?: number;
+  /** Linked IFC/architectural reference sources attached by the host for read-only geometric queries and wall-face snapping. */
+  readonly linkedSources?: readonly LinkedSurfaceSource[];
 }
 
 /** Options controlling how `sliceModel` builds a script's model slice. */
@@ -101,6 +127,8 @@ export interface SliceModelOptions {
   readonly branches?: readonly SliceBranchInfo[];
   /** Optional revision used to seed deterministic IDs during disjoint HEAD rebase. */
   readonly seedRevision?: number;
+  /** Linked architectural/IFC surface sources to expose via `ctx.model.linked*` and `ctx.model.snapToLinkedWall`. */
+  readonly linkedSources?: readonly LinkedSurfaceSource[];
 }
 
 /** The calculation registry scripts run (pure: no files, no network). */
@@ -134,6 +162,29 @@ const sliceBranchInfoSchema = z.object({
   baseRevision: z.number().int().min(0),
 });
 
+const linkedSurfaceElementSchema = z.object({
+  globalId: z.string().min(1).max(200),
+  name: z.string().max(400),
+  ifcClass: z.string().min(1).max(120),
+  kind: z.string().max(120),
+  box: z.tuple([
+    z.number().finite(),
+    z.number().finite(),
+    z.number().finite(),
+    z.number().finite(),
+    z.number().finite(),
+    z.number().finite(),
+  ]),
+  hull: z.array(z.number().finite()).max(512).optional(),
+});
+
+const linkedSurfaceSourceSchema = z.object({
+  modelId: z.string().min(1).max(200),
+  label: z.string().max(400),
+  elements: z.array(linkedSurfaceElementSchema).max(50_000),
+  revision: z.string().max(200).optional(),
+});
+
 /** For reading a slice a host sent (the runner's input). Elements and settings stay the kernel's to check when commands run. */
 export const modelSliceSchema = z.object({
   format: z.literal(SLICE_FORMAT),
@@ -161,6 +212,7 @@ export const modelSliceSchema = z.object({
   branch: sliceBranchInfoSchema.nullable().optional(),
   branches: z.array(sliceBranchInfoSchema).max(500).optional(),
   seedRevision: z.number().int().min(0).optional(),
+  linkedSources: z.array(linkedSurfaceSourceSchema).max(32).optional(),
 });
 
 export class ScriptReadError extends Error {
@@ -429,12 +481,59 @@ export function sliceModel(
     ...(options.branch !== undefined ? { branch: options.branch } : {}),
     ...(options.branches !== undefined ? { branches: [...options.branches] } : {}),
     ...(options.seedRevision !== undefined ? { seedRevision: options.seedRevision } : {}),
+    ...(options.linkedSources && options.linkedSources.length > 0 ? { linkedSources: options.linkedSources } : {}),
   };
 }
 
 /** The slice as a model the kernel's commands run on. */
 export function sliceAsModel(slice: ModelSlice): ModelState {
   return { modelId: slice.modelId, revision: slice.revision as Revision, elements: slice.elements, connections: slice.connections, settings: slice.settings };
+}
+
+/** One raw element from a linked architectural/IFC model, enriched with its linked model id and label. */
+export interface LinkedModelElement extends LinkedSurfaceElement {
+  readonly linkedModelId: string;
+  readonly linkedModelLabel: string;
+}
+
+export interface LinkedWallsFilter {
+  readonly levelId?: string;
+  readonly elevationMm?: number;
+  readonly toleranceMm?: number;
+  readonly modelId?: string;
+}
+
+export interface LinkedOpeningsFilter {
+  readonly levelId?: string;
+  readonly elevationMm?: number;
+  readonly toleranceMm?: number;
+  readonly kind?: LinkedOpeningKind;
+  readonly modelId?: string;
+}
+
+export interface LinkedSpacesFilter {
+  readonly levelId?: string;
+  readonly elevationMm?: number;
+  readonly toleranceMm?: number;
+  readonly modelId?: string;
+}
+
+export interface LinkedElementsFilter {
+  readonly ifcClass?: string;
+  readonly kind?: string;
+  readonly levelId?: string;
+  readonly elevationMm?: number;
+  readonly toleranceMm?: number;
+  readonly modelId?: string;
+}
+
+export interface LinkedWallSnapScriptOptions {
+  readonly levelId?: string;
+  readonly elevationMm?: number;
+  readonly toleranceMm?: number;
+  readonly maxDistanceMm?: number;
+  readonly preferRoomSidePoint?: { readonly x: number; readonly y: number };
+  readonly modelId?: string;
 }
 
 /** What a script reads the model through. Beyond its reads: `ScriptReadError`. Elements its own edits made are always readable. */
@@ -451,7 +550,48 @@ export interface SliceReader {
   partTypes(pattern?: string): BimElement[];
   /** A part type the host's library supplied for this run (`ModelSlice.partLibrary`), by type id; undefined when it supplied none. */
   libraryPart(typeId: string): PartTypeDefinition | undefined;
+  /** Wall segments extracted from linked IFC/architectural models attached to this run. */
+  linkedWalls(filter?: LinkedWallsFilter): readonly LinkedWallSegment[];
+  /** Doors, windows, and openings extracted from linked IFC/architectural models attached to this run. */
+  linkedOpenings(filter?: LinkedOpeningsFilter): readonly LinkedOpening[];
+  /** Rooms/spaces extracted from linked IFC/architectural models attached to this run. */
+  linkedSpaces(filter?: LinkedSpacesFilter): readonly LinkedSpace[];
+  /** Raw linked elements filtered by IFC class, kind, level/elevation, or linked model id. */
+  linkedElements(filter?: LinkedElementsFilter): readonly LinkedModelElement[];
+  /** Snap a plan point (mm) to the nearest finish face of a linked wall, returning flush point, outward normal, and rotationDeg (+Y into room). */
+  snapToLinkedWall(point: { readonly x: number; readonly y: number }, opts?: LinkedWallSnapScriptOptions): LinkedWallSnap | null;
   readonly revision: number;
+}
+
+function resolveLinkedElevation(
+  elements: Readonly<Record<string, BimElement>>,
+  levelId: string | undefined,
+  elevationMm: number | undefined,
+): number | undefined {
+  if (elevationMm !== undefined) return elevationMm;
+  if (!levelId) return undefined;
+  const direct = elements[levelId];
+  if (direct?.kind === "level") return direct.elevationMm;
+  const target = levelId.trim().toLowerCase();
+  for (const el of Object.values(elements)) {
+    if (el.kind === "level" && el.name.trim().toLowerCase() === target) {
+      return el.elevationMm;
+    }
+  }
+  return undefined;
+}
+
+function resolveLinkedStoreyUpperMm(
+  elements: Readonly<Record<string, BimElement>>,
+  baseElevationMm: number,
+): number | undefined {
+  let next: number | undefined;
+  for (const el of Object.values(elements)) {
+    if (el.kind === "level" && el.elevationMm > baseElevationMm + 1) {
+      if (next === undefined || el.elevationMm < next) next = el.elevationMm;
+    }
+  }
+  return next;
 }
 
 /**
@@ -462,6 +602,7 @@ export interface SliceReader {
 export function sliceReader(slice: ModelSlice, current: () => ModelState): SliceReader {
   const reads = slice.reads;
   const all = () => Object.values(current().elements);
+  const sources = (): readonly LinkedSurfaceSource[] => slice.linkedSources ?? [];
   return {
     revision: slice.revision,
     get(id) {
@@ -494,6 +635,85 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
     partTypes(pattern = "*") {
       if (!reads.partTypes?.length) throw new ScriptReadError(`This script reads part types, which its reads don't name. Add a pattern such as "${pattern}" to reads.partTypes.`);
       return all().filter((e) => e.kind === "part_type" && globMatch(pattern, e.id) && (reads.partTypes ?? []).some((p) => globMatch(p, e.id)));
+    },
+    linkedWalls(filter = {}) {
+      const elevationMm = resolveLinkedElevation(current().elements, filter.levelId, filter.elevationMm);
+      return extractLinkedWalls(sources(), {
+        ...(elevationMm !== undefined ? { elevationMm } : {}),
+        ...(filter.toleranceMm !== undefined ? { toleranceMm: filter.toleranceMm } : {}),
+        ...(filter.modelId !== undefined ? { modelId: filter.modelId } : {}),
+      });
+    },
+    linkedOpenings(filter = {}) {
+      const elevationMm = resolveLinkedElevation(current().elements, filter.levelId, filter.elevationMm);
+      return extractLinkedOpenings(sources(), {
+        ...(elevationMm !== undefined ? { elevationMm } : {}),
+        ...(filter.toleranceMm !== undefined ? { toleranceMm: filter.toleranceMm } : {}),
+        ...(filter.kind !== undefined ? { kind: filter.kind } : {}),
+        ...(filter.modelId !== undefined ? { modelId: filter.modelId } : {}),
+      });
+    },
+    linkedSpaces(filter = {}) {
+      const elevationMm = resolveLinkedElevation(current().elements, filter.levelId, filter.elevationMm);
+      return extractLinkedSpaces(sources(), {
+        ...(elevationMm !== undefined ? { elevationMm } : {}),
+        ...(filter.toleranceMm !== undefined ? { toleranceMm: filter.toleranceMm } : {}),
+        ...(filter.modelId !== undefined ? { modelId: filter.modelId } : {}),
+      });
+    },
+    linkedElements(filter = {}) {
+      const elements = current().elements;
+      const elevationMm = resolveLinkedElevation(elements, filter.levelId, filter.elevationMm);
+      const storeyUpperMm =
+        filter.elevationMm === undefined && elevationMm !== undefined
+          ? resolveLinkedStoreyUpperMm(elements, elevationMm)
+          : undefined;
+      const clsFilter = filter.ifcClass?.trim().toUpperCase();
+      const kindFilter = filter.kind?.trim().toLowerCase();
+      const out: LinkedModelElement[] = [];
+      for (const source of sources()) {
+        if (filter.modelId !== undefined && source.modelId !== filter.modelId) continue;
+        for (const el of source.elements) {
+          if (clsFilter && el.ifcClass.toUpperCase() !== clsFilter) continue;
+          if (kindFilter && el.kind.toLowerCase() !== kindFilter) continue;
+          if (elevationMm !== undefined) {
+            const z0 = el.box[2];
+            const z1 = el.box[5];
+            const tol = filter.toleranceMm ?? 150;
+            if (filter.elevationMm !== undefined) {
+              if (elevationMm < z0 - tol || elevationMm > z1 + tol) continue;
+            } else {
+              // Level filter matches the storey band [elevationMm, nextLevelElevationMm):
+              // includes walls/doors/floors at floor level as well as elevated windows/ceilings/beams.
+              if (z1 - z0 <= tol) {
+                if (z0 < elevationMm - tol) continue;
+                if (storeyUpperMm !== undefined && z0 >= storeyUpperMm - tol) continue;
+              } else {
+                if (z1 <= elevationMm + 1) continue;
+                if (storeyUpperMm !== undefined && z0 >= storeyUpperMm - tol) continue;
+              }
+            }
+          }
+          out.push({
+            linkedModelId: source.modelId,
+            linkedModelLabel: source.label,
+            ...el,
+          });
+        }
+      }
+      return out;
+    },
+    snapToLinkedWall(point, opts = {}) {
+      const elevationMm = resolveLinkedElevation(current().elements, opts.levelId, opts.elevationMm);
+      const walls = extractLinkedWalls(sources(), {
+        ...(elevationMm !== undefined ? { elevationMm } : {}),
+        ...(opts.toleranceMm !== undefined ? { toleranceMm: opts.toleranceMm } : {}),
+        ...(opts.modelId !== undefined ? { modelId: opts.modelId } : {}),
+      });
+      return snapToLinkedWallFace(point, walls, {
+        ...(opts.maxDistanceMm !== undefined ? { maxDistanceMm: opts.maxDistanceMm } : {}),
+        ...(opts.preferRoomSidePoint !== undefined ? { preferRoomSidePoint: opts.preferRoomSidePoint } : {}),
+      });
     },
   };
 }

@@ -4543,7 +4543,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     )}
                     onSaveVersion={versions.save}
                     onOpenBranch={(branch) => {
-                      personChose(branch ? branch.branchId : null)
+                      const targetId = branch ? branch.branchId : null
+                      personChose(targetId)
+                      openBranch(targetId)
                       openItem({ kind: 'model', mode: '3d' })
                     }}
                     onCompareBranch={(branchId) => {

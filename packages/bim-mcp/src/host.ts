@@ -1,4 +1,4 @@
-import type { AuthorRef, Command, ModelState, Registry } from "@permitzip/bim-kernel";
+import type { AuthorRef, Command, LinkedSurfaceSource, ModelState, Registry } from "@permitzip/bim-kernel";
 import type { PartTypeItem, ScriptItem } from "@permitzip/bim-library";
 import type { ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
 import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
@@ -238,6 +238,12 @@ export interface ScriptToolHost {
   includePrivateNotes?(extra: unknown, projectId: string, modelId: string): boolean | Promise<boolean>;
   /** Optional hosted branch lifecycle actions (defaults to `sessionBranchActions` talking directly to the model server). */
   readonly branches?: BranchActions;
+  /**
+   * Optional host-side provider of linked IFC/architectural surface sources for
+   * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,
+   * `snapToLinkedWall`, and `building.surfacesAt`.
+   */
+  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
   now?(): Date;
 }
 

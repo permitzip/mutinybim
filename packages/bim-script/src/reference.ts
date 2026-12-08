@@ -1081,7 +1081,7 @@ export interface RegisteredSystemKind { readonly id: string; readonly label: str
 /** A coordination finding: the rule, the elements, where, and what to do. */
 export interface Finding { readonly id: string; readonly rule: string; readonly severity: string; readonly elementIds: readonly string[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean }
 export type ParameterDecl =
   | { type: "quantity"; kind: string; unit: string; label: string; default?: Measure | number; min?: Measure | number; max?: Measure | number }
   | { type: "number"; label: string; default?: number; min?: number; max?: number; integer?: boolean }
@@ -1091,6 +1091,68 @@ export type ParameterDecl =
   | { type: "part_type"; label: string; default?: string };
 export type ValuesOf<P> = { readonly [K in keyof P]: P[K] extends { type: "quantity" } ? Measure : P[K] extends { type: "number" } ? number : P[K] extends { type: "boolean" } ? boolean : string };
 export interface ScriptDefinition { readonly manifest: unknown }
+export interface LinkedWallSegment {
+  readonly linkedModelId: string;
+  readonly linkedModelLabel: string;
+  readonly globalId: string;
+  readonly name: string;
+  readonly start: { readonly x: number; readonly y: number };
+  readonly end: { readonly x: number; readonly y: number };
+  readonly thicknessMm: number;
+  readonly baseMm: number;
+  readonly topMm: number;
+  readonly lengthMm: number;
+  readonly unitDir: { readonly x: number; readonly y: number };
+  readonly normalLeft: { readonly x: number; readonly y: number };
+}
+export type LinkedOpeningKind = "door" | "window" | "opening";
+export interface LinkedOpening {
+  readonly linkedModelId: string;
+  readonly linkedModelLabel: string;
+  readonly globalId: string;
+  readonly name: string;
+  readonly openingKind: LinkedOpeningKind;
+  readonly center: { readonly x: number; readonly y: number };
+  readonly widthMm: number;
+  readonly baseMm: number;
+  readonly topMm: number;
+  readonly box: readonly [number, number, number, number, number, number];
+}
+export interface LinkedSpace {
+  readonly linkedModelId: string;
+  readonly linkedModelLabel: string;
+  readonly globalId: string;
+  readonly name: string;
+  readonly box: readonly [number, number, number, number, number, number];
+  readonly polygon: readonly { readonly x: number; readonly y: number }[];
+  readonly baseMm: number;
+  readonly topMm: number;
+  readonly areaM2: number;
+}
+export interface LinkedModelElement {
+  readonly linkedModelId: string;
+  readonly linkedModelLabel: string;
+  readonly globalId: string;
+  readonly name: string;
+  readonly ifcClass: string;
+  readonly kind: string;
+  readonly box: readonly [number, number, number, number, number, number];
+  readonly hull?: readonly number[];
+}
+export interface LinkedWallSnap {
+  readonly wall: LinkedWallSegment;
+  readonly pointOnFace: { readonly x: number; readonly y: number };
+  readonly normal: { readonly x: number; readonly y: number };
+  readonly rotationDeg: number;
+  readonly distanceMm: number;
+  readonly stationMm: number;
+  readonly side: 1 | -1;
+}
+export interface LinkedWallsFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
+export interface LinkedOpeningsFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly kind?: LinkedOpeningKind; readonly modelId?: string }
+export interface LinkedSpacesFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
+export interface LinkedElementsFilter { readonly ifcClass?: string; readonly kind?: string; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
+export interface LinkedWallSnapScriptOptions { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly maxDistanceMm?: number; readonly preferRoomSidePoint?: { readonly x: number; readonly y: number }; readonly modelId?: string }
 export interface SliceReader {
   get(id: string): BimElement;
   find(id: string): BimElement | undefined;
@@ -1100,6 +1162,16 @@ export interface SliceReader {
   partTypes(pattern?: string): BimElement[];
   /** A part definition the host's library supplied for this run (name its id in reads.partTypes); equipment.place sends it for you. */
   libraryPart(typeId: string): object | undefined;
+  /** Wall segments extracted from linked IFC/architectural models attached to this run. */
+  linkedWalls(filter?: LinkedWallsFilter): readonly LinkedWallSegment[];
+  /** Doors, windows, and openings extracted from linked IFC/architectural models attached to this run. */
+  linkedOpenings(filter?: LinkedOpeningsFilter): readonly LinkedOpening[];
+  /** Rooms/spaces extracted from linked IFC/architectural models attached to this run. */
+  linkedSpaces(filter?: LinkedSpacesFilter): readonly LinkedSpace[];
+  /** Raw linked elements filtered by IFC class, kind, level/elevation, or linked model id. */
+  linkedElements(filter?: LinkedElementsFilter): readonly LinkedModelElement[];
+  /** Snap a plan point (mm) to the nearest finish face of a linked wall, returning flush point, outward normal, and rotationDeg (+Y into room). */
+  snapToLinkedWall(point: { readonly x: number; readonly y: number }, opts?: LinkedWallSnapScriptOptions): LinkedWallSnap | null;
   readonly revision: number;
 }
 export interface Slope { readonly rise: Measure; readonly per: Measure }
@@ -2759,11 +2831,17 @@ function ctxMembers(entries: readonly KitEntry[]): string {
     }
     directEntries.push({ rest, entry: e });
   }
+  const typedDirect = new Set(
+    directEntries
+      .filter(({ entry }) => /:\s*[A-Z][A-Za-z0-9_]*$/.test(entry.signature.trim()))
+      .map(({ rest }) => rest),
+  );
   for (const { rest, entry } of directEntries) {
-    if (nested.has(rest)) continue;
+    if (nested.has(rest) && !typedDirect.has(rest)) continue;
     direct.push(member(entry));
   }
   for (const [sub, items] of nested) {
+    if (typedDirect.has(sub)) continue;
     const body = items.map((i) => `    /** ${i.summary} */\n    ${i.signature};`).join("\n");
     direct.push(`  readonly ${sub}: {\n${body}\n  };`);
   }

@@ -177,12 +177,21 @@ function nodeIdOf(lineageId: string, revision: number): string {
 /** Builds a deterministic GitKraken-style commit & branch DAG from Main commits, branches, branch commits, and saved versions. */
 export function buildHistoryGraph(input: BuildHistoryGraphInput): HistoryGraph {
   const activeLineageId = input.activeLineageId ?? HISTORY_MAIN_LINEAGE_ID;
+  const ownCommitsOf = (b: BranchRef): HistoryCommitSummary[] => {
+    const raw = input.branchCommits[b.branchId] ?? input.branchCommits[b.modelId] ?? [];
+    const byRev = new Map<number, HistoryCommitSummary>();
+    for (const c of raw) {
+      if (c.revision > b.baseRevision) byRev.set(c.revision, c);
+    }
+    return [...byRev.values()].sort((a, c) => a.revision - c.revision);
+  };
+
   const sortedBranches = [...input.branches].sort((a, b) => {
     const aOpen = a.state === "open" ? 0 : 1;
     const bOpen = b.state === "open" ? 0 : 1;
     if (aOpen !== bOpen) return aOpen - bOpen;
-    const aLen = (input.branchCommits[a.branchId] ?? []).length;
-    const bLen = (input.branchCommits[b.branchId] ?? []).length;
+    const aLen = ownCommitsOf(a).length;
+    const bLen = ownCommitsOf(b).length;
     if (aLen !== bLen) return bLen - aLen;
     return a.name.localeCompare(b.name);
   });
@@ -206,7 +215,7 @@ export function buildHistoryGraph(input: BuildHistoryGraphInput): HistoryGraph {
   const laneById = new Map<string, HistoryLane>([[HISTORY_MAIN_LINEAGE_ID, lanes[0]!]]);
 
   sortedBranches.forEach((b, idx) => {
-    const own = (input.branchCommits[b.branchId] ?? []).filter((c) => c.revision > b.baseRevision);
+    const own = ownCommitsOf(b);
     const maxRev = own.reduce((m, c) => Math.max(m, c.revision), b.baseRevision);
     const lane: HistoryLane = {
       lineageId: b.branchId,
@@ -306,9 +315,7 @@ export function buildHistoryGraph(input: BuildHistoryGraphInput): HistoryGraph {
   const branchChains = new Map<string, RawNode[]>();
   for (const b of sortedBranches) {
     const lane = laneById.get(b.branchId)!;
-    const own = [...(input.branchCommits[b.branchId] ?? [])]
-      .filter((c) => c.revision > b.baseRevision)
-      .sort((a, c) => a.revision - c.revision);
+    const own = ownCommitsOf(b);
     const chain: RawNode[] = [];
     if (own.length === 0) {
       const tipNode: RawNode = {

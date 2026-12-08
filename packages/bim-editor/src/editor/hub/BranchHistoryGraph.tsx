@@ -88,6 +88,7 @@ export function BranchHistoryGraph({
   onOpenVersionsDialog,
 }: BranchHistoryGraphProps) {
   const [log, setLog] = useState<HistoryLogPayload | null>(null)
+  const [fetchedBranches, setFetchedBranches] = useState<readonly BranchRef[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
@@ -98,19 +99,38 @@ export function BranchHistoryGraph({
 
   const refresh = useCallback(() => setNonce((n) => n + 1), [])
 
+  const branchesKey = useMemo(
+    () => branches.map((b) => `${b.branchId}:${b.state}:${b.baseRevision}:${b.name}`).join('|'),
+    [branches],
+  )
+
+  useEffect(() => {
+    setSelectedNodeId(null)
+  }, [currentBranch?.branchId])
+
   useEffect(() => {
     if (!channel || !connected) return
     let live = true
     setLoading(true)
     setError(null)
-    ask(channel, { type: 'history_log', limit: 80, includeBranches: true }, 'history_log_result')
-      .then((res) => {
+    const shouldRefreshBranches = channel.branchesAvailable() && (branches.length === 0 || nonce > 0)
+    const branchListPromise = shouldRefreshBranches
+      ? ask(channel, { type: 'branch_list' }, 'branches')
+          .then((r) => r.branches)
+          .catch(() => null)
+      : Promise.resolve(null)
+    Promise.all([
+      ask(channel, { type: 'history_log', limit: 80, includeBranches: true }, 'history_log_result'),
+      branchListPromise,
+    ])
+      .then(([res, freshBranches]) => {
         if (!live) return
         setLog({
           mainHead: res.mainHead,
           mainCommits: res.mainCommits,
           branchCommits: res.branchCommits,
         })
+        if (freshBranches) setFetchedBranches(freshBranches)
       })
       .catch((err: unknown) => {
         if (!live) return
@@ -122,7 +142,19 @@ export function BranchHistoryGraph({
     return () => {
       live = false
     }
-  }, [channel, connected, model?.revision, branches.length, versions.length, nonce])
+  }, [channel, connected, model?.modelId, model?.revision, currentBranch?.branchId, currentBranch?.state, branches.length, branchesKey, versions.length, nonce])
+
+  const effectiveBranches = useMemo(() => {
+    const byId = new Map<string, BranchRef>()
+    for (const b of branches) byId.set(b.branchId, b)
+    if (fetchedBranches) {
+      for (const b of fetchedBranches) byId.set(b.branchId, b)
+    }
+    if (currentBranch && !byId.has(currentBranch.branchId)) {
+      byId.set(currentBranch.branchId, currentBranch)
+    }
+    return [...byId.values()]
+  }, [branches, fetchedBranches, currentBranch])
 
   const mainModelId = useMemo(() => {
     const raw = model?.modelId ?? 'main'
@@ -136,15 +168,19 @@ export function BranchHistoryGraph({
       mainModelId,
       mainHead,
       mainCommits: log?.mainCommits ?? [],
-      branches,
+      branches: effectiveBranches,
       branchCommits: log?.branchCommits ?? {},
       versions,
       activeLineageId: currentBranch ? currentBranch.branchId : HISTORY_MAIN_LINEAGE_ID,
     })
-  }, [log, mainModelId, currentBranch, model?.revision, branches, versions])
+  }, [log, mainModelId, currentBranch, model?.revision, effectiveBranches, versions])
 
   const laneMap = useMemo(() => new Map(graph.lanes.map((l) => [l.lineageId, l])), [graph.lanes])
-  const branchById = useMemo(() => new Map(branches.map((b) => [b.branchId, b])), [branches])
+  const branchById = useMemo(() => new Map(effectiveBranches.map((b) => [b.branchId, b])), [effectiveBranches])
+  const activeBranchLane = currentBranch ? laneMap.get(currentBranch.branchId) ?? null : null
+  const activeBranchHeadRev = currentBranch
+    ? Math.max(Number(model?.revision ?? currentBranch.baseRevision), activeBranchLane?.headRevision ?? currentBranch.baseRevision)
+    : null
 
   const visibleNodes = useMemo(() => {
     if (!filterLane) return graph.nodes
@@ -193,8 +229,13 @@ export function BranchHistoryGraph({
           <Badge variant="outline" className="font-mono text-[11px]">
             main @ Rev {graph.mainHead}
           </Badge>
+          {currentBranch && activeBranchHeadRev !== null ? (
+            <Badge variant="outline" className="font-mono text-[11px]" data-testid="graph-active-branch-badge">
+              {currentBranch.name} @ Rev {activeBranchHeadRev}
+            </Badge>
+          ) : null}
           <Badge variant="secondary" className="text-[11px]">
-            {branches.filter((b) => b.state === 'open').length} open branch{branches.filter((b) => b.state === 'open').length === 1 ? '' : 'es'}
+            {effectiveBranches.filter((b) => b.state === 'open').length} open branch{effectiveBranches.filter((b) => b.state === 'open').length === 1 ? '' : 'es'}
           </Badge>
           <Badge variant="secondary" className="text-[11px]">
             {versions.length} saved version{versions.length === 1 ? '' : 's'}
