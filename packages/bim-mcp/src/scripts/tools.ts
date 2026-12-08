@@ -1099,7 +1099,7 @@ const referenceIndex = (keepsScripts: boolean) => ({
     levels: "Level IDs (`building.level`,`ctx.model.levels()`,`reads.levels:true`).",
     parts: "Part:`parts.part`->bodies->`connector`->`ctx.parts.define`. Layout:`reads.partTypes`+`equipment.place`.",
     reads: "Declare reads (`wall`->`spaceInWalls`; `run_segment`/`run_fitting`/`mep_system`->routes).",
-    provenance: "`strictProvenance`:`ctx.note`/`ctx.decisions.record`; clear blockers via `ctx.decisions.supersede`.",
+    provenance: "`strictProvenance`:`ctx.note`/`ctx.decisions.record`; clear `blocking_decisions` via `ctx.decisions.supersede`.",
     see_values: "`ctx.report(label,val)`:50/16KB. Await async.",
     units: "Kit:`units.*`;`ctx.edit`:mm.",
   },

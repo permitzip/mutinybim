@@ -1,6 +1,6 @@
 import { PARAM_UNIT_BINDINGS, toSI, type Kind, type UnitCode } from "@permitzip/bim-units";
 import { PARAM_NAME } from "../../part-dim";
-import { paramUnitBinding, type ParamDef } from "../../parts";
+import { paramUnitBinding, paramValue, type ParamDef } from "../../parts";
 import type { FieldDef, FieldValue, Registry, RelationshipDef } from "../../registry/types";
 import { elementsOfKind } from "../../store";
 import type { BimElement, ModelState, ParamValue } from "../../types";
@@ -218,6 +218,13 @@ function rawParam(el: BimElement, elements: Elements, name: string): ParamValue 
   if (el.kind === "part_type") {
     const def = el.definition;
     const typed = def.typeParams.find((p) => p.name === name);
+    if (typed?.formula) {
+      try {
+        return paramValue(def, {}, name);
+      } catch {
+        return undefined;
+      }
+    }
     if (typed) return def.typeValues[name] ?? typed.default;
     return def.typeValues[name];
   }
@@ -226,8 +233,22 @@ function rawParam(el: BimElement, elements: Elements, name: string): ParamValue 
   if (type?.kind !== "part_type") return undefined;
   const def = type.definition;
   const inst = def.instanceParams.find((p) => p.name === name);
+  if (inst?.formula) {
+    try {
+      return paramValue(def, el.values, name);
+    } catch {
+      return undefined;
+    }
+  }
   if (inst) return el.values[name] ?? inst.default;
   const typed = def.typeParams.find((p) => p.name === name);
+  if (typed?.formula) {
+    try {
+      return paramValue(def, el.values, name);
+    } catch {
+      return undefined;
+    }
+  }
   if (typed) return def.typeValues[name] ?? typed.default;
   return def.typeValues[name];
 }
@@ -246,6 +267,7 @@ function paramReaderFor(name: string, type: FieldType): PathReader {
     if (v === undefined) return null;
     if (type.valueType === "quantity") return typeof v === "number" && type.unit ? toSI(v, type.unit) : null;
     if (type.valueType === "boolean") return typeof v === "boolean" ? v : null;
+    if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100);
     return typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
   };
   return { type, steps: [], many: false, coarse: false, read, readAt: read };
@@ -316,10 +338,6 @@ export function legacyReader(path: string, elements: Elements, categories?: Read
   const explicitParam = bareParamPath(path);
   if (explicitParam !== null) {
     return paramPathReader(explicitParam, elements, categories) ?? customTypeParamReader(explicitParam);
-  }
-  if (categories && categories.size > 0 && !(path in LEGACY_BASE_FIELDS) && !(path in V1_IDENTITY_ALIASES) && path !== "cfm") {
-    const partParam = paramPathReader(path, elements, categories, false);
-    if (partParam) return partParam;
   }
   const base = LEGACY_BASE_FIELDS[path] ?? V1_IDENTITY_ALIASES[path] ?? LEGACY_SHEET_FIELDS[path] ?? LEGACY_DUCT_FIELDS[path] ?? LEGACY_PIPE_FIELDS[path];
   const quantity = LEGACY_QUANTITIES[path];
@@ -403,16 +421,29 @@ export class FieldReaders {
     return reader ? { ...reader, type: { ...reader.type, label: path.replace(/_/g, " ").toUpperCase() } } : null;
   }
 
+  private partCategoriesForClasses(classes: readonly string[]): ReadonlySet<string> | undefined {
+    const out = new Set<string>();
+    for (const c of classes) {
+      for (const cat of this.partCategoriesOf(c) ?? []) out.add(cat);
+    }
+    return out.size > 0 ? out : undefined;
+  }
+
   /**
-   * A parameter column's reader: the field it names, or, when no part type
-   * declares a parameter by that name yet, a type-scoped writer for part
-   * classes so custom type parameters can be entered inline. Null for a name
-   * that can't be a parameter.
+   * A parameter column's reader: declared part parameters for `classes` first,
+   * then any known field, or, when no part type declares a parameter by that
+   * name yet, a type-scoped writer for part classes so custom type parameters
+   * can be entered inline. Null for a name that can't be a parameter.
    */
   parameter(classes: readonly string[], path: string): PathReader | null {
+    const name = bareParamPath(path) ?? path;
+    if (PARAM_NAME.test(name)) {
+      const categories = this.partCategoriesForClasses(classes);
+      const declared = paramPathReader(name, this.elements(), categories, false);
+      if (declared) return declared;
+    }
     const known = this.first(classes, path);
     if (known) return known;
-    const name = bareParamPath(path) ?? path;
     if (!PARAM_NAME.test(name)) return null;
     const supportsParts = classes.length === 0 || classes.some((c) => this.partCategoriesOf(c) !== undefined);
     if (supportsParts) return customTypeParamReader(name);
