@@ -124,8 +124,8 @@ export function validateBranchModelArgs<T extends { readonly model_id: string; r
 
 /**
  * Normalizes `model_id` + optional `branch`: if an agent passes a composite
- * branch model ID like `"site-6271~624678f6c9ef"` directly as `model_id`,
- * gracefully splits it into `{ model_id: "site-6271", branch: "624678f6c9ef" }`
+ * branch model ID like `"demo-site~624678f6c9ef"` directly as `model_id`,
+ * gracefully splits it into `{ model_id: "demo-site", branch: "624678f6c9ef" }`
  * unless a conflicting `branch` argument was also supplied.
  */
 export function normalizeBranchModelArgs<T extends { readonly model_id: string; readonly branch?: string }>(

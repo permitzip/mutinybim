@@ -73,23 +73,23 @@ function branchScript(body: string, label?: string): string {
 
 describe("normalizeBranchModelArgs composite model_id splitting", () => {
   it("splits composite base~branchId into base model_id and branch when branch is omitted or matches", () => {
-    expect(normalizeBranchModelArgs({ model_id: "site-6271~624678f6c9ef" })).toEqual({
-      model_id: "site-6271",
+    expect(normalizeBranchModelArgs({ model_id: "demo-site~624678f6c9ef" })).toEqual({
+      model_id: "demo-site",
       branch: "624678f6c9ef",
     });
-    expect(normalizeBranchModelArgs({ model_id: "site-6271~624678f6c9ef", branch: "624678f6c9ef" })).toEqual({
-      model_id: "site-6271",
+    expect(normalizeBranchModelArgs({ model_id: "demo-site~624678f6c9ef", branch: "624678f6c9ef" })).toEqual({
+      model_id: "demo-site",
       branch: "624678f6c9ef",
     });
-    expect(normalizeBranchModelArgs({ model_id: "site-6271", branch: " Option B " })).toEqual({
-      model_id: "site-6271",
+    expect(normalizeBranchModelArgs({ model_id: "demo-site", branch: " Option B " })).toEqual({
+      model_id: "demo-site",
       branch: "Option B",
     });
   });
 
   it("refuses conflicting composite model_id and branch arguments", () => {
     expect(() =>
-      normalizeBranchModelArgs({ model_id: "site-6271~624678f6c9ef", branch: "other-branch" }),
+      normalizeBranchModelArgs({ model_id: "demo-site~624678f6c9ef", branch: "other-branch" }),
     ).toThrow(/Conflicting branch targets/);
   });
 });
