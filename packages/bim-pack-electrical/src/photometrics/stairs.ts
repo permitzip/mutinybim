@@ -1,4 +1,4 @@
-import { elementsOfKind, type Level, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { elementsOfKind, isBuildingStoryLevel, type Level, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 
 /**
  * Exact 3D multi-flight stair geometry extraction for photometrics & egress.
@@ -161,9 +161,12 @@ export function extractStairs3D(model: ModelState): readonly ResolvedStair3D[] {
     const lvl = lvlId ? levelsById.get(lvlId) : sortedLevels[0];
     if (!lvl) continue;
 
+    // An implicit top rises to the next building story, as the architecture stair does, past a mezzanine or ceiling datum.
+    const above = sortedLevels.filter((l) => l.elevationMm > lvl.elevationMm + 500);
     const topLvl =
       (raw.topLevelId ? levelsById.get(raw.topLevelId) : undefined) ??
-      sortedLevels.find((l) => l.elevationMm > lvl.elevationMm + 500);
+      above.find(isBuildingStoryLevel) ??
+      above[0];
     const z0 = lvl.elevationMm;
     const z1 = topLvl ? topLvl.elevationMm : z0 + 3658; // 12' fallback if top level missing
     const heightMm = Math.max(300, z1 - z0);
