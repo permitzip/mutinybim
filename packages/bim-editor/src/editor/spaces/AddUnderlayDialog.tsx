@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { FileImage, FileText, FileX, Layers, Upload } from 'lucide-react'
 import {
   elementsOfKind,
+  payloadDigest,
   type CadUnit,
   type Command,
   type ElementId,
@@ -49,6 +50,7 @@ type HostChoice = `level:${string}` | `ref:${string}` | `view:${string}`
 interface ParsedLocalCad {
   readonly fileName: string
   readonly format: 'dwg' | 'dxf' | 'pdf'
+  readonly sourceFileDigest: string
   readonly page?: number
   readonly pageCount?: number
   readonly vectors: UnderlayVectorData
@@ -183,6 +185,9 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
     setLocalBusy(true)
     try {
       const bytes = new Uint8Array(await file.arrayBuffer())
+      // Hash before opening the vectors. The digest identifies the actual file,
+      // even when two revisions produce identical supported linework.
+      const sourceFileDigest = payloadDigest(bytes)
       const lower = file.name.toLowerCase()
       const cad = await import('@permitzip/bim-cad')
       if (lower.endsWith('.dwg') || lower.endsWith('.dxf')) {
@@ -190,6 +195,7 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
         setLocalParsed({
           fileName: file.name,
           format: parsed.format,
+          sourceFileDigest,
           vectors: parsed.vectors,
           warnings: parsed.warnings,
         })
@@ -200,6 +206,7 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
         setLocalParsed({
           fileName: file.name,
           format: 'pdf',
+          sourceFileDigest,
           page: parsed.page,
           pageCount: parsed.pageCount,
           vectors: parsed.vectors,
@@ -258,6 +265,7 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
           ref: `${underlayId}.${localParsed.format}`,
           ...(localParsed.format === 'pdf' ? { page: localParsed.page ?? 1 } : {}),
           name: localParsed.fileName,
+          sourceFileDigest: localParsed.sourceFileDigest,
         },
         placement,
         ...(viewOnlyId !== '__all__' ? { viewOnlyId: viewOnlyId as ElementId } : {}),
@@ -359,6 +367,17 @@ export function AddUnderlayDialog({ open, onOpenChange, projectId, model, levelI
                   <span>· {localParsed.vectors.texts.length} labels</span>
                 )}
               </div>
+            )}
+
+            {localParsed && localParsed.warnings.length > 0 && (
+              <Alert data-testid="cad-intake-warnings">
+                <AlertTitle>Some drawing content may not be shown</AlertTitle>
+                <AlertDescription>
+                  <ul className="list-disc pl-4">
+                    {localParsed.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+                  </ul>
+                </AlertDescription>
+              </Alert>
             )}
 
             <div className="grid grid-cols-2 gap-3">
