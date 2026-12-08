@@ -2815,6 +2815,28 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-plan-l1-overview", name: "Level 1 — 1:100 overview", viewType: "floor_plan",
       crop: { min: pt(-11 * FT, -11 * FT), max: pt(W_ALL + 11 * FT, D_ALL + 11 * FT) },
       props: { level: "Level 1", scale: 100, viewTemplateId: "vt-arch-plan" } },
+    // Keep room names clear of section cuts and line up the fixture marks above their symbols on A-105.
+    ...([
+      ["win-101", -2.5, 24.5], ["win-102", 9, 30],
+      ["wc-101", 4, 23.8], ["wc-102", 7.5, 23.8],
+      ["lav-101", 11, 23.8], ["lav-102", 14.6, 23.8],
+      ["wh-2", 7.5, 15.8], ["ks-101", 22, 15.2],
+    ] as const).map(([elementId, xFt, yFt]): Command => ({
+      type: "add_drawing_item", itemId: `tag-a105-${elementId}`, ownerId: "view-plan-l1-overview",
+      shape: "tag", points: [pt(xFt * FT, yFt * FT)],
+      tag: { elementId, template: "mark", styleId: "tst-mark-clean", leader: false, mask: false },
+    })),
+    ...([
+      ["sp-101", 8, 6, 2.5],
+      ["sp-102", 10.4, 26.4, 2.2],
+      ["sp-103", 29, 4, 1.9],
+      ["sp-104", 46, 3, 2.5],
+      ["sp-105", 51.5, 25.5, 1.9],
+    ] as const).map(([elementId, xFt, yFt, textSizeMm]): Command => ({
+      type: "add_drawing_item", itemId: `tag-a105-${elementId}`, ownerId: "view-plan-l1-overview",
+      shape: "tag", points: [pt(xFt * FT, yFt * FT)],
+      tag: { elementId, template: "name_number", textSizeMm, leader: false, mask: false },
+    })),
     { type: "create_sheet", sheetId: "sheet-a105", number: "A-105", name: "LEVEL 1 OVERVIEW", discipline: "architecture",
       group: "Architectural", sortOrder: 105, titleBlock: "iso_a3_mutinybim" },
     { type: "place_viewport", viewportId: "vp-plan-l1-overview", sheetId: "sheet-a105", viewId: "view-plan-l1-overview", center: { x: 175, y: 140 }, titleOffsetMm: { x: 0, y: 16 } },
