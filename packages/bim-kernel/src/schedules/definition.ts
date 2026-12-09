@@ -201,6 +201,7 @@ export function normalizeScheduleFilterOp(op: unknown): unknown {
 /**
  * Normalize agent- and shorthand-authored `scheduleV2` objects into canonical
  * `ScheduleDefinitionV2` shape before schema validation:
+ * - maps shorthand `field` -> `path` (and `header` -> `heading`, default `id`/`kind`) on columns, filters, sort, and groups;
  * - defaults omitted group flags (`header: true, footer: false, totals: false`);
  * - promotes optional `groups[].direction` (`"asc" | "desc"`) into `sort` when not already sorted on that path;
  * - maps filter operator aliases (`eq`, `!=`, `exists`, `empty`, …) onto `FilterOp`;
@@ -211,25 +212,66 @@ export function normalizeScheduleDefinitionV2(raw: unknown): unknown {
   const rec = raw as Record<string, unknown>;
   const next: Record<string, unknown> = { ...rec };
 
+  const usedColIds = new Set<string>();
+  const allocColId = (path: string): string => {
+    const base = path.replace(/[^A-Za-z0-9_]+/g, "_").slice(0, 80) || "column";
+    let id = base;
+    for (let n = 2; usedColIds.has(id); n++) id = `${base}_${n}`;
+    usedColIds.add(id);
+    return id;
+  };
+
   if (Array.isArray(rec.columns)) {
     next.columns = rec.columns.map((col) => {
       if (!col || typeof col !== "object" || Array.isArray(col)) return col;
-      const c = col as Record<string, unknown>;
-      if (c.kind === "aggregate" && c.fn === "count" && (c.relationship === undefined || c.relationship === "")) {
-        const rest: Record<string, unknown> = { ...c };
-        delete rest.fn;
-        delete rest.relationship;
-        return { ...rest, kind: "field", path: typeof c.path === "string" && c.path.trim() ? c.path : "count" };
+      const c = { ...(col as Record<string, unknown>) };
+      if (typeof c.path !== "string" && typeof c.field === "string") {
+        c.path = c.field;
+        delete c.field;
       }
-      return col;
+      if (c.heading === undefined && typeof c.header === "string") {
+        c.heading = c.header;
+        delete c.header;
+      }
+      if (c.kind === "aggregate" && c.fn === "count" && (c.relationship === undefined || c.relationship === "")) {
+        delete c.fn;
+        delete c.relationship;
+        c.kind = "field";
+        c.path = typeof c.path === "string" && c.path.trim() ? c.path : "count";
+      }
+      if (c.kind === undefined && typeof c.path === "string") {
+        c.kind = "field";
+      }
+      if ((typeof c.id !== "string" || !c.id.trim()) && typeof c.path === "string") {
+        c.id = allocColId(c.path);
+      } else if (typeof c.id === "string") {
+        usedColIds.add(c.id);
+      }
+      return c;
     });
   }
 
   if (Array.isArray(rec.filters)) {
     next.filters = rec.filters.map((f) => {
       if (!f || typeof f !== "object" || Array.isArray(f)) return f;
-      const fr = f as Record<string, unknown>;
+      const fr = { ...(f as Record<string, unknown>) };
+      if (typeof fr.path !== "string" && typeof fr.field === "string") {
+        fr.path = fr.field;
+        delete fr.field;
+      }
       return { ...fr, op: normalizeScheduleFilterOp(fr.op) };
+    });
+  }
+
+  if (Array.isArray(rec.sort)) {
+    next.sort = rec.sort.map((s) => {
+      if (!s || typeof s !== "object" || Array.isArray(s)) return s;
+      const sr = { ...(s as Record<string, unknown>) };
+      if (typeof sr.path !== "string" && typeof sr.field === "string") {
+        sr.path = sr.field;
+        delete sr.field;
+      }
+      return sr;
     });
   }
 
@@ -242,8 +284,12 @@ export function normalizeScheduleDefinitionV2(raw: unknown): unknown {
       if (!g || typeof g !== "object" || Array.isArray(g)) return g;
       const gr = g as Record<string, unknown>;
       const rest: Record<string, unknown> = { ...gr };
-      if ((gr.direction === "asc" || gr.direction === "desc") && typeof gr.path === "string") {
-        promotedSort.push({ path: gr.path, direction: gr.direction });
+      if (typeof rest.path !== "string" && typeof rest.field === "string") {
+        rest.path = rest.field;
+        delete rest.field;
+      }
+      if ((gr.direction === "asc" || gr.direction === "desc") && typeof rest.path === "string") {
+        promotedSort.push({ path: rest.path, direction: gr.direction });
       }
       delete rest.direction;
       return {
@@ -256,7 +302,7 @@ export function normalizeScheduleDefinitionV2(raw: unknown): unknown {
   }
 
   if (promotedSort.length > 0) {
-    const existingSort = Array.isArray(rec.sort) ? [...rec.sort] : [];
+    const existingSort = Array.isArray(next.sort) ? [...next.sort] : [];
     const existingPaths = new Set(
       existingSort
         .map((s) => (s && typeof s === "object" && "path" in s && typeof (s as { path?: unknown }).path === "string" ? (s as { path: string }).path : null))
