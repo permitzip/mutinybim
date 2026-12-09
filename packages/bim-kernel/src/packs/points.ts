@@ -199,9 +199,22 @@ export const AGENT_TOOL_PACK_POINT = defineExtensionPoint<AgentToolPackDescripto
 export interface PackReadDef {
   readonly id: string;
   readonly label: string;
-  /** The read's result as plain data, or a `PackRefusal` (`{ refused }`) the host returns as an error. */
-  run(model: ModelState, input: unknown): unknown;
+  /**
+   * The read's result as plain data, or a `PackRefusal` (`{ refused }`) the host returns as an error. `scope` says
+   * which kinds `model` holds in full: a script's model is a slice of its declared reads, a host's is the whole model.
+   * Absent (an older host): assume nothing, so a read that decides from what is missing refuses rather than guess.
+   */
+  run(model: ModelState, input: unknown, scope?: PackReadScope): unknown;
 }
+
+/** What the model handed to a pack read holds. */
+export interface PackReadScope {
+  /** True when every element of `kind` in the model is in the model the read was given, so a missing one is absent. */
+  holdsAll(kind: string): boolean;
+}
+
+/** The scope of a whole model: nothing was left out. */
+export const WHOLE_MODEL_READ_SCOPE: PackReadScope = Object.freeze({ holdsAll: () => true });
 
 /** Pack reads (v1), by id. Ids are the strings agent-tool descriptors name. */
 export const PACK_READ_POINT = defineExtensionPoint<PackReadDef>({ id: "kernel.pack_read", version: 1, label: "Pack reads", idOf: (r) => r.id, namespaced: false });

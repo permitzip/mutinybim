@@ -45,7 +45,7 @@ import { displayContextOf, displayResolver, resolveTextStyle, type DisplayResolv
 import { clipSegment } from "../reference";
 import { applyReferenceDisplay, resolveReferenceDisplay } from "../reference-display";
 import { elementValues, elementsOfKind, recordsOfKinds } from "../store";
-import { DEFAULT_PARTITION, type BimElement, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
+import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
 import { FaceIndex, cellFor, isoProjector, planProjector, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { resolveElementMaterial } from "../materials";
@@ -58,6 +58,7 @@ import {
   feetInches,
   type Pen,
   type Primitive,
+  type SheetClipRegion,
   type SheetItemBox,
   type SheetReference,
   type SheetScene,
@@ -78,12 +79,13 @@ export * from "./table-graphics";
 export * from "./keynote-block";
 import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { drawScheduleView } from "../schedules/view";
-import { drawDimension, drawTag, type AnnotationDrawContext } from "../annotation/annotations";
+import { defaultTagStyleFor, drawDimension, drawTag, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
 import { PATTERN_DASH, categoryOf, drawDetailItem } from "../annotation/detailing";
 import type { SheetRevision } from "../documents";
 import type { RunFitting } from "../routing/types";
 import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type TextDrawStyle } from "./runs";
 import { partClearances } from "../spatial";
+import { clearanceLabel } from "../part-model/clearance";
 import { flexPoints } from "../routing/flex";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
 import { insulationHiddenInView } from "../view-categories";
@@ -226,9 +228,11 @@ interface Painter {
   readonly blocks: TextBlock[];
   /** Dash for the element being drawn (demolished, by the view's phase filter); undefined draws solid. */
   dash: readonly number[] | undefined;
+  /** Primitives intentionally drawn into the annotation margin past the model crop box (e.g. grid bubbles). */
+  readonly unclipped?: Set<Primitive>;
 }
 
-function painter(prims: Primitive[], fills: Primitive[], tags: TagPlacement[], frame: ViewFrame, view: ViewElement, crop: Rect, blocks: TextBlock[]): Painter {
+function painter(prims: Primitive[], fills: Primitive[], tags: TagPlacement[], frame: ViewFrame, view: ViewElement, crop: Rect, blocks: TextBlock[], unclipped?: Set<Primitive>): Painter {
   const window = frame.windowSize ?? frame.size;
   const half = { x: (window.x * frame.scale) / 2, y: (window.y * frame.scale) / 2 };
   const min = sub(frame.modelCenter, half);
@@ -251,6 +255,7 @@ function painter(prims: Primitive[], fills: Primitive[], tags: TagPlacement[], f
     toPaper: (p) => modelToPaper(frame, p),
     blocks,
     dash: undefined,
+    ...(unclipped ? { unclipped } : {}),
   };
 }
 
@@ -561,13 +566,13 @@ const REACH_EPS_MM = 1;
  *   partial ceiling datum or lower roof.
  * - Otherwise fall back to `floor + STOREY_REACH_MM`.
  */
-function planAutoTopLimit(
-  model: ModelState,
+export function planAutoTopLimitForLevels(
+  levels: readonly Level[],
   floorMm: number,
 ): { readonly elevationMm: number; readonly levelName: string | null } {
   let nextStory: { readonly elevationMm: number; readonly name: string } | null = null;
   let highestRoof: { readonly elevationMm: number; readonly name: string } | null = null;
-  for (const l of modelLevels(model)) {
+  for (const l of levels) {
     if (l.elevationMm <= floorMm + REACH_EPS_MM) continue;
     if (isBuildingStoryLevel(l)) {
       if (!nextStory || l.elevationMm < nextStory.elevationMm) {
@@ -582,6 +587,42 @@ function planAutoTopLimit(
   if (nextStory) return { elevationMm: nextStory.elevationMm, levelName: nextStory.name };
   if (highestRoof) return { elevationMm: highestRoof.elevationMm, levelName: highestRoof.name };
   return { elevationMm: floorMm + STOREY_REACH_MM, levelName: null };
+}
+
+function planAutoTopLimit(
+  model: ModelState,
+  floorMm: number,
+): { readonly elevationMm: number; readonly levelName: string | null } {
+  return planAutoTopLimitForLevels(modelLevels(model), floorMm);
+}
+
+/**
+ * Resolved upper cut limit above a plan's level (mm) for linked-model background
+ * cuts (`cutIfcPlan`). Uses the exact same `viewTopRef` + `planAutoTopLimit`
+ * rule as native plans:
+ * - `"unlimited"` -> `undefined` (no upper clip)
+ * - `"level_above"` -> `(nextStoryOrRoof - floorMm) + (viewTopMm ?? 0)`
+ * - `"associated_level"` (or explicit `viewTopMm` without `viewTopRef`) -> `viewTopMm`
+ * - Both unset (`Auto`) -> `nextStoryOrRoof - floorMm` (stops cleanly at the story above)
+ */
+export function planBackgroundTopAboveLevelMm(
+  view: Pick<ViewElement, "viewType" | "props">,
+  levels: readonly Level[],
+): number | undefined {
+  const isPlan = view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
+  const props = view.props ?? {};
+  if (!isPlan || !props.level) return undefined;
+  if (props.viewTopRef === "unlimited") return undefined;
+  const own = levels.find((l) => l.name === props.level);
+  const floorMm = own?.elevationMm ?? props.levelElevationMm ?? 0;
+  if (props.viewTopRef === "level_above") {
+    const auto = planAutoTopLimitForLevels(levels, floorMm);
+    return Math.max(0, auto.elevationMm - floorMm + (props.viewTopMm ?? 0));
+  }
+  if (props.viewTopMm !== undefined) return Math.max(0, props.viewTopMm);
+  if (levels.length === 0) return undefined;
+  const auto = planAutoTopLimitForLevels(levels, floorMm);
+  return Math.max(0, auto.elevationMm - floorMm);
 }
 
 /** Human-readable description of a plan's automatic top limit when `viewTopMm` is unset. */
@@ -975,12 +1016,37 @@ function seedPartLabelObstacles(
 }
 
 /**
- * Automatic plan labels (part marks, run sizes, opening tags) follow both Tags
- * switches: Visibility / Graphics and Drafting categories. A placed tag follows
- * Drafting categories on its own. Callouts are a separate drafting category.
+ * Automatic plan labels follow the master Tags switches (Visibility / Graphics
+ * `tags` and Drafting categories `drafting:tags`) plus their granular view
+ * category (`run_labels`, `part_marks`, `space_labels`, `opening_tags`).
+ * Placed explicit tags follow Drafting categories `drafting:tags` on their own.
+ * Callouts are a separate drafting category.
  */
 function generatedTagsShown(view: ViewElement): boolean {
   return categoryLook(view, "tags").visible && categoryLook(view, draftingCategoryId("tags")).visible;
+}
+
+function runLabelsShown(view: ViewElement): boolean {
+  return generatedTagsShown(view) && categoryLook(view, "run_labels").visible;
+}
+
+function partMarksShown(view: ViewElement): boolean {
+  return generatedTagsShown(view) && categoryLook(view, "part_marks").visible;
+}
+
+function spaceLabelsShown(view: ViewElement): boolean {
+  return generatedTagsShown(view) && categoryLook(view, "space_labels").visible;
+}
+
+/** Format an automatic pipe run label with the model's default pipe `TagStyle` when one is configured. */
+function autoPipeRunLabel(model: ModelState, el: Extract<BimElement, { kind: "run_segment" }>): string | undefined {
+  if (el.domain !== "pipe") return undefined;
+  const styleId = defaultTagStyleFor(model, el);
+  if (!styleId) return undefined;
+  const lines = tagLines(model, { elementId: el.id, template: "pipe_size", styleId, leader: false });
+  if (!lines || lines.length === 0) return undefined;
+  const joined = lines.join(" ").trim();
+  return joined || undefined;
 }
 
 /**
@@ -1066,6 +1132,9 @@ function drawPlan(
 ): number {
   const ceiling = view.viewType === "ceiling_plan";
   const tagsShown = generatedTagsShown(view);
+  const runsLabeled = runLabelsShown(view);
+  const marksShown = partMarksShown(view);
+  const spacesLabeled = spaceLabelsShown(view);
   const openingTagsShown = tagsShown && categoryLook(view, "opening_tags").visible;
   // An element tagged in this view shows its tag, not the plan's own size label as well.
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
@@ -1139,7 +1208,7 @@ function drawPlan(
         textIn(p, at, text, size, anchor ?? "middle", dp.tone, style);
       const partType = model.elements[dp.el.typeId];
       const isRepetitiveDevice = partType?.kind === "part_type" && isRepetitiveDevicePartCategory(partType.definition.category);
-      const showPartMark = tagsShown && !taggedHere.has(dp.el.id) && !(view.props?.hideDeviceMarks === true && isRepetitiveDevice);
+      const showPartMark = marksShown && !taggedHere.has(dp.el.id) && !(view.props?.hideDeviceMarks === true && isRepetitiveDevice);
       drawPartSymbol(
         model,
         dp.el,
@@ -1151,13 +1220,11 @@ function drawPlan(
           scale: frame.scale,
           symbolScale: symScale,
           showMark: showPartMark,
-          fill: p.clipPieces
-            ? (pts, grey) => {
-                for (const piece of clipFillToPainter(p, pts)) {
-                  p.prims.push({ kind: "fill", points: piece.map(p.toPaper), grey, ...(dp.tone !== "ink" ? { tone: dp.tone } : {}) });
-                }
-              }
-            : (pts, grey) => p.prims.push({ kind: "fill", points: pts.map(p.toPaper), grey, ...(dp.tone !== "ink" ? { tone: dp.tone } : {}) }),
+          fill: (pts, grey) => {
+            for (const piece of clipFillToPainter(p, pts)) {
+              p.prims.push({ kind: "fill", points: piece.map(p.toPaper), grey, ...(dp.tone !== "ink" ? { tone: dp.tone } : {}) });
+            }
+          },
           circle: partCircle,
           takenBoxes: takenPartBoxes,
           skipClearances: true,
@@ -1170,7 +1237,7 @@ function drawPlan(
         ? (at, text, size, anchor, style) => textIn(p, at, text, size, anchor ?? "middle", clearanceTone, style)
         : () => {};
       for (const z of partClearances(model, dp.el)) {
-        batchedClearances.push({ name: z.name, corners: z.corners, line: clearanceLine, text: clearanceText });
+        batchedClearances.push({ name: clearanceLabel(z), corners: z.corners, line: clearanceLine, text: clearanceText });
       }
     }
     if (batchedClearances.length > 0) drawPartClearancesBatch(batchedClearances, frame.scale, takenPartBoxes);
@@ -1199,7 +1266,7 @@ function drawPlan(
     if (el.kind !== "part") return false;
     const t = model.elements[el.typeId];
     const displayMark = el.mark || (t?.kind === "part_type" ? (t.definition.typeMark ?? "") : "");
-    if (tagsShown && Boolean(displayMark) && !taggedHere.has(el.id)) return true;
+    if (marksShown && Boolean(displayMark) && !taggedHere.has(el.id)) return true;
     return t?.kind === "part_type" && (t.definition.clearances?.length ?? 0) > 0;
   });
   if (hasPartLabels) {
@@ -1222,14 +1289,40 @@ function drawPlan(
     }
     return undefined;
   };
+  const floorUnderlay = ceiling && view.props?.showFloorUnderlay === true;
+  const rcpCutZ = floor + (view.props?.cutHeightMm ?? 2743.2);
+  const rcpBottomZ =
+    ceiling && view.props?.viewBottomMm !== undefined
+      ? floor + view.props.viewBottomMm - (view.props.viewDepthMm ?? 0)
+      : null;
   for (const el of candidates) {
     if (leftOutOfDisciplineView(view, el)) continue;
     const look = elementLook(model, view, el);
     if (!look.visible) continue;
-    if (!reached.has(el.id) && outsideRange?.(el)) continue;
+    let excluded = !reached.has(el.id) && outsideRange?.(el) === true;
+    let isUnderlayBelow = false;
+    if (ceiling && !reached.has(el.id) && el.kind === "opening") {
+      const sillVal = el.values?.sill_height_mm;
+      const sill = typeof sillVal === "number" && Number.isFinite(sillVal) ? sillVal : (el.openingType === "window" ? 914.4 : 0);
+      const topZ = ownFloor(model, el, floor) + sill + el.height;
+      if (rcpBottomZ !== null && topZ < rcpBottomZ - 1) {
+        excluded = true;
+        if (floorUnderlay && topZ >= floor - 10) isUnderlayBelow = true;
+      } else if (floorUnderlay && excluded && topZ <= rcpCutZ + 1 && topZ >= floor - 10) {
+        isUnderlayBelow = true;
+      }
+    } else if (floorUnderlay && excluded && el.kind === "part") {
+      const ownDiscipline = Boolean(view.props?.discipline && disciplineCovers(view.props.discipline, (el.partition ?? DEFAULT_PARTITION).discipline));
+      if (!ownDiscipline) {
+        const z = elementHeightRange(model, el, floor);
+        if (z !== null && z[1] <= rcpCutZ + 1 && z[1] >= floor - 10) isUnderlayBelow = true;
+      }
+    }
+    if (excluded && !isUnderlayBelow) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
-    const tone = shown.halftone ? "halftone" : lookTone(look, disciplineTone(view, el));
+    const baseTone = shown.halftone ? "halftone" : lookTone(look, disciplineTone(view, el));
+    const tone: Tone = isUnderlayBelow ? "screened" : baseTone;
     p.dash = shown.dashed ? PHASE_DASH : patternDash(look);
     const category = elementViewCategory(model.elements, el);
     const projectionPen = (pen: Pen): Pen => look.lineWeights.projection ?? pen;
@@ -1282,7 +1375,7 @@ function drawPlan(
         break;
       }
       case "room": {
-        if (tagsShown && !taggedHere.has(el.id)) {
+        if (spacesLabeled && !taggedHere.has(el.id)) {
           const rs = resolveTextStyle(model, "space_label");
           const sz = rs?.textSizeMm ?? 2.5;
           const styleObj = rs
@@ -1315,16 +1408,20 @@ function drawPlan(
         if (p.clipPoly && clipSegmentToPolygon(el.start, el.end, p.clipPoly).length === 0) break;
         const geo = gridBubbleEndpoints(el.start, el.end, p.scale, p.min, p.max, p.toPaper);
         if (!geo) break;
-        p.prims.push({ kind: "line", a: geo.pA, b: geo.pB, pen: "thin", tone: tone === "ink" ? "halftone" : tone, dash: [6, 1.5, 1, 1.5] });
+        const pushGrid = (prim: Primitive) => {
+          p.prims.push(prim);
+          p.unclipped?.add(prim);
+        };
+        pushGrid({ kind: "line", a: geo.pA, b: geo.pB, pen: "thin", tone: tone === "ink" ? "halftone" : tone, dash: [6, 1.5, 1, 1.5] });
         const drawBubble = (c: Vec2) => {
           const ring: Vec2[] = [];
           for (let i = 0; i < 24; i++) {
             const ang = (i / 24) * Math.PI * 2;
             ring.push({ x: c.x + geo.radius * Math.cos(ang), y: c.y + geo.radius * Math.sin(ang) });
           }
-          p.prims.push({ kind: "fill", points: ring, grey: 1 });
-          p.prims.push({ kind: "circle", at: c, r: geo.radius, pen: "thin", tone });
-          p.prims.push({ kind: "text", at: { x: c.x, y: c.y + 1.05 }, text: el.label, size: 2.8, anchor: "middle", bold: true, tone });
+          pushGrid({ kind: "fill", points: ring, grey: 1 });
+          pushGrid({ kind: "circle", at: c, r: geo.radius, pen: "thin", tone });
+          pushGrid({ kind: "text", at: { x: c.x, y: c.y + 1.05 }, text: el.label, size: 2.8, anchor: "middle", bold: true, tone });
         };
         drawBubble(geo.bubbleA);
         if (geo.hasBubbleB) drawBubble(geo.bubbleB);
@@ -1361,7 +1458,8 @@ function drawPlan(
         break;
       }
       case "run_segment": {
-        const label = tagsShown && !taggedHere.has(el.id)
+        const pipeLabelText = runsLabeled && !taggedHere.has(el.id) ? autoPipeRunLabel(model, el) : undefined;
+        const label = runsLabeled && !taggedHere.has(el.id)
           ? (at: Vec2, text: string, size: number, anchor?: "start" | "middle" | "end", style?: TextDrawStyle) => {
               if (!inside(p, at)) return;
               p.tags.push({ elementId: el.id, ref: "centerline_mid", text, at: p.toPaper(at) });
@@ -1408,6 +1506,7 @@ function drawPlan(
           fittingIsSingleLine,
           circle: (c, r, pen) => circleIn(p, c, r, projectionPen(pen), tone),
           ...(displayOffset ? { displayOffset } : {}),
+          ...(pipeLabelText ? { labelText: pipeLabelText } : {}),
           takenBoxes: takenPartBoxes,
           symbolScale: symScale,
         });
@@ -1713,7 +1812,7 @@ function drawPlanConnections(
   takenPartBoxes: PartLabelIndex,
   firstPartIdx: number,
 ): void {
-  const tagsShown = generatedTagsShown(view);
+  const marksShown = partMarksShown(view);
   const symScale = view.props?.symbolScale ?? 1;
   for (const copy of typicalCopiesOf(model, shownParts.values())) {
     const look = elementLook(model, view, copy);
@@ -1721,14 +1820,12 @@ function drawPlanConnections(
     drawPartSymbol(model, copy, (a, b, pen) => lineIn(p, a, b, pen, tone), (at, text, size, anchor, style) => textIn(p, at, text, size, anchor ?? "middle", tone, style), look.planSymbol, display.detail, {
       scale: p.scale,
       symbolScale: symScale,
-      showMark: tagsShown,
-      fill: p.clipPieces
-        ? (pts, grey) => {
-            for (const piece of clipFillToPainter(p, pts)) {
-              p.prims.push({ kind: "fill", points: piece.map(p.toPaper), grey, ...(tone !== "ink" ? { tone } : {}) });
-            }
-          }
-        : (pts, grey) => p.prims.push({ kind: "fill", points: pts.map(p.toPaper), grey, ...(tone !== "ink" ? { tone } : {}) }),
+      showMark: marksShown,
+      fill: (pts, grey) => {
+        for (const piece of clipFillToPainter(p, pts)) {
+          p.prims.push({ kind: "fill", points: piece.map(p.toPaper), grey, ...(tone !== "ink" ? { tone } : {}) });
+        }
+      },
       circle: (c, r, pen) => circleIn(p, c, r, pen, tone),
       takenBoxes: takenPartBoxes,
     });
@@ -1879,7 +1976,7 @@ function ftInPlan(mm: number): string {
  */
 function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shownAs: DisplayResolver, taggedHere: ReadonlySet<string>): void {
   const level = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
-  if (!level || !categoryLook(view, "rooms").visible) return;
+  if (!level || !categoryLook(view, "rooms").visible || !spaceLabelsShown(view)) return;
   for (const space of spacesOnLevel(model.elements, level.id)) {
     if (taggedHere.has(space.id) || leftOutOfDisciplineView(view, space)) continue;
     // Spaces print under the view's Rooms category (its show / hide and halftone).
@@ -2243,6 +2340,7 @@ function drawCutShape(p: Painter, polyIn: readonly Vec2[], s: ElementSolid, tone
 
 /** Level datum lines across a section with Revit circular target heads in the right margin (supports per-view drag extensions). */
 function drawLevelLines(model: ModelState, view: ViewElement, p: Painter, floor: number): void {
+  const startLen = p.prims.length;
   const units = unitSystemOf(model);
   const levels = modelLevels(model).map((l) => ({ name: l.name, elevationMm: l.elevationMm }));
   const own = view.props?.level;
@@ -2299,6 +2397,9 @@ function drawLevelLines(model: ModelState, view: ViewElement, p: Painter, floor:
     });
     p.prims.push({ kind: "text", at: { x: tx, y: c.y - 0.9 }, text: nameStr, size: 2.2, anchor: "start", bold: true });
     p.prims.push({ kind: "text", at: { x: tx, y: c.y + 2.3 }, text: elevStr, size: 1.9, anchor: "start" });
+  }
+  if (p.unclipped) {
+    for (let i = startLen; i < p.prims.length; i++) p.unclipped.add(p.prims[i]!);
   }
 }
 
@@ -2524,12 +2625,27 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
   const drawnDetail: Primitive[] = [];
   if (drawDetailItem({ toPaper: p.toPaper, scale: p.scale, prims: drawnDetail }, item)) {
     for (const prim of drawnDetail) {
-      if (prim.kind !== "line") {
+      if (prim.kind === "line") {
+        const clipped = clipSegment(prim.a, prim.b, window.min, window.max);
+        if (clipped) p.prims.push({ ...prim, a: clipped[0], b: clipped[1] });
+      } else if (prim.kind === "fill") {
+        const clipped = clipPolyToWindow(prim.points, window.min, window.max);
+        if (clipped.length >= 3) p.prims.push({ ...prim, points: clipped });
+      } else if (prim.kind === "circle") {
+        if (prim.at.x + prim.r >= window.min.x && prim.at.x - prim.r <= window.max.x && prim.at.y + prim.r >= window.min.y && prim.at.y - prim.r <= window.max.y) {
+          p.prims.push(prim);
+        }
+      } else if (prim.kind === "rect") {
+        if (prim.at.x + prim.size.x >= window.min.x && prim.at.x <= window.max.x && prim.at.y + prim.size.y >= window.min.y && prim.at.y <= window.max.y) {
+          p.prims.push(prim);
+        }
+      } else if (prim.kind === "text") {
+        if (prim.at.x >= window.min.x && prim.at.x <= window.max.x && prim.at.y >= window.min.y && prim.at.y <= window.max.y) {
+          p.prims.push(prim);
+        }
+      } else {
         p.prims.push(prim);
-        continue;
       }
-      const clipped = clipSegment(prim.a, prim.b, window.min, window.max);
-      if (clipped) p.prims.push({ ...prim, a: clipped[0], b: clipped[1] });
     }
     return;
   }
@@ -2582,7 +2698,12 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
       if (b) drawLinearDimension(p, a, b, 300, "ink");
       break;
     case "cloud":
-      if (b) for (const seg of revisionCloud(p.toPaper(a), p.toPaper(b))) p.prims.push({ kind: "line", a: seg[0], b: seg[1], pen: "medium" });
+      if (b) {
+        for (const seg of revisionCloud(p.toPaper(a), p.toPaper(b))) {
+          const clipped = clipSegment(seg[0], seg[1], window.min, window.max);
+          if (clipped) p.prims.push({ kind: "line", a: clipped[0], b: clipped[1], pen: "medium" });
+        }
+      }
       break;
     case "tag":
       drawTag(ctx, item);
@@ -2595,28 +2716,121 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
 
 // ── Viewports and sheets ─────────────────────────────────────────────────────
 
+/** True when a paper-space primitive extends outside `region`'s rectangular bounds (so hard SVG/PDF clipping is needed). */
+function primitiveExceedsRegion(prim: Primitive, region: SheetClipRegion): boolean {
+  const eps = 0.05;
+  const x0 = region.min.x - eps;
+  const y0 = region.min.y - eps;
+  const x1 = region.max.x + eps;
+  const y1 = region.max.y + eps;
+  const outPt = (q: Vec2): boolean => q.x < x0 || q.x > x1 || q.y < y0 || q.y > y1;
+  switch (prim.kind) {
+    case "line":
+      return outPt(prim.a) || outPt(prim.b);
+    case "circle":
+      return prim.at.x - prim.r < x0 || prim.at.x + prim.r > x1 || prim.at.y - prim.r < y0 || prim.at.y + prim.r > y1;
+    case "fill":
+    case "stroke":
+      return prim.points.some(outPt);
+    case "rect":
+      return prim.at.x < x0 || prim.at.x + prim.size.x > x1 || prim.at.y < y0 || prim.at.y + prim.size.y > y1;
+    case "text":
+      return false;
+  }
+}
+
 /**
  * Draw one view into a frame on paper. Linked-model backgrounds (a plan cut
  * or a section cut of the linked IFC, in the view's drawing frame) print
  * first, screened unless the view turns halftone off; then fills and poche;
  * then the view's linework and annotations.
  */
-export function drawView(prims: Primitive[], tags: TagPlacement[], model: ModelState, rawView: ViewElement, frame: ViewFrame, backgrounds: readonly SheetReference[] = [], blocks: TextBlock[] = []): void {
-  const view = resolveViewElement(model.elements, rawView);
-  // A print carries the linked elements its dimensions name: they resolve from those, not only the page's loaded links.
-  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks));
+function modelClipRegionFor(p: Painter, frame: ViewFrame): SheetClipRegion {
+  if (p.clipPoly && p.clipPoly.length >= 3) {
+    const polygon = p.clipPoly.map(p.toPaper);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const q of polygon) {
+      if (q.x < minX) minX = q.x;
+      if (q.y < minY) minY = q.y;
+      if (q.x > maxX) maxX = q.x;
+      if (q.y > maxY) maxY = q.y;
+    }
+    return { min: { x: minX, y: minY }, max: { x: maxX, y: maxY }, polygon };
+  }
+  if (frame.rotationDeg) {
+    const corners = [p.min, { x: p.max.x, y: p.min.y }, p.max, { x: p.min.x, y: p.max.y }].map(p.toPaper);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const q of corners) {
+      if (q.x < minX) minX = q.x;
+      if (q.y < minY) minY = q.y;
+      if (q.x > maxX) maxX = q.x;
+      if (q.y > maxY) maxY = q.y;
+    }
+    return { min: { x: minX, y: minY }, max: { x: maxX, y: maxY }, polygon: corners };
+  }
+  const c0 = p.toPaper(p.min);
+  const c1 = p.toPaper(p.max);
+  return {
+    min: { x: Math.min(c0.x, c1.x), y: Math.min(c0.y, c1.y) },
+    max: { x: Math.max(c0.x, c1.x), y: Math.max(c0.y, c1.y) },
+  };
 }
 
-function drawViewBody(prims: Primitive[], tags: TagPlacement[], model: ModelState, view: ViewElement, frame: ViewFrame, backgrounds: readonly SheetReference[], blocks: TextBlock[]): void {
+export function drawView(
+  prims: Primitive[],
+  tags: TagPlacement[],
+  model: ModelState,
+  rawView: ViewElement,
+  frame: ViewFrame,
+  backgrounds: readonly SheetReference[] = [],
+  blocks: TextBlock[] = [],
+  clipRegions?: Record<string, SheetClipRegion>,
+): void {
+  const view = resolveViewElement(model.elements, rawView);
+  // A print carries the linked elements its dimensions name: they resolve from those, not only the page's loaded links.
+  withLinkedReferenceModels(linkedAnchorModelsOf(backgrounds), () => drawViewBody(prims, tags, model, view, frame, backgrounds, blocks, clipRegions));
+}
+
+function drawViewBody(
+  prims: Primitive[],
+  tags: TagPlacement[],
+  model: ModelState,
+  view: ViewElement,
+  frame: ViewFrame,
+  backgrounds: readonly SheetReference[],
+  blocks: TextBlock[],
+  clipRegions?: Record<string, SheetClipRegion>,
+): void {
   const body: Primitive[] = [];
   const fills: Primitive[] = [];
   const planJunctions: Vec2[] = [];
-  const p = painter(body, fills, tags, frame, view, viewCropAndWindow(model, view).crop, blocks);
+  const unclipped = new Set<Primitive>();
+  const p = painter(body, fills, tags, frame, view, viewCropAndWindow(model, view).crop, blocks, unclipped);
   const display = displayOf(model, view);
+  const shouldClipModel =
+    clipRegions !== undefined &&
+    view.props?.cropView !== false &&
+    (view.viewType === "floor_plan" ||
+      view.viewType === "ceiling_plan" ||
+      view.viewType === "section" ||
+      view.viewType === "elevation" ||
+      view.viewType === "three_d" ||
+      (view.viewType === "detail" && !view.props?.diagram));
+  const clipId = shouldClipModel ? `vp-${Object.keys(clipRegions).length + 1}` : undefined;
+  const clipRegion = clipId ? modelClipRegionFor(p, frame) : undefined;
+  const refStart = prims.length;
   if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan" || view.viewType === "section" || view.viewType === "elevation") {
     const refs = backgrounds.flatMap((r) => applyReferenceDisplay(r, resolveReferenceDisplay(view.props?.references?.[r.plan.id], "drawing", "architecture")) ?? []);
     if (refs.length > 0) drawReferenceLayers(prims, refs, p.min, p.max, p.toPaper);
   }
+  const refEnd = prims.length;
+  let modelBodyEnd = 0;
   switch (view.viewType) {
     case "floor_plan":
     case "ceiling_plan": {
@@ -2624,6 +2838,7 @@ function drawViewBody(prims: Primitive[], tags: TagPlacement[], model: ModelStat
       const takenPartBoxes = new PartLabelIndex(frame.scale);
       const firstPartIdx = drawPlan(model, view, p, frame, display, shownParts, takenPartBoxes, planJunctions);
       drawPlanConnections(model, view, p, display, shownParts, takenPartBoxes, firstPartIdx);
+      modelBodyEnd = body.length;
       // Revit annotation extent: section heads & tails extend cleanly into the annotation margin past the crop box (not amputated at the model crop edge).
       const annotPad = (view.props?.annotationCropOffsetMm ?? 24) * frame.scale;
       const clipBounds =
@@ -2639,25 +2854,58 @@ function drawViewBody(prims: Primitive[], tags: TagPlacement[], model: ModelStat
     case "section":
     case "elevation":
       drawSection(model, view, p, display);
+      modelBodyEnd = body.length;
       break;
     case "three_d":
       if (view.props?.camera3d) drawCamera3d(model, view, p, display);
       else drawIso(model, view, p, display);
+      modelBodyEnd = body.length;
       break;
     case "detail":
       drawItemsInModel(p, viewContentItems(model, view), model, view);
+      modelBodyEnd = body.length;
       break;
     case "schedule":
       drawScheduleView(body, model, view.props, { x: frame.center.x - frame.size.x / 2, y: frame.center.y - frame.size.y / 2 });
+      modelBodyEnd = body.length;
       break;
     case "profile":
       if (view.props?.profile) body.push(...drawProfileView(view.props.profile, frame));
+      modelBodyEnd = body.length;
       break;
   }
   // Plans, sections and elevations carry their own notes, dimensions and tags, drawn over the model at paper size.
   if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan" || view.viewType === "section" || view.viewType === "elevation") {
     const items = documentIndex(model).itemsByOwner.get(view.id) ?? [];
     if (items.length > 0) drawItemsInModel(p, items, model, view);
+  }
+  if (clipId && clipRegions && clipRegion) {
+    let needsClip = Boolean(clipRegion.polygon);
+    if (!needsClip) {
+      for (let i = refStart; i < refEnd && !needsClip; i++) {
+        if (primitiveExceedsRegion(prims[i]!, clipRegion)) needsClip = true;
+      }
+      for (let i = 0; i < fills.length && !needsClip; i++) {
+        if (!unclipped.has(fills[i]!) && primitiveExceedsRegion(fills[i]!, clipRegion)) needsClip = true;
+      }
+      for (let i = 0; i < modelBodyEnd && !needsClip; i++) {
+        const prim = body[i]!;
+        if (!unclipped.has(prim) && prim.kind !== "text" && primitiveExceedsRegion(prim, clipRegion)) needsClip = true;
+      }
+    }
+    if (needsClip) {
+      clipRegions[clipId] = clipRegion;
+      for (let i = refStart; i < refEnd; i++) {
+        prims[i] = { ...prims[i]!, clipId };
+      }
+      for (let i = 0; i < fills.length; i++) {
+        if (!unclipped.has(fills[i]!)) fills[i] = { ...fills[i]!, clipId };
+      }
+      for (let i = 0; i < modelBodyEnd; i++) {
+        const prim = body[i]!;
+        if (!unclipped.has(prim) && prim.kind !== "text") body[i] = { ...prim, clipId };
+      }
+    }
   }
   const finalBody =
     view.viewType === "floor_plan" || view.viewType === "ceiling_plan"
@@ -2755,7 +3003,9 @@ export function sheetDependsOn(
   const index = documentIndex(model);
   const owned = new Set<string>([sheet.id]);
   const levels = new Set<string>();
+  const drawnPlanViews: ViewElement[] = [];
   let allLevels = false;
+  let allDisciplines = false;
   let sheetList = false;
   // Callouts read the sheet their view is on: moving that view or renumbering its sheet reprints this one.
   const referenced = new Set<string>();
@@ -2781,14 +3031,25 @@ export function sheetDependsOn(
     if (view.props?.diagram) {
       // A live diagram is drawn from the whole model's connection graph.
       allLevels = true;
+      allDisciplines = true;
       continue;
     }
     if (view.viewType === "detail" || view.viewType === "profile") continue;
     if (view.viewType === "schedule") {
       // A schedule lists elements on every level (or every sheet).
       if (view.props?.schedule?.category === "sheet_list") sheetList = true;
-      else allLevels = true;
+      else {
+        allLevels = true;
+        allDisciplines = true;
+      }
       continue;
+    }
+    if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") {
+      const drawnView = resolveViewElement(model.elements, view);
+      if (drawnView.props?.discipline) drawnPlanViews.push(drawnView);
+      else allDisciplines = true;
+    } else {
+      allDisciplines = true;
     }
     const names = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm);
     if (names) for (const n of names) levels.add(n);
@@ -2798,7 +3059,10 @@ export function sheetDependsOn(
     owned.add(item.id);
     // A block reads the distribution it summarises (its subtree only, never the model); a live legend reads the whole model.
     if (item.shape === "field_block" && item.block) {
-      if (item.block.table?.kind === "legend") allLevels = true;
+      if (item.block.table?.kind === "legend") {
+        allLevels = true;
+        allDisciplines = true;
+      }
       for (const id of renderFieldBlock(model, item.block).dependsOn) owned.add(id);
     }
   }
@@ -2816,7 +3080,18 @@ export function sheetDependsOn(
     if (el.kind === "view") return referenced.has(elementId);
     // Circuit lines and home-run tags draw from links; typicals' copies from their group; vector underlays from CAD/PDF links.
     if (el.kind === "service_link" || el.kind === "organization" || el.kind === "drawing_underlay") return true;
-    return allLevels || levels.has((el.partition ?? DEFAULT_PARTITION).level);
+    if (!(allLevels || levels.has((el.partition ?? DEFAULT_PARTITION).level))) return false;
+    // Another discipline's runs are skipped by `leftOutOfDisciplineView`, so editing them
+    // must not invalidate this sheet's cached scene or trigger PrintedPdfLayer rebuilds.
+    if (
+      !allDisciplines &&
+      drawnPlanViews.length > 0 &&
+      (el.kind === "run_segment" || el.kind === "run_fitting") &&
+      drawnPlanViews.every((v) => leftOutOfDisciplineView(v, el))
+    ) {
+      return false;
+    }
+    return true;
   };
 }
 
@@ -2830,13 +3105,17 @@ interface SheetBaseCacheEntry {
   readonly firmName: string | undefined;
   readonly backgrounds: ViewBackgrounds | undefined;
   readonly frozenBlocks: FrozenBlocks | undefined;
-  readonly connections: ModelState["connections"];
+  connections: ModelState["connections"];
   readonly settings: ModelState["settings"];
   readonly categories: CategoryRegistry;
   readonly packs: PackSet;
   readonly dependsOn: (elementId: string, el: BimElement | undefined) => boolean;
   readonly scene: SheetScene;
 }
+
+/** Max cached printable base scenes kept per revision map (LRU) and option variants per sheet. */
+const MAX_SHEET_BASE_SHEETS = 8;
+const MAX_SHEET_BASE_VARIANTS = 2;
 
 const sheetBaseCache = new WeakMap<Readonly<Record<string, BimElement>>, Map<string, SheetBaseCacheEntry[]>>();
 let sheetBaseBuildCount = 0;
@@ -2862,6 +3141,55 @@ const GLOBAL_SHEET_REBUILD_KINDS: ReadonlySet<string> = new Set([
   "drawing_underlay",
   "view_template",
 ]);
+
+function connectionTouchesSheet(
+  c: ModelState["connections"][number],
+  elements: Readonly<Record<string, BimElement>>,
+  dependsOn: (elementId: string, el: BimElement | undefined) => boolean,
+): boolean {
+  return dependsOn(c.a.elementId, elements[c.a.elementId]) || dependsOn(c.b.elementId, elements[c.b.elementId]);
+}
+
+/**
+ * True when every connection added or removed between `prev` and `next` touches
+ * only elements outside this sheet's dependency set (e.g. another level or
+ * another discipline's excluded runs). Prevents unrelated routing edits from
+ * busting cached sheet base scenes and PrintedPdfLayer bitmaps.
+ */
+function connectionsUnchangedForSheet(
+  prev: ModelState["connections"],
+  next: ModelState["connections"],
+  elements: Readonly<Record<string, BimElement>>,
+  dependsOn: (elementId: string, el: BimElement | undefined) => boolean,
+): boolean {
+  if (prev === next) return true;
+  if (next.length >= prev.length) {
+    let prefixSame = true;
+    for (let i = 0; i < prev.length; i++) {
+      if (prev[i] !== next[i]) {
+        prefixSame = false;
+        break;
+      }
+    }
+    if (prefixSame) {
+      for (let i = prev.length; i < next.length; i++) {
+        if (connectionTouchesSheet(next[i]!, elements, dependsOn)) return false;
+      }
+      return true;
+    }
+  }
+  const prevSet = new Set(prev);
+  const nextSet = new Set(next);
+  for (let i = 0; i < prev.length; i++) {
+    const c = prev[i]!;
+    if (!nextSet.has(c) && connectionTouchesSheet(c, elements, dependsOn)) return false;
+  }
+  for (let i = 0; i < next.length; i++) {
+    const c = next[i]!;
+    if (!prevSet.has(c) && connectionTouchesSheet(c, elements, dependsOn)) return false;
+  }
+  return true;
+}
 
 function backgroundsEqual(a: ViewBackgrounds | undefined, b: ViewBackgrounds | undefined): boolean {
   if (a === b) return true;
@@ -2952,6 +3280,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
   if (!row) prims.push({ kind: "rect", at: { x: 12.7, y: 12.7 }, size: { x: paper.x - 25.4, y: paper.y - 25.4 }, pen: "heavy" });
 
   const viewportObstacles: SheetObstacleRect[] = [];
+  const clipRegions: Record<string, SheetClipRegion> = {};
   for (const { viewport, view, number } of sheetViewports(model, sheet)) {
     const frame = frameForViewport(model, viewport, view);
     viewportObstacles.push({
@@ -2960,7 +3289,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
       maxX: frame.center.x + frame.size.x / 2,
       maxY: frame.center.y + frame.size.y / 2,
     });
-    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks);
+    drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions);
     // A schedule carries its own title row.
     if (view.viewType === "schedule") continue;
     const shown = viewportTitleShows(viewport.title);
@@ -3048,6 +3377,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
       fonts: drawn.fonts,
       ...(drawn.codeSlot ? { codeSlot: drawn.codeSlot } : {}),
       ...(finalBounds && Object.keys(finalBounds).length > 0 ? { itemBounds: finalBounds } : {}),
+      ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
       crossingsBroken: true,
     };
   }
@@ -3063,6 +3393,7 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
     textBlocks: finalBlocks,
     ...(images.length > 0 ? { images } : {}),
     ...(finalBounds && Object.keys(finalBounds).length > 0 ? { itemBounds: finalBounds } : {}),
+    ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
     crossingsBroken: true,
   };
 }
@@ -3084,7 +3415,7 @@ export function buildSheetBaseScene(
   const packs = activePackSet();
   let perSheet = sheetBaseCache.get(model.elements);
   const existing = perSheet?.get(sheetId);
-  if (existing) {
+  if (existing && perSheet) {
     for (let i = 0; i < existing.length; i++) {
       const e = existing[i]!;
       if (
@@ -3092,13 +3423,18 @@ export function buildSheetBaseScene(
         e.projectName === opts.projectName &&
         e.projectNumber === opts.projectNumber &&
         e.firmName === opts.firmName &&
-        e.connections === model.connections &&
         e.settings === model.settings &&
         e.categories === categories &&
         e.packs === packs &&
         e.frozenBlocks === opts.frozenBlocks &&
-        backgroundsEqual(e.backgrounds, opts.backgrounds)
+        backgroundsEqual(e.backgrounds, opts.backgrounds) &&
+        connectionsUnchangedForSheet(e.connections, model.connections, model.elements, e.dependsOn)
       ) {
+        // Fast-forward connections ref so subsequent hits stay O(1).
+        e.connections = model.connections;
+        // Refresh LRU position so active sheets stay cached while older ones evict.
+        perSheet.delete(sheetId);
+        perSheet.set(sheetId, existing);
         sheetBaseHitCount += 1;
         return e.scene;
       }
@@ -3126,9 +3462,17 @@ export function buildSheetBaseScene(
     sheetBaseCache.set(model.elements, perSheet);
   }
   const bucket = perSheet.get(sheetId) ?? [];
-  // Keep at most 4 option variants per sheet so memory stays bounded.
-  const nextBucket = bucket.length >= 4 ? [...bucket.slice(-3), entry] : [...bucket, entry];
+  const nextBucket =
+    bucket.length >= MAX_SHEET_BASE_VARIANTS
+      ? [...bucket.slice(-(MAX_SHEET_BASE_VARIANTS - 1)), entry]
+      : [...bucket, entry];
+  perSheet.delete(sheetId);
   perSheet.set(sheetId, nextBucket);
+  while (perSheet.size > MAX_SHEET_BASE_SHEETS) {
+    const oldest = perSheet.keys().next();
+    if (oldest.done) break;
+    perSheet.delete(oldest.value);
+  }
   return scene;
 }
 
@@ -3218,9 +3562,24 @@ export function buildViewScene(model: ModelState, viewId: string, backgrounds: r
   const prims: Primitive[] = [];
   const tags: TagPlacement[] = [];
   const blocks: TextBlock[] = [];
-  drawView(prims, tags, model, view, frame, backgrounds, blocks);
+  const clipRegions: Record<string, SheetClipRegion> = {};
+  drawView(prims, tags, model, view, frame, backgrounds, blocks, clipRegions);
   const broken = view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
-  return { scene: { paper, revision: model.revision, primitives: prims, tags, dimensions: [], details: [], schedule: [], textBlocks: blocks, ...(broken ? { crossingsBroken: true } : {}) }, frame };
+  return {
+    scene: {
+      paper,
+      revision: model.revision,
+      primitives: prims,
+      tags,
+      dimensions: [],
+      details: [],
+      schedule: [],
+      textBlocks: blocks,
+      ...(Object.keys(clipRegions).length > 0 ? { clipRegions } : {}),
+      ...(broken ? { crossingsBroken: true } : {}),
+    },
+    frame,
+  };
 }
 
 function drawSheetItems(
@@ -3507,7 +3866,9 @@ function computePlanRunOffsets(
 export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame: ViewFrame, toPaperOverride?: (q: Vec2) => Vec2): AutoPartMarkHit[] {
   const view = resolveViewElement(model.elements, rawView);
   if (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan") return [];
-  if (!generatedTagsShown(view)) return [];
+  const runsLabeled = runLabelsShown(view);
+  const marksShown = partMarksShown(view);
+  if (!runsLabeled && !marksShown) return [];
   const ceilingView = view.viewType === "ceiling_plan";
   const taggedHere = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted ? [i.tag.elementId] : [])));
   const own = levelElements(model, view);
@@ -3525,6 +3886,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
   const p = painter([], [], [], frame, view, viewCropAndWindow(model, view).crop, []);
   const markParts: { readonly el: PartInstance; readonly planSymbol: boolean | null; readonly detail: DetailLevel }[] = [];
   seedPartLabelObstacles(model, view, p, frame, display, shownAs, candidates, taken, symScale, (el, look) => {
+    if (!marksShown) return;
     const pt = model.elements[el.typeId];
     const displayMark = el.mark || (pt?.kind === "part_type" ? (pt.definition.typeMark ?? "") : "");
     if (!displayMark || taggedHere.has(el.id)) return;
@@ -3560,29 +3922,33 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
     });
   };
   // 1. Run labels FIRST (matches `drawView`'s exact `taken` order: runs populate `takenPartBoxes` before `flushParts()`).
-  for (const el of candidates) {
-    if (el.kind !== "run_segment" || taggedHere.has(el.id) || leftOutOfDisciplineView(view, el)) continue;
-    const look = elementLook(model, view, el);
-    if (!look.visible || !shownAs(el).visible) continue;
-    const effectiveDetail = look.detailLevel ?? display.detail;
-    const sys = systemLine(model, el.systemId);
-    const displayOffset = runOffsets.get(el.id);
-    const runTemplate: NonNullable<AutoPartMarkHit["template"]> = el.domain === "pipe" ? "pipe_size" : "auto";
-    drawRunSegment(
-      model,
-      el,
-      noop,
-      (at, text, size) => pushHit(el.id, text, at, size, runTemplate, true),
-      frame.scale,
-      {
-        detail: effectiveDetail,
-        singleLineBelowMm: look.singleLineBelowMm,
-        ...(showCodes && sys.lineCode ? { lineCode: sys.lineCode } : {}),
-        ...(displayOffset ? { displayOffset } : {}),
-        takenBoxes: taken,
-        symbolScale: symScale,
-      },
-    );
+  if (runsLabeled) {
+    for (const el of candidates) {
+      if (el.kind !== "run_segment" || taggedHere.has(el.id) || leftOutOfDisciplineView(view, el)) continue;
+      const look = elementLook(model, view, el);
+      if (!look.visible || !shownAs(el).visible) continue;
+      const effectiveDetail = look.detailLevel ?? display.detail;
+      const sys = systemLine(model, el.systemId);
+      const displayOffset = runOffsets.get(el.id);
+      const runTemplate: NonNullable<AutoPartMarkHit["template"]> = el.domain === "pipe" ? "pipe_size" : "auto";
+      const pipeLabelText = autoPipeRunLabel(model, el);
+      drawRunSegment(
+        model,
+        el,
+        noop,
+        (at, text, size) => pushHit(el.id, text, at, size, runTemplate, true),
+        frame.scale,
+        {
+          detail: effectiveDetail,
+          singleLineBelowMm: look.singleLineBelowMm,
+          ...(showCodes && sys.lineCode ? { lineCode: sys.lineCode } : {}),
+          ...(displayOffset ? { displayOffset } : {}),
+          ...(pipeLabelText ? { labelText: pipeLabelText } : {}),
+          takenBoxes: taken,
+          symbolScale: symScale,
+        },
+      );
+    }
   }
   // 2. Part marks SECOND (matches `drawView`'s `flushParts()`).
   for (const dp of markParts) {
@@ -3643,6 +4009,34 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
   return hits;
 }
 
+/** Row pitch of the built-in title block's extra fields, mm: the roomy pitch, and the tightest that still keeps a value clear of the next row's rule. */
+const TITLE_FIELD_PITCH_MM = 15;
+const TITLE_FIELD_MIN_PITCH_MM = 11;
+
+/**
+ * Where the built-in title block puts its extra fields (#716): at the roomy pitch when they fit above the revision
+ * table, closer together (down to 11 mm) when that makes them fit, and otherwise as many as fit, with the last row
+ * kept for a "+n fields not shown" mark. `firstY`/`lastY` bound the rows' baselines.
+ */
+export function titleFieldLayout(keys: readonly string[], firstY: number, lastY: number): { readonly placed: readonly { readonly key: string; readonly y: number }[]; readonly omitted: readonly string[]; readonly markY: number | null } {
+  if (keys.length === 0) return { placed: [], omitted: [], markY: null };
+  const span = lastY - firstY;
+  if (span < 0) return { placed: [], omitted: [...keys], markY: null };
+  const rows = (pitch: number) => Math.floor(span / pitch) + 1;
+  if (rows(TITLE_FIELD_PITCH_MM) >= keys.length) return { placed: keys.map((key, i) => ({ key, y: firstY + i * TITLE_FIELD_PITCH_MM })), omitted: [], markY: null };
+  if (rows(TITLE_FIELD_MIN_PITCH_MM) >= keys.length) {
+    const pitch = keys.length > 1 ? Math.min(TITLE_FIELD_PITCH_MM, span / (keys.length - 1)) : TITLE_FIELD_PITCH_MM;
+    return { placed: keys.map((key, i) => ({ key, y: firstY + i * pitch })), omitted: [], markY: null };
+  }
+  // Not all fit even close together: fill all but the last row, which carries the mark.
+  const fit = Math.max(0, rows(TITLE_FIELD_MIN_PITCH_MM) - 1);
+  return {
+    placed: keys.slice(0, fit).map((key, i) => ({ key, y: firstY + i * TITLE_FIELD_MIN_PITCH_MM })),
+    omitted: keys.slice(fit),
+    markY: firstY + fit * TITLE_FIELD_MIN_PITCH_MM - 3,
+  };
+}
+
 function drawTitleBlockFor(prims: Primitive[], sheet: Sheet, paper: Vec2, opts: SheetDrawOptions): void {
   const small = paper.x < 600;
   const w = small ? 70 : 100;
@@ -3666,12 +4060,13 @@ function drawTitleBlockFor(prims: Primitive[], sheet: Sheet, paper: Vec2, opts: 
   const extra = Object.keys(fields).filter((k) => !FIXED_FIELDS.has(k));
   const keys = [...FIELD_ORDER.filter((k) => fields[k]), ...extra.filter((k) => !(FIELD_ORDER as readonly string[]).includes(k)).sort()];
   const revisionsTop = drawRevisionTable(prims, sheet.props?.revisions ?? [], x, w, bottom - 70, small);
-  let y = top + 80;
-  for (const key of keys) {
-    const value = fields[key];
-    if (!value || y > revisionsTop - 8) continue;
-    field(y, FIELD_LABEL[key] ?? key.replace(/_/g, " ").toUpperCase(), value, 2.5);
-    y += 15;
+  const layout = titleFieldLayout(keys.filter((k) => fields[k]), top + 80, revisionsTop - 8);
+  for (const { key, y } of layout.placed) field(y, FIELD_LABEL[key] ?? key.replace(/_/g, " ").toUpperCase(), fields[key] ?? "", 2.5);
+  // #716: a field that doesn't fit is never dropped silently. The block says how many are left out, and the
+  // `title-field-not-printing` lint names them.
+  if (layout.omitted.length > 0 && layout.markY !== null) {
+    const n = layout.omitted.length;
+    prims.push({ kind: "text", at: { x: x + 3, y: layout.markY }, text: `+${n} FIELD${n === 1 ? "" : "S"} NOT SHOWN`, size: 1.8, anchor: "start", bold: true });
   }
   // The sheet's own issue revision (the last row of its revision table), not the model's save counter: a sheet is "Rev 3" because it was issued three times.
   const issued = sheet.props?.revisions?.at(-1);

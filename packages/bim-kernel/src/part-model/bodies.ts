@@ -21,6 +21,25 @@ export function setImportedBodySource(next: ImportedBodySource | null): void {
   source = next;
 }
 
+export function effectiveImportedBody(ref: ImportedBodyRef, detail: DetailLevel): TriangleMesh | null {
+  return importedBody(ref, detail) ?? (detail === "fine" ? null : importedBody(ref, "fine"));
+}
+
+const geometryKeys = new WeakMap<TriangleMesh, number>();
+let nextGeometryKey = 1;
+
+/** The geometry actually selected at this detail, including a fallback or replacement. */
+export function importedBodyGeometryKey(ref: ImportedBodyRef, detail: DetailLevel): number {
+  const mesh = effectiveImportedBody(ref, detail);
+  if (!mesh) return 0;
+  let key = geometryKeys.get(mesh);
+  if (key === undefined) {
+    key = nextGeometryKey++;
+    geometryKeys.set(mesh, key);
+  }
+  return key;
+}
+
 export function importedBody(ref: ImportedBodyRef, detail: DetailLevel): TriangleMesh | null {
   return source ? source.body(ref, detail) : null;
 }

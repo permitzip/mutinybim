@@ -29,15 +29,15 @@ function installFullscreen(enabled: boolean) {
   return { request, exit, pressEscape };
 }
 
-function Controls({ onProblem, href }: { onProblem: (m: string) => void; href?: string }) {
+function Controls({ onProblem, href, onOpenedNewWindow }: { onProblem: (m: string) => void; href?: string; onOpenedNewWindow?: () => void }) {
   const root = useMutinyPortalContainer();
-  return <WindowControls fullscreenTarget={root} newWindowHref={href} newWindowName="mutinybim-p1" onProblem={onProblem} />;
+  return <WindowControls fullscreenTarget={root} newWindowHref={href} newWindowName="mutinybim-p1" onProblem={onProblem} onOpenedNewWindow={onOpenedNewWindow} />;
 }
 
-function renderControls(onProblem: (m: string) => void, href?: string) {
+function renderControls(onProblem: (m: string) => void, href?: string, onOpenedNewWindow?: () => void) {
   const utils = render(
     <MutinyThemeProvider>
-      <Controls onProblem={onProblem} href={href} />
+      <Controls onProblem={onProblem} href={href} onOpenedNewWindow={onOpenedNewWindow} />
     </MutinyThemeProvider>,
   );
   const root = utils.container.querySelector("[data-mutiny-root]");
@@ -85,19 +85,22 @@ describe("Building Model window controls", () => {
     expect(await screen.findAllByText(FULLSCREEN_UNSUPPORTED)).not.toHaveLength(0);
   });
 
-  it("opens the standalone window by name, cuts its link back to this page, and says so when pop-ups are blocked", () => {
+  it("opens the standalone window with process isolation (noopener,noreferrer), notifies the host, and reports errors", () => {
     installFullscreen(true);
-    const fake = { opener: {} as unknown, focus: jest.fn() };
-    const open = jest.spyOn(window, "open").mockReturnValueOnce(fake as unknown as Window).mockReturnValueOnce(null);
+    const open = jest.spyOn(window, "open").mockReturnValueOnce(null).mockImplementationOnce(() => {
+      throw new Error("blocked");
+    });
     const onProblem = jest.fn();
-    renderControls(onProblem, "/mutinybim/p1?view=3d");
+    const onOpenedNewWindow = jest.fn();
+    renderControls(onProblem, "/mutinybim/p1?view=3d", onOpenedNewWindow);
     fireEvent.click(screen.getByRole("button", { name: "Open in new window" }));
-    expect(open).toHaveBeenCalledWith("/mutinybim/p1?view=3d", "mutinybim-p1");
-    expect(fake.opener).toBeNull();
+    expect(open).toHaveBeenCalledWith("/mutinybim/p1?view=3d", "mutinybim-p1", "noopener,noreferrer");
     expect(onProblem).not.toHaveBeenCalled();
+    expect(onOpenedNewWindow).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Open in new window" }));
     expect(onProblem).toHaveBeenCalledWith(POPUP_BLOCKED);
+    expect(onOpenedNewWindow).toHaveBeenCalledTimes(1);
     open.mockRestore();
   });
 

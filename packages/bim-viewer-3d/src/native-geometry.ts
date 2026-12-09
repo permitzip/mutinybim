@@ -15,7 +15,7 @@ import {
   openSectionTubes,
   flexRings,
   insulationEnvelope,
-  isBuildingStoryLevel,
+  nextStoryLevel,
   partGeometryReady,
   partMesh,
   mountedPositions,
@@ -824,14 +824,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
 /** Find the elevation of the lowest building story strictly above `zMm` (skipping non-story datums like ceiling levels unless no story exists above), or null. */
 function nextLevelAboveMm(model: ModelState | undefined, zMm: number): number | null {
   if (!model) return null;
-  let bestStory: number | null = null;
-  let bestAny: number | null = null;
-  for (const lvl of elementsOfKind(model.elements, "level")) {
-    if (lvl.elevationMm <= zMm) continue;
-    if (bestAny === null || lvl.elevationMm < bestAny) bestAny = lvl.elevationMm;
-    if (isBuildingStoryLevel(lvl) && (bestStory === null || lvl.elevationMm < bestStory)) bestStory = lvl.elevationMm;
-  }
-  return bestStory ?? bestAny;
+  return nextStoryLevel(elementsOfKind(model.elements, "level"), zMm)?.elevationMm ?? null;
 }
 
 /** Underside elevation of any overhead slab on `topLevelZ` covering `(x, y)` (so columns & soffits stop flush below finished floors). */

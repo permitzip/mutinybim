@@ -12,7 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
-import { buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, projectIssueVariant, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
@@ -74,6 +74,33 @@ describe("createShowcaseDemoModel", () => {
     expect(existingSheetSvg).not.toContain("atan2(1, -1)");
   });
 
+  it("prints the A-105 overview labels clear of nearby marks and section cuts", () => {
+    const { primitives } = buildSheetSceneFor(model, "sheet-a105", { projectName: "Showcase" });
+    const labels = primitives.filter((p) => p.kind === "text");
+    const labelBounds = (text: string) => {
+      const matches = labels.filter((p) => p.text === text);
+      expect(matches).toHaveLength(1);
+      const label = matches[0]!;
+      expect(label.anchor).toBe("middle");
+      const halfWidth = paperTextWidth(text, label.size, label.bold) / 2;
+      return {
+        min: { x: label.at.x - halfWidth, y: label.at.y - label.size },
+        max: { x: label.at.x + halfWidth, y: label.at.y },
+      };
+    };
+    for (const [first, second] of [["W101", "WC-1"], ["KS-1", "RECEPTION & BREAK"]] as const) {
+      const a = labelBounds(first);
+      const b = labelBounds(second);
+      const gapX = Math.max(a.min.x, b.min.x) - Math.min(a.max.x, b.max.x);
+      const gapY = Math.max(a.min.y, b.min.y) - Math.min(a.max.y, b.max.y);
+      expect(Math.max(gapX, gapY)).toBeGreaterThan(0);
+    }
+    const cuts = primitives.filter((p) => p.kind === "line").filter((line) => line.dash && line.pen === "medium" && !line.tone);
+    expect(cuts.length).toBeGreaterThan(0);
+    const room = labelBounds("MEP / ELECTRICAL");
+    expect(cuts.filter((line) => clipSegment(line.a, line.b, room.min, room.max))).toEqual([]);
+  });
+
   it("hides tags on the overall water plan and keeps the enlarged-plan callout", () => {
     const overall = model.elements["view-plumb-water-l1"];
     const enlarged = model.elements["view-plumb-water-enlarged"];
@@ -102,6 +129,25 @@ describe("createShowcaseDemoModel", () => {
     expect(documentIndex(model).viewportByView.get("view-sec-partial-west")?.sheetId).toBe("sheet-a201");
   });
 
+  it("labels the architect's rooms Stair 1 on A-101 and Roof Mechanical on the A-106 roof plan (#61 IFC room bodies)", () => {
+    const svgOf = (sheetId: string) => sceneToSvg(buildSheetSceneFor(model, sheetId, { projectName: "Showcase" })).replace(/ /g, " ");
+    expect(svgOf("sheet-a101")).toContain("STAIR 1");
+    expect(svgOf("sheet-a106")).toContain("ROOF MECHANICAL");
+    expect(documentIndex(model).viewportByView.get("view-plan-roof")?.sheetId).toBe("sheet-a106");
+  });
+
+  it("shows a partition retyped to the 8 in CMU on sheet A-103, drawn at the CMU's 7 5/8 in", () => {
+    const thick = (id: string) => {
+      const w = model.elements[id];
+      return w?.kind === "wall" ? [w.typeId, w.thickness, w.wallType] : null;
+    };
+    expect(thick("type-swap-partition")).toEqual(["architecture.type.interior_partition", 124, 'Interior partition 4 7/8"']);
+    expect(thick("type-swap-cmu")).toEqual(["architecture.type.exterior_cmu_8", 194, 'Exterior 8" CMU']);
+    expect(documentIndex(model).viewportByView.get("view-type-swap")?.sheetId).toBe("sheet-a103");
+    const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-a103", { projectName: "Showcase" })).replace(/ /g, " ");
+    expect(svg).toContain("TYPE SWAP: PARTITION TO 8&quot; CMU");
+  });
+
   it("brings the Level 2 wall heads to the west shed roof shown on sheet A-201", () => {
     const sheet = buildSheetSceneFor(model, "sheet-a201", { projectName: "Showcase" });
     expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("underside of the shed roof");
@@ -113,6 +159,42 @@ describe("createShowcaseDemoModel", () => {
     const engine = new LintEngine(rules);
     engine.build(model);
     expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toEqual([]);
+  });
+
+  it("checks the Level 1 core wall's base against the ground-floor slab shown on sheet A-201", () => {
+    const sheet = buildSheetSceneFor(model, "sheet-a201", { projectName: "Showcase" });
+    expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("on the main ground-floor slab");
+
+    const wall = model.elements["w-l1-core"];
+    if (wall?.kind !== "wall" || wall.placement?.kind !== "line" || !wall.placement.baseSurface) {
+      throw new Error("The Showcase core wall has no base binding");
+    }
+    const binding = wall.placement.baseSurface;
+    expect(binding).toMatchObject({ to: "floor", elementId: "slab-l1-main" });
+    expect(binding.offsetMm ?? 0).toBe(0);
+
+    const ruleId = "wall-floor-junction-clearance";
+    const rules = activeLintRules().filter(rule => rule.id === ruleId);
+    expect(rules).toHaveLength(1);
+    const engine = new LintEngine(rules);
+    engine.build(model);
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toEqual([]);
+
+    // Mimic an imported wall whose stored base has yet to follow its intended offset.
+    const staleWall = { ...wall, placement: { ...wall.placement, baseSurface: { ...binding, offsetMm: 150 } } };
+    engine.build({
+      ...model,
+      elements: { ...model.elements, [wall.id]: staleWall },
+      settings: { ...model.settings, unitSystem: "metric" },
+    });
+    expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toEqual([
+      expect.objectContaining({
+        rule: ruleId,
+        elementIds: ["slab-l1-main", wall.id],
+        message: expect.stringMatching(/0 mm from the slab top.+planned 150 mm above/),
+        at: expect.objectContaining({ z_ft: 0 }),
+      }),
+    ]);
   });
 
   it("passes model validation cleanly with coordinated architecture and MEP elements", () => {
@@ -319,13 +401,15 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("renders all expected Arch D sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
+  it("renders all expected sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     expect(sheets.map((s) => s.number).sort()).toEqual([
       "A-101",
       "A-102",
       "A-103",
       "A-104",
+      "A-105",
+      "A-106",
       "A-151",
       "A-201",
       "A-301",
@@ -380,7 +464,7 @@ describe("createShowcaseDemoModel", () => {
     ]);
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });
-    expect(normal.spaces.length).toBe(19);
+    expect(normal.spaces.length).toBe(21); // 19 spaces + architect rooms Stair 1 and Roof Mechanical
     expect(normal.failingSpaces).toBe(0);
     expect(normal.pass).toBe(true);
 
@@ -409,12 +493,19 @@ describe("createShowcaseDemoModel", () => {
         const svg = sceneToSvg(scene);
         expect(svg).toContain("atan2(1, 1) = 45°");
         expect(svg).toContain("atan2(1, -1) = 135°");
+      } else if (sh.number === "A-106") {
+        // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
+        expect(scene.primitives.length).toBeGreaterThan(100);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
       const svg = sceneToSvg(scene);
       expect(svg).toContain("<svg");
       expect(svg).not.toContain("?? DIMENSION REFERENCE MISSING");
+      if (sh.number === "A-105") {
+        expect(sh.props?.titleBlock).toBe("iso_a3_mutinybim");
+        expect(svg).toContain('viewBox="0 0 420 297"');
+      }
       if (sh.number === "G-024") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
         expect(svg.replace(/\u00a0/g, " ")).toContain("AUTHOR PDF REVIEW");
@@ -1080,5 +1171,20 @@ describe("createShowcaseDemoModel", () => {
     expect(ctrlSvg).toContain("SW-E1");
     expect(ctrlSvg).toContain("HP-1-7, LP-1-3");
     expect(ctrlSvg).toContain("11 FIXTURES");
+  });
+
+  it("continues WH-2's flue from its open end with the elbow right on that end (route_run turnAtStart)", () => {
+    const south = model.elements["wh2-flue-s2"];
+    const elbow = model.elements["wh2-flue-out-f1"];
+    const out = model.elements["wh2-flue-out-s1"];
+    if (south?.kind !== "run_segment" || elbow?.kind !== "run_fitting" || out?.kind !== "run_segment") throw new Error("WH-2 flue run is missing");
+    expect(elbow.fittingType).toBe("elbow");
+    expect(elbow.position).toEqual(south.end);
+    expect(out.start).toEqual(south.end);
+    // Out through the west wall at the flue's height, where the single run used to end.
+    expect(out.end).toEqual({ x: Math.round(-0.6 * 304.8), y: Math.round(16.8 * 304.8), z: 3060 });
+    expect(out.links.end).toBeUndefined();
+    expect(south.links.end?.elementId).toBe(elbow.id);
+    expect(out.links.start?.elementId).toBe(elbow.id);
   });
 });

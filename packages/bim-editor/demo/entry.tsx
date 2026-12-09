@@ -20,6 +20,9 @@ import { nativeRevocation, NativeSignedOut } from './native-signout'
 import { createDemoFirmParts } from './local-firm-parts'
 import { createDemoDrawingSets } from './local-drawing-sets'
 import { createDemoReferenceUnderlays } from './quantity-reference'
+import { registerOptInAddOns } from './opt-in-addons'
+
+registerOptInAddOns()
 
 const THEME: MutinyThemeOverrides = {
   brand: { logoUrl: '/assets/bim-ui/mutiny-logo.png', iconUrl: '/assets/bim-ui/mutiny-icon.svg' },

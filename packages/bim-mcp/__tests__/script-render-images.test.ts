@@ -4,7 +4,7 @@
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { sheetViewports, type SheetReference, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
 import { defineScript, documents, markups, runScript, sliceModel } from "@permitzip/bim-script";
-import { renderScriptRequests } from "../src/scripts/render-images";
+import { renderScriptRequests, resolveRenderFontFiles } from "../src/scripts/render-images";
 
 describe("bim_run_script sheet markup PNG rendering", () => {
   it("renders marked showcase sheet M-101 to valid PNG buffers for agent inspection", async () => {
@@ -141,5 +141,32 @@ describe("bim_run_script sheet markup PNG rendering", () => {
       backgrounds: { [planView.id]: [makeBackground(planView)] },
     });
     expect(Buffer.compare(directImages[0]!.png, bgImages[1]!.png)).toBe(0);
+  });
+
+  it("auto-discovers bundled Liberation Sans fontFiles so sheet text renders without system fontconfig", async () => {
+    const fonts = resolveRenderFontFiles();
+    expect(fonts.length).toBeGreaterThanOrEqual(4);
+    expect(fonts.some((f) => f.endsWith("LiberationSans-Regular.ttf"))).toBe(true);
+    expect(fonts.some((f) => f.endsWith("LiberationSans-Bold.ttf"))).toBe(true);
+
+    // Prove that changing a sheet's text produces visibly different PNG bytes
+    // (if fonts failed to load, both renders would drop every glyph to blank and be byte-identical).
+    const model = createShowcaseDemoModel("showcase-font-glyph-test");
+    const sheet = model.elements["sheet-m101"];
+    expect(sheet && sheet.kind === "sheet").toBe(true);
+    if (!sheet || sheet.kind !== "sheet") return;
+    const renamedModel = {
+      ...model,
+      elements: {
+        ...model.elements,
+        "sheet-m101": { ...sheet, number: "Z-999", title: "FONT GLYPH VERIFICATION TITLE" },
+      },
+    };
+    const req = [{ kind: "sheet" as const, targetId: "sheet-m101", label: "Title check", dpi: 96, maxPx: 1200 }];
+    const [orig] = await renderScriptRequests(model, req);
+    const [renamed] = await renderScriptRequests(renamedModel, req);
+    expect(orig).toBeDefined();
+    expect(renamed).toBeDefined();
+    expect(Buffer.compare(orig!.png, renamed!.png)).not.toBe(0);
   });
 });

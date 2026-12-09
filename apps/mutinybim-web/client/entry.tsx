@@ -15,6 +15,9 @@ import { PortalContainerProvider } from '@permitzip/bim-editor/ui/overlay-bounda
 import { TooltipProvider } from '@permitzip/bim-editor/ui/tooltip'
 import { BuildingModelSurface, type BuildingModelView } from '@permitzip/bim-editor/editor/BuildingModelSurface'
 import { mutinyToShadcnVars } from '../../../packages/bim-editor/demo/theme'
+import { registerOptInAddOns } from '../../../packages/bim-editor/demo/opt-in-addons'
+
+registerOptInAddOns()
 import { AiError, ask, providerName, readAiSettings } from './ai'
 import { ApprovalNotices } from './ApprovalNotices'
 

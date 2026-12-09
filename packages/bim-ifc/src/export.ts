@@ -36,7 +36,7 @@ import {
   organizationOf,
   parameterOfParamDef,
   partGeometryReady,
-  partMesh,
+  partBodyMeshes,
   phaseStatusAt,
   pipeMaterialOf,
   placementOf,
@@ -82,6 +82,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { elementTypeOf, elementTypeValue } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
 import { GeometryWriter, type Section, type Vec3 } from "./geometry";
@@ -604,6 +605,9 @@ interface Product {
   readonly missingClass: string | null;
 }
 
+/** #61: the display-only height of a room or space with no stated ceiling height and no level above (9 ft). */
+const SPACE_DISPLAY_HEIGHT_MM = 2743.2;
+
 /** Export a model to IFC 4.3 ADD2 STEP text. Throws only on a writer defect; anything odd in the model is a warning in the report. */
 export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   const { model } = opts;
@@ -897,6 +901,23 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   };
   const roomsInSpaces = new Map<string, string>();
   const spaces = elements.filter((e): e is Space => e.kind === "space");
+  /**
+   * #61: the height a room's or space's body is swept to. Its stated ceiling height first, then the gap to the next
+   * higher level, then 9 ft (2743.2 mm) for display geometry only. Every fallback is named in the report, so an
+   * assumed height is never read as a modelled one.
+   */
+  // Only building storeys bound a room: a ceiling or other datum level (buildingStory: false) isn't the floor above.
+  const storyIds = new Set(levels.filter((lv) => lv.buildingStory !== false).map((lv) => lv.id));
+  const levelsUp = [...levelElevations.entries()].filter(([id]) => storyIds.has(id as Level["id"])).sort((a, b) => a[1] - b[1]);
+  const assumedHeight: string[] = [];
+  const bodyHeight = (stated: unknown, levelId: string | null, id: string): { readonly mm: number; readonly source: string } => {
+    if (typeof stated === "number" && Number.isFinite(stated) && stated > 0) return { mm: stated, source: "Stated ceiling height" };
+    const floor = levelId !== null ? levelElevations.get(levelId) : undefined;
+    const above = floor === undefined ? undefined : levelsUp.find(([, z]) => z > floor + 1);
+    if (floor !== undefined && above) return { mm: above[1] - floor, source: "Level to level" };
+    assumedHeight.push(id);
+    return { mm: SPACE_DISPLAY_HEIGHT_MM, source: "Assumed 9 ft, display only" };
+  };
   /** The rooms a space says it is made of; none when its bounds can't be read (its own writer then says so). */
   const roomIdsOf = (sp: Space): readonly string[] => {
     const bounds: unknown = sp.bounds;
@@ -910,7 +931,12 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const placement = geo.placement(frameOf(placementLevelOf(room)), geo.axis({ x: 0, y: 0, z: 0 }));
     const cls = resolveIfcClass(registry, index, room);
     const pt = cls.entity === "IfcSpace" && cls.predefinedType && predefinedTypes("IfcSpace").has(cls.predefinedType) ? cls.predefinedType : "INTERNAL";
-    const ref = g.add("IFCSPACE", [str(guid), $, str255(room.number), $, $, placement, $, str255(room.name), en("ELEMENT"), en(pt), $]);
+    const height = bodyHeight(undefined, placementLevelOf(room), room.id);
+    // Shafts and other holes in an area-placed room stay open, so the body matches its net area.
+    const placed: unknown = Reflect.get(room, "placement");
+    const holes = typeof placed === "object" && placed !== null && Reflect.get(placed, "kind") === "area" ? Reflect.get(placed, "holes") : undefined;
+    const body = Array.isArray(room.outline) && room.outline.length >= 3 ? geo.prism(room.outline, 0, height.mm, Array.isArray(holes) ? holes : []) : null;
+    const ref = g.add("IFCSPACE", [str(guid), $, str255(room.number), $, $, placement, body ?? $, str255(room.name), en("ELEMENT"), en(pt), $]);
     spaceRefs.set(room.id, { ref, guid, levelId });
     counts.spaces++;
     const bag = new PropertyBag();
@@ -918,6 +944,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const area = Number.isFinite(room.areaSqM) && room.areaSqM > 0 ? room.areaSqM : null;
     if (area !== null) bag.quantity("Qto_SpaceBaseQuantities", { kind: "number", name: "NetFloorArea", value: area, unit: "m2" });
     bag.set("MutinyBIM_Space", { kind: "text", name: "Source", value: "Architect's room" });
+    if (body) bag.set("MutinyBIM_Space", { kind: "text", name: "BodyHeightSource", value: height.source });
     attachSets(ref, guid, room.id, bag);
     if (!roomsInSpaces.has(room.id)) pushChild(levelId, ref);
   };
@@ -928,7 +955,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const placement = geo.placement(frameOf(sp.levelId ?? null), geo.axis({ x: 0, y: 0, z: 0 }));
     const outlines = spaceOutlines(els, sp);
     const height = sp.ceilingHeightMm ?? null;
-    const body = outlines.length === 1 && outlines[0] && height ? geo.prism(outlines[0], 0, height) : null;
+    const swept = outlines.length === 1 && outlines[0] ? bodyHeight(height, sp.levelId ?? null, sp.id) : null;
+    const body = swept && outlines[0] ? geo.prism(outlines[0], 0, swept.mm) : null;
     const ref = g.add("IFCSPACE", [str(guid), $, str255(sp.number), $, $, placement, body ?? $, str255(sp.name), en("ELEMENT"), en("SPACE"), $]);
     spaceRefs.set(sp.id, { ref, guid, levelId });
     counts.spaces++;
@@ -943,6 +971,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     if (sp.use?.name) bag.set("Pset_SpaceOccupancyRequirements", { kind: "text", name: "OccupancyType", value: sp.use.name });
     if (sp.use) bag.set("MutinyBIM_Space", { kind: "text", name: "Use", value: `${sp.use.libraryId}/${sp.use.useId}` });
     bag.set("MutinyBIM_Space", { kind: "text", name: "Origin", value: sp.origin.kind });
+    if (body && swept) bag.set("MutinyBIM_Space", { kind: "text", name: "BodyHeightSource", value: swept.source });
     if (sp.block !== undefined) bag.set("MutinyBIM_Space", { kind: "bool", name: "BlockLoad", value: sp.block });
     attachSets(ref, guid, sp.id, bag);
     pushChild(levelId, ref);
@@ -958,6 +987,13 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       if (room) pushChild(room.levelId, room.ref);
     }
   }
+  // Only what was written: a room or space whose writer failed and was taken back isn't in the file.
+  const assumed = assumedHeight.filter((id) => spaceRefs.has(id));
+  if (assumed.length > 0) {
+    const shown = assumed.slice(0, 5).join(", ");
+    warn(`${assumed.length} room${assumed.length === 1 ? "" : "s"} or space${assumed.length === 1 ? "" : "s"} (${shown}${assumed.length > 5 ? ", …" : ""}) had no ceiling height and no level above, so the IFC body uses an assumed 9 ft (2743.2 mm) for display only; it isn't a modelled ceiling height`);
+  }
+
 
   // ---------------------------------------------------------------- building elements
   const products = new Map<string, Product>();
@@ -1134,8 +1170,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
           try {
             if (type.definition.model && partGeometryReady()) {
               // The same solid the screen, sheets and clash read; its feature boxes are for picking only.
-              const local = partMesh(type.definition, el.values, "fine");
-              body = geo.mesh(mountedPositions(local.positions, el.mount), local.indices, true);
+              // One item per rigid piece: a part that doesn't move has one, a part that moves one per body.
+              const bodies = partBodyMeshes(type.definition, el.values, "fine");
+              body = geo.meshes(bodies.map((b) => ({ positions: mountedPositions(b.mesh.positions, el.mount), indices: b.mesh.indices })), true);
             } else {
               if (type.definition.model) warn(`${el.id}: the geometry engine isn't loaded, so its modeled body is written as its box`);
               const box = localBounds(resolveGeometry(type.definition, el.values));
@@ -1173,7 +1210,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const line = hostEl ? hostLineOf(hostEl, els) : null;
       const v = hostVoidsOf(els, el.hostId).find((x) => x.elementId === el.id);
       const sill = v ? Math.min(...v.profile.map((q) => q.y)) : 0;
-      const hostBase = hostEl ? wallBaseAtMm(hostEl, el.offset) : 0;
+      // The host's base is measured from the host's level; the opening is placed in its own level's frame, which
+      // can be another storey (a door on Level 2 in a wall standing on Level 1). Move the base into that frame.
+      const frameZ = (levelId: string | null): number => (levelId ? (levelElevations.get(levelId) ?? 0) : 0);
+      const hostBase = hostEl ? wallBaseAtMm(hostEl, el.offset) + frameZ(placementLevelOf(hostEl)) - frameZ(placementLevelOf(el)) : 0;
       const angle = line ? (Math.atan2(line.end.y - line.start.y, line.end.x - line.start.x) * 180) / Math.PI : 0;
       const depth = line?.widthMm ?? 0;
       const placement = geo.placement(frame, geo.turned({ x: el.position.x, y: el.position.y, z: hostBase + sill }, angle));
@@ -2082,6 +2122,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const bag = new PropertyBag();
     bag.set("MutinyBIM_System", { kind: "text", name: "Kind", value: sys.systemKind });
     if (typeof sys.classId === "string" && sys.classId !== "") bag.set("MutinyBIM_System", { kind: "text", name: "Class", value: sys.classId });
+    if (sys.design?.pipe?.slopes?.length) {
+      bag.set("MutinyBIM_System", { kind: "text", name: SYSTEM_SLOPE_BANDS, value: JSON.stringify(sys.design.pipe.slopes) });
+    }
     attachSets(ref, guid, sys.id, bag);
     const runs = runsBySystem.get(sys.id) ?? [];
     const memberIds = new Set<string>([...runs, ...runs.flatMap((r) => partsByRun.get(r) ?? [])]);

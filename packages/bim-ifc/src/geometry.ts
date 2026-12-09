@@ -171,6 +171,18 @@ export class GeometryWriter {
     return this.tessellated(this.faceSet(positions, indices, closed));
   }
 
+  /**
+   * Several triangle meshes as one Tessellation body with one
+   * `IfcTriangulatedFaceSet` each, in the order given: the rigid pieces of a
+   * part that moves stay separate items, so two that touch are never one
+   * solid marked closed. A mesh with no triangle is left out. Null when none
+   * is left.
+   */
+  meshes(parts: ReadonlyArray<{ readonly positions: ArrayLike<number>; readonly indices: ArrayLike<number> }>, closed: boolean): StepRef | null {
+    const sets = parts.filter((p) => p.indices.length >= 3 && p.positions.length >= 9).map((p) => this.faceSet(p.positions, p.indices, closed));
+    return sets.length > 0 ? this.tessellated(...sets) : null;
+  }
+
   /** One `IfcTriangulatedFaceSet`: corners (local mm, rounded to 0.01 mm) and zero-based triangle indices. */
   private faceSet(positions: ArrayLike<number>, indices: ArrayLike<number>, closed: boolean): StepRef {
     const r = (n: number) => real(Math.round(n * 100) / 100);

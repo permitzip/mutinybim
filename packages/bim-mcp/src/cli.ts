@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, executeCommand, type ModelState } from "@permitzip/bi
 import { RUNNER_CONTRACT } from "@permitzip/bim-script";
 import { ContainerScriptRunner } from "@permitzip/bim-script-runner/container";
 import { CONTAINER_RUNS_WHERE, createLocalHost, LOCAL_RUNS_WHERE, type LocalHost, type LocalHostOptions } from "./local/host";
+import { installLocalOptInAddOns } from "./local/opt-in";
 import { remoteModelServer, startInMemoryModelServer, type LocalModelServer } from "./local/model-server";
 import { LOCAL_SCHEMAS } from "./schemas";
 import { createBimToolServer, familySlug, TOOL_FAMILIES, type BimToolPack } from "./server";
@@ -150,7 +151,38 @@ export interface GivenModelServer {
   readonly where: string;
 }
 
-export async function startCli(options: CliOptions, repoRoot: string, packsFor?: LocalPacksFactory, given?: GivenModelServer): Promise<Started> {
+/** Optional transport overrides for in-process testing without mutating ESM exports. */
+export interface CliTransportOverrides {
+  readonly serveStdio?: typeof serveStdio;
+}
+
+export async function startCli(
+  options: CliOptions,
+  repoRoot: string,
+  packsFor?: LocalPacksFactory,
+  given?: GivenModelServer,
+  transportsOverride?: CliTransportOverrides,
+): Promise<Started> {
+  const undo = await installLocalOptInAddOns();
+  try {
+    const started = await serveLocal(options, repoRoot, packsFor, given, transportsOverride);
+    if (!undo) return started;
+    return { ...started, async close() {
+      try { await started.close(); } finally { undo(); }
+    } };
+  } catch (err) {
+    undo?.();
+    throw err;
+  }
+}
+
+async function serveLocal(
+  options: CliOptions,
+  repoRoot: string,
+  packsFor?: LocalPacksFactory,
+  given?: GivenModelServer,
+  transportsOverride?: CliTransportOverrides,
+): Promise<Started> {
   // The kernel carries no trade: duct, pipe and wire are first-party add-ons, installed before any model is decided.
   installFirstPartyAddOns();
   const server = given ? given.server : options.modelServer ? remoteModelServer(options.modelServer, options.models) : startInMemoryModelServer();
@@ -177,7 +209,8 @@ export async function startCli(options: CliOptions, repoRoot: string, packsFor?:
     });
   }
   if (options.transport === "stdio") {
-    const mcp = await serveStdio(() => make());
+    const startStdio = transportsOverride?.serveStdio ?? serveStdio;
+    const mcp = await startStdio(() => make());
     log(`serving on stdio; models ${options.models.join(", ")} on ${where}`);
     return { server, close: async () => { await mcp.close(); await server.close(); } };
   }

@@ -91,7 +91,7 @@ export * from "./routing/route-angles";
 export * from "./routing/pipe/turn-angles";
 export * from "./routing/fitting-follow";
 export * from "./routing/pipe/specs";
-export { pipeMaterialOf } from "./routing/pipe/material-rows";
+export { BUILTIN_PIPE_MATERIAL_CODES, pipeMaterialOf, pipeMaterialShortCode } from "./routing/pipe/material-rows";
 export * from "./routing/pipe/design";
 export * from "./routing/pipe/sizing-core";
 export * from "./routing/pipe/families";
@@ -235,7 +235,7 @@ export { lineJoinsOf, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type
 export { WALL_JOIN_ROW, JOIN_PRIORITY_KEY } from "./joins/rows";
 export { lineJoinPlanGraphics } from "./joins/plan";
 export { hostVoidsOf, voidAreaM2, hostSolidBlocks, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock } from "./hosting/voids";
-export { OPENING_VOID_ROW, OPENING_SILL_KEY, hostLineOf, openingSillProblem } from "./hosting/rows";
+export { OPENING_VOID_ROW, OPENING_SILL_KEY, hostLineOf, openingSillMm, openingSillProblem } from "./hosting/rows";
 export { type KindCreateFace, type KindCreateInput, KIND_CREATE_PLACEMENTS } from "./registry/kind-row-faces";
 // Contract 1.13.0 (round 15, A15): bodies by class (`kernel.class_solids`), with a see-through `glazing` look.
 export * from "./kinds/class-solids-point";
@@ -245,6 +245,8 @@ export { planGraphicsOf, planGraphicsContext, graphicSegments } from "./drawing/
 // sheet sets, schedule edit steps, library views and the round's peer feature ids.
 export * from "./routing/connect-into";
 export * from "./part-model/schema-2";
+// Part model schema 3: bodies, joints and closures (a part that moves), with every schema version's union and guards.
+export * from "./part-model/schema-3";
 export * from "./commands/sheet-sets";
 export * from "./commands/document-steps";
 export * from "./contract-features";
@@ -303,3 +305,6 @@ export type {
 } from "./branches/merge-types";
 export * from "./branches/rebase";
 export * from "./branches/history-graph";
+// Dated coordination over explicitly supplied, content-pinned native models.
+export * from "./coordination/federation";
+export * from "./coordination/federation-scene";

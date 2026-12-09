@@ -1,3 +1,4 @@
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   asElementId,
   collectBranchElements,
@@ -56,10 +57,19 @@ export interface RouteSpec {
   readonly system: RouteRun["system"];
   /** Centreline height above the level. Absent: the height of what the route starts or ends on. */
   readonly height?: Measure;
+  /** For a side `run_branch` on a level trunk, the point at that end must be on the trunk in plan. */
   readonly points: readonly RoutePoint[];
   readonly from?: Endpoint;
   readonly to?: Endpoint;
   readonly riseStyle?: RouteRun["riseStyle"];
+  /**
+   * Starting on a straight piece's open end (`from: routes.atRunEnd(…)`), a first leg that turns gets its
+   * elbow right on that end, with no straight piece first. The kernel refuses a turn it can't make there
+   * and says why (for example a piece too short for the elbow, a size change, or a rectangular duct turning
+   * up or down). No effect on any other start. Absent: the first leg has to leave the end straight out,
+   * and a turning one is refused.
+   */
+  readonly turnAtStart?: boolean;
   readonly capEnd?: boolean;
   readonly zone?: string;
   readonly fittings?: RouteRun["fittings"];
@@ -114,6 +124,7 @@ function command(ctx: ScriptContext, spec: RouteSpec, overrides: Partial<RouteRu
     ...(spec.from ? { from: spec.from } : {}),
     ...(spec.to ? { to: spec.to } : {}),
     ...(spec.riseStyle ? { riseStyle: spec.riseStyle } : {}),
+    ...(spec.turnAtStart ? { turnAtStart: true } : {}),
     ...(spec.capEnd ? { capEnd: true } : {}),
     ...(spec.zone ? { zone: spec.zone } : {}),
     ...(spec.fittings ? { fittings: spec.fittings } : {}),
@@ -211,6 +222,12 @@ function levelHeightMm(ctx: ScriptContext, levelId: string): number {
   return h;
 }
 
+const ROUTE_OPTIONS = knownOptionKeys<RouteSpec>({
+  level: true, domain: true, size: true, system: true, height: true, points: true,
+  from: true, to: true, riseStyle: true, capEnd: true, zone: true, fittings: true,
+  slope: true, flow: true, turnAtStart: true, id: true,
+});
+
 export const routes = {
   /** Review the selected native graph without modifying it or assuming its open ends are faults. */
   reviewSelection(ctx: ScriptContext, input: RouteReviewInput) {
@@ -242,18 +259,23 @@ export const routes = {
 
   /** A run through the points in order (the kernel puts elbows at the turns); `slope` makes a drain fall along it. */
   along(ctx: ScriptContext, spec: RouteSpec): RouteHandle {
+    assertKnownOptions(spec, ROUTE_OPTIONS, "routes.along");
     return send(ctx, command(ctx, spec));
   },
 
   /**
-   * A branch off a trunk: its first point is on the trunk's centreline, and
-   * the kernel places the tap, tee or wye there. `face` top or bottom leaves
+   * The kernel places a tap, tee or wye where the branch leaves the trunk.
+   * For a side branch on a level trunk, put the first point on the trunk in plan.
+   * The connector tolerance applies at the trunk's edges, or at its centreline
+   * for single-line pipe. `face` top or bottom leaves
    * a level trunk straight up or down (points may be omitted when dropping or
    * rising straight to a vertically aligned connector); absent, it leaves from
    * the side the next point is on.
    */
-  branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points"> & { readonly trunk: string; readonly face?: "top" | "bottom"; readonly points?: readonly RoutePoint[] }): RouteHandle {
-    return send(ctx, command(ctx, { ...spec, points: spec.points ?? [] }, { from: { kind: "run_branch", segmentId: spec.trunk, ...(spec.face ? { face: spec.face } : {}) } }));
+  branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "turnAtStart"> & { readonly trunk: string; readonly face?: "top" | "bottom"; readonly points?: readonly RoutePoint[] }): RouteHandle {
+    // A branch starts on its trunk, never on a run end, so turnAtStart never applies (a spread RouteSpec may still carry it).
+    const { turnAtStart: _never, ...rest } = spec as typeof spec & { readonly turnAtStart?: boolean };
+    return send(ctx, command(ctx, { ...rest, points: spec.points ?? [] }, { from: { kind: "run_branch", segmentId: spec.trunk, ...(spec.face ? { face: spec.face } : {}) } }));
   },
 
   /**

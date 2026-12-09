@@ -1,5 +1,5 @@
 import { canonicalJson } from "../canonical";
-import { isPartModel2 } from "../part-model/schema-2";
+import { isSolidProgramModel } from "../part-model/schema-3";
 import type { PartModelCommand } from "../part-model/commands";
 import type { PartTypeDefinition } from "../parts";
 import { elementsOfKind } from "../store";
@@ -30,7 +30,7 @@ function refreshedDefinition(
 ): PartTypeDefinition {
   if (mode === "full") return latest;
   const nextModel =
-    stored.model && latest.model && isPartModel2(stored.model) && isPartModel2(latest.model)
+    stored.model && latest.model && isSolidProgramModel(stored.model) && isSolidProgramModel(latest.model)
       ? { ...stored.model, symbols: latest.model.symbols }
       : stored.model;
   return {

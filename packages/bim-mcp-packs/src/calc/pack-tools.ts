@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { commandIssueMessage, commandSchema, type ModelState } from "@permitzip/bim-kernel";
-import { AGENT_TOOL_POINT, COMMAND_BUILDER_POINT, PACK_READ_POINT, type AgentToolDescriptor, type CommandBuilderDef, type Pack } from "@permitzip/bim-kernel/packs";
+import { AGENT_TOOL_POINT, COMMAND_BUILDER_POINT, PACK_READ_POINT, WHOLE_MODEL_READ_SCOPE, type PackReadScope, type AgentToolDescriptor, type CommandBuilderDef, type Pack } from "@permitzip/bim-kernel/packs";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { ELECTRICAL_AGENT_TOOLS, ELECTRICAL_PACK_READS } from "@permitzip/bim-pack-electrical";
 import { PLUMBING_AGENT_TOOLS, PLUMBING_PACK_READS } from "@permitzip/bim-pack-plumbing";
@@ -35,11 +35,11 @@ export function setPackToolPermissionSink(sink: PackToolPermissionSink | null): 
   permissionSink = sink;
 }
 
-/** A pack's tool read: `run(model, input)`; a refusal is `{ refused: "<plain words>" }`. */
+/** A pack's tool read: `run(model, input, scope)`; a refusal is `{ refused: "<plain words>" }`. The tool runs on the open model, so its scope is the whole model. */
 interface PackRead {
   readonly id: string;
   readonly label: string;
-  run(model: ModelState, input: unknown): unknown;
+  run(model: ModelState, input: unknown, scope?: PackReadScope): unknown;
 }
 
 export interface PackTool {
@@ -143,7 +143,7 @@ export function packToolsForModel(model: PinnedModel, host: readonly Pack[] = in
 /** Run a pack tool's read on an open model, as the tool returns it. */
 export function dispatchPackRead(model: ModelState, entry: PackTool, input: unknown) {
   if (!entry.read) return failure(`${entry.tool.name} names a read (${entry.tool.target.kind === "read" ? entry.tool.target.read : "none"}) its add-on doesn't have. Nothing was read.`);
-  const out = entry.read.run(model, input);
+  const out = entry.read.run(model, input, WHOLE_MODEL_READ_SCOPE);
   if (isRecord(out) && typeof out.refused === "string") return failure(out.refused);
   return text(out);
 }

@@ -408,13 +408,13 @@ export default defineScript({
 
 ## documents.sheet
 
-A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id.
+A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id. Built-in title blocks include ARCH D (default), ANSI B, and landscape ISO A0 through A4 (iso_a0_mutinybim through iso_a4_mutinybim).
 
 ```ts
 sheet(ctx: ScriptContext, spec: { number: string; name: string; titleBlock?: TitleBlock; fields?: Record<string, string>; discipline?: string; group?: string; sortOrder?: number; id?: string }): string
 ```
 
-Topics: sheet, drawing, title block, sheets, sheet group, sheet discipline, sort order
+Topics: sheet, drawing, title block, sheets, sheet group, sheet discipline, sort order, ISO 216, DIN A
 
 <details><summary>Example script</summary>
 
@@ -425,7 +425,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });
+    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", titleBlock: "iso_a1_mutinybim", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });
   },
 });
 ```
@@ -653,13 +653,13 @@ export default defineScript({
 
 ## documents.ceilingView
 
-A reflected ceiling plan of one level; returns the view's id. Takes the same fields as a floor plan, including hideDrafting.
+A reflected ceiling plan of one level; returns the view's id. Takes the same fields as a floor plan, including `cutHeight`, `viewTopRef`, below-cut floor-plan screening, and `hideDrafting`.
 
 ```ts
-ceilingView(ctx: ScriptContext, spec: PlanViewSpec): string
+ceilingView(ctx: ScriptContext, spec: CeilingViewSpec): string
 ```
 
-Topics: view, ceiling, rcp
+Topics: view, ceiling, rcp, lighting plan, doors, below cut
 
 <details><summary>Example script</summary>
 
@@ -670,7 +670,7 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
-    documents.ceilingView(ctx, { level: "L1", name: "Level 1 - RCP", scale: 48 });
+    documents.ceilingView(ctx, { level: "L1", name: "Level 1 - RCP", scale: 48, showFloorUnderlay: true });
   },
 });
 ```
@@ -2937,7 +2937,7 @@ export default defineScript({
       scaleAnchors: [{ xMm: 25, yMm: 150 }, { xMm: end, yMm: 150 }],
     });
     const correct = witness(125), shrink = witness(115);
-    const sheet = documents.sheet(ctx, { number: "G-124", name: "EXTERNAL PLOT MEASUREMENT REVIEW" });
+    const sheet = documents.sheet(ctx, { number: "G-124", name: "EXTERNAL PLOT MEASUREMENT REVIEW", titleBlock: "iso_a1_mutinybim" });
     ctx.edit({ type: "create_text_note", itemId: ctx.id("receipt-note"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,
       paragraphs: [
         { runs: [{ text: "SUPPLIED MEASUREMENTS • NOT A NATIVE RENDER", bold: true }] },

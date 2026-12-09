@@ -6,7 +6,9 @@ import {
   extractLinkedOpenings,
   extractLinkedSpaces,
   extractLinkedWalls,
+  hostedIds,
   relianceOfRecord,
+  slabCutKinds,
   snapToLinkedWallFace,
   surfaceBoundPlacement,
   withoutPrivateNote,
@@ -25,7 +27,7 @@ import {
   type PartTypeDefinition,
   type Revision,
 } from "@permitzip/bim-kernel";
-import { installedFirstPartyPacks, modelPackSet, modelStatePackSet, withPackSet } from "@permitzip/bim-kernel/packs";
+import { installedFirstPartyPacks, modelPackSet, modelStatePackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
 
 /**
@@ -255,6 +257,17 @@ function modelCalcs(model: ModelState, reads: ScriptReads): CalcInfo[] {
  * reads: it was made for the calc (`slice.calcs`), or the script reads every
  * kind the calc declares.
  */
+/**
+ * Whether this slice holds every element of `kind` in the model, so a missing one is really absent: the whole model
+ * was sent, the script reads everything, or its `reads.kinds` (or `reads.levels`, for levels) names the kind. An
+ * element pulled in by id alone doesn't make its kind whole. What a pack read gets as its scope.
+ */
+export function sliceHoldsAll(slice: Pick<ModelSlice, "complete" | "reads">, kind: string): boolean {
+  if (slice.complete || slice.reads.all) return true;
+  if (kind === "level" && slice.reads.levels) return true;
+  return slice.reads.kinds?.includes(kind) ?? false;
+}
+
 export function calcReadIssue(slice: ModelSlice, calc: Pick<CalcInfo, "id" | "modelKinds">): string | null {
   if (slice.complete || slice.calcs?.includes(calc.id)) return null;
   const reads = slice.reads;
@@ -334,6 +347,7 @@ export function sliceModel(
   }
   // Named surface bindings need the line's own levels as well as each target and its level.
   // Even a missing target's plan marker is located on the line's level (#434).
+  let slabCuts: readonly string[] | undefined;
   for (const el of Object.values(elements)) {
     const bound = surfaceBoundPlacement(el);
     if (!bound || (bound.topSurface?.elementId === undefined && bound.baseSurface?.elementId === undefined)) continue;
@@ -349,6 +363,14 @@ export function sliceModel(
       if (!elements[target.id]) elements[target.id] = target;
       const level = elementLevel(model.elements, target);
       if (level && !elements[level.id]) elements[level.id] = level;
+      if (target.kind === "slab" && bound.baseSurface?.to === "floor" && bound.baseSurface.elementId === id) {
+        const cutKinds = slabCuts ??= withModelStatePacks(model, slabCutKinds);
+        if (cutKinds.length === 0) continue;
+        for (const hostedId of hostedIds(model.elements, id)) {
+          const hosted = model.elements[hostedId];
+          if (hosted && cutKinds.includes(hosted.kind)) elements[hostedId] ??= hosted;
+        }
+      }
     }
   }
   // A part in the slice brings its level (and the level it is planned for), so an edit on it isn't
@@ -376,6 +398,21 @@ export function sliceModel(
     if ((el.kind !== "run_segment" && el.kind !== "run_fitting" && el.kind !== "part") || !("levelId" in el) || typeof el.levelId !== "string" || elements[el.levelId]) continue;
     const level = model.elements[el.levelId];
     if (level?.kind === "level") elements[level.id] = level;
+  }
+  // Auto-hydrate sheet review markups (`drawing_item` with `shape === "markup"`)
+  // on any sheet present in the slice, so `markups.list` and `markups.sheetsWithMarkups`
+  // work reliably when a script declares `reads.kinds: ["sheet"]` (or reads a sheet by id)
+  // without hydrating unrelated views/viewports that the caller did not declare.
+  const sheetIds = new Set<string>();
+  for (const el of Object.values(elements)) {
+    if (el.kind === "sheet" && !el.deleted) sheetIds.add(el.id);
+  }
+  if (sheetIds.size > 0) {
+    for (const el of Object.values(model.elements)) {
+      if (el.kind === "drawing_item" && !el.deleted && el.shape === "markup" && sheetIds.has(el.ownerId)) {
+        if (!elements[el.id]) elements[el.id] = el;
+      }
+    }
   }
   // Always hydrate the model's singleton `site` element (true north, shared coordinates,
   // geographic location, climate/design-day conditions) so `building.siteLocation`,

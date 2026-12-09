@@ -9,7 +9,7 @@
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { MAX_RENDER_PX, printedWindow } from '../src/editor/views-sheets/PrintedPdfLayer'
+import { MAX_RENDER_PIXELS, MAX_RENDER_PX, MAX_WHOLE_PAGE_PIXELS, printedWindow } from '../src/editor/views-sheets/PrintedPdfLayer'
 
 describe('PrintedPdfLayer high-zoom sharpness (200%–800%)', () => {
   // ARCH D 36" x 24" sheet in PDF points (72 pt/in)
@@ -46,8 +46,21 @@ describe('PrintedPdfLayer high-zoom sharpness (200%–800%)', () => {
     const win = printedWindow(PAGE_W, PAGE_H, widthPx, 3, visible)
     expect(win.canvasW).toBeLessThanOrEqual(MAX_RENDER_PX)
     expect(win.canvasH).toBeLessThanOrEqual(MAX_RENDER_PX)
+    expect(win.canvasW * win.canvasH).toBeLessThanOrEqual(MAX_RENDER_PIXELS)
     const tileCenterX = (win.placement.left + win.placement.width / 2) * widthPx
     expect(Math.abs(tileCenterX - (visible.x0 + visible.x1) / 2)).toBeLessThan(10)
+  })
+
+  it('switches to viewport-cropped rendering once whole-page area exceeds MAX_WHOLE_PAGE_PIXELS (~48 MB RGBA)', () => {
+    // 2400 CSS px at 2x DPR -> 4800x3200 = 15.36M px (> 12M px whole-page budget, even though side < 8192).
+    const widthPx = 2400
+    const visible = { x0: 400, y0: 200, x1: 1600, y1: 1000 }
+    const win = printedWindow(PAGE_W, PAGE_H, widthPx, 2, visible)
+    expect(win.placement.width).toBeLessThan(1)
+    expect(win.canvasW * win.canvasH).toBeLessThanOrEqual(MAX_RENDER_PIXELS)
+    // Without a visible viewport, whole-page fallback also stays under MAX_WHOLE_PAGE_PIXELS.
+    const fallback = printedWindow(PAGE_W, PAGE_H, widthPx, 2, null)
+    expect(fallback.canvasW * fallback.canvasH).toBeLessThanOrEqual(MAX_WHOLE_PAGE_PIXELS)
   })
 
   it('DrawingCanvas wraps PrintedPdfLayer in absolute inset-0 and passes paperRef', () => {

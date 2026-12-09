@@ -26,6 +26,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
+  { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
+  { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
   { name: "technical-room-fit", title: "Technical room plan fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
@@ -132,6 +134,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["walls", "room from walls", "wall gap", "repair preview", "architecture"],
   },
   {
+    name: "wall-type-swap",
+    title: "Change a wall's type",
+    builds: "Draws two 4 7/8 in partitions and retypes one to the 8 in CMU with building.setType: it takes the CMU's name and its 7 5/8 in (194 mm) thickness. Reports both walls.",
+    topics: ["walls", "wall type", "retype", "type swap", "thickness", "cmu", "partition", "architecture"],
+  },
+  {
     name: "action-receipt-review",
     title: "Exact model action review",
     builds: "Stages a synthetic notes sheet using an exact action receipt. The file request is listed as excluded, and no model revision changes until ordinary approval. A report-only option avoids edits entirely.",
@@ -166,6 +174,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Electrical room",
     builds: "A one-bedroom unit: walls and rooms, a panel, receptacles placed by NEC 210.52 wall spacing, one circuit per room from a room template, and the panel schedule on a sheet with the code's demand factors.",
     topics: ["electrical", "receptacles", "panel", "panel schedule", "circuits", "nec 210.52", "power plan"],
+  },
+  {
+    name: "change-equipment-type",
+    title: "Change equipment type",
+    builds: "A fused disconnect placed as P2, then changed to a 225A main-breaker panelboard. The part stays where it was; the panelboard's parameters and single-line symbol follow the new type.",
+    topics: ["change type", "panelboard", "disconnect", "single line", "equipment"],
   },
   {
     name: "mechanical-details",
@@ -214,6 +228,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall-to-roof junctions",
     builds: "Checks an uncovered span in plan and a 150 mm wall-top gap under a gable ridge with checks.clashReport({ types: [\"junctions\"] }), then verifies both repairs.",
     topics: ["wall", "roof", "gable", "ridge", "junctions", "surface binding", "coordination", "lint", "coverage", "clearance"],
+  },
+  {
+    name: "wall-floor-junctions",
+    title: "Wall-to-slab junction",
+    builds: "Checks a 150 mm difference from the intended wall-base height when a raised slab cannot be followed, then verifies the repair with the 40 mm planned offset preserved.",
+    topics: ["wall", "floor", "slab", "wall base", "junctions", "surface binding", "coordination", "clearance", "offset"],
   },
   {
     name: "drawing-evidence",

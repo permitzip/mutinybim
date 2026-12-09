@@ -31,4 +31,16 @@ describe('a sheet where the host keeps no sign-off log', () => {
     banner(host)
     await waitFor(() => expect(signoffs).toHaveBeenCalledWith({ projectId: 'p', modelId: 'demo' }, expect.anything()))
   })
+
+  it('reads Main\'s sign-off log on a working branch (the server refuses a branch id)', async () => {
+    const local = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
+    const signoffs = jest.fn(async () => new Response(JSON.stringify({ modelId: 'demo', records: [], dispositions: [], departed: [] }), { status: 200 }))
+    const host = { ...local, data: { ...local.data, codeChange: { notices: jest.fn(), markRead: jest.fn(), signoffs, record: jest.fn(), override: jest.fn() } } } as unknown as ReturnType<typeof createLocalEditorHost>
+    render(
+      <EditorHostProvider host={host}>
+        <SheetCodeChangeBanner projectId="p" modelId="demo~b9b966fa3a56" model={MODEL} sheet={SHEET} viewerId="sam" onRecheck={() => {}} />
+      </EditorHostProvider>,
+    )
+    await waitFor(() => expect(signoffs).toHaveBeenCalledWith({ projectId: 'p', modelId: 'demo' }, expect.anything()))
+  })
 })

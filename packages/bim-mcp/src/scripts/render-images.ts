@@ -1,3 +1,6 @@
+import { existsSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   buildSheetSceneFor,
   buildViewScene,
@@ -156,12 +159,77 @@ type ResvgModule = {
     options?: {
       fitTo?: { mode: "width" | "height"; value: number };
       background?: string;
-      font?: { fontDirs?: string[]; loadSystemFonts?: boolean; defaultFontFamily?: string };
+      font?: {
+        fontFiles?: string[];
+        fontDirs?: string[];
+        loadSystemFonts?: boolean;
+        defaultFontFamily?: string;
+        sansSerifFamily?: string;
+        serifFamily?: string;
+        monospaceFamily?: string;
+      };
     },
   ) => { render(): { width: number; height: number; asPng(): Uint8Array } };
 };
 
 let resvgLoader: Promise<ResvgModule | null> | null = null;
+let cachedDefaultFontFiles: string[] | null = null;
+
+function collectFontFilesInDir(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  try {
+    return readdirSync(dir)
+      .filter((f) => /\.(ttf|otf)$/i.test(f))
+      .sort()
+      .map((f) => path.join(dir, f));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Resolve explicit `.ttf`/`.otf` font files for `@resvg/resvg-js`.
+ *
+ * Minimal Linux containers (such as slim Docker images without fontconfig) return
+ * zero glyphs when `resvg` relies solely on `loadSystemFonts: true`, so we always
+ * prefer explicit font files — caller-provided `fontFiles`/`fontDirs` first, then
+ * the bundled Liberation Sans fonts matching `@permitzip/bim-kernel`'s measured
+ * note metrics (`packages/bim-sheets/fonts`, `public/mutinybim/fonts`, or Debian's
+ * `/usr/share/fonts/truetype/liberation`).
+ */
+export function resolveRenderFontFiles(opts: {
+  readonly fontFiles?: readonly string[];
+  readonly fontDirs?: readonly string[];
+} = {}): string[] {
+  const seen = new Set<string>();
+  const add = (file: string) => {
+    if (existsSync(file)) seen.add(file);
+  };
+  for (const f of opts.fontFiles ?? []) add(f);
+  for (const dir of opts.fontDirs ?? []) {
+    for (const f of collectFontFilesInDir(dir)) seen.add(f);
+  }
+  if (seen.size > 0) return [...seen];
+
+  if (!cachedDefaultFontFiles) {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+      path.resolve(here, "../../../bim-sheets/fonts"),
+      path.resolve(process.cwd(), "packages/bim-sheets/fonts"),
+      path.resolve(process.cwd(), "public/mutinybim/fonts"),
+      "/usr/share/fonts/truetype/liberation",
+    ];
+    for (const dir of candidates) {
+      const found = collectFontFilesInDir(dir);
+      if (found.length > 0) {
+        cachedDefaultFontFiles = found;
+        break;
+      }
+    }
+    if (!cachedDefaultFontFiles) cachedDefaultFontFiles = [];
+  }
+  return [...cachedDefaultFontFiles];
+}
 
 async function loadResvg(): Promise<ResvgModule | null> {
   if (!resvgLoader) {
@@ -178,6 +246,7 @@ async function rasterizeScene(
   scene: SheetScene,
   req: ScriptRenderRequest,
   highlights: readonly PaperBox[],
+  fontFiles: readonly string[],
   fontDirs: readonly string[],
 ): Promise<{ png: Buffer; widthPx: number; heightPx: number; dpi: number; region: PaperBox }> {
   const resvgMod = await loadResvg();
@@ -200,7 +269,15 @@ async function rasterizeScene(
   const resvg = new resvgMod.Resvg(svg, {
     fitTo: { mode: "width", value: widthPx },
     background: "#ffffff",
-    font: { fontDirs: [...fontDirs], loadSystemFonts: true, defaultFontFamily: "Liberation Sans" },
+    font: {
+      ...(fontFiles.length > 0 ? { fontFiles: [...fontFiles] } : {}),
+      ...(fontDirs.length > 0 ? { fontDirs: [...fontDirs] } : {}),
+      loadSystemFonts: fontFiles.length === 0,
+      defaultFontFamily: "Liberation Sans",
+      sansSerifFamily: "Liberation Sans",
+      serifFamily: "Liberation Sans",
+      monospaceFamily: "Liberation Sans",
+    },
   });
   const rendered = resvg.render();
   return {
@@ -213,6 +290,7 @@ async function rasterizeScene(
 }
 
 export interface RenderScriptRequestsOptions {
+  readonly fontFiles?: readonly string[];
   readonly fontDirs?: readonly string[];
   /** Pre-cut linked-model architectural backgrounds keyed by view id (`ViewBackgrounds`). */
   readonly backgrounds?: ViewBackgrounds;
@@ -254,6 +332,7 @@ export async function renderScriptRequests(
 ): Promise<readonly ScriptRenderedImage[]> {
   if (requests.length === 0) return [];
   const fontDirs = opts.fontDirs ?? [];
+  const fontFiles = resolveRenderFontFiles({ fontFiles: opts.fontFiles, fontDirs });
   const targetViews = opts.loadBackgrounds ? collectTargetViews(model, requests) : [];
   const loadedBackgrounds = opts.loadBackgrounds && targetViews.length > 0 ? await opts.loadBackgrounds(targetViews) : undefined;
   const backgrounds: ViewBackgrounds = loadedBackgrounds
@@ -273,7 +352,7 @@ export async function renderScriptRequests(
         includeMarkups: req.includeMarkups ?? true,
         includeResolvedMarkups: req.includeResolvedMarkups ?? false,
       });
-      const rendered = await rasterizeScene(scene, req, highlightBoxesForSheet(model, sheet.id, req.highlightIds), fontDirs);
+      const rendered = await rasterizeScene(scene, req, highlightBoxesForSheet(model, sheet.id, req.highlightIds), fontFiles, fontDirs);
       out.push({
         label: req.label,
         kind: "sheet",
@@ -290,7 +369,7 @@ export async function renderScriptRequests(
       const view = model.elements[req.targetId];
       if (!view || view.kind !== "view" || view.deleted) continue;
       const { scene, frame } = buildViewScene(model, view.id, backgrounds[view.id] ?? []);
-      const rendered = await rasterizeScene(scene, req, highlightBoxesForView(model, view, frame, req.highlightIds), fontDirs);
+      const rendered = await rasterizeScene(scene, req, highlightBoxesForView(model, view, frame, req.highlightIds), fontFiles, fontDirs);
       out.push({
         label: req.label,
         kind: "view",

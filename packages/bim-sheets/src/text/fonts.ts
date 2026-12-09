@@ -31,18 +31,46 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** A face's bytes, verified against the hash its metrics came from. */
+/** Per-source verified font cache so each face is fetched and SHA-256-checked once per session. */
+const verifiedFaceCache = new WeakMap<NoteFontSource, Map<NoteFace, Promise<Uint8Array>>>();
+let defaultFetchNoteFontsSource: NoteFontSource | null = null;
+
+/** A face's bytes, verified against the hash its metrics came from (cached per source). */
 export async function loadVerifiedFace(source: NoteFontSource, face: NoteFace): Promise<Uint8Array> {
-  const file = noteFontFile(face);
-  const bytes = await source.load(file);
-  const actual = await sha256Hex(bytes);
-  const expected = NOTE_FONT_FACES[face].sha256;
-  if (actual !== expected) throw new NoteFontMismatchError(file, expected, actual);
-  return bytes;
+  let byFace = verifiedFaceCache.get(source);
+  if (!byFace) {
+    byFace = new Map();
+    verifiedFaceCache.set(source, byFace);
+  }
+  const cached = byFace.get(face);
+  if (cached) return cached;
+  const pending = (async () => {
+    const file = noteFontFile(face);
+    const bytes = await source.load(file);
+    const actual = await sha256Hex(bytes);
+    const expected = NOTE_FONT_FACES[face].sha256;
+    if (actual !== expected) throw new NoteFontMismatchError(file, expected, actual);
+    return bytes;
+  })();
+  byFace.set(face, pending);
+  pending.catch(() => {
+    if (byFace?.get(face) === pending) byFace.delete(face);
+  });
+  return pending;
 }
 
-/** Fonts fetched over HTTP (the browser print path). */
+/** Fonts fetched over HTTP (the browser print path). Default calls share one cached source. */
 export function fetchNoteFonts(base: string = NOTE_FONT_URL_BASE, fetchImpl: typeof fetch = fetch): NoteFontSource {
+  if (base === NOTE_FONT_URL_BASE && fetchImpl === fetch) {
+    defaultFetchNoteFontsSource ??= {
+      async load(file) {
+        const res = await fetch(`${base}${file}`);
+        if (!res.ok) throw new Error(`Couldn't load the note font ${file} (HTTP ${res.status}), so notes can't be printed`);
+        return new Uint8Array(await res.arrayBuffer());
+      },
+    };
+    return defaultFetchNoteFontsSource;
+  }
   return {
     async load(file) {
       const res = await fetchImpl(`${base}${file}`);

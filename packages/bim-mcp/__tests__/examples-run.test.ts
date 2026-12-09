@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
 import { lengthText, runNeighbours, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, type ClashReport } from "@permitzip/bim-script";
+import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample, type ExampleRun } from "../src/examples";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -36,6 +37,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     // examples.generated.ts is stale: run `node packages/bim-script/scripts/write-examples.mjs`.
     // LF line endings: a Windows checkout (core.autocrlf) has CRLF on disk.
     for (const f of files) expect(KIT_EXAMPLE_SOURCES[f]).toBe(readFileSync(resolve(DIR, `${f}.ts`), "utf8").replace(/\r\n/g, "\n"));
+  });
+
+  // Examples for a model that pins an add-on (examples/opt-in/): a model-scoped reference topic serves them
+  // (cli-opt-in-run.test.ts runs the Showcase one through bim_run_script), so they aren't in the catalogue above.
+  it("every file in examples/opt-in is generated with its source", () => {
+    const optIn = resolve(DIR, "opt-in");
+    const files = readdirSync(optIn).filter((f) => f.endsWith(".ts")).map((f) => f.replace(/\.ts$/, "")).sort();
+    expect(files.length).toBeGreaterThan(0);
+    expect(Object.keys(OPT_IN_EXAMPLE_SOURCES).sort()).toEqual(files);
+    for (const f of files) expect(OPT_IN_EXAMPLE_SOURCES[f]).toBe(readFileSync(resolve(optIn, `${f}.ts`), "utf8").replace(/\r\n/g, "\n"));
   });
 
   // A new model starts with "Level 1" (starterModel, as the tool server and the hosted app make it).
@@ -149,6 +160,37 @@ describe("examples: every showcase script runs through the core tools", () => {
       }),
     }));
     expect(report?.map(({ value }) => (value as ClashReport).total)).toEqual([1, 0, 1, 0]);
+  }, 120_000);
+
+  it("wall-floor-junctions reports a stale wall base and saves the restored 40 mm slab offset", async () => {
+    const { model, report } = await run("wall-floor-junctions");
+    expect(report).toEqual([
+      { label: "Before raising the slab", value: expect.objectContaining({ total: 0 }) },
+      { label: "After raising the slab", value: expect.objectContaining({ total: 1, by_rule: { "wall-floor-junction-clearance": 1 } }) },
+      { label: "After correcting the wall head", value: expect.objectContaining({ total: 0 }) },
+    ]);
+    const mismatch = (report?.[1]?.value as ClashReport).findings?.[0];
+    if (!mismatch || !("at" in mismatch)) throw new Error("Expected the full wall-base finding");
+    expect(mismatch.elementIds).toEqual(["junction-slab", "junction-slab-wall"]);
+    expect(mismatch.message).toContain(`${lengthText(110, "imperial")} below the slab top`);
+    expect(mismatch.message).toContain(`planned ${lengthText(40, "imperial")} above`);
+    expect(mismatch.at.z_ft * 304.8).toBeCloseTo(1040, 2);
+    expect(model.elements["junction-slab-wall"]).toMatchObject({ height: 2810, placement: {
+      startOffsetMm: 1190, endOffsetMm: 1190, baseSurface: { to: "floor", elementId: "junction-slab", offsetMm: 40 },
+    } });
+    expect(model.elements["junction-slab-level"]).toMatchObject({ elevationMm: 1150 });
+  }, 120_000);
+
+  it("wall-type-swap retypes a partition to the 8 in CMU and the saved wall is 194 mm thick", async () => {
+    const { model, report } = await run("wall-type-swap");
+    expect(report).toEqual([{ label: "Wall type swap", value: {
+      before: { type: 'Interior partition 4 7/8"', thicknessMm: 124 },
+      after: { type: 'Exterior 8" CMU', thicknessMm: 194 },
+      unchanged: { type: 'Interior partition 4 7/8"', thicknessMm: 124 },
+    } }]);
+    const walls = ofKind(model, "wall").map((w) => [field<string>(w, "typeId"), field<number>(w, "thickness"), field<string>(w, "wallType")]);
+    expect(walls).toHaveLength(2);
+    expect(walls).toEqual(expect.arrayContaining([["architecture.type.exterior_cmu_8", 194, 'Exterior 8" CMU'], ["architecture.type.interior_partition", 124, 'Interior partition 4 7/8"']]));
   }, 120_000);
 
   it("report-only CLI prints the report without saving a model", async () => {

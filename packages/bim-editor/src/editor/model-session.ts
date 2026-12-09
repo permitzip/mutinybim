@@ -60,6 +60,8 @@ export interface SessionConfig {
   readonly authority: { readonly url: string; readonly modelId: string } | null
   /** The element parameters route; `<url>/unplaced` lists elements the IFC left out. */
   readonly revitParametersUrl?: string
+  /** Defer downloading/loading 3D linked Fragments models until the person enters a live 3D/plan view. */
+  readonly deferReferences?: boolean
 }
 
 /** What the Properties panel knows about the selected element's Revit parameters. */
@@ -212,7 +214,7 @@ export interface CatalogEntry {
 
 export type DeletePlan =
   | { readonly kind: 'clear' }
-  | { readonly kind: 'dependents'; readonly dependents: readonly { readonly id: string; readonly label: string }[]; readonly connections: number; readonly message: string }
+  | { readonly kind: 'dependents'; readonly dependents: readonly { readonly id: string; readonly label: string }[]; readonly connections: number; readonly message: string; /** Kept, but stop naming it (a zone it serves or that holds it). */ readonly unlinked?: readonly { readonly id: string; readonly label: string }[] }
   | { readonly kind: 'refused'; readonly message: string }
 
 interface UndoEntry {
@@ -657,6 +659,12 @@ export class ModelSession {
   private syncModule: SyncModule | null = null
   /** What was shown before a branch switch, until the new branch's model arrives (its first onModel names what differs). */
   private switchedFrom: ModelState | null = null
+  /** Last requested linked models, preserved while 3D geometry is suspended during extended 2D sheet work. */
+  private desiredReferences: readonly ReferenceInfo[] = []
+  /** True while linked 3D Fragments models are parked during pure 2D sheet/schedule work to save RAM. */
+  private referencesSuspended = false
+  /** Aborts in-flight linked `.frag` downloads immediately on branch switch, 2D suspend, or unmount. */
+  private referenceAbort: AbortController | null = null
 
   constructor(
     private readonly container: HTMLElement,
@@ -724,11 +732,17 @@ export class ModelSession {
     this.revitParametersUrl = config.revitParametersUrl ?? null
 
     if (this.viewer) {
-      await this.syncReferences(config.references)
-      if (this.disposed) return
-      this.referencesReady = true
-      this.framedWork = this.view !== null
-      await this.frameWork()
+      if (config.deferReferences) {
+        this.desiredReferences = config.references
+        this.referencesSuspended = true
+        this.referencesReady = true
+      } else {
+        await this.syncReferences(config.references)
+        if (this.disposed) return
+        this.referencesReady = true
+        this.framedWork = this.view !== null
+        await this.frameWork()
+      }
     }
     this.events.onPhase('')
   }
@@ -762,41 +776,86 @@ export class ModelSession {
    * switching versions is a remove plus an add. Live editing is untouched.
    */
   async syncReferences(references: readonly ReferenceInfo[]): Promise<void> {
+    this.desiredReferences = references
     const viewer = this.viewer
     const viewerModule = this.viewerModule
     if (!viewer || !viewerModule) return
     const wanted = new Set(references.map((r) => r.id))
     for (const id of [...this.referenceLabels.keys()]) {
       if (wanted.has(id)) continue
-      await viewer.removeReference(id)
+      if (viewer.hasReference(id)) await viewer.removeReference(id)
       this.referenceLabels.delete(id)
       this.referenceInfo.delete(id)
       this.unplaced.delete(id)
       this.events.onReferenceRemoved(id)
     }
+    if (this.referencesSuspended) return
     const toLoad = references.filter((r) => !viewer.hasReference(r.id))
     const port = this.references
     if (!port) {
       if (toLoad.length > 0) this.events.onActivity(this.referencesUnavailable())
       return
     }
+    this.referenceAbort?.abort()
+    const abort = new AbortController()
+    this.referenceAbort = abort
     let index = 0
     for (const ref of toLoad) {
+      if (this.disposed || this.referencesSuspended || abort.signal.aborted) return
       index += 1
       this.events.onPhase(`Loading ${ref.discipline === 'architecture' ? "the architect's model" : 'existing MEP'} (${index} of ${toLoad.length})…`)
-      const res = await port.bytes({ url: ref.url })
-      if (!res.ok) throw new Error(`Couldn't load ${ref.label} (HTTP ${res.status})`)
-      const bytes = await res.arrayBuffer()
+      let res: Awaited<ReturnType<EditorReferencesPort['bytes']>>
+      let bytes: ArrayBuffer
+      try {
+        res = await port.bytes({ url: ref.url }, { signal: abort.signal })
+        if (!res.ok) throw new Error(`Couldn't load ${ref.label} (HTTP ${res.status})`)
+        bytes = await res.arrayBuffer()
+      } catch (err: unknown) {
+        if (abort.signal.aborted || this.disposed || this.referencesSuspended) return
+        throw err
+      }
       const byteLength = bytes.byteLength
-      if (this.disposed) return
+      if (this.disposed || this.referencesSuspended || abort.signal.aborted) return
       const placement = ref.ifcPlacement && viewerModule.isMat4Rows(ref.ifcPlacement) ? ref.ifcPlacement : undefined
-      const info = await viewer.addReference({ id: ref.id, label: ref.label, discipline: ref.discipline, bytes, ifcPlacement: placement })
+      let info: LoadedReference
+      try {
+        info = await viewer.addReference({ id: ref.id, label: ref.label, discipline: ref.discipline, bytes, ifcPlacement: placement })
+      } catch (err: unknown) {
+        if (abort.signal.aborted || this.disposed || this.referencesSuspended) return
+        throw err
+      }
       this.referenceLabels.set(ref.id, ref.label)
       this.referenceInfo.set(ref.id, ref)
       this.events.onReferenceLoaded({ ...info, bytes: byteLength })
       void this.loadUnplaced(ref)
     }
-    if (toLoad.length > 0) this.events.onPhase('')
+    if (toLoad.length > 0 && !abort.signal.aborted) this.events.onPhase('')
+  }
+
+  /**
+   * Park linked 3D Fragments models to reclaim GPU and worker RAM while the
+   * person works exclusively on 2D sheets or schedules. Metadata and live
+   * editing stay intact; `resume3dReferences()` reloads them on return to 3D.
+   */
+  async suspend3dReferences(): Promise<void> {
+    if (this.referencesSuspended) return
+    this.referencesSuspended = true
+    this.referenceAbort?.abort()
+    this.referenceAbort = null
+    this.events.onPhase('')
+    const viewer = this.viewer
+    if (!viewer) return
+    for (const id of [...this.referenceLabels.keys()]) {
+      if (viewer.hasReference(id)) await viewer.removeReference(id)
+    }
+  }
+
+  /** Reload any parked linked 3D models when returning from 2D sheets/schedules to 3D. */
+  async resume3dReferences(): Promise<void> {
+    if (!this.referencesSuspended) return
+    this.referencesSuspended = false
+    if (this.disposed || this.desiredReferences.length === 0) return
+    await this.syncReferences(this.desiredReferences)
   }
 
   private parametersUrl(ref: ReferenceInfo, path: '' | '/unplaced', query: Record<string, string>): string | null {
@@ -1371,6 +1430,10 @@ export class ModelSession {
 
   currentView(): ModelState | null {
     return this.view
+  }
+
+  previewPartPosition(partId: string, preview: { values: Record<string, ParamValue>; positionId?: string } | null): string | null {
+    return this.viewer?.setPositionPreview(partId, preview) ?? null
   }
 
   /** Draw the model as the open view sets it: its phase, phase filter and which groups show. */
@@ -4634,7 +4697,7 @@ export class ModelSession {
       return n + (el ? kernel.linksOf(el).filter(([, link]) => !ids.includes(link.elementId)).length : 0)
     }, 0)
     const connections = runLinks + ids.reduce((n, id) => n + view.connections.filter((c) => c.a.elementId === id || c.b.elementId === id).length, 0)
-    return { kind: 'dependents', dependents: cut.ok ? [] : dependents, connections, message: res.error.message }
+    return { kind: 'dependents', dependents: cut.ok ? [] : dependents, connections, message: res.error.message, ...(cut.ok && dependents.length > 0 ? { unlinked: dependents } : {}) }
   }
 
   deleteElements(ids: readonly string[], policy: 'refuse' | 'disconnect' | 'cascade'): string | null {
@@ -4874,6 +4937,8 @@ export class ModelSession {
   dispose() {
     if (this.disposed) return
     this.disposed = true
+    this.referenceAbort?.abort()
+    this.referenceAbort = null
     this.clickHandler = null
     this.container.classList.remove(CLICK_TAKEN_CLASS)
     this.closeLine()

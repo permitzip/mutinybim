@@ -1,3 +1,4 @@
+import type { Dim } from "../part-dim";
 import { partDefinition, type PartTypeDefinition } from "../parts";
 import type { Sketch } from "./schema";
 
@@ -246,6 +247,111 @@ export function exampleFloorDrain(): PartTypeDefinition {
         { kind: "extrude", id: "outlet", name: "Outlet", operation: "join", sketch: "outlet_profile", start: { param: "outlet_length", scale: -1 }, end: 1 },
       ],
       types: [],
+    },
+  });
+}
+
+/**
+ * A pair of hinged leaves that folds along a head track: a part that moves
+ * (part model schema 3). One parameter, `fold_q` (0 flat, 1 folded), drives
+ * it. The first leaf turns about its pivot on the fixed piece; the second
+ * rides on the first, and its free end stays on the track. The closure says
+ * so and solves the fold hinge's turn from it, so no formula has to know
+ * that the second leaf turns back twice as far.
+ *
+ * Each leaf is drawn once, flat. Nothing about its shape reads `fold_q`, so
+ * every position shares the two leaves' solids.
+ *
+ * Its positions name the values that put it there (`flat`, `folded`), and
+ * its travel is a sweep of `fold_q`: the space the leaves pass through is
+ * worked out from the bodies, with no envelope drawn by hand.
+ */
+export function exampleFoldingLeaves(): PartTypeDefinition {
+  const W = { param: "leaf_width" } as const;
+  const twoW = { param: "leaf_width", scale: 2 } as const;
+  const T = { param: "leaf_thickness" } as const;
+  const H = { param: "leaf_height" } as const;
+  // A rectangle held by two opposite corners (its sides stay square to the sketch).
+  const rect = (id: string, name: string, plane: string, from: readonly [Dim, Dim], to: readonly [Dim, Dim], drawn: readonly [number, number, number, number]): Sketch => ({
+    id,
+    name,
+    plane,
+    points: [
+      { id: `${id}_a`, u: drawn[0], v: drawn[1] },
+      { id: `${id}_b`, u: drawn[2], v: drawn[1] },
+      { id: `${id}_c`, u: drawn[2], v: drawn[3] },
+      { id: `${id}_d`, u: drawn[0], v: drawn[3] },
+    ],
+    entities: [{ kind: "rectangle", id: `${id}_rect`, corners: [`${id}_a`, `${id}_b`, `${id}_c`, `${id}_d`] }],
+    constraints: [
+      { kind: "fix", point: `${id}_a`, u: from[0], v: from[1] },
+      { kind: "fix", point: `${id}_c`, u: to[0], v: to[1] },
+    ],
+  });
+  return partDefinition("Folding leaf pair on a track", {
+    typeName: "1200 x 2100",
+    category: "generic",
+    description: "Two hinged leaves that fold along a head track, driven by one parameter (fold_q: 0 flat, 1 folded)",
+    typeParams: [
+      { name: "leaf_width", label: "Leaf width", kind: "length", unit: "mm", min: 100 },
+      { name: "leaf_height", label: "Leaf height", kind: "length", unit: "mm", min: 100 },
+      { name: "leaf_thickness", label: "Leaf thickness", kind: "length", unit: "mm", min: 5 },
+      { name: "fold_limit", label: "Fold angle at fold_q = 1", kind: "angle", min: 0, max: 90 },
+    ],
+    typeValues: { leaf_width: 1200, leaf_height: 2100, leaf_thickness: 40, fold_limit: 90 },
+    instanceParams: [
+      { name: "fold_q", label: "Fold (0 flat, 1 folded)", kind: "number", min: 0, max: 1, default: 0 },
+      { name: "fold_deg", label: "First leaf's angle from flat", kind: "angle", formula: "fold_limit * fold_q" },
+      { name: "clear_width", label: "Width left clear beside the leaves", kind: "length", unit: "mm", formula: "2 * leaf_width * (1 - cos(fold_deg))" },
+    ],
+    connectors: [],
+    geometry: [],
+    symbol: [],
+    tagFields: ["mark"],
+    source: { kind: "builtin", libraryVersion: "part-editor-example-1" },
+    positions: [
+      { id: "flat", name: "Flat along the track", role: "closed", envelopes: [], values: { fold_q: 0 } },
+      { id: "folded", name: "Folded at the pivot", role: "open", envelopes: [], values: { fold_q: 1 } },
+      { id: "travel", name: "Folding travel", role: "travel", envelopes: [], sweep: { param: "fold_q", from: 0, to: 1, reportAs: "fold_deg" } },
+    ],
+    model: {
+      schema: 3,
+      id: "folding_leaves",
+      referencePlanes: [{ id: "head", name: "Head", axis: "z", offset: H }],
+      sketches: [
+        rect("first", "First leaf", "base", [0, 0], [W, T], [0, 0, 1200, 40]),
+        rect("second", "Second leaf", "base", [W, 0], [twoW, T], [1200, 0, 2400, 40]),
+        rect("track", "Track", "head", [0, -25], [twoW, 25], [0, -25, 2400, 25]),
+      ],
+      profiles: [
+        { id: "first_outline", name: "First leaf outline", sketch: "first", outer: { edges: ["first_rect"] } },
+        { id: "second_outline", name: "Second leaf outline", sketch: "second", outer: { edges: ["second_rect"] } },
+        { id: "track_outline", name: "Track outline", sketch: "track", outer: { edges: ["track_rect"] } },
+      ],
+      features: [
+        { kind: "extrude", id: "track_rail", name: "Track", operation: "join", profile: "track_outline", start: 0, end: 50 },
+        { kind: "extrude", id: "first_leaf", name: "First leaf", operation: "join", profile: "first_outline", start: 0, end: H },
+        { kind: "extrude", id: "second_leaf", name: "Second leaf", operation: "join", profile: "second_outline", start: 0, end: H },
+      ],
+      symbols: [],
+      planDisplay: "model",
+      types: [
+        { name: "1200 x 2100", values: { leaf_width: 1200, leaf_height: 2100 } },
+        { name: "900 x 2100", values: { leaf_width: 900, leaf_height: 2100 } },
+      ],
+      // The track is in no body: it belongs to the part's fixed piece.
+      bodies: [
+        { id: "first", name: "First leaf", features: ["first_leaf"] },
+        { id: "second", name: "Second leaf", features: ["second_leaf"] },
+      ],
+      joints: [
+        { kind: "revolute", id: "pivot", name: "Pivot", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "fold_deg" }, limits: { min: 0, max: { param: "fold_limit" } } },
+        { kind: "revolute", id: "fold", name: "Fold hinge", parent: "first", child: "second", axis: { at: { x: W, y: 0, z: 0 }, along: "z" } },
+      ],
+      // The free end can meet the track in two places: out along it (branch 1), or back over the pivot.
+      closures: [
+        { kind: "on_line", id: "on_track", name: "Second leaf's free end on the track", point: { body: "second", at: { x: twoW, y: 0, z: H } }, line: { body: "ground", at: { x: 0, y: 0, z: H }, along: "x" }, solve: { joints: ["fold"], branch: 1 } },
+      ],
     },
   });
 }

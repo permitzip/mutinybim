@@ -1,3 +1,4 @@
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
   ELEMENT_TYPES_FEATURE,
@@ -96,6 +97,7 @@ type CreateSpace = Extract<Command, { type: "create_space" }>;
 type EditSpace = Extract<Command, { type: "edit_space" }>;
 type CreateElement = Extract<Command, { type: "create_element" }>;
 type PlacePart = Extract<Command, { type: "place_part" }>;
+type SetPartType = Extract<Command, { type: "set_part_type" }>;
 type CreateLevel = Extract<Command, { type: "create_level" }>;
 type SpaceInWalls = Extract<Command, { type: "place_space_in_walls" }>;
 type CreateCeiling = Extract<Command, { type: "create_ceiling" }>;
@@ -715,6 +717,32 @@ export interface SurfaceElevationSpec {
   readonly pick?: "highest" | "lowest" | "first";
 }
 
+/** Compile-time checked option allow-lists so misspelled keys in variable/spread specs fail loudly. */
+const LEVEL_OPTIONS = knownOptionKeys<LevelSpec>({ name: true, elevation: true, buildingStory: true, id: true });
+const SPACE_IN_WALLS_OPTIONS = knownOptionKeys<SpaceInWallsSpec>({ level: true, inside: true, number: true, name: true, use: true, occupants: true, id: true });
+const CHAIN_OPTIONS = knownOptionKeys<ChainSpec>({ level: true, points: true, closed: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, values: true, label: true, id: true });
+const WALL_OPTIONS = knownOptionKeys<WallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, values: true, label: true, id: true });
+const STAIR_OPTIONS = knownOptionKeys<Parameters<typeof building.stair>[1]>({
+  level: true, from: true, to: true, width: true, topLevel: true, risers: true,
+  flightRisers: true, flight1Risers: true, form: true, turn: true,
+  landingDepth: true, wellGap: true, material: true, id: true,
+});
+const DOOR_OPTIONS = knownOptionKeys<DoorSpec>({
+  wall: true, along: true, width: true, height: true, sill: true, side: true,
+  typeId: true, mark: true, material: true, frameDepth: true, external: true,
+  values: true, id: true, operation: true, hinge: true, swing: true,
+  handing: true, fireRating: true,
+});
+const WINDOW_OPTIONS = knownOptionKeys<WindowSpec>({
+  wall: true, along: true, width: true, height: true, sill: true, side: true,
+  typeId: true, mark: true, material: true, frameDepth: true, external: true,
+  values: true, id: true, partitioning: true,
+});
+const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
+  level: true, type: true, at: true, height: true, rotationDeg: true, mark: true,
+  values: true, onSlab: true, onWall: true, zone: true, id: true,
+});
+
 export const building = {
   /** Sets projected CRS, horizontal/vertical datum, linear unit (`m`, `ft`, `ftUS`), grid scale factor, and survey benchmarks on the project site. Pass `null` to clear. */
   setSiteCrs(ctx: ScriptContext, spec: SiteCrsSpec | null): void {
@@ -809,6 +837,7 @@ export const building = {
 
   /** A level at an elevation; returns its id. A level the script read with this name at this elevation is used as it is (a new model starts with "Level 1"). */
   level(ctx: ScriptContext, spec: LevelSpec): string {
+    assertKnownOptions(spec, LEVEL_OPTIONS, "level");
     const elevationMm = mm(spec.elevation, "Elevation");
     const existing = existingLevel(ctx, spec.name, elevationMm, spec.id);
     if (existing) return existing;
@@ -824,6 +853,7 @@ export const building = {
   },
   /** A room found from the walls around a point; the kernel refuses an open room in words. Returns the space's id. */
   spaceInWalls(ctx: ScriptContext, spec: SpaceInWallsSpec): string {
+    assertKnownOptions(spec, SPACE_IN_WALLS_OPTIONS, "spaceInWalls");
     const unread = unreadBounding(ctx);
     if (unread) {
       const [first] = unread;
@@ -858,10 +888,12 @@ export const building = {
   },
   /** Walls along the points (one wall per leg). `closed` joins the last point to the first; `top` runs their tops to a level, the structure above, a ceiling or a roof, `base` stands them on the slab below. */
   walls(ctx: ScriptContext, spec: ChainSpec): ChainHandle {
+    assertKnownOptions(spec, CHAIN_OPTIONS, "walls");
     return chain(ctx, "wall", spec);
   },
   /** One wall from `from` to `to`; returns its id. `top` and `base` as for `walls`. */
   wall(ctx: ScriptContext, spec: WallSpec): string {
+    assertKnownOptions(spec, WALL_OPTIONS, "wall");
     const { from, to, ...rest } = spec;
     return chain(ctx, "wall", { ...rest, points: [from, to] }).element(1);
   },
@@ -966,6 +998,7 @@ export const building = {
       readonly id?: string;
     },
   ): string {
+    assertKnownOptions(spec, STAIR_OPTIONS, "stair");
     const size = sizeMm({ width: spec.width });
     const landingDepthMm = spec.landingDepth !== undefined ? mm(spec.landingDepth, "Stair landing depth") : undefined;
     const wellGapMm = spec.wellGap !== undefined ? mm(spec.wellGap, "Stair well gap") : undefined;
@@ -1299,6 +1332,17 @@ export const building = {
     const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
     ctx.edit({ type: "set_element_values", elementIds: ids, values: { [MATERIAL_ID_KEY]: materialId } });
   },
+  /**
+   * Give one or more elements a type (a custom type the model has, or a starter
+   * type an add-on ships, which comes with the change), or clear it with null.
+   * Any typed element (wall, slab, beam, column, component, opening) takes its
+   * new type's name and stated drawn size (a face-placed wall keeps its face,
+   * and openings check host bounds and neighbor overlap); clearing keeps the size.
+   */
+  setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void {
+    const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
+    ctx.edit({ type: "set_element_type", elementIds: ids, typeId });
+  },
   /** Pin / lock elements (building, structure, parts, or MEP runs) so edits leave them alone. */
   lock(ctx: ScriptContext, elementIds: string | readonly string[], reason = "Pinned by script"): void {
     const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
@@ -1325,6 +1369,7 @@ export const building = {
   },
   /** A door in a wall with full operation, swing direction, hinge side, handing, and fire rating support; returns its id. */
   door(ctx: ScriptContext, spec: DoorSpec): string {
+    assertKnownOptions(spec, DOOR_OPTIONS, "door");
     const { values, side } = resolveDoorSpecValues(spec);
     return opening(ctx, "door", spec, values, side);
   },
@@ -1369,6 +1414,7 @@ export const building = {
   },
   /** A window in a wall with optional sill height, partitioning, frame depth, and external flag; returns its id. */
   window(ctx: ScriptContext, spec: WindowSpec): string {
+    assertKnownOptions(spec, WINDOW_OPTIONS, "window");
     const extra: Record<string, string | number | boolean> = {};
     if (spec.partitioning) extra["architecture.window_partitioning"] = normalizeWindowPartitioning(spec.partitioning);
     return opening(ctx, "window", spec, extra);
@@ -2164,8 +2210,14 @@ function resolveWallMount(
 }
 
 export const equipment = {
+  /** Put placed parts in a named position of their respective types. */
+  setPosition(ctx: ScriptContext, partIds: string | readonly string[], position: string): void {
+    ctx.edit({ type: "set_part_position", ids: typeof partIds === "string" ? [partIds] : [...partIds], position });
+  },
+
   /** Places one part (equipment, a fixture, a device) on a level; connect it with `routes.along({ from: placed.connector("supply") })`. */
   place(ctx: ScriptContext, spec: PlaceSpec): PlacedPart {
+    assertKnownOptions(spec, PLACE_OPTIONS, "equipment.place");
     const levelId = levelOf(ctx, spec.level);
     if (spec.onSlab && spec.onWall) throw new ScriptRunError("equipment.place takes either `onSlab` or `onWall`, not both.");
     const rawAt = spec.at ? planMm(spec.at, "Position") : undefined;
@@ -2194,6 +2246,26 @@ export const equipment = {
     ctx.edit(command);
     const partId = command.partId;
     return { id: partId, connector: (connectorId) => ({ kind: "part", partId, connectorId }), command };
+  },
+
+  /**
+   * Points placed parts at another part type. Each part stays where it is,
+   * with its mark and its connections. The new type supplies the geometry,
+   * the parameters and, for electrical equipment, the single-line symbol.
+   */
+  changeType(ctx: ScriptContext, spec: { readonly parts: string | readonly string[]; readonly type: string }): void {
+    const ids = typeof spec.parts === "string" ? [spec.parts] : [...spec.parts];
+    if (ids.length === 0) throw new ScriptRunError("equipment.changeType needs at least one part.");
+    const known = onWorkingIfAny(ctx, (model) => model.elements[spec.type] !== undefined) ?? ctx.model.find(spec.type) !== undefined;
+    const libraryDefinition = known ? undefined : (builtinPartType(spec.type)?.definition ?? ctx.model.libraryPart(spec.type));
+    if (!known && !libraryDefinition) throw new ScriptRunError(`Part type "${spec.type}" isn't in this model or the starter library.`);
+    const command: SetPartType = {
+      type: "set_part_type",
+      partIds: ids,
+      typeId: spec.type,
+      ...(libraryDefinition ? { partType: libraryDefinition } : {}),
+    };
+    ctx.edit(command);
   },
 
   /**

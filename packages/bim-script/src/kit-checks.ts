@@ -1,15 +1,19 @@
 import { LintEngine, readLintConfig, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   buildHistoryGraph,
+  collapseHistoryRows,
   elementValues,
   rebaseCommands as kernelRebaseCommands,
   resolveThreeWayMerge,
   threeWayMerge,
   type BimElement,
   type BuildHistoryGraphInput,
+  type CollapsedHistoryLayout,
   type Command,
   type ElementId,
   type HistoryGraph,
+  type HistoryGraphEdge,
+  type HistoryGraphNode,
   type MergeResolution,
   type ModelState,
   type RebaseCommandsResult,
@@ -45,7 +49,7 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   dedicated_space: ["dedicated-space-intrusion"],
   ceiling: ["duct-ceiling-clearance"],
   placement: ["outside-building", "floating-equipment", "buried-equipment", "no-host"],
-  junctions: ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance"],
+  junctions: ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance"],
   connectors: ["connector-touching-not-joined", "connector-shape-size-mismatch", "connector-end-type-mismatch", "connector-service-mismatch"],
 };
 
@@ -64,7 +68,7 @@ export interface ClashCheckSpec {
   readonly level?: string;
   /** Only findings near these elements. */
   readonly ids?: readonly string[];
-  /** Distance threshold for hard clashes and wall-to-roof junction findings (default 1/2"). */
+  /** Distance threshold for hard clashes and wall junction findings (default 1/2"). */
   readonly tolerance?: Measure;
   /** Minimum clearance between MEP services (default 1"). */
   readonly softClearance?: Measure;
@@ -342,8 +346,24 @@ export const checks = {
         )
       : onWorkingWithTouched(ctx, "checks.rebaseCommands", runRebase);
   },
-  /** Build a deterministic Git-style branch, commit & version DAG (`lanes`, `nodes`, `edges`, ahead/behind counts) from Main + branch history. */
+  /** Build a deterministic Git-style branch, commit & version DAG (`lanes`, `nodes`, `edges` incl. fork & merge curves, ahead/behind counts) from Main + branch history. */
   historyGraph(_ctx: ScriptContext, spec: BuildHistoryGraphInput): HistoryGraph {
     return buildHistoryGraph(spec);
+  },
+  /** Collapse consecutive repetitive micro-commits on the same lane & actor into expandable groups while preserving tips, tags, fork points, and merge endpoints. */
+  collapseHistoryRows(
+    _ctx: ScriptContext,
+    spec: {
+      readonly nodes: readonly HistoryGraphNode[];
+      readonly edges: readonly HistoryGraphEdge[];
+      readonly minRunLength?: number;
+      readonly expandedGroupIds?: readonly string[];
+    },
+  ): { readonly rows: CollapsedHistoryLayout["rows"]; readonly rowIndexByNodeId: Readonly<Record<string, number>> } {
+    const out = collapseHistoryRows(spec.nodes, spec.edges, {
+      ...(spec.minRunLength !== undefined ? { minRunLength: spec.minRunLength } : {}),
+      ...(spec.expandedGroupIds ? { expandedGroupIds: new Set(spec.expandedGroupIds) } : {}),
+    });
+    return { rows: out.rows, rowIndexByNodeId: Object.fromEntries(out.rowIndexByNodeId.entries()) };
   },
 };

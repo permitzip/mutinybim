@@ -76,6 +76,8 @@ export {
   type CommandBuilderDef,
   type JsonSchemaObject,
   type PackReadDef,
+  type PackReadScope,
+  WHOLE_MODEL_READ_SCOPE,
   type PackRefusal,
 } from "./points";// Round 11 A11 (D5): pins with digest and tier, trust and review, and set.ts's install section.
 export { PACKS_OUTSIDE_PINS_FEATURE, PACK_TIERS, PackPinWriteError, isOutsidePin, isPackDigest, needsAddonWords, pinKey, readStoredPackPin, readStoredPackPins, samePin, writePackPin, type OutsidePackPin, type PackDigest, type PackTier, type PinRead } from "./pin";

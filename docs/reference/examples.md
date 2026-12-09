@@ -110,6 +110,84 @@ export default defineScript({
 });
 ```
 
+## Folding door mechanism
+
+Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.
+
+Run it: `npm run example -- folding-door-mechanism`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/folding-door-mechanism.ts`](../../packages/bim-script/examples/folding-door-mechanism.ts).
+
+```ts
+import { defineScript, units, parts, building, equipment } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Defined a two-leaf folding door part with a jamb pivot and a closed-form two-link closure." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const b = parts.part("Folding door", { type: "900 x 2100", category: "generic" });
+    b.instanceParam("fold", { label: "Fold angle", kind: "angle", min: 0, max: 90, default: 0 });
+    for (const [id, x] of [["near", 450], ["far", 1350]] as const) {
+      b.extrude(parts.rect(units.mm(900), units.mm(40), { center: [units.mm(x), units.mm(20)] }), { to: units.mm(2100), id });
+    }
+    b.mechanism({
+      bodies: [{ id: "first", name: "First leaf", features: ["near"] }, { id: "second", name: "Second leaf", features: ["far"] }],
+      joints: [
+        { kind: "revolute", id: "pivot", name: "Jamb pivot", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "fold" } },
+        { kind: "revolute", id: "hinge", name: "Fold hinge", parent: "first", child: "second", axis: { at: { x: 900, y: 0, z: 0 }, along: "z" } },
+      ],
+      closures: [{ kind: "on_line", id: "track", name: "Head track", point: { body: "second", at: { x: 1800, y: 0, z: 2100 } }, line: { body: "ground", at: { x: 0, y: 0, z: 2100 }, along: "x" }, solve: { joints: ["hinge"], branch: 1 } }],
+    });
+    const type = "example.folding-door";
+    ctx.edit({ type: "save_part_types", types: [{ typeId: type, definition: b.build() }] });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    equipment.place(ctx, { level, type, mark: "FD-M", at: { x: units.mm(0), y: units.mm(0) }, values: { fold: 45 } });
+    ctx.label("Place a two-leaf folding door at 45 degrees");
+  },
+});
+```
+
+## Folding door positions and travel
+
+A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.
+
+Run it: `npm run example -- folding-door-positions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/folding-door-positions.ts`](../../packages/bim-script/examples/folding-door-positions.ts).
+
+```ts
+import { defineScript, units, parts, building, equipment } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Named the folding door's Flat, Half and Folded positions and swept its travel." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const b = parts.part("Folding door", { type: "900 x 2100", category: "generic" });
+    b.instanceParam("fold", { label: "Fold angle", kind: "angle", min: 0, max: 90, default: 0 });
+    for (const [id, x] of [["near", 450], ["far", 1350]] as const) {
+      b.extrude(parts.rect(units.mm(900), units.mm(40), { center: [units.mm(x), units.mm(20)] }), { to: units.mm(2100), id });
+    }
+    b.mechanism({
+      bodies: [{ id: "first", name: "First leaf", features: ["near"] }, { id: "second", name: "Second leaf", features: ["far"] }],
+      joints: [
+        { kind: "revolute", id: "pivot", name: "Jamb pivot", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "fold" } },
+        { kind: "revolute", id: "hinge", name: "Fold hinge", parent: "first", child: "second", axis: { at: { x: 900, y: 0, z: 0 }, along: "z" } },
+      ],
+      closures: [{ kind: "on_line", id: "track", name: "Head track", point: { body: "second", at: { x: 1800, y: 0, z: 2100 } }, line: { body: "ground", at: { x: 0, y: 0, z: 2100 }, along: "x" }, solve: { joints: ["hinge"], branch: 1 } }],
+    });
+    b.position({ id: "flat", name: "Flat", role: "closed", values: { fold: 0 } });
+    b.position({ id: "folded", name: "Folded", role: "open", values: { fold: 90 } });
+    b.position({ id: "travel", name: "Folding travel", role: "travel", sweep: { param: "fold", from: 0, to: 90 } });
+    const type = "example.folding-door-positions";
+    ctx.edit({ type: "save_part_types", types: [{ typeId: type, definition: b.build() }] });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const door = equipment.place(ctx, { level, type, mark: "FD-P", at: { x: units.mm(0), y: units.mm(0) } });
+    equipment.setPosition(ctx, door.id, "folded");
+    ctx.label("Put the folding door into its named Folded position");
+  },
+});
+```
+
 ## Technical room plan fit
 
 One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.
@@ -464,7 +542,7 @@ export default defineScript({
       scaleAnchors: [{ xMm: 25, yMm: 150 }, { xMm: end, yMm: 150 }],
     });
     const correct = witness(125), shrink = witness(115);
-    const sheet = documents.sheet(ctx, { number: "G-124", name: "EXTERNAL PLOT MEASUREMENT REVIEW" });
+    const sheet = documents.sheet(ctx, { number: "G-124", name: "EXTERNAL PLOT MEASUREMENT REVIEW", titleBlock: "iso_a1_mutinybim" });
     ctx.edit({ type: "create_text_note", itemId: ctx.id("receipt-note"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,
       paragraphs: [
         { runs: [{ text: "SUPPLIED MEASUREMENTS • NOT A NATIVE RENDER", bold: true }] },
@@ -985,6 +1063,57 @@ export default defineScript({
 });
 ```
 
+## Change a wall's type
+
+Draws two 4 7/8 in partitions and retypes one to the 8 in CMU with building.setType: it takes the CMU's name and its 7 5/8 in (194 mm) thickness. Reports both walls.
+
+Run it: `npm run example -- wall-type-swap`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-type-swap.ts`](../../packages/bim-script/examples/wall-type-swap.ts).
+
+```ts
+/**
+ * Changes a wall's type with `building.setType` and reads back what it became.
+ * Two walls are drawn with the starter 4 7/8 in interior partition (124 mm).
+ * The second is retyped to the starter 8 in CMU: it takes the CMU's name and
+ * its 7 5/8 in (194 mm) thickness, as drawing a CMU wall would. The first
+ * stays a partition for comparison. The run is one undo step.
+ *
+ * Run locally with `npm run example -- wall-type-swap`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const PARTITION = "architecture.type.interior_partition";
+const CMU = "architecture.type.exterior_cmu_8";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+
+    // 1. Two partition walls side by side.
+    const kept = building.wall(ctx, { id: "swap-partition", level, from: { x: ft(0), y: ft(-30) }, to: { x: ft(20), y: ft(-30) }, typeId: PARTITION });
+    const swapped = building.wall(ctx, { id: "swap-cmu", level, from: { x: ft(0), y: ft(-36) }, to: { x: ft(20), y: ft(-36) }, typeId: PARTITION });
+    const read = (id: string) => {
+      const w = ctx.model.get(id);
+      if (w.kind !== "wall") throw new Error(`${id} is not a wall`);
+      return { type: w.wallType, thicknessMm: w.thickness };
+    };
+    const before = read(swapped);
+
+    // 2. Retype the second wall to the 8 in CMU: it takes the CMU's thickness and name.
+    building.setType(ctx, swapped, CMU);
+    const after = read(swapped);
+    if (after.thicknessMm !== 194) throw new Error(`Expected the CMU wall to be 194 mm thick, got ${after.thicknessMm} mm`);
+
+    ctx.label("Type swap: partition to 8 in CMU");
+    ctx.note({ publicNote: "Demonstrate a wall type change: a partition retyped to the 8 in CMU takes the CMU's thickness and name." });
+    ctx.report("Wall type swap", { before, after, unchanged: read(kept) });
+  },
+});
+```
+
 ## Exact model action review
 
 Stages a synthetic notes sheet using an exact action receipt. The file request is listed as excluded, and no model revision changes until ordinary approval. A report-only option avoids edits entirely.
@@ -1402,6 +1531,45 @@ export default defineScript({
     documents.place(ctx, planSheet, plan, { x: units.mm(300), y: units.mm(280) });
 
     ctx.label(`${proposal.ghosts.length} receptacles (${proposal.passes ? "meets" : "short of"} NEC 210.52), ${circuits.message.toLowerCase()} LP-1 ${Math.round(loads.connectedVa)} VA connected`);
+  },
+});
+```
+
+## Change equipment type
+
+A fused disconnect placed as P2, then changed to a 225A main-breaker panelboard. The part stays where it was; the panelboard's parameters and single-line symbol follow the new type.
+
+Run it: `npm run example -- change-equipment-type`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/change-equipment-type.ts`](../../packages/bim-script/examples/change-equipment-type.ts).
+
+```ts
+/**
+ * Change a placed part's type.
+ *
+ * P2 starts as a fused disconnect. Changing its type to a main-breaker
+ * panelboard keeps the same part, in the same place, with the same mark.
+ * The panelboard type brings its own parameters, its own 3D body, and the
+ * single-line symbol a panelboard draws.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- change-equipment-type`.
+ */
+import { defineScript, units, building, equipment } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const placed = equipment.place(ctx, {
+      level,
+      type: "builtin:disconnect-fused-60-480@1",
+      at: { x: units.ft(8), y: units.ft(4) },
+      mark: "P2",
+      values: { panel_name: "P2" },
+    });
+    equipment.changeType(ctx, { parts: placed.id, type: "builtin:panelboard-225-mcb@1" });
+    ctx.label("P2 is a panelboard");
   },
 });
 ```
@@ -2455,6 +2623,8 @@ export default defineScript({
       ],
     });
 
+    // connectInto picks the tee points on the level main at y = 12 ft.
+    // With routes.branch, put the first point on that centreline yourself.
     routes.connectInto(ctx, {
       from: [
         { elementId: wh.id, port: "cw" },
@@ -3386,6 +3556,66 @@ export default defineScript({
       ctx.note({ publicNote: "Demonstrated and verified repairs for roof coverage in plan and clearance at an off-center gable ridge." });
     }
     ctx.label("Wall-to-roof junction check and repair");
+  },
+});
+```
+
+## Wall-to-slab junction
+
+Checks a 150 mm difference from the intended wall-base height when a raised slab cannot be followed, then verifies the repair with the 40 mm planned offset preserved.
+
+Run it: `npm run example -- wall-floor-junctions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-floor-junctions.ts`](../../packages/bim-script/examples/wall-floor-junctions.ts).
+
+```ts
+/**
+ * Checks a wall base explicitly bound to a native slab with a 40 mm offset.
+ * Raising the slab leaves its intended wall base higher than the wall's top.
+ * Raising the top constraint gives the base room to follow the slab again.
+ *
+ * Run locally with `npm run example -- wall-floor-junctions`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab"] },
+  parameters: {},
+  run(ctx) {
+    const wallLevel = building.level(ctx, { id: "junction-wall-level", name: "Junction wall datum", elevation: mm(0) });
+    const slabLevel = building.level(ctx, { id: "junction-slab-level", name: "Junction slab datum", elevation: mm(1000) });
+    const wallTop = building.level(ctx, { id: "junction-wall-top", name: "Junction wall head", elevation: mm(1160) });
+    const slabId = "junction-slab";
+    const wallId = "junction-slab-wall";
+
+    ctx.edit({
+      type: "create_element", kind: "slab", elementId: slabId, levelId: slabLevel,
+      placement: { kind: "area", outline: [{ x: 94000, y: -500 }, { x: 101000, y: -500 },
+        { x: 101000, y: 500 }, { x: 94000, y: 500 }] },
+      size: { thicknessMm: 200 },
+    });
+    ctx.edit({
+      type: "create_element", kind: "wall", elementId: wallId, levelId: wallLevel,
+      placement: { kind: "line", start: { x: 94500, y: 0 }, end: { x: 100500, y: 0 } },
+      size: { thicknessMm: 200 }, topLevelId: wallTop,
+      baseSurface: { to: "floor", elementId: slabId, offsetMm: 40 },
+    });
+
+    ctx.report("Before raising the slab", checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" }));
+
+    // The existing wall foot remains at 1040 mm when its new target (1190 mm) would be above its 1160 mm head.
+    ctx.edit({ type: "update_level", levelId: slabLevel, elevationMm: 1150 });
+    ctx.report("After raising the slab", checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" }));
+
+    // Raise the head and let the existing binding bring the wall foot to 1190 mm.
+    ctx.edit({ type: "update_level", levelId: wallTop, elevationMm: 4000 });
+    ctx.report("After correcting the wall head", checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" }));
+
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Demonstrated the wall-base clearance check on a raised slab and corrected the wall head while preserving the designed offset." });
+    }
+    ctx.label("Check and correct a wall-to-slab junction");
   },
 });
 ```
