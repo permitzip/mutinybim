@@ -540,6 +540,9 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("PARCEL-B1");
         expect(plainSvg).not.toContain("LOT-7A");
       }
+      if (sh.number === "M-303") {
+        expect(svg.replace(/\u00a0/g, " ")).toContain("DESIGN-DAY EVIDENCE");
+      }
       if (sh.number === "C-101") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("STORM STRUCTURE SCHEDULE");
@@ -549,6 +552,7 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("EARTHWORK CUT &amp; FILL SUMMARY");
         expect(plainSvg).toContain("Existing Grade");
         expect(plainSvg).toContain("Proposed Pad");
+        expect(plainSvg).toContain("SITE CONSTRAINT REVIEW: 1 meets supplied criteria, 1 unresolved. Not a design approval.");
         expect(plainSvg).toContain("C-1 South Apron &amp; Roof");
         expect(plainSvg).toContain("CI-1");
         expect(plainSvg).toContain("SMH-1");

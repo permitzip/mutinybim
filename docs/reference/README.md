@@ -6,31 +6,31 @@ Generated from the code on every change, for people and for agents. For guides a
 
 ## Writing scripts
 
-- [Example scripts](examples.md): 36 whole scripts to copy
+- [Example scripts](examples.md): 43 whole scripts to copy
 - [Recipes](recipes.md): 51 worked tasks
-- Script kit: 411 functions
+- Script kit: 421 functions
   - [ctx: the script context](script-kit/ctx.md): 31 functions
   - [units](script-kit/units.md): 10 functions
-  - [building](script-kit/building.md): 50 functions
+  - [building](script-kit/building.md): 52 functions
   - [routes](script-kit/routes.md): 20 functions
   - [equipment](script-kit/equipment.md): 4 functions
   - [parts](script-kit/parts.md): 11 functions
   - [PartBuilder](script-kit/part-builder.md): 24 functions
-  - [documents](script-kit/documents.md): 127 functions
+  - [documents](script-kit/documents.md): 129 functions
   - [markups](script-kit/markups.md): 16 functions
   - [drafting](script-kit/drafting.md): 25 functions
   - [checks](script-kit/checks.md): 5 functions
   - [cost](script-kit/cost.md): 12 functions
   - [schedule](script-kit/schedule.md): 8 functions
-  - [electrical](script-kit/electrical.md): 10 functions
+  - [electrical](script-kit/electrical.md): 13 functions
   - [plumbing](script-kit/plumbing.md): 12 functions
-  - [mechanical](script-kit/mechanical.md): 11 functions
-  - [civil](script-kit/civil.md): 27 functions
+  - [mechanical](script-kit/mechanical.md): 12 functions
+  - [civil](script-kit/civil.md): 29 functions
   - [branches](script-kit/branches.md): 6 functions
   - [defineScript](script-kit/define-script.md): 2 functions
 - [Edit commands](commands.md): 228 commands `ctx.edit` takes
 - [Calcs](calcs.md): 55 calculations `ctx.calc` runs
-- [Pack reads](reads.md): 24 reads `ctx.read` runs
+- [Pack reads](reads.md): 28 reads `ctx.read` runs
 - TypeScript declarations: the whole kit as one `script-kit.d.ts`, for an agent or editor that type-checks scripts. The docs site builds it; `kitDeclarations()` in `@permitzip/bim-script` returns it.
 
 ## The platform

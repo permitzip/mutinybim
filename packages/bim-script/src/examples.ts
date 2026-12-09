@@ -74,6 +74,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "external plot", "PDF", "scale", "title block", "receipt"],
   },
   {
+    name: "component-ratings",
+    title: "Component ratings at measured conditions",
+    builds: "Compares tested output and nameplate input from one exact synthetic variant. Reports exact measured conditions, uncertainty and tested extent, without interpolating or promoting a nameplate line into design performance.",
+    topics: ["component", "catalog", "rating", "range", "nameplate", "test conditions"],
+  },
+  {
     name: "schedule-baseline-rebase",
     title: "Preview nested schedule baselines",
     builds: "A synthetic monthly and nested weekly schedule. The approved January plan stays pinned, the working implementation moves, and preparation stays on its original dates. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.",
@@ -114,6 +120,33 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Budget and estimate reconciliation",
     builds: "Compares exact approved budget and detailed estimate snapshots, separating missing lines, explicit rounding tolerance, and material differences without editing the model.",
     topics: ["budget", "estimate", "cost", "rollup", "reconciliation", "rounding", "pin"],
+  },
+  {
+    name: "power-variant-paths",
+    title: "Compare declared grid and island source paths",
+    builds: "Read-only comparison for a saved Showcase load. A retained grid connection reaches the selected load via a declared transfer, contrary to the island alternative. Missing source evidence stays unresolved; no operation or safety claim.",
+    fixture: "showcase",
+    topics: ["power variants", "grid", "island", "source path", "pinned source"],
+  },
+  {
+    name: "power-scenario",
+    title: "Power scenario",
+    builds: "Reviews AC/DC interfaces, a native load and a separately named monthly energy scenario.",
+    fixture: "showcase",
+    topics: ["PV", "storage", "generator", "energy", "backup"],
+  },
+  {
+    name: "material-flow-variants",
+    title: "Compare directed routes within a saved plan outline",
+    builds: "Compares a shortcut and detour against named receiving, staging and corridor spaces in a saved synthetic production model. If the records are absent, leaves the result unresolved.",
+    topics: ["material flow", "directed path", "edge margin", "saved variant"],
+  },
+  {
+    name: "material-flow-review",
+    title: "Material flow review",
+    builds: "Reads two selected Showcase rooms as a synthetic handling flow and prepares a versioned footprint receipt without editing the model.",
+    fixture: "showcase",
+    topics: ["material flow", "production", "receiving", "storage", "coordination"],
   },
   {
     name: "quantity-handoff",
@@ -176,6 +209,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["mechanical details", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
+    name: "civil-site-constraints",
+    title: "Review pinned civil site constraints",
+    builds: "Creates a synthetic terrain, parcel, phase limits, access and drainage lines, and a utility run. Checks exact native evidence against supplied criteria and reports missing external evidence separately.",
+    topics: ["civil", "site constraints", "parcel", "phase", "access", "drainage", "utility cover", "datum", "evidence"],
+  },
+  {
     name: "civil-site",
     title: "Civil site grading, CRS & storm profile",
     builds: "Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1\" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1\" = 50' H, 1\" = 5' V).",
@@ -199,6 +238,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.",
     topics: ["plumbing", "dwv", "sanitary", "grease waste", "grease interceptor", "indirect waste", "cleanouts", "stack", "under-slab", "riser"],
   },
+  {
+    name: "thermal-design-day-receipt",
+    title: "Synthetic EnergyPlus design-day basis",
+    builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
+    topics: ["EnergyPlus", "thermal", "engineering", "design days", "native solver receipt", "SI units"],
+  },
+
   {
     name: "export-3d-object",
     title: "Export 3D",
