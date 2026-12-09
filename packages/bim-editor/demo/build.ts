@@ -81,7 +81,7 @@ function optInAddOnsPlugin(names: readonly string[]): Plugin {
         const imports = names.map((pkg, i) => `import { addOnPack as p${i} } from ${JSON.stringify(pkg)};`).join('\n')
         const list = names.map((_, i) => `p${i}`).join(', ')
         return {
-          contents: `${imports}\nexport const OPT_IN_ADDONS = [${list}];\n`,
+          contents: `import { installOptInPacks } from '@permitzip/bim-editor/contracts/building-model/installed-packs';\n${imports}\nexport function registerOptInAddOns(): void { installOptInPacks([${list}]); }\n`,
           loader: 'ts',
           resolveDir: REPO_ROOT,
         }

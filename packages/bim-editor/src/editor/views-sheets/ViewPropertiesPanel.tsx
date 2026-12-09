@@ -667,7 +667,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
                       <FieldLabel htmlFor={`vp-draft-${c}`} className="font-normal">
                         {DRAFTING_LABEL[c]}
                       </FieldLabel>
-                      <FieldDescription className="text-xs">2D drafted batt lines only. Graphic pipe and duct insulation is under Visibility / Graphics › Duct and pipe insulation.</FieldDescription>
+                      <FieldDescription className="text-xs">2D drafted batt lines only. Graphic run insulation is under Visibility / Graphics › Run insulation.</FieldDescription>
                     </FieldContent>
                   ) : (
                     <FieldLabel htmlFor={`vp-draft-${c}`} className="font-normal">
@@ -677,7 +677,7 @@ export function ViewPropertiesPanel({ view: saved, canEdit, blockedReason, submi
                 </Field>
               ))}
             </FieldGroup>
-            <FieldDescription>Hidden drafting stays in the view; it just doesn&apos;t show or print here. Hiding Tags turns off placed tags and automatic labels together; to hide only Run labels (pipe &amp; duct), Equipment &amp; device marks, or Room &amp; space labels, use Visibility / Graphics. Enlarged-plan callouts stay visible until Callouts is hidden.</FieldDescription>
+            <FieldDescription>Hidden drafting stays in the view; it just doesn&apos;t show or print here. Hiding Tags turns off placed tags and automatic labels together; to hide only Run labels, Equipment &amp; device marks, or Room &amp; space labels, use Visibility / Graphics. Enlarged-plan callouts stay visible until Callouts is hidden.</FieldDescription>
           </LayoutSection>
         </>
       )}
@@ -1192,7 +1192,7 @@ function HeightRangeFields({ view, levels, canEdit, set }: { view: ViewElement; 
           />
           <FieldContent>
             <FieldLabel htmlFor="vp-floor-underlay">Show floor underlay</FieldLabel>
-            <FieldDescription className="text-xs">Draws doors, swings, fixtures, and casework below the cut plane screened for coordination.</FieldDescription>
+            <FieldDescription className="text-xs">Draws doors, swings, furnishings, and casework below the cut plane screened for coordination.</FieldDescription>
           </FieldContent>
         </Field>
       )}
