@@ -168,6 +168,107 @@ export interface SchedulePin {
   readonly body: unknown;
 }
 
+const FILTER_OP_ALIASES: Readonly<Record<string, FilterOp>> = {
+  eq: "equals",
+  "=": "equals",
+  "==": "equals",
+  is: "equals",
+  ne: "not_equals",
+  neq: "not_equals",
+  "!=": "not_equals",
+  "<>": "not_equals",
+  gt: "greater_than",
+  ">": "greater_than",
+  lt: "less_than",
+  "<": "less_than",
+  exists: "present",
+  not_empty: "present",
+  is_not_empty: "present",
+  not_null: "present",
+  empty: "absent",
+  is_empty: "absent",
+  is_null: "absent",
+  missing: "absent",
+};
+
+/** Normalize common operator aliases (eq/!=/>/exists/empty) onto canonical `FilterOp`. */
+export function normalizeScheduleFilterOp(op: unknown): unknown {
+  if (typeof op !== "string") return op;
+  const trimmed = op.trim().toLowerCase();
+  return FILTER_OP_ALIASES[trimmed] ?? op;
+}
+
+/**
+ * Normalize agent- and shorthand-authored `scheduleV2` objects into canonical
+ * `ScheduleDefinitionV2` shape before schema validation:
+ * - defaults omitted group flags (`header: true, footer: false, totals: false`);
+ * - promotes optional `groups[].direction` (`"asc" | "desc"`) into `sort` when not already sorted on that path;
+ * - maps filter operator aliases (`eq`, `!=`, `exists`, `empty`, …) onto `FilterOp`;
+ * - maps `{ kind: "aggregate", fn: "count" }` without a `relationship` onto `{ kind: "field", path: "count" }`.
+ */
+export function normalizeScheduleDefinitionV2(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const rec = raw as Record<string, unknown>;
+  const next: Record<string, unknown> = { ...rec };
+
+  if (Array.isArray(rec.columns)) {
+    next.columns = rec.columns.map((col) => {
+      if (!col || typeof col !== "object" || Array.isArray(col)) return col;
+      const c = col as Record<string, unknown>;
+      if (c.kind === "aggregate" && c.fn === "count" && (c.relationship === undefined || c.relationship === "")) {
+        const rest: Record<string, unknown> = { ...c };
+        delete rest.fn;
+        delete rest.relationship;
+        return { ...rest, kind: "field", path: typeof c.path === "string" && c.path.trim() ? c.path : "count" };
+      }
+      return col;
+    });
+  }
+
+  if (Array.isArray(rec.filters)) {
+    next.filters = rec.filters.map((f) => {
+      if (!f || typeof f !== "object" || Array.isArray(f)) return f;
+      const fr = f as Record<string, unknown>;
+      return { ...fr, op: normalizeScheduleFilterOp(fr.op) };
+    });
+  }
+
+  const promotedSort: Array<{ path: string; direction: "asc" | "desc" }> = [];
+  if (Array.isArray(rec.groups)) {
+    next.groups = rec.groups.map((g) => {
+      if (typeof g === "string") {
+        return { path: g, header: true, footer: false, totals: false };
+      }
+      if (!g || typeof g !== "object" || Array.isArray(g)) return g;
+      const gr = g as Record<string, unknown>;
+      const rest: Record<string, unknown> = { ...gr };
+      if ((gr.direction === "asc" || gr.direction === "desc") && typeof gr.path === "string") {
+        promotedSort.push({ path: gr.path, direction: gr.direction });
+      }
+      delete rest.direction;
+      return {
+        ...rest,
+        header: gr.header === undefined ? true : gr.header,
+        footer: gr.footer === undefined ? false : gr.footer,
+        totals: gr.totals === undefined ? false : gr.totals,
+      };
+    });
+  }
+
+  if (promotedSort.length > 0) {
+    const existingSort = Array.isArray(rec.sort) ? [...rec.sort] : [];
+    const existingPaths = new Set(
+      existingSort
+        .map((s) => (s && typeof s === "object" && "path" in s && typeof (s as { path?: unknown }).path === "string" ? (s as { path: string }).path : null))
+        .filter((p): p is string => p !== null),
+    );
+    const additions = promotedSort.filter((s) => !existingPaths.has(s.path));
+    if (additions.length > 0) next.sort = [...additions, ...existingSort];
+  }
+
+  return next;
+}
+
 /** How the schedule prints: a list of rows, or a form (panel slot grid, feeder schedule…) laid out by a template. */
 export type SchedulePresentation =
   | { readonly kind: "list" }
