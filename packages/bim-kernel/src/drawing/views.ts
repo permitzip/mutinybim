@@ -2340,6 +2340,7 @@ function drawCutShape(p: Painter, polyIn: readonly Vec2[], s: ElementSolid, tone
 
 /** Level datum lines across a section with Revit circular target heads in the right margin (supports per-view drag extensions). */
 function drawLevelLines(model: ModelState, view: ViewElement, p: Painter, floor: number): void {
+  const startLen = p.prims.length;
   const units = unitSystemOf(model);
   const levels = modelLevels(model).map((l) => ({ name: l.name, elevationMm: l.elevationMm }));
   const own = view.props?.level;
@@ -2396,6 +2397,9 @@ function drawLevelLines(model: ModelState, view: ViewElement, p: Painter, floor:
     });
     p.prims.push({ kind: "text", at: { x: tx, y: c.y - 0.9 }, text: nameStr, size: 2.2, anchor: "start", bold: true });
     p.prims.push({ kind: "text", at: { x: tx, y: c.y + 2.3 }, text: elevStr, size: 1.9, anchor: "start" });
+  }
+  if (p.unclipped) {
+    for (let i = startLen; i < p.prims.length; i++) p.unclipped.add(p.prims[i]!);
   }
 }
 

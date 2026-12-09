@@ -1530,7 +1530,7 @@ export interface CropBoxSpec {
 }
 export interface PlanViewSpec {
   level: string; name: string; discipline?: string; scale?: number; cutHeight?: Measure;
-  viewTop?: Measure; viewTopRef?: "associated_level" | "level_above" | "unlimited"; viewBottom?: Measure; viewDepth?: Measure; showFloorUnderlay?: boolean;
+  viewTop?: Measure; viewTopRef?: "associated_level" | "level_above" | "unlimited"; viewBottom?: Measure; viewDepth?: Measure;
   browserGroup?: string; sortOrder?: number; viewTemplate?: string;
   detailLevel?: "coarse" | "medium" | "fine";
   visualStyle?: "wireframe" | "hidden_line" | "shaded" | "shaded_edges";
@@ -1548,6 +1548,9 @@ export interface PlanViewSpec {
   crop?: { from: PlanPoint; to: PlanPoint };
   cropPolygon?: readonly PlanPoint[];
   id?: string;
+}
+export interface CeilingViewSpec extends PlanViewSpec {
+  showFloorUnderlay?: boolean;
 }
 export interface ViewChanges {
   viewTemplate?: string | null;

@@ -17,8 +17,9 @@ import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
 import { Avatar, AvatarFallback } from '../ui/avatar'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
-import { GitCompare, Inbox } from 'lucide-react'
+import { GitCompare, Inbox, ShieldCheck } from 'lucide-react'
 import { useAgentProposalQueue } from './proposals/AgentProposalQueue'
+import { usePendingMergeApprovals } from './checklist/usePendingMergeApprovals'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '../ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { undrawnLoadHint } from './schedules/loads-list'
@@ -784,6 +785,20 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [knownBranches, setKnownBranches] = useState<readonly BranchRef[]>([])
   const [compareBranchSeed, setCompareBranchSeed] = useState<string | null>(null)
   const proposalQueue = useAgentProposalQueue(authorityModelId, Boolean(host.capabilities.devProposalQueue))
+  const pendingMergeApprovals = usePendingMergeApprovals(projectId, Boolean(authorityModelId))
+  const lastAnnouncedApprovalCountRef = useRef(0)
+  useEffect(() => {
+    if (pendingMergeApprovals.count > lastAnnouncedApprovalCountRef.current) {
+      const n = pendingMergeApprovals.count
+      toast.info(`${n} merge approval${n === 1 ? '' : 's'} waiting for you`, {
+        action: {
+          label: 'Open approvals',
+          onClick: () => setCoordinationOpen(true),
+        },
+      })
+    }
+    lastAnnouncedApprovalCountRef.current = pendingMergeApprovals.count
+  }, [pendingMergeApprovals.count])
   const reviewRailActive = !redlineReview && (reviewDrawer === 'branch_diff' || (reviewDrawer === 'proposals' && proposalQueue.available))
   const canShowRunMeasure = live3dOpen && !scheduleGridOpen
   const propertiesOpen = reviewRailActive || selection !== null || (!showDrawing && openView !== null) || (canShowRunMeasure && runEndPins !== null)
@@ -3868,6 +3883,20 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     <GitCompare className="mr-1 size-3.5" aria-hidden />
                     Compare
                   </Button>
+                  {pendingMergeApprovals.count > 0 ? (
+                    <Button
+                      size="sm"
+                      variant={coordinationOpen ? 'secondary' : 'outline'}
+                      onClick={() => setCoordinationOpen(true)}
+                      data-testid="merge-approvals-badge"
+                    >
+                      <ShieldCheck className="mr-1 size-3.5" aria-hidden />
+                      Approvals
+                      <Badge className="ml-1.5 px-1.5 py-0 text-[10px]" variant="default">
+                        {pendingMergeApprovals.count}
+                      </Badge>
+                    </Button>
+                  ) : null}
                   {proposalQueue.available ? (
                     <Button
                       size="sm"

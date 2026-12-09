@@ -5,6 +5,7 @@ import {
   DEFAULT_SETTINGS,
   asElementId,
   asRevision,
+  executeCommand,
   type ElementId,
   type ModelState,
   type ViewElement,
@@ -16,6 +17,8 @@ import { SheetCodeChangeBanner } from '../src/editor/code-change/SheetCodeChange
 import { ScheduleErrorBoundary } from '../src/editor/schedules/ModelSchedulePane'
 import { LayoutPrefsProviderFrom } from '../src/editor/layout/LayoutPrefsProvider'
 import { ViewPropertiesPanel } from '../src/editor/views-sheets/ViewPropertiesPanel'
+import { ViewsSheetsPanel } from '../src/editor/views-sheets/ViewsSheetsPanel'
+import { BranchHistoryGraph } from '../src/editor/hub/BranchHistoryGraph'
 import { proposalView } from '../src/contracts/bim/merge/model'
 import { MergesWaiting } from '../src/editor/checklist/MergesWaiting'
 
@@ -216,7 +219,7 @@ describe('branch approvals normalization, schedule pane resilience, and properti
         {
           proposal_id: 'prop-1',
           responsibility_id: null,
-          approver_id: 'user-ayush',
+          approver_id: 'user-reviewer-a',
           decision: 'approved',
           note: null,
           branch_head: 12,
@@ -227,11 +230,11 @@ describe('branch approvals normalization, schedule pane resilience, and properti
       ],
       responsibilities: [],
       leads: [
-        { ref: 'user-ayush', label: 'Ayush' },
-        { ref: 'user-herin', label: 'Herin' },
+        { ref: 'user-reviewer-a', label: 'Reviewer A' },
+        { ref: 'user-reviewer-b', label: 'Reviewer B' },
       ],
-      viewerId: 'user-ayush',
-      labelOf: (id) => (id === 'user-ayush' ? 'Ayush' : id === 'user-herin' ? 'Herin' : 'Proposer'),
+      viewerId: 'user-reviewer-a',
+      labelOf: (id) => (id === 'user-reviewer-a' ? 'Reviewer A' : id === 'user-reviewer-b' ? 'Reviewer B' : 'Proposer'),
     })
     expect(pv.parts[0]?.mine?.state).toBe('approved')
 
@@ -242,8 +245,8 @@ describe('branch approvals normalization, schedule pane resilience, and properti
       data: {
         ...local.data,
         responsibilities: {
-          list: jest.fn(async () => jsonRes({ modelId: 'site-1', viewerId: 'user-ayush', powers: { canName: true, canApprove: true, canPropose: true }, leads: [], deciders: [], canDecideRequests: false, candidates: [], firms: [], responsibilities: [] })),
-          merges: jest.fn(async () => jsonRes({ modelId: 'site-1', viewerId: 'user-ayush', powers: { canName: true, canApprove: true, canPropose: true }, proposals: [pv] })),
+          list: jest.fn(async () => jsonRes({ modelId: 'site-1', viewerId: 'user-reviewer-a', powers: { canName: true, canApprove: true, canPropose: true }, leads: [], deciders: [], canDecideRequests: false, candidates: [], firms: [], responsibilities: [] })),
+          merges: jest.fn(async () => jsonRes({ modelId: 'site-1', viewerId: 'user-reviewer-a', powers: { canName: true, canApprove: true, canPropose: true }, proposals: [pv] })),
           accept: jest.fn(),
           take: jest.fn(),
           decideRequest: jest.fn(),
@@ -265,5 +268,127 @@ describe('branch approvals normalization, schedule pane resilience, and properti
     })
     expect(screen.queryByTestId('merge-approve')).toBeNull()
     expect(screen.getByTestId('merge-decline')).toBeInTheDocument()
+  })
+
+  test('ViewsSheetsPanel Collapse all / Expand all toggles Views and Sheets groups cleanly', () => {
+    let model: ModelState = { modelId: 'site-1', revision: asRevision(0), settings: DEFAULT_SETTINGS, connections: [], elements: {} }
+    for (const cmd of [
+      { type: 'create_level' as const, levelId: 'lvl-1', name: 'Level 1', elevationMm: 0 },
+      { type: 'create_view' as const, viewId: 'v-1', name: 'Level 1 — Floor Plan', viewType: 'floor_plan' as const, props: { level: 'lvl-1', scale: 48 } },
+      { type: 'create_sheet' as const, sheetId: 's-1', number: 'M-101', name: 'Mechanical Plan' },
+    ]) {
+      const res = executeCommand(model, cmd)
+      if (!res.ok) throw new Error(res.error.message)
+      model = res.model
+    }
+    render(
+      <TooltipProvider>
+        <ViewsSheetsPanel
+          model={model}
+          canEdit
+          blockedReason=""
+          open={{ kind: 'model', mode: '3d' }}
+          onOpen={jest.fn()}
+          onRequest={jest.fn()}
+        />
+      </TooltipProvider>,
+    )
+
+    expect(screen.getByTestId('view-row-v-1')).toBeVisible()
+    const btn = screen.getByTestId('views-sheets-collapse-all')
+    fireEvent.click(btn)
+    expect(btn).toHaveAttribute('aria-label', 'Expand all groups')
+    expect(screen.queryByTestId('view-row-v-1')).toBeNull()
+    fireEvent.click(btn)
+    expect(btn).toHaveAttribute('aria-label', 'Collapse all groups')
+    expect(screen.getByTestId('view-row-v-1')).toBeVisible()
+  })
+
+  test('BranchHistoryGraph renders solid merge curves, merge badges, and expandable collapsed micro-commit groups', async () => {
+    const channel = {
+      branchesAvailable: () => false,
+      request: jest.fn(async () => ({
+        type: 'history_log_result',
+        requestId: 'req-1',
+        mainHead: 205,
+        mainCommits: [
+          ...[201, 202, 203, 204].map((rev) => ({
+            revision: rev,
+            lineageId: 'main',
+            actorName: 'Engineer A',
+            actorKind: 'human',
+            committedAt: `2026-12-09T16:4${rev - 200}:00.000Z`,
+            summary: 'Delete drawing item (1 record)',
+            commandType: 'delete_drawing_item',
+            elementCount: 1,
+            changedIds: [`item-${rev}`],
+            rebased: false,
+          })),
+          {
+            revision: 205,
+            lineageId: 'main',
+            actorName: 'Lead Reviewer',
+            actorKind: 'human',
+            committedAt: '2026-12-09T16:47:00.000Z',
+            summary: 'Merge Sheet Cleanup: Mechanical (1 record)',
+            commandType: 'merge_branch_part',
+            elementCount: 1,
+            changedIds: ['note-1'],
+            rebased: false,
+            mergedFromBranchId: 'br-sheets',
+            mergedDiscipline: 'mechanical',
+          },
+        ],
+        branchCommits: {
+          'br-sheets': [
+            {
+              revision: 201,
+              lineageId: 'br-sheets',
+              actorName: 'Engineer A',
+              actorKind: 'human',
+              committedAt: '2026-12-09T16:45:00.000Z',
+              summary: 'Cleaned title notes',
+              commandType: 'edit_text_note',
+              elementCount: 2,
+              changedIds: ['n-1', 'n-2'],
+              rebased: false,
+            },
+          ],
+        },
+      })),
+    } as unknown as Parameters<typeof BranchHistoryGraph>[0]['channel']
+
+    const { container } = render(
+      <BranchHistoryGraph
+        model={{ modelId: 'site-1', revision: asRevision(205), settings: DEFAULT_SETTINGS, elements: {}, connections: [] }}
+        channel={channel}
+        connected
+        branches={[
+          {
+            branchId: 'br-sheets',
+            modelId: 'site-1~br-sheets',
+            baseModelId: 'site-1',
+            baseRevision: 200,
+            name: 'Sheet Cleanup',
+            createdBy: 'Engineer A',
+            createdAt: '2026-12-09T16:40:00.000Z',
+            state: 'merged',
+          },
+        ]}
+        currentBranch={null}
+        versions={[]}
+        canEdit
+        onShowInModel={jest.fn()}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('graph-merge-badge-main@205')).toHaveTextContent('Merged Sheet Cleanup')
+    })
+    expect(container.querySelector('path[data-edge-kind="merge"]')).not.toBeNull()
+    const groupRow = screen.getByTestId('graph-group-group:main:202-204')
+    expect(groupRow).toHaveTextContent('Delete drawing item ×3')
+    fireEvent.click(groupRow)
+    expect(screen.getByTestId('graph-node-main@202')).toBeInTheDocument()
   })
 })
