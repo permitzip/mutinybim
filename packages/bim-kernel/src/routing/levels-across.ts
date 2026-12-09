@@ -67,6 +67,24 @@ export function isBuildingStoryLevel(level: Pick<Level, "name" | "buildingStory"
   return !NON_STORY_LEVEL_RE.test(level.name);
 }
 
+/**
+ * Lowest building story strictly above `baseElevationMm + minRiseMm`, skipping
+ * non-story datums (mezzanine, ceiling, parapet, roof) unless no building story
+ * exists above. Shared across architecture, electrical, viewer geometry, and any
+ * add-on resolving an implicit upper level.
+ */
+export function nextStoryLevel(levels: Iterable<Level>, baseElevationMm: number, minRiseMm = 0): Level | null {
+  const floor = baseElevationMm + minRiseMm;
+  let bestStory: Level | null = null;
+  let bestAny: Level | null = null;
+  for (const l of levels) {
+    if (l.elevationMm <= floor) continue;
+    if (!bestAny || l.elevationMm < bestAny.elevationMm) bestAny = l;
+    if (isBuildingStoryLevel(l) && (!bestStory || l.elevationMm < bestStory.elevationMm)) bestStory = l;
+  }
+  return bestStory ?? bestAny;
+}
+
 /** True when a non-story level is a roof datum (e.g. "Roof", "Low Roof", "High Roof"). */
 export function isRoofDatumLevel(level: Pick<Level, "name" | "buildingStory">): boolean {
   return level.buildingStory !== true && ROOF_LEVEL_RE.test(level.name);

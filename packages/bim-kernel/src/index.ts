@@ -235,7 +235,7 @@ export { lineJoinsOf, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type
 export { WALL_JOIN_ROW, JOIN_PRIORITY_KEY } from "./joins/rows";
 export { lineJoinPlanGraphics } from "./joins/plan";
 export { hostVoidsOf, voidAreaM2, hostSolidBlocks, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock } from "./hosting/voids";
-export { OPENING_VOID_ROW, OPENING_SILL_KEY, hostLineOf, openingSillProblem } from "./hosting/rows";
+export { OPENING_VOID_ROW, OPENING_SILL_KEY, hostLineOf, openingSillMm, openingSillProblem } from "./hosting/rows";
 export { type KindCreateFace, type KindCreateInput, KIND_CREATE_PLACEMENTS } from "./registry/kind-row-faces";
 // Contract 1.13.0 (round 15, A15): bodies by class (`kernel.class_solids`), with a see-through `glazing` look.
 export * from "./kinds/class-solids-point";
