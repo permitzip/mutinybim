@@ -108,7 +108,7 @@ const tagStyleExtras = {
   mask: z.boolean().optional(),
   /** Model Text Type id; "" clears on update. */
   textStyleId: z.string().max(200).optional(),
-  /** Side-by-side compartment templates (e.g. `["{mark}", "{cfm}"]`); [] clears on update. */
+  /** Side-by-side compartment templates (e.g. `["{mark}", "{value}"]`); [] clears on update. */
   columns: z.array(z.string().trim().min(1).max(120)).max(6).readonly().optional(),
 };
 const textStyleSize = z.number().min(1.2).max(20);

@@ -197,7 +197,7 @@ export interface TagStyleEntry {
   readonly mask?: boolean;
   /** Optional model Text Style id (`TextStyleEntry`) supplying font, cap height, weight, and opaque mask. */
   readonly textStyleId?: string;
-  /** Optional side-by-side compartment templates (e.g. `["{mark}", "{cfm}"]`) separated by full-height vertical dividers. */
+  /** Optional side-by-side compartment templates (e.g. `["{mark}", "{value}"]`) separated by full-height vertical dividers. */
   readonly columns?: readonly string[];
 }
 
