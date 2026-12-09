@@ -164,7 +164,7 @@ describe('branch approvals normalization, schedule pane resilience, and properti
 
     // Drafting insulation label is clarified as drafted batt insulation only.
     expect(screen.getByLabelText('Batt insulation (drafted)')).toBeInTheDocument()
-    expect(screen.getByText(/Graphic pipe and duct insulation is under Visibility \/ Graphics/i)).toBeInTheDocument()
+    expect(screen.getByText(/Graphic run insulation is under Visibility \/ Graphics/i)).toBeInTheDocument()
 
     // Manually collapse vp-crop and expand vp-visibility-graphics first.
     const cropSection = screen.getByTestId('panel-section-vp-crop')
