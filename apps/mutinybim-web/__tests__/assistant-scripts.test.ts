@@ -1166,3 +1166,80 @@ test.each([
   expect(await app!.models.head(modelId)).toEqual(mainBefore);
   expect(await branchHead(other.modelId)).toEqual(otherBefore);
 }, 120_000);
+
+test("bim_run_script attaches inline MCP PNG image blocks for view, sheet and markup renders", async () => {
+  const sam = await signUp("render-sam@example.com", "Render Sam");
+  const modelId = await makeModel(sam, "Rendered Warehouse");
+  const access = await signInAssistant(sam);
+  const client = await connect(access);
+  try {
+    const source = `import { building, defineScript, documents, markups, units } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "view", "sheet", "viewport", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]!.id;
+    building.walls(ctx, {
+      level,
+      points: [
+        { x: units.ft(0), y: units.ft(0) },
+        { x: units.ft(20), y: units.ft(0) },
+        { x: units.ft(20), y: units.ft(14) },
+        { x: units.ft(0), y: units.ft(14) },
+      ],
+      closed: true,
+      thickness: units.in(6),
+      height: units.ft(10),
+    });
+    const plan = documents.planView(ctx, { name: "Level 1 Plan", level });
+    const sheet = documents.sheet(ctx, { number: "A-101", name: "Floor Plan" });
+    documents.place(ctx, sheet, plan, { x: units.mm(250), y: units.mm(250) });
+    markups.callout(ctx, sheet, {
+      at: { x: 250, y: 250 },
+      text: "Verify clearance",
+      color: "#dc2626",
+    });
+    documents.renderView(ctx, plan, { maxPx: 512 });
+    markups.renderSheet(ctx, sheet, { maxPx: 512 });
+  },
+});`;
+    const raw = await client.callTool({
+      name: "bim_run_script",
+      arguments: {
+        project_id: HOSTED_PROJECT_ID,
+        model_id: modelId,
+        script: { source, reads: { levels: true, kinds: ["wall", "view", "sheet", "viewport", "drawing_item"] } },
+      },
+    });
+    const content = (raw.content ?? []) as { type: string; text?: string; data?: string; mimeType?: string }[];
+    const textPart = content.find((c) => c.type === "text");
+    expect(textPart?.text).toBeTruthy();
+    const parsed = JSON.parse(textPart!.text!) as {
+      status?: string;
+      render_note?: string;
+      rendered_images?: { kind: string; width_px: number; height_px: number }[];
+    };
+    if (parsed.status !== "previewed") throw new Error(`Expected previewed: ${JSON.stringify(parsed)}`);
+    expect(parsed.status).toBe("previewed");
+    expect(parsed.render_note).toBeUndefined();
+    expect(parsed.rendered_images).toHaveLength(2);
+    expect(parsed.rendered_images?.map((im) => im.kind)).toEqual(["view", "sheet"]);
+    for (const im of parsed.rendered_images ?? []) {
+      expect(im.width_px).toBeGreaterThan(0);
+      expect(im.height_px).toBeGreaterThan(0);
+    }
+    const imageParts = content.filter((c) => c.type === "image");
+    expect(imageParts).toHaveLength(2);
+    for (const img of imageParts) {
+      expect(img.mimeType).toBe("image/png");
+      expect(typeof img.data).toBe("string");
+      const bytes = Buffer.from(img.data ?? "", "base64");
+      // PNG magic header: 89 50 4E 47 0D 0A 1A 0A
+      expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+      expect(bytes.length).toBeGreaterThan(500);
+    }
+  } finally {
+    await client.close();
+  }
+}, 60_000);

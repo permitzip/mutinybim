@@ -7,7 +7,7 @@ import { lengthText, unitSystemOf } from "../display-units";
 import { roundVec } from "../geometry";
 import { REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "../ids";
 import type { TrackedReader } from "../model";
-import { OPENING_SILL_KEY, hostLineOf, openingSillProblem } from "../hosting/rows";
+import { OPENING_SILL_KEY, hostLineOf, openingSillMm, openingSillProblem } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
 import { SURFACE_BIND_TARGETS, type GeometricPlacement, type LinePlacement, type PointPlacement, type SurfaceBinding } from "../placement/geometric";
 import { surfaceFaceRow } from "../surfaces/faces";
@@ -552,12 +552,6 @@ function createHosted(d: Draft, c: CreateHosted): string {
   const len = Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
   const units = unitSystemOf(d.reader.model);
   if (c.s - width / 2 < 0 || c.s + width / 2 > len) refuse("invalid_value", `The ${what} is ${lengthText(width, units)} wide and doesn't fit there: the wall is ${lengthText(len, units)} long. Move it along the wall or make it narrower`, [host.id]);
-  for (const id of hostedIds(d.reader.model.elements, host.id)) {
-    const other = d.reader.model.elements[id];
-    if (other?.kind !== "opening") continue;
-    if (Math.abs(other.offset - c.s) < (other.width + width) / 2) refuse("invalid_value", `The ${what} would overlap ${other.mark ? `${other.openingType.replace(/_/g, " ")} ${other.mark}` : `the ${other.openingType.replace(/_/g, " ")} already there`} in this wall; move it along the wall`, [other.id]);
-  }
-  const eid = fresh(d, c.elementId);
   const type = typeFor(d, c.typeId, "opening", openingType);
   const values: Record<string, ParamValue> = { ...(c.values ?? {}) };
   if (c.side === -1) values["host.side"] = -1;
@@ -569,6 +563,18 @@ function createHosted(d: Draft, c: CreateHosted): string {
     const why = typeof sill === "number" ? openingSillProblem(what, sill, height, hostName, host.kind === "wall" ? host.height : null, units) : `The ${what}'s sill height is a length in mm`;
     if (why) refuse("invalid_value", why, [host.id]);
   }
+  const newLo = openingSillMm({ kind: "opening", openingType, ...(type ? { typeId: type.id } : {}), values }, d.working);
+  const newHi = newLo + height;
+  for (const id of hostedIds(d.reader.model.elements, host.id)) {
+    const other = d.reader.model.elements[id];
+    if (other?.kind !== "opening") continue;
+    const otherLo = openingSillMm(other, d.reader.model.elements);
+    const otherHi = otherLo + other.height;
+    const horizOverlap = Math.abs(other.offset - c.s) < (other.width + width) / 2;
+    const vertOverlap = newLo < otherHi && otherLo < newHi;
+    if (horizOverlap && vertOverlap) refuse("invalid_value", `The ${what} would overlap ${other.mark ? `${other.openingType.replace(/_/g, " ")} ${other.mark}` : `the ${other.openingType.replace(/_/g, " ")} already there`} in this wall; move it along the wall`, [other.id]);
+  }
+  const eid = fresh(d, c.elementId);
   const opening: Opening = {
     id: eid,
     version: 0,

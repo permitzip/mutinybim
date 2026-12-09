@@ -26,6 +26,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
+  { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
+  { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
   { name: "technical-room-fit", title: "Technical room plan fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
@@ -104,8 +106,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "stage-activity-map",
     title: "Map planned activities to construction stages",
-    builds: "A synthetic plan links two activities to one native stage and an activity to a second stage, keeping payment and procurement independent of geometry. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.",
-    topics: ["construction stage", "schedule", "activity", "quantity", "takeoff", "procurement", "payment", "source receipt"],
+    builds: "A synthetic plan declares primary and reference use of a shared native quantity and keeps payment, procurement and two milestones independent of geometry. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.",
+    topics: ["construction stage", "schedule", "activity", "quantity", "takeoff", "procurement", "payment", "milestone", "source receipt"],
   },
   {
     name: "budget-reconciliation",
@@ -214,6 +216,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall-to-roof junctions",
     builds: "Checks an uncovered span in plan and a 150 mm wall-top gap under a gable ridge with checks.clashReport({ types: [\"junctions\"] }), then verifies both repairs.",
     topics: ["wall", "roof", "gable", "ridge", "junctions", "surface binding", "coordination", "lint", "coverage", "clearance"],
+  },
+  {
+    name: "wall-floor-junctions",
+    title: "Wall-to-slab junction",
+    builds: "Checks a 150 mm difference from the intended wall-base height when a raised slab cannot be followed, then verifies the repair with the 40 mm planned offset preserved.",
+    topics: ["wall", "floor", "slab", "wall base", "junctions", "surface binding", "coordination", "clearance", "offset"],
   },
   {
     name: "drawing-evidence",

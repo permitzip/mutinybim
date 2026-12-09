@@ -1,3 +1,4 @@
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   asElementId,
   collectBranchElements,
@@ -220,6 +221,12 @@ function levelHeightMm(ctx: ScriptContext, levelId: string): number {
   return h;
 }
 
+const ROUTE_OPTIONS = knownOptionKeys<RouteSpec>({
+  level: true, domain: true, size: true, system: true, height: true, points: true,
+  from: true, to: true, riseStyle: true, capEnd: true, zone: true, fittings: true,
+  slope: true, flow: true, turnAtStart: true, id: true,
+});
+
 export const routes = {
   /** Review the selected native graph without modifying it or assuming its open ends are faults. */
   reviewSelection(ctx: ScriptContext, input: RouteReviewInput) {
@@ -251,6 +258,7 @@ export const routes = {
 
   /** A run through the points in order (the kernel puts elbows at the turns); `slope` makes a drain fall along it. */
   along(ctx: ScriptContext, spec: RouteSpec): RouteHandle {
+    assertKnownOptions(spec, ROUTE_OPTIONS, "routes.along");
     return send(ctx, command(ctx, spec));
   },
 

@@ -110,6 +110,84 @@ export default defineScript({
 });
 ```
 
+## Folding door mechanism
+
+Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.
+
+Run it: `npm run example -- folding-door-mechanism`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/folding-door-mechanism.ts`](../../packages/bim-script/examples/folding-door-mechanism.ts).
+
+```ts
+import { defineScript, units, parts, building, equipment } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Defined a two-leaf folding door part with a jamb pivot and a closed-form two-link closure." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const b = parts.part("Folding door", { type: "900 x 2100", category: "generic" });
+    b.instanceParam("fold", { label: "Fold angle", kind: "angle", min: 0, max: 90, default: 0 });
+    for (const [id, x] of [["near", 450], ["far", 1350]] as const) {
+      b.extrude(parts.rect(units.mm(900), units.mm(40), { center: [units.mm(x), units.mm(20)] }), { to: units.mm(2100), id });
+    }
+    b.mechanism({
+      bodies: [{ id: "first", name: "First leaf", features: ["near"] }, { id: "second", name: "Second leaf", features: ["far"] }],
+      joints: [
+        { kind: "revolute", id: "pivot", name: "Jamb pivot", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "fold" } },
+        { kind: "revolute", id: "hinge", name: "Fold hinge", parent: "first", child: "second", axis: { at: { x: 900, y: 0, z: 0 }, along: "z" } },
+      ],
+      closures: [{ kind: "on_line", id: "track", name: "Head track", point: { body: "second", at: { x: 1800, y: 0, z: 2100 } }, line: { body: "ground", at: { x: 0, y: 0, z: 2100 }, along: "x" }, solve: { joints: ["hinge"], branch: 1 } }],
+    });
+    const type = "example.folding-door";
+    ctx.edit({ type: "save_part_types", types: [{ typeId: type, definition: b.build() }] });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    equipment.place(ctx, { level, type, mark: "FD-M", at: { x: units.mm(0), y: units.mm(0) }, values: { fold: 45 } });
+    ctx.label("Place a two-leaf folding door at 45 degrees");
+  },
+});
+```
+
+## Folding door positions and travel
+
+A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.
+
+Run it: `npm run example -- folding-door-positions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/folding-door-positions.ts`](../../packages/bim-script/examples/folding-door-positions.ts).
+
+```ts
+import { defineScript, units, parts, building, equipment } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Named the folding door's Flat, Half and Folded positions and swept its travel." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const b = parts.part("Folding door", { type: "900 x 2100", category: "generic" });
+    b.instanceParam("fold", { label: "Fold angle", kind: "angle", min: 0, max: 90, default: 0 });
+    for (const [id, x] of [["near", 450], ["far", 1350]] as const) {
+      b.extrude(parts.rect(units.mm(900), units.mm(40), { center: [units.mm(x), units.mm(20)] }), { to: units.mm(2100), id });
+    }
+    b.mechanism({
+      bodies: [{ id: "first", name: "First leaf", features: ["near"] }, { id: "second", name: "Second leaf", features: ["far"] }],
+      joints: [
+        { kind: "revolute", id: "pivot", name: "Jamb pivot", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "fold" } },
+        { kind: "revolute", id: "hinge", name: "Fold hinge", parent: "first", child: "second", axis: { at: { x: 900, y: 0, z: 0 }, along: "z" } },
+      ],
+      closures: [{ kind: "on_line", id: "track", name: "Head track", point: { body: "second", at: { x: 1800, y: 0, z: 2100 } }, line: { body: "ground", at: { x: 0, y: 0, z: 2100 }, along: "x" }, solve: { joints: ["hinge"], branch: 1 } }],
+    });
+    b.position({ id: "flat", name: "Flat", role: "closed", values: { fold: 0 } });
+    b.position({ id: "folded", name: "Folded", role: "open", values: { fold: 90 } });
+    b.position({ id: "travel", name: "Folding travel", role: "travel", sweep: { param: "fold", from: 0, to: 90 } });
+    const type = "example.folding-door-positions";
+    ctx.edit({ type: "save_part_types", types: [{ typeId: type, definition: b.build() }] });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const door = equipment.place(ctx, { level, type, mark: "FD-P", at: { x: units.mm(0), y: units.mm(0) } });
+    equipment.setPosition(ctx, door.id, "folded");
+    ctx.label("Put the folding door into its named Folded position");
+  },
+});
+```
+
 ## Technical room plan fit
 
 One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.
@@ -464,7 +542,7 @@ export default defineScript({
       scaleAnchors: [{ xMm: 25, yMm: 150 }, { xMm: end, yMm: 150 }],
     });
     const correct = witness(125), shrink = witness(115);
-    const sheet = documents.sheet(ctx, { number: "G-124", name: "EXTERNAL PLOT MEASUREMENT REVIEW" });
+    const sheet = documents.sheet(ctx, { number: "G-124", name: "EXTERNAL PLOT MEASUREMENT REVIEW", titleBlock: "iso_a1_mutinybim" });
     ctx.edit({ type: "create_text_note", itemId: ctx.id("receipt-note"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,
       paragraphs: [
         { runs: [{ text: "SUPPLIED MEASUREMENTS • NOT A NATIVE RENDER", bold: true }] },
@@ -766,7 +844,7 @@ export default defineScript({
 
 ## Map planned activities to construction stages
 
-A synthetic plan links two activities to one native stage and an activity to a second stage, keeping payment and procurement independent of geometry. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.
+A synthetic plan declares primary and reference use of a shared native quantity and keeps payment, procurement and two milestones independent of geometry. Previews a synthetic notes sheet by default. Set preview_sample_sheet to false for just the report.
 
 Run it: `npm run example -- stage-activity-map`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/stage-activity-map.ts`](../../packages/bim-script/examples/stage-activity-map.ts).
 
@@ -783,15 +861,18 @@ const activities = [
   { id: "verify-controls", label: "Review site controls", kind: "work", locator: { kind: "record", key: "verify-controls" } },
   { id: "payment", label: "Release a planned payment", kind: "payment", locator: { kind: "record", key: "payment" } },
   { id: "procure", label: "Order control supplies", kind: "procurement", locator: { kind: "record", key: "procure" } },
+  { id: "handover", label: "Witness the control handover", kind: "milestone", locator: { kind: "page", page: 5, section: "Handover" } },
+  { id: "supplier", label: "Receive supplier confirmation", kind: "milestone", locator: { kind: "record", key: "supplier" } },
 ];
 const links = [
-  { activityId: "install-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m1" }, purpose: "quantity_basis", measures: ["qto.count"] },
+  { activityId: "install-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m1" }, purpose: "quantity_basis", measures: ["qto.count"], attribution: "primary" },
   { activityId: "install-controls", stageId: "esc-stage-2", locator: { kind: "record", key: "m2" }, purpose: "context" },
-  { activityId: "verify-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m3" }, purpose: "quantity_basis", measures: ["qto.count"] },
+  { activityId: "verify-controls", stageId: "esc-stage-1", locator: { kind: "record", key: "m3" }, purpose: "quantity_basis", measures: ["qto.count"], attribution: "reference" },
+  { activityId: "handover", stageId: "esc-stage-1", locator: { kind: "record", key: "m4" }, purpose: "quantity_basis", measures: ["qto.count"], attribution: "reference" },
 ];
 // Bytes of each synthetic source are its JSON.stringify array above.
-const activitySource = { id: "synthetic-planned-controls", revision: "schedule-1", digest: "sha256:3a016858168f3c2727793cd3775aa181bb8d23bafcc4ab5b35bffe9625e5b3b3" };
-const mappingSource = { id: "synthetic-control-links", revision: "links-1", digest: "sha256:d8eee0792039227552c5f788c73a57df56c11892956ec81a011daacb3220d61d" };
+const activitySource = { id: "synthetic-planned-controls", revision: "schedule-1", digest: "sha256:0b65673db312f0912e0a5d915ad485ed55dd38f7b9b375e1bbcc48447a372079" };
+const mappingSource = { id: "synthetic-control-links", revision: "links-1", digest: "sha256:276807fd57917f50e8eb396e2d2c0446bf9e72847391cacb9889988e16e27236" };
 
 export default defineScript({
   kind: "layout",
@@ -805,7 +886,11 @@ export default defineScript({
     ctx.label("Preview synthetic activity mapping notes only");
     const sheet = documents.sheet(ctx, { number: "G-722", name: "Synthetic activity-to-stage map" });
     const status = (kind: string) => kind === "withheld_incomplete_slice" ? "quantity withheld from partial model" : kind.replace(/_/g, " ");
-    const lines = report.activities.flatMap((item) => item.links.length === 0 ? [`${item.label}: no geometry`] : item.links.map((link) => `${item.label} → ${link.stageId}: ${status(link.quantityStatus)}`));
+    const lines = report.activities.flatMap((item) => {
+      const label = item.geometry === "non_geometric" ? `${item.label} (no geometry)` : item.label;
+      return item.links.length === 0 ? [label] : item.links.map((link) =>
+        `${label} → ${link.stageId}: ${status(link.quantityStatus)}${link.attribution ? ` (${link.attribution})` : ""}`);
+    });
     drafting.note(ctx, { view: sheet, at: { x: units.mm(90), y: units.mm(120) }, width: units.mm(380), textHeight: units.mm(4),
       text: ["SYNTHETIC ACTIVITY MAP  /  PLANNED ONLY", ...lines, "A shared quantity reference is not another quantity."].join("\n") });
   },
@@ -3379,6 +3464,66 @@ export default defineScript({
       ctx.note({ publicNote: "Demonstrated and verified repairs for roof coverage in plan and clearance at an off-center gable ridge." });
     }
     ctx.label("Wall-to-roof junction check and repair");
+  },
+});
+```
+
+## Wall-to-slab junction
+
+Checks a 150 mm difference from the intended wall-base height when a raised slab cannot be followed, then verifies the repair with the 40 mm planned offset preserved.
+
+Run it: `npm run example -- wall-floor-junctions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-floor-junctions.ts`](../../packages/bim-script/examples/wall-floor-junctions.ts).
+
+```ts
+/**
+ * Checks a wall base explicitly bound to a native slab with a 40 mm offset.
+ * Raising the slab leaves its intended wall base higher than the wall's top.
+ * Raising the top constraint gives the base room to follow the slab again.
+ *
+ * Run locally with `npm run example -- wall-floor-junctions`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab"] },
+  parameters: {},
+  run(ctx) {
+    const wallLevel = building.level(ctx, { id: "junction-wall-level", name: "Junction wall datum", elevation: mm(0) });
+    const slabLevel = building.level(ctx, { id: "junction-slab-level", name: "Junction slab datum", elevation: mm(1000) });
+    const wallTop = building.level(ctx, { id: "junction-wall-top", name: "Junction wall head", elevation: mm(1160) });
+    const slabId = "junction-slab";
+    const wallId = "junction-slab-wall";
+
+    ctx.edit({
+      type: "create_element", kind: "slab", elementId: slabId, levelId: slabLevel,
+      placement: { kind: "area", outline: [{ x: 94000, y: -500 }, { x: 101000, y: -500 },
+        { x: 101000, y: 500 }, { x: 94000, y: 500 }] },
+      size: { thicknessMm: 200 },
+    });
+    ctx.edit({
+      type: "create_element", kind: "wall", elementId: wallId, levelId: wallLevel,
+      placement: { kind: "line", start: { x: 94500, y: 0 }, end: { x: 100500, y: 0 } },
+      size: { thicknessMm: 200 }, topLevelId: wallTop,
+      baseSurface: { to: "floor", elementId: slabId, offsetMm: 40 },
+    });
+
+    ctx.report("Before raising the slab", checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" }));
+
+    // The existing wall foot remains at 1040 mm when its new target (1190 mm) would be above its 1160 mm head.
+    ctx.edit({ type: "update_level", levelId: slabLevel, elevationMm: 1150 });
+    ctx.report("After raising the slab", checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" }));
+
+    // Raise the head and let the existing binding bring the wall foot to 1190 mm.
+    ctx.edit({ type: "update_level", levelId: wallTop, elevationMm: 4000 });
+    ctx.report("After correcting the wall head", checks.clashReport(ctx, { ids: [wallId], types: ["junctions"], detail: "full" }));
+
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Demonstrated the wall-base clearance check on a raised slab and corrected the wall head while preserving the designed offset." });
+    }
+    ctx.label("Check and correct a wall-to-slab junction");
   },
 });
 ```

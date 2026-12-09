@@ -2,6 +2,7 @@ import {
   activeClassRegistry,
   classSolidsOf,
   columnVerticalSpan,
+  flatSlabTopOffsetMm,
   wallBaseAtMm,
   ductOuterSize,
   mountedGeometry,
@@ -635,8 +636,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
     case "slab": {
       const outline = el.outline;
       if (outline.length < 3) return null;
-      // Its top is its level's floor and its thickness hangs below, as the kernel's slab face, sections and the 3D view place it.
-      const { floorMm: top, layer } = placedFloor(elements, el, levelElevationByName);
+      const { floorMm, layer } = placedFloor(elements, el, levelElevationByName);
+      const top = floorMm + flatSlabTopOffsetMm(el);
       const bottom = top - el.thickness;
       const holes = el.placement?.kind === "area" ? (el.placement.holes ?? []).filter((h) => h.length >= 3) : [];
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;

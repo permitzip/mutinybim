@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { dimSchema } from "../part-dim";
-import { DETAIL_LEVELS, PLANE_AXES, partModelSchema, partTypeRowSchema, referencePlaneSchema, sketchSchema, type PartModel } from "./schema";
+import { DETAIL_LEVELS, PLANE_AXES, partTypeRowSchema, referencePlaneSchema, sketchSchema } from "./schema";
 
 /**
  * Part model schema 2: the solid program (contract 1.13.0). One description
@@ -20,8 +20,9 @@ import { DETAIL_LEVELS, PLANE_AXES, partModelSchema, partTypeRowSchema, referenc
  *   solid, per detail level and per view direction.
  *
  * Schema 1 (no `schema` field) still reads unchanged through
- * `anyPartModelSchema`; nothing upgrades a stored part. Lane G15 builds the
- * engine; peers that read schema 2 advertise the feature.
+ * `anyPartModelSchema` (schema-3.ts, which holds every version's union and
+ * guards); nothing upgrades a stored part. Lane G15 builds the engine; peers
+ * that read schema 2 advertise the feature.
  */
 export const GEOMETRY_SOLID_PROGRAM_2_FEATURE = "geometry:solid_program_2";
 
@@ -194,16 +195,3 @@ export const partModelSchema2 = z.object({
   types: z.array(partTypeRowSchema).max(200),
 });
 export type PartModel2 = z.infer<typeof partModelSchema2>;
-
-/** Any stored part model: schema 2, or schema 1 read exactly as before. */
-export const anyPartModelSchema = z.union([partModelSchema2, partModelSchema]);
-export type AnyPartModel = PartModel | PartModel2;
-
-export function isPartModel2(model: AnyPartModel): model is PartModel2 {
-  return "schema" in model && model.schema === PART_MODEL_SCHEMA_2;
-}
-
-/** Which schema a stored part model is written in. */
-export function partModelSchemaVersion(model: AnyPartModel): 1 | 2 {
-  return isPartModel2(model) ? 2 : 1;
-}

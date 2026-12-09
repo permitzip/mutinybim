@@ -3,7 +3,8 @@ import { resolveDim, type PartTypeDefinition, type SymbolPrimitive } from "../pa
 import type { ParamValue } from "../types";
 import { resolveSketchSet, type ModelIssue } from "./resolve";
 import type { DetailLevel } from "./schema";
-import { isPartModel2, type PartSymbolView } from "./schema-2";
+import type { PartSymbolView } from "./schema-2";
+import { isSolidProgramModel } from "./schema-3";
 
 /**
  * A schema 2 part's symbol lines for one view and detail level (part model
@@ -13,7 +14,7 @@ import { isPartModel2, type PartSymbolView } from "./schema-2";
  */
 export function partSymbolLines(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, view: PartSymbolView, detail: DetailLevel): SymbolPrimitive[] | null {
   const model = def.model;
-  if (!model || !isPartModel2(model)) return null;
+  if (!model || !isSolidProgramModel(model)) return null;
   const wanted = model.symbols.filter((s) => s.view === view && s.detailLevels.includes(detail));
   if (wanted.length === 0) return null;
   const issues: ModelIssue[] = [];

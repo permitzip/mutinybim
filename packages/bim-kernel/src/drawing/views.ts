@@ -84,6 +84,7 @@ import type { SheetRevision } from "../documents";
 import type { RunFitting } from "../routing/types";
 import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type TextDrawStyle } from "./runs";
 import { partClearances } from "../spatial";
+import { clearanceLabel } from "../part-model/clearance";
 import { flexPoints } from "../routing/flex";
 import { INSULATION_DASH, insulationSectionCuts } from "./insulation";
 import { insulationHiddenInView } from "../view-categories";
@@ -93,6 +94,7 @@ import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
 import { elementSolid, hull2, kindHasBody, planPointsOf, type ElementSolid, type SolidRole } from "./solids";
+import { flatSlabTopOffsetMm } from "../placement/slab-top";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
@@ -1169,7 +1171,7 @@ function drawPlan(
         ? (at, text, size, anchor, style) => textIn(p, at, text, size, anchor ?? "middle", clearanceTone, style)
         : () => {};
       for (const z of partClearances(model, dp.el)) {
-        batchedClearances.push({ name: z.name, corners: z.corners, line: clearanceLine, text: clearanceText });
+        batchedClearances.push({ name: clearanceLabel(z), corners: z.corners, line: clearanceLine, text: clearanceText });
       }
     }
     if (batchedClearances.length > 0) drawPartClearancesBatch(batchedClearances, frame.scale, takenPartBoxes);
@@ -1984,7 +1986,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     const shown = shownAs(el);
     if (!shown.visible) continue;
     if (el.kind === "slab") {
-      const top = ownFloor(model, el, floor);
+      const top = ownFloor(model, el, floor) + flatSlabTopOffsetMm(el);
       for (const [s0, s1] of segmentSpansInOutline(el.outline, cut.start, cut.end)) {
         slabCuts.push({ poly: [{ x: s0, y: top - el.thickness }, { x: s1, y: top - el.thickness }, { x: s1, y: top }, { x: s0, y: top }], tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
       }

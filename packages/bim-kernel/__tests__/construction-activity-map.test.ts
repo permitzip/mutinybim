@@ -62,6 +62,63 @@ test("retains non-geometric payment and procurement and never counts a context l
   expect(report.activities[2]).not.toHaveProperty("actual");
 });
 
+test("cites the same real quantities at different milestones without duplicating quantities or implying completion", () => {
+  const model = staged();
+  const milestones = [
+    { id: "handover", label: "Witness east and west handover", kind: "milestone", locator: { kind: "page", page: 9, section: "Handover" } },
+    { id: "factory", label: "Factory milestone", kind: "milestone", locator: { kind: "record", key: "factory-date" } },
+  ];
+  const declared = [
+    { ...links[0], attribution: "primary" }, { ...links[1], attribution: "primary" }, { ...links[2], attribution: "reference" }, links[3],
+    { ...link("handover", "stage-east", "handover-east"), attribution: "reference" },
+    { ...link("handover", "stage-west", "handover-west"), attribution: "reference" },
+    { ...link("factory", "stage-west", "factory-context"), purpose: "context", measures: undefined },
+  ];
+  const report = mapConstructionActivities(model, { ...request, activities: [...activities, ...milestones], links: declared });
+  const native = report.stages.flatMap((stage) => stage.status === "found" ? stage.quantities : []);
+  const east = native.find((row) => row.key === report.activities[0]!.links[0]!.quantityRefs[0]);
+  const west = native.find((row) => row.key === report.activities[0]!.links[1]!.quantityRefs[0]);
+  expect(east?.amount.value).toBeCloseTo((45 * FT) / 1000, 6);
+  expect(native).toHaveLength(2);
+  expect(report).toMatchObject({ status: "review_only", plannedOnly: true });
+  expect(report.quantityAttributions).toEqual([
+    { quantityRef: east?.key, stageId: "stage-east", status: "attributed", primaryActivityId: "build", uses: [
+      { activityId: "build", attribution: "primary", locator: { kind: "record", key: "map-1" } },
+      { activityId: "handover", attribution: "reference", locator: { kind: "record", key: "handover-east" } },
+      { activityId: "verify", attribution: "reference", locator: { kind: "record", key: "map-3" } },
+    ] },
+    { quantityRef: west?.key, stageId: "stage-west", status: "attributed", primaryActivityId: "build", uses: [
+      { activityId: "build", attribution: "primary", locator: { kind: "record", key: "map-2" } },
+      { activityId: "handover", attribution: "reference", locator: { kind: "record", key: "handover-west" } },
+    ] },
+  ]);
+  expect(report.activities.slice(-2)).toMatchObject([
+    { kind: "milestone", geometry: "non_geometric", links: [{ quantityRefs: [east?.key] }, { quantityRefs: [west?.key] }] },
+    { kind: "milestone", geometry: "non_geometric", links: [{ quantityRefs: [] }] },
+  ]);
+  expect(report.activities[3]).toMatchObject({ kind: "procurement", geometry: "non_geometric" });
+  expect(report.activities[4]).not.toHaveProperty("actual");
+  expect(report.quantityAttributions[0]).not.toHaveProperty("amount");
+  expect(() => mapConstructionActivities(model, { ...request, activities: [...activities, ...milestones],
+    links: [...declared, { ...link("factory", "stage-east", "bad-factory"), attribution: "primary" }] })).toThrow("cannot be its primary work attribution");
+});
+
+test("flags duplicate primary claims, preserves legacy unspecified use, and withholds the index when the slice is incomplete", () => {
+  const model = staged();
+  const legacy = mapConstructionActivities(model, request);
+  expect(legacy.quantityAttributions.every((row) => row.status === "undeclared" && !row.primaryActivityId)).toBe(true);
+  const mixed = mapConstructionActivities(model, { ...request, links: [{ ...links[0], attribution: "primary" }, ...links.slice(1)] });
+  expect(mixed).toMatchObject({ status: "review_required" });
+  expect(mixed.quantityAttributions.find((row) => row.stageId === "stage-east")).toMatchObject({ status: "partially_declared" });
+  const explicit = [{ ...links[0], attribution: "primary" }, links[1], { ...links[2], attribution: "primary" }, links[3]];
+  const conflict = mapConstructionActivities(model, { ...request, links: explicit });
+  const disputed = conflict.quantityAttributions.find((row) => row.stageId === "stage-east");
+  expect(conflict).toMatchObject({ status: "review_required" });
+  expect(disputed).toMatchObject({ status: "conflicting_primary" });
+  expect(disputed).not.toHaveProperty("primaryActivityId");
+  expect(mapConstructionActivities(model, { ...request, links: explicit },
+    { scope: "limited_slice", basis: "model_revision" }).quantityAttributions).toEqual([]);
+});
 test("withholds quantities on partial slices even when the stage and a measured member are visible", () => {
   const model = staged();
   const partial = { ...model, elements: { "stage-east": model.elements["stage-east"]!, "W-11": model.elements["W-11"]! } };

@@ -6,6 +6,8 @@ import {
   convertPinnedAmount,
   costReportDigest,
   pricedTakeoffToCostReport,
+  prepareCurrencyEvidence,
+  reopenCurrencyEvidence,
   priceQuantityDeltas,
   priceTakeoff,
   reconcileCostReports,
@@ -27,6 +29,7 @@ export type {
   AuditPricingIntegrityOptions,
   BidLevelingComparison,
   BidLevelingLine,
+  BidLevelingSourceCell,
   BidLevelingSourceColumn,
   CompareCostSourcesOptions,
   CostBasisLevel,
@@ -40,6 +43,7 @@ export type {
   CostReportScope,
   CostRollup,
   CostSourceDef,
+  CurrencyEvidenceReceipt,
   LaborRateComponent,
   PinnedCostReport,
   PinnedCurrencyRate,
@@ -52,6 +56,8 @@ export type {
   PricedTakeoffReportInput,
   PricingBaseline,
   PricingChangeKind,
+  PricingCoverage,
+  PricingCoverageStatus,
   PricingIntegrityAudit,
   PricingIntegrityFinding,
   TakeoffTotal,
@@ -105,6 +111,10 @@ export const cost = {
   },
   /** Preserve an approved native currency amount beside an explicitly pinned FX conversion view. */
   convertCurrency: convertPinnedAmount,
+  /** Save a derived scenario receipt without rewriting its approved source amounts. */
+  prepareCurrencyEvidence,
+  /** Replay one receipt using its original quote rather than applying a newer one. */
+  reopenCurrencyEvidence,
   /** Bridge a live `PricedTakeoff` into a digest-pinned `detail_estimate` report for `cost.reconcile()`. */
   fromPricedTakeoff: pricedTakeoffToCostReport,
   /** Canonical SHA-256 digest for pinning a structured `CostReport`. */

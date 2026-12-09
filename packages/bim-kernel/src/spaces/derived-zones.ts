@@ -1,4 +1,4 @@
-import { BUILT_IN_CLEARANCE_PURPOSES, CLEARANCE_PURPOSE_POINT, dedicatedZoneTop, type ClearancePurposeDef, type ClearancePurposeId, type PlacedClearance, type ZoneTop } from "../part-model/clearance";
+import { BUILT_IN_CLEARANCE_PURPOSES, CLEARANCE_PURPOSE_POINT, clearanceLabel, dedicatedZoneTop, type ClearancePurposeDef, type ClearancePurposeId, type PlacedClearance, type ZoneTop } from "../part-model/clearance";
 import { defineExtensionPoint } from "../packs/contract";
 import type { FirstPartyPackId } from "../packs/first-party/manifests";
 import { activePackSet } from "../packs/scope";
@@ -169,7 +169,7 @@ function regionOf(part: PartInstance, rule: string, floorMm: number, z: PlacedCl
     hostId: part.id,
     rule,
     clearanceId: z.id,
-    name: z.name,
+    name: clearanceLabel(z),
     cite: z.cite ?? null,
     levelId: part.levelId,
     outline: z.corners,

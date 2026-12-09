@@ -102,12 +102,20 @@ export interface ScriptDetailImpact {
   readonly notice: string;
 }
 
+/** Explicit per-element or per-field conflict resolution for `branches.rebaseFromMain` (`ours` = Main, `theirs` = branch). */
+export interface ScriptBranchRebaseResolution {
+  readonly elementId: string;
+  readonly field?: string;
+  readonly choose: "ours" | "theirs" | "custom";
+  readonly value?: unknown;
+}
+
 /** A hosted branch lifecycle action requested by a script (`branches.create`, `branches.checkout`, `branches.proposeMerge`, `branches.rebaseFromMain`). */
 export type ScriptBranchAction =
   | { readonly action: "create"; readonly name: string; readonly fromRevision?: number }
   | { readonly action: "checkout"; readonly target: string }
   | { readonly action: "propose_merge"; readonly summary?: string }
-  | { readonly action: "rebase_from_main"; readonly summary?: string };
+  | { readonly action: "rebase_from_main"; readonly summary?: string; readonly resolutions?: readonly ScriptBranchRebaseResolution[] };
 
 export type ScriptOutput =
   | {
@@ -233,11 +241,26 @@ const branchSummaryText = z
   .refine((v) => !hasControlChars(v), "must not contain control characters")
   .optional();
 
+export const scriptBranchRebaseResolutionSchema = z
+  .object({
+    elementId: z.string().min(1).max(200),
+    field: z.string().min(1).max(200).optional(),
+    choose: z.enum(["ours", "theirs", "custom"]),
+    value: z.unknown().optional(),
+  })
+  .strict();
+
 export const scriptBranchActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), name: branchLabelText, fromRevision: z.number().int().min(0).optional() }).strict(),
   z.object({ action: z.literal("checkout"), target: branchLabelText }).strict(),
   z.object({ action: z.literal("propose_merge"), summary: branchSummaryText }).strict(),
-  z.object({ action: z.literal("rebase_from_main"), summary: branchSummaryText }).strict(),
+  z
+    .object({
+      action: z.literal("rebase_from_main"),
+      summary: branchSummaryText,
+      resolutions: z.array(scriptBranchRebaseResolutionSchema).max(500).optional(),
+    })
+    .strict(),
 ]);
 
 /** The envelope as JSON (what a runner returns); batches and definitions are re-parsed by `parseScriptOutput`. */

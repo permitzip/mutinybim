@@ -33,6 +33,8 @@ import {
   coordinationImpactsFor,
   coordinationRecordsForSheet,
   checkUnderlayAlignment,
+  compareUnderlayLinework,
+  reviewUnderlayOpeningImpacts,
   createTagStyleFromPreset,
   defaultCamera,
   detailComponents,
@@ -116,7 +118,6 @@ import {
   type ScheduleDefinition,
   type ScheduleDefinitionV2,
   type ScheduleFilter,
-  type ScheduleGroup,
   type ScheduleSort,
   type SheetTableBorder,
   type SheetTableDivider,
@@ -127,6 +128,8 @@ import {
   type TagStylePreset,
   type UnderlayAlignmentOptions,
   type UnderlayAlignmentReport,
+  type UnderlayLineworkComparison,
+  type UnderlayOpeningImpactReport,
   type UnderlayColorMode,
   type UnderlayDisplayMode,
   type UnderlayPlacement,
@@ -160,12 +163,14 @@ export type { DeliverableArtifact, DeliverableEvidence, DeliverableKind, Deliver
   DeliverableReview, DeliverableRow, DeliverableScope, DeliverableStatus, DeliverableTarget, DeliverableTemplate, IssuedDeliverableSheetManifest } from "@permitzip/bim-kernel";
 import {
   mapConstructionActivities as reviewStageLinks,
-  openSchedule,
+  normalizeScheduleDefinitionV2,
+  openScheduleWithFallback,
   pinApprovedSchedule as pinPlannedBaseline,
   previewScheduleRebase as reviewPlannedRebase,
   readStyledGanttCells,
   readStyledGanttLayout,
   reviewStyledGantt as reviewWorkbookGantt,
+  SCHEDULE_VARIES_TEXT,
   scheduleV1ToV2,
   ScheduleDefinitionError,
   type ActivityStageMap,
@@ -187,6 +192,10 @@ import {
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
 import { onUneditedInput, onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
+import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
+import { sliceAsModel } from "./slice";
+import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -223,6 +232,8 @@ export interface ScheduleSpec {
   readonly columns: readonly string[];
   /** The title printed above it; absent: the name. */
   readonly title?: string;
+  /** False: combine matching rows into grouped rows with a count column (default true). */
+  readonly itemize?: boolean;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
   readonly graphics?: SheetTableGraphics;
   readonly id?: string;
@@ -248,6 +259,8 @@ export interface ClassScheduleSpec {
   readonly groups?: readonly (string | { readonly path: string; readonly header?: boolean; readonly footer?: boolean; readonly totals?: boolean })[];
   /** A grand total row, and a total on every column whose field adds up (area, occupants, airflow). */
   readonly totals?: boolean;
+  /** False: combine matching/grouped rows into one row with a count column (default true). */
+  readonly itemize?: boolean;
   /** Include subclasses of each class (default yes). */
   readonly includeSubclasses?: boolean;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
@@ -260,7 +273,24 @@ export interface ScheduleRow {
   readonly key: string;
   /** The element the row is (the first one, for a combined row). */
   readonly element: string;
+  /** Every element combined into a grouped (`itemize: false`) row. Absent on itemized rows. */
+  readonly elements?: readonly string[];
   readonly cells: Readonly<Record<string, number | string | boolean | null>>;
+}
+
+export interface ScheduleCellEditSpec {
+  /** Row key from `documents.scheduleRows(ctx, schedule).rows[i].key`. */
+  readonly row: string;
+  /** Column id or heading from `documents.scheduleRows(ctx, schedule).columns`. */
+  readonly column: string;
+  /** New value: SI number or `Measure` (e.g. `units.in(10)`) for quantities, string/boolean, or `null` to clear. */
+  readonly value: number | string | boolean | Measure | null;
+}
+
+export interface ScheduleCellEditResult {
+  readonly edited: number;
+  readonly affectedElementIds: readonly string[];
+  readonly scopes: readonly ("instance" | "type")[];
 }
 
 export interface ScheduleRows {
@@ -1152,18 +1182,19 @@ function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefini
     return { id, kind: known(c) ? "field" : "parameter", path: c, ...(spec.totals && adds(c) ? { total: true } : {}) };
   });
   const levels = spec.levels?.filter((l) => l.trim().length > 0) ?? [];
-  return {
+  const raw = {
     name: title,
-    source: { kind: "classes", classes: [...spec.classes], includeSubclasses: spec.includeSubclasses ?? true, ...(levels.length > 0 ? { scope: { levels } } : {}) },
+    source: { kind: "classes" as const, classes: [...spec.classes], includeSubclasses: spec.includeSubclasses ?? true, ...(levels.length > 0 ? { scope: { levels } } : {}) },
     columns,
     filters: [...(spec.filters ?? [])],
     sort: (spec.sort ?? []).map((s) => (typeof s === "string" ? { path: s, direction: "asc" as const } : s)),
-    groups: (spec.groups ?? []).map((g): ScheduleGroup => (typeof g === "string" ? { path: g, header: true, footer: false, totals: false } : { path: g.path, header: g.header ?? true, footer: g.footer ?? false, totals: g.totals ?? false })),
+    groups: [...(spec.groups ?? [])],
     grandTotals: spec.totals ?? false,
-    itemize: true,
-    presentation: { kind: "list" },
+    itemize: spec.itemize ?? true,
+    presentation: { kind: "list" as const },
     display: { textSizeMm: 2.38, emptyText: "NONE", ...(spec.graphics ? { graphics: spec.graphics } : {}) },
   };
+  return normalizeScheduleDefinitionV2(raw) as ScheduleDefinitionV2;
 }
 
 function cellAt(values: ColumnValues | undefined, i: number): number | string | boolean | null {
@@ -1181,7 +1212,24 @@ function cellAt(values: ColumnValues | undefined, i: number): number | string | 
 
 function rowsOut(name: string, set: RowSet): ScheduleRows {
   const columns = set.columns.map((c) => ({ id: c.id, heading: c.heading, valueType: c.valueType, ...(c.quantityKind ? { quantityKind: c.quantityKind } : {}) }));
-  const rows = set.rowKeys.map((key, i) => ({ key, element: set.elementIds[i] ?? "", cells: Object.fromEntries(set.columns.map((c) => [c.id, c.kind === "expand" ? (set.children.get(c.id)?.get(key)?.rowCount ?? 0) : cellAt(set.values.get(c.id), i)])) }));
+  const rows = set.rowKeys.map((key, i) => {
+    const rowEls = set.rowElementIds?.[i];
+    return {
+      key,
+      element: set.elementIds[i] ?? "",
+      ...(rowEls ? { elements: rowEls } : {}),
+      cells: Object.fromEntries(
+        set.columns.map((c) => [
+          c.id,
+          c.kind === "expand"
+            ? (set.children.get(c.id)?.get(key)?.rowCount ?? 0)
+            : set.varying?.get(c.id)?.has(key)
+              ? SCHEDULE_VARIES_TEXT
+              : cellAt(set.values.get(c.id), i),
+        ]),
+      ),
+    };
+  });
   const totals = Object.fromEntries([...(set.totals ?? new Map())].map(([id, m]) => [id, m ? m.value : null]));
   return { name, columns, rows, totals, totalRows: set.window?.totalRows ?? set.rowCount };
 }
@@ -1199,7 +1247,7 @@ function storedDefinition(view: ViewElement): ScheduleDefinitionV2 {
 
 function openRows(model: ModelState, def: ScheduleDefinitionV2, viewId: string) {
   try {
-    return openSchedule(model, def, { viewId, revision: model.revision, registry: fieldProviderRegistry() });
+    return openScheduleWithFallback(model, def, { viewId, revision: model.revision });
   } catch (err) {
     if (err instanceof ScheduleDefinitionError) throw new ScriptRunError(`This schedule can't be built: ${err.problems.map((p) => p.message).join(" ")}`);
     throw err;
@@ -1446,6 +1494,8 @@ export interface LinkCadUnderlaySpec {
   readonly format?: "dwg" | "dxf" | "pdf";
   /** Optional source reference/path/URI stored on the underlay record. */
   readonly ref?: string;
+  /** SHA-256 (sha256:<hex>) of the exact original bytes, from the reader that supplied the vectors. */
+  readonly sourceFileDigest?: string;
   /** Optional PDF page number (1-indexed, for `"pdf"`). */
   readonly page?: number;
   /** 3D host plane: a level, a reference plane, a section/elevation view plane, or an explicit 3D plane. */
@@ -1493,6 +1543,8 @@ export interface UnderlaySummary {
   readonly id: string;
   readonly name: string;
   readonly format: DrawingUnderlay["source"]["format"];
+  /** Original file SHA-256, if recorded at intake. */
+  readonly sourceFileDigest?: string;
   readonly hostKind: "level" | "reference_plane" | "view_plane" | "plane";
   readonly hostLabel: string;
   readonly orientation: "horizontal" | "vertical" | "oblique" | null;
@@ -1507,6 +1559,8 @@ export interface UnderlaySummary {
   readonly hiddenLayers: readonly string[];
   readonly segmentCount: number;
   readonly textCount: number;
+  /** External drawings declared by the primary CAD file. Their bytes were not opened. */
+  readonly externalDrawingCount?: number;
 }
 
 export const documents = {
@@ -2047,6 +2101,11 @@ export const documents = {
         }));
     });
   },
+  /** Deletes a view template (by id or name) and detaches any views currently bound to it. */
+  deleteViewTemplate(ctx: ScriptContext, templateRef: string): void {
+    const viewTemplateId = onWorking(ctx, "documents.deleteViewTemplate", (m) => viewTemplateIn(m, templateRef).id);
+    ctx.edit({ type: "delete_view_template", viewTemplateId });
+  },
   /** Inspects a view's effective settings (resolved through any bound `view_template`, including view range in mm, locked groups, browser group/sortOrder, and overrides). */
   viewSettings(ctx: ScriptContext, viewRef: string): ViewSettingsReport {
     return onWorking(ctx, "documents.viewSettings", (m) => {
@@ -2163,6 +2222,7 @@ export const documents = {
               category: spec.category,
               title: spec.title ?? spec.name,
               columns: spec.columns.map((field) => ({ field })),
+              ...(spec.itemize !== undefined ? { itemize: spec.itemize } : {}),
               ...(spec.graphics ? { graphics: spec.graphics } : {}),
             });
             return spec.graphics ? { ...v1, display: { ...v1.display, graphics: spec.graphics } } : v1;
@@ -2179,6 +2239,37 @@ export const documents = {
       const session = openRows(model, storedDefinition(view), view.id);
       return rowsOut(view.name, session.window(Math.max(0, window.offset ?? 0), Math.min(Math.max(1, window.limit ?? 200), 2000)));
     });
+  },
+  /**
+   * Edits cells on a list schedule through each column's kernel field writer —
+   * supporting type-scoped `part_type` `typeParams` columns and grouped
+   * (`itemize: false`) rows (updating all instances of the type or all items on
+   * the grouped row in one script edit).
+   */
+  editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[]): ScheduleCellEditResult {
+    if (edits.length === 0) throw new ScriptRunError("editScheduleCells requires at least one cell edit.");
+    const planned = onWorking(ctx, "documents.editScheduleCells", (model) => {
+      const view = viewIn(model, schedule, "schedule view");
+      if (view.viewType !== "schedule") throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a schedule.`);
+      const session = openRows(model, storedDefinition(view), view.id);
+      const columns = session.rows().columns;
+      const commands: Command[] = [];
+      const affected = new Set<string>();
+      const scopes = new Set<"instance" | "type">();
+      for (const e of edits) {
+        const col = columns.find((c) => c.id === e.column) ?? columns.find((c) => c.heading.toLowerCase() === e.column.toLowerCase());
+        if (!col) throw new ScriptRunError(`No column "${e.column}" in schedule "${view.name}".`);
+        const raw = typeof e.value === "object" && e.value !== null && "value" in e.value ? e.value.value : e.value;
+        const plan = session.planEdit({ rowKey: e.row, columnId: col.id, value: raw });
+        if (!plan.ok) throw new ScriptRunError(plan.reason);
+        commands.push(...plan.commands);
+        for (const id of plan.affectedElementIds) affected.add(id);
+        scopes.add(plan.scope);
+      }
+      return { commands, affectedElementIds: [...affected], scopes: [...scopes] };
+    });
+    for (const cmd of planned.commands) ctx.edit(cmd);
+    return { edited: edits.length, affectedElementIds: planned.affectedElementIds, scopes: planned.scopes };
   },
   /** Link cited activities to native stages in a planned-only report. Incomplete model slices never return stage totals. */
   mapConstructionActivities(ctx: ScriptContext, input: unknown): ActivityStageMap {
@@ -2398,6 +2489,27 @@ export const documents = {
   /** Check incremental temporal validity (`Reliance`) on any governed record: returns `holds` or `may_not_hold` with exact changed elements or Code-of-Record shifts. */
   recordValidity(ctx: ScriptContext, recordId: string): Validity | null {
     return onWorking(ctx, "documents.recordValidity", (model) => recordValidityOf(model, recordId));
+  },
+  /** Stages a Storybook opening review using the normal model approval path. Does not cut or resize the opening. */
+  recordOpeningReview(ctx: ScriptContext, spec: OpeningReviewSpec): string {
+    const id = spec.id ?? ctx.id("opening-review");
+    const command = onWorking(ctx, "documents.recordOpeningReview", (model) => planOpeningReview(model, id, spec));
+    ctx.edit(command);
+    return id;
+  },
+  /** Reads accepted, still-current reviews from the input snapshot. Unapplied script edits never become schedule rows. */
+  reviewedOpenings(ctx: ScriptContext, activeDrawingIds?: readonly string[]): OpeningReviewSchedule {
+    const slice = sliceOf(ctx);
+    if (!slice || (!slice.complete && !slice.reads.kinds?.includes("determination"))) {
+      throw new ScriptRunError('Read the "determination" kind to check competing opening reviews.');
+    }
+    return openingReviewSchedule(sliceAsModel(slice), activeDrawingIds);
+  },
+  /** Read an explicitly selected saved clarification round without opening files or making a decision. */
+  reviewClarificationEvidence(ctx: ScriptContext, spec: ClarificationEvidenceReviewSpec): ClarificationEvidenceReview {
+    const slice = sliceOf(ctx);
+    if (!slice) throw new ScriptRunError("Open the saved question and its selected decisions before reviewing evidence.");
+    return clarificationEvidenceReview(sliceAsModel(slice), spec);
   },
   /** Stamp a reusable Firm Decision Library template (`DecisionTemplateItem`) into this project's Storybook, pinning `libraryTemplateRef` and keeping firm-private QA checklists scoped to `firmPartyId`. */
   applyDecisionTemplate(
@@ -3931,6 +4043,7 @@ export const documents = {
           id: u.id,
           name: u.source.name,
           format: u.source.format,
+          ...(u.source.sourceFileDigest !== undefined ? { sourceFileDigest: u.source.sourceFileDigest } : {}),
           hostKind: u.placement?.kind ?? "level",
           hostLabel: frame?.hostLabel ?? u.levelId,
           orientation: frame?.orientation ?? null,
@@ -3945,6 +4058,7 @@ export const documents = {
           hiddenLayers: u.hiddenLayers ? [...u.hiddenLayers] : [],
           segmentCount: u.vectors?.segments.length ?? 0,
           textCount: u.vectors?.texts?.length ?? 0,
+          ...(u.vectors?.externalDrawingCount !== undefined ? { externalDrawingCount: u.vectors.externalDrawingCount } : {}),
         };
       }),
     );
@@ -4087,6 +4201,7 @@ export const documents = {
         ref: spec.ref?.trim() || `${underlayId}.${format}`,
         ...(format === "pdf" ? { page: spec.page ?? 1 } : {}),
         name: spec.name.trim(),
+        ...(spec.sourceFileDigest !== undefined ? { sourceFileDigest: spec.sourceFileDigest } : {}),
       },
       placement: resolved.placement,
       ...(resolved.viewOnlyId ? { viewOnlyId: resolved.viewOnlyId } : {}),
@@ -4228,5 +4343,22 @@ export const documents = {
       }
       return impactedSheetsForDiff(beforeModel, afterModel);
     });
+  },
+  /** Compares the stored linework of two placed drawing underlays, without editing either. */
+  compareUnderlayLinework(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly grid: Measure; readonly limit?: number }): UnderlayLineworkComparison {
+    return onWorking(ctx, "documents.compareUnderlayLinework", (model) =>
+      compareUnderlayLinework(model, beforeId, afterId, mm(opts.grid, "Comparison grid"), opts.limit));
+  },
+  /** Checks only the persisted input snapshot, never an unapplied opening or drawing. */
+  reviewUnderlayOpeningImpacts(ctx: ScriptContext, beforeId: string, afterId: string, opts: { readonly openingIds: readonly string[]; readonly grid: Measure }): UnderlayOpeningImpactReport {
+    const slice = sliceOf(ctx);
+    if (!slice) throw new ScriptRunError("Read the saved opening, host wall, level and both underlays before checking revision impacts.");
+    return reviewUnderlayOpeningImpacts(sliceAsModel(slice), beforeId, afterId, opts.openingIds, mm(opts.grid, "Comparison grid"));
+  },
+  /** Checks points on a saved underlay against exact native site benchmarks, without editing the model. */
+  reviewUnderlayControls(ctx: ScriptContext, spec: UnderlayControlReviewSpec): UnderlayControlReview {
+    const slice = sliceOf(ctx);
+    if (!slice) throw new ScriptRunError("Open the saved drawing and site before reviewing controls.");
+    return underlayControlReview(sliceAsModel(slice), spec);
   },
 };

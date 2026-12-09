@@ -5,7 +5,7 @@ import { draftQuestionsEmail } from "@permitzip/bim-editor/contracts/bim/questio
 import { inspectNetwork, queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
 import { explain, failure, text } from "../answers";
 import { READ_ONLY_TOOL } from "../annotations";
-import { validateBranchModelArgs } from "../branches";
+import { validateBranchModelArgs, withBranchRouting } from "../branches";
 import type { ReadToolHost, RequirementsBinding } from "../host";
 import { BRANCH_ARG, PROJECT_SCHEMAS, area, type CoreSchemas } from "../schemas";
 import { notPlacedYet, questionsList, servedFromLinks, withDesignFacts } from "./design-reads";
@@ -40,7 +40,8 @@ export function classMembers(registry: Registry, model: ModelState, classId: str
 const MODEL_OWN_REQUIREMENTS: RequirementsBinding = { note: null, withBound: (_model, ask) => ask() };
 
 /** The summary and the element query: the reads every job starts with. */
-export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHost, options: { readonly schemas?: CoreSchemas } = {}): void {
+export function registerBimSummaryReadTools(server: McpServer, rawHost: ReadToolHost, options: { readonly schemas?: CoreSchemas } = {}): void {
+  const host = withBranchRouting(rawHost);
   const target = (options.schemas ?? PROJECT_SCHEMAS).reads;
   server.registerTool(
     "bim_model_summary",
@@ -180,7 +181,8 @@ export function registerBimSummaryReadTools(server: McpServer, host: ReadToolHos
 }
 
 /** One element's connected system and the open validation issues. */
-export function registerBimNetworkReadTools(server: McpServer, host: ReadToolHost, options: { readonly schemas?: CoreSchemas } = {}): void {
+export function registerBimNetworkReadTools(server: McpServer, rawHost: ReadToolHost, options: { readonly schemas?: CoreSchemas } = {}): void {
+  const host = withBranchRouting(rawHost);
   const target = (options.schemas ?? PROJECT_SCHEMAS).reads;
   server.registerTool(
     "bim_inspect_network",

@@ -1,4 +1,5 @@
 import type { ScriptContext } from "./context";
+import type { ScriptBranchRebaseResolution } from "./output";
 import type { SliceBranchInfo } from "./slice";
 import { ScriptBuildError, recordBranchAction, workingSlice } from "./working";
 
@@ -29,8 +30,12 @@ export interface BranchProposeMergeSpec {
   readonly summary?: string;
 }
 
+export type BranchRebaseResolution = ScriptBranchRebaseResolution;
+
 export interface BranchRebaseFromMainSpec {
   readonly summary?: string;
+  /** Optional explicit conflict resolutions (`ours` = Main, `theirs` = branch, `custom` = explicit `value`). */
+  readonly resolutions?: readonly BranchRebaseResolution[];
 }
 
 function hasControlChars(value: string): boolean {
@@ -95,15 +100,41 @@ export const branches = {
     });
   },
 
-  /** Requests pulling/rebasing Main's latest changes into the current open hosted branch without overwriting conflicts. */
+  /** Requests pulling/rebasing Main's latest changes into the current open hosted branch, optionally supplying explicit conflict resolutions (`ours` = Main, `theirs` = branch, `custom`). */
   rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void {
     let summary: string | undefined;
     if (spec?.summary !== undefined) {
       summary = validateBranchText(spec.summary, "Rebase summary", 400);
     }
+    let resolutions: BranchRebaseResolution[] | undefined;
+    if (spec?.resolutions !== undefined) {
+      if (!Array.isArray(spec.resolutions)) {
+        throw new ScriptBuildError("resolutions must be an array of { elementId, field?, choose, value? }.");
+      }
+      if (spec.resolutions.length > 500) {
+        throw new ScriptBuildError(`resolutions supports at most 500 entries (got ${spec.resolutions.length}).`);
+      }
+      resolutions = spec.resolutions.map((entry, idx) => {
+        if (!entry || typeof entry !== "object") {
+          throw new ScriptBuildError(`resolutions[${idx}] must be an object.`);
+        }
+        const elementId = validateBranchText(entry.elementId, `resolutions[${idx}].elementId`, 200);
+        const field = entry.field !== undefined ? validateBranchText(entry.field, `resolutions[${idx}].field`, 200) : undefined;
+        if (entry.choose !== "ours" && entry.choose !== "theirs" && entry.choose !== "custom") {
+          throw new ScriptBuildError(`resolutions[${idx}].choose must be "ours", "theirs", or "custom".`);
+        }
+        return {
+          elementId,
+          ...(field !== undefined ? { field } : {}),
+          choose: entry.choose,
+          ...(entry.value !== undefined ? { value: entry.value } : {}),
+        };
+      });
+    }
     recordBranchAction(ctx, "branches.rebaseFromMain", {
       action: "rebase_from_main",
       ...(summary !== undefined ? { summary } : {}),
+      ...(resolutions && resolutions.length > 0 ? { resolutions } : {}),
     });
   },
 };

@@ -21,10 +21,15 @@ export function hostLineOf(host: BimElement, elements: Elements): { readonly sta
   return lineJoinRow(host.kind)?.line(host, elements) ?? null;
 }
 
-function sillOf(el: BimElement & { readonly openingType: string }, elements: Elements): number {
-  const v = elementTypeValue(elements, el, OPENING_SILL_KEY);
+/** Effective sill height above the host's base in mm (instance, else its type, else 0 for doors / 900 for windows and other openings). */
+export function openingSillMm(el: { readonly kind: string; readonly openingType: string; readonly typeId?: string; readonly values?: Readonly<Record<string, unknown>> }, elements: Elements): number {
+  const v = elementTypeValue(elements, el as BimElement, OPENING_SILL_KEY);
   if (typeof v === "number" && Number.isFinite(v) && v >= 0) return v;
   return el.openingType === "door" ? 0 : DEFAULT_SILL_MM;
+}
+
+function sillOf(el: BimElement & { readonly openingType: string }, elements: Elements): number {
+  return openingSillMm(el, elements);
 }
 
 /**

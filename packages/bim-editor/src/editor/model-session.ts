@@ -30,6 +30,7 @@ import type { FaceHandle } from './PlusHandles'
 import { riseHint, type RiseStyle } from './route-rise'
 import { currentScope, cycle, hoverTo, scopeWord, tabHint, type PreHighlight } from './tab-select'
 import { getSelectionLocks, isSelectableUnderLocks } from './selection-locks'
+import { confirmedProposalObject, type ProposalObjectFocus } from './ifc-import/proposal-object-focus'
 
 /** How long "Connecting…" may show before the person is told why it isn't connecting. */
 export const CONNECT_TIMEOUT_MS = 10_000
@@ -1372,6 +1373,10 @@ export class ModelSession {
     return this.view
   }
 
+  previewPartPosition(partId: string, preview: { values: Record<string, ParamValue>; positionId?: string } | null): string | null {
+    return this.viewer?.setPositionPreview(partId, preview) ?? null
+  }
+
   /** Draw the model as the open view sets it: its phase, phase filter and which groups show. */
   setDisplayContext(ctx: DisplayContext | null) {
     this.displayContext = ctx
@@ -1636,6 +1641,28 @@ export class ModelSession {
     this.selectedId = element ? element.id : null
     await this.viewer?.selectElement(element ? element.id : null)
     this.events.onSelection(element ? { kind: 'authored', element } : null)
+  }
+
+  /** Receipt links select a single exact element, never the hovered or linked selection. */
+  async selectProposalObject(request: ProposalObjectFocus, modelId: string): Promise<'selected' | 'unavailable' | 'locked' | 'superseded'> {
+    const confirmed = this.confirmedModel()
+    const element = confirmedProposalObject(confirmed, modelId, request)
+    const viewer = this.viewer
+    if (this.disposed || !viewer || !confirmed || !element || this.liveModelId() !== modelId ||
+        this.preview || (this.client?.pendingCount() ?? 0) > 0) return 'unavailable'
+    if (!isSelectableUnderLocks(element, getSelectionLocks(), confirmed)) return 'locked'
+    this.setGroup(null)
+    const token = ++this.selectionToken
+    await viewer.selectElement(element.id)
+    const current = confirmedProposalObject(this.confirmedModel(), modelId, request)
+    if (this.disposed || token !== this.selectionToken || this.viewer !== viewer) return 'superseded'
+    if (this.liveModelId() !== modelId || !current || this.preview || (this.client?.pendingCount() ?? 0) > 0) {
+      await viewer.selectElement(null)
+      return 'superseded'
+    }
+    this.selectedId = current.id
+    this.events.onSelection({ kind: 'authored', element: current })
+    return 'selected'
   }
 
   /** Tab / Shift+Tab while hovering: widen or narrow the pre-highlight. Null when nothing is hovered. */

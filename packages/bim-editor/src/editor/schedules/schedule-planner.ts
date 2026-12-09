@@ -2,7 +2,7 @@ import { commandSchema, type Command, type ModelState, type ScheduleDefinitionV2
 import { ScheduleDefinitionError, type RowSet, type ScheduleSession } from '@permitzip/bim-kernel/schedules'
 import { activePackSet, withModelPacks, type PackSet } from '@permitzip/bim-kernel/packs'
 import { viewScheduleDefinition } from '../../contracts/bim/schedules/view-definition'
-import { openModelSchedule, type CellCommandPlanner, type CellEditBatch, type CellRef, type CellRefusal, type TypeScopeImpact } from '@permitzip/bim-sync'
+import { openModelSchedule, type CellCommandPlanner, type CellEditBatch, type CellRef, type CellRefusal, type GroupedRowImpact, type TypeScopeImpact } from '@permitzip/bim-sync'
 
 /**
  * Turns schedule grid edits into model commands for `SyncScheduleConnection`.
@@ -25,7 +25,11 @@ function mergeParameterWrites(commands: readonly Command[]): Command[] {
   for (const c of commands) {
     const last = out.find((o) => o.type === 'set_parameters' && c.type === 'set_parameters' && o.id === c.id && o.scope === c.scope)
     if (last && last.type === 'set_parameters' && c.type === 'set_parameters') {
-      out[out.indexOf(last)] = { ...last, values: { ...last.values, ...c.values } }
+      out[out.indexOf(last)] = {
+        ...last,
+        ...(c.mark !== undefined ? { mark: c.mark } : {}),
+        ...(last.values || c.values ? { values: { ...last.values, ...c.values } } : {}),
+      }
     } else out.push(c)
   }
   return out
@@ -46,6 +50,10 @@ function typeLabels(model: Pick<ModelState, 'elements'>, elementIds: readonly st
   const names = new Set<string>()
   for (const id of elementIds) {
     const el = model.elements[id]
+    if (el?.kind === 'part_type') {
+      names.add(el.definition.typeName || el.definition.familyName)
+      continue
+    }
     if (el?.kind !== 'part') continue
     const type = model.elements[el.typeId]
     names.add(type?.kind === 'part_type' ? type.definition.typeName || type.definition.familyName : el.typeId)
@@ -85,7 +93,7 @@ export class KernelCellPlanner implements CellCommandPlanner {
     }
   }
 
-  plan(rows: RowSet, batch: CellEditBatch): { readonly command: Command | null; readonly typeScope: readonly TypeScopeImpact[]; readonly refusals: readonly CellRefusal[] } {
+  plan(rows: RowSet, batch: CellEditBatch): { readonly command: Command | null; readonly typeScope: readonly TypeScopeImpact[]; readonly groupedRows?: readonly GroupedRowImpact[]; readonly refusals: readonly CellRefusal[] } {
     const model = this.options.model()
     if (!model) return { command: null, typeScope: [], refusals: batch.edits.map((e) => refusal(e, "The model hasn't loaded yet. Try again in a moment.")) }
     return withModelPacks(model.modelId, () => this.planInModel(model, rows, batch))
@@ -97,6 +105,7 @@ export class KernelCellPlanner implements CellCommandPlanner {
     const commands: Command[] = []
     const refusals: CellRefusal[] = []
     const typeScope: TypeScopeImpact[] = []
+    const groupedRows: GroupedRowImpact[] = []
     for (const edit of batch.edits) {
       if (edit.parent) {
         refusals.push(refusal(edit, CHILD_ROWS_NOT_EDITABLE))
@@ -108,16 +117,18 @@ export class KernelCellPlanner implements CellCommandPlanner {
         continue
       }
       commands.push(...plan.commands)
+      const heading = rows.columns.find((c) => c.id === edit.columnId)?.heading ?? edit.columnId
       if (plan.scope === 'type' && plan.confirm) {
-        const heading = rows.columns.find((c) => c.id === edit.columnId)?.heading ?? edit.columnId
         typeScope.push({ typeLabel: typeLabels(model, plan.affectedElementIds), instanceCount: plan.affectedElementIds.length, columnHeading: heading })
+      } else if (plan.scope === 'instance' && plan.confirm) {
+        groupedRows.push({ rowKey: edit.rowKey, itemCount: plan.affectedElementIds.length, columnHeading: heading, message: plan.confirm })
       }
     }
-    if (commands.length === 0) return { command: null, typeScope, refusals }
+    if (commands.length === 0) return { command: null, typeScope, ...(groupedRows.length > 0 ? { groupedRows } : {}), refusals }
     const label = batch.edits.length === 1 ? 'Schedule cell edit' : `Schedule edit (${batch.edits.length} cells)`
     const command = combineCommands(commands, label)
-    if (!command) return { command: null, typeScope, refusals: [...refusals, ...batch.edits.filter((e) => !refusals.some((r) => r.rowKey === e.rowKey && r.columnId === e.columnId)).map((e) => refusal(e, SEVERAL_COMMANDS_NOT_YET))] }
-    return { command, typeScope, refusals }
+    if (!command) return { command: null, typeScope, ...(groupedRows.length > 0 ? { groupedRows } : {}), refusals: [...refusals, ...batch.edits.filter((e) => !refusals.some((r) => r.rowKey === e.rowKey && r.columnId === e.columnId)).map((e) => refusal(e, SEVERAL_COMMANDS_NOT_YET))] }
+    return { command, typeScope, ...(groupedRows.length > 0 ? { groupedRows } : {}), refusals }
   }
 
   explain(rows: RowSet, cell: CellRef): string | null {

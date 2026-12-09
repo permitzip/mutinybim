@@ -1,5 +1,5 @@
 import { builtinCalcRegistry, necEdition } from "@permitzip/bim-calc";
-import { demandLoad, faultCurrent, parseEquipmentList, serviceSize, suggestLoadClass } from "@permitzip/bim-pack-electrical";
+import { demandLoad, faultCurrent, faultCurrentInput, parseEquipmentList, serviceSize, suggestLoadClass, transformerFaultStep } from "@permitzip/bim-pack-electrical";
 
 const nec = necEdition("2023");
 
@@ -175,5 +175,70 @@ describe("point-to-point fault current (preview)", () => {
     const out = faultCurrent({ source: { kind: "utility", available_a: 42_000, voltage_v: 480, phases: 3 }, nodes: [{ name: "H1", fed_from: "source", size: "4/0", material: "copper", sets: 1, raceway: "steel", length_ft: 10, aic_ka: 14 }] });
     expect(out.detail.nodes[0]?.passes).toBe(false);
     expect(out.issues.some((i) => i.severity === "error" && i.message.startsWith("H1:"))).toBe(true);
+  });
+
+  it("refers finite primary fault current through the transformer voltage ratio (#500: 1000 kVA 12,470→480 V 3φ, 5.75% Z, 5,000 A primary → 18,017 A)", () => {
+    const out = faultCurrent({
+      source: { kind: "transformer", kva: 1000, voltage_v: 480, phases: 3, impedance_pct: 5.75, primary_available_a: 5000, primary_voltage_v: 12_470 },
+      nodes: [
+        { name: "MDP0", fed_from: "source", size: "500", material: "copper", sets: 4, raceway: "steel", length_ft: 0, aic_ka: 22 },
+        { name: "MDP50", fed_from: "source", size: "500", material: "copper", sets: 2, raceway: "steel", length_ft: 50, aic_ka: 22 },
+      ],
+    });
+    // Point-to-point check: f = 5000 * 12470 * √3 * 5.75 / (100000 * 1000) = 6.209619; M = 0.138704; I_sec = (12470/480) * M * 5000 = 18,017.02 A.
+    const expected = transformerFaultStep(5000, { kva: 1000, primaryV: 12_470, secondaryV: 480, impedancePct: 5.75, phases: 3 });
+    expect(out.detail.sourceA).toBeCloseTo(expected.availableA, 4);
+    expect(Math.round(out.detail.sourceA)).toBe(18_017);
+    expect(Math.round(out.detail.nodes.find((n) => n.name === "MDP0")?.availableA ?? 0)).toBe(18_017);
+    // Downstream 50 ft of 2 sets 500 kcmil Cu in steel (C = 38,988): f = 0.041688, M = 0.959980 → 17,296 A.
+    expect(Math.round(out.detail.nodes.find((n) => n.name === "MDP50")?.availableA ?? 0)).toBe(17_296);
+    expect(out.issues.filter((i) => i.severity === "error")).toEqual([]);
+  });
+
+  it("matches transformerFaultStep on a 75 kVA 480→208 V 3φ step-down and converges toward infinite bus on a stiff primary (#500)", () => {
+    const stepDown = faultCurrent({
+      source: { kind: "transformer", kva: 75, voltage_v: 208, phases: 3, impedance_pct: 5.75, primary_available_a: 17_681.995, primary_voltage_v: 480 },
+      nodes: [{ name: "LP", fed_from: "source", size: "3/0", material: "copper", sets: 1, raceway: "steel", length_ft: 0 }],
+    });
+    expect(Math.round(stepDown.detail.sourceA)).toBe(3325);
+
+    const stiff = faultCurrent({
+      source: { kind: "transformer", kva: 1000, voltage_v: 480, phases: 3, impedance_pct: 5.75, primary_available_a: 500_000, primary_voltage_v: 12_470 },
+      nodes: [{ name: "MDP", fed_from: "source", size: "500", material: "copper", sets: 4, raceway: "steel", length_ft: 0 }],
+    });
+    const infBus = (1000 * 1000) / (Math.sqrt(3) * 480) / 0.0575;
+    expect(stiff.detail.sourceA).toBeLessThan(infBus);
+    expect(stiff.detail.sourceA).toBeCloseTo(20_884.85, 1);
+  });
+
+  it("handles 1-phase transformer finite primary (100 kVA 7,200→240 V 1φ, 2.5% Z, 3,000 A primary → 14,063 A L-L) and flags center-tapped L-N note (#500)", () => {
+    const out = faultCurrent({
+      source: { kind: "transformer", kva: 100, voltage_v: 240, phases: 1, impedance_pct: 2.5, primary_available_a: 3000, primary_voltage_v: 7200 },
+      nodes: [{ name: "MDP", fed_from: "source", size: "3/0", material: "copper", sets: 2, raceway: "steel", length_ft: 0 }],
+    });
+    // f = 3000 * 7200 * 1 * 2.5 / (100000 * 100) = 5.4; M = 1/6.4 = 0.15625; I_sec = (7200/240) * 0.15625 * 3000 = 14,062.5 A.
+    expect(out.detail.sourceA).toBeCloseTo(14_062.5, 4);
+    expect(out.issues.some((i) => i.severity === "info" && /center-tapped.*1\.5x/i.test(i.message))).toBe(true);
+  });
+
+  it("requires primary_voltage_v when primary_available_a is given and guards transformerFaultStep against non-positive args (#500)", () => {
+    const missing = faultCurrentInput.safeParse({
+      source: { kind: "transformer", kva: 1000, voltage_v: 480, phases: 3, impedance_pct: 5.75, primary_available_a: 5000 },
+      nodes: [{ name: "MDP", fed_from: "source", size: "500", length_ft: 0 }],
+    });
+    expect(missing.success).toBe(false);
+    if (!missing.success) {
+      expect(missing.error.issues.some((i) => i.path.join(".") === "source.primary_voltage_v")).toBe(true);
+    }
+
+    const directMissing = faultCurrent({
+      source: { kind: "transformer", kva: 1000, voltage_v: 480, phases: 3, impedance_pct: 5.75, primary_available_a: 5000 },
+      nodes: [{ name: "MDP", fed_from: "source", size: "500", material: "copper", sets: 4, raceway: "steel", length_ft: 0 }],
+    });
+    expect(directMissing.detail.sourceA).toBe(0);
+    expect(directMissing.issues.some((i) => i.severity === "error" && /primary_voltage_v/i.test(i.message))).toBe(true);
+
+    expect(() => transformerFaultStep(5000, { kva: 1000, primaryV: 0, secondaryV: 480, impedancePct: 5.75, phases: 3 })).toThrow(RangeError);
+    expect(() => transformerFaultStep(-100, { kva: 1000, primaryV: 12_470, secondaryV: 480, impedancePct: 5.75, phases: 3 })).toThrow(RangeError);
   });
 });

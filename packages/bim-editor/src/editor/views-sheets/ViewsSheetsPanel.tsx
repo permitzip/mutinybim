@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { ArrowUpDown, Box, ChevronDown, ChevronRight, Compass, FileText, Layers, MoreHorizontal, Network, PenLine, Plus, Printer, Scissors, Sparkles, SquareDashed, Stamp, TableProperties } from 'lucide-react'
-import { canonicalViewLevel, disciplineLabel, documentIndex, linkedDetailStaleness, listDisciplines, resolveViewProps, type ModelState, type Sheet, type StoredDiagramKind, type ViewElement } from '@permitzip/bim-kernel'
+import { canonicalViewLevel, disciplineLabel, documentIndex, formScheduleSupport, linkedDetailStaleness, listDisciplines, resolveViewProps, type ModelState, type Sheet, type StoredDiagramKind, type ViewElement } from '@permitzip/bim-kernel'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../ui/collapsible'
@@ -422,6 +422,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                                   key={view.id}
                                   view={view}
                                   levelName={viewLevelLabel(model, view)}
+                                  boundPanelName={viewBoundPanelLabel(model, view)}
                                   groupedByLevel={viewGroupBy === 'level'}
                                   onSheet={sheetNumberOf.get(view.id) ?? null}
                                   staleReason={staleDetailReasons.get(view.id) ?? null}
@@ -440,6 +441,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                               key={view.id}
                               view={view}
                               levelName={viewLevelLabel(model, view)}
+                              boundPanelName={viewBoundPanelLabel(model, view)}
                               groupedByLevel={viewGroupBy === 'level'}
                               onSheet={sheetNumberOf.get(view.id) ?? null}
                               staleReason={staleDetailReasons.get(view.id) ?? null}
@@ -463,6 +465,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
                             key={view.id}
                             view={view}
                             levelName={viewLevelLabel(model, view)}
+                            boundPanelName={viewBoundPanelLabel(model, view)}
                             groupedByLevel={false}
                             onSheet={sheetNumberOf.get(view.id) ?? null}
                             staleReason={staleDetailReasons.get(view.id) ?? null}
@@ -565,6 +568,19 @@ export function viewLevelLabel(model: ModelState | null, view: ViewElement): str
 }
 
 /**
+ * Current name of the bound panel for a native panel schedule view, resolved by
+ * `formSchedule.elementId` through the same `fieldText(..., 'name', ...)` path
+ * the live panel schedule form uses. Returns null for non-panel schedules or
+ * deleted/missing panels.
+ */
+export function viewBoundPanelLabel(model: ModelState | null, view: ViewElement): string | null {
+  if (!model || view.viewType !== 'schedule') return null
+  const fs = view.props?.formSchedule
+  if (!fs) return null
+  return formScheduleSupport.boundElementLabel(model, fs)
+}
+
+/**
  * Level suffix shown beside a view name in the sidebar: omitted when already grouped
  * by level or when the view name already contains the level name (case-insensitive),
  * so long view titles keep horizontal room instead of repeating the level.
@@ -616,6 +632,7 @@ function OpenRow({ label, description, active, onOpen, testId }: { label: string
 function ViewRow({
   view,
   levelName,
+  boundPanelName,
   groupedByLevel,
   onSheet,
   staleReason,
@@ -628,6 +645,7 @@ function ViewRow({
 }: {
   view: ViewElement
   levelName: string | null
+  boundPanelName?: string | null
   groupedByLevel: boolean
   onSheet: string | null
   staleReason: string | null
@@ -643,7 +661,9 @@ function ViewRow({
   const draggable = canEdit && onSheet === null && !renaming
   const viewTypeLabel = view.viewType === 'profile' ? 'Profile' : VIEW_TYPE_LABEL[view.viewType]
   const levelSuffix = viewRowLevelSuffix(view.name, levelName, groupedByLevel)
-  const tooltipHeading = levelSuffix ? `${view.name} (${levelSuffix})` : view.name
+  const panelSuffix = boundPanelName?.trim() || null
+  const metaParts = [panelSuffix, levelSuffix].filter((part): part is string => Boolean(part))
+  const tooltipHeading = metaParts.length > 0 ? `${view.name} (${metaParts.join(' · ')})` : view.name
 
   const beginInlineRename = () => {
     if (!canEdit) return
@@ -702,6 +722,11 @@ function ViewRow({
               }}
             >
               <span className="min-w-0 flex-1 truncate text-left">{view.name}</span>
+              {panelSuffix && (
+                <span className="min-w-0 max-w-[35%] shrink truncate text-[11px] text-muted-foreground" data-testid={`view-panel-${view.id}`}>
+                  {panelSuffix}
+                </span>
+              )}
               {levelSuffix && (
                 <span className="min-w-0 max-w-[35%] shrink truncate text-[11px] text-muted-foreground" data-testid={`view-level-${view.id}`}>
                   {levelSuffix}

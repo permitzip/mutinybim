@@ -59,6 +59,19 @@ export function options(def: FormScheduleDefinition): FieldOptions {
   return { rules: def.rules ?? null, ...(def.template.supplyFrom ? { supplyFrom: def.template.supplyFrom } : {}) };
 }
 
+/**
+ * Live display label of the element a form schedule is bound to (`def.elementId`),
+ * resolved through the same `fieldText(..., "name", options(def))` path the live
+ * form renders. Works for every element-bound form schedule kind.
+ */
+export function boundElementLabel(model: Pick<ModelState, "elements">, def: FormScheduleDefinition): string | null {
+  if (!def.elementId) return null;
+  const el = model.elements[def.elementId];
+  if (!el || ("deleted" in el && el.deleted)) return null;
+  const name = fieldText(model.elements, def.elementId, "name", options(def)).trim();
+  return name || null;
+}
+
 export function headerOf(model: Pick<ModelState, "elements">, def: FormScheduleDefinition, subjectId: string | null, opts: FieldOptions) {
   return def.template.header.fields.map((f) => ({ label: f.label, value: subjectId ? cell(f.value, (p) => fieldText(model.elements, subjectId, p, opts)) : cell(f.value, () => "") }));
 }

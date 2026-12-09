@@ -195,4 +195,39 @@ describe("branch_rebase: pull/rebase Main into an open branch (#676)", () => {
     const closedRefused = expectAnswer(await editor.client.request({ type: "branch_rebase" }), "request_refused");
     expect(closedRefused.reason).toMatch(/closed/i);
   });
+
+  it("supports explicit resolutions on branch_rebase to resolve deleted_on_main and both_modified conflicts", async () => {
+    const host = await startHost();
+    const onMain = attach(host.main.hub, avery, "main-avery", { modelId: "site-1" });
+    await settle();
+
+    const created = expectAnswer(await onMain.client.request({ type: "branch_create", name: "Rebase with resolutions" }), "branch_saved");
+    const served = await host.open(created.branch.modelId);
+    if (!served) throw new Error("branch not served");
+    const onBranch = attach(served.hub, jordan, "branch-jordan", { modelId: created.branch.modelId });
+    await settle();
+
+    // Conflict: both sides change sd-1's cfm to different values.
+    onMain.client.submit({ type: "set_terminal_cfm", terminalId: "sd-1", cfm: 510 });
+    onBranch.client.submit({ type: "set_terminal_cfm", terminalId: "sd-1", cfm: 430 });
+    await settle();
+
+    const conflictReply = expectAnswer(await onBranch.client.request({ type: "branch_rebase" }), "branch_rebase_result");
+    expect(conflictReply.status).toBe("conflict");
+    expect(conflictReply.conflicts.some((c) => c.elementId === "sd-1")).toBe(true);
+
+    // Resolve explicitly in favor of Main ("ours").
+    const resolvedReply = expectAnswer(
+      await onBranch.client.request({
+        type: "branch_rebase",
+        resolutions: [{ elementId: "sd-1", choose: "ours" }],
+      }),
+      "branch_rebase_result",
+    );
+    expect(resolvedReply.status).toBe("rebased");
+    expect(resolvedReply.conflicts).toEqual([]);
+    expect(resolvedReply.baseRevision).toBe(onMain.client.confirmedModel()?.revision);
+    await settle();
+    expect(airflowOf(onBranch.client.confirmedModel()?.elements["sd-1"])).toBe(510);
+  });
 });

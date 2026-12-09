@@ -35,13 +35,28 @@ const revision = z.number().int().min(0);
 /** A revision, or that model's head now (a copy's session learns its parent's head this way). */
 const revisionOrHead = z.union([revision, z.literal("head")]);
 
+export const branchRebaseResolutionSchema = z
+  .object({
+    elementId: z.string().min(1).max(200),
+    field: z.string().min(1).max(200).optional(),
+    choose: z.enum(["ours", "theirs", "custom"]),
+    value: z.unknown().optional(),
+  })
+  .strict();
+
+export type BranchRebaseResolutionWire = z.infer<typeof branchRebaseResolutionSchema>;
+
 export const branchClientMessageSchemas = [
   z.object({ type: z.literal("branch_list"), requestId }),
   /** From the head, or from a saved or issued version. On a copy's session: a copy of that copy. */
   z.object({ type: z.literal("branch_create"), requestId, name: z.string().trim().min(1).max(80), fromRevision: revision.optional() }),
   z.object({ type: z.literal("branch_close"), requestId, branchId: z.string().min(1).max(64) }),
-  /** Pull/rebase the parent's (Main's) latest changes into the current open branch without overwriting conflicts. */
-  z.object({ type: z.literal("branch_rebase"), requestId }),
+  /** Pull/rebase the parent's (Main's) latest changes into the current open branch, optionally resolving listed conflicts. */
+  z.object({
+    type: z.literal("branch_rebase"),
+    requestId,
+    resolutions: z.array(branchRebaseResolutionSchema).max(500).optional(),
+  }),
   z.object({ type: z.literal("version_list"), requestId }),
   z.object({ type: z.literal("version_save"), requestId, name: z.string().trim().min(1).max(80), revision: revision.optional() }),
   z.object({ type: z.literal("version_delete"), requestId, versionId: z.string().min(1).max(100) }),

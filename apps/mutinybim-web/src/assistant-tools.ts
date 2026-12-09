@@ -41,7 +41,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitResultSchema, isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { canonicalJson, parseBranchModelId, type Command } from "@permitzip/bim-kernel";
-import { approvalIoFromRequest, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, type ApprovalDecision, type ApprovalGate, type CoreSchemas, type BimToolHost, type ResolveBimCaller, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
+import { approvalIoFromRequest, createActiveBranchStore, createBimToolServer, exportScriptRequests, familySlug, LOCAL_SCHEMAS, PACK_CONTROL_TOOL, parseKeptScript, readKeptScript, renderScriptRequests, sessionBranchActions, type ApprovalDecision, type ApprovalGate, type CoreSchemas, type BimToolHost, type ResolveBimCaller, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
 import { localToolPacks } from "@permitzip/bim-mcp-packs";
 import type { DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
@@ -518,7 +518,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
   function makeHost(person: UserRow, grant: { readonly grantId: string; readonly clientName: string }, runId: string, ownModelIds: readonly string[], server: () => McpServer): BimToolHost & { readonly caller: ResolveBimCaller; readonly runId: string; readonly person: string } {
     const actorId = agentActorId(person.id, runId);
     const modelServer = personModelServer(person, actorId, ownModelIds);
-    const access = { server: modelServer, person: person.id, runId, agentName: grant.clientName };
+    const activeBranches = createActiveBranchStore();
+    const access = { server: modelServer, person: person.id, runId, agentName: grant.clientName, activeBranches };
     const models = localModelAccess(access);
     const baseCaller = localCaller(access);
     const library = new MemoryScriptLibrary(person.id);
@@ -657,6 +658,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       includePrivateNotes,
       reads: { includePrivateNotes },
       previews: () => keptScripts,
+      branches: sessionBranchActions(activeBranches),
+      renderImages: (_extra, _args, model, requests) => renderScriptRequests(model, requests),
       ...(options.saveExport
         ? {
             exportDestinationIssue: (args) => hostedExportDestinationIssue(args.model_id),

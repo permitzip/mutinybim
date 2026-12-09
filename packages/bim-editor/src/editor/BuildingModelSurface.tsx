@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmedExportSource } from './export-3d/saved-export-source'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement } from 'react'
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useEditorNavigation } from '@permitzip/bim-editor/host'
@@ -37,6 +38,7 @@ import { ShowInScheduleButton } from './schedules/ShowInScheduleButton'
 import { loadsBreakdown } from './loads/loads-breakdown'
 import { announceModelSchedules } from './schedules/use-model-schedule-tree'
 import { ModelSession, isNudgeKey, type CatalogEntry, type PlusHandle, type ProposalGhost, type DeletePlan, type ReferenceInfo, type RouteCheck, type Selection, type SlideDrag, type UndoState, type UnplacedState } from './model-session'
+import { confirmedProposalObject, type ProposalObjectFocus } from './ifc-import/proposal-object-focus'
 import { LayoutPrefsProviderFrom } from '@permitzip/bim-editor/editor/layout/LayoutPrefsProvider'
 import { SurfaceRail, RAIL_DEFAULT_WIDTH_PX, type SurfaceRailProps } from './SurfaceRail'
 import { SIDE_RAIL_STRIP_PX } from './layout/ResizableSideRail'
@@ -152,6 +154,8 @@ import type { RedlineReviewRequest } from './views-sheets/redline-review'
 import { routeSlope, slopeChoiceOf } from './route-slope'
 import type { ClickHandler, InheritPick } from './model-session'
 import type { DrawingTool } from './views-sheets/DrawingCanvas'
+import type { PartPositionPreview } from './inspector/PartPositionControls'
+import { privatePartPositionPreviewFor, type PrivatePartPositionPreview } from './views-sheets/private-part-position-preview'
 import { useDraftController } from './views-sheets/draft/useDraftController'
 import { printSheetPdf } from './views-sheets/print-sheet'
 import { useViewBackgroundsFrom, useWarmViewBackgroundsFrom } from './views-sheets/view-backgrounds'
@@ -421,6 +425,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [save, setSave] = useState<SaveState>({ pending: 0, retrying: 0, message: null })
   const [people, setPeople] = useState<ReadonlyMap<string, Presence>>(new Map())
   const [selection, setSelection] = useState<Selection | null>(null)
+  const [privatePartPositionPreview, setPrivatePartPositionPreview] = useState<PrivatePartPositionPreview | null>(null)
   /** The open model as the session last showed it (drag preview included), for every panel through selectors. */
   const [modelStore] = useState(() => new ModelStore())
   /** The session's committed view (no drag preview): the part and run properties in the Inspector read it. */
@@ -830,6 +835,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     latest.current = { openView, level, elevationOf, cameraFor: cameraMemory.cameraFor }
   })
   const openKey = open.kind === 'model' ? `model:${open.mode}` : open.kind === 'hub' ? `hub:${open.section}` : `${open.kind}:${open.id}:${openView?.version ?? 0}`
+  const privatePositionTargetKey = `${openKey}:${viewDisplay}:${sheetModelView ?? ''}`
+  const previewPositionForDrawing = useCallback((partId: string, preview: PartPositionPreview | null) => {
+    setPrivatePartPositionPreview((current) => preview
+      ? { partId, preview, targetKey: privatePositionTargetKey }
+      : current?.partId === partId ? null : current)
+  }, [privatePositionTargetKey])
+  const drawingPositionPreview = privatePartPositionPreviewFor(privatePartPositionPreview, privatePositionTargetKey)
   // Switching projection keeps the picture, so saving it on the view must not re-frame the camera to the crop box.
   const cameraKey = open.kind === 'model' || open.kind === 'hub' || !openView ? openKey : `${open.kind}:${open.id}:${framingSignature(openView)}`
 
@@ -1047,16 +1059,29 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const versionEntries = versions.state.status === 'ready' ? versions.state.entries : null
   const [historyDialog, setHistoryDialog] = useState<'versions' | 'responsibilities' | 'change_orders' | 'propose_merge' | 'copies' | null>(null)
   const [startFrom, setStartFrom] = useState<{ readonly key: string; readonly nonce: number } | null>(null)
+  const [proposalFocus, setProposalFocus] = useState<{ readonly projectId: string; readonly startingBranch: string | null; readonly request: ProposalObjectFocus } | null>(null)
   const openBranch = useCallback((branchId: string | null) => router.replace(withBranch(`${pathname}?${searchParams.toString()}`, branchId)), [pathname, router, searchParams])
+  const inspectProposalObject = useCallback((request: ProposalObjectFocus) => {
+    const base = authorityModelId ? parseBranchModelId(authorityModelId)?.baseModelId ?? authorityModelId : null
+    if (!base || parseBranchModelId(request.modelId)?.baseModelId !== base) {
+      toast('This imported object is not from this model.')
+      return
+    }
+    setProposalFocus({ projectId, startingBranch: pageBranch, request })
+    if (pageBranch !== request.branchId) openBranch(request.branchId)
+  }, [authorityModelId, openBranch, pageBranch, projectId])
   // A branch switch on the same model server keeps the session; edits still saving make it wait, and the address goes back.
   const switchAuthorityUrl = config?.authority?.url ?? null
   const switchModelId = config?.authority?.modelId ?? null
+  const readSavedExportModel = useCallback((shownModelId: string | null) =>
+    confirmedExportSource(sessionRef.current?.syncChannel(), switchModelId, shownModelId), [switchModelId])
   useEffect(() => {
     const session = sessionRef.current
     if (!session || switchAuthorityUrl === null || switchModelId === null) return
     const stayingOn = session.liveModelId()
     const why = session.reconnect({ url: switchAuthorityUrl, modelId: switchModelId })
     if (!why) return
+    setProposalFocus(null)
     toast(why)
     openBranch(stayingOn ? (parseBranchModelId(stayingOn)?.branchId ?? null) : null)
   }, [switchAuthorityUrl, switchModelId, openBranch])
@@ -1119,6 +1144,31 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     [index, viewDisplayPrefs, requested, projectId, authorityModelId, userId],
   )
+
+  useEffect(() => {
+    if (!proposalFocus) return
+    const { request, startingBranch } = proposalFocus
+    if (proposalFocus.projectId !== projectId || pageBranch !== startingBranch && pageBranch !== request.branchId) {
+      setProposalFocus(null)
+      return
+    }
+    if (pageBranch !== request.branchId) return
+    if (connection === 'denied' || loadError) { setProposalFocus(null); return }
+    if (connection !== 'live' || !live || !viewer) return
+    if (authorityModelId !== request.modelId) return
+    const confirmed = live.confirmedModel()
+    if (confirmed?.modelId !== authorityModelId || model?.modelId !== authorityModelId) return
+    setProposalFocus(null)
+    if (!confirmedProposalObject(confirmed, authorityModelId, request)) {
+      toast('The exact import revision or object is no longer open. No object was selected.')
+      return
+    }
+    openItem({ kind: 'model', mode: '3d' })
+    void live.selectProposalObject(request, authorityModelId).then((outcome) => {
+      if (outcome === 'locked') toast('Selection filters exclude this object. Update the selection filters and try again.')
+      if (outcome === 'unavailable') toast('This imported object is no longer available in the proposal.')
+    }).catch((error: unknown) => console.error('[BuildingModelSurface] selecting the imported object failed', error))
+  }, [authorityModelId, connection, live, loadError, model?.modelId, openItem, pageBranch, projectId, proposalFocus, viewer])
 
   // Restore open tabs once the document index arrives. A link to one view skips this. A plan opening stays on the plan and brings a saved strip back around it.
   const restoredOpenScopeRef = useRef<string | null>(null)
@@ -3629,6 +3679,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     store: modelStore,
     onOpenChecklist: () => setCoordinationOpen(true),
     projectId,
+    onInspectProposalObject: inspectProposalObject,
     userId,
     loadError,
     canEdit,
@@ -4349,6 +4400,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 key={open.kind === 'sheet' ? open.id : openView?.id}
                 target={open.kind === 'sheet' ? { kind: 'sheet', sheetId: open.id } : { kind: 'detail', viewId: openView?.id ?? '' }}
                 model={shownModel}
+                privatePartPositionPreview={drawingPositionPreview ?? undefined}
                 historyChannel={syncChannel}
                 onCompareRedline3D={(request) => {
                   openItem({ kind: 'model', mode: '3d' }, 'model', false)
@@ -4554,6 +4606,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       setReviewDrawer('branch_diff')
                       setReviewRailExpandNonce((n) => n + 1)
                     }}
+                    onProposeMerge={() => setHistoryDialog('propose_merge')}
                     onCreateBranchFrom={(revision) => {
                       const match = (versionEntries ?? []).find((e) => e.revision === revision)
                       setStartFrom({ key: match?.key ?? 'now', nonce: Date.now() })
@@ -4866,7 +4919,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     />
                   ) : (
                   <SelectionPanel
+                    key={selection.kind === 'authored' && selection.element.kind === 'part' ? `${privatePositionTargetKey}:${selection.element.id}` : undefined}
                     projectId={projectId}
+                    onPartPositionPreview={previewPositionForDrawing}
                     equipmentParameters={equipmentLibrary.parameters}
                     selection={selection}
                     session={live}
@@ -5375,6 +5430,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             model={shown}
             sheets={index?.sheets ?? []}
             selectedIds={selectedIds}
+            readSavedExportModel={readSavedExportModel}
+            meshReferenceIds={request?.kind === 'export_3d' ? currentReferences.map((reference) => reference.id) : undefined}
             save={setSaveState}
             canEdit={canEdit}
             blockedReason={blockedReason}

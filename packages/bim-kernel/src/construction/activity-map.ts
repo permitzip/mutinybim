@@ -13,10 +13,15 @@ const locator = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("page"), page: z.number().int().min(1), section: text }),
   z.strictObject({ kind: z.literal("record"), key: id }),
 ]);
-const activity = z.strictObject({ id, label: text, kind: z.enum(["work", "payment", "procurement"]), locator });
+const activity = z.strictObject({ id, label: text, kind: z.enum(["work", "payment", "procurement", "milestone"]), locator });
 const measureKey = z.string().regex(/^qto\.[A-Za-z0-9][A-Za-z0-9._:-]*$/).max(128);
-const relationship = z.strictObject({ activityId: id, stageId: id, locator, purpose: z.enum(["context", "quantity_basis"]), measures: z.array(measureKey).min(1).max(128).optional() })
-  .refine((value) => value.purpose !== "context" || value.measures === undefined, "A context link does not select quantity measures.");
+const relationship = z.strictObject({
+  activityId: id, stageId: id, locator, purpose: z.enum(["context", "quantity_basis"]),
+  measures: z.array(measureKey).min(1).max(128).optional(),
+  attribution: z.enum(["primary", "reference"]).optional(),
+})
+  .refine((value) => value.purpose !== "context" || (value.measures === undefined && value.attribution === undefined),
+    "A context link does not select or attribute quantity measures.");
 const modelPin = z.strictObject({ modelId: text, revision: z.number().int().min(0) });
 const request = z.strictObject({
   activitySource: sourceDocumentPinSchema,
@@ -68,6 +73,19 @@ export type ActivityStageLink = Readonly<Omit<Link, "measures">> & {
   readonly missingMeasures: readonly string[];
 };
 
+export interface ActivityQuantityAttribution {
+  /** Joins to the single amount in the named stage's native quantities. */
+  readonly quantityRef: string;
+  readonly stageId: string;
+  readonly status: "attributed" | "reference_only" | "undeclared" | "partially_declared" | "conflicting_primary";
+  readonly primaryActivityId?: string;
+  readonly uses: readonly {
+    readonly activityId: string;
+    readonly attribution: "primary" | "reference" | "undeclared";
+    readonly locator: Link["locator"];
+  }[];
+}
+
 export interface ActivityStageMap {
   readonly format: "mutiny-activity-stage-map-v1";
   readonly status: "review_only" | "review_required";
@@ -76,7 +94,13 @@ export interface ActivityStageMap {
   readonly sources: { readonly activities: Source; readonly links: Source; readonly mappingDigest: string };
   readonly classificationSystem?: string;
   readonly stages: readonly ActivityStageWitness[];
-  readonly activities: readonly (Activity & { readonly coverage: "linked" | "unlinked_work" | "without_geometry"; readonly links: readonly ActivityStageLink[] })[];
+  /** One attribution row per measured native witness, with no second copy of its amount. */
+  readonly quantityAttributions: readonly ActivityQuantityAttribution[];
+  readonly activities: readonly (Activity & {
+    readonly coverage: "linked" | "unlinked_work" | "without_geometry";
+    readonly geometry: "linked_work" | "unlinked_work" | "non_geometric";
+    readonly links: readonly ActivityStageLink[];
+  })[];
 }
 
 const compareText = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
@@ -101,9 +125,11 @@ export function mapConstructionActivities(model: ModelState, input: unknown, cov
   }
 
   const byActivity = new Map<string, Link[]>();
+  const activityKinds = new Map<string, Activity["kind"]>();
   for (const row of activities) {
     if (byActivity.has(row.id)) throw new Error(`The activity source repeats activity ${row.id}.`);
     byActivity.set(row.id, []);
+    activityKinds.set(row.id, row.kind);
   }
   const seen = new Set<string>();
   const stageIds = new Set<string>();
@@ -111,6 +137,9 @@ export function mapConstructionActivities(model: ModelState, input: unknown, cov
   for (const link of links) {
     const activityLinks = byActivity.get(link.activityId);
     if (!activityLinks) throw new Error(`A mapping link names activity ${link.activityId}, which the cited activity source does not contain.`);
+    if (link.attribution === "primary" && activityKinds.get(link.activityId) !== "work") {
+      throw new Error(`Non-geometric activity ${link.activityId} can reference a quantity, but it cannot be its primary work attribution.`);
+    }
     const key = `${link.activityId}\u0000${link.stageId}`;
     if (seen.has(key)) throw new Error(`Activity ${link.activityId} repeats its link to stage ${link.stageId}.`);
     seen.add(key);
@@ -154,6 +183,7 @@ export function mapConstructionActivities(model: ModelState, input: unknown, cov
       ...(plannedStart ? { plannedStart } : {}), ...(plannedFinish ? { plannedFinish } : {}),
       visibleMemberCount: members.get(stageId)?.size ?? 0, quantities: measured.get(stageId) ?? [] });
   }
+  const byQuantity = new Map<string, { readonly stageId: string; readonly uses: ActivityQuantityAttribution["uses"][number][] }>();
   const mapped = activities.map((row): ActivityStageMap["activities"][number] => {
     const mappedLinks = byActivity.get(row.id)!.map((link): ActivityStageLink => {
       const stage = stages.get(link.stageId)!;
@@ -165,14 +195,31 @@ export function mapConstructionActivities(model: ModelState, input: unknown, cov
           : coverage.scope !== "full" ? "withheld_incomplete_slice"
             : selected.length === 0 ? "unmeasured" : missingMeasures.length ? "some_measures_unavailable" : "measured";
       if (quantityStatus !== "context_only" && quantityStatus !== "measured") review = true;
+      for (const line of selected) {
+        const attribution = byQuantity.get(line.key) ?? { stageId: link.stageId, uses: [] };
+        attribution.uses.push({ activityId: row.id, attribution: link.attribution ?? "undeclared", locator: link.locator });
+        byQuantity.set(line.key, attribution);
+      }
       const { measures, ...fields } = link;
       return { ...fields, ...(measures ? { requestedMeasures: measures } : {}), quantityStatus, quantityRefs: selected.map((line) => line.key), missingMeasures };
     });
     const activityCoverage = mappedLinks.length > 0 ? "linked" : row.kind === "work" ? "unlinked_work" : "without_geometry";
     if (activityCoverage === "unlinked_work") review = true;
-    return { ...row, coverage: activityCoverage, links: mappedLinks };
+    const geometry = row.kind !== "work" ? "non_geometric" : mappedLinks.length > 0 ? "linked_work" : "unlinked_work";
+    return { ...row, coverage: activityCoverage, geometry, links: mappedLinks };
+  });
+  const quantityAttributions: ActivityQuantityAttribution[] = [...byQuantity].sort(([a], [b]) => compareText(a, b)).map(([quantityRef, { stageId, uses }]) => {
+    uses.sort((a, b) => compareText(a.activityId, b.activityId));
+    const primary = uses.filter((use) => use.attribution === "primary");
+    const undeclared = uses.filter((use) => use.attribution === "undeclared").length;
+    const status = primary.length > 1 ? "conflicting_primary"
+      : undeclared === uses.length ? "undeclared"
+        : undeclared > 0 ? "partially_declared"
+          : primary.length === 1 ? "attributed" : "reference_only";
+    if (status === "conflicting_primary" || status === "partially_declared") review = true;
+    return { quantityRef, stageId, status, ...(status === "attributed" ? { primaryActivityId: primary[0]!.activityId } : {}), uses };
   });
   return { format: "mutiny-activity-stage-map-v1", status: review ? "review_required" : "review_only", plannedOnly: true, model: modelReceipt,
     sources: { activities: activitySource, links: mappingSource, mappingDigest: contentDigest(parsed.data) },
-    ...(classificationSystem ? { classificationSystem } : {}), stages: [...stages.values()], activities: mapped };
+    ...(classificationSystem ? { classificationSystem } : {}), stages: [...stages.values()], quantityAttributions, activities: mapped };
 }

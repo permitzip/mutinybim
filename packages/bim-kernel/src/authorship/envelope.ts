@@ -1,3 +1,4 @@
+import { CONTENT_DIGEST_RE } from "../graph/document-evidence";
 import { PROVIDER_ID, authorWords, readAuthorRef, sameAuthor, writeAuthorRef, type AuthorRefJson } from "./author";
 import { AuthorshipWriteError, type Attribution, type AuthorshipRead, type SignatureEnvelope } from "./types";
 
@@ -6,7 +7,6 @@ export const SIGNATURE_ENVELOPE_VERSION = 1;
 
 const KNOWN = new Set(["v", "alg", "provider", "keyId", "signer", "payloadDigest", "signature", "certChain", "signedAt"]);
 const ALG = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
-const SHA256_DIGEST = /^sha256:[0-9a-f]{64}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+={0,2}$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -79,9 +79,10 @@ export type SignatureEnvelopeJson = {
 };
 
 /**
- * Strict writer. Writes format 1 only, with a `sha256:` digest, base64url
- * signature, base64 certificates and a person as signer. Extensions a reader
- * kept are written back unchanged; this writer never invents one.
+ * Strict wire writer. Format 1 accepts a complete SHA-256, SHA-384 or SHA-512
+ * content digest, a base64url signature, base64 certificates and a person as
+ * signer. It does not check algorithm/provider support or the signature itself.
+ * Extensions a reader kept are written back unchanged.
  */
 export function writeSignatureEnvelope(env: SignatureEnvelope): SignatureEnvelopeJson {
   if (env.v !== SIGNATURE_ENVELOPE_VERSION) throw new AuthorshipWriteError(`This release writes signature format ${SIGNATURE_ENVELOPE_VERSION}, not ${env.v}.`);
@@ -89,7 +90,7 @@ export function writeSignatureEnvelope(env: SignatureEnvelope): SignatureEnvelop
   if (!ALG.test(env.alg)) throw new AuthorshipWriteError(`"${env.alg}" isn't a signature algorithm name.`);
   if (!PROVIDER_ID.test(env.provider)) throw new AuthorshipWriteError(`"${env.provider}" isn't a provider id.`);
   if (env.keyId.length === 0 || env.keyId.length > 512) throw new AuthorshipWriteError("A signature's key id must be 1-512 characters.");
-  if (!SHA256_DIGEST.test(env.payloadDigest)) throw new AuthorshipWriteError("A signature must name what it signed as sha256:<64 lowercase hex>.");
+  if (!CONTENT_DIGEST_RE.test(env.payloadDigest)) throw new AuthorshipWriteError("A signature must name what it signed with a complete sha256, sha384, or sha512 digest in lowercase hex.");
   if (env.signature.length > MAX_SIGNATURE || !BASE64URL.test(env.signature)) throw new AuthorshipWriteError("A signature value must be base64url text under 64 KB.");
   if (env.certChain !== undefined) {
     if (env.certChain.length === 0 || env.certChain.length > MAX_CERTS) throw new AuthorshipWriteError(`A certificate chain holds 1-${MAX_CERTS} certificates.`);

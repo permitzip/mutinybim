@@ -16,6 +16,7 @@ import { branchFitsTrunk, connectorDomainOf, fittingLabel, sameSize, sizeFitsDom
 import { convert, isUnitCode } from "@permitzip/bim-units";
 import { familyMismatch, fittingFamilies, fittingFamily, resolveParams, type FittingFamily } from "../routing/fittings/library";
 import { jointIssue, pipeParams } from "../routing/pipe/families";
+import { isGravity, pipeDesignSchema } from "../routing/pipe/design";
 import { accessoryIssue, hostedPipeIssues } from "../routing/pipe/run-checks";
 import { pipeTurnAngles } from "../routing/pipe/turn-angles";
 import { PIPE_TURN_TOLERANCE_DEG, type RunIssue } from "../routing/validate";
@@ -113,7 +114,14 @@ const slab: ImportRuleDef = {
     if (typeof level === "string") return fail(level);
     const prism = verticalPrism(p.geometry);
     if (!prism) return fail(p.geometry.unread ? `its shape is ${p.geometry.unread}` : "it isn't flat (sloped or shaped)");
-    const record: Slab = { ...base(ctx, p, level), kind: "slab", outline: prism.outline.map(roundPlan), thickness: round(prism.top - prism.bottom) };
+    const outline = prism.outline.map(roundPlan);
+    // Native slabs are placed by their top face. The IFC extrusion may start on
+    // either face, and containment alone does not place its solid at storey height.
+    const offsetMm = steady(prism.top - level.elevationMm);
+    const record: Slab = {
+      ...base(ctx, p, level), kind: "slab", outline, thickness: round(prism.top - prism.bottom),
+      ...(offsetMm ? { placement: { kind: "area", levelId: level.id, outline, offsetMm, vertical: "top" } } : {}),
+    };
     return { ok: true, records: [record] };
   },
 };
@@ -399,6 +407,9 @@ function systemFor(ctx: ImportRuleContext, p: ImportProduct, domain: RunDomain):
     const best = systemRowOf(group, connectorDomainOf(domain));
     if (!best) return `no registered system kind matches its system "${group.name ?? groupId}"`;
     const stated = statedSystemClass(group);
+    const slopes = domain === "pipe" && best.id === group.stated?.systemKind && isGravity(best.id)
+      ? pipeDesignSchema.shape.slopes.safeParse(group.stated.pipeSlopeBands)
+      : undefined;
     const record: MepSystem = {
       id: ctx.idFor(groupId),
       kind: "mep_system",
@@ -411,6 +422,7 @@ function systemFor(ctx: ImportRuleContext, p: ImportProduct, domain: RunDomain):
       provenance: { ifcGlobalId: groupId, source: ctx.provenance(p).source },
       ...(stated ? { classId: stated.classId } : {}),
       ...(stated && Object.keys(stated.values).length > 0 ? { values: stated.values } : {}),
+      ...(slopes?.success && slopes.data ? { design: { pipe: { slopes: slopes.data } } } : {}),
     };
     return record;
   });

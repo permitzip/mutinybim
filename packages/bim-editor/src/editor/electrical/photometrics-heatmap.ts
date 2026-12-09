@@ -91,7 +91,8 @@ export function buildPhotometricsHeatmap(
       calculationMode: 'detailed',
     })
     const defaultCellMm = res.gridSpacingFt * MM_PER_FT
-    const cells: ScalarHeatmapCell[] = res.gridPoints.map((pt) => {
+    const checkedPoints = res.paths.flatMap((path) => path.evidence.status === 'not_checked' ? [] : path.gridPoints)
+    const cells: ScalarHeatmapCell[] = checkedPoints.map((pt) => {
       const sz = pt.cellSizeMm ?? defaultCellMm * 0.96
       return {
         xMm: pt.xMm,
@@ -118,8 +119,10 @@ export function buildPhotometricsHeatmap(
     const summary =
       res.paths.length === 0
         ? 'Egress 3D heatmap: no corridor, stair, or exit discharge paths found on this level.'
-        : `Egress 3D heatmap (${res.pass ? 'PASS' : 'FAIL'}): ${res.passingPaths}/${res.paths.length} paths pass (incl. 3D stair treads) — init ${res.overallAvgFc.toFixed(1)} avg / ${res.overallMinFc.toFixed(2)} min fc, 90-min ${res.overallAvgFc90Min.toFixed(1)} / ${res.overallMinFc90Min.toFixed(2)} fc.`
-    return { overlay, summary, pass: res.pass }
+        : res.coverage.status === 'not_checked'
+          ? 'Egress 3D heatmap: not checked for every path. Review the route and emergency fixture evidence.'
+          : `Egress 3D heatmap (${res.pass ? 'PASS' : 'FAIL'}): ${res.passingPaths}/${res.paths.length} paths pass (incl. 3D stair treads) — init ${res.overallAvgFc.toFixed(1)} avg / ${res.overallMinFc.toFixed(2)} min fc, 90-min ${res.overallAvgFc90Min.toFixed(1)} / ${res.overallMinFc90Min.toFixed(2)} fc.`
+    return { overlay, summary, pass: res.coverage.status === 'pass' }
   }
 
   if (mode === 'surfaces') {

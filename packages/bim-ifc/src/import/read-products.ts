@@ -4,6 +4,7 @@ import { isIfcGuid } from "../guid";
 import { generalEntitiesOf } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
 import { fittingMakeOf } from "../fitting-params";
+import { SYSTEM_SLOPE_BANDS, readSystemSlopeBands } from "../system-slope-evidence";
 import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, THERMAL_UNIT_TYPE, glassLabel, glassLayerCount, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "../glazing-pset";
 import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../parameter-keys";
 import { UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
@@ -270,7 +271,8 @@ function groupStated(set: Readonly<Record<string, ParamValue>> | undefined): Imp
   };
   const systemKind = text("Kind");
   const classId = text("Class");
-  return systemKind || classId ? { systemKind, classId } : null;
+  const pipeSlopeBands = systemKind ? readSystemSlopeBands(set?.[SYSTEM_SLOPE_BANDS]) : undefined;
+  return systemKind || classId ? { systemKind, classId, ...(pipeSlopeBands ? { pipeSlopeBands } : {}) } : null;
 }
 
 /** The set the exporter writes on a group that is a served-from link: which member feeds the rest, from which output and positions. */
@@ -958,6 +960,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   const products: ImportProduct[] = [];
   const unreadable: ImportSource["unreadable"][number][] = [];
   const unreadableObjects: ImportUnreadableObject[] | undefined = opts.collectObjectEvidence ? [] : undefined;
+  const checkedIds = opts.collectObjectEvidence ? new Set<string>() : undefined;
+  const duplicateSourceIds = opts.collectObjectEvidence ? new Set<string>() : undefined;
   const shapeless = new Map<string, number>();
   const noShape = "it has no shape of its own (its parts may come in on their own)";
   let seen = 0;
@@ -971,6 +975,10 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const entity = schemaEntity(e.type);
     // Without a placement, distinguish product occurrences from types, relationships and properties.
     if (!placed && entity !== "IfcSpace" && entity !== "IfcGrid" && (entity.endsWith("Type") || !isInstantiableEntity(entity))) continue;
+    if (checkedIds && isIfcGuid(sourceId)) {
+      if (checkedIds.has(sourceId)) duplicateSourceIds?.add(sourceId);
+      else checkedIds.add(sourceId);
+    }
     if (++seen % 2000 === 0 && opts.isCancelled?.()) throw new IfcReadCancelled();
     const spatial = e.type === "IFCSPACE";
     const type = typeOf.get(e.id);
@@ -1097,7 +1105,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     });
   }
   for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: noShape });
-  return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable, ...(unreadableObjects ? { unreadableObjects } : {}) };
+  return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable,
+    ...(unreadableObjects ? { unreadableObjects } : {}), ...(duplicateSourceIds ? { duplicateSourceIds: [...duplicateSourceIds] } : {}) };
 }
 
 function numberOf(t: StepToken | undefined, scale: number): number | null {

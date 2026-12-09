@@ -1,12 +1,11 @@
 import { z } from "zod";
-import { sha256HexOf } from "../authorship/canonical";
+import { CONTENT_DIGEST_RE, matchesContentDigest, payloadDigest } from "../authorship/canonical";
 
 /** Host-restricted project asset key, not a file path, URL, or share permission. */
 const assetRef = z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/);
 /** Canonical SHA-256 content digest format. */
 export const SHA256_DIGEST_RE = /^sha256:[a-f0-9]{64}$/;
-/** Algorithm-agile content digest format (SHA-256 default; SHA-384 / SHA-512 accepted for CNSA 2.0 / post-quantum archival pinning). */
-export const CONTENT_DIGEST_RE = /^(?:sha256:[a-f0-9]{64}|sha384:[a-f0-9]{96}|sha512:[a-f0-9]{128})$/;
+export { CONTENT_DIGEST_RE } from "../authorship/canonical";
 export const sha256DigestSchema = z.string().regex(CONTENT_DIGEST_RE);
 const sourcePinId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/);
 /** Canonical pinned reference to an immutable external source document or snapshot (id, revision, content digest). */
@@ -69,11 +68,16 @@ export type EvidenceDocumentSource = { readonly assetRef: string; readonly bytes
   { readonly kind: "worksheet"; readonly sheets: readonly { readonly name: string; readonly rows: number; readonly columns: number }[] }
 );
 
-/** Refuses stale bytes and out-of-document locators before a host presents the source as verified. */
-export function resolveDocumentEvidence(raw: unknown, source: EvidenceDocumentSource): DocumentEvidenceAnchor {
+const EXACT_BYTES_ERROR = "The asset does not have the exact bytes recorded as evidence.";
+
+function evidenceForSource(raw: unknown, source: EvidenceDocumentSource): DocumentEvidenceAnchor {
   const evidence = documentEvidenceOf(raw);
   if (!evidence || evidence.assetRef !== source.assetRef) throw new Error("This is not the referenced project asset.");
-  if (!source.bytes.byteLength || source.bytes.byteLength > 32 * 1024 * 1024 || evidence.digest !== `sha256:${sha256HexOf(source.bytes)}`) throw new Error("The asset does not have the exact bytes recorded as evidence.");
+  if (!source.bytes.byteLength || source.bytes.byteLength > 32 * 1024 * 1024) throw new Error(EXACT_BYTES_ERROR);
+  return evidence;
+}
+
+function verifyDocumentLocator(evidence: DocumentEvidenceAnchor, source: EvidenceDocumentSource): DocumentEvidenceAnchor {
   const loc = evidence.locator;
   switch (loc.kind) {
     case "pdf_page":
@@ -92,4 +96,22 @@ export function resolveDocumentEvidence(raw: unknown, source: EvidenceDocumentSo
     }
   }
   return evidence;
+}
+
+/** Synchronous compatibility path for a historical SHA-256 anchor. */
+export function resolveDocumentEvidence(raw: unknown, source: EvidenceDocumentSource): DocumentEvidenceAnchor {
+  const evidence = evidenceForSource(raw, source);
+  if (evidence.digest !== payloadDigest(source.bytes)) throw new Error(EXACT_BYTES_ERROR);
+  return verifyDocumentLocator(evidence, source);
+}
+
+/** Verify the recorded digest and locator against the exact, already authorized bytes a host supplies. */
+export async function resolvePinnedDocumentEvidence(
+  raw: unknown,
+  source: EvidenceDocumentSource,
+  subtle?: Pick<SubtleCrypto, "digest"> | null,
+): Promise<DocumentEvidenceAnchor> {
+  const evidence = evidenceForSource(raw, source);
+  if (!await matchesContentDigest(source.bytes, evidence.digest, subtle)) throw new Error(EXACT_BYTES_ERROR);
+  return verifyDocumentLocator(evidence, source);
 }

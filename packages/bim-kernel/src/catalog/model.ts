@@ -7,7 +7,7 @@ import { ZERO_TOTALS } from "../quantities";
 import { connectionFieldRows, connectionFieldValue, withConnectionStandIns } from "./connection-field-point";
 import { catalogEntryRow } from "./entry-point";
 import { catalogKey } from "./kernel-rows";
-import { connectionTypeTrade, type CatalogEntry, type CatalogEntryOf, type CatalogEntryType, type CatalogTrade, type ConnectionTypeEntry, type ServiceCatalogElement } from "./types";
+import { connectionTypeTrade, type CatalogEntry, type CatalogEntryOf, type CatalogEntryType, type CatalogTrade, type ConnectionTypeEntry, type LoadTemplateEntry, type ServiceCatalogElement } from "./types";
 
 export { catalogKey } from "./kernel-rows";
 
@@ -52,6 +52,10 @@ export function connectionTypeOf(elements: Elements, designator: string): Connec
   return catalogEntryOf(elements, "connection_type", designator);
 }
 
+export function loadTemplateOf(elements: Elements, key: string): LoadTemplateEntry | null {
+  return catalogEntryOf(elements, "load_template", key);
+}
+
 export interface CatalogRecord<E = CatalogEntry> {
   readonly id: ElementId;
   readonly entry: E;
@@ -85,6 +89,8 @@ export function catalogRecords<T extends CatalogEntryType>(model: Pick<ModelStat
 }
 
 export const connectionTypes = (model: Pick<ModelState, "elements">) => catalogRecords(model, "connection_type");
+
+export const loadTemplates = (model: Pick<ModelState, "elements">) => catalogRecords(model, "load_template");
 
 /** Connection types a trade's picker lists (records saved before trades read as the first trade). */
 export function connectionTypesOfTrade(model: Pick<ModelState, "elements">, trade: CatalogTrade): readonly CatalogRecord<ConnectionTypeEntry>[] {

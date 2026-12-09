@@ -1,14 +1,18 @@
 /**
  * @jest-environment node
  */
+import { createHash } from "node:crypto";
+import { ACadVersion, BlockRecord, CadDocument, DwgWriter, DxfWriter, Insert, Line, XYZ } from "@node-projects/acad-ts";
 import {
   asElementId,
   asRevision,
   buildSheetSceneFor,
   buildViewScene,
   checkUnderlayAlignment,
+  compareUnderlayLinework,
   DEFAULT_SETTINGS,
   executeCommand,
+  reviewUnderlayOpeningImpacts,
   resolveUnderlayFrame,
   underlayWorldGeometry,
   withUpgradePolicy,
@@ -66,6 +70,149 @@ function sampleBuilding(): ModelState {
 }
 
 describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alignment", () => {
+  it.each(["dwg", "dxf"] as const)("reports unopened external declarations in a %s without dropping local geometry", (format) => {
+    const doc = new CadDocument(ACadVersion.AC1018);
+    const attach = new BlockRecord("ExternalGrid", "lookup-elsewhere/structure.dwg");
+    const overlay = new BlockRecord("ExternalLevels", "lookup-elsewhere/levels.dwg", true);
+    const local = new BlockRecord("LocalWall");
+    const line = new Line();
+    line.startPoint = new XYZ(0, 0, 0);
+    line.endPoint = new XYZ(30, 0, 0);
+    local.entities.add(line);
+    doc.blockRecords?.addRange([attach, overlay, local]);
+    doc.entities?.add(new Insert(attach));
+    doc.entities?.add(new Insert(attach));
+    doc.entities?.add(new Insert(overlay));
+    doc.entities?.add(new Insert(local));
+    const chunks: string[] = [];
+    if (format === "dxf") DxfWriter.writeToStream({ write: (chunk: string) => { chunks.push(chunk); } }, doc, false);
+    const bytes = format === "dwg" ? DwgWriter.writeToBuffer(doc) : new TextEncoder().encode(chunks.join(""));
+    const parsed = parseCadFile(bytes, { format });
+    expect(parsed.vectors.externalDrawingCount).toBe(2);
+    expect(parsed.vectors.segments).toHaveLength(1);
+    expect(parsed.warnings.join(" ")).toContain("Referenced files were not opened.");
+    expect(JSON.stringify(parsed)).not.toContain("lookup-elsewhere");
+    const linked = runAll(sampleBuilding(), [{
+      type: "place_underlay",
+      underlayId: "coverage",
+      levelId: "L1",
+      source: { format, provider: "local.cad", ref: `coverage.${format}`, name: `Coverage.${format}` },
+      calibration: { method: "cad_units", unit: "mm" },
+      vectors: parsed.vectors,
+    }]);
+    expect(JSON.parse(JSON.stringify(linked)).elements.coverage.vectors.externalDrawingCount).toBe(2);
+  });
+
+  function drawing(lines: readonly (readonly [number, number, number, number, number?])[]) {
+    const doc = new CadDocument(ACadVersion.AC1018);
+    for (const [x1, y1, x2, y2, z = 0] of lines) {
+      const line = new Line();
+      line.startPoint = new XYZ(x1, y1, z);
+      line.endPoint = new XYZ(x2, y2, z);
+      doc.entities?.add(line);
+    }
+    const chunks: string[] = [];
+    DxfWriter.writeToStream({ write: (chunk: string) => { chunks.push(chunk); } }, doc, false);
+    return parseCadFile(new TextEncoder().encode(chunks.join("")), { format: "dxf" }).vectors;
+  }
+
+  it("compares two parsed DXF issues in the model plane, preserves duplicates and does not apply an edit", () => {
+    const before = drawing([[0, 0, 900, 0], [0, 2000, 1200, 2000], [0, 2000, 1200, 2000]]);
+    const after = drawing([[100, 0, 1000, 0], [1200, 2000, 0, 2000]]);
+    const commands = (["prior", "next", "other"] as const).map((id, i): Command => ({
+      type: "place_underlay",
+      underlayId: id,
+      levelId: id === "other" ? "L2" : "L1",
+      source: { format: "dxf", provider: "local.cad", ref: `${id}.dxf`, name: `A-101 Rev ${i + 1}.dxf` },
+      calibration: { method: "cad_units", unit: "mm" },
+      vectors: id === "prior" ? before : after,
+    }));
+    const placed = runAll(sampleBuilding(), [...commands, { type: "edit_underlay", underlayId: "prior", hidden: true }]);
+    const persisted = JSON.stringify(placed);
+    const report = compareUnderlayLinework(placed, "prior", "next", 1);
+    expect(report).toMatchObject({
+      modelRevision: placed.revision,
+      before: { underlayId: "prior", sourceName: "A-101 Rev 1.dxf" },
+      after: { underlayId: "next", sourceName: "A-101 Rev 2.dxf" },
+      scope: "stored_segments_only",
+      unchanged: 1,
+      addedCount: 1,
+      removedCount: 2,
+      added: [{ startMm: { x: 100, y: 0, z: 0 }, endMm: { x: 1000, y: 0, z: 0 }, count: 1 }],
+      truncated: false,
+    });
+    expect(compareUnderlayLinework(placed, "prior", "next", 1, 1)).toMatchObject({ removedCount: 2, truncated: true });
+    expect(() => compareUnderlayLinework(placed, "prior", "other", 1)).toThrow("different planes");
+    expect(() => compareUnderlayLinework(placed, "prior", "next", 0)).toThrow("positive comparison grid");
+    expect(JSON.stringify(placed)).toBe(persisted);
+  });
+
+  it("reports all changed DXF occurrences crossing explicitly selected saved opening footprints, not geometry on other elevations", () => {
+    const east = 24 * FT;
+    const before = drawing([
+      [-9999, 0, -9000, 0], [0, 60, 2200, 60], [4300, -50, 4600, -50],
+      [east - 30, 500, east - 30, 2400],
+    ]);
+    const after = drawing([
+      [-9999, 1, -9000, 1], [0, 80, 2200, 80], [2200, 80, 0, 80], [4300, -50, 4600, -50],
+      [4200, 0, 4700, 0, 10], [1700, 120, 1800, 125],
+      [east + 30, 500, east + 30, 2400],
+    ]);
+    const place = (id: string, vectors: typeof before, levelId = "L1"): Command => ({
+      type: "place_underlay", underlayId: id, levelId,
+      source: { format: "dxf", provider: "local.cad", ref: `${id}.dxf`, name: `${id}.dxf` },
+      calibration: { method: "cad_units", unit: "mm" }, vectors,
+    });
+    const wallOpening = (id: string, s: number, hostId = "w-south"): Command => ({
+      type: "create_hosted", elementId: id, kind: "opening", openingType: "door", hostId, s, side: 1,
+      size: { widthMm: 900, heightMm: 2100 },
+    });
+    const model = runAll(sampleBuilding(), [
+      wallOpening("selected", 1500), wallOpening("unaffected", 4500), wallOpening("turned", 1500, "w-east"),
+      place("prior", before), place("revised", after), place("higher", after, "L2"),
+    ]);
+    const frozen = JSON.stringify(model);
+    const report = reviewUnderlayOpeningImpacts(model, "prior", "revised", ["unaffected", "turned", "selected"], 1);
+    expect(report).toMatchObject({
+      modelRevision: model.revision, levelId: "L1", scope: "plan_footprint_contact_only",
+      before: { underlayId: "prior", version: model.elements.prior?.version },
+      after: { underlayId: "revised", version: model.elements.revised?.version },
+      checkedOpeningIds: ["selected", "turned", "unaffected"],
+      affected: [
+        { openingId: "selected", hostWallId: "w-south", addedOccurrences: 2, removedOccurrences: 1, addedExample: { count: 2 } },
+        { openingId: "turned", hostWallId: "w-east", addedOccurrences: 1, removedOccurrences: 1 },
+      ],
+    });
+    expect(reviewUnderlayOpeningImpacts(model, "prior", "revised", ["unaffected"], 100).affected).toEqual([]);
+    expect(() => reviewUnderlayOpeningImpacts(model, "prior", "higher", ["selected"], 1)).toThrow("same saved level");
+    expect(() => reviewUnderlayOpeningImpacts(model, "prior", "revised", ["w-south"], 1)).toThrow("not a saved native opening");
+    expect(() => reviewUnderlayOpeningImpacts(model, "prior", "revised", ["selected", "selected"], 1)).toThrow("distinct");
+    expect(JSON.stringify(model)).toBe(frozen);
+  });
+
+  it("persists an original file digest separately from extracted vectors and PDF measurement evidence", () => {
+    const model = sampleBuilding();
+    const dxf = exportDxf(model, { kind: "view", viewId: asElementId("v-plan") }, { unit: "mm" }, STAMP);
+    const parsed = parseCadFile(dxf.bytes, { format: "dxf" });
+    const sourceFileDigest = `sha256:${createHash("sha256").update(dxf.bytes).digest("hex")}`;
+    const linked = runAll(model, [{
+      type: "place_underlay",
+      underlayId: "source-check",
+      levelId: "L1",
+      source: { format: "dxf", provider: "local.cad", ref: "source-check.dxf", name: "A-101.dxf", sourceFileDigest },
+      calibration: { method: "cad_units", unit: "mm" },
+      vectors: parsed.vectors,
+    }]);
+    const reopened = JSON.parse(JSON.stringify(linked)) as ModelState;
+    expect(reopened.elements["source-check"]).toMatchObject({
+      source: { sourceFileDigest },
+      vectors: { sourceVersion: parsed.sourceVersion },
+    });
+    expect(reopened.elements["source-check"]).not.toHaveProperty("source.sourceDigest");
+    const edited = runAll(reopened, [{ type: "edit_underlay", underlayId: "source-check", opacityPct: 51 }]);
+    expect(edited.elements["source-check"]).toHaveProperty("source.sourceFileDigest", sourceFileDigest);
+  });
+
   it("exports deterministic binary DWG (AC1015/AC1018/AC1032) and DXF across model, level, elements, view, and sheet scopes", () => {
     const model = sampleBuilding();
     const project = { id: model.modelId, name: "CAD Test Building" };
@@ -220,25 +367,26 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
   it("extracts vector linework and text from a scaled PDF operator stream", () => {
     // PDF ops matching pdfjs OPS constants: moveTo(13), lineTo(14), rectangle(19), stroke(20), constructPath(91)
     const OPS = { save: 10, restore: 11, transform: 12, moveTo: 13, lineTo: 14, curveTo: 15, curveTo2: 16, curveTo3: 17, closePath: 18, rectangle: 19, stroke: 20, closeStroke: 21, fill: 22, eoFill: 23, fillStroke: 24, eoFillStroke: 25, closeFillStroke: 26, closeEOFillStroke: 27, endPath: 28, setStrokeRGBColor: 59, setStrokeGray: 57, setStrokeCMYKColor: 61, setFillRGBColor: 58, setFillGray: 56, setFillCMYKColor: 60, constructPath: 91 };
+    const opList = {
+      fnArray: [
+        OPS.setStrokeRGBColor,
+        OPS.moveTo,
+        OPS.lineTo,
+        OPS.stroke,
+        OPS.rectangle,
+        OPS.stroke,
+      ],
+      argsArray: [
+        [0.1, 0.2, 0.6],
+        [72, 72],
+        [288, 72],
+        [],
+        [72, 144, 144, 72],
+        [],
+      ],
+    };
     const { vectors } = extractPdfVectorsFromOps(
-      {
-        fnArray: [
-          OPS.setStrokeRGBColor,
-          OPS.moveTo,
-          OPS.lineTo,
-          OPS.stroke,
-          OPS.rectangle,
-          OPS.stroke,
-        ],
-        argsArray: [
-          [0.1, 0.2, 0.6],
-          [72, 72],
-          [288, 72],
-          [],
-          [72, 144, 144, 72],
-          [],
-        ],
-      },
+      opList,
       OPS,
       [{ str: "OFFICE 101", transform: [12, 0, 0, 12, 100, 170] }],
       612,
@@ -246,6 +394,16 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
     );
     expect(vectors.segments.length).toBeGreaterThanOrEqual(5);
     expect(vectors.texts?.some((t) => t.text.includes("OFFICE 101"))).toBe(true);
+
+    // Same linework with no text items: keep the linework and warn about the missing text.
+    const noText = extractPdfVectorsFromOps(opList, OPS, [], 612, 792);
+    expect(noText.vectors.segments.length).toBeGreaterThanOrEqual(5);
+    expect(noText.vectors.texts).toBeUndefined();
+    expect(noText.warnings).toEqual(["Vector linework was extracted from this PDF page, but no usable text was found on it; room labels and other text were not imported."]);
+
+    // One valid text item clears the warning.
+    const oneText = extractPdfVectorsFromOps(opList, OPS, [{ str: "OFFICE 101", transform: [12, 0, 0, 12, 100, 170] }], 612, 792);
+    expect(oneText.warnings).toEqual([]);
   });
 
   it("seeds Showcase with linked CAD plan + vertical section, builds 3D batches, verifies alignment, and exports DWG", () => {

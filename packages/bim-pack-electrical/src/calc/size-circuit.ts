@@ -11,7 +11,7 @@ import { conductorAmpacity, conduitFill, conduitLabel, defaultTerminalTemp, effe
  * and the conduit. Every step cites the clause or table it used.
  */
 
-export const CIRCUIT_SYSTEMS = ["1ph_2w", "1ph_2pole", "3ph_3w", "3ph_4w"] as const;
+export const CIRCUIT_SYSTEMS = ["1ph_2w", "1ph_2pole", "1ph_3w", "3ph_3w", "3ph_4w"] as const;
 
 /** When parallel sets are chosen automatically, each conductor stays at or below this size if any number of sets allows it (pulling and terminating larger conductors is impractical): a design preference. */
 export const PARALLEL_PREFERRED_MAX: ConductorSize = "600";
@@ -20,15 +20,18 @@ export type CircuitSystem = (typeof CIRCUIT_SYSTEMS)[number];
 const SYSTEM: Readonly<Record<CircuitSystem, { readonly phases: 1 | 3; readonly hots: number; readonly neutral: boolean; readonly ccc: number; readonly label: string }>> = {
   "1ph_2w": { phases: 1, hots: 1, neutral: true, ccc: 2, label: "single-phase, line to neutral (2 wire)" },
   "1ph_2pole": { phases: 1, hots: 2, neutral: false, ccc: 2, label: "single-phase, line to line (2 pole, no neutral)" },
+  "1ph_3w": { phases: 1, hots: 2, neutral: true, ccc: 2, label: "single-phase, 3 wire (2 pole with neutral)" },
   "3ph_3w": { phases: 3, hots: 3, neutral: false, ccc: 3, label: "three-phase, 3 wire" },
   "3ph_4w": { phases: 3, hots: 3, neutral: true, ccc: 3, label: "three-phase, 4 wire (balanced neutral not counted)" },
 };
 
+export const CIRCUIT_SYSTEM_SPEC = SYSTEM;
+
 export const sizeCircuitInput = z
   .object({
     circuit: z.enum(["branch", "feeder"]).describe("A branch circuit (210.19 / 210.20) or a feeder (215.2 / 215.3)."),
-    system: z.enum(CIRCUIT_SYSTEMS).describe("1ph_2w: one hot and a neutral (120 V, 277 V). 1ph_2pole: two hots, no neutral (208 V, 240 V, 480 V single-phase). 3ph_3w / 3ph_4w: three-phase without / with a neutral."),
-    voltage_v: z.number().positive().max(1000).describe("Nominal voltage the drop is a percent of: line to neutral for 1ph_2w (277), line to line otherwise (208, 480)."),
+    system: z.enum(CIRCUIT_SYSTEMS).describe("1ph_2w: one hot and a neutral (120 V, 277 V). 1ph_2pole: two hots, no neutral (208 V, 240 V, 480 V single-phase). 1ph_3w: two hots and a neutral (120/240 V, 120/208 V, 277/480 V single-phase 3-wire). 3ph_3w / 3ph_4w: three-phase without / with a neutral."),
+    voltage_v: z.number().positive().max(1000).describe("Nominal voltage the drop is a percent of: line to neutral for 1ph_2w (120, 277), line to line otherwise (208, 240, 480)."),
     continuous_load_a: z.number().min(0).max(6000).default(0).describe("Load expected to run 3 hours or more, amps (counted at 125%)."),
     noncontinuous_load_a: z.number().min(0).max(6000).default(0).describe("The rest of the load, amps."),
     length_ft: z.number().positive().max(10000).optional().describe("One-way length of the run, feet. Without it, voltage drop is not checked."),
@@ -37,7 +40,7 @@ export const sizeCircuitInput = z
     terminal_temp_c: z.union([z.literal(60), z.literal(75)]).optional().describe("Termination rating. Omit to use 110.14(C)(1): 60°C at 100 A or less, 75°C above. Give 75 when the equipment is listed and marked for 75°C."),
     ocpd_a: z.number().int().positive().max(6000).optional().describe("Keep this breaker or fuse rating (e.g. a 20 A branch breaker) instead of the minimum."),
     ambient_c: z.number().min(-40).max(85).optional().describe("Ambient temperature, °C (default from the design criteria, 30°C)."),
-    current_carrying_conductors: z.number().int().min(1).max(100).optional().describe("Current-carrying conductors in the raceway (default from the system: 2 for single-phase, 3 for three-phase)."),
+    current_carrying_conductors: z.number().int().min(1).max(100).optional().describe("Current-carrying conductors in the raceway (default from the system: 2 for single-phase, 3 for 1ph_3w on 208/480 V wye per 310.15(E)(2) and for three-phase)."),
     conduit: z.enum(["emt", "pvc40", "pvc80"]).default("emt").describe("Raceway: EMT counts as steel for Table 9."),
     power_factor: z.number().min(0.5).max(1).optional().describe("Load power factor for voltage drop (default from the design criteria)."),
     max_voltage_drop_pct: z.number().positive().max(20).optional().describe("Voltage drop target for this run (default: design criteria, 3% branch / 3% feeder)."),
@@ -86,7 +89,16 @@ export function sizeCircuit(nec: NecEdition, criteria: DesignCriteria, input: Si
   const ocpdClause = isBranch ? "branch_ocpd" : "feeder_ocpd";
   const insulationTemp: TempRating = INSULATION_TEMP_C[input.insulation];
   const ambient = input.ambient_c ?? criteria.electrical.ambientC;
-  const ccc = input.current_carrying_conductors ?? sys.ccc;
+  // NEC 310.15(E)(2): in a 3-wire circuit consisting of two phase conductors and the neutral of a 4-wire, 3-phase, wye-connected system (120/208 V or 277/480 V), the neutral carries approximately the same current as the phase conductors and is counted as current-carrying.
+  const wye1ph3w = input.system === "1ph_3w" && (input.voltage_v === 208 || input.voltage_v === 480);
+  const ccc = input.current_carrying_conductors ?? (wye1ph3w ? 3 : sys.ccc);
+  if (wye1ph3w && input.current_carrying_conductors === undefined) {
+    issues.push({
+      severity: "info",
+      message: `Neutral counted as a current-carrying conductor (3 CCCs) for a 3-wire ${input.voltage_v} V single-phase circuit from a 3-phase 4-wire wye system.`,
+      cite: [necCite(nec, "neutral_not_counted", "310.15(E)(2): 3-wire circuit from a 4-wire, 3-phase, wye-connected system")],
+    });
+  }
   const pf = input.power_factor ?? criteria.electrical.powerFactor;
   const egcMaterial = input.egc_material ?? input.material;
 

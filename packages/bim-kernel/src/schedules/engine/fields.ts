@@ -1,6 +1,6 @@
 import { PARAM_UNIT_BINDINGS, toSI, type Kind, type UnitCode } from "@permitzip/bim-units";
 import { PARAM_NAME } from "../../part-dim";
-import { paramUnitBinding, type ParamDef } from "../../parts";
+import { paramUnitBinding, paramValue, type ParamDef } from "../../parts";
 import type { FieldDef, FieldValue, Registry, RelationshipDef } from "../../registry/types";
 import { elementsOfKind } from "../../store";
 import type { BimElement, ModelState, ParamValue } from "../../types";
@@ -157,14 +157,36 @@ const LEGACY_QUANTITIES: Readonly<Record<string, { readonly kind: Kind; readonly
   count: { kind: "count", unit: "ea", label: "COUNT" },
 };
 
-/** Every parameter definition by name across the model's part types (an indexed read, reused across revisions). */
-function paramDefs(elements: Elements): ReadonlyMap<string, { def: ParamDef; scope: "instance" | "type"; conflicting: boolean }> {
+function paramUnitSignature(def: ParamDef): string | null {
+  if (def.kind === "length") return "length:mm";
+  if (def.kind === "angle") return "angle:deg";
+  if (def.kind === "number") {
+    if (def.unit === undefined) return null;
+    const binding = paramUnitBinding(def.unit) ?? PARAM_UNIT_BINDINGS.none;
+    return `${binding.kind}:${binding.unit}`;
+  }
+  return def.kind;
+}
+
+/** Every parameter definition by name across matching part types (optionally scoped to the schedule's part categories). */
+function paramDefs(elements: Elements, categories?: ReadonlySet<string>): ReadonlyMap<string, { def: ParamDef; scope: "instance" | "type"; conflicting: boolean }> {
   const out = new Map<string, { def: ParamDef; scope: "instance" | "type"; conflicting: boolean }>();
   for (const t of elementsOfKind(elements, "part_type")) {
+    if (categories && categories.size > 0 && !categories.has(t.definition.category)) continue;
     const note = (def: ParamDef, scope: "instance" | "type") => {
       const seen = out.get(def.name);
-      if (!seen) out.set(def.name, { def, scope, conflicting: false });
-      else if (seen.def.kind !== def.kind || seen.def.unit !== def.unit || seen.scope !== scope) out.set(def.name, { ...seen, conflicting: true });
+      if (!seen) {
+        out.set(def.name, { def, scope, conflicting: false });
+        return;
+      }
+      if (seen.def.kind !== def.kind || seen.scope !== scope) {
+        out.set(def.name, { ...seen, conflicting: true });
+        return;
+      }
+      const seenSig = paramUnitSignature(seen.def);
+      const curSig = paramUnitSignature(def);
+      if (seenSig === null && curSig !== null) out.set(def.name, { ...seen, def });
+      else if (seenSig !== null && curSig !== null && seenSig !== curSig) out.set(def.name, { ...seen, conflicting: true });
     };
     for (const p of t.definition.typeParams) note(p, "type");
     for (const p of t.definition.instanceParams) note(p, "instance");
@@ -193,15 +215,79 @@ function paramTypeOf(def: ParamDef, scope: "instance" | "type"): FieldType {
 }
 
 function rawParam(el: BimElement, elements: Elements, name: string): ParamValue | undefined {
+  if (el.kind === "part_type") {
+    const def = el.definition;
+    const typed = def.typeParams.find((p) => p.name === name);
+    if (typed?.formula) {
+      try {
+        return paramValue(def, {}, name);
+      } catch {
+        return undefined;
+      }
+    }
+    if (typed) return def.typeValues[name] ?? typed.default;
+    return def.typeValues[name];
+  }
   if (el.kind !== "part") return undefined;
   const type = elements[el.typeId];
   if (type?.kind !== "part_type") return undefined;
   const def = type.definition;
   const inst = def.instanceParams.find((p) => p.name === name);
+  if (inst?.formula) {
+    try {
+      return paramValue(def, el.values, name);
+    } catch {
+      return undefined;
+    }
+  }
   if (inst) return el.values[name] ?? inst.default;
   const typed = def.typeParams.find((p) => p.name === name);
+  if (typed?.formula) {
+    try {
+      return paramValue(def, el.values, name);
+    } catch {
+      return undefined;
+    }
+  }
   if (typed) return def.typeValues[name] ?? typed.default;
-  return undefined;
+  return def.typeValues[name];
+}
+
+function bareParamPath(path: string): string | null {
+  if (!path.startsWith("param.")) return null;
+  const name = path.slice(6);
+  return PARAM_NAME.test(name) ? name : null;
+}
+
+function paramReaderFor(name: string, type: FieldType): PathReader {
+  const read = (el: BimElement, els: Elements, reads: string[]): CellValue => {
+    reads.push(el.id);
+    if (el.kind === "part") reads.push(el.typeId);
+    const v = rawParam(el, els, name);
+    if (v === undefined) return null;
+    if (type.valueType === "quantity") return typeof v === "number" && type.unit ? toSI(v, type.unit) : null;
+    if (type.valueType === "boolean") return typeof v === "boolean" ? v : null;
+    if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100);
+    return typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
+  };
+  return { type, steps: [], many: false, coarse: false, read, readAt: read };
+}
+
+function paramPathReader(name: string, elements: Elements, categories?: ReadonlySet<string>, fallbackAll = true): PathReader | null {
+  const param = paramDefs(elements, categories).get(name) ?? (fallbackAll && categories && categories.size > 0 ? paramDefs(elements).get(name) : undefined);
+  if (!param) return null;
+  const type: FieldType = param.conflicting ? { valueType: "text", label: (param.def.label || name).toUpperCase(), writer: null, lockedReason: "Part types disagree on this parameter's unit" } : paramType(param.def, param.scope);
+  return paramReaderFor(name, type);
+}
+
+function customTypeParamReader(name: string): PathReader {
+  const type: FieldType = {
+    valueType: "text",
+    label: name.replace(/_/g, " ").toUpperCase(),
+    writer: { scope: "type" },
+    target: { kind: "parameter", scope: "type", name },
+  };
+  return paramReaderFor(name, type);
 }
 
 /**
@@ -248,7 +334,11 @@ export function isV1BuiltinField(path: string): boolean {
 }
 
 /** The v1 reader for a path, or null when the v1 vocabulary doesn't know it. */
-export function legacyReader(path: string, elements: Elements): PathReader | null {
+export function legacyReader(path: string, elements: Elements, categories?: ReadonlySet<string>): PathReader | null {
+  const explicitParam = bareParamPath(path);
+  if (explicitParam !== null) {
+    return paramPathReader(explicitParam, elements, categories) ?? customTypeParamReader(explicitParam);
+  }
   const base = LEGACY_BASE_FIELDS[path] ?? V1_IDENTITY_ALIASES[path] ?? LEGACY_SHEET_FIELDS[path] ?? LEGACY_DUCT_FIELDS[path] ?? LEGACY_PIPE_FIELDS[path];
   const quantity = LEGACY_QUANTITIES[path];
   if (quantity || base !== undefined) {
@@ -260,24 +350,12 @@ export function legacyReader(path: string, elements: Elements): PathReader | nul
   }
   if (isRelationshipField(path)) {
     if (path.includes(".") && !isResolvableFieldPath(path)) return null;
-    const paramLabel = path.includes(".") ? undefined : paramDefs(elements).get(path)?.def.label;
+    const paramLabel = path.includes(".") ? undefined : paramDefs(elements, categories).get(path)?.def.label;
     const type: FieldType = { valueType: "text", label: POWERED_FIELDS[path] ?? PANEL_FIELDS[path] ?? (paramLabel ? paramLabel.toUpperCase() : path.replace(/[._]/g, " ").toUpperCase()), writer: null, lockedReason: LOCKED_LIVE, sourceRef: path };
     const read = (el: BimElement, els: Elements, reads: string[]) => legacyRecordCell(el, els, path, [path], reads, type);
     return { type, steps: [], many: false, coarse: true, read, readAt: read };
   }
-  const param = paramDefs(elements).get(path);
-  if (!param) return null;
-  const type: FieldType = param.conflicting ? { valueType: "text", label: (param.def.label || path).toUpperCase(), writer: null, lockedReason: "Part types disagree on this parameter's unit" } : paramType(param.def, param.scope);
-  const read = (el: BimElement, els: Elements, reads: string[]): CellValue => {
-    reads.push(el.id);
-    if (el.kind === "part") reads.push(el.typeId);
-    const v = rawParam(el, els, path);
-    if (v === undefined) return null;
-    if (type.valueType === "quantity") return typeof v === "number" && type.unit ? toSI(v, type.unit) : null;
-    if (type.valueType === "boolean") return typeof v === "boolean" ? v : null;
-    return typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
-  };
-  return { type, steps: [], many: false, coarse: false, read, readAt: read };
+  return paramPathReader(path, elements, categories);
 }
 
 // ---------------------------------------------------------------- one reader per (class, path)
@@ -285,11 +363,24 @@ export function legacyReader(path: string, elements: Elements): PathReader | nul
 /** Readers for paths, compiled once per registry, class and path. */
 export class FieldReaders {
   private readonly cache = new Map<string, PathReader | null>();
+  private readonly categoriesCache = new Map<string, ReadonlySet<string> | null>();
   private registryPaths: ReadonlySet<string> | undefined;
   constructor(
     private readonly registry: Registry,
     private readonly elements: () => Elements,
   ) {}
+
+  private partCategoriesOf(classId: string | null): ReadonlySet<string> | undefined {
+    if (!classId) return undefined;
+    if (this.categoriesCache.has(classId)) return this.categoriesCache.get(classId) ?? undefined;
+    const cats = new Set<string>();
+    for (const id of this.registry.descendants(classId)) {
+      for (const cat of this.registry.getClass(id)?.recognize?.partCategories ?? []) cats.add(cat);
+    }
+    const result = cats.size > 0 ? cats : null;
+    this.categoriesCache.set(classId, result);
+    return result ?? undefined;
+  }
 
   /**
    * True when the registry owns a dotted path somewhere (a field of some
@@ -309,7 +400,8 @@ export class FieldReaders {
     const key = `${classId ?? ""}\u0000${path}`;
     if (this.cache.has(key)) return this.cache.get(key) ?? null;
     const own = classId ? registryReader(this.registry, classId, path) : null;
-    const reader = own ?? (this.registryOwns(path) ? null : legacyReader(path, this.elements())) ?? (classId ? this.parameterField(classId, path) : null);
+    const categories = this.partCategoriesOf(classId);
+    const reader = own ?? (this.registryOwns(path) ? null : legacyReader(path, this.elements(), categories)) ?? (classId ? this.parameterField(classId, path) : null);
     this.cache.set(key, reader);
     return reader;
   }
@@ -329,22 +421,34 @@ export class FieldReaders {
     return reader ? { ...reader, type: { ...reader.type, label: path.replace(/_/g, " ").toUpperCase() } } : null;
   }
 
+  private partCategoriesForClasses(classes: readonly string[]): ReadonlySet<string> | undefined {
+    const out = new Set<string>();
+    for (const c of classes) {
+      for (const cat of this.partCategoriesOf(c) ?? []) out.add(cat);
+    }
+    return out.size > 0 ? out : undefined;
+  }
+
   /**
-   * A parameter column's reader: the field it names, or, when no part type
-   * declares a parameter by that name yet, one that reads it off whatever
-   * part has it (blank until one does). Null for a name that can't be a parameter.
+   * A parameter column's reader: declared part parameters for `classes` first,
+   * then any known field, or, when no part type declares a parameter by that
+   * name yet, a type-scoped writer for part classes so custom type parameters
+   * can be entered inline. Null for a name that can't be a parameter.
    */
   parameter(classes: readonly string[], path: string): PathReader | null {
+    const name = bareParamPath(path) ?? path;
+    if (PARAM_NAME.test(name)) {
+      const categories = this.partCategoriesForClasses(classes);
+      const declared = paramPathReader(name, this.elements(), categories, false);
+      if (declared) return declared;
+    }
     const known = this.first(classes, path);
-    if (known || !PARAM_NAME.test(path)) return known;
-    const type: FieldType = { valueType: "text", label: path.replace(/_/g, " ").toUpperCase(), writer: null, lockedReason: `No part type has a parameter called ${path} yet; add it to the part type to fill this column.` };
-    const read = (el: BimElement, els: Elements, reads: string[]): CellValue => {
-      reads.push(el.id);
-      if (el.kind === "part") reads.push(el.typeId);
-      const v = rawParam(el, els, path);
-      return v === undefined || v === "" ? null : typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
-    };
-    return { type, steps: [], many: false, coarse: false, read, readAt: read };
+    if (known) return known;
+    if (!PARAM_NAME.test(name)) return null;
+    const supportsParts = classes.length === 0 || classes.some((c) => this.partCategoriesOf(c) !== undefined);
+    if (supportsParts) return customTypeParamReader(name);
+    const type: FieldType = { valueType: "text", label: name.replace(/_/g, " ").toUpperCase(), writer: null, lockedReason: `No part type has a parameter called ${name} yet; add it to the part type to fill this column.` };
+    return paramReaderFor(name, type);
   }
 
   /** Up to three field paths on `classes` that look like `path`, closest first (for "did you mean"). */

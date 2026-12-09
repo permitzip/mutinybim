@@ -1,7 +1,7 @@
 export * from "./contracts";
 export * from "./ports";
 export { applyRowPatch } from "./apply-patch";
-export { buildGridModel, cellKey, intentToEdits, lockedReasonFor, rowSetToCsv, type CellOverlay, type GridModel } from "./rowset-grid";
+export { buildGridModel, cellKey, intentToEdits, lockedReasonFor, rowSetToCsv, VARIES_TEXT, type CellOverlay, type GridModel } from "./rowset-grid";
 export { createScheduleUnits, type ColumnDisplay, type ScheduleUnits } from "./units";
 export { ScheduleGrid, type BuilderSection, type ScheduleGridProps } from "./ScheduleGrid";
 export { ScheduleColumnsSheet, type ScheduleColumnsSheetProps } from "./ScheduleColumnsSheet";
