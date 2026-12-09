@@ -229,4 +229,103 @@ describe("field-level threeWayMerge, resolveThreeWayMerge & rebaseCommands", () 
     expect(baseNode?.tags.map((t) => t.name)).toEqual(["DD Coordination Freeze"]);
     expect(baseNode?.isForkPoint).toBe(true);
   });
+
+  test("auto-merges when only one side edits a graph-coupling field and the other edits orthogonal metadata", () => {
+    const id = asElementId("part-panel-1");
+    const base = {
+      ...makePart("part-panel-1", { rating: 200 }, "P-1"),
+      feeds: ["link-1"],
+    } as unknown as BimElement;
+    const main = {
+      ...base,
+      feeds: ["link-1", "link-2"],
+      version: 2,
+    } as unknown as BimElement;
+    const branch = {
+      ...base,
+      constructionStageId: "stage-3",
+      version: 2,
+    } as unknown as BimElement;
+    const at = (el: BimElement | null) => (k: ElementId) => (k === id ? el : null);
+
+    const out = threeWayMerge(at(base), at(main), at(branch), [id], [id]);
+    expect(out.conflicts).toHaveLength(0);
+    expect(out.autoMerged).toEqual([id]);
+    expect(out.writes).toHaveLength(1);
+    const rec = out.writes[0]?.record as unknown as { feeds: string[]; constructionStageId?: string };
+    expect(rec.feeds).toEqual(["link-1", "link-2"]);
+    expect(rec.constructionStageId).toBe("stage-3");
+  });
+
+  test("still blocks auto-merge when BOTH sides modify graph-coupling fields differently", () => {
+    const id = asElementId("part-panel-2");
+    const base = {
+      ...makePart("part-panel-2", { rating: 200 }, "P-2"),
+      feeds: ["link-1"],
+      servedBy: "source-a",
+    } as unknown as BimElement;
+    const main = { ...base, feeds: ["link-1", "link-2"], version: 2 } as unknown as BimElement;
+    const branch = { ...base, servedBy: "source-b", version: 2 } as unknown as BimElement;
+    const at = (el: BimElement | null) => (k: ElementId) => (k === id ? el : null);
+
+    const out = threeWayMerge(at(base), at(main), at(branch), [id], [id]);
+    expect(out.conflicts).toHaveLength(1);
+    expect(out.conflicts[0]?.kind).toBe("both_modified");
+    expect(out.conflicts[0]?.fields?.map((f) => f.path)).toEqual(expect.arrayContaining(["feeds", "servedBy"]));
+  });
+
+  test("treats edits reverted back to base state as semantic no-ops instead of deadlocking on deleted_on_main or both_modified", () => {
+    const deletedId = asElementId("part-deleted-on-main");
+    const modifiedId = asElementId("part-modified-on-main");
+    const mainRevertedId = asElementId("part-reverted-on-main");
+    const baseDeleted = makePart("part-deleted-on-main", { note: "orig" }, "D-1");
+    const baseModified = { ...makePart("part-modified-on-main", { note: "orig" }, "M-1"), feeds: ["link-1"] } as unknown as BimElement;
+    const baseMainRev = makePart("part-reverted-on-main", { note: "orig" }, "R-1");
+
+    const baseMap: Record<string, BimElement | null> = {
+      [deletedId]: baseDeleted,
+      [modifiedId]: baseModified,
+      [mainRevertedId]: baseMainRev,
+    };
+    const mainMap: Record<string, BimElement | null> = {
+      [deletedId]: null,
+      [modifiedId]: { ...baseModified, feeds: ["link-1", "link-2"], version: 5 } as unknown as BimElement,
+      [mainRevertedId]: { ...baseMainRev, version: 5 },
+    };
+    const branchMap: Record<string, BimElement | null> = {
+      // Both deletedId and modifiedId were edited then reverted back to base (different version counter only)
+      [deletedId]: { ...baseDeleted, version: 4 },
+      [modifiedId]: { ...baseModified, version: 4 },
+      // mainRevertedId was actually changed on the branch while Main reverted to base
+      [mainRevertedId]: makePart("part-reverted-on-main", { note: "branch-edit" }, "R-1"),
+    };
+
+    const out = threeWayMerge(
+      (k) => baseMap[k] ?? null,
+      (k) => mainMap[k] ?? null,
+      (k) => branchMap[k] ?? null,
+      [deletedId, modifiedId, mainRevertedId],
+      [deletedId, modifiedId, mainRevertedId],
+    );
+    expect(out.conflicts).toHaveLength(0);
+    expect(out.alreadyOnMain).toEqual(expect.arrayContaining([deletedId, modifiedId]));
+    expect(out.writes.map((w) => w.elementId)).toEqual([mainRevertedId]);
+  });
+
+  test("resolveThreeWayMerge resolves deleted_on_main with choose: ours (accept delete) or theirs (keep branch)", () => {
+    const id = asElementId("part-gone");
+    const base = makePart("part-gone", { note: "orig" }, "G-1");
+    const branch = { ...base, constructionStageId: "stage-2", version: 2 } as unknown as BimElement;
+    const at = (el: BimElement | null) => (k: ElementId) => (k === id ? el : null);
+
+    const acceptDelete = resolveThreeWayMerge(at(base), at(null), at(branch), [id], [id], [{ elementId: id, choose: "ours" }]);
+    expect(acceptDelete.conflicts).toHaveLength(0);
+    expect(acceptDelete.writes).toHaveLength(0);
+    expect(acceptDelete.alreadyOnMain).toEqual([id]);
+
+    const keepBranch = resolveThreeWayMerge(at(base), at(null), at(branch), [id], [id], [{ elementId: id, choose: "theirs" }]);
+    expect(keepBranch.conflicts).toHaveLength(0);
+    expect(keepBranch.writes).toHaveLength(1);
+    expect((keepBranch.writes[0]?.record as unknown as { constructionStageId?: string })?.constructionStageId).toBe("stage-2");
+  });
 });

@@ -42,6 +42,15 @@ const layout = (body: string, reads = "{ levels: true }") => `${KIT}\nexport def
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
 
+const exactCurrencyExample = layout(`    const source = { id: "approved", revision: "a1", sha256: "sha256:" + "a".repeat(64) };
+    const quote = { id: "sample-quote", revision: "q1", sha256: "sha256:" + "b".repeat(64) };
+    const receipt = cost.prepareCurrencyEvidence({
+      scenario: "Synthetic converted view", asOf: "2026-01-03", rounding: "half-even",
+      basis: { source, currency: "USD", lines: [{ id: "allowance", amount: { minor: 100, currency: "USD" } }] },
+      rate: { from: "USD", to: "JPY", targetPerSource: "150.5", effectiveDate: "2026-01-02", publishedOn: "2026-01-02", source: quote },
+    });
+    ctx.report("Reopened original quote", cost.reopenCurrencyEvidence(receipt));`, "{}").replace("defineScript, units", "defineScript, cost, units");
+
 const WALLS = `    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });`;
 const PLAN = `    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });`;
 const REFERENCE_PDF = `    // Synthetic demonstration. Use the actual verified source and calibration on a project.
@@ -57,6 +66,23 @@ const REFERENCE_PDF = `    // Synthetic demonstration. Use the actual verified s
     };`;
 const DRAIN = `    const drain = ctx.calc({ calc: "plumbing.size_drain", inputs: { role: "building_drain", dfu: 88, slope_in_per_ft: 0.125, serves_water_closet: true }, plumbingEdition: "2021" });\n    if (!drain.ok) throw new Error(drain.reason);\n    const size = Number(drain.run.values.find((v) => v.key === "size_in")?.value);\n    ctx.label(\`Building drain, \${size} in at 1/8 in per ft\`);\n    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(size), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(1), slope: { rise: units.in(0.125), per: units.ft(1) }, flow: "with_points", points: [{ x: units.ft(0), y: units.ft(5) }, { x: units.ft(40), y: units.ft(5) }] });`;
 const BOX = `    const b = parts.part("Box", { type: "24", category: "generic" });\n    b.box({ length: v.width, width: units.in(12), height: units.in(12) });`;
+const FOLDING_DOOR = `    const b = parts.part("Folding door", { type: "900 x 2100", category: "generic" });
+    b.instanceParam("fold", { label: "Fold angle", kind: "angle", min: 0, max: 90, default: 0 });
+    for (const [id, x] of [["near", 450], ["far", 1350]] as const) {
+      b.extrude(parts.rect(units.mm(900), units.mm(40), { center: [units.mm(x), units.mm(20)] }), { to: units.mm(2100), id });
+    }
+    b.mechanism({
+      bodies: [{ id: "first", name: "First leaf", features: ["near"] }, { id: "second", name: "Second leaf", features: ["far"] }],
+      joints: [
+        { kind: "revolute", id: "pivot", name: "Jamb pivot", parent: "ground", child: "first", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "fold" } },
+        { kind: "revolute", id: "hinge", name: "Fold hinge", parent: "first", child: "second", axis: { at: { x: 900, y: 0, z: 0 }, along: "z" } },
+      ],
+      closures: [{ kind: "on_line", id: "track", name: "Head track", point: { body: "second", at: { x: 1800, y: 0, z: 2100 } }, line: { body: "ground", at: { x: 0, y: 0, z: 2100 }, along: "x" }, solve: { joints: ["hinge"], branch: 1 } }],
+    });`;
+const FOLDING_POSITIONS = `${FOLDING_DOOR}
+    b.position({ id: "flat", name: "Flat", role: "closed", values: { fold: 0 } });
+    b.position({ id: "folded", name: "Folded", role: "open", values: { fold: 90 } });
+    b.position({ id: "travel", name: "Folding travel", role: "travel", sweep: { param: "fold", from: 0, to: 90 } });`;
 
 
 const EDGE = (x0: number, x1: number) => `[{ x: units.ft(${x0}), y: units.ft(0) }, { x: units.ft(${x1}), y: units.ft(0) }, { x: units.ft(${x1}), y: units.ft(14) }, { x: units.ft(${x0}), y: units.ft(14) }]`;
@@ -172,8 +198,22 @@ export default defineScript({
 `,
   },
   {
+    name: "cost.prepareCurrencyEvidence",
+    summary: "Build a replayable currency scenario with a named approved source, directional decimal quote, availability date, and explicit rounding. No rate is fetched. Keep approved amounts separate.",
+    signature: "prepareCurrencyEvidence(input: unknown): CurrencyEvidenceReceipt",
+    topics: ["currency", "exchange rate", "cost receipt", "approved budget"],
+    example: exactCurrencyExample,
+  },
+  {
+    name: "cost.reopenCurrencyEvidence",
+    summary: "Replay retained currency evidence with its own quote and check its contents. This does not authenticate approval or reopen a source file.",
+    signature: "reopenCurrencyEvidence(input: unknown): CurrencyEvidenceReceipt",
+    topics: ["currency", "exchange rate", "cost receipt", "reopen"],
+    example: exactCurrencyExample,
+  },
+  {
     name: "cost.convertCurrency",
-    summary: "Preserve an approved native currency amount beside an explicitly pinned FX display view without overwriting the approved amount.",
+    summary: "Preserve an approved native amount beside a pinned currency view. The quote is in major units, with one rounding into the target minor unit.",
     signature: "convertCurrency(approvedNative: Money, fx: PinnedCurrencyRate): PinnedCurrencyView",
     topics: ["cost", "currency", "fx", "exchange rate", "pinned"],
     example: `import { cost, defineScript } from "@permitzip/bim-script";
@@ -784,6 +824,20 @@ export default defineScript({
     topics: ["custom part", "equipment", "rooftop unit", "rtu", "water heater", "panel", "family", "wall_face", "hosting", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "degrees", "atan2 quadrants", "inverse-trig-part-formulas"],
   },
   {
+    name: "PartBuilder.mechanism",
+    summary: "Groups named solid features into rigid bodies and gives them fixed, revolute or prismatic joints. Unassigned features belong to ground. Closures can check or solve the stated constraints. Axis and closure coordinates are drawn coordinates in millimetres, and turns are in degrees.",
+    signature: "mechanism(spec: Mechanism): PartBuilder",
+    example: part(`${FOLDING_DOOR}\n    ctx.parts.define("example.folding-door", b.build());`),
+    topics: ["folding door", "rigid body", "joint", "closure", "slider", "mechanism"],
+  },
+  {
+    name: "PartBuilder.position",
+    summary: "Names a parked pose with instance parameter values, or a travel with an instance parameter and its sweep range. Optional envelopes follow the named position. The kernel checks whether the part can reach the named pose and follow the travel.",
+    signature: 'position(spec: Omit<PartPosition, "envelopes"> & { envelopes?: PartPosition["envelopes"] }): PartBuilder',
+    example: part(`${FOLDING_POSITIONS}\n    ctx.parts.define("example.folding-door", b.build());`),
+    topics: ["named position", "folding door", "travel", "sweep", "parked pose"],
+  },
+  {
     name: "PartBuilder.planSymbol",
     summary: "Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: \"paper\"` (pure annotative symbols like receptacles/switches), `units: \"model\"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8\" plans), `detailLevels`, `fill: \"mask\" | \"solid\"`, conditional `when` rules, `mask: true` text wipeouts, and `upright` / `uprightOffset` wall-safe subscripts. `polyline` defaults `closed` to `false` when omitted; `rect` also accepts `{ min: [x1, y1], max: [x2, y2] }` as a shorthand for `center` + `size`.",
     signature: "planSymbol(primitives: readonly PlanSymbolPrimitive[]): PartBuilder",
@@ -969,8 +1023,8 @@ export default defineScript({
   },
   {
     name: "PartBuilder.instanceParam",
-    summary: "A value each placed copy carries for itself (a panel's name, its mains), with an optional default; shown in properties and schedules, not in the shape.",
-    signature: "instanceParam(name: string, spec: { label: string; kind: \"text\" | \"number\" | \"boolean\" | \"choice\"; default?: string | number | boolean; unit?: string; choices?: string[] }): PartBuilder",
+    summary: "A value each placed copy carries for itself, with an optional default. Numeric values and angles can set minimum and maximum values. Angles are in degrees and can drive a joint.",
+    signature: "instanceParam(name: string, spec: { label: string; kind: \"text\" | \"number\" | \"boolean\" | \"choice\" | \"angle\"; default?: string | number | boolean; unit?: string; choices?: readonly string[]; min?: number; max?: number }): PartBuilder",
     example: part(`${BOX}\n    b.instanceParam("panel_name", { label: "Panel name", kind: "text", default: "LP-1" });\n    ctx.parts.define("acme.box.24", b.build());`),
     topics: ["instance parameter", "per copy", "panel name", "property"],
   },
@@ -1272,6 +1326,13 @@ export default defineScript({
     topics: ["envelope", "audit", "non-convex", "reflex", "unclosed", "u-value", "legacy text", "wwr", "energyplus", "thermal readiness"],
   },
   {
+    name: "equipment.setPosition",
+    summary: "Moves placed parts into the parked position with this id in each part's type. The position's parameter values are applied together. Travel positions describe a range and cannot be parked in.",
+    signature: "setPosition(ctx: ScriptContext, partIds: string | readonly string[], position: string): void",
+    example: layout(`${FOLDING_POSITIONS}\n    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.folding-door", definition: b.build() }] });\n    const door = equipment.place(ctx, { level: "L1", type: "example.folding-door", at: { x: units.mm(0), y: units.mm(0) } });\n    equipment.setPosition(ctx, door.id, "folded");`),
+    topics: ["named position", "parked pose", "folding door", "set_part_position"],
+  },
+  {
     name: "equipment.place",
     summary: "Places one part (equipment, a fixture, a device) on a level; its connectors are route ends (`placed.connector(\"supply\")`). Pass `onWall` (`{ wall, along?, side?, toward?, offset? }` or `\"nearest\"`) to mount wall-hosted devices flush on the wall finish face with local `+Y` into the room so annotative symbols stay outside the wall thickness and follow wall edits.",
     signature: "place(ctx: ScriptContext, spec: { level: string; type: string; at?: PlanPoint; height?: Measure; rotationDeg?: number; mark?: string; values?: Record<string, string | number | boolean>; onSlab?: string; onWall?: WallMountSpec | \"nearest\"; zone?: string; id?: string }): PlacedPart",
@@ -1332,10 +1393,10 @@ export default defineScript({
   },
   {
     name: "documents.sheet",
-    summary: "A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id.",
+    summary: "A new sheet (number, name, title block, optional `discipline`, `group`, and `sortOrder` for Views & Sheets discipline grouping/ordering); returns its id. Built-in title blocks include ARCH D (default), ANSI B, and landscape ISO A0 through A4 (iso_a0_mutinybim through iso_a4_mutinybim).",
     signature: "sheet(ctx: ScriptContext, spec: { number: string; name: string; titleBlock?: TitleBlock; fields?: Record<string, string>; discipline?: string; group?: string; sortOrder?: number; id?: string }): string",
-    example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });`),
-    topics: ["sheet", "drawing", "title block", "sheets", "sheet group", "sheet discipline", "sort order"],
+    example: layout(`    documents.sheet(ctx, { number: "M-101", name: "Mechanical plan, Level 1", titleBlock: "iso_a1_mutinybim", discipline: "mechanical", group: "Mechanical", sortOrder: 401 });`),
+    topics: ["sheet", "drawing", "title block", "sheets", "sheet group", "sheet discipline", "sort order", "ISO 216", "DIN A"],
   },
   {
     name: "documents.setSheet",
@@ -3171,10 +3232,10 @@ export default defineScript({
   },
   {
     name: "branches.rebaseFromMain",
-    summary: "Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge without overwriting conflicts. Run in its own script without model edits.",
+    summary: "Requests pulling/rebasing Main's latest changes into the current open hosted branch using field-level three-way merge. Pass optional `resolutions` (`{ elementId, field?, choose: 'ours' | 'theirs' | 'custom', value? }`, where `ours` = Main and `theirs` = branch) to resolve real conflicts deterministically. Run in its own script without model edits.",
     signature: "rebaseFromMain(ctx: ScriptContext, spec?: BranchRebaseFromMainSpec): void",
-    example: layout(`    branches.rebaseFromMain(ctx, { summary: "Pull latest Main updates into this branch" });\n    ctx.label("Rebase current branch from Main");`, "{}"),
-    topics: ["branch", "branches", "rebase", "pull from main", "update from main", "sync main", "hosted branch"],
+    example: layout(`    branches.rebaseFromMain(ctx, {\n      summary: "Pull latest Main updates into this branch",\n      // Optional explicit conflict resolutions (ours = Main, theirs = branch):\n      // resolutions: [{ elementId: "part-1", choose: "ours" }],\n    });\n    ctx.label("Rebase current branch from Main");`, "{}"),
+    topics: ["branch", "branches", "rebase", "pull from main", "update from main", "sync main", "hosted branch", "resolutions", "conflicts"],
   },
 ];
 
@@ -3718,6 +3779,7 @@ export const KIT_RECIPES: readonly KitRecipe[] = [
     summary: "Use a model input such as measured room area in a project-specific rule, then record a person's review against the derived requirement.",
     steps: [
       "Use `bim_script_reference({ command: \"add_local_rule\" })` for the whole rule shape. The script's `reads` loads model records. The rule's `reads` names input keys such as `space.area`, `space.occupants` and `space.use`. Formulas write these as `{space.area}`; a `delivered` field takes the bare key.",
+      "Input keys a rule can name: `space.area`, `space.occupants`, `space.use`, `space.ceiling_height`, `space.name`, `space.number`, a boundary quantity such as `space.qto.boundary.window_area` or `space.qto.boundary.door_count`, or `space.<parameter>`; `ceiling.height_at`, `ceiling.form`, `ceiling.slope`; `zone.name`, `zone.purpose`, `zone.<parameter>`; `class.<classId>` (how many of that class are in the room, in ea); `determination.<key>` and `model.<key>` (a recorded decision's value); `stage.current`. Any other key reads that parameter on the anchored element. In `delivered` only, `class.<classId>:<parameter>` totals the parameter over the room's instances. A key the model can't answer gives no value, and the requirement stays open.",
       "Use `appliesAt.anchors` to name the exact room. Put your own project basis in `citation` and type every quantity in `parameters` or `produces` with its unit.",
       "Find the derived requirement's id in `ctx.decisions.why(roomId).requirements.items`. After a named person confirms the check, use `set_requirement_state` with that id, `status: \"verified\"` and `by`. An override also needs the replacement value and the person's reason.",
     ],

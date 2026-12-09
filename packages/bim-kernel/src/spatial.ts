@@ -2,9 +2,10 @@ import { z } from "zod";
 import { lengthText, unitSystemOf } from "./display-units";
 import { round, roundVec } from "./geometry";
 import { viewFloorMm } from "./levels";
-import { localBounds, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
-import { placeClearance, resolveClearances, resolvePositionEnvelopes, type PlacedClearance } from "./part-model/clearance";
+import { localBounds, paramValue, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
+import { placeClearance, resolveClearances, resolvePositionEnvelopes, type ClearanceFace, type PlacedClearance, type ResolvedEnvelope } from "./part-model/clearance";
 import type { Dim } from "./part-dim";
+import { mountPoint } from "./part-mount";
 import { pathLength, profileElevationAt } from "./placement/geometric-math";
 import { registerRevisionCarry } from "./revision-carry";
 import { elementsOfKind } from "./store";
@@ -774,7 +775,63 @@ function autoShiftClearanceForWalls(
   return { ...z, min: nextMin, max: nextMax };
 }
 
-/** A placed part's clearance zones in the world (type zones with its overrides, then the envelopes of its current and travel positions). Empty when its type has none. */
+/**
+ * The space each travel position's sweep takes, worked out from the part's
+ * bodies (`part-model/motion.ts`): one box per sweep, kept clear whatever
+ * position the part is in, like any travel envelope. Its id is
+ * `<position>.swept`. `face` names the side of the part's box the swept space
+ * reaches furthest beyond, so a finding reads the way a drawn envelope's
+ * does. The box is where the part's mount puts it (a part turned over hangs
+ * its travel below its insertion point). A sweep the part can't be posed
+ * through gives no box here; the part type's own issues say why. One whose
+ * sampling bound can't be shown gives its tested box, marked `uncertified`,
+ * with a separate reach when proved.
+ */
+function sweptEnvelopes(def: PartTypeDefinition, part: PartInstance, drawnBox: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }): ResolvedEnvelope[] {
+  const out: ResolvedEnvelope[] = [];
+  // A box in the part's frame as drawn, where the part's mount puts it (turned over, on its side): still in its own frame, before its plan turn.
+  const mounted = (min: readonly [number, number, number], max: readonly [number, number, number]): { min: [number, number, number]; max: [number, number, number] } => {
+    const lo: [number, number, number] = [Infinity, Infinity, Infinity];
+    const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    for (const x of [min[0], max[0]]) {
+      for (const y of [min[1], max[1]]) {
+        for (const z of [min[2], max[2]]) {
+          const q = mountPoint(part.mount, [x, y, z]);
+          for (const a of [0, 1, 2] as const) {
+            lo[a] = Math.min(lo[a], q[a]);
+            hi[a] = Math.max(hi[a], q[a]);
+          }
+        }
+      }
+    }
+    return { min: lo, max: hi };
+  };
+  const box = mounted(drawnBox.min, drawnBox.max);
+  for (const p of def.positions ?? []) {
+    if (p.role !== "travel" || !p.sweep) continue;
+    const result = partSweep(def, part.values, p.sweep);
+    if ("refusedAt" in result) continue;
+    const swept = mounted(result.bounds.min, result.bounds.max);
+    const reach: Array<[ClearanceFace, number]> = [
+      ["front", swept.max[0] - box.max[0]],
+      ["back", box.min[0] - swept.min[0]],
+      ["left", swept.max[1] - box.max[1]],
+      ["right", box.min[1] - swept.min[1]],
+      ["top", swept.max[2] - box.max[2]],
+      ["bottom", box.min[2] - swept.min[2]],
+    ];
+    const face = reach.reduce((best, r) => (r[1] > best[1] ? r : best))[0];
+    out.push({
+      id: `${p.id}.swept`, name: p.name, purpose: p.sweep.purpose ?? "keep_out", face, fromFloor: false, min: swept.min, max: swept.max,
+      overridden: false, position: { id: p.id, name: p.name, role: p.role },
+      ...(result.uncertified ? { uncertified: result.uncertified } : {}),
+      ...(result.reach ? { reach: mounted(result.reach.min, result.reach.max) } : {}),
+    });
+  }
+  return out;
+}
+
+/** A placed part's clearance zones in the world (type zones with its overrides, then the envelopes of its current and travel positions, drawn or swept). Empty when its type has none. */
 export function partClearances(model: ModelState, part: PartInstance): PlacedClearance[] {
   if (part.planned !== undefined) return [];
   const type = model.elements[part.typeId];
@@ -785,7 +842,8 @@ export function partClearances(model: ModelState, part: PartInstance): PlacedCle
   const dim = (d: Dim) => resolveDim(def, part.values, d);
   const zones = [
     ...resolveClearances(def.clearances, part.clearances, box, dim).map((z) => autoShiftClearanceForWalls(model, part, box, z)),
-    ...resolvePositionEnvelopes(def.positions, part.positionId, box, dim),
+    ...resolvePositionEnvelopes(def.positions, part.positionId, box, dim, (name) => paramValue(def, part.values, name)),
+    ...sweptEnvelopes(def, part, box),
   ];
   if (zones.length === 0) return [];
   const base = partBaseMm(model, part);

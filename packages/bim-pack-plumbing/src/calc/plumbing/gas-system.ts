@@ -303,12 +303,21 @@ function sizeZone(zone: GasZone, network: GasNetwork, method: "longest_length" |
     ...(network.heatingValueBtuPerCf !== (network.gas === "propane" ? 2516 : 1000) ? { heating_value_btu_per_cf: network.heatingValueBtuPerCf } : {}),
     segments: zone.segments.map((s) => ({ id: s.id, parent: s.parent, length_ft: Math.max(s.lengthFt, 0.01), load_mbh: s.loadMbh, label: s.label })),
   };
+  // The table calc sees the zone's lengths, not the drawn pipes: an issue it starts with a length's id is about that pipe, any other about all of the zone's pipes.
+  const zonePipes = [...new Set(zone.segments.flatMap((s) => (s.elementId ? [String(s.elementId)] : [])))];
+  const pipesOf = (message: string): readonly string[] => {
+    const seg = zone.segments.find((s) => s.elementId && message.startsWith(`${s.id}:`));
+    return seg?.elementId ? [String(seg.elementId)] : zonePipes;
+  };
   const r = sizeGasCalc.execute(raw, { code: ifgc, criteria, model: null });
   if (!r.ok) {
-    issues.push({ severity: "error", message: `${zone.label}: ${r.reason}`, cite: [] });
+    issues.push({ severity: "error", message: `${zone.label}: ${r.reason}`, cite: [], ...(zonePipes.length > 0 ? { elementIds: zonePipes } : {}) });
     return { ...base, table: null, segments: [] };
   }
-  for (const i of r.output.issues) issues.push({ ...i, message: `${zone.label}: ${i.message}` });
+  for (const i of r.output.issues) {
+    const ids = i.elementIds ?? pipesOf(i.message);
+    issues.push({ ...i, message: `${zone.label}: ${i.message}`, ...(ids.length > 0 ? { elementIds: ids } : {}) });
+  }
   for (const v of r.output.values) for (const c of v.cite) cites.push(c);
   steps.push({ label: zone.label, detail: `${pressureLabel(zone.inletInWc)}, ${pressureLabel(zone.allowableDropInWc)} drop, ${round(zone.totalMbh, 3)} MBH, longest ${round(zone.longestFt, 1)} ft`, cite: [ifgcCite(ifgc, zone.regulatorId ? "hybrid_pressure" : method)] });
   for (const s of r.output.steps.slice(1)) steps.push({ ...s, label: `${zone.label} · ${s.label}` });

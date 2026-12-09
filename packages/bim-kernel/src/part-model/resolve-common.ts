@@ -1,4 +1,5 @@
-import type { Frame, SolidProgram, Vec3Tuple } from "@permitzip/bim-geometry";
+import type { Frame, Mat4Tuple, SolidProgram, Vec3Tuple } from "@permitzip/bim-geometry";
+import type { UnitSystem } from "../display-units";
 import type { Dim } from "../part-dim";
 import { BUILTIN_PLANES, type DetailLevel, type PartModel, type PlaneAxis, type ReferencePlane, type Sketch } from "./schema";
 import { solveSketch, type PlaneLine, type SketchSolution } from "./sketch";
@@ -22,9 +23,49 @@ export interface ResolvedSketch {
   readonly solution: SketchSolution;
 }
 
+/** One rigid piece of a part that moves (part model schema 3): its own solid as drawn, and where it is now. */
+export interface ResolvedBody {
+  /** The body's id; `ground` for the part's fixed piece. */
+  readonly id: string;
+  readonly name: string;
+  /** The body's solid in the part's frame as drawn (every joint at 0). Empty when none of its features show at this detail level. */
+  readonly program: SolidProgram;
+  /** Where the body is now: its drawn solid moved by this (column-major 4×4, a rigid move). */
+  readonly transform: Mat4Tuple;
+  /** The box of each of the body's solid (join) features as drawn. Moved by `transform`, they say where the body is without the geometry engine. */
+  readonly drawnBounds: ReadonlyArray<{ readonly id: string; readonly min: Vec3Tuple; readonly max: Vec3Tuple }>;
+}
+
+/** A joint as resolved: its value now (degrees for a turn, millimetres for a slide; null for a fixed joint or a value that didn't resolve or couldn't be solved). */
+export interface ResolvedJoint {
+  readonly id: string;
+  readonly kind: string;
+  readonly parent: string;
+  readonly child: string;
+  readonly value: number | null;
+  /** The closure that solved the value, for a joint that has none of its own. */
+  readonly solvedBy?: string;
+  /** Unwrapped turn of the equal-link, fixed-track solution, when used for this pose. */
+  readonly fixedTrackFold?: number;
+  /** Where the joint's axis is now, in the part's frame: a point on it and its unit direction (its parent body moved). Absent for a fixed joint or an axis that didn't resolve. */
+  readonly axis?: { readonly at: Vec3Tuple; readonly along: Vec3Tuple };
+}
+
+/** A closure as resolved: how far open it is now, millimetres. */
+export interface ResolvedClosure {
+  readonly id: string;
+  readonly openMm: number;
+  readonly toleranceMm: number;
+}
+
 export interface ResolvedPartModel {
   readonly sketches: ReadonlyMap<string, ResolvedSketch>;
+  /** The part's solid. For a part with bodies (`bodies` present) this is its fixed piece alone; the whole part is every body's program moved by its transform. */
   readonly program: SolidProgram;
+  /** Schema 3: every rigid piece, the fixed one (`ground`) first, then the model's bodies in order. Absent for a part that doesn't move. */
+  readonly bodies?: readonly ResolvedBody[];
+  readonly joints?: readonly ResolvedJoint[];
+  readonly closures?: readonly ResolvedClosure[];
   /** Bounds of each solid (join) feature, local frame. Voids are ignored, so it is conservative. */
   readonly featureBounds: ReadonlyArray<{ readonly id: string; readonly min: Vec3Tuple; readonly max: Vec3Tuple }>;
   readonly issues: readonly ModelIssue[];
@@ -37,6 +78,8 @@ export interface ResolvedPartModel {
 export interface ResolveOptions {
   readonly detail?: DetailLevel;
   readonly circularSegments?: number;
+  /** The units lengths in the model's messages print in (`display-units.ts`); absent: feet and inches, as a caller without a model reads. */
+  readonly units?: UnitSystem;
 }
 
 export function planeFrame(axis: PlaneAxis, offset: number): Frame {
@@ -142,4 +185,8 @@ export function resolveSketchSet(model: Pick<PartModel, "referencePlanes" | "ske
   }
 
   return sketches;
+}
+/** Spacing between Float32 coordinates at this magnitude, including subnormals. */
+export function float32Ulp(magnitude: number): number {
+  return 2 ** Math.max(-149, Math.floor(Math.log2(Math.abs(magnitude))) - 23);
 }

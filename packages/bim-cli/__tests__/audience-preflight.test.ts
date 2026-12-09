@@ -41,9 +41,12 @@ it("blocks exact located disallowed and unresolved evidence and stages only a re
   x.addPage([180, 90]).drawText("[TBD] Synthetic plan", { x: 10, y: 30 });
   const cleanPdf = await PDFDocument.create();
   cleanPdf.addPage([180, 90]).drawText("Reviewed synthetic plan", { x: 10, y: 30 });
+  const withDetachedStream = await PDFDocument.create();
+  withDetachedStream.addPage([180, 90]).drawText("Reviewed synthetic plan", { x: 10, y: 30 });
+  const detached = withDetachedStream.context.register(withDetachedStream.context.flateStream("SYNTHETIC DETACHED TEXT"));
   const input = {
     notes: strToU8("Approved exterior description\nPrivate price: 12345\nClient address: None but restricted\nCoffee placeholder [TODO]"),
-    estimate: pack(true), drawing: await x.save(), clean: pack(false), cleanPlan: await cleanPdf.save(),
+    estimate: pack(true), drawing: await x.save(), clean: pack(false), cleanPlan: await cleanPdf.save(), detachedPdf: await withDetachedStream.save(),
   };
   const expected = Object.fromEntries(await Promise.all(Object.entries(input).map(async ([id, bytes]) => {
     const kind = /^(clean|estimate)$/.test(id) ? "xlsx" : id === "notes" ? "txt" : "pdf";
@@ -59,7 +62,7 @@ it("blocks exact located disallowed and unresolved evidence and stages only a re
     expect(result.error).toBeUndefined();
     return { exit: result.status, report: result.stdout.trim() ? JSON.parse(result.stdout) : null, stderr: result.stderr };
   }
-  const dirtyRequest = { audience: "submission", rules, files: [expected.notes, expected.drawing, expected.estimate,
+  const dirtyRequest = { audience: "submission", rules, files: [expected.notes, expected.drawing, expected.estimate, expected.detachedPdf,
     { ...expected.notes, id: "missing", file: "unavailable.txt" }] };
   const blocked = await invoke(dirtyRequest);
   expect(blocked).toMatchObject({ exit: 1, report: { status: "blocked", findings: expect.arrayContaining([
@@ -70,13 +73,17 @@ it("blocks exact located disallowed and unresolved evidence and stages only a re
     { artifactId: "drawing", at: "PDF document information /Subject", code: "unreviewed_metadata" },
     { artifactId: "drawing", at: "PDF page 1, text line 1", code: "placeholder" },
     expect.objectContaining({ artifactId: "drawing", code: "embedded_file" }),
+    { artifactId: "detachedPdf", at: `PDF object ${detached.objectNumber} ${detached.generationNumber} stream without a supported role`, code: "unsupported_surface" },
     { artifactId: "estimate", at: "Worksheet 2", code: "hidden_sheet" },
     { artifactId: "estimate", at: "Worksheet 2 cell B9", code: "old_supplier_code", ruleId: "obsolete-supplier" },
     { artifactId: "missing", at: "Original artifact bytes", code: "source_missing" },
   ]) } });
-  expect(JSON.stringify(blocked.report)).not.toMatch(/12345|ORANGE-OLD-117|Violet synthetic|unavailable.txt|synthetic-attachment.txt/);
+  expect(JSON.stringify(blocked.report)).not.toMatch(/12345|ORANGE-OLD-117|Violet synthetic|unavailable.txt|synthetic-attachment.txt|SYNTHETIC DETACHED TEXT/);
   const out = at("preflight-out");
-  expect(await invoke(dirtyRequest, ["--receipt", blocked.report.digest, "--out", out])).toMatchObject({ exit: 1 });
+  const detachedOnly = { audience: "submission", rules: [], files: [expected.detachedPdf] };
+  const detachedReview = await invoke(detachedOnly);
+  expect(detachedReview).toMatchObject({ exit: 1, report: { status: "blocked", findings: [{ artifactId: "detachedPdf", code: "unsupported_surface" }] } });
+  expect(await invoke(detachedOnly, ["--receipt", detachedReview.report.digest, "--out", out])).toMatchObject({ exit: 1 });
   await expect(stat(out)).rejects.toMatchObject({ code: "ENOENT" });
   const owner = await invoke({ audience: "owner", rules, files: [expected.estimate] });
   expect(owner.report.findings).toEqual([{ artifactId: "estimate", at: "Worksheet 2", code: "hidden_sheet" }]);

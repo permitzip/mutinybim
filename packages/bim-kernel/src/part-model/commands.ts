@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
+import { unitSystemOf } from "../display-units";
 import { finish, refuse, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { TrackedReader, requireKind } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
@@ -55,7 +56,7 @@ function savePartTypes(model: ModelState, command: PartModelCommand): ExecuteRes
     const id = asElementId(typeId);
     if (seen.has(typeId)) refuse("invalid_value", `${typeId} is listed twice in this save`, [id]);
     seen.add(typeId);
-    const first = partTypeIssues(definition)[0];
+    const first = partTypeIssues(definition, unitSystemOf(model))[0];
     if (first) refuse("invalid_value", `${definition.typeName}: ${first.message}`, [id]);
     const existing = reader.find(id);
     if (existing) {

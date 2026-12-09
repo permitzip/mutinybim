@@ -12,7 +12,7 @@ import {
   executeCommand,
   exampleFloorDrain,
   exampleRooftopUnit,
-  isPartModel2,
+  isSolidProgramModel,
   localBounds,
   paramValue,
   parseFormula,
@@ -437,7 +437,7 @@ describe("project library and placement", () => {
     const model = rtu.model;
     if (!model) throw new Error("model");
     const cutFirst = (m: AnyPartModel): AnyPartModel => {
-      if (isPartModel2(m)) {
+      if (isSolidProgramModel(m)) {
         const third = m.features[2];
         if (!third || !("operation" in third)) throw new Error("the example's third feature must be a body");
         return { ...m, features: [{ ...third, operation: "cut" }, ...m.features.slice(0, 2)] };

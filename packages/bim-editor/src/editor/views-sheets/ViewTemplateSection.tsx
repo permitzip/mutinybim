@@ -39,7 +39,7 @@ export const TEMPLATE_LOCK_HINTS: Readonly<Record<ViewTemplateLockKey, string>> 
   visual_style: 'Visual style and hidden-line display.',
   discipline: 'Discipline, browser group, and reference disciplines.',
   annotations: 'Clearance labels and repetitive device marks.',
-  pack_props: 'Circuit graphics, photometrics, and add-on overlays.',
+  pack_props: 'Add-on graphics, overlays, and custom view properties.',
 }
 
 /** Kernel view prop keys owned by each lock group (mirrors kernel `resolveViewProps`). */
@@ -609,7 +609,7 @@ function CreateViewTemplateDialog({ view, resolvedProps, existingTemplates, subm
                   setName(e.target.value)
                   if (error) setError(null)
                 }}
-                placeholder="e.g. Lighting Plan, HVAC Ductwork Plan"
+                placeholder="e.g. Level 1 Floor Plan, Reflected Ceiling Plan"
                 maxLength={120}
                 autoFocus
                 data-testid="vt-create-name"

@@ -1,6 +1,6 @@
 import {
   allPlanes,
-  isPartModel2,
+  isSolidProgramModel,
   partDefinition,
   partGroupName,
   resolveDim,
@@ -80,13 +80,13 @@ export function blankDraft(groupName = 'New part', category: PartCategory = 'mec
  */
 export function editorModel(def: PartTypeDefinition): PartModel | undefined {
   const m = def.model
-  if (m && isPartModel2(m)) throw new Error(`${partGroupName(def)} is made by a script; change it by running its script again`)
+  if (m && isSolidProgramModel(m)) throw new Error(`${partGroupName(def)} is made by a script; change it by running its script again`)
   return m
 }
 
 /** Whether the part editor can open a definition (a script's solid can't be edited here yet). */
 export function editableInPartEditor(def: PartTypeDefinition): boolean {
-  return def.model !== undefined && !isPartModel2(def.model)
+  return def.model !== undefined && !isSolidProgramModel(def.model)
 }
 
 export function draftFromDefinition(def: PartTypeDefinition): Draft {

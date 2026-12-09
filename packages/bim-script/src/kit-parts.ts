@@ -31,6 +31,8 @@ import {
   type PartFeature2,
   type PartHostingMode,
   type PartModel2,
+  type PartModel3,
+  type PartPosition,
   type PartProfile,
   type PartSymbol,
   type PartTypeDefinition,
@@ -66,6 +68,7 @@ type Dim = ReferencePlane["offset"];
 type ParamDef = PartTypeDefinition["typeParams"][number];
 type ParamValue = PartTypeDefinition["typeValues"][string];
 type DetailLevel = "coarse" | "medium" | "fine";
+type Mechanism = Pick<PartModel3, "bodies" | "joints" | "closures">;
 type Point = Sketch["points"][number];
 type Entity = Sketch["entities"][number];
 type Constraint = Sketch["constraints"][number];
@@ -394,6 +397,8 @@ export class PartBuilder {
   private readonly symbols: PartSymbol[] = [];
   private readonly planSymbols: SymbolPrimitive[] = [];
   private readonly clearances: NonNullable<PartTypeDefinition["clearances"]> = [];
+  private motion: Mechanism | undefined;
+  private readonly positions: PartPosition[] = [];
   private envelope: { readonly length: Dim; readonly width: Dim; readonly height: Dim; readonly x: Dim; readonly y: Dim; readonly base: Dim } | null = null;
   private counter = 0;
   private lastIds: string[] = [];
@@ -402,6 +407,18 @@ export class PartBuilder {
     private readonly name: string,
     private readonly start: PartStart,
   ) {}
+
+  /** Group drawn features into rigid bodies and define how the bodies move. */
+  mechanism(spec: Mechanism): this {
+    this.motion = spec;
+    return this;
+  }
+
+  /** A named parked pose or a travel driven by one instance parameter. */
+  position(spec: Omit<PartPosition, "envelopes"> & { envelopes?: PartPosition["envelopes"] }): this {
+    this.positions.push({ ...spec, envelopes: spec.envelopes ?? [] });
+    return this;
+  }
 
   /**
    * A type parameter, returning its dimension: pass it to a body or a
@@ -433,10 +450,17 @@ export class PartBuilder {
    * an RTU's mark-up note), with an optional default; it shows in the
    * properties and schedules, not in the shape.
    */
-  instanceParam(name: string, spec: { readonly label: string; readonly kind: "text" | "number" | "boolean" | "choice"; readonly default?: string | number | boolean; readonly unit?: ParamDef["unit"]; readonly choices?: readonly string[] }): this {
+  instanceParam(name: string, spec: { readonly label: string; readonly kind: "text" | "number" | "boolean" | "choice" | "angle"; readonly default?: string | number | boolean; readonly unit?: ParamDef["unit"]; readonly choices?: readonly string[]; readonly min?: number; readonly max?: number }): this {
     if (this.typeParams.some((p) => p.name === name) || this.instanceParams.some((p) => p.name === name)) throw new PartBuildError(`Parameter ${name} is declared twice.`);
     if (spec.kind === "choice" && (!spec.choices || spec.choices.length === 0)) throw new PartBuildError(`${spec.label} is a choice: give its choices.`);
-    this.instanceParams.push({ name, label: spec.label, kind: spec.kind, ...(spec.unit ? { unit: spec.unit } : {}), ...(spec.choices ? { choices: [...spec.choices] } : {}), ...(spec.default !== undefined ? { default: spec.default } : {}) });
+    this.instanceParams.push({
+      name, label: spec.label, kind: spec.kind,
+      ...(spec.unit ? { unit: spec.unit } : {}),
+      ...(spec.choices ? { choices: [...spec.choices] } : {}),
+      ...(spec.default !== undefined ? { default: spec.default } : {}),
+      ...(spec.min !== undefined ? { min: spec.min } : {}),
+      ...(spec.max !== undefined ? { max: spec.max } : {}),
+    });
     return this;
   }
 
@@ -1073,8 +1097,9 @@ export class PartBuilder {
       symbol: [...this.planSymbols],
       tagFields: [...(this.start.tagFields ?? ["mark", "type_name"])],
       source: { kind: "script" },
-      ...(this.features.length > 0 ? { model } : {}),
+      ...(this.features.length > 0 || this.motion ? { model: this.motion ? { ...model, ...this.motion, schema: 3 } : model } : {}),
       ...(this.clearances.length > 0 ? { clearances: [...this.clearances] } : {}),
+      ...(this.positions.length > 0 ? { positions: [...this.positions] } : {}),
     });
   };
 }

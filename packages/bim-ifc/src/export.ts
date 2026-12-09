@@ -36,7 +36,7 @@ import {
   organizationOf,
   parameterOfParamDef,
   partGeometryReady,
-  partMesh,
+  partBodyMeshes,
   phaseStatusAt,
   pipeMaterialOf,
   placementOf,
@@ -82,6 +82,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { elementTypeOf, elementTypeValue } from "@permitzip/bim-kernel/elements";
 import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
 import { GeometryWriter, type Section, type Vec3 } from "./geometry";
@@ -1134,8 +1135,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
           try {
             if (type.definition.model && partGeometryReady()) {
               // The same solid the screen, sheets and clash read; its feature boxes are for picking only.
-              const local = partMesh(type.definition, el.values, "fine");
-              body = geo.mesh(mountedPositions(local.positions, el.mount), local.indices, true);
+              // One item per rigid piece: a part that doesn't move has one, a part that moves one per body.
+              const bodies = partBodyMeshes(type.definition, el.values, "fine");
+              body = geo.meshes(bodies.map((b) => ({ positions: mountedPositions(b.mesh.positions, el.mount), indices: b.mesh.indices })), true);
             } else {
               if (type.definition.model) warn(`${el.id}: the geometry engine isn't loaded, so its modeled body is written as its box`);
               const box = localBounds(resolveGeometry(type.definition, el.values));
@@ -2082,6 +2084,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const bag = new PropertyBag();
     bag.set("MutinyBIM_System", { kind: "text", name: "Kind", value: sys.systemKind });
     if (typeof sys.classId === "string" && sys.classId !== "") bag.set("MutinyBIM_System", { kind: "text", name: "Class", value: sys.classId });
+    if (sys.design?.pipe?.slopes?.length) {
+      bag.set("MutinyBIM_System", { kind: "text", name: SYSTEM_SLOPE_BANDS, value: JSON.stringify(sys.design.pipe.slopes) });
+    }
     attachSets(ref, guid, sys.id, bag);
     const runs = runsBySystem.get(sys.id) ?? [];
     const memberIds = new Set<string>([...runs, ...runs.flatMap((r) => partsByRun.get(r) ?? [])]);

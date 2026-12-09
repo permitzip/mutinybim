@@ -359,7 +359,7 @@ export class InMemoryBranchHost {
       },
       branch: ref,
       head: () => sequencer.head(),
-      rebase: (who) =>
+      rebase: (who, resolutions) =>
         sequencer.serialize(async () => {
           const current = (await this.registry.get(modelId)) ?? ref;
           const allRows = await this.registry.rows(base);
@@ -375,6 +375,7 @@ export class InMemoryBranchHost {
             mainHeadModel,
             mainHistory: parentHistory,
             branchHistory: ownHistory,
+            ...(resolutions && resolutions.length > 0 ? { resolutions } : {}),
             actor: {
               id: who.actorId,
               name: who.actorId,

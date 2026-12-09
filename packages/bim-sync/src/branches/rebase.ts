@@ -4,6 +4,7 @@ import {
   branchAcceptsEdits,
   branchClosedMessage,
   planCommit,
+  resolveThreeWayMerge,
   threeWayMerge,
   type Actor,
   type BimElement,
@@ -11,6 +12,7 @@ import {
   type Changeset,
   type ElementId,
   type MergeConflict,
+  type MergeResolution,
   type ModelState,
 } from "@permitzip/bim-kernel";
 import { netConnectionChanges } from "@permitzip/bim-kernel/lineages";
@@ -38,6 +40,8 @@ export interface ComputeBranchRebaseInput {
   readonly mainHistory: HistoryReader;
   readonly branchHistory: HistoryReader;
   readonly actor: Actor;
+  /** Optional explicit per-element or per-field conflict resolutions (`ours` = Main, `theirs` = branch). */
+  readonly resolutions?: readonly MergeResolution[];
   readonly now?: () => string;
 }
 
@@ -125,10 +129,14 @@ export async function computeBranchRebase(input: ComputeBranchRebaseInput): Prom
   const readMain = (id: ElementId): BimElement | null => mainHeadModel.elements[id] ?? null;
   const readBranch = (id: ElementId): BimElement | null => atBranch[id] ?? null;
 
-  const merged = threeWayMerge(readBase, readMain, readBranch, onBranch, onMain, {
+  const connChanges = {
     branch: netConnectionChanges(branchChanges, oldBase, branchHead),
     main: netConnectionChanges(mainChanges, oldBase, mainHead),
-  });
+  };
+  const merged =
+    input.resolutions && input.resolutions.length > 0
+      ? resolveThreeWayMerge(readBase, readMain, readBranch, onBranch, onMain, input.resolutions, connChanges)
+      : threeWayMerge(readBase, readMain, readBranch, onBranch, onMain, connChanges);
 
   const autoMergedIds = merged.autoMerged ?? [];
 

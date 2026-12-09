@@ -1,12 +1,13 @@
 import type { Loop, SolidStep, Vec3Tuple } from "@permitzip/bim-geometry";
 import type { Dim } from "../part-dim";
 import type { DetailLevel, PartFeature, PartModel } from "./schema";
-import { isPartModel2, type AnyPartModel } from "./schema-2";
+import { isPartModel2, isPartModel3, type AnyPartModel } from "./schema-3";
 import { modelDims2, resolvePartModel2 } from "./resolve-2";
+import { modelDims3, resolvePartModel3 } from "./resolve-3";
 import { boundsOf, DEFAULT_CIRCULAR_SEGMENTS, inFrame, resolveSketchSet, safeNum, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 import { sketchProfile } from "./sketch";
 
-export { allPlanes, boundsOf, DEFAULT_CIRCULAR_SEGMENTS, inFrame, planeFrame, planeLineIn, resolveSketchSet, safeNum, type ModelIssue, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
+export { allPlanes, boundsOf, DEFAULT_CIRCULAR_SEGMENTS, inFrame, planeFrame, planeLineIn, resolveSketchSet, safeNum, type ModelIssue, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolvedSketch, type ResolveOptions } from "./resolve-common";
 
 /**
  * Part model → solved sketches, a numeric solid program and bounds. Pure
@@ -22,6 +23,7 @@ export function featureShows(feature: PartFeature, detail: DetailLevel): boolean
  * definition's parameters and the instance's values already bound).
  */
 export function resolvePartModel(model: AnyPartModel, num: (d: Dim, field: string) => number, options: ResolveOptions = {}): ResolvedPartModel {
+  if (isPartModel3(model)) return resolvePartModel3(model, num, options);
   if (isPartModel2(model)) return resolvePartModel2(model, num, options);
   const detail = options.detail ?? "fine";
   const segments = options.circularSegments ?? DEFAULT_CIRCULAR_SEGMENTS;
@@ -132,6 +134,7 @@ function round(v: number): number {
 
 /** Every dimension in a model (for finding the parameters it reads). */
 export function modelDims(model: AnyPartModel): Dim[] {
+  if (isPartModel3(model)) return modelDims3(model);
   if (isPartModel2(model)) return modelDims2(model);
   const out: Dim[] = [];
   for (const p of model.referencePlanes) out.push(p.offset);
