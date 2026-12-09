@@ -69,9 +69,8 @@ export function isBuildingStoryLevel(level: Pick<Level, "name" | "buildingStory"
 
 /**
  * Lowest building story strictly above `baseElevationMm + minRiseMm`, skipping
- * non-story datums (mezzanine, ceiling, parapet, roof) unless no building story
- * exists above. Shared across architecture, electrical, viewer geometry, and any
- * add-on resolving an implicit upper level.
+ * non-story datums unless no building story exists above. Shared across the
+ * viewer and any add-on resolving an implicit upper level.
  */
 export function nextStoryLevel(levels: Iterable<Level>, baseElevationMm: number, minRiseMm = 0): Level | null {
   const floor = baseElevationMm + minRiseMm;

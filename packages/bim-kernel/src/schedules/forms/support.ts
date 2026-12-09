@@ -62,8 +62,7 @@ export function options(def: FormScheduleDefinition): FieldOptions {
 /**
  * Live display label of the element a form schedule is bound to (`def.elementId`),
  * resolved through the same `fieldText(..., "name", options(def))` path the live
- * form renders. Trade-neutral: works for electrical panels and any future
- * element-bound form schedule (equipment, pumps, transformers, switchboards).
+ * form renders. Works for every element-bound form schedule kind.
  */
 export function boundElementLabel(model: Pick<ModelState, "elements">, def: FormScheduleDefinition): string | null {
   if (!def.elementId) return null;
