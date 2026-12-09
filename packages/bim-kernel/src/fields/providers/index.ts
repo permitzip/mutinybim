@@ -9,6 +9,7 @@ import { activePackSet } from "../../packs/scope";
 import type { PackSet } from "../../packs/set";
 import { LOADS_FIELD_PROVIDER } from "./loads";
 import { PLACEMENT_FIELD_PROVIDER } from "./placement";
+import { RISER_FIELD_PROVIDER } from "./riser";
 import { SERVES_PROVIDER } from "./serves";
 import { baseFieldProvider, SPATIAL_FIELD_PROVIDER } from "./spatial";
 import { withQtoFieldProvider } from "../../qto/fields";
@@ -16,6 +17,7 @@ import { withQtoFieldProvider } from "../../qto/fields";
 export * from "./support";
 export { LOADS_FIELD_PROVIDER, estimateVsDevicesText } from "./loads";
 export { PLACEMENT_FIELD_PROVIDER, PLACEMENT_PLACED, PLACEMENT_PLANNED } from "./placement";
+export { RISER_FIELD_PROVIDER } from "./riser";
 export { SERVES_PROVIDER, SERVES_RULE_POINT, servesOf, sourceOf, type ServesRuleDef } from "./serves";
 export { SPATIAL_FIELD_PROVIDER, baseFieldProvider, levelOf, roomOf, roomText, withBaseFields } from "./spatial";
 export { PARAMETER_SET_POINT, packParameterField, withPackParameters, type PackParameter, type PackParameterSet } from "../pack-parameters";
@@ -51,6 +53,7 @@ const BUILTIN_PROVIDERS: readonly FieldProviderRow[] = [
   { id: "serves", provider: SERVES_PROVIDER, rank: 50 },
   { id: "placement", provider: PLACEMENT_FIELD_PROVIDER, rank: 60 },
   { id: "loads", provider: LOADS_FIELD_PROVIDER, rank: 70 },
+  { id: "riser", provider: RISER_FIELD_PROVIDER, rank: 75 },
 ];
 
 /** Field providers (v1). Built-in rows are the shared ones; each trade's are its pack's. */

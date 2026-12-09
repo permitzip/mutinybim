@@ -340,7 +340,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const linkSources = useMemo(() => linkSourcesOf(linkedModelsPort), [linkedModelsPort])
   const firmLibraryPort = host.data.firmLibrary
   const [membersOpen, setMembersOpen] = useState(false)
-  const membersModelId = parseBranchModelId(projectId)?.baseModelId ?? projectId
+  const mainModelId = (rawModelId: string): string => parseBranchModelId(rawModelId)?.baseModelId ?? rawModelId
+  const membersModelId = mainModelId(projectId)
   const sheetTitle = useMemo<SheetTitle>(() => ({ projectName, projectNumber: projectNumber ?? '', firmName: SHEET_FIRM_NAME }), [projectName, projectNumber])
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const sessionRef = useRef<ModelSession | null>(null)
@@ -3646,7 +3647,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       )}
       {open.kind === 'sheet' && openSheet ? (
         <ModelFromStore store={modelStore}>
-          {(shown) => (shown ? <SheetFreshness projectId={projectId} modelId={config?.authority?.modelId ?? shown.modelId} sheetNumber={openSheet.number} revision={shown.revision} /> : null)}
+          {(shown) => (shown ? <SheetFreshness projectId={projectId} modelId={mainModelId(config?.authority?.modelId ?? shown.modelId)} sheetNumber={openSheet.number} revision={shown.revision} /> : null)}
         </ModelFromStore>
       ) : null}
       <ModelFromStore store={modelStore}>
@@ -4272,7 +4273,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 return (
                   <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col items-center gap-1.5">
                     <div className="pointer-events-auto max-w-xl">
-                      <SheetCodeChangeBanner projectId={projectId} modelId={config?.authority?.modelId ?? shownModel.modelId} model={shownModel} sheet={openSheet} viewerId={userId} onRecheck={() => setHistoryDialog('responsibilities')} />
+                      <SheetCodeChangeBanner projectId={projectId} modelId={mainModelId(config?.authority?.modelId ?? shownModel.modelId)} model={shownModel} sheet={openSheet} viewerId={userId} onRecheck={() => setHistoryDialog('responsibilities')} />
                     </div>
                     {links && links.total > 0 && (
                       <div
@@ -4447,7 +4448,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 spaces={{ projectId, mode: spacesTool.mode, drawerOpen: spacesOpen, onDrawn: spacesTool.onDrawn, onCancel: spacesTool.stop, onSeparatorLine: spacesTool.onSeparatorLine }}
                 ceilings={ceilingTool.canvas}
                 questions={{ onOpen: openQuestion, focusedQuestionId: questionFocus?.questionId ?? null }}
-                blockFreshness={openSheet ? (itemId) => <SheetFreshness projectId={projectId} modelId={config?.authority?.modelId ?? shownModel.modelId} sheetNumber={openSheet.number} revision={shownModel.revision} blockId={itemId} /> : undefined}
+                blockFreshness={openSheet ? (itemId) => <SheetFreshness projectId={projectId} modelId={mainModelId(config?.authority?.modelId ?? shownModel.modelId)} sheetNumber={openSheet.number} revision={shownModel.revision} blockId={itemId} /> : undefined}
                 onActiveViewChange={setSheetModelView}
                 onPlanPointer={setSheetPlanPointer}
                 suppressHint={Boolean(toolHint || dragHint || blocker)}
@@ -5008,7 +5009,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   <ChecklistPane
                     projectId={projectId}
                     branchChannel={syncChannel}
-                    modelId={config?.authority?.modelId ?? shown.modelId}
+                    modelId={mainModelId(config?.authority?.modelId ?? shown.modelId)}
                     model={shown}
                     canEdit={canEdit}
                     blockedReason={blockedReason ?? "Changing the checklist needs edit access to this project's model; ask a project lead."}
@@ -5028,7 +5029,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                       onSelect: (ids) => void sessionRef.current?.selectGroup('box', ids, null),
                       // Round 9 lane Q9: who you are (Ask again, the bell), where notices go, and Revise the design opening a branch.
                       me: questionMe,
-                      notices: { projectId, modelId: config?.authority?.modelId ?? shown.modelId },
+                      notices: { projectId, modelId: mainModelId(config?.authority?.modelId ?? shown.modelId) },
                       revise: syncChannel
                         ? { create: async (name: string) => (await askBranch(syncChannel, { type: 'branch_create', name }, 'branch_saved')).branch.branchId, open: (branchId: string) => openBranch(branchId) }
                         : null,
@@ -5129,7 +5130,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             ) : organizationDialog === 'addons' ? (
               <AddonsPreview model={shown} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onClose={() => setOrganizationDialog(null)} />
             ) : organizationDialog === 'codes' ? (
-              <CodesOfRecordDialog projectId={projectId} modelId={config?.authority?.modelId ?? shown.modelId} model={shown} canEdit={canEdit} actorName={userName} submit={submitWithUndo} onClose={() => setOrganizationDialog(null)} />
+              <CodesOfRecordDialog projectId={projectId} modelId={mainModelId(config?.authority?.modelId ?? shown.modelId)} model={shown} canEdit={canEdit} actorName={userName} submit={submitWithUndo} onClose={() => setOrganizationDialog(null)} />
             ) : organizationDialog === 'message-units' ? (
               <MessageUnitsDialog model={shown} canEdit={canEdit} blockedReason={blockedReason} submit={submitWithUndo} onClose={() => setOrganizationDialog(null)} />
             ) : organizationDialog === 'stages' ? (

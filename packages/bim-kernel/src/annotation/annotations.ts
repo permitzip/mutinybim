@@ -995,6 +995,8 @@ export function tagFieldValue(model: Pick<ModelState, "elements">, el: BimElemen
         return insulatedSizeLabel(el.size, el.insulation);
       case "material":
         return el.size.shape === "pipe" ? pipeMaterialOf(el.size).label : "";
+      case "material_code":
+        return el.size.shape === "pipe" ? pipeMaterialOf(el.size).code : "";
       case "insulation":
         return el.insulation ? insulationLabel(el.insulation) : "";
       case "cfm":

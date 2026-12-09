@@ -1456,10 +1456,10 @@ export default defineScript({
   },
   {
     name: "documents.ceilingView",
-    summary: "A reflected ceiling plan of one level; returns the view's id. Takes the same fields as a floor plan, including hideDrafting.",
+    summary: "A reflected ceiling plan of one level; returns the view's id. Takes the same fields as a floor plan, including `cutHeight`, `viewTopRef`, `showFloorUnderlay` (screens doors, swings, fixtures, and casework below the cut plane for lighting/MEP coordination), and `hideDrafting`.",
     signature: "ceilingView(ctx: ScriptContext, spec: PlanViewSpec): string",
-    example: layout(`    documents.ceilingView(ctx, { level: "L1", name: "Level 1 - RCP", scale: 48 });`),
-    topics: ["view", "ceiling", "rcp"],
+    example: layout(`    documents.ceilingView(ctx, { level: "L1", name: "Level 1 - RCP", scale: 48, showFloorUnderlay: true });`),
+    topics: ["view", "ceiling", "rcp", "floor underlay", "showFloorUnderlay", "lighting plan", "doors"],
   },
   {
     name: "documents.sectionView",

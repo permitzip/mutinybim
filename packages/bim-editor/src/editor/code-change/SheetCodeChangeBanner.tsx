@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { CurrentRuleIndex, currentCodesFor, type ModelState, type Sheet } from '@permitzip/bim-kernel'
+import { CurrentRuleIndex, currentCodesFor, parseBranchModelId, type ModelState, type Sheet } from '@permitzip/bim-kernel'
 import { reissueCheck, type BlockedApproval } from '@permitzip/bim-sheets/reissue-check'
 import type { ModelSignoffsResponse } from '../../contracts/bim/code-change/api'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
@@ -37,21 +37,22 @@ export function SheetCodeChangeBanner(props: SheetCodeChangeBannerProps) {
 }
 
 function SheetCodeChangeBannerFor({ codeChange, projectId, modelId, model, sheet, viewerId, onRecheck }: SheetCodeChangeBannerProps & { readonly codeChange: CodeChangePort }) {
+  const baseModelId = parseBranchModelId(modelId)?.baseModelId ?? modelId
   const [log, setLog] = useState<Log>({ state: 'loading' })
   const [run, setRun] = useState(0)
   const [overriding, setOverriding] = useState<BlockedApproval | null>(null)
 
   useEffect(() => {
     const ctrl = new AbortController()
-    fetchModelSignoffsFrom(codeChange, projectId, modelId, ctrl.signal)
+    fetchModelSignoffsFrom(codeChange, projectId, baseModelId, ctrl.signal)
       .then((next) => setLog({ state: 'ready', log: next }))
       .catch((err: unknown) => {
         if (ctrl.signal.aborted) return
-        console.error('[SheetCodeChangeBanner] loading the sign-off log failed', { projectId, modelId, err })
+        console.error('[SheetCodeChangeBanner] loading the sign-off log failed', { projectId, modelId: baseModelId, err })
         setLog({ state: 'error', message: err instanceof Error ? err.message : 'The approvals on this sheet couldn’t be read.' })
       })
     return () => ctrl.abort()
-  }, [codeChange, projectId, modelId, run])
+  }, [codeChange, projectId, baseModelId, run])
 
   const reload = () => {
     setLog({ state: 'loading' })

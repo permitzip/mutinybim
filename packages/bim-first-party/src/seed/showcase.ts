@@ -3575,6 +3575,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         level: "Level 1",
         scale: 64,
+        showFloorUnderlay: true,
         viewTemplateId: "vt-elec-lighting",
       },
     },
