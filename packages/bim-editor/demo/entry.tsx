@@ -19,11 +19,10 @@ import { nativeSignIn, readNativeCallback } from './native-signin'
 import { nativeRevocation, NativeSignedOut } from './native-signout'
 import { createDemoFirmParts } from './local-firm-parts'
 import { createDemoDrawingSets } from './local-drawing-sets'
-import { installOptInPacks } from '@permitzip/bim-editor/contracts/building-model/installed-packs'
 import { createDemoReferenceUnderlays } from './quantity-reference'
-import { OPT_IN_ADDONS } from './opt-in-addons'
+import { registerOptInAddOns } from './opt-in-addons'
 
-if (OPT_IN_ADDONS.length > 0) installOptInPacks(OPT_IN_ADDONS)
+registerOptInAddOns()
 
 const THEME: MutinyThemeOverrides = {
   brand: { logoUrl: '/assets/bim-ui/mutiny-logo.png', iconUrl: '/assets/bim-ui/mutiny-icon.svg' },

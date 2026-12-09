@@ -9,6 +9,8 @@
  *   `modelSetupOf(model).pins`, `bindPinnedPacks(model)`, and `addonAvailability(model)`.
  * - Flipping off asks first and commits `set_model_addon { on: false }`, hiding its rows cleanly.
  */
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { DEFAULT_SETTINGS, asRevision, executeCommand, modelSetupOf, withUpgradePolicy, type Command, type ModelState } from '@permitzip/bim-kernel'
@@ -113,6 +115,20 @@ describe('One-click per-model toggle for opt-in add-ons', () => {
       expect(bindPinnedPacks(model).packs.some((p) => p.manifest.id === OPENINGS_ID)).toBe(false)
     } finally {
       undo()
+    }
+  })
+
+  it('browser entries and default opt-in-addons stub keep installed-packs out of the eager entry bundle', () => {
+    const repoRoot = path.resolve(__dirname, '../../..')
+    for (const rel of [
+      'packages/bim-editor/demo/entry.tsx',
+      'packages/bim-editor/demo/opt-in-addons.ts',
+      'apps/mutinybim-web/client/entry.tsx',
+    ]) {
+      const full = path.join(repoRoot, rel)
+      if (!existsSync(full)) continue
+      const src = readFileSync(full, 'utf8')
+      expect(src).not.toMatch(/from\s+['"][^'"]*(?:installed-packs|bim-first-party)/)
     }
   })
 })

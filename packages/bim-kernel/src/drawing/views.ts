@@ -3044,8 +3044,10 @@ export function sheetDependsOn(
       }
       continue;
     }
-    if ((view.viewType === "floor_plan" || view.viewType === "ceiling_plan") && view.props?.discipline) {
-      drawnPlanViews.push(view);
+    if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") {
+      const drawnView = resolveViewElement(model.elements, view);
+      if (drawnView.props?.discipline) drawnPlanViews.push(drawnView);
+      else allDisciplines = true;
     } else {
       allDisciplines = true;
     }

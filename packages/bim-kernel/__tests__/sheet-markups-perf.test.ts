@@ -4,6 +4,7 @@
 import {
   DEFAULT_SETTINGS,
   SHEET_MARKUPS_FEATURE,
+  VIEW_TEMPLATES_FEATURE,
   asElementId,
   asRevision,
   buildSheetBaseScene,
@@ -16,6 +17,7 @@ import {
   hitTestMarkups,
   lineJoinsOf,
   planCommit,
+  resolveViewElement,
   sheetBaseSceneStats,
   sheetDependsOn,
   sheetMarkupPrimitives,
@@ -32,7 +34,7 @@ const actor = { id: "reviewer", name: "Reviewer", kind: "human" as const };
 function run(model: ModelState, raw: Record<string, unknown>, key: string): ModelState {
   const cmd: Command = commandSchema.parse(raw);
   const res = withUpgradePolicy(
-    (f) => f === SHEET_MARKUPS_FEATURE,
+    (f) => f === SHEET_MARKUPS_FEATURE || f === VIEW_TEMPLATES_FEATURE,
     () => planCommit(model, [], { idempotencyKey: key, baseRevision: model.revision, actor, command: cmd }),
   );
   if (!res.ok) throw new Error(`${cmd.type} failed: ${res.error.message}`);
@@ -60,7 +62,67 @@ function makeModelWithSheet(): ModelState {
   return m;
 }
 
+function makeTemplateLockedSheet() {
+  let model = makeModelWithSheet();
+  model = run(model, {
+    type: "create_view_template",
+    viewTemplateId: "vt-p",
+    name: "Plumbing Plan",
+    viewTypes: ["floor_plan"],
+    locks: ["discipline"],
+    props: { discipline: "plumbing" },
+  }, "create-vt");
+  model = run(model, {
+    type: "set_view_properties", viewId: "v1", props: { discipline: "mechanical", viewTemplateId: "vt-p" },
+  }, "bind-vt");
+  model = run(model, {
+    type: "route_run",
+    idPrefix: "test-pipe",
+    levelId: "l1",
+    domain: "pipe",
+    size: { shape: "pipe", nominalMm: 25, material: "copper" },
+    elevationMm: 600,
+    system: { id: "sys-cw", kind: "domestic_cold_water", name: "CW" },
+    points: [{ x: 1000, y: 1000 }, { x: 3000, y: 1000 }],
+  }, "add-pipe");
+  model = run(model, {
+    type: "route_run",
+    idPrefix: "test-duct",
+    levelId: "l1",
+    domain: "duct",
+    size: { shape: "rect", width: 400, height: 300 },
+    elevationMm: 600,
+    system: { id: "sys-sa", kind: "supply_air", name: "Supply" },
+    points: [{ x: 1000, y: 3000 }, { x: 3000, y: 3000 }],
+  }, "add-duct");
+  const view = model.elements.v1;
+  if (view?.kind !== "view") throw new Error("expected the bound plan");
+  expect(view.props?.discipline).toBe("mechanical");
+  expect(resolveViewElement(model.elements, view).props?.discipline).toBe("plumbing");
+  return model;
+}
+
 describe("sheet markup kernel performance and base-scene caching", () => {
+  it.each([
+    { domain: "pipe", visible: true },
+    { domain: "duct", visible: false },
+  ] as const)("uses template-locked discipline for cached sheet edits ($domain visible: $visible)", ({ domain, visible }) => {
+    const model = makeTemplateLockedSheet();
+    const segment = Object.values(model.elements).find((el) => el.kind === "run_segment" && el.domain === domain);
+    if (segment?.kind !== "run_segment") throw new Error(`expected the seeded ${domain}`);
+    const title = { projectName: "Cache witness", projectNumber: "001", firmName: "MutinyBIM" };
+    const before = buildSheetBaseScene(model, "s1", title);
+    const moved = run(model, { type: "move_elements", ids: [segment.id], delta: { x: 0, y: 600 } }, `move-${domain}`);
+    expect(moved.elements[segment.id]).not.toBe(segment);
+    expect(moved.elements[segment.systemId]).toBe(model.elements[segment.systemId]);
+    const cached = buildSheetBaseScene(moved, "s1", title);
+    // A fresh elements map forces an uncached build of exactly the moved snapshot.
+    const fresh = buildSheetBaseScene({ ...moved, elements: Object.assign({}, moved.elements) }, "s1", title);
+    expect(JSON.stringify(fresh.primitives) !== JSON.stringify(before.primitives)).toBe(visible);
+    expect(cached === before).toBe(!visible);
+    expect(cached.primitives).toEqual(fresh.primitives);
+  });
+
   it("carries the printable sheet base scene with 0 rebuilds across add/update/delete/clear markup edits", () => {
     let model = makeModelWithSheet();
     const title = { projectName: "Perf", projectNumber: "001", firmName: "MutinyBIM" };
