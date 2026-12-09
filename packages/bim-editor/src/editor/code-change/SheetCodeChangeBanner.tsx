@@ -33,7 +33,10 @@ interface SheetCodeChangeBannerProps {
  */
 export function SheetCodeChangeBanner(props: SheetCodeChangeBannerProps) {
   const codeChange = useEditorHost().data.codeChange
-  return codeChange ? <SheetCodeChangeBannerFor codeChange={codeChange} {...props} /> : null
+  if (!codeChange) return null
+  // Sign-off logs live on Main: a working branch reads its base model's log (the server refuses a branch id).
+  const modelId = parseBranchModelId(props.modelId)?.baseModelId ?? props.modelId
+  return <SheetCodeChangeBannerFor codeChange={codeChange} {...props} modelId={modelId} />
 }
 
 function SheetCodeChangeBannerFor({ codeChange, projectId, modelId, model, sheet, viewerId, onRecheck }: SheetCodeChangeBannerProps & { readonly codeChange: CodeChangePort }) {

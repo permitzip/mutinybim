@@ -56,6 +56,7 @@ export interface PartInspectorProps {
   /** Any model command: declares a library field on the part's type before its first value. Absent: such fields are read-only, with the reason. */
   onCommand?: (command: Command) => string | null
   onPositionPreview?: (preview: PartPositionPreview | null) => string | null
+  onShowTravel?: (enabled: boolean) => string | null
   /** The unit profile values are shown in. Absent: each value in the unit the part stores it (lengths in feet). */
   profile?: DisplayProfile
   /** Facets the sections come from (built-in plus the firm's library rows). Absent: the built-in registry. */
@@ -293,7 +294,7 @@ export function PartInspector(props: PartInspectorProps) {
         </span>
       </div>
       {type?.positions?.some((position) => position.role !== 'travel' || position.sweep) && props.onPositionPreview && props.onCommand && (
-        <PartPositionControls part={part} type={type} canEdit={canEdit} onPreview={props.onPositionPreview} onCommand={props.onCommand} />
+        <PartPositionControls part={part} type={type} canEdit={canEdit} onPreview={props.onPositionPreview} onShowTravel={props.onShowTravel} onCommand={props.onCommand} />
       )}
       <form onSubmit={apply} className="flex flex-col gap-3">
         <FieldSet data-testid="inspector-section-this-part">

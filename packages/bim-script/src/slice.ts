@@ -257,6 +257,17 @@ function modelCalcs(model: ModelState, reads: ScriptReads): CalcInfo[] {
  * reads: it was made for the calc (`slice.calcs`), or the script reads every
  * kind the calc declares.
  */
+/**
+ * Whether this slice holds every element of `kind` in the model, so a missing one is really absent: the whole model
+ * was sent, the script reads everything, or its `reads.kinds` (or `reads.levels`, for levels) names the kind. An
+ * element pulled in by id alone doesn't make its kind whole. What a pack read gets as its scope.
+ */
+export function sliceHoldsAll(slice: Pick<ModelSlice, "complete" | "reads">, kind: string): boolean {
+  if (slice.complete || slice.reads.all) return true;
+  if (kind === "level" && slice.reads.levels) return true;
+  return slice.reads.kinds?.includes(kind) ?? false;
+}
+
 export function calcReadIssue(slice: ModelSlice, calc: Pick<CalcInfo, "id" | "modelKinds">): string | null {
   if (slice.complete || slice.calcs?.includes(calc.id)) return null;
   const reads = slice.reads;

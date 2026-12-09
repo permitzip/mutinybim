@@ -14,7 +14,11 @@ import { createLocalEditorHost, createLocalShellHost } from '@permitzip/bim-edit
 import { PortalContainerProvider } from '@permitzip/bim-editor/ui/overlay-boundary'
 import { TooltipProvider } from '@permitzip/bim-editor/ui/tooltip'
 import { BuildingModelSurface, type BuildingModelView } from '@permitzip/bim-editor/editor/BuildingModelSurface'
+import { installOptInPacks } from '@permitzip/bim-editor/contracts/building-model/installed-packs'
 import { mutinyToShadcnVars } from '../../../packages/bim-editor/demo/theme'
+import { OPT_IN_ADDONS } from '../../../packages/bim-editor/demo/opt-in-addons'
+
+if (OPT_IN_ADDONS.length > 0) installOptInPacks(OPT_IN_ADDONS)
 import { AiError, ask, providerName, readAiSettings } from './ai'
 import { ApprovalNotices } from './ApprovalNotices'
 

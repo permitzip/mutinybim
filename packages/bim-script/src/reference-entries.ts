@@ -702,10 +702,10 @@ export default defineScript({
   },
   {
     name: "routes.atRunEnd",
-    summary: "A route end at an open end of a run (continue a duct or pipe).",
+    summary: "A route end at an open end of a run (continue a duct or pipe). From a straight piece's open end the first leg has to leave straight out, or the kernel refuses the route; `turnAtStart: true` on the route lets that first leg turn with its elbow right on the end (the kernel refuses a turn it can't make there and says why, for example a piece too short for the elbow, a size change, or a rectangular duct turning up or down; it has no effect on any other start, such as a fitting's open port).",
     signature: "atRunEnd(elementId: string, port: \"start\" | \"end\" | string): RouteEnd",
-    example: route(`    routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, from: routes.atRunEnd("run-1-s1", "end"), points: [{ x: units.ft(30), y: units.ft(0) }] });`),
-    topics: ["continue", "extend", "run end"],
+    example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(units.in(10)), system: { id: "sa-1", kind: "supply_air" }, from: routes.atRunEnd(main.segment(1), "end"), turnAtStart: true, points: [{ x: units.ft(20), y: units.ft(15) }] });`),
+    topics: ["continue", "extend", "run end", "turn at start", "elbow at the end", "turnAtStart"],
   },
   {
     name: "routes.openRect",
@@ -723,7 +723,7 @@ export default defineScript({
   },
   {
     name: "routes.along",
-    summary: "A duct, pipe or conduit run through the points in order; the kernel places elbows (conduit: bends at the trade size's minimum radius), and `slope` makes a drain fall along it. `capEnd: true` closes the run's free end with a cap (an end cap). A height change between two points rises straight up (`riseStyle: \"vertical\"`, the default) or on a slope of 60°, 45° or 22½° (`riseStyle: \"60\" | \"45\" | \"22.5\"`) where the run's fittings make that bend (PVC and cast iron drains have 1/6 and 1/16 bends; the kernel refuses an angle the fittings don't make, in words).",
+    summary: "A duct, pipe or conduit run through the points in order; the kernel places elbows (conduit: bends at the trade size's minimum radius), and `slope` makes a drain fall along it. `capEnd: true` closes the run's free end with a cap (an end cap). Starting on a straight piece's open end (`from: routes.atRunEnd(…)`), the first leg has to leave it straight out, or the kernel refuses the route; `turnAtStart: true` lets that first leg turn with its elbow right on the end instead (the kernel refuses a turn it can't make there and says why, for example a piece too short for the elbow, a size change, or a rectangular duct turning up or down; it has no effect on any other start, such as a fitting's open port). A height change between two points rises straight up (`riseStyle: \"vertical\"`, the default) or on a slope of 60°, 45° or 22½° (`riseStyle: \"60\" | \"45\" | \"22.5\"`) where the run's fittings make that bend (PVC and cast iron drains have 1/6 and 1/16 bends; the kernel refuses an angle the fittings don't make, in words).",
     signature: "along(ctx: ScriptContext, spec: RouteSpec): RouteHandle",
     example: route(`    routes.along(ctx, { level: "L1", domain: "pipe", size: routes.pipe(units.in(3), "pvc"), system: { id: "san-1", kind: "sanitary" }, height: units.ft(-1), slope: { rise: units.in(0.25), per: units.ft(1) }, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });`),
     topics: ["route", "duct", "pipe", "run", "slope", "drain", "sanitary", "gravity", "conduit", "rise", "60 degree", "22.5 degree", "offset", "cap", "end cap", "close the end"],
@@ -745,7 +745,7 @@ export default defineScript({
   {
     name: "routes.branch",
     summary: "A branch off a trunk: the kernel places the tap, tee or wye where it leaves. With `face: \"top\" | \"bottom\"` and `to`, `points` may be omitted for a straight vertical drop or rise directly off the trunk centreline.",
-    signature: "branch(ctx: ScriptContext, spec: Omit<RouteSpec, \"points\"> & { trunk: string; face?: \"top\" | \"bottom\"; points?: RouteSpec[\"points\"] }): RouteHandle",
+    signature: "branch(ctx: ScriptContext, spec: Omit<RouteSpec, \"points\" | \"turnAtStart\"> & { trunk: string; face?: \"top\" | \"bottom\"; points?: RouteSpec[\"points\"] }): RouteHandle",
     example: route(`    const main = routes.along(ctx, { level: "L1", domain: "duct", size: routes.rect(units.in(16), units.in(10)), system: { id: "sa-1", kind: "supply_air" }, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(40), y: units.ft(0) }] });\n    routes.branch(ctx, { trunk: main.segment(1), level: "L1", domain: "duct", size: routes.round(units.in(8)), system: { id: "sa-1", kind: "supply_air" }, points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(10) }] });`),
     topics: ["branch", "tee", "tap", "wye", "takeoff", "vertical drop", "top face", "bottom face"],
   },
@@ -1170,6 +1170,13 @@ export default defineScript({
     signature: "setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void",
     example: layout(`${WALLS}\n    building.setMaterial(ctx, walls.element(1), "architecture.brick_red");`),
     topics: ["material", "color", "texture", "poche", "wall", "architecture"],
+  },
+  {
+    name: "building.setType",
+    summary: "Give elements a type (a custom type in the model or a starter type an add-on ships), or clear it with null. Any typed element (wall, slab, beam, column, component, opening) takes its new type's name and stated drawn size: e.g. a 4 7/8 in partition retyped to the 8 in CMU becomes 7 5/8 in (194 mm).",
+    signature: "setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void",
+    example: layout(`    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, typeId: "architecture.type.interior_partition" });\n    building.setType(ctx, wall, "architecture.type.exterior_cmu_8");\n    const after = ctx.model.get(wall);\n    ctx.report("Retyped wall", { thicknessMm: after.kind === "wall" ? after.thickness : null });`),
+    topics: ["type", "wall type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
   },
   {
     name: "building.lock",

@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import type { MaterialPattern } from "@permitzip/bim-kernel";
+import { getDeviceBudgets } from "./device-profile";
 
 /**
  * Deterministic, zero-asset procedural PBR texture maps (`map` + `bumpMap`)
  * for architectural and building materials. Generated once per (pattern, color)
- * on an offscreen HTMLCanvasElement and cached for the lifetime of the viewer.
+ * on an offscreen HTMLCanvasElement and LRU-bounded so long multi-model
+ * sessions never accumulate GPU/canvas backing stores indefinitely.
  * Safe in headless/Node environments (returns null when `document` is absent).
  */
 
@@ -15,6 +17,23 @@ export interface ProceduralMaps {
 }
 
 const CACHE = new Map<string, ProceduralMaps | null>();
+
+function disposeProceduralMaps(maps: ProceduralMaps | null): void {
+  if (!maps) return;
+  for (const tex of [maps.map, maps.bumpMap]) {
+    const img = tex.image as HTMLCanvasElement | undefined;
+    tex.dispose();
+    if (img && typeof img.width === "number" && typeof img.height === "number") {
+      img.width = 0;
+      img.height = 0;
+    }
+  }
+}
+
+export function clearProceduralTextureCache(): void {
+  for (const maps of CACHE.values()) disposeProceduralMaps(maps);
+  CACHE.clear();
+}
 
 function hexToRgb(hex: string): [number, number, number] {
   const m = /^#([0-9a-fA-F]{6})$/.exec(hex);
@@ -97,10 +116,17 @@ function fillFineGrain(
 export function proceduralMaterialMaps(pattern: MaterialPattern | undefined, colorHex: string, materialId?: string): ProceduralMaps | null {
   if (!pattern || pattern === "solid" || pattern === "glass") return null;
   const isStandingSeam = pattern === "metal" && Boolean(materialId && /(standing|roof|cladding|zinc)/i.test(materialId));
-  const key = `${pattern}:${isStandingSeam ? "seam" : "flat"}:${colorHex.toLowerCase()}`;
-  if (CACHE.has(key)) return CACHE.get(key) ?? null;
+  const constrained = getDeviceBudgets().tier === "constrained";
+  const size = constrained ? 256 : 512;
+  const key = `${pattern}:${isStandingSeam ? "seam" : "flat"}:${colorHex.toLowerCase()}:${size}`;
+  if (CACHE.has(key)) {
+    const existing = CACHE.get(key) ?? null;
+    // Touch LRU order.
+    CACHE.delete(key);
+    CACHE.set(key, existing);
+    return existing;
+  }
 
-  const size = 512;
   const albedo = makeCanvas(size);
   const bump = makeCanvas(size);
   if (!albedo || !bump) {
@@ -326,6 +352,14 @@ export function proceduralMaterialMaps(pattern: MaterialPattern | undefined, col
     bumpScale,
   };
   CACHE.set(key, maps);
+  const maxEntries = constrained ? 32 : 64;
+  while (CACHE.size > maxEntries) {
+    const oldest = CACHE.keys().next();
+    if (oldest.done) break;
+    const evicted = CACHE.get(oldest.value) ?? null;
+    CACHE.delete(oldest.value);
+    disposeProceduralMaps(evicted);
+  }
   return maps;
 }
 

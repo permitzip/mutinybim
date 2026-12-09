@@ -27,13 +27,12 @@ export function ShowInModelButton({ projectId, links, problem = null }: { projec
 
   const open = () => {
     if (!target) return
-    const win = window.open(showInModelHref(projectId, target.target_id), `mutinybim-${projectId}`)
-    if (!win) {
+    // Pass `noopener,noreferrer` so the standalone model gets its own Chromium renderer process and V8 heap.
+    try {
+      window.open(showInModelHref(projectId, target.target_id), `mutinybim-${projectId}`, 'noopener,noreferrer')
+    } catch {
       toast.error('Your browser blocked the Building Model window. Allow pop-ups for this site, then try again.')
-      return
     }
-    win.opener = null
-    win.focus()
   }
 
   return (

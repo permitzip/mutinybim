@@ -44,6 +44,8 @@ import { applyRunDelete, expandOrphanedFittings, planRunDelete, runDependents, r
 import { runLabel } from "./routing/validate";
 import { organizationUsers } from "./organization/commands";
 import { applyServiceDelete, planServiceDelete } from "./connections/delete";
+import { withZoneSpaceIds, zoneSpaceIds } from "./spaces/zone-bounds";
+import type { Zone } from "./spaces/types";
 import { serviceDependents } from "./connections/validate";
 import { serviceLinkName, translateThroughNetworks } from "./connections/model";
 import { catalogEntryName } from "./catalog/model";
@@ -122,9 +124,9 @@ export const partCommandSchemas = [
     ids: z.array(idSchema).min(1).max(500),
     /**
      * What happens to things that depend on what you delete:
-     * refuse: nothing is deleted and the dependents are listed;
-     * disconnect: connections are cut, other dependents still refuse;
-     * cascade: dependents (tags, hosted parts, a type's parts) are deleted too and connections cut.
+     * refuse: nothing is deleted and the dependents are listed (zones it serves or that hold it among them);
+     * disconnect: connections are cut and zones stop naming it, other dependents still refuse;
+     * cascade: dependents (tags, hosted parts, a type's parts) are deleted too, connections cut and zones stop naming it.
      */
     policy: z.enum(["refuse", "disconnect", "cascade"]),
   }),
@@ -662,6 +664,13 @@ function planDelete(reader: TrackedReader, requested: readonly ElementId[], poli
   return { removed, connections: [...connections.values()], blocking: [...blocking] };
 }
 
+/** Zones that stay while their serving unit or one of their member spaces is deleted. */
+function zonesNaming(model: ModelState, removed: ReadonlySet<ElementId>): Zone[] {
+  return elementsOfKind(model.elements, "zone").filter(
+    (z) => !removed.has(z.id) && ((z.servedBy !== undefined && removed.has(z.servedBy)) || zoneSpaceIds(z).some((id) => removed.has(id))),
+  );
+}
+
 function deleteElements(model: ModelState, command: Extract<PartCommand, { type: "delete_elements" }>): ExecuteResult {
   const reader = new TrackedReader(model);
   const ids = uniqueIds(command.ids, "delete");
@@ -681,15 +690,22 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     ...runPlan.cuts,
     ...servicePlan.cuts,
   ];
-  if (plan.blocking.length > 0 || (command.policy === "refuse" && cutsOutside.length > 0)) {
+  // Zones that stay but name something going: the unit serving them, or a member space.
+  const zoneRefs = zonesNaming(model, plan.removed);
+  if (plan.blocking.length > 0 || (command.policy === "refuse" && (cutsOutside.length > 0 || zoneRefs.length > 0))) {
     const what: string[] = [];
     if (plan.blocking.length > 0) {
       const names = plan.blocking.slice(0, 5).map((id) => label(reader.get(id)));
       what.push(`${plural(plan.blocking.length, "item")} that depend on it (${names.join(", ")}${plan.blocking.length > 5 ? ", …" : ""})`);
     }
     if (command.policy === "refuse" && cutsOutside.length > 0) what.push(plural(cutsOutside.length, "connection"));
+    if (command.policy === "refuse" && zoneRefs.length > 0) {
+      const names = zoneRefs.slice(0, 5).map((z) => z.name);
+      what.push(`${plural(zoneRefs.length, "zone")} that ${zoneRefs.length === 1 ? "names" : "name"} it (${names.join(", ")}${zoneRefs.length > 5 ? ", …" : ""})`);
+    }
     const options = command.policy === "refuse" ? "Delete them too, or cut the connections and keep the rest" : "Delete them too";
-    refuse("has_dependents", `Nothing deleted: this would leave ${what.join(" and ")} pointing at nothing. ${options}.`, [...plan.blocking, ...ids]);
+    const zoneIds = command.policy === "refuse" ? zoneRefs.map((z) => z.id) : [];
+    refuse("has_dependents", `Nothing deleted: this would leave ${what.join(" and ")} pointing at nothing. ${options}.`, [...plan.blocking, ...zoneIds, ...ids]);
   }
   const prunedFittings = expandOrphanedFittings(reader, plan.removed, runPlan.cuts);
   if (prunedFittings.length > 0) {
@@ -720,26 +736,30 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   // Runs: cut links to what stays; cascade caps the run ends it leaves open. Trunks stay whole when a branch goes.
   const runs = applyRunDelete(working, runPlan, command.policy === "cascade");
   const served = applyServiceDelete(reader, working, plan.removed, servicePlan);
-  // Disconnect keeps a zone whose serving unit goes, so the zone must stop naming that unit.
+  // A zone outlives its serving unit and its member spaces: it stops naming them (refuse stopped above).
   const unservedZones: ElementId[] = [];
-  if (command.policy === "disconnect") {
-    for (const el of elementsOfKind(model.elements, "zone")) {
-      if (plan.removed.has(el.id)) continue;
-      // Start from the working copy, which earlier steps may already have written to.
-      const current = working[el.id];
-      if (current?.kind !== "zone" || !current.servedBy || !plan.removed.has(current.servedBy)) continue;
-      // Record the zone's version in the commit's read set, as the other rewrites above do.
-      reader.get(el.id);
-      const { servedBy: _gone, ...rest } = current;
-      working[el.id] = rest;
-      unservedZones.push(el.id);
+  for (const zone of zoneRefs) {
+    // Start from the working copy, which earlier steps may already have written to.
+    const current = working[zone.id];
+    if (current?.kind !== "zone") continue;
+    // Record the zone's version in the commit's read set, as the other rewrites above do.
+    reader.get(zone.id);
+    let next: Zone = current;
+    if (next.servedBy && plan.removed.has(next.servedBy)) {
+      const { servedBy: _gone, ...rest } = next;
+      next = rest;
     }
+    const members = zoneSpaceIds(next);
+    if (members.some((id) => plan.removed.has(id))) next = withZoneSpaceIds(next, members.filter((id) => !plan.removed.has(id)));
+    working[zone.id] = next;
+    unservedZones.push(zone.id);
   }
   // Parts that stood on a deleted slab stay where they are; their host now names a slab that is gone.
   const stranded = partsHostedOn(model, plan.removed);
   const summary = [
     ...runs.summary,
     ...(prunedFittings.length > 0 ? [`Pruned ${plural(prunedFittings.length, "orphaned fitting")}`] : []),
+    ...(unservedZones.length > 0 ? [`${plural(unservedZones.length, "zone")} no longer ${unservedZones.length === 1 ? "names" : "name"} what was deleted`] : []),
     ...(stranded.length > 0 ? [`${plural(stranded.length, "part")} stood on it and now ${stranded.length === 1 ? "has" : "have"} nothing under ${stranded.length === 1 ? "it" : "them"}`] : []),
   ];
   return finish(reader, working, [...runs.touched, ...served, ...sheetsTouched, ...unservedZones], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });

@@ -194,4 +194,89 @@ describe("sheet markup kernel performance and base-scene caching", () => {
     const excluded = hitTestMarkups(strokes, { x: 100, y: 20 + 42 * 10 }, 2, new Set(["mk-hit-42"]));
     expect(excluded).toBeNull();
   });
+
+  it("skips sheet base-scene rebuilds across 50 other-trade run edits on the same floor (cross-discipline speed & memory isolation)", () => {
+    let model: ModelState = { modelId: "trade-iso-perf", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    model = run(model, { type: "create_level", levelId: "l1", name: "Level 1", elevationMm: 0 }, "ti-1");
+    model = run(
+      model,
+      {
+        type: "create_view",
+        viewId: "v-mech",
+        name: "Level 1 Mechanical",
+        viewType: "floor_plan",
+        crop: { min: { x: -1000, y: -1000 }, max: { x: 12000, y: 12000 } },
+        props: { level: "Level 1", scale: 100, discipline: "mechanical" },
+      },
+      "ti-2",
+    );
+    model = run(model, { type: "create_sheet", sheetId: "m-201", number: "M-201", name: "HVAC Plans" }, "ti-3");
+    model = run(model, { type: "place_viewport", viewportId: "vp-m", sheetId: "m-201", viewId: "v-mech", center: { x: 300, y: 250 } }, "ti-4");
+    // Seed the plumbing system once (creating a brand-new system is a model-wide event);
+    // subsequent plumbing pipe routes on Level 1 must never invalidate Mechanical M-201.
+    model = run(
+      model,
+      {
+        type: "route_run",
+        idPrefix: "cw-seed",
+        levelId: "l1",
+        domain: "pipe",
+        size: { shape: "pipe", nominalMm: 25, material: "copper" },
+        elevationMm: 2600,
+        system: { id: "sys-cw", kind: "domestic_cold_water", name: "DCW-1" },
+        points: [{ x: 0, y: -400 }, { x: 2000, y: -400 }],
+      },
+      "ti-seed-cw",
+    );
+
+    const title = { projectName: "Demo", projectNumber: "001", firmName: "MutinyBIM" };
+    const base0 = buildSheetBaseScene(model, "m-201", title);
+    const before = sheetBaseSceneStats();
+    const t0 = performance.now();
+
+    // 50 plumbing pipe edits on Level 1 must never invalidate Mechanical M-201.
+    for (let i = 0; i < 50; i++) {
+      model = run(
+        model,
+        {
+          type: "route_run",
+          idPrefix: `cw-${i}`,
+          levelId: "l1",
+          domain: "pipe",
+          size: { shape: "pipe", nominalMm: 25, material: "copper" },
+          elevationMm: 2600,
+          system: { id: "sys-cw", kind: "domestic_cold_water", name: "DCW-1" },
+          points: [{ x: 0, y: i * 200 }, { x: 2000, y: i * 200 }],
+        },
+        `ti-other-${i}`,
+      );
+      const next = buildSheetBaseScene(model, "m-201", title);
+      expect(next).toBe(base0);
+    }
+
+    const elapsedMs = performance.now() - t0;
+    const afterOther = sheetBaseSceneStats();
+    expect(afterOther.builds - before.builds).toBe(0);
+    expect(afterOther.hits - before.hits).toBe(50);
+    expect(elapsedMs).toBeLessThan(1500);
+
+    // An actual mechanical duct edit on Level 1 MUST still invalidate and rebuild M-201.
+    model = run(
+      model,
+      {
+        type: "route_run",
+        idPrefix: "mech-duct",
+        levelId: "l1",
+        domain: "duct",
+        size: { shape: "rect", width: 400, height: 300 },
+        elevationMm: 2800,
+        system: { id: "sys-sa", kind: "supply_air", name: "Supply Air 1" },
+        points: [{ x: 0, y: 1000 }, { x: 3000, y: 1000 }],
+      },
+      "ti-mech-1",
+    );
+    const afterMech = buildSheetBaseScene(model, "m-201", title);
+    expect(afterMech).not.toBe(base0);
+    expect(sheetBaseSceneStats().builds - afterOther.builds).toBe(1);
+  });
 });

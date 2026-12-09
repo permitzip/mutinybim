@@ -605,6 +605,7 @@ Contract version: **1.14.0**
 - `type PackPin`
 - `type PackPointCount`
 - `type PackReadDef`
+- `type PackReadScope`
 - `type PackRefusal`
 - `type PackRequirement`
 - `PackSet`
@@ -835,6 +836,7 @@ Contract version: **1.14.0**
 - `walkToOutfall`
 - `WALLS_SURFACE_BINDING_FEATURE`
 - `WALLS_TOP_CONSTRAINT_FEATURE`
+- `WHOLE_MODEL_READ_SCOPE`
 - `withModelPacks`
 - `withPackSet`
 - `writeKindValue`

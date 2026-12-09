@@ -316,6 +316,17 @@ describe("documents", () => {
     expect(e.check({ config: config({ ruleset: "documents" }), projectName: "Hilltop Bistro" }).filter((f) => f.rule === "title-field-not-printing")).toEqual([]);
   });
 
+  it("title-field-not-printing: fields an A4 title block has no room for are named, with a room hint (#716)", () => {
+    const m = new Model();
+    const fields = { client: "Northgate", address: "12 Example Way", drawn_by: "AB", checked_by: "CD", date: "2026-12-09", status: "FOR REVIEW" };
+    m.put(sheet("s-1", { props: { titleBlock: "iso_a4_mutinybim", fields, revisions: [{ number: "1", date: "2026-12-01", description: "Issue" }] } }));
+    const e = engineFor(m.head);
+    const found = e.check({ config: config({ ruleset: "documents" }), projectName: "Hilltop Bistro" }).filter((f) => f.rule === "title-field-not-printing");
+    expect(found).toHaveLength(1);
+    expect(found[0]?.message).toMatch(/set but no room to print above the revision table/);
+    expect(found[0]?.fix?.hint).toMatch(/larger paper/);
+  });
+
   it("viewport-off-sheet: a viewport hanging off the paper, and two overlapping; near miss: two side by side", () => {
     const m = new Model();
     m.put(view("v-a"), view("v-b"), view("v-c"), sheet("s-1"), viewport("vp-a", "s-1", "v-a", { x: 900, y: 300 }), viewport("vp-b", "s-1", "v-b", { x: 200, y: 200 }), viewport("vp-c", "s-1", "v-c", { x: 300, y: 250 }));

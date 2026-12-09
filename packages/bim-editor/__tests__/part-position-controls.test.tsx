@@ -89,3 +89,48 @@ it('respects a view-only session', () => {
   expect(slider()).toBeDisabled()
   expect(button('Set')).toBeDisabled()
 })
+
+it('shows and clears travel privately, even for a viewer, independently of Set', () => {
+  const onShowTravel = jest.fn(() => null)
+  const onCommand = jest.fn()
+  const onPreview = jest.fn()
+  const ui = render(<PartPositionControls part={part} type={type} canEdit={false} onPreview={onPreview} onShowTravel={onShowTravel} onCommand={onCommand} />)
+  const toggle = button('Show travel')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  expect(button('Set')).toBeDisabled()
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  fireEvent.click(toggle)
+  ui.unmount()
+  expect(onShowTravel.mock.calls).toEqual([[true], [false], [true], [false]])
+  expect(onCommand).not.toHaveBeenCalled()
+  expect(onPreview).not.toHaveBeenCalled()
+})
+
+it('keeps Show travel off when the viewer cannot draw the sweep', () => {
+  render(<PartPositionControls part={part} type={type} canEdit onPreview={jest.fn()} onCommand={jest.fn()} onShowTravel={() => 'Travel is unavailable.'} />)
+  fireEvent.click(button('Show travel'))
+  expect(button('Show travel')).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getByRole('alert')).toHaveTextContent('Travel is unavailable.')
+})
+
+it('discards the private scrub when the live view changes while keeping full travel visible', () => {
+  const onShowTravel = jest.fn(() => null)
+  const onCommand = jest.fn()
+  const in3d = jest.fn()
+  const inPlan = jest.fn()
+  const props = { part, type, canEdit: true, onShowTravel, onCommand }
+  const ui = render(<PartPositionControls {...props} onPreview={in3d} />)
+  fireEvent.click(button('Show travel'))
+  change('0.6')
+  expect(button('Set')).toBeEnabled()
+
+  ui.rerender(<PartPositionControls {...props} onPreview={inPlan} />)
+  expect(in3d).toHaveBeenLastCalledWith(null)
+  expect(slider()).toHaveValue('0')
+  expect(button('Set')).toBeDisabled()
+  expect(button('Show travel')).toHaveAttribute('aria-pressed', 'true')
+  expect(onShowTravel.mock.calls).toEqual([[true]])
+  expect(onCommand).not.toHaveBeenCalled()
+})
