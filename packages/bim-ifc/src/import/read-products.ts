@@ -1,12 +1,15 @@
-import { MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, paramUnitBinding, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
-import { fromCanonical, fromSI, isUnitCode, toSI, unitAllowed, type Quantity, type UnitCode } from "@permitzip/bim-units";
+import { IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, MATERIAL_ID_KEY, OUTLINE_WITH_HOLES, paramUnitBinding, recordImportObjectEvidence, type ImportGroup, type ImportGroupLink, type ImportGroupStated, type ImportPort, type ImportPortSize, type ImportProduct, type ImportSource, type ImportStorey, type ImportUnreadableObject, type ImportValue, type ImportValueParameter, type ImportValueSets, type ParamValue } from "@permitzip/bim-kernel";
+import { fromCanonical, fromSI, isUnitCode, measure, toSI, unitAllowed, type Measure, type Quantity, type UnitCode } from "@permitzip/bim-units";
+import { isIfcGuid } from "../guid";
 import { generalEntitiesOf } from "../mapping";
 import { readStep, type ReadEntity, type StepFile, type StepToken } from "../read";
 import { fittingMakeOf } from "../fitting-params";
+import { SYSTEM_SLOPE_BANDS, readSystemSlopeBands } from "../system-slope-evidence";
+import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, THERMAL_UNIT_TYPE, glassLabel, glassLayerCount, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "../glazing-pset";
 import { isParameterKeysSet, parameterKeys, type KeyCandidate } from "../parameter-keys";
 import { UNMAPPED_PARAMETER_SET, baselinePartParameter } from "../properties";
 import { fileUnitCode, isRatioMeasure, measureOf, unitTypeOfMeasure } from "../units";
-import { ifcEntityName, isInstantiableEntity, ownAttributes } from "../schema-ifc4x3";
+import { ifcEntityName, isInstantiableEntity, ownAttributes, type StatedEnumAttribute } from "../schema-ifc4x3";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 
 /**
@@ -26,6 +29,8 @@ export interface IfcReadOptions {
   readonly placement?: { readonly dx: number; readonly dy: number; readonly dz: number; readonly rotationDeg: number };
   /** Checked between products; true stops the read with `IfcReadCancelled`. */
   readonly isCancelled?: () => boolean;
+  /** Keep bounded per-object read failures for a proposal receipt. */
+  readonly collectObjectEvidence?: boolean;
 }
 
 export class IfcReadCancelled extends Error {
@@ -189,6 +194,45 @@ function siFactor(file: StepFile, u: ReadEntity | undefined, depth = 0): number 
   return null;
 }
 
+/** Powers of the SI base units, in IfcDimensionalExponents order: length, mass, time, current, temperature, amount, luminous intensity. */
+type Dimensions = readonly [number, number, number, number, number, number, number];
+
+/** The dimensions of the SI unit names a derived unit is commonly built from. A name not here is not read. */
+const SI_NAME_DIMENSIONS: Readonly<Record<string, Dimensions>> = {
+  METRE: [1, 0, 0, 0, 0, 0, 0], SQUARE_METRE: [2, 0, 0, 0, 0, 0, 0], CUBIC_METRE: [3, 0, 0, 0, 0, 0, 0],
+  GRAM: [0, 1, 0, 0, 0, 0, 0], SECOND: [0, 0, 1, 0, 0, 0, 0], AMPERE: [0, 0, 0, 1, 0, 0, 0],
+  KELVIN: [0, 0, 0, 0, 1, 0, 0], DEGREE_CELSIUS: [0, 0, 0, 0, 1, 0, 0], MOLE: [0, 0, 0, 0, 0, 1, 0], CANDELA: [0, 0, 0, 0, 0, 0, 1],
+  WATT: [2, 1, -3, 0, 0, 0, 0], JOULE: [2, 1, -2, 0, 0, 0, 0], NEWTON: [1, 1, -2, 0, 0, 0, 0], PASCAL: [-1, 1, -2, 0, 0, 0, 0],
+};
+
+/** A thermal transmittance, W/(m²·K): kg·s⁻³·K⁻¹. */
+const THERMAL_TRANSMITTANCE_DIMENSIONS: Dimensions = [0, 1, -3, 0, -1, 0, 0];
+
+/**
+ * The dimensions of a file unit, from the SI units it is built of: a derived unit adds its elements' dimensions times
+ * their exponents, and a converted unit has its base unit's. Null: a unit this can't take apart.
+ */
+function dimensionsOf(file: StepFile, u: ReadEntity | undefined, depth = 0): Dimensions | null {
+  if (!u || depth > 4) return null;
+  if (u.type === "IFCSIUNIT") return SI_NAME_DIMENSIONS[enumOf(u.args[3]) ?? ""] ?? null;
+  if (u.type === "IFCCONVERSIONBASEDUNIT" || u.type === "IFCCONVERSIONBASEDUNITWITHOFFSET") {
+    const measure = file.entities.get(refs(u.args[3])[0] ?? -1);
+    return measure ? dimensionsOf(file, file.entities.get(refs(measure.args[1])[0] ?? -1), depth + 1) : null;
+  }
+  if (u.type === "IFCDERIVEDUNIT") {
+    const out = [0, 0, 0, 0, 0, 0, 0];
+    for (const id of refs(u.args[0])) {
+      const element = file.entities.get(id);
+      const base = dimensionsOf(file, file.entities.get(refs(element?.args[0])[0] ?? -1), depth + 1);
+      const exponent = value(element?.args[1]);
+      if (base === null || typeof exponent !== "number") return null;
+      base.forEach((power, i) => { out[i]! += power * exponent; });
+    }
+    return out as unknown as Dimensions;
+  }
+  return null;
+}
+
 /** The unit type each kind of quantity in a quantity set is measured in (a plain number has none). */
 const QUANTITY_UNIT_TYPE: Readonly<Record<string, string | null>> = {
   IFCQUANTITYLENGTH: "LENGTHUNIT",
@@ -227,7 +271,8 @@ function groupStated(set: Readonly<Record<string, ParamValue>> | undefined): Imp
   };
   const systemKind = text("Kind");
   const classId = text("Class");
-  return systemKind || classId ? { systemKind, classId } : null;
+  const pipeSlopeBands = systemKind ? readSystemSlopeBands(set?.[SYSTEM_SLOPE_BANDS]) : undefined;
+  return systemKind || classId ? { systemKind, classId, ...(pipeSlopeBands ? { pipeSlopeBands } : {}) } : null;
 }
 
 /** The set the exporter writes on a group that is a served-from link: which member feeds the rest, from which output and positions. */
@@ -284,8 +329,35 @@ function ownIndex(entity: string, name: string): number | null {
   return i >= 0 ? 8 + i : null;
 }
 
+const OPENING_ENUMS = {
+  IfcDoor: { attribute: "OperationType", userDefined: "UserDefinedOperationType", type: "IFCDOORTYPE", style: "IFCDOORSTYLE", styleIndex: 8 },
+  // The retired window style called its partitioning "OperationType", after ConstructionType.
+  IfcWindow: { attribute: "PartitioningType", userDefined: "UserDefinedPartitioningType", type: "IFCWINDOWTYPE", style: "IFCWINDOWSTYLE", styleIndex: 9 },
+} as const;
+
+/** An opening takes the enum on its assigned type first. IFC2X3 occurrences have no such attribute. */
+function openingEnum(entity: "IfcDoor" | "IfcWindow", occurrence: ReadEntity, type: ReadEntity | undefined, legacy: boolean): Partial<Record<StatedEnumAttribute, { value: string; userDefined?: string }>> | undefined {
+  const row = OPENING_ENUMS[entity];
+  const defined = (e: ReadEntity, index: number | null, userIndex?: number | null) => {
+    if (index === null) return undefined;
+    const value = enumOf(e.args[index]);
+    if (value === null || value === "NOTDEFINED") return undefined;
+    const label = value === "USERDEFINED" && userIndex != null ? str(e.args[userIndex])?.trim().slice(0, 255) : undefined;
+    return { value, ...(label ? { userDefined: label } : {}) };
+  };
+  let stated;
+  if (type?.type === row.style) stated = defined(type, row.styleIndex);
+  else if (type?.type === row.type && !legacy) {
+    const own = ownAttributes(type.type);
+    stated = defined(type, TYPE_OWN_START + own.indexOf(row.attribute), TYPE_OWN_START + own.indexOf(row.userDefined));
+  }
+  if (!stated && !legacy) stated = defined(occurrence, ownIndex(entity, row.attribute), ownIndex(entity, row.userDefined));
+  return stated ? { [row.attribute]: stated } : undefined;
+}
+
 export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource {
   const file = readStep(text);
+  const legacyOpenings = file.schemas.some((name) => name.toUpperCase().startsWith("IFC2X3"));
   const scale = lengthScale(file);
   const geo = new GeometryReader(file, scale);
   const host = hostFrame(opts.placement);
@@ -332,16 +404,27 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   for (const r of all("IFCRELDEFINESBYPROPERTIES")) for (const o of refs(r.args[4])) psetsOf.set(o, [...(psetsOf.get(o) ?? []), ...refs(r.args[5])]);
   const voidHost = new Map<number, number>();
   const openingsIn = new Map<number, number>();
+  const ambiguousOpenings = opts.collectObjectEvidence ? new Set<number>() : undefined;
   for (const r of all("IFCRELVOIDSELEMENT")) {
     const host = refs(r.args[4])[0] ?? -1;
-    voidHost.set(refs(r.args[5])[0] ?? -1, host);
+    const opening = refs(r.args[5])[0] ?? -1;
+    if (ambiguousOpenings && (voidHost.has(opening) || r.args[4]?.kind !== "ref" || r.args[5]?.kind !== "ref")) ambiguousOpenings.add(opening);
+    voidHost.set(opening, host);
     openingsIn.set(host, (openingsIn.get(host) ?? 0) + 1);
   }
   const filledHost = new Map<number, number>();
+  // The conversion keeps its existing tolerant host choice. The receipt only attests an explicit, unambiguous chain.
+  const fillingOpening = opts.collectObjectEvidence ? new Map<number, number | null>() : undefined;
+  const seenFills = opts.collectObjectEvidence ? new Set<number>() : undefined;
   for (const r of all("IFCRELFILLSELEMENT")) {
     const opening = refs(r.args[4])[0] ?? -1;
     const hostId = voidHost.get(opening);
-    if (hostId !== undefined) for (const el of refs(r.args[5])) filledHost.set(el, hostId);
+    if (seenFills?.has(opening)) ambiguousOpenings?.add(opening);
+    seenFills?.add(opening);
+    for (const el of refs(r.args[5])) {
+      if (fillingOpening) fillingOpening.set(el, !fillingOpening.has(el) && r.args[4]?.kind === "ref" && r.args[5]?.kind === "ref" ? opening : null);
+      if (hostId !== undefined) filledHost.set(el, hostId);
+    }
   }
   const groupsOf = new Map<number, string[]>();
   const groupIds = new Set<number>();
@@ -392,9 +475,19 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     joined.set(b, [...(joined.get(b) ?? []), a]);
   }
 
-  const properties =(id: number, type: ReadEntity | undefined): Record<string, Record<string, ParamValue>> => {
+  type PropertyRatios = Record<string, Record<string, Quantity<"dimensionless">>>;
+  type MeasuredProperties = Record<string, Record<string, Measure>>;
+  type OpeningProperties = { readonly common: string; readonly ratios: PropertyRatios; readonly measured: MeasuredProperties };
+  const unitlessGlazingFraction = (nominal: StepToken | undefined, v: ParamValue | null, unitless: boolean) =>
+    unitless && nominal?.kind === "typed" && isRatioMeasure(nominal.type)
+      && (nominal.type !== "IFCPOSITIVERATIOMEASURE" || (typeof v === "number" && v > 0)) ? opticalFraction(v) : null;
+  const properties = (id: number, type: ReadEntity | undefined, opening?: OpeningProperties): Record<string, Record<string, ParamValue>> => {
     const out: Record<string, Record<string, ParamValue>> = {};
+    const ratios = opening?.ratios;
     const read = (psetIds: readonly number[]) => {
+      let standardShgc: number | null | undefined;
+      let legacyShgc: number | null | undefined;
+      let wholeOpeningU: number | null | undefined;
       for (const p of psetIds) {
         const set = file.entities.get(p);
         if (set?.type !== "IFCPROPERTYSET") continue;
@@ -405,8 +498,108 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           const prop = file.entities.get(propId);
           if (prop?.type !== "IFCPROPERTYSINGLEVALUE") continue;
           const key = str(prop.args[0]);
-          const v = value(prop.args[2]);
+          const nominal = prop.args[2];
+          const v = value(nominal);
+          const unitless = !prop.args[3] || prop.args[3].kind === "null";
+          if (opening && key && name === opening.common && key === OPENING_GLAZING_AREA && v !== null) {
+            const fraction = unitlessGlazingFraction(nominal, v, unitless);
+            const own = out[OPENING_GLAZING_AREA_HOME] ??= {};
+            const measured = opening.ratios[OPENING_GLAZING_AREA_HOME] ??= {};
+            if (fraction !== null && fraction > 0) {
+              own[key] = fraction;
+              measured[key] = fromCanonical("dimensionless", fraction);
+            } else {
+              delete own[key];
+              delete measured[key];
+            }
+            continue;
+          }
+          if (opening && key && name === GLAZING_PSET) {
+            const kind = GLAZING_AUXILIARY.get(key);
+            if (kind) {
+              if (v !== null) {
+                const measureType = nominal?.kind === "typed" ? nominal.type : null;
+                if (kind === "length" && measureType === "IFCPOSITIVELENGTHMEASURE" && positiveGlassLength(v)) {
+                  const named = refs(prop.args[3])[0];
+                  const namedType = named !== undefined ? enumOf(file.entities.get(named)?.args[1]) : null;
+                  if (unitless || namedType === "LENGTHUNIT") into[key] = v;
+                  else delete into[key];
+                } else if (kind === "count") {
+                  const measured = opening.measured[name] ??= {};
+                  if (unitless && measureType === "IFCCOUNTMEASURE" && glassLayerCount(v)) {
+                    into[key] = v;
+                    measured[key] = measure("count", v, "ea");
+                  } else {
+                    delete into[key];
+                    delete measured[key];
+                  }
+                } else if (unitless && ((kind === "boolean" && measureType === "IFCBOOLEAN" && typeof v === "boolean") ||
+                    (kind === "text" && measureType === "IFCLABEL" && glassLabel(v)))) into[key] = v;
+                else delete into[key];
+              }
+              continue;
+            }
+          }
+          if (ratios && key === SHGC_PROPERTY && (name === GLAZING_PSET || name === LEGACY_GLAZING_PSET)) {
+            if (v === null) continue;
+            if (name === GLAZING_PSET) {
+              standardShgc = unitlessGlazingFraction(nominal, v, unitless);
+            } else {
+              legacyShgc = unitless ? shgcFraction(v) : null;
+            }
+            continue;
+          }
+          if (opening && key && name === GLAZING_PSET && OPTICAL_PROPERTIES.has(key)) {
+            if (v !== null) {
+              into[key] = v;
+              const fraction = unitlessGlazingFraction(nominal, v, unitless);
+              const measured = opening.ratios[name] ??= {};
+              // Each property overrides its type independently. An invalid asserted occurrence is not inherited.
+              if (fraction === null) delete measured[key];
+              else measured[key] = fromCanonical("dimensionless", fraction);
+            }
+            continue;
+          }
+          if (opening && key && ((name === opening.common && key === THERMAL_TRANSMITTANCE) ||
+            (name === GLAZING_PSET && SEASONAL_U_PROPERTIES.has(key)))) {
+            if (v !== null) {
+              into[key] = v;
+              const si = nominal?.kind === "typed" && unitTypeOfMeasure(nominal.type) === THERMAL_UNIT_TYPE && typeof v === "number"
+                ? settleThermalTransmittance(v, prop.args[3]) : null;
+              if (name === opening.common) wholeOpeningU = si;
+              else {
+                const measured = opening.measured[name] ??= {};
+                if (si === null) delete measured[key];
+                else measured[key] = measure("thermal_transmittance", si, "W/m2.K");
+              }
+            }
+            continue;
+          }
           if (key && v !== null) into[key] = v;
+        }
+      }
+      if (opening && wholeOpeningU !== undefined) {
+        // Normalize the standard per-class home to the existing registry home, without accepting
+        // a raw legacy IfcReal on an opening or conflating an overall U-value with glass-only data.
+        const effective = out[ENVELOPE_THERMAL_PSET] ??= {};
+        if (wholeOpeningU === null) {
+          delete effective[THERMAL_TRANSMITTANCE];
+          delete opening.measured[ENVELOPE_THERMAL_PSET];
+        } else {
+          effective[THERMAL_TRANSMITTANCE] = wholeOpeningU;
+          opening.measured[ENVELOPE_THERMAL_PSET] = { [THERMAL_TRANSMITTANCE]: measure("thermal_transmittance", wholeOpeningU, "W/m2.K") };
+        }
+      }
+      const shgc = standardShgc === undefined ? legacyShgc : standardShgc;
+      if (shgc !== undefined) {
+        // Both external homes map to the existing native registry field.
+        const glazing = out[LEGACY_GLAZING_PSET] ??= {};
+        if (shgc === null) {
+          delete glazing[SHGC_PROPERTY];
+          if (ratios) delete ratios[LEGACY_GLAZING_PSET];
+        } else {
+          glazing[SHGC_PROPERTY] = shgc;
+          if (ratios) ratios[LEGACY_GLAZING_PSET] = { [SHGC_PROPERTY]: fromCanonical("dimensionless", shgc) };
         }
       }
     };
@@ -432,6 +625,32 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     }
     return factor;
   };
+  // Unlike millimetre geometry, an envelope rating must not guess a missing derived unit. The label alone is not
+  // enough: a unit called a thermal transmittance whose elements make W·K/m² (not W/(m²·K)) puts the number in no
+  // unit this knows, so the rating is left out, as for any unit that can't be read.
+  const thermalFactor = (unit: ReadEntity | undefined): number | null => {
+    if (unit?.type !== "IFCDERIVEDUNIT" || enumOf(unit.args[1]) !== THERMAL_UNIT_TYPE || refs(unit.args[0]).length === 0) return null;
+    const dimensions = dimensionsOf(file, unit);
+    return dimensions && dimensions.every((power, i) => power === THERMAL_TRANSMITTANCE_DIMENSIONS[i]) ? siFactor(file, unit) : null;
+  };
+  let projectThermalFactor: number | null | undefined;
+  const settleThermalTransmittance = (value: number, explicit: StepToken | undefined): number | null => {
+    let factor: number | null;
+    if (explicit && explicit.kind !== "null") {
+      factor = thermalFactor(file.entities.get(refs(explicit)[0] ?? -1));
+    } else {
+      if (projectThermalFactor === undefined) {
+        const assignment = file.entities.get(refs(all("IFCPROJECT")[0]?.args[8])[0] ?? -1);
+        const unitsOfKind = refs(assignment?.args[0]).map((id) => file.entities.get(id)).filter((unit) => enumOf(unit?.args[1]) === THERMAL_UNIT_TYPE);
+        projectThermalFactor = unitsOfKind.length === 1 ? thermalFactor(unitsOfKind[0]) : null;
+      }
+      factor = projectThermalFactor;
+    }
+    const si = factor !== null ? value * factor : NaN;
+    return Number.isFinite(si) && si > 0 && value > 0 ? si : null;
+  };
+  const projectLength = opts.collectObjectEvidence ? projectUnit("LENGTHUNIT") : null;
+  const measuresOpeningPositions = projectLength !== null && Math.abs(projectLength - scale / 1000) < 1e-12;
 
   /** Diameter properties on the pipe or its type, with the pipe's own property taking precedence. */
   const runNominalMm = (id: number, type: ReadEntity | undefined): number | undefined => {
@@ -740,7 +959,11 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
 
   const products: ImportProduct[] = [];
   const unreadable: ImportSource["unreadable"][number][] = [];
+  const unreadableObjects: ImportUnreadableObject[] | undefined = opts.collectObjectEvidence ? [] : undefined;
+  const checkedIds = opts.collectObjectEvidence ? new Set<string>() : undefined;
+  const duplicateSourceIds = opts.collectObjectEvidence ? new Set<string>() : undefined;
   const shapeless = new Map<string, number>();
+  const noShape = "it has no shape of its own (its parts may come in on their own)";
   let seen = 0;
   for (const e of file.entities.values()) {
     if (NOT_PRODUCTS.has(e.type) || groupIds.has(e.id)) continue;
@@ -752,6 +975,10 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const entity = schemaEntity(e.type);
     // Without a placement, distinguish product occurrences from types, relationships and properties.
     if (!placed && entity !== "IfcSpace" && entity !== "IfcGrid" && (entity.endsWith("Type") || !isInstantiableEntity(entity))) continue;
+    if (checkedIds && isIfcGuid(sourceId)) {
+      if (checkedIds.has(sourceId)) duplicateSourceIds?.add(sourceId);
+      else checkedIds.add(sourceId);
+    }
     if (++seen % 2000 === 0 && opts.isCancelled?.()) throw new IfcReadCancelled();
     const spatial = e.type === "IFCSPACE";
     const type = typeOf.get(e.id);
@@ -773,6 +1000,12 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
           : `the placement of ${label} refers to #${placementRef.id}, which is missing from the file`;
       }
       unreadable.push({ entity, count: 1, reason, classHint: { predefinedType, objectType, ...(general.length > 0 ? { generalEntities: general } : {}) } });
+      if (unreadableObjects && unreadableObjects.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) {
+        const detail = placementRef?.kind !== "ref" ? "it has no placement reference in the file"
+          : placement ? `#${placementRef.id} is not a placement`
+          : `its placement refers to #${placementRef.id}, which is missing from the file`;
+        recordImportObjectEvidence(unreadableObjects, { sourceId, entity, name }, { outcome: "unreadable", reason: detail });
+      }
       continue;
     }
     const frame = world(placementRef);
@@ -789,16 +1022,27 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const hasShape = shape.extrusions.length > 0 || shape.points.length > 0;
     if (!hasShape && e.args[6]?.kind !== "ref") {
       shapeless.set(entity, (shapeless.get(entity) ?? 0) + 1);
+      if (unreadableObjects && unreadableObjects.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(unreadableObjects, { sourceId, entity, name }, { outcome: "unreadable", reason: noShape });
       continue;
     }
     const widthIndex = ownIndex(entity, "OverallWidth");
     const heightIndex = ownIndex(entity, "OverallHeight");
     const ports = (portsOf.get(e.id) ?? []).flatMap(readPort);
-    const hostId = filledHost.get(e.id);
+    const host = filledHost.get(e.id);
+    const hostId = host !== undefined ? gid(host) : null;
+    const filling = fillingOpening?.get(e.id);
+    const openingType = filling != null && !ambiguousOpenings?.has(filling) ? file.entities.get(filling)?.type : undefined;
+    const verifiedOpeningHostId = (openingType === "IFCOPENINGELEMENT" || openingType === "IFCOPENINGSTANDARDCASE") && isIfcGuid(hostId) ? hostId : undefined;
+    const measuredOpeningPlacement = measuresOpeningPositions && (entity === "IfcDoor" || entity === "IfcWindow" || general.includes("IfcDoor") || general.includes("IfcWindow"))
+      && geo.readsLocalPlacement(placementRef);
+    const measuredOpeningBody = measuredOpeningPlacement && geo.readsRectangularBody(e.args[6]);
     const openings = openingsIn.get(e.id) ?? 0;
     const typeSets = type ? typeValues(type) : null;
     const ownSets = valueSets(psetsOf.get(e.id) ?? []);
-    const sets = properties(e.id, type);
+    const common = openingThermalPset(entity);
+    const opening: OpeningProperties | undefined = common ? { common, ratios: {}, measured: {} } : undefined;
+    const sets = properties(e.id, type, opening);
+    const enumAttributes = entity === "IfcDoor" || entity === "IfcWindow" ? openingEnum(entity, e, type, legacyOpenings) : undefined;
     const section = entity === "IfcBeam" || general.includes("IfcBeam")
       ? sets[ELEMENT_SET]?.SectionName ?? sets.MutinyBIM_Structural?.Section
       : undefined;
@@ -830,7 +1074,10 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       storeyId: storeyOf(e.id),
       typeId: type ? globalIdOf(type) : null,
       typeName: type ? str(type.args[2]) : null,
-      hostId: hostId !== undefined ? gid(hostId) : null,
+      hostId,
+      ...(verifiedOpeningHostId ? { verifiedOpeningHostId } : {}),
+      ...(measuredOpeningPlacement ? { measuredOpeningPlacement: true } : {}),
+      ...(measuredOpeningBody ? { measuredOpeningBody: true } : {}),
       ...(sectionName ? { sectionName } : {}),
       ...(openings > 0 ? { openings } : {}),
       groupIds: groupsOf.get(e.id) ?? [],
@@ -840,6 +1087,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(entity === "IfcColumn" && typeof topStorey === "string" && topStorey ? { topStoreyId: topStorey } : {}),
       ...(statedClassId ? { statedClassId } : {}),
       properties: sets,
+      ...(enumAttributes ? { enumAttributes } : {}),
+      ...(opening && Object.keys(opening.ratios).length > 0 ? { ratios: opening.ratios } : {}),
+      ...(opening && Object.keys(opening.measured).length > 0 ? { measuredProperties: opening.measured } : {}),
       ...(lengths ? { lengths } : {}),
       ...(typeSets ? { typeValues: typeSets } : {}),
       ...(ownSets ? { ownValues: ownSets } : {}),
@@ -854,8 +1104,9 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ports,
     });
   }
-  for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: "it has no shape of its own (its parts may come in on their own)" });
-  return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable };
+  for (const [entity, count] of shapeless) unreadable.push({ entity, count, reason: noShape });
+  return { id: opts.sourceId, label: opts.label, disciplines: opts.disciplines, storeys, groups, products, unreadable,
+    ...(unreadableObjects ? { unreadableObjects } : {}), ...(duplicateSourceIds ? { duplicateSourceIds: [...duplicateSourceIds] } : {}) };
 }
 
 function numberOf(t: StepToken | undefined, scale: number): number | null {

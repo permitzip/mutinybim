@@ -539,7 +539,7 @@ export const GRADING_SURFACE_KIND_ROW: ElementKindItem = {
   },
   pickShape: (el) => {
     const outline = gradingBoundsOutline(el);
-    return outline ? { form: "outline", points: outline } : null;
+    return outline ? { form: "outline", points: outline, background: true } : null;
   },
   planGraphics: (el, ctx) => gradingPlanGraphics(el, ctx.discipline, ctx.lookingUp),
   solid: (el, ctx) => gradingSolid(el, ctx.elements, ctx.whole === true),

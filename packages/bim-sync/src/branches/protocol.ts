@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { BimElement, BranchRef, SavedVersion } from "@permitzip/bim-kernel";
+import type { BimElement, BranchRef, HistoryCommitSummary, MergeConflict, SavedVersion } from "@permitzip/bim-kernel";
 import { coverageCheckSchema, type CoverageResult } from "./coverage";
 import { STATE_AT_MAX_IDS } from "./limits";
 
@@ -35,11 +35,28 @@ const revision = z.number().int().min(0);
 /** A revision, or that model's head now (a copy's session learns its parent's head this way). */
 const revisionOrHead = z.union([revision, z.literal("head")]);
 
+export const branchRebaseResolutionSchema = z
+  .object({
+    elementId: z.string().min(1).max(200),
+    field: z.string().min(1).max(200).optional(),
+    choose: z.enum(["ours", "theirs", "custom"]),
+    value: z.unknown().optional(),
+  })
+  .strict();
+
+export type BranchRebaseResolutionWire = z.infer<typeof branchRebaseResolutionSchema>;
+
 export const branchClientMessageSchemas = [
   z.object({ type: z.literal("branch_list"), requestId }),
   /** From the head, or from a saved or issued version. On a copy's session: a copy of that copy. */
   z.object({ type: z.literal("branch_create"), requestId, name: z.string().trim().min(1).max(80), fromRevision: revision.optional() }),
   z.object({ type: z.literal("branch_close"), requestId, branchId: z.string().min(1).max(64) }),
+  /** Pull/rebase the parent's (Main's) latest changes into the current open branch, optionally resolving listed conflicts. */
+  z.object({
+    type: z.literal("branch_rebase"),
+    requestId,
+    resolutions: z.array(branchRebaseResolutionSchema).max(500).optional(),
+  }),
   z.object({ type: z.literal("version_list"), requestId }),
   z.object({ type: z.literal("version_save"), requestId, name: z.string().trim().min(1).max(80), revision: revision.optional() }),
   z.object({ type: z.literal("version_delete"), requestId, versionId: z.string().min(1).max(100) }),
@@ -48,12 +65,33 @@ export const branchClientMessageSchemas = [
    * revision ("head": the parent now). The wire value stays "main" for older peers; it means "the parent".
    * The answer names the revision read.
    */
-  z.object({ type: z.literal("state_at"), requestId, revision: revisionOrHead, ids: z.array(z.string().min(1).max(200)).max(STATE_AT_MAX_IDS), model: z.literal("main").optional() }),
+  z.object({
+    type: z.literal("state_at"),
+    requestId,
+    revision: revisionOrHead,
+    ids: z.array(z.string().min(1).max(200)).max(STATE_AT_MAX_IDS),
+    model: z.union([z.literal("main"), z.object({ branchId: z.string().min(1).max(64) })]).optional(),
+  }),
   z.object({
     type: z.literal("changed_between"),
     requestId,
-    from: z.union([revision, z.object({ model: z.literal("main"), revision: revisionOrHead })]),
-    to: z.union([revision, z.literal("head")]),
+    from: z.union([
+      revision,
+      z.object({ model: z.literal("main"), revision: revisionOrHead }),
+      z.object({ branchId: z.string().min(1).max(64), revision: revisionOrHead }),
+    ]),
+    to: z.union([
+      revision,
+      z.literal("head"),
+      z.object({ model: z.literal("main"), revision: revisionOrHead }),
+      z.object({ branchId: z.string().min(1).max(64), revision: revisionOrHead }),
+    ]),
+  }),
+  z.object({
+    type: z.literal("history_log"),
+    requestId,
+    limit: z.number().int().min(1).max(200).optional(),
+    includeBranches: z.boolean().optional(),
   }),
   /** Round 9: who covers a change, read by the server from its own history (`history:coverage_read`). */
   coverageCheckSchema,
@@ -66,11 +104,31 @@ export const BRANCH_CLIENT_TYPES: ReadonlySet<string> = new Set(branchClientMess
 export type BranchServerMessage =
   | { readonly type: "branches"; readonly requestId: string; readonly branches: readonly BranchRef[] }
   | { readonly type: "branch_saved"; readonly requestId: string; readonly branch: BranchRef }
+  | {
+      readonly type: "branch_rebase_result";
+      readonly requestId: string;
+      readonly status: "rebased" | "up_to_date" | "conflict";
+      readonly branch: BranchRef;
+      readonly previousBaseRevision: number;
+      readonly baseRevision: number;
+      readonly branchHead: number;
+      readonly mainHead: number;
+      readonly autoMergedIds: readonly string[];
+      readonly conflicts: readonly MergeConflict[];
+      readonly message: string;
+    }
   | { readonly type: "versions"; readonly requestId: string; readonly head: number; readonly versions: readonly SavedVersion[] }
   | { readonly type: "version_saved"; readonly requestId: string; readonly version: SavedVersion }
   | { readonly type: "version_deleted"; readonly requestId: string; readonly versionId: string }
   | { readonly type: "state_at_result"; readonly requestId: string; readonly revision: number; readonly elements: Readonly<Record<string, BimElement | null>> }
   | { readonly type: "changed_between_result"; readonly requestId: string; readonly ids: readonly string[]; readonly truncated: false }
+  | {
+      readonly type: "history_log_result";
+      readonly requestId: string;
+      readonly mainHead: number;
+      readonly mainCommits: readonly HistoryCommitSummary[];
+      readonly branchCommits: Readonly<Record<string, readonly HistoryCommitSummary[]>>;
+    }
   | CoverageResult
   /** Not done, in words a person can act on. */
   | { readonly type: "request_refused"; readonly requestId: string; readonly reason: string };
@@ -78,11 +136,13 @@ export type BranchServerMessage =
 export const BRANCH_SERVER_TYPES: readonly BranchServerMessage["type"][] = [
   "branches",
   "branch_saved",
+  "branch_rebase_result",
   "versions",
   "version_saved",
   "version_deleted",
   "state_at_result",
   "changed_between_result",
+  "history_log_result",
   "coverage_result",
   "request_refused",
 ];

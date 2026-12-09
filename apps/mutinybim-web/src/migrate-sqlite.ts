@@ -9,8 +9,11 @@
  * on Postgres. A later pass can restore a share deleted on the destination.
  * If a user email already exists in Postgres under a different UUID (e.g. from an earlier
  * OAuth sign-in), foreign keys on copied models, identities, shares, files, keys, scripts and
- * grants are remapped to the existing Postgres user id. Email confirmation follows the
- * original user id and address, and an existing destination confirmation is preserved.
+ * grants are remapped to the existing Postgres user id ONLY when both the SQLite row and the
+ * destination Postgres account have confirmed that email address. Unconfirmed duplicate-email
+ * accounts are skipped rather than merged so an unverified registration cannot take over or
+ * inject credentials into an existing account. Email confirmation follows the original user id
+ * and address, and an existing destination confirmation is preserved.
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -29,6 +32,7 @@ export interface MigrateOptions {
 export interface MigrateSummary {
   readonly tables: Readonly<Record<string, number>>;
   readonly remappedUsers: number;
+  readonly skippedUnconfirmedUsers: number;
   readonly dryRun: boolean;
 }
 
@@ -112,11 +116,21 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
   try {
     const counts: Record<string, number> = {};
     const userIdMap = new Map<string, string>();
+    const skippedUserIds = new Set<string>();
+    const skippedModelIds = new Set<string>();
+    const skippedTeamIds = new Set<string>();
     const nowIso = new Date().toISOString();
 
-    // 1. Users — merge by lowercase email when a user already exists in Postgres.
-    const existingUsersRaw = await request("/rest/v1/users?select=id,email,password_hash");
-    const existingByEmail = new Map<string, { id: string; email: string; passwordHash: string | null }>();
+    const isSkippedUser = (value: unknown): boolean => typeof value === "string" && skippedUserIds.has(value);
+    const remapOrNullIfSkipped = (value: unknown): string | null => {
+      if (typeof value !== "string" || skippedUserIds.has(value)) return null;
+      return userIdMap.get(value) ?? value;
+    };
+
+    // 1. Users — merge by lowercase email ONLY when the account UUID matches or both
+    //    the SQLite row and the existing Postgres account have confirmed that email.
+    const existingUsersRaw = await request("/rest/v1/users?select=id,email,password_hash,email_confirmed_at");
+    const existingByEmail = new Map<string, { id: string; email: string; passwordHash: string | null; emailConfirmedAt: string | null }>();
     if (Array.isArray(existingUsersRaw)) {
       for (const row of existingUsersRaw) {
         if (row && typeof row === "object" && typeof (row as Row).email === "string" && typeof (row as Row).id === "string") {
@@ -125,6 +139,7 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
             id: String(r.id),
             email: String(r.email),
             passwordHash: typeof r.password_hash === "string" ? r.password_hash : null,
+            emailConfirmedAt: asIsoOrNull(r.email_confirmed_at),
           });
         }
       }
@@ -137,7 +152,19 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
       const confirmedAt = asIsoOrNull(u.email_confirmed_at);
       const existing = existingByEmail.get(email);
       if (existing) {
-        if (existing.id !== id) userIdMap.set(id, existing.id);
+        if (existing.id !== id) {
+          if (!confirmedAt || !existing.emailConfirmedAt) {
+            skippedUserIds.add(id);
+            console.warn("[mutinybim-web] skipping email-only merge for unconfirmed account", {
+              sqliteUserId: id,
+              existingUserId: existing.id,
+              sqliteConfirmed: confirmedAt !== null,
+              postgresConfirmed: existing.emailConfirmedAt !== null,
+            });
+            continue;
+          }
+          userIdMap.set(id, existing.id);
+        }
         // An email-only remap must not confirm a different destination account.
         if (existing.id === id && confirmedAt && !dryRun) {
           const query = new URLSearchParams({ id: `eq.${id}`, email: `eq.${existing.email}`, email_confirmed_at: "is.null" });
@@ -172,12 +199,14 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
     counts.identities = await upsertBatch(
       "identities",
       "provider,subject",
-      readTable(sqlite, "identities").map((r) => ({
-        provider: String(r.provider),
-        subject: String(r.subject),
-        user_id: remap(userIdMap, r.user_id),
-        created_at: asIsoOrNull(r.created_at) ?? nowIso,
-      })),
+      readTable(sqlite, "identities")
+        .filter((r) => !isSkippedUser(r.user_id))
+        .map((r) => ({
+          provider: String(r.provider),
+          subject: String(r.subject),
+          user_id: remap(userIdMap, r.user_id),
+          created_at: asIsoOrNull(r.created_at) ?? nowIso,
+        })),
     );
 
     // 3. Unexpired sessions
@@ -185,7 +214,7 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
       "sessions",
       "token_hash",
       readTable(sqlite, "sessions")
-        .filter((r) => typeof r.expires_at === "string" && r.expires_at > nowIso)
+        .filter((r) => typeof r.expires_at === "string" && r.expires_at > nowIso && !isSkippedUser(r.user_id))
         .map((r) => ({
           token_hash: String(r.token_hash),
           user_id: remap(userIdMap, r.user_id),
@@ -196,60 +225,106 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
     );
 
     // 4. Models
-    counts.models = await upsertBatch(
-      "models",
-      "id",
-      readTable(sqlite, "models").map((r) => ({
+    const modelsToInsert: Row[] = [];
+    for (const r of readTable(sqlite, "models")) {
+      if (isSkippedUser(r.owner_id)) {
+        skippedModelIds.add(String(r.id));
+        continue;
+      }
+      modelsToInsert.push({
         id: String(r.id),
         owner_id: remap(userIdMap, r.owner_id),
         name: String(r.name),
         created_at: asIsoOrNull(r.created_at) ?? nowIso,
         updated_at: asIsoOrNull(r.updated_at) ?? nowIso,
-      })),
-    );
+      });
+    }
+    counts.models = await upsertBatch("models", "id", modelsToInsert);
 
     counts.model_creations = await upsertBatch(
       "model_creations", "owner_id,creation_key",
-      readTable(sqlite, "model_creations").map((r) => ({ ...r, owner_id: remap(userIdMap, r.owner_id) })),
+      readTable(sqlite, "model_creations")
+        .filter((r) => !isSkippedUser(r.owner_id))
+        .map((r) => ({ ...r, owner_id: remap(userIdMap, r.owner_id) })),
     );
 
     // 5. Model shares
     counts.model_shares = await upsertBatch(
       "model_shares",
       "model_id,user_id",
-      readTable(sqlite, "model_shares").map((r) => ({
-        model_id: String(r.model_id),
-        user_id: remap(userIdMap, r.user_id),
-        role: r.role === "view" ? "view" : "edit",
-        invited_by: r.invited_by === null ? null : remap(userIdMap, r.invited_by),
-        ...(typeof r.grant_id === "string" ? { grant_id: r.grant_id } : {}),
-        created_at: asIsoOrNull(r.created_at) ?? nowIso,
-      })),
+      readTable(sqlite, "model_shares")
+        .filter((r) => !skippedModelIds.has(String(r.model_id)) && !isSkippedUser(r.user_id))
+        .map((r) => ({
+          model_id: String(r.model_id),
+          user_id: remap(userIdMap, r.user_id),
+          role: r.role === "view" ? "view" : "edit",
+          invited_by: r.invited_by === null ? null : remapOrNullIfSkipped(r.invited_by),
+          ...(typeof r.grant_id === "string" ? { grant_id: r.grant_id } : {}),
+          created_at: asIsoOrNull(r.created_at) ?? nowIso,
+        })),
     );
 
-    counts.model_transfers = await upsertBatch("model_transfers", "id", readTable(sqlite, "model_transfers").map((r) => ({
-      ...r, sender_id: remap(userIdMap, r.sender_id), recipient_id: remap(userIdMap, r.recipient_id),
-    })));
+    counts.model_transfers = await upsertBatch(
+      "model_transfers",
+      "id",
+      readTable(sqlite, "model_transfers")
+        .filter((r) => !skippedModelIds.has(String(r.model_id)) && !isSkippedUser(r.sender_id) && !isSkippedUser(r.recipient_id))
+        .map((r) => ({
+          ...r, sender_id: remap(userIdMap, r.sender_id), recipient_id: remap(userIdMap, r.recipient_id),
+        })),
+    );
 
     // Invitations keep their link digests, so a link sent before the move still opens the same invitation.
-    counts.model_invitations = await upsertBatch("model_invitations", "id", readTable(sqlite, "model_invitations").map((r) => ({
-      ...r, invited_by: remap(userIdMap, r.invited_by), answered_by: r.answered_by === null ? null : remap(userIdMap, r.answered_by),
-    })));
+    counts.model_invitations = await upsertBatch(
+      "model_invitations",
+      "id",
+      readTable(sqlite, "model_invitations")
+        .filter((r) => !skippedModelIds.has(String(r.model_id)) && !isSkippedUser(r.invited_by))
+        .map((r) => ({
+          ...r, invited_by: remap(userIdMap, r.invited_by), answered_by: r.answered_by === null ? null : remapOrNullIfSkipped(r.answered_by),
+        })),
+    );
 
     // Rows only: the files themselves stay where they are in the data folder, under the folder of the account that made them.
-    counts.model_files = await upsertBatch("model_files", "id", readTable(sqlite, "model_files").map((r) => ({
-      ...r, created_by: r.created_by === null ? null : remap(userIdMap, r.created_by),
-    })));
+    counts.model_files = await upsertBatch(
+      "model_files",
+      "id",
+      readTable(sqlite, "model_files")
+        .filter((r) => !skippedModelIds.has(String(r.model_id)))
+        .map((r) => ({
+          ...r, created_by: r.created_by === null ? null : remapOrNullIfSkipped(r.created_by),
+        })),
+    );
 
-    counts.teams = await upsertBatch("teams", "id", readTable(sqlite, "teams").map((r) => ({
-      ...r, owner_id: remap(userIdMap, r.owner_id), created_by: remap(userIdMap, r.created_by),
-    })));
-    counts.team_members = await upsertBatch("team_members", "team_id,user_id", readTable(sqlite, "team_members").map((r) => ({
-      ...r, user_id: remap(userIdMap, r.user_id), added_by: remap(userIdMap, r.added_by),
-    })));
-    counts.team_shares = await upsertBatch("team_shares", "model_id,team_id", readTable(sqlite, "team_shares").map((r) => ({
-      ...r, shared_by: remap(userIdMap, r.shared_by),
-    })));
+    const teamsToInsert: Row[] = [];
+    for (const r of readTable(sqlite, "teams")) {
+      if (isSkippedUser(r.owner_id) || isSkippedUser(r.created_by)) {
+        skippedTeamIds.add(String(r.id));
+        continue;
+      }
+      teamsToInsert.push({
+        ...r, owner_id: remap(userIdMap, r.owner_id), created_by: remap(userIdMap, r.created_by),
+      });
+    }
+    counts.teams = await upsertBatch("teams", "id", teamsToInsert);
+    counts.team_members = await upsertBatch(
+      "team_members",
+      "team_id,user_id",
+      readTable(sqlite, "team_members")
+        .filter((r) => !skippedTeamIds.has(String(r.team_id)) && !isSkippedUser(r.user_id) && !isSkippedUser(r.added_by))
+        .map((r) => ({
+          ...r, user_id: remap(userIdMap, r.user_id), added_by: remap(userIdMap, r.added_by),
+        })),
+    );
+    counts.team_shares = await upsertBatch(
+      "team_shares",
+      "model_id,team_id",
+      readTable(sqlite, "team_shares")
+        .filter((r) => !skippedModelIds.has(String(r.model_id)) && !skippedTeamIds.has(String(r.team_id)) && !isSkippedUser(r.shared_by))
+        .map((r) => ({
+          ...r, shared_by: remap(userIdMap, r.shared_by),
+        })),
+    );
 
     // 6. Dynamically registered OAuth clients
     counts.oauth_clients = await upsertBatch(
@@ -267,15 +342,17 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
     counts.agent_keys = await upsertBatch(
       "agent_keys",
       "id",
-      readTable(sqlite, "agent_keys").map((r) => ({
-        id: String(r.id),
-        user_id: remap(userIdMap, r.user_id),
-        key_hash: String(r.key_hash),
-        label: String(r.label),
-        last4: String(r.last4),
-        created_at: asIsoOrNull(r.created_at) ?? nowIso,
-        last_used_at: asIsoOrNull(r.last_used_at),
-      })),
+      readTable(sqlite, "agent_keys")
+        .filter((r) => !isSkippedUser(r.user_id))
+        .map((r) => ({
+          id: String(r.id),
+          user_id: remap(userIdMap, r.user_id),
+          key_hash: String(r.key_hash),
+          label: String(r.label),
+          last4: String(r.last4),
+          created_at: asIsoOrNull(r.created_at) ?? nowIso,
+          last_used_at: asIsoOrNull(r.last_used_at),
+        })),
     );
 
     // 8. Assistant OAuth clients
@@ -300,82 +377,92 @@ export async function migrateSqliteToSupabase(options: MigrateOptions): Promise<
     counts.assistant_grants = await upsertBatch(
       "assistant_grants",
       "id",
-      readTable(sqlite, "assistant_grants").map((r) => ({
-        id: String(r.id),
-        user_id: remap(userIdMap, r.user_id),
-        client_id: String(r.client_id),
-        client_name: String(r.client_name),
-        resource: String(r.resource),
-        scope: String(r.scope),
-        access_hash: String(r.access_hash),
-        access_expires_at: String(r.access_expires_at),
-        refresh_hash: String(r.refresh_hash),
-        previous_refresh_hash: typeof r.previous_refresh_hash === "string" ? r.previous_refresh_hash : null,
-        refresh_expires_at: String(r.refresh_expires_at),
-        created_at: asIsoOrNull(r.created_at) ?? nowIso,
-        last_used_at: asIsoOrNull(r.last_used_at),
-      })),
+      readTable(sqlite, "assistant_grants")
+        .filter((r) => !isSkippedUser(r.user_id))
+        .map((r) => ({
+          id: String(r.id),
+          user_id: remap(userIdMap, r.user_id),
+          client_id: String(r.client_id),
+          client_name: String(r.client_name),
+          resource: String(r.resource),
+          scope: String(r.scope),
+          access_hash: String(r.access_hash),
+          access_expires_at: String(r.access_expires_at),
+          refresh_hash: String(r.refresh_hash),
+          previous_refresh_hash: typeof r.previous_refresh_hash === "string" ? r.previous_refresh_hash : null,
+          refresh_expires_at: String(r.refresh_expires_at),
+          created_at: asIsoOrNull(r.created_at) ?? nowIso,
+          last_used_at: asIsoOrNull(r.last_used_at),
+        })),
     );
 
     // 10. Kept scripts
     counts.assistant_kept_scripts = await upsertBatch(
       "assistant_kept_scripts",
       "id",
-      readTable(sqlite, "assistant_kept_scripts").map((r) => ({
-        id: String(r.id),
-        user_id: remap(userIdMap, r.user_id),
-        body: parseJsonValue(r.body, {}),
-        expires_at: Number(r.expires_at),
-        saved_at: Number(r.saved_at),
-      })),
+      readTable(sqlite, "assistant_kept_scripts")
+        .filter((r) => !isSkippedUser(r.user_id))
+        .map((r) => ({
+          id: String(r.id),
+          user_id: remap(userIdMap, r.user_id),
+          body: parseJsonValue(r.body, {}),
+          expires_at: Number(r.expires_at),
+          saved_at: Number(r.saved_at),
+        })),
     );
 
     // 11. Linked host grants, cached models, and offers
     counts.linked_grants = await upsertBatch(
       "linked_grants",
       "user_id,provider",
-      readTable(sqlite, "linked_grants").map((r) => ({
-        user_id: remap(userIdMap, r.user_id),
-        provider: String(r.provider),
-        client_id: String(r.client_id),
-        access_cipher: String(r.access_cipher),
-        refresh_cipher: String(r.refresh_cipher),
-        access_expires_at: String(r.access_expires_at),
-        refresh_expires_at: String(r.refresh_expires_at),
-        state: r.state === "reconnect" ? "reconnect" : "ok",
-        last_error: typeof r.last_error === "string" ? r.last_error : null,
-        created_at: asIsoOrNull(r.created_at) ?? nowIso,
-        updated_at: asIsoOrNull(r.updated_at) ?? nowIso,
-      })),
+      readTable(sqlite, "linked_grants")
+        .filter((r) => !isSkippedUser(r.user_id))
+        .map((r) => ({
+          user_id: remap(userIdMap, r.user_id),
+          provider: String(r.provider),
+          client_id: String(r.client_id),
+          access_cipher: String(r.access_cipher),
+          refresh_cipher: String(r.refresh_cipher),
+          access_expires_at: String(r.access_expires_at),
+          refresh_expires_at: String(r.refresh_expires_at),
+          state: r.state === "reconnect" ? "reconnect" : "ok",
+          last_error: typeof r.last_error === "string" ? r.last_error : null,
+          created_at: asIsoOrNull(r.created_at) ?? nowIso,
+          updated_at: asIsoOrNull(r.updated_at) ?? nowIso,
+        })),
     );
 
     counts.linked_models = await upsertBatch(
       "linked_models",
       "user_id,provider,remote_model_id",
-      readTable(sqlite, "linked_models").map((r) => ({
-        alias_id: String(r.alias_id),
-        user_id: remap(userIdMap, r.user_id),
-        provider: String(r.provider),
-        remote_model_id: String(r.remote_model_id),
-        remote_project_id: String(r.remote_project_id),
-        label: String(r.label),
-        can_edit: asBool(r.can_edit),
-        open_url: typeof r.open_url === "string" ? r.open_url : null,
-        seen_at: asIsoOrNull(r.seen_at) ?? nowIso,
-      })),
+      readTable(sqlite, "linked_models")
+        .filter((r) => !isSkippedUser(r.user_id))
+        .map((r) => ({
+          alias_id: String(r.alias_id),
+          user_id: remap(userIdMap, r.user_id),
+          provider: String(r.provider),
+          remote_model_id: String(r.remote_model_id),
+          remote_project_id: String(r.remote_project_id),
+          label: String(r.label),
+          can_edit: asBool(r.can_edit),
+          open_url: typeof r.open_url === "string" ? r.open_url : null,
+          seen_at: asIsoOrNull(r.seen_at) ?? nowIso,
+        })),
     );
 
     counts.linked_offers = await upsertBatch(
       "linked_offers",
       "user_id,provider",
-      readTable(sqlite, "linked_offers").map((r) => ({
-        user_id: remap(userIdMap, r.user_id),
-        provider: String(r.provider),
-        answered_at: asIsoOrNull(r.answered_at) ?? nowIso,
-      })),
+      readTable(sqlite, "linked_offers")
+        .filter((r) => !isSkippedUser(r.user_id))
+        .map((r) => ({
+          user_id: remap(userIdMap, r.user_id),
+          provider: String(r.provider),
+          answered_at: asIsoOrNull(r.answered_at) ?? nowIso,
+        })),
     );
 
-    return { tables: counts, remappedUsers: userIdMap.size, dryRun };
+    return { tables: counts, remappedUsers: userIdMap.size, skippedUnconfirmedUsers: skippedUserIds.size, dryRun };
   } finally {
     sqlite.close();
   }

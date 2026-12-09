@@ -6,6 +6,10 @@ import {
   type PhotometricsEgressResult,
   type PhotometricsNormalResult,
 } from "./calc";
+import {
+  evaluateExteriorSitePhotometrics,
+  type ExteriorSitePhotometricsResult,
+} from "./exterior";
 import { DEFAULT_BATTERY_90MIN_DERATE } from "./parameters";
 import { NFPA101_IBC_EGRESS_THRESHOLDS } from "./standards";
 
@@ -224,9 +228,9 @@ export const photometricsNormalCalc = defineCalc({
 
 export const photometricsEgressCalc = defineCalc({
   id: "electrical.photometrics_egress",
-  version: "1.0.0",
+  version: "1.1.0",
   domain: "electrical",
-  title: "Emergency / egress lighting compliance (NFPA 101 §7.9.2.1 / IBC §1008.3.5)",
+  title: "Modeled egress lighting against configured criteria (NFPA 101 / IBC basis)",
   summary:
     'Evaluates emergency/egress floor-plane (Z = 0" AFF) illuminance using strictly emergency-backed luminaires (battery pack, generator circuit, inverter, or emergency circuit) along corridors, stairs, exit discharge pads, and explicit egress paths against NFPA 101 §7.9.2.1 & IBC §1008.3.5 initial (≥1.0 fc avg, ≥0.1 fc min, ≤40:1) and 90-minute end-of-discharge (≥0.6 fc avg, ≥0.06 fc min, ≤40:1) criteria.',
   codeFamily: null,
@@ -266,8 +270,13 @@ export const photometricsEgressCalc = defineCalc({
         cite: [CITE_NFPA_101],
       });
     }
+    for (const route of detail.coverage.uncheckedRoutes) {
+      issues.push({ severity: "warning", message: `Requested route ${route.pathId} was not checked (${route.reason.replaceAll("_", " ")}).`, cite: [] });
+    }
     for (const path of detail.paths) {
-      if (!path.pass) {
+      if (path.evidence.status === "not_checked") {
+        issues.push({ severity: "warning", message: `${path.name} (${path.levelName}) was not checked (${path.evidence.reason.replaceAll("_", " ")}).`, cite: [] });
+      } else if (path.evidence.status === "fail") {
         issues.push({
           severity: "error",
           message: `${path.name} (${path.levelName}): ${path.failReasons.join("; ")}`,
@@ -284,26 +293,159 @@ export const photometricsEgressCalc = defineCalc({
       },
       ...detail.paths.map((path) => ({
         label: `${path.name} (${path.levelName})`,
-        detail: `EM fixtures: ${path.emergencyFixtureCount} | Z = ${path.workplaneHeightIn}" AFF | Initial ${path.avgFc} avg / ${path.minFc} min (${path.maxMinRatio}:1) | 90-min ${path.avgFc90Min} avg / ${path.minFc90Min} min (${path.maxMinRatio90Min}:1) — ${path.pass ? "PASS" : "FAIL"}.`,
+        detail: path.evidence.status === "not_checked" ? `Not checked: ${path.evidence.reason.replaceAll("_", " ")}.` : `EM fixtures: ${path.emergencyFixtureCount} | Z = ${path.workplaneHeightIn}" AFF | Initial ${path.avgFc} avg / ${path.minFc} min (${path.maxMinRatio}:1) | 90-min ${path.avgFc90Min} avg / ${path.minFc90Min} min (${path.maxMinRatio90Min}:1) — ${path.pass ? "PASS" : "FAIL"}.`,
         cite: [CITE_NFPA_101, CITE_IBC_1008],
       })),
     ];
 
+    const aggregateChecked = detail.coverage.status !== "not_checked";
+    const measured = (n: number) => aggregateChecked ? round(n, 2) : null;
     const values: CalcValue[] = [
-      { key: "initial_avg_fc", label: "Initial average egress illuminance", value: round(detail.overallAvgFc, 2), unit: "fc", cite: [CITE_NFPA_101] },
-      { key: "initial_min_fc", label: "Initial minimum egress illuminance", value: round(detail.overallMinFc, 2), unit: "fc", cite: [CITE_NFPA_101] },
-      { key: "initial_max_min_ratio", label: "Initial max:min uniformity ratio", value: round(detail.overallMaxMinRatio, 2), unit: "ratio", cite: [CITE_NFPA_101] },
-      { key: "end_90min_avg_fc", label: "90-min average egress illuminance", value: round(detail.overallAvgFc90Min, 2), unit: "fc", cite: [CITE_NFPA_101] },
-      { key: "end_90min_min_fc", label: "90-min minimum egress illuminance", value: round(detail.overallMinFc90Min, 2), unit: "fc", cite: [CITE_NFPA_101] },
-      { key: "end_90min_max_min_ratio", label: "90-min max:min uniformity ratio", value: round(detail.overallMaxMinRatio90Min, 2), unit: "ratio", cite: [CITE_NFPA_101] },
+      { key: "initial_avg_fc", label: "Initial average egress illuminance", value: measured(detail.overallAvgFc), unit: "fc", cite: [CITE_NFPA_101] },
+      { key: "initial_min_fc", label: "Initial minimum egress illuminance", value: measured(detail.overallMinFc), unit: "fc", cite: [CITE_NFPA_101] },
+      { key: "initial_max_min_ratio", label: "Initial max:min uniformity ratio", value: measured(detail.overallMaxMinRatio), unit: "ratio", cite: [CITE_NFPA_101] },
+      { key: "end_90min_avg_fc", label: "90-min average egress illuminance", value: measured(detail.overallAvgFc90Min), unit: "fc", cite: [CITE_NFPA_101] },
+      { key: "end_90min_min_fc", label: "90-min minimum egress illuminance", value: measured(detail.overallMinFc90Min), unit: "fc", cite: [CITE_NFPA_101] },
+      { key: "end_90min_max_min_ratio", label: "90-min max:min uniformity ratio", value: measured(detail.overallMaxMinRatio90Min), unit: "ratio", cite: [CITE_NFPA_101] },
       { key: "emergency_fixtures", label: "Emergency-backed luminaires", value: detail.emergencyFixtureCount, unit: "ea", cite: [CITE_NFPA_101] },
-      { key: "passing_paths", label: "Passing egress paths", value: detail.passingPaths, unit: "ea", cite: [CITE_IBC_1008] },
-      { key: "failing_paths", label: "Failing egress paths", value: detail.failingPaths, unit: "ea", cite: [CITE_IBC_1008] },
-      { key: "status", label: "NFPA 101 / IBC egress status", value: detail.pass ? "PASS" : "FAIL", unit: null, cite: [CITE_NFPA_101, CITE_IBC_1008] },
+      { key: "passing_paths", label: "Passing egress paths", value: detail.paths.filter((path) => path.evidence.status === "pass").length, unit: "ea", cite: [CITE_IBC_1008] },
+      { key: "failing_paths", label: "Failing egress paths", value: detail.paths.filter((path) => path.evidence.status === "fail").length, unit: "ea", cite: [CITE_IBC_1008] },
+      { key: "not_checked_paths", label: "Egress paths not checked", value: detail.coverage.uncheckedPaths, unit: "ea", cite: [] },
+      { key: "status", label: "Modeled egress status against configured limits", value: aggregateChecked ? (detail.pass ? "PASS" : "FAIL") : "NOT CHECKED", unit: null, cite: [CITE_NFPA_101, CITE_IBC_1008] },
+    ];
+
+    return {
+      values, steps, issues,
+      detail: { ...detail, modelId: ctx.model.modelId, revision: ctx.model.revision, basis: "configured_model_criteria" },
+    };
+  },
+});
+
+const CITE_IES_RP8_RP20: Citation = {
+  source: "design_criteria",
+  code: "IES RP-8 / RP-20 & IES/IDA MLO",
+  edition: "2022",
+  clause: "Parking Facility Illuminance & LZ-2/LZ-3 Property-Line Trespass",
+  text: "IES RP-8 / RP-20 (parking illuminance & uniformity) & IES/IDA Model Lighting Ordinance (property-line spill ≤ 0.5 fc) — needs licensed electrical/civil review",
+};
+
+const exteriorCustomZoneSchema = z
+  .object({
+    id: z.string().min(1).max(120),
+    name: z.string().min(1).max(120),
+    outline: z.array(vec2Schema).min(3).max(200),
+    targetAvgFc: z.number().finite().positive().optional(),
+    targetMinFc: z.number().finite().min(0).optional(),
+    maxUniformityRatio: z.number().finite().positive().optional(),
+  })
+  .strict();
+
+export const photometricsSiteInput = z
+  .object({
+    gridSpacingFt: z.number().finite().min(2).max(40).default(10).describe("Exterior calculation grid spacing in feet (default 10 ft)."),
+    propertyLineSpacingFt: z.number().finite().min(2).max(50).default(10).describe("Property-line spill-light sampling interval in feet (default 10 ft)."),
+    maxPropertyLineFc: z.number().finite().min(0).max(10).default(0.5).describe("Maximum permitted property-line spill light in fc (default 0.5 fc)."),
+    targetAvgFc: z.number().finite().min(0).max(50).default(1.0).describe("Minimum target average footcandles for exterior parking/drive zones (default 1.0 fc)."),
+    targetMinFc: z.number().finite().min(0).max(20).default(0.2).describe("Minimum target point footcandles for exterior parking/drive zones (default 0.2 fc)."),
+    maxToMinRatio: z.number().finite().min(1).max(100).default(15).describe("Maximum allowed max:min uniformity ratio (default 15:1)."),
+    zones: z.array(exteriorCustomZoneSchema).max(50).optional().describe("Optional explicit exterior calculation zones."),
+    zonesOnly: z.boolean().optional().describe("Evaluate only explicit `zones`, skipping auto-discovered civil parking/pavement/sidewalk zones."),
+    propertyLine: z.array(vec2Schema).min(3).max(200).optional().describe("Optional explicit closed property-line polygon (mm); defaults to civil.parcel."),
+    includeBuildingShadows: z.boolean().default(true).describe("Include 3D building wall/slab shadow occlusion (default true)."),
+  })
+  .strict();
+
+export const photometricsSiteCalc = defineCalc({
+  id: "electrical.photometrics_site",
+  version: "1.0.0",
+  domain: "electrical",
+  title: "Exterior site lighting photometrics, uniformity & property-line spill light (IES LM-63 / RP-8)",
+  summary:
+    "Evaluates point-by-point IES LM-63 exterior footcandle grids draped over parking/drive/sidewalk zones (with 3D building shadow occlusion and optional TIN grade), computes IES RP-8/RP-20 uniformity (min/max/avg, max:min, avg:min), checks property-line spill light (≤ 0.5 fc default), and compiles the Exterior Luminaire Schedule.",
+  codeFamily: null,
+  needsModel: true,
+  input: photometricsSiteInput,
+  example: { gridSpacingFt: 10, maxPropertyLineFc: 0.5, targetAvgFc: 1.0, targetMinFc: 0.2 },
+  run: (input, ctx) => {
+    if (!ctx.model) {
+      throw new Error("electrical.photometrics_site requires an open model");
+    }
+    const detail: ExteriorSitePhotometricsResult = evaluateExteriorSitePhotometrics(ctx.model, {
+      gridSpacingFt: input.gridSpacingFt,
+      propertyLineSpacingFt: input.propertyLineSpacingFt,
+      maxPropertyLineFc: input.maxPropertyLineFc,
+      targetAvgFc: input.targetAvgFc,
+      targetMinFc: input.targetMinFc,
+      maxToMinRatio: input.maxToMinRatio,
+      ...(input.zones !== undefined ? { zones: input.zones } : {}),
+      ...(input.zonesOnly !== undefined ? { zonesOnly: input.zonesOnly } : {}),
+      ...(input.propertyLine !== undefined ? { propertyLine: input.propertyLine } : {}),
+      includeBuildingShadows: input.includeBuildingShadows,
+    });
+
+    const issues: CalcIssue[] = [];
+    if (detail.zones.length === 0 && detail.propertyLinePoints.length === 0) {
+      issues.push({
+        severity: "warning",
+        message: "No exterior calculation zones (civil.parking_bay/pavement_area/sidewalk) or parcel property line found.",
+        cite: [CITE_IES_RP8_RP20],
+      });
+    }
+    for (const z of detail.zones) {
+      if (!z.pass) {
+        issues.push({
+          severity: "warning",
+          message: `Exterior zone "${z.name}": ${z.failReasons.join("; ")}`,
+          cite: [CITE_IES_RP8_RP20],
+        });
+      }
+    }
+    if (!detail.passSpillLight) {
+      issues.push({
+        severity: "error",
+        message: `Property-line spill light exceeds ${detail.maxPropertyLineFc} fc limit at ${detail.spillViolations} point(s) (max ${detail.maxSpillFc} fc).`,
+        cite: [CITE_IES_RP8_RP20],
+      });
+    }
+    issues.push({
+      severity: "info",
+      message: "Needs licensed review: exterior parking illuminance, BUG ratings, and municipal light-trespass limits must be verified by a licensed electrical/civil engineer.",
+      cite: [CITE_IES_RP8_RP20],
+    });
+
+    const steps: CalcStep[] = [
+      {
+        label: "Exterior photometric grid & building shadows",
+        detail: `Grid ${detail.gridSpacingFt} ft × ${detail.gridSpacingFt} ft, ${detail.zones.length} zone(s), ${detail.totalExteriorLuminaires} exterior luminaire(s) (${detail.totalExteriorWatts} W), ${detail.gridPoints.length} points in ${detail.elapsedMs} ms.`,
+        cite: [CITE_IES_LM63, CITE_IES_RP8_RP20],
+      },
+      ...detail.zones.map((z) => ({
+        label: z.name,
+        detail: `Avg ${z.avgFc} fc (≥ ${z.targetAvgFc}), Min ${z.minFc} fc (≥ ${z.targetMinFc}), Max ${z.maxFc} fc, Max:Min ${z.maxMinRatio}:1, Avg:Min ${z.avgMinRatio}:1 — ${z.pass ? "PASS" : "CHECK"}.`,
+        cite: [CITE_IES_RP8_RP20],
+      })),
+      {
+        label: "Property-line spill light check",
+        detail: `${detail.propertyLinePoints.length} perimeter points (@ ${detail.propertyLineSpacingFt} ft): max ${detail.maxSpillFc} fc, avg ${detail.avgSpillFc} fc (limit ≤ ${detail.maxPropertyLineFc} fc) — ${detail.passSpillLight ? "PASS" : `FAIL (${detail.spillViolations} violations)`}.`,
+        cite: [CITE_IES_RP8_RP20],
+      },
+    ];
+
+    const values: CalcValue[] = [
+      { key: "overall_avg_fc", label: "Exterior average illuminance", value: round(detail.overallAvgFc, 2), unit: "fc", cite: [CITE_IES_RP8_RP20] },
+      { key: "overall_min_fc", label: "Exterior minimum illuminance", value: round(detail.overallMinFc, 2), unit: "fc", cite: [CITE_IES_RP8_RP20] },
+      { key: "overall_max_fc", label: "Exterior maximum illuminance", value: round(detail.overallMaxFc, 2), unit: "fc", cite: [CITE_IES_RP8_RP20] },
+      { key: "max_min_ratio", label: "Max:Min uniformity ratio", value: round(detail.overallMaxMinRatio, 1), unit: "ratio", cite: [CITE_IES_RP8_RP20] },
+      { key: "avg_min_ratio", label: "Avg:Min uniformity ratio", value: round(detail.overallAvgMinRatio, 1), unit: "ratio", cite: [CITE_IES_RP8_RP20] },
+      { key: "max_property_line_fc", label: "Max property-line spill light", value: round(detail.maxSpillFc, 2), unit: "fc", cite: [CITE_IES_RP8_RP20] },
+      { key: "spill_violations", label: "Property-line spill violations", value: detail.spillViolations, unit: "ea", cite: [CITE_IES_RP8_RP20] },
+      { key: "exterior_luminaires", label: "Exterior luminaires", value: detail.totalExteriorLuminaires, unit: "ea", cite: [CITE_IES_LM63] },
+      { key: "exterior_watts", label: "Total exterior lighting load", value: round(detail.totalExteriorWatts, 1), unit: "W", cite: [CITE_IES_LM63] },
+      { key: "status", label: "Exterior site photometrics status", value: detail.pass ? "PASS" : "FAIL", unit: null, cite: [CITE_IES_RP8_RP20] },
     ];
 
     return { values, steps, issues, detail };
   },
 });
 
-export const PHOTOMETRIC_CALCS = [photometricsNormalCalc, photometricsEgressCalc] as const;
+export const PHOTOMETRIC_CALCS = [photometricsNormalCalc, photometricsEgressCalc, photometricsSiteCalc] as const;

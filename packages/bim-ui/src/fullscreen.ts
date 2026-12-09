@@ -47,14 +47,17 @@ export function useFullscreen(target: HTMLElement | null): FullscreenState {
 export const POPUP_BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then try again.";
 
 /**
- * Opens MutinyBIM in its own browser window. Returns a problem message when the
- * browser blocks it. The new window shares the session (same origin) but not
- * this page's JavaScript (`opener` is cleared).
+ * Opens MutinyBIM in its own isolated browser window (`noopener,noreferrer`).
+ * Passing `noopener` in the feature string lets Chromium put the standalone
+ * model in its own renderer process and V8 heap instead of sharing the host
+ * tab's heap. Note: by spec `window.open` with `noopener` returns `null` even
+ * when the window opens.
  */
 export function openInNewWindow(href: string, name: string): string | null {
-  const win = window.open(href, name);
-  if (!win) return POPUP_BLOCKED;
-  win.opener = null;
-  win.focus();
-  return null;
+  try {
+    window.open(href, name, "noopener,noreferrer");
+    return null;
+  } catch {
+    return POPUP_BLOCKED;
+  }
 }

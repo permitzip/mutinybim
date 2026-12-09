@@ -17,6 +17,7 @@ import {
   nearestWallFace,
   paperToDrawing,
   planAutoPartMarks,
+  unitSystemOf,
   viewModelLevel,
   visiblePlanParts,
   type AutoPartMarkHit,
@@ -328,6 +329,7 @@ export function prioritizePickIds(model: Pick<ModelState, 'elements'>, ids: read
     const k = model.elements[id]?.kind
     if (!k) return 2
     if (k === 'tag' || k === 'dimension' || k === 'drawing_item' || k.includes('tag') || k.includes('annotation') || k.includes('leader')) return 0
+    if (k === 'slab' || k.endsWith('_surface') || k.endsWith('.grading_surface')) return 4
     if (k === 'room' || k === 'space' || k === 'zone') return 3
     if (k === 'wall' || k === 'grid') return 2
     return 1
@@ -411,11 +413,12 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
   const joinAt = (p: Vec2) => wireJoinNear(wireJoins, p, wireTolMm)
   const homeRunAt = (p: Vec2) => wireHomeRunNear(wireHomeRuns, p, wireTolMm)
   const switchLabelAt = (p: Vec2) => wireSwitchLabelNear(switchLegLabels, p, Math.max(1.8, 7 * paperMmPerPx))
-  /** Model elements that take click/hover priority over drawn wires (tags, annotations, devices, runs, fittings, openings, columns). Wires win over rooms, spaces, grids, and walls they cross. */
+  /** Model elements that take click/hover priority over drawn wires (tags, annotations, devices, runs, fittings, openings, columns). Wires win over rooms, spaces, zones, surfaces, grids, and walls they cross. */
   const isForegroundModelEl = (elId: string | null): boolean => {
     if (!elId) return false
     const k = model.elements[elId]?.kind
-    return k !== 'room' && k !== 'space' && k !== 'zone' && k !== 'grid' && k !== 'wall'
+    if (!k) return false
+    return k !== 'room' && k !== 'space' && k !== 'zone' && k !== 'grid' && k !== 'wall' && k !== 'slab' && !k.endsWith('_surface') && !k.endsWith('.grading_surface')
   }
   const autoMarkAt = (p: Vec2): AutoPartMarkHit | null => {
     const pad = Math.max(1.0, CLICK_PX * 0.5 * paperMmPerPx)
@@ -1320,7 +1323,7 @@ export function ModelDrawingLayer({ model, view, bridge, paperOf, paperMmPerPx, 
         <g pointerEvents="none" data-testid="model-move-dimension">
           <line x1={drag.from.x} y1={drag.from.y} x2={drag.from.x + (moveOffset?.x ?? 0)} y2={drag.from.y + (moveOffset?.y ?? 0)} stroke={PRIMARY} strokeWidth={0.3} />
           {(() => {
-            const label = describeModelDelta(view.mapping, moveDelta)
+            const label = describeModelDelta(view.mapping, moveDelta, unitSystemOf(model))
             const w = Math.max(8, label.length * 1.25 + 2.4)
             return (
               <g transform={`translate(${drag.to.x + 2}, ${drag.to.y - 4.4})`}>

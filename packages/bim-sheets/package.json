@@ -24,6 +24,7 @@
     "type-check": "tsc -p ../tsconfig.bim.json"
   },
   "peerDependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
     "@permitzip/bim-calc": "*",
     "@permitzip/bim-kernel": "*",
     "pdf-lib": "^1.17.1",

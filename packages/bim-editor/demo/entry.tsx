@@ -19,6 +19,11 @@ import { nativeSignIn, readNativeCallback } from './native-signin'
 import { nativeRevocation, NativeSignedOut } from './native-signout'
 import { createDemoFirmParts } from './local-firm-parts'
 import { createDemoDrawingSets } from './local-drawing-sets'
+import { installOptInPacks } from '@permitzip/bim-editor/contracts/building-model/installed-packs'
+import { createDemoReferenceUnderlays } from './quantity-reference'
+import { OPT_IN_ADDONS } from './opt-in-addons'
+
+if (OPT_IN_ADDONS.length > 0) installOptInPacks(OPT_IN_ADDONS)
 
 const THEME: MutinyThemeOverrides = {
   brand: { logoUrl: '/assets/bim-ui/mutiny-logo.png', iconUrl: '/assets/bim-ui/mutiny-icon.svg' },
@@ -81,11 +86,14 @@ function render(config: Exclude<DemoConfig, { authority: 'native' }>, nativeMemb
     ? createDemoFirmParts(config.firmPartsId, userName, () => window.localStorage) : undefined
   const host = createLocalEditorHost({
     nativeMembership,
+    devProposalQueue: config.authority === 'in-process',
+    showcaseSeed: config.authority === 'in-process' && projectId === 'showcase-demo',
     authorityUrl: external?.authorityUrl ?? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/sync`,
     userId,
     displayName,
     firmParts,
     drawingSets: config.authority === 'in-process' && config.drawingSets ? createDemoDrawingSets(displayName) : undefined,
+    underlays: config.authority === 'in-process' && projectId === 'showcase-demo' ? createDemoReferenceUnderlays() : undefined,
     ...(external ? { token: external.token, requireWriteGrant: external.requireWriteGrant } : {}),
     connectHint: 'Connect your own AI to this model with the tool server (docs/CONNECT-AN-AGENT.md).',
   })

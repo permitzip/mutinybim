@@ -73,7 +73,7 @@ describe("kitDeclarations() compiles on its own (#289)", () => {
 });
 
 /** A correct script that uses the helpers whose types were missing. It must type-check. */
-const USES_OK = `import { defineScript, documents, electrical, markups, plumbing, routes, units } from "@permitzip/bim-script";
+const USES_OK = `import { building, defineScript, documents, electrical, markups, plumbing, routes, units } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["part", "view", "view_template", "sheet", "viewport", "drawing_item", "run_segment", "mep_system"] },
@@ -104,6 +104,10 @@ export default defineScript({
     markups.setRevisionStatus(ctx, c, "accepted");
     const report = plumbing.outfallReport(ctx, { outfall: "MH-1" });
     const branches: number = report.totalBranches + report.outfalls.reduce((n, o) => n + o.branches.length, 0);
+    const groups = building.groupAssignmentReview(ctx, { ids: ["a", "b"], group: "grp-general" });
+    if (groups.ok && groups.command) ctx.edit(groups.command);
+    const gap = building.wallGapRepairPreview(ctx, { level: "L1", inside: { x: units.ft(9), y: units.ft(6) } });
+    if (gap.ok) ctx.edit(gap.command);
     ctx.edit({ type: "edit_schedule", viewId: "v", steps: [{ op: "totals", show: true }, { op: "resize_column", columnId: "c", widthMm: 20 }] });
     ctx.report("all", { headings, templates, cut, sets, details, linked, overlaps, up, branches });
   },
@@ -129,6 +133,7 @@ export default defineScript({
 
 /** Each declared type against the runtime type it stands for (kernel G, library L, kit R). */
 const CHECKS: readonly (readonly [string, string])[] = [
+  ["WallGapEnd", "Same<K.WallGapEnd, G.WallGapEnd>"],
   ["RunAngleConstraintsInput", "Same<K.RunAngleConstraintsInput, G.RunAngleConstraintsInput>"],
   ["LegalRunAngles", "Same<K.LegalRunAngles, G.LegalRunAngles>"],
   ["ViewTemplateSummary", "Same<K.ViewTemplateSummary, R.ViewTemplateSummary>"],

@@ -129,6 +129,7 @@ export type IfcUnitType =
   | "LINEARFORCEUNIT"
   | "PLANARFORCEUNIT"
   | "TEMPERATUREGRADIENTUNIT"
+  | "THERMALTRANSMITTANCEUNIT"
   | "USERDEFINED";
 
 export interface IfcUnitRef {

@@ -27,7 +27,11 @@
   "scripts": {
     "type-check": "tsc -p ../tsconfig.bim.json"
   },
+  "dependencies": {
+    "fflate": "0.8.3"
+  },
   "peerDependencies": {
+    "@permitzip/bim-cad": "*",
     "@permitzip/bim-first-party": "*",
     "@permitzip/bim-ifc": "*",
     "@permitzip/bim-kernel": "*",
@@ -38,6 +42,7 @@
     "@permitzip/bim-sheets": "*",
     "@permitzip/bim-sync": "*",
     "@resvg/resvg-js": "^2.6.2",
-    "tsx": "*"
+    "tsx": "*",
+    "zod": "^4.0.0"
   }
 }

@@ -1,8 +1,8 @@
 ---
 name: mutinybim
-description: "MutinyBIM core: read and change a MutinyBIM building model by writing scripts with the open-source kit. The kit's reference (organised by task, each with a worked example), checking a script, a preview run that saves nothing, landing the result after the person approves, saving a part script's parts; and four reads (model summary, element queries, networks, validation issues) to look before writing. Every change pauses for the person's approval and is decided by the model server. Activate it first; it names the opt-in tool family for each job that has no script yet (model, drafting, ducts and pipes, electrical, plumbing, views and sheets, coordination, groups and phases, parts, calculations, schedules). Trigger on: building model, MutinyBIM, BIM model, script, place a part, route a duct, what's in the model, validation issues, make sheets."
+description: "MutinyBIM core: read and change a MutinyBIM building model by writing scripts with the open-source kit. Stay in this 9-tool core for reads, edits, clash checks, and PNG view/sheet renders (documents.renderView / renderSheet / markups.renderSheet) — loading extra legacy families mid-thread adds 15–27 tool schemas and resets prompt caching. Includes bim_script_reference (index, topic/command/example search, plus script_id and library lines/grep inspection), bim_check_output, bim_run_script, bim_apply_output, bim_save_part_type, and four core reads. Trigger on: building model, MutinyBIM, BIM model, script, place a part, route a duct, render a view or sheet, clash check, what's in the model, validation issues, make sheets."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server from this package (/mcp under the MutinyBIM base)."
+compatibility: "Needs the mutinybim core MCP server from this package (/mcp under the MutinyBIM base)."
 metadata:
   pack: "core"
   mcp-server: "mutinybim"
@@ -29,9 +29,9 @@ commands, one undo step) or **part types**. The core tools are:
 
 | Tool | Use it to |
 | --- | --- |
-| `bim_script_reference` | First in a thread, **once**: the index (no arguments) says whether a script machine is ready here (`script_machine.ready`) and lists the kit. Then only what the task needs: `search` a topic (sheets, schedules, rooms, levels, walls, duct and pipe routing, equipment, tags, dimensions, checks, imports, calculations; the two best matches come whole, the rest by name), `topic` for one function or recipe by name, `command` for one command's exact fields, `example` for a whole script, and the saved and starter scripts (`library: "list"` / `"read"` with `key`). Reads only |
-| `bim_check_output` | Lint and syntax findings for a `script`, each with its line, plus kit functions and commands that don't exist (with `model_id`, also what its reads would send); or the kernel's checks on an `output` change set. Saves nothing. Its `script_id` names the script from then on |
-| `bim_run_script` | Run the script as a **preview** on a sealed machine: what it creates, changes and deletes, or the part types it makes, plus `apply_with` and `script_id`. Saves nothing |
+| `bim_script_reference` | First in a thread, **once**: the index (no arguments) says whether a script machine is ready here (`script_machine.ready`) and lists the kit. Then only what the task needs: `search` a topic (sheets, schedules, rooms, levels, walls, duct and pipe routing, equipment, tags, dimensions, checks, imports, calculations; the two best matches come whole, the rest by name), `topic` for one function or recipe by name, `command` for one command's exact fields, `example` for a whole script, saved scripts (`library: "list"` / `"read"` with `key`), and bounded source inspection via `script_id` (or `library: "read"`) + `lines: { start, end }` (≤120 lines/read) or `grep` + `context`. Reads only |
+| `bim_check_output` | Lint and syntax findings for a `script`, each with its line (plus a ±5-line `excerpt` on line errors or failed replacements), kit functions and commands that don't exist (with `model_id`, also what its reads would send); or the kernel's checks on an `output` change set. Saves nothing. Its `script_id` names the script from then on |
+| `bim_run_script` | Run the script as a **preview** on a sealed machine: what it creates, changes and deletes, or the part types it makes, optional clash report (`clashes: true`), PNG images (`documents.renderView` / `documents.renderSheet` / `markups.renderSheet`), `apply_with`, `script_id`, and ±5-line `excerpt` on line errors or failed replacements. Saves nothing |
 | `bim_apply_output` (approval) | Land a previewed edits result: call it with `apply_with.args` unchanged (it names the script by id). The script runs again, with what the preview ran with, and lands only if its output is exactly what was previewed, as one undo step. An agent that ran the open kit in its own sandbox sends `output` and `provenance` (`script_hash`, `kit_version`, `client`) instead of `script`; the kernel checks every step again and the person still approves |
 | `bim_save_part_type` (approval) | Save previewed part types to the firm library (with `save_as`, also the script version that made them, unapproved). Asks every time |
 | `bim_model_summary` | Start here: counts by kind, levels, zones and disciplines, systems with total airflow, open issues, `notPlacedYet` (parts that exist but are not drawn yet), open questions and the **revision** |
@@ -82,10 +82,11 @@ commands, one undo step) or **part types**. The core tools are:
 that, name it:
 
 - the preview after a check: `script: { id }`;
+- inspecting a kept script before patching: `bim_script_reference({ script_id, lines: { start, end } })` (≤120 lines/read) or `bim_script_reference({ script_id, grep: "<pattern>", context: 2 })`;
 - a fix after an error: `script: { id, replace: [{ old: "<exact text>",
-  new: "<fixed text>" }] }`. Change only what the error names, with one or
-  two replacements; `old` must be in the script exactly once. Never send the
-  whole script again to change a line;
+  new: "<fixed text>" }] }`. Read the returned ±5-line `excerpt` and change
+  only what the error names, with one or two replacements; `old` must be in
+  the script exactly once. Never send the whole script again to change a line;
 - landing: `apply_with.args` already names the id, and runs with the values
   and selection the preview ran with.
 
@@ -212,9 +213,13 @@ These hold here and in every family.
     key. Do not send a different change to compensate; read again to check.
 - Never say a change was made because you called the tool, or because it was
   approved.
-- **Look at what you drew.** After anything that changes a drawing, look at
-  it (the `model` family's `bim_render_view_image` and
-  `bim_render_sheet_image`) before saying it is done.
+- **Look at what you drew inside `bim_run_script` first.** After anything that
+  changes a drawing, call `documents.renderView(ctx, viewId, ...)` /
+  `documents.renderSheet(ctx, sheetRef, ...)` / `markups.renderSheet(ctx, ...)`
+  in `bim_run_script`: PNG images attach directly to the response without
+  loading another tool pack. Only fall back to the `model` family's
+  `bim_render_view_image` / `bim_render_sheet_image` if the host has no script
+  image renderer configured.
 - **Branches.** `bim_model_summary` reports `current_branch` (or `null` on Main)
   and `branches` (existing branches on the model). When the person asks to work
   on an existing branch they created, check `branches` first and switch onto it
@@ -224,9 +229,11 @@ These hold here and in every family.
   moved or deleted, by anyone, agents included. Report the refusal word for
   word and ask whether to unlock it; never unlock a group unless the person
   asked for exactly that, and never route around a lock.
-- **Never claim "clash-free", "coordinated" or "complete"** unless the
-  `model` family's `bim_lint_check` ran on the scope you describe, with the
-  linked models included, and returned zero errors.
+- **Never claim "clash-free", "coordinated" or "complete"** unless
+  `bim_run_script` ran with `clashes: true` / `checks.clashReport` on the scope
+  you describe (or, when host-indexed linked-model coverage is explicitly
+  required, the `model` family's `bim_lint_check` with linked models included)
+  and returned zero errors.
 - A tool whose arguments are a family of commands advertises a short form.
   `bim_describe_commands` (model family) returns the exact fields of one
   command; a call that doesn't fit is answered with the field and what is
@@ -249,48 +256,62 @@ These hold here and in every family.
 
 ## Families: legacy single-purpose tools (being retired)
 
-**`@permitzip/bim-script` is the primary AI capability layer.** Legacy
-single-purpose MCP packs are being retired, no new MCP tools will be added,
-and the daily-driver surface stays at ten tools at most. All 138 non-host
-pack tools are already covered by scripts — write a script first. Turn on a
-family (`bim_enable_pack`, or a host's matching skill) **only** when the job
-genuinely needs one of the 21 host-step tools (rendering images, printing
-PDFs, issuing sets, firm/schedule libraries, Autodesk Docs, lint settings,
-or AI cut-sheet/picture reads). **One family at a time; never turn on every
-family or enable one "in case"** — long tool lists confuse models. Clients
-that do not refresh tool lists dynamically (such as Claude remote
-connectors) can connect to `/packs/<family>/mcp` only for those host steps.
+**Stay in this 9-tool `mutinybim` core + `bim_run_script` — avoid mid-thread
+prompt-cache resets.** `@permitzip/bim-script` is the primary AI capability
+layer: legacy single-purpose MCP packs are being retired, no new MCP tools
+will be added, and the daily-driver surface stays at ten tools at most.
+Loading an extra family mid-thread (`bim_enable_pack` or enabling a legacy
+pack skill such as `mutinybim-model`'s 27 tools or `mutinybim-views-sheets`'s
+18 tools) appends 10K–27K tokens of tool schemas and **resets LLM prompt
+caching to 0% mid-thread**.
 
-| Family (skill) | Turn it on for |
+- **Never enable `mutinybim-model` or `mutinybim-views-sheets`** for reads
+  (`bim_model_summary`, `bim_query_elements`), placing/editing parts, creating
+  or editing views/sheets/viewports/notes, listing linked models, checking
+  clashes (`clashes: true` / `checks.clashReport`), or visual PNG inspection
+  (`documents.renderView` / `documents.renderSheet` / `markups.renderSheet`
+  in `bim_run_script`). All 138 non-host pack tools are already covered by
+  scripts — write a script first.
+- Turn on a family (`bim_enable_pack`, or a host's matching skill) **only**
+  when the job genuinely requires one of the 21 host-step tools (printing PDFs,
+  issuing sets, firm/schedule libraries, Autodesk Docs, host lint settings, or
+  AI cut-sheet/picture reads). **One family at a time; never turn on every
+  family or enable one "in case"** — long tool lists confuse models and wipe
+  prompt caches. Clients that do not refresh tool lists dynamically (such as
+  Claude remote connectors) can connect to `/packs/<family>/mcp` only for
+  those host steps.
+
+| Family (skill) | Turn it on ONLY for host steps (use `bim_run_script` for everything else) |
 | --- | --- |
-| `mutinybim-model` | Schedule rows, levels, views and sheets, linked models, what is under or over a point; previews of part, route and views/sheets edits; placing, moving, copying and deleting parts; pictures, printing and issuing a set; coordination lint |
-| `mutinybim-views-sheets` | A drawing set: views, crops, 3D views, sheets, title blocks, viewports and layout, sheet notes |
-| `mutinybim-drafting` | Dimensions, tags and tag styles, notes with leaders, detail linework and components |
-| `mutinybim-ducts-pipes` | Routing, joining, resizing, sloping and insulating duct and pipe runs; fittings; terminal airflow |
-| `mutinybim-electrical` | Panels, circuits, feeders, receptacle layouts, one-line and riser diagrams |
-| `mutinybim-plumbing` | Load points and connection types for every trade, pipe types, each pipe system's look and sizing |
-| `mutinybim-calcs` | Code calculations with citations, duct size advice, pressure and pipe reports, pipe sizing proposals, service size |
-| `mutinybim-coordination` | Linking the architect's model, levels from it, coordinates, accepting findings, tracing rooms |
-| `mutinybim-groups-phases` | Groups, locks, phases, demolition, phase filters; a typed element's class, type and values |
-| `mutinybim-parts` | Parts from a cut sheet or a description, the firm's part library, clearance zones, hosts, mounting planes |
-| `mutinybim-schedules` | Defining schedules, typing into their cells, the library of shared fields and templates |
+| `mutinybim-model` | **Host steps only:** printing vector PDFs (`bim_print_sheet_pdf`, `bim_print_view_pdf`, `bim_print_set_pdf`), issuing sets (`bim_issue_set`), host lint config/snapshots (`bim_lint_configure`, `bim_status_snapshot`), or fallback PNG renders if a host lacks script image rendering. Never enable for reads, edits, clashes, or normal PNG renders |
+| `mutinybim-views-sheets` | **Host step only:** `bim_set_issue_status`. Views, crops, 3D views, sheets, viewports, layout, and sheet notes are all handled by `bim_run_script` (`documents.*` / `drafting.*`) |
+| `mutinybim-drafting` | Legacy single-tool fallback (100% script-covered: `documents.*` / `drafting.*`) |
+| `mutinybim-ducts-pipes` | Legacy single-tool fallback (100% script-covered: `routes.*`) |
+| `mutinybim-electrical` | Legacy single-tool fallback (100% script-covered: `electrical.*` / `documents.oneLine`) |
+| `mutinybim-plumbing` | Legacy single-tool fallback (100% script-covered: `plumbing.*`) |
+| `mutinybim-calcs` | Legacy single-tool fallback (100% script-covered: `ctx.calc` / `ctx.calcs`) |
+| `mutinybim-coordination` | **Host steps only:** Autodesk Docs (`bim_browse_autodesk_docs`, `bim_link_from_autodesk_docs`, `bim_update_linked_model`, `bim_unlink_linked_model`) and lint acceptance (`bim_lint_accept_finding`, `bim_lint_retract_acceptance`) |
+| `mutinybim-groups-phases` | Legacy single-tool fallback (100% script-covered: `ctx.edit` group/phase/element commands) |
+| `mutinybim-parts` | **Host steps only:** AI cut-sheet/picture reads (`bim_draft_part_from_cut_sheet`, `bim_read_picture_rows`) and firm part library (`bim_read_part_definition`, `bim_list_firm_parts`, `bim_save_firm_part`) |
+| `mutinybim-schedules` | **Host step only:** `bim_library` (schedule library). Schedule fields, creation, and edits are script-covered (`documents.schedule*`) |
 
-A whole drawing set is `mutinybim-model` plus `mutinybim-views-sheets`, with
-`mutinybim-drafting` when the sheets need dimensions, tags or details.
-Circuiting and a one-line need `mutinybim-electrical`, and `mutinybim-calcs`
-to size what they show.
+Build whole drawing sets, circuiting, one-lines, schedules, dimensions, tags,
+and code calculations inside `bim_run_script` using `@permitzip/bim-script` —
+stay in the core pack instead of stacking legacy families.
 
 ## How to start
 
 1. `bim_script_reference` (is a script machine ready?), then
    `bim_model_summary` for the revision and what is there.
 2. The read that matches the job: elements on one level
-   (`bim_query_elements`), a run's path (`bim_inspect_network`), problems
-   (`bim_validation_issues`). Anything that depends on the architect's model
-   (levels, roof heights, line-up) starts with the `model` family's
-   `bim_list_linked_models`.
-3. Search the reference for the task and write the script. If the reference
-   has no recipe for it, turn on the one family that does.
+   (`bim_query_elements`, including `kinds: ["level", "view", "sheet", "linked_model"]`),
+   a run's path (`bim_inspect_network`), problems (`bim_validation_issues`).
+   Stay in the core pack; inspect linked-model metadata and levels via
+   `bim_query_elements` / `bim_run_script` instead of enabling
+   `mutinybim-model`.
+3. Search `bim_script_reference` for the task and write the script. Only turn
+   on a legacy family if the task genuinely requires one of the 21 host-step
+   tools listed above.
 
 **List first, draw second.** A part can exist before it is drawn: it waits in
 the Not placed yet list (`notPlacedYet` in `bim_model_summary`) with its

@@ -25,6 +25,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { categoryLook } from "@permitzip/bim-kernel/categories";
 import { DEFAULT_TYP_LABEL_TEMPLATE, typLabelFrom, typLabelTemplateOf } from "../catalog/drafting-standard";
+import { readControlProtocol, readSwitchLeg } from "../controls/values";
 import {
   HASH_MARK_LOCATIONS,
   HASH_MARK_STYLES,
@@ -1286,13 +1287,11 @@ function isControlDevice(model: ModelState, part: PartInstance): boolean {
 }
 
 function legOf(part: PartInstance): string {
-  const v = part.values.switch_leg;
-  return typeof v === "string" ? v.trim().toLowerCase() : "";
+  return readSwitchLeg(part);
 }
 
 function controlProtocolOf(part: PartInstance): string {
-  const v = part.values.control_type;
-  return typeof v === "string" ? v.trim().toLowerCase() : "";
+  return readControlProtocol(part);
 }
 
 function isLowVoltageControl(parts: readonly PartInstance[]): boolean {
@@ -2084,10 +2083,15 @@ function drawCircuitGraphicsInk(
           for (let k = 0; k < arrowCount; k++) {
             const head = { x: tip.x - u.x * (k * arrowPitch), y: tip.y - u.y * (k * arrowPitch) };
             const back = { x: head.x - u.x * ARROW_HEAD_MM, y: head.y - u.y * ARROW_HEAD_MM };
-            ctx.prims.push({ kind: "line", a: head, b: { x: back.x + n.x * ARROW_HEAD_MM * 0.4, y: back.y + n.y * ARROW_HEAD_MM * 0.4 }, pen: "medium" });
-            ctx.prims.push({ kind: "line", a: head, b: { x: back.x - n.x * ARROW_HEAD_MM * 0.4, y: back.y - n.y * ARROW_HEAD_MM * 0.4 }, pen: "medium" });
+            const wingA = clipSegment(head, { x: back.x + n.x * ARROW_HEAD_MM * 0.4, y: back.y + n.y * ARROW_HEAD_MM * 0.4 }, min, max);
+            if (wingA) ctx.prims.push({ kind: "line", a: wingA[0], b: wingA[1], pen: "medium" });
+            const wingB = clipSegment(head, { x: back.x - n.x * ARROW_HEAD_MM * 0.4, y: back.y - n.y * ARROW_HEAD_MM * 0.4 }, min, max);
+            if (wingB) ctx.prims.push({ kind: "line", a: wingB[0], b: wingB[1], pen: "medium" });
           }
-          for (const [a, b] of hashMarkLinesAlongPath(hrPaper, conductorMarks, arrowCount > 1 ? 0.36 : 0.44)) ctx.prims.push({ kind: "line", a, b, pen: "thin" });
+          for (const [a, b] of hashMarkLinesAlongPath(hrPaper, conductorMarks, arrowCount > 1 ? 0.36 : 0.44)) {
+            const c = clipSegment(a, b, min, max);
+            if (c) ctx.prims.push({ kind: "line", a: c[0], b: c[1], pen: "thin" });
+          }
         }
         if (drawLabels) {
           const rawText = source.homeRun.label;

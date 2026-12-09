@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import {
@@ -32,6 +33,12 @@ export interface ThermalWorkerServerOptions {
   readonly maxBodyBytes?: number;
   /** Optional Bearer token required on `POST /v1/run` (defaults to `process.env.THERMAL_WORKER_API_KEY`). */
   readonly apiKey?: string;
+  /** Optional outgoing Bearer token accepted during zero-downtime rotation (defaults to `process.env.THERMAL_WORKER_API_KEY_PREVIOUS`). */
+  readonly previousApiKey?: string;
+  /** Optional dynamic key resolver (e.g. secret manager with short TTL cache) returning active Bearer tokens (`current`, `previous`). */
+  readonly resolveApiKeys?: () => Promise<readonly string[]> | readonly string[];
+  /** When true (or `THERMAL_WORKER_REQUIRE_AUTH=true|1`), fail closed with 401 if no keys are configured. */
+  readonly requireAuth?: boolean;
   readonly tmpBaseDir?: string;
   readonly execFileFn?: ExecFileFn;
 }
@@ -96,12 +103,58 @@ function normalizePathname(rawUrl: string | undefined): string {
   return p.length > 0 ? p : "/";
 }
 
-function checkBearerAuth(req: IncomingMessage, expectedKey: string | undefined): boolean {
-  if (!expectedKey) return true;
-  const auth = req.headers.authorization;
-  if (typeof auth !== "string") return false;
-  const match = auth.match(/^Bearer\s+(.+)$/i);
-  return match?.[1] === expectedKey;
+/**
+ * Constant-time Bearer token comparison using CNSA 2.0 SHA-512 digests
+ * (`docs/CRYPTOGRAPHY.md`, NIST FIPS 180-4) so neither secret length nor
+ * prefix match leaks via timing side channels.
+ */
+export function timingSafeBearerMatch(presented: string, expected: string): boolean {
+  if (!presented || !expected) return false;
+  const a = createHash("sha512").update(presented, "utf8").digest();
+  const b = createHash("sha512").update(expected, "utf8").digest();
+  return timingSafeEqual(a, b);
+}
+
+function normalizeActiveKeys(keys: readonly (string | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const raw of keys) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (trimmed.length > 0 && !out.includes(trimmed)) out.push(trimmed);
+  }
+  return out;
+}
+
+export function verifyBearerAuthorization(
+  authHeader: string | undefined,
+  expectedKeys: readonly (string | undefined)[],
+  requireAuth: boolean,
+): boolean {
+  const active = normalizeActiveKeys(expectedKeys);
+  if (active.length === 0) return !requireAuth;
+  if (typeof authHeader !== "string") return false;
+  const match = authHeader.match(/^Bearer\s+(\S+)$/i);
+  const presented = match?.[1];
+  if (!presented) return false;
+  // Evaluate every candidate key without short-circuiting so response timing
+  // never reveals whether the current or previous rotation slot matched.
+  let matched = false;
+  for (const candidate of active) {
+    if (timingSafeBearerMatch(presented, candidate)) matched = true;
+  }
+  return matched;
+}
+
+function checkBearerAuth(
+  req: IncomingMessage,
+  expectedKeys: readonly string[],
+  requireAuth: boolean,
+): boolean {
+  return verifyBearerAuthorization(
+    typeof req.headers.authorization === "string" ? req.headers.authorization : undefined,
+    expectedKeys,
+    requireAuth,
+  );
 }
 
 export function httpStatusForRunResult(result: ThermalWorkerRunResponse): number {
@@ -117,6 +170,11 @@ export function httpStatusForRunResult(result: ThermalWorkerRunResponse): number
 export function createThermalWorkerServer(opts?: ThermalWorkerServerOptions): Server {
   const maxBodyBytes = opts?.maxBodyBytes ?? MAX_BODY_BYTES;
   const expectedApiKey = opts?.apiKey !== undefined ? opts.apiKey : process.env.THERMAL_WORKER_API_KEY;
+  const expectedPreviousApiKey =
+    opts?.previousApiKey !== undefined ? opts.previousApiKey : process.env.THERMAL_WORKER_API_KEY_PREVIOUS;
+  const envRequireAuth = (process.env.THERMAL_WORKER_REQUIRE_AUTH ?? "").trim().toLowerCase();
+  const requireAuth = opts?.requireAuth ?? (envRequireAuth === "true" || envRequireAuth === "1");
+  const resolveApiKeys = opts?.resolveApiKeys;
   const envTimeout = Number(process.env.THERMAL_WORKER_TIMEOUT_MS);
   const timeoutMs =
     opts?.timeoutMs ?? (Number.isFinite(envTimeout) && envTimeout > 0 ? envTimeout : DEFAULT_TIMEOUT_MS);
@@ -164,7 +222,26 @@ export function createThermalWorkerServer(opts?: ThermalWorkerServerOptions): Se
           return;
         }
 
-        if (!checkBearerAuth(req, expectedApiKey)) {
+        let activeKeys: string[];
+        if (resolveApiKeys) {
+          try {
+            activeKeys = normalizeActiveKeys(await resolveApiKeys());
+          } catch (err) {
+            if (requireAuth) {
+              sendJson(res, 503, {
+                ok: false,
+                status: "failed",
+                error: `Authentication key provider unavailable: ${err instanceof Error ? err.message : String(err)}`,
+              });
+              return;
+            }
+            activeKeys = [];
+          }
+        } else {
+          activeKeys = normalizeActiveKeys([expectedApiKey, expectedPreviousApiKey]);
+        }
+
+        if (!checkBearerAuth(req, activeKeys, requireAuth)) {
           sendJson(res, 401, { ok: false, status: "failed", error: "Unauthorized." });
           return;
         }

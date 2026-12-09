@@ -1,10 +1,11 @@
 /**
- * `@permitzip/bim-mcp-packs`: the MutinyBIM tool families beyond the core,
- * as add-on packs for the tool server. Each family registers through the same
- * caller runtime (`./runtime`) and declares the host services it needs in its
- * own `capabilities.ts`; `registerBimToolPacks` puts every family on one
- * server in one order, and `localToolPacks` is that over one person's own
- * computer.
+ * @deprecated All non-core MCP servers and legacy single-purpose tool packs
+ * in `@permitzip/bim-mcp-packs` are deprecated in favor of the core MCP server
+ * (`@permitzip/bim-mcp`, `/mcp`, at most 10 tools) + `@permitzip/bim-script`.
+ *
+ * `@permitzip/bim-mcp-packs`: legacy MutinyBIM tool families beyond the core,
+ * kept temporarily for backwards compatibility while workflows migrate to
+ * `@permitzip/bim-script`.
  */
 export * from "./runtime";
 export * from "./capabilities";

@@ -6,6 +6,7 @@ import { agentServiceFault, attributionOf, environmentFault, type Attribution, t
 import { agentEnv, readAgentReport, renderCommand, renderPrompt, type AgentUsage, type AgentVars } from "./command";
 import { diffFingerprints, fingerprintModel, type ModelDiff } from "./fingerprint";
 import type { BenchRequest } from "./plan";
+import { requiredCheckIds } from "./reps";
 import { startSession, type Session } from "./session";
 import { WireRecorder, type ToolCallRecord, type TraceEvent } from "./wire";
 
@@ -170,7 +171,7 @@ export async function runOne(options: RunOneOptions): Promise<RunSummary> {
     emit({ type: "harness_fault", t_ms: now(), stage, message: err instanceof Error ? (err.stack ?? err.message) : String(err) });
   };
 
-  emit({ type: "run_start", t_ms: 0, schema: TRACE_SCHEMA, at: startedAt.toISOString(), run_id: options.runId, request_id: request.id, rep, agent: options.agentName, request });
+  emit({ type: "run_start", t_ms: 0, schema: TRACE_SCHEMA, at: startedAt.toISOString(), run_id: options.runId, request_id: request.id, rep, agent: options.agentName, request, required_checks: requiredCheckIds(request as unknown as Record<string, unknown>) });
 
   let before: ModelState | null = null;
   let session: Session | null = null;

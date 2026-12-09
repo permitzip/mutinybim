@@ -8,7 +8,7 @@ The short version:
 
 | Today | Coming |
 | --- | --- |
-| Connect any MCP client to the tool server (`packages/bim-mcp`) and change a model by running scripts, approving each change; add every other tool family with `--packs all`. | Hosted services for the packs that need one (Autodesk Docs linking, branches, reading pictures with AI). |
+| Connect any MCP client to the core tool server (`packages/bim-mcp`, at most 10 tools) and change a model by running `@permitzip/bim-script` scripts, approving each change. (Legacy single-purpose `--packs` servers in `packages/bim-mcp-packs` are **deprecated** in favor of scripting.) | Hosted services for the remaining host-step integrations (Autodesk Docs linking, persistent firm libraries). |
 | Write and check scripts with the scripting kit and its command line. | The full editor in the open packages, so tools and screens share one host. |
 | Drive a live model over the sync protocol, as the demo's scripted agents do. | A hosted free app you can point your own assistant at. |
 
@@ -92,10 +92,18 @@ npm run mcp                          # stdio (normally your assistant starts it;
 | `--approve ask\|auto` | `ask` | `ask`: every change asks you in your assistant first. `auto`: changes land without asking. A local demo only. |
 | `--read-only` | off | Reads and previews only; every edit and save is refused. |
 | `--no-scripts` | off | Scripts are refused. |
-| `--packs none\|all` | `none` | `all` adds every add-on tool family to the core. |
+| `--runner local\|container` | `local` | Where scripts run. `container`: each script in a fresh sealed Docker container (see below). `--runner-image <tag>` picks the image. |
+| `--packs none\|all` | `none` | **Deprecated.** Adds legacy single-purpose tool families from `bim-mcp-packs`; use `@permitzip/bim-script` through the core server instead. |
 | `--files <dir>` | `./mutinybim-files` | Where printed sheets, issued sets and saved pictures go. |
 
 The in-memory model server keeps nothing after the server stops.
+
+When the OS-local tool server edits Main through a hosted MutinyBIM agent key,
+a supported file-backed authority returns `save_receipt` with the exact model
+and `committed_revision` only after saving that snapshot. Approval and an
+in-memory update alone do not produce it. If the save is unconfirmed, check
+the model before trying again. The in-memory demo and older authorities do
+not provide this snapshot receipt.
 
 ### Approvals
 
@@ -113,8 +121,26 @@ permission model (it reads only its own bundle and writes nothing), an empty
 environment, and the kit's caps (1 GB memory, 30 s, 2 MB of output). Node
 cannot deny a process the network, so this runner is for **your own
 scripts on your own computer only**. Never use it to run other people's
-scripts on a shared server: a host that does runs the same two runner files
-(`packages/bim-script-runner`) on a sealed machine with a deny-all network.
+scripts on a shared server.
+
+A host that runs other people's scripts runs the same two runner files on a
+sealed machine with a deny-all network. `ContainerScriptRunner`
+(`@permitzip/bim-script-runner/container`) does that on any machine with
+Docker: each run gets a fresh container with no network, a read-only file
+system, user nobody, no capabilities and an empty environment. Before the
+first run it checks the container and refuses scripts, saying why, if any of
+that doesn't hold. Build the image from the checkout:
+
+```bash
+docker build -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .
+```
+
+Then start the tool server with `--runner container`. If the container
+can't be used, the server says why and refuses scripts. It never falls back
+to the local runner.
+
+[The runner's README](../packages/bim-script-runner/README.md) covers
+running it and its limits.
 
 ### Connect your assistant
 
@@ -205,6 +231,26 @@ the assistant changed the call itself (say, rewrote the label), the apply is
 refused and names the field; sending `apply_with.args` unchanged lands it.
 This exact sequence runs in CI
 (`packages/bim-mcp/__tests__/oss-local-end-to-end.test.ts`).
+
+### Bring the editor selection to an assistant
+
+Select one or more native model elements and choose **Ask assistant about
+selection** in Properties. The editor makes an unsent draft with the exact IDs,
+saved revision, branch, project, model, and active view. It includes no geometry,
+screenshots or element properties. Copy the draft into your connected assistant,
+or open an unsent composer when your host offers one. Add your request before sending.
+
+The draft supplies `selection_context` to `bim_run_script`. A script with
+`reads: { ids: "selection" }` can read those records with
+`ctx.model.selection()`. The server refuses a missing or mismatched selection
+and won't switch to a newer revision or another branch for you. If the receipt
+is stale, reattach the selection in the editor. Older model servers can still
+show the preview, but can't apply a pinned edit.
+
+The receipt shows which selected IDs the preview would change. A report-only
+result changes nothing. An edit still needs approval through the normal
+`apply_with.args` flow. Once a pinned preview is approved, it won't rebase
+onto a newer model revision.
 
 ### A script is sent once
 
@@ -367,21 +413,26 @@ with view-only access gets a read-only connection. See
 `packages/bim-plugin` describes MutinyBIM's agent tools as an
 [Agent Plugins 1.0](https://agent-plugins.org) package:
 
-- **Tool packs.** About a dozen packs (core, drafting, ducts and pipes,
-  electrical, plumbing, views and sheets, coordination, groups and phases,
-  parts, calculations, schedules, model). An assistant connects the core
-  plus only the packs a job needs, which keeps its tool list small. Each pack
-  has a token cap for the tool text it may advertise.
-- **One Agent Skill per pack** (`packages/bim-plugin/skills/*/SKILL.md`),
-  telling the assistant how to use that pack's tools. The guidance in each
-  is written by hand; its frontmatter and tool list are rendered from the
-  catalogue (`npm run build:files` in the package), so a tool moved between
-  packs moves in its skill too. A host app reads the same skills with
-  `bimPluginSkills()` and adds its own notes on top; nothing host-specific
-  is written here.
-- **One MCP server entry per pack.** `renderMcpJson(baseUrl)` writes
-  `mcp.json` for any server; each pack is served at
-  `<base>/packs/<slug>/mcp`.
+- **Core MCP server (`/mcp`) + deprecated legacy tool packs.** `mcp.json`
+  ships the single core server (`/mcp`, at most 10 tools) backed by
+  `@permitzip/bim-script`. The remaining ~11 legacy per-pack MCP servers and
+  tool families (`model`, `drafting`, `ducts-pipes`, `electrical`, `plumbing`,
+  `views-sheets`, `coordination`, `groups-phases`, `parts`, `calcs`,
+  `schedules` at `<base>/packs/<slug>/mcp`) are **deprecated** in favor of
+  the core MCP server + scripting and marked `deprecated: true` in the
+  catalogue and skills.
+- **Agent Skills** (`packages/bim-plugin/skills/*/SKILL.md`), telling the
+  assistant how to work with MutinyBIM. The `mutinybim` core skill is
+  script-first; each legacy family skill is marked deprecated and points back
+  to the core server + `@permitzip/bim-script`. The guidance in each is
+  written by hand; its frontmatter and tool list are rendered from the
+  catalogue (`npm run build:files` in the package). A host app reads the same
+  skills with `bimPluginSkills()` and adds its own notes on top; nothing
+  host-specific is written here.
+- **MCP manifest (`mcp.json`).** `renderMcpJson(baseUrl)` writes `mcp.json`
+  with only the core `<base>/mcp` server by default. (`{ perPack: true }`
+  remains only for backwards compatibility with legacy per-pack
+  `<base>/packs/<slug>/mcp` servers, which are deprecated.)
 - **Add-ons bring tools too.** An add-on declares agent tools as data
   (`AGENT_TOOL_POINT`) and may group them in its own pack.
 
@@ -400,8 +451,6 @@ embed MutinyBIM; they move into this repository as tool server packs.
 
 - **Hosted services for the packs that need one** (Autodesk Docs linking,
   branches, reading pictures with AI) in the hosted free app.
-- **A sealed script runner you can run yourself:** the same runner files in a
-  container with a deny-all network, for hosting other people's scripts.
 - **A hosted free app** where you bring your own assistant.
 
 Follow progress in [ROADMAP.md](../ROADMAP.md).

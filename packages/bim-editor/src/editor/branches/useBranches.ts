@@ -28,6 +28,8 @@ export async function ask<T extends BranchServerMessage['type']>(channel: Branch
   return answer as Extract<BranchServerMessage, { type: T }>
 }
 
+export type BranchRebaseReply = Extract<BranchServerMessage, { type: 'branch_rebase_result' }>
+
 export function isOpenBranch(b: BranchRef): boolean {
   return b.state === 'open' || b.state === 'merge_proposed'
 }
@@ -83,5 +85,12 @@ export function useBranches(channel: BranchChannel | null, connected: boolean) {
     [channel, reload],
   )
 
-  return { state, reload, create, close }
+  const rebaseFromMain = useCallback(async (): Promise<BranchRebaseReply> => {
+    if (!channel) throw new Error('Not connected to the model server yet. Try again in a moment.')
+    const reply = await ask(channel, { type: 'branch_rebase' }, 'branch_rebase_result')
+    if (reply.status === 'rebased') reload()
+    return reply
+  }, [channel, reload])
+
+  return { state, reload, create, close, rebaseFromMain }
 }

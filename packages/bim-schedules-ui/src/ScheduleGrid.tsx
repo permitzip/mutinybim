@@ -10,6 +10,7 @@ import {
   type CellEditBatch,
   type CellRef,
   type EditingPresence,
+  type GroupedRowImpact,
   type RowSet,
   type RowSetColumn,
   type ScheduleClosedReason,
@@ -96,8 +97,13 @@ export function ScheduleGrid(props: ScheduleGridProps) {
   const [explanations, setExplanations] = useState<ReadonlyMap<string, string>>(new Map());
   const [widths, setWidths] = useState<ReadonlyMap<string, number>>(() => new Map(Object.entries(props.columnWidths ?? {})));
   const [message, setMessage] = useState("");
-  const [confirm, setConfirm] = useState<{ batch: CellEditBatch; texts: ReadonlyMap<string, string>; impacts: readonly TypeScopeImpact[] } | null>(null);
-  const [activeRow, setActiveRow] = useState<{ elementId: string | null } | null>(null);
+  const [confirm, setConfirm] = useState<{
+    batch: CellEditBatch;
+    texts: ReadonlyMap<string, string>;
+    impacts: readonly TypeScopeImpact[];
+    groupedImpacts: readonly GroupedRowImpact[];
+  } | null>(null);
+  const [activeRow, setActiveRow] = useState<{ elementIds: readonly string[] } | null>(null);
 
   const subRef = useRef<ScheduleSubscription | null>(null);
   const heldRef = useRef<HeldBatch[]>([]);
@@ -203,15 +209,16 @@ export function ScheduleGrid(props: ScheduleGridProps) {
     [setOverlay],
   );
 
-  /** Type-scope edits ask first (D2): preview the blast radius, Cancel is the default. */
+  /** Type-scope and grouped-row edits ask first (D2): preview the blast radius, Cancel is the default. */
   const previewAndSend = useCallback(
     async (batch: CellEditBatch, texts: ReadonlyMap<string, string>) => {
       const sub = subRef.current;
       if (!sub) return;
       try {
         const preview = await sub.preview(batch);
-        if (preview.typeScope.length > 0) {
-          setConfirm({ batch, texts, impacts: preview.typeScope });
+        const groupedImpacts = preview.groupedRows ?? [];
+        if (preview.typeScope.length > 0 || groupedImpacts.length > 0) {
+          setConfirm({ batch, texts, impacts: preview.typeScope, groupedImpacts });
           return;
         }
       } catch (err) {
@@ -261,25 +268,33 @@ export function ScheduleGrid(props: ScheduleGridProps) {
     return () => clearTimeout(t);
   }, [livePresence]);
 
-  const model = useMemo(
-    () =>
-      rowSet
-        ? buildGridModel({
-            rowSet,
-            units,
-            expanded,
-            overlays,
-            presence: livePresence,
-            explanations,
-            widths,
-            onGoToSource: (column, cell) => {
-              const el = cell.parent ? null : (rowSet.elementIds[rowSet.rowKeys.indexOf(cell.rowKey)] ?? null);
-              onGoToSource?.(column, cell, el);
-            },
-          })
-        : null,
-    [rowSet, units, expanded, overlays, livePresence, explanations, widths, onGoToSource],
-  );
+  const { model, renderError } = useMemo(() => {
+    if (!rowSet) return { model: null, renderError: null };
+    try {
+      return {
+        model: buildGridModel({
+          rowSet,
+          units,
+          expanded,
+          overlays,
+          presence: livePresence,
+          explanations,
+          widths,
+          onGoToSource: (column, cell) => {
+            const el = cell.parent ? null : (rowSet.elementIds[rowSet.rowKeys.indexOf(cell.rowKey)] ?? null);
+            onGoToSource?.(column, cell, el);
+          },
+        }),
+        renderError: null,
+      };
+    } catch (err) {
+      console.error("[ScheduleGrid] buildGridModel failed", err);
+      return {
+        model: null,
+        renderError: err instanceof Error ? err.message : "This schedule could not be displayed.",
+      };
+    }
+  }, [rowSet, units, expanded, overlays, livePresence, explanations, widths, onGoToSource]);
 
   const onEdit = useCallback(
     (intent: GridEditIntent) => {
@@ -313,7 +328,7 @@ export function ScheduleGrid(props: ScheduleGridProps) {
         return;
       }
       const resolved = model.resolve(cell.rowKey, cell.columnId);
-      setActiveRow({ elementId: resolved.elementId });
+      setActiveRow({ elementIds: resolved.elementIds });
       const key = cellKey(resolved.ref);
       if (resolved.column && !resolved.column.writer && resolved.column.source && !explanations.has(key)) {
         subRef.current
@@ -370,7 +385,13 @@ export function ScheduleGrid(props: ScheduleGridProps) {
     { label: "Print preview", ...(props.onPrintPreview ? { onSelect: props.onPrintPreview } : { disabledReason: notHere }) },
   ];
 
-  const showInModelReason = !onShowInModel ? "Not available in this view." : !activeRow?.elementId ? "Pick a row first." : null;
+  const showInModelReason = !onShowInModel ? "Not available in this view." : !activeRow?.elementIds.length ? "Pick a row first." : null;
+  const confirmCount = confirm
+    ? confirm.impacts.reduce((n, i) => n + i.instanceCount, 0) + confirm.groupedImpacts.reduce((n, g) => n + g.itemCount, 0)
+    : 0;
+  const confirmTitle = confirm && confirm.impacts.length === 0 && confirm.groupedImpacts.length > 0
+    ? "Change every item on this row?"
+    : "Change every part of this type?";
 
   return (
     <section className="mutiny-sched" aria-label={title}>
@@ -394,7 +415,7 @@ export function ScheduleGrid(props: ScheduleGridProps) {
             size="sm"
             disabled={showInModelReason !== null}
             title={showInModelReason ?? "Select this row's item in plan and 3D"}
-            onClick={() => activeRow?.elementId && onShowInModel?.([activeRow.elementId])}
+            onClick={() => activeRow?.elementIds.length && onShowInModel?.(activeRow.elementIds)}
           >
             <Crosshair aria-hidden /> Show in model
           </Button>
@@ -414,6 +435,11 @@ export function ScheduleGrid(props: ScheduleGridProps) {
           <AlertDescription>
             {status.message} {status.reason === "denied" ? "Ask the project lead for access, then open it again." : "Open another schedule from Views and Sheets."}
           </AlertDescription>
+        </Alert>
+      ) : renderError ? (
+        <Alert variant="destructive">
+          <AlertTitle>This schedule could not be displayed</AlertTitle>
+          <AlertDescription>{renderError}</AlertDescription>
         </Alert>
       ) : model ? (
         <DataGrid
@@ -440,11 +466,16 @@ export function ScheduleGrid(props: ScheduleGridProps) {
             </Empty>
           }
         />
-      ) : null}
+      ) : (
+        <Alert>
+          <AlertTitle>This schedule is unavailable</AlertTitle>
+          <AlertDescription>No schedule rows were received from the model server. Try reopening it from Views and Sheets.</AlertDescription>
+        </Alert>
+      )}
       <ConfirmDialog
         open={confirm !== null}
-        title="Change every part of this type?"
-        confirmLabel={confirm ? `Change all ${confirm.impacts.reduce((n, i) => n + i.instanceCount, 0).toLocaleString("en-US")}` : "Change all"}
+        title={confirmTitle}
+        confirmLabel={confirm ? `Change all ${confirmCount.toLocaleString("en-US")}` : "Change all"}
         onCancel={() => {
           if (confirm) {
             setOverlay(confirm.batch.edits.map((e) => [cellKey(e), null] as const));
@@ -462,8 +493,13 @@ export function ScheduleGrid(props: ScheduleGridProps) {
       >
         <ul className="mutiny-sched-impacts">
           {(confirm?.impacts ?? []).map((i) => (
-            <li key={`${i.typeLabel}|${i.columnHeading}`}>
+            <li key={`type|${i.typeLabel}|${i.columnHeading}`}>
               Changes all {plural(i.instanceCount, "part")} of type {i.typeLabel} ({i.columnHeading}), including any not in this schedule.
+            </li>
+          ))}
+          {(confirm?.groupedImpacts ?? []).map((g) => (
+            <li key={`group|${g.rowKey}|${g.columnHeading}`}>
+              {g.message} ({g.columnHeading}).
             </li>
           ))}
         </ul>

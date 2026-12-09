@@ -1,5 +1,5 @@
-// Local sign-in for `docker compose up`: an ES256 token issuer shaped like the
-// sign-in the model server already verifies (a published key set at
+// Local sign-in for `docker compose up`: an ES384 (P-384, CNSA 1.0 interim) token
+// issuer shaped like the sign-in the model server already verifies (a published key set at
 // /auth/v1/.well-known/jwks.json, tokens with iss <url>/auth/v1 and aud
 // "authenticated"). For a computer you trust; it signs in anyone who asks for
 // one of the local names. Never point a deployed model server at it.
@@ -20,17 +20,17 @@ const port = Number(process.env.SIGNIN_PORT ?? 9999);
 const issuer = `${(process.env.SIGNIN_URL ?? `http://127.0.0.1:${port}`).replace(/\/$/, "")}/auth/v1`;
 const TOKEN_SECONDS = 12 * 60 * 60;
 
-const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-384" });
 const kid = randomUUID();
-const jwks = { keys: [{ ...publicKey.export({ format: "jwk" }), kid, alg: "ES256", use: "sig" }] };
+const jwks = { keys: [{ ...publicKey.export({ format: "jwk" }), kid, alg: "ES384", use: "sig" }] };
 
 const b64url = (value: string | object): string => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
 
 function tokenFor(person: LocalPerson): string {
   const now = Math.floor(Date.now() / 1000);
-  const head = b64url({ alg: "ES256", typ: "JWT", kid });
+  const head = b64url({ alg: "ES384", typ: "JWT", kid });
   const body = b64url({ iss: issuer, sub: person.userId, aud: "authenticated", role: "authenticated", iat: now, exp: now + TOKEN_SECONDS, user_metadata: { name: person.name } });
-  const signature = sign("sha256", Buffer.from(`${head}.${body}`), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
+  const signature = sign("sha384", Buffer.from(`${head}.${body}`), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
   return `${head}.${body}.${signature}`;
 }
 

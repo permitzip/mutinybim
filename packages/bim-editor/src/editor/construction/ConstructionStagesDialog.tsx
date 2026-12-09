@@ -1,8 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Layers3, Plus, Trash2 } from 'lucide-react'
-import { constructionStages, stageMembersOf, type ConstructionStageElement, type ModelState } from '@permitzip/bim-kernel'
+import { ArrowDown, ArrowUp, CalendarRange, Layers3, Plus, Trash2 } from 'lucide-react'
+import { constructionStages, organizationOf, stageMembersOf, type ConstructionStageElement, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
 import { Badge } from '../../ui/badge'
@@ -12,6 +12,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '..
 import { Field, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup } from '../../ui/item'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { newId, type SubmitCommand } from '../views-sheets/types'
 
 interface Props {
@@ -23,6 +24,8 @@ interface Props {
   /** What is selected in the model when the dialog opened: each stage offers to put it in that stage. */
   readonly selectedIds?: readonly string[]
 }
+
+const NO_PHASE = '__none__'
 
 function plural(n: number, one: string): string {
   return `${n} ${one}${n === 1 ? '' : 's'}`
@@ -36,17 +39,105 @@ function dates(s: ConstructionStageElement): string | null {
   return null
 }
 
+function dayMs(iso: string): number {
+  return Date.parse(`${iso.slice(0, 10)}T00:00:00Z`)
+}
+
+/** Interactive visual 4D Gantt timeline bar chart derived directly from the model's construction stages. */
+function StageGanttChart({
+  stages,
+  members,
+  phaseNames,
+}: {
+  readonly stages: readonly ConstructionStageElement[]
+  readonly members: ReturnType<typeof stageMembersOf>
+  readonly phaseNames: ReadonlyMap<string, string>
+}) {
+  const dated = stages.filter((s) => s.stage.plannedStart && s.stage.plannedFinish)
+  if (dated.length === 0) return null
+  const minMs = Math.min(...dated.map((s) => dayMs(s.stage.plannedStart!)))
+  const maxMs = Math.max(...dated.map((s) => dayMs(s.stage.plannedFinish!)))
+  const spanMs = Math.max(86_400_000, maxMs - minMs)
+
+  // Generate month tick labels across the timeline span
+  const startDate = new Date(minMs)
+  const ticks: { label: string; pct: number }[] = []
+  const cursor = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), 1))
+  const fmtMonth = new Intl.DateTimeFormat('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
+  while (cursor.getTime() <= maxMs && ticks.length < 14) {
+    const pct = Math.max(0, Math.min(100, ((cursor.getTime() - minMs) / spanMs) * 100))
+    ticks.push({ label: fmtMonth.format(cursor), pct })
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1)
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border bg-muted/20 p-3" data-testid="construction-stages-gantt">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="flex items-center gap-1.5 font-medium">
+          <CalendarRange className="size-3.5 text-muted-foreground" aria-hidden />
+          4D Construction Gantt Timeline
+        </span>
+        <span className="text-muted-foreground">
+          {new Date(minMs).toISOString().slice(0, 10)} → {new Date(maxMs).toISOString().slice(0, 10)}
+        </span>
+      </div>
+      <div className="relative h-5 border-b text-[10px] text-muted-foreground">
+        {ticks.map((t, i) => (
+          <span key={i} className="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={{ left: `${Math.min(96, Math.max(4, t.pct))}%` }}>
+            {t.label}
+          </span>
+        ))}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {stages.map((s) => {
+          const count = members.byStage.get(s.id)?.size ?? 0
+          const phaseLabel = s.stage.phaseId ? phaseNames.get(s.stage.phaseId) : null
+          const hasDates = Boolean(s.stage.plannedStart && s.stage.plannedFinish)
+          const leftPct = hasDates ? ((dayMs(s.stage.plannedStart!) - minMs) / spanMs) * 100 : 0
+          const widthPct = hasDates ? Math.max(4, ((dayMs(s.stage.plannedFinish!) - dayMs(s.stage.plannedStart!)) / spanMs) * 100) : 0
+          const days = hasDates ? Math.max(1, Math.round((dayMs(s.stage.plannedFinish!) - dayMs(s.stage.plannedStart!)) / 86_400_000)) : null
+          return (
+            <div key={s.id} className="grid grid-cols-[180px_1fr] items-center gap-2 text-xs">
+              <div className="truncate">
+                <div className="truncate font-medium" title={s.stage.name}>
+                  {s.stage.name}
+                </div>
+                <div className="truncate text-[10px] text-muted-foreground">
+                  {phaseLabel ?? 'Unlinked phase'} · {plural(count, 'el')}
+                </div>
+              </div>
+              <div className="relative h-6 rounded bg-muted/50">
+                {hasDates ? (
+                  <div
+                    className="absolute top-1 bottom-1 flex items-center overflow-hidden rounded bg-primary px-1.5 text-[10px] font-medium text-primary-foreground"
+                    style={{ left: `${leftPct}%`, width: `${Math.min(100 - leftPct, widthPct)}%` }}
+                    title={`${s.stage.name}: ${s.stage.plannedStart} to ${s.stage.plannedFinish} (${days}d, ${plural(count, 'element')})`}
+                  >
+                    <span className="truncate">{days}d</span>
+                  </div>
+                ) : (
+                  <span className="flex h-full items-center px-2 text-[10px] text-muted-foreground">No planned dates set</span>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 /**
- * Building Model › Manage › Construction stages: the model's stages in build
- * order. Add, rename, reorder and delete (with a confirm that says what
- * happens to the elements in it). A stage says when and where things are
- * built for takeoffs and sequencing; it never changes the design.
+ * Building Model › Manage › Construction stages: interactive 4D Gantt timeline,
+ * design-phase linkage (`phaseId`), and build-order editor.
  */
 export function ConstructionStagesDialog({ model, canEdit, blockedReason, submit, onClose, selectedIds = [] }: Props) {
   const selected = selectedIds.length
   const putReason = !canEdit ? blockedReason : selected === 0 ? 'Select elements in the model first, then open Construction stages again.' : null
   const stages = constructionStages(model.elements)
   const members = stageMembersOf(model.elements)
+  const org = organizationOf(model)
+  const phaseNames = new Map(org.phases.map((p) => [p.id, p.entry.name]))
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [deleting, setDeleting] = useState<{ readonly id: string; readonly name: string; readonly count: number } | null>(null)
@@ -65,16 +156,19 @@ export function ConstructionStagesDialog({ model, canEdit, blockedReason, submit
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-lg" data-testid="construction-stages-dialog">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl" data-testid="construction-stages-dialog">
         <DialogHeader>
-          <DialogTitle>Construction stages</DialogTitle>
-          <DialogDescription>The order the building goes up in, first stage first. Put elements in a stage to see their quantities by stage in the takeoff schedule. Stages never change the design.</DialogDescription>
+          <DialogTitle>4D Construction stages &amp; Gantt timeline</DialogTitle>
+          <DialogDescription>
+            Sequence how the building goes up, link each stage to its Design Phase, and set planned start/finish dates. Stages drive 4D timelines and staged 5D takeoffs without altering design geometry.
+          </DialogDescription>
         </DialogHeader>
         {!canEdit && (
           <Alert>
             <AlertDescription>{blockedReason}</AlertDescription>
           </Alert>
         )}
+        {stages.length > 0 && <StageGanttChart stages={stages} members={members} phaseNames={phaseNames} />}
         {stages.length === 0 ? (
           <Empty data-testid="construction-stages-empty">
             <EmptyHeader>
@@ -113,27 +207,53 @@ export function ConstructionStagesDialog({ model, canEdit, blockedReason, submit
                         else if (!name) e.target.value = s.stage.name
                       }}
                     />
-                    {when && <ItemDescription>{when}</ItemDescription>}
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <Select
+                        value={s.stage.phaseId ?? NO_PHASE}
+                        disabled={!canEdit}
+                        onValueChange={(v) =>
+                          run(
+                            submit(
+                              { type: 'edit_construction_stage', stageId: s.id, phaseId: v === NO_PHASE ? null : v },
+                              `link ${s.stage.name} to ${v === NO_PHASE ? 'no phase' : (phaseNames.get(v) ?? v)}`,
+                            ),
+                          )
+                        }
+                      >
+                        <SelectTrigger size="sm" className="h-7 w-56 text-xs" aria-label={`Phase for ${s.stage.name}`}>
+                          <SelectValue placeholder="Link to phase" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NO_PHASE}>No linked phase</SelectItem>
+                          {org.phases.map((p) => (
+                            <SelectItem key={p.id} value={p.id}>
+                              {p.entry.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {when && <ItemDescription>{when}</ItemDescription>}
+                    </div>
                   </ItemContent>
                   <ItemActions>
                     <Badge variant="secondary">{plural(count, 'element')}</Badge>
                     <Button
-                      variant="outline"
                       size="sm"
-                      title={putReason ?? `Put the ${plural(selected, 'selected element')} in ${s.stage.name}`}
+                      variant="outline"
                       disabled={putReason !== null}
+                      title={putReason ?? `Put the ${plural(selected, 'selected element')} in ${s.stage.name}`}
                       onClick={() => run(submit({ type: 'set_construction_stage', elementIds: [...selectedIds], stageId: s.id }, `put ${plural(selected, 'element')} in ${s.stage.name}`))}
                       data-testid={`construction-stage-put-${s.id}`}
                     >
-                      Put {selected > 0 ? selected : ''} selected here
+                      Put selected here
                     </Button>
-                    <Button variant="ghost" size="icon-sm" aria-label={`Move ${s.stage.name} earlier`} title={canEdit ? undefined : blockedReason} disabled={!canEdit || i === 0} onClick={() => move(i, i - 1)}>
+                    <Button size="icon-sm" variant="ghost" aria-label={`Move ${s.stage.name} earlier`} disabled={!canEdit || i === 0} onClick={() => move(i, i - 1)}>
                       <ArrowUp />
                     </Button>
-                    <Button variant="ghost" size="icon-sm" aria-label={`Move ${s.stage.name} later`} title={canEdit ? undefined : blockedReason} disabled={!canEdit || i === stages.length - 1} onClick={() => move(i, i + 1)}>
+                    <Button size="icon-sm" variant="ghost" aria-label={`Move ${s.stage.name} later`} disabled={!canEdit || i === stages.length - 1} onClick={() => move(i, i + 1)}>
                       <ArrowDown />
                     </Button>
-                    <Button variant="ghost" size="icon-sm" aria-label={`Delete ${s.stage.name}`} title={canEdit ? `Delete ${s.stage.name}` : blockedReason} disabled={!canEdit} onClick={() => setDeleting({ id: s.id, name: s.stage.name, count })}>
+                    <Button size="icon-sm" variant="ghost" aria-label={`Delete ${s.stage.name}`} disabled={!canEdit} onClick={() => setDeleting({ id: s.id, name: s.stage.name, count })}>
                       <Trash2 />
                     </Button>
                   </ItemActions>
@@ -151,12 +271,11 @@ export function ConstructionStagesDialog({ model, canEdit, blockedReason, submit
           }}
         >
           <Field className="flex-1">
-            <FieldLabel htmlFor="new-construction-stage-name">New stage (added last)</FieldLabel>
-            <Input id="new-construction-stage-name" value={draft} placeholder="e.g. Level 2 fit-out" maxLength={80} disabled={!canEdit} onChange={(e) => setDraft(e.target.value)} data-testid="construction-stage-new-name" />
+            <FieldLabel htmlFor="new-construction-stage">Add a stage</FieldLabel>
+            <Input id="new-construction-stage" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="e.g. Level 2 fit-out" disabled={!canEdit} />
           </Field>
-          <Button type="submit" disabled={!canEdit || draft.trim() === ''} title={!canEdit ? blockedReason : draft.trim() === '' ? 'Type a name for the stage first.' : undefined} data-testid="construction-stage-add">
-            <Plus data-icon="inline-start" />
-            Add stage
+          <Button type="submit" disabled={!canEdit || !draft.trim()}>
+            <Plus /> Add
           </Button>
         </form>
         {error && (
@@ -175,14 +294,14 @@ export function ConstructionStagesDialog({ model, canEdit, blockedReason, submit
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleting && deleting.count > 0 ? `${plural(deleting.count, 'element')} in it will be in no stage. Their design doesn't change.` : 'Nothing is in this stage.'} Ctrl+Z brings it back.
+              {deleting && deleting.count > 0
+                ? `${plural(deleting.count, 'element')} will have no construction stage. Their geometry and design properties stay as they are.`
+                : 'No elements are in this stage.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              variant="destructive"
-              data-testid="construction-stage-delete-confirm"
               onClick={() => {
                 if (!deleting) return
                 run(submit({ type: 'delete_construction_stage', stageId: deleting.id }, `delete stage ${deleting.name}`))

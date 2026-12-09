@@ -190,6 +190,14 @@ export const SHOWCASE_RTU: { readonly id: string; readonly definition: PartTypeD
         depth: 36 * IN,
         cite: "IMC 306.1",
       },
+      {
+        id: "condenser_airflow",
+        name: "Condenser Coil Discharge Airflow Clearance (60 in above unit)",
+        purpose: "mechanical.airflow",
+        face: "top",
+        depth: 60 * IN,
+        cite: "Manufacturer IOM",
+      },
     ],
     symbol: [
       { kind: "rect", center: [0, 0], size: [1889, 1184], fill: "mask", pen: "medium" },

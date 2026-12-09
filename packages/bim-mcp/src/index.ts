@@ -9,11 +9,12 @@
 export * from "./host";
 export * from "./approvals";
 export * from "./answers";
-export { BASE_REVISION, TRADE_BASE_REVISION, TRADE_TARGET, PROJECT_SCHEMAS, PROJECT_TARGET, LOCAL_SCHEMAS, LOCAL_PROJECT_ID, area, type CoreSchemas, type ProjectIdSchema } from "./schemas";
+export * from "./branches";
+export { BASE_REVISION, BRANCH_ARG, TRADE_BASE_REVISION, TRADE_TARGET, PROJECT_SCHEMAS, PROJECT_TARGET, LOCAL_SCHEMAS, LOCAL_PROJECT_ID, area, type CoreSchemas, type ProjectIdSchema } from "./schemas";
 export { interestOf, withAreaSessionVia, type SessionOpener } from "./area";
 export { resolveAreaLevel, resolveLevelRef } from "./level-ref";
 export { registerBimScriptTools, approvalIo, SEALED_MACHINE_WORDS, type ScriptToolHelpers, type ScriptToolOptions } from "./scripts/tools";
-export { renderScriptRequests } from "./scripts/render-images";
+export { renderScriptRequests, type RenderScriptRequestsOptions } from "./scripts/render-images";
 export {
   exportScriptRequests,
   type ExportArtifactToPersist,
@@ -55,9 +56,29 @@ export {
   type KeptPreview,
   type KeptScript,
   type KeptValues,
+  type ReplacementResult,
   type ScriptPreviewStore,
   type ScriptReplacement,
 } from "./scripts/previews";
+export {
+  DEFAULT_EXCERPT_RADIUS,
+  DEFAULT_GREP_CONTEXT,
+  MAX_GREP_CONTEXT,
+  MAX_GREP_MATCHES,
+  MAX_GREP_PATTERN_CHARS,
+  MAX_SLICE_LINES,
+  buildLineExcerpt,
+  buildReplaceFailedExcerpt,
+  extractErrorLineNumber,
+  formatNumberedLines,
+  grepScriptSource,
+  isSafeRegexPattern,
+  sliceScriptSource,
+  type ScriptGrepHunk,
+  type ScriptGrepResult,
+  type ScriptSourceRange,
+  type ScriptSourceSlice,
+} from "./scripts/source-inspect";
 export { editsChange, outputHash, partTypesChange, type ScriptChangeReport } from "./scripts/change-summary";
 export { classMembers, registerBimNetworkReadTools, registerBimSummaryReadTools } from "./reads/tools";
 export { chainOf, notPlacedYet, questionsList, withDesignFacts } from "./reads/design-reads";

@@ -5,7 +5,7 @@ import { KernelError, type KernelErrorCode, type TrackedReader } from "./model";
 import { recomputeDerivedAfter } from "./derived";
 import { markKnownIssues } from "./network";
 import { canonicalJson } from "./canonical";
-import { checkEdit, refreshValidationMessages, type ValidationIssue } from "./validate";
+import { checkEdit, placedPoseIssue, refreshValidationMessages, type ValidationIssue } from "./validate";
 import { documentFieldValue } from "./document-fields";
 import { organizationFieldValue } from "./organization/fields";
 import { lockRefusal, stampNewElements } from "./organization/rules";
@@ -132,6 +132,8 @@ export function authoredFieldValue(el: BimElement, field: string): AuthoredValue
       return el.kind === "tag" || el.kind === "opening" ? el.offset : undefined;
     case "text":
       return el.kind === "tag" ? el.text : undefined;
+    case "positionId":
+      return el.kind === "part" ? (el.positionId ?? "") : undefined;
     case "offsetMm":
       return el.kind === "part" ? el.offsetMm : undefined;
     case "rotationDeg":
@@ -254,12 +256,12 @@ export function finish(
   // An element whose only change is its airflow total can't raise an issue: no validation rule reads airflow.
   const airflowOnly = derived.airflowOnlyIds && derived.airflowOnlyIds.length > 0 ? new Set(derived.airflowOnlyIds) : null;
   // They keep their kind too, so carrying the organization index can skip them.
-  const beyondAirflow = airflowOnly ? [...changed].filter((id) => !airflowOnly.has(id)) : [...changed];
-  const check = checkEdit(reader.model, base, derived.model, beyondAirflow, touchedIds);
-  const err = issueError(check.refusal);
+  const checkedIds = airflowOnly ? [...changed].filter((id) => !airflowOnly.has(id)) : [...changed];
+  const check = checkEdit(reader.model, base, derived.model, checkedIds, touchedIds);
+  const err = issueError(check.refusal ?? placedPoseIssue(derived.model, checkedIds));
   if (err) return err;
   markKnownIssues(derived.model, check.open);
-  carryOrganization(reader.model.elements, derived.model.elements, beyondAirflow);
+  carryOrganization(reader.model.elements, derived.model.elements, checkedIds);
   carryClassIndexes(reader.model.elements, derived.model.elements, changed);
   carryRevision(reader.model.elements, derived.model.elements, changed);
   const result: ExecuteOk = {

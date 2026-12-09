@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { Button } from '../../ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
@@ -41,6 +41,10 @@ interface Props {
   readonly testId?: string
   /** The width it takes now (the strip's when collapsed), for whatever sits beside it. */
   readonly onWidthChange?: (px: number) => void
+  /** Increment to auto-expand the rail when the person opens a feature hosted inside it (e.g. Compare or Review queue). */
+  readonly expandNonce?: number
+  /** Keep children mounted (hidden) while collapsed so active diffs/overlays stay live when collapsing with `]`. */
+  readonly keepMounted?: boolean
   readonly ref?: Ref<HTMLElement>
   readonly children: ReactNode
 }
@@ -51,7 +55,7 @@ interface Props {
  * collapse"). Width and collapsed state are theirs, saved in the database
  * through the layout prefs, never browser storage.
  */
-export function ResizableSideRail({ side, surface, title, defaultWidthPx, shortcut, className, bodyClassName, testId, onWidthChange, ref, children }: Props) {
+export function ResizableSideRail({ side, surface, title, defaultWidthPx, shortcut, className, bodyClassName, testId, onWidthChange, expandNonce, keepMounted, ref, children }: Props) {
   const prefs = useLayoutPrefs()
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   // A toggle made before the saved layout arrives wins over it.
@@ -72,6 +76,15 @@ export function ResizableSideRail({ side, surface, title, defaultWidthPx, shortc
     [prefs, surface],
   )
 
+  const lastExpandNonceRef = useRef(expandNonce ?? 0)
+  useEffect(() => {
+    const next = expandNonce ?? 0
+    if (next > lastExpandNonceRef.current) {
+      lastExpandNonceRef.current = next
+      setCollapsed(false)
+    }
+  }, [expandNonce, setCollapsed])
+
   const resolvedShortcut = shortcut === undefined ? (side === 'left' ? DEFAULT_SIDEBAR_SHORTCUTS.left : DEFAULT_SIDEBAR_SHORTCUTS.right) : shortcut
   useEffect(() => {
     if (!resolvedShortcut) return
@@ -91,7 +104,7 @@ export function ResizableSideRail({ side, surface, title, defaultWidthPx, shortc
   const CollapseIcon = side === 'right' ? ChevronsRight : ChevronsLeft
   const ShowIcon = side === 'right' ? ChevronsLeft : ChevronsRight
 
-  if (collapsed) {
+  if (collapsed && !keepMounted) {
     return (
       <aside ref={ref} className={cn('relative flex shrink-0 flex-col items-center gap-2 py-2', className)} style={{ width: SIDE_RAIL_STRIP_PX }} aria-label={title} data-testid={testId ?? `side-rail-${surface}`} data-collapsed="true">
         <Tooltip>
@@ -110,8 +123,33 @@ export function ResizableSideRail({ side, surface, title, defaultWidthPx, shortc
   }
 
   return (
-    <aside ref={ref} className={cn('relative flex shrink-0 flex-col', className)} style={{ width }} aria-label={title} data-testid={testId ?? `side-rail-${surface}`} data-collapsed="false">
-      <div className={cn('flex min-h-0 flex-1 flex-col overflow-y-auto', bodyClassName)}>
+    <aside
+      ref={ref}
+      className={cn(
+        collapsed ? 'relative flex shrink-0 flex-col items-center gap-2 py-2' : 'relative flex shrink-0 flex-col',
+        className,
+      )}
+      style={{ width: collapsed ? SIDE_RAIL_STRIP_PX : width }}
+      aria-label={title}
+      data-testid={testId ?? `side-rail-${surface}`}
+      data-collapsed={collapsed ? 'true' : 'false'}
+    >
+      {collapsed ? (
+        <>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label={`Show ${title}`} onClick={() => setCollapsed(false)} data-testid={`side-rail-show-${surface}`}>
+                <ShowIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side={side === 'right' ? 'left' : 'right'}>Show {title}{shortcutHint}</TooltipContent>
+          </Tooltip>
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase [writing-mode:vertical-rl]" aria-hidden>
+            {title}
+          </span>
+        </>
+      ) : null}
+      <div className={collapsed ? 'hidden' : cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto', bodyClassName)} aria-hidden={collapsed || undefined}>
         <div className={cn('-mb-1 flex shrink-0 items-center', side === 'right' ? 'justify-start' : 'justify-end')}>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -124,7 +162,9 @@ export function ResizableSideRail({ side, surface, title, defaultWidthPx, shortc
         </div>
         {children}
       </div>
-      <RailResizeHandle edge={side === 'right' ? 'left' : 'right'} ariaLabel={`Resize ${title}`} width={width} defaultWidth={defaultWidthPx} onPreview={setDragWidth} onCommit={(px) => prefs.setWidth(surface, px)} />
+      {!collapsed ? (
+        <RailResizeHandle edge={side === 'right' ? 'left' : 'right'} ariaLabel={`Resize ${title}`} width={width} defaultWidth={defaultWidthPx} onPreview={setDragWidth} onCommit={(px) => prefs.setWidth(surface, px)} />
+      ) : null}
     </aside>
   )
 }

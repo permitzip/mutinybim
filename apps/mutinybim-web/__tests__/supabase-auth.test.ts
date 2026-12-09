@@ -420,7 +420,7 @@ test("a populated SQLite upgrade preserves confirmation across a restart and cle
   }
 });
 
-test("migrateSqliteToSupabase copies records and remaps foreign keys when an email already exists in Postgres", async () => {
+test("migrateSqliteToSupabase copies records and remaps foreign keys when a confirmed email already exists in Postgres", async () => {
   const sqlitePath = path.join(dataDir, "accounts.sqlite");
   const sqlite = openDb(sqlitePath);
   const legacyUser = await sqlite.createUser({
@@ -429,6 +429,7 @@ test("migrateSqliteToSupabase copies records and remaps foreign keys when an ema
     displayName: "Ada",
     passwordHash: "scrypt$hash",
   });
+  await sqlite.confirmEmail(legacyUser.id, "ada@example.com");
   await sqlite.createModel({ id: "mdl-1", ownerId: legacyUser.id, name: "Studio" });
   const peer = await sqlite.createUser({ id: "peer", email: "peer@example.test", displayName: "Peer", passwordHash: null });
   seedTeamShare(sqlitePath, { id: "old-team", name: "Studio team", ownerId: legacyUser.id, memberId: peer.id, modelId: "mdl-1", role: "edit" });
@@ -467,7 +468,7 @@ test("migrateSqliteToSupabase copies records and remaps foreign keys when an ema
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     if (url.pathname === "/rest/v1/users" && method === "GET") {
-      return Response.json([{ id: existingPgId, email: "ada@example.com", password_hash: null }]);
+      return Response.json([{ id: existingPgId, email: "ada@example.com", password_hash: null, email_confirmed_at: "2026-11-01T00:00:00.000Z" }]);
     }
     posted.push({ path: url.pathname, method, body });
     return new Response(null, { status: 204 });
@@ -553,6 +554,64 @@ test("the copier carries confirmation only for the original account and address"
     expect(patches).toEqual([{ filters: { id: "eq.same", email: "eq.SAME@example.com", email_confirmed_at: "is.null" }, body: { email_confirmed_at: stamp } }]);
   } finally {
     sqlite.close();
+  }
+});
+
+test("migrateSqliteToSupabase refuses email-only merge when either account has an unconfirmed email (GHSA Item 8c)", async () => {
+  const sqlitePath = path.join(dataDir, "unconfirmed-merge.sqlite");
+  const sqlite = openDb(sqlitePath);
+  // 1. Unconfirmed SQLite user squatting on a confirmed Postgres user's email.
+  const squatter = await sqlite.createUser({
+    id: "00000000-0000-4000-8000-000000000010",
+    email: "victim@example.com",
+    displayName: "Squatter",
+    passwordHash: "attacker$hash",
+  });
+  await sqlite.linkIdentity("org", "attacker-sub", squatter.id);
+  await sqlite.createSession("attacker-sess-hash", squatter.id, new Date(Date.now() + 60_000), "password");
+  await sqlite.createAgentKey({ id: "ak-att", userId: squatter.id, keyHash: "kh-att", label: "Attacker", last4: "9999" });
+  await sqlite.createModel({ id: "mdl-att", ownerId: squatter.id, name: "Attacker Model" });
+
+  // 2. Confirmed SQLite user colliding with an UNCONFIRMED Postgres user under a different UUID.
+  const legit = await sqlite.createUser({
+    id: "00000000-0000-4000-8000-000000000020",
+    email: "legit@example.com",
+    displayName: "Legit",
+    passwordHash: "legit$hash",
+  });
+  await sqlite.confirmEmail(legit.id, "legit@example.com");
+  await sqlite.createModel({ id: "mdl-legit", ownerId: legit.id, name: "Legit Model" });
+  await sqlite.close();
+
+  const requests: { path: string; method: string; body: unknown }[] = [];
+  const fetchImpl: Fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    if (url.pathname === "/rest/v1/users" && method === "GET") {
+      return Response.json([
+        { id: "pg-victim-id", email: "victim@example.com", password_hash: null, email_confirmed_at: "2026-11-01T00:00:00.000Z" },
+        { id: "pg-unconfirmed-id", email: "legit@example.com", password_hash: null, email_confirmed_at: null },
+      ]);
+    }
+    requests.push({ path: url.pathname, method, body });
+    return new Response(null, { status: 204 });
+  };
+
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const summary = await migrateSqliteToSupabase({ sqlitePath, supabaseUrl: SUPABASE_URL, secretKey: SECRET_KEY, fetchImpl });
+    expect(summary.remappedUsers).toBe(0);
+    expect(summary.skippedUnconfirmedUsers).toBe(2);
+    expect(summary.tables.users).toBe(0);
+    expect(summary.tables.identities).toBe(0);
+    expect(summary.tables.sessions).toBe(0);
+    expect(summary.tables.agent_keys).toBe(0);
+    expect(summary.tables.models).toBe(0);
+    // Neither victim's nor the unconfirmed Postgres account's password_hash was patched, and no credentials leaked onto them.
+    expect(requests).toEqual([]);
+  } finally {
+    warn.mockRestore();
   }
 });
 

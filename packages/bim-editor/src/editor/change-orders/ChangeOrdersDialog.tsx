@@ -55,6 +55,7 @@ export interface ChangeOrdersDialogProps {
   readonly channel: BranchChannel | null
   /** The Versions list (lane B), for "since version…"; null while it loads. */
   readonly versions: readonly VersionEntry[] | null
+  readonly onSelectQuantitySource?: (id: string) => boolean
 }
 
 /**
@@ -64,7 +65,7 @@ export interface ChangeOrdersDialogProps {
  * a reason. A change order carries no price; anyone may price its quantity
  * change with their own book, privately.
  */
-export function ChangeOrdersDialog({ open, onOpenChange, projectId, model, channel, versions }: ChangeOrdersDialogProps) {
+export function ChangeOrdersDialog({ open, onOpenChange, projectId, model, channel, versions, onSelectQuantitySource }: ChangeOrdersDialogProps) {
   const changeOrders = useEditorHost().data.changeOrders
   const listFetcher = useCallback((signal: AbortSignal) => fetchChangeOrdersFrom(changeOrders, projectId, signal), [changeOrders, projectId])
   const { load, reload } = useLoad<ChangeOrdersResponse>(open ? listFetcher : null, 'Change orders')
@@ -96,6 +97,8 @@ export function ChangeOrdersDialog({ open, onOpenChange, projectId, model, chann
             id={selected}
             model={model}
             channel={channel}
+            versions={versions}
+            onSelectQuantitySource={onSelectQuantitySource}
             canInvite={powers?.canInvite ?? false}
             onBack={() => setSelected(null)}
             onChanged={reload}
@@ -150,6 +153,7 @@ export function ChangeOrdersDialog({ open, onOpenChange, projectId, model, chann
             model={model}
             channel={channel}
             versions={versions}
+            onSelectQuantitySource={onSelectQuantitySource}
             onOpened={(id, why) => {
               setNotice(why ?? null)
               reload()
@@ -185,7 +189,12 @@ function ChangeOrderRow({ order, onOpen }: { readonly order: ChangeOrderView; re
   )
 }
 
-function ChangeOrderDetail({ projectId, id, model, channel, canInvite, onBack, onChanged }: { readonly projectId: string; readonly id: string; readonly model: ModelState | null; readonly channel: BranchChannel | null; readonly canInvite: boolean; readonly onBack: () => void; readonly onChanged: () => void }) {
+function ChangeOrderDetail({ projectId, id, model, channel, canInvite, onBack, onChanged, versions, onSelectQuantitySource }: {
+  readonly projectId: string; readonly id: string; readonly model: ModelState | null; readonly channel: BranchChannel | null
+  readonly canInvite: boolean; readonly onBack: () => void; readonly onChanged: () => void
+  readonly versions: readonly VersionEntry[] | null
+  readonly onSelectQuantitySource?: (id: string) => boolean
+}) {
   const host = useEditorHost().data
   const fetcher = useCallback((signal: AbortSignal) => fetchChangeOrderFrom(host.changeOrders, projectId, id, signal), [host.changeOrders, projectId, id])
   const { load, reload } = useLoad<ChangeOrderDetailResponse>(fetcher, 'The change order')
@@ -285,7 +294,7 @@ function ChangeOrderDetail({ projectId, id, model, channel, canInvite, onBack, o
         {order.waitingWords ? <p className="mt-1 text-sm text-muted-foreground">{order.waitingWords}</p> : null}
       </div>
 
-      <QuantityDeltaList state={delta} onRetry={retry} />
+      <QuantityDeltaList state={delta} onRetry={retry} onSelect={onSelectQuantitySource} projectId={projectId} versions={versions} />
       {delta.status === 'ready' && delta.read.deltas.length > 0 ? <PriceDeltaWith projectId={projectId} deltas={delta.read.deltas} /> : null}
 
       {needsLogin && order.status !== 'draft' ? (

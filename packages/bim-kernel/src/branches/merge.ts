@@ -18,10 +18,175 @@ import { canonicalJson } from "../canonical";
 import { canonicalize, sha256HexOf } from "../authorship/canonical";
 import { finish, type ExecuteResult } from "../command-core";
 import { TrackedReader } from "../model";
+import { mergedPhaseOrderProblem } from "../organization/phase-order";
 import { draftElements } from "../store";
+import { treeNetwork } from "../tree-network";
 import type { BimElement, Connection, ConnectorRef, ElementId, ModelState } from "../types";
 import type { ElementCoverage } from "../responsibility/types";
-import type { ConnectionChanges, ElementAt, MergeConflict, MergePart, MergeWrite, ThreeWayMerge } from "./merge-types";
+import type { ConnectionChanges, ElementAt, MergeConflict, MergeConflictKind, MergeFieldConflict, MergePart, MergeResolution, MergeWrite, ThreeWayMerge } from "./merge-types";
+
+const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
+
+/**
+ * Top-level keys written by registered derived tree totals (`recomputeDerived`).
+ * Because derived totals are always recomputed from authored values on commit,
+ * concurrent edits to disjoint leaves on the same shared upstream trunk or source
+ * must not falsely conflict on these fields.
+ */
+function derivedTotalKeysOf(el: BimElement): ReadonlySet<string> {
+  const keys = new Set<string>();
+  const rec = el as unknown as Record<string, unknown>;
+  for (const total of treeNetwork().totals) {
+    const stored = total.stored(el);
+    if (stored === undefined) continue;
+    const probe = total.withTotal(el, stored + 1) as unknown as Record<string, unknown>;
+    for (const key of Object.keys(probe)) {
+      if (probe[key] !== rec[key]) keys.add(key);
+    }
+  }
+  return keys;
+}
+
+/**
+ * Topological / graph-coupling fields whose concurrent edits on the same element
+ * can violate cross-element invariants (such as closing a directed loop across
+ * service links or breaking host/connector backlinks). When BOTH sides modify
+ * graph-coupling fields on the same element differently, never auto-merge silently.
+ * When only ONE side changes graph-coupling fields and the other side edits
+ * unrelated non-graph fields (e.g. `constructionStageId`, `classification`,
+ * `values`), let field-level 3-way merge combine them cleanly.
+ */
+const GRAPH_COUPLING_MERGE_KEYS = new Set([
+  "feeds",
+  "served",
+  "servedBy",
+  "source",
+  "members",
+  "host",
+  "hostId",
+  "connectors",
+  "ports",
+  "connections",
+  "parentId",
+  "endpoints",
+]);
+
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return canonicalJson(a ?? null) === canonicalJson(b ?? null);
+}
+
+function collectGraphCouplingConflictFields(
+  baseObj: Record<string, unknown>,
+  oursObj: Record<string, unknown>,
+  theirsObj: Record<string, unknown>,
+): MergeFieldConflict[] {
+  let oursChanged = false;
+  let theirsChanged = false;
+  const touched: MergeFieldConflict[] = [];
+  for (const key of GRAPH_COUPLING_MERGE_KEYS) {
+    const bv = key in baseObj ? baseObj[key] : undefined;
+    const ov = key in oursObj ? oursObj[key] : undefined;
+    const tv = key in theirsObj ? theirsObj[key] : undefined;
+    const oChanged = !sameValue(bv, ov);
+    const tChanged = !sameValue(bv, tv);
+    if (oChanged) oursChanged = true;
+    if (tChanged) theirsChanged = true;
+    if (oChanged || tChanged) {
+      touched.push({ path: key, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
+    }
+  }
+  if (!oursChanged || !theirsChanged) return [];
+  if (touched.every((f) => sameValue(f.ours, f.theirs))) return [];
+  return touched;
+}
+
+/**
+ * Recursive field-level 3-way merge over plain objects (e.g. `element`, `element.values`, `element.props`).
+ * Disjoint edits merge cleanly; conflicting edits on the same leaf path are collected into `conflicts`.
+ */
+function mergeObjectThreeWay(
+  baseObj: Record<string, unknown>,
+  oursObj: Record<string, unknown>,
+  theirsObj: Record<string, unknown>,
+  prefix: string,
+  conflicts: MergeFieldConflict[],
+  skipIgnoredTopLevel: boolean,
+  derivedKeys?: ReadonlySet<string>,
+): Record<string, unknown> {
+  const keys = new Set<string>([...Object.keys(baseObj), ...Object.keys(oursObj), ...Object.keys(theirsObj)]);
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (skipIgnoredTopLevel && (IGNORED_MERGE_KEYS.has(key) || derivedKeys?.has(key))) {
+      if (key in oursObj) out[key] = oursObj[key];
+      continue;
+    }
+    const bHas = key in baseObj;
+    const oHas = key in oursObj;
+    const tHas = key in theirsObj;
+    const bv = bHas ? baseObj[key] : undefined;
+    const ov = oHas ? oursObj[key] : undefined;
+    const tv = tHas ? theirsObj[key] : undefined;
+    const path = prefix ? `${prefix}.${key}` : key;
+
+    const oursChanged = !sameValue(bv, ov);
+    const theirsChanged = !sameValue(bv, tv);
+
+    if (!theirsChanged) {
+      if (oHas) out[key] = ov;
+      continue;
+    }
+    if (!oursChanged) {
+      if (tHas) out[key] = tv;
+      continue;
+    }
+    if (sameValue(ov, tv)) {
+      if (oHas) out[key] = ov;
+      continue;
+    }
+    // Both sides changed this key differently — recurse into nested plain maps (`values`, `props`, `fields`)
+    if (isPlainRecord(bv) && isPlainRecord(ov) && isPlainRecord(tv) && (key === "values" || key === "props" || key === "fields" || key === "typeValues")) {
+      out[key] = mergeObjectThreeWay(bv, ov, tv, path, conflicts, false);
+      continue;
+    }
+    conflicts.push({ path, base: bv ?? null, ours: ov ?? null, theirs: tv ?? null });
+    if (oHas) out[key] = ov;
+  }
+  return out;
+}
+
+function setFieldAtPath(obj: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
+  const parts = path.split(".");
+  if (parts.length === 1) {
+    const next = { ...obj };
+    if (value === undefined) delete next[parts[0]!];
+    else next[parts[0]!] = value;
+    return next;
+  }
+  const [head, ...rest] = parts;
+  const child = isPlainRecord(obj[head!]) ? (obj[head!] as Record<string, unknown>) : {};
+  return { ...obj, [head!]: setFieldAtPath(child, rest.join("."), value) };
+}
+
+function getFieldAtPath(obj: Record<string, unknown> | null, path: string): unknown {
+  if (!obj) return undefined;
+  let cur: unknown = obj;
+  for (const part of path.split(".")) {
+    if (!isPlainRecord(cur)) return undefined;
+    cur = cur[part];
+  }
+  return cur;
+}
+
+function conflictKindOf(base: BimElement | null, main: BimElement | null, branch: BimElement | null): MergeConflictKind {
+  if (main === null && base !== null) return "deleted_on_main";
+  if (branch === null && base !== null) return "deleted_on_branch";
+  if (base === null) return "both_added";
+  return "both_modified";
+}
 
 /** A record's content without the per-side bookkeeping (version counters, authored-revision stamps). */
 function content(el: BimElement | null): string {
@@ -79,13 +244,13 @@ function mergeConnections(
     if (onMain.added.some((m) => m.id === c.id || sameEnds(m, c))) continue;
     const gone = [c.a.elementId, c.b.elementId].find((id) => main(id) === null && base(id) !== null);
     if (gone) {
-      conflicts.push({ elementId: gone, words: `This branch connects to ${mergeElementName(base(gone), gone)}, which was removed on Main since. Reconnect on the branch, then propose again.` });
+      conflicts.push({ elementId: gone, kind: "connection", words: `This branch connects to ${mergeElementName(base(gone), gone)}, which was removed on Main since. Reconnect on the branch, then propose again.` });
       continue;
     }
     const clash = [c.a, c.b].map((end) => mainAddedByEnd.get(endKey(end))).find((m) => m !== undefined && !sameEnds(m, c));
     if (clash) {
       const id = c.a.elementId;
-      conflicts.push({ elementId: id, words: `Main and this branch both connected ${mergeElementName(main(id), id)} at the same place, to different things. Make the branch match Main, then propose again.` });
+      conflicts.push({ elementId: id, kind: "connection", words: `Main and this branch both connected ${mergeElementName(main(id), id)} at the same place, to different things. Make the branch match Main, then propose again.` });
       continue;
     }
     add.push(c);
@@ -110,25 +275,187 @@ export function threeWayMerge(
   const mainSet: ReadonlySet<ElementId> = changedOnMain instanceof Set ? changedOnMain : new Set(changedOnMain);
   const writes: MergeWrite[] = [];
   const alreadyOnMain: ElementId[] = [];
+  const autoMerged: ElementId[] = [];
   const conflicts: MergeConflict[] = [];
   const seen = new Set<ElementId>();
   for (const id of changedOnBranch) {
     if (seen.has(id)) continue;
     seen.add(id);
     const theirs = branch(id);
+    const baseEl = base(id);
+    if (content(baseEl) === content(theirs)) {
+      // Branch edited and later reverted this element back to its base state:
+      // net no-op on the branch, so keep Main's state without conflict.
+      alreadyOnMain.push(id);
+      continue;
+    }
     if (!mainSet.has(id)) {
       writes.push({ elementId: id, record: theirs });
       continue;
     }
     const ours = main(id);
+    if (content(baseEl) === content(ours)) {
+      // Main edited and later reverted this element back to its base state:
+      // net no-op on Main, so take the branch's change without conflict.
+      writes.push({ elementId: id, record: theirs });
+      continue;
+    }
     if (content(ours) === content(theirs)) {
       alreadyOnMain.push(id);
       continue;
     }
-    conflicts.push({ elementId: id, words: conflictWords(id, base(id), ours, theirs) });
+    const kind = conflictKindOf(baseEl, ours, theirs);
+    if (baseEl !== null && ours !== null && theirs !== null && baseEl.kind === ours.kind && baseEl.kind === theirs.kind) {
+      const baseRec = baseEl as unknown as Record<string, unknown>;
+      const oursRec = ours as unknown as Record<string, unknown>;
+      const theirsRec = theirs as unknown as Record<string, unknown>;
+      const graphFields = collectGraphCouplingConflictFields(baseRec, oursRec, theirsRec);
+      if (graphFields.length > 0) {
+        conflicts.push({
+          elementId: id,
+          kind,
+          fields: graphFields,
+          words: conflictWords(id, baseEl, ours, theirs),
+        });
+        continue;
+      }
+      const fieldConflicts: MergeFieldConflict[] = [];
+      const derivedKeys = derivedTotalKeysOf(ours);
+      const mergedRecord = mergeObjectThreeWay(
+        baseRec,
+        oursRec,
+        theirsRec,
+        "",
+        fieldConflicts,
+        true,
+        derivedKeys,
+      ) as unknown as BimElement;
+      if (fieldConflicts.length === 0) {
+        if (content(mergedRecord) === content(ours)) {
+          alreadyOnMain.push(id);
+          continue;
+        }
+        autoMerged.push(id);
+        writes.push({ elementId: id, record: mergedRecord });
+        continue;
+      }
+      conflicts.push({
+        elementId: id,
+        kind,
+        fields: fieldConflicts,
+        words: conflictWords(id, baseEl, ours, theirs),
+      });
+      continue;
+    }
+    conflicts.push({ elementId: id, kind, words: conflictWords(id, baseEl, ours, theirs) });
   }
   const merged = connections ? mergeConnections(base, main, connections.branch, connections.main, conflicts) : { add: [], remove: [] };
-  return { writes, addConnections: merged.add, removeConnections: merged.remove, alreadyOnMain, conflicts };
+  return {
+    writes,
+    addConnections: merged.add,
+    removeConnections: merged.remove,
+    alreadyOnMain,
+    ...(autoMerged.length > 0 ? { autoMerged } : {}),
+    conflicts,
+  };
+}
+
+/**
+ * Resolves conflicts from `threeWayMerge` using explicit per-element or per-field
+ * resolutions supplied by a person or AI agent (`choose: "ours" | "theirs" | "custom"`).
+ * Any conflict not covered by `resolutions` remains in `conflicts`.
+ */
+export function resolveThreeWayMerge(
+  base: ElementAt,
+  main: ElementAt,
+  branch: ElementAt,
+  changedOnBranch: readonly ElementId[],
+  changedOnMain: ReadonlySet<ElementId> | readonly ElementId[],
+  resolutions: readonly MergeResolution[],
+  connections?: { readonly branch: ConnectionChanges; readonly main: ConnectionChanges },
+): ThreeWayMerge {
+  const initial = threeWayMerge(base, main, branch, changedOnBranch, changedOnMain, connections);
+  if (resolutions.length === 0 || initial.conflicts.length === 0) return initial;
+
+  const byElement = new Map<ElementId, MergeResolution[]>();
+  for (const r of resolutions) {
+    const list = byElement.get(r.elementId) ?? [];
+    list.push(r);
+    byElement.set(r.elementId, list);
+  }
+
+  const writes: MergeWrite[] = [...initial.writes];
+  const alreadyOnMain: ElementId[] = [...initial.alreadyOnMain];
+  const autoMerged: ElementId[] = [...(initial.autoMerged ?? [])];
+  const remainingConflicts: MergeConflict[] = [];
+
+  for (const conflict of initial.conflicts) {
+    const resList = byElement.get(conflict.elementId);
+    if (!resList || resList.length === 0 || conflict.kind === "connection") {
+      remainingConflicts.push(conflict);
+      continue;
+    }
+    const baseEl = base(conflict.elementId);
+    const ours = main(conflict.elementId);
+    const theirs = branch(conflict.elementId);
+
+    const whole = resList.find((r) => !r.field);
+    if (whole) {
+      if (whole.choose === "ours") {
+        alreadyOnMain.push(conflict.elementId);
+      } else if (whole.choose === "theirs") {
+        writes.push({ elementId: conflict.elementId, record: theirs });
+      } else if (whole.choose === "custom") {
+        writes.push({ elementId: conflict.elementId, record: (whole.value ?? null) as BimElement | null });
+      }
+      continue;
+    }
+
+    if (baseEl && ours && theirs && conflict.fields && conflict.fields.length > 0) {
+      const dummy: MergeFieldConflict[] = [];
+      let merged = mergeObjectThreeWay(
+        baseEl as unknown as Record<string, unknown>,
+        ours as unknown as Record<string, unknown>,
+        theirs as unknown as Record<string, unknown>,
+        "",
+        dummy,
+        true,
+      );
+      const unresolvedFields: MergeFieldConflict[] = [];
+      for (const fc of conflict.fields) {
+        const match = resList.find((r) => r.field === fc.path);
+        if (!match) {
+          unresolvedFields.push(fc);
+          continue;
+        }
+        const chosen =
+          match.choose === "ours"
+            ? getFieldAtPath(ours as unknown as Record<string, unknown>, fc.path)
+            : match.choose === "theirs"
+              ? getFieldAtPath(theirs as unknown as Record<string, unknown>, fc.path)
+              : match.value;
+        merged = setFieldAtPath(merged, fc.path, chosen);
+      }
+      if (unresolvedFields.length === 0) {
+        autoMerged.push(conflict.elementId);
+        writes.push({ elementId: conflict.elementId, record: merged as unknown as BimElement });
+      } else {
+        remainingConflicts.push({ ...conflict, fields: unresolvedFields });
+      }
+      continue;
+    }
+
+    remainingConflicts.push(conflict);
+  }
+
+  return {
+    writes,
+    addConnections: initial.addConnections,
+    removeConnections: initial.removeConnections,
+    alreadyOnMain,
+    ...(autoMerged.length > 0 ? { autoMerged } : {}),
+    conflicts: remainingConflicts,
+  };
 }
 
 /**
@@ -189,9 +516,13 @@ export function landMergePart(main: ModelState, writes: readonly MergeWrite[], c
     touched.push(w.elementId);
   }
   const live = new Set(main.connections.map((c) => c.id));
-  return finish(reader, working, touched, [], () => [], {
+  const landed = finish(reader, working, touched, [], () => [], {
     removedIds: removed,
     removedConnections: connections.remove.filter((c) => live.has(c.id)),
     addedConnections: connections.add.filter((c) => !live.has(c.id)),
   });
+  if (!landed.ok) return landed;
+  const phase = mergedPhaseOrderProblem(main, landed.model, [...touched, ...removed]);
+  if (phase) return { ok: false, error: { code: "invalid_value", message: `This merge would leave an invalid phase order. ${phase.message} Change the element's phases or their order, then merge again.`, elementIds: [phase.id] } };
+  return landed;
 }

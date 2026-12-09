@@ -7,6 +7,7 @@ import type { BimElement, ElementId, ModelState } from "../types";
 import { quantityDeltasBetween } from "../qto/delta";
 import { isLocatedKind } from "./auxiliary";
 import { ruleKeyOf } from "./compile";
+import { documentEvidenceOf, type DocumentEvidenceAnchor } from "./document-evidence";
 import { allAnchors, graphStateIn, parseRequirementId, previewStateIn, requirementById, type GraphState } from "./engine";
 import { anchorKeyOf, determinationWords, type AnchorRef } from "./inputs";
 import { boundedAreaWords, groupedMakeupWords, makeupRole, spacesTouchedBy } from "./makeup";
@@ -530,7 +531,7 @@ export function decisionImpactsFor(model: ModelState, elementIds: readonly strin
 
   for (const d of allDets) {
     const body = d.determination;
-    if (body.status === "superseded" || supersededIds.has(d.id)) continue;
+    if (body.status === "superseded" || supersededIds.has(d.id) || pendingDocumentEvidence(body)) continue;
     const subjectId = body.subject.kind === "model" || !body.subject.id ? "model" : body.subject.id;
     const directSubject = subjectId !== "model" && directIds.has(subjectId);
     const directInput = body.inputs.some((inp) => inp.elementId !== undefined && directIds.has(inp.elementId));
@@ -632,6 +633,10 @@ export const STORYBOOK_CHANGE_NOTE_KEY = "script.change_note";
 /** Hard ceiling for progressive Storybook pagination so responses remain token-bounded. */
 export const MAX_STORYBOOK_LIMIT = 25;
 
+function pendingDocumentEvidence(body: { readonly status: string; readonly inputs?: readonly { readonly evidence?: unknown }[] }): boolean {
+  return body.status === "draft" && Boolean(body.inputs?.some((input) => documentEvidenceOf(input.evidence)?.reading === "ocr_pending"));
+}
+
 /** Storybook chapter entry. Omits `privateNote` by default (fail-closed) unless `includePrivateNotes: true` is passed. */
 export interface StorybookEntry {
   readonly id: string;
@@ -647,6 +652,8 @@ export interface StorybookEntry {
   readonly privateNote?: string;
   readonly supersedes?: string;
   readonly supersededBy?: string;
+  readonly evidence?: readonly { readonly inputKey: string; readonly value?: string; readonly anchor: DocumentEvidenceAnchor }[];
+  readonly evidenceCount?: number;
 }
 
 export interface StorybookIndexOptions {
@@ -662,6 +669,10 @@ export interface StorybookIndexOptions {
   readonly includePublicNotes?: boolean;
   /** Host-controlled opt-in to include clipped org/team-scoped `privateNote` text on each entry (default `false`, fail-closed). */
   readonly includePrivateNotes?: boolean;
+  /** Show up to four exact project-visible locators on each chapter. */
+  readonly includeEvidence?: boolean;
+  /** Unresolved OCR claims only, as an explicit review queue. */
+  readonly pendingEvidenceOnly?: boolean;
   /** Max entries to return (default `8`, hard ceiling `25`). */
   readonly limit?: number;
 }
@@ -700,7 +711,7 @@ export function storybookIndex(model: ModelState, options: StorybookIndexOptions
   for (const d of allDets) {
     const isSup = d.determination.status === "superseded" || supersededByMap.has(d.id);
     if (isSup) supersededCount += 1;
-    else activeCount += 1;
+    else if (!pendingDocumentEvidence(d.determination)) activeCount += 1;
   }
 
   // Optional elementIds expansion via `decisionImpactsFor` (matches direct + system/space/zone anchors).
@@ -727,6 +738,13 @@ export function storybookIndex(model: ModelState, options: StorybookIndexOptions
     if (matchedByElements !== null && !matchedByElements.has(d.id) && !options.elementIds?.includes(subjectId)) continue;
     if (options.key !== undefined && body.key !== options.key && !body.key.startsWith(options.key)) continue;
 
+    const evidence = options.includeEvidence || options.pendingEvidenceOnly ? (body.inputs ?? []).flatMap((input) => {
+      const anchor = documentEvidenceOf(input.evidence);
+      return anchor && (!options.pendingEvidenceOnly || anchor.reading === "ocr_pending")
+        ? [{ inputKey: input.key, anchor, ...(input.value !== undefined ? { value: clipText(valueWords(input.value, input.unit), 96) } : {}) }] : [];
+    }) : [];
+    if (options.pendingEvidenceOnly && (isSup || !pendingDocumentEvidence(body))) continue;
+
     const cleanNote = body.publicNote?.trim();
     const cleanPrivateNote = body.privateNote?.trim();
     filtered.push({
@@ -743,6 +761,7 @@ export function storybookIndex(model: ModelState, options: StorybookIndexOptions
       ...(includePrivateNotes && cleanPrivateNote ? { privateNote: clipText(cleanPrivateNote, 200) } : {}),
       ...(body.supersedes ? { supersedes: body.supersedes } : {}),
       ...(supBy ? { supersededBy: supBy } : {}),
+      ...(evidence.length ? { evidence: evidence.slice(0, 4), evidenceCount: evidence.length } : {}),
     });
   }
 

@@ -1,0 +1,29 @@
+Station 9 benchmark data licence
+
+The data in this folder is licensed under the Creative Commons Attribution 4.0
+International licence (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+Covered:
+  - model/station9-c44-public.json.gz (the public model export)
+  - answers.json (the answer key: values, sources and checks)
+  - model/SHA256SUMS and tender-SHA256SUMS.txt (the checksum files)
+
+Not covered: run.mts and any other code here. That is licensed under the
+Apache License 2.0, like the rest of this repository (see /LICENSE).
+
+Attribution, when you use or share the data:
+
+  Station 9 benchmark, MutinyBIM contributors, CC BY 4.0. Modelled from
+  City of Winnipeg tender 543-2022B; drawings and specifications by the City
+  of Winnipeg and the design team of record named on the tender documents.
+  Modified from the original: <say what you changed>.
+
+CC BY 4.0 asks you to indicate if you made changes. Keep the "Modified" line
+when you change the data, and drop it when you share it unchanged.
+
+The tender documents themselves are not part of this folder and are not
+covered by this licence. They are published by the City of Winnipeg:
+https://legacy.winnipeg.ca/matmgt/FolderContents.asp?FOLDER_NAME=543-2022_B&YEAR=2022
+
+The model was built from the documents as issued for tender. It is not an
+as-built record, and it is not for construction.

@@ -1,0 +1,13 @@
+{
+  "energyplus": {
+    "version": "26.1.0",
+    "build": "6f2e40d102",
+    "versionLine": "EnergyPlus, Version 26.1.0-6f2e40d102",
+    "url": "https://github.com/NatLabRockies/EnergyPlus/releases/download/v26.1.0/EnergyPlus-26.1.0-6f2e40d102-Linux-Ubuntu24.04-x86_64.tar.gz",
+    "sha256": "b651f4197bfc147a0f66dc92c58895d1748bdadb7a0288145fa9d50375edfbca",
+    "platform": "Linux x86_64 (ran on Colab runtimes, 2 and 3 Dec 2026)"
+  },
+  "node": "22",
+  "python": "3.8 or newer, standard library only (check.py)",
+  "model": "../../model/station9-c44-public.json.gz (sha256 pinned in ../../answers.json)"
+}

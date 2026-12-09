@@ -1,8 +1,9 @@
 import { executeCommand, type Actor, type BranchRef, type Command, type CommandError, type Connection, type ElementId, type Interest, type ModelState } from "@permitzip/bim-kernel";
-import { SyncClient, type BranchRequest, type MergeRequest } from "./client";
+import { SyncClient, type BranchRequest, type LineageRequest, type MergeRequest } from "./client";
 import type { BranchServerMessage } from "./branches/protocol";
+import type { LineageServerMessage } from "./lineages/protocol";
 import type { MergeServerMessage } from "./merge/messages";
-import { peerHas } from "./protocol-version";
+import { peerHas, PROTOCOL_FEATURES } from "./protocol-version";
 import { decideWithUpgrades } from "./upgrade-policy";
 import type { CommitOutcome } from "./store";
 import { syncUrlForModel } from "./sync-url";
@@ -56,10 +57,21 @@ export type AgentEditResult =
   | {
       readonly status: "saved";
       readonly revision: number;
+      /** The file-backed authority explicitly confirmed the snapshot of this revision. */
+      readonly savedSnapshot?: { readonly modelId: string };
       /** The edit was decided against a newer head than the agent read (no conflict, so it still applied). */
       readonly rebased: boolean;
       /** Elements the edit changed, as the kernel planned it on the head the agent read. */
       readonly changedIds: readonly ElementId[];
+      /** Observed from the matching authority changeset, never a local prediction. Only used for reviewed edits. */
+      readonly confirmedWrites?: {
+        readonly coverage: "whole-model" | "visible-slice";
+        readonly updatedIds: readonly ElementId[];
+        readonly removedIds: readonly ElementId[];
+        readonly addedConnectionIds: readonly Connection["id"][];
+        readonly removedConnectionIds: readonly Connection["id"][];
+        readonly modelSettingsChanged: boolean;
+      };
       /** What else happened, in words (run ends capped or left open, a trunk kept whole). */
       readonly summary?: readonly string[];
       /** Issues open before this edit that it left alone. Absent when the model is valid. */
@@ -125,6 +137,7 @@ export class AgentSession {
   private constructor(
     private readonly client: SyncClient,
     private readonly timeoutMs: number,
+    private readonly fullModel: boolean,
   ) {}
 
   /** Connect, sign in and wait for the model (or the area asked for). */
@@ -170,7 +183,7 @@ export class AgentSession {
           fail(new AgentSessionError("closed", `The model server closed the connection: ${reason}`));
         },
       });
-      session = new AgentSession(client, timeoutMs);
+      session = new AgentSession(client, timeoutMs, opts.interest === undefined);
     });
   }
 
@@ -204,6 +217,12 @@ export class AgentSession {
   request(msg: BranchRequest): Promise<BranchServerMessage> {
     if (this.closedReason) return Promise.reject(new AgentSessionError("closed", `The model server closed the connection: ${this.closedReason}`));
     return this.client.request(msg);
+  }
+
+  /** Read, create or compare copies under the same authorization as the editor. */
+  lineageRequest(msg: LineageRequest): Promise<LineageServerMessage> {
+    if (this.closedReason) return Promise.reject(new AgentSessionError("closed", `The model server closed the connection: ${this.closedReason}`));
+    return this.client.lineageRequest(msg);
   }
 
   /** The model server previews and lands merges of this branch (see SyncClient.mergeRequest). */
@@ -240,16 +259,27 @@ export class AgentSession {
     if (!outcome) {
       return {
         status: "not_saved_yet",
-        message: this.client.saveState().message ?? "The model server has not confirmed this edit yet; it will be sent again with the same key",
+        message: this.client.saveState().message ?? "The model server has not confirmed this edit yet. Check the model before trying again.",
       };
     }
     if (outcome.status === "committed") {
       await this.waitForRevision(outcome.revision);
+      const observed = command.type === "batch_edits" && command.expectedHeadRevision !== undefined
+        ? this.client.committed(outcome.revision) : null;
       return {
         status: "saved",
         revision: outcome.revision,
+        ...(peerHas(this.client.serverProtocolOf(), PROTOCOL_FEATURES.savedSnapshotReceipts) ? { savedSnapshot: { modelId: model.modelId } } : {}),
         rebased: outcome.rebased,
         changedIds,
+        ...(observed?.idempotencyKey === opts.idempotencyKey ? { confirmedWrites: {
+          coverage: this.fullModel ? "whole-model" as const : "visible-slice" as const,
+          updatedIds: observed.elements.map(({ id }) => id),
+          removedIds: observed.removedIds ?? [],
+          addedConnectionIds: (observed.addedConnections ?? []).map(({ id }) => id),
+          removedConnectionIds: (observed.removedConnections ?? []).map(({ id }) => id),
+          modelSettingsChanged: observed.settings !== undefined,
+        } } : {}),
         ...(planned.ok && planned.summary ? { summary: planned.summary } : {}),
         ...(planned.ok && planned.openIssues ? { openIssues: planned.openIssues } : {}),
       };

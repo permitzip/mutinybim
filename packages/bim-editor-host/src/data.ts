@@ -250,7 +250,7 @@ export interface EditorSchedulePrefsPort {
 export interface EditorUnderlaysPort {
   /** Body: `{ files: [...] }`; 401 signed out, 403 no access. */
   candidates(input: { readonly projectId: string }): Promise<EditorDataAnswer>
-  /** Body: the page's size, picture link and `lineworkUrl`. */
+  /** Body: the page's size, picture link and `lineworkUrl`, optionally `sourceDigest` of its PDF bytes (sha256:…). */
   pageInfo(input: { readonly projectId: string; readonly fileId: string; readonly page: number }): Promise<EditorDataAnswer>
   /** `url` is the page's `lineworkUrl`. Body: `{ segments }`. */
   linework(input: { readonly url: string }): Promise<EditorDataAnswer>
@@ -369,9 +369,9 @@ export interface EditorSigningPort {
 /** Linked reference models as the open model's config lists them: each one's file, and its element parameters. */
 export interface EditorReferencesPort {
   /** The model file behind a reference's `url` (from the session config). */
-  bytes(input: { readonly url: string }): Promise<EditorFileAnswer>
+  bytes(input: { readonly url: string }, options?: EditorRequestOptions): Promise<EditorFileAnswer>
   /** A reference's element parameters, or the devices its IFC left out, at a `url` built from `revitParametersUrl`. Body: `{ available, ... }`. */
-  read(input: { readonly url: string }): Promise<EditorDataAnswer>
+  read(input: { readonly url: string }, options?: EditorRequestOptions): Promise<EditorDataAnswer>
 }
 
 /** One person's memory of each view on a project: where they left each 3D view, and whether each view opens on the live model or its printed drawing. */

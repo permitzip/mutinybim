@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { asElementId } from "../types";
+import { cleanSheetTableGraphics, sheetTableGraphicsSchema } from "../drawing/table-graphics";
 import { blockTableInputSchema, blockTableSpec } from "./table-spec";
 
 /** A calculation block as stored and sent (`CalcBlockSpec`): a template id and its options. */
@@ -18,5 +19,6 @@ export const fieldBlockSpecSchema = z
     title: z.string().trim().min(1).max(120).optional(),
     table: blockTableInputSchema.transform(blockTableSpec).optional(),
     calc: calcBlockInputSchema.optional(),
+    graphics: sheetTableGraphicsSchema.transform((g) => cleanSheetTableGraphics(g)).optional(),
   })
   .strict();

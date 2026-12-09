@@ -46,10 +46,18 @@ export interface TypeScopeImpact {
   readonly columnHeading: string;
 }
 
+export interface GroupedRowImpact {
+  readonly rowKey: RowKey;
+  readonly itemCount: number;
+  readonly columnHeading: string;
+  readonly message: string;
+}
+
 export type CellRefusal = CellRef & { readonly reason: string };
 
 export interface EditPreview {
   readonly typeScope: readonly TypeScopeImpact[];
+  readonly groupedRows?: readonly GroupedRowImpact[];
   readonly refusals: readonly CellRefusal[];
 }
 
@@ -89,7 +97,12 @@ export interface ScheduleConnection {
  * (Streams E/F own the writers). The connection never guesses a command.
  */
 export interface CellCommandPlanner {
-  plan(rows: RowSet, batch: CellEditBatch): { readonly command: Command | null; readonly typeScope: readonly TypeScopeImpact[]; readonly refusals: readonly CellRefusal[] };
+  plan(rows: RowSet, batch: CellEditBatch): {
+    readonly command: Command | null;
+    readonly typeScope: readonly TypeScopeImpact[];
+    readonly groupedRows?: readonly GroupedRowImpact[];
+    readonly refusals: readonly CellRefusal[];
+  };
   explain?(rows: RowSet, cell: CellRef): string | null;
 }
 
@@ -271,7 +284,11 @@ export class SyncScheduleConnection implements ScheduleConnection {
     const planner = this.options.planner;
     if (!planner || !sub.rows) return { typeScope: [], refusals: batch.edits.map((e) => refusal(e, EDITING_NOT_AVAILABLE)) };
     const plan = planner.plan(sub.rows, batch);
-    return { typeScope: plan.typeScope, refusals: plan.refusals };
+    return {
+      typeScope: plan.typeScope,
+      ...(plan.groupedRows && plan.groupedRows.length > 0 ? { groupedRows: plan.groupedRows } : {}),
+      refusals: plan.refusals,
+    };
   }
 
   private async edit(sub: OpenSubscription, batch: CellEditBatch): Promise<EditOutcome> {

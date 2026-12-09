@@ -540,6 +540,52 @@ export interface DesignDayLoadsResult {
   readonly raw: ReturnType<ScriptContext["calc"]>;
 }
 
+export interface BuildingEnvelopeScheduleSpec {
+  readonly spaceIds?: readonly string[];
+  readonly unitId?: string;
+  readonly indoorCoolingF?: number;
+  readonly indoorHeatingF?: number;
+}
+
+export interface BuildingEnvelopeScheduleResult {
+  readonly ok: boolean;
+  readonly grossExtWallFt2: number;
+  readonly glazingFt2: number;
+  readonly overallWwrPct: number;
+  readonly roofFt2: number;
+  readonly groundSlabFt2: number;
+  readonly totalUaBtuhPerF: number;
+  readonly assemblies: readonly Record<string, unknown>[];
+  readonly byOrientation: readonly Record<string, unknown>[];
+  readonly spaceAssumptions: readonly Record<string, unknown>[];
+  readonly simulationBasis: Record<string, unknown> | null;
+  readonly totals: Record<string, unknown> | null;
+  readonly issues: readonly { readonly severity: string; readonly message: string }[];
+  readonly raw: ReturnType<ScriptContext["calc"]>;
+}
+
+export interface SpaceThermalLoadsSpec {
+  /** Single space id (or pass `spaceIds` for several spaces at once). */
+  readonly spaceId?: string;
+  /** Multiple space ids to update with the same thermal load basis. */
+  readonly spaceIds?: readonly string[];
+  /** Lighting power density (`power_per_area`, e.g. `units.of("power_per_area", 0.64, "W/ft2")`), or `null` to clear and revert to the space use's ASHRAE 90.1 allowance. */
+  readonly lightingPowerDensity?: Measure | null;
+  /** Plug / equipment load density (`power_per_area`, e.g. `units.of("power_per_area", 0.75, "W/ft2")`), or `null` to clear and revert to the space use's plug-load density. */
+  readonly plugLoadDensity?: Measure | null;
+  /** Design-day infiltration rate (`air_change_rate`, e.g. `units.of("air_change_rate", 0.35, "ACH")`, or plain ACH number), or `null` to clear. */
+  readonly infiltration?: Measure | number | null;
+  /** Cooling thermostat setpoint (`temperature`, e.g. `units.of("temperature", 75, "degF")`), or `null` to clear. */
+  readonly coolingSetpoint?: Measure | null;
+  /** Heating thermostat setpoint (`temperature`, e.g. `units.of("temperature", 70, "degF")`), or `null` to clear. */
+  readonly heatingSetpoint?: Measure | null;
+}
+
+export interface SpaceThermalLoadsResult {
+  readonly spaceIds: readonly string[];
+  readonly updated: Readonly<Record<string, number | null>>;
+}
+
 export const mechanical = {
   /**
    * Configures design parameters on a duct system via `set_system_design`:
@@ -1493,5 +1539,137 @@ export const mechanical = {
       detail: res.run.detail,
       raw: res,
     };
+  },
+
+  /**
+   * Extract the EnergyPlus 26.1-synced Building Envelope & Fenestration Schedule
+   * (ASHRAE 90.1-2019 Climate Zone prescriptive checks, cardinal orientation WWR,
+   * U-factors, effective R-values, SHGC, EnergyPlus construction names) and
+   * per-space HVAC Load Assumptions (LPD, EPD, occupancy, infiltration ACH, OA,
+   * setpoints, site design days, and compiled `epJSON` digest).
+   */
+  envelopeSchedule(ctx: ScriptContext, spec: BuildingEnvelopeScheduleSpec = {}): BuildingEnvelopeScheduleResult {
+    const inputs: Record<string, unknown> = {
+      ...(spec.spaceIds !== undefined ? { space_ids: [...spec.spaceIds] } : {}),
+      ...(spec.unitId !== undefined ? { unit_id: spec.unitId } : {}),
+      ...(spec.indoorCoolingF !== undefined ? { indoor_cooling_f: spec.indoorCoolingF } : {}),
+      ...(spec.indoorHeatingF !== undefined ? { indoor_heating_f: spec.indoorHeatingF } : {}),
+    };
+    const res = ctx.calc({ calc: "mech.building_envelope_summary", inputs });
+    if (!res.ok) {
+      return {
+        ok: false,
+        grossExtWallFt2: 0,
+        glazingFt2: 0,
+        overallWwrPct: 0,
+        roofFt2: 0,
+        groundSlabFt2: 0,
+        totalUaBtuhPerF: 0,
+        assemblies: [],
+        byOrientation: [],
+        spaceAssumptions: [],
+        simulationBasis: null,
+        totals: null,
+        issues: [{ severity: "error", message: res.reason }],
+        raw: res,
+      };
+    }
+    const val = (k: string): number => {
+      const v = res.run.values.find((row) => row.key === k)?.value;
+      return typeof v === "number" ? v : 0;
+    };
+    const detailRec = asRecord(res.run.detail);
+    return {
+      ok: true,
+      grossExtWallFt2: val("gross_ext_wall_ft2"),
+      glazingFt2: val("glazing_ft2"),
+      overallWwrPct: val("overall_wwr_pct"),
+      roofFt2: val("roof_ft2"),
+      groundSlabFt2: val("ground_slab_ft2"),
+      totalUaBtuhPerF: val("total_ua_btuh_per_f"),
+      assemblies: Array.isArray(detailRec?.assemblies) ? (detailRec.assemblies as Record<string, unknown>[]) : [],
+      byOrientation: Array.isArray(detailRec?.byOrientation) ? (detailRec.byOrientation as Record<string, unknown>[]) : [],
+      spaceAssumptions: Array.isArray(detailRec?.spaceAssumptions) ? (detailRec.spaceAssumptions as Record<string, unknown>[]) : [],
+      simulationBasis: asRecord(detailRec?.simulationBasis),
+      totals: asRecord(detailRec?.totals),
+      issues: res.run.issues.map((i) => ({ severity: i.severity, message: i.message })),
+      raw: res,
+    };
+  },
+
+  /**
+   * Configures per-space thermal internal-load overrides (lighting power density,
+   * plug/equipment load density, infiltration ACH, and cooling/heating setpoints)
+   * using typed `bim-units` measures via `set_element_values` (`mechanical.*`).
+   * Pass `null` for any field to clear the override and fall back to the space
+   * use's ASHRAE 90.1-2019 LPD / plug-load density.
+   */
+  setSpaceThermalLoads(ctx: ScriptContext, spec: SpaceThermalLoadsSpec): SpaceThermalLoadsResult {
+    const ids = [...new Set([...(spec.spaceId ? [spec.spaceId] : []), ...(spec.spaceIds ?? [])])];
+    if (ids.length === 0) {
+      throw new ScriptRunError("mechanical.setSpaceThermalLoads requires spaceId or spaceIds.");
+    }
+    const round3 = (v: number): number => Math.round(v * 1000) / 1000;
+    const values: Record<string, number | null> = {};
+
+    if (spec.lightingPowerDensity !== undefined) {
+      if (spec.lightingPowerDensity === null) {
+        values["mechanical.lighting_w_per_m2"] = null;
+      } else {
+        const v = measureIn(spec.lightingPowerDensity, "W/m2");
+        if (!Number.isFinite(v) || v < 0) throw new ScriptRunError("lightingPowerDensity must be a non-negative power_per_area measure.");
+        values["mechanical.lighting_w_per_m2"] = round3(v);
+      }
+    }
+    if (spec.plugLoadDensity !== undefined) {
+      if (spec.plugLoadDensity === null) {
+        values["mechanical.plug_load_w_per_m2"] = null;
+      } else {
+        const v = measureIn(spec.plugLoadDensity, "W/m2");
+        if (!Number.isFinite(v) || v < 0) throw new ScriptRunError("plugLoadDensity must be a non-negative power_per_area measure.");
+        values["mechanical.plug_load_w_per_m2"] = round3(v);
+      }
+    }
+    if (spec.infiltration !== undefined) {
+      if (spec.infiltration === null) {
+        values["mechanical.infiltration_ach"] = null;
+      } else {
+        const v = typeof spec.infiltration === "number" ? spec.infiltration : measureIn(spec.infiltration, "ACH");
+        if (!Number.isFinite(v) || v < 0) throw new ScriptRunError("infiltration must be a non-negative ACH number or air_change_rate measure.");
+        values["mechanical.infiltration_ach"] = round3(v);
+      }
+    }
+    if (spec.coolingSetpoint !== undefined) {
+      if (spec.coolingSetpoint === null) {
+        values["mechanical.cooling_setpoint_c"] = null;
+      } else {
+        const v = measureIn(spec.coolingSetpoint, "degC");
+        if (!Number.isFinite(v)) throw new ScriptRunError("coolingSetpoint must be a temperature measure.");
+        values["mechanical.cooling_setpoint_c"] = round3(v);
+      }
+    }
+    if (spec.heatingSetpoint !== undefined) {
+      if (spec.heatingSetpoint === null) {
+        values["mechanical.heating_setpoint_c"] = null;
+      } else {
+        const v = measureIn(spec.heatingSetpoint, "degC");
+        if (!Number.isFinite(v)) throw new ScriptRunError("heatingSetpoint must be a temperature measure.");
+        values["mechanical.heating_setpoint_c"] = round3(v);
+      }
+    }
+
+    if (Object.keys(values).length === 0) {
+      throw new ScriptRunError(
+        "mechanical.setSpaceThermalLoads requires at least one thermal parameter (lightingPowerDensity, plugLoadDensity, infiltration, coolingSetpoint, or heatingSetpoint).",
+      );
+    }
+
+    ctx.edit({
+      type: "set_element_values",
+      elementIds: ids,
+      values,
+    });
+
+    return { spaceIds: ids, updated: values };
   },
 };

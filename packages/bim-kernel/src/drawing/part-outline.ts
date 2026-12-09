@@ -4,7 +4,7 @@ import { elementSymbolId } from "../categories/element";
 import { symbolById } from "../categories/symbol-registry";
 import { planDisplayFor } from "../categories/symbols";
 import type { DetailLevel } from "../part-model/schema";
-import { isPartModel2 } from "../part-model/schema-2";
+import { isSolidProgramModel } from "../part-model/schema-3";
 import { partSymbolLines } from "../part-model/symbols";
 import type { ModelState, PartInstance, Vec2 } from "../types";
 
@@ -177,7 +177,7 @@ export function resolvePartPlan(
   if (type?.kind !== "part_type") return null;
   const classSymbolId = elementSymbolId(model.elements, part);
   const classSymbol = classSymbolId === null ? null : symbolById(classSymbolId);
-  const solidProgram = type.definition.model !== undefined && isPartModel2(type.definition.model);
+  const solidProgram = type.definition.model !== undefined && isSolidProgramModel(type.definition.model);
   const levelSymbol = !classSymbol && solidProgram ? partSymbolLines(type.definition, part.values, "plan", detail) : null;
   const directSymbol = type.definition.symbol;
   const symbolSource = classSymbol

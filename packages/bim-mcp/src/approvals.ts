@@ -12,9 +12,22 @@
  * - `elicitationApproval`: the tool server asks the person directly through
  *   MCP elicitation, which the client shows to the person and the agent
  *   cannot answer. A client without elicitation is refused in words.
- * - `autoApproval`: yes to everything. A local demo on your own computer
- *   only (`--approve auto`); it says so on every answer.
+ * - `autoApproval`: yes in a local demo on your own computer only
+ *   (`--approve auto`). Script edits that export files still ask.
  */
+
+/** Bounded linework for an exact, checked edit. Coordinates are normalized for the review canvas. */
+export interface ScriptApprovalPlan {
+  readonly panels: readonly {
+    readonly level: string;
+    readonly before: string;
+    readonly after: string;
+    readonly unchanged: string;
+    /** Inverse canvas transform for a feedback pin. Not rendered or sent to browser clients. */
+    readonly worldBasis?: { readonly centerXmm: number; readonly centerYmm: number; readonly mmPerUnit: number };
+  }[];
+  readonly omitted: number;
+}
 
 export interface ApprovalProposal {
   readonly tool: string;
@@ -24,9 +37,32 @@ export interface ApprovalProposal {
   readonly summary: string;
   readonly tier: "session_allowed" | "ask_every_time";
   readonly reasons?: readonly string[];
+  /** Checked action identity for hosts that persist an approval for a later retry. */
+  readonly outputEvidence?: {
+    readonly baseRevision: number;
+    readonly previewHash: string;
+    readonly outputHash: string;
+  };
+  /** File effects for the person's confirmation, never download URLs or file paths. */
+  readonly exportDetails?: readonly string[];
+  /** Optional visual evidence from the checked base and result, never supplied by the script. */
+  readonly planReview?: ScriptApprovalPlan;
+  /** Binds a deferred approval to the same pinned preview, even when two previews have the same title and counts. */
+  readonly previewBinding?: string;
+  /** Existing approval gate retry binding for an exact, staged model action. */
+  readonly reviewedActionReceipt?: string;
 }
 
-export type ApprovalDecision = { readonly approved: true; readonly by: string } | { readonly approved: false; readonly message: string };
+/** Human feedback about the exact output they returned without approval. An optional pin gives the plan review coordinates and its approximate point in model millimetres. */
+export interface ScriptReviewFeedback {
+  readonly approval_id: string;
+  readonly model_id: string;
+  readonly base_revision: number;
+  readonly note: string;
+  readonly pin?: { readonly panel: number; readonly level: string; readonly x: number; readonly y: number; readonly model_mm?: { readonly x: number; readonly y: number } };
+}
+
+export type ApprovalDecision = { readonly approved: true; readonly by: string } | { readonly approved: false; readonly message: string; readonly reviewFeedback?: ScriptReviewFeedback };
 
 /** What the tool server can do to reach the person during a call. */
 export interface ApprovalIo {
@@ -37,6 +73,8 @@ export interface ApprovalIo {
 export interface ApprovalGate {
   /** Shown in the server's description of itself. */
   readonly mode: "host_decided" | "elicitation" | "auto";
+  /** When true, approvals are bound to the exact previewed base_revision (e.g. deferred retry approvals), so advancing HEAD returns stale_preview instead of rebasing disjoint previews. */
+  readonly pinBaseRevision?: boolean;
   decide(extra: unknown, proposal: ApprovalProposal, io: ApprovalIo): Promise<ApprovalDecision>;
 }
 
@@ -54,7 +92,7 @@ export function elicitationApproval(): ApprovalGate {
   return {
     mode: "elicitation",
     async decide(_extra, proposal, io) {
-      const lines = [proposal.summary, ...(proposal.reasons ?? [])].join("\n");
+      const lines = [proposal.summary, ...(proposal.reasons ?? []), ...(proposal.exportDetails ?? [])].join("\n");
       let answer: Awaited<ReturnType<ApprovalIo["confirm"]>>;
       try {
         answer = await io.confirm(`MutinyBIM wants to ${lines}\nApprove?`);
@@ -63,7 +101,9 @@ export function elicitationApproval(): ApprovalGate {
         return { approved: false, message: `Not applied: asking you to approve failed (${err instanceof Error ? err.message : String(err)}). Nothing changed.` };
       }
       if (answer === "approved") return { approved: true, by: "person" };
-      if (answer === "unsupported") return { approved: false, message: ELICITATION_UNSUPPORTED };
+      if (answer === "unsupported") return { approved: false, message: proposal.exportDetails?.length
+        ? "Not applied: exporting files from a script with changes requires explicit approval. Use an agent client with MCP elicitation. Nothing changed."
+        : ELICITATION_UNSUPPORTED };
       return { approved: false, message: "Not applied: you declined it. Nothing changed." };
     },
   };

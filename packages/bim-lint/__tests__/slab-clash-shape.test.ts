@@ -36,6 +36,8 @@ interface Case {
   /** The duct's y in plan. By default it runs x 1600..1900, 100 mm square and 100 mm under the level. */
   readonly y: number;
   readonly roundDuct?: { readonly startX: number; readonly endX: number; readonly z?: number };
+  readonly ductZ?: number;
+  readonly ductEndZ?: number;
   readonly elevation?: number;
   /** Give the slab a partition that names its level, as older records carry. */
   readonly legacy?: boolean;
@@ -55,23 +57,75 @@ function build(c: Case): ModelState {
     const { placement: _dropped, ...flat } = slab;
     slab = flat as typeof slab;
   }
+  const ductZ = c.ductZ ?? c.roundDuct?.z ?? -100;
   const elements = {
     ...model.elements,
     slab,
     system: { ...base, id: "system", kind: "mep_system", systemKind: "supply_air", domain: "duct", name: "Air" },
-    duct: { ...base, id: "duct", kind: "run_segment", levelId: "level", systemId: "system", domain: "duct", partition: PARTITION, start: { x: c.roundDuct?.startX ?? 1600, y: c.y, z: c.roundDuct?.z ?? -100 }, end: { x: c.roundDuct?.endX ?? 1900, y: c.y, z: c.roundDuct?.z ?? -100 }, size: c.roundDuct ? { shape: "round", diameter: 25 } : { shape: "rect", width: 100, height: 100 }, links: {}, branches: [], flow: 0 },
+    duct: { ...base, id: "duct", kind: "run_segment", levelId: "level", systemId: "system", domain: "duct", partition: PARTITION, start: { x: c.roundDuct?.startX ?? 1600, y: c.y, z: ductZ }, end: { x: c.roundDuct?.endX ?? 1900, y: c.y, z: c.ductEndZ ?? ductZ }, size: c.roundDuct ? { shape: "round", diameter: 25 } : { shape: "rect", width: 100, height: 100 }, links: {}, branches: [], flow: 0 },
   } as unknown as ModelState["elements"];
   return { ...model, elements };
 }
 
-function slabDuctClashes(model: ModelState): string[] {
+function slabDuctClashes(model: ModelState, config = DEFAULT_LINT_CONFIG): string[] {
   const lint = new LintEngine();
   lint.build(model);
   return lint
-    .check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "coordination" }, includeAccepted: true })
+    .check({ config: { ...config, ruleset: "coordination" }, includeAccepted: true })
     .filter((f) => f.rule.startsWith("clash-") && f.elementIds.includes("slab") && f.elementIds.includes("duct"))
     .map((f) => f.rule);
 }
+
+describe("independent slab clearance controls", () => {
+  it("cross-checks the volume of a sloped duct against raised solid and empty slab regions", () => {
+    // At local x=1750 the 100 mm square duct is centered at z=-50.
+    // Its section reaches 50*cos(arctan(200/300)) either side vertically,
+    // wholly within the slab's [-200, 0]. The section and a neighbourhood
+    // are strictly inside the material for y=500. At y=1600 this same
+    // sweep stays farther from the notch/hole than the 2 in clearance.
+    const reach = 50 * 300 / Math.hypot(300, 200);
+    expect(-50 - reach).toBeGreaterThan(-200);
+    expect(-50 + reach).toBeLessThan(0);
+    const base = { elevation: 3000, ductZ: -150, ductEndZ: 50 };
+    for (const shape of [{ outline: NOTCH }, { outline: OUTER, holes: [HOLE] }]) {
+      expect(slabDuctClashes(build({ ...shape, ...base, y: 500 }))).toEqual(["clash-hard"]);
+      expect(slabDuctClashes(build({ ...shape, ...base, y: 1600 }))).toEqual([]);
+    }
+    // Shift the same swept solid down. The highest point is now below
+    // the slab bottom by more than clearance, even over solid plan area.
+    expect(-200 - (50 - 400 + reach)).toBeGreaterThan(50.8);
+    expect(slabDuctClashes(build({ outline: NOTCH, ...base, y: 500, ductZ: -550, ductEndZ: -350 }))).toEqual([]);
+  });
+
+  it("checks true axis-aligned separation and the strict tolerance boundaries", () => {
+    const hard = 25;
+    const clearance = 50;
+    const config = { ...DEFAULT_LINT_CONFIG, tolerance_in: hard / 25.4, structure_clearance_in: clearance / 25.4 };
+    const check = (depth: number) => {
+      // The rectangular duct lies wholly over the slab. Its nearest face to
+      // the slab is z=(50-depth)-50, so positive depth means penetration
+      // and negative depth means a gap measured by the two facing planes.
+      const model = build({ outline: OUTER, y: 500, ductZ: 50 - depth, elevation: 3000 });
+      const { slab, duct } = model.elements;
+      if (!slab || !duct) throw new Error("Missing clearance witness elements");
+      const level = () => 3000;
+      const a = elementShape(model.elements, duct, level);
+      const b = elementShape(model.elements, slab, level);
+      if (!a || !b) throw new Error("Missing clearance witness solids");
+      const measured = measurePair(a.pieces(), b.pieces(), 60);
+      if (depth < 0 && measured.kind === "gap") expect(measured.gapMm).toBeCloseTo(-depth, 7);
+      else if (depth > 0 && measured.kind === "overlap") expect(measured.depthMm).toBeCloseTo(depth, 7);
+      else throw new Error(`Unexpected closest-solid relationship ${measured.kind} at ${depth} mm`);
+      return slabDuctClashes(model, config);
+    };
+    expect(check(hard - 0.001)).toEqual(["clash-soft"]);
+    expect(check(hard)).toEqual(["clash-soft"]);
+    expect(check(hard + 0.001)).toEqual(["clash-hard"]);
+    expect(check(-clearance + 0.001)).toEqual(["clash-soft"]);
+    expect(check(-clearance)).toEqual([]);
+    expect(check(-clearance - 0.001)).toEqual([]);
+  });
+});
 
 function slabZ(model: ModelState, elevation: number): [number, number] {
   const shape = elementShape(model.elements, model.elements.slab as BimElement, (name) => (name === "Datum" ? elevation : null));

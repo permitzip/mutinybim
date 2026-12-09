@@ -82,7 +82,7 @@ describe("import-lands-what-it-can on the model server", () => {
   it("sets aside every record the branch refuses, in one more round, and lands the rest", async () => {
     const main: ModelState = { ...hostModel(), modelId: "site-1" };
     const host = await InMemoryBranchHost.start(main);
-    const source = readIfcSource(ductsAndWalls(), { sourceId: "ver-mech-1", label: "Ducts", disciplines: ["architecture", "mechanical"] });
+    const source = readIfcSource(ductsAndWalls(), { sourceId: "ver-mech-1", label: "Ducts", disciplines: ["architecture", "mechanical"], collectObjectEvidence: true });
     const result = await landImportOnBranch(depsFor(host), { main: await host.main.store.head(), source, referenceId: "ref-mech", sourceKey: "v1", branchName: "Proposal: ducts", actor: rao });
     if (result.status !== "done") throw new Error(`expected done, got ${result.status}`);
     expect(result.revisions).toBe(1);
@@ -94,6 +94,12 @@ describe("import-lands-what-it-can on the model server", () => {
     // The six ducts stay on the linked model, with the branch's own reason.
     expect(result.report.notes).toContainEqual(expect.stringMatching(/^6 converted items didn't fit the model and stay on the linked model \(.*isn't level, straight up and down, or at a .* slope/));
     expect(result.report.summary).toMatch(/6 more stay linked because the model refused them\.$/);
+    const linked = result.report.objectEvidence?.rows.filter((row) => row.name?.startsWith("Flex")) ?? [];
+    expect(linked).toHaveLength(6);
+    for (const row of linked) {
+      expect(row).toMatchObject({ outcome: "linked", reason: expect.stringMatching(/isn't level, straight up and down, or at a .* slope/) });
+      expect(row).not.toHaveProperty("elementId");
+    }
   });
 
   it("probes refusals under the sequencer's upgrade policy so supported gated records still land", async () => {

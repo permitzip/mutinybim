@@ -1,12 +1,13 @@
 ---
 name: mutinybim-parts
-description: "MutinyBIM pack for part definitions: draft a part from a cut sheet, a complete example definition, check and save definitions, read a saved part, the firm's part library, clearance zones, the slab or roof a part stands on, and mounting planes. Use with the mutinybim core. Trigger on: new part, cut sheet, part definition, firm library, clearance, working space, host, curb, mounting plane."
+description: "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for part definitions: draft a part from a cut sheet, a complete example definition, check and save definitions, read a saved part, the firm's part library, clearance zones, the slab or roof a part stands on, and mounting planes. Use with the mutinybim core. Trigger on: new part, cut sheet, part definition, firm library, clearance, working space, host, curb, mounting plane."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server with the parts family turned on (bim_enable_pack, --packs parts, or /packs/parts/mcp under the MutinyBIM base)."
+compatibility: "DEPRECATED legacy MCP family — prefer the core mutinybim MCP server (/mcp) + @permitzip/bim-script. Needs the mutinybim MCP server with the parts family turned on (bim_enable_pack, --packs parts, or /packs/parts/mcp under the MutinyBIM base)."
 metadata:
   pack: "parts"
   mcp-server: "mutinybim"
   family: "parts"
+  deprecated: "true"
   token-cap: "4500"
   tools: "bim_draft_part_from_cut_sheet bim_read_picture_rows bim_part_definition_example bim_check_part_definition bim_read_part_definition bim_save_part_definition bim_list_firm_parts bim_save_firm_part bim_set_clearances bim_set_part_host bim_set_mounting_plane"
 ---
@@ -39,7 +40,8 @@ polylines; corners locked to planes with `on_plane`), and features in order
 Rows of `model.types` are the sizes. Lengths are **millimetres** in the
 part's own frame (x = the way it faces, y = its left, z = up from the
 insertion point); formulas accept `12in` / `2ft` and `if, min, max, abs,
-sqrt, round, floor, ceil, sin, cos, tan`. A parameter with a `formula` is
+sqrt, round, floor, ceil, sin, cos, tan, asin, acos, atan, atan2` (angles in
+degrees). A parameter with a `formula` is
 computed. Connectors: `domain` duct / pipe / electrical, `systemKind`,
 `position` (dimensions), outward `direction`, `shape` with sizes, `flow`,
 `flowDirection` in / out / bidirectional, `widthAxis` for rectangles.
@@ -163,7 +165,9 @@ tool is missing; don't substitute another.
 
 <!-- tools: rendered from the catalogue by `npm run build:files`; edit the catalogue, not this list -->
 
-## Tools in this family
+## Tools in this legacy family (deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/<family>/mcp`) and legacy tool packs are deprecated in favor of the core `mutinybim` MCP server (`/mcp`) + `@permitzip/bim-script`.
 
 | Tool |
 | --- |

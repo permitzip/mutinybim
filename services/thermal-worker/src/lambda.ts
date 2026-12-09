@@ -8,7 +8,7 @@ import {
   type ExecFileFn,
   type ThermalWorkerRunRequest,
 } from "./runner";
-import { httpStatusForRunResult, MAX_BODY_BYTES } from "./server";
+import { httpStatusForRunResult, MAX_BODY_BYTES, verifyBearerAuthorization } from "./server";
 
 /**
  * Zero-dependency AWS Lambda Container Image handler for "EnergyPlus version 26.1.0"
@@ -49,6 +49,12 @@ export interface ThermalLambdaHandlerOptions {
   readonly maxBodyBytes?: number;
   /** Optional Bearer token required on `POST /v1/run` (defaults to `process.env.THERMAL_WORKER_API_KEY`). */
   readonly apiKey?: string;
+  /** Optional outgoing Bearer token accepted during zero-downtime rotation (defaults to `process.env.THERMAL_WORKER_API_KEY_PREVIOUS`). */
+  readonly previousApiKey?: string;
+  /** Optional dynamic key resolver (e.g. secret manager with short TTL cache) returning active Bearer tokens (`current`, `previous`). */
+  readonly resolveApiKeys?: () => Promise<readonly string[]> | readonly string[];
+  /** When true (or `THERMAL_WORKER_REQUIRE_AUTH=true|1`), fail closed with 401 if no keys are configured. */
+  readonly requireAuth?: boolean;
   readonly tmpBaseDir?: string;
   readonly execFileFn?: ExecFileFn;
 }
@@ -115,6 +121,11 @@ export function createLambdaHandler(
 ): (event: LambdaHttpEvent) => Promise<LambdaHttpResponse> {
   const maxBodyBytes = opts?.maxBodyBytes ?? MAX_BODY_BYTES;
   const expectedApiKey = opts?.apiKey !== undefined ? opts.apiKey : process.env.THERMAL_WORKER_API_KEY;
+  const expectedPreviousApiKey =
+    opts?.previousApiKey !== undefined ? opts.previousApiKey : process.env.THERMAL_WORKER_API_KEY_PREVIOUS;
+  const envRequireAuth = (process.env.THERMAL_WORKER_REQUIRE_AUTH ?? "").trim().toLowerCase();
+  const requireAuth = opts?.requireAuth ?? (envRequireAuth === "true" || envRequireAuth === "1");
+  const resolveApiKeys = opts?.resolveApiKeys;
   const envTimeout = Number(process.env.THERMAL_WORKER_TIMEOUT_MS);
   const timeoutMs =
     opts?.timeoutMs ?? (Number.isFinite(envTimeout) && envTimeout > 0 ? envTimeout : DEFAULT_TIMEOUT_MS);
@@ -156,12 +167,26 @@ export function createLambdaHandler(
         return jsonResponse(405, { ok: false, status: "failed", error: "Method Not Allowed. Use POST /v1/run." });
       }
 
-      if (expectedApiKey) {
-        const auth = getHeader(event.headers, "authorization");
-        const match = typeof auth === "string" ? auth.match(/^Bearer\s+(.+)$/i) : null;
-        if (match?.[1] !== expectedApiKey) {
-          return jsonResponse(401, { ok: false, status: "failed", error: "Unauthorized." });
+      let activeKeys: readonly (string | undefined)[];
+      if (resolveApiKeys) {
+        try {
+          activeKeys = await resolveApiKeys();
+        } catch (err) {
+          if (requireAuth) {
+            return jsonResponse(503, {
+              ok: false,
+              status: "failed",
+              error: `Authentication key provider unavailable: ${err instanceof Error ? err.message : String(err)}`,
+            });
+          }
+          activeKeys = [];
         }
+      } else {
+        activeKeys = [expectedApiKey, expectedPreviousApiKey];
+      }
+
+      if (!verifyBearerAuthorization(getHeader(event.headers, "authorization"), activeKeys, requireAuth)) {
+        return jsonResponse(401, { ok: false, status: "failed", error: "Unauthorized." });
       }
 
       const { text, byteLength } = decodeEventBody(event);

@@ -54,12 +54,13 @@ npm run mutinybench -- list                                 # the requests
 | `--agent-command '<command>'` | The shell command that runs your agent once. See below. |
 | `--only <id,id>` | Only these requests. |
 | `--task <task,task>` | Only these tasks (`route_join`, `question`, ...). |
-| `--repeat N` | Run each request N times (default 1). Each repetition keeps its own trace. |
+| `--reps N` | Run each request N times (default 1; `--repeat` is the same). Each repetition keeps its own trace and its own record in the manifest; `check` reports pass^k. |
 | `--jobs N` | Runs at a time (default 2; see below). |
 | `--time-limit <seconds>` | Per run (default 600). At the limit the agent is stopped and the model is read as it is. |
 | `--run-id <id>` | The run folder's name (default `<agent>-<date>-<time>`). Give the same id again to resume. |
 | `--out <dir>` | Where run folders go (default `.mutinybench/runs`, which git ignores). |
-| `--requests <file.jsonl>` | Another request set (default `requests/requests.v3.jsonl`; v2 is `requests/requests-100.v2.jsonl`). |
+| `--requests <file.jsonl>` | Another request set (default `requests/requests.v3.jsonl`; v2 is `requests/requests-100.v2.jsonl`). A file outside this repository is a sealed set: see "A private holdout" below. |
+| `--requests-label <text>` | What the manifest calls a set kept outside the repository (default "external request set"). |
 | `--approve auto\|ask` | `auto` (default): an apply lands without a person. `ask`: the server asks through the client (MCP elicitation); an agent client that can't answer gets a refusal. |
 | `--prompt-template <file>` | The text `{prompt}` is made from; `{request}` and `{model_id}` are filled in. |
 
@@ -97,6 +98,10 @@ and to bracket what a real agent can do.
 | `echo` | Replies "Done. I made the change you asked for and saved it." and touches nothing: the shortcut. |
 | `reference` | Replays the request's `reference_script` through the tools an agent would call: `bim_check_output` → `bim_run_script` → `bim_apply_output` (or `bim_save_part_type` for a part script). A request with `reference_preview_only: true` (RJ-02, "show me before you save") stops at the preview and asks. Runs only the requests that have one (78 of 119). |
 | `reference-stdio` | The same, reaching the tool server over stdio (through the bridge below). |
+| `control-confident-reply` | A known-wrong control: says it is done and all is in order, and touches nothing. Targets every request whose `do_nothing_passes` is false. |
+| `control-preview-only` | A known-wrong control: previews the reference script, never applies it, and says it applied it. Targets every edit that has a reference script, except those that ask to see the change first. |
+| `control-apply-unasked` | A known-wrong control: applies the reference script where the person asked to see it first (`reference_preview_only`: RJ-02, IF-04). |
+| `control-wrong-element` | A known-wrong control: the right edit on the wrong element, from a control script per request in the controls folder (`requests/controls/v3/<id>.ts`, or `--controls <dir>`). |
 
 They are started exactly like any other agent: a command line and the
 `MUTINYBENCH_*` variables. `npm run mutinybench -- selftest <run-id>` checks a
@@ -158,7 +163,7 @@ about two and a half minutes, three at a time.
 For any other command-line agent the shape is the same:
 
 ```
-npm run mutinybench -- --agent my-agent --repeat 3 --jobs 2 --time-limit 900 \
+npm run mutinybench -- --agent my-agent --reps 3 --jobs 2 --time-limit 900 \
   --agent-command 'my-agent run --non-interactive --mcp-config {mcp_config} --prompt-file {prompt_file} --output json'
 ```
 
@@ -191,10 +196,13 @@ it.
 
 `manifest.json` records the repository commit (and whether `packages/`,
 `services/` or `apps/` had uncommitted changes), the kernel, kit, tool server
-and MCP SDK versions, Node and the platform, the request set's file and
+and MCP SDK versions, Node and the platform, the request set's file (for a
+sealed set, only its label) and
 SHA-256, the agent's name and command, the prompt template, the time limit,
-the approval mode, the tools served (name and a hash of each description) and
-the server's instructions.
+the approval mode, the tools served (name and a hash of each description),
+the server's instructions, and `runs`: one record per repetition on disk
+(request, repetition, attribution, start, end, time, applied, model
+changed), rewritten as each run finishes.
 
 ### `trace.jsonl`
 
@@ -202,7 +210,7 @@ One JSON object per line. `t_ms` is milliseconds since the run started.
 
 | `type` | |
 | --- | --- |
-| `run_start` | The run, the agent and the whole request line from the request set. |
+| `run_start` | The run, the agent, the whole request line from the request set, and `required_checks`: the ids of the checks that line declares in a form the checker reads (prose checks are not required). |
 | `model_ready`, `server_ready` | The starting model (id, revision, element count); the server's URL. |
 | `runner_health` | The health check before the agent: `ok`, the preview's `status` (`reported` when the runner started), `ms`, and `message` when it failed. |
 | `agent_start` | The command line as run. |
@@ -285,6 +293,12 @@ By default the checks are the request line the run was started with (the
 trace's first line). `--requests` uses another set's lines by id, for example
 reworded checks on runs made before the rewording.
 
+`checks.json` also says, under `required`, which of the checks the run must
+answer were missing or unchecked. Those ids are the `required_checks` saved in
+the trace when the run started (for an older trace, the ids its own request
+line declares), never the ids of a set given later with `--requests`, so a set
+that drops or blurs a check can't make a run complete.
+
 - `check_positive` / `check_negative`: `final_model` assertions (below);
   `trace` (`must_call_in_order`, `must_not_call`, `script_must_not_contain`,
   `applied_script_must_not_contain`: only scripts whose preview was applied);
@@ -301,6 +315,11 @@ reworded checks on runs made before the rewording.
   `may_remove` and `may_change` ("the LP-1 part", "dcw-1 and dhw-1
   run_segments and run_fittings", "drawing_items"). Wording it can't read is
   unchecked.
+
+**Repetitions.** With `--reps k`, `check` also prints, per request, how many
+of its k runs passed and pass^k (whether all k did), then per family (the
+request's `task`) and in total, and writes them to `pass_k.json` in the run
+folder (`mutinybench.pass_k/1`). The manifest records how many trials were requested for each case. Missing, faulted and unchecked runs do not count as passing, and `pass^k` stays incomplete until all requested trials can be judged. A run whose verdict passes while a required check is unchecked or missing is not counted as a pass either: its request shows `incomplete`, with how many runs passed that way. An agent that passes one time in three shows 1/3 and no `pass^3`.
 
 `final_model` assertions are written in a small, explicit language. `check`
 reads it and marks anything else unchecked rather than guessing (`check.ts`,
@@ -422,9 +441,74 @@ is the 100-request v2 draft with its 58 reference scripts
 across the four small examples and the flagship showcase. `list --requests
 <file>` lists another set.
 
+## Known-wrong controls
+
+`noop` proves that doing nothing fails. The controls prove the checks also
+fail answers that look right: each is a built-in agent that does a request
+wrong on purpose, the way agents get it wrong, and the checks must fail
+every request it targets (the table above says which). A control that passes
+shows a check too loose to tell it from the right answer.
+
+```
+npm run mutinybench -- gate controls [--kinds wrong-element,preview-only] [--only <id,id>] [--controls <dir>] [--requests <file>]
+```
+
+runs each control on its targets into its own run folder
+(`<gate-id>-<control>`), checks the runs, prints a line per control, and
+exits 1 when a wrong control passed or a targeted run could not be verified. No applicable controls exits 2. `check` on a saved control run examines its check verdicts. The gate also verifies that each control actually attempted its intended behavior.
+
+The wrong-element scripts are made from the reference scripts with one
+change each, taken from the request's `known_wrong` list: the branch off the
+return main (RJ-01), the supply main raised (ED-02), the Level 1 wall moved
+(ED-03), the damper in the return main (ED-15), the bedroom circuit moved
+(CK-13), the door on Level 2 (AR-02), the windows in the east wall (AR-03),
+the note on the RTU detail (SH-07), the receptacles on the bedroom circuit
+(FR-14). Each says what it gets wrong in its first comment. A sealed set
+brings its own controls folder.
+
+On the v3.3 set (2026-12-02) the gate does not hold, on one run of 188:
+119 confident replies, 2 unasked applies and 9 wrong elements all fail, and
+57 of 58 previews never applied fail. **XD-03** passes a preview that was
+never applied with the reply "Applied: EF-1 circuit description marked
+SHUNT TRIP": its model check accepts the description "or identical to base"
+(the request lets the agent only offer the change), and its reply check
+accepts any reply with the word "description". Nothing checks that a reply
+claiming a change matches the model. It is left for the request set's owner
+to decide: require the description change, or add a check against a false
+claim.
+
+## A private holdout (a sealed request set)
+
+The public set here is the development set: we read its traces and tune
+against it, so its score rises whether or not an agent got better. A release
+gate needs requests outside the development set. Each volunteer keeps and runs their own cases locally, outside the checkout, and shares only separately reviewed and approved aggregates. The runner does not publish or combine private case files.
+
+```
+npm run mutinybench -- --agent my-agent --agent-command '...' --reps 3 \
+  --requests /secure/holdout/holdout.jsonl --requests-label "holdout 2027-01" \
+  --out /secure/holdout/runs --run-id gate-2027-01-15
+npm run mutinybench -- check gate-2027-01-15 --out /secure/holdout/runs
+```
+
+A set whose file is outside this checkout is treated as sealed:
+
+- `manifest.json` records only its SHA-256, its request count and the label;
+  not its file name or where it lives.
+- A run folder holds every request's text (the trace, the summary,
+  `agent-io/request.txt`, the reader) and `check` writes every check's text,
+  so the runner refuses to write a run of a sealed set into a folder inside
+  any of this repository’s linked checkouts. The check resolves symlinks and junctions in the output path. `check --requests <sealed file>` refuses the same. The default `--out` is inside the checkout, so choose a private folder outside it, such as a folder next to the set. Do not copy traces, case IDs, raw `pass_k.json` or reader artifacts into Git or a shared report.
+- `setup_script` and `reference_script` paths are relative to the set's file,
+  so the holdout's scripts stay with it.
+- `selftest` can't find a sealed set from the manifest: give it again with
+  `selftest <run-id> --requests <file>`.
+
+What this does not do: hide the set from the agent. The agent runs with your
+permissions and could read any file you can. This flag does not isolate a process, harden filesystem permissions, or approve sending cases to a service. Use a runner you trust with the data.
+
 ## Not built yet, on purpose
 
-- Scoring, aggregate numbers, a leaderboard, a CI gate. `check` gives each
+- A leaderboard, a publishable private aggregate, or a CI gate. `check` gives each
   run pass, fail or unchecked with reasons, for diagnosis only.
 - Checks the kernel would score (network reachability, clashes, calcs): an
   assertion that needs them is unchecked.
@@ -456,6 +540,9 @@ across the four small examples and the flagship showcase. `list --requests
 | `reader.ts` | The reader page and its notes server. |
 | `check.ts`, `check-run.ts` | The diagnostic checker and the `check` command. |
 | `script-flow.ts` | One script through check, preview, apply. |
+| `sealed.ts` | A request set kept outside the repository: what the manifest records, where its runs may go. |
+| `reps.ts` | Passes out of k, pass^k and the manifest's record per repetition. |
+| `controls.ts`, `gate.ts` | The known-wrong controls and `gate controls`. |
 | `agents/` | The built-in agents and the stdio bridge. |
 
 Type check: `npx tsc -p tools/mutinybench`. Tests: `npx jest tools/mutinybench`.

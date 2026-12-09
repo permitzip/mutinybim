@@ -20,9 +20,11 @@ apply scripts, plus a few reads.
 - The default tool list (the core pack) is at most 10 tools.
 - New capabilities go into the script API and `bim_script_reference`, with a
   worked example, never as new default tools.
-- Extra tool families are opt-in only: `--packs <family,…>`,
-  `/packs/<family>/mcp`, or turned on in a session with `bim_enable_pack`
-  (the server then sends `notifications/tools/list_changed`).
+- **All non-core MCP servers and legacy tool families are deprecated in favor
+  of `@permitzip/bim-script`.** Only the core MCP server (`/mcp`) is supported
+  going forward; legacy families remain opt-in only for backwards
+  compatibility (`--packs <family,…>`, `/packs/<family>/mcp`, or
+  `bim_enable_pack`).
 - Never make "all tools" the default anywhere: plugin bundle, hosted app, CLI.
 - Never add a tool to the core pack without the maintainer's approval.
   `packages/bim-mcp/__tests__/core-tool-budget.test.ts` enforces the limit.
@@ -81,3 +83,39 @@ Rules for every screen, in the editor and in every app under `apps/`:
    change, then use it. Never style a local copy instead.
 5. Printed sheets and issued PDFs are the exception: paper stays black on
    white and never reads the theme.
+
+## Post-Quantum Cryptography (PQC) — urgent policy (Dec 2026)
+
+Aligned with **NSA Cybersecurity Advisory PP-26-4956** (*Immediate Actions to
+Push Toward Post-Quantum*, Dec. 2026 Ver. 1.0, EO 14412) and **CNSS Policy 15
+(CNSA 2.0 / CNSA 1.0)**, algorithms approved in neither CNSA 2.0 nor CNSA 1.0
+(`P-256` / `ES256`, `Ed25519` / `EdDSA`, `X25519`, `DSA`, `RSA-2048`) are
+**forbidden for new work**. See [`docs/CRYPTOGRAPHY.md`](docs/CRYPTOGRAPHY.md)
+for the full inventory and migration plan.
+
+- **No unapproved classical primitives:** Never introduce new standalone
+  `Ed25519` (`EdDSA`), `P-256` (`ES256`), `X25519`, `secp256k1`, `DSA`, or
+  `RSA-2048` signing, verification, or key-exchange paths.
+- **Digital signatures (issued record drawings, formal calculations,
+  engineering reports, add-on packages, and key-log checkpoints):** Target
+  **CNSA 2.0 / NIST FIPS 204 `ML-DSA-87`** (plus NIST SP 800-208 `LMS`/`XMSS`
+  for software/firmware signing, or `SLH-DSA`). Where browser/CA hardware cannot
+  yet emit pure PQC, use **CNSA 1.0 interim fallback (`P-384` / `ES384` or
+  `RSA-3072+`)** paired with server-side `ML-DSA-87` counter-signing.
+  `SignatureEnvelope` (`packages/bim-kernel/src/authorship/envelope.ts`)
+  already supports open algorithm IDs and 64 KB signatures.
+- **PKI / CA roots & TLS 1.3 transport (PP-26-4956 Steps 2–3):** Enforce
+  **TLS 1.3** with **FIPS 203 `ML-KEM-1024`** or **IETF RFC 10024** PQ/T hybrid
+  key exchange (`SecP384r1MLKEM1024` / `X25519MLKEM768`), and verify
+  **`RSA 3K` (≥ 3072-bit) or `P-384`** as the minimum base root size when
+  standing up or engaging providers on PQC CAs.
+- **Content digests / immutable pinning:** Keep digests algorithm-agile
+  (`<alg>:<hex>` via `CONTENT_DIGEST_RE` / `parseDigest`). Prefer **`sha384` /
+  `sha512`** (CNSA 2.0 Table I) alongside `sha256` legacy read compatibility;
+  never accept `md5` or `sha1`.
+- **Scope clarity:** Professional Engineer (PE) signing and sealing apply
+  strictly to **issued record drawings, formal calculations, and engineering
+  reports** — never to live/editable BIM models (engineers do not seal working
+  models in practice) and never to Git commits or PRs (Git `Signed-off-by` is
+  only the Apache-2.0 DCO contributor attestation). Model-level authorship and
+  provenance records are internal design-history attribution only.

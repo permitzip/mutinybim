@@ -7,15 +7,17 @@
 import * as THREE from "three";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
-import { asElementId, elementEntries, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
+import { asElementId, elementEntries, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, type Aabb3, type CropBox3d, type CropFace, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type View3dCamera, findLevelByName, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { liveDisplayOf, liveViewRangeExcludes, type CategoryView } from "./live-display";
 import { livePlanSymbols, symbolPositions, type LivePlanText } from "./live-plan-graphics";
+import { buildVectorUnderlayBatches, mountVectorUnderlays } from "./vector-underlays";
 import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-heatmap";
 import { SceneLightingController, type SceneLightEmitter, type SceneLightingPreset } from "./scene-lighting";
+import { updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
 import { PlanFootprintGrid } from "./plan-near-miss";
 import { ifcPlacementToScene, kernelToScene, MM, sceneToKernel, toColumnMajor, type Mat4Rows, type Vec3Tuple } from "./coords";
 import { robustCore } from "./framing";
-import { DEFAULT_ELEVATIONS, modelSolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { applyCeilingGridUVs, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralMaterialMaps } from "./procedural-textures";
 import { materialOf, parseHexColor, type MaterialPattern } from "@permitzip/bim-kernel";
@@ -223,6 +225,11 @@ interface NativeEntry {
   readonly batch?: { readonly owners: MeshBatch["owners"]; readonly triangleOwner: MeshBatch["triangleOwner"] };
 }
 
+interface NativeInstanceSlot {
+  readonly object: THREE.InstancedMesh;
+  readonly index: number;
+}
+
 /** A drawing view's visual style, as the live model shows it. */
 export type ViewerVisualStyle = "wireframe" | "hidden_line" | "shaded" | "shaded_edges";
 
@@ -263,20 +270,36 @@ export function choosePickHits<P>(hits: readonly { readonly pick: P; readonly se
 }
 
 /**
- * Detect CPU software WebGL renderers (SwiftShader, llvmpipe, Windows Basic Render Driver)
- * where per-fragment 9-tap PCF shadows and PMREM IBL cut frame rate in half and starve UI input.
+ * Probe the active WebGL GPU renderer, software-fallback status, and max texture size
+ * so both the 3D viewer and 2D sheet rasterizer automatically adapt to the host machine.
  */
-function isSoftwareWebGL(renderer: THREE.WebGLRenderer): boolean {
+function probeWebGLGpu(renderer: THREE.WebGLRenderer): {
+  readonly renderer: string | null;
+  readonly isSoftwareGpu: boolean;
+  readonly maxTextureSize: number | null;
+} {
   try {
     const gl = renderer.getContext();
     const dbg = gl.getExtension("WEBGL_debug_renderer_info");
     const unmasked = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? "") : "";
     const basic = String(gl.getParameter(gl.RENDERER) ?? "");
-    return /swiftshader|llvmpipe|software|basic render driver|mesa offscreen/i.test(`${unmasked} ${basic}`);
+    const combined = `${unmasked} ${basic}`.trim();
+    const maxTex = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    return {
+      renderer: combined || null,
+      isSoftwareGpu: /swiftshader|llvmpipe|software|basic render driver|mesa offscreen/i.test(combined),
+      maxTextureSize: Number.isFinite(maxTex) && maxTex > 0 ? maxTex : null,
+    };
   } catch {
-    return false;
+    return { renderer: null, isSoftwareGpu: false, maxTextureSize: null };
   }
 }
+
+/**
+ * Serializes `FragmentsModels` worker teardown across viewer instances so
+ * branch switches and reloads never overlap two ~400-600 MB worker heaps.
+ */
+let pendingFragmentsDispose: Promise<void> = Promise.resolve();
 
 export class ModelViewer3D {
   readonly scene = new THREE.Scene();
@@ -291,6 +314,7 @@ export class ModelViewer3D {
   private readonly lightFocusScratch = new THREE.Vector3();
   private shadowsEnabled = true;
   private renderQuality: "draft" | "standard" | "high" = "standard";
+  private readonly deviceBudgets: DeviceResourceBudgets;
   private studioEnv: THREE.Texture | null = null;
   private paused = false;
   private contextLost = false;
@@ -335,6 +359,15 @@ export class ModelViewer3D {
   private readonly nativeRoot = new THREE.Group();
   /** Placement / move preview: drawn over the model, never picked. */
   private readonly ghostRoot = new THREE.Group();
+  private readonly positionPreviewRoot = new THREE.Group();
+  private readonly nativePickRoots = [this.nativeRoot, this.positionPreviewRoot];
+  /** Full travel bounds for the selected part, visible only in this viewer. */
+  private readonly travelGhostRoot = new THREE.Group();
+  private travelGhostMaterial: THREE.MeshBasicMaterial | null = null;
+  private travelGhostSelection: { readonly partId: ElementId; readonly typeId: ElementId } | null = null;
+  private positionPreview: { part: PartInstance; pose: { values: Record<string, ParamValue>; positionId?: string }; restore: Array<() => void> } | null = null;
+  private readonly redlineBeforeRoot = new THREE.Group();
+  private readonly redlineAfterRoot = new THREE.Group();
   /** Hover pre-highlight and group selection, over the model; never picked. */
   private readonly highlightRoot = new THREE.Group();
   private groundShadowPlane: THREE.Mesh | null = null;
@@ -348,10 +381,11 @@ export class ModelViewer3D {
   private selectedOverlayShown = false;
   /** Plan only: the plan symbols the printed drawing draws (a door's swing, a window's lines), over the cut; never picked. */
   private readonly planSymbolRoot = new THREE.Group();
+  private readonly cadUnderlayRoot = new THREE.Group();
   /** Trade-agnostic 3D false-color scalar heatmap overlay (e.g. illuminance, coverage); never picked. */
   private readonly scalarHeatmapRoot = new THREE.Group();
   private planSymbolMaterial: THREE.LineBasicMaterial | null = null;
-  /** Plan text textures by colour and text, kept across redraws; freed on dispose. */
+  /** Plan text textures by colour and text, LRU-bounded and freed on dispose. */
   private readonly planTextTextures = new Map<string, { texture: THREE.CanvasTexture; aspect: number }>();
   private solidsById = new Map<string, Solid[]>();
   /** Plan footprints by grid cell, for the near-miss pick. A draw marks them stale; they catch up when idle, or at the next near miss. */
@@ -361,6 +395,7 @@ export class ModelViewer3D {
   private lastSolids: Solid[] = [];
   private highlightIds: ReadonlySet<string> | null = null;
   private groupIds: ReadonlySet<string> | null = null;
+  private readonly focusSavedMaterials = new Map<THREE.Material, { readonly transparent: boolean; readonly opacity: number; readonly depthWrite: boolean }>();
   private readonly referenceRoot = new THREE.Group();
   private readonly markerRoot = new THREE.Group();
   private readonly palette: ViewerPalette;
@@ -380,7 +415,11 @@ export class ModelViewer3D {
   private authoredLevels: ReadonlySet<string> | null = null;
   private lastAuthored: { readonly accepted: ModelState; readonly view: ModelState } | null = null;
   private nativeEntries: NativeEntry[] = [];
+  /** Native objects owned by each id, rebuilt with `nativeEntries` on every authored draw. */
+  private readonly nativeEntriesByElement = new Map<ElementId, NativeEntry[]>();
   private readonly instanceLookup = new Map<THREE.InstancedMesh, ElementId[]>();
+  /** Instance matrices for one id, so private previews never walk unrelated slots. */
+  private readonly instanceSlotsByElement = new Map<ElementId, NativeInstanceSlot[]>();
   private readonly materials = new Map<string, { group: RenderGroup; tint?: number; material: THREE.MeshStandardMaterial }>();
   private readonly hiddenGroups = new Set<RenderGroup>();
   /** Phase, phase filter and group settings of what is open (null: everything shows). */
@@ -391,7 +430,7 @@ export class ModelViewer3D {
   private readonly toneMaterials = new Map<string, { group: RenderGroup; tint?: number; tone: "halftone" | "dashed"; material: THREE.MeshStandardMaterial }>();
   private dashedEdge: THREE.LineDashedMaterial | null = null;
   private readonly raycaster = new THREE.Raycaster();
-  private readonly clock = new THREE.Clock();
+  private lastFrameMs = 0;
   private mode: ViewMode = "3d";
   private visualStyle: ViewerVisualStyle = "shaded_edges";
   private sectionPlanes: THREE.Plane[] = [];
@@ -485,16 +524,18 @@ export class ModelViewer3D {
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onVisibilityChangeHandler);
     }
-    const softwareGpu = isSoftwareWebGL(this.renderer);
+    const gpu = probeWebGLGpu(this.renderer);
+    const softwareGpu = gpu.isSoftwareGpu;
+    this.deviceBudgets = updateDeviceGpuProfile(gpu);
     if (softwareGpu) {
       this.renderQuality = "draft";
     }
-    this.renderer.setPixelRatio(softwareGpu ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(softwareGpu ? 1 : Math.min(window.devicePixelRatio || 1, this.deviceBudgets.viewer3dMaxDpr));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = softwareGpu ? 1.0 : 1.05;
     this.renderer.shadowMap.enabled = !softwareGpu;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // Shadows only change when geometry, visibility, clipping, sun, or quality change — never on mouse hover/orbit.
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = !softwareGpu;
@@ -520,7 +561,8 @@ export class ModelViewer3D {
     const sun = new THREE.DirectionalLight(0xfff6ea, softwareGpu ? 2.3 : 2.2);
     sun.position.set(60, 100, 35);
     sun.castShadow = !softwareGpu;
-    sun.shadow.mapSize.set(2048, 2048);
+    const shadowSize = this.deviceBudgets.viewer3dShadowMapSize;
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 300;
     const sc = 45;
@@ -558,7 +600,7 @@ export class ModelViewer3D {
     groundShadow.name = "architectural-ground-shadow";
     this.groundShadowPlane = groundShadow;
     this.scene.add(groundShadow);
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.markerRoot, this.ghostRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, 0.15, 3000);
@@ -663,20 +705,27 @@ export class ModelViewer3D {
     this.syncAnimationLoop();
   }
 
+  private nextFrameDelta(): number {
+    const now = performance.now();
+    const dt = this.lastFrameMs > 0 ? Math.min(0.25, Math.max(0, (now - this.lastFrameMs) / 1000)) : 0;
+    this.lastFrameMs = now;
+    return dt;
+  }
+
   private syncAnimationLoop(): void {
     const hidden = typeof document !== "undefined" && document.hidden;
     if (hidden) this.walk.releaseAll();
     if (this.disposed || this.paused || this.contextLost || hidden) {
       this.renderer.setAnimationLoop(null);
     } else {
-      this.clock.getDelta();
+      this.lastFrameMs = performance.now();
       this.renderer.setAnimationLoop(() => this.tick());
     }
   }
 
   private tick() {
     if (this.disposed || this.paused || this.contextLost) return;
-    const delta = this.clock.getDelta();
+    const delta = this.nextFrameDelta();
     this.stepWalk(delta);
     this.controls.update(delta);
     this.renderer.info.reset();
@@ -723,6 +772,10 @@ export class ModelViewer3D {
   // ---------------------------------------------------------------- references
 
   async addReference(spec: ReferenceSpec): Promise<LoadedReference> {
+    // Wait for any previous viewer's FragmentsModels worker to finish tearing down so branch switches
+    // and reloads never overlap two ~400-600 MB worker heaps in the same Chromium renderer process.
+    await pendingFragmentsDispose;
+    if (this.disposed) throw new DOMException("Viewer disposed", "AbortError");
     const t0 = performance.now();
     const model = await this.fragments.load(spec.bytes, { modelId: spec.id, camera: this.camera() });
     // The importer recentres each file on its own base point; undo that so every
@@ -948,13 +1001,20 @@ export class ModelViewer3D {
    * provisional style.
    */
   setAuthored(accepted: ModelState, view: ModelState = accepted, levels: ReadonlySet<string> | null = this.authoredLevels) {
+    const preview = this.positionPreview;
+    const previousView = this.lastAuthored?.view;
+    const travelGhostSelection = this.travelGhostSelection;
+    this.clearTravelGhost();
+    this.clearPositionPreview();
     this.lastAuthored = { accepted, view };
     for (const entry of this.nativeEntries) {
       this.nativeRoot.remove(entry.object);
       disposeObject(entry.object);
     }
     this.nativeEntries = [];
+    this.nativeEntriesByElement.clear();
     this.instanceLookup.clear();
+    this.instanceSlotsByElement.clear();
     this.batchedIds = new Set();
     // The selected element is drawn alone below (never batched), so its batch overlay goes.
     if (this.selectedOverlayShown) {
@@ -1007,9 +1067,22 @@ export class ModelViewer3D {
         this.drawSolid(s, selected ? this.palette.selected : provisional.has(s.elementId) ? this.palette.provisional : materialFor(s), true, tones.get(s.elementId) === "dashed");
       }
     }
+    if (preview && view.elements[preview.part.id] === preview.part && view.elements[preview.part.typeId] === previousView?.elements[preview.part.typeId]) {
+      this.setPositionPreview(preview.part.id, preview.pose);
+    }
     this.keepInPlanCut(this.authoredBox());
     this.drawPlanSymbols();
+    this.drawCadUnderlays();
     this.invalidateShadows();
+    if (travelGhostSelection) {
+      const travelPart = view.elements[travelGhostSelection.partId];
+      const travelType = travelPart?.kind === "part" ? view.elements[travelPart.typeId] : undefined;
+      if (travelPart?.kind !== "part" || travelPart.typeId !== travelGhostSelection.typeId || travelType?.kind !== "part_type") {
+        this.travelGhostSelection = null;
+      } else {
+        this.refreshTravelGhost(view);
+      }
+    }
     // Previews (a drag, a route being drawn) leave the orbit point alone; it follows the model once the edit lands.
     if (view === accepted) void this.refreshOrbitFallback();
   }
@@ -1114,6 +1187,213 @@ export class ModelViewer3D {
     this.keepInPlanCut(new THREE.Box3().setFromObject(this.ghostRoot));
   }
 
+  /** Show every declared travel as its complete kernel-proven envelope. */
+  setTravelGhost(partId: string, enabled: boolean): string | null {
+    this.clearTravelGhost();
+    if (!enabled) {
+      this.travelGhostSelection = null;
+      return null;
+    }
+    this.travelGhostSelection = null;
+    const model = this.lastAuthored?.view;
+    const part = model?.elements[partId];
+    if (!model || part?.kind !== "part" || part.planned !== undefined) return "Select a placed part to show its travel.";
+    const type = model.elements[part.typeId];
+    if (type?.kind !== "part_type") return "This part has no loaded type definition for its travel.";
+    this.travelGhostSelection = { partId: part.id, typeId: type.id };
+    const refusal = this.drawTravelGhost(model, part, type, false);
+    if (refusal) this.travelGhostSelection = null;
+    return refusal;
+  }
+
+  private drawTravelGhost(model: ModelState, part: PartInstance, type: PartTypeElement, keepHidden: boolean): string | null {
+    const partSolids = this.solidsById.get(part.id) ?? [];
+    const hidden = this.hiddenElements.has(part.id) ||
+      Boolean(this.authoredLevels && !this.authoredLevels.has(part.partition?.level ?? "L1")) ||
+      partSolids.length === 0 || partSolids.every((solid) => this.hiddenGroups.has(solid.group));
+    if (hidden) return keepHidden ? null : "This part is hidden in the current view.";
+    const travels = type.definition.positions?.filter((position) => position.role === "travel" && position.sweep) ?? [];
+    if (travels.length === 0) return "This part type has no named travel to show.";
+
+    const envelopes = partClearances(model, part);
+    const staged: THREE.Mesh[] = [];
+    try {
+      for (const travel of travels) {
+        const sweep = travel.sweep!;
+        const result = partSweep(type.definition, part.values, sweep);
+        if ("refusedAt" in result) {
+          const why = result.unloaded ? "the part geometry is not loaded" : result.why;
+          throw new Error(`${travel.name} cannot be shown across its full travel because ${why}.`);
+        }
+        if (result.uncertified && !result.reach) throw new Error(`${travel.name} has no guaranteed full-travel envelope because ${result.uncertified}.`);
+        const envelope = envelopes.find((candidate) => candidate.id === `${travel.id}.swept`);
+        if (!envelope) throw new Error(`${travel.name} has no full-travel envelope in the current model.`);
+        const placed = envelope.uncertified
+          ? placeClearance(
+              { ...envelope, min: envelope.reach!.min, max: envelope.reach!.max },
+              part,
+              partBaseMm(model, part),
+              partFloorMm(model, part),
+            )
+          : envelope;
+        const geometry = travelEnvelopeGeometry(placed);
+        const mesh = new THREE.Mesh(geometry, this.travelMaterial());
+        mesh.renderOrder = 11;
+        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 1), this.palette.edge));
+        staged.push(mesh);
+      }
+      for (const mesh of staged) this.travelGhostRoot.add(mesh);
+      return null;
+    } catch (error) {
+      for (const mesh of staged) disposeObject(mesh);
+      return error instanceof Error ? error.message : "The part's full-travel envelope could not be shown.";
+    }
+  }
+
+  /** True while the viewer has an active local travel-envelope request. */
+  hasTravelGhost(): boolean {
+    return this.travelGhostSelection !== null;
+  }
+
+  private refreshTravelGhost(model: ModelState): void {
+    const selection = this.travelGhostSelection;
+    if (!selection) return;
+    const part = model.elements[selection.partId];
+    const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
+    if (part?.kind !== "part" || part.typeId !== selection.typeId || type?.kind !== "part_type") {
+      this.travelGhostSelection = null;
+      return;
+    }
+    const refusal = this.drawTravelGhost(model, part, type, true);
+    if (refusal) this.travelGhostSelection = null;
+  }
+
+  private travelMaterial(): THREE.MeshBasicMaterial {
+    if (!this.travelGhostMaterial) {
+      this.travelGhostMaterial = new THREE.MeshBasicMaterial({
+        color: this.palette.hover.color,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+    }
+    this.travelGhostMaterial.color.copy(this.palette.hover.color);
+    return this.travelGhostMaterial;
+  }
+
+  private clearTravelGhost(): void {
+    for (const child of [...this.travelGhostRoot.children]) {
+      this.travelGhostRoot.remove(child);
+      disposeObject(child);
+    }
+  }
+
+  /** Display a private pose of the selected part. Only Set submits a model command. */
+  setPositionPreview(partId: string, pose: { values: Record<string, ParamValue>; positionId?: string } | null): string | null {
+    if (!pose) {
+      if (this.positionPreview?.part.id === partId) this.clearPositionPreview();
+      return null;
+    }
+    const view = this.lastAuthored?.view;
+    const part = view?.elements[partId];
+    if (!view || part?.kind !== "part") return null;
+    try {
+      const posed = { ...part, ...pose, values: { ...part.values, ...pose.values } };
+      const solids = elementSolids(posed, this.elevations, view);
+      if (!this.positionPreview || this.positionPreview.part !== part) {
+        this.clearPositionPreview();
+        this.positionPreview = { part, pose, restore: this.hidePartForPreview(part.id) };
+      }
+      this.positionPreview.pose = pose;
+      this.clearPoseMeshes();
+      // Without a visible original (hidden group, level or phase) there is nothing to replace.
+      if (!this.positionPreview.restore.length) return null;
+      for (const solid of solids) {
+        if (this.hiddenGroups.has(solid.group)) continue;
+        const geometry = solidGeometry(solid);
+        const mesh = new THREE.Mesh(geometry, this.palette.selected);
+        placeSolid(mesh, solid);
+        mesh.userData.elementId = part.id;
+        mesh.userData.positionPreview = true;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.selectedEdge));
+        this.positionPreviewRoot.add(mesh);
+      }
+      this.invalidateShadows();
+      return null;
+    } catch (error) {
+      this.clearPositionPreview();
+      return error instanceof Error ? error.message : "This position could not be drawn.";
+    }
+  }
+
+  /** Find the saved objects once per scrub, including every primitive in a shared instance batch. */
+  private hidePartForPreview(id: ElementId): Array<() => void> {
+    const restore: Array<() => void> = [];
+    for (const { object, batch } of this.nativeEntriesByElement.get(id) ?? []) {
+      if (!object.visible || batch || object instanceof THREE.InstancedMesh) continue;
+      object.visible = false;
+      restore.push(() => { object.visible = true; });
+    }
+    for (const { object, index } of this.instanceSlotsByElement.get(id) ?? []) {
+      if (!object.visible) continue;
+      const matrix = new THREE.Matrix4();
+      object.getMatrixAt(index, matrix);
+      object.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
+      object.instanceMatrix.needsUpdate = true;
+      restore.push(() => {
+        object.setMatrixAt(index, matrix);
+        object.instanceMatrix.needsUpdate = true;
+      });
+    }
+    return restore;
+  }
+
+  private clearPoseMeshes(): void {
+    disposeObject(this.positionPreviewRoot);
+    this.positionPreviewRoot.clear();
+  }
+
+  private clearPositionPreview(): void {
+    if (!this.positionPreview) return;
+    for (const restore of this.positionPreview.restore) restore();
+    this.positionPreview = null;
+    this.clearPoseMeshes();
+    this.invalidateShadows();
+  }
+
+
+  /** Draw historical outlines & translucent ghosts outside live batches, picking, extents and placement previews. */
+  setRedlineComparison(sides: { readonly before: readonly Solid[]; readonly after: readonly Solid[] } | null): void {
+    for (const [root, solids, lineMat, fillMat, order] of [
+      [this.redlineBeforeRoot, sides?.before, this.palette.redlineBefore, this.palette.redlineBeforeFill, 20],
+      [this.redlineAfterRoot, sides?.after, this.palette.redlineAfter, this.palette.redlineAfterFill, 21],
+    ] as const) {
+      disposeObject(root);
+      root.clear();
+      for (const solid of solids ?? []) {
+        const body = solidGeometry(solid);
+        const mesh = new THREE.Mesh(body, fillMat);
+        placeSolid(mesh, solid);
+        mesh.renderOrder = order - 2;
+        root.add(mesh);
+        const line = new THREE.LineSegments(new THREE.EdgesGeometry(body, 30), lineMat);
+        placeSolid(line, solid);
+        line.computeLineDistances();
+        line.renderOrder = order;
+        root.add(line);
+      }
+    }
+  }
+
+  /** Showing another side only changes outline visibility, not model geometry or the camera. */
+  setRedlineComparisonSide(side: "both" | "before" | "after"): void {
+    this.redlineBeforeRoot.visible = side !== "after";
+    this.redlineAfterRoot.visible = side !== "before";
+  }
+
   /**
    * Pre-highlight what the pointer would select (the piece, or its run, branch
    * or system after Tab). Cost follows the highlighted pieces, not the model.
@@ -1157,6 +1437,75 @@ export class ModelViewer3D {
     this.groupIds = ids && ids.size > 0 ? ids : null;
     this.drawOverlay(this.groupRoot, this.groupIds, this.palette.groupSelected);
     this.drawHighlight();
+  }
+
+  /**
+   * Focus/X-ray isolate a set of elements: softly ghosts all non-focused model
+   * and linked geometry (`opacity: 0.14`, `depthWrite: false`) while keeping
+   * the focused elements brightly highlighted and outlined on top. Pass `null`
+   * to restore normal shading losslessly.
+   */
+  setFocusIsolation(ids: ReadonlySet<string> | null) {
+    const next = ids && ids.size > 0 ? new Set(ids) : null;
+    const dimMat = (mat: THREE.Material) => {
+      if (!("opacity" in mat) || typeof mat.opacity !== "number") return;
+      if (!this.focusSavedMaterials.has(mat)) {
+        this.focusSavedMaterials.set(mat, {
+          transparent: Boolean(mat.transparent),
+          opacity: mat.opacity,
+          depthWrite: Boolean(mat.depthWrite),
+        });
+      }
+      mat.transparent = true;
+      mat.opacity = 0.14;
+      mat.depthWrite = false;
+      mat.needsUpdate = true;
+    };
+    const restoreAll = () => {
+      for (const [mat, saved] of this.focusSavedMaterials.entries()) {
+        mat.transparent = saved.transparent;
+        mat.opacity = saved.opacity;
+        mat.depthWrite = saved.depthWrite;
+        mat.needsUpdate = true;
+      }
+      this.focusSavedMaterials.clear();
+    };
+    if (!next) {
+      restoreAll();
+      this.palette.edge.visible = this.visualStyle === "hidden_line" || this.visualStyle === "shaded_edges";
+      return;
+    }
+    for (const entry of this.materials.values()) dimMat(entry.material);
+    for (const entry of this.toneMaterials.values()) dimMat(entry.material);
+    this.referenceRoot.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (mat) dimMat(mat);
+      }
+    });
+    this.palette.edge.visible = true;
+    this.setGroupSelection(next);
+  }
+
+  /** Smoothly frame the 3D camera around the given authored element ids (padded for context). Returns true if any solid matched. */
+  async frameElements(ids: readonly string[], animate = true): Promise<boolean> {
+    const box = new THREE.Box3();
+    const tmp = new THREE.Box3();
+    for (const id of ids) {
+      for (const s of this.solidsById.get(id) ?? []) {
+        const geo = solidGeometry(s);
+        const mesh = new THREE.Mesh(geo);
+        placeSolid(mesh, s);
+        mesh.updateMatrixWorld(true);
+        tmp.setFromObject(mesh);
+        if (!tmp.isEmpty()) box.union(tmp);
+        geo.dispose();
+      }
+    }
+    if (box.isEmpty()) return false;
+    box.expandByScalar(1.5);
+    await this.frame(box, animate);
+    return true;
   }
 
   private drawOverlay(root: THREE.Group, ids: ReadonlySet<string> | null, material: THREE.Material) {
@@ -1229,6 +1578,11 @@ export class ModelViewer3D {
   setGroupVisible(group: RenderGroup, visible: boolean) {
     if (visible) this.hiddenGroups.delete(group);
     else this.hiddenGroups.add(group);
+    const model = this.lastAuthored?.view;
+    if (model && this.travelGhostSelection) {
+      this.clearTravelGhost();
+      this.refreshTravelGhost(model);
+    }
   }
 
   /** One material per group, system colour, and registered material id (so instancing & wall batching still share materials). */
@@ -1363,7 +1717,15 @@ export class ModelViewer3D {
       mesh.add(edges);
     } else if (outline) mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), material === this.palette.selected ? this.palette.selectedEdge : this.palette.edge));
     this.nativeRoot.add(mesh);
-    this.nativeEntries.push({ object: mesh, elementId: s.elementId });
+    const entry = { object: mesh, elementId: s.elementId };
+    this.nativeEntries.push(entry);
+    this.indexNativeEntry(s.elementId, entry);
+  }
+
+  private indexNativeEntry(elementId: ElementId, entry: NativeEntry): void {
+    const entries = this.nativeEntriesByElement.get(elementId);
+    if (entries) entries.push(entry);
+    else this.nativeEntriesByElement.set(elementId, [entry]);
   }
 
   /** Many elements' meshes as one draw (walls on one level), with one outline. */
@@ -1387,6 +1749,10 @@ export class ModelViewer3D {
   /** The element a native hit belongs to: an instance's, a batch triangle's owner, or the mesh's own. */
   private hitElementId(h: THREE.Intersection): string | null {
     if (h.object instanceof THREE.InstancedMesh) return this.instanceLookup.get(h.object)?.[h.instanceId ?? -1] ?? null;
+    if (h.object.userData.positionPreview === true) {
+      const previewId: unknown = h.object.userData.elementId;
+      return typeof previewId === "string" ? previewId : null;
+    }
     const batch = this.batchOf(h.object);
     if (batch) return batchOwnerAt(batch, h.faceIndex);
     const id: unknown = h.object.userData.elementId;
@@ -1420,9 +1786,17 @@ export class ModelViewer3D {
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
-      this.instanceLookup.set(mesh, list.map((s) => s.elementId));
+      const owners = list.map((s) => s.elementId);
+      this.instanceLookup.set(mesh, owners);
       this.nativeRoot.add(mesh);
-      this.nativeEntries.push({ object: mesh, elementId: list[0]!.elementId });
+      const entry = { object: mesh, elementId: list[0]!.elementId };
+      this.nativeEntries.push(entry);
+      list.forEach((solid, index) => {
+        const slots = this.instanceSlotsByElement.get(solid.elementId);
+        const slot = { object: mesh, index };
+        if (slots) slots.push(slot);
+        else this.instanceSlotsByElement.set(solid.elementId, [slot]);
+      });
     }
   }
 
@@ -1504,6 +1878,7 @@ export class ModelViewer3D {
     this.applyClipping();
     this.placeMarkers();
     this.drawPlanSymbols();
+    this.drawCadUnderlays();
     for (const { model } of this.references.values()) model.useCamera(this.camera());
     void this.fragments.update(true);
   }
@@ -1553,9 +1928,20 @@ export class ModelViewer3D {
     for (const t of texts) {
       const key = `${color}|${t.text}`;
       let made = this.planTextTextures.get(key);
-      if (!made) {
+      if (made) {
+        this.planTextTextures.delete(key);
+        this.planTextTextures.set(key, made);
+      } else {
         made = planTextTexture(t.text, color);
         this.planTextTextures.set(key, made);
+        const maxTextures = this.deviceBudgets.viewer3dPlanTextTexturesMax;
+        while (this.planTextTextures.size > maxTextures) {
+          const oldest = this.planTextTextures.keys().next();
+          if (oldest.done) break;
+          const evicted = this.planTextTextures.get(oldest.value);
+          this.planTextTextures.delete(oldest.value);
+          evicted?.texture.dispose();
+        }
       }
       const { texture, aspect } = made;
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true }));
@@ -1582,6 +1968,36 @@ export class ModelViewer3D {
   planSymbolCount(): number {
     let n = 0;
     for (const child of this.planSymbolRoot.children) if (typeof child.userData.planSymbols === "number") n += child.userData.planSymbols;
+    return n;
+  }
+
+  /**
+   * 3D-placed vector CAD/PDF underlays (floor plans on levels, vertical
+   * elevations/sections on reference planes or section view planes, or any 3D plane).
+   * Drawn as one vertex-colored `LineSegments` batch per underlay.
+   */
+  private drawCadUnderlays() {
+    if (!this.lastAuthored) {
+      mountVectorUnderlays(this.cadUnderlayRoot, [], PLAN_SYMBOL_RENDER_ORDER + 1);
+      this.renderer.domElement.dataset.cadUnderlays = "0";
+      this.renderer.domElement.dataset.cadUnderlaySegments = "0";
+      return;
+    }
+    const batches = buildVectorUnderlayBatches(this.lastAuthored.view.elements, {
+      mode: this.mode,
+      activeViewId: this.categoryView?.id ?? null,
+      inkColorHex: `#${this.palette.edge.color.getHexString()}`,
+      hidden: (id) => this.hiddenElements.has(id),
+    });
+    const total = mountVectorUnderlays(this.cadUnderlayRoot, batches, PLAN_SYMBOL_RENDER_ORDER + 1);
+    this.renderer.domElement.dataset.cadUnderlays = String(batches.length);
+    this.renderer.domElement.dataset.cadUnderlaySegments = String(total);
+  }
+
+  /** Number of 3D vector CAD/PDF underlay segments currently mounted in the viewer. */
+  cadUnderlaySegmentCount(): number {
+    let n = 0;
+    for (const child of this.cadUnderlayRoot.children) if (typeof child.userData.cadSegments === "number") n += child.userData.cadSegments;
     return n;
   }
 
@@ -1761,7 +2177,7 @@ export class ModelViewer3D {
       if (this.groundShadowPlane) this.groundShadowPlane.visible = shadowsActive;
     } else {
       this.renderer.toneMappingExposure = 1.05;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.deviceBudgets.viewer3dMaxDpr));
       this.renderer.shadowMap.enabled = true;
       if (!this.studioEnv) this.studioEnv = buildStudioEnvironment(this.renderer);
       if (this.studioEnv) {
@@ -1769,7 +2185,8 @@ export class ModelViewer3D {
         this.scene.environmentIntensity = 0.65;
       }
       if (this.sunLight) {
-        this.sunLight.shadow.mapSize.set(2048, 2048);
+        const shadowSize = this.deviceBudgets.viewer3dShadowMapSize;
+        this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
         this.sunLight.shadow.map?.dispose();
         this.sunLight.shadow.map = null;
         this.sunLight.castShadow = shadowsActive;
@@ -2660,11 +3077,15 @@ export class ModelViewer3D {
     this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera());
     const planes = this.renderer.clippingPlanes;
     const hits: { readonly pick: Pick & { source: "native"; distance: number }; readonly seeThrough: boolean }[] = [];
-    for (const h of this.raycaster.intersectObjects(this.nativeRoot.children, true)) {
+    const previewPartId = this.positionPreview?.part.id ?? null;
+    for (const h of this.raycaster.intersectObjects(this.nativePickRoots, true)) {
       if (!keptByPlanes(planes, h.point)) continue;
       if (!(h.object instanceof THREE.Mesh || h.object instanceof THREE.InstancedMesh)) continue;
       const id = this.hitElementId(h);
       if (typeof id !== "string" || (accept && !accept(id))) continue;
+      // The saved meshes keep their id while a private pose is drawn. Only the
+      // replacement's own ray hits are valid for that id until the preview clears.
+      if (id === previewPartId && h.object.userData.positionPreview !== true) continue;
       const seeThrough = this.isSeeThroughPick(id);
       hits.push({ pick: { source: "native", elementId: asElementId(id), point: h.point, distance: h.distance }, seeThrough });
       if (!seeThrough) break;
@@ -3005,8 +3426,15 @@ export class ModelViewer3D {
     this.controls.dispose();
     for (const entry of this.nativeEntries) disposeObject(entry.object);
     disposeObject(this.ghostRoot);
+    this.clearPositionPreview();
+    this.clearTravelGhost();
+    this.travelGhostMaterial?.dispose();
+    this.travelGhostMaterial = null;
+    disposeObject(this.redlineBeforeRoot);
+    disposeObject(this.redlineAfterRoot);
     disposeObject(this.joinRoot);
     disposeObject(this.planSymbolRoot);
+    disposeObject(this.cadUnderlayRoot);
     disposeObject(this.scalarHeatmapRoot);
     this.lightingController?.dispose();
     disposeObject(this.selectedRoot);
@@ -3022,13 +3450,18 @@ export class ModelViewer3D {
         m.dispose();
       }
     }
+    for (const entry of this.materials.values()) entry.material.dispose();
+    this.materials.clear();
     for (const entry of this.toneMaterials.values()) entry.material.dispose();
+    this.toneMaterials.clear();
     this.dashedEdge?.dispose();
     disposeEnvironmentTexture(this.studioEnv);
     this.studioEnv = null;
     this.sunLight?.shadow.map?.dispose();
     this.palette.dispose();
-    void this.fragments.dispose();
+    pendingFragmentsDispose = pendingFragmentsDispose
+      .then(() => this.fragments.dispose())
+      .catch(() => undefined);
     const canvasEl = this.renderer.domElement;
     canvasEl.removeEventListener("webglcontextlost", this.onContextLostHandler);
     canvasEl.removeEventListener("webglcontextrestored", this.onContextRestoredHandler);
@@ -3082,6 +3515,23 @@ function disposeObject(object: THREE.Object3D) {
   object.traverse((child) => {
     if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) child.geometry.dispose();
   });
+}
+
+function travelEnvelopeGeometry(envelope: PlacedClearance): THREE.BufferGeometry {
+  const lower = envelope.corners.map((point) => kernelToScene(point.x, point.y, envelope.bottomMm));
+  const upper = envelope.corners.map((point) => kernelToScene(point.x, point.y, envelope.topMm));
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([...lower, ...upper].flatMap((point) => [...point]), 3));
+  geometry.setIndex([
+    0, 2, 1, 0, 3, 2,
+    4, 5, 6, 4, 6, 7,
+    0, 1, 5, 0, 5, 4,
+    1, 2, 6, 1, 6, 5,
+    2, 3, 7, 2, 7, 6,
+    3, 0, 4, 3, 4, 7,
+  ]);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 async function storeyItems(model: FragmentsModel): Promise<{ name: string; localIds: number[] }[]> {

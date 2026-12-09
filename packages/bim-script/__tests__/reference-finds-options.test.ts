@@ -78,9 +78,11 @@ describe("reference-finds-options", () => {
     expect(KIT_RECIPES.find((r) => r.name === hit?.name)?.steps.join(" ")).toContain("Export IFC");
   });
 
-  it("routes.along no longer promises conduit or tray, and says conduit is refused", () => {
+  it("routes.along routes conduit (not tray), and routes.conduit and routes.ductBank are found by their trade words", () => {
     const along = KIT_ENTRIES.find((e) => e.name === "routes.along");
     expect(along?.summary).not.toMatch(/conduit or tray/);
-    expect(along?.summary).toContain("Conduit isn't routed yet");
+    expect(along?.summary).toContain("duct, pipe or conduit run");
+    expect(KIT_ENTRIES.find((e) => e.name === "routes.conduit")?.topics).toEqual(expect.arrayContaining(["emt", "pvc", "bend radius"]));
+    expect(KIT_ENTRIES.find((e) => e.name === "routes.ductBank")?.topics).toEqual(expect.arrayContaining(["duct bank", "below grade"]));
   });
 });

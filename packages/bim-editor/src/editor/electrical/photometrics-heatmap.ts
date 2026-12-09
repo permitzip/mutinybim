@@ -8,13 +8,14 @@ import {
 import {
   collectPlacedLuminaires,
   evaluateEgressPhotometrics,
+  evaluateExteriorSitePhotometrics,
   evaluateNormalPhotometrics,
   sampleCandela,
   type PlacedLuminaire,
 } from '@permitzip/bim-pack-electrical'
 import type { ScalarHeatmapCell, ScalarHeatmapOverlay, SceneLightEmitter } from '@permitzip/bim-viewer-3d'
 
-export type PhotometricsHeatmapMode = 'off' | 'normal' | 'normal_simplified' | 'surfaces' | 'egress'
+export type PhotometricsHeatmapMode = 'off' | 'normal' | 'normal_simplified' | 'surfaces' | 'egress' | 'site'
 
 const MM_PER_FT = 304.8
 
@@ -45,6 +46,43 @@ export function buildPhotometricsHeatmap(
     return { overlay: null, summary: '3D photometric heatmap off.', pass: true }
   }
 
+  if (mode === 'site') {
+    const res = evaluateExteriorSitePhotometrics(model, {
+      gridSpacingFt: 6,
+      maxPropertyLineFc: 0.5,
+    })
+    const cellMm = res.gridSpacingFt * MM_PER_FT * 0.94
+    const cells: ScalarHeatmapCell[] = res.gridPoints.map((pt) => ({
+      xMm: pt.xMm,
+      yMm: pt.yMm,
+      // Lift slightly above asphalt/sidewalk top face so the 3D heatmap never z-fights with site slabs
+      zMm: pt.zMm + 45,
+      widthMm: cellMm,
+      depthMm: cellMm,
+      value: pt.fc,
+      fail: pt.fail,
+    }))
+    const overlay: ScalarHeatmapOverlay | null =
+      cells.length > 0
+        ? {
+            cells,
+            minValue: 0,
+            maxValue: Math.max(3.5, res.overallMaxFc),
+            threshold: 0.2,
+            palette: 'viridis',
+            opacity: 0.72,
+          }
+        : null
+    return {
+      overlay,
+      summary:
+        cells.length > 0
+          ? `Site photometrics (${res.pass ? 'PASS' : 'CHECK'}): Avg ${res.overallAvgFc.toFixed(2)} fc · Min ${res.overallMinFc.toFixed(2)} fc · PL max ${res.maxSpillFc.toFixed(2)} fc (${res.gridSpacingFt}' grid).`
+          : 'No exterior site parking/paving zones found for 3D site heatmap.',
+      pass: res.pass,
+    }
+  }
+
   if (mode === 'egress') {
     const res = evaluateEgressPhotometrics(model, {
       ...(levelId ? { level: levelId } : {}),
@@ -53,7 +91,8 @@ export function buildPhotometricsHeatmap(
       calculationMode: 'detailed',
     })
     const defaultCellMm = res.gridSpacingFt * MM_PER_FT
-    const cells: ScalarHeatmapCell[] = res.gridPoints.map((pt) => {
+    const checkedPoints = res.paths.flatMap((path) => path.evidence.status === 'not_checked' ? [] : path.gridPoints)
+    const cells: ScalarHeatmapCell[] = checkedPoints.map((pt) => {
       const sz = pt.cellSizeMm ?? defaultCellMm * 0.96
       return {
         xMm: pt.xMm,
@@ -80,8 +119,10 @@ export function buildPhotometricsHeatmap(
     const summary =
       res.paths.length === 0
         ? 'Egress 3D heatmap: no corridor, stair, or exit discharge paths found on this level.'
-        : `Egress 3D heatmap (${res.pass ? 'PASS' : 'FAIL'}): ${res.passingPaths}/${res.paths.length} paths pass (incl. 3D stair treads) — init ${res.overallAvgFc.toFixed(1)} avg / ${res.overallMinFc.toFixed(2)} min fc, 90-min ${res.overallAvgFc90Min.toFixed(1)} / ${res.overallMinFc90Min.toFixed(2)} fc.`
-    return { overlay, summary, pass: res.pass }
+        : res.coverage.status === 'not_checked'
+          ? 'Egress 3D heatmap: not checked for every path. Review the route and emergency fixture evidence.'
+          : `Egress 3D heatmap (${res.pass ? 'PASS' : 'FAIL'}): ${res.passingPaths}/${res.paths.length} paths pass (incl. 3D stair treads) — init ${res.overallAvgFc.toFixed(1)} avg / ${res.overallMinFc.toFixed(2)} min fc, 90-min ${res.overallAvgFc90Min.toFixed(1)} / ${res.overallMinFc90Min.toFixed(2)} fc.`
+    return { overlay, summary, pass: res.coverage.status === 'pass' }
   }
 
   if (mode === 'surfaces') {
@@ -286,15 +327,26 @@ function resolveFixtureLocalBounds(
   if (!Number.isFinite(minX)) return { part: el, box: null }
 
   // Choose the optical bottom lens primitive:
+  // - For floor-hosted site light poles, pick the TOP luminaire head (highest maxZ) so the lens hugs the 18 ft shoebox head, not the concrete footing!
+  // - For pathway bollards, pick the top cylinder and place the optical emitter collar just below the cap (~120 mm down from maxZ).
   // - For wall sconces, pick the projecting luminaire body (largest maxY projection off the wall) so the lens hugs the sconce bottom, not the thin backplate.
   // - For ceiling/pendant fixtures, pick the lowest Z primitive (e.g., troffer's central volumetric diffuser strip, downlight bezel, or linear pendant bar).
   let lensPrim = boxes[0]!
-  if (lum.mountKind === 'wall') {
+  let lensZMm: number
+  if (lum.mountKind === 'pole') {
+    lensPrim = boxes.reduce((best, cur) => (cur.maxZ > best.maxZ ? cur : best), boxes[0]!)
+    lensZMm = lensPrim.minZ - 4
+  } else if (lum.mountKind === 'bollard') {
+    lensPrim = boxes.reduce((best, cur) => (cur.maxZ > best.maxZ ? cur : best), boxes[0]!)
+    lensZMm = Math.max(lensPrim.minZ + 120, lensPrim.maxZ - 120)
+  } else if (lum.mountKind === 'wall') {
     const projecting = boxes.filter((b) => b.maxY - b.minY >= 50)
     const pool = projecting.length > 0 ? projecting : boxes
     lensPrim = pool.reduce((best, cur) => (cur.minZ < best.minZ ? cur : best), pool[0]!)
+    lensZMm = lensPrim.minZ - 2
   } else {
     lensPrim = boxes.reduce((best, cur) => (cur.minZ < best.minZ ? cur : best), boxes[0]!)
+    lensZMm = lensPrim.minZ - 2
   }
 
   const inset = 14
@@ -309,7 +361,7 @@ function resolveFixtureLocalBounds(
       maxY,
       minZ,
       maxZ,
-      lensCenter: [(lensPrim.minX + lensPrim.maxX) * 0.5, (lensPrim.minY + lensPrim.maxY) * 0.5, lensPrim.minZ - 2],
+      lensCenter: [(lensPrim.minX + lensPrim.maxX) * 0.5, (lensPrim.minY + lensPrim.maxY) * 0.5, lensZMm],
       lensSizeXY: [lx, ly],
       isRound: lensPrim.isCylinderZ || (lum.mountKind === 'ceiling' && Math.abs(lx - ly) < 30 && lx < 300),
     },
@@ -427,23 +479,29 @@ export function buildSceneLightEmitters(model: ModelState): readonly SceneLightE
       dir = [0, 0, -1]
     }
 
-    // Architectural CCT tints: 3500K warm architectural downlights/pendants, 4000K clean commercial troffers, 3000K exterior wall sconces
+    // Architectural CCT tints: 3500K warm architectural downlights/pendants, 4000K clean commercial troffers & area poles, 3000K exterior sconces/bollards
     const profileKey = lum.photo.profileId.toLowerCase()
     const colorHex =
       profileKey.includes('troffer')
         ? 0xfff8ee
-        : profileKey.includes('exterior') || lum.mountKind === 'wall'
-          ? 0xffe4b8
-          : 0xfff0d9
+        : lum.mountKind === 'pole'
+          ? 0xfff1d6
+          : profileKey.includes('exterior') || lum.mountKind === 'wall' || lum.mountKind === 'bollard'
+            ? 0xffe4b8
+            : 0xfff0d9
 
-    // Size ceiling SpotLight reach to ~1.65x mounting height so Three.js's `(1 - (d/D)^4)^2`
-    // attenuation window keeps >=70% output at the finished floor (downward spotlights never light
-    // the downward-facing slab underside because dot(N_underside, L) <= 0).
-    const mountingHeightMm = Math.max(2000, lum.zMm - lum.levelElevationMm)
+    // Size SpotLight reach from actual emitter head elevation so tall 18 ft exterior site poles reach
+    // across parking stalls (~16–18 m) while interior ceiling fixtures stay bounded to their storey (~1.65x mount height).
+    const headHeightMm = Math.max(900, emitterPos[2] - lum.levelElevationMm)
+    const mountingHeightMm = lum.mountKind === 'pole' || lum.mountKind === 'bollard' ? headHeightMm : Math.max(2000, lum.zMm - lum.levelElevationMm)
     const rangeMm =
-      lum.mountKind === 'wall'
-        ? Math.max(3600, Math.min(5800, mountingHeightMm * 1.8))
-        : Math.max(4200, Math.min(6400, mountingHeightMm * 1.65))
+      lum.mountKind === 'pole'
+        ? Math.max(12000, Math.min(22000, mountingHeightMm * 3.1))
+        : lum.mountKind === 'bollard'
+          ? Math.max(3200, Math.min(5500, mountingHeightMm * 4.5))
+          : lum.mountKind === 'wall'
+            ? Math.max(3600, Math.min(5800, mountingHeightMm * 1.8))
+            : Math.max(4200, Math.min(6400, mountingHeightMm * 1.65))
 
     const emScale = lum.photo.isEmergency ? lum.photo.emergencyScale : 0
     out.push({

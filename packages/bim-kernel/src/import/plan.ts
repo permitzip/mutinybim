@@ -13,7 +13,9 @@ import { joinRuns, partConnectorAt } from "./joins";
 import { closeLinks } from "./links";
 import { importElementId, importedPartPortId, importedUnnamedValues } from "./rules";
 import { unnamedValuesNote } from "./values";
-import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportGroup, ImportJoin, ImportPort, ImportProduct, ImportSource } from "./types";
+import { evidenceText, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, recordImportObjectEvidence } from "./object-evidence";
+import { openingFieldProbes, wallFieldProbes } from "./field-evidence";
+import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportFieldProbe, ImportGroup, ImportJoin, ImportObjectEvidenceRow, ImportPipeSlopeReviewRow, ImportPort, ImportProduct, ImportSource } from "./types";
 
 /**
  * Plan an import (round 9 I9): every product of a linked model asks the
@@ -35,6 +37,8 @@ export interface PlanImportOptions {
   readonly referenceId: string;
   /** Short key for element ids (`imp.<key>.<GlobalId>`); the source version's id prefix. */
   readonly sourceKey: string;
+  /** Exact source-group GlobalIds whose stated system slope criteria were independently reviewed for this import. */
+  readonly reviewedPipeSlopeGroups?: readonly string[];
   /** Override the classes (tests); default: the model's set's registry. */
   readonly registry?: Registry;
   /** Override the rules (tests); default: the model's set's `kernel.ifc_import_rule` rows. */
@@ -46,6 +50,7 @@ const LEVEL_MATCH_MM = 50;
 const GROUP_NAMES_SHOWN = 5;
 /** A group name longer than this is cut short in the note, so one name can't fill the report. */
 const GROUP_NAME_MAX = 80;
+const PIPE_SLOPE_GROUPS_SHOWN = 32;
 
 /** "2 walls", "1 air terminal", "1 floor or slab": the label's nouns counted (registry labels are mostly plural, some singular). */
 function plural(n: number, label: string): string {
@@ -123,6 +128,12 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   const records: BimElement[] = [];
   const byId = new Map<string, BimElement>();
   const converted = new Map<string, ElementId>();
+  const convertedRows: Extract<ImportObjectEvidenceRow, { outcome: "converted" }>[] | undefined = source.unreadableObjects ? [] : undefined;
+  const linkedRows: Extract<ImportObjectEvidenceRow, { outcome: "linked" }>[] | undefined = source.unreadableObjects ? [] : undefined;
+  const fieldProbes = source.unreadableObjects ? new Map<ElementId, readonly ImportFieldProbe[]>() : undefined;
+  const linkedEvidence = (product: ImportProduct, reason: string): void => {
+    if (linkedRows && linkedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) recordImportObjectEvidence(linkedRows, product, { outcome: "linked", reason });
+  };
   const notes = new Set<string>();
   const shared = new Map<string, BimElement | string>();
   const exists = (id: ElementId) => byId.has(id) || opts.model.elements[id] !== undefined;
@@ -188,7 +199,25 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     return best ?? byElevation[0] ?? null;
   };
 
-  const groups = new Map<string, ImportGroup>(source.groups.map((g) => [g.sourceId, g]));
+  const reviewedPipeSlopeGroups = new Set(opts.reviewedPipeSlopeGroups);
+  const slopeReviewGroups: ImportPipeSlopeReviewRow[] = [];
+  let slopeGroupCount = 0;
+  let withheldSlopeGroupCount = 0;
+  const groups = new Map<string, ImportGroup>(source.groups.map((g) => {
+    if (!g.stated?.pipeSlopeBands) return [g.sourceId, g];
+    const selected = reviewedPipeSlopeGroups.has(g.sourceId);
+    slopeGroupCount++;
+    if (slopeReviewGroups.length < PIPE_SLOPE_GROUPS_SHOWN) slopeReviewGroups.push({
+      sourceGroupId: g.sourceId,
+      name: (g.name?.trim() || "Unnamed system").slice(0, GROUP_NAME_MAX),
+      bands: g.stated.pipeSlopeBands,
+      status: selected ? "not_planned" : "not_reviewed",
+    });
+    if (selected) return [g.sourceId, g];
+    withheldSlopeGroupCount++;
+    return [g.sourceId, { ...g, stated: { systemKind: g.stated.systemKind, classId: g.stated.classId } }];
+  }));
+  if (withheldSlopeGroupCount > 0) notes.add(`Reviewed slope criteria not supplied for ${withheldSlopeGroupCount} file system(s). Destination slope rules still apply.`);
   // Products by their type, read once on the first rule that asks (a file whose rules never ask doesn't build it).
   let byType: Map<string, ImportProduct[]> | null = null;
   const alone = new WeakMap<ImportProduct, readonly ImportProduct[]>();
@@ -260,7 +289,10 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   for (const product of source.products) {
     const answer = map.choose(product);
     if (answer.ok) chosen.push({ product, choice: answer.choice });
-    else stay(answer.cls?.id ?? product.entity, answer.cls?.id ?? null, answer.cls?.label ?? entityWords(product.entity), answer.reason);
+    else {
+      stay(answer.cls?.id ?? product.entity, answer.cls?.id ?? null, answer.cls?.label ?? entityWords(product.entity), answer.reason);
+      linkedEvidence(product, answer.reason);
+    }
   }
   chosen.sort((a, b) => (a.choice.rule.order ?? 10) - (b.choice.rule.order ?? 10));
 
@@ -286,7 +318,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
         shared.set(key, made);
         return made;
       },
-      values: (p) => mappedValues(withPackParameters(registry), cls.id, p),
+      values: (p) => mappedValues(withPackParameters(registry), cls.id, p, note),
       saysClass: (p, recognisedAs) => saysClass(p, mappedValues(withPackParameters(registry), cls.id, p), cls.id, recognisedAs, registry),
       provenance: (p) => ({ ifcGlobalId: p.sourceId, source: source.id }),
       note,
@@ -300,6 +332,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     }
     if (!result.ok) {
       stay(cls.id, cls.id, cls.label, result.reason);
+      linkedEvidence(product, result.reason);
       continue;
     }
     const made = namedClass(result.records, cls.id, product, registry, planned);
@@ -308,6 +341,16 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     if (own) converted.set(product.sourceId, own.id);
     // Counted as the class it lands as: a plain column whose file type a subclass shares is a column, not that subclass.
     const landed = made.landsAs === cls.id ? cls : (registry.getClass(made.landsAs) ?? cls);
+    if (own && convertedRows && convertedRows.length < IMPORT_OBJECT_EVIDENCE_PER_OUTCOME) {
+      recordImportObjectEvidence(convertedRows, product, { outcome: "converted", elementId: own.id, classLabel: evidenceText(landed.label, 120) });
+      if (fieldProbes && convertedRows[convertedRows.length - 1]?.elementId === own.id) {
+        const probes = choice.rule.id === "kernel.wall" && own.kind === "wall" ? wallFieldProbes(product, withPackParameters(registry).fieldsFor(cls.id))
+          : choice.rule.id === "kernel.opening" && own.kind === "opening" ? openingFieldProbes(product)
+          : [];
+        if (probes.length > 0) fieldProbes.set(own.id, probes);
+      }
+    }
+    if (!own && linkedRows) linkedEvidence(product, "its conversion did not create an editable element");
     line(landed.id, landed.id, landed.label).converted += 1;
   }
   joinRuns({ source, record: planned, replace, converted: convertedRecord, joinedTo, level: levelFor, note, toleranceMm: opts.model.settings.connectorToleranceMm });
@@ -390,6 +433,12 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   const did = classes.filter((c) => c.converted > 0).map((c) => plural(c.converted, c.label));
   const left = classes.map((c) => ({ c, n: c.linked.reduce((t, r) => t + r.count, 0) })).filter((x) => x.n > 0).map((x) => plural(x.n, x.c.label));
   const summary = [did.length > 0 ? `Converted ${list(did)}.` : "Nothing in this linked model could be converted.", left.length > 0 ? `Left ${list(left)} as the linked model.` : "Everything else came in too."].join(" ");
+  const plannedSlopeGroups = new Set<string>();
+  if (slopeGroupCount > 0) {
+    for (const record of records) {
+      if (record.kind === "mep_system" && record.design?.pipe?.slopes && record.provenance?.ifcGlobalId) plannedSlopeGroups.add(record.provenance.ifcGlobalId);
+    }
+  }
   const report: IfcImportReport = {
     source: { id: source.id, label: source.label, disciplines: source.disciplines },
     converted: convertedCount,
@@ -398,8 +447,17 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     classes,
     notes: [...groupNotes, ...valueNotes, ...notes],
     summary,
+    ...(slopeGroupCount > 0 ? {
+      pipeSlopeReview: {
+        total: slopeGroupCount,
+        groups: slopeReviewGroups.map((row) => row.status === "not_planned" && plannedSlopeGroups.has(row.sourceGroupId) ? { ...row, status: "planned" } : row),
+      },
+    } : {}),
   };
-  return { records, converted, report };
+  const objectEvidence = source.unreadableObjects && convertedRows && linkedRows
+    ? { total: source.products.length + source.unreadable.reduce((total, entry) => total + entry.count, 0), rows: [...convertedRows, ...linkedRows, ...source.unreadableObjects] }
+    : undefined;
+  return { records, converted, report, ...(objectEvidence ? { objectEvidence } : {}), ...(fieldProbes?.size ? { fieldProbes } : {}) };
 }
 
 /**
@@ -426,19 +484,34 @@ function writtenValues(cls: ObjectClass, group: ImportGroup, command: string): I
 }
 
 /**
- * Values the registry maps from property sets onto the class's fields. A length is used only when the reader could
- * settle its unit.
+ * Values the registry maps onto the class's fields. A length is used only when the reader could settle its unit.
+ * A standard enum wins when the field declares it, even when the native model doesn't support that choice.
  */
-function mappedValues(registry: Registry, classId: string, p: ImportProduct): Record<string, ParamValue> {
+function mappedValues(registry: Registry, classId: string, p: ImportProduct, note?: (text: string) => void): Record<string, ParamValue> {
   const out: Record<string, ParamValue> = {};
   for (const f of registry.fieldsFor(classId)) {
     if (!f.key || !f.ifc || !("pset" in f.ifc) || f.binding !== "instance") continue;
+    const attr = f.ifc.readAttribute && p.enumAttributes?.[f.ifc.readAttribute];
+    if (attr && f.valueType === "choice") {
+      const choice = f.choices?.find((c) => c.toUpperCase() === attr.value);
+      if (choice !== undefined && attr.userDefined === undefined) out[f.key] = choice;
+      else note?.(`${p.tag?.trim() || p.name?.trim() || p.sourceId}: this model doesn't have “${attr.userDefined ?? attr.value}” as a choice for ${f.label.toLowerCase()}`);
+      continue;
+    }
     const v = p.properties[f.ifc.pset]?.[f.ifc.property];
     if (v === undefined) continue;
     if (f.valueType === "quantity" && f.kind === "length") {
       const si = p.lengths?.[f.ifc.pset]?.[f.ifc.property];
       const unit = f.storedUnit ?? f.unit;
       if (si !== undefined && unit) out[f.key] = Number(fromSI(si, unit).toPrecision(12));
+    } else if (f.valueType === "quantity" && f.kind === "dimensionless") {
+      const ratio = p.ratios?.[f.ifc.pset]?.[f.ifc.property];
+      const unit = f.storedUnit ?? f.unit;
+      if (ratio !== undefined && unit) out[f.key] = Number(fromSI(ratio, unit).toPrecision(12));
+    } else if (f.valueType === "quantity") {
+      const measured = p.measuredProperties?.[f.ifc.pset]?.[f.ifc.property];
+      const unit = f.storedUnit ?? f.unit;
+      if (measured && measured.kind === f.kind && unit) out[f.key] = Number(fromSI(measured.value, unit).toPrecision(12));
     } else if (f.valueType === "text" && typeof v === "string") out[f.key] = v.slice(0, 400);
     else if (f.valueType === "boolean" && typeof v === "boolean") out[f.key] = v;
     // A choice as the file spells it, when it is one of the field's choices but for letter case.

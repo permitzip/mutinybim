@@ -100,7 +100,7 @@ export function isVerticalView(viewType: ViewType): boolean {
 }
 
 /** Categories a view can switch off. Linked models are switched per reference in `references`. */
-export const VIEW_CATEGORIES = ["duct", "duct_fitting", "pipe", "air_terminal", "equipment", "walls", "doors_windows", "rooms", "grids", "structure", "tags", "dimensions", "electrical_devices", "lighting_fixtures", "electrical_equipment", "insulation", "opening_tags"] as const;
+export const VIEW_CATEGORIES = ["duct", "duct_fitting", "pipe", "air_terminal", "equipment", "walls", "doors_windows", "rooms", "grids", "structure", "tags", "dimensions", "electrical_devices", "lighting_fixtures", "electrical_equipment", "insulation", "opening_tags", "run_labels", "part_marks", "space_labels"] as const;
 export type ViewCategory = (typeof VIEW_CATEGORIES)[number];
 
 export type DetailLevel = "coarse" | "medium" | "fine";
@@ -177,12 +177,15 @@ export type ViewTopRef = (typeof VIEW_TOP_REFS)[number];
 /** Peers that store and evaluate level-relative view range (`viewTopRef`) and Project Browser view grouping/sorting (`browserGroup`, `sortOrder`). */
 export const VIEW_RANGE_AND_BROWSER_FEATURE = "views:range_and_browser";
 
+/** Peers that store and render reflected ceiling plan floor underlays (`ViewProps.showFloorUnderlay`). */
+export const VIEW_FLOOR_UNDERLAY_FEATURE = "views:floor_underlay";
+
 /** Peers that store and resolve reusable first-class view templates (`view_template` elements & `ViewProps.viewTemplateId`). */
 export const VIEW_TEMPLATES_FEATURE = "views:templates";
 
 /**
  * Property groups a `view_template` can control and lock across all bound views.
- * - `view_range`: `cutHeightMm`, `viewTopMm`, `viewTopRef`, `viewBottomMm`, `viewDepthMm`
+ * - `view_range`: `cutHeightMm`, `viewTopMm`, `viewTopRef`, `viewBottomMm`, `viewDepthMm`, `showFloorUnderlay`
  * - `category_overrides`: `categoryOverrides`, `hiddenCategories`, `hiddenDraftingCategories`, `lineWeights`
  * - `detail_level`: `detailLevel`, `scale`, `symbolScale`, `showLineCodes`, `offsetStackedRuns`, `cutPattern`
  * - `visual_style`: `visualStyle`, `showHiddenLines`, `hiddenLineCategories`
@@ -237,6 +240,7 @@ const KNOWN_TEMPLATE_KERNEL_KEYS: ReadonlySet<string> = new Set([
   "viewBottomMm",
   "viewTopMm",
   "viewTopRef",
+  "showFloorUnderlay",
   "browserGroup",
   "sortOrder",
   "discipline",
@@ -304,7 +308,8 @@ export function resolveViewProps(
     delete next.viewTopRef;
     delete next.viewBottomMm;
     delete next.viewDepthMm;
-    copyIfDefined(["cutHeightMm", "viewTopMm", "viewTopRef", "viewBottomMm", "viewDepthMm"]);
+    delete next.showFloorUnderlay;
+    copyIfDefined(["cutHeightMm", "viewTopMm", "viewTopRef", "viewBottomMm", "viewDepthMm", "showFloorUnderlay"]);
   }
   if (locked.has("category_overrides")) {
     copyIfDefined(["categoryOverrides", "hiddenCategories", "hiddenDraftingCategories", "lineWeights"]);
@@ -375,6 +380,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly viewTopMm?: number;
   /** Plans: reference datum for `viewTopMm` (`"associated_level"`, `"level_above"`, or `"unlimited"`). Absent: associated level when `viewTopMm` is set, else automatic to next level. */
   readonly viewTopRef?: ViewTopRef;
+  /** Ceiling plans: draw floor-level doors, swings, devices, and casework below the cut plane as a screened coordination underlay. Absent: off. */
+  readonly showFloorUnderlay?: boolean;
   /** Optional Project Browser folder/group label for organizing views alongside sheets. */
   readonly browserGroup?: string;
   /** Optional numeric sort key for ordering views in the Project Browser. */
@@ -557,7 +564,10 @@ export type PlanOrientation = (typeof PLAN_ORIENTATIONS)[number];
 
 export const DEFAULT_ANNOTATION_CROP_OFFSET_MM = 6;
 
-export const TITLE_BLOCK_TYPES = ["arch_d_mutinybim", "ansi_b_mutinybim"] as const;
+export const TITLE_BLOCK_TYPES = [
+  "arch_d_mutinybim", "ansi_b_mutinybim",
+  "iso_a0_mutinybim", "iso_a1_mutinybim", "iso_a2_mutinybim", "iso_a3_mutinybim", "iso_a4_mutinybim",
+] as const;
 export type TitleBlockType = (typeof TITLE_BLOCK_TYPES)[number];
 
 /** Editable title block text. Free-form keys beyond these print in order. */
@@ -675,6 +685,12 @@ export interface DrawingItem {
 export const PAPER_SIZES: Record<TitleBlockType, Vec2> = {
   arch_d_mutinybim: { x: 36 * 25.4, y: 24 * 25.4 },
   ansi_b_mutinybim: { x: 17 * 25.4, y: 11 * 25.4 },
+  // ISO 216 trimmed sheet sizes in millimetres, in landscape orientation.
+  iso_a0_mutinybim: { x: 1189, y: 841 },
+  iso_a1_mutinybim: { x: 841, y: 594 },
+  iso_a2_mutinybim: { x: 594, y: 420 },
+  iso_a3_mutinybim: { x: 420, y: 297 },
+  iso_a4_mutinybim: { x: 297, y: 210 },
 };
 
 /** A sheet's paper: its library title block's, else its built-in title block's. */

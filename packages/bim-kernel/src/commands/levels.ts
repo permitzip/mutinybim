@@ -5,7 +5,7 @@ import { GLOBAL_PARTITION } from "../partition";
 import { draftElements, elementValues } from "../store";
 import { modelLevels, normalizeLevelName } from "../levels";
 import { asElementId, type BimElement, type ElementId, type Level, type LevelSource, type ModelState } from "../types";
-import { feetInches } from "../drawing/sheet";
+import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
 import { tiedHeightMm, tiedToAny, topTieOf, withTiedHeight } from "../placement/top-tie";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { peerReads } from "../elements/feature";
@@ -414,9 +414,10 @@ function syncLevels(model: ModelState, command: SyncLevelsCommand): ExecuteResul
     working[level.id] = level;
     touched.push(level.id);
   }
+  const units = unitSystemOf(model);
   const summary = [
-    ...plan.rows.filter((r) => r.action === "add").map((r) => `Added ${r.name} at ${levelHeightLabel(r.elevationMm)}`),
-    ...plan.rows.filter((r) => r.action === "update" || r.action === "match").map((r) => describeChange(r)),
+    ...plan.rows.filter((r) => r.action === "add").map((r) => `Added ${r.name} at ${levelHeightLabel(r.elevationMm, units)}`),
+    ...plan.rows.filter((r) => r.action === "update" || r.action === "match").map((r) => describeChange(r, units)),
     ...plan.orphaned.map((o) => `${o.name} is no longer in the linked model; it was kept`),
   ];
   return finish(reader, working, touched, authored, intentsOf(authored), summary.length > 0 ? { summary } : {});
@@ -462,12 +463,12 @@ function setLevelLinkedStorey(model: ModelState, command: Extract<LevelCommand, 
   return finish(reader, working, [level.id], authored, intentsOf(authored), { summary: [summary] });
 }
 
-function describeChange(row: LevelSyncRow): string {
+function describeChange(row: LevelSyncRow, units: UnitSystem): string {
   const before = row.before;
-  if (!before) return `${row.name} at ${levelHeightLabel(row.elevationMm)}`;
+  if (!before) return `${row.name} at ${levelHeightLabel(row.elevationMm, units)}`;
   const renamed = before.name !== row.name;
   const moved = Math.abs(before.elevationMm - row.elevationMm) >= MOVE_EPS_MM;
-  const move = `from ${levelHeightLabel(before.elevationMm)} to ${levelHeightLabel(row.elevationMm)}`;
+  const move = `from ${levelHeightLabel(before.elevationMm, units)} to ${levelHeightLabel(row.elevationMm, units)}`;
   if (renamed && moved) return `Renamed ${before.name} to ${row.name} and moved it ${move}`;
   if (renamed) return `Renamed ${before.name} to ${row.name}`;
   if (moved) return `Moved ${row.name} ${move}`;
@@ -475,8 +476,8 @@ function describeChange(row: LevelSyncRow): string {
 }
 
 /** A level height for summaries: 14'-6", and -4'-0" below project zero. */
-export function levelHeightLabel(mm: number): string {
-  return `${mm < 0 ? "-" : ""}${feetInches(mm)}`;
+export function levelHeightLabel(mm: number, units?: UnitSystem): string {
+  return lengthText(mm, units);
 }
 
 export function executeLevelCommand(model: ModelState, command: LevelCommand): ExecuteResult {

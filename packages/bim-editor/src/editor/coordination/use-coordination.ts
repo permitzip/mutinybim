@@ -44,6 +44,8 @@ export type CoordinationState =
       readonly linkedCount: number
       readonly linkedNote: string | null
       readonly notAvailable: ReadonlyArray<{ readonly rule: string; readonly reason: string | null }>
+      readonly availableRuleCount: number
+      readonly modelId: string
       readonly revision: number
     }
 
@@ -103,7 +105,7 @@ export function useCoordinationFrom(port: EditorDataHost['coordination'], projec
       try {
         const acceptedIds = new Set(server.acceptances.map((a) => a.findingId))
         // The rules of the add-ons this model pins (and this deployment has) run with the built-in ones.
-        const { all, notAvailable } = requireAddOns().host.withPinnedPacks(model, () => {
+        const { all, availability } = requireAddOns().host.withPinnedPacks(model, () => {
           let held = engineRef.current
           if (!held || held.linked !== server.linked) {
             held = { engine: new LintEngine(), linked: server.linked }
@@ -114,7 +116,7 @@ export function useCoordinationFrom(port: EditorDataHost['coordination'], projec
           }
           return {
             all: held.engine.check({ config, accepted: acceptedIds, includeAccepted: true, projectName: server.projectName }),
-            notAvailable: held.engine.availability(config).filter((r) => !r.available).map((r) => ({ rule: r.rule, reason: r.reason })),
+            availability: held.engine.availability(config),
           }
         })
         const byId = new Map(server.acceptances.map((a) => [a.findingId, a]))
@@ -130,7 +132,9 @@ export function useCoordinationFrom(port: EditorDataHost['coordination'], projec
           settings: config,
           linkedCount: server.linked.length,
           linkedNote: server.linkedNote,
-          notAvailable,
+          notAvailable: availability.filter((r) => !r.available).map(({ rule, reason }) => ({ rule, reason })),
+          availableRuleCount: availability.filter((r) => r.available).length,
+          modelId: model.modelId,
           revision: model.revision,
         })
       } catch (err) {

@@ -5,6 +5,7 @@ name: DCO
 # required check; this workflow explains a failure in the pull request log.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
@@ -16,6 +17,21 @@ jobs:
     if: github.event.pull_request.user.login != 'dependabot[bot]'
     timeout-minutes: 5
     steps:
+      - name: Record pull request metadata for PR triage
+        if: always()
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_ACTION: ${{ github.event.action }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pr-triage-meta"
+          printf '{"number":%s,"action":"%s"}\n' "$PR_NUMBER" "$PR_ACTION" > "$RUNNER_TEMP/pr-triage-meta/meta.json"
+      - name: Upload pull request metadata
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-triage-meta
+          path: ${{ runner.temp }}/pr-triage-meta/meta.json
+          retention-days: 1
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0

@@ -15,10 +15,12 @@ import { elementKindTable } from "./registry/element-kind-point";
 import { connectorEndsTable, type ConnectorEndsTable } from "./kinds/ends";
 import { hostedAt, type HostedAt } from "./kinds/hosted";
 import { storedField } from "./kinds";
-import { elementSlots } from "./store";
-import { asElementId, type BimElement, type Connection, type ElementId, type ModelState, type Profile } from "./types";
+import { elementSlots, elementsOfKind } from "./store";
+import { asElementId, type BimElement, type Connection, type ElementId, type ModelState, type PartInstance, type Profile } from "./types";
 import type { KernelErrorCode } from "./model";
-import { instanceValueIssues, partTypeIssues } from "./parts";
+import { instanceValueIssues, partTypeIssues, partValuesIssue, type PartTypeDefinition } from "./parts";
+import { isPartModel3 } from "./part-model/schema-3";
+import { canonicalJson } from "./canonical";
 import { routingIssues, routingNeighbours } from "./routing/validate";
 import { serviceIssues } from "./connections/validate";
 import { serviceNeighbours } from "./connections/model";
@@ -124,7 +126,7 @@ function buildingIssues(el: BimElement, issues: ValidationIssue[], get: ElementL
       for (const ref of el.viewIds) if (!get(ref)) missing(issues, el, ref, "places view");
       return;
     case "part_type": {
-      const first = partTypeIssues(el.definition)[0];
+      const first = partTypeIssues(el.definition, units)[0];
       if (first) issues.push({ code: "invalid_value", message: `${el.definition.typeName}: ${first.message}`, elementIds: [el.id] });
       return;
     }
@@ -799,6 +801,37 @@ function issuesAfter(prior: ModelState, after: ModelState, changed: readonly Ele
  * is `prior` with the edit's connection changes (what `firstIssueAfter`
  * compares against); `after` differs from it only in `changed`.
  */
+/**
+ * The first placed part an edit leaves unable to stand as its values say or to make its type's travel
+ * (`partValuesIssue`), or null. It reads the edit's result, whatever wrote it (a command, an undo or a redo, an import),
+ * so a replica applying the accepted revision gets a pose its mechanism takes. Checked: every placed part the edit
+ * changed, and every placed part of a part type it changed that moves (bodies and joints, or a travel), found in one pass
+ * over the parts whatever the number of types; each type and set of values is asked once. A type that doesn't move costs
+ * nothing.
+ */
+export function placedPoseIssue(model: ModelState, changed: readonly ElementId[]): ValidationIssue | null {
+  const moving = (def: PartTypeDefinition): boolean => (def.model !== undefined && isPartModel3(def.model)) || (def.positions ?? []).some((p) => p.role === "travel" && p.sweep !== undefined);
+  const parts: PartInstance[] = [];
+  const types = new Set<string>();
+  for (const id of changed) {
+    const el = model.elements[id];
+    if (el?.kind === "part") parts.push(el);
+    else if (el?.kind === "part_type" && moving(el.definition)) types.add(id);
+  }
+  if (types.size > 0) for (const el of elementsOfKind(model.elements, "part")) if (types.has(el.typeId)) parts.push(el);
+  const units = unitSystemOf(model.settings);
+  const asked = new Map<string, string | null>();
+  for (const el of parts) {
+    const type = model.elements[el.typeId];
+    if (el.planned !== undefined || type?.kind !== "part_type" || !moving(type.definition)) continue;
+    const key = `${el.typeId}\u0000${canonicalJson(el.values)}`;
+    if (!asked.has(key)) asked.set(key, partValuesIssue(type.definition, el.values, units));
+    const why = asked.get(key);
+    if (why) return { code: "invalid_value", message: `${el.mark || type.definition.typeName}: ${why}`, elementIds: [el.id] };
+  }
+  return null;
+}
+
 export function checkEdit(prior: ModelState, base: ModelState, after: ModelState, changed: readonly ElementId[], touched: readonly ElementId[] = changed): EditCheck {
   if (issuesOf(prior).length === 0) return { refusal: firstIssueAfter(base, after, changed), open: [] };
   // `after` is fully derived; compare it with the prior model as derivation leaves it (a head loaded cold may hold stale positions).

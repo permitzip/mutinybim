@@ -2,10 +2,10 @@ import { createLocalDataHost, jsonAnswer } from '../src/host/local-data'
 import { EditorServiceUnavailableError, isEditorServiceUnavailable, unavailableWords } from '../src/host/unavailable'
 
 describe("the standalone app's data host", () => {
-  it('serves only what one computer can: the built-in library, title blocks and preferences kept for this visit', () => {
+  it('serves only what one computer can: the built-in library, title blocks, standalone hub adapters, and preferences kept for this visit', () => {
     const host = createLocalDataHost()
-    expect(Object.keys(host).sort()).toEqual(['firmLibrary', 'layoutPrefs', 'routeDefaults', 'schedulePrefs', 'titleBlocks', 'viewPrefs'])
-    for (const absent of ['linkedModels', 'codeStudy', 'drawingSets', 'sheetImages', 'coordination', 'costSource', 'ifcExport'] as const) expect(host[absent]).toBeUndefined()
+    expect(Object.keys(host).sort()).toEqual(['changeOrders', 'costSource', 'firmLibrary', 'layoutPrefs', 'responsibilities', 'routeDefaults', 'schedulePrefs', 'signing', 'titleBlocks', 'viewPrefs'])
+    for (const absent of ['linkedModels', 'codeStudy', 'drawingSets', 'sheetImages', 'coordination', 'ifcExport'] as const) expect(host[absent]).toBeUndefined()
   })
 
   it('answers like a server: ok, status and the same body as JSON or text', async () => {
@@ -54,6 +54,27 @@ describe("the standalone app's data host", () => {
     await routeDefaults?.save({ projectId: 'demo', domain: 'duct', scope: 'project', settings: null })
     const read = (await (await routeDefaults?.read({ projectId: 'demo' }))?.json()) as { defaults: { domain: string; thisProject: unknown }[] }
     expect(read.defaults.find((d) => d.domain === 'duct')?.thisProject).toBeNull()
+  })
+
+  it('starts empty for real models by default and only seeds Showcase fixtures when showcaseSeed is true', async () => {
+    const clean = createLocalDataHost()
+    const cleanOrders = (await (await clean.changeOrders?.list({ projectId: 'm-real-project' }, {}))?.json()) as { orders: unknown[] }
+    const cleanAddressees = (await (await clean.changeOrders?.searchAddressees({ projectId: 'm-real-project', q: '' }, {}))?.json()) as { options: unknown[] }
+    const cleanBooks = (await (await clean.costSource?.list({ projectId: 'm-real-project' }))?.json()) as { books: unknown[] }
+    const cleanResp = (await (await clean.responsibilities?.list({ projectId: 'm-real-project' }, {}))?.json()) as { responsibilities: unknown[]; leads: unknown[] }
+    expect(cleanOrders.orders).toEqual([])
+    expect(cleanAddressees.options).toEqual([])
+    expect(cleanBooks.books).toEqual([])
+    expect(cleanResp.responsibilities).toEqual([])
+    expect(cleanResp.leads).toEqual([])
+
+    const seeded = createLocalDataHost(undefined, undefined, { showcaseSeed: true })
+    const seededOrders = (await (await seeded.changeOrders?.list({ projectId: 'showcase-demo' }, {}))?.json()) as { orders: { id: string }[] }
+    const seededBooks = (await (await seeded.costSource?.list({ projectId: 'showcase-demo' }))?.json()) as { books: { id: string }[] }
+    const seededResp = (await (await seeded.responsibilities?.list({ projectId: 'showcase-demo' }, {}))?.json()) as { responsibilities: { id: string }[] }
+    expect(seededOrders.orders.map((o) => o.id)).toEqual(['pco-campus-001', 'asr-campus-001'])
+    expect(seededBooks.books.length).toBe(4)
+    expect(seededResp.responsibilities.length).toBe(2)
   })
 })
 

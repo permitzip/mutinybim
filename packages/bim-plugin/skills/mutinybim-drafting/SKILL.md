@@ -1,12 +1,13 @@
 ---
 name: mutinybim-drafting
-description: "MutinyBIM pack for drafting and annotation: dimensions and automatic dimension strings, tags, tag styles and automatic tagging, notes with leaders, editing annotations, detail linework, hatched and masking regions, detail components, batt insulation and the modify tools (trim, extend, split, fillet, offset, mirror, array) on drawn items. Use with the mutinybim core. Trigger on: dimension, tag, annotate, leader, note, detail, hatch, detail component, linework, trim, fillet, offset, mirror, array, drafting view."
+description: "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for drafting and annotation: dimensions and automatic dimension strings, tags, tag styles and automatic tagging, notes with leaders, editing annotations, detail linework, hatched and masking regions, detail components, batt insulation and the modify tools (trim, extend, split, fillet, offset, mirror, array) on drawn items. Use with the mutinybim core. Trigger on: dimension, tag, annotate, leader, note, detail, hatch, detail component, linework, trim, fillet, offset, mirror, array, drafting view."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server with the drafting family turned on (bim_enable_pack, --packs drafting, or /packs/drafting/mcp under the MutinyBIM base)."
+compatibility: "DEPRECATED legacy MCP family — prefer the core mutinybim MCP server (/mcp) + @permitzip/bim-script. Needs the mutinybim MCP server with the drafting family turned on (bim_enable_pack, --packs drafting, or /packs/drafting/mcp under the MutinyBIM base)."
 metadata:
   pack: "drafting"
   mcp-server: "mutinybim"
   family: "drafting"
+  deprecated: "true"
   token-cap: "8200"
   tools: "bim_list_view_annotations bim_add_dimension bim_auto_dimension bim_add_tag bim_preview_auto_tag bim_auto_tag_view bim_add_note bim_edit_annotation bim_set_tag_text bim_list_tag_styles bim_save_tag_style bim_apply_tag_style bim_list_detail_components bim_draw_detail bim_modify_detail bim_copy_detail_items bim_set_detail_group"
 ---
@@ -222,7 +223,9 @@ tool is missing; don't substitute another.
 
 <!-- tools: rendered from the catalogue by `npm run build:files`; edit the catalogue, not this list -->
 
-## Tools in this family
+## Tools in this legacy family (deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/<family>/mcp`) and legacy tool packs are deprecated in favor of the core `mutinybim` MCP server (`/mcp`) + `@permitzip/bim-script`.
 
 | Tool |
 | --- |

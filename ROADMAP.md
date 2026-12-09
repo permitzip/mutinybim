@@ -20,10 +20,11 @@ In this repository today:
   schedules.
 - **The Building Model editor.** `packages/bim-editor` with the host contract
   in `packages/bim-editor-host` and a standalone host.
-- **Tool server.** `packages/bim-mcp`: the core tool pack (run scripts, four
-  reads) over MCP on stdio or HTTP, with the local script runner in
-  `packages/bim-script-runner`, and every other tool family as add-on packs
-  in `packages/bim-mcp-packs` (`--packs all`).
+- **Tool server.** `packages/bim-mcp`: the core MCP tool server (at most 10
+  tools: run/check/apply scripts and four reads) over stdio or HTTP, with the
+  local script runner in `packages/bim-script-runner`. Legacy single-purpose
+  MCP servers and tool packs in `packages/bim-mcp-packs` (`--packs`) are
+  **deprecated** in favor of the core server + `@permitzip/bim-script`.
 - **Demo.** `npm install && npm run demo`: the editor on an in-memory dev
   server. No database, no Docker.
 - **The hosted app.** [app.mutinybim.com](https://app.mutinybim.com) offers
@@ -45,10 +46,9 @@ In this repository today:
   get open implementations behind the host contract.
 - **Linked-reference math.** Alignment, georeferencing, placement and IFC
   conversion for linked models, as an open package.
-- **A sealed script runner you can run yourself.** The runner files from
-  `packages/bim-script-runner` in a container with a deny-all network, for
-  hosting other people's scripts. (The local runner, a fresh capped process
-  for your own scripts, ships today.)
+- **A published script runner image.** `ContainerScriptRunner` and its
+  Dockerfile run other people's scripts in a sealed container today, from an
+  image you build; next, a published image so a host doesn't have to.
 - **Model server sign-in for any provider,** with built-in member roles
   (viewer, editor, manager), so the server runs on its own. The local stack's
   sign-in moves onto it.

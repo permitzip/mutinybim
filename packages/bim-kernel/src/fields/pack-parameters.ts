@@ -50,8 +50,8 @@ export const PARAMETER_SET_POINT = defineExtensionPoint<PackParameterSet>({
   builtins: () => [],
 });
 
-function storedValue(el: BimElement, key: string): unknown {
-  if (!("values" in el)) return undefined;
+function storedValue(el: BimElement | undefined, key: string): unknown {
+  if (!el || !("values" in el)) return undefined;
   const values: unknown = el.values;
   if (typeof values !== "object" || values === null) return undefined;
   // Any non-null object read by one own key; the reader checks the value's type.
@@ -59,8 +59,12 @@ function storedValue(el: BimElement, key: string): unknown {
 }
 
 function readerOf(p: PackParameter): FieldReader {
-  return (el) => {
-    const v = storedValue(el, p.key);
+  return (el, ctx) => {
+    let v = storedValue(el, p.key);
+    if (v === undefined && "typeId" in el && typeof el.typeId === "string") {
+      const typeEl = ctx.elements[el.typeId];
+      if (typeEl?.kind === "element_type") v = storedValue(typeEl, p.key);
+    }
     if (v === undefined || v === null) return null;
     if (p.valueType === "quantity") return typeof v === "number" && Number.isFinite(v) ? v : null;
     if (p.valueType === "boolean") return typeof v === "boolean" ? v : null;
@@ -68,7 +72,7 @@ function readerOf(p: PackParameter): FieldReader {
   };
 }
 
-/** A pack parameter as a registry field: read from `values[key]`, written with `set_element_values`. */
+/** A pack parameter as a registry field: read from `values[key]` (or its element type's `values[key]`), written with `set_element_values`. */
 export function packParameterField(p: PackParameter): Omit<FieldDef, "source"> {
   return {
     path: p.key,
@@ -84,6 +88,7 @@ export function packParameterField(p: PackParameter): Omit<FieldDef, "source"> {
     ...(p.description !== undefined ? { description: p.description } : {}),
     ...(p.ifc !== undefined ? { ifc: p.ifc } : {}),
     binding: "instance",
+    deps: { elementKinds: ["element_type"] },
     writer: { kind: "command", command: "set_element_values", argument: p.key },
     read: readerOf(p),
   };

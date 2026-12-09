@@ -1,7 +1,8 @@
 import { commandSchema, type Command, type ModelState, type ScheduleDefinitionV2 } from '@permitzip/bim-kernel'
-import { ScheduleDefinitionError, openSchedule, type RowSet, type ScheduleSession } from '@permitzip/bim-kernel/schedules'
+import { ScheduleDefinitionError, type RowSet, type ScheduleSession } from '@permitzip/bim-kernel/schedules'
+import { activePackSet, withModelPacks, type PackSet } from '@permitzip/bim-kernel/packs'
 import { viewScheduleDefinition } from '../../contracts/bim/schedules/view-definition'
-import type { CellCommandPlanner, CellEditBatch, CellRef, CellRefusal, TypeScopeImpact } from '@permitzip/bim-sync'
+import { openModelSchedule, type CellCommandPlanner, type CellEditBatch, type CellRef, type CellRefusal, type GroupedRowImpact, type TypeScopeImpact } from '@permitzip/bim-sync'
 
 /**
  * Turns schedule grid edits into model commands for `SyncScheduleConnection`.
@@ -24,7 +25,11 @@ function mergeParameterWrites(commands: readonly Command[]): Command[] {
   for (const c of commands) {
     const last = out.find((o) => o.type === 'set_parameters' && c.type === 'set_parameters' && o.id === c.id && o.scope === c.scope)
     if (last && last.type === 'set_parameters' && c.type === 'set_parameters') {
-      out[out.indexOf(last)] = { ...last, values: { ...last.values, ...c.values } }
+      out[out.indexOf(last)] = {
+        ...last,
+        ...(c.mark !== undefined ? { mark: c.mark } : {}),
+        ...(last.values || c.values ? { values: { ...last.values, ...c.values } } : {}),
+      }
     } else out.push(c)
   }
   return out
@@ -45,6 +50,10 @@ function typeLabels(model: Pick<ModelState, 'elements'>, elementIds: readonly st
   const names = new Set<string>()
   for (const id of elementIds) {
     const el = model.elements[id]
+    if (el?.kind === 'part_type') {
+      names.add(el.definition.typeName || el.definition.familyName)
+      continue
+    }
     if (el?.kind !== 'part') continue
     const type = model.elements[el.typeId]
     names.add(type?.kind === 'part_type' ? type.definition.typeName || type.definition.familyName : el.typeId)
@@ -62,21 +71,20 @@ export interface KernelPlannerOptions {
 }
 
 export class KernelCellPlanner implements CellCommandPlanner {
-  private cache: { model: ModelState; viewId: string; definition: ScheduleDefinitionV2; session: ScheduleSession } | null = null
+  private cache: { model: ModelState; viewId: string; revision: number; definition: ScheduleDefinitionV2; packs: PackSet; session: ScheduleSession } | null = null
 
   constructor(private readonly options: KernelPlannerOptions) {}
 
-  /** One engine session per model revision and view: preview and save share it. */
-  private session(rows: RowSet): ScheduleSession | string {
-    const model = this.options.model()
-    if (!model) return "The model hasn't loaded yet. Try again in a moment."
+  /** One engine session per model revision, view and pack set: preview and save share it. */
+  private session(model: ModelState, rows: RowSet): ScheduleSession | string {
     const definition = viewScheduleDefinition(model, rows.viewId)
     if (!definition) return 'This schedule is no longer in the model.'
+    const packs = activePackSet()
     const hit = this.cache
-    if (hit && hit.model === model && hit.viewId === rows.viewId && hit.definition === definition) return hit.session
+    if (hit && hit.model === model && hit.viewId === rows.viewId && hit.revision === rows.revision && hit.definition === definition && hit.packs === packs) return hit.session
     try {
-      const session = openSchedule(model, definition, { viewId: rows.viewId, revision: rows.revision })
-      this.cache = { model, viewId: rows.viewId, definition, session }
+      const session = openModelSchedule(model, definition, { viewId: rows.viewId, revision: rows.revision })
+      this.cache = { model, viewId: rows.viewId, revision: rows.revision, definition, packs, session }
       return session
     } catch (err) {
       if (err instanceof ScheduleDefinitionError) return err.problems.map((p) => p.message).join(' ')
@@ -85,13 +93,19 @@ export class KernelCellPlanner implements CellCommandPlanner {
     }
   }
 
-  plan(rows: RowSet, batch: CellEditBatch): { readonly command: Command | null; readonly typeScope: readonly TypeScopeImpact[]; readonly refusals: readonly CellRefusal[] } {
-    const session = this.session(rows)
-    if (typeof session === 'string') return { command: null, typeScope: [], refusals: batch.edits.map((e) => refusal(e, session)) }
+  plan(rows: RowSet, batch: CellEditBatch): { readonly command: Command | null; readonly typeScope: readonly TypeScopeImpact[]; readonly groupedRows?: readonly GroupedRowImpact[]; readonly refusals: readonly CellRefusal[] } {
     const model = this.options.model()
+    if (!model) return { command: null, typeScope: [], refusals: batch.edits.map((e) => refusal(e, "The model hasn't loaded yet. Try again in a moment.")) }
+    return withModelPacks(model.modelId, () => this.planInModel(model, rows, batch))
+  }
+
+  private planInModel(model: ModelState, rows: RowSet, batch: CellEditBatch): ReturnType<CellCommandPlanner['plan']> {
+    const session = this.session(model, rows)
+    if (typeof session === 'string') return { command: null, typeScope: [], refusals: batch.edits.map((e) => refusal(e, session)) }
     const commands: Command[] = []
     const refusals: CellRefusal[] = []
     const typeScope: TypeScopeImpact[] = []
+    const groupedRows: GroupedRowImpact[] = []
     for (const edit of batch.edits) {
       if (edit.parent) {
         refusals.push(refusal(edit, CHILD_ROWS_NOT_EDITABLE))
@@ -103,21 +117,26 @@ export class KernelCellPlanner implements CellCommandPlanner {
         continue
       }
       commands.push(...plan.commands)
-      if (plan.scope === 'type' && plan.confirm && model) {
-        const heading = rows.columns.find((c) => c.id === edit.columnId)?.heading ?? edit.columnId
+      const heading = rows.columns.find((c) => c.id === edit.columnId)?.heading ?? edit.columnId
+      if (plan.scope === 'type' && plan.confirm) {
         typeScope.push({ typeLabel: typeLabels(model, plan.affectedElementIds), instanceCount: plan.affectedElementIds.length, columnHeading: heading })
+      } else if (plan.scope === 'instance' && plan.confirm) {
+        groupedRows.push({ rowKey: edit.rowKey, itemCount: plan.affectedElementIds.length, columnHeading: heading, message: plan.confirm })
       }
     }
-    if (commands.length === 0) return { command: null, typeScope, refusals }
+    if (commands.length === 0) return { command: null, typeScope, ...(groupedRows.length > 0 ? { groupedRows } : {}), refusals }
     const label = batch.edits.length === 1 ? 'Schedule cell edit' : `Schedule edit (${batch.edits.length} cells)`
     const command = combineCommands(commands, label)
-    if (!command) return { command: null, typeScope, refusals: [...refusals, ...batch.edits.filter((e) => !refusals.some((r) => r.rowKey === e.rowKey && r.columnId === e.columnId)).map((e) => refusal(e, SEVERAL_COMMANDS_NOT_YET))] }
-    return { command, typeScope, refusals }
+    if (!command) return { command: null, typeScope, ...(groupedRows.length > 0 ? { groupedRows } : {}), refusals: [...refusals, ...batch.edits.filter((e) => !refusals.some((r) => r.rowKey === e.rowKey && r.columnId === e.columnId)).map((e) => refusal(e, SEVERAL_COMMANDS_NOT_YET))] }
+    return { command, typeScope, ...(groupedRows.length > 0 ? { groupedRows } : {}), refusals }
   }
 
   explain(rows: RowSet, cell: CellRef): string | null {
-    if (cell.parent) return null
-    const session = this.session(rows)
-    return typeof session === 'string' ? null : session.explain(cell.rowKey, cell.columnId)
+    const model = this.options.model()
+    if (cell.parent || !model) return null
+    return withModelPacks(model.modelId, () => {
+      const session = this.session(model, rows)
+      return typeof session === 'string' ? null : session.explain(cell.rowKey, cell.columnId)
+    })
   }
 }

@@ -163,8 +163,12 @@ export const documentRules: readonly RuleDef[] = [
       const missing = set.filter(([, v]) => !printed(v)).map(([k]) => k);
       const showsModelId = ctx.model.modelId.length > 0 && texts.includes(ctx.model.modelId.toUpperCase());
       if (missing.length === 0 && !showsModelId) return;
-      const what = [missing.length > 0 ? `${missing.slice(0, 4).join(", ")} set but not printed` : "", showsModelId ? `prints the model id ${ctx.model.modelId}` : ""].filter(Boolean).join("; ");
-      ctx.emit({ rule: "title-field-not-printing", severity: "warning", elementIds: [el.id], at: noAt(), message: clip(`Sheet ${el.number}'s title block: ${what}`), fix: { tool: "bim_set_sheet_properties", hint: "set the field the title block prints (project_name, project_number)" } });
+      // #716: the built-in block marks fields it had no room for ("+2 FIELDS NOT SHOWN"); those need room, not a value.
+      const noRoom = missing.length > 0 && texts.some((t) => /^\+\d+ FIELDS? NOT SHOWN$/.test(t));
+      const names = `${missing.slice(0, 4).join(", ")}${missing.length > 4 ? ` and ${missing.length - 4} more` : ""}`;
+      const what = [missing.length > 0 ? (noRoom ? `${names} set but no room to print above the revision table` : `${names} set but not printed`) : "", showsModelId ? `prints the model id ${ctx.model.modelId}` : ""].filter(Boolean).join("; ");
+      const hint = noRoom ? "use larger paper or a title block with more field rows, or clear fields the sheet doesn't need" : "set the field the title block prints (project_name, project_number)";
+      ctx.emit({ rule: "title-field-not-printing", severity: "warning", elementIds: [el.id], at: noAt(), message: clip(`Sheet ${el.number}'s title block: ${what}`), fix: { tool: "bim_set_sheet_properties", hint } });
     },
   },
   {

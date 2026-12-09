@@ -8,6 +8,22 @@ decides what, and how that changes.
 **Contributors.** Anyone who opens an issue, reviews a pull request, writes
 docs or sends code. Every commit carries a DCO sign-off.
 
+**Reviewers (Triage).** Trusted contributors invited with GitHub's built-in
+`Triage` repository role, who help keep the pull request queue moving without
+holding direct merge access to `main`. Anyone with `Triage` (or higher) access
+on the repository is automatically recognized by the triage workflow; optional
+path-based auto-assignment is configured in
+[`.github/pr-governance.json`](.github/pr-governance.json). Reviewers:
+
+- triage issues and pull requests (labels, duplicates, stale checks);
+- review pull requests for bedrock compliance, script/showcase parity, tests,
+  and clarity;
+- approve pull requests to move them to `ready-to-merge` for final maintainer
+  review and merge (or request changes with clear feedback).
+
+Thoughtful code reviews count as active project contributions alongside merged
+pull requests.
+
 **Maintainers.** The core team. Maintainers:
 
 - review and merge pull requests;
@@ -31,6 +47,16 @@ contributors and listed in CODEOWNERS. A discipline lead:
 - reviews pull requests labelled `needs licensed review` in their discipline,
   or names a licensed reviewer who will;
 - helps decide what their trade needs from the shared kernel.
+
+**Domain owners (benchmarks and evals).** Trusted contributors who co-own a
+scoped non-engine folder in [`.github/CODEOWNERS`](.github/CODEOWNERS) (today
+`benchmarks/station-9/` and `tools/mutinybench/`):
+
+- peer-review and merge pull requests scoped strictly to their owned folder
+  once CI passes (self-approval is blocked by GitHub);
+- any pull request that also touches `packages/`, `services/`, `apps/`,
+  `.github/`, or root manifests still requires maintainer approval under
+  `* @keneek`.
 
 ## How decisions are made
 

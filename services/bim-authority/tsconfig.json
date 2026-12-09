@@ -68,10 +68,12 @@
       "@permitzip/bim-pack-mechanical": ["../../packages/bim-pack-mechanical/src/index.ts"],
       "@permitzip/bim-pack-mechanical/ui": ["../../packages/bim-pack-mechanical/src/ui.ts"],
       "@permitzip/bim-pack-mechanical/seed": ["../../packages/bim-pack-mechanical/src/seed/index.ts"],
+      "@permitzip/bim-pack-thermal": ["../../packages/bim-pack-thermal/src/index.ts"],
       "@permitzip/bim-pack-structural": ["../../packages/bim-pack-structural/src/index.ts"],
       "@permitzip/bim-pack-architecture": ["../../packages/bim-pack-architecture/src/index.ts"],
       "@permitzip/bim-pack-architecture/ui": ["../../packages/bim-pack-architecture/src/ui.ts"],
       "@permitzip/bim-pack-civil": ["../../packages/bim-pack-civil/src/index.ts"],
+      "@permitzip/bim-pack-civil/ui": ["../../packages/bim-pack-civil/src/ui.ts"],
       // The kernel only imports bim-geometry types, and the image ships neither it nor manifold-3d.
       "@permitzip/bim-geometry": ["../../packages/bim-geometry/src/program.ts"],
       "zod": ["./node_modules/zod"]

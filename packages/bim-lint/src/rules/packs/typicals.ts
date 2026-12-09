@@ -1,11 +1,13 @@
 import {
   instancePoint,
   intakeOf,
+  lengthText,
   partsOfTypical,
   placedConnectors,
   typicalCapStatus,
   typicalInstances,
   typicalOfGroup,
+  unitSystemOf,
   virtualCopyId,
   worldConnector,
   type BimElement,
@@ -14,7 +16,7 @@ import {
   type TypicalSpec,
   type Vec2,
 } from "@permitzip/bim-kernel";
-import { clip, feet, feetInches } from "../format";
+import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 
 /**
@@ -92,6 +94,7 @@ function checkCopies(ctx: RuleContext, groupId: string): void {
   if (intakes.length === 0 || sources.length === 0) return;
   const spec = t.spec;
   const instances = typicalInstances(spec);
+  const units = unitSystemOf(ctx.model);
   // Lazy: two instances can only meet when the openings' spread plus the code distance reaches across their offset.
   let reach = 0;
   for (const a of intakes) for (const b of sources) reach = Math.max(reach, Math.hypot(a.plan.x - b.plan.x, a.plan.y - b.plan.y));
@@ -117,7 +120,7 @@ function checkCopies(ctx: RuleContext, groupId: string): void {
             severity: "warning",
             elementIds: [virtualCopyId(groupId, ii, a.part.id), virtualCopyId(groupId, ij, b.part.id)],
             at: { level: ctx.levelNameOf(a.part), x_ft: feet(pa.x), y_ft: feet(pa.y), z_ft: feet(a.z) },
-            message: clip(`In ${whose(spec, ii)} ${partName(ctx, a.part)}, the ${ROLE_WORDS.intake} is ${feetInches(d)} from ${whose(spec, ij)} ${ROLE_WORDS[b.role]} on ${partName(ctx, b.part)}; the code wants 10 ft, or 3 ft below it`),
+            message: clip(`In ${whose(spec, ii)} ${partName(ctx, a.part)}, the ${ROLE_WORDS.intake} is ${lengthText(d, units)} from ${whose(spec, ij)} ${ROLE_WORDS[b.role]} on ${partName(ctx, b.part)}; the code wants ${lengthText(SEPARATION_MM, units, { round: "up" })}, or ${lengthText(BELOW_MM, units, { round: "up" })} below it`),
             fix: { tool: "bim_update_group", hint: "space the copies further apart (typical spacing_ft), or move the intake or exhaust in unit 001 (every copy follows)" },
           });
         }

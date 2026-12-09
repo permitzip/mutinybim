@@ -15,12 +15,20 @@ import { BUILT_IN_LINEAGE_ROLES, LINEAGE_ROLE_POINT, lineageRole, lineageRolePro
 const shop = { role: "shop", state: "open" } as const;
 
 describe("l11-eor-propose-default", () => {
-  it("ships the nine first-party roles, each conformant", () => {
-    expect(BUILT_IN_LINEAGE_ROLES.map((r) => r.id)).toEqual(["design_record", "option", "proposal", "coordination", "shop", "submittal", "external_author", "as_built", "operations"]);
+  it("ships the first-party roles, each conformant", () => {
+    expect(BUILT_IN_LINEAGE_ROLES.map((r) => r.id)).toEqual(["design_record", "option", "private_option", "proposal", "coordination", "shop", "submittal", "external_author", "as_built", "operations"]);
     for (const r of BUILT_IN_LINEAGE_ROLES) expect(lineageRoleProblems(r)).toEqual([]);
     expect(lineageRole("proposal")?.defaultReturnPolicy).toBe("merge");
     expect(lineageRole("shop")?.defaultReturnPolicy).toBe("accept_back");
     expect(lineageRole("operations")?.defaultReturnPolicy).toBe("never");
+  });
+
+  it("a private option gives authors and named editors access, not parent readers or responsible professionals", () => {
+    const option = { role: "private_option", state: "open" } as const;
+    expect(lineageCapabilitiesFor(option, "parent_reader")).toEqual([]);
+    expect(lineageCapabilitiesFor(option, "parent_responsible", [{ capability: "edit" }])).toEqual([]);
+    expect(lineageCapabilitiesFor(option, "creator")).toContain("edit");
+    expect(lineageCapabilitiesFor(option, "named_editor")).toContain("edit");
   });
 
   it("gives the engineer of record propose and review on a contractor's copy, edit only when the owner raises it", () => {

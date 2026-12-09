@@ -3,15 +3,29 @@ import { z } from "zod";
 import type { ClassId, ParameterDef } from "./registry/types";
 import type { Discipline, ParamValue, PartInstance, PartTypeElement, Vec2 } from "./types";
 import { dimSchema, PARAM_NAME, type Dim } from "./part-dim";
-import { evaluateFormula, FormulaError, formulaNames, parseFormula } from "./part-model/formula";
+import { evaluateFormula, FormulaError, formulaNames, parseFormula, PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "./part-model/formula";
 import { modelDims, resolvePartModel } from "./part-model/resolve";
+import { apply, boxCorners, modelDims2 } from "./part-model/resolve-2";
+import { posePreparedPartModel3, preparePartModel3, resolvePartModel3 } from "./part-model/resolve-3";
+import type { DetailLevel } from "./part-model/schema";
 import { sizeNameCollision } from "./part-model/types-table";
-import { anyPartModelSchema, isPartModel2 } from "./part-model/schema-2";
+import { anyPartModelSchema, isPartModel3, isSolidProgramModel } from "./part-model/schema-3";
+import { importedBodyGeometryKey } from "./part-model/bodies";
+import { encloseSweptMeshes, escapingRestBounds, foot, largestTurnDeg, MAX_TURN_PER_STEP_DEG, sweepStates, sweptBounds, type RestBounds, type SweepRefusal, type SweepState, type SweptBounds } from "./part-model/motion";
+import { bodiesMeshKey, partMeshProvider, partMeshProviderGeneration } from "./part-model/mesh-provider";
+import { dimAffine } from "./part-model/affine";
+import { float32Ulp } from "./part-model/resolve-common";
+import type { PartModel3 } from "./part-model/schema-3";
+import type { PartSweep } from "./part-model/clearance";
+import type { UnitSystem } from "./display-units";
+import { canonicalJson } from "./canonical";
 import { clearanceZoneIssues, clearanceZonesSchema, partPositionIssues, partPositionsSchema } from "./part-model/clearance";
 import { INTAKE_KINDS, type IntakeKind } from "./part-model/intake-hood";
 import { mountedGeometry } from "./part-mount";
 import { BUILTIN_CONNECTOR_IDS, BUILTIN_SYSTEM_KIND_IDS } from "./services/builtin";
 import { isRegistryIdShape, REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "./ids";
+import { GEOMETRY_PART_MECHANISM_1_FEATURE, partModelSchemaVersion } from "./part-model/schema-3";
+import { PARTS_POSITION_VALUES_FEATURE } from "./part-model/clearance";
 
 export { dimSchema, type Dim };
 
@@ -447,9 +461,9 @@ function dimParams(d: Dim, out: Set<string>): void {
   }
 }
 
-function referencedParams(def: PartTypeDefinition): Set<string> {
-  const out = new Set<string>();
-  const each = (dims: readonly Dim[]) => dims.forEach((d) => dimParams(d, out));
+function drawingDimensions(def: PartTypeDefinition): Dim[] {
+  const out: Dim[] = [];
+  const each = (dims: readonly Dim[]) => out.push(...dims);
   for (const p of def.geometry) {
     if (p.kind === "box") each([...p.center, ...p.size]);
     else if (p.kind === "cylinder") each([...p.center, p.radius, p.height]);
@@ -462,6 +476,13 @@ function referencedParams(def: PartTypeDefinition): Set<string> {
     else if (s.kind === "polyline") each(s.points.flat());
     else each(s.at);
   }
+  return out;
+}
+
+function referencedParams(def: PartTypeDefinition): Set<string> {
+  const out = new Set<string>();
+  const each = (dims: readonly Dim[]) => dims.forEach((d) => dimParams(d, out));
+  each(drawingDimensions(def));
   for (const c of def.connectors) {
     each([...c.position]);
     for (const d of [c.width, c.height, c.diameter, c.flow, c.voltage]) if (d !== undefined) dimParams(d, out);
@@ -508,7 +529,8 @@ export function checkParamValue(def: ParamDef, value: ParamValue): string | null
 }
 
 /** Everything wrong with a type definition, beyond its JSON shape. Empty when it is usable. */
-export function partTypeIssues(def: PartTypeDefinition): PartIssue[] {
+/** Why a part type can't be saved, in plain words; lengths in `units` (the model's, `unitSystemOf`), feet and inches without one. */
+export function partTypeIssues(def: PartTypeDefinition, units?: UnitSystem): PartIssue[] {
   const issues: PartIssue[] = [];
   const all = [...def.typeParams, ...def.instanceParams];
   const names = new Set<string>();
@@ -557,10 +579,11 @@ export function partTypeIssues(def: PartTypeDefinition): PartIssue[] {
   }
   if (!def.model && def.geometry.length === 0) issues.push({ field: "geometry", message: "The part has no shape: add geometry or a model" });
   if (!def.model && def.symbol.length === 0) issues.push({ field: "symbol", message: "The part has no plan symbol" });
-  if (def.model?.planDisplay === "symbol" && def.symbol.length === 0 && !(isPartModel2(def.model) && def.model.symbols.some((s) => s.view === "plan"))) issues.push({ field: "symbol", message: "Plans show only the symbol, but the part has no symbol lines" });
-  if (def.model && issues.length === 0) issues.push(...modelIssues(def));
+  if (def.model?.planDisplay === "symbol" && def.symbol.length === 0 && !(isSolidProgramModel(def.model) && def.model.symbols.some((s) => s.view === "plan"))) issues.push({ field: "symbol", message: "Plans show only the symbol, but the part has no symbol lines" });
+  if (def.model && issues.length === 0) issues.push(...modelIssues(def, units));
   issues.push(...clearanceZoneIssues(def.clearances));
   issues.push(...partPositionIssues(def.positions));
+  issues.push(...positionMotionIssues(def, issues.length === 0, units));
   for (const f of def.tagFields) {
     if (f !== "mark" && f !== "type_mark" && f !== "type_name" && !names.has(f)) issues.push({ field: f, message: `Tag field ${f} is not a parameter` });
   }
@@ -604,6 +627,386 @@ const POWERED_CATEGORIES: ReadonlySet<PartCategory> = new Set(["mechanical_equip
 
 export function canNameConnectionType(def: PartTypeDefinition): boolean {
   return def.category !== "electrical_equipment" && (POWERED_CATEGORIES.has(def.category) || def.connectors.some((c) => c.domain === "electrical"));
+}
+
+/**
+ * What a type's positions say about its parameters: the values a position
+ * names must be ones a placed part can hold (so `set_part_position` never
+ * writes a value the part ignores), and a sweep must drive a number a placed
+ * part can set, inside that parameter's own range, on a part that moves by
+ * joints. With `pose` (the type has no other issue) the part is also posed
+ * at every state of each sweep, so a range it can't travel is said here and
+ * not found later by the coordination check.
+ */
+function positionMotionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSystem | undefined): PartIssue[] {
+  const issues: PartIssue[] = [];
+  const byName = new Map(def.instanceParams.map((p) => [p.name, p]));
+  for (const p of def.positions ?? []) {
+    if (p.values && p.role !== "travel") {
+      const named = new Set(Object.keys(p.values));
+      const bad = instanceValueIssues(def, p.values).filter((i) => named.has(i.field));
+      for (const i of bad) issues.push({ field: `positions.${p.id}.values`, message: `${p.name}: ${i.message}` });
+      // The part must be able to stand where the position puts it (a joint inside its limits, every closure closed).
+      if (pose && bad.length === 0 && def.model && isPartModel3(def.model)) {
+        const at = p.values;
+        const first = resolvePartModel(def.model, (d) => resolveDim(def, at, d), { units }).issues[0];
+        if (first) issues.push({ field: `positions.${p.id}.values`, message: `${p.name}: the part can't be put there: ${first.message}` });
+      }
+    }
+    if (!p.sweep || p.role !== "travel") continue;
+    const field = `positions.${p.id}.sweep`;
+    const driver = byName.get(p.sweep.param);
+    if (!driver) {
+      issues.push({ field, message: `${p.name} sweeps ${p.sweep.param}, which ${def.typeParams.some((t) => t.name === p.sweep?.param) ? "is a type parameter; a sweep drives a parameter each placed part sets" : "isn't a parameter of the part"}` });
+      continue;
+    }
+    if (driver.formula) {
+      issues.push({ field, message: `${p.name} sweeps ${driver.label}, which comes from its formula and can't be set; sweep the parameter it reads` });
+      continue;
+    }
+    if (driver.kind !== "number" && driver.kind !== "length" && driver.kind !== "angle") {
+      issues.push({ field, message: `${p.name} sweeps ${driver.label}, which isn't a number; a sweep drives a number, a length or an angle` });
+      continue;
+    }
+    const end = [p.sweep.from, p.sweep.to].map((v) => checkParamValue(driver, v)).find((why) => why !== null);
+    if (end) {
+      issues.push({ field, message: `${p.name}'s sweep goes outside what the parameter allows: ${end}` });
+      continue;
+    }
+    if (p.sweep.reportAs !== undefined) {
+      const shown = [...def.instanceParams, ...def.typeParams].find((q) => q.name === p.sweep?.reportAs);
+      if (!shown || (shown.kind !== "number" && shown.kind !== "length" && shown.kind !== "angle")) {
+        issues.push({ field, message: `${p.name}'s sweep reads as ${p.sweep.reportAs}, which ${shown ? "isn't a number" : "isn't a parameter of the part"}; name a number, a length or an angle the driver feeds` });
+        continue;
+      }
+    }
+    if (!def.model || !isPartModel3(def.model)) {
+      issues.push({ field, message: `${p.name} has a sweep, and a sweep is worked out from a part's bodies and joints; this part has none. Draw its travel as envelopes, or give the part bodies and joints` });
+      continue;
+    }
+    if (modelShapeParams(def).has(p.sweep.param)) {
+      issues.push({ field, message: `${p.name} sweeps ${driver.label}, which changes a body's drawn shape rather than only moving its joints; a sweep drives a joint parameter` });
+      continue;
+    }
+    if (!pose) continue;
+    const swept = partSweep(def, {}, p.sweep, "fine", units);
+    if ("refusedAt" in swept && !swept.unloaded) issues.push({ field, message: `${p.name} can't be swept: at ${p.sweep.param} = ${Math.round(swept.refusedAt * 1e6) / 1e6}, ${swept.why}` });
+  }
+  return issues;
+}
+
+/** A part taken through a sweep: every tested state, and the box its bodies pass through. */
+export interface PartSweepResult {
+  readonly states: readonly SweepState[];
+  readonly bounds: SweptBounds;
+  /**
+   * Why the tested states could not certify the travel between them. In this case `bounds` encloses
+   * the tested states with sampling padding. Use `reach`, when present, for the whole travel.
+   */
+  readonly uncertified?: string;
+  /**
+   * With `uncertified`: a box (the part's frame) that holds the bodies whatever the joints do between tested states, or
+   * absent when none can be shown (`uncertifiedReach`). A check reads it as how far the travel can reach.
+   */
+  readonly reach?: { readonly min: Vec3; readonly max: Vec3 };
+}
+
+const dist = (p: Vec3, q: Vec3): number => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+
+/** Enclose each rigid chain by summing link lengths and bounded slide travel back to the fixed pivot. */
+function uncertifiedReach(def: PartTypeDefinition, model: PartModel3, driver: string, values: Readonly<Record<string, ParamValue>>, first: SweepState, bounds: SweptBounds, represented?: RestBounds): { readonly min: Vec3; readonly max: Vec3 } | null {
+  const moves = (dims: readonly Dim[]): boolean => paramsOfDims(def, dims).has(driver);
+  const jointOf = new Map(model.joints.map((j) => [j.child, j]));
+  const posed = new Map(first.joints.map((j) => [j.id, j]));
+  const min = [...bounds.min];
+  const max = [...bounds.max];
+  let drawnMagnitude = 0;
+  for (const body of first.bodies) {
+    const bodyBounds = represented?.get(body.id) ?? body.drawnBounds;
+    if (bodyBounds.length === 0) continue;
+    for (const box of bodyBounds) drawnMagnitude = Math.max(drawnMagnitude, ...box.min.map(Math.abs), ...box.max.map(Math.abs));
+    // A point on the axis of each moving joint from this body down to the fixed piece, and each slide's travel. Any point
+    // on an axis stays put in the bodies either side of it; the one level with the body's middle keeps the sum small.
+    const corners = bodyBounds.flatMap((b) => boxCorners(b)).map((c) => apply(body.transform, c));
+    const mid = [0, 1, 2].map((a) => corners.reduce((t, c) => t + (c[a] ?? 0), 0) / corners.length) as unknown as Vec3;
+    const points: Vec3[] = [];
+    let reach = 0;
+    for (let j = jointOf.get(body.id), n = 0; j && n <= model.joints.length; j = jointOf.get(j.parent), n++) {
+      if (j.kind === "fixed") continue;
+      const axis = posed.get(j.id)?.axis;
+      if (!axis || moves([j.axis.at.x, j.axis.at.y, j.axis.at.z])) return null;
+      if (j.kind === "prismatic") {
+        if (!j.limits || moves([j.limits.min, j.limits.max])) return null;
+        const now = { ...values, [driver]: first.value };
+        reach += Math.abs(resolveDim(def, now, j.limits.max) - resolveDim(def, now, j.limits.min));
+      }
+      points.push(foot(mid, axis.at, axis.along));
+    }
+    const near = points[0];
+    const base = points[points.length - 1];
+    if (!near || !base) continue;
+    for (let k = 1; k < points.length; k++) reach += dist(points[k - 1] as Vec3, points[k] as Vec3);
+    reach += Math.max(...corners.map((c) => dist(c, near)));
+    for (const a of [0, 1, 2] as const) {
+      min[a] = Math.min(min[a] ?? Infinity, base[a] - reach);
+      max[a] = Math.max(max[a] ?? -Infinity, base[a] + reach);
+    }
+  }
+  const magnitude = Math.max(drawnMagnitude, ...min.map(Math.abs), ...max.map(Math.abs));
+  if (!Number.isFinite(Math.fround(magnitude))) return null;
+  const pad = 2 * float32Ulp(magnitude);
+  return { min: [min[0]! - pad, min[1]! - pad, min[2]! - pad], max: [max[0]! + pad, max[1]! + pad, max[2]! + pad] };
+}
+
+/** Certification requires bounded joint travel, fixed axes and stops, and a proof for each closure. */
+function sweepTravel(def: PartTypeDefinition, model: PartModel3, driver: string, first: SweepState | undefined, last: SweepState | undefined): string | null {
+  const formulas = new Map<string, string>();
+  for (const p of [...def.typeParams, ...def.instanceParams]) if (p.formula) formulas.set(p.name, p.formula);
+  const moves = (dims: readonly Dim[]): boolean => paramsOfDims(def, dims).has(driver);
+  let why: string | null = null;
+  for (const j of model.joints) {
+    if (j.kind === "fixed") continue;
+    if (moves([j.axis.at.x, j.axis.at.y, j.axis.at.z])) why ??= `"${j.name}"'s axis moves as ${driver} does, so a point it turns can move further than its turn says`;
+    if (j.limits && moves([j.limits.min, j.limits.max])) why ??= `"${j.name}"'s limits move as ${driver} does, so the travel could pass a stop between two tested states`;
+    if (j.value === undefined) continue;
+    const shape = dimAffine(j.value, driver, (name) => formulas.get(name));
+    if (shape === "fixed" || shape === "line") continue;
+    if (shape === "reread") why ??= `"${j.name}"'s ${j.kind === "revolute" ? "angle" : "travel"} reads ${driver} more than once, and in floating point the reads needn't cancel, so it can turn back between two tested states; write (a + b) * ${driver} for a * ${driver} + b * ${driver}`;
+    else why ??= `"${j.name}"'s ${j.kind === "revolute" ? "angle" : "travel"} isn't a straight line in ${driver}, so it can turn back or jump between two tested states`;
+  }
+  // A body the driver moves: its joint reads the driver or is solved, or it rides on such a body.
+  const jointOf = new Map(model.joints.map((j) => [j.child, j]));
+  const moved = (body: string, seen: number = 0): boolean => {
+    const j = jointOf.get(body);
+    if (!j || seen > model.joints.length) return false;
+    if (j.kind !== "fixed" && (j.value === undefined || moves([j.value, j.axis.at.x, j.axis.at.y, j.axis.at.z]))) return true;
+    return moved(j.parent, seen + 1);
+  };
+  for (const c of model.closures) {
+    const points = c.kind === "coincident" ? [c.a.at, c.b.at] : [c.point.at, c.line.at, ...(typeof c.line.along === "string" ? [] : [c.line.along])];
+    const movingPoints = moves(points.flatMap((p) => [p.x, p.y, p.z]));
+    if (c.solve) {
+      const id = c.solve.joints[0];
+      const fold = model.joints.find((j) => j.id === id);
+      // Fixed geometry and an affine shoulder keep both the solver and its
+      // selected branch valid between the two ends. A solved stop would need
+      // its own proof, including how the angle is unwrapped into its range.
+      if (!movingPoints && c.kind === "on_line" && fold?.kind === "revolute" && !fold.limits &&
+          first?.joints.some((j) => j.id === id && j.fixedTrackFold !== undefined) &&
+          last?.joints.some((j) => j.id === id && j.fixedTrackFold !== undefined)) continue;
+      why ??= `closure "${c.name}" solves joints at the tested states; their travel and limits need a proof between those states`;
+      continue;
+    }
+    const [a, b] = c.kind === "coincident" ? [c.a.body, c.b.body] : [c.point.body, c.line.body];
+    if (movingPoints || (a !== b && (moved(a) || moved(b)))) {
+      why ??= `closure "${c.name}" is checked at the tested states, but its points can move apart between them`;
+    }
+  }
+  return why;
+}
+
+/** At this scale float32 mesh coordinates are spaced 1/64 mm apart or finer. Beyond it, qualify the
+ * sweep and omit finite reach: the analytic bounds and the meshes used for clearance can diverge. */
+const MAX_SWEEP_COORDINATE_MM = 2 ** 17;
+
+const LARGE_SWEEP_BOUNDS = "body coordinates exceed ±131072 mm, where float32 mesh rounding can affect clearance";
+
+function largePoseCoordinates(states: readonly SweepState[]): string | null {
+  const large = (v: number): boolean => !(Math.abs(v) <= MAX_SWEEP_COORDINATE_MM);
+  for (const state of states) {
+    for (const j of state.joints) {
+      if ((j.kind === "prismatic" && large(j.value ?? 0)) || j.axis?.at.some(large)) return "joint coordinates exceed ±131072 mm, where pose rounding can affect clearance";
+    }
+    for (const b of state.bodies) {
+      if (b.transform.slice(12, 15).some(large) || b.drawnBounds.some((box) => box.min.some(large) || box.max.some(large))) return LARGE_SWEEP_BOUNDS;
+    }
+  }
+  return null;
+}
+
+/** A turn past a million degrees at a tested state, or null: the bound is in degrees, but the body turns by the angle in radians, and near 1e17° that conversion rounds in steps of about 14°. */
+function turnPastMillion(model: PartModel3, states: readonly SweepState[]): string | null {
+  for (const s of states) for (const j of s.joints) if (j.kind === "revolute" && j.value !== null && !(Math.abs(j.value) <= 1e6)) return `"${model.joints.find((m) => m.id === j.id)?.name ?? j.id}" turns past a million degrees, where rounding in the angle can't be bounded`;
+  return null;
+}
+
+const sweepCache = new WeakMap<PartTypeDefinition, Map<string, PartSweepResult | SweepRefusal>>();
+const SWEEPS_KEPT_PER_TYPE = 256;
+
+const modelParamNames = new WeakMap<PartTypeDefinition, readonly string[]>();
+const shapeParamNames = new WeakMap<PartTypeDefinition, ReadonlySet<string>>();
+
+/** Every parameter `dims` read, directly or transitively through parameter formulas. */
+function paramsOfDims(def: PartTypeDefinition, dims: readonly Dim[]): Set<string> {
+  const out = new Set<string>();
+  const queue: string[] = [];
+  const add = (name: string): void => {
+    if (out.has(name)) return;
+    out.add(name);
+    queue.push(name);
+  };
+  const addFormula = (src: string): void => {
+    try {
+      for (const name of formulaNames(parseFormula(src))) add(name);
+    } catch {
+      // A formula that doesn't parse is reported when the type is checked.
+    }
+  };
+  for (const d of dims) {
+    if (typeof d === "number") continue;
+    if ("param" in d) add(d.param);
+    else addFormula(d.formula);
+  }
+  const formulas = new Map<string, string>();
+  for (const p of [...def.typeParams, ...def.instanceParams]) if (p.formula) formulas.set(p.name, p.formula);
+  for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+    const formula = formulas.get(name);
+    if (formula !== undefined) addFormula(formula);
+  }
+  return out;
+}
+
+/** The parameters a type's model reads, directly or through other parameters' formulas, in a fixed order: all that where its bodies are can depend on. */
+function modelParams(def: PartTypeDefinition): readonly string[] {
+  const hit = modelParamNames.get(def);
+  if (hit) return hit;
+  const names = [...paramsOfDims(def, def.model ? modelDims(def.model) : [])].sort();
+  modelParamNames.set(def, names);
+  return names;
+}
+
+/** @internal The parameters a schema 3 model's drawn solids read. A sweep parameter must not be one, so each body moves rigidly without rebuilding its solid. */
+export function modelShapeParams(def: PartTypeDefinition): ReadonlySet<string> {
+  const hit = shapeParamNames.get(def);
+  if (hit) return hit;
+  const names = def.model && isPartModel3(def.model) ? paramsOfDims(def, modelDims2(def.model)) : new Set<string>();
+  shapeParamNames.set(def, names);
+  return names;
+}
+
+/** Check that written values can make every travel, including closure feasibility. */
+export function partTravelIssue(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, units?: UnitSystem): string | null {
+  for (const p of def.positions ?? []) {
+    if (p.role !== "travel" || !p.sweep) continue;
+    const swept = partSweep(def, values, p.sweep, "fine", units);
+    // A body this host hasn't loaded says nothing about the values: the check where it is loaded (lint) says it.
+    if ("refusedAt" in swept && !swept.unloaded) return `with these values it can't make its ${p.name.toLowerCase()}: at ${p.sweep.param} = ${Math.round(swept.refusedAt * 1e6) / 1e6}, ${swept.why}`;
+  }
+  return null;
+}
+
+/** Validate the standing pose and travels at the values being written. */
+export function partValuesIssue(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, units?: UnitSystem): string | null {
+  const model = def.model;
+  if (model && isPartModel3(model)) {
+    const first = resolvePartModel(model, (d) => resolveDim(def, values, d), { units }).issues[0];
+    if (first) return `with these values it can't stand as they say: ${first.message}`;
+  }
+  return partTravelIssue(def, values, units);
+}
+
+/**
+ * A part that moves by joints, posed at every tested value of a sweep (the
+ * part's other values as given): where each body is at each state, and the
+ * box the bodies pass through, with the bound on what the sampling could
+ * miss (`part-model/motion.ts`). A host with a geometry engine also checks
+ * the rest mesh bounds of fixed shapes. Kept per type, detail level
+ * (one for all levels when the model draws the same at each) and values, so
+ * every placed part of a type in the same state shares one run, whichever
+ * caller asks; a refusal is kept per units too. A sweep the part can't be taken through (no bodies and joints, a
+ * closure that can't close at some value, a joint past its limit) answers
+ * with where and why, its lengths in `units` (feet and inches without).
+ */
+export function partSweep(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>, sweep: PartSweep, detail: DetailLevel = "fine", units?: UnitSystem): PartSweepResult | SweepRefusal {
+  const model = def.model;
+  if (!model || !isPartModel3(model)) return { refusedAt: sweep.from, why: `${def.typeName} has no bodies and joints to sweep` };
+  // Everything the poses depend on: the range, the detail level, and what each parameter the model reads resolves to at the start of it.
+  const resolved: Record<string, ParamValue | null> = {};
+  for (const name of modelParams(def)) {
+    if (name === sweep.param) continue;
+    try {
+      resolved[name] = paramValue(def, { ...values, [sweep.param]: sweep.from }, name) ?? null;
+    } catch {
+      // A formula that fails here fails where the model reads it, and is said there.
+      resolved[name] = null;
+    }
+  }
+  // A model with no detail-level features and no imported bodies poses the same at every detail level: one run serves all.
+  const detailBlind = !model.features.some((f) => f.kind === "imported" || ("visibility" in f && f.visibility !== undefined));
+  // Keep only results for the effective geometry, including a fine mesh used as a fallback.
+  const loaded = model.features.flatMap((f) => (f.kind === "imported" ? [importedBodyGeometryKey(f.body, detail)] : []));
+  const base = { param: sweep.param, from: sweep.from, to: sweep.to, steps: sweep.steps ?? null, detail: detailBlind ? null : detail, resolved, ...(loaded.length > 0 ? { loaded } : {}), ...(partMeshProvider ? { mesh: partMeshProviderGeneration } : {}) };
+  // The units only say a refusal: a sweep that goes through is the same for every caller (the write check, clearance, lint).
+  const shared = canonicalJson(base);
+  const own = canonicalJson({ ...base, units: units ?? null });
+  let kept = sweepCache.get(def);
+  const key = kept?.has(shared) ? shared : own;
+  const hit = kept?.get(key);
+  if (hit) {
+    // Most recently used last, so the oldest is the one dropped.
+    kept?.delete(key);
+    kept?.set(key, hit);
+    return hit;
+  }
+  // A body this host hasn't loaded yet is said, but not kept: once it loads, the same sweep answers. The joints and closures
+  // don't need it, so the sweep still goes through the range: a value the mechanism can't make further on is still found.
+  let unloaded: SweepRefusal | null = null;
+  const shapeParams = modelShapeParams(def);
+  const shapeFixed = !shapeParams.has(sweep.param);
+  const at: Record<string, ParamValue> = { ...values, [sweep.param]: sweep.from };
+  const read = (d: Dim) => resolveDim(def, at, d);
+  const options = { detail, units };
+  const prepared = shapeFixed ? preparePartModel3(model, read, options) : null;
+  const states = sweepStates(sweep, (value) => {
+    at[sweep.param] = value;
+    const r = prepared ? posePreparedPartModel3(prepared, read, options, false) : resolvePartModel3(model, read, options, false);
+    const missing = r.unloaded?.[0];
+    if (!r.issues[0] && missing) unloaded ??= { refusedAt: value, why: missing.message, unloaded: true };
+    return r.issues[0] ? r.issues[0].message : { bodies: r.bodies ?? [], joints: r.joints ?? [] };
+  });
+  let out: PartSweepResult | SweepRefusal;
+  const turn = "refusedAt" in states ? 0 : largestTurnDeg(states);
+  if ("refusedAt" in states) out = states;
+  // The joints don't need an unloaded body: a step that turns one too far is said whether or not it is here.
+  else if (turn > MAX_TURN_PER_STEP_DEG + 1e-9) out = { refusedAt: sweep.from, why: `a joint turns ${Math.round(turn)}° in one step, and a step may turn a joint a quarter turn at most to stand for the motion between its ends; give the sweep more steps` };
+  else if (unloaded) return unloaded;
+  else {
+    const travel = sweepTravel(def, model, sweep.param, states[0], states.at(-1));
+    let large = largePoseCoordinates(states);
+    const shapeChange = shapeFixed ? null : `${sweep.param} changes a body's drawn shape between the tested states`;
+    let uncertified = shapeChange ?? travel ?? turnPastMillion(model, states) ?? large;
+    let represented;
+    let meshFailed = false;
+    const first = states[0];
+    if (!large && first && partMeshProvider && shapeFixed) {
+      const drawn = Object.fromEntries([...shapeParams].map((name) => [name, resolved[name] ?? null]));
+      try {
+        represented = escapingRestBounds(bodiesMeshKey(model, detail, drawn), first.bodies);
+      } catch (err) {
+        meshFailed = true;
+        uncertified ??= `the rest meshes couldn't be bounded: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    }
+    const swept = sweptBounds(states, turn, represented);
+    if (!swept) out = { refusedAt: sweep.from, why: `${def.typeName} has no solid to sweep` };
+    else {
+      if ([...swept.min, ...swept.max].some((v) => !(Math.abs(v) <= MAX_SWEEP_COORDINATE_MM))) large ??= LARGE_SWEEP_BOUNDS;
+      uncertified ??= large;
+      const bounds = !large && shapeFixed && first ? encloseSweptMeshes(swept, first, represented) : swept;
+      const reach = uncertified && shapeFixed && !large && !meshFailed && first ? uncertifiedReach(def, model, sweep.param, values, first, bounds, represented) : null;
+      out = { states, bounds, ...(uncertified ? { uncertified } : {}), ...(reach ? { reach } : {}) };
+    }
+  }
+  if (!kept) {
+    kept = new Map();
+    sweepCache.set(def, kept);
+  }
+  kept.set("refusedAt" in out ? own : shared, out);
+  if (kept.size > SWEEPS_KEPT_PER_TYPE) {
+    const oldest = kept.keys().next();
+    if (!oldest.done) kept.delete(oldest.value);
+  }
+  return out;
 }
 
 export function instanceValueIssues(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): PartIssue[] {
@@ -660,7 +1063,7 @@ function formulaCycle(def: PartTypeDefinition, start: string): string[] | null {
  * values when the table is empty): sketches solve, profiles close, features
  * have depth, formulas evaluate.
  */
-function modelIssues(def: PartTypeDefinition): PartIssue[] {
+function modelIssues(def: PartTypeDefinition, units: UnitSystem | undefined): PartIssue[] {
   const model = def.model;
   if (!model) return [];
   const issues: PartIssue[] = [];
@@ -686,7 +1089,7 @@ function modelIssues(def: PartTypeDefinition): PartIssue[] {
     }
     if (!rowOk) continue;
     const sized: PartTypeDefinition = { ...def, typeValues: { ...def.typeValues, ...row.values } };
-    const resolved = resolvePartModel(model, (d) => resolveDim(sized, {}, d));
+    const resolved = resolvePartModel(model, (d) => resolveDim(sized, {}, d), { units });
     for (const issue of resolved.issues) issues.push({ field: issue.field, message: `${label}${issue.message}` });
   }
   return issues;
@@ -1071,4 +1474,33 @@ export function partDefinition(groupName: string, fields: PartDefinitionFields):
 /** A copy of a definition with a new group name. */
 export function withPartGroupName(def: PartTypeDefinition, name: string): PartTypeDefinition {
   return { ...def, familyName: name };
+}
+
+/** Every formula a part type stores, wherever it is (parameters, connectors, geometry, symbol, model): the strings a peer must evaluate to read it. */
+export function storedFormulas(def: PartTypeDefinition): string[] {
+  const out = definitionFormulas(def).map((entry) => entry.formula);
+  const dims = drawingDimensions(def);
+  for (const c of def.connectors) if (c.motorHp !== undefined) dims.push(c.motorHp);
+  for (const zone of [...(def.clearances ?? []), ...(def.positions ?? []).flatMap((p) => p.envelopes)]) {
+    for (const d of [zone.depth, zone.width, zone.height, zone.offset]) if (d !== undefined) dims.push(d);
+  }
+  if (def.model && "symbols" in def.model) {
+    for (const symbol of def.model.symbols) for (const label of symbol.texts ?? []) dims.push(...label.at);
+  }
+  for (const d of dims) if (typeof d !== "number" && "formula" in d) out.push(d.formula);
+  return out;
+}
+
+/**
+ * The protocol features a peer must read to take this part type as stored,
+ * beyond those every peer has. A model server sends a part type only to a
+ * page that reads them all; a writer refuses to store one while a connected
+ * peer doesn't (`services/write-gate.ts`).
+ */
+export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
+  const out: string[] = [];
+  if (storedFormulas(def).some(usesInverseTrig)) out.push(PARTS_FORMULA_INVERSE_TRIG_FEATURE);
+  if (def.model && partModelSchemaVersion(def.model) === 3) out.push(GEOMETRY_PART_MECHANISM_1_FEATURE);
+  if (def.positions?.some((p) => p.values !== undefined || p.sweep !== undefined)) out.push(PARTS_POSITION_VALUES_FEATURE);
+  return out;
 }

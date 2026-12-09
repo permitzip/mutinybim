@@ -121,7 +121,7 @@ export function PipeTypesDialog({ open, onOpenChange, model, editBlocked, submit
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl" data-testid="pipe-types-dialog">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl" data-testid="pipe-types-dialog">
         <DialogHeader>
           <DialogTitle>Pipe types</DialogTitle>
           <DialogDescription>What each pipe is made of, the sizes it comes in, and the fittings it takes. Fittings follow the material unless you pick one.</DialogDescription>
@@ -210,7 +210,7 @@ export function PipeTypesDialog({ open, onOpenChange, model, editBlocked, submit
                 <FieldSet>
                   <FieldLegend variant="label">Carries</FieldLegend>
                   <FieldDescription>None ticked: any system the material suits.</FieldDescription>
-                  <div className="grid grid-cols-2 gap-1">
+                  <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
                     {pipedKinds().map((k) => (
                       <Field key={k} orientation="horizontal">
                         <Checkbox id={`pipe-type-kind-${k}`} checked={form.systemKinds.includes(k)} onCheckedChange={(on) => setForm({ ...form, systemKinds: on === true ? [...form.systemKinds, k] : form.systemKinds.filter((x) => x !== k) })} />

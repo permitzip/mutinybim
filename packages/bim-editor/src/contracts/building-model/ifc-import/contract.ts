@@ -40,6 +40,37 @@ const classLineSchema = z.object({
   linked: z.array(z.object({ reason: z.string(), count: z.number() })),
 })
 
+const objectIdentity = { sourceId: z.string(), entity: z.string(), name: z.string().nullable() }
+const fieldValueSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("length"), value: z.number(), unit: z.literal("mm") }),
+  z.object({ kind: z.literal("boolean"), value: z.boolean() }),
+  z.object({ kind: z.literal("global-id"), value: z.string().regex(/^[0-3][0-9A-Za-z_$]{21}$/) }),
+])
+const fieldCheckSchema = z.object({
+  label: z.string(),
+  sourceField: z.string(),
+  outcome: z.enum(["preserved", "changed", "unread", "not-carried"]),
+  sourceValue: fieldValueSchema.nullable(),
+  branchValue: fieldValueSchema.nullable(),
+})
+const openingGeometryValueSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("length"), value: z.number(), unit: z.literal("mm") }),
+  z.object({ kind: z.literal("angle"), value: z.number().min(0).lt(180), unit: z.literal("deg") }),
+])
+const openingGeometryCheckSchema = fieldCheckSchema.extend({
+  sourceValue: openingGeometryValueSchema.nullable(),
+  branchValue: openingGeometryValueSchema.nullable(),
+})
+const objectEvidenceRowSchema = z.discriminatedUnion("outcome", [
+  z.object({
+    ...objectIdentity, outcome: z.literal("converted"), elementId: z.string(), classLabel: z.string(),
+    ambiguousSource: z.literal(true).optional(),
+    fieldChecks: z.array(fieldCheckSchema).optional(), openingGeometryChecks: z.array(openingGeometryCheckSchema).optional(),
+  }),
+  z.object({ ...objectIdentity, outcome: z.literal("linked"), reason: z.string() }),
+  z.object({ ...objectIdentity, outcome: z.literal("unreadable"), reason: z.string() }),
+])
+
 export const importReportSchema = z.object({
   source: z.object({ id: z.string(), label: z.string(), disciplines: z.array(z.string()) }),
   converted: z.number(),
@@ -48,8 +79,22 @@ export const importReportSchema = z.object({
   classes: z.array(classLineSchema),
   notes: z.array(z.string()),
   summary: z.string(),
+  objectEvidence: z.object({
+    total: z.number(), rows: z.array(objectEvidenceRowSchema),
+    landing: z.object({ modelId: z.string(), revision: z.number().int().nonnegative() }).optional(),
+  }).optional(),
+  pipeSlopeReview: z.object({
+    total: z.number().int().nonnegative(),
+    groups: z.array(z.object({
+      sourceGroupId: z.string().regex(/^[0-3][0-9A-Za-z_$]{21}$/),
+      name: z.string().max(80),
+      bands: z.array(z.object({ maxNominalIn: z.number().positive().max(1000), inPerFt: z.number().min(0).max(2) })).min(1).max(20),
+      status: z.enum(["not_reviewed", "planned", "not_planned"]),
+    })).max(32),
+  }).optional(),
 })
 export type ImportReportView = z.infer<typeof importReportSchema>
+export type ImportObjectEvidenceView = NonNullable<ImportReportView["objectEvidence"]>
 
 export const proposeProgressSchema = z.object({
   status: z.enum(["converting", "landing", "done", "failed", "cancelled"]),

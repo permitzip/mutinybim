@@ -1,9 +1,10 @@
 import { elementsOfKind } from "../store";
+import { segmentSpansInOutline } from "../geometry";
 import { modelLevels, viewModelLevel } from "../levels";
 import { z } from "zod";
 import { emForCapHeight, textWidth } from "./text-layout";
 import { sizeLabel } from "../routing/rules";
-import { pipeMaterialOf } from "../routing/pipe/material-rows";
+import { pipeMaterialOf, pipeMaterialShortCode } from "../routing/pipe/material-rows";
 import { systemLineCode } from "../routing/service-line-code";
 import { insulatedSizeLabel, insulationLabel } from "../routing/run-insulation";
 import { detailsLinkedToElement, formatSeeDetailRef, linkedDetailRefForView, type LinkedDetailRef } from "../drawing/detail-staleness";
@@ -18,7 +19,9 @@ import { fieldPaths, fieldText, isRelationshipField } from "../fields/resolver";
 import { fillTemplate, parseFieldTemplate } from "../fields/template";
 import { elbowLeaderPath, elbowLeaderSegments } from "./elbow-leader";
 import { kindFieldValue } from "../kinds";
-import { paramNamed } from "../parts";
+import { localBounds, paramNamed, partToWorld } from "../parts";
+import { placedGeometry } from "../part-placed";
+import { drawingHull, outlineRim } from "../view-mapping/outline";
 import { addOnMarkedPoint, addOnRun, addOnTagCategory, addOnTagText, isAddOnRecord } from "./addon-kinds";
 import { tagFieldAliases } from "./tag-types";
 import { outlineAreaMm2, spaceAreaM2, spaceOutlines } from "../spaces/space-geometry";
@@ -296,39 +299,6 @@ function areaElevationSpan(model: Pick<ModelState, "elements">, el: BimElement):
   return { z0, z1: nextZ ?? z0 + 3000 };
 }
 
-/** 1D intervals `[u0, u1]` where the section cut ray `cutStart..cutEnd` slices across a closed 2D floor polygon. */
-function slicePolygonAlongCut(poly: readonly Vec2[], cutStart: Vec2, cutEnd: Vec2): Array<readonly [number, number]> {
-  const dx = cutEnd.x - cutStart.x;
-  const dy = cutEnd.y - cutStart.y;
-  const cutLen = Math.hypot(dx, dy);
-  if (cutLen < 1e-3 || poly.length < 3) return [];
-  const ux = dx / cutLen;
-  const uy = dy / cutLen;
-  const nx = -uy;
-  const ny = ux;
-  const hits: number[] = [];
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[j]!;
-    const b = poly[i]!;
-    const da = (a.x - cutStart.x) * nx + (a.y - cutStart.y) * ny;
-    const db = (b.x - cutStart.x) * nx + (b.y - cutStart.y) * ny;
-    if ((da <= 0 && db > 0) || (db <= 0 && da > 0)) {
-      const t = da / (da - db);
-      const px = a.x + (b.x - a.x) * t;
-      const py = a.y + (b.y - a.y) * t;
-      hits.push((px - cutStart.x) * ux + (py - cutStart.y) * uy);
-    }
-  }
-  hits.sort((a, b) => a - b);
-  const out: Array<readonly [number, number]> = [];
-  for (let i = 0; i + 1 < hits.length; i += 2) {
-    const u0 = Math.max(0, hits[i]!);
-    const u1 = Math.min(cutLen, hits[i + 1]!);
-    if (u1 - u0 > 50) out.push([u0, u1]);
-  }
-  return out;
-}
-
 /**
  * 2D outlines of a room or space in `view`'s own drawing coordinates:
  * - Floor plans & RCPs: its 2D floor polygon(s) in plan mm.
@@ -349,7 +319,7 @@ export function hostAreaOutlinesInView(
   if (!span) return [];
   const out: Vec2[][] = [];
   for (const poly of floorPolys) {
-    const slices = slicePolygonAlongCut(poly, cut.start, cut.end);
+    const slices = segmentSpansInOutline(poly, cut.start, cut.end).filter(([u0, u1]) => u1 - u0 > 50);
     for (const [u0, u1] of slices) {
       out.push([
         { x: u0, y: span.z0 },
@@ -1025,6 +995,8 @@ export function tagFieldValue(model: Pick<ModelState, "elements">, el: BimElemen
         return insulatedSizeLabel(el.size, el.insulation);
       case "material":
         return el.size.shape === "pipe" ? pipeMaterialOf(el.size).label : "";
+      case "material_code":
+        return el.size.shape === "pipe" ? pipeMaterialShortCode(el.size) : "";
       case "insulation":
         return el.insulation ? insulationLabel(el.insulation) : "";
       case "cfm":
@@ -1474,6 +1446,31 @@ export function avoidInlineCodeT(t: number, gaps: ReadonlyArray<readonly [number
   return clamped;
 }
 
+/** The part's drawn cabinet in a section or elevation (drawing-frame millimetres), after its mount. */
+function partDrawnOutline(model: Pick<ModelState, "elements">, view: ViewElement, part: Extract<BimElement, { kind: "part" }>): readonly Vec2[] | null {
+  const cut = view.props?.section;
+  if (!cut) return null;
+  const type = model.elements[part.typeId];
+  if (type?.kind !== "part_type") return null;
+  const box = localBounds(placedGeometry(type, part));
+  if (box.max[0] - box.min[0] < 1 && box.max[2] - box.min[2] < 1) return null;
+  const level = model.elements[part.levelId];
+  const z0 = (level?.kind === "level" ? level.elevationMm : 0) + part.offsetMm;
+  const projector = sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
+  const pts: Vec2[] = [];
+  for (const x of [box.min[0], box.max[0]]) {
+    for (const y of [box.min[1], box.max[1]]) {
+      const w = partToWorld(part, { x, y });
+      for (const z of [box.min[2], box.max[2]]) {
+        const q = projector.project({ x: w.x, y: w.y, z: z0 + z });
+        pts.push({ x: q.u, y: q.v });
+      }
+    }
+  }
+  const poly = drawingHull(pts);
+  return poly.length >= 3 ? poly : null;
+}
+
 /** Nearest point on a part's plan outline (used when dragging a leader dot around a part rim). */
 export function snapPointToPartRim(model: Pick<ModelState, "elements">, view: ViewElement, part: Extract<BimElement, { kind: "part" }>, targetModel: Vec2): Vec2 | null {
   const { outline, bounds } = partPlanOutline(model as ModelState, part, {
@@ -1498,6 +1495,8 @@ export function snapPointToPartRim(model: Pick<ModelState, "elements">, view: Vi
  * - For a placed part in a plan view: snaps to the outer rim of the rendered plan symbol
  *   (honouring explicit `spec.anchorPoint` when dragged around the rim) so leaders never cross
  *   through a symbol down to its wall-face insertion point.
+ * - For a part on a section or elevation: snaps to the drawn body's edge facing the tag,
+ *   so a cabinet's leader meets the cabinet rather than the floor under it.
  */
 export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewElement | null, spec: TagSpec, towardModel?: Vec2): Vec2 | null {
   const base = tagTarget(model, view, spec);
@@ -1562,6 +1561,16 @@ export function tagLeaderTarget(model: Pick<ModelState, "elements">, view: ViewE
       if (dist > 1e-3) return { x: base.x + (vx / dist) * r, y: base.y + (vy / dist) * r };
     }
     return base;
+  }
+
+  // On a section or elevation the cabinet stands up from the floor. Land the leader on the edge facing the tag.
+  if (view && (view.viewType === "section" || view.viewType === "elevation") && el.kind === "part") {
+    const outline = partDrawnOutline(model, view, el);
+    const aim = spec.anchorPoint ?? towardModel;
+    if (outline && aim) {
+      const rim = outlineRim(outline, aim);
+      if (rim) return rim;
+    }
   }
 
   if (!view || (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan")) return base;

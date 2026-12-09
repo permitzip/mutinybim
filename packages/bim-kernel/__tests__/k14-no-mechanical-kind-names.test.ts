@@ -29,7 +29,7 @@ type Vocabulary = Readonly<Record<string, Partial<Record<Word, number>>>>;
 /** Run fitting types (`FITTING_TYPES`): a fitting's shape on any run, every trade's (an elbow on a pipe, a tap on a duct). */
 const FITTING_TYPES: Vocabulary = {
   "drawing/runs.ts": { elbow: 1, tap: 1 },
-  "routing/commands.ts": { elbow: 13, tap: 1 },
+  "routing/commands.ts": { elbow: 10, tap: 1 },
   "routing/connect-commands.ts": { elbow: 1 },
   "routing/fitting-commands.ts": { elbow: 11, tap: 3 },
   "routing/fittings/geometry.ts": { elbow: 2, tap: 1 },
@@ -38,7 +38,7 @@ const FITTING_TYPES: Vocabulary = {
   "routing/pipe/families.ts": { elbow: 1, tap: 1 },
   "routing/pipe/geometry.ts": { elbow: 1 },
   "routing/rules.ts": { elbow: 1, tap: 2 },
-  "routing/stretch-commands.ts": { elbow: 3, tap: 1 },
+  "routing/stretch-commands.ts": { elbow: 1, tap: 1 },
   "routing/types.ts": { elbow: 1, tap: 1 },
   "routing/validate.ts": { elbow: 1, tap: 1 },
   "selection-scopes.ts": { elbow: 1, tap: 1 },
@@ -54,7 +54,7 @@ const CATEGORY_WORDS: Vocabulary = {
   "diagrams/evaluate.ts": { equipment: 2 },
   "diagrams/riser-layout.ts": { equipment: 1 },
   "documents.ts": { equipment: 1 },
-  "drawing/solids.ts": { equipment: 4 },
+  "drawing/solids.ts": { equipment: 1 },
   "layout/one-line.ts": { equipment: 1 },
   "organization/model.ts": { equipment: 1 },
   "part-model/preview.ts": { equipment: 2 },

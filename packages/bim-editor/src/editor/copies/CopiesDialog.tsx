@@ -426,12 +426,12 @@ function AcceptBackTab({ ask, copy, parentName }: { readonly ask: CopiesDialogPr
   )
 }
 
-/** The purposes a contractor's or shop's copy has: their records can be accepted back. */
-const CONTRACTOR_ROLES = ['shop', 'coordination', 'submittal'] as const
+/** A copy may also be private working space, separate from contractor review. */
+const COPY_ROLES = ['shop', 'coordination', 'submittal', 'private_option'] as const
 
 function NewCopyForm({ ask, onCancel, onMade }: { readonly ask: CopiesDialogProps['ask']; readonly onCancel: () => void; readonly onMade: (lineageId: string) => void }) {
   const [name, setName] = useState('')
-  const [role, setRole] = useState<(typeof CONTRACTOR_ROLES)[number]>('shop')
+  const [role, setRole] = useState<(typeof COPY_ROLES)[number]>('shop')
   const [company, setCompany] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice>(null)
@@ -457,12 +457,12 @@ function NewCopyForm({ ask, onCancel, onMade }: { readonly ask: CopiesDialogProp
         </Field>
         <Field className="w-44">
           <FieldLabel htmlFor="copies-new-role">For</FieldLabel>
-          <Select value={role} onValueChange={(v) => setRole(v as (typeof CONTRACTOR_ROLES)[number])}>
+          <Select value={role} onValueChange={(v) => setRole(v as (typeof COPY_ROLES)[number])}>
             <SelectTrigger id="copies-new-role" size="sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {CONTRACTOR_ROLES.map((r) => (
+              {COPY_ROLES.map((r) => (
                 <SelectItem key={r} value={r}>
                   {lineageRoleWords(r)}
                 </SelectItem>

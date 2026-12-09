@@ -48,30 +48,23 @@ function AlertDialogOverlay({
 function AlertDialogContent({
   className,
   size = "default",
-  stacked = false,
+  stacked = true,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
   size?: "default" | "sm"
   /**
-   * Raise overlay + content above Dialog (z-[80]). Required whenever an
-   * AlertDialog confirms an action started inside a Dialog / stacked Sheet;
-   * at the default z-50 the confirm paints behind the parent modal and the
-   * operator is stuck (Sep 16 2026 history-attach incident).
+   * Raise overlay + content above Dialog (z-[80]). Defaults to `true` because
+   * confirmation AlertDialogs are frequently opened from inside a Dialog /
+   * Sheet and must never paint behind their parent modal. Pass `stacked={false}`
+   * only when a caller explicitly wants the legacy z-50 layer.
    */
   stacked?: boolean
 }) {
-  // NOTE: unlike Sheet / Dialog we do NOT guard outside-interaction
-  // here. Radix AlertDialog intentionally blocks pointerdown-outside
-  // from closing the dialog (it's a confirm surface — close only via
-  // Cancel / Action), so `onInteractOutside` is not exposed and the
-  // softphone click-through problem does not apply. The blur-fix is
-  // handled purely by the softphone rendering at z-[60] above the
-  // overlay's z-50.
   const layerClass = stacked ? "z-[90]" : "z-50"
   const container = usePortalContainer()
   return (
     <AlertDialogPortal container={container}>
-      <AlertDialogOverlay className={layerClass} />
+      <AlertDialogOverlay className={cn(layerClass, stacked && "bg-black/50")} />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
         data-size={size}

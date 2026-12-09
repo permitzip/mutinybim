@@ -13,10 +13,12 @@ export interface WindowControlsProps {
   readonly newWindowName?: string;
   /** Shows a problem to the person (the host's toast, an inline alert…). */
   readonly onProblem: (message: string) => void;
+  /** Called right after opening the standalone window so an embedded host can suspend/release its inline copy. */
+  readonly onOpenedNewWindow?: () => void;
 }
 
 /** "Open in full screen" / "Exit full screen" and "Open in new window" for a BIM header or ribbon. */
-export function WindowControls({ fullscreenTarget, newWindowHref, newWindowName = "mutinybim", onProblem }: WindowControlsProps) {
+export function WindowControls({ fullscreenTarget, newWindowHref, newWindowName = "mutinybim", onProblem, onOpenedNewWindow }: WindowControlsProps) {
   const { Button, Tooltip, TooltipTrigger, TooltipContent } = useMutinyComponents();
   const { active, supported, toggle } = useFullscreen(fullscreenTarget);
   const fullLabel = active ? "Exit full screen" : "Open in full screen";
@@ -60,6 +62,7 @@ export function WindowControls({ fullscreenTarget, newWindowHref, newWindowName 
               onClick={() => {
                 const problem = openInNewWindow(newWindowHref, newWindowName);
                 if (problem) onProblem(problem);
+                else onOpenedNewWindow?.();
               }}
             >
               <ExternalLink />

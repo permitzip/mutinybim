@@ -69,6 +69,22 @@ export function digest(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/**
+ * CNSA 2.0 (FIPS 180-4) SHA-512 digest for new protocol state bindings and
+ * non-legacy server-side token hashes (docs/CRYPTOGRAPHY.md).
+ */
+export function digestSha512(value: string): string {
+  return createHash("sha512").update(value).digest("hex");
+}
+
+/**
+ * Binds an OAuth `state` parameter to the initiating browser's HttpOnly nonce
+ * cookie using SHA-512 so a callback URL cannot be replayed in another browser.
+ */
+export function bindOAuthState(state: string, browserNonce: string): string {
+  return `s512:${digestSha512(`${state}\0${browserNonce}`)}`;
+}
+
 /** PKCE (RFC 7636): a verifier and its S256 challenge. */
 export function pkcePair(): { verifier: string; challenge: string } {
   const verifier = randomBytes(32).toString("base64url");

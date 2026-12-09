@@ -1,11 +1,14 @@
 import {
   IMPORT_CHUNK_SIZE,
   IMPORT_RETRIES,
+  checkImportFields,
+  elementValues,
   importChunks,
   importRefusals,
   keptRefusing,
   linksLostWith,
   planIfcImport,
+  recordImportObjectEvidence,
   settleDropped,
   withUpgradePolicy,
   type Actor,
@@ -14,6 +17,7 @@ import {
   type ElementId,
   type IfcImportPlan,
   type IfcImportReport,
+  type ImportObjectEvidenceRow,
   type ImportSetAside,
   type ImportSource,
   type ModelState,
@@ -46,6 +50,7 @@ export interface ImportLandInput {
   readonly source: ImportSource;
   readonly referenceId: string;
   readonly sourceKey: string;
+  readonly reviewedPipeSlopeGroups?: readonly string[];
   readonly branchName: string;
   readonly actor: Actor;
   readonly chunkSize?: number;
@@ -67,8 +72,11 @@ export class ImportRefusal extends Error {
 }
 
 export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLandInput): Promise<ImportLandResult> {
-  const plan: IfcImportPlan = planIfcImport(input.source, { model: input.main, referenceId: input.referenceId, sourceKey: input.sourceKey });
-  if (plan.records.length === 0 || plan.report.converted === 0) return { status: "nothing", report: plan.report };
+  const plan: IfcImportPlan = planIfcImport(input.source, {
+    model: input.main, referenceId: input.referenceId, sourceKey: input.sourceKey,
+    ...(input.reviewedPipeSlopeGroups ? { reviewedPipeSlopeGroups: input.reviewedPipeSlopeGroups } : {}),
+  });
+  if (plan.records.length === 0 || plan.report.converted === 0) return { status: "nothing", report: withObjectEvidence(plan, plan.report, [], false) };
   if (input.isCancelled?.()) return { status: "cancelled", report: plan.report, landed: 0 };
 
   const branch = await deps.createBranch({ name: input.branchName, baseRevision: input.main.revision, createdBy: input.actor.id });
@@ -80,6 +88,7 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
   const needing: ImportSetAside[] = [];
   let landed = 0;
   let revisions = 0;
+  let landedRevision: number | undefined;
   input.onProgress?.({ landed, total: plan.records.length, branch });
   for (const [i, chunk] of chunks.entries()) {
     if (input.isCancelled?.()) {
@@ -105,6 +114,7 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
       if (outcome.status === "committed") {
         landed += pending.length;
         revisions += 1;
+        landedRevision = outcome.revision;
         break;
       }
       const named = new Set(outcome.error.elementIds);
@@ -131,7 +141,62 @@ export async function landImportOnBranch(deps: ImportLandDeps, input: ImportLand
     }
     input.onProgress?.({ landed, total: plan.records.length, branch });
   }
-  return { status: "done", branch, report: withDropped(plan.report, dropped, plan.records, lostLinks, needing), revisions, landed };
+  const report = withDropped(plan.report, dropped, plan.records, lostLinks, needing);
+  let branchElements: ModelState["elements"] | undefined;
+  if (landed > 0 && (plan.fieldProbes || input.source.duplicateSourceIds)) {
+    try {
+      const head = await sequencer.head();
+      if (head.modelId === branch.modelId && head.revision === landedRevision) branchElements = head.elements;
+    } catch (error) {
+      // The import succeeded. Only the optional field comparison can't be made.
+      console.warn("[bim-authority/import] couldn't read the finished branch for field checks", { modelId: branch.modelId, error });
+    }
+  }
+  const ambiguous = new Set(input.source.duplicateSourceIds ?? []);
+  const seen = new Set<string>();
+  for (const element of branchElements ? elementValues(branchElements) : []) {
+    if (("deleted" in element && element.deleted) || !("provenance" in element) || element.provenance?.source !== input.source.id) continue;
+    const id = element.provenance.ifcGlobalId;
+    if (!id) continue;
+    if (seen.has(id)) ambiguous.add(id);
+    else seen.add(id);
+  }
+  const landing = branchElements && landedRevision !== undefined && input.source.duplicateSourceIds
+    ? { modelId: branch.modelId, revision: landedRevision, ambiguous } : undefined;
+  return { status: "done", branch, report: withObjectEvidence(plan, report, [dropped, lostLinks, needing], true, branchElements, landing), revisions, landed };
+}
+
+/** Only finished runs have a receipt. A refused record no longer has a native element in the proposal. */
+function withObjectEvidence(plan: IfcImportPlan, report: IfcImportReport, refused: readonly (readonly ImportSetAside[])[], landed: boolean,
+  branchElements?: ModelState["elements"], landing?: { readonly modelId: string; readonly revision: number; readonly ambiguous: ReadonlySet<string> }): IfcImportReport {
+  if (!plan.objectEvidence) return report;
+  const candidates = new Set(plan.objectEvidence.rows.flatMap((row) => row.outcome === "converted" ? [row.elementId] : []));
+  const reasonOf = new Map<ElementId, string>();
+  for (const list of refused) for (const item of list) {
+    if (candidates.has(item.id)) reasonOf.set(item.id, item.reason);
+  }
+  const rows: ImportObjectEvidenceRow[] = [];
+  const linked: Extract<ImportObjectEvidenceRow, { outcome: "linked" }>[] = [];
+  for (const row of plan.objectEvidence.rows) {
+    if (row.outcome === "linked") recordImportObjectEvidence(linked, row, { outcome: "linked", reason: row.reason });
+    else if (row.outcome === "unreadable") rows.push(row);
+    else {
+      const reason = reasonOf.get(row.elementId);
+      if (reason !== undefined) recordImportObjectEvidence(linked, row, { outcome: "linked", reason });
+      else if (landed) {
+        const probes = plan.fieldProbes?.get(row.elementId);
+        const element = branchElements?.[row.elementId];
+        const openingGeometry = probes?.filter((p) => p.kind === "opening-bottom" || p.kind === "opening-width-axis");
+        const fields = openingGeometry?.length ? probes?.filter((p) => p.kind !== "opening-bottom" && p.kind !== "opening-width-axis") : probes;
+        const fieldChecks = fields ? checkImportFields(fields, element, branchElements) : undefined;
+        const openingGeometryChecks = openingGeometry?.length ? checkImportFields(openingGeometry, element, branchElements) : undefined;
+        rows.push({ ...row, ...(landing?.ambiguous.has(row.sourceId) ? { ambiguousSource: true as const } : {}),
+          ...(fieldChecks ? { fieldChecks } : {}), ...(openingGeometryChecks ? { openingGeometryChecks } : {}) });
+      }
+    }
+  }
+  return { ...report, objectEvidence: { total: plan.objectEvidence.total, rows: [...rows, ...linked],
+    ...(landing ? { landing: { modelId: landing.modelId, revision: landing.revision } } : {}) } };
 }
 
 async function closeQuietly(deps: ImportLandDeps, modelId: string): Promise<void> {

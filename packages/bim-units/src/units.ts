@@ -267,7 +267,7 @@ const LIST: readonly UnitDefinition[] = [
   unit("J/kg.K", "Joules per kilogram kelvin", SPECIFIC_HEAT, 1, "J/(kg·K)", { aliases: ["J/(kg*K)", "J/kg/K", "J/kgK"] }),
   unit("kJ/kg.K", "Kilojoules per kilogram kelvin", SPECIFIC_HEAT, 1000, "kJ/(kg·K)", { aliases: ["kJ/(kg*K)", "kJ/kg/K", "kJ/kgK"] }),
   unit("Btu/lb.degF", "Btu per pound Fahrenheit degree", SPECIFIC_HEAT, BTU / (LB * 5 / 9), "Btu/(lb·°F)", { aliases: ["Btu/(lb*F)", "BTU/lb/F", "Btu/lbF"] }),
-  unit("W/m2.K", "Watts per square metre kelvin", THERMAL_TRANSMITTANCE, 1, "W/(m²·K)", { ucum: "W/(m2.K)", aliases: ["W/(m2*K)", "W/m2K", "W/(m2.K)", "W/m²·K", "W/(m²*K)"] }),
+  unit("W/m2.K", "Watts per square metre kelvin", THERMAL_TRANSMITTANCE, 1, "W/(m²·K)", { ucum: "W/(m2.K)", ifc: ["THERMALTRANSMITTANCEUNIT", "WATT PER SQUARE_METRE KELVIN"], aliases: ["W/(m2*K)", "W/m2K", "W/(m2.K)", "W/m²·K", "W/(m²*K)"] }),
   unit("Btu/h.ft2.degF", "Btu per hour square foot Fahrenheit degree", THERMAL_TRANSMITTANCE, BTU / (3600 * FT2 * 5 / 9), "Btu/(h·ft²·°F)", { aliases: ["Btu/(hr*ft2*F)", "BTU/h/ft2/F", "Btu/(h*ft2*F)", "Btu/hr.ft2.degF"] }),
   unit("W/m.K", "Watts per metre kelvin", THERMAL_CONDUCTIVITY, 1, "W/(m·K)", { ucum: "W/(m.K)", aliases: ["W/(m*K)", "W/mK", "W/(m.K)", "W/m·K"] }),
   unit("Btu.in/h.ft2.degF", "Btu inch per hour square foot Fahrenheit degree", THERMAL_CONDUCTIVITY, (BTU * IN) / (3600 * FT2 * 5 / 9), "Btu·in/(h·ft²·°F)", { aliases: ["Btu*in/(h*ft2*F)", "BTU.in/hr.ft2.F", "Btu.in/(h.ft2.F)"] }),

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { NOTE_FONT_FACES, NOTE_FONT_FILES, buildSheetSceneFor, documentIndex, setOrder, sheetViewports, type ModelState, type Sheet, type SheetDrawOptions, type SheetRevision, type ViewBackgrounds } from "@permitzip/bim-kernel";
+import { NOTE_FONT_FACES, NOTE_FONT_FILES, buildSheetSceneFor, canonicalJson, documentIndex, setOrder, sheetViewports, type ModelState, type Sheet, type SheetDrawOptions, type SheetRevision, type ViewBackgrounds } from "@permitzip/bim-kernel";
 import { modelPrintOptions, renderSheetPdf, type DocumentUrlResolver, type NoteFontSource, type SheetImageSource } from "./pdf";
 import { mergeSheetPdfs, stampSheetCode, type RenderedSet } from "./set-pdf";
 import { sheetPrintNotes } from "./print-notes";
+import { shareableIssueModel } from "./shareable-issue-model";
 
 export { setOrder };
 
@@ -65,6 +66,8 @@ export interface RenderSetOptions {
   readonly backgrounds?: ViewBackgrounds;
   readonly title: string;
   readonly renderer: string;
+  /** Override the normal model plotting choice for an independently reviewed preview. */
+  readonly monochrome?: boolean;
   readonly snapshotSha256: string;
   readonly noteFonts: NoteFontSource;
   /** Loads placed pictures; a set with a picture and no source is refused in words. */
@@ -97,6 +100,7 @@ export async function renderDrawingSet(model: ModelState, opts: RenderSetOptions
   const sheetPdfs: RenderedSheetPdf[] = [];
   const printOpts = {
     ...modelPrintOptions(model),
+    ...(opts.monochrome === undefined ? {} : { monochrome: opts.monochrome }),
     ...(opts.resolveDocumentUrl ? { resolveDocumentUrl: opts.resolveDocumentUrl } : {}),
   };
   for (const sheet of sheets) {
@@ -198,15 +202,18 @@ export async function issueDrawingSet(
   snapshotText: string,
   opts: Omit<RenderSetOptions, "snapshotSha256"> & { readonly issueId: string; readonly name: string; readonly issuedBy: string; readonly capturedAt: string },
 ): Promise<IssuedSetFiles> {
-  const snapshotSha256 = sha256(snapshotText);
-  const model: ModelState = JSON.parse(snapshotText);
+  const captured: ModelState = JSON.parse(snapshotText);
+  const model = shareableIssueModel(captured);
+  // Keep the byte identity of a snapshot already fit to share.
+  const sharedText = model === captured ? snapshotText : canonicalJson(model);
+  const snapshotSha256 = sha256(sharedText);
   const set = await renderDrawingSet(model, { ...opts, snapshotSha256 });
   const pdfSha256 = sha256(set.pdf.bytes);
   const pdfName = `set-rev${model.revision}-${opts.issueId.slice(0, 8)}.pdf`;
   const snapshotName = `snapshot-${snapshotSha256}.json`;
   const sheetFiles = issuedSheetFiles(set.sheetPdfs, opts.issueId);
   return {
-    snapshot: { name: snapshotName, text: snapshotText, sha256: snapshotSha256 },
+    snapshot: { name: snapshotName, text: sharedText, sha256: snapshotSha256 },
     pdf: { name: pdfName, bytes: set.pdf.bytes, sha256: pdfSha256 },
     manifest: {
       issueId: opts.issueId,

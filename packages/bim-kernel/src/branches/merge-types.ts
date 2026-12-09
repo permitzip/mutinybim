@@ -16,10 +16,34 @@ export interface MergePart {
   readonly elementIds: readonly ElementId[];
 }
 
-/** An element both sides changed differently, in words a person reads. */
+/** One conflicting field on an element changed differently by both sides. */
+export interface MergeFieldConflict {
+  /** Dot-separated field path (e.g. `"values.serves"`, `"mark"`, `"position"`). */
+  readonly path: string;
+  readonly base: unknown;
+  readonly ours: unknown;
+  readonly theirs: unknown;
+}
+
+export type MergeConflictKind = "both_modified" | "deleted_on_main" | "deleted_on_branch" | "both_added" | "connection";
+
+/** An element both sides changed differently, with both plain words and structured field-level details for agents & UIs. */
 export interface MergeConflict {
   readonly elementId: ElementId;
   readonly words: string;
+  readonly kind?: MergeConflictKind;
+  /** Structured per-field differences when both sides modified or added the element. */
+  readonly fields?: readonly MergeFieldConflict[];
+}
+
+/** One explicit resolution supplied by a person or AI agent to settle a merge conflict. */
+export interface MergeResolution {
+  readonly elementId: ElementId;
+  /** Optional field path (e.g. `"values.serves"`). Omit to resolve the entire element. */
+  readonly field?: string;
+  readonly choose: "ours" | "theirs" | "custom";
+  /** Required when `choose === "custom"`. */
+  readonly value?: unknown;
 }
 
 export interface MergeProposal {
@@ -53,6 +77,8 @@ export interface ThreeWayMerge {
   readonly removeConnections: readonly Connection[];
   /** Branch changes Main already has the same way: nothing to do. */
   readonly alreadyOnMain: readonly ElementId[];
+  /** Elements where Main and Branch edited disjoint fields and the kernel auto-merged both cleanly. */
+  readonly autoMerged?: readonly ElementId[];
   readonly conflicts: readonly MergeConflict[];
 }
 

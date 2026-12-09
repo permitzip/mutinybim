@@ -5,6 +5,7 @@ import { documentIndex } from "../commands/views";
 import { TrackedReader } from "../model";
 import { draftElements, elementOrder, elementValues, isFrozenElements } from "../store";
 import { organizationMembersOf } from "./members";
+import { phaseName, phaseOrderProblem } from "./phase-order";
 import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
 import {
   ANNOTATION_TEXT_STYLES_FEATURE,
@@ -51,11 +52,14 @@ import { ORG_FIELDS, organizationFieldValue } from "./fields";
 import { DOCUMENTS_PRINT_BLACK_ONLY_FEATURE, ORGANIZATION_ELEMENT_LOCKS_FEATURE, TAGS_MASK_LEADER_FEATURE, TAGS_SLOPE_ARROW_FEATURE, TAG_STYLE_ARROWS, TAG_STYLE_CATEGORIES_B16, TYPICALS_MIRROR_FEATURE, type TypicalCopy, type TypicalSpec } from "./model";
 import { ORGANIZATION_SETUP_FEATURE, addonSetupId, disciplineSetupId, modelSetupHostPacks, setupProblems, setupWithFirm, setupWithSwitch } from "./setup";
 import { peerReads } from "../elements/feature";
+import { lockOf } from "../elements/read";
 import { partitionMembers } from "../partition";
 import { disciplineLabel, isRegisteredDiscipline } from "../disciplines/registry";
 import type { DisciplineDef } from "../disciplines/types";
 import { firstPartyPackName, isFirstPartyPackId } from "../packs/first-party/manifests";
+import { withModelStatePacks } from "../packs/scope";
 import { PACKS_OUTSIDE_PINS_FEATURE, isPackDigest } from "../packs/pin";
+import { lockRefusal } from "./rules";
 import {
   PARAMETER_VALUE_TYPES,
   PROJECT_PARAMETER_KEY,
@@ -79,7 +83,8 @@ import type { ProjectParameterEntry } from "./model";
 const id = z.string().min(1).max(200);
 const name = z.string().trim().min(1).max(80);
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Colours are #rrggbb");
-const ids = z.array(id).min(1).max(50000);
+const MAX_ORGANIZATION_IDS = 50000;
+const ids = z.array(id).min(1).max(MAX_ORGANIZATION_IDS);
 const statusesSchema = z.object({
   new: z.enum(PHASE_DISPLAYS),
   existing: z.enum(PHASE_DISPLAYS),
@@ -445,19 +450,10 @@ function phaseOrderAfter(org: Organization, after: string | null | undefined, se
   return orderBetween(others[i]?.entry.order, others[i + 1]?.entry.order);
 }
 
-function phaseName(org: Organization, phaseId: string): string {
-  const i = org.phaseIndex.get(phaseId);
-  return (i === undefined ? undefined : org.phases[i]?.entry.name) ?? phaseId;
-}
-
 /** Elements that would be demolished before (or without being) created; a plain refusal if any. */
 function checkPhaseOrder(org: Organization, el: BimElement, created: string, demolished: string | null): void {
-  if (demolished === null) return;
-  const c = org.phaseIndex.get(created) ?? 0;
-  const d = org.phaseIndex.get(demolished) ?? 0;
-  if (d < c) {
-    refuse("invalid_value", `It can't be demolished in "${phaseName(org, demolished)}": it is created in "${phaseName(org, created)}", which comes later.`, [el.id]);
-  }
+  const message = phaseOrderProblem(org, created, demolished);
+  if (message) refuse("invalid_value", message, [el.id]);
 }
 
 /** `ids` as elements in model order; null when the record can't be ordered without sealing it (an unconfirmed prediction). */
@@ -1079,6 +1075,61 @@ function moveToGroup(el: BimElement, groupId: string): BimElement | null {
     return rest as BimElement;
   }
   return { ...el, groupId };
+}
+
+export type GroupAssignmentReview =
+  | {
+      readonly ok: true;
+      readonly total: number;
+      readonly groupName: string;
+      readonly unchanged: number;
+      readonly unavailable: number;
+      readonly locked: number;
+      readonly command: Extract<OrganizationCommand, { type: "assign_elements_to_group" }> | null;
+    }
+  | { readonly ok: false; readonly message: string };
+
+/** Review a single group change on explicit selected ids, without saving anything. */
+export function previewGroupAssignment(model: ModelState, selectedIds: readonly string[], groupId: string): GroupAssignmentReview {
+  return withModelStatePacks(model, () => {
+    const org = organizationOf(model);
+    const group = org.groupById.get(groupId);
+    if (!group || group.entry.locked) return { ok: false, message: group ? `"${group.entry.name}" is locked. Choose an unlocked group.` : "That group is no longer available." };
+    const selection = new Set(selectedIds);
+    if (selection.size > MAX_ORGANIZATION_IDS) return { ok: false, message: `Select at most ${MAX_ORGANIZATION_IDS.toLocaleString("en-US")} elements to change their group at once.` };
+    const changed: ElementId[] = [];
+    const proposed: Record<string, BimElement> = Object.create(null) as Record<string, BimElement>;
+    let unchanged = 0;
+    let unavailable = 0;
+    let pinned = 0;
+    for (const id of selection) {
+      const el = model.elements[id];
+      if (!el || !isOrganized(el) || ("deleted" in el && el.deleted)) {
+        unavailable++;
+        continue;
+      }
+      const next = groupIdOf(org, el) === groupId ? null : moveToGroup(el, groupId);
+      if (!next) unchanged++;
+      else if (lockOf(el) !== null) pinned++;
+      else {
+        proposed[id] = next;
+        changed.push(el.id);
+      }
+    }
+    // Same lock check as the authoritative edit, with only proposed member
+    // changes. It sees the source member's existing category and group.
+    const locked = new Set(lockRefusal(model, proposed, changed)?.elementIds);
+    const accepted = changed.filter((id) => !locked.has(id));
+    return {
+      ok: true,
+      total: selection.size,
+      groupName: group.entry.name,
+      unchanged,
+      unavailable,
+      locked: locked.size + pinned,
+      command: accepted.length ? { type: "assign_elements_to_group", groupId, ids: accepted } : null,
+    };
+  });
 }
 
 function withPhases(el: BimElement, created: string, demolished: string | null): BimElement | null {

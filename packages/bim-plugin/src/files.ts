@@ -32,29 +32,29 @@ export const PLUGIN_HOMEPAGE = `${PLUGIN_REPOSITORY}/tree/main/packages/bim-plug
 /** What each pack's skill says it is for, and the words that should make an agent reach for it (≤ 1,024 characters). */
 export const SKILL_DESCRIPTIONS: Readonly<Record<string, string>> = {
   core:
-    "MutinyBIM core: read and change a MutinyBIM building model by writing scripts with the open-source kit. The kit's reference (organised by task, each with a worked example), checking a script, a preview run that saves nothing, landing the result after the person approves, saving a part script's parts; and four reads (model summary, element queries, networks, validation issues) to look before writing. Every change pauses for the person's approval and is decided by the model server. Activate it first; it names the opt-in tool family for each job that has no script yet (model, drafting, ducts and pipes, electrical, plumbing, views and sheets, coordination, groups and phases, parts, calculations, schedules). Trigger on: building model, MutinyBIM, BIM model, script, place a part, route a duct, what's in the model, validation issues, make sheets.",
+    "MutinyBIM core: read and change a MutinyBIM building model by writing scripts with the open-source kit. Stay in this 9-tool core for reads, edits, clash checks, and PNG view/sheet renders (documents.renderView / renderSheet / markups.renderSheet) — loading extra legacy families mid-thread adds 15–27 tool schemas and resets prompt caching. Includes bim_script_reference (index, topic/command/example search, plus script_id and library lines/grep inspection), bim_check_output, bim_run_script, bim_apply_output, bim_save_part_type, and four core reads. Trigger on: building model, MutinyBIM, BIM model, script, place a part, route a duct, render a view or sheet, clash check, what's in the model, validation issues, make sheets.",
   model:
-    "MutinyBIM family for model reads and everyday edits: schedule rows, part types, levels, views and sheets, linked models, surfaces at a point; previews of part, route and views/sheets edits; placing, moving, rotating, copying and deleting parts, parameters, moving walls; pictures of views and sheets; printing and issuing a set; coordination lint and status snapshots. Use with the mutinybim core. Trigger on: list levels, list views, list sheets, schedule rows, preview an edit, place a part, move equipment, delete elements, render a view, print the set, issue the set, lint.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. Legacy MutinyBIM fallback family (27 tools; resets prompt cache mid-thread — stay in the mutinybim core + bim_run_script for reads, edits, clashes, and PNG renders via documents.renderView / renderSheet). Enable mutinybim-model ONLY for host-only PDF printing (bim_print_sheet_pdf, bim_print_view_pdf, bim_print_set_pdf), issuing sets (bim_issue_set), or host lint settings (bim_lint_configure, bim_status_snapshot). Trigger on: print sheet PDF, print view PDF, print set PDF, issue set, bim_lint_configure, bim_status_snapshot.",
   drafting:
-    "MutinyBIM pack for drafting and annotation: dimensions and automatic dimension strings, tags, tag styles and automatic tagging, notes with leaders, editing annotations, detail linework, hatched and masking regions, detail components, batt insulation and the modify tools (trim, extend, split, fillet, offset, mirror, array) on drawn items. Use with the mutinybim core. Trigger on: dimension, tag, annotate, leader, note, detail, hatch, detail component, linework, trim, fillet, offset, mirror, array, drafting view.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for drafting and annotation: dimensions and automatic dimension strings, tags, tag styles and automatic tagging, notes with leaders, editing annotations, detail linework, hatched and masking regions, detail components, batt insulation and the modify tools (trim, extend, split, fillet, offset, mirror, array) on drawn items. Use with the mutinybim core. Trigger on: dimension, tag, annotate, leader, note, detail, hatch, detail component, linework, trim, fillet, offset, mirror, array, drafting view.",
   ducts_pipes:
-    "MutinyBIM pack for duct and pipe runs: route and connect runs, flex, resize runs and stretches, slide branches, terminal airflow, move equipment, risers, fittings and offsets, elevation changes, splitting and dragging runs, system design, duct insulation, drain slope and inline pipe accessories. Duct size advice and the pressure and pipe reports are in the calculations pack. Use with the mutinybim core. Trigger on: route duct, route pipe, connect, resize, fitting, offset, elevation, slope, insulation, system design.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for duct and pipe runs: route and connect runs, flex, resize runs and stretches, slide branches, terminal airflow, move equipment, risers, fittings and offsets, elevation changes, splitting and dragging runs, system design, duct insulation, drain slope and inline pipe accessories. Duct size advice and the pressure and pipe reports are in the calculations pack. Use with the mutinybim core. Trigger on: route duct, route pipe, connect, resize, fitting, offset, elevation, slope, insulation, system design.",
   electrical:
-    "MutinyBIM pack for electrical design: panels and their schedules, circuits and feeders, rebalancing, connection and feeder types, room circuit templates, receptacle proposals by code spacing, service layout, and live one-line, electrical riser and plumbing riser diagrams. Use with the mutinybim core. Trigger on: panel, circuit, feeder, breaker, load, receptacle, service size, one-line diagram, riser diagram, plumbing riser.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for electrical design: panels and their schedules, circuits and feeders, rebalancing, connection and feeder types, room circuit templates, receptacle proposals by code spacing, service layout, and live one-line, electrical riser and plumbing riser diagrams. Use with the mutinybim core. Trigger on: panel, circuit, feeder, breaker, load, receptacle, service size, one-line diagram, riser diagram, plumbing riser.",
   plumbing:
-    "MutinyBIM pack for plumbing loads and design: fixture load points on open pipe ends and taps, connection types, the plumbing catalogue (pipe types), each pipe system's look and sizing, the project's sizing and demand curve. Use with the mutinybim core; riser diagrams are in the electrical pack. Trigger on: fixture units, load point, DFU, WFU, pipe type, pipe system sizing, demand curve.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for plumbing loads and design: fixture load points on open pipe ends and taps, connection types, the plumbing catalogue (pipe types), each pipe system's look and sizing, the project's sizing and demand curve. Use with the mutinybim core; riser diagrams are in the electrical pack. Trigger on: fixture units, load point, DFU, WFU, pipe type, pipe system sizing, demand curve.",
   views_sheets:
-    "MutinyBIM pack for views and sheets: create, rename, duplicate and delete views, view properties and crops, 3D views with camera and crop box, sheets, title block properties, viewports and their layout, sheet notes and text notes, issue status. Use with the mutinybim core, which previews and saves view and sheet batches and prints and issues the set. Trigger on: create a view, crop, 3D view, create sheet, viewport, title block, sheet layout, sheet note.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. Legacy MutinyBIM fallback family for views and sheets (18 tools; resets prompt cache mid-thread). Views, crops, 3D views, sheets, viewports, title blocks, and sheet notes are all covered by bim_run_script (documents.* / drafting.*) inside the mutinybim core — stay in core instead of enabling this pack unless you specifically need bim_set_issue_status. Trigger on: bim_set_issue_status, set issue status.",
   coordination:
-    "MutinyBIM pack for coordination: browse Autodesk Docs and link, update or unlink models, match levels to a linked model, create and update levels, read and set coordinates (project base point, survey point, true north, working angle), accept or retract a lint finding, and trace rooms. Use with the mutinybim core. Trigger on: linked model, architect's model, Autodesk Docs, levels from the link, coordinates, true north, survey point, accept finding, rooms.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for coordination: browse Autodesk Docs and link, update or unlink models, match levels to a linked model, create and update levels, read and set coordinates (project base point, survey point, true north, working angle), accept or retract a lint finding, and trace rooms. Use with the mutinybim core. Trigger on: linked model, architect's model, Autodesk Docs, levels from the link, coordinates, true north, survey point, accept finding, rooms.",
   groups_phases:
-    "MutinyBIM pack for groups, phases and typed elements: create, update, lock and delete groups, assign elements, the active group and phase, phases and phase filters, a view's phase and groups, and the class, type and values of typed elements (walls, slabs, beams, rooms). Use with the mutinybim core. Trigger on: group, lock, phase, existing, demolition, new construction, phase filter, element type, element values.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for groups, phases and typed elements: create, update, lock and delete groups, assign elements, the active group and phase, phases and phase filters, a view's phase and groups, and the class, type and values of typed elements (walls, slabs, beams, rooms). Use with the mutinybim core. Trigger on: group, lock, phase, existing, demolition, new construction, phase filter, element type, element values.",
   parts:
-    "MutinyBIM pack for part definitions: draft a part from a cut sheet, a complete example definition, check and save definitions, read a saved part, the firm's part library, clearance zones, the slab or roof a part stands on, and mounting planes. Use with the mutinybim core. Trigger on: new part, cut sheet, part definition, firm library, clearance, working space, host, curb, mounting plane.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for part definitions: draft a part from a cut sheet, a complete example definition, check and save definitions, read a saved part, the firm's part library, clearance zones, the slab or roof a part stands on, and mounting planes. Use with the mutinybim core. Trigger on: new part, cut sheet, part definition, firm library, clearance, working space, host, curb, mounting plane.",
   calcs:
-    "MutinyBIM pack for calculations: list and run code calculations against the model, duct size advice from airflow, a duct system's pressure report, a pipe system's hydraulics report, fitting coefficient overrides, a pipe system's code sizing proposal, and service size from an equipment list. Use with the mutinybim core. Trigger on: calculation, calc, duct size, pressure drop, static pressure, external static, hydraulics, fixture pressure, size pipes, gas sizing, coefficient, service size.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for calculations: list and run code calculations against the model, duct size advice from airflow, a duct system's pressure report, a pipe system's hydraulics report, fitting coefficient overrides, a pipe system's code sizing proposal, and service size from an equipment list. Use with the mutinybim core. Trigger on: calculation, calc, duct size, pressure drop, static pressure, external static, hydraulics, fixture pressure, size pipes, gas sizing, coefficient, service size.",
   schedules:
-    "MutinyBIM pack for schedules: the classes and fields a schedule can show, define and change schedules, edit cell values, and the schedule library. The core reads schedule rows. Use with the mutinybim core. Trigger on: schedule, create a schedule, schedule fields, edit schedule values, schedule template, library.",
+    "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for schedules: the classes and fields a schedule can show, define and change schedules, edit cell values, and the schedule library. The core reads schedule rows. Use with the mutinybim core. Trigger on: schedule, create a schedule, schedule fields, edit schedule values, schedule template, library.",
 };
 
 /** The pack's server key in `mcp.json`: the skill name, so a client shows the same name for both. */
@@ -80,7 +80,7 @@ export function renderPluginJson(): PluginJson {
     $schema: PLUGIN_SCHEMA_ID,
     name: PLUGIN_NAME,
     version: PLUGIN_VERSION,
-    description: "MutinyBIM agent tools as packs: connect the core plus only the packs a job needs (drafting, ducts and pipes, electrical, plumbing, views and sheets, coordination, groups and phases, parts, calculations, schedules). Each pack is one MCP server and one Agent Skill of the same name.",
+    description: "MutinyBIM core MCP server (/mcp) + @permitzip/bim-script scripting kit. All non-core per-pack MCP servers and tool families are deprecated in favor of the core MCP server + scripting.",
     author: { name: "PermitZIP", url: "https://permitzip.com" },
     homepage: PLUGIN_HOMEPAGE,
     repository: PLUGIN_REPOSITORY,
@@ -88,7 +88,17 @@ export function renderPluginJson(): PluginJson {
     keywords: ["bim", "aec", "mep", "mutinybim", "building-model", "mcp"],
     extensions: {
       "com.permitzip.mutinybim": {
-        packs: BIM_TOOL_PACKS.map((p) => ({ id: p.id, label: p.label, purpose: p.purpose, skill: p.skill, server: mcpServerKey(p), token_cap: p.tokenCap, ...(p.readOnly ? { read_only: true } : {}), tools: p.tools.length })),
+        packs: BIM_TOOL_PACKS.map((p) => ({
+          id: p.id,
+          label: p.label,
+          purpose: p.purpose,
+          skill: p.skill,
+          server: mcpServerKey(p),
+          token_cap: p.tokenCap,
+          ...(p.id !== CORE_PACK_ID ? { deprecated: true } : {}),
+          ...(p.readOnly ? { read_only: true } : {}),
+          tools: p.tools.length,
+        })),
       },
     },
   };
@@ -139,11 +149,12 @@ export function renderSkillFrontmatter(pack: BimToolPack): string {
     `name: ${pack.skill}`,
     `description: ${yamlString(description)}`,
     "license: Apache-2.0",
-    `compatibility: ${yamlString(core ? "Needs the mutinybim MCP server from this package (/mcp under the MutinyBIM base)." : `Needs the mutinybim MCP server with the ${pack.slug} family turned on (bim_enable_pack, --packs ${pack.slug}, or ${bimPackEndpointPath(pack)} under the MutinyBIM base).`)}`,
+    `compatibility: ${yamlString(core ? "Needs the mutinybim core MCP server from this package (/mcp under the MutinyBIM base)." : `DEPRECATED legacy MCP family — prefer the core mutinybim MCP server (/mcp) + @permitzip/bim-script. Needs the mutinybim MCP server with the ${pack.slug} family turned on (bim_enable_pack, --packs ${pack.slug}, or ${bimPackEndpointPath(pack)} under the MutinyBIM base).`)}`,
     "metadata:",
     `  pack: ${yamlString(pack.id)}`,
     `  mcp-server: ${yamlString(DEFAULT_MCP_SERVER_KEY)}`,
     `  family: ${yamlString(pack.slug)}`,
+    ...(core ? [] : [`  deprecated: "true"`]),
     `  token-cap: ${yamlString(String(pack.tokenCap))}`,
     `  tools: ${yamlString(pack.tools.join(" "))}`,
     "---",
@@ -152,7 +163,25 @@ export function renderSkillFrontmatter(pack: BimToolPack): string {
 
 /** The pack's tools block, last in the file: the catalogue's members in list order. */
 export function renderSkillToolsBlock(pack: BimToolPack): string {
-  const lines = [SKILL_TOOLS_BEGIN, "", `## Tools in this ${pack.id === CORE_PACK_ID ? "core" : "family"}`, "", "| Tool |", "| --- |", ...pack.tools.map((t) => `| \`${t}\` |`), "", SKILL_TOOLS_END];
+  const deprecation =
+    pack.id === CORE_PACK_ID
+      ? []
+      : [
+          "> **Deprecated:** Non-core MCP servers (`/packs/<family>/mcp`) and legacy tool packs are deprecated in favor of the core `mutinybim` MCP server (`/mcp`) + `@permitzip/bim-script`.",
+          "",
+        ];
+  const lines = [
+    SKILL_TOOLS_BEGIN,
+    "",
+    `## Tools in this ${pack.id === CORE_PACK_ID ? "core" : "legacy family (deprecated)"}`,
+    "",
+    ...deprecation,
+    "| Tool |",
+    "| --- |",
+    ...pack.tools.map((t) => `| \`${t}\` |`),
+    "",
+    SKILL_TOOLS_END,
+  ];
   return lines.join("\n");
 }
 

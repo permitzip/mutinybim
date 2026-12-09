@@ -1,8 +1,9 @@
-import type { AuthorRef, Command, ModelState, Registry } from "@permitzip/bim-kernel";
+import type { AuthorRef, Command, LinkedSurfaceSource, ModelState, Registry } from "@permitzip/bim-kernel";
 import type { PartTypeItem, ScriptItem } from "@permitzip/bim-library";
 import type { ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
-import type { AgentSession } from "@permitzip/bim-sync";
+import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
 import type { ApprovalGate } from "./approvals";
+import type { BranchActions } from "./branches";
 import type { ScriptPreviewStore } from "./scripts/previews";
 
 /**
@@ -77,12 +78,13 @@ export interface ScriptExportedFile {
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
-/** Host hook that writes `ctx.export` / `documents.exportModel` requests from `bim_run_script` to downloadable files. */
+/** Host hook that writes authorized `ctx.export` / `documents.exportModel` requests to downloadable files. */
 export type ScriptFileExporter = (
   extra: unknown,
   args: { project_id: string; model_id?: string },
   model: ModelState,
   requests: readonly ScriptExportRequest[],
+  context?: { readonly approvedWrite: boolean },
 ) => Promise<readonly ScriptExportedFile[]>;
 
 /** A command built against the model the edit will land on, or the refusal in words. */
@@ -92,7 +94,15 @@ export type BuiltCommand =
   | { readonly ok: false; readonly message: string; readonly code?: string; readonly elementIds?: readonly string[] };
 
 // db-shape: MCP tool arguments (which model to open), not a database row
-export type ModelArgs = { project_id: string; model_id: string; level?: string; zone?: string; base_revision?: number };
+export type ModelArgs = {
+  project_id: string;
+  model_id: string;
+  /** Optional hosted branch ID, exact branch name, or "main" to target instead of the thread's default branch. */
+  branch?: string;
+  level?: string;
+  zone?: string;
+  base_revision?: number;
+};
 
 export interface ModelAccess {
   /** The model as the caller reads it (the host checks read access first); the session closes after `work`. */
@@ -108,7 +118,15 @@ export interface ModelAccess {
    * checks edit access first). `editArgs` with the run, model and base
    * revision make the idempotency key, so a retried call lands once.
    */
-  edit(tool: string, extra: unknown, args: ModelArgs, editArgs: unknown, build: (model: ModelState, key: string) => BuiltCommand): Promise<ToolResult>;
+  edit(
+    tool: string,
+    extra: unknown,
+    args: ModelArgs,
+    editArgs: unknown,
+    build: (model: ModelState, key: string) => BuiltCommand,
+    /** Optional follow-up only after the authority confirms the save. */
+    afterSave?: (saved: Extract<AgentEditResult, { status: "saved" }>) => Promise<Record<string, unknown>>,
+  ): Promise<ToolResult>;
 }
 
 export interface ScriptRunScope {
@@ -193,6 +211,8 @@ export interface ScriptToolHost {
   /** Asked right before a script runs. */
   authorize(extra: unknown, ask: AuthorizeAsk): Promise<AuthorizeAnswer>;
   readonly approvals: ApprovalGate;
+  /** Builds optional visual review from the exact models the kernel just checked. */
+  readonly reviewScriptPlan?: (before: ModelState, after: ModelState, changedIds: readonly string[]) => import("./approvals").ScriptApprovalPlan | undefined;
   /**
    * Where scripts are kept between calls (scripts/previews.ts), so an agent
    * sends a script once and lands a preview by its id. A hosted product
@@ -207,12 +227,23 @@ export interface ScriptToolHost {
   readonly renderImages?: ScriptImageRenderer;
   /** Optional host-side exporter for `ctx.export` / `documents.exportModel` requests (writes 3D/BIM files and returns download links or paths). */
   readonly exportFiles?: ScriptFileExporter;
+  /** Reason this host cannot attach artifacts to the requested destination, before proposing an edit. */
+  readonly exportDestinationIssue?: (args: { readonly project_id: string; readonly model_id?: string }) => string | undefined;
   /**
    * Host-controlled opt-in: return true only when the host verified the caller
    * (and agent acting on their behalf) is authorized to read org/team-scoped
-   * `privateNote` fields in script slices. Fail-closed: absent or false strips `privateNote`.
+   * `privateNote` fields in script slices from the exact attached model.
+   * Fail-closed: absent or false strips `privateNote`.
    */
-  includePrivateNotes?(extra: unknown, projectId: string): boolean | Promise<boolean>;
+  includePrivateNotes?(extra: unknown, projectId: string, modelId: string): boolean | Promise<boolean>;
+  /** Optional hosted branch lifecycle actions (defaults to `sessionBranchActions` talking directly to the model server). */
+  readonly branches?: BranchActions;
+  /**
+   * Optional host-side provider of linked IFC/architectural surface sources for
+   * `ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`,
+   * `snapToLinkedWall`, and `building.surfacesAt`.
+   */
+  linkedSurfaces?(extra: unknown, projectId: string): Promise<{ readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null }>;
   now?(): Date;
 }
 
@@ -234,9 +265,9 @@ export interface ReadExtensions {
   /**
    * Host-controlled opt-in: return true only when the caller (and agent acting on
    * their behalf) is authorized to read org/team-scoped `privateNote` fields in
-   * core read/search tool responses (default `false`, fail-closed).
+   * core read/search tool responses of the exact attached model (default `false`, fail-closed).
    */
-  includePrivateNotes?(extra: unknown, projectId: string): boolean | Promise<boolean>;
+  includePrivateNotes?(extra: unknown, projectId: string, modelId: string): boolean | Promise<boolean>;
 }
 
 /** What the read tools need from a host. */

@@ -1,4 +1,4 @@
-import { documentIndex, elementValues, evaluateDiagram, levelElevationOf, loadPointPosition, recordsOfKinds, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
@@ -49,6 +49,8 @@ export interface LintScope {
   readonly documents: readonly string[];
   /** Elements the edit changed (edit-scope rules), and our elements with no body to test anyway (a view's crop). */
   readonly changed: readonly string[];
+  /** Known kinds of the changed elements across both sides of a committed edit. Used only to schedule readers. */
+  readonly changedKinds?: ReadonlySet<string>;
   /** Run every system and document rule on everything (a full check). */
   readonly all?: boolean;
   /**
@@ -69,6 +71,17 @@ export interface RuleAvailability {
 }
 
 const DOC_KINDS = new Set(["view", "sheet", "viewport", "drawing_item"]);
+
+/** A standalone scoped run can lack the kind of a deleted record. In that case run every declared reader. */
+function kindsChangedIn(changed: readonly string[], model: ModelState, previous: ModelState | null | undefined): ReadonlySet<string> | null {
+  const kinds = new Set<string>();
+  for (const id of changed) {
+    const kind = (model.elements[id] ?? previous?.elements[id])?.kind;
+    if (kind !== undefined) kinds.add(kind);
+    else if (previous !== null) return null;
+  }
+  return kinds;
+}
 
 function neighbours(el: BimElement | undefined): string[] {
   if (!el) return [];
@@ -235,23 +248,10 @@ export class LintEngine {
     // Rules that read other kinds (`reads`): when the edit changed one of those kinds, re-run them on every element they lint, wherever it is.
     const readers = scope.all ? [] : elementRules.filter((r) => (r.reads?.length ?? 0) > 0);
     if (readers.length > 0 && scope.changed.length > 0) {
-      const changedKinds = new Set<string>();
-      let unknownKind = false;
-      for (const id of scope.changed) {
-        const kind = (model.elements[id] ?? opts.previous?.elements[id])?.kind;
-        if (kind === undefined) {
-          // On a pre-edit `was` check (`opts.previous === null`), an id absent from `model.elements`
-          // is newly created by the upcoming edit — not a deleted element of unknown kind.
-          // When `opts.previous === undefined` (standalone scoped run after a deletion without passing `previous`),
-          // keep `unknownKind = true` so cross-kind `reads` rules still re-run (e.g. deleting a footing re-flags its column).
-          if (opts.previous !== null) unknownKind = true;
-        } else {
-          changedKinds.add(kind);
-        }
-      }
+      const changedKinds = scope.changedKinds ?? kindsChangedIn(scope.changed, model, opts.previous);
       const ran = new Set(ids);
       for (const r of readers) {
-        if (!unknownKind && !(r.reads ?? []).some((k) => changedKinds.has(k))) continue;
+        if (changedKinds !== null && !(r.reads ?? []).some((k) => changedKinds.has(k))) continue;
         const targets = r.kinds ? recordsOfKinds(model.elements, r.kinds) : elementValues(model.elements);
         for (const el of targets) {
           if (ran.has(el.id) || !rulesHere(el.id, el.kind).includes(r)) continue;
@@ -371,7 +371,7 @@ export class LintEngine {
     return {
       level: this.levelNameOf(model, el) || null,
       room: room ? `${room.name}${room.linked ? " (linked)" : ""}` : null,
-      host: host && hostTop !== null ? `${host.linked ? "linked " : ""}${host.name} ${host.kind === "room" || host.kind === "space" ? "floor" : "top"} ${feetInchesLabel(hostTop)}` : null,
+      host: host && hostTop !== null ? `${host.linked ? "linked " : ""}${host.name} ${host.kind === "room" || host.kind === "space" ? "floor" : "top"} ${lengthText(hostTop, unitSystemOf(model))}` : null,
       within: items.slice(0, limit).map((i) => ({ name: i.name, distanceFt: Math.round((i.d / MM_PER_FT) * 10) / 10, direction: compassOf(i.dx, i.dy) })),
     };
   }
@@ -551,9 +551,11 @@ export class LintEngine {
       emit: (f) => {
         const elementIds = [...new Set(f.elementIds)].sort();
         const linked: LinkedRef[] | undefined = f.linked ? [...f.linked] : undefined;
-        const id = findingId(f.rule, elementIds, linked ?? []);
+        const { subject: said, ...rest } = f;
+        const subject = said?.trim();
+        const id = findingId(f.rule, elementIds, linked ?? [], subject);
         if (found.has(id)) return;
-        found.set(id, { ...f, id, elementIds, ...(linked ? { linked } : {}) });
+        found.set(id, { ...rest, id, elementIds, ...(linked ? { linked } : {}), ...(subject ? { subject } : {}) });
       },
     };
   }
@@ -577,9 +579,4 @@ function compassOf(dx: number, dy: number): string {
   const names = ["E", "NE", "N", "NW", "W", "SW", "S", "SE"];
   const i = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
   return names[i] as string;
-}
-
-function feetInchesLabel(mm: number): string {
-  const totalIn = Math.round(Math.abs(mm) / 25.4);
-  return `${mm < 0 ? "-" : ""}${Math.floor(totalIn / 12)}'-${totalIn % 12}"`;
 }

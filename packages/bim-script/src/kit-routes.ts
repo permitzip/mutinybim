@@ -1,19 +1,31 @@
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
+  asElementId,
+  collectBranchElements,
+  collectRunElements,
   fittingFamilies,
   legalRunAngles,
+  lengthText,
   planOrthogonalLRoute,
+  unitSystemOf,
+  reviewRouteSelection,
+  type BranchCollection,
   type Command,
+  type ConduitType,
+  type ElementId,
   type FittingFamily,
   type LegalRunAngles,
   type PipeMaterial,
   type RunAngleConstraintsInput,
+  type RunCollection,
   type RunDomain,
   type RunSize,
+  type RouteReviewInput,
   type SystemLinePattern,
   type SystemLineWeight,
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
-import type { ScriptContext } from "./context";
+import { ScriptRunError, type ScriptContext } from "./context";
 import { levelOf } from "./levels";
 import { onWorking } from "./working";
 
@@ -49,6 +61,14 @@ export interface RouteSpec {
   readonly from?: Endpoint;
   readonly to?: Endpoint;
   readonly riseStyle?: RouteRun["riseStyle"];
+  /**
+   * Starting on a straight piece's open end (`from: routes.atRunEnd(…)`), a first leg that turns gets its
+   * elbow right on that end, with no straight piece first. The kernel refuses a turn it can't make there
+   * and says why (for example a piece too short for the elbow, a size change, or a rectangular duct turning
+   * up or down). No effect on any other start. Absent: the first leg has to leave the end straight out,
+   * and a turning one is refused.
+   */
+  readonly turnAtStart?: boolean;
   readonly capEnd?: boolean;
   readonly zone?: string;
   readonly fittings?: RouteRun["fittings"];
@@ -103,6 +123,7 @@ function command(ctx: ScriptContext, spec: RouteSpec, overrides: Partial<RouteRu
     ...(spec.from ? { from: spec.from } : {}),
     ...(spec.to ? { to: spec.to } : {}),
     ...(spec.riseStyle ? { riseStyle: spec.riseStyle } : {}),
+    ...(spec.turnAtStart ? { turnAtStart: true } : {}),
     ...(spec.capEnd ? { capEnd: true } : {}),
     ...(spec.zone ? { zone: spec.zone } : {}),
     ...(spec.fittings ? { fittings: spec.fittings } : {}),
@@ -121,6 +142,78 @@ function send(ctx: ScriptContext, cmd: RouteRun): RouteHandle {
   return handle(cmd);
 }
 
+/** A duct bank: conduits of one size in rows and columns, routed side by side along one centreline. */
+export interface DuctBankSpec {
+  /** The level the bank is drawn on (its id); a buried bank's `height` is below it. */
+  readonly level: string;
+  /** Every way's size: `routes.conduit(units.in(4), "pvc")`. */
+  readonly size: RunSize;
+  readonly system: RouteRun["system"];
+  /** Rows (stacked, row 1 on top) and columns (side by side, column 1 on the left looking along the route). */
+  readonly rows: number;
+  readonly columns: number;
+  /** Centre to centre, between rows and between columns. */
+  readonly spacing: Measure;
+  /** Height of the bank's centre above the level (negative: below it). */
+  readonly height: Measure;
+  /** The bank's centreline in plan, level from end to end; the kernel bends every way at each turn. */
+  readonly points: readonly { readonly x: Measure; readonly y: Measure }[];
+  /** Cap the far end of every way (spares). */
+  readonly capEnds?: boolean;
+  readonly zone?: string;
+  readonly fittings?: RouteRun["fittings"];
+  /** New ids start with this; each way is `<id>-r<row>c<col>`. */
+  readonly id?: string;
+}
+
+/** What `routes.ductBank` routed: each way's handle (row by row) and the bank's outline across. */
+export interface DuctBankHandle {
+  readonly prefix: string;
+  readonly ways: readonly (RouteHandle & { readonly row: number; readonly column: number })[];
+  /** Outside width and height of the conduits as laid (centre spacing plus one outside diameter), before any concrete encasement. */
+  readonly width: Measure;
+  readonly depth: Measure;
+}
+
+/** The conduit's outside diameter from the add-on's product table, or its trade size where the table has none. */
+function conduitOdMm(ctx: ScriptContext, size: RunSize): number {
+  if (size.shape !== "conduit") throw new ScriptRunError("A duct bank is made of conduit: give `size: routes.conduit(units.in(4), \"pvc\")`.");
+  const got = ctx.read<{ products?: readonly { type: string; ductBank: boolean; sizes: readonly { tradeSizeMm: number; outsideDiameterMm: number | null }[] }[]; refused?: string }>("electrical.conduit_products", { type: size.conduitType });
+  const product = got.products?.[0];
+  if (product && !product.ductBank) throw new ScriptRunError(`${size.conduitType.toUpperCase()} isn't laid in duct banks; use rigid conduit (PVC, RMC or IMC).`);
+  const row = product?.sizes.find((r) => Math.abs(r.tradeSizeMm - size.tradeSizeMm) < 0.5);
+  return row?.outsideDiameterMm ?? size.tradeSizeMm;
+}
+
+/** `pts` offset `by` mm to the left of travel, square to each leg, mitred at the turns. */
+function offsetPolyline(pts: readonly { x: number; y: number }[], by: number): { x: number; y: number }[] {
+  if (Math.abs(by) < 1e-9) return pts.map((p) => ({ ...p }));
+  const dirs: { x: number; y: number }[] = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    if (l < 1e-6) throw new ScriptRunError(`Duct bank points ${i + 1} and ${i + 2} are the same point.`);
+    dirs.push({ x: (b.x - a.x) / l, y: (b.y - a.y) / l });
+  }
+  const left = (d: { x: number; y: number }) => ({ x: -d.y, y: d.x });
+  return pts.map((p, i) => {
+    const before = dirs[i - 1];
+    const after = dirs[i];
+    if (!before || !after) {
+      const n = left((before ?? after)!);
+      return { x: p.x + n.x * by, y: p.y + n.y * by };
+    }
+    const n1 = left(before);
+    const n2 = left(after);
+    const m = { x: n1.x + n2.x, y: n1.y + n2.y };
+    const ml = Math.hypot(m.x, m.y);
+    if (ml < 1e-6) throw new ScriptRunError(`The duct bank doubles back at point ${i + 1}.`);
+    const cos = (m.x * n1.x + m.y * n1.y) / ml;
+    return { x: p.x + (m.x / ml) * (by / cos), y: p.y + (m.y / ml) * (by / cos) };
+  });
+}
+
 function levelHeightMm(ctx: ScriptContext, levelId: string): number {
   const level = ctx.model.get(levelOf(ctx, levelId));
   const h = level.kind === "level" ? Reflect.get(level, "elevationMm") : undefined;
@@ -128,7 +221,17 @@ function levelHeightMm(ctx: ScriptContext, levelId: string): number {
   return h;
 }
 
+const ROUTE_OPTIONS = knownOptionKeys<RouteSpec>({
+  level: true, domain: true, size: true, system: true, height: true, points: true,
+  from: true, to: true, riseStyle: true, capEnd: true, zone: true, fittings: true,
+  slope: true, flow: true, turnAtStart: true, id: true,
+});
+
 export const routes = {
+  /** Review the selected native graph without modifying it or assuming its open ends are faults. */
+  reviewSelection(ctx: ScriptContext, input: RouteReviewInput) {
+    return onWorking(ctx, "routes.reviewSelection", (model) => reviewRouteSelection(model, input, (id) => { ctx.model.get(id); }));
+  },
   /**
    * The fitting library routing places (the model's add-ons' families
    * included): each family's id, what it fits, its shapes and parameters, and
@@ -140,9 +243,14 @@ export const routes = {
   },
   /** Sizes as the kernel stores them. */
   rect: (width: Measure, height: Measure): RunSize => ({ shape: "rect", width: mm(width, "Width"), height: mm(height, "Height") }),
+  openRect: (width: Measure, height: Measure, wall: Measure): RunSize => ({
+    shape: "rect", width: mm(width, "Width"), height: mm(height, "Height"), openWallMm: mm(wall, "Wall thickness"),
+  }),
   round: (diameter: Measure): RunSize => ({ shape: "round", diameter: mm(diameter, "Diameter") }),
   oval: (width: Measure, height: Measure): RunSize => ({ shape: "oval", width: mm(width, "Width"), height: mm(height, "Height") }),
   pipe: (nominal: Measure, material: PipeMaterial): RunSize => ({ shape: "pipe", nominalMm: mm(nominal, "Nominal size"), material }),
+  /** Conduit by trade size and type: `routes.conduit(units.in(0.75), "emt")`. The Electrical add-on refuses a size the type isn't listed in. */
+  conduit: (tradeSize: Measure, type: ConduitType): RunSize => ({ shape: "conduit", tradeSizeMm: mm(tradeSize, "Trade size"), conduitType: type }),
 
   /** Route ends. */
   atConnector: (partId: string, connectorId: string): Endpoint => ({ kind: "part", partId, connectorId }),
@@ -150,17 +258,94 @@ export const routes = {
 
   /** A run through the points in order (the kernel puts elbows at the turns); `slope` makes a drain fall along it. */
   along(ctx: ScriptContext, spec: RouteSpec): RouteHandle {
+    assertKnownOptions(spec, ROUTE_OPTIONS, "routes.along");
     return send(ctx, command(ctx, spec));
   },
 
   /**
    * A branch off a trunk: its first point is on the trunk's centreline, and
    * the kernel places the tap, tee or wye there. `face` top or bottom leaves
-   * a level trunk straight up or down; absent, it leaves from the side the
-   * next point is on.
+   * a level trunk straight up or down (points may be omitted when dropping or
+   * rising straight to a vertically aligned connector); absent, it leaves from
+   * the side the next point is on.
    */
-  branch(ctx: ScriptContext, spec: RouteSpec & { readonly trunk: string; readonly face?: "top" | "bottom" }): RouteHandle {
-    return send(ctx, command(ctx, spec, { from: { kind: "run_branch", segmentId: spec.trunk, ...(spec.face ? { face: spec.face } : {}) } }));
+  branch(ctx: ScriptContext, spec: Omit<RouteSpec, "points" | "turnAtStart"> & { readonly trunk: string; readonly face?: "top" | "bottom"; readonly points?: readonly RoutePoint[] }): RouteHandle {
+    // A branch starts on its trunk, never on a run end, so turnAtStart never applies (a spread RouteSpec may still carry it).
+    const { turnAtStart: _never, ...rest } = spec as typeof spec & { readonly turnAtStart?: boolean };
+    return send(ctx, command(ctx, { ...rest, points: spec.points ?? [] }, { from: { kind: "run_branch", segmentId: spec.trunk, ...(spec.face ? { face: spec.face } : {}) } }));
+  },
+
+  /**
+   * Removes a branch cleanly — its segments, elbows/transitions/caps, and its
+   * hosted trunk takeoff (`tap`, `tee`, or `wye`) — while keeping the trunk
+   * whole and freeing any connected part connectors.
+   */
+  removeBranch(
+    ctx: ScriptContext,
+    spec: {
+      /** A branch segment id, fitting/takeoff id, `RouteHandle`, or `{ part, connector }`. */
+      readonly from: string | RouteHandle | { readonly part: string | { readonly id: string }; readonly connector: string };
+      /** Also remove nested sub-branches hosted on segments in this branch (default `true`). */
+      readonly includeSubBranches?: boolean;
+      /** Deletion policy for any remaining external links (default `"disconnect"`). */
+      readonly policy?: "disconnect" | "cascade";
+    },
+  ): BranchCollection & { readonly removedIds: readonly ElementId[] } {
+    const seed =
+      typeof spec.from === "string"
+        ? asElementId(spec.from)
+        : "segment" in spec.from
+          ? asElementId(spec.from.segment(1))
+          : { partId: asElementId(typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id), connectorId: spec.from.connector };
+    const collected = onWorking(ctx, "routes.removeBranch", (m) =>
+      collectBranchElements(m.elements, seed, { includeSubBranches: spec.includeSubBranches ?? true }),
+    );
+    if (collected.elementIds.length === 0) {
+      throw new ScriptRunError(
+        `routes.removeBranch found no run segments or fittings at ${typeof spec.from === "string" ? spec.from : "segment" in spec.from ? spec.from.prefix : `${typeof spec.from.part === "string" ? spec.from.part : spec.from.part.id}.${spec.from.connector}`}. Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
+      );
+    }
+    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect" });
+    return { ...collected, removedIds: collected.elementIds };
+  },
+
+  /**
+   * Removes an entire routed run cleanly by id `prefix` (e.g. `"into-wc-1"`),
+   * `handle`, connected `segment`, or explicit `ids`, stripping every segment,
+   * fitting, and orphaned takeoff together.
+   */
+  deleteRun(
+    ctx: ScriptContext,
+    spec: {
+      readonly prefix?: string;
+      readonly handle?: RouteHandle;
+      readonly segment?: string;
+      readonly ids?: readonly string[];
+      /** Also remove branches hosted on deleted segments (default `true`). */
+      readonly includeSubBranches?: boolean;
+      /** Deletion policy for any remaining external links (default `"disconnect"`). */
+      readonly policy?: "disconnect" | "cascade";
+    },
+  ): RunCollection & { readonly removedIds: readonly ElementId[] } {
+    const prefix = spec.prefix ?? spec.handle?.prefix;
+    if (!prefix && !spec.segment && (!spec.ids || spec.ids.length === 0)) {
+      throw new ScriptRunError("routes.deleteRun needs `prefix`, `handle`, `segment`, or `ids`.");
+    }
+    const collected = onWorking(ctx, "routes.deleteRun", (m) =>
+      collectRunElements(m.elements, {
+        ...(prefix ? { prefix } : {}),
+        ...(spec.segment ? { segmentId: asElementId(spec.segment) } : {}),
+        ...(spec.ids ? { ids: spec.ids.map(asElementId) } : {}),
+        includeSubBranches: spec.includeSubBranches ?? true,
+      }),
+    );
+    if (collected.elementIds.length === 0) {
+      throw new ScriptRunError(
+        `routes.deleteRun found no run segments or fittings matching ${prefix ?? spec.segment ?? spec.ids?.join(", ")}. Make sure \`run_segment\` and \`run_fitting\` are in \`reads.kinds\`.`,
+      );
+    }
+    ctx.edit({ type: "delete_elements", ids: [...collected.elementIds], policy: spec.policy ?? "disconnect" });
+    return { ...collected, removedIds: collected.elementIds };
   },
 
   /**
@@ -172,6 +357,49 @@ export const routes = {
     const idPrefix = spec.id ?? ctx.id("into");
     ctx.edit({ type: "connect_into", from: spec.from.map((f) => ({ elementId: f.elementId, port: f.port })), into: spec.into, idPrefix });
     return idPrefix;
+  },
+
+  /**
+   * A duct bank: `rows` x `columns` conduits of one size, `spacing` centre to
+   * centre, routed side by side along the bank's centreline at `height` (below
+   * the level for a buried bank). Each way is its own conduit run
+   * (`<id>-r<row>c<col>`), so the kernel bends every way at each turn at its
+   * own radius and refuses a bank that bends past 360° between pull points.
+   * Route each way's stub-up from its end with `routes.along({ from: routes.atRunEnd(...) })`.
+   */
+  ductBank(ctx: ScriptContext, spec: DuctBankSpec): DuctBankHandle {
+    const rows = Math.round(spec.rows);
+    const columns = Math.round(spec.columns);
+    if (rows < 1 || columns < 1 || rows * columns > 64) throw new ScriptRunError("A duct bank has 1 to 64 ways: give whole `rows` and `columns`.");
+    if (spec.points.length < 2) throw new ScriptRunError("A duct bank needs at least two points.");
+    const spacing = mm(spec.spacing, "Spacing");
+    const od = conduitOdMm(ctx, spec.size);
+    if (rows * columns > 1 && spacing < od + 0.5) {
+      const units = onWorking(ctx, "routes.ductBank", (m) => unitSystemOf(m));
+      throw new ScriptRunError(`Spacing ${lengthText(spacing, units)} is less than the conduit's ${lengthText(od, units)} outside diameter; the ways would touch.`);
+    }
+    const centre = spec.points.map((p, i) => ({ x: mm(p.x, `Point ${i + 1} x`), y: mm(p.y, `Point ${i + 1} y`) }));
+    const height = mm(spec.height, "Height");
+    const prefix = spec.id ?? ctx.id("bank");
+    const ways: (RouteHandle & { row: number; column: number })[] = [];
+    const len = (v: number): Measure => ({ kind: "length", value: v / 1000 });
+    for (let r = 1; r <= rows; r++) {
+      for (let c = 1; c <= columns; c++) {
+        const across = ((columns + 1) / 2 - c) * spacing;
+        const up = ((rows + 1) / 2 - r) * spacing;
+        const line = offsetPolyline(centre, across);
+        const cmd = command(ctx, {
+          level: spec.level, domain: "conduit", size: spec.size, system: spec.system, height: len(height + up),
+          points: line.map((p) => ({ x: len(p.x), y: len(p.y) })),
+          ...(spec.capEnds ? { capEnd: true } : {}),
+          ...(spec.zone ? { zone: spec.zone } : {}),
+          ...(spec.fittings ? { fittings: spec.fittings } : {}),
+          id: `${prefix}-r${r}c${c}`,
+        });
+        ways.push({ ...send(ctx, cmd), row: r, column: c });
+      }
+    }
+    return { prefix, ways, width: len((columns - 1) * spacing + od), depth: len((rows - 1) * spacing + od) };
   },
 
   /**

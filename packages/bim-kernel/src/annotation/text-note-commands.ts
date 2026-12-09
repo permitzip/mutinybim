@@ -22,6 +22,7 @@ import {
   type RichTextNote,
 } from "./rich-text";
 import { resolveNote } from "./text-note";
+import { applyRichTextPatch, textReplaceOpsSchema } from "./text-patch";
 
 /**
  * Commands for rich text notes on a sheet (paper mm) or in a detail view
@@ -73,7 +74,20 @@ export const textNoteCommandSchemas = [
     itemId: id,
     /** `noteContentFingerprint` of the note when editing started; refused if its words changed since. */
     expectedContent: z.string().min(1).max(64),
-    paragraphs: noteParagraphsSchema,
+    /** Full replacement paragraphs (mutually exclusive with patch fields). */
+    paragraphs: noteParagraphsSchema.optional(),
+    /** Targeted find-and-replace ops preserving run styles (bold, italic, size, list levels). */
+    replace: textReplaceOpsSchema.optional(),
+    /** Insert paragraphs at 0-based indices without resending existing paragraphs. */
+    insertParagraphs: z
+      .array(z.object({ at: z.number().int().min(0).max(500), paragraphs: noteParagraphsSchema }).strict())
+      .min(1)
+      .max(50)
+      .optional(),
+    /** Remove paragraphs by 0-based index. */
+    removeParagraphs: z.array(z.number().int().min(0).max(500)).min(1).max(50).optional(),
+    /** Append paragraphs to the end of the note without resending existing paragraphs. */
+    appendParagraphs: noteParagraphsSchema.optional(),
     textSize: size.optional(),
     lineSpacing: lineSpacingSchema.optional(),
     mask: z.boolean().optional(),
@@ -273,7 +287,39 @@ export function executeTextNoteCommand(ctx: NoteCommandContext, command: TextNot
       if (command.mask !== undefined && !peerReads(DRAFTING_CAD_STANDARDS_FEATURE)) {
         fail("Note background masks can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [item.id]);
       }
-      const paragraphs = checkContent(command.paragraphs, item.id);
+      const hasPatch =
+        (command.replace && command.replace.length > 0) ||
+        (command.insertParagraphs && command.insertParagraphs.length > 0) ||
+        (command.removeParagraphs && command.removeParagraphs.length > 0) ||
+        (command.appendParagraphs && command.appendParagraphs.length > 0);
+      if (command.paragraphs !== undefined && hasPatch) {
+        fail("Pass either full paragraphs or targeted patch fields (replace, insertParagraphs, removeParagraphs, appendParagraphs), not both.", [item.id]);
+      }
+      if (
+        command.paragraphs === undefined &&
+        !hasPatch &&
+        command.textSize === undefined &&
+        command.lineSpacing === undefined &&
+        command.mask === undefined
+      ) {
+        fail("Nothing to change: pass paragraphs, a text patch (replace/appendParagraphs/insertParagraphs/removeParagraphs), or style changes.", [item.id]);
+      }
+      const nextRawParagraphs = command.paragraphs !== undefined
+        ? command.paragraphs
+        : hasPatch
+          ? applyRichTextPatch(
+              note.paragraphs,
+              {
+                ...(command.replace ? { replace: command.replace } : {}),
+                ...(command.insertParagraphs ? { insertParagraphs: command.insertParagraphs } : {}),
+                ...(command.removeParagraphs ? { removeParagraphs: command.removeParagraphs } : {}),
+                ...(command.appendParagraphs ? { appendParagraphs: command.appendParagraphs } : {}),
+              },
+              `text note "${item.id}"`,
+              [item.id],
+            )
+          : note.paragraphs;
+      const paragraphs = checkContent(nextRawParagraphs, item.id);
       const { text: _plain, ...rest } = item;
       const { mask: _oldMask, ...noteWithoutMask } = note;
       const nextMask = command.mask !== undefined ? command.mask : note.mask;

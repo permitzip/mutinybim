@@ -271,12 +271,22 @@ describe("script-refusal-codes: bim_run_script says what kind of refusal stopped
       },
     };
 
-    it("answers exactly as before: the same fields, no refusal", async () => {
+    it("answers without fabricated refusal fields (while attaching line excerpt and fix_hint)", async () => {
       const c = await connect({ runner: oldRunner });
       const stopped = await run(c, script('    ctx.edit({ type: "create_level", levelId: "level-1", name: "Again", elevationMm: 3000 });'));
       const { script_id: scriptId, ...rest } = stopped;
       expect(typeof scriptId === "string" || scriptId === undefined).toBe(true);
-      expect(rest).toEqual({ status: "stopped", code: "script_error", message: "The script stopped: Line 7: Step 1 (create_level) was refused: level-1 already exists; choose a new id", fix_with: expect.any(String), nothing_changed: true });
+      expect(rest).toEqual({
+        status: "stopped",
+        code: "script_error",
+        message: "The script stopped: Line 7: Step 1 (create_level) was refused: level-1 already exists; choose a new id",
+        excerpt: expect.stringContaining("> 7|"),
+        fix_with: expect.any(String),
+        fix_hint: expect.stringContaining("bim_script_reference"),
+        nothing_changed: true,
+      });
+      expect(rest).not.toHaveProperty("refusal");
+      expect(rest).not.toHaveProperty("kernel_code");
       await c.close();
     });
   });

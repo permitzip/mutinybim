@@ -1,15 +1,19 @@
+import { applyKeyedTextPatch, applyTextReplaces, type TextReplaceOp } from "../../annotation/text-patch";
+import { KernelError } from "../../model";
 import type { ScheduleColumnDef, ScheduleDefinition, ScheduleDefinitionV2, ScheduleFilter, ScheduleGroup, ScheduleSort } from "../definition";
-import type { FormScheduleDefinition } from "../forms/types";
+import type { FormNote, FormScheduleDefinition } from "../forms/types";
 import { scheduleV1ToV2 } from "./v1";
 
 /**
- * Column-by-column schedule edits (`edit_schedule` steps): the one way the
- * grid's column menu, the agent's schedule tool and a script's
- * `documents.editSchedule` change what a schedule shows. Each step names one
- * change; a command carrying several is one undo step. Pure: the command
- * writes the result as the view's v2 schedule.
+ * Column-by-column and text-patch schedule edits (`edit_schedule` steps):
+ * the one way the grid's column menu, the agent's schedule tool and a script's
+ * `documents.editSchedule` change what a schedule shows — covering list
+ * schedules (v1 & v2) and form schedules (tabular form, distribution, and slot-based
+ * equipment connection). Each step names one change; a command carrying
+ * several is one undo step.
  */
-export type ScheduleStep =
+/** Column-sheet steps emitted by the visual Schedule Builder diff (`scheduleStepsBetween`). */
+export type ScheduleColumnStep =
   /** Insert a column at `at` (0 is first); absent: last. */
   | { readonly op: "add_column"; readonly column: ScheduleColumnDef; readonly at?: number }
   | { readonly op: "move_column"; readonly columnId: string; readonly to: number }
@@ -24,7 +28,28 @@ export type ScheduleStep =
   /** Its width on paper, mm (dragged where the schedule sits on a sheet); null: sized to its text again. */
   | { readonly op: "resize_column"; readonly columnId: string; readonly widthMm: number | null };
 
+export type ScheduleStep =
+  | ScheduleColumnStep
+  /** Targeted find-and-replace on one list schedule column's heading without rewriting it whole. */
+  | { readonly op: "patch_column_heading"; readonly columnId: string; readonly replace: readonly TextReplaceOp[] }
+  /** Set the schedule title (`name` on list schedules, `template.title` on form schedules). */
+  | { readonly op: "rename_title"; readonly title: string }
+  /** Targeted find-and-replace on the schedule title (list or form). */
+  | { readonly op: "patch_title"; readonly replace: readonly TextReplaceOp[] }
+  /** Form schedules: insert a footnote or update an existing footnote matching `mark`. */
+  | { readonly op: "upsert_form_note"; readonly note: FormNote }
+  /** Form schedules: remove a footnote by `mark`. */
+  | { readonly op: "remove_form_note"; readonly mark: string }
+  /** Form schedules: targeted find-and-replace inside a footnote's text by `mark`. */
+  | { readonly op: "patch_form_note"; readonly mark: string; readonly replace: readonly TextReplaceOp[] }
+  /** Form schedules: targeted find-and-replace on a header field's value template by `label`. */
+  | { readonly op: "patch_form_header"; readonly label: string; readonly replace: readonly TextReplaceOp[] }
+  /** Form schedules: targeted find-and-replace on one body column's heading by 0-based `columnIndex`. */
+  | { readonly op: "patch_form_column_heading"; readonly columnIndex: number; readonly replace: readonly TextReplaceOp[] };
+
 export type ScheduleStepsResult = { readonly ok: true; readonly definition: ScheduleDefinitionV2 } | { readonly ok: false; readonly reason: string; readonly step: number };
+
+export type FormScheduleStepsResult = { readonly ok: true; readonly form: FormScheduleDefinition } | { readonly ok: false; readonly reason: string; readonly step: number };
 
 /** What a schedule view stores, as the step engine reads it. */
 export interface StoredSchedule {
@@ -106,6 +131,38 @@ function applyStep(def: ScheduleDefinitionV2, step: ScheduleStep): ScheduleDefin
       const heading = step.heading?.trim() ?? "";
       return { ...def, columns: columns.map((c, i) => (i !== at ? c : heading === "" ? withoutHeading(c) : { ...c, heading })) };
     }
+    case "patch_column_heading": {
+      const at = indexOf(columns, step.columnId);
+      if (at < 0) return `There is no column "${step.columnId}" to patch.`;
+      const col = columns[at]!;
+      try {
+        const nextHeading = applyTextReplaces(columnLabel(col), step.replace, `schedule column "${step.columnId}"`, [], 60).trim();
+        if (nextHeading.length === 0) return `Patching column "${step.columnId}" left an empty heading.`;
+        return { ...def, columns: columns.map((c, i) => (i !== at ? c : { ...c, heading: nextHeading })) };
+      } catch (e) {
+        return e instanceof KernelError ? e.message : String(e);
+      }
+    }
+    case "rename_title": {
+      const title = step.title.trim();
+      if (title.length === 0) return "Schedule title cannot be empty.";
+      return { ...def, name: title };
+    }
+    case "patch_title": {
+      try {
+        const nextTitle = applyTextReplaces(def.name, step.replace, `schedule "${def.name}"`, [], 120).trim();
+        if (nextTitle.length === 0) return `Patching schedule "${def.name}" left an empty title.`;
+        return { ...def, name: nextTitle };
+      } catch (e) {
+        return e instanceof KernelError ? e.message : String(e);
+      }
+    }
+    case "upsert_form_note":
+    case "remove_form_note":
+    case "patch_form_note":
+    case "patch_form_header":
+    case "patch_form_column_heading":
+      return `"${def.name}" is a list schedule, so form-schedule step "${step.op}" doesn't apply.`;
     case "filter":
       return { ...def, filters: step.filters };
     case "sort":
@@ -142,6 +199,96 @@ export function applyScheduleSteps(def: ScheduleDefinitionV2, steps: readonly Sc
   return { ok: true, definition: next };
 }
 
+function applyFormStep(form: FormScheduleDefinition, step: ScheduleStep): FormScheduleDefinition | string {
+  const tpl = form.template;
+  try {
+    switch (step.op) {
+      case "rename_title": {
+        const title = step.title.trim();
+        if (title.length === 0) return "Form schedule title cannot be empty.";
+        return { ...form, template: { ...tpl, title } };
+      }
+      case "patch_title": {
+        const nextTitle = applyTextReplaces(tpl.title, step.replace, `form schedule "${tpl.name}" title`, [], 160).trim();
+        if (nextTitle.length === 0) return `Patching form schedule "${tpl.name}" left an empty title.`;
+        return { ...form, template: { ...tpl, title: nextTitle } };
+      }
+      case "upsert_form_note": {
+        const notes = applyKeyedTextPatch(tpl.notes, { upsert: [step.note] }, {
+          keyOf: (n) => n.mark,
+          textOf: (n) => n.text,
+          withText: (n, text) => ({ ...n, text }),
+          label: `form schedule "${tpl.name}" notes`,
+          keyLabel: "note mark",
+          maxLength: 200,
+          maxItems: 24,
+        });
+        return { ...form, template: { ...tpl, notes } };
+      }
+      case "remove_form_note": {
+        const notes = applyKeyedTextPatch(tpl.notes, { remove: [step.mark] }, {
+          keyOf: (n) => n.mark,
+          textOf: (n) => n.text,
+          withText: (n, text) => ({ ...n, text }),
+          label: `form schedule "${tpl.name}" notes`,
+          keyLabel: "note mark",
+          maxLength: 200,
+          maxItems: 24,
+        });
+        return { ...form, template: { ...tpl, notes } };
+      }
+      case "patch_form_note": {
+        const notes = applyKeyedTextPatch(tpl.notes, { replace: [{ key: step.mark, replace: step.replace }] }, {
+          keyOf: (n) => n.mark,
+          textOf: (n) => n.text,
+          withText: (n, text) => ({ ...n, text }),
+          label: `form schedule "${tpl.name}" notes`,
+          keyLabel: "note mark",
+          maxLength: 200,
+          maxItems: 24,
+        });
+        return { ...form, template: { ...tpl, notes } };
+      }
+      case "patch_form_header": {
+        const idx = tpl.header.fields.findIndex((f) => f.label === step.label);
+        if (idx < 0) return `There is no header field "${step.label}" in form schedule "${tpl.name}".`;
+        const cur = tpl.header.fields[idx]!;
+        const value = applyTextReplaces(cur.value, step.replace, `form schedule "${tpl.name}" header "${step.label}"`, [], 120);
+        const fields = tpl.header.fields.map((f, i) => (i === idx ? { ...f, value } : f));
+        return { ...form, template: { ...tpl, header: { ...tpl.header, fields } } };
+      }
+      case "patch_form_column_heading": {
+        const cols = tpl.body.columns;
+        if (step.columnIndex < 0 || step.columnIndex >= cols.length) {
+          return `Column index ${step.columnIndex} is out of range for form schedule "${tpl.name}" (0..${Math.max(0, cols.length - 1)}).`;
+        }
+        const cur = cols[step.columnIndex]!;
+        const heading = applyTextReplaces(cur.heading, step.replace, `form schedule "${tpl.name}" column ${step.columnIndex}`, [], 40).trim();
+        if (heading.length === 0) return `Patching column ${step.columnIndex} left an empty heading.`;
+        const columns = cols.map((c, i) => (i === step.columnIndex ? { ...c, heading } : c));
+        return { ...form, template: { ...tpl, body: { ...tpl.body, columns } } };
+      }
+      default:
+        return formReason(tpl.name);
+    }
+  } catch (e) {
+    return e instanceof KernelError ? e.message : String(e);
+  }
+}
+
+/** Applies targeted steps in order to a form schedule (`formSchedule` or v2 form presentation). */
+export function applyFormScheduleSteps(form: FormScheduleDefinition, steps: readonly ScheduleStep[]): FormScheduleStepsResult {
+  let next = form;
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    if (!step) continue;
+    const out = applyFormStep(next, step);
+    if (typeof out === "string") return { ok: false, reason: steps.length > 1 ? `Step ${i + 1}: ${out}` : out, step: i };
+    next = out;
+  }
+  return { ok: true, form: next };
+}
+
 function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
@@ -157,11 +304,11 @@ function sameExcept(a: ScheduleColumnDef, b: ScheduleColumnDef, keys: readonly (
  * form): that is a whole new definition, saved as one. The builder's Save
  * sends these, so it and the column menu make the same edit.
  */
-export function scheduleStepsBetween(before: ScheduleDefinitionV2, after: ScheduleDefinitionV2): readonly ScheduleStep[] | null {
+export function scheduleStepsBetween(before: ScheduleDefinitionV2, after: ScheduleDefinitionV2): readonly ScheduleColumnStep[] | null {
   const { columns: bc, filters: bf, sort: bs, groups: bg, grandTotals: bt, ...bRest } = before;
   const { columns: ac, filters: af, sort: as, groups: ag, grandTotals: at, ...aRest } = after;
   if (!same(bRest, aRest)) return null;
-  const steps: ScheduleStep[] = [];
+  const steps: ScheduleColumnStep[] = [];
   const afterIds = new Set(ac.map((c) => c.id));
   const beforeById = new Map(bc.map((c) => [c.id, c]));
   // Remove, then add, then put every column where it ends up, then headings and totals.

@@ -6,6 +6,7 @@
  * app self-contained while letting hosted deployments store accounts, sessions,
  * shares and assistant state in managed Postgres instead of a single SQLite file.
  */
+import { randomUUID } from "node:crypto";
 import {
   shareRole,
   toAgentKey,
@@ -20,10 +21,12 @@ import {
   toModelCreation,
   toSharedModel,
   toUser,
+  type ActiveSessionRow,
   type AssistantCodeRow,
   type OAuthClientRow,
   type OAuthStateRow,
   type ShareRow,
+  type UnlinkIdentityResult,
   type WebStore,
 } from "./db";
 import type { Fetch } from "./oauth";
@@ -245,12 +248,20 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       const rows = await selectRows("identities", { select: "provider", user_id: eq(userId), order: "provider.asc" });
       return rows.flatMap((r) => (isRecord(r) && typeof r.provider === "string" ? [r.provider] : []));
     },
+    async unlinkIdentity(userId, provider): Promise<UnlinkIdentityResult> {
+      const result = await rpc("web_unlink_identity", { p_user_id: userId, p_provider: provider });
+      return result === "deleted" || result === "last_auth_method" ? result : "not_found";
+    },
 
-    async createSession(tokenHash, userId, expiresAt, via) {
+    async createSession(tokenHash, userId, expiresAt, via, meta) {
+      const id = meta?.id ?? randomUUID();
+      const label = (meta?.label ?? "Browser").slice(0, 80);
+      const at = now();
       await request("/rest/v1/sessions", {
         method: "POST",
-        body: { token_hash: tokenHash, user_id: userId, created_at: now(), expires_at: expiresAt.toISOString(), via },
+        body: { id, token_hash: tokenHash, user_id: userId, created_at: at, last_seen_at: at, expires_at: expiresAt.toISOString(), via, label },
       });
+      return id;
     },
     async userBySession(tokenHash) {
       const row = await selectOne("sessions", { select: "user_id", token_hash: eq(tokenHash), expires_at: `gt.${now()}` });
@@ -258,18 +269,66 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       return userById(row.user_id);
     },
     async session(tokenHash) {
-      const row = await selectOne("sessions", { select: "via,created_at,user_id", token_hash: eq(tokenHash), expires_at: `gt.${now()}` });
+      const row = await selectOne("sessions", { select: "id,via,label,created_at,last_seen_at,user_id", token_hash: eq(tokenHash), expires_at: `gt.${now()}` });
       if (!isRecord(row)) return null;
       const user = await userById(str(row, "user_id"));
-      return user ? { user, via: str(row, "via"), created_at: str(row, "created_at") } : null;
+      const createdAt = str(row, "created_at");
+      return user
+        ? {
+            id: typeof row.id === "string" ? row.id : tokenHash.slice(0, 12),
+            user,
+            via: str(row, "via"),
+            label: typeof row.label === "string" ? row.label : "Browser",
+            created_at: createdAt,
+            last_seen_at: typeof row.last_seen_at === "string" ? row.last_seen_at : createdAt,
+          }
+        : null;
+    },
+    async sessionsOf(userId, currentTokenHash = null): Promise<readonly ActiveSessionRow[]> {
+      const rows = await selectRows("sessions", {
+        select: "id,token_hash,via,label,created_at,last_seen_at,expires_at",
+        user_id: eq(userId),
+        expires_at: `gt.${now()}`,
+        order: "last_seen_at.desc,created_at.desc",
+      });
+      return rows.flatMap((r) => {
+        if (!isRecord(r)) return [];
+        const tokenHash = str(r, "token_hash");
+        const createdAt = str(r, "created_at");
+        return [{
+          id: typeof r.id === "string" ? r.id : tokenHash.slice(0, 12),
+          via: str(r, "via"),
+          label: typeof r.label === "string" ? r.label : "Browser",
+          created_at: createdAt,
+          last_seen_at: typeof r.last_seen_at === "string" ? r.last_seen_at : createdAt,
+          expires_at: str(r, "expires_at"),
+          current: currentTokenHash !== null && tokenHash === currentTokenHash,
+        }];
+      });
+    },
+    async touchSession(tokenHash) {
+      await request(`/rest/v1/sessions?${new URLSearchParams({ token_hash: eq(tokenHash) })}`, {
+        method: "PATCH",
+        body: { last_seen_at: now() },
+      });
     },
     async deleteSession(tokenHash) {
       await request(`/rest/v1/sessions?${new URLSearchParams({ token_hash: eq(tokenHash) })}`, { method: "DELETE" });
+    },
+    async deleteSessionById(id, userId) {
+      const { data } = await request(`/rest/v1/sessions?${new URLSearchParams({ id: eq(id), user_id: eq(userId), select: "id" })}`, {
+        method: "DELETE",
+        prefer: "return=representation",
+      });
+      return Array.isArray(data) && data.length === 1;
     },
     async deleteSessionsOf(userId, keepTokenHash = null) {
       const params: Record<string, string> = { user_id: eq(userId) };
       if (keepTokenHash) params.token_hash = `neq.${keepTokenHash}`;
       await request(`/rest/v1/sessions?${new URLSearchParams(params)}`, { method: "DELETE" });
+    },
+    async revokeAccountCredentials(userId, keepTokenHash = null) {
+      await rpc("web_revoke_account_credentials", { p_user_id: userId, p_keep_session_hash: keepTokenHash });
     },
     async setPassword(userId, passwordHash) {
       await request(`/rest/v1/users?${new URLSearchParams({ id: eq(userId) })}`, { method: "PATCH", body: { password_hash: passwordHash } });
@@ -407,8 +466,19 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
       await request(`/rest/v1/agent_keys?${new URLSearchParams({ key_hash: eq(keyHash) })}`, { method: "PATCH", body: { last_used_at: now() } });
       return userById(row.user_id);
     },
+    async agentKeyByHash(keyHash) {
+      const key = toAgentKey(await selectOne("agent_keys", { select: "*", key_hash: eq(keyHash) }));
+      if (!key) return null;
+      const user = await userById(key.user_id);
+      if (!user) return null;
+      await request(`/rest/v1/agent_keys?${new URLSearchParams({ key_hash: eq(keyHash) })}`, { method: "PATCH", body: { last_used_at: now() } });
+      return { key, user };
+    },
     async deleteAgentKey(id, userId) {
       await request(`/rest/v1/agent_keys?${new URLSearchParams({ id: eq(id), user_id: eq(userId) })}`, { method: "DELETE" });
+    },
+    async deleteAgentKeysOf(userId) {
+      await request(`/rest/v1/agent_keys?${new URLSearchParams({ user_id: eq(userId) })}`, { method: "DELETE" });
     },
 
     async oauthClient(provider, redirectUri): Promise<OAuthClientRow | null> {
@@ -530,6 +600,9 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
     async deleteAssistantGrant(id, userId) {
       await request(`/rest/v1/assistant_grants?${new URLSearchParams({ id: eq(id), user_id: eq(userId) })}`, { method: "DELETE" });
     },
+    async deleteAssistantGrantsOf(userId) {
+      await request(`/rest/v1/assistant_grants?${new URLSearchParams({ user_id: eq(userId) })}`, { method: "DELETE" });
+    },
     async revokeAssistantToken(tokenHash) {
       const data = await rpc("web_revoke_assistant_token", { p_token_hash: tokenHash });
       return typeof data === "string" && data.length > 0 ? data : null;
@@ -558,6 +631,13 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
           created_at: row.created_at,
         },
       });
+    },
+    async updateAssistantApproval(row, expected) {
+      const params = new URLSearchParams({ id: eq(row.id), user_id: eq(row.user_id), state: eq(expected), select: "id" });
+      const { data } = await request(`/rest/v1/assistant_approvals?${params}`, {
+        method: "PATCH", prefer: "return=representation", body: { state: row.state, outcome: row.outcome, landing: row.landing ?? null },
+      });
+      return Array.isArray(data) && data.length === 1;
     },
     async assistantApproval(id) {
       return toApproval(await selectOne("assistant_approvals", { select: "*", id: eq(id) }));

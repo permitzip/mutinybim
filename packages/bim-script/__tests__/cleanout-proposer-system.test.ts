@@ -13,8 +13,9 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type PartInstance, type RunSegment } from "@permitzip/bim-kernel";
-import { defineScript, plumbing, runScript, sliceModel, units, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
+import { defineScript, plumbing, runScript, sliceModel, units, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import plumbingRiserExample from "../examples/plumbing-riser";
+import { bindWorking } from "../src/working";
 
 installFirstPartyAddOns();
 
@@ -89,4 +90,41 @@ describe("FR-15: plumbing.proposeCleanouts on a system proposes what the cleanou
     const drainEnd = Object.values(model.elements).find((e): e is RunSegment => e.kind === "run_segment" && e.systemId === "san-1" && Math.abs(Math.max(e.start.x, e.end.x) - 60 * FT) < 30);
     expect(drainEnd).toBeDefined();
   }, 120_000);
+});
+
+it("reports a skipped cleanout station in the display units and retains the canonical station", () => {
+  const original: ModelState = { modelId: "cleanout-skip", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const flip = executeCommand(original, { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" });
+  if (!flip.ok) throw new Error(flip.error.message);
+  const ghost = {
+    key: "removed-drain#1",
+    roomId: "removed-drain",
+    typeId: "builtin:plumbing-cleanout-inline@1",
+    position: { x: 1500, y: 0 },
+    heightMm: 0,
+    rotationDeg: 0,
+    reason: "Synthetic proposal on a removed segment",
+    atMm: 1500,
+  };
+  const propose: ScriptContext["propose"] = () => ({
+    ghosts: [ghost],
+    notes: [],
+    passes: true,
+    summary: "One cleanout proposed",
+  });
+  const edit = jest.fn();
+  const ctx = { propose, edit } as unknown as ScriptContext;
+  const runOn = (model: ModelState) => {
+    bindWorking(ctx, { model: () => model, packs: undefined });
+    return plumbing.proposeCleanouts(ctx, { segments: ["removed-drain"], apply: true, idPrefix: "co" });
+  };
+
+  const imperial = runOn(original);
+  const metric = runOn(flip.model);
+  expect(imperial.notes).toEqual([`Skipped cleanout on removed-drain at 4'-11 1/16": segment removed-drain no longer exists.`]);
+  expect(metric.notes).toEqual(["Skipped cleanout on removed-drain at 1 500 mm: segment removed-drain no longer exists."]);
+  expect(metric.spots[0]?.atMm).toBe(1500);
+  expect({ ...metric, notes: imperial.notes }).toEqual(imperial);
+  expect(metric).toMatchObject({ applied: false, placedIds: [] });
+  expect(edit).not.toHaveBeenCalled();
 });

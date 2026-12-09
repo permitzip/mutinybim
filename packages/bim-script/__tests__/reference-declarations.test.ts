@@ -14,7 +14,6 @@ const { KIT_ENTRIES, KIT_RECIPES, kitDeclarations, lintScript } = kit;
 
 const NEEDS_MODEL_CONTENT = new Set([
   "routes.atConnector",
-  "routes.atRunEnd",
   "routes.connectInto",
   "equipment.place",
   "documents.editSchedule",
@@ -112,7 +111,11 @@ describe("kit reference declarations and examples", () => {
           failures.push({
             name: e.name,
             error: JSON.stringify(
-              check.kind === "edits" ? check.batches.map((b) => b.message) : check.types.map((t) => t.problems),
+              check.kind === "edits"
+                ? check.batches.map((b) => b.message)
+                : check.kind === "part_types"
+                  ? check.types.map((t) => t.problems)
+                  : check.problems,
             ),
           });
         }

@@ -2,8 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { link, mkdir, open, readFile, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { canonicalJson } from "@permitzip/bim-kernel";
+import { canonicalJson, type ModelState } from "@permitzip/bim-kernel";
 import type { ModelCreation, WebStore } from "./db";
+import { independentFork } from "./independent-fork";
 import { starterModel, type StarterKind } from "./models";
 
 type CreateResult = ModelCreation | "quota" | "conflict" | "busy";
@@ -14,6 +15,11 @@ function hasCode(err: unknown, code: string): boolean {
 
 function hash(bytes: string | Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
+}
+
+function forkKey(nonce: string, modelId: string, revision: number): string {
+  const raw = hash(canonicalJson(["independent-fork/v1", nonce, modelId, revision]));
+  return `${raw.slice(0, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}-${raw.slice(16, 20)}-${raw.slice(20, 32)}`;
 }
 
 async function fileStat(file: string) {
@@ -43,14 +49,35 @@ export class ModelCreator {
   }
 
   async create(owner: string, key: string, name: string, starter: StarterKind, limit: number): Promise<CreateResult> {
+    return this.createPinned(owner, key, name, starter, limit, (id) => starterModel(id, starter));
+  }
+
+  /** Existing quota, receipt, stage and recovery. No copy of the source model's
+   * ID, grants or history becomes part of the new model file. */
+  async fork(owner: string, nonce: string, name: string, source: ModelState, limit: number): Promise<CreateResult> {
+    const key = forkKey(nonce, source.modelId, source.revision);
+    // "blank" here is the recovery fallback, not the fork's data. If a
+    // process died before staging this snapshot, a different fallback hash
+    // safely abandons the reservation instead of creating a blank model.
+    return this.createPinned(owner, key, name, "blank", limit, (id) => independentFork(source, id));
+  }
+
+  forkReceipt(owner: string, nonce: string, sourceModelId: string, revision: number): Promise<ModelCreation | null> {
+    return this.db.creationByKey(owner, forkKey(nonce, sourceModelId, revision));
+  }
+
+  private async createPinned(owner: string, key: string, name: string, starter: StarterKind, limit: number, build: (id: string) => ModelState): Promise<CreateResult> {
     const prior = await this.db.creationByKey(owner, key);
     if (prior) {
       if (prior.name !== name || prior.starter !== starter) return "conflict";
-      return this.resume(prior);
+      if (prior.state !== "reserved") return this.resume(prior);
+      const initial = canonicalJson(build(prior.model_id));
+      if (hash(initial) !== prior.starter_hash) return "conflict";
+      return this.resume(prior, initial);
     }
     for (let attempt = 0; attempt < 3; attempt++) {
       const id = "m-" + randomBytes(10).toString("hex");
-      const initial = canonicalJson(starterModel(id, starter));
+      const initial = canonicalJson(build(id));
       const result = await this.db.reserveCreation({ owner_id: owner, creation_key: key, model_id: id,
         name, starter, starter_hash: hash(initial), state: "reserved" }, limit);
       if (result === "id_used") continue;

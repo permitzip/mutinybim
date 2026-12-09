@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "steps": 28,
+  "elements": 6413,
+  "kinds": {
+    "architecture.railing": 37,
+    "architecture.roof": 26,
+    "architecture.stair": 4,
+    "beam": 355,
+    "ceiling": 61,
+    "civil.grading_surface": 2,
+    "column": 131,
+    "component": 1515,
+    "element_type": 51,
+    "level": 5,
+    "load_point": 9,
+    "mep_system": 30,
+    "opening": 128,
+    "part": 1573,
+    "part_type": 389,
+    "question": 2,
+    "run_fitting": 460,
+    "run_segment": 1080,
+    "service_link": 208,
+    "slab": 109,
+    "space": 55,
+    "view": 1,
+    "wall": 182
+  },
+  "sha256": "d9424585e4379ebd70c175b7161dce601b61f994c81f6394e93dfc7f5082a773",
+  "basis": "ran on a Mac, 6 Dec 2026, upstream e2fb6211 plus this change: 28 of the 30 steps build 6,413 elements; the second pass makes 0 edits; against the public export 6,112 elements identical, 278 differ only in the form of an internal reference, 0 in other fields, 29 are listed engine changes (engineChanges: #505's face-aware branch sizing, 27; #537's question askers, 2), 0 not built, 0 unexplained. The export itself is unchanged (candidate 44, built on 43d4e911, where the chain matched it exactly: 6,417 elements, 0 unexplained).",
+  "leftOutWrites": {
+    "note": "Fields that the chain steps left out of the public form write on elements in the public export, by element kind. None today: the two steps left out leave no trace in the export.",
+    "byKind": {}
+  },
+  "matchesExport": {
+    "identical": 6112,
+    "refFormOnly": 278,
+    "leftOutOnly": 0,
+    "engineChange": 29,
+    "notBuilt": 0
+  },
+  "engineChanges": {
+    "note": "Elements that an engine change merged after the export builds differently, by pull request and element id. A list names the fields that may differ; \"not built\" means the export has the element and the engine no longer makes it; \"added\" means the engine makes it and the export doesn't. Any other difference is unexplained, and so is a listed element that builds as the export does.",
+    "byPullRequest": [
+      {
+        "pr": 505,
+        "what": "Face-aware branch fit: a side takeoff on a flat-sided trunk must fit the trunk's height, not its width, and is narrowed on the axis that doesn't fit. d03 and d18 lose the narrowing stub and transition they never needed, so their pieces renumber; d17, d21 and d61 are narrowed on height instead of width (d61 gains a stub and transition); d01 hangs off d03-s1, the segment its branch point sits on, as one full-size segment on a tap; the trunks' branch lists follow the renumbered taps.",
+        "elements": {
+          "s9mx-duct-m31-v1-d01-f1": ["family", "fittingType", "host", "label", "params", "ports", "position"],
+          "s9mx-duct-m31-v1-d01-f2": "not built",
+          "s9mx-duct-m31-v1-d01-s1": ["end", "links", "size", "values.station9.source"],
+          "s9mx-duct-m31-v1-d01-s2": "not built",
+          "s9mx-duct-m31-v1-d03-f1": ["angleDeg", "family", "fittingType", "label", "params", "ports", "position"],
+          "s9mx-duct-m31-v1-d03-f2": ["angleDeg", "family", "fittingType", "host", "label", "params", "ports", "position"],
+          "s9mx-duct-m31-v1-d03-f3": "not built",
+          "s9mx-duct-m31-v1-d03-s1": ["branches", "end", "links", "size"],
+          "s9mx-duct-m31-v1-d03-s2": ["branches", "end", "links", "start"],
+          "s9mx-duct-m31-v1-d03-s3": "not built",
+          "s9mx-duct-m31-v1-d07-s1": ["branches"],
+          "s9mx-duct-m31-v1-d15-s1": ["branches"],
+          "s9mx-duct-m31-v1-d17-f1": ["ports"],
+          "s9mx-duct-m31-v1-d17-f2": ["ports"],
+          "s9mx-duct-m31-v1-d17-s1": ["size"],
+          "s9mx-duct-m31-v1-d18-f1": ["family", "fittingType", "host", "label", "params", "ports", "position"],
+          "s9mx-duct-m31-v1-d18-f2": "not built",
+          "s9mx-duct-m31-v1-d18-s1": ["end", "links", "size"],
+          "s9mx-duct-m31-v1-d18-s2": "not built",
+          "s9mx-duct-m31-v1-d21-f1": ["ports"],
+          "s9mx-duct-m31-v1-d21-f2": ["ports"],
+          "s9mx-duct-m31-v1-d21-s1": ["size"],
+          "s9mx-duct-mh22-v0-d55-s1": ["branches"],
+          "s9mx-duct-mh22-v0-d61-f1": ["family", "fittingType", "host", "label", "params", "ports", "position"],
+          "s9mx-duct-mh22-v0-d61-f2": "added",
+          "s9mx-duct-mh22-v0-d61-s1": ["end", "links", "size"],
+          "s9mx-duct-mh22-v0-d61-s2": "added"
+        }
+      },
+      {
+        "pr": 537,
+        "what": "Questions record who asked them: a question a script raises now carries askedBy and askedByAuthor (the script runner).",
+        "elements": {
+          "s9e-private-fb1-location": ["askedBy", "askedByAuthor"],
+          "s9e-private-fb1-recess": ["askedBy", "askedByAuthor"]
+        }
+      }
+    ]
+  },
+  "leftOut": {
+    "security-b": "door hardware and security step (Division 08/28); the candidate 44 build skipped it too",
+    "div8-apply-b": "Division 08 rulings; it writes only Division 08 keys, which the export strips"
+  }
+}

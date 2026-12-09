@@ -2,6 +2,7 @@ import type { TrackedReader } from "../model";
 import { asElementId, type BimElement, type ElementId } from "../types";
 import { linksOf, portInfo, withLink } from "./geometry";
 import { systemRules, fittingLabel } from "./rules";
+import { findOrphanedFittingsAfterDelete } from "./topology";
 import type { PortRef, RunFitting } from "./types";
 
 /** A link that a delete cuts: `keep` is the port on the element that stays. */
@@ -49,6 +50,28 @@ export function planRunDelete(reader: TrackedReader, removed: ReadonlySet<Elemen
     }
   }
   return { cuts, trims };
+}
+
+/**
+ * Expand `removed` with any surviving `run_fitting`s that the planned cuts would
+ * strand with zero live connections to any surviving `run_segment`, `part`, or
+ * `load_point` (0-link floating elbows/transitions/caps, dead trunk-hosted branch
+ * tees/wyes/taps, and fitting-only islands). Every pruned fitting is recorded on
+ * `reader` so conflict detection and undo track it cleanly.
+ */
+export function expandOrphanedFittings(
+  reader: TrackedReader,
+  removed: Set<ElementId>,
+  cuts: readonly RunCut[],
+): ElementId[] {
+  if (cuts.length === 0) return [];
+  const cutNeighbors = cuts.map((c) => c.keep.elementId);
+  const pruned = findOrphanedFittingsAfterDelete(reader.model.elements, removed, cutNeighbors);
+  for (const id of pruned) {
+    reader.get(id);
+    removed.add(id);
+  }
+  return pruned;
 }
 
 /**

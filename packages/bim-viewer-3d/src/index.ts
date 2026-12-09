@@ -22,3 +22,5 @@ export * from "./live-plan-graphics";
 export * from "./mesh-batches";
 export * from "./scalar-heatmap";
 export * from "./scene-lighting";
+export * from "./vector-underlays";
+export * from "./device-profile";

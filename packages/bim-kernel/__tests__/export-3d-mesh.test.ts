@@ -166,6 +166,66 @@ function parseGlbJson(bytes: Uint8Array): { json: Record<string, unknown>; bin: 
 describe("3D mesh export targets (glb, obj, stl)", () => {
   afterEach(() => setPartMeshProvider(null));
 
+  it("keeps isolated closed ducts watertight and outward under a rigid move", () => {
+    type Point = readonly [number, number, number];
+    const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const cross = (a: Point, b: Point): Point => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const dot = (a: Point, b: Point): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const model = buildModel();
+    const original = Object.values(model.elements).find((element) => element.kind === "run_segment");
+    if (original?.kind !== "run_segment") throw new Error("Missing swept duct fixture");
+    const native = [original, { ...original, size: { shape: "rect", width: 400, height: 200 } as const,
+      end: { ...original.end, z: original.end.z + 3000 } }];
+    const move = ({ x, y, z }: { x: number; y: number; z: number }) => ({ x: 9000 - y, y: -4000 + x, z: 500 + z });
+    const inverse = ([x, y, z]: Point): Point => [y + 4000, 9000 - x, z - 500];
+    for (const run of native) {
+      const read = (specimen: typeof run) => {
+        const fixture = { ...model, elements: { ...model.elements, [run.id]: specimen } };
+        const { bytes, scene } = exportGlb(fixture, { kind: "elements", ids: [run.id] }, { centerAtOrigin: false });
+        expect(scene.nodes.map(({ id }) => id)).toEqual([run.id]);
+        const mesh = readGltf(bytes, { mmPerUnit: 1000, upAxis: "y" });
+        const centre: Point = [(specimen.start.x + specimen.end.x) / 2,
+          (specimen.start.y + specimen.end.y) / 2, (specimen.start.z + specimen.end.z) / 2];
+        const vertices: Point[] = [];
+        for (let i = 0; i < mesh.positions.length; i += 3) vertices.push([
+          mesh.positions[i]!, mesh.positions[i + 1]!, mesh.positions[i + 2]!,
+        ]);
+        const edges = new Map<string, { count: number; balance: number }>();
+        expect(mesh.indices.length).toBeGreaterThan(0);
+        expect(mesh.indices.length % 3).toBe(0);
+        for (let i = 0; i < mesh.indices.length; i += 3) {
+          const a = vertices[mesh.indices[i]!]!, b = vertices[mesh.indices[i + 1]!]!, c = vertices[mesh.indices[i + 2]!]!;
+          const normal = cross(sub(b, a), sub(c, a));
+          expect(Math.hypot(...normal)).toBeGreaterThan(1);
+          expect(dot(normal, sub(a, centre))).toBeGreaterThan(0);
+          for (const [start, end] of [[a, b], [b, c], [c, a]] as const) {
+            // The writer splits vertices at creases. Use geometric edges,
+            // with opposite traversal on the two faces incident to each edge.
+            const s = start.join(","), e = end.join(",");
+            const key = [s, e].sort().join("/");
+            const tally = edges.get(key) ?? { count: 0, balance: 0 };
+            tally.count++;
+            tally.balance += s < e ? 1 : -1;
+            edges.set(key, tally);
+          }
+        }
+        expect(edges.size).toBeGreaterThan(0);
+        for (const tally of edges.values()) expect(tally).toEqual({ count: 2, balance: 0 });
+        return { vertices, triangles: mesh.indices.length / 3 };
+      };
+      const base = read(run);
+      const moved = read({ ...run, start: move(run.start), end: move(run.end) });
+      expect(moved.triangles).toBe(base.triangles);
+      const movedPoints = moved.vertices.map(inverse);
+      for (const point of base.vertices) {
+        const match = movedPoints.findIndex((other) => Math.hypot(...sub(point, other)) < 0.005);
+        expect(match).toBeGreaterThanOrEqual(0);
+        movedPoints.splice(match, 1);
+      }
+      expect(movedPoints).toEqual([]);
+    }
+  });
+
   it("registers glb, obj, and stl on EXPORT_TARGET_POINT with model, level, and elements scopes", () => {
     const items = activePackSet().items(EXPORT_TARGET_POINT);
     expect(items).toContain(GLB_EXPORT_TARGET);
@@ -174,6 +234,60 @@ describe("3D mesh export targets (glb, obj, stl)", () => {
     expect(GLB_EXPORT_TARGET.scopes).toEqual(["model", "level", "elements"]);
     expect(OBJ_EXPORT_TARGET.scopes).toEqual(["model", "level", "elements"]);
     expect(STL_EXPORT_TARGET.scopes).toEqual(["model", "level", "elements"]);
+  });
+
+  it("reports the exact GLB nodes, in-scope exclusions, and effective origin without changing the model", () => {
+    const model = buildModel();
+    const ids = ["w-1", "w-1", "L1", "d-1", "missing"].map(asElementId);
+    const input = {
+      model, project: PROJECT, timeStamp: TIME_STAMP, scope: { kind: "elements" as const, ids },
+    };
+    const artifact = exportTo("glb", { ...input, options: { unit: "ft", upAxis: "z", detail: "coarse", centerAtOrigin: true } });
+    const { json } = parseGlbJson(artifact.bytes);
+    const emittedIds = (json.nodes as Array<{ extras: { mutinybimId: string } }>).map((node) => node.extras.mutinybimId);
+    expect(emittedIds).toEqual(["d-1", "w-1"]);
+    expect(artifact.row).toMatchObject({ modelId: model.modelId, revision: model.revision, scope: input.scope });
+    expect(artifact.row.meshManifest).toEqual({
+      version: 1, unit: "m", upAxis: "y", handedness: "right", detail: "coarse",
+      centered: true, sourceFrame: "model", originMm: expect.any(Array),
+      included: { count: 2, ids: emittedIds },
+      excluded: [
+        { reason: "missing", count: 1, ids: ["missing"] },
+        { reason: "non-physical", count: 1, ids: ["L1"] },
+      ],
+    });
+    const withoutCentering = exportTo("glb", { ...input, options: { detail: "coarse", centerAtOrigin: false } });
+    const parse = (bytes: Uint8Array) => readGltf(bytes, { mmPerUnit: 1000, upAxis: "y" });
+    const emitted = parse(artifact.bytes);
+    const unshifted = parse(withoutCentering.bytes);
+    const origin = artifact.row.meshManifest?.originMm;
+    if (!origin) throw new Error("expected the source origin of the centered mesh");
+    expect(origin[0]).toBe(3000);
+    for (const axis of [0, 1, 2] as const) {
+      expect(emitted.bounds.min[axis] + origin[axis]).toBeCloseTo(unshifted.bounds.min[axis]);
+    }
+    expect(withoutCentering.row.meshManifest).toMatchObject({ centered: false, originMm: [0, 0, 0] });
+  });
+
+  it("matches the other writers' units and axes, and keeps only bounded exclusion samples", () => {
+    const model = buildModel();
+    const missing = Array.from({ length: 14 }, (_, i) => `not-found-${String(i).padStart(2, "0")}`);
+    const longId = "not-found-".repeat(12);
+    const input = {
+      model, project: PROJECT, timeStamp: TIME_STAMP,
+      scope: { kind: "elements" as const, ids: ["w-1", ...missing, longId].map(asElementId) },
+    };
+    const obj = exportTo("obj", { ...input, options: { unit: "in", upAxis: "z", centerAtOrigin: false } });
+    const decoded = new TextDecoder().decode(obj.bytes);
+    expect(decoded).toContain("# Units: inches\n# Up-axis: Z");
+    expect(obj.row.meshManifest).toMatchObject({
+      unit: "in", upAxis: "z", centered: false, originMm: [0, 0, 0],
+      included: { count: 1, ids: ["w-1"] },
+      excluded: [{ reason: "missing", count: missing.length + 1, ids: missing.slice(0, 8) }],
+    });
+    const stl = exportTo("stl", { ...input, options: { unit: "bad-unit", upAxis: "y" } });
+    expect(stl.row.meshManifest).toMatchObject({ unit: "mm", upAxis: "z" });
+    expect(stl.bytes.length).toBe(84 + 50 * stl.row.counts.triangles!);
   });
 
   it("exports a Manifold-3D modeled part at full fine detail to GLB, OBJ, and STL and round-trips through bim-geometry readers", async () => {
@@ -390,6 +504,11 @@ describe("3D mesh export targets (glb, obj, stl)", () => {
     expect(artifact.row.counts.skipped_no_provider).toBe(1);
     expect(artifact.row.summary).toContain("skipped 1 planned, 1 no geometry, 1 no provider");
     expect(artifact.row.warnings.some((w) => w.includes("zz.unregistered_solid") && w.includes("no 3D geometry provider"))).toBe(true);
+    expect(artifact.row.meshManifest?.excluded).toEqual([
+      { reason: "no-geometry", count: 1, ids: ["part-empty-1"] },
+      { reason: "no-provider", count: 1, ids: ["addon-custom-1"] },
+      { reason: "planned", count: 1, ids: ["part-planned-1"] },
+    ]);
 
     const scene = extractExportScene(model, { kind: "model" });
     expect(scene.skipped).toEqual({

@@ -1,7 +1,7 @@
 'use client'
 
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { elementClass, fieldProviderRegistry, headlineKindValue, type BimElement, type ModelState, type ParamValue, type PartTypeDefinition, type RunFitting, type RunSegment } from '@permitzip/bim-kernel'
 import { formatter, PROFILE_US_FEET_INCHES, qty } from '@permitzip/bim-units'
 import { Button } from '../ui/button'
@@ -21,6 +21,7 @@ import { componentContributions } from './contributions/registry'
 import { PART_SECTION } from './contributions/slots'
 import type { PartSectionProps } from './contributions/types'
 import { PartProperties, type SaveLabel } from './PartProperties'
+import type { PartPositionPreview } from './inspector/PartPositionControls'
 import { PartSpaceProperties } from './PartSpaceProperties'
 import { ElementLinkedDetails } from './LinkedDetailsSection'
 import { PipeLoadRow } from './schedules/PipeLoadRow'
@@ -73,6 +74,7 @@ function describe(el: BimElement): { title: string; rows: [string, string][] } {
  */
 export function SelectionPanel({
   projectId,
+  travelViewOpen,
   equipmentParameters,
   selection,
   session,
@@ -86,8 +88,10 @@ export function SelectionPanel({
   onEditDefinition,
   onRouteLike,
   onOpenView,
+  onPartPositionPreview,
 }: {
   projectId: string
+  travelViewOpen: boolean
   /** Library fields the part Inspector shows (baseline, firm, project). */
   equipmentParameters: readonly EquipmentParameter[]
   selection: Exclude<Selection, { kind: 'group' }>
@@ -104,8 +108,19 @@ export function SelectionPanel({
   onRouteLike: (el: RunSegment | RunFitting) => void
   /** Jump straight to a detail view linked to the selected element. */
   onOpenView?: (viewId: string) => void
+  onPartPositionPreview?: (partId: string, preview: PartPositionPreview | null) => void
 }) {
   const view = useInspectorModel(viewStore)
+  const partId = selection.kind === 'authored' && selection.element.kind === 'part' ? selection.element.id : null
+  const previewPosition = useCallback((preview: PartPositionPreview | null) => {
+    const refusal = partId ? session?.previewPartPosition(partId, preview) ?? null : null
+    if (!refusal && partId) onPartPositionPreview?.(partId, preview)
+    return refusal
+  }, [session, partId, onPartPositionPreview])
+  const showTravel = useCallback((enabled: boolean) => {
+    if (!session?.viewer || !partId) return enabled ? 'Open a live model view to see the travel.' : null
+    return session.viewer.setTravelGhost(partId, enabled)
+  }, [session, partId])
   if (selection.kind === 'reference') {
     return (
       <LinkedElementProperties
@@ -173,6 +188,8 @@ export function SelectionPanel({
         levelName={level?.kind === 'level' ? level.name : 'No level'}
         canEdit={canEdit}
         saving={saveLabel}
+        onPositionPreview={previewPosition}
+        onShowTravel={travelViewOpen ? showTravel : undefined}
         saveMessage={saveMessage}
         formatValue={(def, value) => session.formatValue(def, value)}
         partsOfType={() => session.partsOfType(el.typeId)}
@@ -197,6 +214,7 @@ export function SelectionPanel({
               {definition && (
                 <PartUpdateReview
                   modelTypes={[{ typeId: el.typeId, definition }]}
+                  focus={{ model: view, partId: el.id }}
                   placedCopies={{ [el.typeId]: session.partsOfType(el.typeId) }}
                   canEdit={canEdit}
                   editBlockedReason={INSPECTOR_BLOCKED}
@@ -231,13 +249,13 @@ export function SelectionPanel({
   const info = describe(selection.element)
   return (
     <>
-      <span className="text-sm font-medium">{info.title}</span>
-      <ItemGroup className="gap-1">
+      <span className="min-w-0 break-words whitespace-normal text-sm font-medium">{info.title}</span>
+      <ItemGroup className="min-w-0 gap-1">
         {info.rows.map(([k, v]) => (
-          <Item key={k} size="sm">
-            <ItemContent>
-              <ItemDescription className="text-xs">{k}</ItemDescription>
-              <ItemTitle className="text-xs font-normal">{v}</ItemTitle>
+          <Item key={k} size="sm" className="min-w-0">
+            <ItemContent className="min-w-0">
+              <ItemDescription className="line-clamp-none min-w-0 break-words whitespace-normal text-xs">{k}</ItemDescription>
+              <ItemTitle className="line-clamp-none block min-w-0 break-words whitespace-normal text-xs font-normal">{v}</ItemTitle>
             </ItemContent>
           </Item>
         ))}
@@ -256,7 +274,7 @@ export function SelectionPanel({
       )}
       {view && session && <WhySection model={view} elementId={el.id} canEdit={canEdit} blockedReason={INSPECTOR_BLOCKED} actorName={session.actorName()} submit={(c) => session.submitCommand(c)} />}
       {view && el.kind === 'space' ? <SpaceBoundaryProperties model={view} spaceId={el.id} onSelectElement={session ? (id) => void session.selectElement(id).catch((err: unknown) => console.error('[SelectionPanel] selecting a wall of the space failed', { id, err })) : undefined} /> : null}
-      {selection.element.kind === 'tap' && <p className="text-xs text-muted-foreground">Drag it in the view to slide the branch along the trunk.</p>}
+      {selection.element.kind === 'tap' && <p className="min-w-0 break-words whitespace-normal text-xs text-muted-foreground">Drag it in the view to slide the branch along the trunk.</p>}
       {selection.element.kind === 'duct_segment' && selection.element.profile.shape === 'rect' && (
         <ResizeForm key={selection.element.id + selection.element.version} element={selection.element} onResize={onResize} canEdit={canEdit} />
       )}
@@ -295,15 +313,15 @@ function ComputedFieldsSection({ model, element }: { readonly model: ModelState;
   return (
     <>
       {[...groups.entries()].map(([group, rows]) => (
-        <div key={group} className="flex flex-col gap-1.5">
+        <div key={group} className="flex min-w-0 flex-col gap-1.5">
           <Separator />
-          <span className="text-xs font-medium text-muted-foreground">{group}</span>
-          <ItemGroup className="gap-1">
+          <span className="min-w-0 break-words whitespace-normal text-xs font-medium text-muted-foreground">{group}</span>
+          <ItemGroup className="min-w-0 gap-1">
             {rows.map(([k, v]) => (
-              <Item key={k} size="sm">
-                <ItemContent>
-                  <ItemDescription className="text-xs">{k}</ItemDescription>
-                  <ItemTitle className="text-xs font-normal">{v}</ItemTitle>
+              <Item key={k} size="sm" className="min-w-0">
+                <ItemContent className="min-w-0">
+                  <ItemDescription className="line-clamp-none min-w-0 break-words whitespace-normal text-xs">{k}</ItemDescription>
+                  <ItemTitle className="line-clamp-none block min-w-0 break-words whitespace-normal text-xs font-normal">{v}</ItemTitle>
                 </ItemContent>
               </Item>
             ))}

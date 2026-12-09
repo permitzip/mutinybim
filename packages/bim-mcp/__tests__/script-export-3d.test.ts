@@ -82,6 +82,7 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
       const glbFull = exported[3]!;
 
       expect(glbSingle.mime).toBe("model/gltf-binary");
+      expect(glbSingle.metadata?.mesh_manifest).toMatchObject({ unit: "m", upAxis: "y", centered: true, included: { count: 1, ids: [firstPart.id] } });
       expect(glbSingle.filePath).toBeTruthy();
       expect(glbSingle.sizeBytes).toBeGreaterThan(200);
       const glbBytes = new Uint8Array(await readFile(glbSingle.filePath!));
@@ -89,12 +90,14 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
       expect(parsedGlb.indices.length / 3).toBeGreaterThan(10);
 
       expect(objSingle.mime).toBe("model/obj");
+      expect(objSingle.metadata?.mesh_manifest).toMatchObject({ unit: "in", upAxis: "y", included: { count: 1, ids: [firstPart.id] } });
       expect(objSingle.filePath).toBeTruthy();
       const objText = await readFile(objSingle.filePath!, "utf8");
       const parsedObj = readObj(objText, { mmPerUnit: 25.4, upAxis: "y" });
       expect(parsedObj.indices.length / 3).toBeGreaterThan(10);
 
       expect(stlSingle.mime).toBe("model/stl");
+      expect(stlSingle.metadata?.mesh_manifest).toMatchObject({ unit: "mm", upAxis: "z", included: { count: 1, ids: [firstPart.id] } });
       expect(stlSingle.filePath).toBeTruthy();
       const stlBytes = new Uint8Array(await readFile(stlSingle.filePath!));
       const triCount = new DataView(stlBytes.buffer, stlBytes.byteOffset, stlBytes.byteLength).getUint32(80, true);
@@ -114,12 +117,15 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
   it("supports host persistence callbacks returning download URLs", async () => {
     const model = createShowcaseDemoModel("showcase-export-url-test");
     const saved: string[] = [];
+    let receipt: unknown;
     const results = await exportScriptRequests(
       model,
       [{ target: "glb", scope: { kind: "model" }, label: "Full Showcase GLB", detail: "medium", fileName: "showcase.glb" }],
       {
         async persist(artifact) {
           saved.push(`${artifact.fileName}:${artifact.bytes.byteLength}`);
+          expect(artifact.artifact.row.revision).toBe(model.revision);
+          receipt = artifact.artifact.row.meshManifest;
           return { downloadUrl: `https://app.mutinybim.com/files/f-${artifact.sha256.slice(0, 32)}` };
         },
       },
@@ -128,5 +134,7 @@ describe("bim_run_script 3D model & object export (GLB, OBJ, STL)", () => {
     expect(results).toHaveLength(1);
     expect(results[0]!.downloadUrl).toMatch(/^https:\/\/app\.mutinybim\.com\/files\/f-[0-9a-f]{32}$/);
     expect(results[0]!.sizeBytes).toBeGreaterThan(500);
+    expect(receipt).toMatchObject({ sourceFrame: "model", centered: false, originMm: [0, 0, 0] });
+    expect(results[0]!.metadata?.mesh_manifest).toEqual(receipt);
   });
 });

@@ -45,7 +45,7 @@ export function voltageSystemFrom(voltage: number, phases: 1 | 3, wires?: number
   if (ll === null) return null;
   if (phases === 3) {
     if (wires === 3) return { lineToLine: ll, lineToNeutral: null, phases: 3, wires: 3 };
-    const ln = ll === 208 ? 120 : ll === 480 ? 277 : ll === 600 ? 347 : null;
+    const ln = ll === 208 ? 120 : ll === 480 ? 277 : ll === 600 ? 347 : ll === 240 && wires === 4 ? 120 : null;
     return ln === null ? { lineToLine: ll, lineToNeutral: null, phases: 3, wires: 3 } : { lineToLine: ll, lineToNeutral: ln, phases: 3, wires: 4 };
   }
   if (ll === 120 || ll === 277 || ll === 347) return { lineToLine: ll, lineToNeutral: ll, phases: 1, wires: 2 };
@@ -57,7 +57,7 @@ export function voltageSystemFrom(voltage: number, phases: 1 | 3, wires?: number
 /** Hot conductors a system has: the most poles a device or breaker on it can use. */
 export function hotConductors(s: VoltageSystem): number {
   if (s.phases === 3) return 3;
-  return s.wires === 3 ? 2 : 1;
+  return s.wires === 3 || s.lineToNeutral === null ? 2 : 1;
 }
 
 /** The phase (0 = A, 1 = B, 2 = C) of a panel slot: odd and even columns, rows A, B, C from the top. */
@@ -205,7 +205,7 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
     const sv = num(type, part, "secondary_voltage", "voltage");
     const pph = phasesOf(num(type, part, "primary_phases")) ?? phases ?? 3;
     const sph = phasesOf(num(type, part, "secondary_phases")) ?? phases ?? 3;
-    const supply = primaryText ? parseVoltageSystem(primaryText) : pv !== null ? voltageSystemFrom(pv, pph, 3) : null;
+    const supply = primaryText ? parseVoltageSystem(primaryText) : pv !== null ? voltageSystemFrom(pv, pph, pph === 3 ? 3 : 2) : null;
     const system = secondaryText ? parseVoltageSystem(secondaryText) : sv !== null ? voltageSystemFrom(sv, sph) : null;
     if (!supply || !system) return null;
     return { kind, name, system, supply, spaces: null, busA: null, mainA: null, kva, input, alternateInput: null, port: "secondary" };
@@ -345,7 +345,7 @@ export function feederRefusal(who: string, supply: VoltageSystem, poles: number 
   const offered = `${sourceName} is ${voltageSystemLabel(system)}`;
   if (supply.lineToLine !== system.lineToLine) return `${who} needs ${voltageSystemLabel(supply)}; ${offered}, so it can't feed it`;
   if (supply.phases > system.phases) return `${who} is ${supply.phases === 3 ? "3-phase" : "1-phase"}; ${offered}, so it can't feed it`;
-  if (supply.wires === 4 && system.wires !== 4) return `${who} needs a neutral; ${offered}, so it can't feed it`;
+  if (supply.lineToNeutral !== null && system.lineToNeutral === null) return `${who} needs a neutral; ${offered}, so it can't feed it`;
   if (supply.lineToNeutral !== null && system.lineToNeutral !== null && supply.lineToNeutral !== system.lineToNeutral) return `${who} needs ${voltageSystemLabel(supply)}; ${offered}, so it can't feed it`;
   const hots = hotConductors(supply);
   if (poles !== null && poles !== hots) return `${who} has ${hots} hot conductor${hots === 1 ? "" : "s"}, so its feeder breaker needs ${hots} pole${hots === 1 ? "" : "s"}, not ${poles}`;

@@ -71,8 +71,10 @@ function openIssuesLine(issues: readonly { readonly message: string; readonly el
 
 /** An edit's answer as tools return it. Open issues as a count: the message names the first, bim_validation_issues reads them all. */
 export function editResultBody(result: AgentEditResult, modelId: string) {
-  const open = result.status === "saved" ? result.openIssues : undefined;
-  return { ...result, message: describeEditResult(result), model_id: modelId, ...(open ? { openIssues: undefined, open_issues: open.length } : {}) };
+  if (result.status !== "saved") return { ...result, message: describeEditResult(result), model_id: modelId };
+  const { openIssues, savedSnapshot, ...facts } = result;
+  const receipt = savedSnapshot ? { kind: "confirmed_model_save", model_id: savedSnapshot.modelId, committed_revision: result.revision, basis: "authority_snapshot" } : undefined;
+  return { ...facts, message: describeEditResult(result), model_id: modelId, ...(openIssues ? { open_issues: openIssues.length } : {}), ...(receipt ? { save_receipt: receipt } : {}) };
 }
 
 export function explain(err: unknown, tool: string) {

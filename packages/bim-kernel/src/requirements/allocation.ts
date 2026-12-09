@@ -1,6 +1,7 @@
 import { connectionTypeOf } from "../catalog/model";
 import { connectionLoadKind, withConnectionStandIns } from "../catalog/connection-field-point";
-import { QUANTITIES, QUANTITY_KEYS, ZERO_TOTALS, addTotals, mergeBags, totalsOf, type QuantityKey, type QuantityTotals } from "../quantities";
+import { loadPointQuantities } from "../load-points/model";
+import { QUANTITIES, QUANTITY_KEYS, ZERO_TOTALS, addTotals, totalsOf, type QuantityKey, type QuantityTotals } from "../quantities";
 import type { BimElement, ElementId } from "../types";
 import { loadTypicalOf, scaleTotals, typicalFactor, type LoadTypical } from "../organization/typicals-totals";
 import { typicalOf, type TypicalRef } from "../organization/typicals";
@@ -28,9 +29,9 @@ type Elements = Readonly<Record<string, BimElement>>;
  * estimate meets the fixtures in the toilet room.
  */
 
-/** What a load needs, as numbers: its bag (connection type, own values on top), times its count, or its rates times its space's area or occupants. */
+/** What a load needs, as numbers: its bag (load template, connection type, own values on top), times its count, or its rates times its space's area or occupants. */
 export function loadValueOf(elements: Elements, lp: LoadRecord, locator: SpaceLocator): QuantityTotals {
-  const bag = mergeBags(lp.connectionType ? connectionTypeOf(elements, lp.connectionType)?.quantities : undefined, lp.values);
+  const bag = loadPointQuantities(elements, lp);
   if (lp.basis === "density") {
     const m = measureOfAnchor(lp, locator);
     const out = { ...ZERO_TOTALS } as Record<QuantityKey, number>;

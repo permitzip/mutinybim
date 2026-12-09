@@ -1,32 +1,33 @@
 ---
 name: mutinybim-views-sheets
-description: "MutinyBIM pack for views and sheets: create, rename, duplicate and delete views, view properties and crops, 3D views with camera and crop box, sheets, title block properties, viewports and their layout, sheet notes and text notes, issue status. Use with the mutinybim core, which previews and saves view and sheet batches and prints and issues the set. Trigger on: create a view, crop, 3D view, create sheet, viewport, title block, sheet layout, sheet note."
+description: "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. Legacy MutinyBIM fallback family for views and sheets (18 tools; resets prompt cache mid-thread). Views, crops, 3D views, sheets, viewports, title blocks, and sheet notes are all covered by bim_run_script (documents.* / drafting.*) inside the mutinybim core — stay in core instead of enabling this pack unless you specifically need bim_set_issue_status. Trigger on: bim_set_issue_status, set issue status."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server with the views-sheets family turned on (bim_enable_pack, --packs views-sheets, or /packs/views-sheets/mcp under the MutinyBIM base)."
+compatibility: "DEPRECATED legacy MCP family — prefer the core mutinybim MCP server (/mcp) + @permitzip/bim-script. Needs the mutinybim MCP server with the views-sheets family turned on (bim_enable_pack, --packs views-sheets, or /packs/views-sheets/mcp under the MutinyBIM base)."
 metadata:
   pack: "views_sheets"
   mcp-server: "mutinybim"
   family: "views-sheets"
+  deprecated: "true"
   token-cap: "10600"
   tools: "bim_create_view bim_set_view_properties bim_rename_view bim_duplicate_view bim_delete_view bim_create_sheet bim_set_sheet_properties bim_delete_sheet bim_place_viewport bim_edit_viewport bim_preview_sheet_layout bim_auto_layout_sheet bim_set_issue_status bim_add_sheet_note bim_edit_text_note bim_create_3d_view bim_set_3d_view_camera bim_set_3d_crop_box"
 ---
 
 # MutinyBIM: views, sheets and drawing sets
 
-A family of the `mutinybim` core. Activate `mutinybim` first: it has the
-script tools, the four starting reads and the rules for every change: preview, say the change, edit with `base_revision`, report the server's
-answer, and look at every drawing you change. Turn on the `model` family
-too: it has `bim_list_views_and_sheets`, the views/sheets preview and apply
-(`bim_preview_views_sheets_edit`, `bim_apply_views_sheets_edit`), the
-pictures (`bim_render_view_image`, `bim_render_sheet_image`), printing and
-`bim_issue_set`. A sheet and a plan view per level, with their viewports, is
-one script (`documents.sheet`, `planView`, `place`; there is no sheet set
-function, so number the sheets in print order); the tools
-here are for single changes and for laying out and checking what a script
-made.
+A legacy family of the `mutinybim` core (18 tools). Activate `mutinybim` first:
+it has the script tools, the four starting reads and the rules for every change.
 
-Dimensions, tags, notes with leaders and details are the `mutinybim-drafting`
-pack; activate it too when the sheets need them.
+> **Cache-reset warning:** Loading this 18-tool family mid-thread appends ~10K+
+> tokens of tool schemas and resets LLM prompt caching. Creating and editing
+> views, crops, 3D views, sheets, viewports, title blocks, sheet layouts, and
+> notes are all covered by `bim_run_script` (`documents.*` / `drafting.*`)
+> inside the `mutinybim` core — and `documents.renderSheet` /
+> `documents.renderView` render PNGs directly inside `bim_run_script`. Enable
+> `mutinybim-views-sheets` **only** when you specifically need
+> `bim_set_issue_status`.
+
+Dimensions, tags, notes with leaders and details are also covered by scripts
+(`documents.*` / `drafting.*`) without needing `mutinybim-drafting`.
 
 ## Views, crops and sheets (each needs approval)
 
@@ -34,7 +35,7 @@ pack; activate it too when the sheets need them.
 | --- | --- |
 | `bim_create_view` | Floor plan or ceiling plan for a level, section from a cut line, 3D, or detail view. Plan views also accept an optional closed `cropPolygon` (L-shape / P-line in model mm) via `documents.planView`, `documents.enlargedPlan(..., { polygon })`, `documents.setCrop(..., { cropPolygon })`, or `documents.setCalloutBoundary` |
 | `bim_set_view_properties` | Scale, what a plan shows (`top_ft`, `cut_height_ft`, `bottom_ft`, `view_depth_ft`), line weights by category (`line_weights`), discipline, hidden categories, **how each linked model draws** (`linked_models`, see `mutinybim-coordination`), detail level, and the **crop box**: `crop_min_ft` + `crop_max_ft` (both), `cropPolygon` (custom L-shape / P-line polygon via `set_view_crop` or `documents.setCrop`; `null` resets to rectangle), `crop_view`, `show_crop_box`, `annotation_crop`, `far_clip_ft` (sections). `fit_crop` sizes the crop to the content and must be sent on its own. A placed viewport resizes with its crop. `projection: "perspective" \| "orthographic"` (3D views only; plans, sections and details are always orthographic and refuse it) sets how the live 3D view draws depth; sheets print 3D views orthographic either way. **`category_overrides`**: Visibility/Graphics for any category (see below) |
-| `bim_create_sheet` | New sheet with number, name, title block (ARCH D 36x24 default, or ANSI B 17x11), title block fields, and optional `props` (`discipline`, `group`, `sortOrder`) for sidebar discipline grouping and ordering |
+| `bim_create_sheet` | New sheet with number, name, title block (ARCH D 36x24 default, ANSI B 17x11, or landscape ISO A0 through A4), title block fields, and optional `props` (`discipline`, `group`, `sortOrder`) for sidebar discipline grouping and ordering |
 | `bim_place_viewport` | Put a view on a sheet at a paper position (inches from top-left). A view goes on one sheet only. In scripts (`documents.place`), the optional 6th argument sets the title type (`with_line`, `no_scale`, `no_line`, `number_only`, `none`) and/or `offset`, `ruleLength`, `northArrowOffset` |
 | `bim_add_sheet_note` | Note on a sheet: a box at `at_in` (its top-left, inches from the sheet's top-left) that wraps at `width_in` (default 4"). Plain `text`, or rich `paragraphs` (see below). Optional fixed `height_in`, `rotation_deg`, `leader_to_in`, default `text_height_in` (3/32") |
 | `bim_edit_text_note` | Replace a note's whole text (sheet or detail view), keeping its box. Pass `expected_content` from `bim_list_views_and_sheets`; if anyone changed the note's words since, nothing is saved: read again and re-plan |
@@ -276,7 +277,9 @@ tool is missing; don't substitute another.
 
 <!-- tools: rendered from the catalogue by `npm run build:files`; edit the catalogue, not this list -->
 
-## Tools in this family
+## Tools in this legacy family (deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/<family>/mcp`) and legacy tool packs are deprecated in favor of the core `mutinybim` MCP server (`/mcp`) + `@permitzip/bim-script`.
 
 | Tool |
 | --- |

@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: Apache-2.0
+import {
+  costReportDigest,
+  elementValues,
+  payloadDigest,
+  pricedTakeoffToCostReport,
+  priceTakeoff,
+  reconcileCostReports,
+  utf8Bytes,
+  type Command,
+  type CostLineComparison,
+  type CostRate,
+  type CostReport,
+  type CostSourceDef,
+  type ModelState,
+} from "@permitzip/bim-kernel";
+
+const FT = 304.8;
+const pt = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) });
+
+function fmtUsd(minor: number | undefined): string {
+  if (minor === undefined) return "—";
+  const sign = minor < 0 ? "-" : "";
+  const abs = Math.abs(minor) / 100;
+  return `${sign}$${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * Sheet G-901: Unified Campus 5D Budget vs. Live-Priced Model Estimate Reconciliation.
+ * Runs `priceTakeoff()` directly against the live Showcase 3D model's CSI MasterFormat 2018
+ * quantities, converts the `PricedTakeoff` via `pricedTakeoffToCostReport()`, and reconciles
+ * the resulting live `detail_estimate` against the owner's pinned `approved_budget`.
+ */
+export function showcaseBudgetReview(model: ModelState): readonly Command[] {
+  const scope = { projectId: model.modelId, scopeId: "campus-mep-and-data-hall", basis: "direct-costs-before-tax", currency: "USD" };
+  const usd = (minor: number) => ({ minor, currency: scope.currency });
+  const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
+  const idsWithCode = (code: string) =>
+    active
+      .filter((el) => "classification" in el && Array.isArray(el.classification) && el.classification.some((c) => c.system === "firm:csi_2018" && c.code === code))
+      .map((el) => el.id)
+      .sort();
+
+  const party = { kind: "gc" as const, id: "00000000-0000-4000-8000-000000000001", label: "Campus Reference Estimator (Local)" };
+  const rate = (code: string, measure: string, per: string, minor: number): CostRate => ({
+    classification: { system: "firm:csi_2018", code },
+    measure,
+    per,
+    unitRate: usd(minor),
+    provenance: { ownedBy: { party: party.id }, source: "campus-ref-2026", date: "2026-12-01" },
+  });
+  const campusPriceBook: CostSourceDef = {
+    id: "campus-ref-2026",
+    party,
+    visibility: { kind: "party_only" },
+    basis: "estimate",
+    currency: "USD",
+    effectiveDate: "2026-12-01",
+    rates: () => [
+      rate("03 30 00", "qto.volume", "yd3", 68_500),
+      rate("05 12 00", "qto.length", "ft", 14_500),
+      rate("22 30 00", "qto.count", "ea", 925_000),
+      rate("23 74 00", "qto.count", "ea", 2_425_000),
+      rate("23 64 26", "qto.length", "ft", 32_000),
+      rate("23 64 26", "qto.count", "ea", 6_800_000),
+      rate("26 24 00", "qto.count", "ea", 8_500_000),
+      rate("26 25 00", "qto.length", "ft", 42_000),
+      rate("27 05 36", "qto.length", "ft", 16_500),
+      rate("27 11 16", "qto.count", "ea", 1_250_000),
+    ],
+  };
+
+  // 1. Live in-memory 5D pricing directly from the Showcase 3D model's QTO
+  const livePriced = priceTakeoff(model, campusPriceBook.id, party.id, { sources: [campusPriceBook] });
+
+  const budgetWorkbookDigest = payloadDigest(utf8Bytes("campus-approved-budget-xlsx:r2"));
+  const estimateWorkbookDigest = payloadDigest(utf8Bytes("campus-live-qto-priced:r5"));
+
+  // 2. Convert live PricedTakeoff -> canonical PinnedCostReport via kernel bridge `pricedTakeoffToCostReport`
+  const liveEstimate = pricedTakeoffToCostReport(livePriced, {
+    id: "campus-live-qto-estimate",
+    revision: `model-r${model.revision}`,
+    scope,
+    lineMap: {
+      "firm:csi_2018:03 30 00": { category: "Bldg B — Shell & Structure", line: "Concrete slabs & pad footings (03 30 00)" },
+      "firm:csi_2018:05 12 00": { category: "Bldg B — Shell & Structure", line: "Structural steel columns & girders (05 12 00)" },
+      "firm:csi_2018:22 30 00": { category: "Bldg A — HVAC & Plumbing", line: "Water heater & backflow (22 30 00)" },
+      "firm:csi_2018:23 74 00": { category: "Bldg A — HVAC & Plumbing", line: "RTU and exhaust fan (23 74 00)" },
+      "firm:csi_2018:23 64 26": {
+        category: "Bldg B — Data Hall Cooling",
+        line: "Liquid cooling supply & return + chillers (23 64 26)",
+        evidence: { assetRef: "campus-live-qto.xlsx", digest: estimateWorkbookDigest, reading: "direct", locator: { kind: "worksheet_cells", sheet: "Estimate", range: "B15:G15" } },
+      },
+      "firm:csi_2018:26 24 00": { category: "Bldg B — Critical Plant & IT", line: "2N Generators, UPS, Switchboards & Transformers (26 24 00)" },
+      "firm:csi_2018:26 25 00": {
+        category: "Bldg B — Data Hall Power",
+        line: "Open data cable tray & 2N busway (26 25 00 / 27 05 36)",
+        evidence: { assetRef: "campus-live-qto.xlsx", digest: estimateWorkbookDigest, reading: "direct", locator: { kind: "worksheet_cells", sheet: "Estimate", range: "B14:G14" } },
+      },
+      "firm:csi_2018:27 05 36": {
+        category: "Bldg B — Data Hall Power",
+        line: "Open data cable tray & 2N busway (26 25 00 / 27 05 36)",
+        evidence: { assetRef: "campus-live-qto.xlsx", digest: estimateWorkbookDigest, reading: "direct", locator: { kind: "worksheet_cells", sheet: "Estimate", range: "B14:G14" } },
+      },
+      "firm:csi_2018:27 11 16": { category: "Bldg B — Critical Plant & IT", line: "48× 42U IT Server & 4× MMR Racks (27 11 16)" },
+    },
+    objectIdsByTakeoffKey: {
+      "03 30 00": idsWithCode("03 30 00"),
+      "05 12 00": idsWithCode("05 12 00"),
+      "22 30 00": idsWithCode("22 30 00"),
+      "23 74 00": idsWithCode("23 74 00"),
+      "23 64 26": idsWithCode("23 64 26"),
+      "26 24 00": idsWithCode("26 24 00"),
+      "26 25 00": idsWithCode("26 25 00"),
+      "27 05 36": idsWithCode("27 05 36"),
+      "27 11 16": idsWithCode("27 11 16"),
+    },
+  });
+
+  // Helper to read live priced sum for a line so exact-match baseline rows track real model QTO while intentional variances stay obvious
+  const liveTotalFor = (lineName: string) =>
+    liveEstimate.report.lines.filter((l) => l.line === lineName).reduce((sum, l) => sum + l.amount.minor, 0);
+
+  // 3. Owner's Approved Budget (pinned workbook with Excel DocumentEvidenceAnchors)
+  const budget: CostReport = {
+    id: "campus-approved-budget",
+    revision: "R2",
+    kind: "approved_budget",
+    scope,
+    lines: [
+      {
+        category: "Bldg A — HVAC & Plumbing",
+        line: "RTU and exhaust fan (23 74 00)",
+        sourceLine: "Budget!B12:F12",
+        amount: usd(liveTotalFor("RTU and exhaust fan (23 74 00)") - 1), // 1 cent within rounding tolerance!
+        evidence: { assetRef: "campus-approved-budget.xlsx", digest: budgetWorkbookDigest, reading: "direct", locator: { kind: "worksheet_cells", sheet: "Budget", range: "B12:F12" } },
+      },
+      { category: "Bldg A — HVAC & Plumbing", line: "Controls allowance (unmodeled)", sourceLine: "Budget!B13:F13", amount: usd(1_250_000) },
+      { category: "Bldg A — HVAC & Plumbing", line: "Water heater & backflow (22 30 00)", sourceLine: "Budget!B17:F17", amount: usd(Math.max(0, liveTotalFor("Water heater & backflow (22 30 00)") - 250_000)) },
+      { category: "Bldg B — Shell & Structure", line: "Concrete slabs & pad footings (03 30 00)", sourceLine: "Budget!B19:F19", amount: usd(liveTotalFor("Concrete slabs & pad footings (03 30 00)")) },
+      { category: "Bldg B — Shell & Structure", line: "Structural steel columns & girders (05 12 00)", sourceLine: "Budget!B20:F20", amount: usd(liveTotalFor("Structural steel columns & girders (05 12 00)")) },
+      {
+        category: "Bldg B — Data Hall Power",
+        line: "Open data cable tray & 2N busway (26 25 00 / 27 05 36)",
+        sourceLine: "Budget!B22:F22",
+        amount: usd(liveTotalFor("Open data cable tray & 2N busway (26 25 00 / 27 05 36)")),
+        evidence: { assetRef: "campus-approved-budget.xlsx", digest: budgetWorkbookDigest, reading: "direct", locator: { kind: "worksheet_cells", sheet: "Budget", range: "B22:F22" } },
+      },
+      {
+        category: "Bldg B — Data Hall Cooling",
+        line: "Liquid cooling supply & return + chillers (23 64 26)",
+        sourceLine: "Budget!B23:F23",
+        amount: usd(Math.max(0, liveTotalFor("Liquid cooling supply & return + chillers (23 64 26)") - 3_400_000)),
+        evidence: { assetRef: "campus-approved-budget.xlsx", digest: budgetWorkbookDigest, reading: "direct", locator: { kind: "worksheet_cells", sheet: "Budget", range: "B23:F23" } },
+      },
+      { category: "Bldg B — Critical Plant & IT", line: "2N Generators, UPS, Switchboards & Transformers (26 24 00)", sourceLine: "Budget!B24:F24", amount: usd(liveTotalFor("2N Generators, UPS, Switchboards & Transformers (26 24 00)")) },
+      { category: "Bldg B — Critical Plant & IT", line: "48× 42U IT Server & 4× MMR Racks (27 11 16)", sourceLine: "Budget!B25:F25", amount: usd(liveTotalFor("48× 42U IT Server & 4× MMR Racks (27 11 16)")) },
+    ],
+  };
+
+  const report = reconcileCostReports({ report: budget, digest: costReportDigest(budget) }, liveEstimate, { roundingTolerance: usd(1) });
+  const statusLabel: Readonly<Record<CostLineComparison["status"], string>> = {
+    match: "EXACT MATCH",
+    within_rounding: "WITHIN ROUNDING",
+    material_difference: "MATERIAL VARIANCE",
+    missing_budget: "MISSING BUDGET",
+    missing_estimate: "MISSING ESTIMATE",
+  };
+  const objCount = (row: CostLineComparison) => new Set(row.estimate?.rows.flatMap((entry) => entry.objectIds ?? []) ?? []).size;
+  const srcPin = (row: CostLineComparison) => row.budget?.sourceLine ?? row.estimate?.rows[0]?.sourceLine ?? "—";
+  const variance = (row: CostLineComparison) => {
+    if (!row.budget || !row.estimate) return "—";
+    const diff = row.estimate.amount.minor - row.budget.amount.minor;
+    return diff === 0 ? "$0.00" : `${diff > 0 ? "+" : ""}${fmtUsd(diff)}`;
+  };
+
+  const sheetId = "sheet-g901-budget-review";
+  const p = (text: string, bold = false) => ({ runs: [{ text, bold }] });
+
+  return [
+    {
+      type: "create_view",
+      viewId: "view-5d-campus-key",
+      name: "5D Cost Scope Key Plan (Unified Campus Buildings A & B)",
+      viewType: "floor_plan",
+      crop: { min: pt(-48 * FT, -40 * FT), max: pt(260 * FT, 108 * FT) },
+      props: { level: "Level 1", scale: 360, cutHeightMm: 1400, discipline: "architecture" },
+    },
+    { type: "create_sheet", sheetId, number: "G-901", name: "CAMPUS 5D BUDGET & LIVE QTO ESTIMATE", discipline: "general", group: "General", sortOrder: 901 },
+    { type: "place_viewport", viewportId: "vp-5d-campus-key", sheetId, viewId: "view-5d-campus-key", center: { x: 385, y: 165 } },
+    {
+      type: "create_text_note",
+      itemId: "note-g901-budget-review",
+      ownerId: sheetId,
+      at: { x: 45, y: 268 },
+      width: 680,
+      textSize: 2.35,
+      paragraphs: [
+        p("CAMPUS 5D BUDGET VS. LIVE-PRICED 3D MODEL QTO RECONCILIATION (USD — DIRECT COSTS BEFORE TAX)", true),
+        p("Trade / Building | Cost Line (CSI 2018) | Approved Budget | Live Priced QTO | Variance | Model Elements | Evidence Pin | Standing"),
+        ...report.lines.map((row) =>
+          p(
+            `${row.category} | ${row.line} | ${fmtUsd(row.budget?.amount.minor)} | ${fmtUsd(row.estimate?.amount.minor)} | ${variance(row)} | ${objCount(row)} cited | ${srcPin(row)} | ${statusLabel[row.status]}`,
+          ),
+        ),
+        p("Section: Live 5D Pipeline Governance Summary"),
+        p("Approved Budget | Live QTO Estimate | Live Priced Total | Unmatched | Variances | Net Scope Ruling"),
+        p(
+          `${report.budget.id} (${report.budget.revision}) | ${report.estimate.id} (${report.estimate.revision}) | ${fmtUsd(livePriced.total.minor)} | ${report.overall.missingLines} | ${report.overall.materialLines} | ${report.overall.netStatus === "incomplete" ? "INCOMPLETE SCOPE — NET WITHHELD" : statusLabel[report.overall.netStatus]}`,
+        ),
+        p("INFO: Detailed Estimate rows above are priced LIVE from the 3D model's CSI 2018 quantities via priceTakeoff() -> pricedTakeoffToCostReport(). Open Schedules -> Campus Quantity Takeoff -> Price with... to inspect Material/Labor/Crew breakdown & Contractor Bid Leveling."),
+      ],
+    },
+    // Native vector 5D Cost Comparison Bar Chart (Approved Budget vs. Live Priced QTO per trade category)
+    ...(() => {
+      const cx0 = 45;
+      const cx1 = 725;
+      const cy0 = 420;
+      const lblW = 155;
+      const barX0 = cx0 + lblW;
+      const barMaxW = cx1 - barX0 - 85;
+      const rowH = 22;
+      const cats = report.categories;
+      const maxMinor = Math.max(1, ...cats.flatMap((c) => [c.budget.minor, c.estimate.minor]));
+      const cy1 = cy0 + 18 + cats.length * rowH + 10;
+      const chart: Command[] = [
+        { type: "add_drawing_item", itemId: "cost-chart-frame", ownerId: sheetId, shape: "rect", points: [{ x: cx0, y: cy0 }, { x: cx1, y: cy1 }], lineStyle: { weight: "medium" } },
+        { type: "add_drawing_item", itemId: "cost-chart-hdr-bg", ownerId: sheetId, shape: "region", points: [{ x: cx0, y: cy0 }, { x: cx1, y: cy0 }, { x: cx1, y: cy0 + 14 }, { x: cx0, y: cy0 + 14 }], fill: { pattern: "solid", grey: 0.9, tone: "halftone" } },
+        { type: "add_drawing_item", itemId: "cost-chart-title", ownerId: sheetId, shape: "text", points: [{ x: cx0 + 4, y: cy0 + 9 }], text: "5D COST COMPARISON BY TRADE CATEGORY — APPROVED BUDGET (SOLID) VS. LIVE PRICED QTO (HATCHED)", textSize: 2.4 },
+      ];
+      cats.forEach((cat, idx) => {
+        const y = cy0 + 18 + idx * rowH;
+        const bw = Math.max(3, (cat.budget.minor / maxMinor) * barMaxW);
+        const ew = Math.max(3, (cat.estimate.minor / maxMinor) * barMaxW);
+        chart.push(
+          { type: "add_drawing_item", itemId: `cost-cat-lbl-${idx}`, ownerId: sheetId, shape: "text", points: [{ x: cx0 + 4, y: y + 11 }], text: cat.category, textSize: 2.1 },
+          { type: "add_drawing_item", itemId: `cost-cat-bud-${idx}`, ownerId: sheetId, shape: "region", points: [{ x: barX0, y: y + 2 }, { x: barX0 + bw, y: y + 2 }, { x: barX0 + bw, y: y + 9 }, { x: barX0, y: y + 9 }], fill: { pattern: "solid", grey: 0.25, tone: "ink" }, lineStyle: { weight: "thin" } },
+          { type: "add_drawing_item", itemId: `cost-cat-bud-txt-${idx}`, ownerId: sheetId, shape: "text", points: [{ x: barX0 + bw + 3, y: y + 7.5 }], text: `Budget: ${fmtUsd(cat.budget.minor)}`, textSize: 1.8 },
+          { type: "add_drawing_item", itemId: `cost-cat-est-${idx}`, ownerId: sheetId, shape: "region", points: [{ x: barX0, y: y + 10.5 }, { x: barX0 + ew, y: y + 10.5 }, { x: barX0 + ew, y: y + 17.5 }, { x: barX0, y: y + 17.5 }], fill: { pattern: "diagonal", grey: 0.45, spacingMm: 1.6, tone: "ink" }, lineStyle: { weight: "thin" } },
+          { type: "add_drawing_item", itemId: `cost-cat-est-txt-${idx}`, ownerId: sheetId, shape: "text", points: [{ x: barX0 + ew + 3, y: y + 16 }], text: `Live QTO: ${fmtUsd(cat.estimate.minor)}`, textSize: 1.8 },
+        );
+      });
+      return chart;
+    })(),
+  ];
+}

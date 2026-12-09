@@ -1,8 +1,8 @@
-import { elementsOfKind, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, fineLengthText, lengthText, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { growAabb, measurePair, sharedCentre, type PairMeasure } from "../../geometry/convex";
 import { measureSlabPair } from "../../geometry/slab-overlap";
 import type { BodyRecord } from "../../index-state";
-import { clip, feet, inches } from "../format";
+import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 
 /**
@@ -133,16 +133,17 @@ function moveTool(el: BimElement): string {
 function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
   const tol = ctx.config.tolerance_in * MM_PER_IN;
   const mySystem = systemOf(el);
+  const units = unitSystemOf(ctx.model);
   for (const p of pairsOf(ctx, el)) {
     if (p.measure.kind !== "overlap" || p.measure.depthMm <= tol || otherSideSpeaks(ctx, el, p)) continue;
     const same = mySystem !== null && p.other.elementId !== null && systemOf(ctx.model.elements[p.other.elementId]) === mySystem;
     if (same !== wantSelf) continue;
-    const depth = inches(p.measure.depthMm);
+    const depth = lengthText(p.measure.depthMm, units);
     const a = ctx.name(el.id);
     const b = otherName(ctx, p.other);
     const rule = wantSelf ? "clash-self" : "clash-hard";
     const message = wantSelf ? `${a} crosses its own system's ${b}, ${depth} deep` : `${a} passes ${depth} into ${b}`;
-    emitPair(ctx, rule, "error", el, p, message, `move or reroute ${a} by at least ${inches(p.measure.depthMm + tol)}`, moveTool(el));
+    emitPair(ctx, rule, "error", el, p, message, `move or reroute ${a} by at least ${lengthText(p.measure.depthMm + tol, units, { round: "up" })}`, moveTool(el));
   }
 }
 
@@ -216,14 +217,16 @@ export const coordinationRules: readonly RuleDef[] = [
     kinds: ["run_segment", "run_fitting", "part", "duct_segment", "equipment"],
     run: (ctx, el) => {
       const tol = ctx.config.tolerance_in * MM_PER_IN;
+      const units = unitSystemOf(ctx.model);
       for (const p of pairsOf(ctx, el)) {
         const touching = p.measure.kind === "overlap" && p.measure.depthMm <= tol;
         if ((!touching && p.measure.kind !== "gap") || otherSideSpeaks(ctx, el, p)) continue;
         const gap = p.measure.kind === "gap" ? p.measure.gapMm : 0;
         const a = ctx.name(el.id);
         const b = otherName(ctx, p.other);
-        const message = touching ? `${a} touches ${b} (clearance ${inches(p.clearanceMm)})` : `${a} is ${inches(gap)} from ${b} (clearance ${inches(p.clearanceMm)})`;
-        emitPair(ctx, "clash-soft", "warning", el, p, message, `give ${a} ${inches(p.clearanceMm - gap)} more room`, moveTool(el));
+        const clearance = lengthText(p.clearanceMm, units);
+        const message = touching ? `${a} touches ${b} (clearance ${clearance})` : `${a} is ${fineLengthText(gap, units)} from ${b} (clearance ${clearance})`;
+        emitPair(ctx, "clash-soft", "warning", el, p, message, `give ${a} ${lengthText(p.clearanceMm - gap, units, { round: "up" })} more room`, moveTool(el));
       }
     },
   },

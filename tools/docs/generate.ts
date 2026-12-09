@@ -16,7 +16,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { FIRST_PARTY_ADDONS, installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { activePackSet, PACK_READ_POINT, type Pack } from "@permitzip/bim-kernel/packs";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
-import { KIT_ENTRIES, KIT_EXAMPLES, KIT_EXAMPLES_PATH, KIT_RECIPES, commandFields, connectorEndTypesByDomain, connectorEndTypesRecipe, kitDeclarations, scriptCommands, type KitEntry } from "@permitzip/bim-script";
+import { KIT_ENTRIES, KIT_EXAMPLES, KIT_EXAMPLES_PATH, allKitRecipes, commandFields, connectorEndTypesByDomain, kitDeclarations, scriptCommands, type KitEntry } from "@permitzip/bim-script";
 import { BIM_TOOL_PACKS } from "@permitzip/bim-plugin";
 import { CORE_TOOL_BUDGET, LOCAL_SCHEMAS, createBimToolServer, toolFamily } from "@permitzip/bim-mcp";
 import { createLocalHost, startInMemoryModelServer, starterModel } from "@permitzip/bim-mcp/local";
@@ -43,10 +43,13 @@ const KIT_PAGES: readonly { readonly ns: string; readonly file: string; readonly
   { ns: "markups", file: "markups", title: "markups", about: "Sheet review markups: list marked sheets, render full sheets or tight markup crops with vivid redlines over monochrome linework, add strokes, and yellow-line (mark addressed), resolve or clear review markups." },
   { ns: "drafting", file: "drafting", title: "drafting", about: "Full CAD drafting-view authoring: detail views, linework, curves, hatched/halftone/screened/masking regions, 2D components, repeating details, batt insulation, masked notes with filled NCS leaders, margin-aligned callout stacks, dimensions, modify operations, auto-crop, and layout QA." },
   { ns: "checks", file: "checks", title: "checks", about: "Checks a script runs on its own output before a person sees it." },
+  { ns: "cost", file: "cost", title: "cost", about: "5D live quantity takeoffs, party-scoped pricing, contractor bid leveling, pricing integrity drift lint, budget reconciliation, and pinned FX conversion. Prices stay strictly outside the model." },
+  { ns: "schedule", file: "schedule", title: "schedule", about: "4D construction stages, zero-duration milestones, FS/SS/FF/SF dependencies with lag/lead, split work segments, baseline slippage, WBS phase rollups, CPM critical path, and cascading date shifts." },
   { ns: "electrical", file: "electrical", title: "electrical", about: "IES LM-63 photometrics, normal illuminance, NFPA 101 / IBC emergency egress checks, and 2D plan overlays." },
   { ns: "plumbing", file: "plumbing", title: "plumbing", about: "Pack-decoupled plumbing & fuel-gas design, sizing, reports, cleanouts, vertical stacks, combustion vents, schedules, risers, and calc sheets." },
   { ns: "mechanical", file: "mechanical", title: "mechanical", about: "Pack-decoupled HVAC & mechanical design, duct/hydronic sizing, dampers, diffusers, balance reports, and mechanical schedules." },
   { ns: "civil", file: "civil", title: "civil", about: "Pack-decoupled civil site engineering: LandXML TIN import, feature lines, Constrained Delaunay TIN building, topsoil/shrink-swell earthwork, Kirpich/TR-55 hydrology, FHWA HEC-22 HGL/EGL backwater, inlet capacity & curves, and Modified Puls detention routing." },
+  { ns: "branches", file: "branches", title: "branches", about: "Hosted model branches: inspect the active branch and branch list, create an isolated branch, switch target branches, and propose merges back to Main." },
   { ns: "", file: "define-script", title: "defineScript", about: "The one top-level function: a script's kind, what it reads, its parameters and its `run`." },
 ];
 
@@ -127,7 +130,7 @@ function kitPages(files: Files): void {
 }
 
 function recipesPage(): string {
-  const body = [...KIT_RECIPES, connectorEndTypesRecipe()].flatMap((r) => [
+  const body = allKitRecipes().flatMap((r) => [
     `## ${r.name}`,
     "",
     `Task: ${r.task}`,
@@ -148,14 +151,14 @@ function examplesPage(): string {
     "",
     x.builds,
     "",
-    `Run it: \`npm run example -- ${x.name}\`, or paste it to an assistant connected to the tool server. Source: [\`${KIT_EXAMPLES_PATH}/${x.name}.ts\`](../../${KIT_EXAMPLES_PATH}/${x.name}.ts).`,
+    `Run it: \`npm run example -- ${x.name}${x.fixture === "showcase" ? " --showcase" : ""}\`, or paste it to an assistant connected to the tool server${x.fixture === "showcase" ? " on the Showcase model" : ""}. Source: [\`${KIT_EXAMPLES_PATH}/${x.name}.ts\`](../../${KIT_EXAMPLES_PATH}/${x.name}.ts).`,
     "",
     "```ts",
     x.source.trimEnd(),
     "```",
     "",
   ]);
-  return page("Example scripts", "Whole scripts that each build something complete. Copy the closest one and change it.", body);
+  return page("Example scripts", "Copy and adapt a script to build, export or check a model.", body);
 }
 
 function commandsPage(): string {
@@ -256,8 +259,16 @@ function toolsPage(tools: readonly ListedTool[]): string {
   for (const pack of BIM_TOOL_PACKS) {
     const members = pack.tools.map((n) => byName.get(n)).filter((t): t is ListedTool => Boolean(t));
     if (members.length === 0) continue;
-    const address = pack.slug === "core" ? "`/mcp` (the default list)" : `\`/packs/${pack.slug}/mcp\`, \`--packs ${pack.slug}\`, or \`bim_enable_pack\` in a session`;
-    body.push(`## ${pack.label}`, "", `Family \`${pack.slug}\`: ${pack.purpose}.`, "", `Turn it on: ${address}.`, "");
+    const isCore = pack.slug === "core";
+    const heading = isCore ? `## ${pack.label}` : `## ${pack.label} (Deprecated)`;
+    const address = isCore ? "`/mcp` (the default list)" : `\`/packs/${pack.slug}/mcp\`, \`--packs ${pack.slug}\`, or \`bim_enable_pack\` in a session`;
+    const deprecationNotice = isCore
+      ? []
+      : [
+          `> **Deprecated:** Non-core MCP servers (\`/packs/${pack.slug}/mcp\`) and legacy \`--packs\` tool families are being deprecated in favor of the core MCP server (\`/mcp\`) + [\`@permitzip/bim-script\`](script-kit/ctx.md).`,
+          "",
+        ];
+    body.push(heading, "", ...deprecationNotice, `Family \`${pack.slug}\`: ${pack.purpose}.`, "", `Turn it on: ${address}.`, "");
     for (const t of members) {
       listed.add(t.name);
       const props = Object.keys(t.inputSchema.properties ?? {});
@@ -273,7 +284,7 @@ function toolsPage(tools: readonly ListedTool[]): string {
   }
   return page(
     "Tool server (MCP) tools",
-    `What an assistant connected to the tool server can call: ${tools.length} tools. The default list is the core pack, at most ${CORE_TOOL_BUDGET} tools; every other family is opt-in. The script API is the product: an assistant works by writing a script ([the kit](script-kit/ctx.md)), not by calling many tools. \`?\` marks an optional input.`,
+    `What an assistant connected to the tool server can call: ${tools.length} tools. The default list is the core MCP server (\`/mcp\`), at most ${CORE_TOOL_BUDGET} tools; **all other single-purpose MCP servers and legacy tool families (\`/packs/<family>/mcp\`, \`--packs\`, \`packages/bim-mcp-packs\`) are deprecated in favor of the scripting kit ([the kit](script-kit/ctx.md))**. The script API is the product: an assistant works by writing a script, not by calling many tools. \`?\` marks an optional input.`,
     body,
   );
 }
@@ -287,7 +298,7 @@ function indexPage(tools: readonly ListedTool[]): string {
       "## Writing scripts",
       "",
       `- [Example scripts](examples.md): ${KIT_EXAMPLES.length} whole scripts to copy`,
-      `- [Recipes](recipes.md): ${KIT_RECIPES.length} worked tasks`,
+      `- [Recipes](recipes.md): ${allKitRecipes().length} worked tasks`,
       `- Script kit: ${KIT_ENTRIES.length} functions`,
       ...kitLinks,
       `- [Edit commands](commands.md): ${scriptCommands().length} commands \`ctx.edit\` takes`,
@@ -298,7 +309,7 @@ function indexPage(tools: readonly ListedTool[]): string {
       "## The platform",
       "",
       `- [Add-ons](add-ons.md): ${FIRST_PARTY_ADDONS.length + 3} add-ons and what each contributes`,
-      `- [Tool server tools](mcp-tools.md): ${tools.length} MCP tools in ${BIM_TOOL_PACKS.length} families`,
+      `- [Tool server tools](mcp-tools.md): core MCP server (at most ${CORE_TOOL_BUDGET} tools) + ${tools.length} total tools across ${BIM_TOOL_PACKS.length} families (non-core MCP servers/families deprecated in favor of scripting)`,
     ],
   );
 }
@@ -310,7 +321,7 @@ function llmsTxt(tools: readonly ListedTool[]): string {
     "",
     "> Open-source, browser-based building information modeling (BIM) engine for every trade, built for many people and AI agents editing one model at once. Agents work by writing scripts with the kit (@permitzip/bim-script), checking and previewing them, and applying them after a person approves.",
     "",
-    `The tool server lists at most ${CORE_TOOL_BUDGET} core tools by default (${tools.length} in all, opt-in by family). Write a script rather than looking for a tool. Start from an example script, check it, preview it, apply it.`,
+    `The core MCP server (\`/mcp\`) lists at most ${CORE_TOOL_BUDGET} tools by default; all other single-purpose MCP servers and legacy tool families (${tools.length} tools total, opt-in via \`--packs\` / \`/packs/<family>/mcp\`) are deprecated in favor of \`@permitzip/bim-script\`. Write a script rather than looking for a tool. Start from an example script, check it, preview it, apply it.`,
     "",
     "## Start here",
     "",

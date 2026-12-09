@@ -251,8 +251,11 @@ Node's permission model, an empty environment and the caps, on your own
 computer (the tool server uses it; Node cannot deny a process the network,
 so it is for your own scripts only), and the same two bundled files run on a
 sealed machine with a deny-all network for a host that runs other people's
-scripts. The kit's `runScript` still runs a script in the current process,
-for tests.
+scripts. `ContainerScriptRunner` is that sealed machine on any computer with
+Docker: a fresh container per run with no network, a read-only file system,
+user nobody and an empty environment, checked before the first run
+(`packages/bim-script-runner/README.md`). The kit's `runScript` still runs a
+script in the current process, for tests.
 
 ## Provenance
 
@@ -266,3 +269,19 @@ matches.
 `scriptJsonSchemas()` returns JSON Schemas for the manifest and the output, so
 a builder in another language can produce output that `checkScriptOutput`
 accepts.
+
+## Find a worked recipe for a stage
+
+The existing `bim_script_reference` tool can list worked recipes for `setup`,
+`model`, `check`, `document`, or `exchange`. Add `search` to narrow the stage
+and optionally list your target's known add-on IDs:
+
+```json
+{"stage":"model","search":"rooftop unit","target_add_ons":["mechanical"]}
+```
+
+The result names planned add-ons, manual app steps, runner availability or
+known model prerequisites and gives a digest of the recipe and its planning
+metadata. Use the exact name as a `topic` to read the full worked example.
+These are planning hints. The reference does not inspect a model's actual
+add-ons, turn on tools, grant permissions, or approve an edit.

@@ -25,6 +25,7 @@ import { groupFindings, type ElementCluster } from './group-findings'
 import { useWindowedRows, windowSlice } from '../use-windowed-rows'
 import { useEditorHost } from '@permitzip/bim-editor/host'
 import { LintRulesPanel } from './LintRulesPanel'
+import { CoordinationCoverage } from './CoordinationCoverage'
 import { ProvenanceStorybook } from '../checklist/ProvenanceStorybook'
 import { ruleTitle, useCoordinationFrom, type Acceptance } from './use-coordination'
 
@@ -243,11 +244,11 @@ function RetractButton({ what, acceptance, blocked, onRetract }: { what: string;
 function AcceptedRow({ finding, acceptance, blocked, onRetract }: { finding: Finding; acceptance: Acceptance; blocked: string | null; onRetract: (reason: string) => Promise<void> }) {
   return (
     <Item variant="muted" size="sm" data-testid="coordination-accepted" data-finding-id={finding.id}>
-      <ItemContent>
+      <ItemContent className="min-w-0">
         <ItemTitle className="line-clamp-none text-xs [overflow-wrap:anywhere]">{finding.message}</ItemTitle>
-        <ItemDescription>Accepted: {acceptance.reason}</ItemDescription>
+        <ItemDescription className="[overflow-wrap:anywhere]">Accepted: {acceptance.reason}</ItemDescription>
       </ItemContent>
-      <ItemActions>
+      <ItemActions className="ml-auto shrink-0">
         <RetractButton what="This finding" acceptance={acceptance} blocked={blocked} onRetract={onRetract} />
       </ItemActions>
     </Item>
@@ -257,11 +258,11 @@ function AcceptedRow({ finding, acceptance, blocked, onRetract }: { finding: Fin
 function UnmatchedRow({ acceptance, blocked, onRetract }: { acceptance: Acceptance; blocked: string | null; onRetract: (reason: string) => Promise<void> }) {
   return (
     <Item variant="muted" size="sm" data-testid="coordination-unmatched" data-finding-id={acceptance.findingId}>
-      <ItemContent>
+      <ItemContent className="min-w-0">
         <ItemTitle className="font-mono text-xs break-all">{acceptance.findingId}</ItemTitle>
-        <ItemDescription>Accepted: {acceptance.reason}</ItemDescription>
+        <ItemDescription className="[overflow-wrap:anywhere]">Accepted: {acceptance.reason}</ItemDescription>
       </ItemContent>
-      <ItemActions>
+      <ItemActions className="ml-auto shrink-0">
         <RetractButton what={`"${acceptance.findingId}"`} acceptance={acceptance} blocked={blocked} onRetract={onRetract} />
       </ItemActions>
     </Item>
@@ -327,7 +328,7 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
         </CardAction>
       </CardHeader>
       {/* A short window (a phone, 488 x 640): the controls scroll away with the content and the list keeps room to show and scroll its findings. */}
-      <CardContent className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4" data-testid="coordination-body">
+      <CardContent className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-4" data-testid="coordination-body">
         {needs && (
           <ToggleGroup type="single" variant="outline" size="sm" value={view} onValueChange={(v) => v && setView(v as PaneView)} aria-label="Show" className="max-w-full flex-wrap justify-start" data-testid="checklist-filters">
             <ToggleGroupItem value="needs" data-testid="checklist-filter-needs">
@@ -473,10 +474,8 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
             </AlertDescription>
           </Alert>
         )}
-        {showChecks && state.status === 'ready' && state.linkedNote && (
-          <Alert data-testid="coordination-linked-note">
-            <AlertDescription>{state.linkedNote}</AlertDescription>
-          </Alert>
+        {showChecks && state.status === 'ready' && state.open.length === 0 && state.accepted.length === 0 && state.unmatched.length === 0 && (
+          <CoordinationCoverage state={state} current={model} />
         )}
         {showChecks && state.status === 'ready' && state.open.length === 0 && (
           <Empty className="border" data-testid="coordination-empty">
@@ -487,7 +486,6 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
               <EmptyTitle>Nothing to coordinate</EmptyTitle>
               <EmptyDescription>
                 No findings ({RULESET_LABEL[state.settings.ruleset].toLowerCase()}) at {scopeText(state.settings, state.linkedCount)}.
-                {state.notAvailable.length > 0 ? ` Not checked yet: ${state.notAvailable.map((r) => ruleTitle(r.rule)).join('; ')}.` : ''}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -495,6 +493,7 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
         {showChecks && state.status === 'ready' && (state.open.length > 0 || state.accepted.length > 0 || state.unmatched.length > 0) && (
           <div ref={windowRows.scrollRef} className="-mr-2 min-h-48 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pr-2" data-testid="coordination-list" tabIndex={0} aria-label="Coordination findings">
             <div className="flex min-w-0 flex-col gap-4">
+              <CoordinationCoverage state={state} current={model} />
               {windowRows.windowed && (
                 <div className="flex min-w-0 flex-col" data-testid="coordination-windowed">
                   {windowRows.padTop > 0 && <div aria-hidden="true" style={{ height: windowRows.padTop }} />}
@@ -531,7 +530,7 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
                 </section>
               ))}
               {state.accepted.length > 0 && (
-                <section className="flex flex-col gap-2" data-testid="coordination-accepted-group">
+                <section className="flex min-w-0 flex-col gap-2" data-testid="coordination-accepted-group">
                   <h3 className="flex items-center gap-2 text-sm font-medium">
                     <CheckCircle2 className="size-4" /> Accepted
                     <Badge variant="outline">{state.accepted.length}</Badge>
@@ -544,7 +543,7 @@ export function CoordinationPane({ projectId, modelId, model, acceptBlocked, onS
                 </section>
               )}
               {state.unmatched.length > 0 && (
-                <section className="flex flex-col gap-2" data-testid="coordination-unmatched-group">
+                <section className="flex min-w-0 flex-col gap-2" data-testid="coordination-unmatched-group">
                   <h3 className="flex items-center gap-2 text-sm font-medium">
                     <CircleHelp className="size-4" /> Accepted, not in this check
                     <Badge variant="outline">{state.unmatched.length}</Badge>

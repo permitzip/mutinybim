@@ -9,7 +9,7 @@
  */
 import { partToWorld, type PartInstance, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { electricalStarterTypes } from "@permitzip/bim-pack-electrical";
-import { FT, Model, rulesFired } from "../../bim-lint/__tests__/fixtures";
+import { config, engineFor, FT, Model } from "../../bim-lint/__tests__/fixtures";
 
 const IN = 25.4;
 const types = electricalStarterTypes("1.0.0");
@@ -59,27 +59,51 @@ describe("the working space lands in front of the panel's door", () => {
     source: { kind: "builtin", libraryVersion: "1.0.0" },
   } as unknown as PartTypeDefinition;
 
-  /** Findings naming the panel's working space, with a 12 in. box at `local` (the panel's own frame, mm). */
-  function intrusions(typeId: string, rotationDeg: number, local: { x: number; y: number }): string[] {
+  /** Place a 12 in. box at `local` in the panel's own frame (mm). */
+  function placeBox(typeId: string, rotationDeg: number, local: { x: number; y: number }): Model {
     const m = new Model();
     m.ok({ type: "place_part", partId: "lp", typeId, partType: def(typeId), levelId: "lvl-1", position: { x: 20 * FT, y: 20 * FT }, rotationDeg, offsetMm: 0, mark: "LP-T" });
     const panel = m.head.elements["lp"] as PartInstance;
     m.ok({ type: "place_part", partId: "box", typeId: "test:box@1", partType: BOX, levelId: "lvl-1", position: partToWorld(panel, local), offsetMm: 0, mark: "BOX" });
-    return (rulesFired(m.head).get("clearance-intrusion") ?? []).filter((msg) => /into LP-T's .*working space/i.test(msg));
+    return m;
   }
 
-  const PANELS = ["builtin:panelboard-225-mcb@1", "builtin:panelboard-225-480-mcb@1", "builtin:panelboard-125-208-1ph@1"];
+  function intrusions(m: Model) {
+    return engineFor(m.head).check({ config: config({ ruleset: "issue" }) })
+      .filter((finding) => finding.rule === "clearance-intrusion" && finding.elementIds.includes("lp"));
+  }
+
+  const PANELS = ["builtin:panelboard-225-mcb@1", "builtin:panelboard-225-480-mcb@1", "builtin:panelboard-125-208-1ph@1"] as const;
   const cases = PANELS.flatMap((id) => [0, 90, 180, 270].map((r) => [id, r] as const));
 
   it.each(cases)("%s turned %s°: a box in front of the door is in its working space", (id, r) => {
     const depth = Number(def(id).typeValues.depth);
-    expect(intrusions(id, r, { x: 0, y: depth + 18 * IN })).toEqual([expect.stringMatching(/^BOX is [\d.]+ in\. into LP-T's /)]);
+    expect(intrusions(placeBox(id, r, { x: 0, y: depth + 18 * IN }))).toEqual([
+      expect.objectContaining({
+        id: "clearance-intrusion:box|lp",
+        elementIds: ["box", "lp"],
+        severity: "error",
+      }),
+    ]);
+  });
+
+  it("renders the same working-space intrusion in both model display units", () => {
+    const id = PANELS[0];
+    const m = placeBox(id, 0, { x: 0, y: Number(def(id).typeValues.depth) + 18 * IN });
+    const [imperial] = intrusions(m);
+    expect(imperial?.message).toBe(`BOX is 0'-11 1/2" into LP-T's nec 110.26 working space (3'-0" left)`);
+
+    m.ok({ type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" });
+    expect(intrusions(m)).toEqual([{
+      ...imperial,
+      message: "BOX is 292 mm into LP-T's nec 110.26 working space (914 mm left)",
+    }]);
   });
 
   it.each(cases)("%s turned %s°: a box behind it or beside it is not", (id, r) => {
     const depth = Number(def(id).typeValues.depth);
     const width = Number(def(id).typeValues.width);
-    expect(intrusions(id, r, { x: 0, y: -18 * IN })).toEqual([]);
-    expect(intrusions(id, r, { x: width / 2 + 30 * IN, y: depth / 2 })).toEqual([]);
+    expect(intrusions(placeBox(id, r, { x: 0, y: -18 * IN }))).toEqual([]);
+    expect(intrusions(placeBox(id, r, { x: width / 2 + 30 * IN, y: depth / 2 }))).toEqual([]);
   });
 });

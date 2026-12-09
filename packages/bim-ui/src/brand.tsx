@@ -11,7 +11,7 @@ const WORDMARK = wordmarkLayout();
 /** The MUTINY slab wordmark. Inherits `color`. */
 export function MutinyWordmark({ className, title = "MUTINY", ...props }: ComponentProps<"svg"> & { title?: string }) {
   return (
-    <svg viewBox={`0 0 ${WORDMARK.width} 100`} role="img" aria-label={title} className={cn("h-6 w-auto", className)} {...props}>
+    <svg viewBox={`0 0 ${WORDMARK.width} 100`} role="img" aria-label={title} data-testid="mutiny-wordmark" className={cn("h-6 w-auto", className)} {...props}>
       <title>{title}</title>
       <g fill="currentColor">
         {WORDMARK.glyphs.map((g) => (
@@ -75,12 +75,15 @@ export function MutinySplash({ status, className }: { status: string; className?
   return (
     <div role="status" aria-live="polite" className={cn("flex flex-col items-center gap-5 text-(--mutiny-text)", className)} data-testid="mutiny-splash" data-presentation="standalone">
       {theme.brand.logoUrl ? (
+        // The full illustrated logo already carries the wordmark; never stack a second wordmark below it.
         // eslint-disable-next-line @next/next/no-img-element -- open-source package: no Next.js image pipeline here
         <img src={theme.brand.logoUrl} alt={`${theme.brand.productName} logo`} className="w-56 max-w-[60vw]" />
       ) : (
-        <MutinyIcon className="size-20" />
+        <>
+          <MutinyIcon className="size-20" />
+          <MutinyWordmark className="h-8" title={theme.brand.productName} />
+        </>
       )}
-      <MutinyWordmark className="h-8" title={theme.brand.productName} />
       <span className="flex items-center gap-2 text-sm text-(--mutiny-muted)">
         <Spinner className="size-4" />
         {status}

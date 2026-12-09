@@ -74,11 +74,32 @@ by address and the person signs in; there is no key to paste.
 - **Rights.** An assistant acts for the person who signed it in: their models
   and the ones shared with them, nothing else. A model shared view-only can
   be read and is refused for every change before the person is asked.
+  The model owner's signed-in assistant can read the owner's already-visible
+  internal notes through a model summary or script for that exact saved model
+  or working copy. This does not grant access to a named copy. A personal or
+  team view/edit grant still cannot reveal internal notes. External model
+  exports do not include them.
 - **Approval.** Every change asks the person: in the assistant's own approval
   box (MCP elicitation) when it has one; otherwise on `/approvals/<id>`
   (an assistant that can open links is asked to show it). The call waits
   about a minute; after that the change stays on the page for 30 minutes and
-  lands the moment the person approves it.
+  lands the moment the person approves it. If the hosted script has visible
+  plan linework, approval goes to that page even when the assistant has a
+  text approval box. The person can toggle saved, proposed and overlay views
+  of affected outlines from the exact checked model or copy revision. This
+  view shows only supported 2D plan shapes, not a full model, 3D geometry, or
+  every property change. Reading it saves no model change or file. A stale
+  proposal asks for a fresh preview, and a proposal that lost its copy approval
+  permission cannot be reopened. If the original script call timed out, the
+  assistant must send the exact checked apply call again after approval. The
+  same page can return the script for changes with a note and one optional
+  plan pin. Returning closes that approval without changing the model or
+  saving a file. The note is carried only by the original authorized MCP
+  connection's waiting apply or exact retry, including after a server restart.
+  A different connection never gets the note. The pin uses coordinates on
+  the checked plan picture. The recipient also gets the approximate model
+  coordinates on that level. A revised preview needs
+  a fresh approval.
 - **Scripts** run here (`bim_run_script`, `bim_check_output`,
   `bim_apply_output`, `bim_save_part_type`): a preview changes nothing, and
   its result lands only after the person approves it, as one undo step. Each
@@ -257,6 +278,29 @@ When a personal share changes, the app rechecks that person's open editors and
 disconnects any whose role changed. Only the model owner shares, renames or
 deletes. Invitations apply to native hosted models only; a linked host's
 models keep that host's own sharing.
+
+For a private working copy, use **Manage → Copies → New copy** and choose
+**Private option**. Its creator can use **Private copies** in the hosted
+editor bar to name model members by their confirmed email. A share gives that
+person view or edit access to that copy, not to Main or a sibling. They still
+need their existing model access. The creator can change or remove their copy
+access. The hosted app disconnects affected copy sessions so the new access
+applies immediately. Main stays open. Work they already saved stays on the copy.
+
+Script exports from a copy are listed under that copy's **Saved copy exports**,
+not in Main's Files. A script proposing edits shows an export manifest but
+cannot produce a download until the exact edit is approved and saved. A
+read-only script can export the copy's saved revision directly. The download
+link does not give access by itself. Each request must still be signed in as
+someone who can open that copy. Issuing or filing drawing sets from a
+restricted copy still does not publish to Main.
+
+**Publish notes** in My models lets a model owner review exact public wording
+for an internal determination note they authored on Main. The approval is for
+the saved revision and note shown. The original stays in internal history,
+while the reviewed wording becomes the determination's public note. Older
+notes without verified authorship remain internal. This path does not grant
+internal-note access to ordinary shared roles or publish notes from copies.
 
 The hosted stores resolve personal and team grants together. A person with
 personal view and team edit can edit. Shared models appear once in **My

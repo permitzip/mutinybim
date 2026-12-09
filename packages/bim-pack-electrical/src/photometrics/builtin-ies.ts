@@ -11,7 +11,9 @@ export type BuiltinIesProfileId =
   | "downlight_6_led"
   | "linear_pendant_led"
   | "exit_combo_wall_pack"
-  | "exterior_wall_pack_led";
+  | "exterior_wall_pack_led"
+  | "site_area_pole_type3_led"
+  | "site_area_pole_type5_led";
 
 export interface BuiltinIesProfile {
   readonly id: BuiltinIesProfileId;
@@ -140,6 +142,51 @@ TILT=NONE
 520 380 280 210 155 115 78 54 34 18 8 2 0
 `;
 
+/**
+ * Exterior Full-Cutoff LED Area / Parking Pole Luminaire (IES Type III-M) — 14,000 lm, 100 W.
+ * Type C Bilateral Symmetry (0°–180°): broad forward/lateral parking-lot throw with sharp
+ * house-side shielding (BUG B2-U0-G2, zero uplight above 90°) for property-line spill control.
+ */
+const SITE_AREA_POLE_TYPE3_LED_IES = `IESNA:LM-63-2002
+[TEST] MUTINYBIM-PHOT-006
+[TESTLAB] MutinyBIM Synthetic Photometric Reference
+[ISSUEDATE] 2026-01-01
+[MANUFAC] MutinyBIM Reference
+[LUMCAT] MB-SAL-T3M-140L-40K
+[LUMINAIRE] Exterior Full-Cutoff LED Area Pole Luminaire Type III-M, 14000lm, 100W
+[LAMP] High-Efficacy Exterior LED Array 4000K 70CRI
+TILT=NONE
+1 14000 1.0 13 5 1 1 1.5 2.0 0.35
+1.0 1.0 100.0
+0 10 20 30 40 50 60 65 70 75 80 85 90
+0 45 90 135 180
+3200 3850 4700 5600 6350 6500 5400 4100 2450 1050 320 60 0
+3200 3750 4500 5300 5950 5900 4800 3550 2050 880 260 48 0
+3200 3100 3050 2950 2800 2500 1950 1400 820 360 110 20 0
+3200 2300 1650 1150 780 480 260 160 85 38 12 2 0
+3200 2050 1380 920 590 350 185 110 56 24 8 0 0
+`;
+
+/**
+ * Exterior Full-Cutoff LED Area / Parking Pole Luminaire (IES Type V Square) — 16,000 lm, 115 W.
+ * Type C Axial Symmetry (0°): uniform 360° interior parking island distribution (BUG B3-U0-G2).
+ */
+const SITE_AREA_POLE_TYPE5_LED_IES = `IESNA:LM-63-2002
+[TEST] MUTINYBIM-PHOT-007
+[TESTLAB] MutinyBIM Synthetic Photometric Reference
+[ISSUEDATE] 2026-01-01
+[MANUFAC] MutinyBIM Reference
+[LUMCAT] MB-SAL-T5S-160L-40K
+[LUMINAIRE] Exterior Full-Cutoff LED Area Pole Luminaire Type V, 16000lm, 115W
+[LAMP] High-Efficacy Exterior LED Array 4000K 70CRI
+TILT=NONE
+1 16000 1.0 13 1 1 1 1.8 1.8 0.35
+1.0 1.0 115.0
+0 10 20 30 40 50 60 65 70 75 80 85 90
+0
+3600 3900 4350 4850 5150 4900 4100 3150 1950 880 280 55 0
+`;
+
 export const BUILTIN_IES_PROFILES: Readonly<Record<BuiltinIesProfileId, BuiltinIesProfile>> = {
   troffer_2x4_led: {
     id: "troffer_2x4_led",
@@ -181,6 +228,22 @@ export const BUILTIN_IES_PROFILES: Readonly<Record<BuiltinIesProfileId, BuiltinI
     inputWatts: 15,
     iesText: EXTERIOR_WALL_PACK_LED_IES,
   },
+  site_area_pole_type3_led: {
+    id: "site_area_pole_type3_led",
+    label: "Site Area Pole Luminaire Type III-M (14,000 lm)",
+    description: "Full-cutoff LED parking/site area pole luminaire, IES Type III-M forward/lateral throw with house-side shielding (BUG B2-U0-G2), 14,000 lm, 100 W.",
+    ratedLumens: 14000,
+    inputWatts: 100,
+    iesText: SITE_AREA_POLE_TYPE3_LED_IES,
+  },
+  site_area_pole_type5_led: {
+    id: "site_area_pole_type5_led",
+    label: "Site Area Pole Luminaire Type V (16,000 lm)",
+    description: "Full-cutoff LED parking island pole luminaire, IES Type V symmetric distribution (BUG B3-U0-G2), 16,000 lm, 115 W.",
+    ratedLumens: 16000,
+    inputWatts: 115,
+    iesText: SITE_AREA_POLE_TYPE5_LED_IES,
+  },
 };
 
 export const BUILTIN_IES_PROFILE_IDS = Object.keys(BUILTIN_IES_PROFILES) as readonly BuiltinIesProfileId[];
@@ -201,6 +264,9 @@ export function builtinIesWeb(id: BuiltinIesProfileId): IesPhotometricWeb {
 export function inferBuiltinIesId(familyName: string, typeName: string): BuiltinIesProfileId {
   const text = `${familyName} ${typeName}`.toLowerCase();
   if (/\b(exit|combo)\b/.test(text) && !/\bsconce\b/.test(text)) return "exit_combo_wall_pack";
+  if (/\b(pole|area\s*light|site\s*light|parking\s*light|shoebox)\b/.test(text)) {
+    return /\b(type\s*5|type\s*v|t5|symmetric|island)\b/.test(text) ? "site_area_pole_type5_led" : "site_area_pole_type3_led";
+  }
   if (/\b(exterior|wall\s*pack|sconce|bollard|flood|discharge)\b/.test(text)) return "exterior_wall_pack_led";
   if (/\b(pendant|suspended|linear)\b/.test(text) && !/\btroffer\b/.test(text)) return "linear_pendant_led";
   if (/\b(downlight|can|recessed\s*6|6"|cylind|recessed\s*round)\b/.test(text)) return "downlight_6_led";

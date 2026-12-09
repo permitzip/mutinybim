@@ -20,6 +20,7 @@ import {
   ceilingSlope,
   columnVerticalSpan,
   wallBaseAtMm,
+  flatSlabTopOffsetMm,
   fittingBody,
   fittingMesh,
   flexPoints,
@@ -35,7 +36,7 @@ import {
   organizationOf,
   parameterOfParamDef,
   partGeometryReady,
-  partMesh,
+  partBodyMeshes,
   phaseStatusAt,
   pipeMaterialOf,
   placementOf,
@@ -52,6 +53,7 @@ import {
   spaceAreaM2,
   spaceOutlines,
   specOfSize,
+  straightPiece,
   trueNorthInPlan,
   typicalOfGroup,
   zoneBoundsOf,
@@ -80,8 +82,9 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { SYSTEM_SLOPE_BANDS } from "./system-slope-evidence";
 import { elementTypeOf, elementTypeValue } from "@permitzip/bim-kernel/elements";
-import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, toSI, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
+import { LEGACY_QUANTITY_KEYS, QUANTITY_BINDINGS, fromSI, isUnitCode, toSI, unitAllowed, type LegacyQuantityKey, type UnitCode } from "@permitzip/bim-units";
 import { GeometryWriter, type Section, type Vec3 } from "./geometry";
 import { sortGridAxes } from "./grid-axes";
 import { derivedIfcGuid, isIfcGuid, isUuid, projectNamespace, relationshipIfcGuid, uuidToIfcGuid } from "./guid";
@@ -89,6 +92,7 @@ import { PROXY, primaryClass, resolveIfcClass, type ResolvedIfcClass } from "./m
 import { putFittingMake } from "./fitting-params";
 import { putParameterKey } from "./parameter-keys";
 import { ParameterHomes, PropertyBag, UNMAPPED_PARAMETER_SET, baselinePartParameter, baselineParameterHomes, isHomedPartParameter, registryParameterHomes, writeSets, type ParameterHome, type PropertyInput } from "./properties";
+import { ENVELOPE_THERMAL_PSET, GLAZING_AUXILIARY, GLAZING_PSET, LEGACY_GLAZING_PSET, OPENING_GLAZING_AREA, OPENING_GLAZING_AREA_HOME, OPTICAL_PROPERTIES, SEASONAL_U_PROPERTIES, SHGC_PROPERTY, THERMAL_TRANSMITTANCE, glassLabel, glassLayerCount, glazingEntity, openingThermalPset, opticalFraction, positiveGlassLength, shgcFraction } from "./glazing-pset";
 import { ownAttributes, predefinedTypes, statedEnumMembers, type StatedEnumAttribute } from "./schema-ifc4x3";
 import { $, bool, en, int, list, opt, real, str, serializeStep, StepGraph, StepValueError, type StepRef, type StepValue } from "./step";
 import { UnitSet } from "./units";
@@ -601,6 +605,9 @@ interface Product {
   readonly missingClass: string | null;
 }
 
+/** #61: the display-only height of a room or space with no stated ceiling height and no level above (9 ft). */
+const SPACE_DISPLAY_HEIGHT_MM = 2743.2;
+
 /** Export a model to IFC 4.3 ADD2 STEP text. Throws only on a writer defect; anything odd in the model is a warning in the report. */
 export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   const { model } = opts;
@@ -808,18 +815,63 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     return elevation !== undefined ? geo.placement(buildingPlacement, geo.axis({ x: 0, y: 0, z: elevation })) : buildingPlacement;
   };
 
-  const parameterValues = (bag: PropertyBag, values: Readonly<Record<string, ParamValue>>, fallbackSet?: string) => {
+  const parameterValues = (bag: PropertyBag, values: Readonly<Record<string, ParamValue>>, fallbackSet?: string, entity?: string) => {
     for (const [key, value] of Object.entries(values).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
       const input: PropertyInput = typeof value === "number" ? { kind: "number", name: key, value, unit: parameterUnits.get(key) } : typeof value === "boolean" ? { kind: "bool", name: key, value } : { kind: "text", name: key, value };
-      bag.put(homes.find([key]), input, fallbackSet);
+      const home = homes.find([key]);
+      const glazingKind = home && "pset" in home && home.pset === GLAZING_PSET ? GLAZING_AUXILIARY.get(home.property) : undefined;
+      if (home && "pset" in home && glazingKind) {
+        const name = home.property;
+        const authored: PropertyInput | null = !glazingEntity(entity) ? null
+          : glazingKind === "count" && glassLayerCount(value) ? { kind: "number", name, value, measure: "IFCCOUNTMEASURE" }
+          : glazingKind === "length" && positiveGlassLength(value) && input.kind === "number" && input.unit && isUnitCode(input.unit) && unitAllowed("length", input.unit)
+            ? { ...input, name, measure: "IFCPOSITIVELENGTHMEASURE" }
+          : glazingKind === "text" && glassLabel(value) ? { kind: "text", name, value }
+          : glazingKind === "boolean" && typeof value === "boolean" ? { kind: "bool", name, value } : null;
+        if (authored) bag.set(GLAZING_PSET, authored);
+        else bag.put(null, input, fallbackSet);
+      } else if (home && "pset" in home && home.pset === OPENING_GLAZING_AREA_HOME && home.property === OPENING_GLAZING_AREA) {
+        const set = openingThermalPset(entity);
+        const ratio = opticalFraction(value);
+        if (set && ratio !== null && ratio > 0) bag.set(set, { kind: "number", name: OPENING_GLAZING_AREA, value: ratio, measure: "IFCPOSITIVERATIOMEASURE" });
+        else bag.put(null, input, fallbackSet);
+      } else if (home && "pset" in home && ((home.pset === ENVELOPE_THERMAL_PSET && home.property === THERMAL_TRANSMITTANCE)
+        || (home.pset === GLAZING_PSET && SEASONAL_U_PROPERTIES.has(home.property)))) {
+        const openingPset = openingThermalPset(entity);
+        const set = openingPset ? home.pset === GLAZING_PSET ? GLAZING_PSET : openingPset : undefined;
+        const si = input.kind === "number" && input.unit && isUnitCode(input.unit) && unitAllowed("thermal_transmittance", input.unit)
+          ? toSI(input.value, input.unit) : NaN;
+        if (set && Number.isFinite(si) && si > 0) {
+          bag.set(set, { kind: "number", name: home.property, value: si, unit: "W/m2.K" });
+        } else {
+          // Preserve the unrelated historic envelope exchange and never publish an invalid opening rating as standard.
+          const fallback = !openingPset && home.pset === ENVELOPE_THERMAL_PSET ? home : null;
+          bag.put(fallback, input.kind === "number" ? { ...input, unit: undefined } : input, fallbackSet);
+        }
+      } else if (home && "pset" in home && home.pset === GLAZING_PSET && OPTICAL_PROPERTIES.has(home.property)) {
+        const ratio = glazingEntity(entity) ? opticalFraction(value) : null;
+        if (ratio === null) bag.put(null, input, fallbackSet);
+        else bag.set(GLAZING_PSET, { kind: "number", name: home.property, value: ratio, measure: "IFCNORMALISEDRATIOMEASURE" });
+      } else if (home && "pset" in home && home.pset === LEGACY_GLAZING_PSET && home.property === SHGC_PROPERTY && glazingEntity(entity)) {
+        if (typeof value === "string" && value.trim() === "") continue;
+        const ratio = shgcFraction(value);
+        if (ratio === null) {
+          // Keep the author's value with the native metadata, without publishing it as a valid glazing property.
+          bag.put(null, input, fallbackSet);
+        } else {
+          bag.set(GLAZING_PSET, { kind: "number", name: SHGC_PROPERTY, value: ratio, measure: "IFCNORMALISEDRATIOMEASURE" });
+        }
+      } else {
+        bag.put(home, input, fallbackSet);
+      }
     }
   };
 
   // Properties attach after the object exists; collected here and written per object.
-  const attachSets = (objectRef: StepRef, objectGuid: string, key: string, bag: PropertyBag) => {
+  const attachSets = (objectRef: StepRef, objectGuid: string, key: string, bag: PropertyBag, entity?: string) => {
     const element = els[key];
     // Parts and load points have their own value schemas and exporters.
-    if (element && element.kind !== "part" && element.kind !== "load_point" && "values" in element && element.values) parameterValues(bag, element.values);
+    if (element && element.kind !== "part" && element.kind !== "load_point" && "values" in element && element.values) parameterValues(bag, element.values, undefined, entity);
     if (bag.empty) return [];
     const written = writeSets(g, units, bag, (name) => guids.derived(`set:${key}:${name}`));
     for (const w of written) {
@@ -849,6 +901,23 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   };
   const roomsInSpaces = new Map<string, string>();
   const spaces = elements.filter((e): e is Space => e.kind === "space");
+  /**
+   * #61: the height a room's or space's body is swept to. Its stated ceiling height first, then the gap to the next
+   * higher level, then 9 ft (2743.2 mm) for display geometry only. Every fallback is named in the report, so an
+   * assumed height is never read as a modelled one.
+   */
+  // Only building storeys bound a room: a ceiling or other datum level (buildingStory: false) isn't the floor above.
+  const storyIds = new Set(levels.filter((lv) => lv.buildingStory !== false).map((lv) => lv.id));
+  const levelsUp = [...levelElevations.entries()].filter(([id]) => storyIds.has(id as Level["id"])).sort((a, b) => a[1] - b[1]);
+  const assumedHeight: string[] = [];
+  const bodyHeight = (stated: unknown, levelId: string | null, id: string): { readonly mm: number; readonly source: string } => {
+    if (typeof stated === "number" && Number.isFinite(stated) && stated > 0) return { mm: stated, source: "Stated ceiling height" };
+    const floor = levelId !== null ? levelElevations.get(levelId) : undefined;
+    const above = floor === undefined ? undefined : levelsUp.find(([, z]) => z > floor + 1);
+    if (floor !== undefined && above) return { mm: above[1] - floor, source: "Level to level" };
+    assumedHeight.push(id);
+    return { mm: SPACE_DISPLAY_HEIGHT_MM, source: "Assumed 9 ft, display only" };
+  };
   /** The rooms a space says it is made of; none when its bounds can't be read (its own writer then says so). */
   const roomIdsOf = (sp: Space): readonly string[] => {
     const bounds: unknown = sp.bounds;
@@ -862,7 +931,12 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const placement = geo.placement(frameOf(placementLevelOf(room)), geo.axis({ x: 0, y: 0, z: 0 }));
     const cls = resolveIfcClass(registry, index, room);
     const pt = cls.entity === "IfcSpace" && cls.predefinedType && predefinedTypes("IfcSpace").has(cls.predefinedType) ? cls.predefinedType : "INTERNAL";
-    const ref = g.add("IFCSPACE", [str(guid), $, str255(room.number), $, $, placement, $, str255(room.name), en("ELEMENT"), en(pt), $]);
+    const height = bodyHeight(undefined, placementLevelOf(room), room.id);
+    // Shafts and other holes in an area-placed room stay open, so the body matches its net area.
+    const placed: unknown = Reflect.get(room, "placement");
+    const holes = typeof placed === "object" && placed !== null && Reflect.get(placed, "kind") === "area" ? Reflect.get(placed, "holes") : undefined;
+    const body = Array.isArray(room.outline) && room.outline.length >= 3 ? geo.prism(room.outline, 0, height.mm, Array.isArray(holes) ? holes : []) : null;
+    const ref = g.add("IFCSPACE", [str(guid), $, str255(room.number), $, $, placement, body ?? $, str255(room.name), en("ELEMENT"), en(pt), $]);
     spaceRefs.set(room.id, { ref, guid, levelId });
     counts.spaces++;
     const bag = new PropertyBag();
@@ -870,6 +944,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const area = Number.isFinite(room.areaSqM) && room.areaSqM > 0 ? room.areaSqM : null;
     if (area !== null) bag.quantity("Qto_SpaceBaseQuantities", { kind: "number", name: "NetFloorArea", value: area, unit: "m2" });
     bag.set("MutinyBIM_Space", { kind: "text", name: "Source", value: "Architect's room" });
+    if (body) bag.set("MutinyBIM_Space", { kind: "text", name: "BodyHeightSource", value: height.source });
     attachSets(ref, guid, room.id, bag);
     if (!roomsInSpaces.has(room.id)) pushChild(levelId, ref);
   };
@@ -880,7 +955,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const placement = geo.placement(frameOf(sp.levelId ?? null), geo.axis({ x: 0, y: 0, z: 0 }));
     const outlines = spaceOutlines(els, sp);
     const height = sp.ceilingHeightMm ?? null;
-    const body = outlines.length === 1 && outlines[0] && height ? geo.prism(outlines[0], 0, height) : null;
+    const swept = outlines.length === 1 && outlines[0] ? bodyHeight(height, sp.levelId ?? null, sp.id) : null;
+    const body = swept && outlines[0] ? geo.prism(outlines[0], 0, swept.mm) : null;
     const ref = g.add("IFCSPACE", [str(guid), $, str255(sp.number), $, $, placement, body ?? $, str255(sp.name), en("ELEMENT"), en("SPACE"), $]);
     spaceRefs.set(sp.id, { ref, guid, levelId });
     counts.spaces++;
@@ -895,6 +971,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     if (sp.use?.name) bag.set("Pset_SpaceOccupancyRequirements", { kind: "text", name: "OccupancyType", value: sp.use.name });
     if (sp.use) bag.set("MutinyBIM_Space", { kind: "text", name: "Use", value: `${sp.use.libraryId}/${sp.use.useId}` });
     bag.set("MutinyBIM_Space", { kind: "text", name: "Origin", value: sp.origin.kind });
+    if (body && swept) bag.set("MutinyBIM_Space", { kind: "text", name: "BodyHeightSource", value: swept.source });
     if (sp.block !== undefined) bag.set("MutinyBIM_Space", { kind: "bool", name: "BlockLoad", value: sp.block });
     attachSets(ref, guid, sp.id, bag);
     pushChild(levelId, ref);
@@ -910,6 +987,13 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       if (room) pushChild(room.levelId, room.ref);
     }
   }
+  // Only what was written: a room or space whose writer failed and was taken back isn't in the file.
+  const assumed = assumedHeight.filter((id) => spaceRefs.has(id));
+  if (assumed.length > 0) {
+    const shown = assumed.slice(0, 5).join(", ");
+    warn(`${assumed.length} room${assumed.length === 1 ? "" : "s"} or space${assumed.length === 1 ? "" : "s"} (${shown}${assumed.length > 5 ? ", …" : ""}) had no ceiling height and no level above, so the IFC body uses an assumed 9 ft (2743.2 mm) for display only; it isn't a modelled ceiling height`);
+  }
+
 
   // ---------------------------------------------------------------- building elements
   const products = new Map<string, Product>();
@@ -1004,7 +1088,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const home = homes.find([q.key, `param.${p.name}`]);
       const input: PropertyInput =
         typeof v === "number" ? (q.valueType === "quantity" ? { kind: "number", name: p.label, value: v, ...(q.storedUnit ? { unit: q.storedUnit } : {}) } : { kind: "number", name: p.label, value: v }) : typeof v === "boolean" ? { kind: "bool", name: p.label, value: v } : { kind: "text", name: p.label, value: v };
-      const at = bag.put(home, input);
+      // Two parameters may share a label: the second value then takes a name of its own instead of replacing the first.
+      const at = bag.put(home, input, UNMAPPED_PARAMETER_SET, p.name);
       // A value under its label alone doesn't say which parameter it is of, so its key goes beside it. One in a standard home the reader maps back to this same parameter needs none.
       if (at.set === UNMAPPED_PARAMETER_SET || !isHomedPartParameter(baselinePartParameter(at.set, at.name), p)) putParameterKey(bag, at, { name: p.name, kind: p.kind, ...(p.unit !== undefined ? { unit: p.unit } : {}), label: p.label });
     }
@@ -1050,7 +1135,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
   };
 
   const writeBuildingElement = (el: BimElement): void => {
-    const resolved = resolveIfcClass(registry, index, el, el.kind === "part" ? (partTypeOf(el)?.definition ?? null) : null);
+    const system = (el.kind === "run_segment" || el.kind === "run_fitting") && el.domain === "profile" ? els[el.systemId] : undefined;
+    const profile = system?.kind === "mep_system" ? services.byId.get(system.systemKind)?.ifc.routeProfile : undefined;
+    const routeHint = el.kind === "run_segment" ? profile?.segment : el.kind === "run_fitting" && el.fittingType === "elbow" ? profile?.elbow : undefined;
+    const resolved = resolveIfcClass(registry, index, el, el.kind === "part" ? (partTypeOf(el)?.definition ?? null) : null, routeHint);
     // A separation line bounds rooms and is never built.
     const cls: ResolvedIfcClass = el.kind === "space_separator" ? { ...resolved, entity: "IfcVirtualElement", predefinedType: "BOUNDARY", note: null } : resolved;
     const levelId = levelOf(el);
@@ -1082,8 +1170,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
           try {
             if (type.definition.model && partGeometryReady()) {
               // The same solid the screen, sheets and clash read; its feature boxes are for picking only.
-              const local = partMesh(type.definition, el.values, "fine");
-              body = geo.mesh(mountedPositions(local.positions, el.mount), local.indices, true);
+              // One item per rigid piece: a part that doesn't move has one, a part that moves one per body.
+              const bodies = partBodyMeshes(type.definition, el.values, "fine");
+              body = geo.meshes(bodies.map((b) => ({ positions: mountedPositions(b.mesh.positions, el.mount), indices: b.mesh.indices })), true);
             } else {
               if (type.definition.model) warn(`${el.id}: the geometry engine isn't loaded, so its modeled body is written as its box`);
               const box = localBounds(resolveGeometry(type.definition, el.values));
@@ -1113,7 +1202,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       product = writeElement(el, cls, el.wallType || null, null, placement, geo.strip(Math.hypot(dx, dy), el.thickness, el.height));
       if (cls.typeEntity && el.wallType && !elementTypeOf(els, el)) writeType(`wall:${el.wallType}|${cls.entity}`, cls.typeEntity, cls.predefinedType, el.wallType, null, null, {}, cls.objectType).members.push(product.ref);
     } else if (el.kind === "slab") {
-      const placement = geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 }));
+      const placement = geo.placement(frame, geo.axis({ x: 0, y: 0, z: flatSlabTopOffsetMm(el) }));
       product = writeElement(el, cls, null, null, placement, geo.prism(el.outline, -el.thickness, el.thickness, el.placement?.kind === "area" ? el.placement.holes : undefined));
     } else if (el.kind === "opening") {
       // Turned with its host and boxed through it, from its sill to its head, so a reader sees the door's own shape.
@@ -1121,7 +1210,10 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const line = hostEl ? hostLineOf(hostEl, els) : null;
       const v = hostVoidsOf(els, el.hostId).find((x) => x.elementId === el.id);
       const sill = v ? Math.min(...v.profile.map((q) => q.y)) : 0;
-      const hostBase = hostEl ? wallBaseAtMm(hostEl, el.offset) : 0;
+      // The host's base is measured from the host's level; the opening is placed in its own level's frame, which
+      // can be another storey (a door on Level 2 in a wall standing on Level 1). Move the base into that frame.
+      const frameZ = (levelId: string | null): number => (levelId ? (levelElevations.get(levelId) ?? 0) : 0);
+      const hostBase = hostEl ? wallBaseAtMm(hostEl, el.offset) + frameZ(placementLevelOf(hostEl)) - frameZ(placementLevelOf(el)) : 0;
       const angle = line ? (Math.atan2(line.end.y - line.start.y, line.end.x - line.start.x) * 180) / Math.PI : 0;
       const depth = line?.widthMm ?? 0;
       const placement = geo.placement(frame, geo.turned({ x: el.position.x, y: el.position.y, z: hostBase + sill }, angle));
@@ -1141,7 +1233,11 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         if (stated) return stated;
         const hand = elementTypeValue(els, el, "architecture.door_handing");
         const h = typeof hand === "string" ? hand.trim().toUpperCase() : "";
-        return { OperationType: en(h === "RH" || h === "RHR" ? "SINGLE_SWING_RIGHT" : "SINGLE_SWING_LEFT") };
+        if (h === "RH" || h === "RHR") return { OperationType: en("SINGLE_SWING_RIGHT") };
+        if (h === "LH" || h === "LHR") return { OperationType: en("SINGLE_SWING_LEFT") };
+        // The imported GlobalId identifies a door whose operation the source didn't provide in a form we can keep.
+        // Don't turn that into a specific swing on re-export. Keep the existing default for newly drawn doors.
+        return { OperationType: en(importedGlobalId(el) ? "NOTDEFINED" : "SINGLE_SWING_LEFT") };
       };
       const extraOpening: Record<string, number | StepValue> = {
         OverallWidth: el.width,
@@ -1159,13 +1255,16 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       const dimensions = `${Object.values(section).map((value) => Math.round(value * 10) / 10).join("x")} mm`;
       const shapeName = s.shape === "oval" || s.shape === "round" ? ` ${s.shape}` : "";
       const name = `${dimensions}${shapeName} ${systemName || cls.classLabel || el.domain}`;
+      const bounds = el.domain === "profile" ? straightPiece(els, el) : el;
       // Flex is the tube the 3D view draws along its curve. A duct with flat sides lies the way the kernel draws it, as its ports and the fittings at its ends do: plumb, nothing else says which way it is turned.
       const body = el.flex
         ? (() => {
             const mesh = fittingMesh({ family: null, tubes: [{ rings: flexRings(el), faceted: false }], plates: [], faces: {}, takeoffs: {} });
             return geo.mesh(mesh.positions, mesh.indices, false);
           })()
-        : geo.sweep(el.start, el.end, bodySectionOf(s), hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined);
+        : s.shape === "rect" && s.openWallMm !== undefined
+          ? geo.sweepOpenSection(bounds.start, bounds.end, s.width, s.height, s.openWallMm)
+          : geo.sweep(bounds.start, bounds.end, bodySectionOf(s), hasFlatSides(s) ? widthAxisOf(el.id, () => segmentWidthAxis(els, el)) : undefined);
       product = writeElement(el, cls, name, null, placement, body);
       for (const [dimension, value] of Object.entries(section)) {
         if (!(value > 0)) continue;
@@ -1174,6 +1273,8 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
         const provided = cls.classId && fields.getClass(cls.classId) ? fields.field(cls.classId, path) : undefined;
         bag.put((declared ?? provided)?.ifc ?? null, { kind: "number", name: dimension, value, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" }, "MutinyBIM_Run");
       }
+      if (s.shape === "rect" && s.openWallMm !== undefined) bag.set("MutinyBIM_Run",
+        { kind: "number", name: "openWallMm", value: s.openWallMm, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" });
       if (s.shape === "pipe" && cls.entity === "IfcPipeSegment") {
         if (s.nominalMm > 0) bag.set("Pset_PipeSegmentTypeCommon", { kind: "number", name: "NominalDiameter", value: s.nominalMm, unit: "mm", measure: "IFCPOSITIVELENGTHMEASURE" });
         bag.set("MutinyBIM_Run", { kind: "text", name: "material", value: s.material });
@@ -1354,7 +1455,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const elementType = el.kind === "part" ? null : namedElementType(els, el);
     if (elementType) {
       const tb = new PropertyBag();
-      parameterValues(tb, elementType.values ?? {}, "MutinyBIM_Type");
+      parameterValues(tb, elementType.values ?? {}, "MutinyBIM_Type", cls.typeEntity ?? undefined);
       // A door type has no partitioning attribute and a window type no operation, so the one that doesn't apply is never written.
       const extraEnums: Record<string, StepValue> = {
         ...statedEnum("OperationType", elementType.values?.["architecture.door_operation"]),
@@ -1378,7 +1479,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       if (el.kind === "column" && el.material !== "unspecified") materialName = el.material;
       else if (typeof materialId === "string" && materialId.trim()) materialName = materialOf(materialId)?.name ?? materialId;
     }
-    attachSets(product.ref, product.guid, el.id, bag);
+    attachSets(product.ref, product.guid, el.id, bag, cls.entity);
     // Nothing below can throw: an element that fails above is in no list, so leaving it out leaves no trace of it.
     const typical = typicalOfGroup(els, el.groupId);
     const groupName = ifcOrganizationProperties(model, el)?.group.name;
@@ -1780,6 +1881,7 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       for (const [connector, link] of Object.entries(el.links ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) connections.push([`${el.id}|${connector}`, `${link.elementId}|${link.port}`]);
     } else if (el.kind === "run_segment") {
       const sk = systemKindOf(el.systemId);
+      const domain = el.domain === "profile" ? (services.byId.get(sk ?? "")?.routeProfile === "open" ? "conduit" : "electrical") : el.domain;
       // A segment's placement is its level's frame, so its ports are at the run's own coordinates. Each end faces away from
       // the other; a flex end faces along its curve there.
       const at = (p: Vec3, out: Vec3, across?: Vec3) => (host.placement ? geo.placement(host.placement, geo.facing(p, out, across)) : null);
@@ -1790,8 +1892,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       // per minute; fixture units and a gas load are no flow rate, so they go on the pipe itself (`PIPE_LOADS`).
       const flowRate = el.domain === "duct" || (el.domain === "pipe" && pipeFlowUnitOf(sk, services) === "GPM");
       const facts: PortFacts = flowRate ? { ...sizeFacts(el.size), flow: el.flow } : sizeFacts(el.size);
-      writePort(el.id, "start", "Start", undefined, el.domain, sk, at(el.start, out.start, across), facts);
-      writePort(el.id, "end", "End", undefined, el.domain, sk, at(el.end, out.end, across), facts);
+      const bounds = el.domain === "profile" ? straightPiece(els, el) : el;
+      writePort(el.id, "start", "Start", undefined, domain, sk, at(bounds.start, out.start, across), facts);
+      writePort(el.id, "end", "End", undefined, domain, sk, at(bounds.end, out.end, across), facts);
       const ends: Array<readonly ["start" | "end", PortRef | undefined]> = [
         ["start", el.links.start],
         ["end", el.links.end],
@@ -1811,12 +1914,16 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
       }
     } else if (el.kind === "run_fitting") {
       const sk = systemKindOf(el.systemId);
+      const domain = el.domain === "profile" ? (services.byId.get(sk ?? "")?.routeProfile === "open" ? "conduit" : "electrical") : el.domain;
       // A fitting's placement is at its own point, unturned, so a port's place is its offset from that point.
       const local = (p: Vec3): Vec3 => ({ x: p.x - el.position.x, y: p.y - el.position.y, z: p.z - el.position.z });
       const trunk = trunkOf.get(el.id);
       const widthAt = (port: RunFitting["ports"][number]): Vec3 | undefined => fittingWidthAt(els, el, port, trunk?.along);
+      const faces = el.domain === "profile" ? fittingBody(els, el).faces : undefined;
       for (const port of [...el.ports].sort(byId)) {
-        writePort(el.id, port.id, port.id, undefined, el.domain, sk, host.placement ? geo.placement(host.placement, geo.facing(local(port.position), port.direction, widthAt(port))) : null, port.size ? sizeFacts(port.size) : {});
+        const face = faces?.[port.id];
+        writePort(el.id, port.id, port.id, undefined, domain, sk, host.placement ? geo.placement(host.placement,
+          geo.facing(local(face?.center ?? port.position), face?.normal ?? port.direction, widthAt(port))) : null, port.size ? sizeFacts(port.size) : {});
         if (port.link) connections.push([`${el.id}|${port.id}`, `${port.link.elementId}|${port.link.port}`]);
       }
       if (trunk) {
@@ -2015,6 +2122,9 @@ export function exportIfc(opts: IfcExportOptions): IfcExportResult {
     const bag = new PropertyBag();
     bag.set("MutinyBIM_System", { kind: "text", name: "Kind", value: sys.systemKind });
     if (typeof sys.classId === "string" && sys.classId !== "") bag.set("MutinyBIM_System", { kind: "text", name: "Class", value: sys.classId });
+    if (sys.design?.pipe?.slopes?.length) {
+      bag.set("MutinyBIM_System", { kind: "text", name: SYSTEM_SLOPE_BANDS, value: JSON.stringify(sys.design.pipe.slopes) });
+    }
     attachSets(ref, guid, sys.id, bag);
     const runs = runsBySystem.get(sys.id) ?? [];
     const memberIds = new Set<string>([...runs, ...runs.flatMap((r) => partsByRun.get(r) ?? [])]);

@@ -58,6 +58,12 @@ export interface DisciplineDef {
   readonly defaultResponsibleRole?: string;
   readonly ifc?: DisciplineIfcHint;
   /**
+   * Letters at the start of a sheet number that suggest this discipline
+   * (`A`, `AD`). The editor uses the longest match across the registry.
+   * Absent: a sheet number does not suggest this discipline.
+   */
+  readonly sheetPrefixes?: readonly string[];
+  /**
    * The building every discipline draws on (the kernel's shared rows): a plan
    * drawn for another discipline shows it halftone behind its own work. A
    * plan for one discipline leaves out the runs of any registered discipline
@@ -68,12 +74,12 @@ export interface DisciplineDef {
 
 /** The kernel's shared rows. Trade rows come from the add-ons that own them. */
 const SHARED_DISCIPLINES: readonly DisciplineDef[] = Object.freeze([
-  { id: "architecture", underlay: true, label: "Architecture", display: { colour: "#6b7280" }, defaultResponsibleRole: "Architect of record" },
-  { id: "structure", underlay: true, label: "Structure", display: { colour: "#b45309" }, defaultResponsibleRole: "Structural engineer of record" },
-  { id: "civil", underlay: true, label: "Civil", display: { colour: "#4d7c0f" }, defaultResponsibleRole: "Civil engineer of record" },
+  { id: "architecture", underlay: true, label: "Architecture", display: { colour: "#6b7280" }, defaultResponsibleRole: "Architect of record", sheetPrefixes: ["A", "AD"] },
+  { id: "structure", underlay: true, label: "Structure", display: { colour: "#b45309" }, defaultResponsibleRole: "Structural engineer of record", sheetPrefixes: ["S"] },
+  { id: "civil", underlay: true, label: "Civil", display: { colour: "#4d7c0f" }, defaultResponsibleRole: "Civil engineer of record", sheetPrefixes: ["C"] },
   { id: "general_contracting", underlay: true, label: "General contracting", display: { colour: "#334155" }, defaultResponsibleRole: "General contractor" },
   { id: "documentation", underlay: true, label: "Documentation", display: { colour: "#475569" } },
-  { id: "general", underlay: true, label: "General", display: { colour: "#64748b" } },
+  { id: "general", underlay: true, label: "General", display: { colour: "#64748b" }, sheetPrefixes: ["G"] },
 ]);
 
 /**

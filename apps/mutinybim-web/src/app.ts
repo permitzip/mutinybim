@@ -16,41 +16,96 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
-import { parseBranchModelId } from "@permitzip/bim-kernel";
+import { parseAgentSubject, parseBranchModelId } from "@permitzip/bim-kernel";
 import { TOOL_FAMILIES } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import {
+  AnalyticalDesignDaySolver,
+  HttpThermalSolver,
+  compileModelToEpJson,
+  extractThermalEnvelopeAndAssumptions,
+  validateEpJsonDocument,
+} from "@permitzip/bim-pack-thermal";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
-import { readClientMessage, type SyncHub } from "@permitzip/bim-sync";
+import { principalForAgentKey, readClientMessage, type HubConnection, type SyncHub } from "@permitzip/bim-sync";
 import { createEditorDemo, type EditorDemo } from "../../../packages/bim-editor/demo/server";
+import { hostedEditorInputs } from "./editor-inputs";
 import { ApprovalBook, approvalTitle } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, type AssistantAuthOptions } from "./assistant-auth";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
 import type { OAuthProviderConfig, WebConfig } from "./config";
 import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
 import { isColorScheme, openDb, type Db, type ModelAccess, type ModelRow, type ShareRole, type UserRow } from "./db";
+import { withoutInternalNotesOnWire } from "./internal-note-wire";
+import { NotePublication } from "./note-publication";
 import { openSupabaseStore } from "./db-supabase";
+import { createThermalWorkerFetch } from "./thermal-fetch";
 import { esc, formatWhen, setWaitingApprovals, type Flash } from "./ui";
-import { ModelStore, summarize, type StarterKind } from "./models";
+import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize } from "./models";
 import { ModelCreator } from "./model-creation";
 import { createModelFileStore } from "./model-file-store";
 import { downloadName } from "./model-files";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
-import { createLinkedHosts, LINK_STATE_PREFIX, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
-import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, filesPage, forgotPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
+import { createLinkedHosts, LINK_STATE_PREFIX, linkedReturnFor, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
+import { readReviewFeedback, requestedPlanReview, returnedPlanReview } from "./approval-feedback";
+import { approvalPlanMode } from "./approval-plan-view";
+import { approvalPlanEvidence } from "./approval-plan";
+import { approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
 import { confirmMail, EMAIL_SHAPE, invitationMail, resetMail, smtpMailer, type Mailer } from "./mailer";
 import { INVITATION_DAYS, normalizeInviteEmail, type InvitationRole } from "./model-invitations";
-import { CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
+import { bindOAuthState, CONFIRM_LINK_HOURS, digest, hashPassword, issueEmailConfirmation, issuePasswordReset, pkcePair, randomToken, verifyPassword } from "./secrets";
 import { exchangePkceCode, googleAuthorizeUrl, requestPasswordReset, signInWithPassword, signUpWithPassword, SupabaseAuthError, updatePassword, verifyTokenHash, type SupabaseUser } from "./supabase-auth";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP_DIR = path.resolve(HERE, "..");
 const SESSION_COOKIE = "mutinybim_session";
+const OAUTH_BIND_COOKIE = "mutinybim_oauth_bind";
 const SUPABASE_PKCE_COOKIE = "mutinybim_sb_pkce";
 const SUPABASE_RECOVERY_COOKIE = "mutinybim_sb_recovery";
 const SESSION_DAYS = 30;
+const SESSION_TOUCH_MS = 5 * 60_000;
+const PRE_AUTH_WS_BYTES = 64 * 1024;
+const PRE_AUTH_WS_TIMEOUT_MS = 15_000;
 const BODY_LIMIT = 64 * 1024;
 /** After a linked sign-in, a password can be set without the old one for this long (the recovery path). */
 const RECOVERY_WINDOW_MS = 10 * 60_000;
+
+function safeDecodeUriComponent(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+/** Short, non-PII device/browser label derived from User-Agent for the active-sessions list. */
+function browserLabel(req?: IncomingMessage): string {
+  const ua = typeof req?.headers["user-agent"] === "string" ? req.headers["user-agent"] : "";
+  if (!ua) return "Browser";
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /OPR\/|Opera/.test(ua)
+      ? "Opera"
+      : /Firefox\//.test(ua)
+        ? "Firefox"
+        : /Chrome\/|CriOS\//.test(ua)
+          ? "Chrome"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : "Browser";
+  const osName = /iPhone|iPad|iPod/.test(ua)
+    ? "iOS"
+    : /Android/.test(ua)
+      ? "Android"
+      : /Macintosh|Mac OS X/.test(ua)
+        ? "macOS"
+        : /Windows/.test(ua)
+          ? "Windows"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "";
+  return osName ? `${browser} on ${osName}` : browser;
+}
 
 /** Resolves the caller's IP for rate limiting, trusting Fly-Client-IP / X-Forwarded-For only behind a trusted proxy. */
 function clientIp(req: IncomingMessage, trustProxy: boolean): string {
@@ -137,7 +192,10 @@ function cookies(req: IncomingMessage): Map<string, string> {
   const out = new Map<string, string>();
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const at = part.indexOf("=");
-    if (at > 0) out.set(part.slice(0, at).trim(), decodeURIComponent(part.slice(at + 1).trim()));
+    if (at <= 0) continue;
+    const key = part.slice(0, at).trim();
+    const raw = part.slice(at + 1).trim();
+    out.set(key, safeDecodeUriComponent(raw) ?? raw);
   }
   return out;
 }
@@ -232,7 +290,15 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     void db.touchModel(modelId).catch((err: unknown) => console.error("[mutinybim-web] touching model updated_at failed", { modelId, err }));
   });
   const creator = new ModelCreator(db, path.join(config.dataDir, "models"));
-  const fileStore = createModelFileStore({ root: path.join(config.dataDir, "assistant-files"), files: db.files, origin: config.origin });
+  const fileStore = createModelFileStore({
+    root: path.join(config.dataDir, "assistant-files"), files: db.files, origin: config.origin,
+    canPublishFrom: (modelId, legacy) => models.filesCanPublishFrom(modelId, legacy),
+    canExportCopy: async ({ personId, modelId, approvedWrite, revision }) => {
+      const copy = await copyExportAccess(personId, modelId);
+      if (!copy || (approvedWrite && !copy.canWrite)) return false;
+      return (await models.headFor(baseModelOf(modelId), modelId))?.revision === revision;
+    },
+  });
   const throttle = new Throttle(20, 10 * 60_000);
   const mailer = options.mailer !== undefined ? options.mailer : config.mail ? smtpMailer(config.mail) : null;
   // A few reset emails per address per hour, so nobody can flood an inbox or keep replacing its link.
@@ -245,7 +311,13 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   const afterReply = new Set<Promise<void>>();
   const ipOf = (req: IncomingMessage): string => clientIp(req, Boolean(config.trustProxy));
   const syncUrl = `${config.origin.replace(/^http/, "ws")}/sync`;
-  const approvals = new ApprovalBook(db);
+  const canReviewPlan = async (personId: string, modelId: string): Promise<boolean> => {
+    const baseId = baseModelOf(modelId);
+    const found = await db.accessTo(personId, baseId);
+    return Boolean(found && (await models.copyAdmission(baseId, modelId, personId, found.access !== "view"))?.canWrite);
+  };
+  const approvals = new ApprovalBook(db, canReviewPlan);
+  const notePublication = new NotePublication(db, models);
   setWaitingApprovals((userId) => approvals.cachedWaiting(userId));
   const linkedHosts = createLinkedHosts({ config, db, keys: options.linkKeys !== undefined ? options.linkKeys : readLinkKeys(), ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
   const assistantAuth: AssistantAuthOptions = { origin: config.origin, families: TOOL_FAMILIES, db, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}), ...(options.resolveHost ? { resolveHost: options.resolveHost } : {}) };
@@ -254,7 +326,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     options.editor === false
       ? null
       : createEditorDemo({
-          entry: path.join(APP_DIR, "client/entry.tsx"),
+          ...hostedEditorInputs,
           outDir: process.env.MUTINYBIM_WEB_BUILD ?? path.join(config.dataDir, "editor-build"),
           // The image's sources never change: don't stat every input on each editor request.
           watchSources: process.env.NODE_ENV !== "production",
@@ -286,10 +358,24 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     return appCss;
   };
 
+  const sessionTouchAt = new Map<string, number>();
+  const touchSessionIfStale = (tokenHash: string): void => {
+    const nowMs = Date.now();
+    const last = sessionTouchAt.get(tokenHash);
+    if (last !== undefined && nowMs - last < SESSION_TOUCH_MS) return;
+    sessionTouchAt.set(tokenHash, nowMs);
+    if (sessionTouchAt.size > 4096) sessionTouchAt.clear();
+    void db.touchSession(tokenHash).catch(() => {});
+  };
+
   const sessionToken = (req: IncomingMessage): string | null => cookies(req).get(SESSION_COOKIE) ?? null;
   const sessionUser = async (req: IncomingMessage): Promise<UserRow | null> => {
     const token = sessionToken(req);
-    return token ? db.userBySession(digest(token)) : null;
+    if (!token) return null;
+    const hash = digest(token);
+    const person = await db.userBySession(hash);
+    if (person) touchSessionIfStale(hash);
+    return person;
   };
   /** True when this session came from a linked sign-in in the last few minutes (setting a password needs no old one then). */
   const recentProviderSignIn = async (req: IncomingMessage): Promise<boolean> => {
@@ -303,9 +389,11 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
 
   const sessionCookie = (token: string, maxAgeS: number): string => makeCookie(SESSION_COOKIE, token, maxAgeS, "/");
 
-  const startSession = async (userId: string, via: string): Promise<string> => {
+  const startSession = async (userId: string, via: string, req?: IncomingMessage): Promise<string> => {
     const token = randomToken();
-    await db.createSession(digest(token), userId, new Date(Date.now() + SESSION_DAYS * 86_400_000), via);
+    const hash = digest(token);
+    await db.createSession(hash, userId, new Date(Date.now() + SESSION_DAYS * 86_400_000), via, { label: browserLabel(req) });
+    sessionTouchAt.set(hash, Date.now());
     return sessionCookie(token, SESSION_DAYS * 86_400);
   };
 
@@ -348,17 +436,29 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     return { user: linked, created };
   }
 
-  /** A form post must come from this app's own pages (SameSite cookies plus an Origin check). */
+  /** A form post or cookie-authenticated WebSocket upgrade must come from this app's own origin. */
   const sameOrigin = (req: IncomingMessage): boolean => {
+    const fetchSite = req.headers["sec-fetch-site"];
+    if (fetchSite !== undefined && fetchSite !== "same-origin") return false;
     const origin = req.headers.origin;
-    if (!origin) return req.headers["sec-fetch-site"] === undefined || req.headers["sec-fetch-site"] === "same-origin";
-    return origin === config.origin || origin === `http://${req.headers.host ?? ""}`;
+    if (!origin) return true;
+    if (origin === config.origin) return true;
+    const host = req.headers.host;
+    if (!host) return false;
+    return origin === `${config.secure ? "https" : "http"}://${host}`;
   };
 
   const NOT_YOURS = "That model isn't in your account or shared with you. It may have been deleted, or its owner stopped sharing it.";
   // The same words whether the file never existed or its model isn't the person's to see.
   const NO_FILE = "That file isn't here. It may have been deleted with its model, or the model is no longer shared with you.";
   /** A model the person owns or that was shared with them. */
+  async function copyExportAccess(personId: string, modelId: string) {
+    const baseId = parseBranchModelId(modelId)?.baseModelId;
+    if (!baseId) return null;
+    const found = await db.accessTo(personId, baseId);
+    return found ? models.copyAdmission(baseId, modelId, personId, found.access !== "view") : null;
+  }
+
   const reachableModel = async (user: UserRow, modelId: string): Promise<{ readonly model: ModelRow; readonly access: ModelAccess }> => {
     const found = await db.accessTo(user.id, modelId);
     if (!found) throw new Refusal(404, NOT_YOURS);
@@ -506,20 +606,60 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     return sharePage(config, user, model, shares, { ...options, offer, invitations, mail: mailer !== null });
   }
 
-  /** The Settings page, which knows whether this server sends email. */
+  /** The Settings page, which knows whether this server sends email and lists active sessions. */
   const settings = (person: UserRow, linked: readonly string[], opts: Parameters<typeof settingsPage>[3] = {}): string => settingsPage(config, person, linked, { ...opts, mail: mailer !== null });
 
+  async function settingsSessions(userId: string, req: IncomingMessage) {
+    const token = sessionToken(req);
+    const currentHash = token ? digest(token) : null;
+    const rows = await db.sessionsOf(userId, currentHash);
+    const byId = new Map<string, number>();
+    for (const set of live.values()) {
+      for (const entry of set) {
+        if (entry.active && entry.userId === userId && entry.auth.kind === "session") {
+          byId.set(entry.auth.sessionId, (byId.get(entry.auth.sessionId) ?? 0) + 1);
+        }
+      }
+    }
+    if (byId.size === 0) return rows;
+    return rows.map((row) => ({ ...row, liveModels: byId.get(row.id) ?? 0 }));
+  }
+
+  async function renderSettings(
+    person: UserRow,
+    req: IncomingMessage,
+    opts: {
+      readonly flash?: Flash | null;
+      readonly passwordFree?: boolean;
+      readonly linkedModels?: NonNullable<Parameters<typeof settingsPage>[3]>["linkedModels"];
+    } = {},
+  ): Promise<string> {
+    const [linked, linkedModels, sessions] = await Promise.all([
+      db.identitiesOf(person.id),
+      opts.linkedModels ? Promise.resolve(opts.linkedModels) : linkedSwitches(person),
+      settingsSessions(person.id, req),
+    ]);
+    return settings(person, linked, {
+      ...(opts.flash ? { flash: opts.flash } : {}),
+      ...(opts.passwordFree !== undefined ? { passwordFree: opts.passwordFree } : {}),
+      linkedModels,
+      sessions,
+    });
+  }
+
   async function handleAuthCallback(req: IncomingMessage, res: ServerResponse, url: URL, provider: OAuthProviderConfig): Promise<void> {
+    const clearBind = makeCookie(OAUTH_BIND_COOKIE, "", 0, `/auth/${provider.id}/callback`);
     const error = url.searchParams.get("error");
     if (error) {
       const words = error === "access_denied" ? `You didn't allow MutinyBIM on ${provider.label.replace(/^Log in with /i, "")}. Nothing changed.` : `${provider.label} sign-in stopped (${error}). Try again, or sign in with email.`;
-      return html(res, 400, loginPage(config, { returnTo: "/models", flash: { kind: "error", text: words } }));
+      return html(res, 400, loginPage(config, { returnTo: "/models", flash: { kind: "error", text: words } }), { "set-cookie": clearBind });
     }
     const code = url.searchParams.get("code");
     const stateParam = url.searchParams.get("state");
-    const state = stateParam ? await db.takeOAuthState(stateParam) : null;
+    const browserNonce = cookies(req).get(OAUTH_BIND_COOKIE) ?? null;
+    const state = stateParam && browserNonce ? await db.takeOAuthState(bindOAuthState(stateParam, browserNonce)) : null;
     if (!code || !state || state.provider !== provider.id || state.return_to.startsWith(LINK_STATE_PREFIX)) {
-      return html(res, 400, loginPage(config, { returnTo: "/models", flash: { kind: "error", text: "That sign-in link expired or was already used. Start again." } }));
+      return html(res, 400, loginPage(config, { returnTo: "/models", flash: { kind: "error", text: "That sign-in link expired, was already used, or was opened in a different browser. Start again." } }), { "set-cookie": clearBind });
     }
     const person = await finishSignIn({ provider, redirectUri: callbackUri(provider), code, codeVerifier: state.code_verifier, db, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
     const linking = state.return_to.startsWith("link:");
@@ -532,30 +672,32 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     }
     if (linking) {
       const current = await sessionUser(req);
-      if (!current) return redirect(res, "/login?return_to=%2Fsettings");
-      if (known && known.id !== current.id) return html(res, 409, settings(current, await db.identitiesOf(current.id), { flash: { kind: "error", text: `That ${provider.label.replace(/^Log in with /i, "")} account is already linked to another MutinyBIM account.` } }));
+      if (!current) return redirect(res, "/login?return_to=%2Fsettings", { "set-cookie": clearBind });
+      if (known && known.id !== current.id) {
+        return html(res, 409, await renderSettings(current, req, { flash: { kind: "error", text: `That ${provider.label.replace(/^Log in with /i, "")} account is already linked to another MutinyBIM account.` } }), { "set-cookie": clearBind });
+      }
       await db.linkIdentity(provider.id, person.subject, current.id);
       await confirmProviderEmail(current);
       console.log("[mutinybim-web] linked a sign-in", { provider: provider.id, userId: current.id });
-      return redirect(res, await afterSignIn(current.id, provider, `${returnTo}${returnTo.includes("?") ? "&" : "?"}linked=${provider.id}`));
+      return redirect(res, await afterSignIn(current.id, provider, `${returnTo}${returnTo.includes("?") ? "&" : "?"}linked=${provider.id}`), { "set-cookie": clearBind });
     }
     if (known) {
       await confirmProviderEmail(known);
       console.log("[mutinybim-web] signed in", { provider: provider.id, userId: known.id });
-      return redirect(res, await afterSignIn(known.id, provider, returnTo), { "set-cookie": await startSession(known.id, provider.id) });
+      return redirect(res, await afterSignIn(known.id, provider, returnTo), { "set-cookie": [clearBind, await startSession(known.id, provider.id, req)] });
     }
-    if (!person.email) return html(res, 400, loginPage(config, { returnTo, flash: { kind: "error", text: `${provider.label} didn't share an email address, which a MutinyBIM account needs. Sign up with email instead.` } }));
+    if (!person.email) return html(res, 400, loginPage(config, { returnTo, flash: { kind: "error", text: `${provider.label} didn't share an email address, which a MutinyBIM account needs. Sign up with email instead.` } }), { "set-cookie": clearBind });
     const sameEmail = await db.userByEmail(person.email);
     if (sameEmail) {
       const how = config.supabase?.google ? "Google or your password" : "its password";
-      return html(res, 409, loginPage(config, { email: person.email, returnTo: "/settings", flash: { kind: "error", text: `A MutinyBIM account with ${person.email} already exists. Log in with ${how}, then link ${provider.label.replace(/^Log in with /i, "")} under Settings → Ways to log in.` } }));
+      return html(res, 409, loginPage(config, { email: person.email, returnTo: "/settings", flash: { kind: "error", text: `A MutinyBIM account with ${person.email} already exists. Log in with ${how}, then link ${provider.label.replace(/^Log in with /i, "")} under Settings → Ways to log in.` } }), { "set-cookie": clearBind });
     }
-    if (!config.signupOpen) return html(res, 403, loginPage(config, { returnTo, flash: { kind: "error", text: "New accounts can't be made on this server right now." } }));
+    if (!config.signupOpen) return html(res, 403, loginPage(config, { returnTo, flash: { kind: "error", text: "New accounts can't be made on this server right now." } }), { "set-cookie": clearBind });
     const user = await db.createUser({ id: randomUUID(), email: person.email, displayName: person.name ?? person.email.split("@")[0] ?? "You", passwordHash: null });
     await db.linkIdentity(provider.id, person.subject, user.id);
     await confirmProviderEmail(user);
     console.log("[mutinybim-web] account made through a sign-in provider", { provider: provider.id, userId: user.id });
-    return redirect(res, await afterSignIn(user.id, provider, returnTo), { "set-cookie": await startSession(user.id, provider.id) });
+    return redirect(res, await afterSignIn(user.id, provider, returnTo), { "set-cookie": [clearBind, await startSession(user.id, provider.id, req)] });
   }
 
   /** Finishes a Supabase Auth callback (Google OAuth PKCE, email confirmation, or password recovery). */
@@ -621,37 +763,40 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     if (flow === "recovery") {
       const cookiesOut = [
         clearPkce,
-        await startSession(synced.user.id, "recovery"),
+        await startSession(synced.user.id, "recovery", req),
         makeCookie(SUPABASE_RECOVERY_COOKIE, verified.accessToken, 600, "/reset-password"),
       ];
       return redirect(res, "/reset-password", { "set-cookie": cookiesOut });
     }
     const via = flow === "google" || verified.user.providers.includes("google") ? "google" : "supabase";
     const destination = synced.created && returnTo === "/models" ? "/models?welcome=1" : returnTo;
-    return redirect(res, destination, { "set-cookie": [clearPkce, await startSession(synced.user.id, via)] });
+    return redirect(res, destination, { "set-cookie": [clearPkce, await startSession(synced.user.id, via, req)] });
   }
 
   /** Back from the linked host: keep its pass, then show its models. */
   async function handleLinkedCallback(req: IncomingMessage, res: ServerResponse, url: URL, provider: LinkedProvider): Promise<void> {
+    const clearBind = makeCookie(OAUTH_BIND_COOKIE, "", 0, `/auth/${provider.id}/models/callback`);
     const current = await sessionUser(req);
-    if (!current) return redirect(res, "/login?return_to=%2Fmodels");
+    if (!current) return redirect(res, "/login?return_to=%2Fmodels", { "set-cookie": clearBind });
     const host = provider.label.replace(/^Log in with /i, "");
     const error = url.searchParams.get("error");
     if (error) {
       const words = error === "access_denied" ? `You didn't allow it on ${host}. Nothing changed; you can turn it on later under Settings.` : `${host} stopped (${error}${url.searchParams.get("error_description") ? `: ${url.searchParams.get("error_description")}` : ""}). Try again.`;
       const view = await modelsView(current, { kind: "error", text: words }, 400);
-      return html(res, view.status, view.body);
+      return html(res, view.status, view.body, { "set-cookie": clearBind });
     }
     const code = url.searchParams.get("code");
     const stateParam = url.searchParams.get("state");
-    const state = stateParam ? await db.takeOAuthState(stateParam) : null;
-    if (!code || !state || state.provider !== provider.id || !state.return_to.startsWith(LINK_STATE_PREFIX)) {
-      const view = await modelsView(current, { kind: "error", text: "That link expired or was already used. Start again." }, 400);
-      return html(res, view.status, view.body);
+    const browserNonce = cookies(req).get(OAUTH_BIND_COOKIE) ?? null;
+    const state = stateParam && browserNonce ? await db.takeOAuthState(bindOAuthState(stateParam, browserNonce)) : null;
+    const linkedReturn = state ? linkedReturnFor(current, state.return_to) : null;
+    if (!code || !state || state.provider !== provider.id || linkedReturn === null) {
+      const view = await modelsView(current, { kind: "error", text: "That link expired, was already used, or was opened in a different browser. Start again." }, 400);
+      return html(res, view.status, view.body, { "set-cookie": clearBind });
     }
     await linkedHosts.finish(provider, current, code, state.code_verifier);
-    const returnTo = safeReturn(state.return_to.slice(LINK_STATE_PREFIX.length));
-    return redirect(res, `${returnTo}${returnTo.includes("?") ? "&" : "?"}linked_models=${provider.id}`);
+    const returnTo = safeReturn(linkedReturn);
+    return redirect(res, `${returnTo}${returnTo.includes("?") ? "&" : "?"}linked_models=${provider.id}`, { "set-cookie": clearBind });
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -672,6 +817,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     if (method === "GET" && pathname === "/static/app.css") return send(res, 200, "text/css; charset=utf-8", await bundleCss(), { "cache-control": "public, max-age=300" });
     if (method === "GET" && pathname === "/static/confirm.js") return send(res, 200, "text/javascript; charset=utf-8", await readFile(path.join(APP_DIR, "public/confirm.js")), { "cache-control": "public, max-age=300" });
     if (method === "GET" && pathname === "/static/approvals.js") return send(res, 200, "text/javascript; charset=utf-8", await readFile(path.join(APP_DIR, "public/approvals.js")), { "cache-control": "public, max-age=300" });
+    if (method === "GET" && pathname === "/static/approval-feedback.js") return send(res, 200, "text/javascript; charset=utf-8", await readFile(path.join(APP_DIR, "public/approval-feedback.js")), { "cache-control": "public, max-age=300" });
     if (method === "GET" && pathname === "/static/settings.js") return send(res, 200, "text/javascript; charset=utf-8", await bundleSettings(), { "cache-control": "public, max-age=300" });
 
     if (method === "GET" && pathname === "/") return user ? redirect(res, "/models") : html(res, 200, landingPage(config));
@@ -700,16 +846,16 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
             if (synced === "email_in_use") {
               // The Supabase user stays unattached, but whoever knows this account's own password is its owner.
               const legacy = await localAccount();
-              if (legacy) return redirect(res, returnTo, { "set-cookie": await startSession(legacy.id, "password") });
+              if (legacy) return redirect(res, returnTo, { "set-cookie": await startSession(legacy.id, "password", req) });
               return html(res, 409, loginPage(config, { email, returnTo, flash: { kind: "error", text: "That email belongs to an existing MutinyBIM account. Log in with that account's password, or reset it." } }));
             }
             if (!synced) return html(res, 403, loginPage(config, { email, returnTo, flash: { kind: "error", text: "New accounts can't be made on this server right now." } }));
-            return redirect(res, returnTo, { "set-cookie": await startSession(synced.user.id, "password") });
+            return redirect(res, returnTo, { "set-cookie": await startSession(synced.user.id, "password", req) });
           } catch (err) {
             if (!(err instanceof SupabaseAuthError)) throw err;
             if (err.code === "invalid_credentials") {
               const legacy = await localAccount();
-              if (legacy) return redirect(res, returnTo, { "set-cookie": await startSession(legacy.id, "password") });
+              if (legacy) return redirect(res, returnTo, { "set-cookie": await startSession(legacy.id, "password", req) });
             }
             return html(res, err.status, loginPage(config, { email, returnTo, flash: { kind: "error", text: err.words } }));
           }
@@ -720,7 +866,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           const words = found && !found.password_hash ? "This account signs in through a linked account (no password). Use the button below." : "That email and password don't match an account. Check both and try again.";
           return html(res, 401, loginPage(config, { email, returnTo, flash: { kind: "error", text: words } }));
         }
-        return redirect(res, returnTo, { "set-cookie": await startSession(found.id, "password") });
+        return redirect(res, returnTo, { "set-cookie": await startSession(found.id, "password", req) });
       }
     }
 
@@ -768,10 +914,10 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           if (!(err instanceof SupabaseAuthError)) throw err;
           return html(res, err.status, supabaseResetPage({ email: user.email, flash: { kind: "error", text: err.words } }));
         }
-        await db.deleteSessionsOf(user.id);
+        await revokeUserCredentials(user.id, null);
         console.log("[mutinybim-web] password reset through supabase recovery", { userId: user.id });
         return redirect(res, "/models?reset=1", {
-          "set-cookie": [makeCookie(SUPABASE_RECOVERY_COOKIE, "", 0, "/reset-password"), await startSession(user.id, "reset")],
+          "set-cookie": [makeCookie(SUPABASE_RECOVERY_COOKIE, "", 0, "/reset-password"), await startSession(user.id, "reset", req)],
         });
       }
     }
@@ -788,8 +934,9 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         // The link is checked again where it is used up: of two uses at once, only one saves a password.
         const redeemed = await db.redeemPasswordReset(tokenHash, await hashPassword(password));
         if (!redeemed) return html(res, 410, resetPage({ token: reset[1], email: null }), TOKEN_PAGE);
+        await revokeUserCredentials(redeemed.id, null);
         console.log("[mutinybim-web] password reset with a reset link", { userId: redeemed.id });
-        return redirect(res, "/models?reset=1", { "set-cookie": await startSession(redeemed.id, "reset") });
+        return redirect(res, "/models?reset=1", { "set-cookie": await startSession(redeemed.id, "reset", req) });
       }
     }
 
@@ -838,7 +985,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
             if (synced === "email_in_use") return fail("An account with that email already exists. Log in instead.", 409);
             if (!synced) return fail("New accounts can't be made on this server right now.", 403);
             console.log("[mutinybim-web] account made", { userId: synced.user.id, auth: "supabase" });
-            return redirect(res, destination, { "set-cookie": await startSession(synced.user.id, "password") });
+            return redirect(res, destination, { "set-cookie": await startSession(synced.user.id, "password", req) });
           } catch (err) {
             if (!(err instanceof SupabaseAuthError)) throw err;
             return fail(err.words, err.status);
@@ -847,7 +994,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         if (await db.userByEmail(email)) return fail("An account with that email already exists. Log in instead.", 409);
         const created = await db.createUser({ id: randomUUID(), email, displayName: name, passwordHash: await hashPassword(password) });
         console.log("[mutinybim-web] account made", { userId: created.id });
-        redirect(res, destination, { "set-cookie": await startSession(created.id, "password") });
+        redirect(res, destination, { "set-cookie": await startSession(created.id, "password", req) });
         if (mailer) afterReplying(() => mailConfirmation(created));
         return;
       }
@@ -855,7 +1002,11 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
 
     if (method === "POST" && pathname === "/logout") {
       const token = cookies(req).get(SESSION_COOKIE);
-      if (token) await db.deleteSession(digest(token));
+      if (token) {
+        const hash = digest(token);
+        await db.deleteSession(hash);
+        disconnectSession(hash);
+      }
       return redirect(res, "/", { "set-cookie": sessionCookie("", 0) });
     }
 
@@ -880,8 +1031,9 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const linking = url.searchParams.get("link") === "1";
       if (linking && !user) return redirect(res, "/login?return_to=%2Fsettings");
       try {
-        const target = await startSignIn({ provider, redirectUri: callbackUri(provider), returnTo: linking ? `link:${returnTo}` : returnTo, db, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
-        return redirect(res, target);
+        const browserNonce = randomToken();
+        const target = await startSignIn({ provider, redirectUri: callbackUri(provider), returnTo: linking ? `link:${returnTo}` : returnTo, db, browserNonce, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
+        return redirect(res, target, { "set-cookie": makeCookie(OAUTH_BIND_COOKIE, browserNonce, 900, `/auth/${provider.id}/callback`) });
       } catch (err) {
         if (!(err instanceof SignInError)) throw err;
         console.error("[mutinybim-web] starting a provider sign-in failed", { provider: provider.id, err: err.message });
@@ -907,7 +1059,10 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         }
         if (method === "GET" && linkedRoute[2] === "start") {
           await db.answerLinkedOffer(user.id, provider.id);
-          return redirect(res, await linkedHosts.start(provider, returnTo));
+          const browserNonce = randomToken();
+          return redirect(res, await linkedHosts.start(provider, user, returnTo, browserNonce), {
+            "set-cookie": makeCookie(OAUTH_BIND_COOKIE, browserNonce, 900, `/auth/${provider.id}/models/callback`),
+          });
         }
         if (method === "GET" && linkedRoute[2] === "callback") return await handleLinkedCallback(req, res, url, provider);
       } catch (err) {
@@ -969,9 +1124,13 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       if (method === "POST") {
         const form = await readForm(req);
         const name = (form.get("name") ?? "").trim().slice(0, 120);
-        const start: StarterKind = form.get("start") === "sample" ? "sample" : "blank";
+        const start = form.get("start") ?? DEFAULT_STARTER;
         if (!name) {
           const view = await modelsView(user, { kind: "error", text: "Give the model a name." }, 400);
+          return html(res, view.status, view.body);
+        }
+        if (!isStarterKind(start) || !previewOfStarter(start)) {
+          const view = await modelsView(user, { kind: "error", text: "That model starter is not available. Choose one of the starters below." }, 400);
           return html(res, view.status, view.body);
         }
         const key = form.get("creation_key") ?? randomUUID();
@@ -1009,6 +1168,31 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         return html(res, view.status, view.body);
       }
       return redirect(res, "/models");
+    }
+
+    const forkRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/fork$/);
+    if (user && forkRoute?.[1] && (method === "GET" || method === "POST")) {
+      const source = await ownModel(user, forkRoute[1]);
+      if (method === "GET") return html(res, 200, forkPage(config, user, source, (await models.head(source.id)).revision));
+      const form = await readForm(req);
+      const nonce = form.get("creation_key") ?? "";
+      const name = (form.get("name") ?? "").trim();
+      const rawRevision = form.get("source_revision") ?? "";
+      const revision = Number(rawRevision);
+      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(nonce) || !name || name.length > 120 || !/^\d+$/.test(rawRevision) || !Number.isSafeInteger(revision)) {
+        throw new Refusal(400, "Open the fork form again, name the copy and confirm the source revision.");
+      }
+      const prior = await creator.forkReceipt(user.id, nonce, source.id, revision);
+      if (prior?.state === "ready" && prior.name === name) return redirect(res, `/m/${prior.model_id}?view=plan`);
+      const model = await models.head(source.id);
+      if (model.revision !== revision) throw new Refusal(409, "The original changed. Open the fork form again to review the saved revision.");
+      await ownModel(user, source.id);
+      const result = await creator.fork(user.id, nonce, name, model, config.modelLimit);
+      if (result === "quota") throw new Refusal(409, "Your account has no free model slot for this fork.");
+      if (result === "conflict") throw new Refusal(409, "This form already requested a different model. Use a fresh fork form.");
+      if (result === "busy") throw new Refusal(503, "This fork is still being created. Reopen My models or submit the same form again.");
+      if (result.state === "abandoned") throw new Refusal(410, "The fork could not be saved. Reopen the original and use a fresh form.");
+      return redirect(res, `/m/${result.model_id}?view=plan`);
     }
     const modelAction = pathname.match(/^\/models\/([a-z0-9-]+)\/(rename|delete)$/);
     if (user && method === "POST" && modelAction?.[1]) {
@@ -1158,11 +1342,98 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     }
 
     // A model's stored files (#30): anyone who can open the model can list and download them, view-only included.
+    const copyAccessRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/copy-access(?:\/([A-Za-z0-9_-]{1,64}))?$/);
+    if (user && copyAccessRoute?.[1]) {
+      const { model } = await reachableModel(user, copyAccessRoute[1]);
+      const copies = await models.copySharing(model.id, user.id);
+      if (method === "GET" && !copyAccessRoute[2]) {
+        const usedIds = [...new Set(copies.flatMap((copy) => copy.shares.map((share) => share.userId)))];
+        const people = new Map((await Promise.all(usedIds.map((id) => db.userById(id)))).flatMap((p) => p ? [[p.id, p] as const] : []));
+        return html(res, 200, copyAccessPage(config, user, model, copies, people, url.searchParams.get("saved") === "1"), { "cache-control": "no-store" });
+      }
+      if (method === "POST" && copyAccessRoute[2]) {
+        const copyId = copyAccessRoute[2];
+        const copy = copies.find((item) => item.id === copyId);
+        if (!copy) throw new Refusal(404, "There is no private working copy you created at that address.");
+        const form = await readForm(req);
+        const decision = form.get("copy_access");
+        let target: string;
+        if (decision === "remove") {
+          target = form.get("recipient") ?? "";
+          if (!copy.shares.some((share) => share.userId === target)) throw new Refusal(404, "There is no such copy share.");
+        } else {
+          if (decision !== "read" && decision !== "edit") throw new Refusal(400, "Choose whether this person can view or edit the copy.");
+          const email = normalizeInviteEmail(form.get("email") ?? "");
+          const recipient = EMAIL_SHAPE.test(email) ? await db.userByEmail(email) : null;
+          if (!recipient || recipient.id === user.id || !recipient.email_confirmed_at || !await db.accessTo(recipient.id, model.id)) {
+            throw new Refusal(400, "Choose another person with a confirmed email address and existing model access.");
+          }
+          target = recipient.id;
+        }
+        if (!await models.changeCopyShare(model.id, { copyId, creatorId: user.id, userId: target, capability: decision === "remove" ? null : decision })) {
+          throw new Refusal(409, "That copy is no longer available for this sharing change.");
+        }
+        await refreshCopyAccess(model.id, target);
+        return redirect(res, `/models/${model.id}/copy-access?saved=1`);
+      }
+    }
+
+    const noteRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/publish-notes$/);
+    if (user && noteRoute?.[1] && (method === "GET" || method === "POST")) {
+      const owned = await db.accessTo(user.id, noteRoute[1]);
+      if (owned?.access !== "owner") throw new Refusal(404, "You cannot publish notes on this model.");
+      const notes = await notePublication.notes(owned.model.id, user.id);
+      if (method === "GET") return html(res, 200, notePublicationPage(config, user, owned.model, notes), { "cache-control": "private, no-store" });
+      const form = await readForm(req);
+      const note = notes.find((row) => row.id === form.get("note_id") && row.digest === form.get("note_digest"));
+      if (!note) throw new Refusal(409, "That note is not yours to publish at this revision. Review the current notes and try again.");
+      const publicNote = form.get("public_note")?.trim() ?? "";
+      if (!publicNote || publicNote.length > 1000) throw new Refusal(400, "Write the exact public wording, from 1 to 1000 characters.");
+      const approval = await approvals.create({
+        userId: user.id, clientName: "Your note review", modelId: owned.model.id, modelName: owned.model.name,
+        summary: `Publish the reviewed wording for “${note.title}” on Main at Rev ${note.revision}`,
+        details: [`Public wording (visible to everyone who can read the model): ${publicNote}`],
+        kind: "edit", key: null, landing: { format: "mutiny-note-publication/v1", noteId: note.id, revision: note.revision, digest: note.digest, publicNote },
+      });
+      return redirect(res, `/approvals/${approval.id}`);
+    }
+
     const filesRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files$/);
     if (user && method === "GET" && filesRoute?.[1]) {
       const { model, access } = await reachableModel(user, filesRoute[1]);
+      const branchId = url.searchParams.get("branch");
+      if (branchId !== null) {
+        const scope = `${model.id}~${branchId}`;
+        const copy = await copyExportAccess(user.id, scope);
+        if (!copy) throw new Refusal(404, NO_FILE);
+        const files = await fileStore.copyExports(scope);
+        if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
+        return html(res, 200, filesPage(config, user, model, copy.canWrite ? "edit" : "view", files, new Map(), { id: branchId, name: copy.name }), { "cache-control": "private, no-store" });
+      }
       const files = await db.files.of(model.id);
       return html(res, 200, filesPage(config, user, model, access, files, await fileStore.describe(files)));
+    }
+    const copyFileRoute = pathname.match(/^\/models\/([a-z0-9-]+)\/files\/copy\/([A-Za-z0-9_-]{1,64})\/(f-[0-9a-f]{32})$/);
+    if (user && method === "GET" && copyFileRoute?.[1] && copyFileRoute[2] && copyFileRoute[3]) {
+      const scope = `${copyFileRoute[1]}~${copyFileRoute[2]}`;
+      if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
+      const file = await fileStore.copyExport(scope, copyFileRoute[3]);
+      const stored = file ? await fileStore.open(file) : null;
+      if (!file || !stored || stored.sizeBytes !== file.size_bytes) throw new Refusal(404, NO_FILE);
+      if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
+      res.writeHead(200, {
+        "content-type": file.content_type,
+        "content-length": String(stored.sizeBytes),
+        "content-disposition": `attachment; filename="${file.download_name}"`,
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+        etag: `"${file.sha256}"`,
+      });
+      // Someone cancelling a download isn't an error.
+      await pipeline(createReadStream(stored.path), res).catch((err: unknown) => {
+        if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
+      });
+      return;
     }
     const fileRoute = pathname.match(/^\/files\/(f-[0-9a-f]{32})$/);
     if (user && method === "GET" && fileRoute?.[1]) {
@@ -1240,11 +1511,10 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       }
     }
     if (user && requestConfirmation) {
-      const linked = await db.identitiesOf(user.id);
-      const options = { passwordFree: await recentProviderSignIn(req), linkedModels: await linkedSwitches(user) };
-      if (!mailer) return html(res, 404, settings(user, linked, { ...options, flash: { kind: "error", text: "This server sends no email." } }));
-      if (user.email_confirmed_at) return html(res, 200, settings(user, linked, { ...options, flash: { kind: "ok", text: "Your email is already confirmed." } }));
-      html(res, 200, settings(user, linked, { ...options, flash: { kind: "ok", text: `Check ${user.email} for your confirmation link. Open the latest link within ${CONFIRM_LINK_HOURS} hours while logged in to this account.` } }));
+      const options = { passwordFree: await recentProviderSignIn(req) };
+      if (!mailer) return html(res, 404, await renderSettings(user, req, { ...options, flash: { kind: "error", text: "This server sends no email." } }));
+      if (user.email_confirmed_at) return html(res, 200, await renderSettings(user, req, { ...options, flash: { kind: "ok", text: "Your email is already confirmed." } }));
+      html(res, 200, await renderSettings(user, req, { ...options, flash: { kind: "ok", text: `Check ${user.email} for your confirmation link. Open the latest link within ${CONFIRM_LINK_HOURS} hours while logged in to this account.` } }));
       return afterReplying(() => mailConfirmation(user));
     }
 
@@ -1253,26 +1523,66 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const provider = linked ? config.providers.find((p) => p.id === linked) : undefined;
       const linkedProvider = url.searchParams.get("linked_models") ? linkedHosts.provider(url.searchParams.get("linked_models") ?? "") : null;
       const flash: Flash | null = provider ? { kind: "ok", text: `Linked. You can now log in with ${provider.label.replace(/^Log in with /i, "")}.` } : linkedProvider ? { kind: "ok", text: `On. Your ${linkedProvider.models.label} show on My models.` } : url.searchParams.get("confirmed") === "1" && user.email_confirmed_at ? { kind: "ok", text: "Your email is confirmed." } : null;
-      return html(res, 200, settings(user, await db.identitiesOf(user.id), { passwordFree: await recentProviderSignIn(req), flash, linkedModels: await linkedSwitches(user) }));
+      return html(res, 200, await renderSettings(user, req, { passwordFree: await recentProviderSignIn(req), flash }));
+    }
+    const unlinkIdentityRoute = pathname.match(/^\/settings\/identities\/([a-z0-9-]+)\/unlink$/);
+    if (user && method === "POST" && unlinkIdentityRoute?.[1]) {
+      const provider = providerOf(unlinkIdentityRoute[1]);
+      const name = provider.label.replace(/^Log in with /i, "");
+      const outcome = await db.unlinkIdentity(user.id, provider.id);
+      if (outcome === "last_auth_method") {
+        return html(res, 409, await renderSettings(user, req, { passwordFree: await recentProviderSignIn(req), flash: { kind: "error", text: `Can't unlink ${name}: it is your only way to log in. Set a password or link another account first.` } }));
+      }
+      if (outcome === "not_found") {
+        return html(res, 404, await renderSettings(user, req, { passwordFree: await recentProviderSignIn(req), flash: { kind: "error", text: `${name} isn't linked to your account.` } }));
+      }
+      const host = linkedHosts.provider(provider.id);
+      if (host) await linkedHosts.unlink(user, host);
+      console.log("[mutinybim-web] unlinked a sign-in", { provider: provider.id, userId: user.id });
+      return html(res, 200, await renderSettings(user, req, { passwordFree: await recentProviderSignIn(req), flash: { kind: "ok", text: `Unlinked ${name}. It can no longer sign in to this account.` } }));
+    }
+    if (user && pathname === "/settings/sessions/revoke-others" && method === "POST") {
+      const token = sessionToken(req);
+      const currentHash = token ? digest(token) : null;
+      await db.deleteSessionsOf(user.id, currentHash);
+      disconnectOtherSessions(user.id, currentHash);
+      console.log("[mutinybim-web] signed out all other sessions", { userId: user.id });
+      return html(res, 200, await renderSettings(user, req, { passwordFree: await recentProviderSignIn(req), flash: { kind: "ok", text: "Signed out all other browsers and closed their open model tabs." } }));
+    }
+    const revokeSessionRoute = pathname.match(/^\/settings\/sessions\/([0-9a-f-]{36})\/revoke$/);
+    if (user && method === "POST" && revokeSessionRoute?.[1]) {
+      const targetId = revokeSessionRoute[1];
+      const token = sessionToken(req);
+      const currentInfo = token ? await db.session(digest(token)) : null;
+      const revoked = await db.deleteSessionById(targetId, user.id);
+      if (!revoked) {
+        return html(res, 404, await renderSettings(user, req, { passwordFree: await recentProviderSignIn(req), flash: { kind: "error", text: "That session is already signed out." } }));
+      }
+      disconnectSessionById(targetId);
+      console.log("[mutinybim-web] revoked a browser session", { userId: user.id, sessionId: targetId });
+      if (currentInfo?.id === targetId) {
+        return redirect(res, "/login", { "set-cookie": sessionCookie("", 0) });
+      }
+      return html(res, 200, await renderSettings(user, req, { passwordFree: await recentProviderSignIn(req), flash: { kind: "ok", text: "Session revoked. That browser was signed out and its open model tabs were closed." } }));
     }
     const linkedOff = pathname.match(/^\/settings\/linked\/([a-z0-9-]+)\/off$/);
     if (user && method === "POST" && linkedOff?.[1]) {
       const provider = linkedProviderOf(linkedOff[1]);
       await linkedHosts.unlink(user, provider);
-      return html(res, 200, settings(user, await db.identitiesOf(user.id), { flash: { kind: "ok", text: `Off. ${provider.models.label} no longer show here, and your assistants can't reach them through this app.` }, linkedModels: await linkedSwitches(user) }));
+      return html(res, 200, await renderSettings(user, req, { flash: { kind: "ok", text: `Off. ${provider.models.label} no longer show here, and your assistants can't reach them through this app.` } }));
     }
     if (user && pathname === "/settings/profile" && method === "POST") {
       const name = ((await readForm(req)).get("name") ?? "").trim().slice(0, 80);
-      if (!name) return html(res, 400, settings(user, await db.identitiesOf(user.id), { flash: { kind: "error", text: "Your name can't be empty." } }));
+      if (!name) return html(res, 400, await renderSettings(user, req, { flash: { kind: "error", text: "Your name can't be empty." } }));
       await db.renameUser(user.id, name);
       const fresh = (await db.userById(user.id)) ?? user;
-      return html(res, 200, settings(fresh, await db.identitiesOf(user.id), { flash: { kind: "ok", text: "Saved." }, linkedModels: await linkedSwitches(fresh) }));
+      return html(res, 200, await renderSettings(fresh, req, { flash: { kind: "ok", text: "Saved." } }));
     }
     if (user && pathname === "/settings/password" && method === "POST") {
       const form = await readForm(req);
       const password = form.get("password") ?? "";
       const passwordFree = await recentProviderSignIn(req);
-      const fail = async (status: number, text: string) => html(res, status, settings(user, await db.identitiesOf(user.id), { passwordFree, flash: { kind: "error", text }, linkedModels: await linkedSwitches(user) }));
+      const fail = async (status: number, text: string) => html(res, status, await renderSettings(user, req, { passwordFree, flash: { kind: "error", text } }));
       if (!throttle.allow(`password:${user.id}`)) return fail(429, "Too many tries. Wait ten minutes, then try again.");
       if (password.length < 8) return fail(400, "Use a new password of at least 8 characters.");
       if (config.supabase) {
@@ -1287,18 +1597,18 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
           return fail(err.status, words);
         }
         const token = sessionToken(req);
-        await db.deleteSessionsOf(user.id, token ? digest(token) : null);
+        await revokeUserCredentials(user.id, token ? digest(token) : null);
         console.log("[mutinybim-web] password updated in supabase", { userId: user.id });
         const fresh = (await db.userById(user.id)) ?? user;
-        return html(res, 200, settings(fresh, await db.identitiesOf(user.id), { flash: { kind: "ok", text: "Password saved. You were signed out on every other device." }, linkedModels: await linkedSwitches(fresh) }));
+        return html(res, 200, await renderSettings(fresh, req, { flash: { kind: "ok", text: "Password saved. All other browsers, agent keys, and AI assistant connections were signed out." } }));
       }
       if (user.password_hash && !passwordFree && !(await verifyPassword(form.get("current") ?? "", user.password_hash))) return fail(401, "Your current password isn't right. Forgot it? Log out, then use “Forgot your password?” on the log-in page.");
       await db.setPassword(user.id, await hashPassword(password));
       const token = sessionToken(req);
-      await db.deleteSessionsOf(user.id, token ? digest(token) : null);
+      await revokeUserCredentials(user.id, token ? digest(token) : null);
       console.log("[mutinybim-web] password set", { userId: user.id, recovery: passwordFree });
       const fresh = (await db.userById(user.id)) ?? user;
-      return html(res, 200, settings(fresh, await db.identitiesOf(user.id), { flash: { kind: "ok", text: "Password saved. You were signed out on every other device." }, linkedModels: await linkedSwitches(fresh) }));
+      return html(res, 200, await renderSettings(fresh, req, { flash: { kind: "ok", text: "Password saved. All other browsers, agent keys, and AI assistant connections were signed out." } }));
     }
     if (user && pathname === "/settings/scheme" && method === "POST") {
       const json = (req.headers["content-type"] ?? "").startsWith("application/json");
@@ -1348,21 +1658,47 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     const approvalRoute = pathname.match(/^\/approvals\/([0-9a-f-]{36})$/);
     if (user && approvalRoute?.[1]) {
       const id = approvalRoute[1];
-      if (method === "GET") {
-        const item = await approvals.get(user.id, id);
-        return item ? html(res, 200, approvalPage(config, user, item)) : html(res, 404, messagePage(config, user, "Not found", "That approval request isn't yours, or it was dropped after 30 minutes. Nothing changed.", { href: "/approvals", label: "Approvals" }));
-      }
-      if (method === "POST") {
+      const hidden = "That approval request isn't yours, or you no longer have access to review it. Nothing changed.";
+      const headers = { "cache-control": "no-store" };
+      const mode = approvalPlanMode(url.searchParams.get("view"));
+      const wantsJson = method === "POST" && (req.headers.accept ?? "").includes("application/json");
+      const notFound = () => wantsJson ? json(res, 404, { error: hidden }) : html(res, 404, messagePage(config, user, "Not found", hidden, { href: "/approvals", label: "Approvals" }), headers);
+      if (method === "GET" || method === "POST") {
+        const pending = await approvals.get(user.id, id);
+        if (!pending) return notFound();
+        const form = method === "POST" ? await readForm(req) : null;
+        let stale = false;
+        const review = pending.kind === "retry" ? approvalPlanEvidence(pending.landing) : undefined;
+        const returned = pending.kind === "retry" ? returnedPlanReview(pending.landing) : undefined;
+        if ((review || returned) && !await canReviewPlan(user.id, pending.modelId)) return notFound();
+        if (review) {
+          const baseModelId = baseModelOf(pending.modelId);
+          const head = await models.headFor(baseModelId, pending.modelId);
+          if (!head) return notFound();
+          stale = head.modelId !== pending.modelId || head.revision !== review.baseRevision;
+        }
+        if (!form) return html(res, 200, approvalPage(config, user, pending, mode, stale), headers);
         // The editor's notice answers in the background and reads the result as JSON; a page form gets the page.
-        const wantsJson = (req.headers.accept ?? "").includes("application/json");
-        const decision = (await readForm(req)).get("decision");
-        if (decision !== "approve" && decision !== "decline") throw new Refusal(400, "Choose Approve or Decline. Nothing changed.");
+        const decision = form.get("decision");
+        if (decision !== "approve" && decision !== "decline" && decision !== "return") throw new Refusal(400, "Choose Approve, Decline or Return for changes. Nothing changed.");
+        if (decision !== "decline" && stale) {
+          const words = "The saved revision changed since this proposal. Nothing changed from this request. Ask your assistant to preview it again.";
+          return wantsJson ? json(res, 409, { error: words }) : html(res, 409, approvalPage(config, user, pending, mode, true), headers);
+        }
+        if (decision === "return") {
+          const recipient = requestedPlanReview(pending.landing)?.recipientGrant;
+          if (!recipient || !await db.assistantGrantExists(recipient)) throw new Refusal(409, "The requesting assistant cannot receive feedback for this request. Nothing changed.");
+          const feedback = readReviewFeedback(pending, form);
+          if (typeof feedback === "string") throw new Refusal(400, feedback);
+          const item = await approvals.returnForChanges(user.id, id, feedback);
+          if (!item) throw new Refusal(409, "This request is not waiting for feedback. Nothing changed.");
+          return wantsJson ? json(res, 200, { id: item.id, state: "returned", outcome: item.outcome, title: approvalTitle(item) }) : html(res, 200, approvalPage(config, user, item), headers);
+        }
         const item = await approvals.answer(user.id, id, decision === "approve");
-        if (!item && wantsJson) return json(res, 404, { error: "That approval request isn't yours, or it was dropped after 30 minutes. Nothing changed." });
-        if (!item) return html(res, 404, messagePage(config, user, "Not found", "That approval request isn't yours, or it was dropped after 30 minutes. Nothing changed.", { href: "/approvals", label: "Approvals" }));
+        if (!item) return notFound();
         console.log("[mutinybim-web] a person answered an assistant's change", { userId: user.id, approved: decision === "approve", state: item.state });
         if (wantsJson) return json(res, 200, { id: item.id, state: item.state, outcome: item.outcome, title: approvalTitle(item) });
-        return html(res, 200, approvalPage(config, user, item));
+        return html(res, 200, approvalPage(config, user, item), headers);
       }
     }
 
@@ -1377,6 +1713,7 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     const keyDelete = pathname.match(/^\/connect\/keys\/([0-9a-f-]{36})\/delete$/);
     if (user && method === "POST" && keyDelete?.[1]) {
       await db.deleteAgentKey(keyDelete[1], user.id);
+      disconnectAgentKey(keyDelete[1]);
       return html(res, 200, await connectView(user, null, { kind: "ok", text: "Turned off. Assistants using that key can no longer reach your models." }));
     }
 
@@ -1407,17 +1744,93 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     }
     const buildingModel = pathname.match(/^\/api\/projects\/([^/]+)\/building-model$/);
     if (user && method === "GET" && buildingModel?.[1]) {
-      const { model } = await reachableModel(user, decodeURIComponent(buildingModel[1]));
+      const decodedModelId = safeDecodeUriComponent(buildingModel[1]);
+      if (!decodedModelId) return json(res, 400, { error: "Invalid model id." });
+      const { model, access } = await reachableModel(user, decodedModelId);
       const branch = url.searchParams.get("branch");
+      if (branch && !await models.copyAdmission(model.id, `${model.id}~${branch}`, user.id, access !== "view")) {
+        return json(res, 404, { error: "No such branch on this model." });
+      }
       return json(res, 200, { projectNumber: "", references: [], authority: branch ? { url: syncUrl, modelId: `${model.id}~${branch}`, mainModelId: model.id, branchId: branch } : { url: syncUrl, modelId: model.id } });
+    }
+
+    // Authenticated thermal simulation, ASHRAE 90.1/183 envelope summary, and EnergyPlus 26.1 epJSON export.
+    if (pathname === "/api/thermal/run" || pathname === "/api/thermal/envelope" || pathname === "/api/thermal/epjson") {
+      if (!user) return json(res, 401, { error: "You are signed out. Log in again." });
+      const rawModelId = (url.searchParams.get("model") ?? "").trim();
+      if (!rawModelId) return json(res, 400, { error: "Pass ?model=<model id>." });
+      const baseModelId = parseBranchModelId(rawModelId)?.baseModelId ?? rawModelId;
+      const { model, access } = await reachableModel(user, baseModelId);
+      if (!await models.copyAdmission(model.id, rawModelId, user.id, access !== "view")) return json(res, 404, { error: "No such branch on this model." });
+      const head = await models.headFor(model.id, rawModelId);
+      if (!head) return json(res, 404, { error: "No such branch on this model." });
+
+      if (method === "POST" && pathname === "/api/thermal/run") {
+        const compiled = compileModelToEpJson(head);
+        const validation = validateEpJsonDocument(compiled.epJson);
+        if (!validation.ok) {
+          return json(res, 422, { ok: false, engine: "epjson_compiler", errors: validation.errors, warnings: compiled.warnings });
+        }
+        const remoteUrl = (process.env.MUTINYBIM_THERMAL_WORKER_URL ?? process.env.THERMAL_WORKER_URL ?? "").trim();
+        if (remoteUrl) {
+          const apiKey = (process.env.MUTINYBIM_THERMAL_WORKER_API_KEY ?? process.env.THERMAL_WORKER_API_KEY ?? "").trim();
+          const httpSolver = new HttpThermalSolver({
+            endpoint: remoteUrl,
+            ...(apiKey ? { apiKey } : {}),
+            fetchFn: createThermalWorkerFetch(),
+          });
+          const solved = await httpSolver.solve({ model: head });
+          return json(res, solved.status === "succeeded" ? 200 : 502, {
+            ok: solved.status === "succeeded",
+            mode: "http_worker",
+            engineVersion: solved.engineVersion,
+            result: solved,
+            counts: compiled.counts,
+          });
+        }
+        const refSolver = new AnalyticalDesignDaySolver();
+        const solved = await refSolver.solve({ model: head });
+        return json(res, 200, {
+          ok: solved.status === "succeeded",
+          mode: "ashrae_design_day_reference",
+          result: solved,
+          counts: compiled.counts,
+        });
+      }
+
+      if (method === "GET" && pathname === "/api/thermal/epjson") {
+        const compiled = compileModelToEpJson(head);
+        const safeName = (head.modelId || "mutinybim").replace(/[^A-Za-z0-9._-]+/g, "_");
+        return send(res, 200, "application/json; charset=utf-8", compiled.jsonText, {
+          "x-energyplus-digest": compiled.digest,
+          "content-disposition": `attachment; filename="${safeName}-energyplus-26.1.epJSON"`,
+        });
+      }
+
+      if (method === "GET" && pathname === "/api/thermal/envelope") {
+        const report = extractThermalEnvelopeAndAssumptions(head);
+        return json(res, 200, {
+          assemblies: report.assemblies,
+          byOrientation: report.byOrientation,
+          totals: report.totals,
+          spaceAssumptions: report.spaceAssumptions,
+          simulationBasis: report.simulationBasis,
+          warnings: report.warnings,
+        });
+      }
+      return json(res, 405, { error: "Method not allowed." });
     }
 
     const editorPage = pathname.match(/^\/m\/([a-z0-9-]+)\/?$/);
     if (user && method === "GET" && editorPage?.[1]) {
       const { model, access } = await reachableModel(user, editorPage[1]);
+      const branch = url.searchParams.get("branch");
+      const copy = branch ? await models.copyAdmission(model.id, `${model.id}~${branch}`, user.id, access !== "view") : undefined;
+      if (copy === null) return html(res, 404, messagePage(config, user, "Copy not found", "Switch back to Main, or open a copy shared with you."));
       if (!editor) return html(res, 503, messagePage(config, user, "The editor is off", "This server was started without the editor."));
       const owner = access === "owner" ? null : ((await db.userById(model.owner_id))?.display_name ?? "its owner");
-      const pageData = JSON.stringify({ modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, quoteLabel: config.quote?.label ?? null, access, owner, colorScheme: user.color_scheme }).replace(/</g, "\\u003c");
+      const pageAccess = copy ? (copy.canWrite ? (access === "owner" ? "owner" : "edit") : "view") : access;
+      const pageData = JSON.stringify({ modelId: model.id, modelName: model.name, userId: user.id, displayName: user.display_name, quoteLabel: config.quote?.label ?? null, access: pageAccess, owner, colorScheme: user.color_scheme }).replace(/</g, "\\u003c");
       return html(res, 200, editorHtml(model.name, pageData, user.color_scheme));
     }
 
@@ -1426,8 +1839,9 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       if (await editor.handle(req, res, url)) return;
     }
     if (pathname.startsWith("/assets/bim-ui/")) {
-      const file = path.resolve(APP_DIR, "../../packages/bim-ui/assets", `.${path.sep}${decodeURIComponent(pathname.slice("/assets/bim-ui/".length))}`);
-      if (file.startsWith(path.resolve(APP_DIR, "../../packages/bim-ui/assets") + path.sep)) {
+      const assetRel = safeDecodeUriComponent(pathname.slice("/assets/bim-ui/".length));
+      const file = assetRel === null ? null : path.resolve(APP_DIR, "../../packages/bim-ui/assets", `.${path.sep}${assetRel}`);
+      if (file && file.startsWith(path.resolve(APP_DIR, "../../packages/bim-ui/assets") + path.sep)) {
         try {
           return send(res, 200, file.endsWith(".svg") ? "image/svg+xml" : "image/png", await readFile(file), { "cache-control": "public, max-age=3600" });
         } catch (err) {
@@ -1469,9 +1883,24 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     });
   });
 
+  type ConnectionAuth =
+    | { readonly kind: "session"; readonly sessionId: string; readonly tokenHash: string }
+    | { readonly kind: "agentKey"; readonly keyId: string; readonly keyHash: string }
+    | { readonly kind: "assistant" };
+
   // The model server: one address for every model and branch; the first hello names the model.
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024, perMessageDeflate: false });
   server.on("upgrade", (req, socket, head) => {
+    const onPreUpgradeError = () => {
+      socket.destroy();
+    };
+    socket.on("error", onPreUpgradeError);
+    const rejectUpgrade = (status: number, reason: string, body: string) => {
+      if (!socket.destroyed && socket.writable) {
+        socket.write(`HTTP/1.1 ${status} ${reason}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${body}`);
+      }
+      socket.destroy();
+    };
     void (async () => {
       const url = new URL(req.url ?? "/", config.origin);
       if (url.pathname !== "/sync") {
@@ -1479,33 +1908,137 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         return;
       }
       const key = url.searchParams.get("key");
-      const person = key ? await db.userByAgentKey(digest(key)) : await sessionUser(req);
-      if (!person) {
+      let person: UserRow | null = null;
+      let auth: ConnectionAuth | null = null;
+      if (key) {
+        const keyHash = digest(key);
+        const found = await db.agentKeyByHash(keyHash);
+        if (found) {
+          person = found.user;
+          auth = { kind: "agentKey", keyId: found.key.id, keyHash };
+        }
+      } else {
+        if (!sameOrigin(req)) {
+          console.warn("[mutinybim-web] a browser model connection was refused: foreign origin");
+          rejectUpgrade(403, "Forbidden", "Cross-origin WebSocket connections are not allowed.");
+          return;
+        }
+        const token = sessionToken(req);
+        if (token) {
+          const tokenHash = digest(token);
+          const info = await db.session(tokenHash);
+          if (info) {
+            touchSessionIfStale(tokenHash);
+            person = info.user;
+            auth = { kind: "session", sessionId: info.id, tokenHash };
+          }
+        }
+      }
+      if (!person || !auth) {
         console.warn("[mutinybim-web] a model connection was refused: not signed in", { agentKey: Boolean(key) });
-        socket.write("HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nSign in (or use an agent key from Connect an assistant) to open this model.");
-        socket.destroy();
+        rejectUpgrade(401, "Unauthorized", "Sign in (or use an agent key from Connect an assistant) to open this model.");
         return;
       }
-      wss.handleUpgrade(req, socket, head, (ws) => serveSocket(ws, person, url.searchParams.get("model"), Boolean(key)));
+      if (socket.destroyed) return;
+      socket.off("error", onPreUpgradeError);
+      const resolvedPerson = person;
+      const resolvedAuth = auth;
+      wss.handleUpgrade(req, socket, head, (ws) => serveSocket(ws, resolvedPerson, url.searchParams.get("model"), resolvedAuth));
     })().catch((err: unknown) => {
       console.error("[mutinybim-web] model socket upgrade failed", { err });
       socket.destroy();
     });
   });
 
-  /** Open model connections, by base model, so losing access disconnects at once. */
-  interface LiveModelConnection { readonly base: string; readonly userId: string; readonly access: ModelAccess; active: boolean; readonly endpoint: ModelEndpoint }
+  /** Open model connections, by base model, so losing access or revoking a session disconnects at once. */
+  interface LiveModelConnection {
+    readonly base: string;
+    readonly modelId: string;
+    readonly userId: string;
+    readonly access: ModelAccess;
+    readonly canWrite: boolean;
+    readonly auth: ConnectionAuth;
+    active: boolean;
+    readonly endpoint: ModelEndpoint;
+  }
+  interface TrackedSocket {
+    readonly ws: WebSocket;
+    readonly userId: string;
+    readonly auth: ConnectionAuth;
+  }
   const live = new Map<string, Set<LiveModelConnection>>();
-  function closeChanged(entry: LiveModelConnection): void {
+  const liveSockets = new Set<TrackedSocket>();
+
+  function closeWith(entry: LiveModelConnection, code: number, reason: string): void {
     if (!entry.active) return;
     entry.active = false;
-    entry.endpoint.close(4403, "Your access to this model changed. Reopen it from My models.");
+    entry.endpoint.close(code, reason);
   }
+  function closeChanged(entry: LiveModelConnection): void {
+    closeWith(entry, 4403, "Your access to this model changed. Reopen it from My models.");
+  }
+  function closeMatching(predicate: (userId: string, auth: ConnectionAuth) => boolean, code: number, reason: string): void {
+    for (const set of live.values()) {
+      for (const entry of set) {
+        if (predicate(entry.userId, entry.auth)) closeWith(entry, code, reason);
+      }
+    }
+    for (const tracked of liveSockets) {
+      if (predicate(tracked.userId, tracked.auth)) {
+        try {
+          tracked.ws.close(code, reason);
+        } catch {
+          tracked.ws.terminate();
+        }
+      }
+    }
+  }
+  function disconnectSession(tokenHash: string): void {
+    sessionTouchAt.delete(tokenHash);
+    closeMatching((_, auth) => auth.kind === "session" && auth.tokenHash === tokenHash, 4401, "You signed out.");
+  }
+  function disconnectSessionById(sessionId: string): void {
+    closeMatching((_, auth) => auth.kind === "session" && auth.sessionId === sessionId, 4401, "This session was signed out.");
+  }
+  function disconnectOtherSessions(userId: string, exceptTokenHash: string | null): void {
+    closeMatching(
+      (uid, auth) => uid === userId && auth.kind === "session" && (!exceptTokenHash || auth.tokenHash !== exceptTokenHash),
+      4401,
+      "This session was signed out from another browser.",
+    );
+  }
+  function disconnectAgentKey(keyId: string): void {
+    closeMatching((_, auth) => auth.kind === "agentKey" && auth.keyId === keyId, 4401, "This agent key was turned off.");
+  }
+  async function revokeUserCredentials(userId: string, exceptSessionHash: string | null): Promise<void> {
+    await db.revokeAccountCredentials(userId, exceptSessionHash);
+    assistantTools.endUser(userId);
+    closeMatching(
+      (uid, auth) => uid === userId && !(auth.kind === "session" && exceptSessionHash && auth.tokenHash === exceptSessionHash),
+      4401,
+      "Your password changed. Sign in again to continue.",
+    );
+  }
+
   /** Closes connections to a model: everyone's (`userId` null, the model was deleted) or one person's. They reconnect and are checked again. */
   function disconnect(baseModelId: string, userId: string | null): void {
     for (const entry of live.get(baseModelId) ?? []) {
       if (userId === null || entry.userId === userId) closeChanged(entry);
     }
+  }
+
+  /** A copy grant changes only the live connections whose copy access changed. */
+  async function refreshCopyAccess(modelId: string, userId: string): Promise<void> {
+    await Promise.all([...(live.get(modelId) ?? [])].filter((entry) => entry.userId === userId && entry.modelId !== modelId)
+      .map(async (entry) => {
+        try {
+          const next = await models.copyAdmission(modelId, entry.modelId, userId, entry.access !== "view");
+          if (next?.canWrite !== entry.canWrite) closeChanged(entry);
+        } catch (error) {
+          closeChanged(entry);
+          throw error;
+        }
+      }));
   }
 
   async function refreshMemberAccess(modelId: string, userId: string): Promise<ModelAccess | null> {
@@ -1524,18 +2057,53 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
   /**
    * One connection to the model server, for a person: the first hello names
    * the model, the person's access to it is checked, and the connection
-   * joins that model's hub as `actorId` (the person, an agent run of
-   * theirs, or "*" for a key-holding tool server naming its own runs),
-   * read-only when the model was shared with them to view.
+   * joins that model's hub with a server-verified principal (never a wildcard
+   * for agent keys), read-only when the model was shared with them to view.
    */
-  const attach: AttachModel = (person, actorId, modelFromUrl, endpoint) => {
+  function attachConnection(
+    person: UserRow,
+    actorId: string,
+    modelFromUrl: string | null,
+    endpoint: ModelEndpoint,
+    savedSnapshotReceipts: boolean | undefined,
+    auth: ConnectionAuth,
+    onJoined?: () => void,
+  ): ReturnType<AttachModel> {
     let entry: LiveModelConnection | null = null;
-    const conn = { id: randomUUID(), send: (data: string) => { if (entry?.active !== false) endpoint.send(data); } };
+    let conn: HubConnection = {
+      id: randomUUID(),
+      send(data: string) {
+        if (entry?.active === false) return;
+        // Existing view and edit grants do not distinguish internal staff from
+        // outside reviewers. Until a grant explicitly names an internal team,
+        // only the model owner receives private note fields on this transport.
+        endpoint.send(withoutInternalNotesOnWire(data, entry?.access === "owner"));
+      },
+    };
     let joined: SyncHub | null = null;
+    async function authStillValid(binding: LiveModelConnection): Promise<boolean> {
+      if (binding.auth.kind === "session") {
+        if (!(await db.session(binding.auth.tokenHash))) {
+          closeWith(binding, 4401, "This session was signed out.");
+          return false;
+        }
+      } else if (binding.auth.kind === "agentKey") {
+        if (!(await db.agentKeyByHash(binding.auth.keyHash))) {
+          closeWith(binding, 4401, "This agent key was turned off.");
+          return false;
+        }
+      }
+      return true;
+    }
     async function current(binding: LiveModelConnection): Promise<boolean> {
       try {
+        if (!(await authStillValid(binding))) return false;
         const access = await db.accessTo(person.id, binding.base);
-        if (binding.active && access?.access === binding.access) return true;
+        if (binding.active && access?.access === binding.access) {
+          if (binding.modelId === binding.base) return true;
+          const copy = await models.copyAdmission(binding.base, binding.modelId, person.id, access.access !== "view");
+          if (binding.active && copy?.canWrite === binding.canWrite) return true;
+        }
       } catch (err) {
         closeChanged(binding);
         throw err;
@@ -1548,29 +2116,79 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       async receive(raw) {
         if (entry?.active === false) return;
         if (!joined) {
+          if (Buffer.byteLength(raw) > PRE_AUTH_WS_BYTES) {
+            endpoint.close(1009, "Initial hello message is too large.");
+            return;
+          }
           if (!raw.startsWith('{"type":"hello"')) {
             conn.send(JSON.stringify({ type: "error", message: "Say hello first: this connection has not named a model yet." }));
             return;
           }
-          const parsed: unknown = JSON.parse(raw);
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            conn.send(JSON.stringify({ type: "error", message: "Malformed hello message." }));
+            return;
+          }
           const helloModel = typeof parsed === "object" && parsed !== null && "modelId" in parsed && typeof parsed.modelId === "string" ? parsed.modelId : null;
           const requested = helloModel ?? modelFromUrl;
           if (!requested) return deny("Name a model: this server keeps many.");
+          let resolvedActorId = actorId;
+          let resolvedActorKind: "human" | "agent" = auth.kind === "session" ? "human" : parseAgentSubject(actorId) ? "agent" : "human";
+          let canonicalActor: import("@permitzip/bim-kernel").Actor | undefined;
+          if (auth.kind === "agentKey") {
+            const rawActor = typeof parsed === "object" && parsed !== null && "actor" in parsed ? parsed.actor : undefined;
+            if (
+              typeof rawActor !== "object" ||
+              rawActor === null ||
+              typeof (rawActor as { id?: unknown }).id !== "string" ||
+              typeof (rawActor as { name?: unknown }).name !== "string" ||
+              ((rawActor as { kind?: unknown }).kind !== "human" && (rawActor as { kind?: unknown }).kind !== "agent")
+            ) {
+              return deny("Agent keys must send a valid actor in hello.");
+            }
+            const decision = principalForAgentKey(rawActor as import("@permitzip/bim-kernel").Actor, person.id, { allowLocalPlaceholder: true });
+            if (!decision.ok) {
+              console.warn("[mutinybim-web] an agent-key connection claimed a disallowed actor", { userId: person.id, reason: decision.reason });
+              return deny(decision.reason);
+            }
+            resolvedActorId = decision.actor.id;
+            resolvedActorKind = decision.actor.kind;
+            canonicalActor = decision.actor;
+          }
           const base = baseModelOf(requested);
           const found = await db.accessTo(person.id, base);
           if (!found) {
-            console.warn("[mutinybim-web] a model connection asked for a model its person can't reach", { userId: person.id, actorId });
+            console.warn("[mutinybim-web] a model connection asked for a model its person can't reach", { userId: person.id, actorId: resolvedActorId });
             return deny(NOT_YOURS);
           }
+          const admitted = await models.copyAdmission(base, requested, person.id, found.access !== "view");
+          if (!admitted) return deny("That branch was closed or no longer exists. Switch back to Main.");
           const hub = await models.hubFor(base, requested);
           if (!hub) return deny("That branch was closed or no longer exists. Switch back to Main.");
-          entry = { base, userId: person.id, access: found.access, active: true, endpoint };
+          entry = { base, modelId: requested, userId: person.id, access: found.access, canWrite: admitted.canWrite, auth, active: true, endpoint };
           const set = live.get(base) ?? new Set();
           set.add(entry);
           live.set(base, set);
           if (!(await current(entry))) return;
+          if (savedSnapshotReceipts && requested === base && found.access !== "view") {
+            const binding = entry;
+            conn = { ...conn, confirmSavedSnapshot: async (revision) =>
+              await current(binding) && await models.confirmSavedRevision(base, revision) && await current(binding) };
+          }
           joined = hub;
-          joined.join(conn, { actorId, canWrite: found.access !== "view" });
+          onJoined?.();
+          const verifiedNoteAccountId = requested === base && (resolvedActorId === person.id || parseAgentSubject(resolvedActorId)?.personSubject === person.id) ? person.id : undefined;
+          joined.join(conn, {
+            actorId: resolvedActorId,
+            actorKind: resolvedActorKind,
+            ...(canonicalActor ? { canonicalActor } : {}),
+            canWrite: admitted.canWrite,
+            reportWriteAccess: true,
+            lineage: admitted.lineage,
+            ...(verifiedNoteAccountId ? { verifiedNoteAccountId } : {}),
+          });
         } else if (entry) {
           const message = readClientMessage(raw);
           if (message.ok && message.message.type !== "heartbeat" && message.message.type !== "presence" && !(await current(entry))) return;
@@ -1582,10 +2200,21 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         await joined?.leave(conn);
       },
     };
-  };
+  }
+
+  const attach: AttachModel = (person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts) =>
+    attachConnection(person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts, { kind: "assistant" });
 
   const hostedScripts = options.scripts ?? scriptsFor(config);
-  const assistantTools = createAssistantTools({ auth: assistantAuth, db, dataDir: config.dataDir, approvals, attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf, setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input), ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}) });
+  const assistantTools = createAssistantTools({
+    auth: assistantAuth, db, dataDir: config.dataDir, approvals, landNotePublication: (item, person) => notePublication.land(item, person), attach, scripts: hostedScripts, linked: linkedHosts, clientIp: ipOf,
+    canEditCopy: async (personId, modelId, access) => models.copyAdmission(baseModelOf(modelId), modelId, personId, access !== "view"),
+    keepCopyExportBasis: (modelId, revision) => models.keepExactCopyRevision(baseModelOf(modelId), modelId, revision),
+    reviewRevision: async (modelId) => (await models.headFor(baseModelOf(modelId), modelId))?.revision ?? null,
+    canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
+    setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
+    ...(options.approvalWaitMs !== undefined ? { approvalWaitMs: options.approvalWaitMs } : {}),
+  });
 
   async function connectView(user: UserRow, newKey: string | null, flash?: Flash): Promise<string> {
     const linkedLabels: string[] = [];
@@ -1596,15 +2225,38 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     return connectPage(config, user, { models: ownModels, keys, assistants, newKey, linkedLabels }, flash);
   }
 
-  function serveSocket(socket: WebSocket, person: UserRow, modelFromUrl: string | null, viaAgentKey: boolean): void {
-    // A browser edits as its person; a key-holding tool server names its own runs (`agent:<person>:<run>`), so it may send any actor id.
-    const attachment = attach(person, viaAgentKey ? "*" : person.id, modelFromUrl, { send: (data) => socket.send(data), close: (code, reason) => socket.close(code, reason) });
+  function serveSocket(socket: WebSocket, person: UserRow, modelFromUrl: string | null, auth: ConnectionAuth): void {
+    const tracked: TrackedSocket = { ws: socket, userId: person.id, auth };
+    liveSockets.add(tracked);
+    let helloTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      helloTimer = null;
+      socket.close(4408, "Timed out waiting for hello.");
+    }, PRE_AUTH_WS_TIMEOUT_MS);
+    helloTimer.unref?.();
+    const clearHelloTimer = () => {
+      if (helloTimer) {
+        clearTimeout(helloTimer);
+        helloTimer = null;
+      }
+    };
+    const viaAgentKey = auth.kind === "agentKey";
+    const attachment = attachConnection(
+      person,
+      person.id,
+      modelFromUrl,
+      { send: (data) => socket.send(data), close: (code, reason) => socket.close(code, reason) },
+      viaAgentKey ? true : undefined,
+      auth,
+      clearHelloTimer,
+    );
     let queue: Promise<void> = Promise.resolve();
     socket.on("message", (data) => {
       const raw = data.toString();
       queue = queue.then(() => attachment.receive(raw)).catch((err: unknown) => console.error("[mutinybim-web] model message failed", { err }));
     });
     socket.on("close", () => {
+      clearHelloTimer();
+      liveSockets.delete(tracked);
       queue = queue.then(() => attachment.leave()).catch((err: unknown) => console.error("[mutinybim-web] leaving a model failed", { err }));
     });
     socket.on("error", (err) => console.error("[mutinybim-web] model socket error", { err }));

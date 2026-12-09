@@ -15,7 +15,24 @@ import { onWorking } from "./working";
  */
 
 export type LuminaireEmergencyMode = "none" | "battery_pack" | "generator_circuit" | "inverter";
-export type PhotometricOverlayMode = "off" | "normal" | "egress";
+export type PhotometricOverlayMode = "off" | "normal" | "egress" | "site";
+
+export interface ExteriorPhotometricsSpec {
+  /** Calculation grid spacing (length Measure or feet number; default 10 ft). */
+  readonly gridSpacing?: Measure | number;
+  /** Property-line perimeter sample spacing (length Measure or feet number; default 10 ft). */
+  readonly propertyLineSpacing?: Measure | number;
+  /** Max allowable light trespass at the property line (fc; default 0.5 fc). */
+  readonly maxPropertyLineFc?: number;
+  /** Target average site illuminance (fc; default 1.0 fc). */
+  readonly targetAvgFc?: number;
+  /** Target minimum site illuminance (fc; default 0.2 fc). */
+  readonly targetMinFc?: number;
+  /** Max-to-min uniformity ratio limit (default 15:1). */
+  readonly maxToMinRatio?: number;
+  /** Cast 3D building shadows across exterior grids (default true). */
+  readonly includeBuildingShadows?: boolean;
+}
 
 export interface LuminaireIesSpec {
   /** Built-in profile id (`"troffer_2x4_led"`, `"downlight_6_led"`, `"linear_pendant_led"`, `"exit_combo_wall_pack"`, `"exterior_wall_pack_led"`) or a model catalog profile name. */
@@ -423,6 +440,28 @@ export const electrical = {
       },
     });
     return result as T;
+  },
+
+  /**
+   * Runs exterior site lighting photometrics (`electrical.photometrics_site`):
+   * parking/walkway footcandle grids on terrain elevation, building shadow occlusion,
+   * property-line light trespass check, IES TM-15 BUG ratings, and exterior fixture schedule.
+   */
+  runExteriorPhotometrics<T = unknown>(ctx: ScriptContext, spec: ExteriorPhotometricsSpec = {}): T {
+    const gridSpacingFt = asFt(spec.gridSpacing);
+    const propertyLineSpacingFt = asFt(spec.propertyLineSpacing);
+    return ctx.calc({
+      calc: "electrical.photometrics_site",
+      inputs: {
+        ...(gridSpacingFt !== undefined ? { gridSpacingFt } : {}),
+        ...(propertyLineSpacingFt !== undefined ? { propertyLineSpacingFt } : {}),
+        ...(spec.maxPropertyLineFc !== undefined ? { maxPropertyLineFc: spec.maxPropertyLineFc } : {}),
+        ...(spec.targetAvgFc !== undefined ? { targetAvgFc: spec.targetAvgFc } : {}),
+        ...(spec.targetMinFc !== undefined ? { targetMinFc: spec.targetMinFc } : {}),
+        ...(spec.maxToMinRatio !== undefined ? { maxToMinRatio: spec.maxToMinRatio } : {}),
+        ...(spec.includeBuildingShadows !== undefined ? { includeBuildingShadows: spec.includeBuildingShadows } : {}),
+      },
+    }) as T;
   },
 
   /**

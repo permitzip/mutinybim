@@ -136,20 +136,37 @@ function isPlumbingFixturePart(els: Elements, part: PartInstance): boolean {
   );
 }
 
+/** A valve on the fixture's own vent path. A mark such as "AAV-1" alone is insufficient. */
+function isAirAdmittanceVent(els: Elements, node: string, levelId: string): boolean {
+  const hash = node.indexOf("#");
+  if (hash < 0) return false;
+  const valve = els[node.slice(0, hash)];
+  if (valve?.kind !== "part" || valve.levelId !== levelId || valve.planned !== undefined) return false;
+  const def = partDefOf(els, valve);
+  if (!def) return false;
+  const role = readPartParam(def, valve, "default_connection_type");
+  const isValve = typeof role === "string" && /^AAV$/i.test(role.trim()) ||
+    /\bair[\s-]+admittance[\s-]+valve\b/i.test(`${def.familyName} ${def.typeName}`) ||
+    [def.familyName, def.typeName].some((name) => /^AAV$/i.test(name.trim()));
+  const port = node.slice(hash + 1);
+  return isValve && resolveConnectors(def, valve.values).some((c) => c.id === port && c.domain === "pipe" && serviceOf(c.systemKind) === "vent");
+}
+
 /**
- * A vent pipe is reached from `start` through fittings alone (a reducer or elbow on the port, then the
- * pipe). A fitting that joins nothing further, or leads only to a drain, is not a vent.
+ * A vent pipe, or for the individual trap check a modeled valve, is reached
+ * through fittings alone. A fitting joined to nothing further is not a vent.
  */
-function reachesVentPipeThroughFittings(els: Elements, start: string): boolean {
+function reachesVentThroughFittings(els: Elements, start: string, aavLevelId?: string): boolean {
   const seen = new Set<string>([start]);
   const queue: string[] = [start];
   while (queue.length > 0) {
     const id = queue.shift() as string;
     const el = els[id];
     if (isVentSegment(els, el)) return true;
+    if (aavLevelId !== undefined && isAirAdmittanceVent(els, id, aavLevelId)) return true;
     if (el?.kind !== "run_fitting") continue;
     for (const nb of runNeighbours(els, id)) {
-      if (seen.has(nb) || nb.includes("#")) continue;
+      if (seen.has(nb) || (aavLevelId === undefined && nb.includes("#"))) continue;
       seen.add(nb);
       queue.push(nb);
     }
@@ -157,12 +174,12 @@ function reachesVentPipeThroughFittings(els: Elements, start: string): boolean {
   return false;
 }
 
-function fixtureHasOwnVent(els: Elements, part: PartInstance): boolean {
+function fixtureHasOwnVent(els: Elements, part: PartInstance, acceptAav = false): boolean {
   const def = partDefOf(els, part);
   if (!def) return false;
   for (const c of resolveConnectors(def, part.values)) {
     if (c.domain !== "pipe" || serviceOf(c.systemKind) !== "vent") continue;
-    if (runNeighbours(els, `${part.id}#${c.id}`).some((nb) => reachesVentPipeThroughFittings(els, nb))) return true;
+    if (runNeighbours(els, `${part.id}#${c.id}`).some((nb) => reachesVentThroughFittings(els, nb, acceptAav ? part.levelId : undefined))) return true;
   }
   return false;
 }
@@ -912,8 +929,10 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
     }
     if (drainSeeds.length === 0) continue;
 
-    // 1. Direct individual / common vent on this fixture
-    if (fixtureHasOwnVent(els, part)) continue;
+    // 1. A direct individual/common vent, including a modeled AAV on this fixture.
+    // AAV presence is topology only. It doesn't establish installation compliance
+    // or satisfy the building's outdoor vent or another fixture's wet vent (IPC 918).
+    if (fixtureHasOwnVent(els, part, true)) continue;
 
     // 2. Walk this fixture's SAME-STORY horizontal drainage branch (stop at multi-story vertical soil stacks >= 1800 mm!)
     const seen = new Set<string>([part.id, ...drainSeeds]);

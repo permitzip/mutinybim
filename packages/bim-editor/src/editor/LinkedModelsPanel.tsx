@@ -78,6 +78,7 @@ import { ExportFailureDetails } from './ExportFailureDetails'
 import { LinkModelDialog } from './LinkModelDialog'
 import { LinkedIdentityDialog } from './linked-display/LinkedIdentityDialog'
 import { ProposeChangesDialog } from './ifc-import/ProposeChangesDialog'
+import type { ProposalObjectFocus } from './ifc-import/proposal-object-focus'
 import { PROPOSE_WORDS } from '../contracts/building-model/ifc-import/contract'
 
 const POLL_MS = 4000
@@ -98,6 +99,7 @@ interface Props {
   disciplineSet?: () => PackSet | null
   /** The rail draws the "Linked models" title in its section header. */
   headerless?: boolean
+  onInspectProposalObject?: (target: ProposalObjectFocus) => void
 }
 
 /** What the 3D view shows: each linked model's current version and its adjustment. */
@@ -108,7 +110,7 @@ function viewSignature(data: LinkedModelsResponse): string {
     .join('|')
 }
 
-export function LinkedModelsPanel({ projectId, linkOpen, onLinkOpenChange, onViewChange, onCanEditChange, fixtureReferences, displayControl, disciplineSet, headerless = false }: Props) {
+export function LinkedModelsPanel({ projectId, linkOpen, onLinkOpenChange, onViewChange, onCanEditChange, fixtureReferences, displayControl, disciplineSet, headerless = false, onInspectProposalObject }: Props) {
   const host = useEditorHost()
   const linked = host.data.linkedModels
   // What this host can link from; a source it doesn't serve gets no button, tab or check.
@@ -776,7 +778,7 @@ export function LinkedModelsPanel({ projectId, linkOpen, onLinkOpenChange, onVie
         }}
       />
       <LinkedIdentityDialog projectId={projectId} reference={identifying} set={disciplines} onClose={() => setIdentifying(null)} onSaved={refresh} />
-      <ProposeChangesDialog projectId={projectId} reference={proposing} set={disciplines} onClose={() => setProposing(null)} />
+      <ProposeChangesDialog projectId={projectId} reference={proposing} set={disciplines} onClose={() => setProposing(null)} onInspectObject={onInspectProposalObject} />
     </div>
   )
 }

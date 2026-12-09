@@ -3,10 +3,8 @@ import { formatter, type DisplayOverride, type DisplayProfile, type Measure } fr
 import type { Primitive } from "../drawing/sheet";
 import type { Vec2 } from "../types";
 import type { ScheduleColumnDef, ScheduleDefinitionV2 } from "./definition";
-import { fieldProviderRegistry } from "../fields/providers";
-import { buildRowSet, ScheduleDefinitionError, scheduleProfile, type ScheduleEngineContext, type ScheduleModel } from "./engine/session";
-import { V1_SCHEDULE_PROFILE_ID } from "./engine/v1";
-import type { CellValue, ColumnValues, RowGroup, RowSet, RowSetColumn } from "./engine/types";
+import { openScheduleWithFallback, ScheduleDefinitionError, scheduleProfile, type ScheduleEngineContext, type ScheduleModel } from "./engine/session";
+import { SCHEDULE_VARIES_TEXT, type CellValue, type ColumnValues, type RowGroup, type RowSet, type RowSetColumn } from "./engine/types";
 import { drawFormTable, formTable, type FormTable } from "./forms/layout";
 import { builtinFormTemplate, formScheduleRow } from "./forms/evaluate";
 import type { FormScheduleDefinition } from "./forms/types";
@@ -38,7 +36,7 @@ function hasBuiltinTemplate(kind: string): boolean {
 export function scheduleV2Form(def: ScheduleDefinitionV2): FormScheduleDefinition | null {
   const p = def.presentation;
   if (p.kind !== "form") return null;
-  if (p.form) return p.form;
+  if (p.form) return def.display.graphics && !p.form.graphics ? { ...p.form, graphics: def.display.graphics } : p.form;
   if (!hasBuiltinTemplate(p.template)) return null;
   return {
     kind: p.template,
@@ -46,6 +44,7 @@ export function scheduleV2Form(def: ScheduleDefinitionV2): FormScheduleDefinitio
     ...(def.source.kind === "related" ? { elementId: def.source.from } : {}),
     textSizeMm: def.display.textSizeMm,
     emptyText: def.display.emptyText,
+    ...(def.display.graphics ? { graphics: def.display.graphics } : {}),
   };
 }
 
@@ -117,11 +116,16 @@ function paperColumns(rows: RowSet, def: ScheduleDefinitionV2, profile: DisplayP
     }
     const text = textOf(column, d, profile);
     const values = rows.values.get(column.id);
+    const varying = rows.varying?.get(column.id);
     const kind = column.quantityKind;
     out.push({
       ...base,
       heading: column.heading,
-      item: (i) => text(cellAt(values, i)),
+      item: (i) => {
+        const key = rows.rowKeys[i];
+        if (key !== undefined && varying?.has(key)) return SCHEDULE_VARIES_TEXT;
+        return text(cellAt(values, i));
+      },
       ...(d?.total && kind
         ? {
             total: (totals: ReadonlyMap<string, Measure | null>) => {
@@ -244,13 +248,7 @@ function problemTable(def: ScheduleDefinitionV2, messages: readonly string[]): S
  * schedule: its bare column names keep their v1 reading.
  */
 function buildPaperRows(model: ScheduleModel, def: ScheduleDefinitionV2, ctx: ScheduleEngineContext): RowSet {
-  try {
-    return buildRowSet(model, def, ctx);
-  } catch (err) {
-    const providerFields = !ctx.registry && def.display.profile !== V1_SCHEDULE_PROFILE_ID && err instanceof ScheduleDefinitionError && err.problems.some((p) => p.code === "unknown_field");
-    if (!providerFields) throw err;
-    return buildRowSet(model, def, { ...ctx, registry: fieldProviderRegistry() });
-  }
+  return openScheduleWithFallback(model, def, ctx).rows();
 }
 
 /** The schedule as it prints, at this model state. */
@@ -277,6 +275,7 @@ export function scheduleV2Paper(model: ScheduleModel, def: ScheduleDefinitionV2,
       textSizeMm: def.display.textSizeMm,
       emptyText: def.display.emptyText,
       widthsMm: evaluated.widthsMm,
+      ...(def.display.graphics ? { graphics: def.display.graphics } : {}),
       ...(opts?.resolveDocumentUrl ? { resolveDocumentUrl: opts.resolveDocumentUrl } : {}),
     }),
     columnIds: evaluated.columnIds,

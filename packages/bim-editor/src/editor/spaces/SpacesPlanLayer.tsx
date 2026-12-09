@@ -318,7 +318,7 @@ export function SpacesPlanLayer({ projectId, model, view, paperOf, paperPerPixel
         </g>
       ) : null}
       {review ? <ProposalGhosts proposals={review.proposals} label={review.label ?? 'Room'} toPaper={toPaper} /> : null}
-      {mode?.kind === 'from_walls' && levelId ? <WallsRoomTool model={model} levelId={levelId} view={view} z={z} toPaper={toPaper} paperOf={paperOf} submit={submit} hint={hint} onDrawn={onDrawn} onCancel={onCancel} /> : null}
+      {mode?.kind === 'from_walls' && levelId ? <WallsRoomTool model={model} levelId={levelId} view={view} z={z} paperPerPixel={paperPerPixel} toPaper={toPaper} paperOf={paperOf} submit={submit} hint={hint} onDrawn={onDrawn} onCancel={onCancel} /> : null}
       {mode?.kind === 'separator' && levelId && onSeparatorLine ? <SeparatorTool model={model} levelId={levelId} view={view} z={z} toPaper={toPaper} paperOf={paperOf} hint={hint} onLine={onSeparatorLine} onCancel={onCancel} /> : null}
       {draw ? (
         <>

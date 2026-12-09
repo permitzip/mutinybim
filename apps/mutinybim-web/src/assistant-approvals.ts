@@ -3,7 +3,7 @@
  *
  * In order, the first way that works:
  * 1. The assistant's own approval box (MCP elicitation, form mode), when
- *    the assistant has one. The person answers there.
+ *    the assistant has one and the request has no plan review. The person answers there.
  * 2. An approval page in this app (/approvals/<id>). An assistant that can
  *    open links (MCP elicitation, URL mode) is asked to show it; the tool
  *    call waits a little under a minute for the answer, sending progress.
@@ -19,6 +19,9 @@
  * on the page, or the person in the assistant's own approval box.
  */
 import { randomUUID } from "node:crypto";
+import type { ScriptReviewFeedback } from "@permitzip/bim-mcp";
+import { requestedPlanReview, returnedPlanReview, type ReturnedPlanReview } from "./approval-feedback";
+import { approvalPlanEvidence } from "./approval-plan";
 import type { AssistantApprovalRow, AssistantApprovalState, Db } from "./db";
 
 export const APPROVAL_WAIT_MS = 50_000;
@@ -45,7 +48,7 @@ export interface PendingApproval {
   readonly state: ApprovalState;
   /** What happened after the person answered, in words. */
   readonly outcome: string | null;
-  /** What lands when the person approves after the call returned (edit kind). */
+  /** Edit command, or (for a retry) optional presentation evidence, never an executable command. */
   readonly landing: unknown;
 }
 
@@ -53,12 +56,13 @@ export interface PendingApproval {
 export interface WaitingApproval {
   readonly id: string;
   readonly assistant: string;
-  /** The model as its base id (to tell "this model" in the editor); empty for a library save. */
+  /** The exact model or copy; empty for a library save. */
   readonly modelId: string;
   readonly modelName: string;
   readonly title: string;
   readonly askedAt: number;
   readonly href: string;
+  readonly hasPlan?: true;
 }
 
 /** The request as one line a person reads: what changes and in which model by name, never a model id. */
@@ -72,7 +76,7 @@ export function approvalTitle(item: Pick<PendingApproval, "summary" | "modelId" 
 }
 
 export function toWaiting(item: PendingApproval): WaitingApproval {
-  return { id: item.id, assistant: item.clientName, modelId: item.modelId.split("~")[0] ?? item.modelId, modelName: item.modelName, title: approvalTitle(item), askedAt: item.createdAt, href: `/approvals/${item.id}` };
+  return { id: item.id, assistant: item.clientName, modelId: item.modelId, modelName: item.modelName, title: approvalTitle(item), askedAt: item.createdAt, href: `/approvals/${item.id}`, ...(item.kind === "retry" && approvalPlanEvidence(item.landing) ? { hasPlan: true } : {}) };
 }
 
 /** How an approved change ended: whether it is in the model now, and the words the person reads. */
@@ -130,7 +134,7 @@ export class ApprovalBook {
   private readonly waitingCache = new Map<string, readonly WaitingApproval[]>();
   private lander: Lander | null = null;
 
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly canReviewPlan?: (userId: string, modelId: string) => Promise<boolean>) {}
 
   /** Told when someone's list changes (a live page refreshes). */
   onChange(listener: (userId: string) => void): () => void {
@@ -169,13 +173,17 @@ export class ApprovalBook {
   async setLanding(item: PendingApproval, landing: unknown): Promise<PendingApproval> {
     const now = await this.get(item.userId, item.id);
     if (!now || now.state !== "waiting") return now ?? item;
-    return this.save({ ...now, landing });
+    const next = { ...now, landing };
+    return await this.db.updateAssistantApproval(toRow(next), "waiting") ? next : (await this.get(item.userId, item.id)) ?? item;
   }
 
   /** Newest first; only this person's. */
   async of(userId: string): Promise<readonly PendingApproval[]> {
     await this.prune();
-    const items = (await this.db.assistantApprovalsOf(userId)).map(toItem);
+    const all = (await this.db.assistantApprovalsOf(userId)).map(toItem);
+    const canReview = this.canReviewPlan;
+    const allowed = await Promise.all(all.map((item) => item.kind !== "retry" || (!approvalPlanEvidence(item.landing) && !returnedPlanReview(item.landing)) || (canReview ? canReview(userId, item.modelId) : false)));
+    const items = all.filter((_, i) => allowed[i]);
     this.waitingCache.set(userId, items.filter((i) => i.state === "waiting").map(toWaiting).reverse());
     return items;
   }
@@ -225,15 +233,17 @@ export class ApprovalBook {
     const waiter = this.waiters.get(id);
     let next: PendingApproval;
     if (!approve) {
-      next = await this.save({ ...item, state: "declined", outcome: "You declined it. Nothing changed.", landing: null });
+      next = { ...item, state: "declined", outcome: "You declined it. Nothing changed.", landing: null };
+      if (!await this.db.updateAssistantApproval(toRow(next), "waiting")) return this.get(userId, id);
       waiter?.("declined");
     } else if (waiter) {
-      next = await this.save({ ...item, state: "approved", outcome: "Approved. Your assistant is applying it now.", landing: null });
+      next = { ...item, state: "approved", outcome: "Approved. Your assistant is applying it now.", landing: null };
+      if (!await this.db.updateAssistantApproval(toRow(next), "waiting")) return this.get(userId, id);
       this.applying.add(id);
       waiter("approved");
-    } else if (item.landing !== null && this.lander) {
+    } else if (item.kind === "edit" && item.landing !== null && this.lander) {
       // Marked first, so a second press while it lands doesn't land it twice.
-      await this.save({ ...item, state: "approved", outcome: "Approved. Applying it now." });
+      if (!await this.db.updateAssistantApproval(toRow({ ...item, state: "approved", outcome: "Approved. Applying it now." }), "waiting")) return this.get(userId, id);
       try {
         const ended = await this.lander(item);
         next = await this.save({ ...item, state: ended.applied ? "landed" : "failed", outcome: ended.words, landing: null });
@@ -242,11 +252,36 @@ export class ApprovalBook {
         next = await this.save({ ...item, state: "failed", outcome: `Approved, but it couldn't be applied: ${err instanceof Error ? err.message : String(err)}. Nothing changed; ask your assistant again.`, landing: null });
       }
     } else {
-      next = await this.save({ ...item, state: "approved", outcome: "Approved. Tell your assistant to send it again; it lands then." });
+      next = { ...item, state: "approved", outcome: "Approved. Tell your assistant to send it again; it lands then.", landing: null };
+      if (!await this.db.updateAssistantApproval(toRow(next), "waiting")) return this.get(userId, id);
     }
     await this.waiting(userId);
     this.changed(userId);
     return next;
+  }
+
+  /** A human closes a waiting preview rather than applying it. The receipt is returned only through its checked retry. */
+  async returnForChanges(userId: string, id: string, feedback: ScriptReviewFeedback): Promise<PendingApproval | null> {
+    const item = await this.get(userId, id);
+    const review = item?.kind === "retry" && item.state === "waiting" ? requestedPlanReview(item.landing) : undefined;
+    if (!item || !review || feedback.approval_id !== id || feedback.model_id !== item.modelId || feedback.base_revision !== review.baseRevision) return null;
+    const landing: ReturnedPlanReview = { format: "script-plan-returned/v1", recipientGrant: review.recipientGrant, feedback };
+    const next = { ...item, state: "declined" as const, outcome: "Returned for changes. Only the requesting assistant connection can read your note. Nothing changed in the model and no files were saved.", landing };
+    if (!await this.db.updateAssistantApproval(toRow(next), "waiting")) return null;
+    this.waiters.get(id)?.("declined");
+    await this.waiting(userId);
+    this.changed(userId);
+    return next;
+  }
+
+  /** A return for revision is idempotent and keeps later sends of the unchanged output from asking again. */
+  async returnedReview(userId: string, key: string): Promise<ReturnedPlanReview | undefined> {
+    for (const item of await this.of(userId)) {
+      if (item.kind !== "retry" || item.state !== "declined" || item.key !== key) continue;
+      const returned = returnedPlanReview(item.landing);
+      if (returned) return returned;
+    }
+    return undefined;
   }
 
   /**
@@ -264,16 +299,22 @@ export class ApprovalBook {
   }
 
   /** A retry of a request the person already approved on the page: used once. */
-  async takeApprovedRetry(userId: string, key: string): Promise<boolean> {
+  async takeApprovedRetry(userId: string, key: string, followLanding = false): Promise<PendingApproval | null> {
     for (const item of await this.of(userId)) {
       // One the assistant's waiting call is applying right now is not a retry to take: it would land twice.
       if (item.kind === "retry" && item.key === key && item.state === "approved" && !this.applying.has(item.id)) {
-        await this.save({ ...item, state: "landed", outcome: "Approved and sent again by your assistant." });
-        this.changed(userId);
-        return true;
+        if (followLanding) {
+          // A pinned preview can still race another edit after it was approved.
+          // Consume the approval now, but say it landed only when the model confirms it.
+          this.applying.add(item.id);
+        } else {
+          if (!await this.db.updateAssistantApproval(toRow({ ...item, state: "landed", outcome: "Approved and sent again by your assistant." }), "approved")) continue;
+          this.changed(userId);
+        }
+        return item;
       }
     }
-    return false;
+    return null;
   }
 
   /** A retry the person hasn't answered yet (so a second call doesn't add a second request). */

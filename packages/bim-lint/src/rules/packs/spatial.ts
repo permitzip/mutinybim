@@ -1,8 +1,8 @@
-import { DEDICATED_SPACE_RULE, clearancePurpose, derivedZonesOfHost, derivedZoneTop, disciplineOfCategory, elementsOfKind, hostName, hostState, partClearances, type BimElement, type Discipline, type PartInstance, type PlacedClearance } from "@permitzip/bim-kernel";
+import { DEDICATED_SPACE_RULE, clearancePurpose, derivedZonesOfHost, derivedZoneTop, disciplineOfCategory, elementsOfKind, hostName, hostState, lengthText, partClearances, unitSystemOf, type BimElement, type Discipline, type PartInstance, type PlacedClearance } from "@permitzip/bim-kernel";
 import { measurePair, prismConvex, type Aabb, type Convex } from "../../geometry/convex";
 import type { BodyRecord } from "../../index-state";
 import type { LinkedKind } from "../../types";
-import { clip, feet, feetInches, inches } from "../format";
+import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 
 /**
@@ -72,6 +72,7 @@ export const clearanceRules: readonly RuleDef[] = [
       if (el.kind !== "part") return;
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       const owner = ctx.name(el.id);
+      const units = unitSystemOf(ctx.model);
       const reported = new Set<string>();
       for (const zone of partClearances(ctx.model, el)) {
         // Dedicated zones keep out only foreign systems: dedicated-space-intrusion reports them.
@@ -93,7 +94,7 @@ export const clearanceRules: readonly RuleDef[] = [
             elementIds: body.elementId ? [el.id, body.elementId] : [el.id],
             ...(body.linked ? { linked: [body.linked] } : {}),
             at: { level: ctx.levelNameOf(el), x_ft: feet(cx), y_ft: feet(cy), z_ft: feet(zone.bottomMm) },
-            message: clip(`${other} is ${inches(m.depthMm)} into ${owner}'s ${zone.name.toLowerCase()} (${feetInches(depthOf(zone))} ${zone.face})`),
+            message: clip(`${other} is ${lengthText(m.depthMm, units)} into ${owner}'s ${zone.name.toLowerCase()} (${lengthText(depthOf(zone), units)} ${zone.face})`),
             fix: body.linked
               ? { tool: "bim_move_elements", hint: clip(`move ${owner} so its ${zone.name.toLowerCase()} is clear of ${other}`, 120) }
               : { tool: "bim_move_elements", hint: clip(`move ${other} out of ${owner}'s ${zone.name.toLowerCase()}, or move ${owner}`, 120) },
@@ -117,6 +118,7 @@ export const clearanceRules: readonly RuleDef[] = [
       if (regions.length === 0) return;
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       const owner = ctx.name(el.id);
+      const units = unitSystemOf(ctx.model);
       const own = disciplineOfElement(ctx, el);
       const reported = new Set<string>();
       for (const region of regions) {
@@ -134,14 +136,15 @@ export const clearanceRules: readonly RuleDef[] = [
           if (m.kind !== "overlap") continue;
           reported.add(body.key);
           const other = body.linked ? `${body.linked.name} (linked)` : ctx.name(body.elementId ?? "");
+          const depth = lengthText(top.topMm - zone.bottomMm, units);
           const reach =
             top.endsAt === "suspended_ceiling"
               ? `below its suspended ceiling`
               : top.endsAt === "structure"
                 ? `below the structure`
                 : top.structureAssumed
-                  ? `within ${feetInches(top.topMm - zone.bottomMm)}; no structural ceiling known, so taken to ${feetInches(top.topMm - zone.bottomMm)}`
-                  : `within ${feetInches(top.topMm - zone.bottomMm)}`;
+                  ? `within ${depth}; no structural ceiling known, so taken to ${depth}`
+                  : `within ${depth}`;
           ctx.emit({
             rule: "dedicated-space-intrusion",
             severity: "error",
@@ -215,6 +218,7 @@ function buildingAbove(ctx: RuleContext, zone: PlacedClearance, x: number, y: nu
 export function hostFinding(ctx: RuleContext, el: BimElement): Parameters<RuleContext["emit"]>[0] | null | undefined {
   if (el.kind !== "part" || !el.host) return undefined;
   const state = hostState(ctx.model, el);
+  const units = unitSystemOf(ctx.model);
   const name = ctx.name(el.id);
   const at = { level: ctx.levelNameOf(el), x_ft: feet(el.position.x), y_ft: feet(el.position.y), z_ft: feet(state.topMm ?? 0) };
   if (state.status === "missing") {
@@ -231,7 +235,7 @@ export function hostFinding(ctx: RuleContext, el: BimElement): Parameters<RuleCo
       const top = element.box[5];
       const moved = top - host.topMm;
       if (Math.abs(moved) > ctx.config.tolerance_in * MM_PER_IN) {
-        return { rule: "floating-equipment", severity: "warning", elementIds: [el.id], linked: [{ modelId: model?.modelId ?? host.referenceId, globalId: element.globalId, name: element.name, ifcClass: element.ifcClass }], at, message: clip(`${host.name} (linked) moved ${moved > 0 ? "up" : "down"} ${inches(Math.abs(moved))} since ${name} was stood on it`), fix: { tool: "bim_set_part_host", hint: `stand ${name} on it again (top ${feet(top)} ft)` } };
+        return { rule: "floating-equipment", severity: "warning", elementIds: [el.id], linked: [{ modelId: model?.modelId ?? host.referenceId, globalId: element.globalId, name: element.name, ifcClass: element.ifcClass }], at, message: clip(`${host.name} (linked) moved ${moved > 0 ? "up" : "down"} ${lengthText(Math.abs(moved), units)} since ${name} was stood on it`), fix: { tool: "bim_set_part_host", hint: `stand ${name} on it again (top ${lengthText(top, units)})` } };
       }
     }
   }
@@ -243,7 +247,7 @@ export function hostFinding(ctx: RuleContext, el: BimElement): Parameters<RuleCo
       elementIds: [el.id],
       at,
       message: clip(`${name} is ${state.label}`),
-      fix: { tool: "bim_set_part_host", hint: clip(`seat ${name} on its host (lower it ${gap >= 304.8 ? feetInches(gap) : inches(gap)}), or set its curb`, 120) },
+      fix: { tool: "bim_set_part_host", hint: clip(`seat ${name} on its host (lower it ${lengthText(gap, units)}), or set its curb`, 120) },
     };
   }
   // Sunk below its host plus curb: the surface rules (buried-equipment) judge it against what is really there.

@@ -464,8 +464,9 @@ export class IndexState {
 
   /**
    * Elements not among `ids` whose body or surface height a level edit
-   * changes: runs, parts and slabs on a level id whose elevation moved, and
-   * elements whose partition's level name now resolves to another height.
+   * changes: runs, parts and slabs on a level id whose elevation moved,
+   * elements whose partition's level name now resolves to another height,
+   * and the doors and windows in walls among them.
    * Read from the kind index over the kinds that take a height from a level.
    */
   private levelDependents(prev: Elements, next: Elements, ids: readonly string[], before: ReadonlyMap<string, number>): BimElement[] {
@@ -496,6 +497,10 @@ export class IndexState {
       const slabLevel = el.kind === "slab" ? el.placement?.levelId : undefined;
       if ((slabLevel && movedIds.has(slabLevel)) || (name && nameMoved(name))) out.push(el);
     }
+    // A door or window stands where its host wall does.
+    const walls = new Set<string>();
+    for (const el of out) if (el.kind === "wall") walls.add(el.id);
+    if (walls.size > 0) for (const el of elementsOfKind(next, "opening")) if (!changed.has(el.id) && walls.has(el.hostId)) out.push(el);
     return out;
   }
 

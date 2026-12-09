@@ -1,4 +1,5 @@
 import { addMoney, convert, money, multiplyMoney, unitCandidates, zeroMoney, type UnitCode } from "@permitzip/bim-units";
+import { pricingCoverage, type PricingCoverage } from "../cost/price";
 import { costSourceFor, type ReaderCostSources, type ReaderParty } from "../cost/sources";
 import type { QuantityDelta } from "../graph/types";
 import type { PackSet } from "../packs/set";
@@ -32,6 +33,8 @@ export interface PricedDelta {
   /** Rows with no general rate in this list (or not grouped by a code), by label. */
   readonly noRate: readonly { readonly group: string; readonly label: string }[];
   readonly total: Money;
+  /** Whether every delta was priced, only some were priced, or none had a rate. */
+  readonly coverage: PricingCoverage;
 }
 
 function parseCodeGroup(group: string): { readonly system: string; readonly code: string } | null {
@@ -84,5 +87,6 @@ export function priceQuantityDeltas(deltas: readonly QuantityDelta[], set: PackS
     lines,
     noRate,
     total: { minor: total.minor, currency: total.currency },
+    coverage: pricingCoverage(lines.length, noRate.length),
   };
 }

@@ -1,12 +1,13 @@
 ---
 name: mutinybim-plumbing
-description: "MutinyBIM pack for plumbing loads and design: fixture load points on open pipe ends and taps, connection types, the plumbing catalogue (pipe types), each pipe system's look and sizing, the project's sizing and demand curve. Use with the mutinybim core; riser diagrams are in the electrical pack. Trigger on: fixture units, load point, DFU, WFU, pipe type, pipe system sizing, demand curve."
+description: "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for plumbing loads and design: fixture load points on open pipe ends and taps, connection types, the plumbing catalogue (pipe types), each pipe system's look and sizing, the project's sizing and demand curve. Use with the mutinybim core; riser diagrams are in the electrical pack. Trigger on: fixture units, load point, DFU, WFU, pipe type, pipe system sizing, demand curve."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server with the plumbing family turned on (bim_enable_pack, --packs plumbing, or /packs/plumbing/mcp under the MutinyBIM base)."
+compatibility: "DEPRECATED legacy MCP family — prefer the core mutinybim MCP server (/mcp) + @permitzip/bim-script. Needs the mutinybim MCP server with the plumbing family turned on (bim_enable_pack, --packs plumbing, or /packs/plumbing/mcp under the MutinyBIM base)."
 metadata:
   pack: "plumbing"
   mcp-server: "mutinybim"
   family: "plumbing"
+  deprecated: "true"
   token-cap: "6300"
   tools: "bim_place_load_points bim_edit_load_point bim_save_connection_type bim_plumbing_catalog bim_plumbing_design"
 ---
@@ -150,7 +151,9 @@ joined to a source yet: say so, don't hide it.
 
 <!-- tools: rendered from the catalogue by `npm run build:files`; edit the catalogue, not this list -->
 
-## Tools in this family
+## Tools in this legacy family (deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/<family>/mcp`) and legacy tool packs are deprecated in favor of the core `mutinybim` MCP server (`/mcp`) + `@permitzip/bim-script`.
 
 | Tool |
 | --- |

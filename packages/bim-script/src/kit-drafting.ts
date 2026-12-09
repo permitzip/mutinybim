@@ -36,6 +36,7 @@ import {
   type NoteParagraph,
   type RegionTone,
   type Sheet,
+  type TextReplaceOp,
   type Vec2,
   type ViewElement,
 } from "@permitzip/bim-kernel";
@@ -255,10 +256,18 @@ export interface DraftNoteSpec {
 export interface DraftEditNoteSpec {
   /** The text note's id (what `drafting.note` returned, or its id in the model). */
   readonly note: string;
-  /** New plain multi-line text (newlines become paragraphs). Provide either `text` or `paragraphs`. */
+  /** New plain multi-line text (newlines become paragraphs). Mutually exclusive with `paragraphs` and patch fields. */
   readonly text?: string;
-  /** New rich-text paragraphs (bold, italic, underline, lists, alignment). */
+  /** New rich-text paragraphs (bold, italic, underline, lists, alignment). Mutually exclusive with patch fields. */
   readonly paragraphs?: readonly NoteParagraph[];
+  /** Targeted find-and-replace ops preserving run styles (bold, italic, size, list levels) without resending the whole note. */
+  readonly replace?: readonly TextReplaceOp[];
+  /** Append new text (newlines become paragraphs) or rich paragraphs to the end of the note. */
+  readonly append?: string | readonly NoteParagraph[];
+  /** Insert text or rich paragraphs at a 0-based paragraph index without resending existing paragraphs. */
+  readonly insertAt?: { readonly at: number; readonly text?: string; readonly paragraphs?: readonly NoteParagraph[] };
+  /** Remove paragraphs by 0-based index. */
+  readonly removeParagraphs?: readonly number[];
   /** New paper-space cap height; absent keeps the note's. */
   readonly textHeight?: Measure;
   readonly align?: NoteAlign;
@@ -972,11 +981,45 @@ export const drafting = {
       }
       return noteContentFingerprint(el);
     });
+    const hasFullContent = spec.text !== undefined || spec.paragraphs !== undefined;
+    const appendParagraphs =
+      spec.append === undefined
+        ? undefined
+        : typeof spec.append === "string"
+          ? paragraphsFromSpec({ text: spec.append, align: spec.align, bold: spec.bold, italic: spec.italic, underline: spec.underline }, "drafting.editNote.append")
+          : spec.append;
+    const insertParagraphs =
+      spec.insertAt === undefined
+        ? undefined
+        : [
+            {
+              at: spec.insertAt.at,
+              paragraphs:
+                spec.insertAt.paragraphs !== undefined
+                  ? spec.insertAt.paragraphs
+                  : paragraphsFromSpec(
+                      { text: spec.insertAt.text, align: spec.align, bold: spec.bold, italic: spec.italic, underline: spec.underline },
+                      "drafting.editNote.insertAt",
+                    ),
+            },
+          ];
+    const hasPatch =
+      (spec.replace !== undefined && spec.replace.length > 0) ||
+      appendParagraphs !== undefined ||
+      insertParagraphs !== undefined ||
+      (spec.removeParagraphs !== undefined && spec.removeParagraphs.length > 0);
+    if (hasFullContent && hasPatch) {
+      throw new ScriptRunError("drafting.editNote: pass either full text/paragraphs or targeted patch fields (replace/append/insertAt/removeParagraphs), not both.");
+    }
     ctx.edit({
       type: "edit_text_note",
       itemId: spec.note,
       expectedContent,
-      paragraphs: paragraphsFromSpec(spec, "drafting.editNote"),
+      ...(hasFullContent ? { paragraphs: paragraphsFromSpec(spec, "drafting.editNote") } : {}),
+      ...(spec.replace ? { replace: spec.replace } : {}),
+      ...(insertParagraphs ? { insertParagraphs } : {}),
+      ...(spec.removeParagraphs ? { removeParagraphs: spec.removeParagraphs } : {}),
+      ...(appendParagraphs ? { appendParagraphs } : {}),
       ...(spec.textHeight ? { textSize: mm(spec.textHeight, "editNote.textHeight") } : {}),
       ...(spec.mask !== undefined ? { mask: spec.mask } : {}),
     });

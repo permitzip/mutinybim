@@ -3,7 +3,7 @@
  */
 import * as WebIFC from "web-ifc";
 import type { ReferencePlan } from "@permitzip/bim-kernel";
-import { cutIfcPlan, cutIfcSection, deriveModelFrame, indexPolyCurveSegments, listStoreys } from "../src/ifc-plan";
+import { cutIfcPlan, cutIfcSection, deriveModelFrame, indexPolyCurveSegments, listStoreys, storeyLevel } from "../src/ifc-plan";
 import { FIRST_PARTY_LINKED_DISPLAY } from "./fixtures/linked-display";
 import { fromRowMajor, IDENTITY4 } from "../src/plan-geometry";
 
@@ -92,6 +92,94 @@ function extent(flat: readonly number[]) {
   const xs = flat.filter((_, i) => i % 2 === 0);
   const ys = flat.filter((_, i) => i % 2 === 1);
   return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+}
+
+function stepReal(n: number): string {
+  return Number.isInteger(n) ? `${n}.` : `${n}`;
+}
+
+/**
+ * Two-storey IFC4 model authored in FEET with configurable IfcSite / IfcBuilding
+ * Z offsets and storey Elevation attributes. First-floor wall sits at X=0..20 ft,
+ * Y=0..0.5 ft (height 9 ft); second-floor wall sits at X=4..16 ft, Y=10..10.5 ft
+ * (height 9 ft).
+ */
+function offsetStoreysIfc(opts: {
+  siteZFt: number;
+  buildingZFt: number;
+  secondLocalZFt: number;
+  firstAttrFt: number;
+  secondAttrFt: number;
+}): Uint8Array {
+  const step = `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');
+FILE_NAME('offset-storeys.ifc','2026-12-05T00:00:00',('MutinyBIM test'),('MutinyBIM'),'hand-written','none','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPERSON($,'Test',$,$,$,$,$,$);
+#2=IFCORGANIZATION($,'MutinyBIM',$,$,$);
+#3=IFCPERSONANDORGANIZATION(#1,#2,$);
+#4=IFCAPPLICATION(#2,'1','Synthetic','SYN');
+#5=IFCOWNERHISTORY(#3,#4,$,.ADDED.,$,$,$,0);
+#10=IFCCARTESIANPOINT((0.,0.,0.));
+#11=IFCDIRECTION((0.,0.,1.));
+#12=IFCDIRECTION((1.,0.,0.));
+#13=IFCAXIS2PLACEMENT3D(#10,#11,#12);
+#14=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#13,$);
+#15=IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#14,$,.MODEL_VIEW.,$);
+#20=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#25=IFCDIMENSIONALEXPONENTS(1,0,0,0,0,0,0);
+#26=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(0.3048),#20);
+#27=IFCCONVERSIONBASEDUNIT(#25,.LENGTHUNIT.,'FOOT',#26);
+#23=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);
+#24=IFCUNITASSIGNMENT((#27,#23));
+#30=IFCPROJECT('0YvctVUKr0kugbFTf53O9A',#5,'Offset project',$,$,$,$,(#14),#24);
+#101=IFCCARTESIANPOINT((0.,0.,${stepReal(opts.siteZFt)}));
+#102=IFCAXIS2PLACEMENT3D(#101,#11,#12);
+#31=IFCLOCALPLACEMENT($,#102);
+#32=IFCSITE('1YvctVUKr0kugbFTf53O9A',#5,'Site',$,$,#31,$,$,.ELEMENT.,$,$,$,$,$);
+#103=IFCCARTESIANPOINT((0.,0.,${stepReal(opts.buildingZFt)}));
+#104=IFCAXIS2PLACEMENT3D(#103,#11,#12);
+#33=IFCLOCALPLACEMENT(#31,#104);
+#34=IFCBUILDING('2YvctVUKr0kugbFTf53O9A',#5,'Building',$,$,#33,$,$,.ELEMENT.,$,$,$);
+#105=IFCCARTESIANPOINT((0.,0.,0.));
+#106=IFCAXIS2PLACEMENT3D(#105,#11,#12);
+#35=IFCLOCALPLACEMENT(#33,#106);
+#36=IFCBUILDINGSTOREY('3YvctVUKr0kugbFTf53O9A',#5,'FIRST FLOOR',$,$,#35,$,$,.ELEMENT.,${stepReal(opts.firstAttrFt)});
+#107=IFCCARTESIANPOINT((0.,0.,${stepReal(opts.secondLocalZFt)}));
+#108=IFCAXIS2PLACEMENT3D(#107,#11,#12);
+#135=IFCLOCALPLACEMENT(#33,#108);
+#136=IFCBUILDINGSTOREY('3YvctVUKr0kugbFTf53O9B',#5,'SECOND FLOOR',$,$,#135,$,$,.ELEMENT.,${stepReal(opts.secondAttrFt)});
+#37=IFCRELAGGREGATES('4YvctVUKr0kugbFTf53O9A',#5,$,$,#30,(#32));
+#38=IFCRELAGGREGATES('5YvctVUKr0kugbFTf53O9A',#5,$,$,#32,(#34));
+#39=IFCRELAGGREGATES('6YvctVUKr0kugbFTf53O9A',#5,$,$,#34,(#36,#136));
+#40=IFCCARTESIANPOINT((0.,0.));
+#41=IFCDIRECTION((1.,0.));
+#42=IFCAXIS2PLACEMENT2D(#40,#41);
+#43=IFCRECTANGLEPROFILEDEF(.AREA.,'Wall1',#42,20.,0.5);
+#44=IFCCARTESIANPOINT((10.,0.25,0.));
+#45=IFCAXIS2PLACEMENT3D(#44,#11,#12);
+#46=IFCEXTRUDEDAREASOLID(#43,#45,#11,9.);
+#47=IFCSHAPEREPRESENTATION(#15,'Body','SweptSolid',(#46));
+#48=IFCPRODUCTDEFINITIONSHAPE($,$,(#47));
+#49=IFCLOCALPLACEMENT(#35,#13);
+#50=IFCWALL('7YvctVUKr0kugbFTf53O9A',#5,'First floor wall',$,$,#49,#48,$,.STANDARD.);
+#51=IFCRELCONTAINEDINSPATIALSTRUCTURE('8YvctVUKr0kugbFTf53O9A',#5,$,$,(#50),#36);
+#143=IFCRECTANGLEPROFILEDEF(.AREA.,'Wall2',#42,12.,0.5);
+#144=IFCCARTESIANPOINT((10.,10.25,0.));
+#145=IFCAXIS2PLACEMENT3D(#144,#11,#12);
+#146=IFCEXTRUDEDAREASOLID(#143,#145,#11,9.);
+#147=IFCSHAPEREPRESENTATION(#15,'Body','SweptSolid',(#146));
+#148=IFCPRODUCTDEFINITIONSHAPE($,$,(#147));
+#149=IFCLOCALPLACEMENT(#135,#13);
+#150=IFCWALL('7YvctVUKr0kugbFTf53O9B',#5,'Second floor wall',$,$,#149,#148,$,.STANDARD.);
+#151=IFCRELCONTAINEDINSPATIALSTRUCTURE('8YvctVUKr0kugbFTf53O9B',#5,$,$,(#150),#136);
+ENDSEC;
+END-ISO-10303-21;
+`;
+  return new TextEncoder().encode(step);
 }
 
 describe("IFC -> plan background", () => {
@@ -220,5 +308,168 @@ describe("IFC -> plan background", () => {
 
   it("lists storeys with host elevations", () => {
     expect(listStoreys(api, modelId, IDENTITY4)).toEqual([{ name: "Level 1", elevationMm: 0 }]);
+  });
+
+  it("cuts storeys at true world Z when IfcSite has a non-zero Z offset and Elevation is building-relative", () => {
+    const secondLocalFt = 2.921 / 0.3048;
+    const offsetBytes = offsetStoreysIfc({
+      siteZFt: 8,
+      buildingZFt: 0,
+      secondLocalZFt: secondLocalFt,
+      firstAttrFt: 0,
+      secondAttrFt: secondLocalFt,
+    });
+    const mId = api.OpenModel(offsetBytes, { COORDINATE_TO_ORIGIN: false });
+    try {
+      const frame = deriveModelFrame(api, mId);
+      const firstLevel = storeyLevel(api, mId, frame, "FIRST FLOOR");
+      expect(firstLevel.elevationMetres).toBeCloseTo(2.4384, 6);
+      expect(firstLevel.localElevationMetres).toBeCloseTo(0, 6);
+      expect(firstLevel.attributeElevationMetres).toBeCloseTo(0, 6);
+
+      const secondLevel = storeyLevel(api, mId, frame, "SECOND FLOOR");
+      expect(secondLevel.elevationMetres).toBeCloseTo(5.3594, 4);
+      expect(secondLevel.localElevationMetres).toBeCloseTo(2.921, 4);
+      expect(secondLevel.attributeElevationMetres).toBeCloseTo(2.921, 4);
+
+      expect(listStoreys(api, mId, IDENTITY4)).toEqual([
+        { name: "FIRST FLOOR", elevationMm: 2438.4 },
+        { name: "SECOND FLOOR", elevationMm: 5359.4 },
+      ]);
+
+      const firstCut = cutIfcPlan(api, mId, {
+        id: "t1",
+        file: "offset-storeys.ifc",
+        bytes: offsetBytes,
+        discipline: "architecture",
+        ifcToHostMetres: IDENTITY4,
+        storeyName: "FIRST FLOOR",
+        cutAboveLevelMm: 4 * FT,
+        display: FIRST_PARTY_LINKED_DISPLAY,
+      });
+      expect(firstCut.plan.level).toEqual({ name: "FIRST FLOOR", elevationMm: 2438.4 });
+      expect(firstCut.stats.cut).toBe(1);
+      const firstWall = extent(layer(firstCut.plan, "cut:IFCWALL"));
+      expect(firstWall.minX).toBeCloseTo(0, 1);
+      expect(firstWall.maxX).toBeCloseTo(20 * FT, 1);
+      expect(firstWall.minY).toBeCloseTo(0, 1);
+      expect(firstWall.maxY).toBeCloseTo(0.5 * FT, 1);
+
+      const secondCut = cutIfcPlan(api, mId, {
+        id: "t2",
+        file: "offset-storeys.ifc",
+        bytes: offsetBytes,
+        discipline: "architecture",
+        ifcToHostMetres: IDENTITY4,
+        storeyName: "SECOND FLOOR",
+        cutAboveLevelMm: 4 * FT,
+        display: FIRST_PARTY_LINKED_DISPLAY,
+      });
+      expect(secondCut.plan.level).toEqual({ name: "SECOND FLOOR", elevationMm: 5359.4 });
+      expect(secondCut.stats.cut).toBe(1);
+      const secondWall = extent(layer(secondCut.plan, "cut:IFCWALL"));
+      expect(secondWall.minX).toBeCloseTo(4 * FT, 1);
+      expect(secondWall.maxX).toBeCloseTo(16 * FT, 1);
+      expect(secondWall.minY).toBeCloseTo(10 * FT, 1);
+      expect(secondWall.maxY).toBeCloseTo(10.5 * FT, 1);
+    } finally {
+      api.CloseModel(mId);
+    }
+  });
+
+  it("accepts a non-zero IfcBuilding Z offset with either world-datum or building-relative Elevation attributes", () => {
+    const secondLocalFt = 2.921 / 0.3048;
+    const offsetBytes = offsetStoreysIfc({
+      siteZFt: 0,
+      buildingZFt: 8,
+      secondLocalZFt: secondLocalFt,
+      firstAttrFt: 8, // world/datum elevation (2.4384 m)
+      secondAttrFt: secondLocalFt, // building-relative elevation (2.921 m)
+    });
+    const mId = api.OpenModel(offsetBytes, { COORDINATE_TO_ORIGIN: false });
+    try {
+      const firstCut = cutIfcPlan(api, mId, {
+        id: "b1",
+        file: "offset-storeys.ifc",
+        bytes: offsetBytes,
+        discipline: "architecture",
+        ifcToHostMetres: IDENTITY4,
+        storeyName: "FIRST FLOOR",
+        cutAboveLevelMm: 4 * FT,
+        display: FIRST_PARTY_LINKED_DISPLAY,
+      });
+      expect(firstCut.level.elevationMetres).toBeCloseTo(2.4384, 6);
+      expect(firstCut.level.localElevationMetres).toBeCloseTo(0, 6);
+      expect(firstCut.level.attributeElevationMetres).toBeCloseTo(2.4384, 6);
+      expect(firstCut.stats.cut).toBe(1);
+
+      const secondCut = cutIfcPlan(api, mId, {
+        id: "b2",
+        file: "offset-storeys.ifc",
+        bytes: offsetBytes,
+        discipline: "architecture",
+        ifcToHostMetres: IDENTITY4,
+        storeyName: "SECOND FLOOR",
+        cutAboveLevelMm: 4 * FT,
+        display: FIRST_PARTY_LINKED_DISPLAY,
+      });
+      expect(secondCut.level.elevationMetres).toBeCloseTo(5.3594, 4);
+      expect(secondCut.level.localElevationMetres).toBeCloseTo(2.921, 4);
+      expect(secondCut.stats.cut).toBe(1);
+    } finally {
+      api.CloseModel(mId);
+    }
+  });
+
+  it("still throws when Elevation disagrees with both world and parent-relative placement", () => {
+    const badOffsetBytes = offsetStoreysIfc({
+      siteZFt: 8,
+      buildingZFt: 0,
+      secondLocalZFt: 10,
+      firstAttrFt: 5, // 1.524 m: matches neither 2.4384 m (world) nor 0 m (local)
+      secondAttrFt: 10,
+    });
+    const mOffset = api.OpenModel(badOffsetBytes, { COORDINATE_TO_ORIGIN: false });
+    try {
+      expect(() =>
+        cutIfcPlan(api, mOffset, {
+          id: "bad-offset",
+          file: "offset-storeys.ifc",
+          bytes: badOffsetBytes,
+          discipline: "architecture",
+          ifcToHostMetres: IDENTITY4,
+          storeyName: "FIRST FLOOR",
+          cutAboveLevelMm: 4 * FT,
+          display: FIRST_PARTY_LINKED_DISPLAY,
+        }),
+      ).toThrow(/Storey FIRST FLOOR: placement elevation 2\.4384\d* m \(local 0 m\) disagrees with its Elevation attribute 1\.524\d* m/);
+    } finally {
+      api.CloseModel(mOffset);
+    }
+
+    const badZeroBytes = offsetStoreysIfc({
+      siteZFt: 0,
+      buildingZFt: 0,
+      secondLocalZFt: 10,
+      firstAttrFt: 5, // 1.524 m vs 0 m placement
+      secondAttrFt: 10,
+    });
+    const mZero = api.OpenModel(badZeroBytes, { COORDINATE_TO_ORIGIN: false });
+    try {
+      expect(() =>
+        cutIfcPlan(api, mZero, {
+          id: "bad-zero",
+          file: "offset-storeys.ifc",
+          bytes: badZeroBytes,
+          discipline: "architecture",
+          ifcToHostMetres: IDENTITY4,
+          storeyName: "FIRST FLOOR",
+          cutAboveLevelMm: 4 * FT,
+          display: FIRST_PARTY_LINKED_DISPLAY,
+        }),
+      ).toThrow(/Storey FIRST FLOOR: placement elevation 0 m disagrees with its Elevation attribute 1\.524\d* m/);
+    } finally {
+      api.CloseModel(mZero);
+    }
   });
 });

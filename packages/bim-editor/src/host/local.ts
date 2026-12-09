@@ -2,6 +2,7 @@ import { BRANCH_SEPARATOR, branchModelId, isBranchId } from '@permitzip/bim-kern
 import type {
   EditorHost,
   EditorDrawingSetsPort,
+  EditorUnderlaysPort,
   EditorLocation,
   EditorModelMembersPort,
   EditorPreferenceState,
@@ -16,7 +17,7 @@ import { sonnerNotifier } from './sonner-notifier'
 
 // The standalone host's whole surface. It imports the kernel, so it is its own entry
 // (`@permitzip/bim-editor/host/local`), never part of `@permitzip/bim-editor/host`.
-export { createLocalDataHost, jsonAnswer, type LocalFirmPartsPort } from './local-data'
+export { createLocalDataHost, jsonAnswer, type LocalDataHostOptions, type LocalFirmPartsPort } from './local-data'
 export { CONNECT_AGENT_DOC_HREF, MUTINYBIM_REPOSITORY_URL, createLocalShellHost, type LocalShellHostOptions } from './local-shell'
 export { sonnerNotifier }
 
@@ -29,6 +30,10 @@ export interface LocalEditorHostOptions {
   /** The authority issued this tab a native session and serves model memberships. */
   readonly nativeMembership?: boolean
   readonly requireWriteGrant?: boolean
+  /** True when running against the local dev server that serves /api/dev/proposals. */
+  readonly devProposalQueue?: boolean
+  /** Seed Showcase demo records (Change Orders, reference price books, responsibilities). Must stay false for real projects. */
+  readonly showcaseSeed?: boolean
   /** The local model server's WebSocket address, e.g. `ws://127.0.0.1:3095/sync`. */
   readonly authorityUrl: string
   readonly userId?: string
@@ -39,6 +44,7 @@ export interface LocalEditorHostOptions {
   readonly firmParts?: LocalFirmPartsPort
   /** Print and issue to local files, when the standalone server supplies storage. */
   readonly drawingSets?: EditorDrawingSetsPort
+  readonly underlays?: EditorUnderlaysPort
   /** Where this app tells people to connect storage or an AI, in words; null when it has no such place. */
   readonly connectHint?: string | null
 }
@@ -133,7 +139,7 @@ function nativeModelMembers(authorityUrl: string, token: string): EditorModelMem
 export function createLocalEditorHost(options: LocalEditorHostOptions): EditorHost {
   const token = options.token === undefined ? 'local' : options.token
   return {
-    data: { ...createLocalDataHost(options.firmParts, options.drawingSets), ...(options.nativeMembership && options.token
+    data: { ...createLocalDataHost(options.firmParts, options.drawingSets, { showcaseSeed: options.showcaseSeed }), ...(options.underlays ? { underlays: options.underlays } : {}), ...(options.nativeMembership && options.token
       ? { modelMembers: nativeModelMembers(options.authorityUrl, options.token) } : {}) },
     shell: createLocalShellHost(),
     identity: { userId: options.userId ?? 'local-user', displayName: options.displayName ?? 'You' },
@@ -152,6 +158,6 @@ export function createLocalEditorHost(options: LocalEditorHostOptions): EditorHo
     links: { hrefFor: () => null },
     notify: sonnerNotifier,
     preferences: memoryPreferences(),
-    capabilities: { hostName: 'this computer', connectHint: options.connectHint ?? null, requireWriteGrant: options.requireWriteGrant },
+    capabilities: { hostName: 'this computer', connectHint: options.connectHint ?? null, requireWriteGrant: options.requireWriteGrant, ...(options.devProposalQueue ? { devProposalQueue: true } : {}), agentProjectId: 'local' },
   }
 }

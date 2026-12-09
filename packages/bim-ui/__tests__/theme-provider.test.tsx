@@ -82,8 +82,18 @@ describe("MutinyThemeProvider", () => {
     );
     expect(screen.getByTestId("mutiny-splash")).toHaveAttribute("data-presentation", "standalone");
     expect(screen.getByAltText("MutinyBIM logo")).toHaveAttribute("src", "/brand/logo.png");
-    expect(screen.getByRole("img", { name: "MutinyBIM" })).toBeInTheDocument();
+    // The illustrated logo already carries the wordmark; a second wordmark must not stack underneath it.
+    expect(screen.queryByTestId("mutiny-wordmark")).toBeNull();
     standalone.unmount();
+
+    const fallback = render(
+      <MutinyThemeProvider presentation="standalone">
+        <MutinySplash status="Opening the model…" />
+      </MutinyThemeProvider>,
+    );
+    expect(screen.queryByAltText("MutinyBIM logo")).toBeNull();
+    expect(screen.getByTestId("mutiny-wordmark")).toHaveAttribute("aria-label", "MutinyBIM");
+    fallback.unmount();
 
     render(
       <MutinyThemeProvider presentation="embedded">
@@ -93,6 +103,7 @@ describe("MutinyThemeProvider", () => {
     );
     expect(screen.getByTestId("mutiny-splash")).toHaveAttribute("data-presentation", "embedded");
     expect(screen.queryByAltText("MutinyBIM logo")).toBeNull();
+    expect(screen.queryByTestId("mutiny-wordmark")).toBeNull();
     expect(screen.getAllByTestId("mutiny-mark")[0]).toHaveTextContent("MutinyBIM");
   });
 });

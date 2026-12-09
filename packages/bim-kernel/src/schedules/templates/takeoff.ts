@@ -1,4 +1,5 @@
 import { qtoMeasuredClasses } from "../../qto/fields";
+import { builtinRegistry } from "../../registry/builtin";
 import type { ScheduleColumnDef, ScheduleDefinitionV2 } from "../definition";
 
 /**
@@ -21,9 +22,15 @@ const quantity = (path: string, heading: string): ScheduleColumnDef => ({ id: pa
 
 /** The template's definition. `name` defaults to the template's name. */
 export function takeoffScheduleDefinition(name: string = TAKEOFF_SCHEDULE_NAME): ScheduleDefinitionV2 {
+  // The schedule already includes descendants. Leave out explicit child selections
+  // so installed add-ons do not use up the command's class limit with duplicates.
+  const measured = qtoMeasuredClasses();
+  const measuredSet = new Set(measured);
+  const registry = builtinRegistry();
+  const classes = measured.filter((id) => !registry.ancestors(id).some((ancestor) => ancestor !== id && measuredSet.has(ancestor)));
   return {
     name,
-    source: { kind: "classes", classes: [...qtoMeasuredClasses()], includeSubclasses: true },
+    source: { kind: "classes", classes, includeSubclasses: true },
     columns: [
       field("qto.code", "COST CODE"),
       field("qto.stage", "STAGE"),

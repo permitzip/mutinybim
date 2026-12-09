@@ -27,11 +27,24 @@ export function DeleteConfirmDialog({ pending, onClose, onConfirm }: { readonly 
               {pending?.plan.kind === 'refused' && <p>{pending.plan.message}</p>}
               {pending?.plan.kind === 'dependents' && (
                 <>
-                  <p>
-                    {pending.plan.dependents.length > 0
-                      ? 'These depend on it and would be deleted too:'
-                      : `It has ${pending.plan.connections} connection${pending.plan.connections === 1 ? '' : 's'} that would be cut.`}
-                  </p>
+                  {(pending.plan.dependents.length > 0 || pending.plan.connections > 0 || !pending.plan.unlinked?.length) && (
+                    <p>
+                      {pending.plan.dependents.length > 0
+                        ? 'These depend on it and would be deleted too:'
+                        : `It has ${pending.plan.connections} connection${pending.plan.connections === 1 ? '' : 's'} that would be cut.`}
+                    </p>
+                  )}
+                  {pending.plan.dependents.length === 0 && pending.plan.unlinked && pending.plan.unlinked.length > 0 && (
+                    <>
+                      <p>These stay but would stop naming it:</p>
+                      <ul className="list-disc pl-5" data-testid="delete-unlinked">
+                        {pending.plan.unlinked.slice(0, 8).map((d) => (
+                          <li key={d.id}>{d.label}</li>
+                        ))}
+                        {pending.plan.unlinked.length > 8 && <li>and {pending.plan.unlinked.length - 8} more</li>}
+                      </ul>
+                    </>
+                  )}
                   {pending.plan.dependents.length > 0 && (
                     <ul className="list-disc pl-5" data-testid="delete-dependents">
                       {pending.plan.dependents.slice(0, 8).map((d) => (

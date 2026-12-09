@@ -173,10 +173,11 @@ export function evaluateSelfClashes(
 
   let head = before;
   const touched = new Set<string>();
+  const previewCtx = { actorId: "script-runner", actor: { id: "script-runner", name: "Script", kind: "human" as const } };
   withPackSet(options.packs, () =>
     withUpgradePolicy(allowFeature, () => {
       for (const batch of output.batches) {
-        const res = executeCommand(head, batch);
+        const res = executeCommand(head, batch, previewCtx);
         if (!res.ok) return;
         head = res.model;
         for (const id of res.changedIds) touched.add(id);

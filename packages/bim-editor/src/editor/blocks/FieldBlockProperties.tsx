@@ -48,6 +48,8 @@ export interface FieldBlockPropertiesProps {
   readonly onDelete: () => void
   /** The freshness chip for this block. */
   readonly freshness?: ReactNode
+  /** Optional shared sheet table graphics controls for tabular / field blocks. */
+  readonly graphicsSection?: ReactNode
 }
 
 const FIRST_SERVICE = '__first_service'
@@ -57,7 +59,7 @@ const FIRST_SERVICE = '__first_service'
  * and its text with {field} tokens that fill from the model. The preview is
  * what the sheet prints now; tokens that read nothing print "—" and are named.
  */
-export function FieldBlockProperties({ value, subjects, fieldsFor, preview, templateProblem, defaultTemplate, canEdit, blockedReason, onSave, onDelete, freshness }: FieldBlockPropertiesProps) {
+export function FieldBlockProperties({ value, subjects, fieldsFor, preview, templateProblem, defaultTemplate, canEdit, blockedReason, onSave, onDelete, freshness, graphicsSection }: FieldBlockPropertiesProps) {
   const [draft, setDraft] = useState(value.template)
   const [notSaved, setNotSaved] = useState<string | null>(null)
   const area = useRef<HTMLTextAreaElement>(null)
@@ -221,6 +223,8 @@ export function FieldBlockProperties({ value, subjects, fieldsFor, preview, temp
           {notSaved}
         </FieldDescription>
       )}
+
+      {graphicsSection}
 
       <Button type="button" variant="outline" size="sm" className="w-fit" disabled={!canEdit} title={canEdit ? undefined : blockedReason} onClick={onDelete} data-testid="field-block-delete">
         <Trash2 data-icon="inline-start" />

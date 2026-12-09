@@ -5,7 +5,7 @@
 `@permitzip/bim-script` is the primary AI capability layer. The daily-driver MutinyBIM MCP server stays at **10 tools at most**: five script tools (`bim_script_reference`, `bim_check_output`, `bim_run_script`, `bim_apply_output`, `bim_save_part_type`), four reads (`bim_model_summary`, `bim_query_elements`, `bim_inspect_network`, `bim_validation_issues`) and `bim_enable_pack`.
 
 - **No new legacy MCP tools will be added.** New model capabilities ship as `@permitzip/bim-script` functions and kernel/add-on commands, never as new single-purpose MCP tools.
-- **Legacy single-purpose MCP packs are being retired.** All **138** script-covered tools below are slated for retirement in favor of `@permitzip/bim-script`. Invoking any of those 138 legacy tools appends a plain-language hint pointing to `bim_script_reference` and its script equivalent from the shared map in `packages/bim-mcp/src/scripts/coverage.ts`.
+- **All non-core MCP servers and legacy single-purpose MCP packs are deprecated in favor of `@permitzip/bim-script`.** Only the core MCP server (`/mcp`, at most 10 tools) is supported going forward. All **138** script-covered tools below are deprecated and slated for removal in favor of `@permitzip/bim-script`. Invoking any of those 138 legacy tools appends a plain-language hint pointing to `bim_script_reference` and its script equivalent from the shared map in `packages/bim-mcp/src/scripts/coverage.ts`.
 - **21 host-step tools stay MCP tools by design** (rendering, printing, issuing, firm/schedule libraries, Autodesk Docs, and host-stored lint/AI reads). They are never nudged toward scripts. Clients that do not dynamically refresh tool lists (for example Claude remote connectors) can connect directly to `/packs/<family>/mcp` when they genuinely need one of those 21 host-step tools.
 
 The other 159 tools stay on the server, off by default, in families an agent can turn on (`--packs`, `/packs/<family>/mcp`, or `bim_enable_pack`). This page says, for each of them, what a script uses instead.
@@ -213,7 +213,7 @@ The `core` family is the catalogue's core pack less the four reads already in th
 | `bim_set_phase_filter` | ctx.edit: `create_phase_filter`, `update_phase_filter` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_delete_phase` | ctx.edit: `delete_phase` | covered | script covers it → retirement candidate (maintainer's call) |
 | `bim_delete_phase_filter` | ctx.edit: `delete_phase_filter` | covered | script covers it → retirement candidate (maintainer's call) |
-| `bim_set_element` | ctx.edit: `set_element_class`, `set_element_type`, `set_element_values` | covered | script covers it → retirement candidate (maintainer's call) |
+| `bim_set_element` | ctx.edit: `set_element_class`, `set_element_type` (`building.setType`), `set_element_values` | covered | script covers it → retirement candidate (maintainer's call) |
 
 ## parts
 

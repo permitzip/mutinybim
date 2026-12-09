@@ -38,6 +38,7 @@ export interface TitleBlockValues {
   readonly projectName: string;
   readonly projectAddress: string;
   readonly projectNumber: string;
+  readonly contractNumber: string;
   readonly keyPlan: boolean;
   readonly engineerName: string;
   readonly engineerLicense: string;
@@ -102,6 +103,7 @@ export function titleBlockRowValues(model: ModelState, sheet: Sheet, def: TitleB
     projectName: upper(f("project_name", inputs.projectName)),
     projectAddress: upper(f("address", inputs.projectAddress)),
     projectNumber: upper(f("project_number", inputs.projectNumber)),
+    contractNumber: upper(f("contract_number")),
     keyPlan: mainPlan(model, sheet) !== null,
     engineerName: upper(f("engineer_name")),
     engineerLicense: [upper(f("engineer_license")), upper(f("engineer_state"))].filter(Boolean).join(" · "),
@@ -446,15 +448,19 @@ export function drawTitleBlock(model: ModelState, sheet: Sheet, def: TitleBlockD
       case "sheet_data": {
         const rowH = height / 2;
         const col = w / 3;
-        const cell = (cx: number, cy: number, name: string, value: string) => {
+        const cell = (cx: number, cy: number, name: string, value: string, size = 2.5) => {
           labelAt(cy + 4, name, cx);
-          text({ x: cx, y: cy + 9 }, value, 2.5, "body", ink);
+          text({ x: cx, y: cy + 9 }, value, size, "body", ink);
         };
         cell(x0, top, "DRAWN BY", v.drawnBy);
         cell(x0 + col, top, "CHECKED BY", v.checkedBy);
         cell(x0 + col * 2, top, "DATE", v.date);
         rule({ x: strip.left, y: top + rowH }, { x: strip.right, y: top + rowH }, def.lines.ruleMm);
         cell(x0, top + rowH, "SCALE", v.scale);
+        if (v.contractNumber) {
+          const contractSize = Math.min(2.5, Math.max(0.8, (col - 3) / Math.max(1, v.contractNumber.length * 0.8)));
+          cell(x0 + col, top + rowH, "CONTRACT NO.", v.contractNumber, contractSize);
+        }
         cell(x0 + col * 2, top + rowH, "PROJECT NO.", v.projectNumber);
         rule({ x: x0 + col - 2, y: top }, { x: x0 + col - 2, y: top + rowH }, def.lines.ruleMm);
         rule({ x: x0 + col * 2 - 2, y: top }, { x: x0 + col * 2 - 2, y: bottom }, def.lines.ruleMm);

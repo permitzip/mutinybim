@@ -23,7 +23,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle }
 import { Switch } from '../../ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { FIRST_PARTY_ADDONS } from '@permitzip/bim-first-party'
-import { PREVIEW_PACK_IDS, installedPacks } from '../../contracts/building-model/installed-packs'
+import { PREVIEW_PACK_IDS, installedPacks, optInPacks } from '../../contracts/building-model/installed-packs'
 import type { SubmitCommand } from '../views-sheets/types'
 import { PREVIEW_NOTE } from './AddonsPreviewNote'
 import { useEditorHost } from '@permitzip/bim-editor/host'
@@ -38,6 +38,8 @@ interface Props {
   readonly onClose: () => void
   /** Optional / Preview add-ons this server has beyond built-in first-party trades; the host's list by default. */
   readonly packs?: readonly Pack[]
+  /** Opt-in add-ons loaded on this host (`MUTINYBIM_OPT_IN_ADDONS`), off by default until switched on per model. */
+  readonly optIn?: readonly Pack[]
   /** Built-in first-party add-ons available on this local server; `FIRST_PARTY_ADDONS` by default. */
   readonly firstPartyPacks?: readonly Pack[]
   readonly previewIds?: ReadonlySet<string>
@@ -51,7 +53,7 @@ interface Props {
  * add-ons that can be switched on or off for this model. Switching off asks
  * first: its rows are hidden, nothing is deleted.
  */
-export function AddonsPreview({ model, canEdit, blockedReason, submit, onClose, packs = installedPacks(), firstPartyPacks = FIRST_PARTY_ADDONS, previewIds = PREVIEW_PACK_IDS, loadDisciplineRows }: Props) {
+export function AddonsPreview({ model, canEdit, blockedReason, submit, onClose, packs = installedPacks(), optIn = optInPacks(), firstPartyPacks = FIRST_PARTY_ADDONS, previewIds = PREVIEW_PACK_IDS, loadDisciplineRows }: Props) {
   const firmLibrary = useEditorHost().data.firmLibrary
   const [error, setError] = useState<string | null>(null)
   const [confirmOff, setConfirmOff] = useState<Pack | null>(null)
@@ -59,6 +61,8 @@ export function AddonsPreview({ model, canEdit, blockedReason, submit, onClose, 
   const isOn = (pack: Pack) => pins.some((p) => p.id === pack.manifest.id && p.version === pack.manifest.version)
   const firstPartyIds = new Set(firstPartyPacks.map((p) => p.manifest.id))
   const optionalPacks = packs.filter((p) => !firstPartyIds.has(p.manifest.id))
+  const optionalIds = new Set(optionalPacks.map((p) => p.manifest.id))
+  const optInList = optIn.filter((p) => !firstPartyIds.has(p.manifest.id) && !optionalIds.has(p.manifest.id))
 
   const flip = (pack: Pack, on: boolean) => {
     const verb = on ? 'switch on' : 'switch off'
@@ -84,7 +88,7 @@ export function AddonsPreview({ model, canEdit, blockedReason, submit, onClose, 
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        {firstPartyPacks.length === 0 && optionalPacks.length === 0 ? (
+        {firstPartyPacks.length === 0 && optionalPacks.length === 0 && optInList.length === 0 ? (
           <Empty className="border">
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -148,6 +152,53 @@ export function AddonsPreview({ model, canEdit, blockedReason, submit, onClose, 
                           </ItemTitle>
                           {pack.manifest.description && <ItemDescription>{pack.manifest.description}</ItemDescription>}
                           {preview && <ItemDescription className="text-warning-700">{PREVIEW_NOTE}</ItemDescription>}
+                        </ItemContent>
+                        <ItemActions>
+                          {canEdit ? (
+                            toggle
+                          ) : (
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span>{toggle}</span>
+                              </TooltipTrigger>
+                              <TooltipContent>{blockedReason}</TooltipContent>
+                            </Tooltip>
+                          )}
+                        </ItemActions>
+                      </Item>
+                    )
+                  })}
+                </ItemGroup>
+              </div>
+            )}
+            {optInList.length > 0 && (
+              <div className="flex flex-col gap-2" data-testid="addons-opt-in-section">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Opt-in add-ons ({optInList.length})</span>
+                  <span className="text-xs text-muted-foreground">Off by default — switch on per model</span>
+                </div>
+                <ItemGroup>
+                  {optInList.map((pack) => {
+                    const on = isOn(pack)
+                    const label = `${pack.manifest.name} (Opt-in)`
+                    const toggle = (
+                      <Switch
+                        checked={on}
+                        disabled={!canEdit}
+                        aria-label={`${label}: ${on ? 'on' : 'off'} for this model`}
+                        data-testid={`addon-switch-${pack.manifest.id}`}
+                        onCheckedChange={(next) => (next ? flip(pack, true) : setConfirmOff(pack))}
+                      />
+                    )
+                    return (
+                      <Item key={pack.manifest.id} variant="outline" data-testid={`addon-row-${pack.manifest.id}`}>
+                        <ItemContent>
+                          <ItemTitle>
+                            {pack.manifest.name}
+                            <Badge variant="outline">Opt-in</Badge>
+                            <span className="text-muted-foreground text-xs tabular-nums">{pack.manifest.version}</span>
+                          </ItemTitle>
+                          {pack.manifest.description && <ItemDescription>{pack.manifest.description}</ItemDescription>}
                         </ItemContent>
                         <ItemActions>
                           {canEdit ? (

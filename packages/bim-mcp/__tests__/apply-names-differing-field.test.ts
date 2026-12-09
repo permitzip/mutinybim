@@ -110,10 +110,34 @@ describe("apply-names-differing-field: a call that differs from its preview is r
     expect((await models.head("demo"))?.elements["level-3"]).toMatchObject({ kind: "level", name: "Level 3" });
   }, 120_000);
 
-  it("the first preview's call once the model has moved (base_revision now one behind) is stale_preview", async () => {
+  it("the first preview's call once a disjoint edit moved the model cleanly rebases onto HEAD (#669)", async () => {
     const got = await call("bim_apply_output", args);
-    expect(got).toMatchObject({ status: "stale_preview", nothing_changed: true });
-    expect(String(got.message)).toMatch(/^The model is at Rev \d+; the preview read Rev \d+\.$/);
-    expect(String(got.next)).toContain("bim_run_script again");
+    expect(got).toMatchObject({ status: "saved", rebased_from_revision: args.base_revision });
+    expect((await models.head("demo"))?.elements["level-2"]).toMatchObject({ kind: "level", name: "Level 2" });
+  }, 120_000);
+
+  it("an apply whose script output changes after HEAD moves is still stale_preview", async () => {
+    const countScript = [
+      'import { defineScript } from "@permitzip/bim-script";',
+      "export default defineScript({",
+      '  kind: "layout",',
+      "  reads: { levels: true },",
+      "  parameters: {},",
+      "  run(ctx) {",
+      "    const n = ctx.model.levels().length + 1;",
+      '    ctx.edit({ type: "create_level", levelId: `level-auto-${n}`, name: `Level Auto ${n}`, elevationMm: n * 3500 });',
+      "  },",
+      "});",
+      "",
+    ].join("\n");
+    const first = await call("bim_run_script", { model_id: "demo", script: { source: countScript, reads: { levels: true } } });
+    const firstArgs = (first.apply_with as { args: Body }).args;
+    const otherSource = SCRIPT.replace(/level-2/g, "level-4").replace("Level 2", "Level 4").replace("4000", "12000");
+    const other = await call("bim_run_script", { model_id: "demo", script: { source: otherSource, reads: { levels: true } } });
+    expect(await call("bim_apply_output", (other.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
+    const stale = await call("bim_apply_output", firstArgs);
+    expect(stale).toMatchObject({ status: "stale_preview", nothing_changed: true });
+    expect(String(stale.message)).toMatch(/advanced from Rev \d+ to Rev \d+/);
+    expect(String(stale.next)).toContain("bim_run_script again");
   }, 120_000);
 });

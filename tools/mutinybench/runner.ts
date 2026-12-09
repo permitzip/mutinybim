@@ -1,14 +1,17 @@
 import type { ModelState } from "@permitzip/bim-kernel";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEFAULT_PROMPT_TEMPLATE } from "./command";
+import { CONTROL_KINDS, controlAgent, controlKindOf, controlTarget, defaultControlsDir } from "./controls";
 import { classifyRun, parseRequestSet, planRuns, resumeProblems, runKeys, selectRequests, type BenchRequest, type RunIdentity, type RunKey, type RunOptions } from "./plan";
 import { writeReader } from "./reader";
 import { runFolder, runOne, type RunSummary } from "./run-one";
+import { repetitionRecords, type RepetitionRecord } from "./reps";
+import { physicalPath, requestSetRecord, sealedRunProblem, type RequestSetRecord } from "./sealed";
 import { buildModel, servedTools } from "./session";
 
 /**
@@ -26,7 +29,7 @@ export const BENCH_DIR = __dirname;
 export const DEFAULT_OUT = path.join(REPO_ROOT, ".mutinybench", "runs");
 export const DEFAULT_REQUESTS = path.join(BENCH_DIR, "requests", "requests.v3.jsonl");
 export const MANIFEST_SCHEMA = "mutinybench.manifest/1";
-export const BUILTIN_AGENTS: readonly string[] = ["noop", "echo", "reference", "reference-stdio"];
+export const BUILTIN_AGENTS: readonly string[] = ["noop", "echo", "reference", "reference-stdio", ...CONTROL_KINDS.map(controlAgent)];
 export const DEFAULT_JOBS = 2;
 
 function quoted(text: string): string {
@@ -92,7 +95,8 @@ interface Manifest extends RunIdentity {
   readonly created_at: string;
   readonly updated_at: string;
   readonly agent_builtin: boolean;
-  readonly request_set: { readonly file: string; readonly sha256: string; readonly count: number };
+  /** An external set (kept outside the repository) is recorded by its hash, size and label only. */
+  readonly request_set: RequestSetRecord;
   readonly versions: Record<string, unknown>;
   readonly tools_served: readonly { readonly name: string; readonly description_sha256: string }[];
   readonly server_instructions: string;
@@ -100,6 +104,9 @@ interface Manifest extends RunIdentity {
   readonly selected: readonly string[];
   /** Requests left out because this agent can't do them (the reference agent needs a reference script). */
   readonly not_applicable: readonly string[];
+  /** One record per repetition on disk, kept up to date as runs finish. */
+  readonly runs: readonly RepetitionRecord[];
+  readonly planned_reps: Record<string, number>;
 }
 
 function sha256(text: string | Buffer): string {
@@ -109,6 +116,18 @@ function sha256(text: string | Buffer): string {
 function stamp(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+/**
+ * All known linked checkouts, plus the active checkout if Git cannot list them.
+ */
+export function checkoutRoots(): string[] {
+  const worktrees = git(["worktree", "list", "--porcelain", "-z"])
+    .split("\0").filter((line) => line.startsWith("worktree ")).map((line) => line.slice("worktree ".length));
+  const roots = [REPO_ROOT, ...worktrees.filter((r) => existsSync(path.join(r, ".git")))];
+  const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (common && path.basename(common) === ".git") roots.push(path.dirname(common));
+  return [...new Set(roots.map(physicalPath))];
 }
 
 export function readSummaries(runDir: string): RunSummary[] {
@@ -144,8 +163,9 @@ function flagWords(s: RunSummary): string {
 }
 
 export async function runCommand(options: RunOptions, log: (line: string) => void = (line) => process.stdout.write(`${line}\n`)): Promise<number> {
-  const requestsFile = path.resolve(options.requests ?? DEFAULT_REQUESTS);
-  const requestsText = readFileSync(requestsFile, "utf8");
+  const requestsFile = physicalPath(options.requests ?? DEFAULT_REQUESTS);
+  const requestsBytes = readFileSync(requestsFile);
+  const requestsText = requestsBytes.toString("utf8");
   const all = parseRequestSet(requestsText);
   const requestsDir = path.dirname(requestsFile);
 
@@ -157,9 +177,24 @@ export async function runCommand(options: RunOptions, log: (line: string) => voi
   const commandTemplate = options.agentCommand ?? builtinCommand(options.agent);
   const promptTemplate = options.promptTemplateFile ? readFileSync(path.resolve(options.promptTemplateFile), "utf8") : DEFAULT_PROMPT_TEMPLATE;
   const usesReference = builtin && options.agent.startsWith("reference");
+  const control = builtin ? controlKindOf(options.agent) : null;
+  const controlsDir = path.resolve(options.controls ?? defaultControlsDir(requestsFile));
+  const controlScript = (id: string) => {
+    const file = path.join(controlsDir, `${id}.ts`);
+    return existsSync(file) ? file : null;
+  };
+  // The script a built-in agent replays for a request, and whether it stops at the preview.
+  const scriptOf = (r: BenchRequest): { file: string; previewOnly: boolean } | null => {
+    if (usesReference) return r.reference_script ? { file: path.join(requestsDir, r.reference_script), previewOnly: r.reference_preview_only === true } : null;
+    return control ? (controlTarget(control, r, requestsDir, controlScript)?.script ?? null) : null;
+  };
 
   const selected = selectRequests(all, { only: options.only, task: options.task });
-  const notApplicable = usesReference ? selected.filter((r) => !r.reference_script).map((r) => r.id) : [];
+  const notApplicable = usesReference
+    ? selected.filter((r) => !r.reference_script).map((r) => r.id)
+    : control
+      ? selected.filter((r) => controlTarget(control, r, requestsDir, controlScript) === null).map((r) => r.id)
+      : [];
   const requests = selected.filter((r) => !notApplicable.includes(r.id));
   if (requests.length === 0) {
     log("No request to run with this selection.");
@@ -168,7 +203,13 @@ export async function runCommand(options: RunOptions, log: (line: string) => voi
 
   const runId = options.runId ?? `${options.agent}-${stamp(new Date())}`;
   const outDir = path.resolve(options.out ?? DEFAULT_OUT);
-  const runDir = path.join(outDir, runId);
+  const runDir = physicalPath(path.join(outDir, runId));
+  const requestSet = requestSetRecord({ file: requestsFile, repoRoot: physicalPath(REPO_ROOT), sha256: sha256(requestsBytes), count: all.length, label: options.requestsLabel });
+  const sealed = requestSet.external ? sealedRunProblem({ external: true, folder: runDir, roots: checkoutRoots(), what: "this run" }) : null;
+  if (sealed) {
+    log(sealed);
+    return 2;
+  }
   const modelsDir = path.join(runDir, "_models");
   mkdirSync(modelsDir, { recursive: true });
 
@@ -176,7 +217,7 @@ export async function runCommand(options: RunOptions, log: (line: string) => voi
   const identity: RunIdentity = {
     agent_name: options.agent,
     agent_command: commandTemplate,
-    request_set_sha256: sha256(requestsText),
+    request_set_sha256: requestSet.sha256,
     repo_commit: String(v.repo_commit),
     time_limit_s: options.timeLimitS,
     approve: options.approve,
@@ -184,7 +225,7 @@ export async function runCommand(options: RunOptions, log: (line: string) => voi
   };
   const manifestPath = path.join(runDir, "manifest.json");
   let createdAt = new Date().toISOString();
-  let earlier: Pick<Manifest, "selected" | "not_applicable" | "repeat"> = { selected: [], not_applicable: [], repeat: 0 };
+  let earlier: Pick<Manifest, "selected" | "not_applicable" | "repeat" | "planned_reps"> = { selected: [], not_applicable: [], repeat: 0, planned_reps: {} };
   if (existsSync(manifestPath)) {
     const saved = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
     const problems = resumeProblems(saved, identity);
@@ -193,7 +234,7 @@ export async function runCommand(options: RunOptions, log: (line: string) => voi
       return 2;
     }
     createdAt = saved.created_at;
-    earlier = { selected: saved.selected ?? [], not_applicable: saved.not_applicable ?? [], repeat: saved.repeat ?? 0 };
+    earlier = { selected: saved.selected ?? [], not_applicable: saved.not_applicable ?? [], repeat: saved.repeat ?? 0, planned_reps: saved.planned_reps ?? Object.fromEntries((saved.selected ?? []).map((id) => [id, saved.repeat ?? 1])) };
   }
   const served = await servedTools(REPO_ROOT, options.approve, path.join(runDir, "_models", "files"));
   const manifest: Manifest = {
@@ -203,7 +244,7 @@ export async function runCommand(options: RunOptions, log: (line: string) => voi
     updated_at: new Date().toISOString(),
     ...identity,
     agent_builtin: builtin,
-    request_set: { file: path.relative(REPO_ROOT, requestsFile).split(path.sep).join("/"), sha256: identity.request_set_sha256, count: all.length },
+    request_set: requestSet,
     versions: v,
     tools_served: served.tools.map((t) => ({ name: t.name, description_sha256: sha256(t.description) })),
     server_instructions: served.instructions,
@@ -211,8 +252,17 @@ export async function runCommand(options: RunOptions, log: (line: string) => voi
     repeat: Math.max(options.repeat, earlier.repeat),
     selected: all.map((r) => r.id).filter((id) => earlier.selected.includes(id) || requests.some((r) => r.id === id)),
     not_applicable: all.map((r) => r.id).filter((id) => earlier.not_applicable.includes(id) || notApplicable.includes(id)),
+    runs: [],
+    planned_reps: { ...earlier.planned_reps, ...Object.fromEntries(requests.map((r) => [r.id, Math.max(options.repeat, Object.hasOwn(earlier.planned_reps, r.id) ? earlier.planned_reps[r.id]! : 0)])) },
   };
-  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const order = all.map((r) => r.id);
+  // The manifest keeps one record per repetition: rewritten from the summaries on disk as each run finishes.
+  const writeManifest = () => {
+    const text = `${JSON.stringify({ ...manifest, updated_at: new Date().toISOString(), runs: repetitionRecords(readSummaries(runDir), order) }, null, 2)}\n`;
+    writeFileSync(`${manifestPath}.tmp`, text);
+    renameSync(`${manifestPath}.tmp`, manifestPath);
+  };
+  writeManifest();
 
   const stateOf = (key: RunKey) => {
     const dir = runFolder(runDir, key.requestId, key.rep);
@@ -231,7 +281,7 @@ export async function runCommand(options: RunOptions, log: (line: string) => voi
   // Two at a time by default: at 3 and more on Windows, script-runner processes stopped starting (0xC0000142); see README.md.
   const jobs = options.jobs ?? DEFAULT_JOBS;
   log(`MutinyBench run ${runId}: agent ${options.agent}, ${requests.length} requests x ${options.repeat}, ${todo.length} to run (${plan.length - todo.length} finished already, ${plan.filter((p) => p.action === "restart").length} restarted from clean), ${jobs} at a time, ${options.timeLimitS} s each.`);
-  if (notApplicable.length > 0) log(`Left out (no reference script): ${notApplicable.join(", ")}`);
+  if (notApplicable.length > 0) log(control ? `${notApplicable.length} requests aren't a target of this control.` : `Left out (no reference script): ${notApplicable.join(", ")}`);
   log(`Folder: ${runDir}`);
 
   // Each starting model is built once from nothing and saved; every run gets its own copy of it.
@@ -275,10 +325,9 @@ export async function runCommand(options: RunOptions, log: (line: string) => voi
         repoRoot: REPO_ROOT,
         model: async () => JSON.parse(await modelText(request)) as ModelState,
         stdioCommand,
-        ...(usesReference && request.reference_script
-          ? { extraEnv: { MUTINYBENCH_REFERENCE_SCRIPT: path.join(requestsDir, request.reference_script), ...(request.reference_preview_only === true ? { MUTINYBENCH_REFERENCE_PREVIEW_ONLY: "1" } : {}) } }
-          : {}),
+        ...((script) => (script ? { extraEnv: { MUTINYBENCH_REFERENCE_SCRIPT: script.file, ...(script.previewOnly ? { MUTINYBENCH_REFERENCE_PREVIEW_ONLY: "1" } : {}) } } : {}))(scriptOf(request)),
       });
+      writeManifest();
       log(`[${++done}/${todo.length}] ${request.id} #${item.key.rep} ${(summary.wall_ms / 1000).toFixed(1)} s: ${flagWords(summary)}`);
     }
   };

@@ -1,12 +1,13 @@
 ---
 name: mutinybim-electrical
-description: "MutinyBIM pack for electrical design: panels and their schedules, circuits and feeders, rebalancing, connection and feeder types, room circuit templates, receptacle proposals by code spacing, service layout, and live one-line, electrical riser and plumbing riser diagrams. Use with the mutinybim core. Trigger on: panel, circuit, feeder, breaker, load, receptacle, service size, one-line diagram, riser diagram, plumbing riser."
+description: "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. MutinyBIM pack for electrical design: panels and their schedules, circuits and feeders, rebalancing, connection and feeder types, room circuit templates, receptacle proposals by code spacing, service layout, and live one-line, electrical riser and plumbing riser diagrams. Use with the mutinybim core. Trigger on: panel, circuit, feeder, breaker, load, receptacle, service size, one-line diagram, riser diagram, plumbing riser."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server with the electrical family turned on (bim_enable_pack, --packs electrical, or /packs/electrical/mcp under the MutinyBIM base)."
+compatibility: "DEPRECATED legacy MCP family — prefer the core mutinybim MCP server (/mcp) + @permitzip/bim-script. Needs the mutinybim MCP server with the electrical family turned on (bim_enable_pack, --packs electrical, or /packs/electrical/mcp under the MutinyBIM base)."
 metadata:
   pack: "electrical"
   mcp-server: "mutinybim"
   family: "electrical"
+  deprecated: "true"
   token-cap: "9300"
   tools: "bim_electrical_report bim_read_panel bim_electrical_catalog bim_propose_links_from_text bim_preview_circuit_edit bim_create_circuit bim_edit_circuit bim_add_to_circuit bim_remove_from_circuit bim_feed_panel bim_rebalance_panel bim_save_electrical_type bim_apply_circuit_template bim_preview_one_line bim_layout_one_line bim_propose_receptacles bim_accept_receptacles bim_place_service_layout"
 ---
@@ -455,7 +456,9 @@ Point-to-point fault current is a preview calc (`elec.fault_current_p2p` through
 
 <!-- tools: rendered from the catalogue by `npm run build:files`; edit the catalogue, not this list -->
 
-## Tools in this family
+## Tools in this legacy family (deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/<family>/mcp`) and legacy tool packs are deprecated in favor of the core `mutinybim` MCP server (`/mcp`) + `@permitzip/bim-script`.
 
 | Tool |
 | --- |

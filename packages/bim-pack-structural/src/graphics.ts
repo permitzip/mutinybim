@@ -1,4 +1,4 @@
-import type { BimElement, ClassPlanGraphicsRow, PlanGraphic, Vec2 } from "@permitzip/bim-kernel";
+import { lengthText, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
 import { STRUCT_KEYS } from "./frame";
@@ -178,7 +178,9 @@ export const PAD_FOOTING_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       { form: "polyline", points: rectPoly(c, -hx, hx, -hy, hy, cos, sin), closed: true, pen: "medium", dash: "hidden" },
     ];
     const mark = textVal(el, "mark");
-    const sizeText = `${feetInchesCompact(el.size.x)}×${feetInchesCompact(el.size.y)}`;
+    const sizeText = ctx.unitSystem === "metric"
+      ? `${lengthText(el.size.x, "metric")} × ${lengthText(el.size.y, "metric")}`
+      : `${feetInchesCompact(el.size.x)}×${feetInchesCompact(el.size.y)}`;
     const text = mark ? `${mark} (${sizeText})` : sizeText;
     const labelOffY = -(hy + Math.max(180, 2.4 * ctx.scale));
     out.push({

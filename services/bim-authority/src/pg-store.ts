@@ -25,6 +25,7 @@ import {
   type ModelState,
 } from "@permitzip/bim-kernel";
 import {
+  BranchRefusal,
   PipelineBrokenError,
   RECENT_KEPT,
   StaleLeaseError,
@@ -228,9 +229,20 @@ export interface StorageFeatures {
   readonly branches: boolean;
   /** bim.validation_states exists (20261101050600): a model's validation state is kept and adopted on open. */
   readonly validationStates: boolean;
+  /** bim.lineages exists (20261103100000): branch rebases keep parent_revision aligned. */
+  readonly lineages: boolean;
+  /** bim.lineage_checkpoints exists (20261103100100): branch rebases clear stale fork checkpoints. */
+  readonly lineageCheckpoints: boolean;
 }
 
-const NO_STORAGE_FEATURES: StorageFeatures = { changesetPatch: false, checkpoints: false, branches: false, validationStates: false };
+const NO_STORAGE_FEATURES: StorageFeatures = {
+  changesetPatch: false,
+  checkpoints: false,
+  branches: false,
+  validationStates: false,
+  lineages: false,
+  lineageCheckpoints: false,
+};
 
 /**
  * Postgres-owned model state for one model, written only by the process
@@ -264,11 +276,14 @@ export class PostgresCommitStore implements PipelinedCommitStore {
   private checkpointTooLargeLogged = false;
   /** JSON characters (bytes, for our ASCII ids) written to bim.changesets: full bodies and patches, summed over commits (exposed on /metrics). */
   readonly writeBytes = { commits: 0, body: 0, patch: 0 };
+  private branchBaseRevision: number | null;
 
   constructor(
     private readonly sql: Sql,
     private readonly opts: PgStoreOptions,
-  ) {}
+  ) {
+    this.branchBaseRevision = opts.branch?.baseRevision ?? null;
+  }
 
   private count(key: string): void {
     this.pathStats[key] = (this.pathStats[key] ?? 0) + 1;
@@ -296,19 +311,31 @@ export class PostgresCommitStore implements PipelinedCommitStore {
   }
 
   private async readStorageFeatures(): Promise<void> {
-    const [row] = await this.sql<{ patch: boolean; checkpoints: boolean; purge: boolean; branches: boolean; validation_states: boolean }[]>`
+    const [row] = await this.sql<{
+      patch: boolean;
+      checkpoints: boolean;
+      purge: boolean;
+      branches: boolean;
+      validation_states: boolean;
+      lineages: boolean;
+      lineage_checkpoints: boolean;
+    }[]>`
       select exists (select 1 from information_schema.columns
                       where table_schema = 'bim' and table_name = 'changesets' and column_name = 'patch') as patch,
              to_regclass('bim.checkpoints') is not null as checkpoints,
              to_regprocedure('bim.purge_changesets(text,bigint,interval,integer)') is not null as purge,
              exists (select 1 from information_schema.columns
                       where table_schema = 'bim' and table_name = 'models' and column_name = 'branch_state') as branches,
-             to_regclass('bim.validation_states') is not null as validation_states`;
+             to_regclass('bim.validation_states') is not null as validation_states,
+             to_regclass('bim.lineages') is not null as lineages,
+             to_regclass('bim.lineage_checkpoints') is not null as lineage_checkpoints`;
     this.storage = {
       changesetPatch: row?.patch === true,
       checkpoints: row?.checkpoints === true && row.purge === true,
       branches: row?.branches === true,
       validationStates: row?.validation_states === true,
+      lineages: row?.lineages === true,
+      lineageCheckpoints: row?.lineage_checkpoints === true,
     };
     if (this.opts.branch && !this.storage.branches) throw new Error(`Model ${this.opts.modelId} is a branch, but this database has no branch columns (run db/migrations 20261101040000)`);
     if (this.storage.checkpoints) {
@@ -353,8 +380,12 @@ export class PostgresCommitStore implements PipelinedCommitStore {
 
   /** Hello / heartbeat / export only, never the commit path. */
   async head(): Promise<ModelState> {
+    return (await this.headSnapshot()).model;
+  }
+
+  async headSnapshot(): Promise<CachedHead> {
     // Decided edits not yet written are ahead of the database on purpose; the next write checks it hasn't moved.
-    if (this.cache && this.unflushed.length > 0) return this.cache.model;
+    if (this.cache && this.unflushed.length > 0) return this.cache;
     const cached = this.cache;
     if (cached) {
       const [row] = await this.sql<{ revision: string; epoch: string }[]>`
@@ -362,8 +393,8 @@ export class PostgresCommitStore implements PipelinedCommitStore {
       // This authority decided an edit while the row was being read: the head moved here, not outside, and the
       // edit's write is queued. Reloading now would drop it and fail the next group write.
       const now = this.cache;
-      if (now && (now !== cached || this.unflushed.length > 0)) return now.model;
-      if (now && row && row.epoch === cached.epoch && Number(row.revision) === cached.model.revision) return cached.model;
+      if (now && (now !== cached || this.unflushed.length > 0)) return now;
+      if (now && row && row.epoch === cached.epoch && Number(row.revision) === cached.model.revision) return cached;
       if (now) {
         console.error("[bim-authority] head moved outside this authority; reloading", {
           modelId: this.opts.modelId,
@@ -389,10 +420,10 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     const head = await this.headLoading;
     // Edits decided on the old cache while it loaded are still queued: adopting would drop them. The lease
     // fence refuses their write if the head really moved, and the model is handed off as for any stale write.
-    if (this.unflushed.length > 0 && this.cache) return this.cache.model;
+    if (this.unflushed.length > 0 && this.cache) return this.cache;
     this.adopt(head);
     this.scheduleValidationState();
-    return head.model;
+    return head;
   }
 
   async changesSince(revision: number): Promise<readonly Changeset[]> {
@@ -535,6 +566,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     const id = this.opts.modelId;
     const keys = run.commits.map((c) => c.idempotencyKey);
     const answers = run.commits.map((c) => ({ key: c.idempotencyKey, actorId: c.actorId, outcome: c.outcome }));
+    const hasWrites = logged.length > 0;
     let nextSettings: ModelSettings | undefined;
     for (const entry of logged) {
       if (entry.c.settings) nextSettings = entry.c.settings;
@@ -544,7 +576,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
         select m.id from bim.models m
         where m.id = ${id} and m.revision = ${expected} and m.created_at::text = ${epoch}::text
           and m.lease_owner = ${term.owner} and m.lease_generation = ${term.generation}
-          and m.lease_expires_at > clock_timestamp() ${this.takesEdits(this.sql)}
+          and m.lease_expires_at > clock_timestamp() ${hasWrites ? this.takesEdits(this.sql) : this.sql``}
           and not exists (select 1 from bim.command_outcomes o where o.model_id = ${id} and o.idempotency_key = any(${this.sql.array(keys)}::text[]))
           and not exists (select 1 from bim.changesets c where c.model_id = ${id} and c.idempotency_key = any(${this.sql.array(keys)}::text[]))
         for update of m
@@ -762,9 +794,108 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     const branch = this.opts.branch;
     if (!branch) return loadHeadTimed(tx, this.opts.modelId, this.opts.bootPageSize);
     const started = performance.now();
-    const head = await loadBranchHead(tx, this.opts.modelId, branch.baseRevision, branch.base);
+    const head = await loadBranchHead(tx, this.opts.modelId, this.branchBaseRevision ?? branch.baseRevision, branch.base);
     const ms = performance.now() - started;
     return { head, timings: { modelRowMs: 0, elementsMs: ms, connectionsMs: 0, buildMs: 0, elements: elementCount(head.model.elements), pages: 0 } };
+  }
+
+  /**
+   * Atomically persist a branch rebase onto a newer parent revision.
+   * Must be called inside `sequencer.serialize(...)` after all pending writes drain.
+   * Updates the branch's base_revision, head revision, settings, history pin,
+   * lineage parent_revision, clears stale checkpoints/changesets/outcomes, and
+   * writes the optional rebased changeset under the same lease fence as commits.
+   */
+  async rebaseBranch(input: {
+    readonly parentModelId: string;
+    readonly newBaseRevision: number;
+    readonly model: ModelState;
+    readonly ownChangeset: Changeset | null;
+  }): Promise<void> {
+    if (!this.opts.branch) throw new BranchRefusal("Only open branches can be rebased onto Main.");
+    const term = this.term;
+    if (!term) throw new StaleLeaseError(-1, -1);
+    if ((this.opts.processLeaseChecks?.() ?? true) && term.expiresAt.getTime() <= Date.now()) {
+      throw new StaleLeaseError(term.generation, -1);
+    }
+    if (!this.cache) await this.head();
+    const cached = this.cache;
+    if (!cached) throw new StaleLeaseError(term.generation, -1);
+    const epoch = cached.epoch;
+    const id = this.opts.modelId;
+    const { parentModelId, newBaseRevision, model, ownChangeset } = input;
+
+    await this.sql.begin(async (tx) => {
+      const [guard] = await tx<{ id: string; branch_state: string | null }[]>`
+        select id, branch_state from bim.models
+        where id = ${id} and base_model_id is not null and created_at::text = ${epoch}::text
+          and lease_owner = ${term.owner} and lease_generation = ${term.generation}
+          and lease_expires_at > clock_timestamp()
+        for update`;
+      if (!guard) throw new StaleLeaseError(term.generation, -1);
+      const state = readBranchState(guard.branch_state);
+      if (!branchAcceptsEdits(state)) {
+        this.opts.onBranchState?.(state);
+        throw new BranchRefusal(branchClosedMessage(state));
+      }
+
+      await tx`delete from bim.changesets where model_id = ${id}`;
+      await tx`delete from bim.command_outcomes where model_id = ${id}`;
+      await tx`delete from bim.elements where model_id = ${id}`;
+      await tx`delete from bim.connections where model_id = ${id}`;
+      if (this.storage.validationStates) {
+        await tx`delete from bim.validation_states where model_id = ${id}`;
+      }
+      if (this.storage.lineageCheckpoints) {
+        await tx`delete from bim.lineage_checkpoints where model_id = ${id}`;
+      }
+
+      if (ownChangeset) {
+        if (ownChangeset.elements.length > 0) {
+          await tx`
+            insert into bim.elements (model_id, element_id, kind, version, body)
+            select ${id}, e->>'id', e->>'kind', (e->>'version')::bigint, e
+            from jsonb_array_elements(${tx.json(toJson(ownChangeset.elements))}::jsonb) as e
+            on conflict (model_id, element_id) do update
+              set kind = excluded.kind, version = excluded.version, body = excluded.body`;
+        }
+        const connRows = connectionRows(ownChangeset, model);
+        if (connRows.length > 0) {
+          await tx`
+            insert into bim.connections (model_id, connection_id, ordinal, a_element, a_end, b_element, b_end, level, zone, discipline)
+            select ${id}, r->>'id',
+                   (select coalesce(max(ordinal), -1) from bim.connections where model_id = ${id}) + x.ord::integer,
+                   r->>'a_element', r->>'a_end', r->>'b_element', r->>'b_end', r->>'level', r->>'zone', r->>'discipline'
+            from jsonb_array_elements(${tx.json(toJson(connRows))}::jsonb) with ordinality as x(r, ord)`;
+        }
+        await tx`
+          insert into bim.changesets (model_id, revision, idempotency_key, actor_id, actor_kind, body)
+          values (${id}, ${ownChangeset.revision}, ${ownChangeset.idempotencyKey}, ${ownChangeset.actor.id}, ${ownChangeset.actor.kind}, ${tx.json(toJson(ownChangeset))})`;
+      }
+
+      await tx`
+        update bim.models
+        set base_revision = ${newBaseRevision}, revision = ${model.revision}, settings = ${tx.json(toJson(model.settings))}
+        where id = ${id}`;
+
+      await tx`
+        insert into bim.history_pins (model_id, revision, pinned_by)
+        values (${parentModelId}, ${newBaseRevision}, ${"branch:" + id})
+        on conflict (model_id, pinned_by) do update set revision = excluded.revision`;
+
+      if (this.storage.lineages) {
+        await tx`update bim.lineages set parent_revision = ${newBaseRevision} where model_id = ${id}`;
+      }
+    });
+
+    this.branchBaseRevision = newBaseRevision;
+    this.adopt({ model, epoch });
+    this.answered.clear();
+    if (ownChangeset) {
+      this.remember(ownChangeset);
+      this.countWrite(ownChangeset, null);
+    }
+    this.count("branch_rebase");
   }
 
   private remember(cs: Changeset): void {

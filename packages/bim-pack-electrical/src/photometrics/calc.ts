@@ -290,6 +290,15 @@ export interface PhotometricsNormalResult {
   readonly elapsedMs: number;
 }
 
+export type EgressCoverageStatus = "pass" | "fail" | "not_checked";
+type EgressPathEvidence =
+  | { readonly status: "pass" | "fail"; readonly candidateFixtureIds: readonly string[] }
+  | { readonly status: "not_checked"; readonly candidateFixtureIds: readonly string[]; readonly reason: "no_eligible_fixture" | "no_samples" };
+export type UncheckedEgressRoute = {
+  readonly pathId: string;
+  readonly reason: "invalid_outline" | "unresolved_level" | "duplicate_path_id" | "no_samples";
+};
+
 export interface EgressPathSummary {
   readonly pathId: string;
   readonly name: string;
@@ -305,6 +314,7 @@ export interface EgressPathSummary {
   readonly gridOriginXMm: number;
   readonly gridOriginYMm: number;
   readonly emergencyFixtureCount: number;
+  readonly evidence: EgressPathEvidence;
   /** Initial (t = 0) metrics. */
   readonly avgFc: number;
   readonly minFc: number;
@@ -330,6 +340,15 @@ export interface PhotometricsEgressResult {
   readonly workplaneHeightIn: number;
   readonly interReflectance: boolean;
   readonly battery90MinDerate: number;
+  readonly coverage: {
+    readonly status: EgressCoverageStatus;
+    readonly scope: "explicit_only" | "model_and_explicit";
+    readonly levelFilter: string | null;
+    readonly ignoredByLevelFilter: readonly string[];
+    readonly uncheckedRoutes: readonly UncheckedEgressRoute[];
+    readonly checkedPaths: number;
+    readonly uncheckedPaths: number;
+  };
   readonly thresholds: typeof NFPA101_IBC_EGRESS_THRESHOLDS;
   readonly emergencyFixtureCount: number;
   readonly totalAreaSqFt: number;
@@ -359,7 +378,7 @@ export interface PlacedLuminaire {
   readonly yMm: number;
   readonly zMm: number;
   readonly rotationDeg: number;
-  readonly mountKind: "ceiling" | "wall" | "pendant";
+  readonly mountKind: "ceiling" | "wall" | "pendant" | "pole" | "bollard";
   readonly cosRot: number;
   readonly sinRot: number;
   readonly cosTilt: number;
@@ -523,12 +542,16 @@ export function collectLuminaires(model: ModelState, battery90MinDerate: number)
     const rotRad = rotationDeg * DEG;
     const tiltRad = photo.tiltDeg * DEG;
     const label = `${pt.definition.familyName} ${pt.definition.typeName}`.toLowerCase();
-    const mountKind: "ceiling" | "wall" | "pendant" =
-      pt.definition.hosting === "wall_face" || /\b(wall|sconce|pack|exit)\b/.test(label)
-        ? "wall"
-        : /\b(pendant|suspended|linear)\b/.test(label)
-          ? "pendant"
-          : "ceiling";
+    const mountKind: "ceiling" | "wall" | "pendant" | "pole" | "bollard" =
+      /\b(pole|area\s*light|site\s*light|parking\s*light|shoebox)\b/.test(label)
+        ? "pole"
+        : /\b(bollard)\b/.test(label)
+          ? "bollard"
+          : pt.definition.hosting === "wall_face" || /\b(wall|sconce|pack|exit)\b/.test(label)
+            ? "wall"
+            : /\b(pendant|suspended|linear)\b/.test(label)
+              ? "pendant"
+              : "ceiling";
     out.push({
       id: part.id,
       mark: part.mark || part.id,
@@ -672,6 +695,8 @@ function collectAutoEgressZones(model: ModelState, levelFilter?: string): Evalua
   const slabsByLevel = new Map<string, readonly (readonly Vec2[])[]>();
   for (const slab of elementsOfKind(model.elements, "slab")) {
     if (slab.outline.length < 3) continue;
+    if (slab.partition?.discipline === "civil") continue;
+    if (slab.id.startsWith("site-slab-") || (typeof slab.typeId === "string" && slab.typeId.startsWith("type-slab-civil"))) continue;
     const lvl =
       (slab.placement && "levelId" in slab.placement ? levels.byId.get(slab.placement.levelId) : undefined) ??
       (slab.partition?.level ? findLevelByName(levels.all, slab.partition.level) : undefined) ??
@@ -1697,6 +1722,13 @@ export function evaluateNormalPhotometrics(
   return result;
 }
 
+function egressPathEvidence(pass: boolean, points: number, candidates: readonly PlacedLuminaire[]): EgressPathEvidence {
+  const candidateFixtureIds = [...new Set(candidates.map((fixture) => fixture.id))].sort();
+  if (!points) return { status: "not_checked", candidateFixtureIds, reason: "no_samples" };
+  if (!candidateFixtureIds.length) return { status: "not_checked", candidateFixtureIds, reason: "no_eligible_fixture" };
+  return { status: pass ? "pass" : "fail", candidateFixtureIds };
+}
+
 /**
  * Evaluate NFPA 101 §7.9.2.1 / IBC §1008.3.5 Emergency / Egress Path Illuminance
  * using ONLY emergency fixtures (`emergency_mode !== "none"` or on an emergency
@@ -1725,6 +1757,8 @@ export function evaluateEgressPhotometrics(
         fo: includeFurnitureOcclusion,
         ir: options.interReflectance ?? false,
         d: options.battery90MinDerate ?? DEFAULT_BATTERY_90MIN_DERATE,
+        xo: options.explicitOnly ?? false,
+        r: [options.reflectances?.ceiling, options.reflectances?.wall, options.reflectances?.floor],
       })
     : "";
   if (canCache) {
@@ -1745,31 +1779,58 @@ export function evaluateEgressPhotometrics(
 
   const levels = resolveLevels(model);
   const zones: EvaluationPolygon[] = [];
+  const uncheckedRoutes: UncheckedEgressRoute[] = [];
+  const ignoredByLevelFilter: string[] = [];
+  const explicitCounts = new Map<string, number>();
+  for (const ep of options.egressPaths ?? []) explicitCounts.set(ep.id, (explicitCounts.get(ep.id) ?? 0) + 1);
+  const notedDuplicates = new Set<string>();
   if (!options.explicitOnly) {
     zones.push(...collectAutoEgressZones(model, options.level));
   }
   if (options.egressPaths) {
     for (const ep of options.egressPaths) {
+      if ((explicitCounts.get(ep.id) ?? 0) > 1) {
+        if (!notedDuplicates.has(ep.id)) uncheckedRoutes.push({ pathId: ep.id, reason: "duplicate_path_id" });
+        notedDuplicates.add(ep.id);
+        continue;
+      }
       const outline = ep.outline && ep.outline.length >= 3
         ? ep.outline
         : ep.polyline && ep.polyline.length >= 2
           ? bufferPolyline(ep.polyline, (ep.widthFt ?? 4) * MM_PER_FT)
           : null;
-      if (!outline || outline.length < 3) continue;
-      const lvl =
-        (ep.levelId ? levels.byId.get(ep.levelId) : undefined) ??
-        (ep.levelName ? findLevelByName(levels.all, ep.levelName) : undefined) ??
-        levels.all[0];
-      if (!matchesLevelFilter(lvl, options.level)) continue;
+      if (!outline || outline.length < 3) {
+        uncheckedRoutes.push({ pathId: ep.id, reason: "invalid_outline" });
+        continue;
+      }
+      const named = ep.levelName ? levels.all.filter((level) => level.name.toLowerCase() === ep.levelName?.toLowerCase()) : [];
+      const filtered = !ep.levelId && !ep.levelName && options.level
+        ? levels.all.filter((level) => matchesLevelFilter(level, options.level)) : [];
+      const lvl = ep.levelId
+        ? levels.byId.get(ep.levelId)
+        : ep.levelName ? (named.length === 1 ? named[0] : undefined)
+          : options.level ? (filtered.length === 1 ? filtered[0] : undefined)
+            : levels.all.length === 1 ? levels.all[0] : undefined;
+      if (!lvl || (ep.levelId && ep.levelName && lvl.name.toLowerCase() !== ep.levelName.toLowerCase())) {
+        uncheckedRoutes.push({ pathId: ep.id, reason: "unresolved_level" });
+        continue;
+      }
+      if (!matchesLevelFilter(lvl, options.level)) {
+        ignoredByLevelFilter.push(ep.id);
+        continue;
+      }
       const areaSqFt = outlineAreaMm2(outline) / SQMM_PER_SQFT;
-      if (areaSqFt <= 0.1) continue;
+      if (!Number.isFinite(areaSqFt) || areaSqFt <= 0.1) {
+        uncheckedRoutes.push({ pathId: ep.id, reason: "invalid_outline" });
+        continue;
+      }
       zones.push({
         id: ep.id,
         name: ep.name,
         number: "",
-        levelId: lvl?.id ?? "",
-        levelName: lvl?.name ?? ep.levelName ?? "Level 1",
-        levelElevationMm: lvl?.elevationMm ?? 0,
+        levelId: lvl.id,
+        levelName: lvl.name,
+        levelElevationMm: lvl.elevationMm,
         outline,
         areaSqFt,
         perimeterFt: polygonPerimeterMm(outline) / MM_PER_FT,
@@ -1944,6 +2005,7 @@ export function evaluateEgressPhotometrics(
       gridOriginXMm: grid.originXMm,
       gridOriginYMm: grid.originYMm,
       emergencyFixtureCount: insideFixtures.length,
+      evidence: egressPathEvidence(pass, n, candidates),
       avgFc: round2(avgInit),
       minFc: round2(minInit),
       maxFc: round2(maxInit),
@@ -1971,7 +2033,10 @@ export function evaluateEgressPhotometrics(
       const lvl = levels.byId.get(stair.levelId);
       if (options.level && !matchesLevelFilter(lvl, options.level)) continue;
       const stairGrid = buildStairGrid3D(stair, spacingMm);
-      if (stairGrid.points.length === 0) continue;
+      if (stairGrid.points.length === 0) {
+        uncheckedRoutes.push({ pathId: `egress_stair:${stair.stairId}`, reason: "no_samples" });
+        continue;
+      }
 
       let minX = Infinity;
       let maxX = -Infinity;
@@ -2093,6 +2158,7 @@ export function evaluateEgressPhotometrics(
         gridOriginXMm: stairGrid.originXMm,
         gridOriginYMm: stairGrid.originYMm,
         emergencyFixtureCount: nearbyCount,
+        evidence: egressPathEvidence(pass, n, candidates),
         avgFc: round2(avgInit),
         minFc: round2(minInit),
         maxFc: round2(maxInit),
@@ -2120,12 +2186,19 @@ export function evaluateEgressPhotometrics(
   const pass90Min = paths.length > 0 && paths.every((p) => p.pass90Min);
   const elapsedMs = round2(performance.now() - t0);
 
+  const uncheckedPaths = paths.filter((p) => p.evidence.status === "not_checked").length + uncheckedRoutes.length;
+  const checkedPaths = paths.filter((p) => p.evidence.status !== "not_checked").length;
   const result: PhotometricsEgressResult = {
     mode: "egress",
     gridSpacingFt,
     workplaneHeightIn,
     interReflectance,
     battery90MinDerate,
+    coverage: {
+      status: checkedPaths === 0 || uncheckedPaths > 0 ? "not_checked" : passInitial && pass90Min ? "pass" : "fail",
+      scope: options.explicitOnly ? "explicit_only" : "model_and_explicit",
+      levelFilter: options.level ?? null, ignoredByLevelFilter, uncheckedRoutes, checkedPaths, uncheckedPaths,
+    },
     thresholds: T,
     emergencyFixtureCount: emergencyLuminaires.length,
     totalAreaSqFt: round2(totalAreaSqFt),

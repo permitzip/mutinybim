@@ -221,7 +221,7 @@ describe('Ribbon Route axis synchronization ("Any angle" <-> Angle snap)', () =>
 })
 
 describe('resolveRoutePoint legal snapping & L-bend across pipes, ducts, and conduit', () => {
-  it('snaps off-axis 209° pipe & conduit pointers to legal angles even when lock is "free"', () => {
+  it('snaps off-axis 209° pipe pointers to legal angles even when lock is "free"; conduit and duct take any angle', () => {
     const prev = { x: 1000, y: 1000, elevationMm: 2400 }
     const rad = (209 * Math.PI) / 180
     const raw209 = { x: prev.x + Math.cos(rad) * 2000, y: prev.y + Math.sin(rad) * 2000 }
@@ -232,11 +232,13 @@ describe('resolveRoutePoint legal snapping & L-bend across pipes, ducts, and con
     const pipeAngle = ((Math.atan2(pipeRes!.point.y - prev.y, pipeRes!.point.x - prev.x) * 180) / Math.PI + 360) % 360
     expect(pipeLegal.headingsDeg.some((h) => Math.abs(h - pipeAngle) < 0.1)).toBe(true)
 
-    const conduitLegal = legalRunAngles({ domain: 'conduit' })
-    const conduitRes = resolveRoutePoint({ prev, raw: raw209, vertical: null, lock: 'free', shift: false, legalAngles: conduitLegal, angleSnap: 'free', gridMm: 25.4 })
+    // Conduit is bent in the field to any angle up to 90°: in 'free' mode it takes 209° directly, like duct.
+    const conduitLegal = withPackSet(ALL_PACKS, () => legalRunAngles({ domain: 'conduit' }))
+    expect(conduitLegal.maxTurnDeg).toBe(90)
+    const conduitRes = resolveRoutePoint({ prev, raw: raw209, vertical: null, lock: 'free', shift: false, legalAngles: conduitLegal, angleSnap: 'free', gridMm: 0 })
     expect(conduitRes).not.toBeNull()
     const conduitAngle = ((Math.atan2(conduitRes!.point.y - prev.y, conduitRes!.point.x - prev.x) * 180) / Math.PI + 360) % 360
-    expect(conduitLegal.headingsDeg.some((h) => Math.abs(h - conduitAngle) < 0.1)).toBe(true)
+    expect(conduitAngle).toBeCloseTo(209, 0)
 
     // Duct in 'free' mode allows 209° directly
     const ductLegal = legalRunAngles({ domain: 'duct', systemKind: 'supply_air', size: DUCT8R })

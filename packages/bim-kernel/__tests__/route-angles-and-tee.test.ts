@@ -63,7 +63,7 @@ function emptyModel(): ModelState {
 }
 
 describe("legalRunAngles, effectiveSnapHeadings & snapRouteWaypoint (pipes, ducts, conduit)", () => {
-  it("computes legal headings for pipe (discrete), duct (arbitrary up to 135°), and conduit (discrete)", () => {
+  it("computes legal headings for pipe (discrete), duct (arbitrary up to 135°), and conduit (arbitrary up to 90°)", () => {
     const pipeBare = legalRunAngles({ domain: "pipe", systemKind: "domestic_cold_water", size: PIPE2 });
     expect(pipeBare.allowsAnyAngle).toBe(false);
     expect(pipeBare.turnAnglesDeg).toContain(45);
@@ -83,10 +83,11 @@ describe("legalRunAngles, effectiveSnapHeadings & snapRouteWaypoint (pipes, duct
     expect(ductDiscrete.allowsAnyAngle).toBe(false);
     expect(ductDiscrete.turnAnglesDeg).toEqual([45, 90]);
 
-    const conduitLegal = legalRunAngles({ domain: "conduit" });
-    expect(conduitLegal.allowsAnyAngle).toBe(false);
-    expect(conduitLegal.turnAnglesDeg).toEqual([45, 90]);
-    expect(effectiveSnapHeadings(conduitLegal, "free")).not.toBeNull();
+    // Conduit bends are made to any angle up to 90° (the Electrical add-on's field bend).
+    const conduitLegal = withPackSet(ALL_PACKS, () => legalRunAngles({ domain: "conduit" }));
+    expect(conduitLegal.allowsAnyAngle).toBe(true);
+    expect(conduitLegal.maxTurnDeg).toBe(90);
+    expect(effectiveSnapHeadings(conduitLegal, "free")).toBeNull();
     expect(effectiveSnapHeadings(conduitLegal, "90")).toEqual([0, 90, 180, 270]);
   });
 

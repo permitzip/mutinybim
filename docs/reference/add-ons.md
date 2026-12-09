@@ -21,7 +21,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Block dependencies | 1 |
 | Block hops | 1 |
 | Built-in part types | 44 |
-| Calculations | 10 |
+| Calculations | 11 |
 | Catalog record types | 4 |
 | Commands | 1 |
 | Connection fields | 3 |
@@ -34,19 +34,20 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Element classes | 2 |
 | Field providers | 1 |
 | Field resolvers | 1 |
-| Form schedules | 8 |
+| Fitting families | 4 |
+| Form schedules | 10 |
 | Link-type catalogs | 1 |
-| Lint rules | 10 |
+| Lint rules | 11 |
 | Load sections | 1 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 11 |
-| Parameter sets | 2 |
+| Pack reads | 12 |
+| Parameter sets | 3 |
 | Position policies | 1 |
 | Preview calculations | 1 |
 | Proposers | 1 |
 | Service inline codes | 1 |
-| Services | 4 |
+| Services | 6 |
 | Source supplies | 1 |
 | Symbols | 35 |
 | Tag style presets | 1 |
@@ -108,10 +109,11 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 3 |
-| Block tables | 4 |
+| Add-on library rows | 5 |
+| Block tables | 6 |
 | Built-in part types | 9 |
-| Calculations | 11 |
+| Calculations | 12 |
+| Clearance purposes | 1 |
 | Commands | 6 |
 | Connector end types | 4 |
 | Connector faces | 1 |
@@ -130,10 +132,13 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network adapters | 1 |
 | Outdoor-air readers | 1 |
 | Pack reads | 2 |
+| Parameter sets | 1 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Service inline codes | 8 |
 | Services | 13 |
+| Space-use rate values | 20 |
+| Space-use rates | 2 |
 | Symbols | 12 |
 | Tag field aliases | 1 |
 | Tag style presets | 4 |
@@ -168,8 +173,8 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Field providers | 1 |
 | IFC import rules | 2 |
 | IFC relationships | 3 |
-| Linked model categories in plans | 4 |
-| Materials | 32 |
+| Linked model categories in plans | 5 |
+| Materials | 35 |
 | Parameter sets | 1 |
 | Plan graphics by class | 2 |
 | Starter element types | 7 |
@@ -210,19 +215,23 @@ Storm catchments, inlets, manholes, outfalls and alignments; rational-method run
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 8 |
-| Calculations | 12 |
+| Add-on library rows | 11 |
+| Calculations | 16 |
 | Commands | 4 |
-| Element classes | 27 |
+| Element classes | 45 |
 | Element kinds | 2 |
 | Field providers | 1 |
-| Lint rules | 16 |
+| Form schedules | 3 |
+| Lint rules | 23 |
+| Materials | 13 |
 | Network adapters | 1 |
-| Pack reads | 7 |
-| Parameter sets | 6 |
+| Pack reads | 9 |
+| Parameter sets | 11 |
 | Pipe materials | 7 |
 | Services | 7 |
 | Sheet chart kinds | 1 |
+| View graphics | 1 |
+| Zone purposes | 11 |
 
 ## Other add-ons
 

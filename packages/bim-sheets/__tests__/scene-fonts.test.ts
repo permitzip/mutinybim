@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { FIRM_FONTS_DIR, nodeSceneFonts } from "../src/pdf";
 import { renderSheetPdfWith } from "../src/pdf-core";
+import { fetchNoteFonts, loadVerifiedFace, noteFontFile } from "../src/text/fonts";
 import type { SheetScene } from "@permitzip/bim-kernel";
 
 const JOST = "/mutinybim/firm/permitzip/fonts/Jost-Bold.ttf";
@@ -76,5 +77,18 @@ describe("nodeSceneFonts", () => {
     expect(styledAscii).toContain("/BaseFont /Courier-Oblique");
     expect(styledAscii).toContain("/BaseFont /Times-Bold");
     expect(styledAscii).toContain("/BaseFont /Helvetica-Oblique");
+  });
+
+  it("caches verified note font bytes per source and shares the default browser fetch source", async () => {
+    expect(fetchNoteFonts()).toBe(fetchNoteFonts());
+    const fontPath = path.join(process.cwd(), "public", "mutinybim", "fonts", noteFontFile("regular"));
+    const fontBytes = new Uint8Array(readFileSync(fontPath));
+    const load = jest.fn(async () => fontBytes);
+    const source = { load };
+
+    const first = await loadVerifiedFace(source, "regular");
+    const second = await loadVerifiedFace(source, "regular");
+    expect(first).toBe(second);
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });

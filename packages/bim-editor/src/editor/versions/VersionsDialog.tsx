@@ -7,6 +7,7 @@ import type { ModelStore } from '../model-store'
 import { useChangeKindSlot } from './ChangeKind'
 import type { VersionsState } from './useVersions'
 import { VersionsList } from './VersionsList'
+import { WallRevisionPlayback, type WallRevisionPlaybackProps } from './WallRevisionPlayback'
 
 export interface VersionsDialogProps {
   readonly onOpenChange: (open: boolean) => void
@@ -19,19 +20,23 @@ export interface VersionsDialogProps {
   readonly onNewBranchFrom: (entry: VersionEntry) => void
   readonly channel: BranchChannel | null
   readonly store: ModelStore
+  readonly playback?: Omit<WallRevisionPlaybackProps, 'entries' | 'modelId' | 'channel'>
 }
 
 /** Building Model › Manage › Versions, with what kind of change each version was. */
-export function VersionsDialog({ onOpenChange, projectId, modelId, state, onRetry, onSaveVersion, cantEditReason, onNewBranchFrom, channel, store }: VersionsDialogProps) {
+export function VersionsDialog({ onOpenChange, projectId, modelId, state, onRetry, onSaveVersion, cantEditReason, onNewBranchFrom, channel, store, playback }: VersionsDialogProps) {
   const entries = state.status === 'ready' ? state.entries : null
   const changeKind = useChangeKindSlot({ projectId, modelId, entries, channel, model: null, store })
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl" data-testid="versions-dialog">
+      <DialogContent className="max-h-[85dvh] max-w-2xl overflow-y-auto" data-testid="versions-dialog">
         <DialogHeader>
           <DialogTitle>Versions</DialogTitle>
           <DialogDescription>Saved versions and issued sets of this model. Start a branch from one, or say what kind of change it was.</DialogDescription>
         </DialogHeader>
+        {playback && modelId && entries ? (
+          <WallRevisionPlayback key={JSON.stringify([modelId, playback.wallId, playback.connected, playback.historySupported])} modelId={modelId} channel={channel} entries={entries} {...playback} />
+        ) : null}
         <VersionsList state={state} onRetry={onRetry} cantEditReason={cantEditReason} onSaveVersion={onSaveVersion} onNewBranchFrom={onNewBranchFrom} renderExtra={changeKind} />
       </DialogContent>
     </Dialog>

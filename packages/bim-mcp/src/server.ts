@@ -2,6 +2,7 @@ import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server
 import { z } from "zod";
 import { BIM_TOOL_PACKS, CORE_PACK_ID, bimPack, bimPackOfTool } from "@permitzip/bim-plugin";
 import type { BimToolHost } from "./host";
+import { withBranchRouting, type BranchActions } from "./branches";
 import { registerBimNetworkReadTools, registerBimSummaryReadTools } from "./reads/tools";
 import type { CoreSchemas } from "./schemas";
 import { HOST_STEP_TOOL_NAMES, LEGACY_TOOL_SCRIPT_EQUIVALENTS, isHostStepTool, withLegacyToolNudge } from "./scripts/coverage";
@@ -62,13 +63,16 @@ export function coreToolsOutsideCatalogue(): string[] {
 
 export interface CoreToolOptions extends ScriptToolOptions {
   readonly schemas?: CoreSchemas;
+  /** Optional hosted branch lifecycle actions (overrides `host.branches` when supplied). */
+  readonly branches?: BranchActions;
 }
 
 /** Registers the core pack on a server a host already has (its own transport, auth and middleware). */
 export function registerBimCoreTools(server: McpServer, host: BimToolHost, options: CoreToolOptions = {}): void {
-  registerBimScriptTools(server, host, options);
-  registerBimSummaryReadTools(server, host, options);
-  registerBimNetworkReadTools(server, host, options);
+  const effectiveHost: BimToolHost = withBranchRouting(options.branches ? { ...host, branches: options.branches } : host);
+  registerBimScriptTools(server, effectiveHost, options);
+  registerBimSummaryReadTools(server, effectiveHost, options);
+  registerBimNetworkReadTools(server, effectiveHost, options);
 }
 
 /**
@@ -245,7 +249,7 @@ function registerPackControlTool(server: McpServer, rawServer: McpServer, tools:
             {
               type: "text" as const,
               text:
-                `Try @permitzip/bim-script first (see bim_script_reference): ${coveredCount} of ${totalLegacy} legacy pack tools are already script-covered and slated for retirement. Only ${hostStepCount} are host steps (rendering, printing, issuing, firm/schedule libraries, Autodesk Docs, lint settings).\n` +
+                `Try @permitzip/bim-script first (see bim_script_reference): ${coveredCount} of ${totalLegacy} legacy pack tools are already script-covered and slated for retirement (including PNG view/sheet renders via documents.renderView / documents.renderSheet / markups.renderSheet and clash checks via clashes: true in bim_run_script). Only ${hostStepCount} are host steps (printing PDFs, issuing sets, firm/schedule libraries, Autodesk Docs, lint settings). Enabling a legacy family mid-thread appends dozens of tool schemas and resets prompt caching.\n` +
                 `Tool families here:\n${familyLines(tools, here).join("\n")}\n` +
                 `Clients that do not dynamically refresh tool lists (for example Claude remote connectors) can connect directly to /packs/<family>/mcp when they genuinely need one of the ${hostStepCount} host-step tools.`,
             },

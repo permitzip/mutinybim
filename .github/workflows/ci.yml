@@ -10,6 +10,7 @@ name: CI
 # job, "CI summary", names the first failure across the whole run.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -40,6 +41,7 @@ env:
 jobs:
   lint:
     name: Lint and boundary checks
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -57,6 +59,11 @@ jobs:
         run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
       - name: ESLint (open-source boundary, layer rules) and package license check
         run: $REPORT --kind eslint --name "ESLint and package license check" -- npm run lint
+      # Fast tier about 2 s, mutation tests about 1 min. Any non-zero exit fails, including 2: a known gap now passes, so update answers.json in this PR.
+      - name: Station 9 benchmark, fast tier
+        run: $REPORT --kind lines --name "Station 9 benchmark, fast tier" -- node node_modules/tsx/dist/cli.mjs benchmarks/station-9/run.mts --ci
+      - name: Station 9 benchmark, the runner's mutation tests
+        run: $REPORT --kind lines --name "Station 9 benchmark mutation tests" -- python3 benchmarks/station-9/test-mutations.py
       - name: Install the model server's own dependencies (their licenses are checked too)
         working-directory: services/bim-authority
         run: node "$GITHUB_WORKSPACE/.github/scripts/ci-report.cjs" run --kind lines --name "Install the model server" -- bash -c "$INSTALL"
@@ -75,6 +82,7 @@ jobs:
 
   typecheck:
     name: Typecheck
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -103,6 +111,7 @@ jobs:
 
   test:
     name: Unit tests (${{ matrix.shard }}/2)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -126,13 +135,14 @@ jobs:
         working-directory: services/bim-authority
         run: node "$GITHUB_WORKSPACE/.github/scripts/ci-report.cjs" run --kind lines --name "Install the model server" -- bash -c "$INSTALL"
       - name: Jest (includes the kernel trade-word ratchet, import-layer and cycle baselines)
+        # Recycle workers between suites before accumulated heap reaches Node's limit on long shards.
         # Shared runners vary several-fold in speed: tests keep their machine-relative checks and
         # skip absolute millisecond budgets, which the calibrated perf runs enforce.
         env:
           MUTINYBIM_PERF_BUDGETS: relative
         run: |
           $REPORT --kind jest --name "Jest" --json "$RUNNER_TEMP/ci-artifacts/jest-results.json" -- \
-            npx jest --shard=${{ matrix.shard }}/2 --maxWorkers=2 \
+            npx jest --shard=${{ matrix.shard }}/2 --maxWorkers=2 --workerIdleMemoryLimit=1GB \
               --json --testLocationInResults --outputFile="$RUNNER_TEMP/ci-artifacts/jest-results.json"
       - name: Upload the full log
         if: failure() || cancelled()
@@ -145,6 +155,7 @@ jobs:
 
   model-server:
     name: Model server (typecheck, Docker build)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -175,8 +186,46 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  script-runner:
+    name: Script runner container (Docker build, sealed run)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI_JOB_KEY: script-runner
+      CI_JOB_NAME: Script runner container (Docker build, sealed run)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Install
+        run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
+      - name: Docker build (not pushed)
+        run: $REPORT --kind lines --name "Docker build" -- docker build --progress=plain -f packages/bim-script-runner/Dockerfile -t mutinybim-script-runner .
+      # No network, no writes, no settings, nobody; a part script end to end; the kit's conformance suite.
+      - name: Sealed container test
+        env:
+          MUTINYBIM_SCRIPT_CONTAINER: required
+        run: |
+          $REPORT --kind jest --name "Sealed container test" --json "$RUNNER_TEMP/ci-artifacts/jest-results.json" -- \
+            npx jest packages/bim-script-runner/__tests__/container-sealed.test.ts \
+              --json --testLocationInResults --outputFile="$RUNNER_TEMP/ci-artifacts/jest-results.json"
+      - name: Upload the full log
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-logs-${{ env.CI_JOB_KEY }}
+          path: ${{ runner.temp }}/ci-artifacts
+          retention-days: 14
+          if-no-files-found: ignore
+
   secret-scan:
     name: Secret scan
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -276,8 +325,8 @@ jobs:
 
   summary:
     name: CI summary
-    needs: [lint, typecheck, test, model-server, secret-scan]
-    if: always()
+    needs: [lint, typecheck, test, model-server, script-runner, secret-scan]
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

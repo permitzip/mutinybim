@@ -13,6 +13,7 @@
  * (linked-hosts.ts), and AI provider keys are not stored on the server at all
  * (they stay in the person's browser).
  */
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -77,11 +78,26 @@ export interface ShareRow {
 }
 
 export interface SessionInfo {
+  readonly id: string;
   readonly user: UserRow;
   /** "password", "reset" or the sign-in provider's id. */
   readonly via: string;
+  readonly label: string;
   readonly created_at: string;
+  readonly last_seen_at: string;
 }
+
+export interface ActiveSessionRow {
+  readonly id: string;
+  readonly via: string;
+  readonly label: string;
+  readonly created_at: string;
+  readonly last_seen_at: string;
+  readonly expires_at: string;
+  readonly current: boolean;
+}
+
+export type UnlinkIdentityResult = "deleted" | "not_found" | "last_auth_method";
 
 export interface AgentKeyRow {
   readonly id: string;
@@ -421,12 +437,17 @@ export interface WebStore {
   confirmEmail(userId: string, email: string): Promise<boolean>;
   identitySubject(userId: string, provider: string): Promise<string | null>;
   identitiesOf(userId: string): Promise<readonly string[]>;
+  unlinkIdentity(userId: string, provider: string): Promise<UnlinkIdentityResult>;
 
-  createSession(tokenHash: string, userId: string, expiresAt: Date, via: string): Promise<void>;
+  createSession(tokenHash: string, userId: string, expiresAt: Date, via: string, meta?: { readonly id?: string; readonly label?: string }): Promise<string>;
   userBySession(tokenHash: string): Promise<UserRow | null>;
   session(tokenHash: string): Promise<SessionInfo | null>;
+  sessionsOf(userId: string, currentTokenHash?: string | null): Promise<readonly ActiveSessionRow[]>;
+  touchSession(tokenHash: string): Promise<void>;
   deleteSession(tokenHash: string): Promise<void>;
+  deleteSessionById(id: string, userId: string): Promise<boolean>;
   deleteSessionsOf(userId: string, keepTokenHash?: string | null): Promise<void>;
+  revokeAccountCredentials(userId: string, keepTokenHash?: string | null): Promise<void>;
   setPassword(userId: string, passwordHash: string): Promise<void>;
 
   createPasswordReset(tokenHash: string, userId: string, expiresAt: Date): Promise<void>;
@@ -478,7 +499,9 @@ export interface WebStore {
   createAgentKey(input: { id: string; userId: string; keyHash: string; label: string; last4: string }): Promise<void>;
   agentKeysOf(userId: string): Promise<readonly AgentKeyRow[]>;
   userByAgentKey(keyHash: string): Promise<UserRow | null>;
+  agentKeyByHash(keyHash: string): Promise<{ readonly key: AgentKeyRow; readonly user: UserRow } | null>;
   deleteAgentKey(id: string, userId: string): Promise<void>;
+  deleteAgentKeysOf(userId: string): Promise<void>;
 
   oauthClient(provider: string, redirectUri: string): Promise<OAuthClientRow | null>;
   saveOAuthClient(provider: string, redirectUri: string, clientId: string): Promise<void>;
@@ -496,10 +519,13 @@ export interface WebStore {
   rotateAssistantRefresh(refreshHash: string, clientId: string, next: { accessHash: string; accessExpiresAt: Date; refreshHash: string; refreshExpiresAt: Date }): Promise<{ readonly grant: AssistantGrantRow } | { readonly reused: true } | null>;
   assistantGrantsOf(userId: string): Promise<readonly AssistantGrantRow[]>;
   deleteAssistantGrant(id: string, userId: string): Promise<void>;
+  deleteAssistantGrantsOf(userId: string): Promise<void>;
   revokeAssistantToken(tokenHash: string): Promise<string | null>;
   assistantGrantExists(id: string): Promise<boolean>;
 
   saveAssistantApproval(row: AssistantApprovalRow): Promise<void>;
+  /** Change an approval's mutable fields only if it still has the expected state. */
+  updateAssistantApproval(row: AssistantApprovalRow, expected: AssistantApprovalState): Promise<boolean>;
   assistantApproval(id: string): Promise<AssistantApprovalRow | null>;
   assistantApprovalsOf(userId: string): Promise<readonly AssistantApprovalRow[]>;
   expireAssistantApprovals(cutoff: number, dropBefore: number, outcome: string): Promise<void>;
@@ -754,6 +780,30 @@ function ensureEmailConfirmation(db: DatabaseSync): void {
   }
 }
 
+// Idempotent session tracking columns (id, label, last_seen_at) for active session management.
+function ensureSessionTracking(db: DatabaseSync): void {
+  const cols = new Set(
+    db.prepare("SELECT name FROM pragma_table_info('sessions')").all().flatMap((r) => (isRecord(r) && typeof r.name === "string" ? [r.name] : [])),
+  );
+  if (cols.has("id") && cols.has("label") && cols.has("last_seen_at")) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (!cols.has("id")) db.exec("ALTER TABLE sessions ADD COLUMN id TEXT");
+    if (!cols.has("label")) db.exec("ALTER TABLE sessions ADD COLUMN label TEXT NOT NULL DEFAULT 'Browser'");
+    if (!cols.has("last_seen_at")) db.exec("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT");
+    for (const row of db.prepare("SELECT token_hash, created_at FROM sessions WHERE id IS NULL OR last_seen_at IS NULL").all()) {
+      if (!isRecord(row) || typeof row.token_hash !== "string") continue;
+      db.prepare("UPDATE sessions SET id = COALESCE(id, ?), last_seen_at = COALESCE(last_seen_at, ?) WHERE token_hash = ?")
+        .run(randomUUID(), typeof row.created_at === "string" ? row.created_at : now(), row.token_hash);
+    }
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS sessions_id_unique ON sessions(id)");
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 export function openDb(file: string): WebStore {
   if (file !== ":memory:") mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -788,6 +838,7 @@ export function openDb(file: string): WebStore {
     }
   }
   ensureEmailConfirmation(db);
+  ensureSessionTracking(db);
 
   function insertReset(tokenHash: string, userId: string, expiresAt: Date): void {
     db.prepare("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(tokenHash, userId, now(), expiresAt.toISOString());
@@ -853,24 +904,85 @@ export function openDb(file: string): WebStore {
     async identitiesOf(userId) {
       return db.prepare("SELECT provider FROM identities WHERE user_id = ? ORDER BY provider").all(userId).flatMap((r) => (isRecord(r) && typeof r.provider === "string" ? [r.provider] : []));
     },
+    async unlinkIdentity(userId, provider) {
+      return writeTransaction(() => {
+        const userRow = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(userId);
+        if (!isRecord(userRow)) return "not_found";
+        const exists = db.prepare("SELECT 1 FROM identities WHERE user_id = ? AND provider = ?").get(userId, provider);
+        if (!exists) return "not_found";
+        const others = db.prepare("SELECT count(*) AS n FROM identities WHERE user_id = ? AND provider <> ?").get(userId, provider);
+        const otherCount = isRecord(others) && typeof others.n === "number" ? others.n : 0;
+        if (typeof userRow.password_hash !== "string" && otherCount === 0) return "last_auth_method";
+        db.prepare("DELETE FROM identities WHERE user_id = ? AND provider = ?").run(userId, provider);
+        return "deleted";
+      });
+    },
 
-    async createSession(tokenHash, userId, expiresAt, via) {
-      db.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at, via) VALUES (?, ?, ?, ?, ?)").run(tokenHash, userId, now(), expiresAt.toISOString(), via);
+    async createSession(tokenHash, userId, expiresAt, via, meta) {
+      const id = meta?.id ?? randomUUID();
+      const label = (meta?.label ?? "Browser").slice(0, 80);
+      const at = now();
+      db.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at, via, id, label, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(tokenHash, userId, at, expiresAt.toISOString(), via, id, label, at);
+      return id;
     },
     async userBySession(tokenHash) {
       return toUser(db.prepare("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?").get(tokenHash, now()));
     },
     async session(tokenHash) {
-      const row = db.prepare("SELECT via, created_at, user_id FROM sessions WHERE token_hash = ? AND expires_at > ?").get(tokenHash, now());
+      const row = db.prepare("SELECT id, via, label, created_at, last_seen_at, user_id FROM sessions WHERE token_hash = ? AND expires_at > ?").get(tokenHash, now());
       if (!isRecord(row)) return null;
       const user = toUser(db.prepare("SELECT * FROM users WHERE id = ?").get(str(row, "user_id")));
-      return user ? { user, via: str(row, "via"), created_at: str(row, "created_at") } : null;
+      return user
+        ? {
+            id: strOrNull(row, "id") ?? tokenHash.slice(0, 12),
+            user,
+            via: str(row, "via"),
+            label: strOrNull(row, "label") ?? "Browser",
+            created_at: str(row, "created_at"),
+            last_seen_at: strOrNull(row, "last_seen_at") ?? str(row, "created_at"),
+          }
+        : null;
+    },
+    async sessionsOf(userId, currentTokenHash = null) {
+      const rows = db
+        .prepare("SELECT token_hash, id, via, label, created_at, last_seen_at, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC, created_at DESC")
+        .all(userId, now());
+      return rows.flatMap((r) => {
+        if (!isRecord(r)) return [];
+        const tokenHash = str(r, "token_hash");
+        const createdAt = str(r, "created_at");
+        return [{
+          id: strOrNull(r, "id") ?? tokenHash.slice(0, 12),
+          via: str(r, "via"),
+          label: strOrNull(r, "label") ?? "Browser",
+          created_at: createdAt,
+          last_seen_at: strOrNull(r, "last_seen_at") ?? createdAt,
+          expires_at: str(r, "expires_at"),
+          current: currentTokenHash !== null && tokenHash === currentTokenHash,
+        }];
+      });
+    },
+    async touchSession(tokenHash) {
+      db.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?").run(now(), tokenHash);
     },
     async deleteSession(tokenHash) {
       db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
     },
+    async deleteSessionById(id, userId) {
+      return db.prepare("DELETE FROM sessions WHERE id = ? AND user_id = ?").run(id, userId).changes === 1;
+    },
     async deleteSessionsOf(userId, keepTokenHash = null) {
       db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash IS NOT ?").run(userId, keepTokenHash);
+    },
+    async revokeAccountCredentials(userId, keepTokenHash = null) {
+      writeTransaction(() => {
+        db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash IS NOT ?").run(userId, keepTokenHash);
+        db.prepare("DELETE FROM agent_keys WHERE user_id = ?").run(userId);
+        db.prepare("DELETE FROM assistant_codes WHERE user_id = ?").run(userId);
+        db.prepare("DELETE FROM assistant_sessions WHERE user_id = ?").run(userId);
+        db.prepare("DELETE FROM assistant_grants WHERE user_id = ?").run(userId);
+      });
     },
     async setPassword(userId, passwordHash) {
       db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, userId);
@@ -911,6 +1023,10 @@ export function openDb(file: string): WebStore {
         db.prepare("DELETE FROM password_resets WHERE user_id = ?").run(link.user_id);
         db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, link.user_id);
         db.prepare("DELETE FROM sessions WHERE user_id = ?").run(link.user_id);
+        db.prepare("DELETE FROM agent_keys WHERE user_id = ?").run(link.user_id);
+        db.prepare("DELETE FROM assistant_codes WHERE user_id = ?").run(link.user_id);
+        db.prepare("DELETE FROM assistant_sessions WHERE user_id = ?").run(link.user_id);
+        db.prepare("DELETE FROM assistant_grants WHERE user_id = ?").run(link.user_id);
         return toUser(db.prepare("SELECT * FROM users WHERE id = ?").get(link.user_id));
       });
     },
@@ -1047,8 +1163,19 @@ export function openDb(file: string): WebStore {
       db.prepare("UPDATE agent_keys SET last_used_at = ? WHERE key_hash = ?").run(now(), keyHash);
       return toUser(db.prepare("SELECT * FROM users WHERE id = ?").get(row.user_id));
     },
+    async agentKeyByHash(keyHash) {
+      const key = toAgentKey(db.prepare("SELECT * FROM agent_keys WHERE key_hash = ?").get(keyHash));
+      if (!key) return null;
+      const user = toUser(db.prepare("SELECT * FROM users WHERE id = ?").get(key.user_id));
+      if (!user) return null;
+      db.prepare("UPDATE agent_keys SET last_used_at = ? WHERE key_hash = ?").run(now(), keyHash);
+      return { key, user };
+    },
     async deleteAgentKey(id, userId) {
       db.prepare("DELETE FROM agent_keys WHERE id = ? AND user_id = ?").run(id, userId);
+    },
+    async deleteAgentKeysOf(userId) {
+      db.prepare("DELETE FROM agent_keys WHERE user_id = ?").run(userId);
     },
 
     async oauthClient(provider, redirectUri) {
@@ -1131,6 +1258,9 @@ export function openDb(file: string): WebStore {
     async deleteAssistantGrant(id, userId) {
       db.prepare("DELETE FROM assistant_grants WHERE id = ? AND user_id = ?").run(id, userId);
     },
+    async deleteAssistantGrantsOf(userId) {
+      db.prepare("DELETE FROM assistant_grants WHERE user_id = ?").run(userId);
+    },
     async revokeAssistantToken(tokenHash) {
       const grant = toGrant(db.prepare("SELECT * FROM assistant_grants WHERE access_hash = ? OR refresh_hash = ?").get(tokenHash, tokenHash));
       if (!grant) return null;
@@ -1145,6 +1275,10 @@ export function openDb(file: string): WebStore {
       db.prepare(
         "INSERT INTO assistant_approvals (id, user_id, client_name, model_id, model_name, summary, details, kind, key, state, outcome, landing, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET state = excluded.state, outcome = excluded.outcome, landing = excluded.landing",
       ).run(row.id, row.user_id, row.client_name, row.model_id, row.model_name, row.summary, JSON.stringify(row.details), row.kind, row.key, row.state, row.outcome, row.landing === null || row.landing === undefined ? null : JSON.stringify(row.landing), row.created_at);
+    },
+    async updateAssistantApproval(row, expected) {
+      return db.prepare("UPDATE assistant_approvals SET state = ?, outcome = ?, landing = ? WHERE id = ? AND user_id = ? AND state = ?")
+        .run(row.state, row.outcome, row.landing == null ? null : JSON.stringify(row.landing), row.id, row.user_id, expected).changes === 1;
     },
     async assistantApproval(id) {
       return toApproval(db.prepare("SELECT * FROM assistant_approvals WHERE id = ?").get(id));

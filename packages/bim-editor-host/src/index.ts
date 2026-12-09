@@ -165,10 +165,14 @@ export interface EditorAgentHost {
 export interface EditorHostCapabilities {
   /** Enable editing only after this connection receives the model server's explicit write grant. */
   readonly requireWriteGrant?: boolean;
+  /** True only when the host exposes the local dev proposal queue endpoint (/api/dev/proposals). */
+  readonly devProposalQueue?: boolean;
   /** Plain name of the host, in messages ("this computer", the embedding app's name). */
   readonly hostName: string;
   /** Where a person connects storage or an AI, in words ("Settings › Integrations"); null when the host has no such place. */
   readonly connectHint: string | null;
+  /** The script tools' workspace id when it is different from the editor's project reference. */
+  readonly agentProjectId?: string;
 }
 
 /** Everything the editor asks of its host. */

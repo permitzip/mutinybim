@@ -427,9 +427,12 @@ describe('WS-7b Batch A (4): 3D right-click Hide element & Hide category (includ
 })
 
 describe('WS-7b Batch A (5): Tag hit-testing priority over rooms + default Rooms lock on sheet/enlarged MEP views', () => {
-  test('prioritizePickIds strictly ranks tags and annotations ahead of foreground runs/parts and rooms/spaces', () => {
+  test('prioritizePickIds strictly ranks tags and annotations ahead of foreground runs/parts, zones/rooms, and grading surfaces/slabs', () => {
     const model: Pick<ModelState, 'elements'> = {
       elements: {
+        'gs-1': { id: asElementId('gs-1'), kind: 'civil.grading_surface' } as unknown as BimElement,
+        'slab-1': { id: asElementId('slab-1'), kind: 'slab' } as unknown as BimElement,
+        'zone-1': { id: asElementId('zone-1'), kind: 'zone' } as unknown as BimElement,
         'room-1': { id: asElementId('room-1'), kind: 'room' } as unknown as BimElement,
         'space-1': { id: asElementId('space-1'), kind: 'space' } as unknown as BimElement,
         'wall-1': { id: asElementId('wall-1'), kind: 'wall' } as unknown as BimElement,
@@ -437,8 +440,8 @@ describe('WS-7b Batch A (5): Tag hit-testing priority over rooms + default Rooms
         'tag-1': { id: asElementId('tag-1'), kind: 'drawing_item' } as unknown as BimElement,
       },
     }
-    const ordered = prioritizePickIds(model, ['room-1', 'wall-1', 'pipe-1', 'space-1', 'tag-1'])
-    expect(ordered).toEqual(['tag-1', 'pipe-1', 'wall-1', 'room-1', 'space-1'])
+    const ordered = prioritizePickIds(model, ['gs-1', 'room-1', 'slab-1', 'wall-1', 'pipe-1', 'zone-1', 'space-1', 'tag-1'])
+    expect(ordered).toEqual(['tag-1', 'pipe-1', 'wall-1', 'room-1', 'zone-1', 'space-1', 'gs-1', 'slab-1'])
   })
 
   test('shouldLockRoomsByDefault locks Select: Rooms on sheets, enlarged plans, and MEP plan views, not 3D or arch overall plans', () => {

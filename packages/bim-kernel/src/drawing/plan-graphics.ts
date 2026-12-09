@@ -1,4 +1,5 @@
 import { PATTERN_DASH, type LinePattern } from "../annotation/detailing";
+import { unitSystemOf } from "../display-units";
 import { kindRowOf } from "../kinds/rows";
 import { activeClassRegistry, classPlanGraphicsOf } from "../registry";
 import { connectionAt, otherEnd } from "../model";
@@ -17,6 +18,7 @@ import type { Pen } from "./sheet";
 export function planGraphicsContext(model: ModelState, opts: { readonly scale: number; readonly levelId: string; readonly detail: PlanGraphicsContext["detail"]; readonly drawing: PlanGraphicsContext["drawing"]; readonly lookingUp?: boolean; readonly discipline?: string }): PlanGraphicsContext {
   return {
     elements: model.elements,
+    unitSystem: unitSystemOf(model),
     scale: opts.scale,
     levelId: opts.levelId,
     detail: opts.detail,

@@ -1,24 +1,33 @@
 ---
 name: mutinybim-model
-description: "MutinyBIM family for model reads and everyday edits: schedule rows, part types, levels, views and sheets, linked models, surfaces at a point; previews of part, route and views/sheets edits; placing, moving, rotating, copying and deleting parts, parameters, moving walls; pictures of views and sheets; printing and issuing a set; coordination lint and status snapshots. Use with the mutinybim core. Trigger on: list levels, list views, list sheets, schedule rows, preview an edit, place a part, move equipment, delete elements, render a view, print the set, issue the set, lint."
+description: "DEPRECATED legacy MCP pack — use the core mutinybim MCP server (/mcp) + @permitzip/bim-script instead. Legacy MutinyBIM fallback family (27 tools; resets prompt cache mid-thread — stay in the mutinybim core + bim_run_script for reads, edits, clashes, and PNG renders via documents.renderView / renderSheet). Enable mutinybim-model ONLY for host-only PDF printing (bim_print_sheet_pdf, bim_print_view_pdf, bim_print_set_pdf), issuing sets (bim_issue_set), or host lint settings (bim_lint_configure, bim_status_snapshot). Trigger on: print sheet PDF, print view PDF, print set PDF, issue set, bim_lint_configure, bim_status_snapshot."
 license: Apache-2.0
-compatibility: "Needs the mutinybim MCP server with the model family turned on (bim_enable_pack, --packs model, or /packs/model/mcp under the MutinyBIM base)."
+compatibility: "DEPRECATED legacy MCP family — prefer the core mutinybim MCP server (/mcp) + @permitzip/bim-script. Needs the mutinybim MCP server with the model family turned on (bim_enable_pack, --packs model, or /packs/model/mcp under the MutinyBIM base)."
 metadata:
   pack: "model"
   mcp-server: "mutinybim"
   family: "model"
+  deprecated: "true"
   token-cap: "9600"
   tools: "bim_schedule_read bim_list_part_types bim_list_levels bim_list_views_and_sheets bim_list_linked_models bim_surfaces_at bim_describe_commands bim_preview_part_edit bim_preview_route_edit bim_preview_views_sheets_edit bim_apply_views_sheets_edit bim_render_view_image bim_render_sheet_image bim_print_sheet_pdf bim_print_view_pdf bim_print_set_pdf bim_issue_set bim_place_part bim_move_elements bim_rotate_elements bim_copy_elements bim_delete_elements bim_set_parameters bim_move_wall bim_lint_configure bim_lint_check bim_status_snapshot"
 ---
 
 # MutinyBIM: model reads and everyday edits
 
-A family of the `mutinybim` core. Activate `mutinybim` first: it has the
-script tools, the four starting reads and the rules for every change. Turn
-this family on for the reads a script plans from (levels, views and sheets,
-schedule rows, linked models, what is under a point), the previews of the
-family edits, single part edits, pictures, printing and issuing, and the
-coordination lint. For more than one or two changes, prefer one script.
+A legacy family of the `mutinybim` core (27 tools). Activate `mutinybim` first:
+it has the script tools, the four starting reads and the rules for every change.
+
+> **Cache-reset warning:** Loading this 27-tool family mid-thread appends ~27K
+> tokens of tool schemas and resets LLM prompt caching. **Stay in `mutinybim`
+> core + `bim_run_script`** for model reads (`bim_model_summary`,
+> `bim_query_elements`), placing/moving/deleting parts, clash checks
+> (`clashes: true` / `checks.clashReport`), and PNG view/sheet inspection
+> (`documents.renderView` / `documents.renderSheet` / `markups.renderSheet`).
+> Enable `mutinybim-model` **only** when you genuinely need host-only PDF
+> printing (`bim_print_sheet_pdf`, `bim_print_view_pdf`, `bim_print_set_pdf`),
+> issuing sets (`bim_issue_set`), host lint config/snapshots
+> (`bim_lint_configure`, `bim_status_snapshot`), or fallback PNG rendering when
+> a host lacks script image rendering.
 
 ## Coordination lint: you are not working blind
 
@@ -60,9 +69,9 @@ blames.
 
 Units: distances, offsets and elevations in feet; duct sizes and paper
 positions in inches; airflow in CFM; pipe by nominal inches plus material.
-Kernel commands inside `bim_preview_views_sheets_edit` are millimetres
-unless you use the standalone tools' names (`crop_min_ft`, `cut_height_ft`,
-`center_in`, top-level `level`…), which are converted.
+Author views, schedules, sheets, viewports, notes, and spaces through
+`bim_run_script` (`@permitzip/bim-script` — `documents.*`, `building.*`);
+keep this pack for host-step tools (PDF printing, issue sets, linked models).
 
 Levels: every level input (`level`, `level_id`, area `level` on reads and
 edits, lint, schedules, views, `bim_update_level`) takes the level's id or its
@@ -96,14 +105,14 @@ so renaming the level carries them along.
 | `bim_lint_check` (no approval) | Every finding on the model, a `level`, or around `ids`, with the ruleset and tolerance used; `include_linked`, `include_accepted`; 25 a page (`offset`). The only basis for saying something is clash-free. With linked models, read `linked_coverage`: `complete` (every linked model checked), `none` (the project links none), `indexing` / `incomplete` (status `partial`, "linked coverage INCOMPLETE: N of M"): clashes with linked models are missing, so re-run in a minute and never call it clash-free until `complete` |
 | `bim_status_snapshot` (no approval) | End of a batch: counts, open findings by rule, this thread's last edits, up to 3 small pictures (the last-edited plan, sheet, a 3D view, or the `views` / `sheets` you name). Look at them and say what you see. Findings carry the same `linked_coverage`; the `lint` block on a saved edit never waits for linked models, so the first edits of a session may say they are still being indexed |
 
-### Previews and the views/sheets apply
+### Previews
 
 | Tool | Covers |
 | --- | --- |
 | `bim_preview_part_edit` | `bim_place_part`, `bim_move_elements`, `bim_rotate_elements`, `bim_copy_elements`, `bim_delete_elements`, `bim_set_parameters`, and from packs `bim_create_level`, `bim_save_part_definition` and `bim_set_element` |
 | `bim_preview_route_edit` | Every duct and pipe edit in `mutinybim-ducts-pipes`: `bim_route_run`, `bim_connect_runs`, `bim_disconnect_run`, `bim_resize_run`, `bim_slide_branch`, `bim_swap_fitting`, `bim_offset_run`, `bim_change_elevation`, `bim_set_system_design`, `bim_set_slope`, `bim_place_pipe_accessory`, `bim_split_run`, `bim_resize_stretch`, `bim_drag_run`, `bim_set_duct_insulation`; also `bim_set_fitting_coefficient_override` (in `mutinybim-calcs`) |
-| `bim_preview_views_sheets_edit` | Any views/sheets command (create / rename / duplicate / delete view, set view properties or crop, sheets and title blocks incl. `revisions`, viewports, drawing items: line, rect, cloud, dimension, and notes: `create_text_note`, `edit_text_note`, `resize_text_note`, `move_text_note`, `delete_text_note`), **or a `batch_documents` of up to 500 of them** (all or nothing, one approval). Also, one at a time: live sheet blocks (`add_field_block`, `edit_field_block`) and spaces, zones and underlays (`create_space`, `edit_space`, `delete_spaces`, `make_spaces_from_rooms`, `create_zone`, `edit_zone`, `delete_zones`, `place_underlay`, `calibrate_underlay`, `edit_underlay`, `delete_underlays`), loads, and questions (`add_question`, `answer_question`, `set_question_status`, `edit_question`, `delete_questions`). Returns a `preview_token`; save exactly that change with `bim_apply_views_sheets_edit`. Lengths in mm, paper positions and note widths / text heights in paper mm |
-| `bim_apply_views_sheets_edit` (approval) | Save exactly the change `bim_preview_views_sheets_edit` returned: same `command`, its `base_revision` and `preview_token`. A different command or revision is refused before anything is sent; a retry never saves twice. This is how a whole batch of sheets, viewports or annotation edits saves in one approval |
+
+For views, schedules (`documents.schedule`), sheets, viewports, annotations, spaces, zones, and loads, prefer the core script tools (`bim_run_script` + `bim_apply_output`, see the `mutinybim` skill) instead of legacy views/sheets preview/apply calls.
 
 ### Parts, any discipline (each needs approval)
 
@@ -239,7 +248,9 @@ in one approval, layout, schedules, notes, verify, print, issue). Add
 
 <!-- tools: rendered from the catalogue by `npm run build:files`; edit the catalogue, not this list -->
 
-## Tools in this family
+## Tools in this legacy family (deprecated)
+
+> **Deprecated:** Non-core MCP servers (`/packs/<family>/mcp`) and legacy tool packs are deprecated in favor of the core `mutinybim` MCP server (`/mcp`) + `@permitzip/bim-script`.
 
 | Tool |
 | --- |

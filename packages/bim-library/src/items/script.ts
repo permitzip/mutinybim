@@ -60,6 +60,8 @@ export type ScriptParameter = z.infer<typeof scriptParameterSchema>;
  */
 export const scriptReadsSchema = z
   .object({
+    /** Every element and connection of the model (for whole-model reviews such as `wallGapRepairPreview`, `compareWallAlternatives`, and `groupAssignmentReview`). */
+    all: z.boolean().optional(),
     /** Levels and the model's settings. */
     levels: z.boolean().optional(),
     /** Every element of these kinds. */
@@ -80,6 +82,8 @@ export const scriptReadsSchema = z
     calc: z.array(z.string().regex(/^[a-z][a-z0-9._-]{0,119}$/, "a calc id such as pressure_loss")).max(50).optional(),
     /** `ctx.model.footprint(levelId)`: each level's outline from its walls and slabs (round 15). */
     footprint: z.boolean().optional(),
+    /** Linked IFC/architectural reference geometry (`ctx.model.linkedWalls`, `linkedOpenings`, `linkedSpaces`, `linkedElements`, `snapToLinkedWall`). */
+    linked: z.boolean().optional(),
   })
   .strict();
 export type ScriptReads = z.infer<typeof scriptReadsSchema>;

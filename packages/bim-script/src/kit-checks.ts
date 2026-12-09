@@ -1,8 +1,28 @@
 import { LintEngine, readLintConfig, type Finding, type Ruleset, type Severity } from "@permitzip/bim-lint";
-import { elementValues, type ModelState } from "@permitzip/bim-kernel";
+import {
+  buildHistoryGraph,
+  collapseHistoryRows,
+  elementValues,
+  rebaseCommands as kernelRebaseCommands,
+  resolveThreeWayMerge,
+  threeWayMerge,
+  type BimElement,
+  type BuildHistoryGraphInput,
+  type CollapsedHistoryLayout,
+  type Command,
+  type ElementId,
+  type HistoryGraph,
+  type HistoryGraphEdge,
+  type HistoryGraphNode,
+  type MergeResolution,
+  type ModelState,
+  type RebaseCommandsResult,
+  type ThreeWayMerge,
+} from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
-import { onWorkingWithTouched } from "./working";
+import { ScriptReadError } from "./slice";
+import { onCompleteWorking, onWorkingWithTouched } from "./working";
 
 /**
  * `checks`: the coordination check (clashes, clearances, documents) on the
@@ -12,7 +32,7 @@ import { onWorkingWithTouched } from "./working";
  * so their clashes are not here.
  */
 
-export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors"] as const;
+export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions"] as const;
 export type ClashType = (typeof CLASH_TYPES)[number];
 
 export const CLASH_DETAIL_LEVELS = ["summary", "compact", "full"] as const;
@@ -29,6 +49,7 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   dedicated_space: ["dedicated-space-intrusion"],
   ceiling: ["duct-ceiling-clearance"],
   placement: ["outside-building", "floating-equipment", "buried-equipment", "no-host"],
+  junctions: ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance"],
   connectors: ["connector-touching-not-joined", "connector-shape-size-mismatch", "connector-end-type-mismatch", "connector-service-mismatch"],
 };
 
@@ -37,7 +58,7 @@ const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1
 export interface ClashCheckSpec {
   /** "coordination" (default: hard and soft clashes, clearances), "default", "documents" or "issue". */
   readonly ruleset?: Ruleset;
-  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors"). */
+  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions"). */
   readonly types?: readonly ClashType[];
   /** Minimum severity to include ("error", "warning", or "info"). */
   readonly minSeverity?: Severity;
@@ -47,7 +68,7 @@ export interface ClashCheckSpec {
   readonly level?: string;
   /** Only findings near these elements. */
   readonly ids?: readonly string[];
-  /** Overlap smaller than this is not a hard clash (default 1/2"). */
+  /** Distance threshold for hard clashes and wall junction findings (default 1/2"). */
   readonly tolerance?: Measure;
   /** Minimum clearance between MEP services (default 1"). */
   readonly softClearance?: Measure;
@@ -85,6 +106,8 @@ export interface CompactClashFinding {
   readonly elements: readonly string[];
   readonly level: string;
   readonly message: string;
+  /** What the rule reviewed when that is not a model element (a library code, a saved table, a pricing baseline); part of the finding's id. */
+  readonly subject?: string;
 }
 
 export interface ClashReport {
@@ -161,6 +184,11 @@ export function evaluateClashes(model: ModelState, options: RawClashReportOption
   });
 }
 
+/** A finding as the compact report lists it. */
+export function compactClashFinding(f: Finding): CompactClashFinding {
+  return { rule: f.rule, severity: f.severity, elements: f.elementIds, level: f.at.level, message: f.message, ...(f.subject ? { subject: f.subject } : {}) };
+}
+
 /** Formats clash findings into a summary, compact, or full report for scripts and `bim_run_script`. */
 export function evaluateClashReport(model: ModelState, options: RawClashReportOptions = {}, touchedIds: readonly string[] = []): ClashReport {
   const scope: ClashScope = options.scope ?? "all";
@@ -177,18 +205,7 @@ export function evaluateClashReport(model: ModelState, options: RawClashReportOp
     return { scope, detail, total: all.length, shown: 0, by_severity: bySeverity, by_rule: byRule };
   }
   const sliced = all.slice(0, maxFindings);
-  const findings =
-    detail === "full"
-      ? sliced
-      : sliced.map(
-          (f): CompactClashFinding => ({
-            rule: f.rule,
-            severity: f.severity,
-            elements: f.elementIds,
-            level: f.at.level,
-            message: f.message,
-          }),
-        );
+  const findings = detail === "full" ? sliced : sliced.map(compactClashFinding);
   return { scope, detail, total: all.length, shown: findings.length, by_severity: bySeverity, by_rule: byRule, findings };
 }
 
@@ -209,6 +226,69 @@ function toRawOptions(spec: ClashCheckSpec & { readonly detail?: ClashDetailLeve
   };
 }
 
+export type ElementSnapshotMap = Readonly<Record<string, BimElement | null | undefined>>;
+
+export interface MergeBranchesSpec {
+  /** Common ancestor element map (or ModelState). */
+  readonly base: ModelState | ElementSnapshotMap;
+  /** Target side ("ours") element map; defaults to the live working model. */
+  readonly ours?: ModelState | ElementSnapshotMap;
+  /** Incoming branch ("theirs") element map (or ModelState). */
+  readonly theirs: ModelState | ElementSnapshotMap;
+  /** Optional explicit element IDs changed on `theirs` (inferred automatically when omitted). */
+  readonly changedOnTheirs?: readonly string[];
+  /** Optional explicit element IDs changed on `ours` (inferred automatically when omitted). */
+  readonly changedOnOurs?: readonly string[];
+  /** Optional per-element or per-field conflict resolutions supplied by the agent or reviewer. */
+  readonly resolutions?: readonly MergeResolution[];
+}
+
+export interface MergeBranchesReport extends ThreeWayMerge {
+  readonly clean: boolean;
+}
+
+export interface RebaseCommandsSpec {
+  /** Base model snapshot the commands were originally authored against. */
+  readonly base: ModelState;
+  /** Optional explicit target head model snapshot; defaults to the live working model (requires a complete read). */
+  readonly head?: ModelState;
+  /** Ordered commands to replay onto the target head. */
+  readonly commands: readonly Command[];
+  /** Optional governing determination IDs explicitly acknowledged during rebase. */
+  readonly overrideDeterminationIds?: readonly string[];
+}
+
+function assertNotPartialSlice(src: unknown, label: string, helper: string): void {
+  if (
+    src &&
+    typeof src === "object" &&
+    "reads" in src &&
+    "elements" in src &&
+    (src as { complete?: unknown }).complete !== true
+  ) {
+    throw new ScriptReadError(`${helper} cannot use an incomplete model slice for ${label}. Set reads: { all: true } or pass a complete snapshot.`);
+  }
+}
+
+function asElementMap(src: ModelState | ElementSnapshotMap, label: string, helper: string): ElementSnapshotMap {
+  assertNotPartialSlice(src, label, helper);
+  return "elements" in src && typeof (src as ModelState).revision === "number"
+    ? (src as ModelState).elements
+    : (src as ElementSnapshotMap);
+}
+
+function inferChangedIds(base: ElementSnapshotMap, side: ElementSnapshotMap): ElementId[] {
+  const keys = new Set<string>([...Object.keys(base), ...Object.keys(side)]);
+  const changed: ElementId[] = [];
+  for (const id of keys) {
+    const a = base[id] ?? null;
+    const b = side[id] ?? null;
+    if (a === b) continue;
+    if (JSON.stringify(a) !== JSON.stringify(b)) changed.push(id as ElementId);
+  }
+  return changed;
+}
+
 export const checks = {
   /** Every matching finding (worst first): rule, elements, location and fix hint. Supports filtering by `types`, `minSeverity`, `scope`, tolerances, and `maxFindings`. */
   clashes(ctx: ScriptContext, spec: ClashCheckSpec = {}): readonly Finding[] {
@@ -222,5 +302,68 @@ export const checks = {
   clashReport(ctx: ScriptContext, spec: ClashReportSpec = {}): ClashReport {
     const raw = toRawOptions(spec);
     return onWorkingWithTouched(ctx, "checks.clashReport", (model, touchedIds) => evaluateClashReport(model, raw, touchedIds));
+  },
+  /** Field-level 3-way branch merge & conflict inspection/resolution: auto-merges disjoint field edits and returns structured per-field conflicts (`base / ours / theirs`) for agents or reviewers to resolve. */
+  mergeBranches(ctx: ScriptContext, spec: MergeBranchesSpec): MergeBranchesReport {
+    const runMerge = (model: ModelState): MergeBranchesReport => {
+      const baseMap = asElementMap(spec.base, "base", "checks.mergeBranches");
+      const oursMap = spec.ours !== undefined ? asElementMap(spec.ours, "ours", "checks.mergeBranches") : model.elements;
+      const theirsMap = asElementMap(spec.theirs, "theirs", "checks.mergeBranches");
+      const at = (m: ElementSnapshotMap) => (id: ElementId): BimElement | null => m[id] ?? null;
+      const onTheirs = (spec.changedOnTheirs ?? inferChangedIds(baseMap, theirsMap)) as ElementId[];
+      const onOurs = (spec.changedOnOurs ?? inferChangedIds(baseMap, oursMap)) as ElementId[];
+      const merged =
+        spec.resolutions && spec.resolutions.length > 0
+          ? resolveThreeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs, spec.resolutions)
+          : threeWayMerge(at(baseMap), at(oursMap), at(theirsMap), onTheirs, onOurs);
+      return { ...merged, clean: merged.conflicts.length === 0 };
+    };
+    // A partial read can omit an existing record; that is not a deletion.
+    return spec.ours === undefined
+      ? onCompleteWorking(
+          ctx,
+          "checks.mergeBranches",
+          runMerge,
+          "checks.mergeBranches needs a complete working model when ours is omitted. Set reads: { all: true } or supply the full ours snapshot.",
+        )
+      : onWorkingWithTouched(ctx, "checks.mergeBranches", runMerge);
+  },
+  /** Rebase a command batch authored against an earlier `base` model onto the live working head (or an explicit `head` snapshot); preserves `originalDiff` even on conflict and surfaces structured `conflicts` + `blockingDeterminationIds`. */
+  rebaseCommands(ctx: ScriptContext, spec: RebaseCommandsSpec): RebaseCommandsResult {
+    assertNotPartialSlice(spec.base, "base", "checks.rebaseCommands");
+    if (spec.head !== undefined) assertNotPartialSlice(spec.head, "head", "checks.rebaseCommands");
+    const runRebase = (model: ModelState): RebaseCommandsResult =>
+      kernelRebaseCommands(spec.base, spec.head ?? model, spec.commands, {
+        ...(spec.overrideDeterminationIds ? { overrideDeterminationIds: spec.overrideDeterminationIds } : {}),
+      });
+    // A partial read can hide existing records or active governing determinations on head.
+    return spec.head === undefined
+      ? onCompleteWorking(
+          ctx,
+          "checks.rebaseCommands",
+          runRebase,
+          "checks.rebaseCommands needs a complete working model when head is omitted. Set reads: { all: true } or supply the full head snapshot.",
+        )
+      : onWorkingWithTouched(ctx, "checks.rebaseCommands", runRebase);
+  },
+  /** Build a deterministic Git-style branch, commit & version DAG (`lanes`, `nodes`, `edges` incl. fork & merge curves, ahead/behind counts) from Main + branch history. */
+  historyGraph(_ctx: ScriptContext, spec: BuildHistoryGraphInput): HistoryGraph {
+    return buildHistoryGraph(spec);
+  },
+  /** Collapse consecutive repetitive micro-commits on the same lane & actor into expandable groups while preserving tips, tags, fork points, and merge endpoints. */
+  collapseHistoryRows(
+    _ctx: ScriptContext,
+    spec: {
+      readonly nodes: readonly HistoryGraphNode[];
+      readonly edges: readonly HistoryGraphEdge[];
+      readonly minRunLength?: number;
+      readonly expandedGroupIds?: readonly string[];
+    },
+  ): { readonly rows: CollapsedHistoryLayout["rows"]; readonly rowIndexByNodeId: Readonly<Record<string, number>> } {
+    const out = collapseHistoryRows(spec.nodes, spec.edges, {
+      ...(spec.minRunLength !== undefined ? { minRunLength: spec.minRunLength } : {}),
+      ...(spec.expandedGroupIds ? { expandedGroupIds: new Set(spec.expandedGroupIds) } : {}),
+    });
+    return { rows: out.rows, rowIndexByNodeId: Object.fromEntries(out.rowIndexByNodeId.entries()) };
   },
 };

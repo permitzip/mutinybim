@@ -1,0 +1,133 @@
+import type { ConduitType, RunSize } from "@permitzip/bim-kernel";
+
+/**
+ * Raceway products the Electrical add-on routes: which trade sizes each
+ * conduit type is listed in, how tight a bend in each size may be, and how
+ * much bending one run may have between pull points. Numbers only, no code
+ * prose (NFPA 70 text is copyrighted).
+ *
+ * Built-in values that need checking for permit work (labelled
+ * `needs licensed review`):
+ * - Trade size ranges: NEC 2023 342.20 (IMC), 344.20 (RMC), 348.20 (FMC;
+ *   3/8 is limited to special uses and isn't offered here), 352.20 (PVC),
+ *   358.20 (EMT).
+ * - Bend radii (to the centreline): NEC 2023 Chapter 9, Table 2, both
+ *   columns, as cited by 342.24, 344.24, 348.24, 352.24 and 358.24. Entered
+ *   2026-12-07; the 1 in. and 2 in. one-shot values were cross-checked
+ *   against ecmweb.com ("Chapter 9 of the NEC, Part 2"). Check every row
+ *   against the printed table before relying on it.
+ * - 360° of bends between pull points: 342.26, 344.26, 348.26, 352.26,
+ *   358.26 (the same rule in each raceway article).
+ * - Outside diameters: EMT per ANSI C80.3 (cross-checked against
+ *   engineeringtoolbox.com); RMC per ANSI C80.1 and PVC schedule 40 per NEMA
+ *   TC 2, which share nominal pipe size ODs. IMC is thinner-walled than RMC
+ *   and its OD is never larger, so RMC's OD stands in for it as an upper
+ *   bound. FMC ODs vary by maker and aren't tabulated.
+ */
+
+/** Trade sizes in inches, smallest first, with the metric designator. */
+export const CONDUIT_TRADE_SIZES = [
+  { inches: 0.5, label: '1/2"', metric: 16 },
+  { inches: 0.75, label: '3/4"', metric: 21 },
+  { inches: 1, label: '1"', metric: 27 },
+  { inches: 1.25, label: '1-1/4"', metric: 35 },
+  { inches: 1.5, label: '1-1/2"', metric: 41 },
+  { inches: 2, label: '2"', metric: 53 },
+  { inches: 2.5, label: '2-1/2"', metric: 63 },
+  { inches: 3, label: '3"', metric: 78 },
+  { inches: 3.5, label: '3-1/2"', metric: 91 },
+  { inches: 4, label: '4"', metric: 103 },
+  { inches: 5, label: '5"', metric: 129 },
+  { inches: 6, label: '6"', metric: 155 },
+] as const;
+
+/** How a bend is made: with a one-shot or full shoe bender, or any other way (the larger radius). */
+export const CONDUIT_BEND_METHODS = ["one_shot", "other"] as const;
+export type ConduitBendMethod = (typeof CONDUIT_BEND_METHODS)[number];
+
+/** Minimum bend radius to the centreline, inches, per trade size: [one shot and full shoe, other bends]. */
+const BEND_RADIUS_IN: Readonly<Record<number, readonly [number, number]>> = {
+  0.5: [4, 4],
+  0.75: [4.5, 5],
+  1: [5.75, 6],
+  1.25: [7.25, 8],
+  1.5: [8.25, 10],
+  2: [9.5, 12],
+  2.5: [10.5, 15],
+  3: [13, 18],
+  3.5: [15, 21],
+  4: [16, 24],
+  5: [24, 30],
+  6: [30, 36],
+};
+
+const NPS_OD_IN: Readonly<Record<number, number>> = { 0.5: 0.84, 0.75: 1.05, 1: 1.315, 1.25: 1.66, 1.5: 1.9, 2: 2.375, 2.5: 2.875, 3: 3.5, 3.5: 4, 4: 4.5, 5: 5.563, 6: 6.625 };
+const EMT_OD_IN: Readonly<Record<number, number>> = { 0.5: 0.706, 0.75: 0.922, 1: 1.163, 1.25: 1.51, 1.5: 1.74, 2: 2.197, 2.5: 2.875, 3: 3.5, 3.5: 4, 4: 4.5 };
+
+export interface ConduitProduct {
+  readonly type: ConduitType;
+  readonly name: string;
+  /** The raceway article that lists it. */
+  readonly article: string;
+  /** Smallest and largest trade size listed, inches. */
+  readonly minInches: number;
+  readonly maxInches: number;
+  /** Rigid enough to be encased in a duct bank. */
+  readonly ductBank: boolean;
+}
+
+export const CONDUIT_PRODUCTS: readonly ConduitProduct[] = [
+  { type: "emt", name: "Electrical metallic tubing (EMT)", article: "358", minInches: 0.5, maxInches: 4, ductBank: false },
+  { type: "rmc", name: "Rigid metal conduit (RMC)", article: "344", minInches: 0.5, maxInches: 6, ductBank: true },
+  { type: "imc", name: "Intermediate metal conduit (IMC)", article: "342", minInches: 0.5, maxInches: 4, ductBank: true },
+  { type: "pvc", name: "Rigid PVC conduit (PVC)", article: "352", minInches: 0.5, maxInches: 6, ductBank: true },
+  { type: "fmc", name: "Flexible metal conduit (FMC)", article: "348", minInches: 0.5, maxInches: 4, ductBank: false },
+];
+
+const MM_PER_IN = 25.4;
+
+export function conduitProduct(type: string): ConduitProduct | null {
+  return CONDUIT_PRODUCTS.find((p) => p.type === type) ?? null;
+}
+
+/** The listed trade size (inches) a stored size is, or null when it isn't one. */
+export function conduitTradeInches(tradeSizeMm: number): number | null {
+  return CONDUIT_TRADE_SIZES.find((t) => Math.abs(t.inches * MM_PER_IN - tradeSizeMm) < 0.5)?.inches ?? null;
+}
+
+function tradeLabel(inches: number): string {
+  return CONDUIT_TRADE_SIZES.find((t) => t.inches === inches)?.label ?? `${inches}"`;
+}
+
+/** Why a run of `size` can't be drawn as conduit (a trade size its type isn't made in), or null. */
+export function conduitSizeIssue(size: RunSize): string | null {
+  if (size.shape !== "conduit") return null;
+  const product = conduitProduct(size.conduitType);
+  if (!product) return `${size.conduitType.toUpperCase()} isn't a conduit type this add-on routes; use ${CONDUIT_PRODUCTS.map((p) => p.type.toUpperCase()).join(", ")}`;
+  const inches = conduitTradeInches(size.tradeSizeMm);
+  const sizes = CONDUIT_TRADE_SIZES.filter((t) => t.inches >= product.minInches && t.inches <= product.maxInches);
+  const range = `${tradeLabel(product.minInches)} to ${tradeLabel(product.maxInches)}`;
+  if (inches === null) return `${Math.round((size.tradeSizeMm / MM_PER_IN) * 1000) / 1000}" isn't a conduit trade size; ${product.type.toUpperCase()} comes in ${sizes.map((t) => t.label).join(", ")}`;
+  if (inches < product.minInches || inches > product.maxInches) return `${product.type.toUpperCase()} is listed from ${range} (NEC ${product.article}.20), not ${tradeLabel(inches)}`;
+  return null;
+}
+
+/** Minimum bend radius to the centreline in millimetres, or null for a size Table 2 doesn't list. */
+export function conduitBendRadiusMm(tradeSizeMm: number, method: ConduitBendMethod = "other"): number | null {
+  const inches = conduitTradeInches(tradeSizeMm);
+  const row = inches === null ? undefined : BEND_RADIUS_IN[inches];
+  if (!row) return null;
+  return (method === "one_shot" ? row[0] : row[1]) * MM_PER_IN;
+}
+
+/** Outside diameter in millimetres (an upper bound for IMC), or null where it isn't tabulated (FMC). */
+export function conduitOutsideDiameterMm(size: RunSize): number | null {
+  if (size.shape !== "conduit") return null;
+  const inches = conduitTradeInches(size.tradeSizeMm);
+  if (inches === null) return null;
+  const od = size.conduitType === "emt" ? EMT_OD_IN[inches] : size.conduitType === "fmc" ? undefined : NPS_OD_IN[inches];
+  return od === undefined ? null : Math.round(od * MM_PER_IN * 1000) / 1000;
+}
+
+/** The most bending a run may have between pull points, degrees. */
+export const CONDUIT_MAX_BENDS_DEG = 360;

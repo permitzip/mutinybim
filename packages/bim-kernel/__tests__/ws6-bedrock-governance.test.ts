@@ -18,6 +18,7 @@ import {
   decisionImpactsFor,
   executeCommand,
   linkedDetailImpacts,
+  planCommit,
   publicDeterminationElement,
   serializeEquipmentBaseline,
   stripPrivateNotes,
@@ -462,5 +463,46 @@ describe("WS-6 Pillar 3A: Pure kernel auditEquipmentRequirements", () => {
     );
     // EQ-CLEAN should have zero findings
     expect(report.findings.filter((f) => f.mark === "EQ-CLEAN")).toEqual([]);
+  });
+});
+
+
+describe("authority-only determination note publication", () => {
+  const author = { id: "verified-author", name: "Signed-in author", kind: "human" } as const;
+  const privateNote = "Synthetic internal phrase.";
+  const context = { verifiedNoteAccountId: author.id };
+  const publish = { type: "publish_private_note", determinationId: "note-origin", publicNote: "Reviewed public summary." } as const;
+  const create = {
+    type: "record_determination", determinationId: "note-origin", subject: { kind: "model" }, key: "comment",
+    value: 12, unit: "V", reasoning: "Engineering decision", decidedBy: "Unverified display name", confidence: "high", privateNote,
+  } as const;
+
+  it("stamps only fresh explicit note writes and does not infer a legacy account from the actor label", () => {
+    const initial = baseModel();
+    const request = { idempotencyKey: "create-a-note", baseRevision: initial.revision, actor: author, command: create };
+    const decide = (server = {}) => withUpgradePolicy((feature) => ALL_GRAPH_FEATURES.has(feature), () =>
+      planCommit(initial, [], request, undefined, [], server));
+    const legacy = decide();
+    const trusted = decide(context);
+    expect(legacy.ok && legacy.changeset.privateNoteOrigin).toBeUndefined();
+    expect(trusted.ok && trusted.changeset.privateNoteOrigin).toEqual({ accountId: author.id, ids: ["note-origin"] });
+  });
+
+  it("uses only the host-reviewed wording on its exact revision without rewriting the decision", () => {
+    const saved = runCmd(baseModel(), create);
+    const command = commandSchema.parse(publish);
+    const apply = (revision: number, reviewedText: string, publicNote: string = publish.publicNote) => withUpgradePolicy((feature) => ALL_GRAPH_FEATURES.has(feature), () =>
+      executeCommand(saved, command, { privateNotePublication: { revision, privateNote: reviewedText, publicNote } }));
+    expect(executeCommand(saved, command)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(apply(saved.revision + 1, privateNote)).toMatchObject({ ok: false, error: { code: "invalid_value", message: expect.stringContaining("model changed") } });
+    expect(apply(saved.revision, "Another note")).toMatchObject({ ok: false, error: { code: "invalid_value", message: expect.stringContaining("no longer") } });
+    expect(apply(saved.revision, privateNote, "A different draft")).toMatchObject({ ok: false, error: { code: "invalid_value", message: expect.stringContaining("wording differs") } });
+    const applied = apply(saved.revision, privateNote);
+    expect(applied.ok).toBe(true);
+    if (!applied.ok) return;
+    expect(applied.model.elements["note-origin"]).toMatchObject({
+      kind: "determination", determination: { decidedBy: create.decidedBy, value: create.value, unit: create.unit, reasoning: create.reasoning, publicNote: publish.publicNote },
+    });
+    expect(JSON.stringify(applied.model.elements["note-origin"])).not.toContain(privateNote);
   });
 });

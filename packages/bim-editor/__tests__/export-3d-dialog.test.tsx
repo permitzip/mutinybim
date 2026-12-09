@@ -1,0 +1,337 @@
+/** @jest-environment jsdom */
+import { createHash } from 'node:crypto'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { asRevision, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type Interest, type ModelState } from '@permitzip/bim-kernel'
+import { exportTo, type ExportedArtifact } from '@permitzip/bim-kernel/formats'
+import { MutinyThemeProvider } from '@permitzip/bim-ui'
+import { initPartGeometry } from '../src/contracts/bim/part-geometry'
+import { Export3dDialog } from '../src/editor/export-3d/Export3dDialog'
+import { confirmedExportSource } from '../src/editor/export-3d/saved-export-source'
+import { DrawingSetRequests } from '../src/editor/views-sheets/DrawingSetRequests'
+
+jest.mock('@permitzip/bim-editor/host', () => ({ useEditorHost: () => ({ capabilities: {}, shell: {}, data: {} }) }))
+
+jest.mock('../src/contracts/bim/part-geometry', () => ({ initPartGeometry: jest.fn(async () => undefined) }))
+jest.mock('@permitzip/bim-kernel/formats', () => {
+  const actual = jest.requireActual<typeof import('@permitzip/bim-kernel/formats')>('@permitzip/bim-kernel/formats')
+  return { ...actual, exportTo: jest.fn(actual.exportTo) }
+})
+
+const createUrl = jest.fn((_blob: Blob) => 'blob:prepared-mesh')
+const revokeUrl = jest.fn()
+Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createUrl })
+Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeUrl })
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture ??= () => false
+  Element.prototype.setPointerCapture ??= () => undefined
+  Element.prototype.releasePointerCapture ??= () => undefined
+  Element.prototype.scrollIntoView ??= () => undefined
+})
+
+beforeEach(() => {
+  jest.mocked(exportTo).mockClear()
+  jest.mocked(initPartGeometry).mockClear()
+  createUrl.mockClear()
+})
+
+function fixture(): ModelState {
+  let model: ModelState = { modelId: 'mesh-review', revision: asRevision(12), settings: DEFAULT_SETTINGS, elements: {}, connections: [] }
+  const add = (command: Command) => {
+    const made = withUpgradePolicy(() => true, () => executeCommand(model, command))
+    if (!made.ok) throw new Error(made.error.message)
+    model = made.model
+  }
+  add({ type: 'create_level', levelId: 'L1', name: 'Ground', elevationMm: 0 })
+  add({ type: 'create_level', levelId: 'L2', name: 'Upstairs', elevationMm: 4000 })
+  for (const [levelId, wallId] of [['L1', 'wall-a'], ['L2', 'wall-b']] as const) {
+    add({
+      type: 'add_architecture', levelId, openings: [], rooms: [], casework: [],
+      walls: [{ wallId, start: { x: 1000, y: 2000 }, end: { x: 7000, y: 2000 }, thicknessMm: 200, heightMm: 3500, wallType: 'Exterior Wall' }],
+    })
+  }
+  return model
+}
+
+function show(model: ModelState, ids: readonly string[], theme: 'light' | 'dark' = 'light', isCurrentSavedModel = () => true) {
+  return <MutinyThemeProvider colorScheme={theme} applyToDocument>
+    <Export3dDialog model={model} isCurrentSavedModel={isCurrentSavedModel} projectName="Mesh proof" selectedIds={ids} onClose={() => undefined} />
+  </MutinyThemeProvider>
+}
+
+async function prepare() {
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare export preview' }))
+  return within(await screen.findByRole('region', { name: 'Prepared 3D export' }))
+}
+
+function artifact(): ExportedArtifact {
+  const call = jest.mocked(exportTo).mock.results.at(-1)
+  if (call?.type !== 'return') throw new Error('No artifact was prepared')
+  return call.value
+}
+
+function blobBytes(blob: Blob): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer))
+    reader.onerror = reject
+    reader.readAsArrayBuffer(blob)
+  })
+}
+
+function chooseOption(testId: string, option: RegExp) {
+  fireEvent.keyDown(screen.getByTestId(testId), { key: 'Enter' })
+  fireEvent.keyDown(screen.getByRole('option', { name: option }), { key: 'Enter' })
+}
+
+it.each(['light', 'dark'] as const)('downloads the exact reviewed GLB bytes once in %s', async (theme) => {
+  const model = fixture()
+  const before = JSON.stringify(model)
+  const missing = Array.from({ length: 10 }, (_, i) => `missing-${i}`)
+  render(show(model, ['wall-a', ...missing], theme))
+  const dialog = screen.getByRole('dialog')
+  expect(dialog.closest('[data-mutiny-scheme]')).toHaveAttribute('data-mutiny-scheme', theme)
+  const review = await prepare()
+  const prepared = artifact()
+  const expected = new Uint8Array(prepared.bytes)
+  expect(review.getByText('Selected elements (11) · saved model revision 12')).toBeInTheDocument()
+  expect(review.getByText(/m, Y-up, right handed.*Model coordinates.*\(0, 0, 0\) mm/)).toBeInTheDocument()
+  expect(review.getByText('Included 1 object')).toBeInTheDocument()
+  expect(review.getByText('wall-a')).toBeInTheDocument()
+  expect(review.queryByText('wall-b')).not.toBeInTheDocument()
+  expect(review.getByText(/Not found in this model \(10\)/)).toBeInTheDocument()
+  expect(review.getByText('Showing 8 of 10 IDs.')).toBeInTheDocument()
+  expect(review.getByText(`File digest ${prepared.row.digest}`)).toBeInTheDocument()
+  expect(exportTo).toHaveBeenCalledTimes(1)
+  expect(createUrl).not.toHaveBeenCalled()
+  const download = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe('Mesh-proof-11-selected.glb')
+    expect(this.href).toBe('blob:prepared-mesh')
+  })
+  // The download is a snapshot, not another call or a later read of a mutable writer buffer.
+  prepared.bytes[0] = 0
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm and download GLB' }))
+  expect(exportTo).toHaveBeenCalledTimes(1)
+  expect(createUrl).toHaveBeenCalledTimes(1)
+  expect(download).toHaveBeenCalledTimes(1)
+  const blob = createUrl.mock.calls[0]![0]
+  expect(blob.type).toBe('model/gltf-binary')
+  const bytes = await blobBytes(blob)
+  expect(bytes).toEqual(expected)
+  expect('sha256:' + createHash('sha256').update(bytes).digest('hex')).toBe(prepared.row.digest)
+  const view = new DataView(bytes.buffer)
+  const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + view.getUint32(12, true))))
+  expect(gltf.nodes.map((node: { extras: { mutinybimId: string } }) => node.extras.mutinybimId)).toEqual(['wall-a'])
+  expect(JSON.stringify(model)).toBe(before)
+  expect(screen.queryByRole('button', { name: 'Confirm and download GLB' })).not.toBeInTheDocument()
+})
+
+it.each([
+  { choice: /Wavefront OBJ/, format: 'OBJ', mediaType: 'model/obj' },
+  { choice: /Binary STL/, format: 'STL', mediaType: 'model/stl' },
+])('downloads the exact reviewed $format bytes without running the writer again', async ({ choice, format, mediaType }) => {
+  render(show(fixture(), ['wall-a']))
+  chooseOption('export-3d-format', choice)
+  const review = await prepare()
+  const prepared = artifact()
+  const expected = new Uint8Array(prepared.bytes)
+  expect(review.getByText(`File digest ${prepared.row.digest}`)).toBeVisible()
+  expect(review.getByText('wall-a')).toBeVisible()
+  expect(expected.byteLength).toBeGreaterThan(0)
+  expect(createUrl).not.toHaveBeenCalled()
+
+  const download = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.download).toBe(`wall-a.${format.toLowerCase()}`)
+  })
+  // Change the returned writer buffer after review. Confirmation must use its copy.
+  prepared.bytes[0] = prepared.bytes[0]! ^ 0xff
+  fireEvent.click(screen.getByRole('button', { name: `Confirm and download ${format}` }))
+  expect(exportTo).toHaveBeenCalledTimes(1)
+  expect(download).toHaveBeenCalledTimes(1)
+  expect(createUrl).toHaveBeenCalledTimes(1)
+  const blob = createUrl.mock.calls[0]![0]
+  expect(blob.type).toBe(mediaType)
+  const bytes = await blobBytes(blob)
+  expect(bytes).toEqual(expected)
+  expect('sha256:' + createHash('sha256').update(bytes).digest('hex')).toBe(prepared.row.digest)
+  const view = new DataView(bytes.buffer)
+  const x = format === 'OBJ' ? new TextDecoder().decode(bytes).split('\n').filter((line) => line.startsWith('v ')).map((line) => Number(line.split(/ +/)[1])) : []
+  if (format === 'STL') {
+    const triangles = view.getUint32(80, true)
+    expect(triangles).toBe(prepared.row.counts.triangles)
+    for (let at = 84; at < view.byteLength; at += 50) {
+      for (let vertex = 0; vertex < 3; vertex++) x.push(view.getFloat32(at + 12 + vertex * 12, true))
+    }
+  } else expect(new TextDecoder().decode(bytes)).not.toContain('wall-b')
+  expect(Math.max(...x) - Math.min(...x)).toBeCloseTo(6000 / 25.4, 3)
+  expect(screen.queryByRole('button', { name: /Confirm and download/ })).not.toBeInTheDocument()
+})
+
+
+it('drops a prepared file when selection, model revision, working snapshot, or centering changes', async () => {
+  const model = fixture()
+  const { rerender } = render(show(model, ['wall-a']))
+  let review = await prepare()
+  expect(review.getByText(/Recentered.*\(4000, 2000, 0\) mm/)).toBeInTheDocument()
+  function noDownload() {
+    expect(screen.queryByRole('button', { name: /Confirm and download/ })).not.toBeInTheDocument()
+    expect(createUrl).not.toHaveBeenCalled()
+  }
+  rerender(show(model, ['wall-b']))
+  noDownload()
+  expect(screen.getByText('The model or selection changed. Prepare another export preview.')).toBeInTheDocument()
+  review = await prepare()
+  expect(review.getByText('wall-b')).toBeInTheDocument()
+  const next = { ...model, revision: asRevision(13) }
+  rerender(show(next, ['wall-b']))
+  noDownload()
+  await prepare()
+  const edited = { ...next, elements: { ...next.elements } }
+  rerender(show(edited, ['wall-b']))
+  noDownload()
+  await prepare()
+  fireEvent.click(screen.getByRole('checkbox', { name: /Center at origin/ }))
+  noDownload()
+  rerender(show(edited, []))
+  expect(screen.getByText(/selection is now empty/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Prepare export preview' })).toBeDisabled()
+  expect(exportTo).toHaveBeenCalledTimes(4)
+})
+
+it('expires settings and uses the exact level scope and effective OBJ coordinates after preparing again', async () => {
+  render(show(fixture(), ['wall-a']))
+  await prepare()
+  chooseOption('export-3d-format', /Wavefront OBJ/)
+  expect(screen.queryByRole('region', { name: 'Prepared 3D export' })).not.toBeInTheDocument()
+  await prepare()
+  chooseOption('export-3d-unit', /Feet/)
+  expect(screen.queryByRole('button', { name: /Confirm and download/ })).not.toBeInTheDocument()
+  await prepare()
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Up axis' }), { key: 'Enter' })
+  fireEvent.keyDown(screen.getByRole('option', { name: /Z-up/ }), { key: 'Enter' })
+  expect(screen.queryByRole('button', { name: /Confirm and download/ })).not.toBeInTheDocument()
+  chooseOption('export-3d-scope', /Level: Upstairs/)
+  const review = await prepare()
+  expect(review.getByText('Level: Upstairs (L2) · saved model revision 12')).toBeInTheDocument()
+  expect(review.getByText(/ft, Z-up, right handed.*Preserved/)).toBeInTheDocument()
+  expect(review.getByText('wall-b')).toBeInTheDocument()
+  expect(artifact().row.scope).toEqual({ kind: 'level', levelId: 'L2' })
+  expect(createUrl).not.toHaveBeenCalled()
+})
+
+it('keeps the actual empty-scope exclusions visible without offering a download', async () => {
+  render(show(fixture(), ['not-present']))
+  const review = await prepare()
+  expect(screen.getByText(/No 3D geometry matched/)).toBeInTheDocument()
+  expect(review.getByText('Included 0 objects')).toBeInTheDocument()
+  expect(review.getByText('not-present')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Confirm and download/ })).not.toBeInTheDocument()
+  expect(createUrl).not.toHaveBeenCalled()
+})
+
+it('discards an in-flight preparation before it can call the writer if the inputs change', async () => {
+  let finish!: () => void
+  jest.mocked(initPartGeometry).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+  const model = fixture()
+  const { rerender } = render(show(model, ['wall-a']))
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare export preview' }))
+  expect(screen.getByRole('button', { name: 'Preparing file…' })).toBeDisabled()
+  rerender(show(model, ['wall-b']))
+  await act(async () => { finish() })
+  expect(exportTo).not.toHaveBeenCalled()
+  expect(createUrl).not.toHaveBeenCalled()
+  expect((await prepare()).getByText('wall-b')).toBeInTheDocument()
+  expect(exportTo).toHaveBeenCalledTimes(1)
+})
+
+it('selects only the live exact model binding and refuses partial or unavailable saved snapshots', () => {
+  const saved = fixture()
+  let contact = true
+  let interest: Interest | undefined
+  let confirmed = saved
+  const channel = { scheduleReady: () => contact, currentInterest: () => interest, confirmedModel: () => confirmed }
+  expect(confirmedExportSource(channel, saved.modelId, saved.modelId)).toBe(saved)
+  expect(confirmedExportSource(channel, saved.modelId, 'other-view')).toBeNull()
+  expect(confirmedExportSource(channel, null, saved.modelId)).toBeNull()
+  interest = { areas: [{ level: 'Ground' }] }
+  expect(confirmedExportSource(channel, saved.modelId, saved.modelId)).toBeNull()
+  interest = undefined
+  confirmed = { ...saved, modelId: 'old-branch' }
+  expect(confirmedExportSource(channel, saved.modelId, saved.modelId)).toBeNull()
+  confirmed = saved
+  contact = false
+  expect(confirmedExportSource(channel, saved.modelId, saved.modelId)).toBeNull()
+})
+
+function nativeRequest(working: ModelState, readSaved: (id: string | null) => ModelState | null, referenceIds: readonly string[]) {
+  return <MutinyThemeProvider colorScheme="dark"><DrawingSetRequests
+    request={{ kind: 'export_3d' }} onDone={() => undefined} onRequest={() => undefined}
+    projectId="sample" projectName="Saved example" modelId={working.modelId} model={working} sheets={[]}
+    selectedIds={['wall-a', 'working-wall', 'cad-linked']}
+    readSavedExportModel={readSaved} meshReferenceIds={referenceIds}
+    save={{ pending: 1, waitForSaved: async () => false }} canEdit blockedReason="" submit={() => null}
+  /></MutinyThemeProvider>
+}
+
+it('opens export from the real drawing request against saved geometry, disclosing linked refs and excluding predicted objects', async () => {
+  const initial = fixture()
+  const underlay = executeCommand(initial, { type: 'place_underlay', underlayId: 'cad-linked', levelId: 'L1',
+    source: { format: 'dxf', provider: 'local', ref: 'synthetic-drawing', name: 'Synthetic overlay' } })
+  if (!underlay.ok) throw new Error(underlay.error.message)
+  const saved = underlay.model
+  const addition = withUpgradePolicy(() => true, () => executeCommand(saved, { type: 'create_element', elementId: 'working-wall', levelId: 'L1', kind: 'wall',
+    placement: { kind: 'line', start: { x: 10000, y: 2000 }, end: { x: 15000, y: 2000 } }, size: { thicknessMm: 200, heightMm: 3000 } }))
+  if (!addition.ok) throw new Error(addition.error.message)
+  const shift = executeCommand(addition.model, { type: 'move_elements', ids: ['wall-a'], delta: { x: 2000, y: 0 } })
+  if (!shift.ok) throw new Error(shift.error.message)
+  let current = saved
+  const readSaved = (id: string | null) => id === current.modelId ? current : null
+  const { rerender } = render(nativeRequest(shift.model, readSaved, ['ifc-link', 'ifc-link']))
+  await screen.findByText(/Working edits and previews are not included/)
+  let review = await prepare()
+  const prepared = artifact()
+  expect(jest.mocked(exportTo).mock.calls[0]?.[1].model).toBe(saved)
+  expect(review.getByText('Selected elements (3) · saved model revision 12')).toBeVisible()
+  expect(review.getByText(saved.modelId)).toBeVisible()
+  expect(review.getByText('Linked IFC references not written: 1')).toBeVisible()
+  expect(review.getByText('Drawing underlays not written: 1')).toBeVisible()
+  expect(review.getByText('working-wall')).toBeVisible()
+  expect(review.getByText('cad-linked')).toBeVisible()
+  expect(prepared.row.meshManifest?.included.ids).toEqual(['wall-a'])
+  const bytes = prepared.bytes
+  const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer).getUint32(12, true))))
+  expect(json.nodes.map((node: { extras: { mutinybimId: string } }) => node.extras.mutinybimId)).toEqual(['wall-a'])
+  const pos = json.accessors[json.meshes[0].primitives[0].attributes.POSITION]
+  expect(pos.min[0]).toBeCloseTo(1, 6)
+  expect(pos.max[0]).toBeCloseTo(7, 6)
+  rerender(nativeRequest(shift.model, readSaved, ['other-ifc-link']))
+  expect(screen.queryByRole('button', { name: /Confirm and download/ })).not.toBeInTheDocument()
+  review = await prepare()
+  expect(review.getByText('Linked IFC references not written: 1')).toBeVisible()
+
+  // The confirmed source has switched without giving React a chance to rerender.
+  current = { ...saved, revision: asRevision(saved.revision + 1) }
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm and download GLB' }))
+  expect(createUrl).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: /Confirm and download/ })).not.toBeInTheDocument()
+})
+
+it('offers no prepare action when the complete saved source is unavailable', async () => {
+  render(nativeRequest(fixture(), () => null, []))
+  expect(screen.getByText(/A complete saved model is not available/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Prepare export preview' })).not.toBeInTheDocument()
+  expect(exportTo).not.toHaveBeenCalled()
+})
+
+it('refuses to write once the confirmed source disappears during asynchronous setup', async () => {
+  let live = true
+  let finish!: () => void
+  jest.mocked(initPartGeometry).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+  render(show(fixture(), ['wall-a'], 'light', () => live))
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare export preview' }))
+  live = false
+  await act(async () => { finish() })
+  expect(exportTo).not.toHaveBeenCalled()
+  expect(createUrl).not.toHaveBeenCalled()
+  expect(screen.getByText(/Prepare another export preview/)).toBeVisible()
+})

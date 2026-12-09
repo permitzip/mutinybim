@@ -5,11 +5,24 @@ import { TrackedReader } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
 import { draftElements, elementsOfKind } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
+import { relianceFor } from "../validity";
 import { checkRuleWords } from "./conformance";
+import { documentEvidenceOf, documentEvidenceSchema } from "./document-evidence";
 import { anchorOfElementId, requirementById, requirementsAt, requirementsOf } from "./engine";
 import { nameOf } from "./names";
 import { decisionImpactsFor, partsOfChangedTypes, STORYBOOK_CHANGE_NOTE_KEY } from "./queries";
-import { determinationsWritable, isDeterminationRecord, readRuleRecord, requirementStatesWritable, ruleRecordProblems, rulesWritable } from "./records";
+import {
+  ISSUED_ARTIFACT_KIND,
+  issuedArtifactBodySchema,
+  partyPrivateNoteSchema,
+  recordLinkProblem,
+  recordLinkSchema,
+  recordPayloadKeyOf,
+  type IssuedArtifactElement,
+  type PartyPrivateNote,
+  type RecordLink,
+} from "./record-bedrock";
+import { determinationEvidenceWritable, determinationsWritable, isDeterminationRecord, readRuleRecord, requirementStatesWritable, ruleRecordProblems, rulesWritable } from "./records";
 import { LOCAL_SOURCE_ID, localRuleElementId } from "./sources/local";
 import {
   KNOWN_DETERMINATION_CONFIDENCES,
@@ -68,6 +81,7 @@ const inputRef = z
     elementId: id.optional(),
     value: scalar.optional(),
     unit: unitCode.optional(),
+    evidence: documentEvidenceSchema.optional(),
   })
   .strict();
 
@@ -90,6 +104,21 @@ const decision = {
   publicNote: words(1000).optional(),
   /** Optional org/team-scoped detail kept separate from public exports/snapshots. */
   privateNote: words(2000).optional(),
+  /** Multi-firm party-scoped private notes; fail-closed filtered by reader party. */
+  privateNotes: z.array(partyPrivateNoteSchema).max(50).optional(),
+  /** Cross-record links (`decided_from`, `verifies`, `resolves`, etc. — never commercial). */
+  links: z.array(recordLinkSchema).max(100).optional(),
+  /** Digest-pinned document evidence attached directly to this determination. */
+  evidence: z.array(documentEvidenceSchema).max(50).optional(),
+  /** Optional pin back to the Firm Decision Library template that produced this determination. */
+  libraryTemplateRef: z
+    .object({
+      id: words(200),
+      revision: z.number().int().positive(),
+      contentHash: words(128).optional(),
+    })
+    .strict()
+    .optional(),
   decidedBy: words(120),
   decidedAt: isoDate.optional(),
   edition: words(80).optional(),
@@ -137,6 +166,49 @@ export const graphCommandSchemas = [
   z.object({ type: z.literal("edit_local_rule"), ruleId: id, rule: z.record(z.string(), z.unknown()).describe(`The whole rule as it should read, as add_local_rule takes it (its ruleId is the command's): ${LOCAL_RULE_SHAPE}`) }).strict(),
   z.object({ type: z.literal("delete_local_rules"), ruleIds: z.array(id).min(1).max(200) }).strict(),
   z.object({ type: z.literal("set_strict_provenance"), enabled: z.boolean() }).strict(),
+  z
+    .object({
+      type: z.literal("link_records"),
+      recordId: id,
+      link: recordLinkSchema,
+      /** When true, removes the matching `(target.kind, target.id, relation)` link instead of adding it. */
+      remove: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("set_record_notes"),
+      recordId: id,
+      /** `null` clears `publicNote`; omit to keep existing. */
+      publicNote: words(1000).nullable().optional(),
+      /** Upserts a party-scoped private note (`text: null` removes that party's private note). */
+      privateNote: z
+        .object({
+          partyId: words(120),
+          text: words(2000).nullable(),
+          updatedBy: words(120).optional(),
+          updatedAt: isoDate.optional(),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("attach_record_evidence"),
+      recordId: id,
+      evidence: documentEvidenceSchema,
+      /** When true, removes matching evidence anchor instead of attaching it. */
+      remove: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("record_issued_artifact"),
+      artifactId: id,
+      artifact: issuedArtifactBodySchema,
+    })
+    .strict(),
 ] as const;
 
 export const graphCommandSchema = z.discriminatedUnion("type", [...graphCommandSchemas]);
@@ -174,7 +246,7 @@ function fingerprint(el: BimElement): string {
   return canonicalJson(rest);
 }
 
-function put(e: Edit, el: DeterminationElement | RuleElement | RequirementStateElement, field: string): void {
+function put(e: Edit, el: BimElement, field: string): void {
   e.working[el.id] = el;
   e.touched.push(el.id);
   e.authored.push({ elementId: el.id, field, value: fingerprint(el) });
@@ -201,17 +273,54 @@ function subjectOf(e: Edit, s: z.infer<typeof subjectInput>): DeterminationBody[
   return { kind: s.kind, id: s.id };
 }
 
-function bodyOf(subject: DeterminationBody["subject"], key: string, input: DecisionInput, status: DeterminationBody["status"], supersedes?: string): DeterminationBody {
+function bodyOf(
+  model: ModelState,
+  subject: DeterminationBody["subject"],
+  key: string,
+  input: DecisionInput,
+  status: DeterminationBody["status"],
+  supersedes?: string,
+): DeterminationBody {
+  const inputs = (input.inputs ?? []).map((i) => {
+    if (i.evidence === undefined) return i;
+    if (!determinationEvidenceWritable()) refuse("invalid_value", `Document evidence can't be recorded yet: ${SERVER_OLD}`);
+    const evidence = documentEvidenceOf(i.evidence);
+    if (!evidence) refuse("invalid_value", `Give input ${i.key} an exact document digest and a valid page, region or cell range.`);
+    if (status !== "draft" && evidence.reading === "ocr_pending") refuse("invalid_value", "Unreviewed OCR can support a draft only. Check the original and record a new decision with a direct reading.");
+    return { ...i, evidence };
+  });
+  const directEvidence = (input.evidence ?? []).map((raw) => {
+    const ev = documentEvidenceOf(raw);
+    if (!ev) refuse("invalid_value", "Document evidence needs an exact digest and a valid page, region or cell range.");
+    if (status !== "draft" && ev.reading === "ocr_pending") refuse("invalid_value", "Unreviewed OCR can support a draft only.");
+    return ev;
+  });
+  const links: RecordLink[] = [];
+  for (const l of input.links ?? []) {
+    const problem = recordLinkProblem("determination", l);
+    if (problem) refuse("invalid_value", problem);
+    links.push(l);
+  }
+  const reliedIds = [
+    ...(subject.id ? [subject.id] : []),
+    ...inputs.flatMap((i) => (i.elementId ? [i.elementId] : [])),
+  ];
+  const reliance = reliedIds.length > 0 ? relianceFor(model, { elementIds: reliedIds }) : undefined;
   return {
     subject,
     key,
     value: input.value,
     ...(input.unit ? { unit: input.unit } : {}),
     ...(input.title ? { title: input.title } : {}),
-    inputs: input.inputs ?? [],
+    inputs,
     reasoning: input.reasoning,
     ...(input.publicNote ? { publicNote: input.publicNote } : {}),
     ...(input.privateNote ? { privateNote: input.privateNote } : {}),
+    ...(input.privateNotes && input.privateNotes.length > 0 ? { privateNotes: input.privateNotes } : {}),
+    ...(links.length > 0 ? { links } : {}),
+    ...(directEvidence.length > 0 ? { evidence: directEvidence } : {}),
+    ...(reliance ? { reliance } : {}),
+    ...(input.libraryTemplateRef ? { libraryTemplateRef: input.libraryTemplateRef } : {}),
     decidedBy: input.decidedBy,
     ...(input.decidedAt ? { decidedAt: input.decidedAt } : {}),
     ...(input.edition ? { edition: input.edition } : {}),
@@ -222,7 +331,8 @@ function bodyOf(subject: DeterminationBody["subject"], key: string, input: Decis
 }
 
 function determinationRecord(rid: ElementId, body: DeterminationBody): DeterminationElement {
-  return { id: rid, kind: "determination", version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, determination: body };
+  return { id: rid, kind: "determination", version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, determination: body,
+    ...(body.inputs.some((input) => input.evidence) ? { schemaVersion: 3 } : {}) };
 }
 
 function gateDeterminations(): void {
@@ -237,7 +347,7 @@ function recordDetermination(model: ModelState, c: Extract<GraphCommand, { type:
   const subject = subjectOf(e, c.subject);
   const where = subject.id ? nameOf(existing(e, asElementId(subject.id)), subject.id) : "the model";
   guardDecisionThatOverrides(model, subject, c.key, c.reasoning, where);
-  const d = determinationRecord(rid, bodyOf(subject, c.key, c, c.status ?? "recorded"));
+  const d = determinationRecord(rid, bodyOf(model, subject, c.key, c, c.status ?? "recorded"));
   put(e, d, "determination");
   e.summary.push(`Recorded ${c.key.replace(/[._]/g, " ")} for ${where}`);
   return done(e);
@@ -256,9 +366,28 @@ function supersedeDetermination(model: ModelState, c: Extract<GraphCommand, { ty
   const where = old.determination.subject.id ? nameOf(existing(e, asElementId(old.determination.subject.id)), old.determination.subject.id) : "the model";
   guardDecisionThatOverrides(model, old.determination.subject, old.determination.key, c.reasoning, where);
   put(e, { ...old, determination: { ...old.determination, status: "superseded" } }, "determination");
-  put(e, determinationRecord(nid, bodyOf(old.determination.subject, old.determination.key, c, "recorded", old.id)), "determination");
+  put(e, determinationRecord(nid, bodyOf(model, old.determination.subject, old.determination.key, c, "recorded", old.id)), "determination");
   e.summary.push(`Replaced the ${old.determination.key.replace(/[._]/g, " ")} determination for ${where}`);
   return done(e);
+}
+
+/** Server-only note publication. The decision, its value and its author do not change. */
+export function publishDeterminationNote(model: ModelState, id: string, publicNote: string, approved: { readonly revision: number; readonly privateNote: string; readonly publicNote: string }): ExecuteResult {
+  return guard(() => {
+    gateDeterminations();
+    if (publicNote !== approved.publicNote) refuse("invalid_value", "The public wording differs from what was approved. Review it again.");
+    if (model.revision !== approved.revision) refuse("invalid_value", "The model changed after this note was reviewed. Review it again before publishing.");
+    const e = begin(model);
+    const rid = asElementId(id);
+    const current = existing(e, rid);
+    if (!isDeterminationRecord(current) || current.determination.status === "superseded" || current.determination.privateNote !== approved.privateNote || !approved.privateNote) {
+      refuse("invalid_value", "This determination no longer has the internal note that was reviewed.", [rid]);
+    }
+    const { privateNote: _privateNote, ...decision } = current.determination;
+    put(e, { ...current, determination: { ...decision, publicNote } }, "determination");
+    e.summary.push("Published the reviewed determination note");
+    return done(e);
+  });
 }
 
 // ---------------------------------------------------------------- reasons
@@ -543,6 +672,139 @@ function setStrictProvenance(model: ModelState, c: Extract<GraphCommand, { type:
   }, { ...model.settings, strictProvenance: c.enabled });
 }
 
+function mutateRecordBody(
+  el: BimElement,
+  updater: (body: Record<string, unknown>) => Record<string, unknown>,
+): { readonly next: BimElement; readonly field: string } {
+  const key = recordPayloadKeyOf(el.kind);
+  if (key === null) refuse("wrong_kind", `Record ${el.id} (${el.kind}) does not support unified record metadata.`);
+  if (key === "") {
+    const next = updater({ ...(el as unknown as Record<string, unknown>) }) as unknown as BimElement;
+    return { next, field: "metadata" };
+  }
+  const currentBody = (el as unknown as Record<string, unknown>)[key];
+  if (!currentBody || typeof currentBody !== "object" || Array.isArray(currentBody)) {
+    refuse("invalid_value", `Record ${el.id} is missing its ${key} body.`);
+  }
+  const nextBody = updater({ ...(currentBody as Record<string, unknown>) });
+  const next = { ...(el as unknown as Record<string, unknown>), [key]: nextBody } as unknown as BimElement;
+  return { next, field: key };
+}
+
+function linkRecords(model: ModelState, c: Extract<GraphCommand, { type: "link_records" }>): ExecuteResult {
+  const e = begin(model);
+  const rid = asElementId(c.recordId);
+  const el = existing(e, rid);
+  if (!el) refuse("element_not_found", `There is no record ${c.recordId} to link.`, [rid]);
+  const problem = recordLinkProblem(el.kind, c.link);
+  if (problem) refuse("invalid_value", problem, [rid]);
+  const { next, field } = mutateRecordBody(el, (body) => {
+    const current = Array.isArray(body.links) ? (body.links as readonly RecordLink[]) : [];
+    const matches = (l: RecordLink) =>
+      l.target.kind === c.link.target.kind &&
+      l.target.id === c.link.target.id &&
+      l.relation === c.link.relation &&
+      (l.target.lineageId ?? "") === (c.link.target.lineageId ?? "");
+    const updated = c.remove ? current.filter((l) => !matches(l)) : [...current.filter((l) => !matches(l)), c.link];
+    const out = { ...body };
+    if (updated.length > 0) out.links = updated;
+    else delete out.links;
+    return out;
+  });
+  put(e, next, field);
+  e.summary.push(`${c.remove ? "Unlinked" : "Linked"} ${el.id} ${c.link.relation} ${c.link.target.kind}:${c.link.target.id}`);
+  return done(e);
+}
+
+function setRecordNotes(model: ModelState, c: Extract<GraphCommand, { type: "set_record_notes" }>): ExecuteResult {
+  const e = begin(model);
+  const rid = asElementId(c.recordId);
+  const el = existing(e, rid);
+  if (!el) refuse("element_not_found", `There is no record ${c.recordId} to update notes on.`, [rid]);
+  if (c.publicNote === undefined && c.privateNote === undefined) {
+    refuse("invalid_value", "Provide publicNote and/or privateNote to update.");
+  }
+  const { next, field } = mutateRecordBody(el, (body) => {
+    const out = { ...body };
+    if (c.publicNote === null) delete out.publicNote;
+    else if (c.publicNote !== undefined) out.publicNote = c.publicNote;
+    if (c.privateNote !== undefined) {
+      const current = Array.isArray(out.privateNotes) ? (out.privateNotes as readonly PartyPrivateNote[]) : [];
+      const rest = current.filter((n) => n.partyId !== c.privateNote!.partyId);
+      const updated =
+        c.privateNote.text === null
+          ? rest
+          : [
+              ...rest,
+              {
+                partyId: c.privateNote.partyId,
+                text: c.privateNote.text,
+                ...(c.privateNote.updatedBy ? { updatedBy: c.privateNote.updatedBy } : {}),
+                ...(c.privateNote.updatedAt ? { updatedAt: c.privateNote.updatedAt } : {}),
+              },
+            ];
+      if (updated.length > 0) out.privateNotes = updated;
+      else delete out.privateNotes;
+    }
+    return out;
+  });
+  put(e, next, field);
+  e.summary.push(`Updated notes on ${el.id}`);
+  return done(e);
+}
+
+function attachRecordEvidence(model: ModelState, c: Extract<GraphCommand, { type: "attach_record_evidence" }>): ExecuteResult {
+  const e = begin(model);
+  const rid = asElementId(c.recordId);
+  const el = existing(e, rid);
+  if (!el) refuse("element_not_found", `There is no record ${c.recordId} to attach evidence to.`, [rid]);
+  const anchor = documentEvidenceOf(c.evidence);
+  if (!anchor) refuse("invalid_value", "Provide a valid digest-pinned document evidence anchor.");
+  const keyOf = (a: { readonly assetRef: string; readonly digest: string; readonly locator: unknown }) =>
+    `${a.assetRef}|${a.digest}|${JSON.stringify(a.locator)}`;
+  const targetKey = keyOf(anchor);
+  const { next, field } = mutateRecordBody(el, (body) => {
+    const current = Array.isArray(body.evidence) ? (body.evidence as readonly typeof anchor[]) : [];
+    const updated = c.remove ? current.filter((x) => keyOf(x) !== targetKey) : [...current.filter((x) => keyOf(x) !== targetKey), anchor];
+    const out = { ...body };
+    if (updated.length > 0) out.evidence = updated;
+    else delete out.evidence;
+    return out;
+  });
+  put(e, next, field);
+  e.summary.push(`${c.remove ? "Removed" : "Attached"} document evidence ${anchor.assetRef} on ${el.id}`);
+  return done(e);
+}
+
+function recordIssuedArtifact(model: ModelState, c: Extract<GraphCommand, { type: "record_issued_artifact" }>): ExecuteResult {
+  const e = begin(model);
+  const rid = asElementId(c.artifactId);
+  if (existing(e, rid)) refuse("already_exists", `Issued artifact ${c.artifactId} already exists; create a new issue revision id instead.`, [rid]);
+  for (const link of c.artifact.links ?? []) {
+    const problem = recordLinkProblem(ISSUED_ARTIFACT_KIND, link);
+    if (problem) refuse("invalid_value", problem);
+  }
+  const reliedIds = [...(c.artifact.sheetIds ?? []), ...(c.artifact.elementIds ?? [])];
+  const reliance = reliedIds.length > 0 ? relianceFor(model, { elementIds: reliedIds }) : undefined;
+  const el: IssuedArtifactElement = {
+    id: rid,
+    kind: ISSUED_ARTIFACT_KIND,
+    version: 0,
+    authoredRev: {},
+    partition: GLOBAL_PARTITION,
+    artifact: {
+      ...c.artifact,
+      sheetIds: c.artifact.sheetIds?.map(asElementId),
+      elementIds: c.artifact.elementIds?.map(asElementId),
+      ...(reliance ? { reliance } : {}),
+    },
+    schemaVersion: 1,
+  };
+  put(e, el, "artifact");
+  e.summary.push(`Recorded PE-issued ${c.artifact.artifactType.replace(/_/g, " ")} ${c.artifact.issueNumber}: ${c.artifact.title}`);
+  return done(e);
+}
+
 export function executeGraphCommand(model: ModelState, command: GraphCommand): ExecuteResult {
   return guard(() => {
     switch (command.type) {
@@ -560,6 +822,14 @@ export function executeGraphCommand(model: ModelState, command: GraphCommand): E
         return deleteLocalRules(model, command);
       case "set_strict_provenance":
         return setStrictProvenance(model, command);
+      case "link_records":
+        return linkRecords(model, command);
+      case "set_record_notes":
+        return setRecordNotes(model, command);
+      case "attach_record_evidence":
+        return attachRecordEvidence(model, command);
+      case "record_issued_artifact":
+        return recordIssuedArtifact(model, command);
     }
   });
 }

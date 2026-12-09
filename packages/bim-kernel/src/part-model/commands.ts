@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
+import { unitSystemOf } from "../display-units";
 import { finish, refuse, type ExecuteResult, type IntentPredicate } from "../command-core";
 import { TrackedReader, requireKind } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
-import { partTypeDefinitionSchema, partTypeIssues, resolveConnectors, type PartTypeDefinition } from "../parts";
+import { partTypeDefinitionSchema, partTypeIssues, type PartTypeDefinition } from "../parts";
+import { strandedPartRun } from "./reload-impact";
 import { draftElements, elementValues } from "../store";
 import { asElementId, type ElementId, type ModelState, type PartInstance, type PartTypeElement } from "../types";
 
@@ -36,31 +38,11 @@ export function isPartModelCommand(command: { readonly type: string }): command 
 }
 
 const NO_INTENTS = (): IntentPredicate[] => [];
-const MOVE_TOLERANCE_MM = 0.5;
 
 function placedParts(model: ModelState, typeIds: ReadonlySet<string>): PartInstance[] {
   const out: PartInstance[] = [];
   for (const el of elementValues(model.elements)) if (el.kind === "part" && typeIds.has(el.typeId)) out.push(el);
   return out;
-}
-
-/** The first connected run a definition change would strand, as a plain reason. */
-function strandedRun(part: PartInstance, before: PartTypeDefinition, after: PartTypeDefinition): string | null {
-  const links = part.links ?? {};
-  if (Object.keys(links).length === 0) return null;
-  const was = new Map(resolveConnectors(before, part.values).map((c) => [c.id, c]));
-  const now = new Map(resolveConnectors(after, part.values).map((c) => [c.id, c]));
-  const name = part.mark || part.id;
-  for (const connectorId of Object.keys(links)) {
-    const a = was.get(connectorId);
-    const b = now.get(connectorId);
-    if (!b) return `${name} has a run connected to ${a?.label ?? connectorId}, which the new definition removes`;
-    if (a && Math.hypot(a.position[0] - b.position[0], a.position[1] - b.position[1], a.position[2] - b.position[2]) > MOVE_TOLERANCE_MM) {
-      return `${name} has a run connected to ${b.label}, which the new definition moves`;
-    }
-    if (a && (a.domain !== b.domain || a.shape !== b.shape)) return `${name} has a run connected to ${b.label}, which the new definition changes from ${a.domain} ${a.shape} to ${b.domain} ${b.shape}`;
-  }
-  return null;
 }
 
 function savePartTypes(model: ModelState, command: PartModelCommand): ExecuteResult {
@@ -74,7 +56,7 @@ function savePartTypes(model: ModelState, command: PartModelCommand): ExecuteRes
     const id = asElementId(typeId);
     if (seen.has(typeId)) refuse("invalid_value", `${typeId} is listed twice in this save`, [id]);
     seen.add(typeId);
-    const first = partTypeIssues(definition)[0];
+    const first = partTypeIssues(definition, unitSystemOf(model))[0];
     if (first) refuse("invalid_value", `${definition.typeName}: ${first.message}`, [id]);
     const existing = reader.find(id);
     if (existing) {
@@ -96,8 +78,8 @@ function savePartTypes(model: ModelState, command: PartModelCommand): ExecuteRes
       reader.get(part.id);
       affected++;
       const change = replaced.get(part.typeId);
-      const why = change ? strandedRun(part, change.before, change.after) : null;
-      if (why) refuse("has_dependents", `Nothing saved: ${why}. Disconnect the run or keep that connector where it is.`, [part.id, asElementId(part.typeId)]);
+      const why = change ? strandedPartRun(part, change.before, change.after) : null;
+      if (why) refuse("has_dependents", `Nothing saved: ${why.reason}. Disconnect the run or keep that connector where it is.`, [part.id, asElementId(part.typeId)]);
     }
   }
   const summary = [

@@ -42,7 +42,7 @@ async function sessionAccess(tx: import("postgres").TransactionSql, token: strin
   const grant = await nativeCopyGrant(tx, modelId, session.personId);
   if (!grant.ok) return { ok: false, kind: "access", reason: grant.reason };
   return { ok: true, personId: session.personId, expiresAt: session.expiresAt.getTime() / 1000,
-    principal: { actorId: who.actorId, canWrite: grant.canWrite, lineage: grant.lineage, reportWriteAccess: true } };
+    principal: { actorId: who.actorId, actorKind: who.actorKind, canWrite: grant.canWrite, lineage: grant.lineage, reportWriteAccess: true } };
 }
 
 /** Admission and live checks decide the same exact copy from one committed database snapshot. */

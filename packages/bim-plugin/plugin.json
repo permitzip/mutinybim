@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "mutinybim",
   "version": "1.0.0",
-  "description": "MutinyBIM agent tools as packs: connect the core plus only the packs a job needs (drafting, ducts and pipes, electrical, plumbing, views and sheets, coordination, groups and phases, parts, calculations, schedules). Each pack is one MCP server and one Agent Skill of the same name.",
+  "description": "MutinyBIM core MCP server (/mcp) + @permitzip/bim-script scripting kit. All non-core per-pack MCP servers and tool families are deprecated in favor of the core MCP server + scripting.",
   "author": {
     "name": "PermitZIP",
     "url": "https://permitzip.com"
@@ -37,6 +37,7 @@
           "skill": "mutinybim-model",
           "server": "mutinybim-model",
           "token_cap": 9600,
+          "deprecated": true,
           "tools": 27
         },
         {
@@ -46,6 +47,7 @@
           "skill": "mutinybim-drafting",
           "server": "mutinybim-drafting",
           "token_cap": 8200,
+          "deprecated": true,
           "tools": 17
         },
         {
@@ -55,6 +57,7 @@
           "skill": "mutinybim-ducts-pipes",
           "server": "mutinybim-ducts-pipes",
           "token_cap": 10800,
+          "deprecated": true,
           "tools": 20
         },
         {
@@ -64,6 +67,7 @@
           "skill": "mutinybim-electrical",
           "server": "mutinybim-electrical",
           "token_cap": 9300,
+          "deprecated": true,
           "tools": 18
         },
         {
@@ -73,6 +77,7 @@
           "skill": "mutinybim-plumbing",
           "server": "mutinybim-plumbing",
           "token_cap": 6300,
+          "deprecated": true,
           "tools": 5
         },
         {
@@ -82,6 +87,7 @@
           "skill": "mutinybim-views-sheets",
           "server": "mutinybim-views-sheets",
           "token_cap": 10600,
+          "deprecated": true,
           "tools": 18
         },
         {
@@ -91,6 +97,7 @@
           "skill": "mutinybim-coordination",
           "server": "mutinybim-coordination",
           "token_cap": 6000,
+          "deprecated": true,
           "tools": 16
         },
         {
@@ -100,6 +107,7 @@
           "skill": "mutinybim-groups-phases",
           "server": "mutinybim-groups-phases",
           "token_cap": 5200,
+          "deprecated": true,
           "tools": 15
         },
         {
@@ -109,6 +117,7 @@
           "skill": "mutinybim-parts",
           "server": "mutinybim-parts",
           "token_cap": 4500,
+          "deprecated": true,
           "tools": 11
         },
         {
@@ -118,6 +127,7 @@
           "skill": "mutinybim-calcs",
           "server": "mutinybim-calcs",
           "token_cap": 3700,
+          "deprecated": true,
           "tools": 8
         },
         {
@@ -127,6 +137,7 @@
           "skill": "mutinybim-schedules",
           "server": "mutinybim-schedules",
           "token_cap": 1900,
+          "deprecated": true,
           "tools": 4
         }
       ]

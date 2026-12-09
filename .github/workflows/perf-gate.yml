@@ -21,6 +21,7 @@ name: Perf gate
 # measuring (the in-job skip), so a branch rule can require "Perf gate".
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -44,6 +45,7 @@ env:
 jobs:
   perf-gate:
     name: Perf gate
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.PERF_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
     env:

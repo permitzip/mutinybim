@@ -50,18 +50,29 @@ export function inletOverloadFindings(net: StormNetworkResult): CivilFinding[] {
   return out;
 }
 
+function slopePairPct(slope: number | null, minSlope: number): [string, string] {
+  if (slope === null) return ["no", `${(minSlope * 100).toFixed(2)} %`];
+  const s = slope * 100;
+  const m = minSlope * 100;
+  let digits = 2;
+  while (digits < 6 && s < m && s.toFixed(digits) === m.toFixed(digits)) {
+    digits++;
+  }
+  return [`${s.toFixed(digits)} %`, `${m.toFixed(digits)} %`];
+}
+
 /** A storm pipe that falls less than its minimum slope (or rises). */
 export function slopeFindings(net: StormNetworkResult): CivilFinding[] {
   const out: CivilFinding[] = [];
   for (const p of net.pipes) {
     const g = p.gravity;
     if (!g || g.status !== "too_flat" || g.minSlope === null) continue;
-    const slopePct = g.slope === null ? "no" : `${(g.slope * 100).toFixed(2)} %`;
+    const [slopePct, minSlopePct] = slopePairPct(g.slope, g.minSlope);
     out.push({
       rule: SLOPE_BELOW_MINIMUM_RULE,
       severity: "warning",
       elementIds: [p.id, p.from, p.to],
-      message: clip(`Storm pipe ${p.id} runs at ${slopePct} slope; it needs at least ${(g.minSlope * 100).toFixed(2)} % (${lengthText(g.shortfallMm ?? 0, net.units, { round: "up" })} more fall)`),
+      message: clip(`Storm pipe ${p.id} runs at ${slopePct} slope; it needs at least ${minSlopePct} (${lengthText(g.shortfallMm ?? 0, net.units, { round: "up" })} more fall)`),
       fix: `Lower the invert at ${p.to} or raise it at ${p.from}`,
     });
   }

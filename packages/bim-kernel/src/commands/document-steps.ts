@@ -1,8 +1,10 @@
 import { z } from "zod";
 import type { ExecuteResult } from "../command-core";
 import { asElementId, type ModelState } from "../types";
-import { applyScheduleSteps, editableScheduleOf } from "../schedules/engine/steps";
-import { executeViewCommand, scheduleV2Schema } from "./views";
+import { applyFormScheduleSteps, applyScheduleSteps, editableScheduleOf } from "../schedules/engine/steps";
+import { formScheduleSchema } from "../schedules/forms/types";
+import { textReplaceOpsSchema } from "../annotation/text-patch";
+import { executeViewCommand, scheduleV2ObjectSchema, scheduleV2Schema } from "./views";
 import { peerReads } from "../elements/feature";
 import { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM } from "../schedules/view";
 
@@ -36,10 +38,18 @@ const columnId = z.string().trim().min(1).max(80);
 const position = z.number().int().min(0).max(200);
 
 /** The stored shapes a step carries, taken from the schedule a view stores. */
-export const scheduleColumnSchema = scheduleV2Schema.shape.columns.unwrap().element;
-export const scheduleFilterSchema = scheduleV2Schema.shape.filters.unwrap().element;
-export const scheduleSortSchema = scheduleV2Schema.shape.sort.unwrap().element;
-export const scheduleGroupSchema = scheduleV2Schema.shape.groups.unwrap().element;
+export const scheduleColumnSchema = scheduleV2ObjectSchema.shape.columns.unwrap().element;
+export const scheduleFilterSchema = scheduleV2ObjectSchema.shape.filters.unwrap().element;
+export const scheduleSortSchema = scheduleV2ObjectSchema.shape.sort.unwrap().element;
+export const scheduleGroupSchema = scheduleV2ObjectSchema.shape.groups.unwrap().element;
+
+const formNoteStepSchema = z
+  .object({
+    mark: z.string().trim().min(1).max(8),
+    text: z.string().trim().min(1).max(200),
+    when: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
 
 export const scheduleEditStepSchema = z.discriminatedUnion("op", [
   /** Insert a column at `at` (0 is first); absent: last. */
@@ -48,6 +58,12 @@ export const scheduleEditStepSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("remove_column"), columnId }).strict(),
   /** The heading people read; null: the field's own label again. */
   z.object({ op: z.literal("rename_column"), columnId, heading: z.string().trim().max(60).nullable() }).strict(),
+  /** Targeted find-and-replace on one list schedule column heading without rewriting it whole. */
+  z.object({ op: z.literal("patch_column_heading"), columnId, replace: textReplaceOpsSchema }).strict(),
+  /** Set the schedule title (`name` on list schedules, `template.title` on form schedules). */
+  z.object({ op: z.literal("rename_title"), title: z.string().trim().min(1).max(160) }).strict(),
+  /** Targeted find-and-replace on the schedule title (list or form). */
+  z.object({ op: z.literal("patch_title"), replace: textReplaceOpsSchema }).strict(),
   /** The whole filter list (replaces it; [] shows every row). */
   z.object({ op: z.literal("filter"), filters: z.array(scheduleFilterSchema).max(16) }).strict(),
   /** The whole sort, first key first (replaces it). */
@@ -58,6 +74,16 @@ export const scheduleEditStepSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("totals"), columnId: columnId.optional(), show: z.boolean() }).strict(),
   /** Its paper width, mm; null sizes it to its text again. */
   z.object({ op: z.literal("resize_column"), columnId, widthMm: z.number().finite().min(SCHEDULE_COLUMN_MIN_MM).max(SCHEDULE_COLUMN_MAX_MM).nullable() }).strict(),
+  /** Form schedules: insert a footnote or update an existing footnote matching `mark`. */
+  z.object({ op: z.literal("upsert_form_note"), note: formNoteStepSchema }).strict(),
+  /** Form schedules: remove a footnote by `mark`. */
+  z.object({ op: z.literal("remove_form_note"), mark: z.string().trim().min(1).max(8) }).strict(),
+  /** Form schedules: targeted find-and-replace inside a footnote's text by `mark`. */
+  z.object({ op: z.literal("patch_form_note"), mark: z.string().trim().min(1).max(8), replace: textReplaceOpsSchema }).strict(),
+  /** Form schedules: targeted find-and-replace on a header field's value template by `label`. */
+  z.object({ op: z.literal("patch_form_header"), label: z.string().trim().min(1).max(60), replace: textReplaceOpsSchema }).strict(),
+  /** Form schedules: targeted find-and-replace on a body column heading by 0-based `columnIndex`. */
+  z.object({ op: z.literal("patch_form_column_heading"), columnIndex: z.number().int().min(0).max(12), replace: textReplaceOpsSchema }).strict(),
 ]);
 export type ScheduleEditStep = z.infer<typeof scheduleEditStepSchema>;
 
@@ -115,6 +141,26 @@ function executeEditSchedule(model: ModelState, command: Extract<DocumentStepCom
   if (el.kind !== "view" || el.viewType !== "schedule") return refused(`"${el.kind === "view" ? el.name : command.viewId}" isn't a schedule.`, [command.viewId], "wrong_kind");
   if (command.steps.some((s) => s.op === "resize_column") && !peerReads(SCHEDULES_COLUMN_WIDTHS_FEATURE)) {
     return refused("Column widths can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [el.id]);
+  }
+  if (el.props?.formSchedule) {
+    const applied = applyFormScheduleSteps(el.props.formSchedule, command.steps);
+    if (!applied.ok) return refused(applied.reason, [el.id]);
+    const checked = formScheduleSchema.safeParse(applied.form);
+    if (!checked.success) return refused(`That change doesn't fit the form schedule: ${checked.error.issues[0]?.message ?? "check the template"}.`, [el.id]);
+    return executeViewCommand(model, { type: "set_view_properties", viewId: el.id, props: { formSchedule: applied.form } });
+  }
+  if (el.props?.scheduleV2?.presentation.kind === "form" && el.props.scheduleV2.presentation.form) {
+    const applied = applyFormScheduleSteps(el.props.scheduleV2.presentation.form, command.steps);
+    if (!applied.ok) return refused(applied.reason, [el.id]);
+    const checkedForm = formScheduleSchema.safeParse(applied.form);
+    if (!checkedForm.success) return refused(`That change doesn't fit the form schedule: ${checkedForm.error.issues[0]?.message ?? "check the template"}.`, [el.id]);
+    const nextV2 = {
+      ...el.props.scheduleV2,
+      presentation: { ...el.props.scheduleV2.presentation, form: applied.form },
+    };
+    const checkedV2 = scheduleV2Schema.safeParse(nextV2);
+    if (!checkedV2.success) return refused(`That change doesn't fit the schedule: ${checkedV2.error.issues[0]?.message ?? "check the template"}.`, [el.id]);
+    return executeViewCommand(model, { type: "set_view_properties", viewId: el.id, props: { scheduleV2: nextV2 } });
   }
   const current = editableScheduleOf(el.name, el.props);
   if (!current.ok) return refused(current.reason, [el.id]);

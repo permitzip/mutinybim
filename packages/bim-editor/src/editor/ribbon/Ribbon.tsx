@@ -3,6 +3,7 @@
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown, MoreHorizontal, Search } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '../../ui/button'
 import { ButtonGroup } from '../../ui/button-group'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '../../ui/dropdown-menu'
@@ -101,16 +102,20 @@ export function Ribbon({
   }, [])
 
   return (
-    <div className="flex flex-col border-b bg-background" data-testid={testId} data-collapsed={collapsed ? 'true' : 'false'}>
-      <div className="flex min-w-0 items-center gap-1 px-2">
-        <Tabs value={active?.id} onValueChange={onValueChange} className="min-w-0 shrink">
+    <div className="flex w-full min-w-0 flex-col border-b bg-background" data-testid={testId} data-collapsed={collapsed ? 'true' : 'false'}>
+      <div className="flex w-full min-w-0 items-center gap-1 px-2" data-testid="ribbon-header">
+        <Tabs
+          value={active?.id}
+          onValueChange={onValueChange}
+          className={cn('min-w-0 overflow-hidden', collapsed ? 'max-w-[45%] shrink' : 'flex-1')}
+        >
           {/* Too narrow for every tab: the tab row scrolls by itself; the status and search on the right never push it away. */}
-          <TabsList variant="line" aria-label="Tool tabs" className="h-9 max-w-full justify-start overflow-x-auto overflow-y-hidden" data-testid="ribbon-tabs">
+          <TabsList variant="line" aria-label="Tool tabs" className="flex h-9 w-full min-w-0 justify-start overflow-x-auto overflow-y-hidden" data-testid="ribbon-tabs">
             {tabs.map((tab) => (
               <TabsTrigger
                 key={tab.id}
                 value={tab.id}
-                className={cn('px-2.5 text-xs', ACTIVE_TAB_BAR, tab.contextual && 'text-accent-700 data-[state=active]:text-accent-700')}
+                className={cn('shrink-0 px-2.5 text-xs', ACTIVE_TAB_BAR, tab.contextual && 'text-accent-700 data-[state=active]:text-accent-700')}
                 data-testid={`ribbon-tab-${tab.id}`}
               >
                 {tab.label}
@@ -119,20 +124,22 @@ export function Ribbon({
           </TabsList>
         </Tabs>
         {collapsed && active && (
-          <div ref={commandsRow} className="flex min-w-0 items-center gap-0.5 overflow-x-auto pl-2" data-testid="ribbon-commands">
+          <div ref={commandsRow} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto pl-2" role="toolbar" aria-label={`${active.label} tools`} data-testid="ribbon-commands">
             {active.groups.map((group, i) => (
               <Fragment key={group.id}>
-                {i > 0 && <Separator orientation="vertical" className="mx-1 h-5" />}
-                <GroupControls group={group} compact />
+                {i > 0 && <Separator orientation="vertical" className="mx-1 h-5 shrink-0" />}
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <GroupControls group={group} compact />
+                </div>
               </Fragment>
             ))}
           </div>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {trailing}
-          {trailingSlotId ? <div id={trailingSlotId} className="flex items-center" /> : null}
+        <div className="ml-auto flex min-w-0 shrink items-center gap-1" data-testid="ribbon-right-controls">
+          {trailing ? <div className="flex min-w-0 shrink items-center overflow-hidden">{trailing}</div> : null}
+          {trailingSlotId ? <div id={trailingSlotId} className="flex min-w-0 shrink items-center overflow-hidden" /> : null}
           {quick.length > 0 && (
-            <div className="flex items-center gap-0.5" role="group" aria-label="Quick access" data-testid="ribbon-quick">
+            <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Quick access" data-testid="ribbon-quick">
               {quick.map((c) => (
                 <CommandButton key={c.id} command={c} compact />
               ))}
@@ -141,7 +148,7 @@ export function Ribbon({
           <CommandSearch tabs={tabs} quick={quick} open={searchOpen} onOpenChange={setSearchOpen} onTab={onValueChange} />
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={collapsed ? 'Expand the ribbon' : 'Collapse the ribbon to one row'} aria-pressed={collapsed} onClick={() => setCollapsed((c) => !c)} data-testid="ribbon-collapse">
+              <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label={collapsed ? 'Expand the ribbon' : 'Collapse the ribbon to one row'} aria-pressed={collapsed} onClick={() => setCollapsed((c) => !c)} data-testid="ribbon-collapse">
                 {collapsed ? <ChevronsUpDown /> : <ChevronsDownUp />}
               </Button>
             </TooltipTrigger>
@@ -150,18 +157,20 @@ export function Ribbon({
         </div>
       </div>
       {!collapsed && active && (
-        <div ref={commandsRow} className="flex min-w-0 items-stretch gap-1 overflow-x-auto border-t px-2 py-1" role="toolbar" aria-label={`${active.label} tools`} data-testid="ribbon-commands">
-          {active.groups.map((group, i) => (
-            <Fragment key={group.id}>
-              {i > 0 && <Separator orientation="vertical" className="mx-1 h-auto" />}
-              <div className="flex shrink-0 flex-col items-center gap-0.5" role="group" aria-label={group.label} data-testid={`ribbon-group-${group.id}`}>
-                <div className="flex items-center gap-0.5">
-                  <GroupControls group={group} compact={false} />
+        <div className="flex w-full min-w-0 border-t">
+          <div ref={commandsRow} className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto px-2 py-1" role="toolbar" aria-label={`${active.label} tools`} data-testid="ribbon-commands">
+            {active.groups.map((group, i) => (
+              <Fragment key={group.id}>
+                {i > 0 && <Separator orientation="vertical" className="mx-1 h-auto shrink-0" />}
+                <div className="flex shrink-0 flex-col items-center gap-0.5" role="group" aria-label={group.label} data-testid={`ribbon-group-${group.id}`}>
+                  <div className="flex items-center gap-0.5">
+                    <GroupControls group={group} compact={false} />
+                  </div>
+                  <span className="text-[10px] leading-none text-muted-foreground">{group.label}</span>
                 </div>
-                <span className="text-[10px] leading-none text-muted-foreground">{group.label}</span>
-              </div>
-            </Fragment>
-          ))}
+              </Fragment>
+            ))}
+          </div>
         </div>
       )}
     </div>
@@ -283,17 +292,23 @@ function SplitCommand({ command, compact }: { readonly command: RibbonCommand; r
 
 function CommandButton({ command, compact }: { readonly command: RibbonCommand; readonly compact: boolean }) {
   const Icon = command.icon
+  const disabledReason = command.disabledReason
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span>
+        <span
+          className={disabledReason ? 'inline-flex cursor-not-allowed' : 'inline-flex'}
+          onClick={() => {
+            if (disabledReason) toast.info(disabledReason)
+          }}
+        >
           <Button
             variant="ghost"
             size={compact ? 'icon-sm' : 'sm'}
-            className={command.pressed ? PRESSED_TOOL : undefined}
+            className={cn(command.pressed ? PRESSED_TOOL : undefined, disabledReason ? 'pointer-events-none' : undefined)}
             aria-label={command.ariaLabel ?? command.label}
             aria-pressed={command.pressed}
-            disabled={Boolean(command.disabledReason)}
+            disabled={Boolean(disabledReason)}
             onClick={(e) => {
               command.run?.()
               if (command.handsOffKeyboard) e.currentTarget.blur()
@@ -374,10 +389,10 @@ function CommandSearch({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="w-40 justify-start text-muted-foreground" aria-label="Find a tool" data-testid="ribbon-search-trigger">
-          <Search data-icon="inline-start" />
-          Find a tool
-          <kbd className="ml-auto rounded border px-1 font-mono text-[10px]">/</kbd>
+        <Button variant="outline" size="sm" className="w-40 min-w-8 max-w-full shrink justify-start gap-1.5 text-muted-foreground" aria-label="Find a tool" data-testid="ribbon-search-trigger">
+          <Search data-icon="inline-start" className="shrink-0" />
+          <span className="min-w-0 truncate">Find a tool</span>
+          <kbd className="ml-auto shrink-0 rounded border px-1 font-mono text-[10px]">/</kbd>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-0" data-testid="ribbon-search">

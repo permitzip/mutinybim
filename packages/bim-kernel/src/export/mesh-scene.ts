@@ -10,6 +10,7 @@ import type { DetailLevel } from "../part-model/schema";
 import { mountedPositions } from "../part-mount";
 import { placedGeometry, placedIntakePrimitives } from "../part-placed";
 import { localBounds, partToWorld, resolveGeometry, type ResolvedPrimitive } from "../parts";
+import { flatSlabTopOffsetMm } from "../placement/slab-top";
 import { wallBodyProfile } from "../placement/surface-bind";
 import { columnVerticalSpan } from "../placement/top-tie";
 import { activeClassRegistry } from "../registry";
@@ -23,6 +24,7 @@ import type { RunPoint, RunSize } from "../routing/types";
 import { serviceById } from "../services/registry";
 import { elementValues } from "../store";
 import type { BimElement, ElementId, ModelState, PartInstance, PartTypeElement, Vec2 } from "../types";
+import { meshIdSample, type MeshExclusion, type MeshSceneFacts } from "./mesh-manifest";
 import type { ExportScope } from "./target-point";
 
 /**
@@ -96,6 +98,10 @@ export interface ExportMeshScene {
   readonly triangleCount: number;
   readonly vertexCount: number;
   readonly centered: boolean;
+}
+
+export interface CollectedExportMeshScene extends ExportMeshScene {
+  readonly facts: MeshSceneFacts;
 }
 
 const DEFAULT_WALL_HEIGHT_MM = 10 * 304.8;
@@ -914,6 +920,7 @@ const NON_GEOMETRIC_KERNEL_KINDS: ReadonlySet<string> = new Set([
   "rule",
   "requirement_state",
   "observation",
+  "issued_artifact",
   "construction_stage",
   "riser_segment",
 ]);
@@ -929,7 +936,11 @@ function appendElementGeometry(
   creaseAngleDeg: number,
   warn: (msg: string) => void,
 ): AppendOutcome {
-  const floorMm = levelElevation(model, "levelId" in el && typeof el.levelId === "string" ? el.levelId : undefined);
+  const recordLevelId = "levelId" in el && typeof el.levelId === "string" ? el.levelId : undefined;
+  // Authored walls and beams carry their floor on the line placement, not a
+  // flat levelId. Their body profiles and beam end offsets are floor-relative.
+  const lineLevelId = (el.kind === "wall" || el.kind === "beam") && el.placement?.kind === "line" ? el.placement.levelId : undefined;
+  const floorMm = levelElevation(model, recordLevelId ?? lineLevelId);
 
   if (el.kind === "part_type") {
     appendPartTypeDefinition(builder, el, detail, radialSegments, creaseAngleDeg, warn);
@@ -986,7 +997,8 @@ function appendElementGeometry(
     case "slab": {
       if (el.outline.length < 3 || !(el.thickness > 0)) return "handled";
       const holes = el.placement?.kind === "area" && el.placement.holes ? el.placement.holes : [];
-      appendPrism(builder, el.outline, holes, floorMm - el.thickness, floorMm);
+      const top = floorMm + flatSlabTopOffsetMm(el);
+      appendPrism(builder, el.outline, holes, top - el.thickness, top);
       return "handled";
     }
     case "ceiling": {
@@ -1137,7 +1149,7 @@ function appendElementGeometry(
   }
 }
 
-function selectElementsForScope(model: ModelState, scope: ExportScope, warn: (msg: string) => void): BimElement[] {
+function selectElementsForScope(model: ModelState, scope: ExportScope, warn: (msg: string) => void, missing: (id: ElementId) => void): BimElement[] {
   if (scope.kind === "elements") {
     const seen = new Set<ElementId>();
     const out: BimElement[] = [];
@@ -1147,6 +1159,7 @@ function selectElementsForScope(model: ModelState, scope: ExportScope, warn: (ms
       const el = model.elements[id];
       if (!el || ("deleted" in el && el.deleted)) {
         warn(`Element "${id}" was not found in the model.`);
+        missing(id);
         continue;
       }
       out.push(el);
@@ -1172,7 +1185,7 @@ function selectElementsForScope(model: ModelState, scope: ExportScope, warn: (ms
  * Extract a deterministic, high-detail 3D mesh scene for `scope` in `model`.
  * Every position is in millimetres (right-handed Z-up) with outward normals.
  */
-export function extractExportScene(model: ModelState, scope: ExportScope, options: ExportMeshOptions = {}): ExportMeshScene {
+export function extractExportScene(model: ModelState, scope: ExportScope, options: ExportMeshOptions = {}): CollectedExportMeshScene {
   const detail: ExportDetail = options.detail === "coarse" || options.detail === "medium" ? options.detail : "fine";
   const radialSegments = radialSegmentsFor(detail);
   const creaseAngleDeg = typeof options.creaseAngleDeg === "number" && Number.isFinite(options.creaseAngleDeg) ? options.creaseAngleDeg : 38;
@@ -1182,7 +1195,16 @@ export function extractExportScene(model: ModelState, scope: ExportScope, option
     warnings.push(msg);
   };
 
-  const selected = selectElementsForScope(model, scope, warn);
+  const excluded = new Map<MeshExclusion, ReturnType<typeof meshIdSample>>();
+  const exclude = (reason: MeshExclusion, id: ElementId): void => {
+    let sample = excluded.get(reason);
+    if (!sample) {
+      sample = meshIdSample();
+      excluded.set(reason, sample);
+    }
+    sample.add(id);
+  };
+  const selected = selectElementsForScope(model, scope, warn, (id) => exclude("missing", id));
   const materialMap = new Map<string, number>();
   const materials: ExportMaterial[] = [];
 
@@ -1206,6 +1228,8 @@ export function extractExportScene(model: ModelState, scope: ExportScope, option
   };
 
   const nodes: ExportMeshNode[] = [];
+  const included = meshIdSample();
+  let typeDefinitions = 0;
   let skippedPlanned = 0;
   let skippedNoGeometry = 0;
   let skippedNoProvider = 0;
@@ -1224,17 +1248,23 @@ export function extractExportScene(model: ModelState, scope: ExportScope, option
     if (!built) {
       if (outcome === "planned") {
         skippedPlanned += 1;
+        exclude("planned", el.id);
       } else if (outcome === "no_provider") {
         skippedNoProvider += 1;
         noProviderKindSet.add(el.kind);
+        exclude("no-provider", el.id);
       } else if (outcome === "handled") {
         skippedNoGeometry += 1;
+        exclude("no-geometry", el.id);
       } else if (scope.kind === "elements") {
         // An element the caller explicitly named produced no 3D mesh.
         skippedNoGeometry += 1;
+        exclude(outcome === "bare_opening" ? "void-only" : "non-physical", el.id);
       }
       continue;
     }
+    included.add(el.id);
+    if (el.kind === "part_type") typeDefinitions += 1;
     const materialIndex = getMaterialIndex(el);
     for (let i = 0; i < built.positions.length; i += 3) {
       const x = built.positions[i] ?? 0;
@@ -1284,10 +1314,12 @@ export function extractExportScene(model: ModelState, scope: ExportScope, option
       ? { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] }
       : null;
 
+  let originMm: MeshSceneFacts["originMm"] = boundsMm ? [0, 0, 0] : null;
   if (shouldCenter && boundsMm) {
     const cx = (boundsMm.min[0] + boundsMm.max[0]) / 2;
     const cy = (boundsMm.min[1] + boundsMm.max[1]) / 2;
     const cz = boundsMm.min[2];
+    originMm = [cx, cy, cz];
     finalNodes = nodes.map((node) => {
       const shifted = new Float32Array(node.positions.length);
       for (let i = 0; i < node.positions.length; i += 3) {
@@ -1319,5 +1351,13 @@ export function extractExportScene(model: ModelState, scope: ExportScope, option
     triangleCount,
     vertexCount,
     centered: shouldCenter && boundsMm !== null,
+    facts: {
+      detail,
+      centered: shouldCenter && boundsMm !== null,
+      originMm,
+      sourceFrame: nodes.length === 0 ? "empty" : typeDefinitions === 0 ? "model" : typeDefinitions === nodes.length ? "part-type-local" : "mixed",
+      included: included.read(),
+      excluded: [...excluded].sort(([a], [b]) => a.localeCompare(b)).map(([reason, sample]) => ({ reason, ...sample.read() })),
+    },
   };
 }

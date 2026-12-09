@@ -1,9 +1,12 @@
 'use client'
 
-import { memo, useState, type ComponentProps, type ReactNode } from 'react'
+import { memo, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
+import { BookOpen, BookOpenCheck, Calculator, CalendarRange, FilePen, GitBranch, MessageSquareWarning } from 'lucide-react'
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
-import { DOCUMENT_ZONE, ORGANIZATION_ZONE, organizationOf, type DisplayContext, type GroupVisibility, type ViewElement } from '@permitzip/bim-kernel'
+import { useEditorHost } from '@permitzip/bim-editor/host'
+import { constructionStages, currentCodesFor, DOCUMENT_ZONE, elementsOfKind, elementValues, ORGANIZATION_ZONE, organizationOf, stageMembersOf, type DisplayContext, type GroupVisibility, type ViewElement } from '@permitzip/bim-kernel'
 import type { LoadedReference } from '@permitzip/bim-viewer-3d'
+import { Badge } from '../ui/badge'
 import { Checkbox } from '../ui/checkbox'
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '../ui/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
@@ -13,8 +16,6 @@ import { Button } from '../ui/button'
 import { useLayoutPrefs } from './layout/LayoutPrefsProvider'
 import { LayoutSection } from './layout/LayoutSection'
 import { ResizableSideRail } from './layout/ResizableSideRail'
-import { useEditorHost } from '@permitzip/bim-editor/host'
-import { canLinkFrom, linkSourcesOf } from './linked-api'
 import { openModelPackSet } from './linked-display/open-model-disciplines'
 import type { LinkedDisplay } from './linked-display/use-linked-display'
 import type { UnplacedState } from './model-session'
@@ -42,7 +43,7 @@ const LinkedModelDisplaySelect = dynamic(() => import('./linked-display/LinkedMo
 /** The rail's saved layout (`bim_ui_layout_prefs.surface`). */
 export const RAIL_SURFACE = 'rail'
 /** The rail's sections, top to bottom after any open side tool. Ids are saved with the person's layout: never rename one. */
-export const RAIL_SECTIONS = { viewsSheets: 'views-sheets', show: 'show', linkedModels: 'linked-models' } as const
+export const RAIL_SECTIONS = { projectHub: 'project-hub', viewsSheets: 'views-sheets', show: 'show', linkedModels: 'linked-models' } as const
 export const RAIL_DEFAULT_WIDTH_PX = 288
 
 const DOCUMENT_ZONES: ReadonlySet<string> = new Set([DOCUMENT_ZONE])
@@ -96,10 +97,13 @@ export interface SurfaceRailProps {
   readonly onViewChange: LinkedModelsProps['onViewChange']
   readonly onCanEditChange: LinkedModelsProps['onCanEditChange']
   readonly fixtureReferences: LinkedModelsProps['fixtureReferences']
+  readonly onInspectProposalObject?: LinkedModelsProps['onInspectProposalObject']
   /** Rail › Checklist (what the code studies say still needs attention). */
   readonly onOpenChecklist?: () => void
   /** Optional override for the left rail collapse shortcut (default `[`; pass `null` to disable). */
   readonly collapseShortcut?: string | null
+  /** The width the rail takes now, including the strip it leaves when collapsed, so the band above can line up. */
+  readonly onWidthChange?: (px: number) => void
 }
 
 /**
@@ -118,8 +122,41 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
   const documents = useModelSelector(store, documentsSelector)
   const organization = useModelSelector(store, organizationSelector)
   const prefs = useLayoutPrefs()
-  const linkSources = linkSourcesOf(useEditorHost().data.linkedModels)
-  const canLink = canLinkFrom(linkSources) || linkSources.autodeskDocs
+  const host = useEditorHost()
+  const [changeOrderCount, setChangeOrderCount] = useState<number | null>(null)
+  const [costBookCount, setCostBookCount] = useState<number | null>(null)
+  const openHubSection = props.open.kind === 'hub' ? props.open.section : null
+
+  useEffect(() => {
+    let active = true
+    const coPort = host.data.changeOrders
+    if (coPort) {
+      coPort
+        .list({ projectId: props.projectId }, {})
+        .then((r) => r.json())
+        .then((body) => {
+          if (!active || typeof body !== 'object' || body === null) return
+          const rows = (body as { readonly orders?: readonly unknown[] }).orders
+          if (Array.isArray(rows)) setChangeOrderCount(rows.length)
+        })
+        .catch(() => {})
+    }
+    const costPort = host.data.costSource
+    if (costPort) {
+      costPort
+        .list({ projectId: props.projectId })
+        .then((r) => r.json())
+        .then((body) => {
+          if (!active || typeof body !== 'object' || body === null) return
+          const rows = (body as { readonly books?: readonly unknown[] }).books
+          if (Array.isArray(rows)) setCostBookCount(rows.length)
+        })
+        .catch(() => {})
+    }
+    return () => {
+      active = false
+    }
+  }, [host.data.changeOrders, host.data.costSource, props.projectId, openHubSection])
   return (
     <ResizableSideRail
       side="left"
@@ -127,6 +164,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
       title="Browser"
       defaultWidthPx={RAIL_DEFAULT_WIDTH_PX}
       shortcut={props.collapseShortcut}
+      onWidthChange={props.onWidthChange}
       testId="building-model-rail"
       className="min-h-0 border-r"
       bodyClassName="gap-3 p-3 pb-6"
@@ -171,6 +209,79 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
         )}
         <LayoutSection
           surface={RAIL_SURFACE}
+          id={RAIL_SECTIONS.projectHub}
+          title="Project hub"
+          testId="project-hub-rail-section"
+        >
+          {(() => {
+            const hubModel = live ?? organization ?? documents
+            const storyCount = hubModel
+              ? elementValues(hubModel.elements).filter(
+                  (el) =>
+                    !(el as { deleted?: boolean }).deleted &&
+                    ((el as { kind?: string }).kind === 'determination' ||
+                      (el as { kind?: string }).kind === 'requirement_state' ||
+                      (el as { kind?: string }).kind === 'rule' ||
+                      (el as { kind?: string }).kind === 'issued_artifact'),
+                ).length
+              : 0
+            const stageCount = hubModel ? constructionStages(hubModel.elements).length : 0
+            const qCount = hubModel ? elementsOfKind(hubModel.elements, 'question').length : 0
+            const subCount = hubModel
+              ? elementValues(hubModel.elements).filter(
+                  (el) =>
+                    !(el as { deleted?: boolean }).deleted &&
+                    ((el as { kind?: string }).kind === 'submittal' || (el as { kind?: string }).kind === 'divergence'),
+                ).length
+              : 0
+            const codeCount = hubModel
+              ? currentCodesFor(hubModel).codesOfRecord.length +
+                elementsOfKind(hubModel.elements, 'rule').length +
+                elementsOfKind(hubModel.elements, 'issued_artifact').length
+              : 0
+            const groupCount = organization ? organizationOf(organization).groups.length : 0
+            const hubItems = [
+              { id: 'storybook' as const, label: 'Storybook & Decisions', badge: storyCount > 0 ? String(storyCount) : undefined, icon: BookOpen },
+              { id: 'schedule' as const, label: '4D Schedule & Gantt', badge: stageCount > 0 ? String(stageCount) : undefined, icon: CalendarRange },
+              { id: 'pricing' as const, label: '5D Pricing & Bids', badge: costBookCount !== null && costBookCount > 0 ? String(costBookCount) : undefined, icon: Calculator },
+              { id: 'coordination' as const, label: 'RFIs & Submittals', badge: qCount + subCount > 0 ? String(qCount + subCount) : undefined, icon: MessageSquareWarning },
+              { id: 'change-orders' as const, label: 'Change Orders', badge: changeOrderCount !== null && changeOrderCount > 0 ? String(changeOrderCount) : undefined, icon: FilePen },
+              { id: 'governance' as const, label: 'Codes & Sign-off', badge: codeCount > 0 ? String(codeCount) : undefined, icon: BookOpenCheck },
+              { id: 'versions' as const, label: 'Versions & Groups', badge: groupCount > 0 ? String(groupCount) : undefined, icon: GitBranch },
+            ]
+            return (
+              <nav className="flex flex-col gap-0.5" aria-label="Project hub sections">
+                {hubItems.map((item) => {
+                  const Icon = item.icon
+                  const active = props.open.kind === 'hub' && props.open.section === item.id
+                  return (
+                    <Button
+                      key={item.id}
+                      variant={active ? 'secondary' : 'ghost'}
+                      size="sm"
+                      className="h-8 justify-between px-2 text-xs font-medium"
+                      onClick={() => props.onOpen({ kind: 'hub', section: item.id })}
+                      data-testid={`rail-hub-${item.id}`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge !== undefined && (
+                        <Badge variant={active ? 'default' : 'secondary'} className="h-5 px-1.5 text-[10px]">
+                          {item.badge}
+                        </Badge>
+                      )}
+                    </Button>
+                  )
+                })}
+              </nav>
+            )
+          })()}
+        </LayoutSection>
+        <Separator />
+        <LayoutSection
+          surface={RAIL_SURFACE}
           id={RAIL_SECTIONS.viewsSheets}
           title="Views and sheets"
           testId="views-sheets-panel"
@@ -199,7 +310,8 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
             </Select>
           </Field>
           <FieldSet>
-            <FieldLegend variant="label">Groups and phases</FieldLegend>
+            <FieldLegend variant="label">Work groups</FieldLegend>
+            <p className="text-[11px] text-muted-foreground">Visibility &amp; lock buckets for this view (independent of time phases).</p>
             {organization && (
               <GroupVisibilityList
                 model={organization}
@@ -209,6 +321,9 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
                 onChange={(id, visibility) => props.onGroupVisibility(id, visibility)}
               />
             )}
+          </FieldSet>
+          <FieldSet>
+            <FieldLegend variant="label">Phases &amp; 4D build stages</FieldLegend>
             {organization && !openView && !showDrawing && (
               <ViewPhaseFields
                 idPrefix="free"
@@ -222,33 +337,98 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
                 }}
               />
             )}
+            {organization && (() => {
+              const org = organizationOf(organization)
+              const elements = live?.elements ?? organization.elements
+              const stages = constructionStages(elements)
+              const members = stageMembersOf(elements)
+              if (org.phases.length === 0 && stages.length === 0) return null
+              const viewedPhaseId = displayContext.phaseId ?? org.phases[org.phases.length - 1]?.id
+              const canPickPhase = !openView && !showDrawing
+              const unlinked = stages.filter((s) => !s.stage.phaseId || !org.phaseIndex.has(s.stage.phaseId))
+              return (
+                <div className="mt-1 flex flex-col gap-1.5 rounded-md border bg-muted/20 p-2 text-xs" data-testid="phases-and-stages-tree">
+                  <div className="text-[11px] font-medium text-muted-foreground">
+                    Timeline ({org.phases.length} phases · {stages.length} 4D stages)
+                  </div>
+                  {org.phases.map((phase) => {
+                    const children = stages.filter((s) => s.stage.phaseId === phase.id)
+                    const isViewed = phase.id === viewedPhaseId
+                    const isAuthoring = phase.id === org.activePhaseId
+                    return (
+                      <div key={phase.id} className="flex flex-col gap-0.5">
+                        <Button
+                          type="button"
+                          variant={isViewed ? 'secondary' : 'ghost'}
+                          size="sm"
+                          disabled={!canPickPhase}
+                          onClick={() => canPickPhase && props.onFreeDisplay({ phaseId: phase.id })}
+                          className="h-auto w-full justify-between gap-1 px-1 py-0.5 text-left text-xs font-medium"
+                          title={canPickPhase ? `View model as of ${phase.entry.name}` : undefined}
+                        >
+                          <span className="truncate">{phase.entry.name}</span>
+                          <span className="flex shrink-0 items-center gap-1 text-[10px] font-normal text-muted-foreground">
+                            {isViewed && <span>viewing</span>}
+                            {isAuthoring && <span>authoring</span>}
+                          </span>
+                        </Button>
+                        {children.map((st) => {
+                          const count = members.byStage.get(st.id)?.size ?? 0
+                          const dates = st.stage.plannedStart && st.stage.plannedFinish ? `${st.stage.plannedStart} → ${st.stage.plannedFinish}` : null
+                          return (
+                            <div key={st.id} className="ml-2.5 flex flex-col border-l pl-2 text-[11px] text-muted-foreground">
+                              <span className="truncate text-foreground">{st.stage.name}</span>
+                              <span>
+                                {count} el{count === 1 ? '' : 's'}
+                                {dates ? ` · ${dates}` : ''}
+                              </span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )
+                  })}
+                  {unlinked.length > 0 && (
+                    <div className="flex flex-col gap-0.5 border-t pt-1">
+                      <div className="text-[11px] font-medium text-muted-foreground">Unlinked stages</div>
+                      {unlinked.map((st) => {
+                        const count = members.byStage.get(st.id)?.size ?? 0
+                        return (
+                          <div key={st.id} className="ml-2.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                            <span className="truncate">{st.stage.name}</span>
+                            <span>{count}</span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
           </FieldSet>
-          <FieldSet>
-            {/* The Linked models section manages the links; this set only shows or hides them. */}
-            <FieldLegend variant="label">Linked models</FieldLegend>
-            <FieldGroup className="gap-2">
-              {props.references.length === 0 && (
-                <p className="text-xs text-muted-foreground" data-testid="references-empty-hint">
-                  {canLink ? <>None linked yet. You can model without one; Manage › Link a model brings in the architect&apos;s model when you have it.</> : 'None linked.'}
-                </p>
-              )}
-              {props.references.map((ref) => (
-                <Field key={ref.id} orientation="horizontal">
-                  <Checkbox
-                    id={`bm-ref-${ref.id}`}
-                    checked={linkedDisplay.entry(ref.id).resolved.visible}
-                    onCheckedChange={(v) => linkedDisplay.setVisible(ref.id, ref.label, v === true)}
-                  />
-                  <FieldContent>
-                    <FieldLabel htmlFor={`bm-ref-${ref.id}`} className="font-normal">
-                      {ref.label}
-                    </FieldLabel>
-                    <UnplacedNote state={props.unplaced.get(ref.id)} />
-                  </FieldContent>
-                </Field>
-              ))}
-            </FieldGroup>
-          </FieldSet>
+          {props.references.length > 0 && (
+            <FieldSet>
+              {/* The Linked models section manages the links; this set only shows or hides them when references exist. */}
+              <FieldLegend variant="label">Linked models</FieldLegend>
+              <FieldGroup className="gap-2">
+                {props.references.map((ref) => (
+                  <Field key={ref.id} orientation="horizontal">
+                    <Checkbox
+                      id={`bm-ref-${ref.id}`}
+                      checked={linkedDisplay.entry(ref.id).resolved.visible}
+                      onCheckedChange={(v) => linkedDisplay.setVisible(ref.id, ref.label, v === true)}
+                    />
+                    <FieldContent>
+                      <FieldLabel htmlFor={`bm-ref-${ref.id}`} className="font-normal">
+                        {ref.label}
+                      </FieldLabel>
+                      <UnplacedNote state={props.unplaced.get(ref.id)} />
+                    </FieldContent>
+                  </Field>
+                ))}
+              </FieldGroup>
+            </FieldSet>
+          )}
         </LayoutSection>
         <Separator />
         <LayoutSection surface={RAIL_SURFACE} id={RAIL_SECTIONS.linkedModels} title="Linked models" meta={props.references.length > 0 ? props.references.length : undefined}>
@@ -260,6 +440,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
             onViewChange={props.onViewChange}
             onCanEditChange={props.onCanEditChange}
             fixtureReferences={props.fixtureReferences}
+            onInspectProposalObject={props.onInspectProposalObject}
             displayControl={(ref) => <LinkedModelDisplaySelect display={linkedDisplay} referenceId={ref.id} label={ref.label} />}
             disciplineSet={() => openModelPackSet(props.store)}
           />

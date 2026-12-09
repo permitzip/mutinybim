@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { RUNNER_CONTRACT, type ScriptRunner } from "@permitzip/bim-script";
 import { autoApproval, elicitationApproval, type ApprovalGate } from "../approvals";
+import { createActiveBranchStore, sessionBranchActions, type BranchActions } from "../branches";
 import type { BimToolHost, ScriptRunnerAvailability, ScriptRunnerHost } from "../host";
 import { MemoryScriptLibrary } from "./library";
 import { MemoryScriptPreviewStore } from "../scripts/previews";
@@ -19,10 +20,11 @@ import type { ResolveBimCaller } from "../caller";
  * - Authorization: everything is theirs; `readOnly` refuses edits and
  *   library saves; `scripts: false` refuses script runs.
  * - Approval: asked through the agent client (MCP elicitation) by default;
- *   `approve: "auto"` lands everything without asking (a local demo only).
+ *   `approve: "auto"` skips asking for edits without exports (a local demo only).
  * - Script runner: a fresh capped local process per script
  *   (`LocalScriptRunner`). Local only: never host other people's scripts
- *   with it.
+ *   with it. `runner` swaps it, for example for a sealed container
+ *   (`--runner container`).
  * - Model server: in memory, or a running one at a WebSocket address.
  * - Kept scripts: in this process's memory (`MemoryScriptPreviewStore`), so a
  *   script is sent once and a preview lands by its id until the server stops.
@@ -43,9 +45,12 @@ export interface LocalHostOptions {
   readonly includePrivateNotes?: boolean;
   /** Optional directory where local script exports (`ctx.export` / `documents.exportModel`) are written. Defaults to `<tmpdir>/mutinybim-exports`. */
   readonly exportsDir?: string;
+  /** Optional hosted branch actions override (default: `sessionBranchActions` backed by an in-memory per-session branch bookmark map). */
+  readonly branches?: BranchActions;
 }
 
 export const LOCAL_RUNS_WHERE = "in a fresh local process (1 GB, 30 s, 2 MB; this computer only, not network-sealed)";
+export const CONTAINER_RUNS_WHERE = "in a fresh sealed container (no network, read-only file system, user nobody; 1 GB, 30 s, 2 MB)";
 
 export interface LocalHost extends BimToolHost {
   readonly person: string;
@@ -53,16 +58,20 @@ export interface LocalHost extends BimToolHost {
   readonly caller: ResolveBimCaller;
   readonly runId: string;
   readonly library: BimToolHost["library"];
+  /** Releases resources owned by this host (such as the local script runner's temp bundle directory). */
+  dispose(): void;
 }
 
 export function createLocalHost(options: LocalHostOptions): LocalHost {
   const person = options.person ?? "local-user";
   const runId = `local-${randomUUID().slice(0, 8)}`;
-  const access = { server: options.server, person, runId, ...(options.readOnly ? { readOnly: true } : {}), ...(options.partGeometry ? { partGeometry: options.partGeometry } : {}) };
+  const activeBranches = createActiveBranchStore();
+  const access = { server: options.server, person, runId, activeBranches, ...(options.readOnly ? { readOnly: true } : {}), ...(options.partGeometry ? { partGeometry: options.partGeometry } : {}) };
   const models = localModelAccess(access);
   const library = new MemoryScriptLibrary(person);
   const kept = new MemoryScriptPreviewStore();
-  const runner = options.runner ?? new LocalScriptRunner({ repoRoot: options.repoRoot, limits: RUNNER_CONTRACT });
+  const ownedRunner = options.runner ? null : new LocalScriptRunner({ repoRoot: options.repoRoot, limits: RUNNER_CONTRACT });
+  const runner = options.runner ?? ownedRunner!;
   const scriptsOff = options.scripts === false;
   const allowPrivateNotes = options.includePrivateNotes === true;
   const runnerHost: ScriptRunnerHost = {
@@ -91,6 +100,8 @@ export function createLocalHost(options: LocalHostOptions): LocalHost {
     previews: () => kept,
     renderImages: (_extra, _args, model, requests) => renderScriptRequests(model, requests),
     exportFiles: localScriptFileExporter(options.exportsDir),
+    branches: options.branches ?? sessionBranchActions(activeBranches),
+    dispose: () => ownedRunner?.dispose(),
     ...(allowPrivateNotes
       ? {
           includePrivateNotes: () => true,

@@ -52,6 +52,16 @@ export function sliceRows(rows: RowSet, window: ScheduleWindow): RowSet {
       highlights.set(id, kept);
     }
   }
+  let varying: Map<string, Set<RowKey>> | undefined;
+  if (rows.varying) {
+    varying = new Map();
+    for (const [id, byRow] of rows.varying) {
+      const kept = new Set<RowKey>();
+      for (const key of byRow) if (inWindow.has(key)) kept.add(key);
+      if (kept.size > 0) varying.set(id, kept);
+    }
+    if (varying.size === 0) varying = undefined;
+  }
   return {
     viewId: rows.viewId,
     revision: rows.revision,
@@ -65,6 +75,7 @@ export function sliceRows(rows: RowSet, window: ScheduleWindow): RowSet {
     ...(rows.totals ? { totals: rows.totals } : {}),
     ...(rows.groups ? { groups: sliceGroups(rows.groups, start, end) } : {}),
     ...(rows.rowElementIds ? { rowElementIds: rows.rowElementIds.slice(start, end) } : {}),
+    ...(varying ? { varying } : {}),
   };
 }
 
@@ -96,6 +107,8 @@ export function rowUpsertAt(rows: RowSet, i: number): RowUpsert {
     if (h) highlights[id] = h;
   }
   const elementIds = rows.rowElementIds?.[i];
+  const varying: string[] = [];
+  for (const [id, byRow] of rows.varying ?? []) if (byRow.has(key)) varying.push(id);
   return {
     rowKey: key,
     elementId: rows.elementIds[i] ?? "",
@@ -103,6 +116,7 @@ export function rowUpsertAt(rows: RowSet, i: number): RowUpsert {
     ...(Object.keys(children).length ? { children } : {}),
     ...(Object.keys(highlights).length ? { highlights } : {}),
     ...(elementIds ? { elementIds } : {}),
+    ...(varying.length ? { varying } : {}),
   };
 }
 

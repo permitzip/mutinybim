@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { TrackedReader } from "../model";
 import { asElementId, type ElementId } from "../types";
 import type { KeynotesTableSpec } from "../annotation/keynotes";
+import { cleanSheetTableGraphics, keynoteBadgeShapeSchema, sheetTableGraphicsSchema, type SheetTableGraphics } from "../drawing/table-graphics";
 /**
  * Computed tables on a field block (r2-ventilation §4): a field block is one
  * subject's text template and can't repeat a line per space or per fan, so a
@@ -33,6 +34,16 @@ export interface ThermalLoadsTableSpec {
 
 export interface PsychrometricCoilTableSpec {
   readonly kind: "mech.psychrometric_coil_table";
+  readonly scope: AirTableScope;
+}
+
+export interface BuildingEnvelopeTableSpec {
+  readonly kind: "mech.building_envelope_table";
+  readonly scope: AirTableScope;
+}
+
+export interface LoadAssumptionsTableSpec {
+  readonly kind: "mech.load_assumptions_table";
   readonly scope: AirTableScope;
 }
 
@@ -81,9 +92,20 @@ export interface LegendTableSpec {
   readonly columns?: 1 | 2;
   /** Render system line samples in black ink matching monochrome drawings (default: uses explicit colour overrides only). */
   readonly monochromeLines?: boolean;
+  /** Optional shared sheet table graphics overrides. */
+  readonly graphics?: SheetTableGraphics;
 }
 
-export type BlockTableSpec = VentilationTableSpec | PressurizationTableSpec | ThermalLoadsTableSpec | PsychrometricCoilTableSpec | GasTableSpec | KeynotesTableSpec | LegendTableSpec;
+export type BlockTableSpec =
+  | VentilationTableSpec
+  | PressurizationTableSpec
+  | ThermalLoadsTableSpec
+  | PsychrometricCoilTableSpec
+  | BuildingEnvelopeTableSpec
+  | LoadAssumptionsTableSpec
+  | GasTableSpec
+  | KeynotesTableSpec
+  | LegendTableSpec;
 export type BlockTableKind = BlockTableSpec["kind"];
 
 /** Gas loads standing on devices have no zone to read, so a gas schedule lists the model or a level. */
@@ -102,7 +124,15 @@ const keynoteTable = z
   })
   .strict();
 
-const scopedTableKind = z.enum(["ventilation", "pressurization", "mech.thermal_loads_table", "mech.psychrometric_coil_table", "gas"]);
+const scopedTableKind = z.enum([
+  "ventilation",
+  "pressurization",
+  "mech.thermal_loads_table",
+  "mech.psychrometric_coil_table",
+  "mech.building_envelope_table",
+  "mech.load_assumptions_table",
+  "gas",
+]);
 
 /** Every computed table kind a field block may hold. */
 export const blockTableKindSchema = z.enum([...scopedTableKind.options, "keynotes", "legend"]);
@@ -110,7 +140,17 @@ export const blockTableKindSchema = z.enum([...scopedTableKind.options, "keynote
 export const blockTableInputSchema = z.union([
   z.object({ kind: scopedTableKind, scope }).strict(),
   /** A sheet's keynote list: the keynotes on its placed views, worded by the keynote table it was given (copied). */
-  z.object({ kind: z.literal("keynotes"), sheetId: id, table: keynoteTable }).strict(),
+  z
+    .object({
+      kind: z.literal("keynotes"),
+      sheetId: id,
+      table: keynoteTable,
+      keyBadge: keynoteBadgeShapeSchema.optional(),
+      showGroups: z.boolean().optional(),
+      showColumnHeaders: z.boolean().optional(),
+      graphics: sheetTableGraphicsSchema.optional(),
+    })
+    .strict(),
   /** Live model-driven legend: active routed systems and placed part symbols for a discipline or the whole model. */
   z
     .object({
@@ -131,6 +171,7 @@ export const blockTableInputSchema = z.union([
       lineSeparator: z.enum(["solid", "hairline", "none"]).optional(),
       columns: z.union([z.literal(1), z.literal(2)]).optional(),
       monochromeLines: z.boolean().optional(),
+      graphics: sheetTableGraphicsSchema.optional(),
     })
     .strict(),
 ]);
@@ -139,8 +180,20 @@ export type BlockTableInput = z.infer<typeof blockTableInputSchema>;
 
 /** The kernel's spec from the command's plain form. */
 export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
-  if (input.kind === "keynotes") return { kind: "keynotes", sheetId: asElementId(input.sheetId), table: input.table };
+  if (input.kind === "keynotes") {
+    const graphics = cleanSheetTableGraphics(input.graphics);
+    return {
+      kind: "keynotes",
+      sheetId: asElementId(input.sheetId),
+      table: input.table,
+      ...(input.keyBadge !== undefined ? { keyBadge: input.keyBadge } : {}),
+      ...(input.showGroups !== undefined ? { showGroups: input.showGroups } : {}),
+      ...(input.showColumnHeaders !== undefined ? { showColumnHeaders: input.showColumnHeaders } : {}),
+      ...(graphics ? { graphics } : {}),
+    };
+  }
   if (input.kind === "legend") {
+    const graphics = cleanSheetTableGraphics(input.graphics);
     return {
       kind: "legend",
       ...(input.discipline !== undefined ? { discipline: input.discipline } : {}),
@@ -157,6 +210,7 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
       ...(input.lineSeparator !== undefined ? { lineSeparator: input.lineSeparator } : {}),
       ...(input.columns !== undefined ? { columns: input.columns } : {}),
       ...(input.monochromeLines !== undefined ? { monochromeLines: input.monochromeLines } : {}),
+      ...(graphics ? { graphics } : {}),
     };
   }
   const s = input.scope;
@@ -170,6 +224,10 @@ export function blockTableSpec(input: BlockTableInput): BlockTableSpec {
       return { kind: "mech.thermal_loads_table", scope: typed };
     case "mech.psychrometric_coil_table":
       return { kind: "mech.psychrometric_coil_table", scope: typed };
+    case "mech.building_envelope_table":
+      return { kind: "mech.building_envelope_table", scope: typed };
+    case "mech.load_assumptions_table":
+      return { kind: "mech.load_assumptions_table", scope: typed };
     case "gas":
       return { kind: "gas", scope: typed };
   }

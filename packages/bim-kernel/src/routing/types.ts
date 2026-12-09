@@ -8,8 +8,7 @@ import type { SystemGraphics } from "./system-graphics";
 import type { FlexPath } from "./flex";
 
 /**
- * Connected runs for every discipline: duct, pipe and (structure only, for
- * now) conduit. A run is straight segments joined by fittings. Each end of a
+ * Connected runs for every discipline: duct, pipe and conduit. A run is straight segments joined by fittings. Each end of a
  * segment and each fitting port holds a link to what it meets, and the thing
  * it meets holds the link back (placed parts keep theirs per connector), so
  * every routing edit reads and writes only the elements it touches.
@@ -25,8 +24,9 @@ export interface RunPoint {
   readonly z: number;
 }
 
-export const RUN_DOMAINS = ["duct", "pipe", "conduit"] as const;
+export const RUN_DOMAINS = ["duct", "pipe", "conduit", "profile"] as const;
 export type RunDomain = (typeof RUN_DOMAINS)[number];
+export const ROUTING_PROFILE_FEATURE = "routing:profile_paths";
 
 export const PIPE_MATERIALS = ["copper", "pex", "cpvc", "cast_iron", "pvc", "abs", "steel", "black_steel", "galvanized", "pp_r", "csst", "pe"] as const;
 export type PipeMaterial = (typeof PIPE_MATERIALS)[number];
@@ -47,7 +47,7 @@ export type ConduitType = (typeof CONDUIT_TYPES)[number];
 const mm = z.number().finite().positive().max(10_000);
 
 export const runSizeSchema = z.discriminatedUnion("shape", [
-  z.object({ shape: z.literal("rect"), width: mm, height: mm }),
+  z.object({ shape: z.literal("rect"), width: mm, height: mm, openWallMm: mm.optional() }),
   z.object({ shape: z.literal("round"), diameter: mm }),
   /** Flat oval: width across, height top to bottom (width ≥ height). */
   z.object({ shape: z.literal("oval"), width: mm, height: mm }),
@@ -65,7 +65,7 @@ export const runSizeSchema = z.discriminatedUnion("shape", [
      */
     materialId: z.string().max(96).regex(/^[a-z][a-z0-9_]*\.[a-z0-9][a-z0-9_.]*$/, "a pack material id (civil.rcp)").optional(),
   }),
-  /** Conduit trade size in millimetres (3/4" = 19.05). Structure only: conduit can't be routed yet. */
+  /** Trade size in millimetres (3/4" = 19.05) and the product type; which sizes a type is made in is its add-on's. */
   z.object({ shape: z.literal("conduit"), tradeSizeMm: mm, conduitType: z.enum(CONDUIT_TYPES) }),
 ]);
 export type RunSize = z.infer<typeof runSizeSchema>;

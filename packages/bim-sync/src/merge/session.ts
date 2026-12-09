@@ -1,5 +1,5 @@
 import type { Actor } from "@permitzip/bim-kernel";
-import type { ConnectionPrincipal } from "../hub";
+import { effectiveActorKind, type ConnectionPrincipal } from "../hub";
 import { applyMerge, previewMerge, type MainLander, type MergeApprovalSource, type MergeSides } from "./engine";
 import { MERGE_WORDS, type MergeClientMessage, type MergeServerMessage } from "./messages";
 
@@ -47,7 +47,9 @@ export function mergeSessionHandler(input: {
   return async (msg, from) => {
     const who = input.who(from.connectionId, from.principal);
     if (!who || !from.actor) return { type: "merge_refused", requestId: msg.requestId, message: MERGE_NO_SIGN_IN };
-    if (msg.type === "merge_apply" && from.actor.kind !== "human") return { type: "merge_refused", requestId: msg.requestId, message: MERGE_NEEDS_PERSON };
+    if (msg.type === "merge_apply" && (from.actor.kind !== "human" || effectiveActorKind(from.principal) === "agent")) {
+      return { type: "merge_refused", requestId: msg.requestId, message: MERGE_NEEDS_PERSON };
+    }
     const reply = await answerMerge(msg, { sides: await input.sides(), source: input.source, lander: input.lander(from.actor), who });
     await input.onAnswered?.(msg, reply);
     return reply;

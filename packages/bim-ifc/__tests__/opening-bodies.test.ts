@@ -10,9 +10,9 @@
  * no class takes and so is written as a proxy, also gets the Name the schema
  * asks every proxy to have.
  */
-import type { BimElement, ModelState } from "@permitzip/bim-kernel";
+import { landImport, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { danglingReferences, exportIfc, importIfc, readStep, type ReadEntity, type StepFile } from "../src";
-import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { num, ofType, ref, refs, text } from "./a13a-ifc-support";
 import { hostModel } from "./i9-fixtures";
 
@@ -109,6 +109,50 @@ describe("openings in the exported file", () => {
       // A wall along y turns the frame: local x is world y.
       expect(at.args[2]?.kind === "ref" ? coords(file, ref(at, 2)).map((n) => Math.round(n * 1e6) / 1e6) : null).toEqual(turned ? [0, 1, 0] : null);
     }
+  });
+
+  it("keeps a window contained, at its sill and aligned after a wall edit and IFC landing", () => {
+    const m = new Log(building());
+    const start = { x: 8000, y: 0 };
+    // A 3600/4800/6000 triangle independently gives direction (0.6, 0.8).
+    // The edit projects the old centre (8000, 3000) onto the new line.
+    // That is s=2400, so the aperture spans stations [1800, 3000].
+    m.ok({ type: "move_line_end", elementId: "w2", end: "end", to: { x: 11600, y: 4800 } });
+    const beforeRefusal = m.head;
+    expect(m.refused({ type: "move_line_end", elementId: "w2", end: "end", to: { x: 9200, y: 1600 } })).toMatch(/would no longer fit/i);
+    expect(m.head).toBe(beforeRefusal);
+
+    const check = (model: ModelState, wallId: string, windowId: string) => {
+      const { file, entityOf, text: ifc } = exported(model);
+      const wall = entityOf(wallId), window = entityOf(windowId);
+      const opening = openingFor(file, wall, window);
+      expect(ofType(file, "IFCRELVOIDSELEMENT").filter((r) => ref(r, 5) === opening.id).map((r) => ref(r, 4))).toEqual([wall.id]);
+      expect(ofType(file, "IFCRELFILLSELEMENT").filter((r) => ref(r, 4) === opening.id).map((r) => ref(r, 5))).toEqual([window.id]);
+      const windowPlacement = get(file, ref(window, 5));
+      expect(ref(get(file, ref(opening, 5)), 0)).toBe(windowPlacement.id);
+      const at = get(file, ref(windowPlacement, 1));
+      const origin = coords(file, ref(at, 0));
+      const axis = coords(file, ref(at, 2));
+      expect(origin).toEqual([9440, 1920, 900]);
+      expect(axis).toEqual([0.6, 0.8, 0]);
+      expect(holeOf(file, opening).size).toEqual([1200, 200, 1200]);
+      // Independent signed projection in the wall frame, rather than a match
+      // based only on equal IFC property sets or common STEP row numbers.
+      const station = (origin[0]! - start.x) * axis[0]! + (origin[1]! - start.y) * axis[1]!;
+      expect([station - 600, station + 600]).toEqual([1800, 3000]);
+      expect(station - 600).toBeGreaterThan(0);
+      expect(station + 600).toBeLessThan(6000);
+      return ifc;
+    };
+
+    const target = hostModel([{ id: "L1", name: "Level 1", elevationMm: 0 }, { id: "L2", name: "Level 2", elevationMm: 4000 }]);
+    const plan = importIfc(check(m.head, "w2", "win1"), { model: target, referenceId: "ref", sourceKey: "moved-wall", sourceId: "ver-1", label: "Rotated opening", disciplines: ["architecture"] });
+    const landed = withUpgradePolicy(() => true, () => landImport(target, plan.records));
+    expect(landed.dropped).toEqual([]);
+    const window = Object.values(landed.model.elements).find((element) => element.kind === "opening" && element.mark === "W1");
+    if (window?.kind !== "opening") throw new Error("The imported window did not land");
+    expect(landed.model.elements[window.hostId]?.kind).toBe("wall");
+    check(landed.model, window.hostId, window.id);
   });
 
   it("each opening element still voids its wall once, and only a door or window fills one", () => {

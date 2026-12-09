@@ -157,19 +157,42 @@ function systemKey(system: string | undefined): string {
 
 /** The takeoff totals of a model record in the set in force. `system`: group codes from this classification system; absent, each element's first code. */
 export function takeoffTotals(elements: Elements, options: { readonly system?: string } = {}): readonly TakeoffTotal[] {
+  return [...indexFor(elements, options.system).totals.values()];
+}
+
+function indexFor(elements: Elements, system?: string): TakeoffIndex {
   const set = activePackSet();
   let bySystem = cache.get(elements);
   if (!bySystem) {
     bySystem = new Map();
     cache.set(elements, bySystem);
   }
-  const k = systemKey(options.system);
+  const k = systemKey(system);
   let index = bySystem.get(k);
   if (!index || index.set !== set) {
-    index = build(elements, set, options.system);
+    index = build(elements, set, system);
     bySystem.set(k, index);
   }
-  return [...index.totals.values()];
+  return index;
+}
+
+/** Requested evidence only: materialize the contributors without adding work to ordinary schedule reads. */
+export function takeoffWithContributors(elements: Elements): readonly (TakeoffTotal & {
+  readonly contributors: readonly { readonly elementId: string; readonly value: number }[];
+})[] {
+  const index = indexFor(elements);
+  const byLine = new Map<string, { elementId: string; value: number }[]>();
+  const contributions = index.lines.parent ? fold(index.lines).own : index.lines.own;
+  for (const [elementId, contribution] of contributions) {
+    for (const line of contribution?.lines ?? []) {
+      const entries = byLine.get(line.key) ?? [];
+      entries.push({ elementId, value: line.value });
+      byLine.set(line.key, entries);
+    }
+  }
+  return [...index.totals.values()].sort((a, b) => a.key.localeCompare(b.key)).map((row) => ({
+    ...row, contributors: (byLine.get(row.key) ?? []).sort((a, b) => a.elementId.localeCompare(b.elementId)),
+  }));
 }
 
 /** Make `to`'s takeoff from `from`'s when `to` was made outside the command core (a scenario, a preview). No-op without a `from` takeoff. */
