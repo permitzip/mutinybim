@@ -988,25 +988,28 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
       readonly ventStackX: number | null;
       readonly fixPos: Map<DwvFixture, number>;
     }
+    const col = opts.compact ? 16 : COL;
+    const stackLane = opts.compact ? 14 : STACK_LANE;
+    const wingGap = opts.compact ? 6 : 10;
     const wingCoords: WingCoords[] = [];
 
     for (let wi = 0; wi < wings.length; wi++) {
       const wing = wings[wi]!;
-      const firstFixX = cursorX + COL / 2;
-      cursorX += wing.maxFixtures * COL;
+      const firstFixX = cursorX + col / 2;
+      cursorX += wing.maxFixtures * col;
 
-      const sanStackX = wing.upperBands.length > 0 ? cursorX + 8 : null;
-      if (sanStackX !== null) cursorX += STACK_LANE;
+      const sanStackX = wing.upperBands.length > 0 ? cursorX + (opts.compact ? 6 : 8) : null;
+      if (sanStackX !== null) cursorX += stackLane;
 
-      const ventStackX = wing.hasVent ? cursorX + 8 : null;
-      if (ventStackX !== null) cursorX += STACK_LANE + 4;
+      const ventStackX = wing.hasVent ? cursorX + (opts.compact ? 6 : 8) : null;
+      if (ventStackX !== null) cursorX += stackLane + (opts.compact ? 2 : 4);
 
       const fixPos = new Map<DwvFixture, number>();
       Array.from(wing.fixturesByBand.values()).forEach((list) => {
-        list.forEach((f, i) => fixPos.set(f, firstFixX + i * COL));
+        list.forEach((f, i) => fixPos.set(f, firstFixX + i * col));
       });
       wingCoords.push({ wing, firstFixX, sanStackX, ventStackX, fixPos });
-      if (wi < wings.length - 1) cursorX += 10;
+      if (wi < wings.length - 1) cursorX += wingGap;
     }
 
     const bwvX = backwaterValves.length > 0 ? cursorX + 6 : null;
@@ -1268,6 +1271,8 @@ export function layoutDwvRiser(roots: readonly DiagramNode[], levels: readonly R
         const stackLbl = [
           wing.label ? wing.label : "",
           showSize && stackInfo?.size ? `${stackInfo.size} ${dm.code}` : "",
+          // Name it a stack, as the vent stack is ("3\" V STACK"), so the soil stack reads as one on the riser.
+          "STACK",
           (showLoad || showCapacity) && stackLoad > 0
             ? formatLoadOrCapacity(stackLoad, drainRoot.service, showCapacity, stackInfo?.size, stackInfo?.slope, true)
             : "",

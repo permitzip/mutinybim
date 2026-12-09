@@ -339,4 +339,6 @@ export interface ScheduleDefinitionV2 {
   readonly presentation: SchedulePresentation;
   readonly display: { readonly profile?: string; readonly textSizeMm: number; readonly emptyText: string; readonly graphics?: SheetTableGraphics };
   readonly pins?: readonly SchedulePin[];
+  /** Optional general notes rendered below the table / grand totals on sheets. */
+  readonly footerNotes?: readonly string[];
 }

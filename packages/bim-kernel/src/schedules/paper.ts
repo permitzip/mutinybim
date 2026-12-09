@@ -256,7 +256,21 @@ export function scheduleV2Paper(model: ScheduleModel, def: ScheduleDefinitionV2,
   if (def.presentation.kind === "form") {
     const form = scheduleV2Form(def);
     if (!form) return { kind: "list", table: problemTable(def, [`There is no form template called "${def.presentation.template}".`]) };
-    return { kind: "form", table: formTable(model, form, opts) };
+    const extraNotes = def.footerNotes?.map((n) => n.trim()).filter((n) => n.length > 0) ?? [];
+    const formWithNotes =
+      extraNotes.length > 0
+        ? {
+            ...form,
+            template: {
+              ...form.template,
+              notes: [
+                ...form.template.notes,
+                ...extraNotes.map((text, i) => ({ mark: String(form.template.notes.length + i + 1), text })),
+              ],
+            },
+          }
+        : form;
+    return { kind: "form", table: formTable(model, formWithNotes, opts) };
   }
   let rows: RowSet;
   try {
@@ -276,6 +290,7 @@ export function scheduleV2Paper(model: ScheduleModel, def: ScheduleDefinitionV2,
       emptyText: def.display.emptyText,
       widthsMm: evaluated.widthsMm,
       ...(def.display.graphics ? { graphics: def.display.graphics } : {}),
+      ...(def.footerNotes && def.footerNotes.length > 0 ? { footerNotes: def.footerNotes } : {}),
       ...(opts?.resolveDocumentUrl ? { resolveDocumentUrl: opts.resolveDocumentUrl } : {}),
     }),
     columnIds: evaluated.columnIds,

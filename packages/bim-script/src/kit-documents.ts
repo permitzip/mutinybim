@@ -236,6 +236,8 @@ export interface ScheduleSpec {
   readonly itemize?: boolean;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
   readonly graphics?: SheetTableGraphics;
+  /** Optional footer notes printed below the schedule table / grand totals. */
+  readonly footerNotes?: readonly string[];
   readonly id?: string;
 }
 
@@ -265,6 +267,8 @@ export interface ClassScheduleSpec {
   readonly includeSubclasses?: boolean;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
   readonly graphics?: SheetTableGraphics;
+  /** Optional footer notes printed below the schedule table / grand totals. */
+  readonly footerNotes?: readonly string[];
   readonly id?: string;
 }
 
@@ -514,6 +518,7 @@ export interface TagStyleSummary {
   readonly id: string;
   readonly name: string;
   readonly lines: readonly string[];
+  readonly columns?: readonly string[];
   readonly textSizeMm: number;
   readonly leader: boolean;
   readonly box: CreateTagStyle["box"];
@@ -1204,6 +1209,7 @@ function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefini
     itemize: spec.itemize ?? true,
     presentation: { kind: "list" as const },
     display: { textSizeMm: 2.38, emptyText: "NONE", ...(spec.graphics ? { graphics: spec.graphics } : {}) },
+    ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
   };
   return normalizeScheduleDefinitionV2(raw) as ScheduleDefinitionV2;
 }
@@ -2239,7 +2245,11 @@ export const documents = {
               ...(spec.itemize !== undefined ? { itemize: spec.itemize } : {}),
               ...(spec.graphics ? { graphics: spec.graphics } : {}),
             });
-            return spec.graphics ? { ...v1, display: { ...v1.display, graphics: spec.graphics } } : v1;
+            return {
+              ...v1,
+              ...(spec.graphics ? { display: { ...v1.display, graphics: spec.graphics } } : {}),
+              ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
+            };
           })();
     if ("classes" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId));
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { scheduleV2: definition } });
@@ -2968,6 +2978,7 @@ export const documents = {
         id,
         name: entry.name,
         lines: [...entry.lines],
+        ...(entry.columns ? { columns: [...entry.columns] } : {}),
         textSizeMm: entry.textSizeMm,
         leader: entry.leader,
         box: entry.box,

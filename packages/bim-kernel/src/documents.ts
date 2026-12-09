@@ -449,7 +449,7 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly annotationCrop?: boolean;
   /** Paper mm notes may reach past the crop box when annotation crop is on. Absent: 6. */
   readonly annotationCropOffsetMm?: number;
-  /** The phase the view shows the model as of. Absent: the latest phase. */
+  /** The phase the view shows the model as of. Absent: the model's active phase. */
   readonly phaseId?: string;
   /** How new, existing, demolished and temporary elements draw. Absent: Show all. */
   readonly phaseFilterId?: string;

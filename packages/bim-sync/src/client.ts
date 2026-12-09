@@ -330,6 +330,8 @@ export class SyncClient implements SyncAdapter {
   private readonly requests = new Map<string, { readonly resolve: (msg: RequestAnswer) => void; readonly reject: (err: Error) => void; readonly timer: ReturnType<typeof setTimeout> }>();
   /** The branch this session is on, from the last welcome (null: Main). */
   private branchRef: BranchRef | null = null;
+  /** The branch modelId + baseRevision observed on the last welcome, immune to earlier branch_state updates. */
+  private welcomedBranchBase: { readonly modelId: string; readonly baseRevision: number } | null = null;
 
   constructor(
     private readonly transport: Transport,
@@ -542,13 +544,14 @@ export class SyncClient implements SyncAdapter {
           this.events.onDenied?.(NO_SUCH_MODEL);
           return;
         }
-        const priorBranch = this.branchRef;
+        const priorWelcomedBase = this.welcomedBranchBase;
         this.branchRef = msg.branch ?? null;
+        this.welcomedBranchBase = msg.branch ? { modelId: msg.branch.modelId, baseRevision: msg.branch.baseRevision } : null;
         const rebasedBranch =
-          priorBranch !== null &&
+          priorWelcomedBase !== null &&
           msg.branch !== undefined &&
-          priorBranch.modelId === msg.branch.modelId &&
-          priorBranch.baseRevision !== msg.branch.baseRevision;
+          priorWelcomedBase.modelId === msg.branch.modelId &&
+          priorWelcomedBase.baseRevision !== msg.branch.baseRevision;
         if (msg.actor) {
           this.actor = msg.actor;
           this.pending = this.pending.map((req) => ({ ...req, actor: msg.actor! }));

@@ -20,7 +20,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { DEFAULT_SETTINGS, asRevision, executeCommand, gatedRecordFeatures, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { defineScript, equipment, runScript, sliceModel, units, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
+import { defineScript, equipment, plumbing, runScript, sliceModel, units, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import smallOffice from "../examples/small-office";
 
 installFirstPartyAddOns();
@@ -124,6 +124,37 @@ describe("an edit to a part whose script's reads leave out levels (LT-01, DL-02)
     const model = createShowcaseDemoModel("showcase");
     const slice = sliceModel(model, { kinds: ["view"] }, [], FEATURES);
     expect(Object.values(slice.elements).some((e) => e.kind === "level")).toBe(false);
+  });
+});
+
+describe("an edit to a run whose script's reads leave out run_fitting", () => {
+  it("brings the fitting at a segment's end, so the Showcase cold-water branch isn't refused for dcw-wc1-f1 'no longer there'", () => {
+    const model = createShowcaseDemoModel("showcase");
+    expect(model.elements["dcw-wc1-s1"]).toMatchObject({ kind: "run_segment" });
+    expect(model.elements["dcw-wc1-f1"]).toMatchObject({ kind: "run_fitting" });
+    const slice = sliceModel(model, { levels: true, kinds: ["part", "run_segment"] }, [], FEATURES);
+    expect(slice.elements["dcw-wc1-f1"]).toBeDefined();
+    // One hop only: a slice of views still brings no run pieces.
+    const views = sliceModel(model, { kinds: ["view"] }, [], FEATURES);
+    expect(Object.values(views.elements).some((e) => e.kind === "run_fitting")).toBe(false);
+  });
+
+  it("the agent's insulation script with reads: { kinds: [\"part\", \"run_segment\"] } previews instead of stopping", async () => {
+    const model = createShowcaseDemoModel("showcase");
+    const script = defineScript({
+      kind: "route",
+      reads: { levels: true, kinds: ["part", "run_segment", "view", "organization"] },
+      parameters: {},
+      run(ctx) {
+        ctx.note({ publicNote: "Project pipe insulation schedule per IECC 2021 Table C403.12.3." });
+        plumbing.setInsulationSchedule(ctx, {
+          rows: [{ systemKinds: ["domestic_cold_water"], belowNominal: units.in(2), thickness: units.in(0.5), material: "fiberglass" }],
+          applyToSystems: true,
+        });
+      },
+    });
+    const out = await run(model, script);
+    expect(out.kind).toBe("edits");
   });
 });
 

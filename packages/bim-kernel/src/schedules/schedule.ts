@@ -288,6 +288,10 @@ export interface ScheduleTable {
   readonly textSize: number;
   /** Optional shared sheet table graphics overrides. */
   readonly graphics?: SheetTableGraphics;
+  /** Pre-wrapped footer note lines rendered below the table / grand totals. */
+  readonly footerNoteLines?: readonly (readonly string[])[];
+  /** Total height occupied by the footer notes block (paper mm). */
+  readonly footerNotesHeight?: number;
   /** Paper mm. */
   readonly size: Vec2;
 }
@@ -362,6 +366,8 @@ export interface ScheduleTableOptions {
   readonly resolveDocumentUrl?: DocumentUrlResolver;
   /** Optional shared sheet table graphics overrides. */
   readonly graphics?: SheetTableGraphics;
+  /** Optional general notes rendered below the table / grand totals. */
+  readonly footerNotes?: readonly string[];
 }
 
 /** Lay out evaluated rows as a printed table (v1 and v2 schedules share it). */
@@ -470,7 +476,14 @@ export function layoutScheduleTable(evaluated: EvaluatedSchedule, opts: Schedule
     rowHeights[r] = rowHeight + (maxL - 1) * lead;
   }
   const bodyH = rowHeights.length > 0 ? rowHeights.reduce((a, b) => a + b, 0) : placeholder ? rowHeight : 0;
-  const height = Math.max(25.4, titleHeight + headingHeight + bodyH);
+  const rawFooterNotes = (opts.footerNotes ?? []).map((n) => n.trim()).filter((n) => n.length > 0);
+  const noteSize = Math.max(1.8, textSize * 0.9);
+  const noteLead = noteSize * 1.45;
+  const footerNoteLines = rawFooterNotes.length > 0 ? rawFooterNotes.map((note) => wrapCellText(note, width, noteSize, false, 12, padMm)) : undefined;
+  const footerNotesHeight = footerNoteLines
+    ? padMm + footerNoteLines.reduce((acc, lines) => acc + lines.length * noteLead, 0) + Math.max(0, footerNoteLines.length - 1) * (noteSize * 0.4) + padMm
+    : 0;
+  const height = Math.max(25.4, titleHeight + headingHeight + bodyH + footerNotesHeight);
   return {
     evaluated,
     placeholder,
@@ -484,6 +497,7 @@ export function layoutScheduleTable(evaluated: EvaluatedSchedule, opts: Schedule
     cellHrefs,
     textSize,
     ...(g ? { graphics: g } : {}),
+    ...(footerNoteLines ? { footerNoteLines, footerNotesHeight } : {}),
     size: { x: Math.round(width * 100) / 100, y: Math.round(height * 100) / 100 },
   };
 }
@@ -619,5 +633,33 @@ export function drawScheduleTable(prims: Primitive[], table: ScheduleTable, topL
       x += w;
       for (const [a, b] of spans) prims.push({ kind: "line", a: { x, y: a }, b: { x, y: b }, pen: colPen });
     }
+  }
+  const footerLines = table.footerNoteLines;
+  const footerH = table.footerNotesHeight ?? 0;
+  if (footerLines && footerLines.length > 0 && footerH > 0) {
+    if (border === "box") {
+      prims.push({ kind: "line", a: { x: x0, y: bottom }, b: { x: x0, y: bottom + footerH }, pen: "wide" });
+      prims.push({ kind: "line", a: { x: x0 + width, y: bottom }, b: { x: x0 + width, y: bottom + footerH }, pen: "wide" });
+      prims.push({ kind: "line", a: { x: x0, y: bottom + footerH }, b: { x: x0 + width, y: bottom + footerH }, pen: "wide" });
+    }
+    const noteSize = Math.max(1.8, textSize * 0.9);
+    const noteLead = noteSize * 1.45;
+    let ny = bottom + padMm + noteSize;
+    footerLines.forEach((lines, idx) => {
+      for (const line of lines) {
+        if (line) {
+          prims.push({
+            kind: "text",
+            at: { x: x0 + padMm, y: ny },
+            text: fit(line, width, noteSize, false, padMm),
+            size: noteSize,
+            anchor: "start",
+            bold: false,
+          });
+        }
+        ny += noteLead;
+      }
+      if (idx < footerLines.length - 1) ny += noteSize * 0.4;
+    });
   }
 }

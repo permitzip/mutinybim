@@ -1,8 +1,10 @@
 import { QUANTITY_BINDINGS } from "@permitzip/bim-units";
-import { CONNECTION_SIZE_KEYS, QUANTITIES, QUANTITY_KEYS, quantityParameterKey, type QuantityKey, segmentLength3, pipeSegmentOf, resolvePipingField, command, finite, locked, resolvedNumber, resolvedText, textOrNull, type ProviderField } from "@permitzip/bim-kernel";
+import { CONNECTION_SIZE_KEYS, QUANTITIES, QUANTITY_KEYS, quantityParameterKey, type QuantityKey, nominalInOf, segmentLength3, pipeSegmentOf, resolvePipingField, command, finite, locked, resolvedNumber, resolvedText, textOrNull, type BimElement, type ProviderField } from "@permitzip/bim-kernel";
 import type { FieldProvider } from "@permitzip/bim-kernel";
 import { pipeCarriesQuantity, plumbingQuantity, systemTotalQuantity } from "../plumbing";
 import { resolveStackField, STACK_FIELD_PATHS } from "../../plumbing/stack-fields";
+import { projectPlumbingSettings } from "../../routing/pipe/plumbing-catalog";
+import { pipeInsulationRValue, scheduledPipeInsulation } from "../../routing/pipe/plumbing-settings";
 
 /**
  * Plumbing fields: what a load point (or the fixture or equipment attached to
@@ -154,7 +156,78 @@ const waterFields: ProviderField[] = [
   { path: "water.max_velocity_fps", label: "Highest velocity in the water system", classes: PIPE, valueType: "quantity", kind: "velocity", unit: "ft/s", aggregation: "none", writer: locked(SOLVED), deps: { connections: true }, group: "Water", read: resolvedNumber("water.max_velocity_fps") },
 ];
 
+const INSULATION_LOCKED = locked("Set on the pipe run or the project pipe insulation schedule.");
+const INSULATION_DEPS = { elementKinds: ["service_catalog", "mep_system"] as const };
+
+function resolvedPipeInsulationFor(elements: Readonly<Record<string, BimElement>>, elementId: string): { readonly thicknessIn: number; readonly material?: string; readonly rValue?: number } | null {
+  const seg = pipeSegmentOf(elements, elementId);
+  if (!seg || seg.size.shape !== "pipe") return null;
+  const sys = elements[seg.systemId];
+  const scheduled =
+    sys?.kind === "mep_system"
+      ? scheduledPipeInsulation(projectPlumbingSettings(elements).pipeInsulation, sys.systemKind, nominalInOf(seg.size))
+      : null;
+  if (seg.insulation) {
+    const thicknessIn = Math.round((seg.insulation.thicknessMm / IN) * 1000) / 1000;
+    const material = seg.insulation.material ?? scheduled?.material;
+    return {
+      thicknessIn,
+      ...(material ? { material } : {}),
+      ...(scheduled?.rValue !== undefined && Math.abs(scheduled.thicknessIn - thicknessIn) < 1e-3 ? { rValue: scheduled.rValue } : {}),
+    };
+  }
+  return scheduled;
+}
+
+const insulationFields: ProviderField[] = [
+  {
+    path: "pipe.insulation_thickness",
+    label: "Pipe insulation thickness",
+    classes: PIPE,
+    valueType: "quantity",
+    kind: "length",
+    unit: "in",
+    aggregation: "none",
+    writer: INSULATION_LOCKED,
+    deps: INSULATION_DEPS,
+    group: "Pipe",
+    read: (el, ctx) => {
+      const ins = resolvedPipeInsulationFor(ctx.elements, el.id);
+      return ins ? finite(ins.thicknessIn) : null;
+    },
+  },
+  {
+    path: "pipe.insulation_material",
+    label: "Pipe insulation material",
+    classes: PIPE,
+    valueType: "text",
+    writer: INSULATION_LOCKED,
+    deps: INSULATION_DEPS,
+    group: "Pipe",
+    read: (el, ctx) => {
+      const ins = resolvedPipeInsulationFor(ctx.elements, el.id);
+      return ins ? textOrNull(ins.material) : null;
+    },
+  },
+  {
+    path: "pipe.insulation_r_value",
+    label: "Pipe insulation R-value",
+    classes: PIPE,
+    valueType: "quantity",
+    kind: "thermal_resistance_area",
+    unit: "h.ft2.degF/Btu",
+    aggregation: "none",
+    writer: INSULATION_LOCKED,
+    deps: INSULATION_DEPS,
+    group: "Pipe",
+    read: (el, ctx) => {
+      const ins = resolvedPipeInsulationFor(ctx.elements, el.id);
+      return ins ? finite(pipeInsulationRValue(ins.thicknessIn, ins.material, ins.rValue)) : null;
+    },
+  },
+];
+
 export const PLUMBING_FIELD_PROVIDER: FieldProvider = {
   id: "mep.plumbing",
-  fields: [...loadFields, ...sizeFields, ...connectionTypeFields, ...carriesFields, ...pipeFields, ...stackFields, ...waterFields],
+  fields: [...loadFields, ...sizeFields, ...connectionTypeFields, ...carriesFields, ...pipeFields, ...insulationFields, ...stackFields, ...waterFields],
 };

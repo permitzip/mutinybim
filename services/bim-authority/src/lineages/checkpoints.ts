@@ -120,6 +120,11 @@ export class PgLineageCheckpointStore implements LineageCheckpointStore {
     if ("begin" in sql) await sql.begin((tx: Tx) => run(tx));
     else await run(sql);
   }
+
+  async clear(modelId: string): Promise<void> {
+    if (!(await this.stored())) return;
+    await this.sql`delete from bim.lineage_checkpoints where model_id = ${modelId}`;
+  }
 }
 
 /**
@@ -131,18 +136,25 @@ export function lineageCheckpointer(input: {
   readonly store: LineageCheckpointStore;
   readonly modelId: string;
   readonly lineageId: string;
-  readonly forkRevision: number;
+  readonly forkRevision: number | (() => number);
   readonly head: () => Promise<ModelState>;
   readonly ownChanges: (since: number) => Promise<readonly Changeset[]>;
   readonly every?: number;
 }): (revision: number) => void {
-  let last = input.forkRevision;
+  const forkOf = typeof input.forkRevision === "function" ? input.forkRevision : () => input.forkRevision as number;
+  let last = forkOf();
+  let lastFork = last;
   let writing: Promise<void> | null = null;
   return (revision) => {
+    const forkRevision = forkOf();
+    if (forkRevision !== lastFork) {
+      lastFork = forkRevision;
+      last = forkRevision;
+    }
     if (writing || revision - last < (input.every ?? LINEAGE_CHECKPOINT_EVERY)) return;
     writing = (async () => {
       const head = await input.head();
-      await input.store.write(input.modelId, lineageCheckpointBody(input.lineageId, input.forkRevision, head, await input.ownChanges(input.forkRevision)));
+      await input.store.write(input.modelId, lineageCheckpointBody(input.lineageId, forkRevision, head, await input.ownChanges(forkRevision)));
       last = head.revision;
       console.log("[bim-authority] copy checkpoint written", { modelId: input.modelId, revision: head.revision });
     })()

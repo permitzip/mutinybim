@@ -1634,6 +1634,11 @@ function buildShowcase(modelId: string): ModelState {
         sizingMode: "check",
         buildingType: "office",
         demandCurve: "ashrae_d",
+        pipeInsulation: [
+          { systemKinds: ["domestic_cold_water"], belowNominalIn: 2, thicknessIn: 0.5, material: "fiberglass" },
+          { systemKinds: ["domestic_hot_water"], belowNominalIn: 1.5, thicknessIn: 1.0, material: "fiberglass" },
+          { systemKinds: ["domestic_hot_water_return"], belowNominalIn: 1.5, thicknessIn: 1.0, material: "fiberglass" },
+        ],
       },
     },
     {
@@ -2744,6 +2749,15 @@ function buildShowcase(modelId: string): ModelState {
         mask: true,
       };
     })(),
+    // ---- Mechanical Air-Terminal Pill Tag Style (`mechanical.terminal_pill_mark_cfm`: `S2 | 210` with vertical divider) ----
+    (() => {
+      const pillPreset = tagStylePreset("mechanical.terminal_pill_mark_cfm");
+      if (!pillPreset) throw new Error("Missing Mechanical preset mechanical.terminal_pill_mark_cfm");
+      return {
+        ...createTagStyleFromPreset(pillPreset, "tst-terminal-pill", ["Space occupancy"]),
+        mask: true,
+      };
+    })(),
 
     // ---- Architectural Views & Sheets (A-101 .. A-302) ----
     { type: "create_view", viewId: "view-plan-l1", name: "Level 1 — Floor Plan", viewType: "floor_plan", crop: { min: pt(-11 * FT, -11 * FT), max: pt(W_ALL + 11 * FT, D_ALL + 11 * FT) }, props: { level: "Level 1", scale: 48, viewTemplateId: "vt-arch-plan" } },
@@ -3204,6 +3218,10 @@ function buildShowcase(modelId: string): ModelState {
           ],
           filters: [{ path: "type_mark", op: "present" }],
           sort: [{ path: "type_mark", direction: "asc" }],
+          footerNotes: [
+            "1. Coordinate electrical disconnect, starter, and roof curb dimensions with submitted equipment shop drawings.",
+            "2. Verify final airflow balancing and static pressure against approved test-and-balance report.",
+          ],
         },
       },
     },
@@ -3935,6 +3953,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-sched-plumb", name: "Plumbing Fixture Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: plumbingScheduleDef } },
     { type: "create_view", viewId: "view-sched-wh", name: "Water Heater Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: waterHeaterScheduleDef } },
     { type: "create_view", viewId: "view-sched-pumps", name: "Plumbing Pump Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: pumpScheduleDef } },
+    { type: "create_view", viewId: "view-sched-pipe-insulation", name: "Pipe Insulation Schedule", viewType: "schedule", props: { discipline: "plumbing", formSchedule: { kind: "pipe_insulation", template: builtinFormTemplate("pipe_insulation") } } },
     { type: "create_sheet", sheetId: "sheet-p101", number: "P-101", name: "DOMESTIC WATER PLANS, RISER & SCHEDULES", discipline: "plumbing", group: "Plumbing", sortOrder: 601 },
     { type: "place_viewport", viewportId: "vp-water-l1", sheetId: "sheet-p101", viewId: "view-plumb-water-l1", center: { x: 145, y: 100 } },
     { type: "place_viewport", viewportId: "vp-water-enlarged", sheetId: "sheet-p101", viewId: "view-plumb-water-enlarged", center: { x: 145, y: 265 } },
@@ -4012,7 +4031,7 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-plumb-riser-dwv",
       name: "Sanitary, Vent & Storm Riser Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["sanitary", "vent", "storm"] } } },
+      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["sanitary", "vent", "storm"], compact: true, maxWidthMm: 460 } } },
     },
     {
       type: "create_view",

@@ -277,6 +277,8 @@ export class PostgresCommitStore implements PipelinedCommitStore {
   /** JSON characters (bytes, for our ASCII ids) written to bim.changesets: full bodies and patches, summed over commits (exposed on /metrics). */
   readonly writeBytes = { commits: 0, body: 0, patch: 0 };
   private branchBaseRevision: number | null;
+  /** Monotonic counter bumped on every branch rebase so an older in-flight head load never clobbers the rebased cache. */
+  private rebaseEpoch = 0;
 
   constructor(
     private readonly sql: Sql,
@@ -405,19 +407,24 @@ export class PostgresCommitStore implements PipelinedCommitStore {
       }
     }
     // One snapshot so the revision and the element rows cannot straddle a commit; joins arriving together share it.
-    this.headLoading ??= this.sql
-      .begin("isolation level repeatable read read only", async (tx) => {
-        await tx`set local statement_timeout = '120s'`; // a whole building is a legitimately long read
-        const started = performance.now();
-        const { head, timings } = await this.loadFrom(tx);
-        this.lastHeadLoad = { at: new Date().toISOString(), totalMs: performance.now() - started, ...timings };
-        await this.offerKeptValidation(tx, head.model);
-        return head;
-      })
-      .finally(() => {
-        this.headLoading = null;
-      });
-    const head = await this.headLoading;
+    const startedRebaseEpoch = this.rebaseEpoch;
+    const loading: Promise<CachedHead> =
+      this.headLoading ??
+      (this.headLoading = this.sql
+        .begin("isolation level repeatable read read only", async (tx) => {
+          await tx`set local statement_timeout = '120s'`; // a whole building is a legitimately long read
+          const started = performance.now();
+          const { head, timings } = await this.loadFrom(tx);
+          this.lastHeadLoad = { at: new Date().toISOString(), totalMs: performance.now() - started, ...timings };
+          await this.offerKeptValidation(tx, head.model);
+          return head;
+        })
+        .finally(() => {
+          this.headLoading = null;
+        }));
+    const head = await loading;
+    // A branch rebase replaced the head while this read was in flight: keep the rebased cache.
+    if (this.rebaseEpoch !== startedRebaseEpoch && this.cache) return this.cache;
     // Edits decided on the old cache while it loaded are still queued: adopting would drop them. The lease
     // fence refuses their write if the head really moved, and the model is handed off as for any stale write.
     if (this.unflushed.length > 0 && this.cache) return this.cache;
@@ -825,7 +832,13 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     const id = this.opts.modelId;
     const { parentModelId, newBaseRevision, model, ownChangeset } = input;
 
+    const ownPatch =
+      ownChangeset && this.storage.changesetPatch
+        ? changesetPatch(ownChangeset, (eid) => ownChangeset.before?.[eid] ?? undefined)
+        : null;
+
     await this.sql.begin(async (tx) => {
+      await tx`set local statement_timeout = '60s'`;
       const [guard] = await tx<{ id: string; branch_state: string | null }[]>`
         select id, branch_state from bim.models
         where id = ${id} and base_model_id is not null and created_at::text = ${epoch}::text
@@ -869,8 +882,8 @@ export class PostgresCommitStore implements PipelinedCommitStore {
             from jsonb_array_elements(${tx.json(toJson(connRows))}::jsonb) with ordinality as x(r, ord)`;
         }
         await tx`
-          insert into bim.changesets (model_id, revision, idempotency_key, actor_id, actor_kind, body)
-          values (${id}, ${ownChangeset.revision}, ${ownChangeset.idempotencyKey}, ${ownChangeset.actor.id}, ${ownChangeset.actor.kind}, ${tx.json(toJson(ownChangeset))})`;
+          insert into bim.changesets (model_id, revision, idempotency_key, actor_id, actor_kind, body${ownPatch ? tx`, patch` : tx``})
+          values (${id}, ${ownChangeset.revision}, ${ownChangeset.idempotencyKey}, ${ownChangeset.actor.id}, ${ownChangeset.actor.kind}, ${tx.json(toJson(ownChangeset))}${ownPatch ? tx`, ${tx.json(toJson(ownPatch))}` : tx``})`;
       }
 
       await tx`
@@ -888,12 +901,13 @@ export class PostgresCommitStore implements PipelinedCommitStore {
       }
     });
 
+    this.rebaseEpoch += 1;
     this.branchBaseRevision = newBaseRevision;
     this.adopt({ model, epoch });
     this.answered.clear();
     if (ownChangeset) {
       this.remember(ownChangeset);
-      this.countWrite(ownChangeset, null);
+      this.countWrite(ownChangeset, ownPatch);
     }
     this.count("branch_rebase");
   }

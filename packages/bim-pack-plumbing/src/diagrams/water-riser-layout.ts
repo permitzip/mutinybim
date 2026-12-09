@@ -1306,20 +1306,23 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       cursorX += 22;
     }
 
-    const cwRiserX = hasUpperCw ? cursorX + 4 : null;
-    if (hasUpperCw) cursorX += SHAFT_W + 4;
+    const col = opts.compact ? 16 : COL;
+    const shaftW = opts.compact ? 16 : SHAFT_W;
 
-    const cwOnlyStartX = cursorX + COL / 2;
-    cursorX += maxCwOnly * COL;
+    const cwRiserX = hasUpperCw ? cursorX + 4 : null;
+    if (hasUpperCw) cursorX += shaftW + 4;
+
+    const cwOnlyStartX = cursorX + col / 2;
+    cursorX += maxCwOnly * col;
 
     const hwRiserX = hasUpperHw ? cursorX + 4 : null;
-    if (hasUpperHw) cursorX += SHAFT_W + 6;
+    if (hasUpperHw) cursorX += shaftW + (opts.compact ? 4 : 6);
 
     const hwrRiserX = hasUpperHwr ? cursorX + 2 : null;
-    if (hasUpperHwr) cursorX += 18;
+    if (hasUpperHwr) cursorX += opts.compact ? 14 : 18;
 
-    const hotGroupStartX = cursorX + COL / 2;
-    cursorX += maxHotGroup * COL;
+    const hotGroupStartX = cursorX + col / 2;
+    cursorX += maxHotGroup * col;
     // Reserve room for inline HWR loop devices (RP, CV, BV) when returning on a single-floor or narrow riser
     const minHwrSpan = net.hasHwr ? Math.max(net.hwrDevices.length * 22 + 24, 54) : 54;
     const rightEndX = Math.max(cursorX + 12, originX + minHwrSpan);
@@ -1619,8 +1622,8 @@ export function layoutWaterRiser(roots: readonly DiagramNode[], levels: readonly
       const fy0 = fixtureY(b);
 
       const basePosOf = new Map<MergedFixture, number>();
-      cwOnlyList.forEach((f, idx) => basePosOf.set(f, cwOnlyStartX + idx * COL));
-      hotList.forEach((f, idx) => basePosOf.set(f, hotGroupStartX + idx * COL));
+      cwOnlyList.forEach((f, idx) => basePosOf.set(f, cwOnlyStartX + idx * col));
+      hotList.forEach((f, idx) => basePosOf.set(f, hotGroupStartX + idx * col));
 
       // Compute live pinned coordinates per fixture BEFORE headers so headers stretch/shrink cleanly!
       const livePosOf = new Map<MergedFixture, { readonly cx: number; readonly fy: number; readonly pinned: boolean }>();

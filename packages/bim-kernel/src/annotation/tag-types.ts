@@ -40,6 +40,8 @@ export interface TagStylePreset {
   readonly appliesTo?: readonly TagStyleCategory[];
   /** An arrow along the labelled run, towards its lower or higher end (`TagStyleEntry.arrow`). */
   readonly arrow?: TagStyleArrow;
+  /** Optional side-by-side compartment templates (`TagStyleEntry.columns`), rendered with vertical dividers. */
+  readonly columns?: readonly string[];
 }
 
 /**
@@ -137,5 +139,6 @@ export function createTagStyleFromPreset(preset: TagStylePreset, styleId: string
     ...(preset.suffix ? { suffix: preset.suffix } : {}),
     ...(preset.appliesTo ? { appliesTo: [...preset.appliesTo] } : {}),
     ...(preset.arrow ? { arrow: preset.arrow } : {}),
+    ...(preset.columns && preset.columns.length > 0 ? { columns: [...preset.columns] } : {}),
   };
 }

@@ -40,7 +40,7 @@ describe("the Mechanical add-on", () => {
   it("contributes the trade's network adapter, fields, tag presets, commands, tables, outdoor-air engine, pressure targets, calcs and lint rules", () => {
     expect(count(NETWORK_ADAPTER_POINT)).toBe(1);
     expect(count(FIELD_PROVIDER_POINT)).toBe(2);
-    expect(count(TAG_STYLE_PRESET_POINT)).toBe(4);
+    expect(count(TAG_STYLE_PRESET_POINT)).toBe(5);
     // Round 9 A9: `set_terminal_cfm` came with the terminal kind (its stored name unchanged). Round 11 K11: the three
     // round-1 commands' cases for its kinds (`claims`), which are never parsed under their own type.
     expect(count(COMMAND_POINT)).toBe(6);

@@ -94,6 +94,7 @@ const TAG_PRESETS: readonly TagStylePresetRow[] = [
   { id: "mechanical.duct_size", rank: 10, preset: { id: "mechanical.duct_size", trade: "mechanical", name: "Duct size", description: "Size along the duct, insulation when it has any.", lines: ["{size}[ {insulation}]"], box: "none", orientation: "along", appliesTo: ["duct"] } },
   { id: "mechanical.duct_size_cfm", rank: 10, preset: { id: "mechanical.duct_size_cfm", trade: "mechanical", name: "Duct size and CFM", description: "Size, then the airflow it carries.", lines: ["{size}", "{cfm} CFM"], box: "none", orientation: "along", appliesTo: ["duct"] } },
   { id: "mechanical.terminal_mark_cfm", rank: 10, preset: { id: "mechanical.terminal_mark_cfm", trade: "mechanical", name: "Air terminal mark and CFM", description: "Mark in a box with its CFM under it.", lines: ["{mark}", "{cfm} CFM"], box: "box", appliesTo: ["air_terminal"] } },
+  { id: "mechanical.terminal_pill_mark_cfm", rank: 10, preset: { id: "mechanical.terminal_pill_mark_cfm", trade: "mechanical", name: "Air terminal pill (mark | CFM)", description: "Mark and CFM side by side in a pill outline with a vertical divider.", lines: ["{mark} | {cfm}"], columns: ["{mark}", "{cfm}"], box: "pill", leader: true, appliesTo: ["air_terminal"] } },
   { id: "mechanical.equipment_mark", rank: 10, preset: { id: "mechanical.equipment_mark", trade: "mechanical", name: "Equipment mark (hexagon)", description: "The unit's mark in a hexagon, with a leader.", lines: ["{mark}"], box: "hexagon", leader: true, appliesTo: ["equipment"] } },
 ];
 

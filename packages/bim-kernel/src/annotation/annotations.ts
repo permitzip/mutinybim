@@ -1160,6 +1160,26 @@ function appendDetailRefLine(model: Pick<ModelState, "elements">, spec: TagSpec,
   return ref ? [...lines, formatSeeDetailRef(ref)] : lines;
 }
 
+/** Side-by-side compartment texts when the tag's style defines `columns`; null otherwise. */
+export function tagColumns(model: Pick<ModelState, "elements">, spec: TagSpec): string[] | null {
+  const el = model.elements[spec.elementId];
+  if (!el || ("deleted" in el && el.deleted)) return null;
+  const style = styleOfTag(model, spec);
+  if (!style?.columns || style.columns.length === 0) return null;
+  const rendered: string[] = [];
+  for (let i = 0; i < style.columns.length; i++) {
+    const col = style.columns[i]!;
+    const lines = renderTagStyleLines(model, el, [col], {
+      units: style.units,
+      ...(i === 0 && style.prefix ? { prefix: style.prefix } : {}),
+      ...(i === style.columns.length - 1 && style.suffix ? { suffix: style.suffix } : {}),
+    });
+    const text = lines[0]?.trim() ?? "";
+    if (text) rendered.push(text);
+  }
+  return rendered.length > 0 ? rendered : null;
+}
+
 /** What a tag of this template says about an element, one string per line; null when the element is gone. */
 export function tagLines(model: Pick<ModelState, "elements">, spec: TagSpec): string[] | null {
   const el = model.elements[spec.elementId];
@@ -1297,6 +1317,23 @@ function tagHeadSize(lines: readonly string[], textSizeMm: number): { w: number;
   return { w: Math.max(...lines.map((l) => paperTextWidth(l, textSizeMm)), 3) + TAG_PAD_MM * 2, h: lines.length * (textSizeMm + 1.2) + TAG_PAD_MM };
 }
 
+/** Side-by-side column compartment widths, centered text x-offsets, and vertical divider x-offsets (paper mm). */
+function tagColumnLayout(columns: readonly string[], textSizeMm: number): { w: number; h: number; centersX: number[]; dividersX: number[] } {
+  const widths = columns.map((c) => Math.max(paperTextWidth(c, textSizeMm), 2.5) + TAG_PAD_MM * 2);
+  const w = widths.reduce((a, b) => a + b, 0);
+  const h = textSizeMm + 1.2 + TAG_PAD_MM;
+  const centersX: number[] = [];
+  const dividersX: number[] = [];
+  let cursor = -w / 2;
+  for (let i = 0; i < widths.length; i++) {
+    const cw = widths[i]!;
+    centersX.push(cursor + cw / 2);
+    cursor += cw;
+    if (i < widths.length - 1) dividersX.push(cursor);
+  }
+  return { w, h, centersX, dividersX };
+}
+
 /** A shape's outline round words of size w × h centred on the origin, unturned (paper mm). Empty for `none`. */
 export function tagOutline(shape: TagStyleBox, w: number, h: number): Vec2[] {
   const hw = w / 2;
@@ -1331,6 +1368,21 @@ export function tagOutline(shape: TagStyleBox, w: number, h: number): Vec2[] {
     }
     case "diamond":
       return [{ x: 0, y: -hh * 2 }, { x: hw * 1.5, y: 0 }, { x: 0, y: hh * 2 }, { x: -hw * 1.5, y: 0 }];
+    case "pill": {
+      // Stadium shape: straight top/bottom edges of width `w` joined by semicircular end caps of radius `hh`.
+      // Full width = w + 2 * hh; vertical dividers inside [-hw, +hw] meet the top and bottom borders cleanly.
+      const out: Vec2[] = [];
+      const steps = 10;
+      for (let k = 0; k <= steps; k++) {
+        const a = -Math.PI / 2 + (k * Math.PI) / steps;
+        out.push({ x: hw + hh * Math.cos(a), y: hh * Math.sin(a) });
+      }
+      for (let k = 0; k <= steps; k++) {
+        const a = Math.PI / 2 + (k * Math.PI) / steps;
+        out.push({ x: -hw + hh * Math.cos(a), y: hh * Math.sin(a) });
+      }
+      return out;
+    }
   }
 }
 
@@ -1342,9 +1394,7 @@ function turn(p: Vec2, deg: number): Vec2 {
   return { x: p.x * c - p.y * s, y: p.x * s + p.y * c };
 }
 
-/** A tag head's paper box, centred on `at`: round its outline (when it has one) and turned words, axis-aligned. */
-export function tagHeadBox(itemId: string, lines: readonly string[], at: Vec2, textSizeMm: number, rotationDeg = 0, shape: TagStyleBox = "box"): AnnotationBox {
-  const { w, h } = tagHeadSize(lines, textSizeMm);
+function tagBoxForSize(itemId: string, w: number, h: number, at: Vec2, rotationDeg: number, shape: TagStyleBox): AnnotationBox {
   const outline = tagOutline(shape, w, h);
   const corners = [...tagOutline("box", w, h), ...outline].map((p) => turn(p, rotationDeg));
   const xs = corners.map((p) => p.x);
@@ -1352,12 +1402,26 @@ export function tagHeadBox(itemId: string, lines: readonly string[], at: Vec2, t
   return { itemId, min: { x: at.x + Math.min(...xs), y: at.y + Math.min(...ys) }, max: { x: at.x + Math.max(...xs), y: at.y + Math.max(...ys) } };
 }
 
+/** A tag head's paper box, centred on `at`: round its outline (when it has one) and turned words, axis-aligned. */
+export function tagHeadBox(itemId: string, lines: readonly string[], at: Vec2, textSizeMm: number, rotationDeg = 0, shape: TagStyleBox = "box"): AnnotationBox {
+  const { w, h } = tagHeadSize(lines, textSizeMm);
+  return tagBoxForSize(itemId, w, h, at, rotationDeg, shape);
+}
+
 /** A tag's paper box as drawn in a view: its words, style, shape and turn. Null without a head. */
 export function tagItemBox(model: Pick<ModelState, "elements">, view: ViewElement | null, item: DrawingItem, toPaper: (p: Vec2) => Vec2): AnnotationBox | null {
   const spec = item.tag;
   const head = item.points[0];
   if (!spec || !head) return null;
-  return tagHeadBox(item.id, tagLines(model, spec) ?? ["?"], toPaper(head), tagTextSizeMm(model, spec), tagRotationDeg(model, view, spec, toPaper), tagShape(model, spec));
+  const size = tagTextSizeMm(model, spec);
+  const rotation = tagRotationDeg(model, view, spec, toPaper);
+  const shape = tagShape(model, spec);
+  const cols = tagColumns(model, spec);
+  if (cols && cols.length > 0) {
+    const { w, h } = tagColumnLayout(cols, size);
+    return tagBoxForSize(item.id, w, h, toPaper(head), rotation, shape);
+  }
+  return tagHeadBox(item.id, tagLines(model, spec) ?? ["?"], toPaper(head), size, rotation, shape);
 }
 
 /** Outermost crossing of ray `from -> to` with a part's rendered plan symbol outline (model mm); null when none. */
@@ -1599,13 +1663,16 @@ export function drawTag(ctx: AnnotationDrawContext, item: DrawingItem): Annotati
   const textLook = resolveTextStyle(ctx.model, isSpaceTag ? "space_label" : "tag", tagStyle?.textStyleId);
   const size = tagTextSizeMm(ctx.model, spec);
   const leader = tagHasLeader(ctx.model, spec);
-  const rawLines = tagLines(ctx.model, spec) ?? ["?"];
-  const lines = textLook?.uppercase || isSpaceTag ? rawLines.map((l) => l.toUpperCase()) : rawLines;
+  const rawColumns = tagColumns(ctx.model, spec);
+  const columns = rawColumns ? (textLook?.uppercase || isSpaceTag ? rawColumns.map((c) => c.toUpperCase()) : rawColumns) : null;
+  const rawLines = columns ? null : (tagLines(ctx.model, spec) ?? ["?"]);
+  const lines = rawLines ? (textLook?.uppercase || isSpaceTag ? rawLines.map((l) => l.toUpperCase()) : rawLines) : [];
   const at = ctx.toPaper(head);
   const rotation = tagRotationDeg(ctx.model, ctx.view, spec, ctx.toPaper);
   const shape = tagShape(ctx.model, spec);
-  const box = tagHeadBox(item.id, lines, at, size, rotation, shape);
-  const { w, h } = tagHeadSize(lines, size);
+  const colLayout = columns ? tagColumnLayout(columns, size) : null;
+  const { w, h } = colLayout ? { w: colLayout.w, h: colLayout.h } : tagHeadSize(lines, size);
+  const box = tagBoxForSize(item.id, w, h, at, rotation, shape);
   const masked = spec.mask ?? tagStyle?.mask ?? (textLook ? textLook.mask : isSpaceTag);
   // The mask goes down first so the outline and words print over it and the linework drawn before it is hidden.
   if (masked) {
@@ -1617,21 +1684,48 @@ export function drawTag(ctx: AnnotationDrawContext, item: DrawingItem): Annotati
     const outline = tagOutline(shape, w, h).map((p) => add(at, turn(p, rotation)));
     outline.forEach((p, i) => ctx.prims.push({ kind: "line", a: p, b: outline[(i + 1) % outline.length] ?? p, pen: "thin" }));
   }
-  lines.forEach((line, i) => {
-    const local = { x: 0, y: -h / 2 + TAG_PAD_MM / 2 + (i + 1) * (size + 1.2) - 0.6 };
-    ctx.prims.push({
-      kind: "text",
-      at: add(at, turn(local, rotation)),
-      text: line,
-      size,
-      anchor: "middle",
-      ...(rotation !== 0 ? { rotate: rotation } : {}),
-      ...(textLook?.bold ? { bold: true } : {}),
-      ...(textLook?.italic ? { italic: true } : {}),
-      ...(textLook?.fontFamily ? { fontFamily: textLook.fontFamily } : {}),
-      ...(textLook?.color ? { color: textLook.color } : {}),
+  if (columns && colLayout) {
+    for (const divX of colLayout.dividersX) {
+      ctx.prims.push({
+        kind: "line",
+        a: add(at, turn({ x: divX, y: -h / 2 }, rotation)),
+        b: add(at, turn({ x: divX, y: h / 2 }, rotation)),
+        pen: "thin",
+      });
+    }
+    const textY = -h / 2 + TAG_PAD_MM / 2 + (size + 1.2) - 0.6;
+    columns.forEach((col, i) => {
+      const local = { x: colLayout.centersX[i] ?? 0, y: textY };
+      ctx.prims.push({
+        kind: "text",
+        at: add(at, turn(local, rotation)),
+        text: col,
+        size,
+        anchor: "middle",
+        ...(rotation !== 0 ? { rotate: rotation } : {}),
+        ...(textLook?.bold ? { bold: true } : {}),
+        ...(textLook?.italic ? { italic: true } : {}),
+        ...(textLook?.fontFamily ? { fontFamily: textLook.fontFamily } : {}),
+        ...(textLook?.color ? { color: textLook.color } : {}),
+      });
     });
-  });
+  } else {
+    lines.forEach((line, i) => {
+      const local = { x: 0, y: -h / 2 + TAG_PAD_MM / 2 + (i + 1) * (size + 1.2) - 0.6 };
+      ctx.prims.push({
+        kind: "text",
+        at: add(at, turn(local, rotation)),
+        text: line,
+        size,
+        anchor: "middle",
+        ...(rotation !== 0 ? { rotate: rotation } : {}),
+        ...(textLook?.bold ? { bold: true } : {}),
+        ...(textLook?.italic ? { italic: true } : {}),
+        ...(textLook?.fontFamily ? { fontFamily: textLook.fontFamily } : {}),
+        ...(textLook?.color ? { color: textLook.color } : {}),
+      });
+    });
+  }
   const arrow = tagArrowDirection(ctx.model, ctx.view, spec, ctx.toPaper);
   if (arrow) for (const [a, b] of tagArrowSegments(add(at, turn({ x: 0, y: h / 2 + TAG_ARROW_GAP_MM }, rotation)), arrow, Math.min(Math.max(w - TAG_PAD_MM * 2, 6), 12))) ctx.prims.push({ kind: "line", a, b, pen: "thin" });
   if (leader) {
