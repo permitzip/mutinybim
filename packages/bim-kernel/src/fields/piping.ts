@@ -1,6 +1,6 @@
 import { segmentLength3 } from "../routing/geometry";
 import { slopeInPerFt } from "../routing/pipe/gravity";
-import { pipeMaterialOf } from "../routing/pipe/material-rows";
+import { pipeMaterialOf, pipeMaterialShortCode } from "../routing/pipe/material-rows";
 import { pipeDims } from "../routing/pipe/specs";
 import { nominalSizeText, sizeLabel, systemRules } from "../routing/rules";
 import { systemLineCode } from "../routing/service-line-code";
@@ -99,7 +99,7 @@ export function resolvePipingField(elements: Elements, elementId: string, path: 
     }
     case "material_code": {
       if (seg.size.shape !== "pipe") return out(null, "");
-      const code = pipeMaterialOf(seg.size).code;
+      const code = pipeMaterialShortCode(seg.size);
       return out(code, code);
     }
     case "system_code": {

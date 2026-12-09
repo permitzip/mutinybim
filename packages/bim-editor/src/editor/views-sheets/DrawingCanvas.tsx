@@ -1209,7 +1209,18 @@ export function DrawingCanvas({ target, model, privatePartPositionPreview, histo
           } else if (active) {
             toast.info('Markups live on the sheet. Press Esc or double-click outside the viewport to exit in-place editing first.')
           } else {
-            toast.info('Markups live on sheets — open a sheet from the Project Browser to redline this view.')
+            const viewId = target.kind === 'detail' ? target.viewId : null
+            const hostViewport = viewId
+              ? Object.values(model.elements).find((el) => el.kind === 'viewport' && !el.deleted && el.viewId === viewId)
+              : undefined
+            const hostSheet = hostViewport && hostViewport.kind === 'viewport' ? model.elements[hostViewport.sheetId] : undefined
+            if (hostSheet?.kind === 'sheet' && !hostSheet.deleted && onOpenSheet) {
+              toast.info(`Markups live on sheets — open ${hostSheet.number} to redline this view.`, {
+                action: { label: `Open ${hostSheet.number}`, onClick: () => onOpenSheet(hostSheet.id) },
+              })
+            } else {
+              toast.info('Markups live on sheets — open a sheet from the Project Browser to redline this view.')
+            }
           }
           return
         }

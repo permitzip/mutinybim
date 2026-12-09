@@ -380,7 +380,7 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly viewTopMm?: number;
   /** Plans: reference datum for `viewTopMm` (`"associated_level"`, `"level_above"`, or `"unlimited"`). Absent: associated level when `viewTopMm` is set, else automatic to next level. */
   readonly viewTopRef?: ViewTopRef;
-  /** Ceiling plans: draw floor-level doors, swings, fixtures, and casework below the cut plane as a screened coordination underlay. Absent: off. */
+  /** Ceiling plans: draw floor-level doors, swings, devices, and casework below the cut plane as a screened coordination underlay. Absent: off. */
   readonly showFloorUnderlay?: boolean;
   /** Optional Project Browser folder/group label for organizing views alongside sheets. */
   readonly browserGroup?: string;

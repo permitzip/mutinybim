@@ -62,10 +62,16 @@ export function pipeMaterialRow(id: string): PipeMaterialRow | null {
   return rows.get(id) ?? null;
 }
 
-/** A pipe size's material as readers take it: the pack row's id, label and short code when the size names one (kept even when this host lacks the pack), else the built-in material. */
-export function pipeMaterialOf(size: Extract<RunSize, { shape: "pipe" }>): { readonly id: string; readonly label: string; readonly code: string; readonly fallback: PipeMaterial; readonly known: boolean } {
+/** Short trade abbreviation for a pipe size's material (`"C"`, `"PEX"`, `"CI"`, `"PVC"`, or pack `code`). */
+export function pipeMaterialShortCode(size: Extract<RunSize, { shape: "pipe" }>): string {
   const id = size.materialId ?? size.material;
   const row = pipeMaterialRow(id);
-  const code = row?.code?.trim() || (size.materialId === undefined ? BUILTIN_PIPE_MATERIAL_CODES[size.material] : fallbackPipeMaterialCode(id));
-  return { id, label: row?.label ?? rawRegistryWords(id), code, fallback: size.material, known: row !== null };
+  return row?.code?.trim() || (size.materialId === undefined ? BUILTIN_PIPE_MATERIAL_CODES[size.material] : fallbackPipeMaterialCode(id));
+}
+
+/** A pipe size's material as readers take it: the pack row's id and label when the size names one (kept even when this host lacks the pack), else the built-in material. */
+export function pipeMaterialOf(size: Extract<RunSize, { shape: "pipe" }>): { readonly id: string; readonly label: string; readonly fallback: PipeMaterial; readonly known: boolean } {
+  const id = size.materialId ?? size.material;
+  const row = pipeMaterialRow(id);
+  return { id, label: row?.label ?? rawRegistryWords(id), fallback: size.material, known: row !== null };
 }

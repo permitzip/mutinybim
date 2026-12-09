@@ -388,30 +388,18 @@ export function sliceModel(
     const level = model.elements[el.levelId];
     if (level?.kind === "level") elements[level.id] = level;
   }
-  // Auto-hydrate sheet review markups (`drawing_item` with `shape === "markup"`) and the viewports/views
-  // on any sheet present in the slice, so `markups.list`, `markups.sheetsWithMarkups`, and
-  // `markups.renderSheet` work reliably when a script declares `reads.kinds: ["sheet"]` (or reads a sheet by id)
-  // without silently missing markups or viewport coordinate context.
+  // Auto-hydrate sheet review markups (`drawing_item` with `shape === "markup"`)
+  // on any sheet present in the slice, so `markups.list` and `markups.sheetsWithMarkups`
+  // work reliably when a script declares `reads.kinds: ["sheet"]` (or reads a sheet by id)
+  // without hydrating unrelated views/viewports that the caller did not declare.
   const sheetIds = new Set<string>();
   for (const el of Object.values(elements)) {
     if (el.kind === "sheet" && !el.deleted) sheetIds.add(el.id);
   }
-  if (sheetIds.size > 0 || reads.kinds?.includes("sheet")) {
+  if (sheetIds.size > 0) {
     for (const el of Object.values(model.elements)) {
       if (el.kind === "drawing_item" && !el.deleted && el.shape === "markup" && sheetIds.has(el.ownerId)) {
         if (!elements[el.id]) elements[el.id] = el;
-      } else if (el.kind === "viewport" && !el.deleted && sheetIds.has(el.sheetId)) {
-        if (!elements[el.id]) elements[el.id] = el;
-        const view = model.elements[el.viewId];
-        if (view?.kind === "view" && !view.deleted && !elements[view.id]) elements[view.id] = view;
-      }
-    }
-    for (const sheetId of sheetIds) {
-      const sheet = elements[sheetId];
-      if (sheet?.kind !== "sheet") continue;
-      for (const viewId of sheet.viewIds) {
-        const view = model.elements[viewId];
-        if (view?.kind === "view" && !view.deleted && !elements[view.id]) elements[view.id] = view;
       }
     }
   }

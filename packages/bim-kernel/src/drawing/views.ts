@@ -1291,23 +1291,34 @@ function drawPlan(
   };
   const floorUnderlay = ceiling && view.props?.showFloorUnderlay === true;
   const rcpCutZ = floor + (view.props?.cutHeightMm ?? 2743.2);
+  const rcpBottomZ =
+    ceiling && view.props?.viewBottomMm !== undefined
+      ? floor + view.props.viewBottomMm - (view.props.viewDepthMm ?? 0)
+      : null;
   for (const el of candidates) {
     if (leftOutOfDisciplineView(view, el)) continue;
     const look = elementLook(model, view, el);
     if (!look.visible) continue;
+    let excluded = !reached.has(el.id) && outsideRange?.(el) === true;
     let isUnderlayBelow = false;
-    if (floorUnderlay && !reached.has(el.id)) {
-      if (el.kind === "opening") {
-        const sillVal = el.values?.sill_height_mm;
-        const sill = typeof sillVal === "number" && Number.isFinite(sillVal) ? sillVal : (el.openingType === "window" ? 914.4 : 0);
-        const topZ = ownFloor(model, el, floor) + sill + el.height;
-        if (topZ <= rcpCutZ + 1 && topZ >= floor - 10) isUnderlayBelow = true;
-      } else if (el.kind === "part") {
+    if (ceiling && !reached.has(el.id) && el.kind === "opening") {
+      const sillVal = el.values?.sill_height_mm;
+      const sill = typeof sillVal === "number" && Number.isFinite(sillVal) ? sillVal : (el.openingType === "window" ? 914.4 : 0);
+      const topZ = ownFloor(model, el, floor) + sill + el.height;
+      if (rcpBottomZ !== null && topZ < rcpBottomZ - 1) {
+        excluded = true;
+        if (floorUnderlay && topZ >= floor - 10) isUnderlayBelow = true;
+      } else if (floorUnderlay && excluded && topZ <= rcpCutZ + 1 && topZ >= floor - 10) {
+        isUnderlayBelow = true;
+      }
+    } else if (floorUnderlay && excluded && el.kind === "part") {
+      const ownDiscipline = Boolean(view.props?.discipline && disciplineCovers(view.props.discipline, (el.partition ?? DEFAULT_PARTITION).discipline));
+      if (!ownDiscipline) {
         const z = elementHeightRange(model, el, floor);
         if (z !== null && z[1] <= rcpCutZ + 1 && z[1] >= floor - 10) isUnderlayBelow = true;
       }
     }
-    if (!reached.has(el.id) && outsideRange?.(el) && !isUnderlayBelow) continue;
+    if (excluded && !isUnderlayBelow) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
     const baseTone = shown.halftone ? "halftone" : lookTone(look, disciplineTone(view, el));
@@ -2701,6 +2712,29 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
 
 // ── Viewports and sheets ─────────────────────────────────────────────────────
 
+/** True when a paper-space primitive extends outside `region`'s rectangular bounds (so hard SVG/PDF clipping is needed). */
+function primitiveExceedsRegion(prim: Primitive, region: SheetClipRegion): boolean {
+  const eps = 0.05;
+  const x0 = region.min.x - eps;
+  const y0 = region.min.y - eps;
+  const x1 = region.max.x + eps;
+  const y1 = region.max.y + eps;
+  const outPt = (q: Vec2): boolean => q.x < x0 || q.x > x1 || q.y < y0 || q.y > y1;
+  switch (prim.kind) {
+    case "line":
+      return outPt(prim.a) || outPt(prim.b);
+    case "circle":
+      return prim.at.x - prim.r < x0 || prim.at.x + prim.r > x1 || prim.at.y - prim.r < y0 || prim.at.y + prim.r > y1;
+    case "fill":
+    case "stroke":
+      return prim.points.some(outPt);
+    case "rect":
+      return prim.at.x < x0 || prim.at.x + prim.size.x > x1 || prim.at.y < y0 || prim.at.y + prim.size.y > y1;
+    case "text":
+      return false;
+  }
+}
+
 /**
  * Draw one view into a frame on paper. Linked-model backgrounds (a plan cut
  * or a section cut of the linked IFC, in the view's drawing frame) print
@@ -2785,19 +2819,13 @@ function drawViewBody(
       view.viewType === "three_d" ||
       (view.viewType === "detail" && !view.props?.diagram));
   const clipId = shouldClipModel ? `vp-${Object.keys(clipRegions).length + 1}` : undefined;
-  if (clipId && clipRegions) {
-    clipRegions[clipId] = modelClipRegionFor(p, frame);
-  }
+  const clipRegion = clipId ? modelClipRegionFor(p, frame) : undefined;
   const refStart = prims.length;
   if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan" || view.viewType === "section" || view.viewType === "elevation") {
     const refs = backgrounds.flatMap((r) => applyReferenceDisplay(r, resolveReferenceDisplay(view.props?.references?.[r.plan.id], "drawing", "architecture")) ?? []);
     if (refs.length > 0) drawReferenceLayers(prims, refs, p.min, p.max, p.toPaper);
   }
-  if (clipId) {
-    for (let i = refStart; i < prims.length; i++) {
-      prims[i] = { ...prims[i]!, clipId };
-    }
-  }
+  const refEnd = prims.length;
   let modelBodyEnd = 0;
   switch (view.viewType) {
     case "floor_plan":
@@ -2847,13 +2875,32 @@ function drawViewBody(
     const items = documentIndex(model).itemsByOwner.get(view.id) ?? [];
     if (items.length > 0) drawItemsInModel(p, items, model, view);
   }
-  if (clipId) {
-    for (let i = 0; i < fills.length; i++) {
-      if (!unclipped.has(fills[i]!)) fills[i] = { ...fills[i]!, clipId };
+  if (clipId && clipRegions && clipRegion) {
+    let needsClip = Boolean(clipRegion.polygon);
+    if (!needsClip) {
+      for (let i = refStart; i < refEnd && !needsClip; i++) {
+        if (primitiveExceedsRegion(prims[i]!, clipRegion)) needsClip = true;
+      }
+      for (let i = 0; i < fills.length && !needsClip; i++) {
+        if (!unclipped.has(fills[i]!) && primitiveExceedsRegion(fills[i]!, clipRegion)) needsClip = true;
+      }
+      for (let i = 0; i < modelBodyEnd && !needsClip; i++) {
+        const prim = body[i]!;
+        if (!unclipped.has(prim) && prim.kind !== "text" && primitiveExceedsRegion(prim, clipRegion)) needsClip = true;
+      }
     }
-    for (let i = 0; i < modelBodyEnd; i++) {
-      const prim = body[i]!;
-      if (!unclipped.has(prim) && prim.kind !== "text") body[i] = { ...prim, clipId };
+    if (needsClip) {
+      clipRegions[clipId] = clipRegion;
+      for (let i = refStart; i < refEnd; i++) {
+        prims[i] = { ...prims[i]!, clipId };
+      }
+      for (let i = 0; i < fills.length; i++) {
+        if (!unclipped.has(fills[i]!)) fills[i] = { ...fills[i]!, clipId };
+      }
+      for (let i = 0; i < modelBodyEnd; i++) {
+        const prim = body[i]!;
+        if (!unclipped.has(prim) && prim.kind !== "text") body[i] = { ...prim, clipId };
+      }
     }
   }
   const finalBody =

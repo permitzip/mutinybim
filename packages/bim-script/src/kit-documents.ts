@@ -769,8 +769,6 @@ export interface PlanViewSpec {
   readonly viewBottom?: Measure;
   /** Plans: view depth below `viewBottom`. */
   readonly viewDepth?: Measure;
-  /** Ceiling plans: draw floor-level doors, swings, fixtures, and casework below the cut plane screened for coordination. */
-  readonly showFloorUnderlay?: boolean;
   /** Coarse: all runs single-line schematic. Medium: duct double-line, pipe/conduit single-line schematic. Fine: all double-line. */
   readonly detailLevel?: DetailLevel;
   /** Visual style: wireframe, hidden_line, shaded, shaded_edges. */
@@ -805,6 +803,12 @@ export interface PlanViewSpec {
   /** Optional `view_template` id or name to bind live to this view. */
   readonly viewTemplate?: string;
   readonly id?: string;
+}
+
+/** Ceiling plan creation options (adds `showFloorUnderlay` for below-cut floor-plan coordination). */
+export interface CeilingViewSpec extends PlanViewSpec {
+  /** Ceiling plans: draw floor-level doors, swings, devices, and casework below the cut plane screened for coordination. */
+  readonly showFloorUnderlay?: boolean;
 }
 
 export interface ViewChanges {
@@ -1076,7 +1080,7 @@ function toTemplateProps(spec: Omit<ViewTemplateSpec, "id" | "name" | "descripti
   };
 }
 
-function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: PlanViewSpec): string {
+function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: CeilingViewSpec): string {
   const cropPolygon = spec.cropPolygon ? planPolyMm(spec.cropPolygon, "Crop polygon") : undefined;
   const viewTemplateId = spec.viewTemplate
     ? onWorking(ctx, "documents.planView", (m) => viewTemplateIn(m, spec.viewTemplate!).id)
@@ -1681,7 +1685,7 @@ export const documents = {
     return view(ctx, "floor_plan", spec);
   },
   /** A reflected ceiling plan of one level; returns the view's id. */
-  ceilingView(ctx: ScriptContext, spec: PlanViewSpec): string {
+  ceilingView(ctx: ScriptContext, spec: CeilingViewSpec): string {
     return view(ctx, "ceiling_plan", spec);
   },
   /** A vertical building section cut across the model; its live section mark prints on overlapping plans. Returns the view's id. */

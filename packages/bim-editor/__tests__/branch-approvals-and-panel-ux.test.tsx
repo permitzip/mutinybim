@@ -16,6 +16,8 @@ import { SheetCodeChangeBanner } from '../src/editor/code-change/SheetCodeChange
 import { ScheduleErrorBoundary } from '../src/editor/schedules/ModelSchedulePane'
 import { LayoutPrefsProviderFrom } from '../src/editor/layout/LayoutPrefsProvider'
 import { ViewPropertiesPanel } from '../src/editor/views-sheets/ViewPropertiesPanel'
+import { proposalView } from '../src/contracts/bim/merge/model'
+import { MergesWaiting } from '../src/editor/checklist/MergesWaiting'
 
 beforeAll(() => {
   if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -192,5 +194,76 @@ describe('branch approvals normalization, schedule pane resilience, and properti
     expect(cropSection).toHaveAttribute('data-collapsed', 'false')
     expect(vgSection).toHaveAttribute('data-collapsed', 'false')
     expect(toggleAll).toHaveTextContent('Collapse all')
+  })
+
+  it('hides duplicate Approve button in MergesWaiting once the viewer has already approved their lead slot', async () => {
+    const digest = 'a'.repeat(64)
+    const pv = proposalView({
+      proposal: {
+        id: 'prop-1',
+        branch_id: 'br-1',
+        branch_name: 'HVAC routing',
+        base_revision: 10,
+        branch_head: 12,
+        main_head: 10,
+        parts: [{ discipline: 'mechanical', responsibilityIds: [], elementIds: ['el-1'], deltaDigest: digest }],
+        conflicts: [],
+        status: 'open',
+        proposed_by: 'user-proposer',
+        created_at: '2026-12-09T16:00:00Z',
+      },
+      approvals: [
+        {
+          proposal_id: 'prop-1',
+          responsibility_id: null,
+          approver_id: 'user-ayush',
+          decision: 'approved',
+          note: null,
+          branch_head: 12,
+          delta_digest: digest,
+          signoff_seq: 30,
+          decided_at: '2026-12-09T16:10:00Z',
+        },
+      ],
+      responsibilities: [],
+      leads: [
+        { ref: 'user-ayush', label: 'Ayush' },
+        { ref: 'user-herin', label: 'Herin' },
+      ],
+      viewerId: 'user-ayush',
+      labelOf: (id) => (id === 'user-ayush' ? 'Ayush' : id === 'user-herin' ? 'Herin' : 'Proposer'),
+    })
+    expect(pv.parts[0]?.mine?.state).toBe('approved')
+
+    const jsonRes = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as unknown as Response
+    const local = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync' })
+    const host = {
+      ...local,
+      data: {
+        ...local.data,
+        responsibilities: {
+          list: jest.fn(async () => jsonRes({ modelId: 'site-1', viewerId: 'user-ayush', powers: { canName: true, canApprove: true, canPropose: true }, leads: [], deciders: [], canDecideRequests: false, candidates: [], firms: [], responsibilities: [] })),
+          merges: jest.fn(async () => jsonRes({ modelId: 'site-1', viewerId: 'user-ayush', powers: { canName: true, canApprove: true, canPropose: true }, proposals: [pv] })),
+          accept: jest.fn(),
+          take: jest.fn(),
+          decideRequest: jest.fn(),
+          decideMergePart: jest.fn(),
+        },
+      },
+    } as unknown as ReturnType<typeof createLocalEditorHost>
+
+    render(
+      <EditorHostProvider host={host}>
+        <TooltipProvider>
+          <MergesWaiting projectId="proj-1" />
+        </TooltipProvider>
+      </EditorHostProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('merge-approved-by-you')).toHaveTextContent('Approved by you')
+    })
+    expect(screen.queryByTestId('merge-approve')).toBeNull()
+    expect(screen.getByTestId('merge-decline')).toBeInTheDocument()
   })
 })

@@ -653,13 +653,13 @@ export default defineScript({
 
 ## documents.ceilingView
 
-A reflected ceiling plan of one level; returns the view's id. Takes the same fields as a floor plan, including `cutHeight`, `viewTopRef`, `showFloorUnderlay` (screens doors, swings, fixtures, and casework below the cut plane for lighting/MEP coordination), and `hideDrafting`.
+A reflected ceiling plan of one level; returns the view's id. Takes the same fields as a floor plan, including `cutHeight`, `viewTopRef`, below-cut floor-plan screening, and `hideDrafting`.
 
 ```ts
-ceilingView(ctx: ScriptContext, spec: PlanViewSpec): string
+ceilingView(ctx: ScriptContext, spec: CeilingViewSpec): string
 ```
 
-Topics: view, ceiling, rcp, floor underlay, showFloorUnderlay, lighting plan, doors
+Topics: view, ceiling, rcp, lighting plan, doors, below cut
 
 <details><summary>Example script</summary>
 

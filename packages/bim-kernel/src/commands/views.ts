@@ -366,7 +366,7 @@ const viewPropsPatchObject = z
     viewTopMm: z.number().finite().min(-30000).max(60000).nullable(),
     /** null: reset to default automatic/associated behavior. */
     viewTopRef: z.enum(VIEW_TOP_REFS).nullable(),
-    /** Ceiling plans: draw floor-level doors, swings, fixtures, and casework below the cut plane as a screened coordination underlay. */
+    /** Ceiling plans: draw floor-level doors, swings, devices, and casework below the cut plane as a screened coordination underlay. */
     showFloorUnderlay: z.boolean(),
     /** null: detach any bound view template. */
     viewTemplateId: id.nullable(),

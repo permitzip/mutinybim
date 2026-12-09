@@ -94,7 +94,7 @@ const riserFields: ProviderField[] = [
     valueType: "text",
     writer: locked(EDIT_RISER),
     group: "Identity",
-    description: "Network service carried by this riser (air, water, sprinkler, power, or add-on service).",
+    description: "Network service carried by this riser (air, water, fire suppression, power, or add-on service).",
     read: (el) => (el.kind === "riser_segment" ? textOrNull(el.service) : null),
   },
   {
@@ -149,7 +149,9 @@ const riserFields: ProviderField[] = [
   },
 ];
 
+export const RISER_FIELDS: readonly ProviderField[] = riserFields;
+
 export const RISER_FIELD_PROVIDER: FieldProvider = {
-  id: "mep.riser",
+  id: "base.riser",
   fields: riserFields,
 };

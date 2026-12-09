@@ -56,13 +56,14 @@ describe("viewport model clipping and RCP floor underlay", () => {
             source: { kind: "builtin", libraryVersion: "1" },
             connectors: [],
             geometry: [{ kind: "box", center: [0, 0, 1200], size: [200, 200, 200] }],
-            symbol: [{ kind: "circle", center: [0, 0], radius: 120, fill: "solid" }],
+            symbol: [{ kind: "circle", center: [0, 0], radius: 300, fill: "solid" }, { kind: "circle", center: [0, 0], radius: 300 }],
           },
         },
       ],
     });
-    // One device inside the crop (5 ft, 5 ft) and one 4 ft OUTSIDE the left crop edge (-4 ft, 5 ft — inside the 10 ft nearWindow margin).
+    // One device inside the crop (5 ft, 5 ft), one near the right edge whose 300 mm circle crosses x = 10 ft, and one 4 ft OUTSIDE the left crop edge (-4 ft, 5 ft — inside the 10 ft nearWindow margin).
     m = commit(m, { type: "place_part", partId: "dev-in", typeId: "pt-dot", levelId: "lvl-1", position: { x: 5 * FT, y: 5 * FT }, offsetMm: 1200, mark: "IN" });
+    m = commit(m, { type: "place_part", partId: "dev-edge", typeId: "pt-dot", levelId: "lvl-1", position: { x: 9.8 * FT, y: 5 * FT }, offsetMm: 1200, mark: "EDGE" });
     m = commit(m, { type: "place_part", partId: "dev-out", typeId: "pt-dot", levelId: "lvl-1", position: { x: -4 * FT, y: 5 * FT }, offsetMm: 1200, mark: "OUT" });
     m = commit(m, {
       type: "create_view",
@@ -75,21 +76,39 @@ describe("viewport model clipping and RCP floor underlay", () => {
     m = commit(m, { type: "create_sheet", sheetId: "s-1", number: "E-203", name: "LIGHTING PLAN" });
     m = commit(m, { type: "place_viewport", viewportId: "vp-1", sheetId: "s-1", viewId: "v-1", center: { x: 300, y: 200 }, scale: 48 });
 
-    const scene = buildSheetSceneFor(m, "s-1", { projectName: "Test" });
-    expect(scene.clipRegions && Object.keys(scene.clipRegions).length).toBeGreaterThan(0);
-    const clip = Object.values(scene.clipRegions!)[0]!;
-    // Every fill primitive inside the viewport must stay strictly inside its paper clip rectangle (no stray dot at x = -4 ft outside the left edge).
-    const fills = scene.primitives.filter((p): p is Extract<typeof p, { kind: "fill" }> => p.kind === "fill" && p.clipId !== undefined);
+    const { scene: viewScene, frame } = buildViewScene(m, "v-1");
+    // Every fill primitive from `dev-out` is clipped out of the view's crop rectangle; only `dev-in` / `dev-edge` fills remain strictly inside the frame.
+    const fills = viewScene.primitives.filter((p): p is Extract<typeof p, { kind: "fill" }> => p.kind === "fill");
     expect(fills.length).toBeGreaterThan(0);
+    const minX = frame.center.x - frame.size.x / 2 - 0.1;
+    const maxX = frame.center.x + frame.size.x / 2 + 0.1;
+    const minY = frame.center.y - frame.size.y / 2 - 0.1;
+    const maxY = frame.center.y + frame.size.y / 2 + 0.1;
     for (const f of fills) {
       for (const pt of f.points) {
-        expect(pt.x).toBeGreaterThanOrEqual(clip.min.x - 0.05);
-        expect(pt.x).toBeLessThanOrEqual(clip.max.x + 0.05);
-        expect(pt.y).toBeGreaterThanOrEqual(clip.min.y - 0.05);
-        expect(pt.y).toBeLessThanOrEqual(clip.max.y + 0.05);
+        expect(pt.x).toBeGreaterThanOrEqual(minX);
+        expect(pt.x).toBeLessThanOrEqual(maxX);
+        expect(pt.y).toBeGreaterThanOrEqual(minY);
+        expect(pt.y).toBeLessThanOrEqual(maxY);
       }
     }
-    const svg = sceneToSvg(scene);
+
+    // Polygonal crop regions emit `SheetScene.clipRegions` and SVG `<clipPath>` for hard SVG/PDF clipping.
+    m = commit(m, {
+      type: "set_view_properties",
+      viewId: "v-1",
+      props: {
+        cropPolygon: [
+          { x: 0, y: 0 },
+          { x: 10 * FT, y: 0 },
+          { x: 10 * FT, y: 8 * FT },
+          { x: 0, y: 10 * FT },
+        ],
+      },
+    });
+    const polyScene = buildSheetSceneFor(m, "s-1", { projectName: "Test" });
+    expect(polyScene.clipRegions && Object.keys(polyScene.clipRegions).length).toBeGreaterThan(0);
+    const svg = sceneToSvg(polyScene);
     expect(svg).toContain("<clipPath id=\"clip-vp-1\">");
     expect(svg).toContain("clip-path=\"url(#clip-vp-1)\"");
   });
@@ -177,5 +196,50 @@ describe("viewport model clipping and RCP floor underlay", () => {
     const screenedInUnderlay = underlayScene.primitives.filter((p) => "tone" in p && p.tone === "screened").length;
     const screenedInPlain = plainScene.primitives.filter((p) => "tone" in p && p.tone === "screened").length;
     expect(screenedInUnderlay).toBeGreaterThan(screenedInPlain);
+
+    // Regression: own-discipline devices mounted below cutHeightMm (e.g. 8 ft wall sconces on a 9 ft RCP) must stay full ink, never downgraded to screened underlay.
+    m = commit(m, {
+      type: "save_part_types",
+      types: [
+        {
+          typeId: "pt-sconce",
+          definition: {
+            familyName: "Wall Sconce",
+            typeName: "LED",
+            category: "lighting_fixture",
+            typeParams: [],
+            typeValues: {},
+            instanceParams: [],
+            tagFields: [],
+            source: { kind: "builtin", libraryVersion: "1" },
+            connectors: [],
+            geometry: [{ kind: "box", center: [0, 0, 150], size: [250, 250, 300] }],
+            symbol: [{ kind: "circle", center: [0, 0], radius: 150 }],
+          },
+        },
+      ],
+    });
+    m = commit(m, {
+      type: "place_part",
+      partId: "sconce-1",
+      typeId: "pt-sconce",
+      levelId: "lvl-1",
+      position: { x: 15 * FT, y: 15 * FT },
+      offsetMm: 8 * FT,
+      mark: "WP-3",
+    });
+    withUpgradePolicy((f) => f === VIEW_FLOOR_UNDERLAY_FEATURE, () => {
+      m = commit(m, {
+        type: "create_view",
+        viewId: "rcp-elec",
+        name: "Electrical RCP",
+        viewType: "ceiling_plan",
+        crop: { min: { x: -5 * FT, y: -5 * FT }, max: { x: 40 * FT, y: 30 * FT } },
+        props: { level: "Level 1", scale: 48, discipline: "electrical", cutHeightMm: 9 * FT, viewBottomMm: 7.5 * FT, showFloorUnderlay: true },
+      });
+    });
+    const elecScene = buildViewScene(m, "rcp-elec").scene;
+    const sconceCircle = elecScene.primitives.find((p) => p.kind === "circle" && p.tone !== "screened" && p.tone !== "halftone");
+    expect(sconceCircle).toBeDefined();
   });
 });

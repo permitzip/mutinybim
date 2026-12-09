@@ -75,15 +75,15 @@ function makeModelWithSheetMarkups(): ModelState {
 }
 
 describe("script slice markup hydration and partial-slice guards", () => {
-  it("hydrates sheet markups and viewport/view context when reads.kinds includes only 'sheet'", async () => {
+  it("hydrates sheet markups when reads.kinds includes only 'sheet' without pulling undeclared views/viewports", async () => {
     const model = makeModelWithSheetMarkups();
     const slice = sliceModel(model, { kinds: ["sheet"] }, [], FEATURES);
 
     expect(slice.elements["sheet-e203"]).toBeDefined();
     expect(slice.elements["mk-open-1"]).toBeDefined();
-    expect(slice.elements["vp-e203"]).toBeDefined();
-    expect(slice.elements["view-e203"]).toBeDefined();
-    // Non-markup drawing items stay excluded unless drawing_item is explicitly requested.
+    // Undeclared views, viewports, and non-markup drawing items stay excluded.
+    expect(slice.elements["vp-e203"]).toBeUndefined();
+    expect(slice.elements["view-e203"]).toBeUndefined();
     expect(slice.elements["note-1"]).toBeUndefined();
 
     const script = defineScript({
@@ -109,7 +109,6 @@ describe("script slice markup hydration and partial-slice guards", () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.id).toBe("mk-open-1");
     expect(items[0]?.note).toBe("Align troffers with ceiling grid");
-    expect(items[0]?.viewports.map((v) => v.viewId)).toContain("view-e203");
   });
 
   it("hydrates markups when a sheet is read by explicit reads.ids", async () => {

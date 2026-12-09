@@ -10,7 +10,7 @@ import {
   exampleRooftopUnit,
   executeCommand,
   fieldText,
-  pipeMaterialOf,
+  pipeMaterialShortCode,
   planCommit,
   withUpgradePolicy,
   type Command,
@@ -160,9 +160,9 @@ describe("pipe.material_code, default pipe TagStyle on auto run labels, and gran
     expect(BUILTIN_PIPE_MATERIAL_CODES.pp_r).toBe("PP");
     expect(BUILTIN_PIPE_MATERIAL_CODES.pe).toBe("HDPE");
 
-    expect(pipeMaterialOf({ shape: "pipe", nominalMm: 50.8, material: "copper" }).code).toBe("C");
-    expect(pipeMaterialOf({ shape: "pipe", nominalMm: 101.6, material: "steel", materialId: "civil.dip" }).code).toBe("DIP");
-    expect(pipeMaterialOf({ shape: "pipe", nominalMm: 50.8, material: "steel", materialId: "custom.stainless" }).code).toBe("STAI");
+    expect(pipeMaterialShortCode({ shape: "pipe", nominalMm: 50.8, material: "copper" })).toBe("C");
+    expect(pipeMaterialShortCode({ shape: "pipe", nominalMm: 101.6, material: "steel", materialId: "civil.dip" })).toBe("DIP");
+    expect(pipeMaterialShortCode({ shape: "pipe", nominalMm: 50.8, material: "steel", materialId: "custom.stainless" })).toBe("STAI");
 
     const m = buildTestModel();
     const cwSegId = Object.keys(m.elements).find((id) => id.startsWith("cw") && m.elements[id]?.kind === "run_segment")!;
