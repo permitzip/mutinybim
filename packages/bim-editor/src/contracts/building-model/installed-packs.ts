@@ -16,18 +16,34 @@ export const INSTALLED_PACKS: readonly Pack[] = []
 export const PREVIEW_PACK_IDS: ReadonlySet<string> = new Set(INSTALLED_PACKS.map((p) => p.manifest.id))
 
 let installed: readonly Pack[] = INSTALLED_PACKS
+let optIn: readonly Pack[] = []
 
-/** The host's add-ons now: `INSTALLED_PACKS`, unless a test installed others. */
+/** The host's installed optional add-ons now: `INSTALLED_PACKS`, unless a test installed others. */
 export function installedPacks(): readonly Pack[] {
   return installed
+}
+
+/** The opt-in add-ons this host loaded (`MUTINYBIM_OPT_IN_ADDONS`, #447), kept separate from `installedPacks()` so they stay off until a model pins or switches them on. */
+export function optInPacks(): readonly Pack[] {
+  return optIn
+}
+
+/** Deduped union of `base` plus this host's opt-in add-ons (`MUTINYBIM_OPT_IN_ADDONS`), for model binding and `set_model_addon`. */
+export function availableHostPacks(base: readonly Pack[] = installed): readonly Pack[] {
+  if (optIn.length === 0) return base
+  const seen = new Set(base.map(packKey))
+  const extra = optIn.filter((p) => !seen.has(packKey(p)))
+  return extra.length > 0 ? [...base, ...extra] : base
 }
 
 /** Test seam: act as a host that has `packs` installed, until the returned undo runs. */
 export function installPacksForTest(packs: readonly Pack[]): () => void {
   const before = installed
   installed = packs
+  boundKey.clear()
   return () => {
     installed = before
+    boundKey.clear()
   }
 }
 
@@ -103,11 +119,16 @@ export function ensureFirstPartyAddOns(mode: 'development' | 'production' = proc
 export function installOptInPacks(packs: readonly Pack[]): () => void {
   const registersFirstParty = !firstPartyInstalled
   ensureFirstPartyAddOns()
-  const release = installModelSetupHost(() => packs, { resolveSettingsPins: true })
+  const prevOptIn = optIn
+  optIn = packs
+  boundKey.clear()
+  const release = installModelSetupHost(() => availableHostPacks(installed), { resolveSettingsPins: true })
   let undone = false
   return () => {
     if (undone) return
     undone = true
+    optIn = prevOptIn
+    boundKey.clear()
     release()
     if (registersFirstParty && releaseFirstPartyHost) {
       releaseFirstPartyHost()
@@ -140,7 +161,7 @@ function keyOf(setup: ModelSetup, host: readonly Pack[]): string {
  * A pin this host lacks is logged once per binding and left out: the model
  * still opens with the built-in trades.
  */
-export function bindPinnedPacks(model: PinnedModel, baseHost: readonly Pack[] = installed): PackSet {
+export function bindPinnedPacks(model: PinnedModel, baseHost: readonly Pack[] = availableHostPacks(installed)): PackSet {
   ensureFirstPartyAddOns()
   const setup = setupOf(model)
   const { host, blocked, warnings } = withOutsidePacks(model, setup, baseHost)
@@ -157,7 +178,7 @@ export function bindPinnedPacks(model: PinnedModel, baseHost: readonly Pack[] = 
 }
 
 /** Run a synchronous engine read (lint, calcs, schedules, space uses) with the model's add-ons in force. */
-export function withPinnedPacks<R>(model: PinnedModel, fn: () => R, host: readonly Pack[] = installed): R {
+export function withPinnedPacks<R>(model: PinnedModel, fn: () => R, host: readonly Pack[] = availableHostPacks(installed)): R {
   bindPinnedPacks(model, host)
   return withModelPacks(model.modelId, fn)
 }

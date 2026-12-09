@@ -5,10 +5,11 @@
  * when the preview clears.
  */
 import * as THREE from "three";
-import { DEFAULT_SETTINGS, executeCommand, exampleFoldingLeaves, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, executeCommand, exampleFoldingLeaves, partClearances, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { DEFAULT_ELEVATIONS, elementSolids } from "../src/native-geometry";
+import { kernelToScene } from "../src/coords";
 import { ModelViewer3D } from "../src/viewer";
 
 let model: ModelState;
@@ -51,6 +52,7 @@ afterAll(() => setPartMeshProvider(null));
 function viewerStub() {
   const viewer = Object.create(ModelViewer3D.prototype) as ModelViewer3D;
   const previewRoot = new THREE.Group();
+  const travelRoot = new THREE.Group();
   const originalSolids = elementSolids(part, DEFAULT_ELEVATIONS, model);
   const savedObjects = originalSolids.map((solid) => {
     const geometry = new THREE.BufferGeometry();
@@ -62,17 +64,29 @@ function viewerStub() {
   Object.assign(viewer, {
     lastAuthored: { accepted: model, view: model },
     positionPreviewRoot: previewRoot,
+    travelGhostRoot: travelRoot,
+    travelGhostMaterial: null,
+    travelGhostSelection: null,
     positionPreview: null,
     nativeEntries: [...savedObjects.map(object => ({ object, elementId: part.id })), { object: other, elementId: "other" }],
     nativeEntriesByElement: new Map([[part.id, savedObjects.map(object => ({ object, elementId: part.id }))]]),
     instanceSlotsByElement: new Map(),
     instanceLookup: new Map(),
+    solidsById: new Map([[part.id, originalSolids]]),
+    hiddenElements: new Set(),
     hiddenGroups: new Set(),
+    authoredLevels: null,
     elevations: DEFAULT_ELEVATIONS,
-    palette: { selected: new THREE.MeshBasicMaterial(), selectedEdge: new THREE.LineBasicMaterial() },
+    palette: {
+      selected: new THREE.MeshBasicMaterial(),
+      selectedEdge: new THREE.LineBasicMaterial(),
+      hover: new THREE.MeshBasicMaterial({ color: "#31a4df" }),
+      edge: new THREE.LineBasicMaterial({ color: "#243348" }),
+    },
+    keepInPlanCut: jest.fn(),
     invalidateShadows: jest.fn(),
   });
-  return { viewer, savedObjects, other, previewRoot };
+  return { viewer, savedObjects, other, previewRoot, travelRoot };
 }
 
 function previewVertices(root: THREE.Group): number[][] {
@@ -171,6 +185,9 @@ function authoredViewerStub() {
   Object.assign(viewer, {
     lastAuthored: null,
     positionPreviewRoot: new THREE.Group(),
+    travelGhostRoot: new THREE.Group(),
+    travelGhostMaterial: null,
+    travelGhostSelection: null,
     positionPreview: null,
     nativeRoot: new THREE.Group(),
     nativeEntries: [],
@@ -330,4 +347,40 @@ it("rebuilds the selected-id preview index when authored solids redraw", () => {
   expect(viewer.setPositionPreview(part.id, { values: { fold_q: 0.5 } })).toBeNull();
   expect(redrawnSaved.every((object) => !object.visible)).toBe(true);
   expect(previewRoot.children).toHaveLength(1);
+});
+
+it("shows the full transformed travel envelope in 3D and plan, then removes its meshes", () => {
+  const { viewer, travelRoot } = viewerStub();
+  const envelope = partClearances(model, part).find((clearance) => clearance.id === "travel.swept");
+  if (!envelope) throw new Error("FD-1 travel envelope was not resolved");
+
+  Object.assign(viewer, { mode: "3d" });
+  expect(viewer.setTravelGhost(part.id, true)).toBeNull();
+  expect(viewer.hasTravelGhost()).toBe(true);
+  expect(travelRoot.children).toHaveLength(1);
+  const actual = new THREE.Box3().setFromObject(travelRoot);
+  const expected = new THREE.Box3();
+  for (const corner of envelope.corners) {
+    expected.expandByPoint(new THREE.Vector3(...kernelToScene(corner.x, corner.y, envelope.bottomMm)));
+    expected.expandByPoint(new THREE.Vector3(...kernelToScene(corner.x, corner.y, envelope.topMm)));
+  }
+  expect(actual.min.x).toBeCloseTo(expected.min.x, 5);
+  expect(actual.min.y).toBeCloseTo(expected.min.y, 5);
+  expect(actual.min.z).toBeCloseTo(expected.min.z, 5);
+  expect(actual.max.x).toBeCloseTo(expected.max.x, 5);
+  expect(actual.max.y).toBeCloseTo(expected.max.y, 5);
+  expect(actual.max.z).toBeCloseTo(expected.max.z, 5);
+
+  Object.assign(viewer, { mode: "plan" });
+  expect(viewer.hasTravelGhost()).toBe(true);
+  const category = elementSolids(part, DEFAULT_ELEVATIONS, model)[0]?.group;
+  if (!category) throw new Error("FD-1 had no viewer category");
+  viewer.setGroupVisible(category, false);
+  expect(viewer.hasTravelGhost()).toBe(true);
+  expect(travelRoot.children).toHaveLength(0);
+  viewer.setGroupVisible(category, true);
+  expect(travelRoot.children).toHaveLength(1);
+  expect(viewer.setTravelGhost(part.id, false)).toBeNull();
+  expect(viewer.hasTravelGhost()).toBe(false);
+  expect(travelRoot.children).toHaveLength(0);
 });

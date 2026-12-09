@@ -74,6 +74,7 @@ function describe(el: BimElement): { title: string; rows: [string, string][] } {
  */
 export function SelectionPanel({
   projectId,
+  travelViewOpen,
   equipmentParameters,
   selection,
   session,
@@ -90,6 +91,7 @@ export function SelectionPanel({
   onPartPositionPreview,
 }: {
   projectId: string
+  travelViewOpen: boolean
   /** Library fields the part Inspector shows (baseline, firm, project). */
   equipmentParameters: readonly EquipmentParameter[]
   selection: Exclude<Selection, { kind: 'group' }>
@@ -115,6 +117,10 @@ export function SelectionPanel({
     if (!refusal && partId) onPartPositionPreview?.(partId, preview)
     return refusal
   }, [session, partId, onPartPositionPreview])
+  const showTravel = useCallback((enabled: boolean) => {
+    if (!session?.viewer || !partId) return enabled ? 'Open a live model view to see the travel.' : null
+    return session.viewer.setTravelGhost(partId, enabled)
+  }, [session, partId])
   if (selection.kind === 'reference') {
     return (
       <LinkedElementProperties
@@ -183,6 +189,7 @@ export function SelectionPanel({
         canEdit={canEdit}
         saving={saveLabel}
         onPositionPreview={previewPosition}
+        onShowTravel={travelViewOpen ? showTravel : undefined}
         saveMessage={saveMessage}
         formatValue={(def, value) => session.formatValue(def, value)}
         partsOfType={() => session.partsOfType(el.typeId)}

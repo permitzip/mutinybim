@@ -191,16 +191,20 @@ const room: ImportRuleDef = {
   convert(p, ctx) {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
-    const prism = verticalPrism(p.geometry);
+    // #61: a room's shafts come back with it, as the area placement's holes, so its floor area stays net.
+    const prism = holedPrism(p.geometry);
     if (!prism) return fail(p.geometry.unread ? `its outline is ${p.geometry.unread}` : "its outline couldn't be read as a floor plan");
     const outline = prism.outline.map(roundPlan);
+    const holes = prism.holes.map((h) => h.map(roundPlan));
+    const net = outlineArea(outline) - holes.reduce((sum, h) => sum + outlineArea(h), 0);
     const record: Room = {
       ...base(ctx, p, level),
       kind: "room",
       number: (p.name?.trim() || p.sourceId).slice(0, 40),
       name: (p.longName?.trim() || p.name?.trim() || "Room").slice(0, 120),
       outline,
-      areaSqM: Math.round((outlineArea(outline) / 1e6) * 100) / 100,
+      areaSqM: Math.round((net / 1e6) * 100) / 100,
+      ...(holes.length > 0 ? { placement: { kind: "area" as const, levelId: level.id, outline, holes, offsetMm: 0, vertical: "bottom" as const } } : {}),
     };
     return { ok: true, records: [record] };
   },

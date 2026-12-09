@@ -60,7 +60,7 @@ describe("a script that switches an add-on on, with no host add-on list", () => 
   it("is refused, saying a script can't switch it on and the model doesn't use it, where the machine carries it", async () => {
     expect(await refusal(false, PIN, [PIN])).toEqual({
       code: "invalid_value",
-      message: "Step 1 (set_model_addon) was refused: a script can't switch an add-on on, and optintest 0.1.0 isn't one of this model's add-ons: a script runs with only the add-ons its model already uses. optintest is an opt-in add-on on this server, which the Add-ons switches don't list: pin that version in the model's settings (settings.packs), then run the script again",
+      message: "Step 1 (set_model_addon) was refused: a script can't switch an add-on on, and optintest 0.1.0 isn't one of this model's add-ons: a script runs with only the add-ons its model already uses. optintest is an opt-in add-on on this server: switch it on in Manage › Model settings › Add-ons (or pin that version in settings.packs), then run the script again",
     });
   });
 

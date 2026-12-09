@@ -739,7 +739,7 @@ export function buildingModelRibbon(ctx: BuildingModelRibbonContext): RibbonTab[
                 id: 'model-settings',
                 label: 'Model settings',
                 commands: [
-                  { id: 'model-addons', label: 'Add-ons', icon: PackagePlus, description: 'Switch Preview add-ons (Structural, Civil) on or off for this model', keywords: ['add-on', 'structural', 'civil', 'preview', 'pack'], run: ctx.organization.openAddons, testId: 'ribbon-model-addons' },
+                  { id: 'model-addons', label: 'Add-ons', icon: PackagePlus, description: 'Switch optional and opt-in add-ons on or off for this model', keywords: ['add-on', 'opt-in', 'preview', 'pack'], run: ctx.organization.openAddons, testId: 'ribbon-model-addons' },
                   ...(ctx.organization.openCodes ? [{ id: 'model-codes', label: 'Codes', icon: BookOpenCheck, description: "The project's code of record for each discipline, and where the project is; approvals say which code they were checked against", keywords: ['code', 'code of record', 'ibc', 'edition', 'jurisdiction', 'adoption', 'checked against'], run: ctx.organization.openCodes, testId: 'ribbon-model-codes' }] : []),
                   ...(ctx.organization.openMessageUnits ? [{ id: 'model-message-units', label: 'Message units', icon: Ruler, description: 'Choose feet and inches or millimetres for model messages', keywords: ['display units', 'imperial', 'metric', 'length', 'messages'], run: ctx.organization.openMessageUnits, testId: 'ribbon-model-message-units' }] : []),
                 ],

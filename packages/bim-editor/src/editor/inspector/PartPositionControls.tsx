@@ -14,16 +14,22 @@ interface Props {
   type: PartTypeDefinition
   canEdit: boolean
   onPreview: (preview: PartPositionPreview | null) => string | null
+  onShowTravel?: (enabled: boolean) => string | null
   onCommand: (command: Command) => string | null
 }
 
 /** The Inspector remounts this control when the selected instance or its type changes. */
-export function PartPositionControls({ part, type, canEdit, onPreview, onCommand }: Props) {
+export function PartPositionControls({ part, type, canEdit, onPreview, onShowTravel, onCommand }: Props) {
   const [preview, setPreview] = useState<PartPositionPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const showingPreview = useRef(false)
   useEffect(() => () => {
-    if (showingPreview.current) onPreview(null)
+    if (!showingPreview.current) return
+    showingPreview.current = false
+    onPreview(null)
+    // Travel can keep the inspector mounted when the preview moves to another live camera.
+    setPreview(null)
+    setError(null)
   }, [onPreview])
 
   const positions = type.positions ?? []
@@ -90,9 +96,28 @@ export function PartPositionControls({ part, type, canEdit, onPreview, onCommand
       })}
       <div className="flex items-center gap-2">
         <Button type="button" size="sm" data-testid="part-position-set" disabled={!canEdit || !preview} onClick={save}>Set</Button>
+        {onShowTravel && !part.planned && positions.some((p) => p.role === 'travel' && p.sweep) && (
+          <ShowTravelButton onShowTravel={onShowTravel} onError={setError} />
+        )}
         {preview && <span role="status" className="text-xs text-(--mutiny-muted)" data-testid="part-position-preview-tell">Preview · Only you</span>}
       </div>
       {error && <Alert variant="destructive" data-testid="part-position-error"><AlertDescription>{error}</AlertDescription></Alert>}
     </section>
+  )
+}
+
+function ShowTravelButton({ onShowTravel, onError }: {
+  onShowTravel: (enabled: boolean) => string | null
+  onError: (error: string | null) => void
+}) {
+  const [visible, setVisible] = useState(false)
+  useEffect(() => () => { onShowTravel(false) }, [onShowTravel])
+  return (
+    <Button type="button" size="sm" variant={visible ? 'default' : 'outline'} aria-pressed={visible}
+      data-testid="part-show-travel" onClick={() => {
+        const refusal = onShowTravel(!visible)
+        onError(refusal)
+        setVisible(!visible && !refusal)
+      }}>Show travel</Button>
   )
 }

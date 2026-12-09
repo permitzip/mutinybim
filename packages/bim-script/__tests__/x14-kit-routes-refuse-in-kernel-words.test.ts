@@ -120,6 +120,61 @@ describe("x14 kit helpers", () => {
     await expect(branched).rejects.toThrow(/^Step 2 \(route_run\) was refused: .*branch it on that system$/);
   });
 
+  it("routes.along forwards turnAtStart while omission keeps the existing default", () => {
+    const { ctx, sent } = recorder(model());
+    const spec = {
+      id: "turn", level: "L1", domain: "duct" as const,
+      size: routes.round(units.in(10)), system: SUPPLY,
+      from: routes.atRunEnd("A-s1", "end"),
+      points: [{ x: units.ft(20), y: units.ft(15) }],
+    };
+    routes.along(ctx, spec);
+    expect(sent[0]).toMatchObject({ type: "route_run", from: spec.from });
+    expect(sent[0]).not.toHaveProperty("turnAtStart");
+    const withElbow = { ...spec, turnAtStart: true };
+    routes.along(ctx, withElbow);
+    expect(sent[1]).toMatchObject({ type: "route_run", from: spec.from, turnAtStart: true });
+  });
+
+  it("routes.along with turnAtStart: the kernel puts the elbow on the open end; without it the run must leave straight out", async () => {
+    const continueNorth = (turnAtStart?: boolean) => (ctx: ScriptContext) => {
+      const a = routes.along(ctx, { id: "A", level: "L1", domain: "duct", size: routes.round(units.in(10)), system: SUPPLY, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });
+      routes.along(ctx, { id: "B", level: "L1", domain: "duct", size: routes.round(units.in(10)), system: SUPPLY, from: routes.atRunEnd(a.segment(1), "end"), points: [{ x: units.ft(20), y: units.ft(15) }], ...(turnAtStart === undefined ? {} : { turnAtStart }) });
+    };
+    const { out: straight } = await run(continueNorth());
+    await expect(straight).rejects.toThrow(/^Step 2 \(route_run\) was refused: .*straight out/);
+    const { m, out } = await run(continueNorth(true));
+    const output = await out;
+    expect(checkScriptOutput(m, JSON.parse(JSON.stringify(output))).ok).toBe(true);
+
+    // The same commands through the kernel: one elbow, on A's end, joining A to B, with no straight piece first.
+    const rec = recorder(model());
+    continueNorth(true)(rec.ctx);
+    let after = model();
+    for (const cmd of rec.sent) {
+      const step = executeCommand(after, cmd);
+      if (!step.ok) throw new Error(step.error.message);
+      after = step.model;
+    }
+    const a = after.elements["A-s1"];
+    const b = after.elements["B-s1"];
+    const elbows = Object.values(after.elements).filter((e) => e.kind === "run_fitting" && e.fittingType === "elbow");
+    if (a?.kind !== "run_segment" || b?.kind !== "run_segment") throw new Error("A or B was not routed");
+    expect(elbows).toHaveLength(1);
+    expect(elbows[0]?.kind === "run_fitting" && elbows[0].position).toEqual(a.end);
+    expect(a.end).toEqual({ x: 20 * 304.8, y: 0, z: 10 * 304.8 });
+    expect(a.links.end?.elementId).toBe(elbows[0]?.id);
+    expect(b.start).toEqual(a.end);
+  });
+
+  it("routes.branch never sends turnAtStart, even from a spread RouteSpec that carries it", () => {
+    const { ctx, sent } = recorder(model());
+    const spec = { level: "L1", domain: "duct" as const, size: routes.round(units.in(8)), system: SUPPLY, height: units.ft(9), turnAtStart: true, points: [{ x: units.ft(10), y: units.ft(0) }, { x: units.ft(10), y: units.ft(8) }] };
+    routes.branch(ctx, { ...spec, id: "b", trunk: "t-s1" });
+    expect(sent[0]).toMatchObject({ type: "route_run", from: { kind: "run_branch", segmentId: "t-s1" } });
+    expect(sent[0]).not.toHaveProperty("turnAtStart");
+  });
+
   it("routes.branch and routes.drop: a branch at a trunk's side and a run that drops to the level below", async () => {
     const { out } = await run((ctx) => {
       const trunk = routes.along(ctx, { id: "t", level: "L2", domain: "duct", size: routes.rect(units.in(24), units.in(12)), system: SUPPLY, height: units.ft(9), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });

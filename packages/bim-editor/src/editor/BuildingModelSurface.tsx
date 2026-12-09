@@ -901,11 +901,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     latest.current = { openView, level, elevationOf, cameraFor: cameraMemory.cameraFor }
   })
   const openKey = open.kind === 'model' ? `model:${open.mode}` : open.kind === 'hub' ? `hub:${open.section}` : `${open.kind}:${open.id}:${openView?.version ?? 0}`
+  const travelViewOpen = livePlanOpen || (live3dOpen && !scheduleGridOpen)
   const privatePositionTargetKey = `${openKey}:${viewDisplay}:${sheetModelView ?? ''}`
   const previewPositionForDrawing = useCallback((partId: string, preview: PartPositionPreview | null) => {
     setPrivatePartPositionPreview((current) => preview
       ? { partId, preview, targetKey: privatePositionTargetKey }
-      : current?.partId === partId ? null : current)
+      : current?.partId === partId && current.targetKey === privatePositionTargetKey ? null : current)
   }, [privatePositionTargetKey])
   const drawingPositionPreview = privatePartPositionPreviewFor(privatePartPositionPreview, privatePositionTargetKey)
   // Switching projection keeps the picture, so saving it on the view must not re-frame the camera to the crop box.
@@ -1201,10 +1202,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       }
       const view = item.kind === 'view' ? index?.views.find((v) => v.id === item.id) : undefined
       displayChosenRef.current = display !== undefined
-      setViewDisplay(display ?? (view ? viewDisplayPrefs.displayFor(view) : 'model'))
+      const nextDisplay = display ?? (view ? viewDisplayPrefs.displayFor(view) : 'model')
+      setViewDisplay(nextDisplay)
       setVerticalViewTool(null)
       // Equipment picked on a live diagram stays picked in the plan or 3D (and the other way): the diagram is the model.
-      if (!view?.props?.diagram && !from?.props?.diagram) setSelection(null)
+      // Keep the selected part and its travel overlay when switching between live model cameras.
+      const travelView = item.kind === 'model' || (nextDisplay === 'model' && (view?.viewType === 'floor_plan' || view?.viewType === 'ceiling_plan' || view?.viewType === 'three_d'))
+      const keepTravel = travelView && sessionRef.current?.viewer?.hasTravelGhost()
+      if (!keepTravel && !view?.props?.diagram && !from?.props?.diagram) setSelection(null)
       setPlaceLevel(null)
       setReturnSheet(null)
     },
@@ -4994,9 +4999,12 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     />
                   ) : (
                   <SelectionPanel
-                    key={selection.kind === 'authored' && selection.element.kind === 'part' ? `${privatePositionTargetKey}:${selection.element.id}` : undefined}
+                    key={selection.kind === 'authored' && selection.element.kind === 'part'
+                      ? `${travelViewOpen ? 'live-travel' : privatePositionTargetKey}:${selection.element.id}`
+                      : undefined}
                     projectId={projectId}
                     onPartPositionPreview={previewPositionForDrawing}
+                    travelViewOpen={travelViewOpen}
                     equipmentParameters={equipmentLibrary.parameters}
                     selection={selection}
                     session={live}

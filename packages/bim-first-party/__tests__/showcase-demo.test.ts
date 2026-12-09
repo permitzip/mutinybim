@@ -129,6 +129,13 @@ describe("createShowcaseDemoModel", () => {
     expect(documentIndex(model).viewportByView.get("view-sec-partial-west")?.sheetId).toBe("sheet-a201");
   });
 
+  it("labels the architect's rooms Stair 1 on A-101 and Roof Mechanical on the A-106 roof plan (#61 IFC room bodies)", () => {
+    const svgOf = (sheetId: string) => sceneToSvg(buildSheetSceneFor(model, sheetId, { projectName: "Showcase" })).replace(/ /g, " ");
+    expect(svgOf("sheet-a101")).toContain("STAIR 1");
+    expect(svgOf("sheet-a106")).toContain("ROOF MECHANICAL");
+    expect(documentIndex(model).viewportByView.get("view-plan-roof")?.sheetId).toBe("sheet-a106");
+  });
+
   it("brings the Level 2 wall heads to the west shed roof shown on sheet A-201", () => {
     const sheet = buildSheetSceneFor(model, "sheet-a201", { projectName: "Showcase" });
     expect(sceneToSvg(sheet).replace(/\u00a0/g, " ")).toContain("underside of the shed roof");
@@ -390,6 +397,7 @@ describe("createShowcaseDemoModel", () => {
       "A-103",
       "A-104",
       "A-105",
+      "A-106",
       "A-151",
       "A-201",
       "A-301",
@@ -444,7 +452,7 @@ describe("createShowcaseDemoModel", () => {
     ]);
 
     const normal = evaluateNormalPhotometrics(model, { gridSpacingFt: 2, interReflectance: true });
-    expect(normal.spaces.length).toBe(19);
+    expect(normal.spaces.length).toBe(21); // 19 spaces + architect rooms Stair 1 and Roof Mechanical
     expect(normal.failingSpaces).toBe(0);
     expect(normal.pass).toBe(true);
 
@@ -473,6 +481,9 @@ describe("createShowcaseDemoModel", () => {
         const svg = sceneToSvg(scene);
         expect(svg).toContain("atan2(1, 1) = 45°");
         expect(svg).toContain("atan2(1, -1) = 135°");
+      } else if (sh.number === "A-106") {
+        // Roof plan: roof, deck and framing plus Roof Mechanical R1, a sparser sheet than the floor plans.
+        expect(scene.primitives.length).toBeGreaterThan(100);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
@@ -1148,5 +1159,20 @@ describe("createShowcaseDemoModel", () => {
     expect(ctrlSvg).toContain("SW-E1");
     expect(ctrlSvg).toContain("HP-1-7, LP-1-3");
     expect(ctrlSvg).toContain("11 FIXTURES");
+  });
+
+  it("continues WH-2's flue from its open end with the elbow right on that end (route_run turnAtStart)", () => {
+    const south = model.elements["wh2-flue-s2"];
+    const elbow = model.elements["wh2-flue-out-f1"];
+    const out = model.elements["wh2-flue-out-s1"];
+    if (south?.kind !== "run_segment" || elbow?.kind !== "run_fitting" || out?.kind !== "run_segment") throw new Error("WH-2 flue run is missing");
+    expect(elbow.fittingType).toBe("elbow");
+    expect(elbow.position).toEqual(south.end);
+    expect(out.start).toEqual(south.end);
+    // Out through the west wall at the flue's height, where the single run used to end.
+    expect(out.end).toEqual({ x: Math.round(-0.6 * 304.8), y: Math.round(16.8 * 304.8), z: 3060 });
+    expect(out.links.end).toBeUndefined();
+    expect(south.links.end?.elementId).toBe(elbow.id);
+    expect(out.links.start?.elementId).toBe(elbow.id);
   });
 });
