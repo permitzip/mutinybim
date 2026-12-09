@@ -2,7 +2,7 @@ import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { registerRevisionCarry } from "../revision-carry";
 import { recordsOfKinds } from "../store";
-import { asElementId, type BimElement, type ElementId, type Vec2 } from "../types";
+import { asElementId, type BimElement, type ElementId, type Vec2, type Wall, type WallEndAttachment } from "../types";
 import { DISALLOW_JOIN_KEYS, LINE_JOIN_POINT, type EndCleanup, type LineJoinRow } from "./contract";
 
 /**
@@ -281,31 +281,45 @@ function canJoin(table: Table, a: string, b: string): boolean {
   return a === b || (table.get(a)?.joinsWith?.includes(b) ?? false) || (table.get(b)?.joinsWith?.includes(a) ?? false);
 }
 
+/** Which part of the other line this end meets, using the same reach and disallow settings as the join solve. */
+function meetingWith(half: number, p: Vec2, other: JoinLine, el: BimElement | undefined): Meeting | null {
+  const f = frameOf(other);
+  // Ends a little apart still meet (a wall nudged 10 mm off its corner): up to the thinner one's half width.
+  const reach = Math.max(JOIN_TOLERANCE_MM, Math.min(half, f.half));
+  const toStart = dist(other.start, p);
+  const toEnd = dist(other.end, p);
+  if (toStart <= reach && toStart <= toEnd) return instanceTrue(el, DISALLOW_JOIN_KEYS.start) ? null : { frame: f, end: "start" };
+  if (toEnd <= reach) return instanceTrue(el, DISALLOW_JOIN_KEYS.end) ? null : { frame: f, end: "end" };
+  const t = dot(sub(p, other.start), f.u);
+  const off = Math.abs(cross(f.u, sub(p, other.start)));
+  return t > JOIN_TOLERANCE_MM && t < f.length - JOIN_TOLERANCE_MM && off <= f.half + JOIN_TOLERANCE_MM ? { frame: f, end: null } : null;
+}
+
 function meetingsAt(ctx: Ctx, me: Frame, p: Vec2): Meeting[] {
   const out: Meeting[] = [];
   for (const id of lookupCell(ctx.layer, pointKey(me.line.levelId, p))) {
     if (id === me.line.id) continue;
     const other = lookupLine(ctx.layer, id);
     if (!other || other.levelId !== me.line.levelId || !canJoin(ctx.table, me.line.kind, other.kind)) continue;
-    const f = frameOf(other);
-    const el = ctx.elements[id];
-    // Ends a little apart still meet (a wall nudged 10 mm off its corner): up to the thinner one's half width.
-    const reach = Math.max(JOIN_TOLERANCE_MM, Math.min(me.half, f.half));
-    const toStart = dist(other.start, p);
-    const toEnd = dist(other.end, p);
-    if (toStart <= reach && toStart <= toEnd) {
-      if (!instanceTrue(el, DISALLOW_JOIN_KEYS.start)) out.push({ frame: f, end: "start" });
-      continue;
-    }
-    if (toEnd <= reach) {
-      if (!instanceTrue(el, DISALLOW_JOIN_KEYS.end)) out.push({ frame: f, end: "end" });
-      continue;
-    }
-    const t = dot(sub(p, other.start), f.u);
-    const off = Math.abs(cross(f.u, sub(p, other.start)));
-    if (t > JOIN_TOLERANCE_MM && t < f.length - JOIN_TOLERANCE_MM && off <= f.half + JOIN_TOLERANCE_MM) out.push({ frame: f, end: null });
+    const meeting = meetingWith(me.half, p, other, ctx.elements[id]);
+    if (meeting) out.push(meeting);
   }
   return out.sort((a, b) => (a.frame.line.id < b.frame.line.id ? -1 : 1));
+}
+
+/** Whether a single named wall and part meet this end in plan. Null for unsupported geometry or a future target part. */
+export function meetsWallEndAttachment(elements: Elements, wall: Wall, end: End, target: WallEndAttachment): boolean | null {
+  const other = elements[target.wallId];
+  if (target.part !== "start" && target.part !== "end" && target.part !== "face") return null;
+  if (wall.placement?.kind === "path" || (other?.kind === "wall" && other.placement?.kind === "path")) return null;
+  if (other?.kind !== "wall" || wall.id === other.id || instanceTrue(wall, DISALLOW_JOIN_KEYS[end])) return false;
+  const row = tableIn(activePackSet()).get("wall");
+  if (!row) return false;
+  const sourceLine = lineOf(row, wall, elements);
+  const targetLine = lineOf(row, other, elements);
+  if (!sourceLine || !targetLine || sourceLine.levelId !== targetLine.levelId) return false;
+  const meeting = meetingWith(sourceLine.widthMm / 2, sourceLine[end], targetLine, other);
+  return meeting !== null && (meeting.end ?? "face") === target.part;
 }
 
 const bodyDir = (f: Frame, end: End): Vec2 => (end === "start" ? f.u : mul(f.u, -1));

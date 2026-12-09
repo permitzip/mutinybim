@@ -742,6 +742,7 @@ function buildShowcase(modelId: string): ModelState {
     wall("w-l1-studio-div", "L1", W_MAIN, 0, W_MAIN, D_ALL, INT_T, H1, "type-wall-interior"),
     wall("w-l1-print-w", "L1", 47 * FT, 20.5 * FT, 47 * FT, D_ALL, INT_T, H1, "type-wall-interior"),
     wall("w-l1-print-s", "L1", 47 * FT, 20.5 * FT, W_ALL, 20.5 * FT, INT_T, H1, "type-wall-interior"),
+    { type: "set_wall_end_attachment", wallId: "w-l1-print-w", end: "start", target: { wallId: "w-l1-print-s", part: "start" } },
     // Isolated fixture for the Group assignment review plan. Enable
     // Select: Locked, box all three walls, and review assigning them to
     // Review target without changing the existing and new phases.
@@ -2891,6 +2892,15 @@ function buildShowcase(modelId: string): ModelState {
 
     { type: "create_sheet", sheetId: "sheet-a101", number: "A-101", name: "LEVEL 1 ARCHITECTURAL FLOOR PLAN", discipline: "architecture", group: "Architectural", sortOrder: 101 },
     { type: "place_viewport", viewportId: "vp-plan-l1", sheetId: "sheet-a101", viewId: "view-plan-l1", center: { x: 410, y: 305 } },
+
+    {
+      type: "create_text_note", itemId: "note-a101-print-corner", ownerId: "sheet-a101",
+      at: { x: 520, y: 144 }, width: 130, textSize: 2.5,
+      paragraphs: [
+        { runs: [{ text: "PRINT / PLOTTER 105", bold: true }] },
+        { runs: [{ text: "Join the west and south partitions at the southwest corner." }] },
+      ],
+    },
 
     { type: "create_sheet", sheetId: "sheet-a102", number: "A-102", name: "LEVEL 2 PLAN & ENLARGED RESTROOM", discipline: "architecture", group: "Architectural", sortOrder: 102 },
     { type: "place_viewport", viewportId: "vp-plan-l2", sheetId: "sheet-a102", viewId: "view-plan-l2", center: { x: 235, y: 305 } },
