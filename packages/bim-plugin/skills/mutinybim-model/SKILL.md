@@ -105,13 +105,14 @@ so renaming the level carries them along.
 | `bim_lint_check` (no approval) | Every finding on the model, a `level`, or around `ids`, with the ruleset and tolerance used; `include_linked`, `include_accepted`; 25 a page (`offset`). The only basis for saying something is clash-free. With linked models, read `linked_coverage`: `complete` (every linked model checked), `none` (the project links none), `indexing` / `incomplete` (status `partial`, "linked coverage INCOMPLETE: N of M"): clashes with linked models are missing, so re-run in a minute and never call it clash-free until `complete` |
 | `bim_status_snapshot` (no approval) | End of a batch: counts, open findings by rule, this thread's last edits, up to 3 small pictures (the last-edited plan, sheet, a 3D view, or the `views` / `sheets` you name). Look at them and say what you see. Findings carry the same `linked_coverage`; the `lint` block on a saved edit never waits for linked models, so the first edits of a session may say they are still being indexed |
 
-### Previews and the views/sheets apply
+### Previews
 
 | Tool | Covers |
 | --- | --- |
 | `bim_preview_part_edit` | `bim_place_part`, `bim_move_elements`, `bim_rotate_elements`, `bim_copy_elements`, `bim_delete_elements`, `bim_set_parameters`, and from packs `bim_create_level`, `bim_save_part_definition` and `bim_set_element` |
 | `bim_preview_route_edit` | Every duct and pipe edit in `mutinybim-ducts-pipes`: `bim_route_run`, `bim_connect_runs`, `bim_disconnect_run`, `bim_resize_run`, `bim_slide_branch`, `bim_swap_fitting`, `bim_offset_run`, `bim_change_elevation`, `bim_set_system_design`, `bim_set_slope`, `bim_place_pipe_accessory`, `bim_split_run`, `bim_resize_stretch`, `bim_drag_run`, `bim_set_duct_insulation`; also `bim_set_fitting_coefficient_override` (in `mutinybim-calcs`) |
-| `bim_run_script` + `bim_apply_output` *(core — prefer for views, schedules, sheets and notes)* | Author views, schedules (`documents.schedule`), sheets, viewports, annotations, spaces, zones, and loads in TypeScript with typed units and full schedule validation before approval |
+
+For views, schedules (`documents.schedule`), sheets, viewports, annotations, spaces, zones, and loads, prefer the core script tools (`bim_run_script` + `bim_apply_output`, see the `mutinybim` skill) instead of legacy views/sheets preview/apply calls.
 
 ### Parts, any discipline (each needs approval)
 
