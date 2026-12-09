@@ -1172,6 +1172,13 @@ export default defineScript({
     topics: ["material", "color", "texture", "poche", "wall", "architecture"],
   },
   {
+    name: "building.setType",
+    summary: "Give elements a type (a custom type in the model or a starter type an add-on ships), or clear it with null. Any typed element (wall, slab, beam, column, component, opening) takes its new type's name and stated drawn size: e.g. a 4 7/8 in partition retyped to the 8 in CMU becomes 7 5/8 in (194 mm).",
+    signature: "setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void",
+    example: layout(`    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, typeId: "architecture.type.interior_partition" });\n    building.setType(ctx, wall, "architecture.type.exterior_cmu_8");\n    const after = ctx.model.get(wall);\n    ctx.report("Retyped wall", { thicknessMm: after.kind === "wall" ? after.thickness : null });`),
+    topics: ["type", "wall type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
+  },
+  {
     name: "building.lock",
     summary: "Pin / lock elements so interactive selection and drags leave them alone.",
     signature: "lock(ctx: ScriptContext, elementIds: string | readonly string[], reason?: string): void",
