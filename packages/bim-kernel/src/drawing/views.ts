@@ -2756,7 +2756,9 @@ export function sheetDependsOn(
   const index = documentIndex(model);
   const owned = new Set<string>([sheet.id]);
   const levels = new Set<string>();
+  const drawnPlanViews: ViewElement[] = [];
   let allLevels = false;
+  let allDisciplines = false;
   let sheetList = false;
   // Callouts read the sheet their view is on: moving that view or renumbering its sheet reprints this one.
   const referenced = new Set<string>();
@@ -2782,14 +2784,23 @@ export function sheetDependsOn(
     if (view.props?.diagram) {
       // A live diagram is drawn from the whole model's connection graph.
       allLevels = true;
+      allDisciplines = true;
       continue;
     }
     if (view.viewType === "detail" || view.viewType === "profile") continue;
     if (view.viewType === "schedule") {
       // A schedule lists elements on every level (or every sheet).
       if (view.props?.schedule?.category === "sheet_list") sheetList = true;
-      else allLevels = true;
+      else {
+        allLevels = true;
+        allDisciplines = true;
+      }
       continue;
+    }
+    if ((view.viewType === "floor_plan" || view.viewType === "ceiling_plan") && view.props?.discipline) {
+      drawnPlanViews.push(view);
+    } else {
+      allDisciplines = true;
     }
     const names = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm);
     if (names) for (const n of names) levels.add(n);
@@ -2799,7 +2810,10 @@ export function sheetDependsOn(
     owned.add(item.id);
     // A block reads the distribution it summarises (its subtree only, never the model); a live legend reads the whole model.
     if (item.shape === "field_block" && item.block) {
-      if (item.block.table?.kind === "legend") allLevels = true;
+      if (item.block.table?.kind === "legend") {
+        allLevels = true;
+        allDisciplines = true;
+      }
       for (const id of renderFieldBlock(model, item.block).dependsOn) owned.add(id);
     }
   }
@@ -2817,7 +2831,18 @@ export function sheetDependsOn(
     if (el.kind === "view") return referenced.has(elementId);
     // Circuit lines and home-run tags draw from links; typicals' copies from their group; vector underlays from CAD/PDF links.
     if (el.kind === "service_link" || el.kind === "organization" || el.kind === "drawing_underlay") return true;
-    return allLevels || levels.has((el.partition ?? DEFAULT_PARTITION).level);
+    if (!(allLevels || levels.has((el.partition ?? DEFAULT_PARTITION).level))) return false;
+    // Another trade's runs (pipes on a mechanical sheet, ducts on a plumbing sheet) are skipped by `leftOutOfDisciplineView`,
+    // so editing them must not invalidate this sheet's cached scene or trigger PrintedPdfLayer rebuilds in multi-trade sessions.
+    if (
+      !allDisciplines &&
+      drawnPlanViews.length > 0 &&
+      (el.kind === "run_segment" || el.kind === "run_fitting") &&
+      drawnPlanViews.every((v) => leftOutOfDisciplineView(v, el))
+    ) {
+      return false;
+    }
+    return true;
   };
 }
 
@@ -2831,13 +2856,17 @@ interface SheetBaseCacheEntry {
   readonly firmName: string | undefined;
   readonly backgrounds: ViewBackgrounds | undefined;
   readonly frozenBlocks: FrozenBlocks | undefined;
-  readonly connections: ModelState["connections"];
+  connections: ModelState["connections"];
   readonly settings: ModelState["settings"];
   readonly categories: CategoryRegistry;
   readonly packs: PackSet;
   readonly dependsOn: (elementId: string, el: BimElement | undefined) => boolean;
   readonly scene: SheetScene;
 }
+
+/** Max cached printable base scenes kept per revision map (LRU) and option variants per sheet. */
+const MAX_SHEET_BASE_SHEETS = 8;
+const MAX_SHEET_BASE_VARIANTS = 2;
 
 const sheetBaseCache = new WeakMap<Readonly<Record<string, BimElement>>, Map<string, SheetBaseCacheEntry[]>>();
 let sheetBaseBuildCount = 0;
@@ -2863,6 +2892,55 @@ const GLOBAL_SHEET_REBUILD_KINDS: ReadonlySet<string> = new Set([
   "drawing_underlay",
   "view_template",
 ]);
+
+function connectionTouchesSheet(
+  c: ModelState["connections"][number],
+  elements: Readonly<Record<string, BimElement>>,
+  dependsOn: (elementId: string, el: BimElement | undefined) => boolean,
+): boolean {
+  return dependsOn(c.a.elementId, elements[c.a.elementId]) || dependsOn(c.b.elementId, elements[c.b.elementId]);
+}
+
+/**
+ * True when every connection added or removed between `prev` and `next` touches
+ * only elements outside this sheet's dependency set (e.g. another floor or
+ * another trade's pipe/conduit runs). Prevents cross-trade routing edits from
+ * busting unrelated sheets' cached base scenes and PrintedPdfLayer bitmaps.
+ */
+function connectionsUnchangedForSheet(
+  prev: ModelState["connections"],
+  next: ModelState["connections"],
+  elements: Readonly<Record<string, BimElement>>,
+  dependsOn: (elementId: string, el: BimElement | undefined) => boolean,
+): boolean {
+  if (prev === next) return true;
+  if (next.length >= prev.length) {
+    let prefixSame = true;
+    for (let i = 0; i < prev.length; i++) {
+      if (prev[i] !== next[i]) {
+        prefixSame = false;
+        break;
+      }
+    }
+    if (prefixSame) {
+      for (let i = prev.length; i < next.length; i++) {
+        if (connectionTouchesSheet(next[i]!, elements, dependsOn)) return false;
+      }
+      return true;
+    }
+  }
+  const prevSet = new Set(prev);
+  const nextSet = new Set(next);
+  for (let i = 0; i < prev.length; i++) {
+    const c = prev[i]!;
+    if (!nextSet.has(c) && connectionTouchesSheet(c, elements, dependsOn)) return false;
+  }
+  for (let i = 0; i < next.length; i++) {
+    const c = next[i]!;
+    if (!prevSet.has(c) && connectionTouchesSheet(c, elements, dependsOn)) return false;
+  }
+  return true;
+}
 
 function backgroundsEqual(a: ViewBackgrounds | undefined, b: ViewBackgrounds | undefined): boolean {
   if (a === b) return true;
@@ -3085,7 +3163,7 @@ export function buildSheetBaseScene(
   const packs = activePackSet();
   let perSheet = sheetBaseCache.get(model.elements);
   const existing = perSheet?.get(sheetId);
-  if (existing) {
+  if (existing && perSheet) {
     for (let i = 0; i < existing.length; i++) {
       const e = existing[i]!;
       if (
@@ -3093,13 +3171,18 @@ export function buildSheetBaseScene(
         e.projectName === opts.projectName &&
         e.projectNumber === opts.projectNumber &&
         e.firmName === opts.firmName &&
-        e.connections === model.connections &&
         e.settings === model.settings &&
         e.categories === categories &&
         e.packs === packs &&
         e.frozenBlocks === opts.frozenBlocks &&
-        backgroundsEqual(e.backgrounds, opts.backgrounds)
+        backgroundsEqual(e.backgrounds, opts.backgrounds) &&
+        connectionsUnchangedForSheet(e.connections, model.connections, model.elements, e.dependsOn)
       ) {
+        // Fast-forward connections ref so subsequent hits stay O(1).
+        e.connections = model.connections;
+        // Refresh LRU position so active sheets stay cached while older ones evict.
+        perSheet.delete(sheetId);
+        perSheet.set(sheetId, existing);
         sheetBaseHitCount += 1;
         return e.scene;
       }
@@ -3127,9 +3210,17 @@ export function buildSheetBaseScene(
     sheetBaseCache.set(model.elements, perSheet);
   }
   const bucket = perSheet.get(sheetId) ?? [];
-  // Keep at most 4 option variants per sheet so memory stays bounded.
-  const nextBucket = bucket.length >= 4 ? [...bucket.slice(-3), entry] : [...bucket, entry];
+  const nextBucket =
+    bucket.length >= MAX_SHEET_BASE_VARIANTS
+      ? [...bucket.slice(-(MAX_SHEET_BASE_VARIANTS - 1)), entry]
+      : [...bucket, entry];
+  perSheet.delete(sheetId);
   perSheet.set(sheetId, nextBucket);
+  while (perSheet.size > MAX_SHEET_BASE_SHEETS) {
+    const oldest = perSheet.keys().next();
+    if (oldest.done) break;
+    perSheet.delete(oldest.value);
+  }
   return scene;
 }
 

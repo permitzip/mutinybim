@@ -60,30 +60,49 @@ export function useUnderlayCandidatesFrom(port: UnderlaysPort, projectId: string
   return { files: port ? files : { state: 'error', message: unavailableWords(DRAWINGS, capabilities) }, reload }
 }
 
+const UNDERLAY_CACHE_MAX = 24
 const infoCache = new Map<string, Promise<UnderlayPageInfo>>()
 const lineworkCache = new Map<string, Promise<readonly UnderlaySegment[]>>()
+
+function setLru<T>(map: Map<string, T>, key: string, value: T, max = UNDERLAY_CACHE_MAX): void {
+  map.delete(key)
+  map.set(key, value)
+  while (map.size > max) {
+    const oldest = map.keys().next()
+    if (oldest.done) break
+    map.delete(oldest.value)
+  }
+}
 
 export function underlayPageInfoFrom(port: UnderlaysPort, projectId: string, fileId: string, page: number, fresh = false): Promise<UnderlayPageInfo> {
   if (!port) return Promise.reject(new EditorServiceUnavailableError(DRAWINGS))
   const url = underlayRoutes(projectId, fileId, page).info
   if (fresh) return readJson<UnderlayPageInfo>(url, () => port.pageInfo({ projectId, fileId, page }), 'The drawing page')
-  let p = infoCache.get(url)
-  if (!p) {
-    p = readJson<UnderlayPageInfo>(url, () => port.pageInfo({ projectId, fileId, page }), 'The drawing page')
-    p.catch(() => infoCache.delete(url))
-    infoCache.set(url, p)
+  const cached = infoCache.get(url)
+  if (cached) {
+    setLru(infoCache, url, cached)
+    return cached
   }
+  const p = readJson<UnderlayPageInfo>(url, () => port.pageInfo({ projectId, fileId, page }), 'The drawing page')
+  p.catch(() => {
+    if (infoCache.get(url) === p) infoCache.delete(url)
+  })
+  setLru(infoCache, url, p)
   return p
 }
 
 export function underlayLineworkFrom(port: UnderlaysPort, url: string): Promise<readonly UnderlaySegment[]> {
   if (!port) return Promise.reject(new EditorServiceUnavailableError(DRAWINGS))
-  let p = lineworkCache.get(url)
-  if (!p) {
-    p = readJson<{ segments: UnderlaySegment[] }>(url, () => port.linework({ url }), 'The drawing linework').then((r) => r.segments)
-    p.catch(() => lineworkCache.delete(url))
-    lineworkCache.set(url, p)
+  const cached = lineworkCache.get(url)
+  if (cached) {
+    setLru(lineworkCache, url, cached)
+    return cached
   }
+  const p = readJson<{ segments: UnderlaySegment[] }>(url, () => port.linework({ url }), 'The drawing linework').then((r) => r.segments)
+  p.catch(() => {
+    if (lineworkCache.get(url) === p) lineworkCache.delete(url)
+  })
+  setLru(lineworkCache, url, p)
   return p
 }
 

@@ -12,7 +12,7 @@ import { AWAITING_WRITE_ACCESS, type ConnectionProblem } from './operator-messag
 import { SHEET_FIRM_NAME, type SheetTitle } from '../contracts/building-model/sheet-title'
 import { BUTTONS_RIGHT, panButtonOf } from '@permitzip/bim-viewer-3d/pan-buttons'
 import type { LoadedReference, ModelViewer3D, Pick as ViewerPick, SceneLightingPreset } from '@permitzip/bim-viewer-3d'
-import { elevationCut, kernelToScene, livePlanCutMm, liveView, type Projection } from '@permitzip/bim-viewer-3d/light'
+import { currentHeapUtilization, elevationCut, getDeviceBudgets, kernelToScene, livePlanCutMm, liveView, type Projection } from '@permitzip/bim-viewer-3d/light'
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
 import { Avatar, AvatarFallback } from '../ui/avatar'
 import { Badge } from '../ui/badge'
@@ -158,7 +158,7 @@ import type { PartPositionPreview } from './inspector/PartPositionControls'
 import { privatePartPositionPreviewFor, type PrivatePartPositionPreview } from './views-sheets/private-part-position-preview'
 import { useDraftController } from './views-sheets/draft/useDraftController'
 import { printSheetPdf } from './views-sheets/print-sheet'
-import { useViewBackgroundsFrom, useWarmViewBackgroundsFrom } from './views-sheets/view-backgrounds'
+import { pruneViewBackgroundCache, useViewBackgroundsFrom, useWarmViewBackgroundsFrom } from './views-sheets/view-backgrounds'
 import { ConnectionStatusChip } from './connection-status/ConnectionStatusChip'
 import { ViewerStatsFeed, ViewerStatsReadout } from './ViewerStatsReadout'
 import { CropBoxOverlay } from './views-sheets/CropBoxOverlay'
@@ -272,6 +272,8 @@ interface Props {
   openViewId?: string
   /** Optional single-key shortcuts for collapsing the left/right sidebars (defaults: `[` and `]`, avoiding host Cmd+B / Cmd+Shift+K / Cmd+J). Pass `null` to disable either side. */
   sidebarShortcuts?: { readonly left?: string | null; readonly right?: string | null }
+  /** Called after "Open in new window" launches standalone MutinyBIM so an embedded host can suspend its inline copy. */
+  onOpenedNewWindow?: () => void
 }
 
 interface SurfaceConfig {
@@ -331,7 +333,7 @@ function RibbonTrailing({ targetId, children }: { targetId: string; children: Re
 /** The project's black-only printing choice (Sheets › Black only), re-read only when the model changes. */
 const printBlackOnlySelector: ModelSelector<boolean> = (snapshot) => (snapshot.model ? organizationOf(snapshot.model).printBlackOnly : false)
 
-export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, openViewId, sidebarShortcuts, onSignOut }: Props) {
+export function BuildingModelSurface({ projectId, projectName, projectNumber, userName, userId, initialView, openViewId, sidebarShortcuts, onSignOut, onOpenedNewWindow }: Props) {
   const host = useEditorHost()
   const { openConfig: openModelConfig, getAccessToken } = host.session
   const referencesPort = host.data.references
@@ -346,6 +348,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const sessionRef = useRef<ModelSession | null>(null)
   const autoSize = useAutoSize(projectId, (command, label) => (sessionRef.current ? sessionRef.current.submitCommand(command, label) : "Live editing isn't connected, so changes can't be saved."))
   const dragRef = useRef<{ drag: SlideDrag; s: number | null } | null>(null)
+  const initialOpenRef = useRef({ initialView, openViewId })
+  /** What the person has open now, so a session reopened by a branch switch can skip 3D links while on a sheet. */
+  const currentOpenRef = useRef<OpenItem | null>(null)
   const startingOpen: OpenItem = { kind: 'model', mode: initialView === 'plan' ? 'plan' : '3d' }
   const [requested, setOpen] = useState<OpenItem>(startingOpen)
   const [tabs, setTabs] = useState<readonly OpenItem[]>([startingOpen])
@@ -684,8 +689,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     session.setViewerColors(viewerColorsRef.current)
     sessionRef.current = session
     sessionChromeStore.setSource(session)
+    const { initialView: startView, openViewId: startOpenViewId } = initialOpenRef.current
+    // A branch switch reopens the session while the person stays on whatever they had open; reuse that.
+    const current = currentOpenRef.current
+    const savedInitial = current ?? (startOpenViewId
+      ? null
+      : readLastOpenItem({ projectId, modelId: openConfig.authority?.modelId ?? null, userId }))
+    const deferReferences = current
+      ? current.kind === 'sheet' || current.kind === 'hub'
+      : startView === 'sheet' || (!startOpenViewId && startView !== 'plan' && savedInitial?.kind === 'sheet')
     session
-      .open(openConfig)
+      .open(deferReferences ? { ...openConfig, deferReferences: true } : openConfig)
       .then(() => setViewer(session.viewer))
       .catch((err: unknown) => {
         console.error('[BuildingModelSurface] model open failed', err)
@@ -699,7 +713,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       setViewer(null)
       measureStore.publish(null, null)
     }
-  }, [openConfig, addOnsReady, actor, statsFeed, autoSize, loadsLayer, modelStore, viewStore, measureStore, sessionChromeStore, getAccessToken, referencesPort, hostCapabilities])
+  }, [openConfig, addOnsReady, actor, statsFeed, autoSize, loadsLayer, modelStore, viewStore, measureStore, sessionChromeStore, getAccessToken, referencesPort, hostCapabilities, projectId, userId])
 
   // Route checks read the firm's and the project's design limits (clearances); until they load, the add-ons' defaults.
   useEffect(() => {
@@ -742,6 +756,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** The open view or sheet was removed (by someone else, or deleted here): show the 3D model; undo brings it back open. */
   const vanished = index !== null && ((requested.kind === 'view' && !requestedView) || (requested.kind === 'sheet' && !requestedSheet))
   const open: OpenItem = useMemo(() => (vanished ? { kind: 'model', mode: '3d' } : requested), [vanished, requested])
+  useEffect(() => {
+    currentOpenRef.current = open
+  }, [open])
   /** The drawing a click just asked for. Effects read this, because `open` is still the previous one until the next render. */
   const shownRef = useRef(open)
   shownRef.current = open
@@ -755,9 +772,50 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const showDrawing = open.kind === 'sheet' || (openView !== null && (openView.viewType === 'detail' || viewDisplay === 'drawing'))
   /** A schedule view on its live side opens as the editable grid. */
   const scheduleGridOpen = openView !== null && openView.viewType === 'schedule' && !showDrawing
+  const awaitingSavedSheetRestore =
+    index === null &&
+    !openViewId &&
+    initialView !== 'plan' &&
+    (initialView === 'sheet' ||
+      readLastOpenItem({ projectId, modelId: config?.authority?.modelId ?? null, userId })?.kind === 'sheet')
   useEffect(() => {
-    viewer?.setPaused(showDrawing || scheduleGridOpen)
-  }, [viewer, showDrawing, scheduleGridOpen])
+    const paused = showDrawing || scheduleGridOpen
+    viewer?.setPaused(paused)
+    const session = sessionRef.current
+    if (!session) return
+    if (!paused) {
+      if (awaitingSavedSheetRestore) return
+      void session.resume3dReferences().catch((err: unknown) => {
+        console.error('[BuildingModelSurface] resuming linked 3D models failed', err)
+      })
+      return
+    }
+    // Park linked 3D Fragments models after the tier's idle window on pure 2D sheet/schedule views (15 s constrained / 60 s standard / 180 s workstation).
+    const suspendDelayMs = getDeviceBudgets().idle3dSuspendMs
+    const timer = setTimeout(() => {
+      void session.suspend3dReferences().catch((err: unknown) => {
+        console.error('[BuildingModelSurface] suspending linked 3D models failed', err)
+      })
+    }, suspendDelayMs)
+    return () => clearTimeout(timer)
+  }, [viewer, showDrawing, scheduleGridOpen, awaitingSavedSheetRestore])
+
+  // Live heap-pressure watchdog: on Chromium browsers exposing performance.memory, proactively prune
+  // cached 2D backgrounds and suspend idle 3D references before the renderer hits Chrome's OOM ceiling.
+  useEffect(() => {
+    const check = () => {
+      const heap = currentHeapUtilization()
+      if (!heap) return
+      const budgets = getDeviceBudgets()
+      if (heap.ratio < budgets.heapPressureThreshold) return
+      pruneViewBackgroundCache()
+      if (showDrawing || scheduleGridOpen) {
+        void sessionRef.current?.suspend3dReferences().catch(() => {})
+      }
+    }
+    const timer = setInterval(check, 10_000)
+    return () => clearInterval(timer)
+  }, [showDrawing, scheduleGridOpen])
   /** A saved view with a live model is showing its drawing: the model tools switch it to the live model. */
   const liveViewOnDrawing = openView !== null && openView.viewType !== 'detail' && showDrawing
   const planOpen = openView !== null && (openView.viewType === 'floor_plan' || openView.viewType === 'ceiling_plan') && viewDisplay === 'model'
@@ -770,9 +828,17 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** The model's levels: a plan's linked background follows the linked level a person chose for its level. */
   const backgroundLevels = useMemo(() => (documentsModel ? modelLevels(documentsModel) : []), [documentsModel])
   const { backgrounds, states: backgroundStates } = useViewBackgroundsFrom(host.data.viewBackgrounds, projectId, drawingViews, backgroundLevels)
+  /** Active sheet/view cuts always take priority over idle background warming so multi-viewport sheets never starve. */
+  const activeBackgroundsLoading = Object.values(backgroundStates).some((s) => s.state === 'loading' || s.state === 'updating')
   /** Every plan and section, so opening a sheet draws the architect's background from this tab. */
   const warmViews = useMemo(() => (documentsModel ? elementsOfKind(documentsModel.elements, 'view') : []), [documentsModel])
-  useWarmViewBackgroundsFrom(host.data.viewBackgrounds, projectId, warmViews, (referenceList ?? config?.references ?? []).length > 0, backgroundLevels)
+  useWarmViewBackgroundsFrom(
+    host.data.viewBackgrounds,
+    projectId,
+    warmViews,
+    (referenceList ?? config?.references ?? []).length > 0 && !activeBackgroundsLoading,
+    backgroundLevels,
+  )
   const drawingSection = verticalViewTool !== null && planOpen
   /** A 3D camera (the free model, a 3D view or a section's live model) fills the canvas. */
   const live3dOpen = open.kind !== 'hub' && !showDrawing && !planOpen && !(open.kind === 'model' && open.mode === 'plan')
@@ -1144,6 +1210,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     },
     [index, viewDisplayPrefs, requested, projectId, authorityModelId, userId],
   )
+
+  const prevInitialViewRef = useRef(initialView)
+  useEffect(() => {
+    if (prevInitialViewRef.current === initialView) return
+    prevInitialViewRef.current = initialView
+    openItem({ kind: 'model', mode: initialView === 'plan' ? 'plan' : '3d' })
+  }, [initialView, openItem])
 
   useEffect(() => {
     if (!proposalFocus) return
@@ -3304,13 +3377,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         setViewDisplay('model')
       },
       openLibrary: () => {
-        // A new tab keeps the model open here; say so, and offer this tab if the browser blocked it.
+        // Pass `noopener,noreferrer` so Settings opens in its own Chromium renderer process and V8 heap.
         const url = '/settings/mutinybim-library'
-        // `noopener` would make window.open return null even when the tab opened; drop the opener by hand instead.
-        const tab = window.open(url, '_blank')
-        if (tab) tab.opener = null
-        if (tab) toast.success('Opened Settings › MutinyBIM library in a new tab.')
-        else toast.info('Your browser blocked the new tab.', { action: { label: 'Open here', onClick: () => router.push(url) } })
+        try {
+          window.open(url, '_blank', 'noopener,noreferrer')
+          toast.success('Opened Settings › MutinyBIM library in a new tab.')
+        } catch {
+          toast.info('Your browser blocked the new tab.', { action: { label: 'Open here', onClick: () => router.push(url) } })
+        }
       },
       editBlocked: canEdit ? null : blockedReason,
       loadSchedules: {
@@ -3670,6 +3744,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         newWindowHref={presentation === 'embedded' ? standaloneHref : undefined}
         newWindowName={`mutinybim-${projectId}`}
         onProblem={(message) => toast.error(message)}
+        onOpenedNewWindow={onOpenedNewWindow}
       />
     </div>
   )

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isReferencePlan, type Level, type SheetReference, type ViewBackgrounds, type ViewElement } from '@permitzip/bim-kernel'
+import { getDeviceBudgets } from '@permitzip/bim-viewer-3d/light'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
 import { backgroundCutFor, sheetReferenceOf, type ViewBackgroundCut } from '../../contracts/building-model/view-background-request'
 
@@ -92,8 +93,10 @@ export function backgroundSegmentCount(references: readonly SheetReference[]): n
   return n
 }
 
-/** Cut answers this tab holds, per project and cut, newest last; a cut is seconds of server work. */
-const CACHE_MAX = 64
+/** Cut answers this tab holds, per project and cut, newest last; bounded so linked-model cuts don't accumulate indefinitely. */
+export const CACHE_MAX = 16
+/** Cap eager background pre-warming so large projects (50+ views) don't saturate tab RAM on open. */
+export const WARM_MAX = 8
 const cache = new Map<string, Promise<Answer>>()
 const settled = new Map<string, Answer>()
 
@@ -122,7 +125,8 @@ export function backgroundForFrom(port: ViewBackgroundsPort, projectId: string, 
     },
   )
   cache.set(k, asked)
-  while (cache.size > CACHE_MAX) {
+  const maxEntries = getDeviceBudgets().viewBackgroundCacheMax
+  while (cache.size > maxEntries) {
     const oldest = cache.keys().next()
     if (oldest.done) break
     cache.delete(oldest.value)
@@ -135,6 +139,18 @@ export function backgroundForFrom(port: ViewBackgroundsPort, projectId: string, 
 export function clearViewBackgroundCache(): void {
   cache.clear()
   settled.clear()
+}
+
+/** Evict cached cuts not in `keepKeys` (called under live heap pressure to reclaim linked-model linework). */
+export function pruneViewBackgroundCache(keepKeys?: ReadonlySet<string>): number {
+  let evicted = 0
+  for (const key of [...cache.keys()]) {
+    if (keepKeys?.has(key)) continue
+    cache.delete(key)
+    settled.delete(key)
+    evicted++
+  }
+  return evicted
 }
 
 const NO_LEVELS: readonly Level[] = []
@@ -163,6 +179,31 @@ export function useViewBackgroundsFrom(
   })
   /** The last cut each view drew, kept on screen while its next cut is made. */
   const shown = useRef(new Map<string, string>())
+
+  useEffect(() => {
+    // Prune stale cut slots from previously visited views so React state doesn't retain evicted backgrounds forever.
+    const activeKeys = new Set<string>()
+    for (const { viewId, key } of keyed) {
+      activeKeys.add(key)
+      const previousKey = shown.current.get(viewId)
+      if (previousKey) activeKeys.add(previousKey)
+    }
+    setSlots((prev) => {
+      let pruned = false
+      for (const k of Object.keys(prev)) {
+        if (!activeKeys.has(k)) {
+          pruned = true
+          break
+        }
+      }
+      if (!pruned) return prev
+      const next: Record<string, Slot> = {}
+      for (const k of Object.keys(prev)) {
+        if (activeKeys.has(k)) next[k] = prev[k]!
+      }
+      return next
+    })
+  }, [keyed])
 
   useEffect(() => {
     let live = true
@@ -228,10 +269,13 @@ const warming = new Set<string>()
  * plans from this tab instead of waiting on the server. Never blocks the view.
  */
 export function useWarmViewBackgroundsFrom(port: ViewBackgroundsPort, projectId: string, views: readonly ViewElement[], enabled = true, levels: readonly Level[] = NO_LEVELS): void {
+  const warmMax = getDeviceBudgets().viewBackgroundWarmMax
   const pending = useMemo(() => {
+    if (warmMax <= 0) return []
     const seen = new Set<string>()
     const out: { readonly req: ViewBackgroundCut; readonly key: string }[] = []
     for (const v of views) {
+      if (out.length >= warmMax) break
       const req = backgroundCutFor(v, levels)
       if (!req) continue
       const key = JSON.stringify(req)
@@ -240,7 +284,7 @@ export function useWarmViewBackgroundsFrom(port: ViewBackgroundsPort, projectId:
       out.push({ req, key })
     }
     return out
-  }, [views, levels])
+  }, [views, levels, warmMax])
 
   useEffect(() => {
     if (!port || !enabled || pending.length === 0) return

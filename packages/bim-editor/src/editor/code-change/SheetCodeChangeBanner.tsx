@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { CurrentRuleIndex, currentCodesFor, type ModelState, type Sheet } from '@permitzip/bim-kernel'
+import { CurrentRuleIndex, currentCodesFor, parseBranchModelId, type ModelState, type Sheet } from '@permitzip/bim-kernel'
 import { reissueCheck, type BlockedApproval } from '@permitzip/bim-sheets/reissue-check'
 import type { ModelSignoffsResponse } from '../../contracts/bim/code-change/api'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
@@ -33,7 +33,10 @@ interface SheetCodeChangeBannerProps {
  */
 export function SheetCodeChangeBanner(props: SheetCodeChangeBannerProps) {
   const codeChange = useEditorHost().data.codeChange
-  return codeChange ? <SheetCodeChangeBannerFor codeChange={codeChange} {...props} /> : null
+  if (!codeChange) return null
+  // Sign-off logs live on Main: a working branch reads its base model's log (the server refuses a branch id).
+  const modelId = parseBranchModelId(props.modelId)?.baseModelId ?? props.modelId
+  return <SheetCodeChangeBannerFor codeChange={codeChange} {...props} modelId={modelId} />
 }
 
 function SheetCodeChangeBannerFor({ codeChange, projectId, modelId, model, sheet, viewerId, onRecheck }: SheetCodeChangeBannerProps & { readonly codeChange: CodeChangePort }) {

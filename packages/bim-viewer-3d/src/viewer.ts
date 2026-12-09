@@ -13,6 +13,7 @@ import { livePlanSymbols, symbolPositions, type LivePlanText } from "./live-plan
 import { buildVectorUnderlayBatches, mountVectorUnderlays } from "./vector-underlays";
 import { buildScalarHeatmapGroup, type ScalarHeatmapOverlay } from "./scalar-heatmap";
 import { SceneLightingController, type SceneLightEmitter, type SceneLightingPreset } from "./scene-lighting";
+import { updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
 import { PlanFootprintGrid } from "./plan-near-miss";
 import { ifcPlacementToScene, kernelToScene, MM, sceneToKernel, toColumnMajor, type Mat4Rows, type Vec3Tuple } from "./coords";
 import { robustCore } from "./framing";
@@ -269,20 +270,36 @@ export function choosePickHits<P>(hits: readonly { readonly pick: P; readonly se
 }
 
 /**
- * Detect CPU software WebGL renderers (SwiftShader, llvmpipe, Windows Basic Render Driver)
- * where per-fragment 9-tap PCF shadows and PMREM IBL cut frame rate in half and starve UI input.
+ * Probe the active WebGL GPU renderer, software-fallback status, and max texture size
+ * so both the 3D viewer and 2D sheet rasterizer automatically adapt to the host machine.
  */
-function isSoftwareWebGL(renderer: THREE.WebGLRenderer): boolean {
+function probeWebGLGpu(renderer: THREE.WebGLRenderer): {
+  readonly renderer: string | null;
+  readonly isSoftwareGpu: boolean;
+  readonly maxTextureSize: number | null;
+} {
   try {
     const gl = renderer.getContext();
     const dbg = gl.getExtension("WEBGL_debug_renderer_info");
     const unmasked = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? "") : "";
     const basic = String(gl.getParameter(gl.RENDERER) ?? "");
-    return /swiftshader|llvmpipe|software|basic render driver|mesa offscreen/i.test(`${unmasked} ${basic}`);
+    const combined = `${unmasked} ${basic}`.trim();
+    const maxTex = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    return {
+      renderer: combined || null,
+      isSoftwareGpu: /swiftshader|llvmpipe|software|basic render driver|mesa offscreen/i.test(combined),
+      maxTextureSize: Number.isFinite(maxTex) && maxTex > 0 ? maxTex : null,
+    };
   } catch {
-    return false;
+    return { renderer: null, isSoftwareGpu: false, maxTextureSize: null };
   }
 }
+
+/**
+ * Serializes `FragmentsModels` worker teardown across viewer instances so
+ * branch switches and reloads never overlap two ~400-600 MB worker heaps.
+ */
+let pendingFragmentsDispose: Promise<void> = Promise.resolve();
 
 export class ModelViewer3D {
   readonly scene = new THREE.Scene();
@@ -297,6 +314,7 @@ export class ModelViewer3D {
   private readonly lightFocusScratch = new THREE.Vector3();
   private shadowsEnabled = true;
   private renderQuality: "draft" | "standard" | "high" = "standard";
+  private readonly deviceBudgets: DeviceResourceBudgets;
   private studioEnv: THREE.Texture | null = null;
   private paused = false;
   private contextLost = false;
@@ -363,7 +381,7 @@ export class ModelViewer3D {
   /** Trade-agnostic 3D false-color scalar heatmap overlay (e.g. illuminance, coverage); never picked. */
   private readonly scalarHeatmapRoot = new THREE.Group();
   private planSymbolMaterial: THREE.LineBasicMaterial | null = null;
-  /** Plan text textures by colour and text, kept across redraws; freed on dispose. */
+  /** Plan text textures by colour and text, LRU-bounded and freed on dispose. */
   private readonly planTextTextures = new Map<string, { texture: THREE.CanvasTexture; aspect: number }>();
   private solidsById = new Map<string, Solid[]>();
   /** Plan footprints by grid cell, for the near-miss pick. A draw marks them stale; they catch up when idle, or at the next near miss. */
@@ -408,7 +426,7 @@ export class ModelViewer3D {
   private readonly toneMaterials = new Map<string, { group: RenderGroup; tint?: number; tone: "halftone" | "dashed"; material: THREE.MeshStandardMaterial }>();
   private dashedEdge: THREE.LineDashedMaterial | null = null;
   private readonly raycaster = new THREE.Raycaster();
-  private readonly clock = new THREE.Clock();
+  private lastFrameMs = 0;
   private mode: ViewMode = "3d";
   private visualStyle: ViewerVisualStyle = "shaded_edges";
   private sectionPlanes: THREE.Plane[] = [];
@@ -502,16 +520,18 @@ export class ModelViewer3D {
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onVisibilityChangeHandler);
     }
-    const softwareGpu = isSoftwareWebGL(this.renderer);
+    const gpu = probeWebGLGpu(this.renderer);
+    const softwareGpu = gpu.isSoftwareGpu;
+    this.deviceBudgets = updateDeviceGpuProfile(gpu);
     if (softwareGpu) {
       this.renderQuality = "draft";
     }
-    this.renderer.setPixelRatio(softwareGpu ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(softwareGpu ? 1 : Math.min(window.devicePixelRatio || 1, this.deviceBudgets.viewer3dMaxDpr));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = softwareGpu ? 1.0 : 1.05;
     this.renderer.shadowMap.enabled = !softwareGpu;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // Shadows only change when geometry, visibility, clipping, sun, or quality change — never on mouse hover/orbit.
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = !softwareGpu;
@@ -537,7 +557,8 @@ export class ModelViewer3D {
     const sun = new THREE.DirectionalLight(0xfff6ea, softwareGpu ? 2.3 : 2.2);
     sun.position.set(60, 100, 35);
     sun.castShadow = !softwareGpu;
-    sun.shadow.mapSize.set(2048, 2048);
+    const shadowSize = this.deviceBudgets.viewer3dShadowMapSize;
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 300;
     const sc = 45;
@@ -680,20 +701,27 @@ export class ModelViewer3D {
     this.syncAnimationLoop();
   }
 
+  private nextFrameDelta(): number {
+    const now = performance.now();
+    const dt = this.lastFrameMs > 0 ? Math.min(0.25, Math.max(0, (now - this.lastFrameMs) / 1000)) : 0;
+    this.lastFrameMs = now;
+    return dt;
+  }
+
   private syncAnimationLoop(): void {
     const hidden = typeof document !== "undefined" && document.hidden;
     if (hidden) this.walk.releaseAll();
     if (this.disposed || this.paused || this.contextLost || hidden) {
       this.renderer.setAnimationLoop(null);
     } else {
-      this.clock.getDelta();
+      this.lastFrameMs = performance.now();
       this.renderer.setAnimationLoop(() => this.tick());
     }
   }
 
   private tick() {
     if (this.disposed || this.paused || this.contextLost) return;
-    const delta = this.clock.getDelta();
+    const delta = this.nextFrameDelta();
     this.stepWalk(delta);
     this.controls.update(delta);
     this.renderer.info.reset();
@@ -740,6 +768,10 @@ export class ModelViewer3D {
   // ---------------------------------------------------------------- references
 
   async addReference(spec: ReferenceSpec): Promise<LoadedReference> {
+    // Wait for any previous viewer's FragmentsModels worker to finish tearing down so branch switches
+    // and reloads never overlap two ~400-600 MB worker heaps in the same Chromium renderer process.
+    await pendingFragmentsDispose;
+    if (this.disposed) throw new DOMException("Viewer disposed", "AbortError");
     const t0 = performance.now();
     const model = await this.fragments.load(spec.bytes, { modelId: spec.id, camera: this.camera() });
     // The importer recentres each file on its own base point; undo that so every
@@ -1774,9 +1806,20 @@ export class ModelViewer3D {
     for (const t of texts) {
       const key = `${color}|${t.text}`;
       let made = this.planTextTextures.get(key);
-      if (!made) {
+      if (made) {
+        this.planTextTextures.delete(key);
+        this.planTextTextures.set(key, made);
+      } else {
         made = planTextTexture(t.text, color);
         this.planTextTextures.set(key, made);
+        const maxTextures = this.deviceBudgets.viewer3dPlanTextTexturesMax;
+        while (this.planTextTextures.size > maxTextures) {
+          const oldest = this.planTextTextures.keys().next();
+          if (oldest.done) break;
+          const evicted = this.planTextTextures.get(oldest.value);
+          this.planTextTextures.delete(oldest.value);
+          evicted?.texture.dispose();
+        }
       }
       const { texture, aspect } = made;
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true }));
@@ -2012,7 +2055,7 @@ export class ModelViewer3D {
       if (this.groundShadowPlane) this.groundShadowPlane.visible = shadowsActive;
     } else {
       this.renderer.toneMappingExposure = 1.05;
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.deviceBudgets.viewer3dMaxDpr));
       this.renderer.shadowMap.enabled = true;
       if (!this.studioEnv) this.studioEnv = buildStudioEnvironment(this.renderer);
       if (this.studioEnv) {
@@ -2020,7 +2063,8 @@ export class ModelViewer3D {
         this.scene.environmentIntensity = 0.65;
       }
       if (this.sunLight) {
-        this.sunLight.shadow.mapSize.set(2048, 2048);
+        const shadowSize = this.deviceBudgets.viewer3dShadowMapSize;
+        this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
         this.sunLight.shadow.map?.dispose();
         this.sunLight.shadow.map = null;
         this.sunLight.castShadow = shadowsActive;
@@ -3281,13 +3325,18 @@ export class ModelViewer3D {
         m.dispose();
       }
     }
+    for (const entry of this.materials.values()) entry.material.dispose();
+    this.materials.clear();
     for (const entry of this.toneMaterials.values()) entry.material.dispose();
+    this.toneMaterials.clear();
     this.dashedEdge?.dispose();
     disposeEnvironmentTexture(this.studioEnv);
     this.studioEnv = null;
     this.sunLight?.shadow.map?.dispose();
     this.palette.dispose();
-    void this.fragments.dispose();
+    pendingFragmentsDispose = pendingFragmentsDispose
+      .then(() => this.fragments.dispose())
+      .catch(() => undefined);
     const canvasEl = this.renderer.domElement;
     canvasEl.removeEventListener("webglcontextlost", this.onContextLostHandler);
     canvasEl.removeEventListener("webglcontextrestored", this.onContextRestoredHandler);
