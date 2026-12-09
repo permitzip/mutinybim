@@ -345,7 +345,7 @@ function addOnSwitchWords(slice: ModelSlice, carried: readonly ScriptAddOn[] | u
   const names = (list: readonly ScriptAddOn[] | undefined) => list?.some((a) => a.id === step.packId && a.version === step.version) === true;
   if (names(slice.addOns)) return `${step.packId} ${step.version} is already one of this model's add-ons, and a script can't switch add-ons on, so leave this step out`;
   if (!names(carried)) return null;
-  return `a script can't switch an add-on on, and ${step.packId} ${step.version} isn't one of this model's add-ons: a script runs with only the add-ons its model already uses. ${step.packId} is an opt-in add-on on this server, which the Add-ons switches don't list: pin that version in the model's settings (settings.packs), then run the script again`;
+  return `a script can't switch an add-on on, and ${step.packId} ${step.version} isn't one of this model's add-ons: a script runs with only the add-ons its model already uses. ${step.packId} is an opt-in add-on on this server: switch it on in Manage › Model settings › Add-ons (or pin that version in settings.packs), then run the script again`;
 }
 
 /**
