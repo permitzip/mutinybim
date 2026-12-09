@@ -2832,8 +2832,8 @@ export function sheetDependsOn(
     // Circuit lines and home-run tags draw from links; typicals' copies from their group; vector underlays from CAD/PDF links.
     if (el.kind === "service_link" || el.kind === "organization" || el.kind === "drawing_underlay") return true;
     if (!(allLevels || levels.has((el.partition ?? DEFAULT_PARTITION).level))) return false;
-    // Another trade's runs (pipes on a mechanical sheet, ducts on a plumbing sheet) are skipped by `leftOutOfDisciplineView`,
-    // so editing them must not invalidate this sheet's cached scene or trigger PrintedPdfLayer rebuilds in multi-trade sessions.
+    // Another discipline's runs are skipped by `leftOutOfDisciplineView`, so editing them
+    // must not invalidate this sheet's cached scene or trigger PrintedPdfLayer rebuilds.
     if (
       !allDisciplines &&
       drawnPlanViews.length > 0 &&
@@ -2903,9 +2903,9 @@ function connectionTouchesSheet(
 
 /**
  * True when every connection added or removed between `prev` and `next` touches
- * only elements outside this sheet's dependency set (e.g. another floor or
- * another trade's pipe/conduit runs). Prevents cross-trade routing edits from
- * busting unrelated sheets' cached base scenes and PrintedPdfLayer bitmaps.
+ * only elements outside this sheet's dependency set (e.g. another level or
+ * another discipline's excluded runs). Prevents unrelated routing edits from
+ * busting cached sheet base scenes and PrintedPdfLayer bitmaps.
  */
 function connectionsUnchangedForSheet(
   prev: ModelState["connections"],
