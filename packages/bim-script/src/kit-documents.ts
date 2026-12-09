@@ -27,6 +27,7 @@ import {
   buildDeliverableMatrix,
   buildSheetSceneFor,
   buildViewScene,
+  buildViewPickIndex,
   builtinFormTemplate,
   cameraLookingFrom,
   calloutSyncCommands,
@@ -62,6 +63,7 @@ import {
   oneLineCropCommand,
   organizationOf,
   paperLengthText,
+  pickAt,
   planAutoTags,
   planAutoTopDescription,
   planReachRange,
@@ -88,6 +90,7 @@ import {
   type AudienceCalendarInput,
   type AudienceCalendarReview,
   type AutoTagCategory,
+  type BimElement,
   type CadUnit,
   type Command,
   type CategoryOverrides,
@@ -1670,6 +1673,25 @@ export const documents = {
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {
     return view(ctx, "floor_plan", spec);
+  },
+  /** The authored elements a saved plan's drawing can pick at a model point, best first. Never writes or queries linked models. */
+  planPicks(ctx: ScriptContext, spec: { readonly view: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly tolerance?: Measure }): readonly { readonly id: string; readonly kind: BimElement["kind"] }[] {
+    if (sliceOf(ctx)?.complete !== true) throw new ScriptRunError("Reading the full plan pick stack needs all model elements and connections. Include the kinds listed by the model summary before running this check.");
+    return onWorking(ctx, "documents.planPicks", (model) => {
+      const selected = model.elements[spec.view];
+      if (selected?.kind !== "view" || (selected.viewType !== "floor_plan" && selected.viewType !== "ceiling_plan") || selected.deleted) {
+        throw new ScriptRunError("Give the id of a saved floor plan or reflected ceiling plan.");
+      }
+      const index = buildViewPickIndex(model, selected);
+      const { u: x, v: y } = index.mapping.toDrawing({ x: mm(spec.at.x, "Pick x"), y: mm(spec.at.y, "Pick y"), z: 0 });
+      if (x < index.window.min.x || x > index.window.max.x || y < index.window.min.y || y > index.window.max.y) return [];
+      const tolerance = spec.tolerance ? mm(spec.tolerance, "Pick tolerance") : 0;
+      if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1000) throw new ScriptRunError("Pick tolerance must be between 0 and 1000 mm.");
+      return pickAt(index, { x, y }, tolerance).flatMap((id) => {
+        const el = model.elements[id];
+        return el ? [{ id, kind: el.kind }] : [];
+      });
+    });
   },
   /** A reflected ceiling plan of one level; returns the view's id. */
   ceilingView(ctx: ScriptContext, spec: PlanViewSpec): string {

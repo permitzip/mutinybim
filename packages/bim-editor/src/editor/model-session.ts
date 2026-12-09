@@ -30,6 +30,7 @@ import type { FaceHandle } from './PlusHandles'
 import { riseHint, type RiseStyle } from './route-rise'
 import { currentScope, cycle, hoverTo, scopeWord, tabHint, type PreHighlight } from './tab-select'
 import { getSelectionLocks, isSelectableUnderLocks } from './selection-locks'
+import { nextPlanPick, staysAtPick } from './live-plan-pick'
 import { confirmedProposalObject, type ProposalObjectFocus } from './ifc-import/proposal-object-focus'
 
 /** How long "Connecting…" may show before the person is told why it isn't connecting. */
@@ -596,6 +597,8 @@ export class ModelSession {
   private angleSnap: AngleSnapMode = getAngleSnap()
   private planeLocked = false
   private preHighlight: PreHighlight | null = null
+  private livePlanPointer: Vec2 | null = null
+  private planPick: { readonly at: Vec2; readonly view: ModelState; readonly id: string; readonly hint: string } | null = null
   /** Who wants to know what the pointer is over (a proposer previewing the room under it). */
   private readonly hoverListeners = new Set<(ids: readonly string[] | null) => void>()
   private clickHandler: ClickHandler | null = null
@@ -1398,6 +1401,20 @@ export class ModelSession {
   async selectAt(clientX: number, clientY: number): Promise<Pick | null> {
     this.flushNudge()
     if (!this.viewer) return null
+    const cycled = this.planPick
+    this.planPick = null
+    if (cycled && staysAtPick(cycled.at, { x: clientX, y: clientY })) {
+      const locks = getSelectionLocks()
+      const hit = cycled.view === this.view
+        ? this.viewer.pickPlanOverlaps(clientX, clientY, (id) => isSelectableUnderLocks(cycled.view.elements[id], locks, cycled.view)).find((p) => p.elementId === cycled.id)
+        : undefined
+      if (!hit) {
+        this.clearHover()
+        return null
+      }
+      await this.selectElement(hit.elementId)
+      return hit
+    }
     if (this.interceptClick()) return null
     // A widened pre-highlight (Tab) selects its whole scope.
     const scope = currentScope(this.preHighlight)
@@ -1498,6 +1515,10 @@ export class ModelSession {
     const view = this.view
     const kernel = this.kernel
     if (!viewer || !view || !kernel) return null
+    const pointer = { x: clientX, y: clientY }
+    this.livePlanPointer = viewer.getMode() === 'plan' ? pointer : null
+    if (this.planPick && this.livePlanPointer && this.planPick.view === view && staysAtPick(this.planPick.at, pointer)) return this.planPick.hint
+    this.planPick = null
     // What the person sees under the pointer: never our duct behind the architect's pipe.
     const hit = viewer.pickNativeInFront(clientX, clientY)
     this.hoverGrab = this.canEdit() ? this.grabAt(clientX, clientY, hit) : null
@@ -1510,7 +1531,8 @@ export class ModelSession {
     }
     const selection = hit && !this.hoverGrab && this.canEdit() ? this.selectionToDrag(hit.elementId) : null
     if (selection) return `Drag to move ${groupWords(selection)}; while dragging, hold Shift to go up or down.`
-    return this.withGrabCue(tabHint(next))
+    const words = this.withGrabCue(tabHint(next))
+    return this.livePlanPointer && words && !this.clickHandler ? `${words} Tab checks for overlapping objects.` : words
   }
 
   /**
@@ -1539,6 +1561,8 @@ export class ModelSession {
     const view = this.view
     const kernel = this.kernel
     if (!view || !kernel) return null
+    this.livePlanPointer = null
+    this.planPick = null
     this.hoverGrab = null
     const next = hoverTo(this.preHighlight, id && view.elements[id] ? id : null, (x) => kernel.selectionScopes(view, x))
     if (next !== this.preHighlight) {
@@ -1577,6 +1601,7 @@ export class ModelSession {
    */
   setClickHandler(handler: ClickHandler | null): () => void {
     this.clickHandler = handler
+    this.planPick = null
     this.refreshClickCursor()
     return () => {
       if (this.clickHandler !== handler) return
@@ -1668,6 +1693,27 @@ export class ModelSession {
   /** Tab / Shift+Tab while hovering: widen or narrow the pre-highlight. Null when nothing is hovered. */
   tabCycle(direction: 1 | -1): string | null {
     if (!this.preHighlight) return null
+    const view = this.view
+    const kernel = this.kernel
+    const at = this.livePlanPointer
+    if (this.viewer && view && kernel && at && !this.clickHandler) {
+      const locks = getSelectionLocks()
+      const stack = this.viewer.pickPlanOverlaps(at.x, at.y, (id) => isSelectableUnderLocks(view.elements[id], locks, view)).map((h) => h.elementId)
+      const next = nextPlanPick(stack, this.preHighlight.anchorId, direction)
+      const picked = next ? view.elements[next.id] : undefined
+      if (next && picked) {
+        const label = describeElement(view, picked)
+        const word = label.endsWith(next.id) ? label : `${label} (${next.id})`
+        const hint = `Overlap ${next.index + 1} of ${stack.length}: ${word}. Click to select, Tab for next, Shift+Tab for previous.`
+        this.planPick = { at: this.planPick?.at ?? at, view, id: next.id, hint }
+        this.hoverGrab = null
+        this.preHighlight = hoverTo(null, next.id, (id) => kernel.selectionScopes(view, id))
+        this.viewer.setHighlight(new Set([next.id]))
+        this.notifyHover()
+        return hint
+      }
+    }
+    this.planPick = null
     this.preHighlight = cycle(this.preHighlight, direction)
     const scope = currentScope(this.preHighlight)
     this.viewer?.setHighlight(scope ? new Set(scope.ids) : null)
@@ -1680,6 +1726,8 @@ export class ModelSession {
 
   clearHover() {
     this.hoverGrab = null
+    this.livePlanPointer = null
+    this.planPick = null
     if (!this.preHighlight) return
     this.preHighlight = null
     this.viewer?.setHighlight(null)
@@ -1853,6 +1901,7 @@ export class ModelSession {
   beginRunDragAt(clientX: number, clientY: number): string | null {
     const viewer = this.viewer
     if (!viewer || !this.client) return null
+    if (this.planPick && staysAtPick(this.planPick.at, { x: clientX, y: clientY })) return null
     const found = this.grabAt(clientX, clientY)
     if (!found || this.refusePaused()) return null
     const { grab, levelId, label } = found
@@ -1877,6 +1926,7 @@ export class ModelSession {
     const view = this.view
     const viewerModule = this.viewerModule
     if (!viewer || !view || !viewerModule || !this.client) return null
+    if (this.planPick && staysAtPick(this.planPick.at, { x: clientX, y: clientY })) return null
     const hit = viewer.pickNativeInFront(clientX, clientY)
     if (!hit) return null
     const group = this.selectionToDrag(hit.elementId)

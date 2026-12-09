@@ -18,7 +18,9 @@ import {
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
 import { ScriptReadError } from "./slice";
-import { onCompleteWorking, onWorkingWithTouched } from "./working";
+import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { evaluateGroupedLint, type GroupedLintOptions, type GroupedLintReport } from "./grouped-lint";
+export type { GroupedLintOptions, GroupedLintReport, LintFindingGroup, LintFindingSample, LintRuleCheck } from "./grouped-lint";
 
 /**
  * `checks`: the coordination check (clashes, clearances, documents) on the
@@ -345,5 +347,9 @@ export const checks = {
   /** Build a deterministic Git-style branch, commit & version DAG (`lanes`, `nodes`, `edges`, ahead/behind counts) from Main + branch history. */
   historyGraph(_ctx: ScriptContext, spec: BuildHistoryGraphInput): HistoryGraph {
     return buildHistoryGraph(spec);
+  },
+  /** Bounded findings grouped by rule and level, with actual rule coverage on the native model the script read. */
+  groupedClashReport(ctx: ScriptContext, spec: GroupedLintOptions = {}): GroupedLintReport {
+    return onWorking(ctx, "checks.groupedClashReport", (model) => evaluateGroupedLint(model, spec, sliceOf(ctx)?.complete === true));
   },
 };
