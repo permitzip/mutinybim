@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { asElementId, canonicalJson, type ModelState } from "../src";
+import { asElementId, canonicalJson, wallEndAttachmentContact, type ModelState } from "../src";
 import { endCleanupsOf } from "../src/joins/point";
 import { element, twoLevels } from "./a13a-fixtures";
 
@@ -88,5 +88,30 @@ describe("a tee lost through an edit to the receiving wall (#416)", () => {
     } });
     expect(savedStart(m.head)).toMatchObject({ style: "free", with: [] });
     expect(element(m.head, "partition")).toMatchObject({ start: { x: 2000, y: 100 } });
+  });
+});
+
+describe("the contact a named wall end reports (#416)", () => {
+  function contact(model: ModelState, part: string) {
+    const partition = element(model, "partition");
+    if (partition.kind !== "wall") throw new Error("The partition is not a wall");
+    return wallEndAttachmentContact(model.elements, partition, "start", { wallId: asElementId("receiving"), part });
+  }
+
+  it("meets the named part of a joined tee and skips a part it does not know", () => {
+    const m = walls(2000, 100);
+    expect(contact(m.head, "face")).toEqual({ met: true });
+    expect(contact(m.head, "future-face")).toBeNull();
+  });
+
+  it("measures the gap to the named face or end point", () => {
+    // 30 mm clear of the north face, 2 m along the receiving wall.
+    const m = walls(2000, 130);
+    expect(contact(m.head, "face")).toEqual({ met: false, why: "apart", gapMm: 30 });
+    expect(contact(m.head, "start")).toEqual({ met: false, why: "apart", gapMm: Math.hypot(2000, 130) });
+
+    // Past the receiving wall's end the gap runs to its last corner, less half its thickness.
+    const beyond = walls(4500, 130);
+    expect(contact(beyond.head, "face")).toEqual({ met: false, why: "apart", gapMm: Math.hypot(500, 130) - 100 });
   });
 });

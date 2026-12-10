@@ -1296,7 +1296,10 @@ export const building = {
   moveOpening(ctx: ScriptContext, openingId: string, delta: PlanPoint): void {
     ctx.edit({ type: "move_elements", ids: [openingId], delta: planMm(delta, "Opening delta") });
   },
-  /** Record the intended counterpart of a wall end. Pass null to clear that end's attachment. */
+  /**
+   * Record the intended counterpart of a wall end. Pass null to clear that end's attachment.
+   * The attachment stays with the named end: set it again after placing a wall with its start and end swapped.
+   */
   setWallEndAttachment(
     ctx: ScriptContext, wallId: string, end: "start" | "end",
     target: { readonly wallId: string; readonly part: "start" | "end" | "face" } | null,

@@ -307,19 +307,49 @@ function meetingsAt(ctx: Ctx, me: Frame, p: Vec2): Meeting[] {
   return out.sort((a, b) => (a.frame.line.id < b.frame.line.id ? -1 : 1));
 }
 
-/** Whether a single named wall and part meet this end in plan. Null for unsupported geometry or a future target part. */
-export function meetsWallEndAttachment(elements: Elements, wall: Wall, end: End, target: WallEndAttachment): boolean | null {
+/**
+ * How a wall end stands to the wall part it names. When they do not meet, `why` says what is in the way:
+ * the named wall is gone (`target`) or on another level (`level`), "Disallow join" is on at this end
+ * (`own_end_disallowed`) or at the named end (`target_end_disallowed`), the end meets another part of
+ * the named wall (`other_part`), the two are apart in plan by `gapMm` (`apart`), or one of the two has
+ * no line to measure (`geometry`).
+ */
+export type WallEndAttachmentContact =
+  | { readonly met: true }
+  | { readonly met: false; readonly why: "target" | "level" | "own_end_disallowed" | "target_end_disallowed" | "geometry" }
+  | { readonly met: false; readonly why: "other_part"; readonly meets: End | "face" }
+  | { readonly met: false; readonly why: "apart"; readonly gapMm: number };
+
+/** Plan distance from a point to a named part of a line: to that end point, or to the nearer side face. */
+function gapToPart(p: Vec2, line: JoinLine, part: string): number {
+  if (part === "start" || part === "end") return dist(line[part], p);
+  const f = frameOf(line);
+  const along = Math.min(f.length, Math.max(0, dot(sub(p, line.start), f.u)));
+  return Math.max(0, dist(p, add(line.start, mul(f.u, along))) - f.half);
+}
+
+/** Whether a single named wall and part meet this end in plan, and why not. Null for unsupported geometry or a future target part. */
+export function wallEndAttachmentContact(elements: Elements, wall: Wall, end: End, target: WallEndAttachment): WallEndAttachmentContact | null {
   const other = elements[target.wallId];
   if (target.part !== "start" && target.part !== "end" && target.part !== "face") return null;
   if (wall.placement?.kind === "path" || (other?.kind === "wall" && other.placement?.kind === "path")) return null;
-  if (other?.kind !== "wall" || wall.id === other.id || instanceTrue(wall, DISALLOW_JOIN_KEYS[end])) return false;
+  if (other?.kind !== "wall") return { met: false, why: "target" };
   const row = tableIn(activePackSet()).get("wall");
-  if (!row) return false;
-  const sourceLine = lineOf(row, wall, elements);
-  const targetLine = lineOf(row, other, elements);
-  if (!sourceLine || !targetLine || sourceLine.levelId !== targetLine.levelId) return false;
-  const meeting = meetingWith(sourceLine.widthMm / 2, sourceLine[end], targetLine, other);
-  return meeting !== null && (meeting.end ?? "face") === target.part;
+  const sourceLine = row ? lineOf(row, wall, elements) : null;
+  const targetLine = row ? lineOf(row, other, elements) : null;
+  if (!sourceLine || !targetLine || wall.id === other.id) return { met: false, why: "geometry" };
+  if (sourceLine.levelId !== targetLine.levelId) return { met: false, why: "level" };
+  const half = sourceLine.widthMm / 2;
+  const p = sourceLine[end];
+  // Where the end touches the named wall, before either end's "Disallow join".
+  const touching = meetingWith(half, p, targetLine, undefined);
+  const part = touching ? touching.end ?? "face" : null;
+  if (part === target.part) {
+    if (instanceTrue(wall, DISALLOW_JOIN_KEYS[end])) return { met: false, why: "own_end_disallowed" };
+    return meetingWith(half, p, targetLine, other) ? { met: true } : { met: false, why: "target_end_disallowed" };
+  }
+  if (part) return { met: false, why: "other_part", meets: part };
+  return { met: false, why: "apart", gapMm: gapToPart(p, targetLine, target.part) };
 }
 
 const bodyDir = (f: Frame, end: End): Vec2 => (end === "start" ? f.u : mul(f.u, -1));

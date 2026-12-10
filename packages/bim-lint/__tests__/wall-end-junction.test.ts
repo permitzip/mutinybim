@@ -26,6 +26,10 @@ function findings(model: ModelState) {
   return engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => f.rule === RULE);
 }
 
+const metric = (model: ModelState): ModelState => ({ ...model, settings: { ...model.settings, unitSystem: "metric" } });
+const said = (model: ModelState) => findings(metric(model)).map(f => f.message);
+const notJoined = (part: string, why: string) => `The start of this wall does not join the ${part} of its intended wall: ${why}.`;
+
 describe("explicit wall end to wall junction", () => {
   it.each([
     [0, 0, "start"], [4000, 0, "end"], [2000, 100, "face"],
@@ -55,6 +59,7 @@ describe("explicit wall end to wall junction", () => {
     expect(incremental.filter(f => f.rule === RULE)).toEqual(saved);
     expect(saved[0]?.at.level).toBe("Level 1");
     expect(saved[0]!.at.y_ft * 304.8).toBeCloseTo(100, 2);
+    expect(said(m.head)).toEqual([notJoined("face", "it is 30 mm away")]);
     m.ok({ type: "set_wall_end_attachment", wallId: "partition", end: "start", target: null });
     expect(findings(m.head)).toEqual([]);
   });
@@ -123,6 +128,44 @@ describe("explicit wall end to wall junction", () => {
     expect(findings(m.head)).toEqual([]);
     m.ok({ type: "set_element_values", elementIds: ["partition"], values: { "join.disallow_start": true } });
     expect(findings(m.head)).toHaveLength(1);
+  });
+
+  it("says what keeps the end from its named part", () => {
+    const apart = walls(0, 130);
+    bind(apart, "start");
+    expect(said(apart.head)).toEqual([notJoined("start", "it is 130 mm away")]);
+
+    const corner = walls(0, 0);
+    bind(corner, "face");
+    expect(said(corner.head)).toEqual([notJoined("face", "it meets that wall's start instead")]);
+    bind(corner, "start");
+    corner.ok({ type: "set_element_values", elementIds: ["main"], values: { "join.disallow_start": true } });
+    expect(said(corner.head)).toEqual([notJoined("start", "that end is set not to join")]);
+
+    // Shortening the receiving wall to the tee turns it into a corner at that wall's end.
+    const tee = walls();
+    bind(tee, "face");
+    tee.ok({ type: "move_line_end", elementId: "main", end: "end", to: { x: 2000, y: 0 } });
+    expect(said(tee.head)).toEqual([notJoined("face", "it meets that wall's end instead")]);
+
+    const own = walls();
+    bind(own, "face");
+    own.ok({ type: "set_element_values", elementIds: ["partition"], values: { "join.disallow_start": true } });
+    expect(said(own.head)).toEqual([notJoined("face", "this end is set not to join")]);
+
+    const storey = walls();
+    bind(storey, "face");
+    storey.ok({ type: "set_element_placement", elementId: "partition", placement: {
+      kind: "line", levelId: "L2", start: { x: 2000, y: 100 }, end: { x: 2000, y: 3000 },
+      startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom",
+    } });
+    expect(said(storey.head)).toEqual([notJoined("face", "that wall is on another level")]);
+  });
+
+  it("gives the gap in the model's units", () => {
+    const m = walls(2000, 130);
+    bind(m, "face");
+    expect(findings(m.head).map(f => f.message)).toEqual([notJoined("face", "it is 0'-1 3/16\" away")]);
   });
 
   it("keeps an unbound 30 mm gap quiet", () => {
