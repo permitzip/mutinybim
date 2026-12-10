@@ -1,0 +1,84 @@
+/**
+ * @jest-environment node
+ *
+ * #779: a sized run's quantity row (`code:<system>:<code>|<size>`) prices at
+ * its code's general rate, as `priceTakeoff` prices the same run. The size
+ * label is free text, so it may hold `:` or `|`, and a code may hold `|`.
+ *
+ * Fails on main: the pricer read the code as `PL-2210|2" copper` and put the
+ * row in `noRate`.
+ */
+import { priceQuantityDeltas, type CostRate, type CostSourceDef, type QuantityDelta } from "../src";
+import { PackSet } from "../src/packs";
+
+const SYSTEM = "firm:cost_codes";
+
+const rate = (code: string, minor: number): CostRate => ({
+  classification: { system: SYSTEM, code },
+  unitRate: { minor, currency: "USD" },
+  measure: "qto.length",
+  per: "ft",
+  provenance: { ownedBy: { party: "gc-acme" }, source: "test rates", date: "2026-10-01" },
+});
+
+const book = (rates: readonly CostRate[]): CostSourceDef => ({
+  id: "book.gc",
+  party: { kind: "gc", id: "gc-acme", label: "GC" },
+  basis: "estimate",
+  currency: "USD",
+  effectiveDate: "2026-10-01",
+  visibility: { kind: "party_only" },
+  rates: () => rates,
+});
+
+/** 40 ft, in metres as the measure rules report it. */
+const row = (group: string, label = group): QuantityDelta => ({ measure: "qto.length", group, delta: 40 * 0.3048, unit: "m", label });
+
+const price = (deltas: readonly QuantityDelta[], rates: readonly CostRate[]) =>
+  priceQuantityDeltas(deltas, PackSet.create([]), "book.gc", "gc-acme", [book(rates)]);
+
+describe("delta-price-sized-rows", () => {
+  it("prices a sized row at its code's general rate, keeping the row's group and label", () => {
+    const sized = row(`code:${SYSTEM}:PL-2210|2" copper`, `+40 ft of 2" copper PL-2210`);
+    const priced = price([sized], [rate("PL-2210", 1_500)]);
+    expect(priced.noRate).toEqual([]);
+    expect(priced.total).toEqual({ minor: 60_000, currency: "USD" });
+    expect(priced.lines).toHaveLength(1);
+    expect(priced.lines[0]).toMatchObject({ group: sized.group, label: sized.label, per: "ft" });
+    expect(priced.lines[0]?.quantity).toBeCloseTo(40, 6);
+  });
+
+  it("reads a size label holding ':' or '|'", () => {
+    const priced = price(
+      [row(`code:${SYSTEM}:PL-2210|Type L: 2" | copper`), row(`code:${SYSTEM}:PL-2210|a|b:c`)],
+      [rate("PL-2210", 1_500)],
+    );
+    expect(priced.noRate).toEqual([]);
+    expect(priced.total).toEqual({ minor: 120_000, currency: "USD" });
+  });
+
+  it("prefers the longest code that has a rate when a code holds '|'", () => {
+    const rates = [rate("PL|2210", 2_000), rate("PL", 99_999)];
+    expect(price([row(`code:${SYSTEM}:PL|2210`)], rates).total).toEqual({ minor: 80_000, currency: "USD" });
+    expect(price([row(`code:${SYSTEM}:PL|2210|2" copper`)], rates).total).toEqual({ minor: 80_000, currency: "USD" });
+  });
+
+  it("can't tell code 'A|B' from code 'A' sized 'B': an unrated 'A|B' takes A's rate", () => {
+    // The row key carries no structure; a structured classification on the row would remove this.
+    expect(price([row(`code:${SYSTEM}:PL|2210`)], [rate("PL", 1_500)]).total).toEqual({ minor: 60_000, currency: "USD" });
+  });
+
+  it("leaves a sized row with no rate for its code in noRate, never $0 priced", () => {
+    const sized = row(`code:${SYSTEM}:PL-9999|2" copper`);
+    const priced = price([sized], [rate("PL-2210", 1_500)]);
+    expect(priced.lines).toEqual([]);
+    expect(priced.noRate).toEqual([{ group: sized.group, label: sized.label }]);
+    expect(priced.coverage).toEqual({ status: "unpriced", pricedCount: 0, unpricedCount: 1 });
+  });
+
+  it("still refuses a sized row not grouped by a code", () => {
+    const priced = price([row(`type:t-1|2" copper`)], [rate("PL-2210", 1_500)]);
+    expect(priced.lines).toEqual([]);
+    expect(priced.noRate).toHaveLength(1);
+  });
+});

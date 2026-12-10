@@ -20,6 +20,9 @@ import type { MeasureDef } from "./types";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
+/** Between a row's group key and its size ("code:<system>:<code>|2\" copper"): sized runs sum per size. */
+export const SIZE_GROUP_SEPARATOR = "|";
+
 /** The measured element accounting for part of a quantity change. */
 export interface QuantityContributor {
   readonly elementId: string;
@@ -112,7 +115,7 @@ function addMeasured(acc: Map<string, Acc>, elements: Elements, el: BimElement, 
     let row = acc.get(key);
     if (row) row.delta += sign * v;
     else {
-      row = { def: m.sizeGroup ? { ...def, from: `${def.from} (${m.sizeGroup})` } : def, group: m.sizeGroup ? { ...group, key: `${group.key}|${m.sizeGroup}`, label: `${m.sizeGroup} ${group.label}` } : group, delta: sign * v };
+      row = { def: m.sizeGroup ? { ...def, from: `${def.from} (${m.sizeGroup})` } : def, group: m.sizeGroup ? { ...group, key: `${group.key}${SIZE_GROUP_SEPARATOR}${m.sizeGroup}`, label: `${m.sizeGroup} ${group.label}` } : group, delta: sign * v };
       if (opts.explain) row.byElement = new Map();
       acc.set(key, row);
     }

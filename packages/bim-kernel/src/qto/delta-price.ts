@@ -3,6 +3,7 @@ import { pricingCoverage, type PricingCoverage } from "../cost/price";
 import { costSourceFor, type ReaderCostSources, type ReaderParty } from "../cost/sources";
 import type { QuantityDelta } from "../graph/types";
 import type { PackSet } from "../packs/set";
+import { SIZE_GROUP_SEPARATOR } from "./delta";
 import type { CostBasis, CostParty, CostRate, Money } from "./types";
 
 /**
@@ -10,7 +11,9 @@ import type { CostBasis, CostParty, CostRate, Money } from "./types";
  * process (round 8b, lane O): "+42 ft of TEST-0100 at that company's rate".
  * Two companies price the same change privately; neither sees the other's
  * rates, and nothing is stored. Only rows grouped by a classification code
- * (`code:<system>:<code>`) can meet a rate; a rate scoped to one stage or
+ * (`code:<system>:<code>`) can meet a rate. A sized run's row
+ * (`code:<system>:<code>|<size>`) meets its code's rate, as `priceTakeoff`
+ * prices it: lists have no size-scoped rates. A rate scoped to one stage or
  * type doesn't apply to a change summed across them, so only a list's
  * general rate for the code and measure is used. A code with no rate says
  * so, never $0.
@@ -45,6 +48,22 @@ function parseCodeGroup(group: string): { readonly system: string; readonly code
   return { system: rest.slice(0, at), code: rest.slice(at + 1) };
 }
 
+/**
+ * The general rate for a row's code and measure. The whole group is tried
+ * first, then each prefix before a size separator, longest first: a sized
+ * row's size label is free text and may hold `:` or `|`. The key alone can't
+ * tell code `A|B` from code `A` sized `B`, so a code holding `|` with no rate
+ * of its own takes its prefix's rate, and a rated `A|B` wins over `A` sized `B`.
+ */
+function rateForGroup(general: ReadonlyMap<string, CostRate>, group: string, measure: string): CostRate | undefined {
+  for (let end = group.length; end > 0; end = group.lastIndexOf(SIZE_GROUP_SEPARATOR, end - 1)) {
+    const code = parseCodeGroup(group.slice(0, end));
+    const rate = code ? general.get(`${code.system}\u0000${code.code}\u0000${measure}`) : undefined;
+    if (rate) return rate;
+  }
+  return undefined;
+}
+
 function asUnit(code: string): UnitCode | null {
   return unitCandidates(code).find((c) => c === code) ?? null;
 }
@@ -62,8 +81,7 @@ export function priceQuantityDeltas(deltas: readonly QuantityDelta[], set: PackS
   const noRate: { group: string; label: string }[] = [];
   let total = zeroMoney(source.currency);
   for (const d of deltas) {
-    const code = parseCodeGroup(d.group);
-    const rate = code ? general.get(`${code.system}\u0000${code.code}\u0000${d.measure}`) : undefined;
+    const rate = rateForGroup(general, d.group, d.measure);
     const from = asUnit(d.unit);
     const per = rate ? asUnit(rate.per) : null;
     if (!rate || !from || !per) {
