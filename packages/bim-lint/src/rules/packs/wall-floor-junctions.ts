@@ -33,20 +33,13 @@ function clearanceMessage(end: WallEnd, marker: Witness, other: Witness | null, 
     const location = w.offAxis ? " at its edge," : " at";
     return `${relative} ${surface}${location} station ${lengthText(w.stationMm, units)}`;
   };
-  const first = `Wall ${end} is ${observed(marker)}`;
-  if (end === "top") {
-    const error = distanceText(Math.abs(marker.deltaMm), units, fine);
-    const message = `${first} (${error} too ${marker.deltaMm > 0 ? "low" : "high"}, planned ${planned}).`;
-    if (!other) return message;
-    const both = `${message} Also ${observed(other)}.`;
-    if (clip(both) === both) return both;
-    return `${message} Also too ${other.deltaMm > 0 ? "low" : "high"} elsewhere.`;
-  }
-  const suffix = ` (planned ${planned}).`;
-  if (!other) return first + suffix;
-  const both = `${first} and ${observed(other)}${suffix}`;
-  if (clip(both) === both) return both;
-  return `${first}; also too ${other.deltaMm > 0 ? "low" : "high"} elsewhere${suffix}`;
+  // A positive delta leaves the wall end short of its intended height.
+  const direction = (w: Witness) => (w.deltaMm > 0 ? "low" : "high");
+  const error = distanceText(Math.abs(marker.deltaMm), units, fine);
+  const message = `Wall ${end} is ${observed(marker)} (${error} too ${direction(marker)}, planned ${planned}).`;
+  if (!other) return message;
+  const both = `${message} Also ${observed(other)}.`;
+  return clip(both) === both ? both : `${message} Also too ${direction(other)} elsewhere.`;
 }
 
 function slabJunctionRule(end: WallEnd): RuleDef {

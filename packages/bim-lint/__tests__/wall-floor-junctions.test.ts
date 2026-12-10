@@ -70,7 +70,7 @@ describe("wall base clearance to an explicitly named slab", () => {
       const [hit, ...others] = floor(check({ ...model, settings: { ...model.settings, unitSystem: units } }));
       expect(others).toEqual([]);
       expect(hit).toMatchObject({ rule: FLOOR, severity: "warning", elementIds: ["slab", "wall"],
-        message: `Wall base is ${lengthText(50, units)} above the slab top at station ${lengthText(0, units)} (planned ${lengthText(0, units)}).` });
+        message: `Wall base is ${lengthText(50, units)} above the slab top at station ${lengthText(0, units)} (${lengthText(50, units)} too high, planned ${lengthText(0, units)}).` });
       expect(hit?.fix).toBeUndefined();
       marker(hit!, 0, 0, 4050);
     }
@@ -90,7 +90,7 @@ describe("wall base clearance to an explicitly named slab", () => {
     const m = fixture({ outline: rectangle(2000, 75) });
     const model = withStoredBase(m.head, [[0, 1200], [2000, 500], [4500, 450], [6000, 500]]);
     const [hit] = floor(check(model));
-    expect(hit?.message).toBe(`Wall base is 50 mm below the slab top at its edge, station ${lengthText(4500, "metric")} (planned 0 mm).`);
+    expect(hit?.message).toBe(`Wall base is 50 mm below the slab top at its edge, station ${lengthText(4500, "metric")} (50 mm too low, planned 0 mm).`);
     marker(hit!, 4500, 75, 3950);
 
     const uncovered = fixture({ outline: rectangle(-500, 101) });
@@ -101,7 +101,7 @@ describe("wall base clearance to an explicitly named slab", () => {
     // The base is 120 mm low at station 0 and 140 mm high at station 6000.
     const [both, ...rest] = floor(check(withStoredBase(fixture().head, [[0, 380], [6000, 640]])));
     expect(rest).toEqual([]);
-    expect(both?.message).toBe(`Wall base is 140 mm above the slab top at station ${lengthText(6000, "metric")} and 120 mm below the slab top at station 0 mm (planned 0 mm).`);
+    expect(both?.message).toBe(`Wall base is 140 mm above the slab top at station ${lengthText(6000, "metric")} (140 mm too high, planned 0 mm). Also 120 mm below the slab top at station 0 mm.`);
     marker(both!, 6000, 0, 4140);
 
     // At a slab edge, against the underside and in imperial lengths, both positions would run past the end of the message.
@@ -109,10 +109,12 @@ describe("wall base clearance to an explicitly named slab", () => {
     const imperial = (mm: number) => lengthText(mm, "imperial");
     const low = withStoredBase(edge.head, [[0, 100], [6000, 400]]);
     const high = withStoredBase(edge.head, [[0, 440], [6000, 120]]);
-    for (const [stored, deviation, other, baseMm] of [[low, `${imperial(200)} below`, "high", 3600], [high, `${imperial(140)} above`, "low", 3940]] as const) {
+    for (const [stored, deviation, error, other, baseMm] of [
+      [low, `${imperial(200)} below`, `${imperial(160)} too low`, "high", 3600], [high, `${imperial(140)} above`, `${imperial(180)} too high`, "low", 3940],
+    ] as const) {
       const [hit, ...others] = floor(check({ ...stored, settings: { ...stored.settings, unitSystem: "imperial" } }));
       expect(others).toEqual([]);
-      expect(hit?.message).toBe(`Wall base is ${deviation} the slab underside at its edge, station ${imperial(0)}; also too ${other} elsewhere (planned ${imperial(40)} below).`);
+      expect(hit?.message).toBe(`Wall base is ${deviation} the slab underside at its edge, station ${imperial(0)} (${error}, planned ${imperial(40)} below). Also too ${other} elsewhere.`);
       expect(hit!.message.length).toBeLessThanOrEqual(160);
       marker(hit!, 0, 75, baseMm);
     }
@@ -123,7 +125,7 @@ describe("wall base clearance to an explicitly named slab", () => {
     const model = withStoredBase(m.head, [[0, 600.4], [6000, 600.4]]);
     const [hit, ...others] = floor(check(model, 0));
     expect(others).toEqual([]);
-    expect(hit?.message).toBe("Wall base is 100.4 mm above the slab top at station 0 mm (planned 100 mm above).");
+    expect(hit?.message).toBe("Wall base is 100.4 mm above the slab top at station 0 mm (0.4 mm too high, planned 100 mm above).");
     expect(floor(check(model))).toEqual([]);
   });
 
