@@ -12,7 +12,9 @@ function cause(contact: Exclude<WallEndAttachmentContact, { readonly met: true }
       const rounded = lengthText(contact.gapMm, units);
       return `: it is ${rounded === lengthText(0, units) ? finePositiveLength(contact.gapMm, units) : rounded} away`;
     }
-    case "other_part": return `: it meets that wall's ${contact.meets} instead`;
+    case "other_part": return contact.joinDisabled
+      ? `: it is within reach of that wall's ${contact.meets}, but joining is disabled`
+      : `: it meets that wall's ${contact.meets} instead`;
     case "level": return ": that wall is on another level";
     case "own_end_disallowed": return ": this end is set not to join";
     case "target_end_disallowed": return ": that end is set not to join";

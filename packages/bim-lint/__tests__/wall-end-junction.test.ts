@@ -162,6 +162,13 @@ describe("explicit wall end to wall junction", () => {
     expect(said(storey.head)).toEqual([notJoined("face", "that wall is on another level")]);
   });
 
+  it.each(["partition", "main"])("explains a disabled join on %s at the wrong target part", (wallId) => {
+    const m = walls(0, 0);
+    bind(m, "face");
+    m.ok({ type: "set_element_values", elementIds: [wallId], values: { "join.disallow_start": true } });
+    expect(said(m.head)).toEqual([notJoined("face", "it is within reach of that wall's start, but joining is disabled")]);
+  });
+
   it("gives the gap in the model's units", () => {
     const m = walls(2000, 130);
     bind(m, "face");

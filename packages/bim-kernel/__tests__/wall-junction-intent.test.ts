@@ -109,9 +109,13 @@ describe("the contact a named wall end reports (#416)", () => {
     const m = walls(2000, 130);
     expect(contact(m.head, "face")).toEqual({ met: false, why: "apart", gapMm: 30 });
     expect(contact(m.head, "start")).toEqual({ met: false, why: "apart", gapMm: Math.hypot(2000, 130) });
+  });
 
-    // Past the receiving wall's end the gap runs to its last corner, less half its thickness.
-    const beyond = walls(4500, 130);
-    expect(contact(beyond.head, "face")).toEqual({ met: false, why: "apart", gapMm: Math.hypot(500, 130) - 100 });
+  it.each([
+    [4500, 130, 500, 30],   // Beyond the end, above the north face.
+    [-200, -250, 200, 150], // Before the start, below the south face.
+    [4300, 40, 300, 60],    // Beyond the end, between the two side faces.
+  ])("measures from (%i, %i) to the nearest side-face corner", (x, y, dx, dy) => {
+    expect(contact(walls(x, y).head, "face")).toEqual({ met: false, why: "apart", gapMm: Math.hypot(dx, dy) });
   });
 });
