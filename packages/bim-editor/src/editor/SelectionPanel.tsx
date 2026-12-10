@@ -2,8 +2,7 @@
 
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useCallback, useState } from 'react'
-import { elementClass, fieldProviderRegistry, headlineKindValue, type BimElement, type ModelState, type ParamValue, type PartTypeDefinition, type RunFitting, type RunSegment } from '@permitzip/bim-kernel'
-import { computedQuantityText } from './computed-field-text'
+import { elementClass, fieldProviderRegistry, headlineKindValue, quantityText, type BimElement, type ModelState, type ParamValue, type PartTypeDefinition, type RunFitting, type RunSegment } from '@permitzip/bim-kernel'
 import { Button } from '../ui/button'
 import { Field, FieldGroup, FieldLabel } from '../ui/field'
 import { Input } from '../ui/input'
@@ -296,7 +295,7 @@ function ComputedFieldsSection({ model, element }: { readonly model: ModelState;
     if (raw === null || raw === '' || Array.isArray(raw)) continue
     let text: string
     if (typeof raw === 'number' && f.valueType === 'quantity' && f.kind) {
-      text = computedQuantityText(model, f.kind, raw, f.unit)
+      text = quantityText(model, f.kind, raw, f.unit)
     } else if (typeof raw === 'boolean') {
       text = raw ? 'Yes' : 'No'
     } else {
