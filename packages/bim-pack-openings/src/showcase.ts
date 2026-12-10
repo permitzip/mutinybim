@@ -174,5 +174,13 @@ export function openingsShowcaseCommands(options: ShowcaseOptions): readonly Rec
         { runs: [{ text: "OP-2 is marked NR (explicit). OP-3 has no rating annotation. Neither is a rated duration." }] },
         { runs: [{ text: "The rating handover read reports the annotation source. The reviewer supplies the reading method, if known." }] },
       ] },
+    {
+      type: "create_text_note", itemId: `${p}-access-gaps-note`, ownerId: `${p}-sheet`, at: { x: 24, y: 72 }, width: 270, textSize: 4,
+      paragraphs: [
+        { runs: [{ text: "SHOWCASE EXERCISE: CARD READER REVIEW", bold: true }] },
+        { runs: [{ text: "Without a supplied access level, OP-2 is flagged. Try the openings.access_gaps example to compare the result when a made-up level names it." }] },
+        { runs: [{ text: "A review only. No account, credential or access rule is changed." }] },
+      ],
+    },
   ];
 }
