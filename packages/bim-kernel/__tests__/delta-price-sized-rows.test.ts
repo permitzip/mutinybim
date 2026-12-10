@@ -63,8 +63,20 @@ describe("delta-price-sized-rows", () => {
     expect(price([row(`code:${SYSTEM}:PL|2210|2" copper`)], rates).total).toEqual({ minor: 80_000, currency: "USD" });
   });
 
-  it("can't tell code 'A|B' from code 'A' sized 'B': an unrated 'A|B' takes A's rate", () => {
-    // The row key carries no structure; a structured classification on the row would remove this.
+  it("prices a row by its carried classification, so an unrated code 'A|B' never takes A's rate", () => {
+    const literal: QuantityDelta = { ...row(`code:${SYSTEM}:PL|2210`), classification: { system: SYSTEM, code: "PL|2210" } };
+    const priced = price([literal], [rate("PL", 1_500)]);
+    expect(priced.lines).toEqual([]);
+    expect(priced.noRate).toEqual([{ group: literal.group, label: literal.label }]);
+  });
+
+  it("prices code 'A' sized 'B' at A's rate when the row carries its classification", () => {
+    const sized: QuantityDelta = { ...row(`code:${SYSTEM}:PL-2210|2" copper`), classification: { system: SYSTEM, code: "PL-2210" } };
+    expect(price([sized], [rate("PL-2210", 1_500)]).total).toEqual({ minor: 60_000, currency: "USD" });
+  });
+
+  it("still parses an old row without a classification: an unrated 'A|B' takes A's rate", () => {
+    // Rows stored before `classification` existed carry only the key, which can't tell `A|B` from `A` sized `B`.
     expect(price([row(`code:${SYSTEM}:PL|2210`)], [rate("PL", 1_500)]).total).toEqual({ minor: 60_000, currency: "USD" });
   });
 

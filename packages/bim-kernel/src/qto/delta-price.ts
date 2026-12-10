@@ -49,16 +49,20 @@ function parseCodeGroup(group: string): { readonly system: string; readonly code
 }
 
 /**
- * The general rate for a row's code and measure. The whole group is tried
- * first, then each prefix before a size separator, longest first: a sized
- * row's size label is free text and may hold `:` or `|`. The key alone can't
- * tell code `A|B` from code `A` sized `B`, so a code holding `|` with no rate
- * of its own takes its prefix's rate, and a rated `A|B` wins over `A` sized `B`.
+ * The general rate for a row's code and measure. A row that carries its
+ * classification is priced by that code alone: its size is not part of the
+ * code, so code `A|B` never borrows `A`'s rate, and code `A` sized `B` uses
+ * `A`'s. A row stored without the classification (before the field existed)
+ * is parsed from its group key: the whole group is tried first, then each
+ * prefix before a size separator, longest first, because the key can't tell
+ * code `A|B` from code `A` sized `B`.
  */
-function rateForGroup(general: ReadonlyMap<string, CostRate>, group: string, measure: string): CostRate | undefined {
-  for (let end = group.length; end > 0; end = group.lastIndexOf(SIZE_GROUP_SEPARATOR, end - 1)) {
-    const code = parseCodeGroup(group.slice(0, end));
-    const rate = code ? general.get(`${code.system}\u0000${code.code}\u0000${measure}`) : undefined;
+function rateForRow(general: ReadonlyMap<string, CostRate>, row: QuantityDelta): CostRate | undefined {
+  const lookup = (system: string, code: string) => general.get(`${system}\u0000${code}\u0000${row.measure}`);
+  if (row.classification) return lookup(row.classification.system, row.classification.code);
+  for (let end = row.group.length; end > 0; end = row.group.lastIndexOf(SIZE_GROUP_SEPARATOR, end - 1)) {
+    const code = parseCodeGroup(row.group.slice(0, end));
+    const rate = code ? lookup(code.system, code.code) : undefined;
     if (rate) return rate;
   }
   return undefined;
@@ -81,7 +85,7 @@ export function priceQuantityDeltas(deltas: readonly QuantityDelta[], set: PackS
   const noRate: { group: string; label: string }[] = [];
   let total = zeroMoney(source.currency);
   for (const d of deltas) {
-    const rate = rateForGroup(general, d.group, d.measure);
+    const rate = rateForRow(general, d);
     const from = asUnit(d.unit);
     const per = rate ? asUnit(rate.per) : null;
     if (!rate || !from || !per) {
