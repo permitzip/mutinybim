@@ -7,6 +7,7 @@ import { DEFAULT_LINT_CONFIG, LintEngine, lintEdit, type Finding } from "../src"
 const FLOOR = "wall-floor-junction-clearance";
 const ROOF = "wall-junction-clearance";
 const TOP_SLAB = "wall-top-slab-clearance";
+const TOP_TARGET = "wall-junction-target";
 const SLAB_ID = asElementId("slab");
 const LINE = { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } as const;
 const rectangle = (startX = -500, startY = -500): Vec2[] => [
@@ -222,15 +223,22 @@ describe("wall top clearance to an explicitly named overhead slab", () => {
     marker(hit!, 2000, 75, 4060);
   });
 
-  it("does not infer an attachment or classify a deleted structure as a slab", () => {
+  it("does not infer an attachment, and reports a deleted structure as a missing target, not as a slab", () => {
     const m = fixture({ baseSurface: null, topSurface });
     const stale = withStoredBase(m.head, [[0, 0], [6000, 0]], 230);
     const wall = element(stale, "wall");
     if (wall.kind !== "wall" || wall.placement?.kind !== "line") throw new Error("Expected a line-placed wall");
-    for (const binding of [undefined, { to: "structure" }, { to: "structure", elementId: asElementId("deleted") }] as const) {
-      const model = { ...stale, elements: { ...stale.elements, wall: { ...wall, placement: { ...wall.placement, topSurface: binding } } } };
-      expect(check(model).filter(f => f.rule === TOP_SLAB || f.rule === "wall-junction-target")).toEqual([]);
-    }
+    const placement = wall.placement;
+    const topFindings = (binding: SurfaceBinding | undefined) => {
+      const model = { ...stale, elements: { ...stale.elements, wall: { ...wall, placement: { ...placement, topSurface: binding } } } };
+      return check(model).filter(f => f.rule === TOP_SLAB || f.rule === TOP_TARGET);
+    };
+    expect(topFindings(undefined)).toEqual([]);
+    expect(topFindings({ to: "structure" })).toEqual([]);
+    expect(topFindings({ to: "structure", elementId: asElementId("deleted") })).toEqual([expect.objectContaining({
+      rule: TOP_TARGET, elementIds: ["deleted", "wall"],
+      message: "The element this wall top was attached to is missing. Choose a new target.",
+    })]);
   });
 
   it("resolves and restores the finding on slab-only edits in a narrow incremental scope", () => {
@@ -245,6 +253,8 @@ describe("wall top clearance to an explicitly named overhead slab", () => {
     const deleted = { ...m.head, elements: { ...m.head.elements, wall: element(stale, "wall") } };
     const result = lintEdit(engine, { before: stale, after: deleted, changedIds: [SLAB_ID], options: { config: DEFAULT_LINT_CONFIG }, budgetMs: Infinity });
     expect(result.resolved).toContain(hit!.id);
+    expect(result.new.filter(f => f.rule === TOP_TARGET).map(f => f.msg))
+      .toEqual(["The element this wall top was attached to is missing. Choose a new target."]);
     const restored = { ...stale, revision: asRevision(deleted.revision + 1) };
     const restoredResult = lintEdit(engine, { before: deleted, after: restored, changedIds: [SLAB_ID], options: { config: DEFAULT_LINT_CONFIG }, budgetMs: Infinity });
     expect(restoredResult.new.filter(f => f.rule === TOP_SLAB)).toEqual([
