@@ -24,3 +24,4 @@ export * from "./tiers";
 export * from "./library";
 export { openingsShowcaseCommands, OPENINGS_SHOWCASE_SHEET, OPENINGS_SHOWCASE_DOORS, OPENINGS_SHOWCASE_TABLE_IDS, type ShowcaseOptions } from "./showcase";
 export { openings, OPENINGS_SCRIPT_ENTRIES, type OpeningsScriptEntry, type OpeningsScriptName, type LibraryHit } from "./script-api";
+export { type DoorRatingSelection, type DoorReadingMethod, type DoorRatingHandoverRow } from "./rating-handover";

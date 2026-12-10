@@ -14,7 +14,7 @@ import { doorOf } from "./door-facts";
 import { openings } from "./script-api";
 
 /** The read ids, in the order the README lists them. */
-export const OPENINGS_READ_IDS = ["openings.check", "openings.check_door", "openings.read_part", "openings.records", "openings.rule_tiers", "openings.sort_findings", "openings.showcase_commands"] as const;
+export const OPENINGS_READ_IDS = ["openings.check", "openings.check_door", "openings.door_rating_handover", "openings.read_part", "openings.records", "openings.rule_tiers", "openings.sort_findings", "openings.showcase_commands"] as const;
 export type OpeningsReadId = (typeof OPENINGS_READ_IDS)[number];
 
 const refuse = (refused: string): PackRefusal => ({ refused });
@@ -54,6 +54,9 @@ const CHECK_INPUT = z.strictObject({
   weathering: REQUIREMENT,
 });
 const CHECK_DOOR_INPUT = z.strictObject({ elementId: id });
+const RATING_HANDOVER_INPUT = z.strictObject({
+  doors: z.array(z.strictObject({ elementId: id.max(128), readBy: z.enum(["geometric", "visual", "held"]).optional() })).min(1).max(200),
+});
 const READ_PART_INPUT = z.strictObject({ text });
 const RECORDS_INPUT = z.strictObject({ code: text });
 const SHOWCASE_INPUT = z.strictObject({
@@ -94,6 +97,15 @@ export const OPENINGS_READS: readonly PackReadDef[] = [
       if (!doorOf(el)) return { elementId: p.elementId, check: null, why: `${p.elementId} isn't a door` };
       const check = openings.checkDoor(model, p.elementId);
       return check ? { elementId: p.elementId, check } : { elementId: p.elementId, check: null, why: `${p.elementId} fills no opening-library field` };
+    },
+  },
+  {
+    id: "openings.door_rating_handover",
+    label: "Openings: handover rating annotations for selected doors, with explicit not-rated and unannotated values kept separate",
+    run(model, input) {
+      const p = parsed(RATING_HANDOVER_INPUT, input, "openings.door_rating_handover");
+      if (isRefusal(p)) return p;
+      return openings.doorRatingHandover(model, p.doors.map((door) => ({ elementId: door.elementId, ...(door.readBy ? { readBy: door.readBy } : {}) })));
     },
   },
   {

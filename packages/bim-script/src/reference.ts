@@ -361,12 +361,16 @@ export function scriptAddOnReads(): readonly ScriptReadEntry[] {
   }).sort((a, b) => codePointOrder(a.name, b.name));
 }
 
-/** One opt-in read's topic; the optional Showcase read (`<addOn>.showcase_commands`) comes with its worked script, examples/opt-in/showcase.ts. */
+/**
+ * One opt-in read's topic, with its worked script where the kit has one: examples/opt-in/<the read id with its dots and
+ * underscores as dashes>.ts, or for an add-on's Showcase read (`<addOn>.showcase_commands`) the shared showcase.ts.
+ */
 export function scriptAddOnReadTopic(name: string) {
   const key = name.trim().toLowerCase();
   const read = scriptAddOnReads().find((r) => r.name.toLowerCase() === key);
-  const example = read && read.name === `${read.addOn}.showcase_commands` ? OPT_IN_EXAMPLE_SOURCES["showcase"] : undefined;
-  return read && example ? { ...read, example } : read;
+  if (!read) return read;
+  const example = OPT_IN_EXAMPLE_SOURCES[read.name.replace(/[._]/g, "-")] ?? (read.name === `${read.addOn}.showcase_commands` ? OPT_IN_EXAMPLE_SOURCES["showcase"] : undefined);
+  return example ? { ...read, example } : read;
 }
 
 /** A JSON Schema as a TypeScript type. `$ref` (recursive shapes) read as unknown. */
