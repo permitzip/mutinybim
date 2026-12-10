@@ -32,12 +32,13 @@ it("writes no file when a later export in the batch is refused", async () => {
   });
   const output = await runScript(script, { slice: sliceModel(model, script.manifest.reads), values: {}, scriptHash: "export-batch-800" });
   if (output.kind !== "edits") throw new Error(`expected edits, got ${output.kind}`);
-  expect(output.exports).toHaveLength(2);
+  const requests = output.exports ?? [];
+  expect(requests).toHaveLength(2);
 
   const outDir = await mkdtemp(path.join(tmpdir(), "mutinybim-export-batch-"));
   try {
     const exporter = localScriptFileExporter(outDir);
-    await expect(exporter(null, { project_id: "local", model_id: model.modelId }, model, output.exports!)).rejects.toThrow(/IFC writes model, not one level\. Nothing was written/);
+    await expect(exporter(null, { project_id: "local", model_id: model.modelId }, model, requests)).rejects.toThrow(/IFC writes model, not one level\. Nothing was written/);
     const written = await readdir(path.join(outDir, model.modelId));
     expect(written).toEqual([]);
   } finally {
@@ -52,15 +53,14 @@ it("keeps two same-named exports in one batch as two files", async () => {
   const request = (unit: "mm" | "in"): ScriptExportRequest => ({ target: "stl", scope: { kind: "elements", ids: [wall.id] }, label: `wall in ${unit}`, fileName: "same.stl", unit });
   const outDir = await mkdtemp(path.join(tmpdir(), "mutinybim-export-names-"));
   // Both saves in the same millisecond, as a batch usually gets them.
-  const clock = jest.spyOn(Date.prototype, "toISOString").mockReturnValue("2026-12-10T12:00:00.000Z");
+  const sameMillisecond = () => new Date("2026-12-10T12:00:00.000Z");
   try {
-    const exported = await localScriptFileExporter(outDir)(null, { project_id: "local", model_id: model.modelId }, model, [request("mm"), request("in")]);
+    const exported = await localScriptFileExporter(outDir, sameMillisecond)(null, { project_id: "local", model_id: model.modelId }, model, [request("mm"), request("in")]);
     expect(exported).toHaveLength(2);
-    expect(exported[0]!.sha256).not.toBe(exported[1]!.sha256);
+    expect(new Set(exported.map((f) => f.sha256)).size).toBe(2);
     expect(new Set(exported.map((f) => f.filePath)).size).toBe(2);
     expect(await readdir(path.join(outDir, model.modelId))).toHaveLength(2);
   } finally {
-    clock.mockRestore();
     await rm(outDir, { recursive: true, force: true });
   }
 }, 120_000);
