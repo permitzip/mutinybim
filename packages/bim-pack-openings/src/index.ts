@@ -10,7 +10,7 @@ export { RATING_RULES } from "./rules/rating";
 export { CLOSING_RULES } from "./rules/closing";
 export { HARDWARE_RULES } from "./rules/hardware";
 export { OPENINGS_PARAMETER_SET, LIBRARY_PARAMETER_SET } from "./parameters";
-export { HARDWARE_SET_ROW, HARDWARE_SET_SCHEMA, CLOSING_DEVICES, LATCHING, HOLD_OPEN, PAIR_HARDWARE, HANDED, ELECTRIFIED_LOCKS, EGRESS_SIDES, MECHANICAL_LOCKS, CLOSING_LEAVES, RESTRAINT_RELEASES, RESTRAINTS_MAX, type HardwareSetEntry } from "./hardware-sets";
+export { HARDWARE_SET_ROW, HARDWARE_SET_SCHEMA, HARDWARE_SET_SAVE_SCHEMA, hardwareSetContradiction, CLOSING_DEVICES, LATCHING, HOLD_OPEN, PAIR_HARDWARE, HANDED, ELECTRIFIED_LOCKS, EGRESS_SIDES, MECHANICAL_LOCKS, CLOSING_LEAVES, RESTRAINT_RELEASES, RESTRAINTS_MAX, type HardwareSetEntry } from "./hardware-sets";
 export { DOOR_SCHEDULE, HARDWARE_SET_FORM, HARDWARE_SET_TEMPLATE } from "./schedules";
 export { ratingState, isUnratedLike, fireResistanceRow, type RatingState } from "./ratings";
 export { doorOf, doorName, resolveSet, withRecord, doorOperation, doorHanding, readHanding, OPERATION_KEY, type Door, type SetState, type DoorOperation, type HandingState } from "./door-facts";
