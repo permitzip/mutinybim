@@ -79,6 +79,9 @@ rule reads, so no existing rule's `version` moves.
   whether it came from the instance or its type, with the inspection method supplied by the caller or left unknown.
   `openings.door_rating_mismatch` now says whether an unrated door was marked not rated or has no rating written
   (wording only). Existing rating thresholds and rule severities are unchanged.
+- `openings.access_gaps` (idea 371, first step; entry point `openings.accessGaps`): the doors with a card reader
+  that none of the access levels a script names lets anyone through. It saves nothing, so every door is flagged or
+  cleared exactly as before.
 
 ## Loading it in a host (opt-in)
 
@@ -111,6 +114,7 @@ reaches a host through the opt-in add-on list from #447 (see `docs/YOUR-FIRST-AD
 | `openings.ruleTiers(rules?)` | each rule's tier (life safety first), its "not checked" list and citation slot |
 | `openings.sortFindings(findings)` | findings in the safety-first order, each with its tier |
 | `openings.doorRatingHandover(model, doors)` | read-only rating handover for selected doors, with rating field provenance and supplied reading method |
+| `openings.accessGaps(model, levels)` | the doors whose security type has a card reader, and each one no access level given names |
 | `openings.showcaseCommands(options)` | the Showcase sheet's commands (step 2) |
 
 Each entry has a summary, a signature and a worked example; a test runs every example. All are read only.
@@ -132,6 +136,7 @@ detached values.
 | `openings.rule_tiers` | `{ rules? }` | `{ tiers, rules: [{ rule, tier, notCheckedFor, citation }] }` |
 | `openings.sort_findings` | `{ findings }` (as `checks.clashes` gives them) | `{ findings }`, sorted, each with `tier` |
 | `openings.door_rating_handover` | `{ doors: [{ elementId, readBy? }] }` (1–200 doors, one row each) | `{ doors }`, with status, annotation, rated duration where known, and reading method |
+| `openings.access_gaps` | `{ levels: [{ name, doors }] }` (door ids) | `{ readerDoors, unnamed, unclear, notes }`; `unnamed` lists the card-reader doors no level names |
 | `openings.showcase_commands` | `{ levelId, idPrefix?, origin?, tables? }` | `{ commands }`, for `ctx.editSteps` or `ctx.edit` |
 
 ```ts
@@ -151,6 +156,11 @@ Blank annotation, explicit NR/zero, and held/unreadable are distinct. None is re
   a read can't tell that from an element that doesn't exist, so `check_door` refuses an absent id naming both: add
   "opening" to `reads.kinds` (or the id to `reads.ids`), or there's no such element. `showcase_commands` does the same
   for a level (`reads.levels`).
+- `access_gaps` needs every door, since a card-reader door it can't see is exactly what it looks for: a script whose
+  reads leave out "opening" is refused. The access levels are the script's own input; nothing is saved. A door has a
+  card reader when the opening library's "Reader" column for its security type starts with "Yes"; one that starts
+  with "No" has none, and anything else (project-specific, TBD, a code the library doesn't hold) is listed as
+  `unclear`, never guessed. A door that names no security type isn't counted as a reader door.
 - `showcase_commands` keeps the once-per-model rule for the example tables, which reads the model's catalog records.
   When it can see none (the script's reads leave out "service_catalog", or the model has none), it refuses rather
   than guess. `tables: "add"` says the model has no rating or exit table, and adds both; `tables: "never"` adds none.

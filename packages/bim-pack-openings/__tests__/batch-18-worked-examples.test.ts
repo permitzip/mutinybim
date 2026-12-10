@@ -25,6 +25,8 @@ const EXPECTED: Record<string, unknown> = {
   // The model already holds the example tables, so the commands add none: the sets, doors, the plan-overlap demo (a
   // wall, its door and two cabinets), view, sheet, viewport and the rating handover note.
   "openings.showcaseCommands": ["create_element", "save_catalog_entry", "save_catalog_entry", "save_catalog_entry", "create_hosted", "create_hosted", "create_hosted", "create_element", "create_hosted", "create_element", "create_element", "create_view", "create_sheet", "place_viewport", "create_text_note"],
+  // Idea #371: the electrified office door has a card reader; the one level names only the stair door, which has none.
+  "openings.accessGaps": ["OP-2 has a card reader but no access level"],
 };
 
 /** The batch 16 check, kept here to show what it let through. */
