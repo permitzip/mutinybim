@@ -109,6 +109,30 @@ it("changes the unlocked items on the row, leaves the locked one, and undoes as 
   expect([zone(undone, "sd-1"), zone(undone, "sd-2"), zone(undone, "sd-3")]).toEqual(["North", "South", "East"]);
 });
 
+it("keeps a second visible row and the locked item unchanged", () => {
+  let base = seed();
+  base = ok(base, {
+    type: "place_part", partId: "sd-unselected", typeId: "pt-sd-12",
+    partType: { ...diffuser, typeName: "12x12 Plaque" }, levelId: "lvl-1",
+    position: { x: 10000, y: 1000 }, offsetMm: 2700, mark: "SD-UNSELECTED",
+    values: { zone_note: "Other zone" },
+  } as Command).model;
+  base = ok(base, { type: "set_element_locks", ids: ["sd-2"], locked: true } as Command).model;
+  const session = openSchedule(base, grouped, { registry: builtinRegistryBuilder().build(), viewId: "grouped", revision: base.revision });
+  const rows = session.rows();
+  expect(rows.rowCount).toBe(2);
+  expect(rows.elementIds).toEqual(["sd-unselected", "sd-1"]);
+  const plan = session.planEdit({ rowKey: rows.rowKeys[1]!, columnId: "zone_note", value: "West" });
+  expect(plan.ok).toBe(true);
+  if (!plan.ok) return;
+  expect(plan.affectedElementIds).toEqual(["sd-1", "sd-3"]);
+  const edit = ok(base, { type: "batch_edits", label: "Grouped row edit", commands: [...plan.commands] } as unknown as Command);
+  expect(zone(edit.model, "sd-1")).toBe("West");
+  expect(zone(edit.model, "sd-3")).toBe("West");
+  expect(edit.model.elements["sd-2"]).toEqual(base.elements["sd-2"]);
+  expect(edit.model.elements["sd-unselected"]).toEqual(base.elements["sd-unselected"]);
+});
+
 it("leaves an item held by a locked group, the same as the commit would", () => {
   let m = seed();
   m = ok(m, { type: "create_group", groupId: "held", name: "Held" } as Command).model;

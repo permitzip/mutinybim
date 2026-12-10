@@ -4418,8 +4418,8 @@ export const documents = {
   /**
    * Edits cells on a list schedule through each column's kernel field writer —
    * supporting type-scoped `part_type` `typeParams` columns and grouped
-   * (`itemize: false`) rows (updating all instances of the type or all items on
-   * the grouped row in one script edit).
+   * (`itemize: false`) rows. Type-scoped writes update the type. An instance
+   * write updates only unlocked items on the selected row in one script edit.
    */
   editScheduleCells(ctx: ScriptContext, schedule: string, edits: readonly ScheduleCellEditSpec[]): ScheduleCellEditResult {
     if (edits.length === 0) throw new ScriptRunError("editScheduleCells requires at least one cell edit.");
