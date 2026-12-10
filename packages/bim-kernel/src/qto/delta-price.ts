@@ -3,7 +3,7 @@ import { pricingCoverage, type PricingCoverage } from "../cost/price";
 import { costSourceFor, type ReaderCostSources, type ReaderParty } from "../cost/sources";
 import type { QuantityDelta } from "../graph/types";
 import type { PackSet } from "../packs/set";
-import { SIZE_GROUP_SEPARATOR } from "./size-group";
+import { SIZE_GROUP_SEPARATOR, parseCodeGroup } from "./size-group";
 import type { CostBasis, CostParty, CostRate, Money } from "./types";
 
 /**
@@ -38,14 +38,6 @@ export interface PricedDelta {
   readonly total: Money;
   /** Whether every delta was priced, only some were priced, or none had a rate. */
   readonly coverage: PricingCoverage;
-}
-
-function parseCodeGroup(group: string): { readonly system: string; readonly code: string } | null {
-  if (!group.startsWith("code:")) return null;
-  const rest = group.slice("code:".length);
-  const at = rest.lastIndexOf(":");
-  if (at <= 0 || at === rest.length - 1) return null;
-  return { system: rest.slice(0, at), code: rest.slice(at + 1) };
 }
 
 /**

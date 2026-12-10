@@ -66,3 +66,19 @@ it("prices +40 ft of 2\" copper at the code's rate, as the takeoff does", () => 
     expect(priced.lines[0]?.label).toBe(deltas[0]?.label);
   });
 });
+
+it("carries the run's code apart from its size, so an unrated code 'PL|2210' never takes PL's rate", () => {
+  const set = PackSet.create([PLUMBING_GAS_PACK]);
+  const literalStored = { ...stored, classification: [{ system, code: "PL|2210" }] };
+  const literal: BimElement = literalStored;
+  const prefixOnly: CostSourceDef = { ...book, rates: () => book.rates().map((r) => ({ ...r, classification: { system, code: "PL" } })) };
+  const before = modelOf([levelRecord()]);
+  const after = modelOf([levelRecord(), literal]);
+  withPackSet(set, () => {
+    const deltas = quantityDeltasBetween(before.elements, after.elements, ["p1"], { system });
+    expect(deltas.map((d) => d.classification)).toEqual([{ system, code: "PL|2210" }]);
+    const priced = priceQuantityDeltas(deltas, set, "book.gc", "gc-acme", [prefixOnly]);
+    expect(priced.lines).toEqual([]);
+    expect(priced.noRate).toHaveLength(1);
+  });
+});

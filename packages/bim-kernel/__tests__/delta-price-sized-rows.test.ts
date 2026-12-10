@@ -10,6 +10,7 @@
  */
 import { priceQuantityDeltas, type CostRate, type CostSourceDef, type QuantityDelta } from "../src";
 import { PackSet } from "../src/packs";
+import { gateCostByBasis } from "../src/lifecycle/freeze";
 
 const SYSTEM = "firm:cost_codes";
 
@@ -78,6 +79,14 @@ describe("delta-price-sized-rows", () => {
   it("still parses an old row without a classification: an unrated 'A|B' takes A's rate", () => {
     // Rows stored before `classification` existed carry only the key, which can't tell `A|B` from `A` sized `B`.
     expect(price([row(`code:${SYSTEM}:PL|2210`)], [rate("PL", 1_500)]).total).toEqual({ minor: 60_000, currency: "USD" });
+  });
+
+  it("prices a gate line by its whole code, so an unrated code 'A|B' never takes A's rate", () => {
+    // Gate lines are never sized: `code:<system>:PL|2210` is code `PL|2210`.
+    const line = { group: `code:${SYSTEM}:PL|2210`, label: "PL|2210", measure: "qto.length", unit: "m", total: 40 * 0.3048, byBasis: { not_recorded: 40 * 0.3048 }, elementCount: 1 };
+    const pricing = { sourceId: "book.gc", reader: "gc-acme", extra: [book([rate("PL", 1_500)])] };
+    expect(gateCostByBasis([line], pricing, PackSet.create([]))).toEqual({});
+    expect(gateCostByBasis([line], { ...pricing, extra: [book([rate("PL|2210", 1_500)])] }, PackSet.create([])).not_recorded).toMatchObject({ minor: 60_000 });
   });
 
   it("leaves a sized row with no rate for its code in noRate, never $0 priced", () => {
