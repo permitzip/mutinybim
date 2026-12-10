@@ -16,22 +16,25 @@ import { FT, levelRecord, modelOf } from "../../bim-kernel/__tests__/q7-fixtures
 const system = "firm:cost_codes";
 const code = "PL-2210";
 
-const pipe = {
+const stored = {
   id: asElementId("p1"),
-  kind: "run_segment",
+  kind: "run_segment" as const,
   version: 1,
   authoredRev: {},
-  domain: "pipe",
+  domain: "pipe" as const,
   systemId: asElementId("sys"),
   levelId: asElementId("lvl-1"),
   start: { x: 0, y: 0, z: 0 },
   end: { x: 40 * FT, y: 0, z: 0 },
-  size: { shape: "pipe", nominalMm: 50.8, material: "copper" },
+  size: { shape: "pipe", nominalMm: 50.8, material: "copper" } as const,
   links: {},
   branches: [],
   flow: 0,
   classification: [{ system, code }],
-} as unknown as BimElement;
+};
+// A stored record carries `classification` beside its typed fields (resolveClassification reads it);
+// assigning the value, not the literal, keeps every typed field checked without a cast.
+const pipe: BimElement = stored;
 
 const book: CostSourceDef = {
   id: "book.gc",

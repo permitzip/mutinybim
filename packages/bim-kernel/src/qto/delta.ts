@@ -4,6 +4,7 @@ import type { BimElement } from "../types";
 import { carryHostedIndex, hostIdOf } from "./hosted";
 import { measureElement } from "./measure";
 import { qtoGroupOf, type QtoGroup } from "./group";
+import { SIZE_GROUP_SEPARATOR } from "./size-group";
 import type { MeasureDef } from "./types";
 
 /**
@@ -19,9 +20,6 @@ import type { MeasureDef } from "./types";
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
-
-/** Between a row's group key and its size ("code:<system>:<code>|2\" copper"): sized runs sum per size. */
-export const SIZE_GROUP_SEPARATOR = "|";
 
 /** The measured element accounting for part of a quantity change. */
 export interface QuantityContributor {

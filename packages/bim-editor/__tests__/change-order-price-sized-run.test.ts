@@ -22,8 +22,7 @@ const HEADER = 'show-hall-supply-s1'
 it('prices removing the Showcase chilled-water header at the code rate', async () => {
   installFirstPartyAddOns()
   const before = createShowcaseDemoModel('showcase-779')
-  const after = { ...before.elements }
-  delete after[HEADER]
+  const after = Object.fromEntries(Object.entries(before.elements).filter(([id]) => id !== HEADER))
   const deltas = quantityDeltasBetween(before.elements, after, [HEADER], { system: 'firm:csi_2018' })
   expect(deltas.map((d) => d.group)).toEqual(['code:firm:csi_2018:23 64 26|4" Sch 40 steel'])
 

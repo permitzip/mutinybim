@@ -3,7 +3,7 @@ import { pricingCoverage, type PricingCoverage } from "../cost/price";
 import { costSourceFor, type ReaderCostSources, type ReaderParty } from "../cost/sources";
 import type { QuantityDelta } from "../graph/types";
 import type { PackSet } from "../packs/set";
-import { SIZE_GROUP_SEPARATOR } from "./delta";
+import { SIZE_GROUP_SEPARATOR } from "./size-group";
 import type { CostBasis, CostParty, CostRate, Money } from "./types";
 
 /**
