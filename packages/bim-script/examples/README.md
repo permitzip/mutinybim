@@ -18,6 +18,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`commercial-kitchen-dwv-grease.ts`](commercial-kitchen-dwv-grease.ts) | Commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through a grease interceptor, separate indirect/clear-water waste, named soil stack, IPC 708 cleanouts, under-slab DWV plan, and riser on sheet P-101. |
 | [`wall-junctions.ts`](wall-junctions.ts) | Checks an uncovered span in plan and a 150 mm wall-top gap under a gable ridge with `checks.clashReport({ types: ["junctions"] })`, then verifies both repairs. |
 | [`wall-floor-junctions.ts`](wall-floor-junctions.ts) | Checks a wall whose base could not follow its named slab after the slab was raised. Restores the wall's intended height with its 40 mm offset preserved. |
+| [`wall-top-slab-clearance.ts`](wall-top-slab-clearance.ts) | Lowers the slab over a wall, measures the wall top against the underside, then restores the designed 20 mm clearance. For a flush attachment, see the core wall at grid 2 on [Showcase sheet A-201](../../../docs/guide/images/showcase-wall-top-slab.png). |
 
 ## Run one with an assistant
 

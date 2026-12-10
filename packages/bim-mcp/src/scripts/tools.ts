@@ -458,14 +458,14 @@ function scopedSurfaceReader(helpers: ScriptToolHelpers, extra: unknown, args: M
       }
       const bound = surfaceBoundPlacement(element);
       if (!bound) continue;
-      for (const id of [bound.topSurface?.elementId, bound.baseSurface?.elementId]) {
+      for (const [binding, slabRole] of [[bound.topSurface, "structure"], [bound.baseSurface, "floor"]] as const) {
         // Keep deletions made by a preview, even while the stored revision still contains the surface.
-        if (id === undefined) continue;
+        if (binding?.elementId === undefined) continue;
+        const id = binding.elementId;
         const target = model.elements[id];
         if (!target && !base.elements[id]) needed.add(id);
         // A slab within the area may still have a cut hosted outside it.
-        if (cutKinds.length > 0 && target?.kind === "slab" && base.elements[id] &&
-            bound.baseSurface?.to === "floor" && bound.baseSurface.elementId === id) needed.add(id);
+        if (cutKinds.length > 0 && target?.kind === "slab" && base.elements[id] && binding.to === slabRole) needed.add(id);
       }
     }
     if (needed.size === 0) return model;
