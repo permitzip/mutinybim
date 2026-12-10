@@ -11,4 +11,9 @@ describe('Selection panel lengths follow the model units', () => {
     expect(computedQuantityText(metric, 'length', lengthSi)).toBe('3 048 mm')
     expect(computedQuantityText(imperial, 'length', lengthSi)).toBe(`10'-0"`)
   })
+
+  it('leaves other quantities, such as force, on their existing units', () => {
+    const forceSi = 4448.2216
+    expect(computedQuantityText(metric, 'force', forceSi)).toBe(computedQuantityText(imperial, 'force', forceSi))
+  })
 })
