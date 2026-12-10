@@ -42,6 +42,8 @@ export interface TextDrawStyle {
   readonly fontFamily?: string;
   readonly mask?: boolean;
   readonly color?: string;
+  /** Counter-clockwise rotation angle in model space (degrees) when text turns with an element. */
+  readonly rotationDeg?: number;
 }
 
 export type LineFn = (a: Vec2, b: Vec2, pen: Pen, dash?: number[]) => void;
@@ -1446,30 +1448,44 @@ export function drawPartSymbol(
       case "text": {
         const baseAt = w(s.at);
         const uScale = s.units === "paper" ? viewScale * symScale : 1;
+        const withPart = s.orientation === "with_part";
+        const rotDeg = withPart ? part.rotationDeg : 0;
         let anchor = s.anchor;
         let rawAt = baseAt;
         if (s.uprightOffset) {
-          let ox = s.uprightOffset[0];
-          const oy = s.uprightOffset[1];
-          // When a wall-mounted part faces -X (mounted on an east/right wall), a positive
-          // start-anchored uprightOffset (+X) would push the label back into the host wall;
-          // mirror it to the room-facing side (-X, end-anchored) so labels stay clear of walls.
-          const normal = sub(w({ x: 0, y: 1 }), part.position);
-          if (anchor === "start" && ox > 0 && normal.x < -0.5) {
-            ox = -ox;
-            anchor = "end";
-          } else if (anchor === "end" && ox < 0 && normal.x > 0.5) {
-            ox = -ox;
-            anchor = "start";
+          if (withPart) {
+            rawAt = w({ x: s.at.x + s.uprightOffset[0] * uScale, y: s.at.y + s.uprightOffset[1] * uScale });
+          } else {
+            let ox = s.uprightOffset[0];
+            const oy = s.uprightOffset[1];
+            // When a wall-mounted part faces -X (mounted on an east/right wall), a positive
+            // start-anchored uprightOffset (+X) would push the label back into the host wall;
+            // mirror it to the room-facing side (-X, end-anchored) so labels stay clear of walls.
+            const normal = sub(w({ x: 0, y: 1 }), part.position);
+            if (anchor === "start" && ox > 0 && normal.x < -0.5) {
+              ox = -ox;
+              anchor = "end";
+            } else if (anchor === "end" && ox < 0 && normal.x > 0.5) {
+              ox = -ox;
+              anchor = "start";
+            }
+            rawAt = { x: baseAt.x + ox * uScale, y: baseAt.y + oy * uScale };
           }
-          rawAt = { x: baseAt.x + ox * uScale, y: baseAt.y + oy * uScale };
         }
         // Paper-space symbols plot at fixed paper mm (`heightMm * symScale`); model-space symbols plot
         // proportionally to their geometry (`heightMm / viewScale`, already scaled by `minPaperMm` boost in `part-outline.ts`).
         const sizeMm = s.units === "paper" ? s.heightMm * symScale : Math.max(0.65, Math.min(4.5, s.heightMm / viewScale));
-        // SVG/PDF text `y` is the baseline; shift down by 0.35em (negative world Y) so centered glyphs ("S", "J", "OS") sit dead-center.
-        const at = { x: rawAt.x, y: rawAt.y - sizeMm * 0.35 * viewScale };
-        text(at, s.text, sizeMm, anchor, s.mask ? { mask: true } : undefined);
+        // SVG/PDF text `y` is the baseline; shift down by 0.35em along local -Y so centered glyphs sit dead-center.
+        const shift = sizeMm * 0.35 * viewScale;
+        const rad = (rotDeg * Math.PI) / 180;
+        const at = withPart && rotDeg
+          ? { x: rawAt.x + Math.sin(rad) * shift, y: rawAt.y - Math.cos(rad) * shift }
+          : { x: rawAt.x, y: rawAt.y - shift };
+        const style: TextDrawStyle | undefined =
+          s.mask || rotDeg
+            ? { ...(s.mask ? { mask: true } : {}), ...(rotDeg ? { rotationDeg: rotDeg } : {}) }
+            : undefined;
+        text(at, s.text, sizeMm, anchor, style);
         const tb = worldTextBox(rawAt, s.text, sizeMm, viewScale, anchor ?? "middle");
         growBox(bb, tb.min);
         growBox(bb, tb.max);

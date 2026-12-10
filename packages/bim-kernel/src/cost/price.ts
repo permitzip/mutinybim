@@ -4,6 +4,7 @@ import type { ModelState } from "../types";
 import { takeoffTotals, type TakeoffTotal } from "../qto/takeoff";
 import type { CostBasis, CostBasisLevel, CostParty, CostProvenance, CostRate, CostRateBreakdown, Money } from "../qto/types";
 import { costSourceFor, type ReaderCostSources, type ReaderParty } from "./sources";
+import { checkRateBreakdown, type RateBreakdownGap } from "./rate-breakdown";
 
 /** Extended cost-component breakdown computed for a line or entire takeoff when rates supply breakdowns. */
 export interface PricedBreakdownTotals {
@@ -94,6 +95,11 @@ export interface PricedTakeoff {
   readonly coverage: PricingCoverage;
   /** Present when at least one priced line carries a structured Material/Labor/Equipment/OH&P breakdown. */
   readonly breakdownTotals?: PricedBreakdownTotals;
+  /**
+   * Rates that priced a line here whose breakdown doesn't add up to their unit rate (beyond rounding).
+   * Present only when there is one. The amounts still use the unit rate; this says the breakdown shown beside them is off.
+   */
+  readonly breakdownGaps?: readonly RateBreakdownGap[];
   readonly totalProvenance: DerivedTotalProvenance;
 }
 
@@ -256,6 +262,8 @@ export function evaluatePriceTakeoff(
     }
     const lines: PricedLine[] = [];
     const unpriced: UnpricedLine[] = [];
+    /** Rates that priced a line, in the order they first did (checked once each for a breakdown gap). */
+    const usedRates = new Set<CostRate>();
     const noRate = new Map<string, { system: string; code: string; stageId: string | null; groupLabel: string; elementCount: number }>();
     let total = zeroMoney(source.currency);
     for (const system of systems) {
@@ -328,6 +336,7 @@ export function evaluatePriceTakeoff(
             continue;
           }
           const breakdown = rate.breakdown ? priceBreakdown(rate.breakdown, quantity, source.currency) : undefined;
+          usedRates.add(rate);
           const amount = multiplyMoney(moneyOf(rate.unitRate), quantity);
           total = addMoney(total, amount);
           pricedInGroup += 1;
@@ -370,6 +379,7 @@ export function evaluatePriceTakeoff(
     lines.sort((a, b) => a.code.localeCompare(b.code) || (a.stageId ?? "").localeCompare(b.stageId ?? "") || a.measure.localeCompare(b.measure));
     unpriced.sort((a, b) => (a.code ?? a.groupLabel).localeCompare(b.code ?? b.groupLabel) || (a.stageId ?? "").localeCompare(b.stageId ?? "") || a.takeoffKey.localeCompare(b.takeoffKey));
     const breakdownTotals = sumBreakdowns(lines, source.currency);
+    const breakdownGaps = [...usedRates].map((r) => checkRateBreakdown(r)).filter((g): g is RateBreakdownGap => g !== null);
     const noRateSorted = [...noRate.values()]
       .map((l) => ({ system: l.system, code: l.code, stageId: l.stageId, groupLabel: l.groupLabel, elementCount: l.elementCount }))
       .sort((a, b) => a.code.localeCompare(b.code) || (a.stageId ?? "").localeCompare(b.stageId ?? ""));
@@ -388,6 +398,7 @@ export function evaluatePriceTakeoff(
       total: { minor: total.minor, currency: total.currency },
       coverage: pricingCoverage(lines.length, unpriced.length + noRateSorted.length),
       ...(breakdownTotals ? { breakdownTotals } : {}),
+      ...(breakdownGaps.length > 0 ? { breakdownGaps } : {}),
       totalProvenance: { ownedBy: { party: source.party.id }, source: source.id, date: source.effectiveDate, lines: lines.map((l) => l.takeoffKey) },
     };
     return { priced, systems };
