@@ -19,7 +19,8 @@ export function localScriptFileExporter(outDir: string = path.join(/*turbopackIg
       project: { id: args.project_id || safeModel, name: args.model_id || model.modelId || "Building Model" },
       async persist(artifact) {
         const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-        const filePath = path.join(/*turbopackIgnore: true*/ dir, `${stamp}-${artifact.fileName}`);
+        // A batch saves back to back within one millisecond: the content hash keeps two files apart.
+        const filePath = path.join(/*turbopackIgnore: true*/ dir, `${stamp}-${artifact.sha256.slice(0, 8)}-${artifact.fileName}`);
         await writeFile(/*turbopackIgnore: true*/ filePath, artifact.bytes);
         return { filePath };
       },
