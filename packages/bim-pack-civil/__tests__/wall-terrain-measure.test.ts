@@ -95,6 +95,32 @@ describe("straight exterior wall against a selected TIN", () => {
     ]);
   });
 
+  it("splits a sloping terrain edge at the sill and head and measures the maximum on each solid stretch", () => {
+    const facade = { ...face, openings: [{ elementId: "window", fromMm: 0, toMm: 6000, sillMm: 1000, headMm: 1500 }] };
+    const ground = terrain(
+      { x: [0, 3000], edge: [30, 90], z: [500, 1250] },
+      { x: [3000, 6000], edge: [90, 30], z: [1250, 2000] },
+    );
+    expect(measureWallTerrain(ground, facade, 10)).toMatchObject([
+      { kind: "opening", fromMm: 2000, toMm: 4000, stationMm: 3000, distanceMm: null },
+      { kind: "gap", fromMm: 0, toMm: 2000, stationMm: 2000, distanceMm: 70 },
+      { kind: "gap", fromMm: 4000, toMm: 6000, stationMm: 4000, distanceMm: 70 },
+    ]);
+  });
+
+  it("requires an observed terrain height for an opening and still checks design grade across it", () => {
+    const facade = { ...face, openings: [{ elementId: "window", fromMm: 1000, toMm: 5000, sillMm: 800, headMm: 2000 }] };
+    const observed = terrain({ x: [0, 3000], edge: [0, 0], z: [850, 850] });
+    expect(measureWallTerrain(observed, { ...facade, grade: design }, 10)).toMatchObject([
+      { kind: "opening", fromMm: 1000, toMm: 3000, distanceMm: null },
+      { kind: "uncovered", fromMm: 3000, toMm: 6000, distanceMm: null },
+      { kind: "grade-low", fromMm: 0, toMm: 3000, distanceMm: 150 },
+    ]);
+    // Tolerance governs discrepancies with the ground, not the physical extent of a wall opening.
+    const belowSill = terrain({ x: [0, 6000], edge: [50, 50], z: [795, 795] });
+    expect(measureWallTerrain(belowSill, facade, 10)).toMatchObject([{ kind: "gap", fromMm: 0, toMm: 6000, distanceMm: 50 }]);
+  });
+
   it("uses grade knots inside a single planar face and reports the high side as well", () => {
     const ground = terrain({ x: [0, 6000], edge: [0, 0] });
     const grade = [{ stationMm: 0, elevationMm: 1000 }, { stationMm: 1800, elevationMm: 850 }, { stationMm: 6000, elevationMm: 1000 }];

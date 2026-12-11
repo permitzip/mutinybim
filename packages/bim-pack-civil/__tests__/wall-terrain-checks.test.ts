@@ -124,6 +124,27 @@ test("an opening interrupts the contact only where the ground reaches it; the wa
   expect(findings(lowered).map(f => f.subject)).toEqual(["below-wall/0"]);
 });
 
+test("a setback at door height is measured only against the wall at its jambs", () => {
+  const withDoor = (tin: BimElement) => commit(bind(site(tin)), {
+    type: "create_hosted", elementId: "door", kind: "opening", openingType: "door",
+    hostId: "wall", s: 3000, side: 1, size: { widthMm: 1000, heightMm: 2100 },
+  });
+  const doorOnly = withDoor(surface([[0, 2500, 100, 1400, 1400], [2500, 3500, 150, 1400, 1400], [3500, 6000, 100, 1400, 1400]]));
+  expect(findings(doorOnly)).toEqual([expect.objectContaining({ subject: "opening/door/2500", elementIds: ["c", "door", "tin", "wall"] })]);
+
+  const pastJambs = withDoor(surface([[0, 2000, 100, 1400, 1400], [2000, 4000, 150, 1400, 1400], [4000, 6000, 100, 1400, 1400]]));
+  const result = withPackSet(CIVIL_SET, () => evaluateTerrainWallContact(pastJambs, contact, 12.7));
+  expect(result.map(f => f.span)).toMatchObject([
+    { kind: "opening", fromMm: 2500, toMm: 3500, distanceMm: null },
+    { kind: "gap", fromMm: 2000, toMm: 2500, distanceMm: 50 },
+    { kind: "gap", fromMm: 3500, toMm: 4000, distanceMm: 50 },
+  ]);
+  for (const { span } of result.slice(1)) {
+    expect(span!.stationMm).toBeGreaterThan(span!.fromMm);
+    expect(span!.stationMm).toBeLessThan(span!.toMm);
+  }
+});
+
 test("the marked stretch stays where it is in plan when the wall is lengthened at its start", () => {
   const notch = surface([[-2000, 2000, 100, 1400, 1400], [2000, 4000, 150, 1400, 1400], [4000, 6000, 100, 1400, 1400]]);
   const saved = bind(site(notch), { from: at(2000), to: at(4000) });

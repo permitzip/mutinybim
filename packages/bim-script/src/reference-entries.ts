@@ -3121,7 +3121,7 @@ export default defineScript({
   },
   {
     name: "civil.terrainWallFindings",
-    summary: "Checks one saved terrain-to-wall contact with a length tolerance. Returns status checked with findings, or unavailable when the script cannot read the required model data. Contact and intended grade are reported separately; a door or window is reported only where the ground reaches it.",
+    summary: "Checks one saved terrain-to-wall contact with a length tolerance. Returns status checked with findings, or unavailable when the script cannot read the required model data. The contact check excludes door and window openings at the elevation of the terrain edge. The grade check compares elevations wherever the terrain reaches the wall face.",
     signature: "terrainWallFindings(ctx: ScriptContext, id: string, tolerance: Measure): unknown",
     example: layout(`    ctx.report("Facade contact and grade", civil.terrainWallFindings(ctx, "frontage", units.mm(10)));`, '{ levels: true, kinds: ["wall", "opening", "civil.terrain_wall_contact", "civil.grading_surface", "civil.feature_line"] }'),
     topics: ["terrain", "grading", "exterior wall", "junctions"],

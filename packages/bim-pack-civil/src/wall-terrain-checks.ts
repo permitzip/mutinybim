@@ -7,27 +7,19 @@ import { activePackSet, HOST_VOID_POINT, type RuleDef } from "@permitzip/bim-pac
 import { qty, to } from "@permitzip/bim-units";
 import { decodeFeatureLineRecord, FEATURE_LINE_KIND } from "./feature-lines";
 import { CIVIL_PACK_ID } from "./ids";
-import { decodeGradingRecord, GRADING_SURFACE_KIND, type DecodedSurface, type GradingSurface } from "./surfaces";
+import { decodeGradingRecord, GRADING_SURFACE_KIND, type DecodedSurface } from "./surfaces";
 import {
   readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND, terrainWallGradeProfile, terrainWallStretch,
   type TerrainWallContact, type TerrainWallStretch,
 } from "./terrain-wall-intent";
-import { measureWallTerrain, type WallTerrainFace, type WallTerrainSpan } from "./wall-terrain-measure";
+import { measureWallTerrain, type WallOpeningSpan, type WallTerrainFace, type WallTerrainOpening, type WallTerrainSpan } from "./wall-terrain-measure";
 
 export const TERRAIN_WALL_CONTACT_RULE = "civil.terrain_wall_contact";
 export const TERRAIN_WALL_GRADE_RULE = "civil.terrain_wall_grade";
 type Rule = typeof TERRAIN_WALL_CONTACT_RULE | typeof TERRAIN_WALL_GRADE_RULE;
 type CheckModel = Pick<ModelState, "elements" | "settings">;
 
-/** A stretch where an opening, and not the wall, meets the ground. */
-export interface WallOpeningSpan {
-  readonly kind: "opening";
-  readonly fromMm: number;
-  readonly toMm: number;
-  readonly stationMm: number;
-  readonly distanceMm: null;
-  readonly elevationMm: null;
-}
+export type { WallOpeningSpan } from "./wall-terrain-measure";
 
 export interface TerrainWallFinding {
   readonly rule: Rule;
@@ -79,37 +71,21 @@ function spanMessage(span: WallTerrainSpan, units: UnitSystem): string {
   }
 }
 
-/**
- * Where the ground line on the face runs through an opening instead of the wall.
- * An opening whose sill stays above the ground, or whose head stays below it, does not interrupt the contact.
- */
-function openingSpans(
-  model: CheckModel, wall: Wall, levelMm: number, terrain: GradingSurface, face: WallTerrainFace, toleranceMm: number,
-): { elementId: string; span: WallOpeningSpan }[] {
-  const out: { elementId: string; span: WallOpeningSpan }[] = [];
+/** Match the rectangular cuts used by the wall solid, anchored at the base at each opening's midpoint. */
+function wallOpenings(model: CheckModel, wall: Wall, levelMm: number, stretch: TerrainWallStretch): WallTerrainOpening[] {
+  const openings: WallTerrainOpening[] = [];
   for (const { elementId, profile } of hostVoidsOf(model.elements, wall.id)) {
     let start = Infinity, end = -Infinity, sill = Infinity, head = -Infinity;
     for (const { x, y } of profile) {
       start = Math.min(start, x); end = Math.max(end, x);
       sill = Math.min(sill, y); head = Math.max(head, y);
     }
-    // Opening heights are measured from the wall base at the middle of the opening.
+    const fromMm = Math.max(start, stretch.fromMm), toMm = Math.min(end, stretch.toMm);
+    if (toMm <= fromMm || head <= sill) continue;
     const baseMm = levelMm + wallBaseAtMm(wall, (start + end) / 2);
-    const fromMm = Math.max(start, face.fromMm), toMm = Math.min(end, face.toMm);
-    if (!(toMm - fromMm > 1e-6)) continue;
-    // Measured against the opening as if it were the wall, the ground is in the opening wherever nothing is reported.
-    const frame = [fromMm, toMm].map(stationMm => ({ stationMm, baseMm: baseMm + sill, topMm: baseMm + head }));
-    const { grade: _grade, ...plain } = face;
-    const missed = measureWallTerrain(terrain, { ...plain, fromMm, toMm, profile: frame }, toleranceMm);
-    let cursor = fromMm;
-    for (const miss of [...missed, { fromMm: toMm, toMm }]) {
-      if (miss.fromMm - cursor > 1e-6) {
-        out.push({ elementId, span: { kind: "opening", fromMm: cursor, toMm: miss.fromMm, stationMm: (cursor + miss.fromMm) / 2, distanceMm: null, elevationMm: null } });
-      }
-      cursor = Math.max(cursor, miss.toMm);
-    }
+    openings.push({ elementId, fromMm, toMm, sillMm: baseMm + sill, headMm: baseMm + head });
   }
-  return out;
+  return openings;
 }
 
 /** Read the explicit wall/terrain targets. A missing target or a grade line moved off the face remains visible. */
@@ -167,17 +143,18 @@ export function evaluateTerrainWallContact(
   const x = normal.x * wall.thickness / 2, y = normal.y * wall.thickness / 2;
   const face: WallTerrainFace = {
     start: { x: wall.start.x + x, y: wall.start.y + y }, end: { x: wall.end.x + x, y: wall.end.y + y },
-    side: stretch.side, fromMm: stretch.fromMm, toMm: stretch.toMm, profile, ...(grade ? { grade } : {}),
+    side: stretch.side, fromMm: stretch.fromMm, toMm: stretch.toMm, profile, openings: wallOpenings(model, wall, level.elevationMm, stretch), ...(grade ? { grade } : {}),
   };
   const units = unitSystemOf(model);
-  for (const { elementId, span } of openingSpans(model, wall, level.elevationMm, terrain.surface, face, toleranceMm)) {
-    findings.push({
-      rule: TERRAIN_WALL_CONTACT_RULE, severity: "warning", subject: `opening/${elementId}/${span.fromMm}`,
-      elementIds: [...contactIds, elementId], atMm: { ...wallFaceFrame(wall, span.stationMm, side).position, z: null }, span,
-      message: `An opening meets the ground at ${stationsText(span, units)}. Contact is not checked there; mark the wall on either side to leave it out.`,
-    });
-  }
   for (const span of measureWallTerrain(terrain.surface, face, toleranceMm)) {
+    if (span.kind === "opening") {
+      findings.push({
+        rule: TERRAIN_WALL_CONTACT_RULE, severity: "warning", subject: `opening/${span.elementId}/${span.fromMm}`,
+        elementIds: [...contactIds, span.elementId], atMm: { ...wallFaceFrame(wall, span.stationMm, side).position, z: null }, span,
+        message: `An opening spans ${stationsText(span, units)} at the terrain edge's elevation. Mark the wall on either side to check contact.`,
+      });
+      continue;
+    }
     const isGrade = span.kind === "grade-high" || span.kind === "grade-low" || span.kind === "grade-unavailable";
     const point = wallFaceFrame(wall, span.stationMm, side).position;
     findings.push({

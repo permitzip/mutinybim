@@ -3,6 +3,25 @@ import type { Vec2 } from "@permitzip/bim-kernel";
 import { surfacePointsMm, tinBoundaryEdges } from "./contours";
 import type { GradingSurface } from "./surfaces";
 
+/** The cut used by the wall solid, in wall stations and absolute elevations. */
+export interface WallTerrainOpening {
+  readonly elementId: string;
+  readonly fromMm: number;
+  readonly toMm: number;
+  readonly sillMm: number;
+  readonly headMm: number;
+}
+
+export interface WallOpeningSpan {
+  readonly kind: "opening";
+  readonly elementId: string;
+  readonly fromMm: number;
+  readonly toMm: number;
+  readonly stationMm: number;
+  readonly distanceMm: null;
+  readonly elevationMm: null;
+}
+
 export interface WallTerrainFace {
   /** Endpoints of the actual wall face, in the same direction as the wall. */
   readonly start: Vec2;
@@ -12,6 +31,7 @@ export interface WallTerrainFace {
   readonly toMm: number;
   /** Station from the start of the full wall, and absolute elevations in mm. */
   readonly profile: readonly { stationMm: number; baseMm: number; topMm: number }[];
+  readonly openings?: readonly WallTerrainOpening[];
   readonly grade?: readonly { stationMm: number; elevationMm: number }[];
 }
 
@@ -119,9 +139,21 @@ function thresholdCut(cuts: number[], a: number, b: number, threshold: number): 
   if ((a < threshold && b > threshold) || (a > threshold && b < threshold)) cuts.push((threshold - a) / (b - a));
 }
 
+/** Keep a single marked stretch per opening even when it crosses several triangle edges. */
+function markOpening(spans: Map<string, WallOpeningSpan[]>, elementId: string, from: number, to: number): void {
+  let runs = spans.get(elementId);
+  if (!runs) { runs = []; spans.set(elementId, runs); }
+  const last = runs[runs.length - 1];
+  if (last && Math.abs(last.toMm - from) <= EPS_MM) {
+    runs[runs.length - 1] = { ...last, toMm: to, stationMm: (last.fromMm + to) / 2 };
+  } else {
+    runs.push({ kind: "opening", elementId, fromMm: from, toMm: to, stationMm: (from + to) / 2, distanceMm: null, elevationMm: null });
+  }
+}
+
 function measureInterval(
   face: WallTerrainFace, from: number, until: number, edge: Edge,
-  tolerance: number, contacts: WallTerrainSpan[], grades: WallTerrainSpan[],
+  tolerance: number, contacts: WallTerrainSpan[], grades: WallTerrainSpan[], openingSpans: Map<string, WallOpeningSpan[]>,
 ): void {
   const mid = (from + until) / 2;
   const profile = profileSegment(face.profile, mid);
@@ -144,6 +176,13 @@ function measureInterval(
   thresholdCut(cuts, a.point.outward, b.point.outward, tolerance);
   thresholdCut(cuts, a.below, b.below, tolerance);
   thresholdCut(cuts, a.above, b.above, tolerance);
+  // Jambs are already station cuts. Split the ground edge where it crosses a sill or head,
+  // even when that edge is set back from the face and there is no ground height on the face.
+  const openings = face.openings?.filter(cut => cut.fromMm < mid && cut.toMm > mid);
+  for (const cut of openings ?? []) {
+    thresholdCut(cuts, a.point.z, b.point.z, cut.sillMm);
+    thresholdCut(cuts, a.point.z, b.point.z, cut.headMm);
+  }
   if (atFace && a.gradeDelta !== undefined && b.gradeDelta !== undefined) {
     thresholdCut(cuts, a.gradeDelta, b.gradeDelta, tolerance);
     thresholdCut(cuts, a.gradeDelta, b.gradeDelta, -tolerance);
@@ -160,13 +199,16 @@ function measureInterval(
       appendSpan(spans, { kind, fromMm: lo, toMm: hi, stationMm: worst.point.station, distanceMm: distance(worst), elevationMm: worst.point.z });
     }
     const above = center.above > tolerance + EPS_MM, below = center.below > tolerance + EPS_MM;
-    if ((above || below) && !atFace) {
+    const holes = openings?.filter(cut => center.point.z >= cut.sillMm - EPS_MM && center.point.z <= cut.headMm + EPS_MM);
+    if (!above && !below && holes?.length) {
+      for (const cut of holes) markOpening(openingSpans, cut.elementId, lo, hi);
+    } else if ((above || below) && !atFace) {
       // An exterior triangle at a different height is not evidence of a lateral gap to this wall.
       appendSpan(contacts, { kind: "uncovered", fromMm: lo, toMm: hi, stationMm: center.point.station, distanceMm: null, elevationMm: null });
     } else if (above) report(contacts, "above-wall", v => v.above);
     else if (below) report(contacts, "below-wall", v => v.below);
     else if (center.point.outward > tolerance + EPS_MM) report(contacts, "gap", v => v.point.outward);
-    else if (!atFace && grade) {
+    if (!atFace && grade && !above && !below && center.point.outward <= tolerance + EPS_MM) {
       // The setback passes the contact tolerance, but there is no TIN height at the face.
       appendSpan(grades, { kind: "grade-unavailable", fromMm: lo, toMm: hi, stationMm: center.point.station, distanceMm: null, elevationMm: null });
     }
@@ -181,7 +223,7 @@ function measureInterval(
  * For a conforming TIN projected triangle interiors do not overlap: the order
  * of their exterior edges stays fixed between consecutive edge endpoints.
  */
-export function measureWallTerrain(surface: GradingSurface, face: WallTerrainFace, toleranceMm: number): WallTerrainSpan[] {
+export function measureWallTerrain(surface: GradingSurface, face: WallTerrainFace, toleranceMm: number): (WallTerrainSpan | WallOpeningSpan)[] {
   const length = Math.hypot(face.end.x - face.start.x, face.end.y - face.start.y);
   if (!(length > EPS_MM && face.fromMm >= 0 && face.toMm <= length + EPS_MM && face.toMm > face.fromMm &&
         Number.isFinite(toleranceMm) && toleranceMm >= 0)) return [];
@@ -191,6 +233,8 @@ export function measureWallTerrain(surface: GradingSurface, face: WallTerrainFac
   for (const edge of edges) { addStation(edge.start.station); addStation(edge.end.station); }
   for (const knot of face.profile) addStation(knot.stationMm);
   for (const knot of face.grade ?? []) addStation(knot.stationMm);
+  for (const cut of face.openings ?? []) { addStation(cut.fromMm); addStation(cut.toMm); }
+  const openingSpans = new Map<string, WallOpeningSpan[]>();
   const sorted = [...stations].sort((a, b) => a - b);
   const active = new Set<Edge>(), contacts: WallTerrainSpan[] = [], grades: WallTerrainSpan[] = [];
   let next = 0;
@@ -205,8 +249,8 @@ export function measureWallTerrain(surface: GradingSurface, face: WallTerrainFac
       const d = atStation(edge, mid).outward;
       if (d < distance) { distance = d; nearest = edge; }
     }
-    if (nearest) measureInterval(face, from, until, nearest, toleranceMm, contacts, grades);
+    if (nearest) measureInterval(face, from, until, nearest, toleranceMm, contacts, grades, openingSpans);
     else appendSpan(contacts, { kind: "uncovered", fromMm: from, toMm: until, stationMm: mid, distanceMm: null, elevationMm: null });
   }
-  return [...contacts, ...grades];
+  return [...Array.from(openingSpans.values()).flat(), ...contacts, ...grades];
 }

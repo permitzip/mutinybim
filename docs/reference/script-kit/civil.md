@@ -118,7 +118,7 @@ export default defineScript({
 
 ## civil.terrainWallFindings
 
-Checks one saved terrain-to-wall contact with a length tolerance. Returns status checked with findings, or unavailable when the script cannot read the required model data. Contact and intended grade are reported separately; a door or window is reported only where the ground reaches it.
+Checks one saved terrain-to-wall contact with a length tolerance. Returns status checked with findings, or unavailable when the script cannot read the required model data. The contact check excludes door and window openings at the elevation of the terrain edge. The grade check compares elevations wherever the terrain reaches the wall face.
 
 ```ts
 terrainWallFindings(ctx: ScriptContext, id: string, tolerance: Measure): unknown
