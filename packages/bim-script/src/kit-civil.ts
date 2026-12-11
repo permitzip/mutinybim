@@ -461,14 +461,15 @@ export const civil = {
 
   /** Names the terrain expected at one face of a wall, between two plan points along it. */
   terrainWallContact(ctx: ScriptContext, spec: CivilTerrainWallContactSpec): string {
+    const id = spec.id.trim();
     const point = (at: PlanPoint, what: string) => ({ xMm: lengthMm(at.x, `${what} x`), yMm: lengthMm(at.y, `${what} y`) });
     ctx.edit({
       type: "civil.create_terrain_wall_contact",
-      id: spec.id, wallId: spec.wallId, wallSide: spec.wallSide, terrainId: spec.terrainId,
+      id, wallId: spec.wallId, wallSide: spec.wallSide, terrainId: spec.terrainId,
       from: point(spec.from, "Wall contact start"), to: point(spec.to, "Wall contact end"),
       ...(spec.gradeLineId !== undefined ? { gradeLineId: spec.gradeLineId } : {}),
     } as unknown as Command);
-    return spec.id;
+    return id;
   },
 
   /** Reads the contact and optional design-height findings for one declared stretch. */

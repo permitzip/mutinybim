@@ -239,6 +239,28 @@ function terrainRule(id: Rule, title: string): RuleDef {
         ...registeredWallVoidKinds(),
       ] as NonNullable<RuleDef["reads"]>);
     },
+    dependencyIds(model, el) {
+      const contact = readTerrainWallContact(el);
+      if (!contact) return [];
+      const ids = [contact.wallId, contact.terrainId];
+      const wall = model.elements[contact.wallId];
+      if (wall?.kind === "wall") {
+        const levelId = wall.placement?.kind === "line" ? wall.placement.levelId : elementLevel(model.elements, wall)?.id;
+        if (levelId) ids.push(levelId);
+      }
+      if (id === TERRAIN_WALL_GRADE_RULE) {
+        if (contact.gradeLineId) ids.push(contact.gradeLineId);
+        return ids;
+      }
+      const openings = registeredWallVoidKinds();
+      for (const hostedId of hostedIds(model.elements, contact.wallId)) {
+        const opening = model.elements[hostedId];
+        if (!opening || !openings.includes(opening.kind)) continue;
+        ids.push(hostedId);
+        if ("typeId" in opening && typeof opening.typeId === "string") ids.push(opening.typeId);
+      }
+      return ids;
+    },
     partialReadIssue(model, el, scope) {
       const contact = readTerrainWallContact(el);
       return contact ? terrainWallReadIssue(model, contact, scope) : null;
