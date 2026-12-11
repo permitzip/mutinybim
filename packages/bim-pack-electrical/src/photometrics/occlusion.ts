@@ -1,12 +1,12 @@
 import {
-  architecturalOcclusionOf,
+  spatialOcclusionOf,
   pointInPolygon2D,
   rayIntersectsAabb,
   registerRevisionCarry,
-  type ArchitecturalColumnOccluder,
-  type ArchitecturalOcclusionIndex,
-  type ArchitecturalSlabOccluder,
-  type ArchitecturalWallOccluder,
+  type SpatialColumnOccluder,
+  type SpatialOcclusionIndex,
+  type SpatialSlabOccluder,
+  type SpatialWallOccluder,
   type BimElement,
   type ModelState,
   type PartInstance,
@@ -16,7 +16,7 @@ import { extractStairs3D, type ResolvedStairFlight, type ResolvedStairLanding } 
 
 /**
  * Electrical photometrics 3D ray-casting & solid-containment adapter built on
- * top of `@permitzip/bim-kernel`'s revision-carried `architecturalOcclusionOf`.
+ * top of `@permitzip/bim-kernel`'s revision-carried `spatialOcclusionOf`.
  *
  * Architectural geometry (walls with opening cutouts & glazing transmittance,
  * floor/roof slabs with holes, ceilings, structural columns, and exact convex
@@ -26,9 +26,9 @@ import { extractStairs3D, type ResolvedStairFlight, type ResolvedStairLanding } 
  * dragging luminaires or editing spaces/schedules) reuse the index in O(1).
  */
 
-export type WallOccluder = ArchitecturalWallOccluder;
-export type ColumnOccluder = ArchitecturalColumnOccluder;
-export type SlabOccluder = ArchitecturalSlabOccluder;
+export type WallOccluder = SpatialWallOccluder;
+export type ColumnOccluder = SpatialColumnOccluder;
+export type SlabOccluder = SpatialSlabOccluder;
 
 interface StairFlightOccluder {
   readonly key: string;
@@ -190,7 +190,7 @@ function rayHitsStairFlight(occ: StairFlightOccluder, ax: number, ay: number, az
 }
 
 function buildOcclusionIndex(model: ModelState): OcclusionIndex {
-  const arch: ArchitecturalOcclusionIndex = architecturalOcclusionOf(model);
+  const arch: SpatialOcclusionIndex = spatialOcclusionOf(model);
 
   // Furniture, casework, kitchen counters & equipment oriented bounding boxes
   const { occluders: furniture } = extractPartPhotometrics(model);

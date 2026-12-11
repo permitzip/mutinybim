@@ -6,16 +6,17 @@ import { elementsOfKind } from "./store";
 import type { BimElement, Column, Level, ModelState, Opening, Slab, Vec2, Wall } from "./types";
 
 /**
- * Shared, revision-carried 3D architectural occlusion, visibility-culling, and
- * surface-material primitives for cross-AEC analysis (photometrics, daylighting,
- * solar shading, egress sightlines, fire/sprinkler obstruction, site shadows).
+ * Shared, revision-carried 3D spatial occlusion, visibility-culling, and
+ * surface-material primitives for cross-domain analysis (photometrics,
+ * daylighting, solar shading, egress sightlines, obstruction, site shadows).
  *
  * Key properties:
- * - Discipline-agnostic: operates strictly on kernel elements (walls, openings,
- *   columns, slabs, ceilings, roofs, levels) and `kernel.material` optical fields.
- * - Revision-carried via `registerRevisionCarry`: editing non-architectural
- *   elements (e.g. dragging luminaires, sprinklers, receptacles, schedules, or
- *   spaces) reuses the cached index in O(1) without rebuilding.
+ * - Discipline-agnostic: operates strictly on building-envelope elements
+ *   (walls, openings, columns, slabs, ceilings, roofs, levels) and
+ *   `kernel.material` optical fields.
+ * - Revision-carried via `registerRevisionCarry`: editing non-envelope
+ *   elements (e.g. moving parts, tags, schedules, or spaces) reuses the
+ *   cached index in O(1) without rebuilding.
  * - Zero per-ray allocations: flat dense 2D spatial grid (for bounded buildings)
  *   + integer generation stamps + inlined cell traversal.
  * - Exact convex region occlusion culling (`isBoxOccludedFromPoint`): eliminates
@@ -27,7 +28,7 @@ const CELL_MM = 2000; // 2 m spatial grid cell (~6.5 ft)
 const MAX_DENSE_CELLS = 262_144; // 512 x 512 cells (~1 km x 1 km) before falling back to sparse Map
 const EPS = 1e-4;
 
-export interface ArchitecturalWallOpeningCutout {
+export interface SpatialWallOpeningCutout {
   readonly s0: number;
   readonly s1: number;
   readonly z0: number;
@@ -36,7 +37,7 @@ export interface ArchitecturalWallOpeningCutout {
   readonly transmittance: number;
 }
 
-export interface ArchitecturalWallOccluder {
+export interface SpatialWallOccluder {
   readonly idx: number;
   readonly id: string;
   readonly x0: number;
@@ -54,12 +55,12 @@ export interface ArchitecturalWallOccluder {
   readonly maxY: number;
   /** Visible light transmittance (`0` = opaque partition/exterior wall, `>0` = glazed curtain wall). */
   readonly transmittance: number;
-  readonly openings: readonly ArchitecturalWallOpeningCutout[];
+  readonly openings: readonly SpatialWallOpeningCutout[];
   /** Precomputed fast-path flag: `true` iff completely opaque (`transmittance <= 0.01`) with zero openings. */
   readonly isSolidOpaque: boolean;
 }
 
-export interface ArchitecturalColumnOccluder {
+export interface SpatialColumnOccluder {
   readonly idx: number;
   readonly id: string;
   readonly minX: number;
@@ -70,7 +71,7 @@ export interface ArchitecturalColumnOccluder {
   readonly zMax: number;
 }
 
-export interface ArchitecturalSlabOccluder {
+export interface SpatialSlabOccluder {
   readonly id: string;
   readonly zBottom: number;
   readonly zTop: number;
@@ -84,19 +85,19 @@ export interface ArchitecturalSlabOccluder {
   readonly isCeiling?: boolean;
 }
 
-export interface ArchitecturalRayOptions {
-  /** Include ceiling planes as occluders (default `false` for interior luminaire rays; `true` for sky/daylight rays). */
+export interface SpatialRayOptions {
+  /** Include ceiling planes as occluders (default `false` for interior point rays; `true` for sky/daylight rays). */
   readonly includeCeilings?: boolean;
 }
 
-export interface ArchitecturalOcclusionIndex {
-  readonly walls: readonly ArchitecturalWallOccluder[];
-  readonly columns: readonly ArchitecturalColumnOccluder[];
-  readonly slabs: readonly ArchitecturalSlabOccluder[];
+export interface SpatialOcclusionIndex {
+  readonly walls: readonly SpatialWallOccluder[];
+  readonly columns: readonly SpatialColumnOccluder[];
+  readonly slabs: readonly SpatialSlabOccluder[];
   /**
    * Compute cumulative visible transmittance in `[0, 1]` along segment `A -> B`
-   * across architectural slabs/ceilings, walls (respecting opening cutouts and
-   * glazing transmittance), and structural columns.
+   * across slabs/ceilings/roofs, walls (respecting opening cutouts and glazing
+   * transmittance), and columns.
    */
   rayTransmittance(
     ax: number,
@@ -105,7 +106,7 @@ export interface ArchitecturalOcclusionIndex {
     bx: number,
     by: number,
     bz: number,
-    options?: ArchitecturalRayOptions,
+    options?: SpatialRayOptions,
   ): number;
   /** Convenience boolean check: `rayTransmittance(...) <= 0.01`. */
   isOccluded(
@@ -115,9 +116,9 @@ export interface ArchitecturalOcclusionIndex {
     bx: number,
     by: number,
     bz: number,
-    options?: ArchitecturalRayOptions,
+    options?: SpatialRayOptions,
   ): boolean;
-  /** True when point `(x, y, z)` lies strictly inside a structural column AABB. */
+  /** True when point `(x, y, z)` lies strictly inside a column AABB. */
   isPointInsideColumn(x: number, y: number, z: number): boolean;
   /**
    * Exact, lossless visibility cull: returns `true` only when a single solid
@@ -154,7 +155,7 @@ function srgbChannelToLinear(c8: number): number {
 /**
  * Convert a `#rrggbb` sRGB hex color to physical Light Reflectance Value (LRV)
  * in linear luminance space (`0.2126 R + 0.7152 G + 0.0722 B`), clamped to
- * realistic architectural reflectance bounds `[0.04, 0.92]`.
+ * physical surface reflectance bounds `[0.04, 0.92]`.
  */
 export function hexColorToLrv(hex: string | undefined | null, fallback = 0.5): number {
   if (!hex || typeof hex !== "string") return fallback;
@@ -437,6 +438,19 @@ function resolveElementBaseZ(
   return 0;
 }
 
+function readSuffixedValue(
+  values: Readonly<Record<string, unknown>> | undefined,
+  suffix: string,
+): unknown {
+  if (!values) return undefined;
+  if (suffix in values) return values[suffix];
+  const dotSuffix = `.${suffix}`;
+  for (const k of Object.keys(values)) {
+    if (k.endsWith(dotSuffix)) return values[k];
+  }
+  return undefined;
+}
+
 function wallVisibleTransmittance(model: Pick<ModelState, "elements">, wall: Wall): number {
   const mat = resolveElementMaterial(model, wall);
   if (mat) {
@@ -447,7 +461,7 @@ function wallVisibleTransmittance(model: Pick<ModelState, "elements">, wall: Wal
   const wt = wall.wallType.toLowerCase();
   if (/\b(curtain|storefront)\b/.test(wt)) return 0.68;
   if (/\b(glass|glazed|window\s*wall)\b/.test(wt)) return 0.78;
-  const wallFn = wall.values?.["architecture.wall_function"];
+  const wallFn = readSuffixedValue(wall.values, "wall_function");
   if (typeof wallFn === "string" && wallFn.toUpperCase() === "CURTAIN") return 0.68;
   return 0;
 }
@@ -466,7 +480,7 @@ function openingVisibleTransmittance(model: Pick<ModelState, "elements">, openin
 }
 
 function wallRayTransmission(
-  w: ArchitecturalWallOccluder,
+  w: SpatialWallOccluder,
   ax: number,
   ay: number,
   az: number,
@@ -500,7 +514,7 @@ function wallRayTransmission(
 
 /** True iff 2D segment `(px, py) -> (qx, qy)` strictly intersects wall segment `w` (between endpoints). */
 function segmentStrictlyHitsWall2D(
-  w: ArchitecturalWallOccluder,
+  w: SpatialWallOccluder,
   px: number,
   py: number,
   qx: number,
@@ -519,14 +533,14 @@ function segmentStrictlyHitsWall2D(
 }
 
 // ---------------------------------------------------------------------------
-// Architectural Occlusion Index (revision-carried)
+// Spatial Occlusion Index (revision-carried)
 // ---------------------------------------------------------------------------
 
-type Elements = Readonly<Record<string, BimElement>>;
+type Elements = ModelState["elements"];
 
-const ARCH_OCCLUSION_CACHE = new WeakMap<Elements, ArchitecturalOcclusionIndex>();
+const SPATIAL_OCCLUSION_CACHE = new WeakMap<Elements, SpatialOcclusionIndex>();
 
-function affectsArchitecturalOcclusion(el: BimElement | undefined): boolean {
+function affectsSpatialOcclusion(el: BimElement | undefined): boolean {
   if (!el) return false;
   const k = el.kind as string;
   return (
@@ -536,39 +550,39 @@ function affectsArchitecturalOcclusion(el: BimElement | undefined): boolean {
     k === "slab" ||
     k === "ceiling" ||
     k === "level" ||
-    k === "architecture.roof"
+    k.endsWith(".roof")
   );
 }
 
-registerRevisionCarry("spatial.architectural-occlusion", (from, to, changedIds) => {
-  const prev = ARCH_OCCLUSION_CACHE.get(from);
+registerRevisionCarry("spatial.occlusion", (from, to, changedIds) => {
+  const prev = SPATIAL_OCCLUSION_CACHE.get(from);
   if (!prev) return;
   for (let i = 0; i < changedIds.length; i++) {
     const id = changedIds[i]!;
-    if (affectsArchitecturalOcclusion(from[id]) || affectsArchitecturalOcclusion(to[id])) {
+    if (affectsSpatialOcclusion(from[id]) || affectsSpatialOcclusion(to[id])) {
       return;
     }
   }
-  ARCH_OCCLUSION_CACHE.set(to, prev);
+  SPATIAL_OCCLUSION_CACHE.set(to, prev);
 });
 
-function buildArchitecturalOcclusionIndex(model: Pick<ModelState, "elements">): ArchitecturalOcclusionIndex {
+function buildSpatialOcclusionIndex(model: Pick<ModelState, "elements">): SpatialOcclusionIndex {
   const elements = model.elements;
   const { byId: levels, sorted: sortedLevels } = levelElevationMap(elements);
 
   // 1. Transparent/glazed openings grouped by host wall
-  const openingsByWall = new Map<string, ArchitecturalWallOpeningCutout[]>();
+  const openingsByWall = new Map<string, SpatialWallOpeningCutout[]>();
   for (const op of elementsOfKind(elements, "opening")) {
     const transmittance = openingVisibleTransmittance(model, op);
     if (transmittance <= 0) continue;
     const host = elements[op.hostId];
     if (!host || host.kind !== "wall") continue;
     const baseZ = resolveElementBaseZ(host, levels, sortedLevels);
-    const sillVal = op.values?.["opening.sill_mm"] ?? op.values?.["arch.sill_height"] ?? op.values?.sill_height;
+    const sillVal = op.values?.["opening.sill_mm"] ?? readSuffixedValue(op.values, "sill_height");
     const sillMm =
       typeof sillVal === "number" && Number.isFinite(sillVal) ? sillVal : op.openingType === "window" ? 900 : 0;
     const halfW = op.width * 0.5;
-    const cutout: ArchitecturalWallOpeningCutout = {
+    const cutout: SpatialWallOpeningCutout = {
       s0: op.offset - halfW,
       s1: op.offset + halfW,
       z0: baseZ + sillMm,
@@ -581,7 +595,7 @@ function buildArchitecturalOcclusionIndex(model: Pick<ModelState, "elements">): 
   }
 
   // 2. Walls
-  const walls: ArchitecturalWallOccluder[] = [];
+  const walls: SpatialWallOccluder[] = [];
   for (const wall of elementsOfKind(elements, "wall")) {
     const dx = wall.end.x - wall.start.x;
     const dy = wall.end.y - wall.start.y;
@@ -621,7 +635,7 @@ function buildArchitecturalOcclusionIndex(model: Pick<ModelState, "elements">): 
   );
 
   // 3. Structural columns
-  const columns: ArchitecturalColumnOccluder[] = [];
+  const columns: SpatialColumnOccluder[] = [];
   for (const col of elementsOfKind(elements, "column") as Iterable<Column>) {
     const zMin = resolveElementBaseZ(col, levels, sortedLevels);
     let zMax = zMin + 4000;
@@ -653,8 +667,8 @@ function buildArchitecturalOcclusionIndex(model: Pick<ModelState, "elements">): 
     (c) => c.maxY,
   );
 
-  // 4. Floor slabs, ceilings, and architectural roofs
-  const slabs: ArchitecturalSlabOccluder[] = [];
+  // 4. Floor slabs, ceilings, and roofs
+  const slabs: SpatialSlabOccluder[] = [];
   for (const slab of elementsOfKind(elements, "slab") as Iterable<Slab>) {
     if (slab.outline.length < 3) continue;
     if (slab.partition?.discipline === "civil") continue;
@@ -715,7 +729,7 @@ function buildArchitecturalOcclusionIndex(model: Pick<ModelState, "elements">): 
       baseOffsetMm?: number;
       slope?: { directionDeg: number; rise: number };
     };
-    if (raw.kind !== "architecture.roof" || !Array.isArray(raw.outline) || raw.outline.length < 3) continue;
+    if (typeof raw.kind !== "string" || !raw.kind.endsWith(".roof") || !Array.isArray(raw.outline) || raw.outline.length < 3) continue;
     const baseZ = (raw.levelId ? levels.get(raw.levelId) : undefined) ?? resolveElementBaseZ(el, levels, sortedLevels);
     const zBase = baseZ + (typeof raw.baseOffsetMm === "number" ? raw.baseOffsetMm : 0);
     const thick = typeof raw.thicknessMm === "number" && raw.thicknessMm > 10 ? raw.thicknessMm : 200;
@@ -821,7 +835,7 @@ function buildArchitecturalOcclusionIndex(model: Pick<ModelState, "elements">): 
     bx: number,
     by: number,
     bz: number,
-    options?: ArchitecturalRayOptions,
+    options?: SpatialRayOptions,
   ): number {
     const rx = bx - ax;
     const ry = by - ay;
@@ -919,7 +933,7 @@ function buildArchitecturalOcclusionIndex(model: Pick<ModelState, "elements">): 
     bx: number,
     by: number,
     bz: number,
-    options?: ArchitecturalRayOptions,
+    options?: SpatialRayOptions,
   ): boolean {
     return rayTransmittance(ax, ay, az, bx, by, bz, options) <= 0.01;
   }
@@ -1060,19 +1074,19 @@ function buildArchitecturalOcclusionIndex(model: Pick<ModelState, "elements">): 
 }
 
 /**
- * Retrieve (or build once and revision-carry) the 3D architectural occlusion
+ * Retrieve (or build once and revision-carry) the 3D spatial occlusion
  * and visibility-culling index for `model`.
  */
-export function architecturalOcclusionOf(model: Pick<ModelState, "elements">): ArchitecturalOcclusionIndex {
-  const cached = ARCH_OCCLUSION_CACHE.get(model.elements);
+export function spatialOcclusionOf(model: Pick<ModelState, "elements">): SpatialOcclusionIndex {
+  const cached = SPATIAL_OCCLUSION_CACHE.get(model.elements);
   if (cached) return cached;
-  const built = buildArchitecturalOcclusionIndex(model);
-  ARCH_OCCLUSION_CACHE.set(model.elements, built);
+  const built = buildSpatialOcclusionIndex(model);
+  SPATIAL_OCCLUSION_CACHE.set(model.elements, built);
   return built;
 }
 
 // ---------------------------------------------------------------------------
-// Revision-carried Architectural Surface Index (for O(local) room material lookup)
+// Revision-carried Spatial Surface Index (for O(local) room material lookup)
 // ---------------------------------------------------------------------------
 
 export interface IndexedSurfaceSlab {
@@ -1116,7 +1130,7 @@ export interface IndexedSurfaceWall {
   readonly isGlazed: boolean;
 }
 
-export interface ArchitecturalSurfaceIndex {
+export interface SpatialSurfaceIndex {
   readonly slabs: readonly IndexedSurfaceSlab[];
   readonly ceilings: readonly IndexedSurfaceCeiling[];
   readonly walls: readonly IndexedSurfaceWall[];
@@ -1124,27 +1138,27 @@ export interface ArchitecturalSurfaceIndex {
   queryWallsInBox(minX: number, maxX: number, minY: number, maxY: number): readonly IndexedSurfaceWall[];
 }
 
-const ARCH_SURFACE_CACHE = new WeakMap<Elements, ArchitecturalSurfaceIndex>();
+const SPATIAL_SURFACE_CACHE = new WeakMap<Elements, SpatialSurfaceIndex>();
 
-function affectsArchitecturalSurfaces(el: BimElement | undefined): boolean {
+function affectsSpatialSurfaces(el: BimElement | undefined): boolean {
   if (!el) return false;
   const k = el.kind as string;
   return k === "wall" || k === "slab" || k === "ceiling" || k === "level";
 }
 
-registerRevisionCarry("spatial.architectural-surfaces", (from, to, changedIds) => {
-  const prev = ARCH_SURFACE_CACHE.get(from);
+registerRevisionCarry("spatial.surfaces", (from, to, changedIds) => {
+  const prev = SPATIAL_SURFACE_CACHE.get(from);
   if (!prev) return;
   for (let i = 0; i < changedIds.length; i++) {
     const id = changedIds[i]!;
-    if (affectsArchitecturalSurfaces(from[id]) || affectsArchitecturalSurfaces(to[id])) {
+    if (affectsSpatialSurfaces(from[id]) || affectsSpatialSurfaces(to[id])) {
       return;
     }
   }
-  ARCH_SURFACE_CACHE.set(to, prev);
+  SPATIAL_SURFACE_CACHE.set(to, prev);
 });
 
-function buildArchitecturalSurfaceIndex(model: Pick<ModelState, "elements">): ArchitecturalSurfaceIndex {
+function buildSpatialSurfaceIndex(model: Pick<ModelState, "elements">): SpatialSurfaceIndex {
   const elements = model.elements;
   const { byId: levels, sorted: sortedLevels } = levelElevationMap(elements);
 
@@ -1275,14 +1289,14 @@ function buildArchitecturalSurfaceIndex(model: Pick<ModelState, "elements">): Ar
 }
 
 /**
- * Retrieve (or build once and revision-carry) the architectural surface index
+ * Retrieve (or build once and revision-carry) the spatial surface index
  * (slabs, ceilings, walls with resolved `kernel.material` optical properties)
  * for O(local) space envelope queries.
  */
-export function architecturalSurfaceIndexOf(model: Pick<ModelState, "elements">): ArchitecturalSurfaceIndex {
-  const cached = ARCH_SURFACE_CACHE.get(model.elements);
+export function spatialSurfaceIndexOf(model: Pick<ModelState, "elements">): SpatialSurfaceIndex {
+  const cached = SPATIAL_SURFACE_CACHE.get(model.elements);
   if (cached) return cached;
-  const built = buildArchitecturalSurfaceIndex(model);
-  ARCH_SURFACE_CACHE.set(model.elements, built);
+  const built = buildSpatialSurfaceIndex(model);
+  SPATIAL_SURFACE_CACHE.set(model.elements, built);
   return built;
 }

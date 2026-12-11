@@ -1,5 +1,5 @@
 import {
-  architecturalSurfaceIndexOf,
+  spatialSurfaceIndexOf,
   elementsOfKind,
   findLevelByName,
   hexColorToLrv,
@@ -25,7 +25,8 @@ import { DEFAULT_ROOM_REFLECTANCES } from "./standards";
  *
  * Core optical material helpers (`hexColorToLrv`, `isGlazingMaterial`,
  * `materialVisibleTransmittance`, `materialDiffuseReflectance`) and the
- * revision-carried `architecturalSurfaceIndexOf` live in `@permitzip/bim-kernel`.
+ * Thin electrical-photometrics adapter over `@permitzip/bim-kernel`'s
+ * revision-carried `spatialSurfaceIndexOf`.
  */
 
 const FT_MM = 304.8;
@@ -66,7 +67,7 @@ function distPointToSegment(px: number, py: number, ax: number, ay: number, bx: 
 /**
  * Derive physical ceiling/wall/floor reflectances for a room polygon from the
  * actual Materials Library assignments on its bounding walls, ceiling, and slab,
- * backed by `@permitzip/bim-kernel`'s revision-carried `architecturalSurfaceIndexOf`.
+ * backed by `@permitzip/bim-kernel`'s revision-carried `spatialSurfaceIndexOf`.
  */
 export function deriveSpaceReflectances(
   model: ModelState,
@@ -76,7 +77,7 @@ export function deriveSpaceReflectances(
   ceilingHeightMm: number,
   fallback: RoomReflectances = DEFAULT_ROOM_REFLECTANCES,
 ): DerivedRoomReflectances {
-  const surfaces = architecturalSurfaceIndexOf(model);
+  const surfaces = spatialSurfaceIndexOf(model);
 
   const centroid = polygonCentroid(outline);
   let minX = Infinity;

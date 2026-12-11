@@ -1,7 +1,7 @@
 import {
   DEFAULT_SETTINGS,
-  architecturalOcclusionOf,
-  architecturalSurfaceIndexOf,
+  spatialOcclusionOf,
+  spatialSurfaceIndexOf,
   asElementId,
   builtinPartType,
   executeCommand,
@@ -47,7 +47,7 @@ function baseModel(): ModelState {
 }
 
 describe("bim-kernel spatial-occlusion primitive", () => {
-  it("carries architecturalOcclusionOf and architecturalSurfaceIndexOf in O(1) across non-architectural edits and invalidates on wall edits", () => {
+  it("carries spatialOcclusionOf and spatialSurfaceIndexOf in O(1) across non-architectural edits and invalidates on wall edits", () => {
     const troffer = builtinPartType("builtin:troffer-2x4-led@1")!;
     const m1 = runCmds(baseModel(), [
       { type: "save_part_types", types: [{ typeId: troffer.id, definition: troffer.definition }] },
@@ -72,13 +72,13 @@ describe("bim-kernel spatial-occlusion primitive", () => {
       },
     ]);
 
-    const occ1 = architecturalOcclusionOf(m1);
-    const surf1 = architecturalSurfaceIndexOf(m1);
+    const occ1 = spatialOcclusionOf(m1);
+    const surf1 = spatialSurfaceIndexOf(m1);
 
     // Moving a luminaire must NOT invalidate architectural occlusion or surface indexes
     const m2 = runCmds(m1, [{ type: "move_elements", ids: [asElementId("f-1")], delta: { x: 300, y: 0 } }]);
-    expect(architecturalOcclusionOf(m2)).toBe(occ1);
-    expect(architecturalSurfaceIndexOf(m2)).toBe(surf1);
+    expect(spatialOcclusionOf(m2)).toBe(occ1);
+    expect(spatialSurfaceIndexOf(m2)).toBe(surf1);
 
     // Adding a wall MUST invalidate both indexes
     const m3 = runCmds(m2, [
@@ -93,8 +93,8 @@ describe("bim-kernel spatial-occlusion primitive", () => {
         casework: [],
       },
     ]);
-    const occ3 = architecturalOcclusionOf(m3);
-    const surf3 = architecturalSurfaceIndexOf(m3);
+    const occ3 = spatialOcclusionOf(m3);
+    const surf3 = spatialSurfaceIndexOf(m3);
     expect(occ3).not.toBe(occ1);
     expect(surf3).not.toBe(surf1);
     expect(occ3.walls.length).toBe(2);
@@ -115,7 +115,7 @@ describe("bim-kernel spatial-occlusion primitive", () => {
         casework: [],
       },
     ]);
-    const occSolid = architecturalOcclusionOf(solidModel);
+    const occSolid = spatialOcclusionOf(solidModel);
     // Box in Room A ([1 ft, 9 ft] x [2 ft, 18 ft], z = 762 mm) vs source in Room B at (15 ft, 10 ft, 2743 mm)
     expect(occSolid.isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743)).toBe(true);
     // Source inside Room A cannot be occluded by wall outside the box
@@ -142,7 +142,7 @@ describe("bim-kernel spatial-occlusion primitive", () => {
         casework: [],
       },
     ]);
-    const occWin = architecturalOcclusionOf(windowModel);
+    const occWin = spatialOcclusionOf(windowModel);
     expect(occWin.isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743)).toBe(false);
     expect(occWin.rayTransmittance(5 * FT, 10 * FT, 1500, 15 * FT, 10 * FT, 1500)).toBeGreaterThan(0.5);
 
@@ -166,7 +166,7 @@ describe("bim-kernel spatial-occlusion primitive", () => {
         casework: [],
       },
     ]);
-    const occGlass = architecturalOcclusionOf(glassModel);
+    const occGlass = spatialOcclusionOf(glassModel);
     expect(occGlass.isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743)).toBe(false);
     expect(occGlass.rayTransmittance(5 * FT, 10 * FT, 762, 15 * FT, 10 * FT, 2743)).toBeGreaterThan(0.5);
 
@@ -184,7 +184,7 @@ describe("bim-kernel spatial-occlusion primitive", () => {
       },
     ]);
     expect(
-      architecturalOcclusionOf(stubModel).isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743),
+      spatialOcclusionOf(stubModel).isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743),
     ).toBe(false);
 
     // 5. Low knee wall (height = 1200 mm < source z = 2743 mm) -> MUST NOT cull
@@ -201,7 +201,7 @@ describe("bim-kernel spatial-occlusion primitive", () => {
       },
     ]);
     expect(
-      architecturalOcclusionOf(kneeModel).isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743),
+      spatialOcclusionOf(kneeModel).isBoxOccludedFromPoint(1 * FT, 9 * FT, 2 * FT, 18 * FT, 762, 762, 15 * FT, 10 * FT, 2743),
     ).toBe(false);
   });
 
@@ -243,7 +243,7 @@ describe("bim-kernel spatial-occlusion primitive", () => {
         casework: [],
       },
     ]);
-    const surfaces = architecturalSurfaceIndexOf(m);
+    const surfaces = spatialSurfaceIndexOf(m);
     const near = surfaces.queryWallsInBox(-500, 4500, -500, 500);
     expect(near.map((w) => w.id)).toEqual(["w-near"]);
   });
