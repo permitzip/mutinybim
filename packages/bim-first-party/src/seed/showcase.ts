@@ -6418,6 +6418,15 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
+    // On both campus plans the lawn wall displaces the automatic utility marks
+    // onto the grid and lights. Keep the labels beside their parts with leaders.
+    ...["view-campus-overview", "view-5d-campus-key"].flatMap(ownerId => [
+      { elementId: "cwmv-1", at: pt(1 * FT, 77 * FT) },
+      { elementId: "cpiv-1", at: pt(23 * FT, 77 * FT) },
+    ].map(({ elementId, at }): Command => ({
+      type: "add_drawing_item", itemId: `tag-${ownerId}-${elementId}`, ownerId,
+      shape: "tag", points: [at], tag: { elementId, template: "mark", leader: true },
+    }))),
     ...showcaseDeliverableMatrix(m),
     ...actionReviewShowcaseCommands(),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
