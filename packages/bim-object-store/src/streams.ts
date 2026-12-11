@@ -41,3 +41,15 @@ export function streamOf(bytes: Uint8Array): ReadableStream<Uint8Array> {
     },
   });
 }
+
+/**
+ * Let go of bytes that won't be stored: a stream is cancelled, so its source
+ * stops; whole bytes need nothing. A source that fails to cancel is ignored,
+ * since nothing more is read from it.
+ *
+ * @param body - The bytes a put was given.
+ */
+export async function discard(body: Uint8Array | ReadableStream<Uint8Array>): Promise<void> {
+  if (body instanceof Uint8Array) return;
+  await body.cancel().catch(() => undefined);
+}

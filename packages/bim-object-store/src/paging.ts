@@ -8,28 +8,59 @@ import type { ListedObject, ListOptions, ObjectPage } from "./object-store";
 /** The most objects and folders on one page, as S3 gives. */
 export const MAX_PAGE = 1000;
 
-/** One entry directly under a folder. */
-export type FolderEntry = { readonly _tag: "object"; readonly object: ListedObject } | { readonly _tag: "folder"; readonly name: string };
+/** One name directly under a folder. */
+export interface FolderEntry {
+  /** An object's last key segment, or a folder's name. */
+  readonly name: string;
+  /** Whether the name is an object or a folder. */
+  readonly kind: "object" | "folder";
+}
 
-const nameOf = (entry: FolderEntry) => (entry._tag === "object" ? entry.object.name : entry.name);
+/** One page of a folder's entries. */
+export interface EntryPage<E extends FolderEntry> {
+  /** The entries on this page, in key order. */
+  readonly entries: readonly E[];
+  /** Where the next page starts; absent on the last page. */
+  readonly nextCursor?: string;
+}
+
+/**
+ * Where an entry sorts. A folder sorts as its prefix `name/`, as a bucket
+ * sorts a common prefix among keys: `d.txt` comes before the folder `d`, and
+ * an object `a` before the folder `a`. Names compare by UTF-16 code unit,
+ * which is S3's UTF-8 byte order for every character below U+E000.
+ */
+const sortKeyOf = (entry: FolderEntry) => (entry.kind === "folder" ? `${entry.name}/` : entry.name);
 
 /**
  * One page of a folder's entries.
  *
  * @param entries - Every entry directly under the folder, in any order.
  * @param options - The page to return.
- * @returns The page: entries after the cursor, in name order, at most `limit` of them.
+ * @returns The entries after the cursor, in key order, at most `limit` of them.
  */
-export function pageOf(entries: readonly FolderEntry[], options: ListOptions = {}): ObjectPage {
-  const limit = Math.max(1, Math.min(MAX_PAGE, Math.floor(options.limit ?? MAX_PAGE)));
+export function pageOf<E extends FolderEntry>(entries: readonly E[], options: ListOptions = {}): EntryPage<E> {
+  const asked = options.limit;
+  const limit = asked !== undefined && Number.isFinite(asked) ? Math.max(1, Math.min(MAX_PAGE, Math.floor(asked))) : MAX_PAGE;
   const after = options.cursor;
-  const sorted = [...entries].sort((a, b) => (nameOf(a) < nameOf(b) ? -1 : nameOf(a) > nameOf(b) ? 1 : 0));
-  const remaining = after === undefined ? sorted : sorted.filter((e) => nameOf(e) > after);
+  const sorted = entries.map((entry) => ({ entry, key: sortKeyOf(entry) })).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const remaining = after === undefined ? sorted : sorted.filter(({ key }) => key > after);
   const page = remaining.slice(0, limit);
   const last = page[page.length - 1];
+  return { entries: page.map(({ entry }) => entry), ...(remaining.length > limit && last ? { nextCursor: last.key } : {}) };
+}
+
+/**
+ * A page of entries as a store answers it.
+ *
+ * @param page - The page.
+ * @param objects - What the store says of the page's objects, in page order (an object gone since it was listed is left out).
+ * @returns The listing page.
+ */
+export function objectPage(page: EntryPage<FolderEntry>, objects: readonly ListedObject[]): ObjectPage {
   return {
-    objects: page.flatMap((e) => (e._tag === "object" ? [e.object] : [])),
-    folders: page.flatMap((e) => (e._tag === "folder" ? [e.name] : [])),
-    ...(remaining.length > limit && last ? { nextCursor: nameOf(last) } : {}),
+    objects,
+    folders: page.entries.flatMap((entry) => (entry.kind === "folder" ? [entry.name] : [])),
+    ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
   };
 }

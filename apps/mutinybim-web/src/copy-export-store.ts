@@ -45,7 +45,7 @@ export function createCopyExportStore(store: ObjectStore, origin: string, author
     if (!MODEL_FILE_ID.test(fileId)) return null;
     const scoped = copyScope(modelId);
     const read = await store.getBytes(`${scoped.dir}/${fileId}.json`, { maxBytes: MAX_RECEIPT_BYTES });
-    if (read._tag === "err" && read.error._tag === "ObjectTooLarge") return null;
+    if (!read.ok && read.error._tag === "ObjectTooLarge") return null;
     const stored = valueOrThrow(read);
     if (!stored) return null;
     const raw: unknown = JSON.parse(new TextDecoder().decode(stored));

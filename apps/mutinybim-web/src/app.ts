@@ -13,14 +13,14 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
 import { parseAgentSubject, parseBranchModelId } from "@permitzip/bim-kernel";
 import { TOOL_FAMILIES } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { diskObjectStore } from "@permitzip/bim-object-store/disk";
+import { diskObjectStore, diskPathOf } from "@permitzip/bim-object-store/disk";
 import {
   AnalyticalDesignDaySolver,
   HttpThermalSolver,
@@ -47,7 +47,7 @@ import { DEFAULT_STARTER, ModelStore, isStarterKind, previewOfStarter, summarize
 import { ModelCreator } from "./model-creation";
 import { createModelFileStore, type OpenedFile } from "./model-file-store";
 import type { ObjectStoreError } from "@permitzip/bim-object-store/errors";
-import type { Result } from "@permitzip/bim-object-store/result";
+import { valueOrThrow, type Result } from "@permitzip/bim-object-store/result";
 import { downloadName } from "./model-files";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
 import { createLinkedHosts, LINK_STATE_PREFIX, linkedReturnFor, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
@@ -171,7 +171,7 @@ class Refusal extends Error {
 
 /** An opened stored file, or a refusal saying the file store isn't answering (the failure is logged, never shown). */
 function openedOrRefuse(opened: Result<OpenedFile | null, ObjectStoreError>, fileId: string): OpenedFile | null {
-  if (opened._tag === "ok") return opened.value;
+  if (opened.ok) return opened.value;
   const { error } = opened;
   console.error("[mutinybim-web] a stored file couldn't be opened", {
     fileId, error: error._tag, ...(error._tag === "ObjectStoreUnavailable" ? { operation: error.operation, backend: error.backend, detail: error.detail } : {}),
@@ -179,10 +179,20 @@ function openedOrRefuse(opened: Result<OpenedFile | null, ObjectStoreError>, fil
   throw new Refusal(503, "The file store isn't answering right now. Try the download again in a minute.");
 }
 
-/** A stored file's web stream as a Node stream, to pipe to a response. */
-function nodeReadable(body: ReadableStream<Uint8Array>): Readable {
+/** Send an opened stored file as a private download. Its stream is cancelled when the response can't start. */
+async function sendStored(res: ServerResponse, stored: OpenedFile, headers: Record<string, string>): Promise<void> {
+  try {
+    res.writeHead(200, { "content-length": String(stored.sizeBytes), "cache-control": "private, no-store", "x-content-type-options": "nosniff", ...headers });
+  } catch (error) {
+    await stored.body.cancel().catch(() => undefined);
+    throw error;
+  }
   // SAFETY: Node's web ReadableStream and the DOM lib's are the same runtime class; TypeScript sees two declarations.
-  return Readable.fromWeb(body as NodeReadableStream<Uint8Array>);
+  const body = Readable.fromWeb(stored.body as NodeReadableStream<Uint8Array>);
+  // Someone cancelling a download isn't an error.
+  await pipeline(body, res).catch((err: unknown) => {
+    if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
+  });
 }
 
 function send(res: ServerResponse, status: number, type: string, body: string | Uint8Array, headers: Record<string, string> = {}): void {
@@ -310,8 +320,10 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
     void db.touchModel(modelId).catch((err: unknown) => console.error("[mutinybim-web] touching model updated_at failed", { modelId, err }));
   });
   const creator = new ModelCreator(db, path.join(config.dataDir, "models"));
+  const filesRoot = path.join(config.dataDir, "assistant-files");
   const fileStore = createModelFileStore({
-    store: diskObjectStore(path.join(config.dataDir, "assistant-files")), files: db.files, origin: config.origin,
+    store: diskObjectStore(filesRoot), files: db.files, origin: config.origin,
+    localFileUrl: (key) => pathToFileURL(valueOrThrow(diskPathOf(filesRoot, key))).href,
     canPublishFrom: (modelId, legacy) => models.filesCanPublishFrom(modelId, legacy),
     canExportCopy: async ({ personId, modelId, approvedWrite, revision }) => {
       const copy = await copyExportAccess(personId, modelId);
@@ -1438,25 +1450,18 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
       const scope = `${copyFileRoute[1]}~${copyFileRoute[2]}`;
       if (!await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
       const file = await fileStore.copyExport(scope, copyFileRoute[3]);
-      if (!file || !await copyExportAccess(user.id, scope)) throw new Refusal(404, NO_FILE);
+      if (!file) throw new Refusal(404, NO_FILE);
       const stored = openedOrRefuse(await fileStore.open(file), file.id);
-      if (!stored || stored.sizeBytes !== file.size_bytes) {
+      // Checked again after opening: access can change while the file opens.
+      if (!stored || stored.sizeBytes !== file.size_bytes || !await copyExportAccess(user.id, scope)) {
         await stored?.body.cancel();
         throw new Refusal(404, NO_FILE);
       }
-      res.writeHead(200, {
+      return sendStored(res, stored, {
         "content-type": file.content_type,
-        "content-length": String(stored.sizeBytes),
         "content-disposition": `attachment; filename="${file.download_name}"`,
-        "cache-control": "private, no-store",
-        "x-content-type-options": "nosniff",
         etag: `"${file.sha256}"`,
       });
-      // Someone cancelling a download isn't an error.
-      await pipeline(nodeReadable(stored.body), res).catch((err: unknown) => {
-        if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
-      });
-      return;
     }
     const fileRoute = pathname.match(/^\/files\/(f-[0-9a-f]{32})$/);
     if (user && method === "GET" && fileRoute?.[1]) {
@@ -1468,18 +1473,10 @@ export function createApp(config: WebConfig, options: AppOptions = {}): App {
         console.error("[mutinybim-web] a listed file's contents are missing from the data folder", { fileId: file.id, modelId: file.model_id });
         throw new Refusal(404, "That file's contents are no longer stored on this server. Print or issue the set again.");
       }
-      res.writeHead(200, {
+      return sendStored(res, stored, {
         "content-type": file.content_type,
-        "content-length": String(stored.sizeBytes),
         "content-disposition": `attachment; filename="${downloadName(found.model.name, file)}"`,
-        "cache-control": "private, no-store",
-        "x-content-type-options": "nosniff",
       });
-      // Someone cancelling a download isn't an error.
-      await pipeline(nodeReadable(stored.body), res).catch((err: unknown) => {
-        if (errorCode(err) !== "ERR_STREAM_PREMATURE_CLOSE") throw err;
-      });
-      return;
     }
 
     const inviteLink = pathname.match(/^\/invitations\/([A-Za-z0-9_-]{20,80})$/);

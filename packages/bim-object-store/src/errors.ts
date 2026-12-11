@@ -84,5 +84,5 @@ export class ObjectTooLarge extends Error {
   }
 }
 
-/** Every known way a store operation fails. */
+/** The known failures every store operation shares (`getBytes` can also fail with `ObjectTooLarge`). */
 export type ObjectStoreError = InvalidObjectKey | ObjectStoreUnavailable;

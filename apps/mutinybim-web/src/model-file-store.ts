@@ -39,6 +39,7 @@ const PRINT_PDF = new RegExp(String.raw`^${BASE}/sets/[^/]+/prints/[^/]+\.pdf$`)
 const ISSUE_PDF = new RegExp(String.raw`^${BASE}/issues/[^/]+/[^/]+\.pdf$`);
 /** A stored set's key: the person, then where its folders start, then which kind of folder it is in. */
 const STORED_SET = new RegExp(String.raw`^([^/]+)/sets/(${BASE})/(?:sets/[^/]+/prints|issues/([^/]+))/[^/]+$`);
+const isSetPdf = (relative: string) => PRINT_PDF.test(relative) || ISSUE_PDF.test(relative);
 /** A stored 3D/BIM export's key: `<person>/exports/<model>/<file>`. */
 const STORED_EXPORT = /^([^/]+)\/exports\/([^/]+)\/[^/]+$/;
 
@@ -67,6 +68,12 @@ export interface ModelFileStoreOptions {
   readonly files: ModelFiles;
   /** The app's address, for download links. */
   readonly origin: string;
+  /**
+   * The link for a stored set file that isn't a set PDF (an issue's manifest),
+   * which has no model_files row to download through: a disk store's file://
+   * URL. Without it, such a file's link is its /files address, which finds nothing.
+   */
+  readonly localFileUrl?: (storageKey: string) => string;
   /** Files are listed on Main. Do not write an artifact from a narrower branch audience. */
   readonly canPublishFrom?: (modelId: string, legacy: boolean) => Promise<boolean>;
   readonly canExportCopy?: (input: Pick<SaveModelExportInput, "personId" | "modelId" | "approvedWrite" | "revision">) => Promise<boolean>;
@@ -134,7 +141,6 @@ export interface ModelFileStore {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
 
 /**
  * The model a sets folder belongs to. The pack names the folder after the
@@ -268,7 +274,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
       const createdAt = input.createdAt ?? new Date().toISOString();
       const stamp = createdAt.replace(/[:.]/g, "-");
       const storageKey = `${safePerson}/exports/${safeModel}/${stamp}-${input.sha256.slice(0, 8)}-${safeFile}`;
-      if (!isObjectKey(storageKey)) throw new Error("Export storage key escaped the model file store root.");
+      if (!isObjectKey(storageKey)) throw new Error("The export's file name can't be stored.");
       valueOrThrow(await store.put(storageKey, input.bytes, { contentType: input.mime }));
       const kind: ModelFileKind = input.target === "ifc" || input.target.endsWith(".ifc") ? "export_ifc" : "export_3d";
       const fileId = modelFileId(storageKey);
@@ -296,14 +302,15 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
     },
 
     setFilesFor(personId) {
-      // Every link is the file's /files/<id> address, checked against the reader's access on each download.
-      // Only set PDFs get a model_files row; a link to any other file finds nothing there.
+      // A set PDF's link is its /files/<id> address, checked against the reader's access on each download.
+      // Only set PDFs get a model_files row; any other file is linked where it is stored, as before.
       // Person ids are this app's own (UUIDs); one that can't be a folder name is a defect.
       const sets = valueOrThrow(parseObjectKey(`${personId}/sets`));
-      const files = storeDrawingSetFiles(scopedObjectStore(store, sets), (relative) => ({
-        downloadUrl: downloadUrl(modelFileId(keyOf(personId, relative))),
-        expiresInSeconds: LINK_SECONDS,
-      }));
+      const files = storeDrawingSetFiles(scopedObjectStore(store, sets), (relative) => {
+        const key = keyOf(personId, relative);
+        const local = isSetPdf(relative) ? undefined : options.localFileUrl?.(key);
+        return { downloadUrl: local ?? downloadUrl(modelFileId(key)), expiresInSeconds: LINK_SECONDS };
+      });
       const hosted: DrawingSetFiles = {
         ...files,
         async put(relative, bytes, contentType) {
@@ -337,7 +344,9 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
                 const relative = `projects/${project}/building-model/sets/${folder}/${records}/${name}`;
                 found += 1;
                 try {
-                  const bytes = valueOrThrow(await store.getBytes(key, { maxBytes: MAX_RECORD_BYTES }));
+                  const read = await store.getBytes(key, { maxBytes: MAX_RECORD_BYTES });
+                  // A record too large to be one is skipped, not retried on every start.
+                  const bytes = !read.ok && read.error._tag === "ObjectTooLarge" ? null : valueOrThrow(read);
                   if (bytes && (await index(personId, relative, bytes, true)) === "saved") saved += 1;
                 } catch (err) {
                   failed += 1;
@@ -357,7 +366,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
     async open(file) {
       if (!isObjectKey(file.storage_key)) return ok(null);
       const stored = await store.get(file.storage_key);
-      if (stored._tag === "err") return stored;
+      if (!stored.ok) return stored;
       return ok(stored.value ? { body: stored.value.body, sizeBytes: stored.value.info.sizeBytes } : null);
     },
 

@@ -19,7 +19,7 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-const invalidKey = { _tag: "err", error: expect.objectContaining({ _tag: "InvalidObjectKey" }) };
+const invalidKey = { ok: false, error: expect.objectContaining({ _tag: "InvalidObjectKey" }) };
 
 /** What a backend can promise beyond the contract every store keeps. */
 export interface ObjectStoreGuarantees {
@@ -89,14 +89,23 @@ export function describeObjectStore(name: string, make: () => ObjectStore | Prom
 
     it(guarantees.exclusiveWriteOnce === false ? "keeps one whole write when write-once puts race" : "lets one of two racing write-once puts win", async () => {
       const store = await make();
-      const results = await Promise.all([store.put("race", bytes("a"), { ifAbsent: true }), store.put("race", bytes("b"), { ifAbsent: true })]);
+      const first = "a".repeat(50_000);
+      const second = "b".repeat(70_000);
+      const chunked = (whole: string) => new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let at = 0; at < whole.length; at += 10_000) c.enqueue(bytes(whole.slice(at, at + 10_000)));
+          c.close();
+        },
+      });
+      const results = await Promise.all([store.put("race", chunked(first), { ifAbsent: true }), store.put("race", chunked(second), { ifAbsent: true })]);
       const won = results.map(valueOrThrow).filter((r) => !r.existed).length;
       if (guarantees.exclusiveWriteOnce === false) expect(won).toBeGreaterThanOrEqual(1);
       else expect(won).toBe(1);
-      expect(["a", "b"]).toContain(text(valueOrThrow(await store.getBytes("race"))));
+      // Whole: one writer's bytes, never a mix or a part.
+      expect([first, second]).toContain(text(valueOrThrow(await store.getBytes("race"))));
     });
 
-    it("shows nothing under a key until its streamed write is complete", async () => {
+    it.each([["a put", {}], ["a write-once put", { ifAbsent: true }]])("shows nothing under a key until %s's stream is complete", async (_, putOptions) => {
       const store = await make();
       const started = deferred<void>();
       const finished = deferred<void>();
@@ -112,7 +121,7 @@ export function describeObjectStore(name: string, make: () => ObjectStore | Prom
           c.close();
         },
       }, { highWaterMark: 0 });
-      const writing = store.put("slow.bin", body);
+      const writing = store.put("slow.bin", body, putOptions);
       await started.promise;
       expect(await store.head("slow.bin")).toEqual(ok(null));
       expect(await store.getBytes("slow.bin")).toEqual(ok(null));
@@ -127,7 +136,7 @@ export function describeObjectStore(name: string, make: () => ObjectStore | Prom
       await store.put("big.json", bytes("0123456789"));
       expect(text(valueOrThrow(await store.getBytes("big.json", { maxBytes: 10 })))).toBe("0123456789");
       expect(await store.getBytes("big.json", { maxBytes: 9 })).toEqual({
-        _tag: "err",
+        ok: false,
         error: expect.objectContaining({ _tag: "ObjectTooLarge", key: "big.json", sizeBytes: 10, maxBytes: 9 }),
       });
       expect(await store.getBytes("missing.json", { maxBytes: 9 })).toEqual(ok(null));
@@ -163,6 +172,33 @@ export function describeObjectStore(name: string, make: () => ObjectStore | Prom
       expect([last.objects.map((o) => o.name), last.folders, last.nextCursor]).toEqual([["e.txt"], [], undefined]);
       const all = valueOrThrow(await listFolder(store, "f"));
       expect([all.objects.map((o) => o.name), all.folders]).toEqual([["a.txt", "b.txt", "c.txt", "e.txt"], ["d"]]);
+    });
+
+    it("orders a folder as its prefix, as a bucket does", async () => {
+      const store = await make();
+      // "d.txt" < "d/" because "." sorts before "/".
+      await store.put("f/d/x.txt", bytes("x"));
+      await store.put("f/d.txt", bytes("d"));
+      await store.put("f/d-e.txt", bytes("e"));
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = valueOrThrow(await store.list("f", { limit: 1, ...(cursor === undefined ? {} : { cursor }) }));
+        seen.push(...page.objects.map((o) => o.name), ...page.folders.map((name) => `${name}/`));
+        cursor = page.nextCursor;
+      } while (cursor !== undefined);
+      expect(seen).toEqual(["d-e.txt", "d.txt", "d/"]);
+    });
+
+    it("reads a folder of more than one default page", async () => {
+      const store = await make();
+      const names = Array.from({ length: 1001 }, (_, i) => `n${String(i).padStart(4, "0")}`);
+      await Promise.all(names.map((name) => store.put(`many/${name}`, bytes("."))));
+      const first = valueOrThrow(await store.list("many"));
+      expect([first.objects.length, first.nextCursor]).toEqual([1000, expect.any(String)]);
+      expect(valueOrThrow(await listFolder(store, "many")).objects.map((o) => o.name)).toEqual(names);
+      expect(await store.deletePrefix("many")).toEqual(ok(undefined));
+      expect(valueOrThrow(await store.list("many")).objects).toEqual([]);
     });
 
     it("deletes an object and a folder, and ignores what isn't there", async () => {

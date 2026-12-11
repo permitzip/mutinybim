@@ -3,33 +3,41 @@
  * An object store on a disk folder: each key is a file under the folder, its
  * segments the folders on the way. Node only.
  *
- * A write goes to a file in `<root>/.partial/` first and is then moved into
- * place in one step, so a reader never sees part of a file and a failed write
- * leaves nothing under its key. A write-once put moves it with a hard link,
- * which fails when the key is already there, so of two writers racing for one
- * key exactly one wins. On a filesystem without hard links (some network and
- * mounted volumes) it renames instead, after checking the key is free: still
- * published in one step, and a retry still finds the first write, but two
- * writers racing for one key at the same moment can both succeed, the later
- * one replacing the earlier.
+ * A write goes to a temporary file beside its target (`.partial-<id>`) and is
+ * then moved into place in one step, so a reader never sees part of a file
+ * and a failed write leaves nothing under its key. A write-once put moves it
+ * with a hard link, which fails when the key is already there, so of two
+ * writers racing for one key exactly one wins. On a filesystem without hard
+ * links (some network and mounted volumes) it renames instead, after checking
+ * the key is free: still published in one step, and a retry still finds the
+ * first write, but two writers racing for one key at the same moment can both
+ * succeed, the later one replacing the earlier. A process killed mid-write can
+ * leave a `.partial-` file behind; listings never show one, and no key may
+ * name one.
  *
- * Symbolic links never take a key outside the folder: an operation whose path
- * resolves outside it fails, and listings leave links out.
+ * The store follows no symbolic link below its folder (the folder itself may
+ * be one): an operation whose path passes through a link fails, and listings
+ * leave links out. Each operation checks before it acts, so a link made in
+ * between is not caught; the folder is the server's own.
+ *
+ * A folder exists while something is in it on a bucket, but a disk store
+ * keeps an emptied folder, and lists it, until `deletePrefix` removes it.
  */
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { link as hardLink, lstat, mkdir, open, readdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { link as hardLink, lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { InvalidObjectKey, ObjectStoreUnavailable, ObjectTooLarge, type ObjectStoreOperation } from "./errors";
-import { isObjectKey, parseObjectFolder, parseObjectKey, type ObjectKey } from "./object-key";
-import type { ObjectInfo, ObjectStore, StoredObject } from "./object-store";
-import { pageOf, type FolderEntry } from "./paging";
+import { isObjectKey, parseObjectKey, type ObjectKey } from "./object-key";
+import type { ListedObject, ObjectInfo, ObjectStore, StoredObject } from "./object-store";
+import { objectPage, pageOf, type FolderEntry } from "./paging";
 import { err, ok, type Result } from "./result";
+import { discard } from "./streams";
 
-/** Where writes in progress are kept, at the store's top. No key may start with it. */
+/** How a write in progress is named, beside its target. No key segment may start with it. */
 const PARTIAL = ".partial";
 const BACKEND = "disk";
 
@@ -37,19 +45,22 @@ function errorCode(error: unknown): string | undefined {
   return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
 }
 const isMissing = (error: unknown) => errorCode(error) === "ENOENT" || errorCode(error) === "ENOTDIR";
-/** A filesystem that can't hard-link. */
-const noHardLinks = (error: unknown) => ["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV"].includes(errorCode(error) ?? "");
+/** A filesystem that can't hard-link. (EXDEV is not one: a rename across devices fails too.) */
+const noHardLinks = (error: unknown) => ["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(errorCode(error) ?? "");
 
 function failed(operation: ObjectStoreOperation, key: string, cause: unknown) {
   const code = errorCode(cause);
   return err(new ObjectStoreUnavailable(operation, key, BACKEND, code ? `the disk answered ${code}` : "the disk refused", cause));
 }
-const escaped = (operation: ObjectStoreOperation, key: string) => err(new ObjectStoreUnavailable(operation, key, BACKEND, "a symbolic link leads outside the store"));
+const throughLink = (operation: ObjectStoreOperation, key: string) => err(new ObjectStoreUnavailable(operation, key, BACKEND, "the path passes through a symbolic link, which the store doesn't follow"));
+const folderInTheWay = (key: string) => err(new ObjectStoreUnavailable("put", key, BACKEND, "a folder is stored under that name"));
 
-/** A key this store can keep: a parsed key that isn't in its write folder. */
+/** A key this store can keep: a parsed key with no segment named like a write in progress. */
 function diskKey(key: string): Result<ObjectKey, InvalidObjectKey> {
   const parsed = parseObjectKey(key);
-  if (parsed._tag === "ok" && parsed.value.split("/")[0] === PARTIAL) return err(new InvalidObjectKey(key, `"${PARTIAL}" is kept for writes in progress`));
+  if (parsed.ok && parsed.value.split("/").some((segment) => segment.startsWith(PARTIAL))) {
+    return err(new InvalidObjectKey(key, `names starting "${PARTIAL}" are kept for writes in progress`));
+  }
   return parsed;
 }
 
@@ -63,13 +74,26 @@ function diskKey(key: string): Result<ObjectKey, InvalidObjectKey> {
  */
 export function diskPathOf(root: string, key: string): Result<string, InvalidObjectKey> {
   const parsed = diskKey(key);
-  return parsed._tag === "err" ? parsed : ok(path.join(path.resolve(root), ...parsed.value.split("/")));
+  return parsed.ok ? ok(path.join(path.resolve(root), ...parsed.value.split("/"))) : parsed;
 }
 
 /** How a disk store reaches the filesystem, where a caller needs to choose. */
 export interface DiskObjectStoreOptions {
   /** Makes the hard link a write-once put moves its file into place with (default: `fs.promises.link`). */
   readonly link?: (existingPath: string, newPath: string) => Promise<void>;
+}
+
+/** What is at a path, without following a link. */
+type PathKind = "file" | "folder" | "none" | "other";
+
+async function kindAt(full: string): Promise<PathKind> {
+  try {
+    const info = await lstat(full);
+    return info.isFile() ? "file" : info.isDirectory() ? "folder" : "other";
+  } catch (error) {
+    if (isMissing(error)) return "none";
+    throw error;
+  }
 }
 
 /**
@@ -85,101 +109,131 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
   const fileOf = (key: ObjectKey) => path.join(base, ...key.split("/"));
   const infoOf = (key: string, info: { size: number; mtime: Date }): ObjectInfo => ({ key, sizeBytes: info.size, modifiedAt: info.mtime.toISOString() });
 
-  /** True when `full`, or the deepest part of it that exists, resolves outside the store's folder. */
-  async function escapes(full: string): Promise<boolean> {
-    let realBase: string;
-    try {
-      realBase = await realpath(base);
-    } catch (error) {
-      if (isMissing(error)) return false;
-      throw error;
-    }
-    for (let probe = full; ; probe = path.dirname(probe)) {
+  /** True when a part of `key`'s path that exists is a symbolic link. */
+  async function passesLink(key: ObjectKey): Promise<boolean> {
+    let at = base;
+    for (const segment of key.split("/")) {
+      at = path.join(at, segment);
       try {
-        const real = await realpath(probe);
-        return real !== realBase && !real.startsWith(realBase + path.sep);
+        if ((await lstat(at)).isSymbolicLink()) return true;
       } catch (error) {
-        if (!isMissing(error) || path.dirname(probe) === probe) throw error;
+        if (isMissing(error)) return false;
+        throw error;
       }
     }
-  }
-
-  /** Publish `partial` at `target` unless something is there: true when it was. */
-  async function placeOnce(partial: string, target: string): Promise<boolean> {
-    try {
-      await link(partial, target);
-      return false;
-    } catch (error) {
-      if (errorCode(error) === "EEXIST") return true;
-      if (!noHardLinks(error)) throw error;
-    }
-    // No hard links here: check, then rename (one step for readers; see the note at the top).
-    try {
-      await lstat(target);
-      return true;
-    } catch (error) {
-      if (!isMissing(error)) throw error;
-    }
-    await rename(partial, target);
     return false;
   }
 
-  async function head(rawKey: string): Promise<Result<ObjectInfo | null, InvalidObjectKey | ObjectStoreUnavailable>> {
-    const key = diskKey(rawKey);
-    if (key._tag === "err") return key;
-    const file = fileOf(key.value);
+  /** Publish `partial` at `target` unless something is there. */
+  async function placeOnce(partial: string, target: string): Promise<"placed" | "existed" | "folder"> {
     try {
-      if (await escapes(file)) return escaped("head", rawKey);
-      const info = await stat(file);
-      return ok(info.isFile() ? infoOf(key.value, info) : null);
+      await link(partial, target);
+      return "placed";
     } catch (error) {
-      return isMissing(error) ? ok(null) : failed("head", rawKey, error);
+      if (errorCode(error) === "EEXIST") return (await kindAt(target)) === "folder" ? "folder" : "existed";
+      if (!noHardLinks(error)) throw error;
+    }
+    // No hard links here: check, then rename (one step for readers; see the note at the top).
+    const there = await kindAt(target);
+    if (there !== "none") return there === "folder" ? "folder" : "existed";
+    await rename(partial, target);
+    return "placed";
+  }
+
+  /** Read a whole file, refusing one past `maxBytes` (checked again while reading, in case it grew). */
+  async function readWhole(rawKey: string, file: string, maxBytes: number | undefined): Promise<Result<Uint8Array | null, ObjectTooLarge>> {
+    const handle = await open(file, "r");
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) return ok(null);
+      if (maxBytes === undefined) return ok(new Uint8Array(await handle.readFile()));
+      if (info.size > maxBytes) return err(new ObjectTooLarge(rawKey, info.size, maxBytes));
+      const chunks: Uint8Array[] = [];
+      let length = 0;
+      for await (const chunk of handle.createReadStream({ autoClose: false })) {
+        // SAFETY: a file read stream with no encoding yields Buffers.
+        const bytes = chunk as Uint8Array;
+        length += bytes.byteLength;
+        if (length > maxBytes) return err(new ObjectTooLarge(rawKey, length, maxBytes));
+        chunks.push(bytes);
+      }
+      const whole = new Uint8Array(length);
+      let offset = 0;
+      for (const bytes of chunks) {
+        whole.set(bytes, offset);
+        offset += bytes.byteLength;
+      }
+      return ok(whole);
+    } finally {
+      await handle.close();
     }
   }
 
   return {
-    head,
+    async head(rawKey) {
+      const key = diskKey(rawKey);
+      if (!key.ok) return key;
+      try {
+        if (await passesLink(key.value)) return throughLink("head", rawKey);
+        const info = await lstat(fileOf(key.value));
+        return ok(info.isFile() ? infoOf(key.value, info) : null);
+      } catch (error) {
+        return isMissing(error) ? ok(null) : failed("head", rawKey, error);
+      }
+    },
 
     async put(rawKey, body, putOptions) {
       const key = diskKey(rawKey);
-      if (key._tag === "err") return key;
-      if (putOptions?.ifAbsent) {
-        const existing = await head(rawKey);
-        if (existing._tag === "err") return existing;
-        if (existing.value) {
-          if (!(body instanceof Uint8Array)) await body.cancel();
-          return ok({ existed: true });
-        }
+      if (!key.ok) {
+        await discard(body);
+        return key;
       }
       const target = fileOf(key.value);
-      const partial = path.join(base, PARTIAL, randomUUID());
+      const partial = path.join(path.dirname(target), `${PARTIAL}-${randomUUID()}`);
       try {
-        if (await escapes(target)) return escaped("put", rawKey);
-        await mkdir(path.dirname(partial), { recursive: true });
+        if (await passesLink(key.value)) {
+          await discard(body);
+          return throughLink("put", rawKey);
+        }
+        if (putOptions?.ifAbsent) {
+          const there = await kindAt(target);
+          if (there !== "none") {
+            await discard(body);
+            return there === "folder" ? folderInTheWay(rawKey) : ok({ existed: true });
+          }
+        }
+        await mkdir(path.dirname(target), { recursive: true });
         if (body instanceof Uint8Array) await writeFile(partial, body, { flag: "wx" });
         // SAFETY: Node's web ReadableStream and the DOM lib's are the same runtime class; TypeScript sees two declarations.
         else await pipeline(Readable.fromWeb(body as NodeReadableStream<Uint8Array>), createWriteStream(partial, { flags: "wx" }));
-        await mkdir(path.dirname(target), { recursive: true });
         if (!putOptions?.ifAbsent) {
           await rename(partial, target);
           return ok({ existed: false });
         }
-        return ok({ existed: await placeOnce(partial, target) });
+        const placed = await placeOnce(partial, target);
+        return placed === "folder" ? folderInTheWay(rawKey) : ok({ existed: placed === "existed" });
       } catch (error) {
+        await discard(body);
         return failed("put", rawKey, error);
       } finally {
-        await rm(partial, { force: true });
+        // Already published or already failed: a leftover temporary file changes neither.
+        await rm(partial, { force: true }).catch(() => undefined);
       }
     },
 
     async get(rawKey) {
       const key = diskKey(rawKey);
-      if (key._tag === "err") return key;
-      const file = fileOf(key.value);
+      if (!key.ok) return key;
       try {
-        if (await escapes(file)) return escaped("get", rawKey);
-        const handle = await open(file, "r");
-        const info = await handle.stat();
+        if (await passesLink(key.value)) return throughLink("get", rawKey);
+        const handle = await open(fileOf(key.value), "r");
+        let info;
+        try {
+          info = await handle.stat();
+        } catch (error) {
+          await handle.close();
+          throw error;
+        }
         if (!info.isFile()) {
           await handle.close();
           return ok(null);
@@ -195,47 +249,45 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
 
     async getBytes(rawKey, getOptions) {
       const key = diskKey(rawKey);
-      if (key._tag === "err") return key;
-      const file = fileOf(key.value);
+      if (!key.ok) return key;
       try {
-        if (await escapes(file)) return escaped("get", rawKey);
-        const handle = await open(file, "r");
-        try {
-          const info = await handle.stat();
-          if (!info.isFile()) return ok(null);
-          const max = getOptions?.maxBytes;
-          if (max !== undefined && info.size > max) return err(new ObjectTooLarge(rawKey, info.size, max));
-          return ok(new Uint8Array(await handle.readFile()));
-        } finally {
-          await handle.close();
-        }
+        if (await passesLink(key.value)) return throughLink("get", rawKey);
+        return await readWhole(rawKey, fileOf(key.value), getOptions?.maxBytes);
       } catch (error) {
         return isMissing(error) || errorCode(error) === "EISDIR" ? ok(null) : failed("get", rawKey, error);
       }
     },
 
     async list(rawFolder, listOptions) {
-      const folder = parseObjectFolder(rawFolder);
-      if (folder._tag === "err") return folder;
-      const dir = folder.value._tag === "top" ? base : fileOf(folder.value.key);
-      const { prefix } = folder.value;
+      let folder: ObjectKey | null = null;
+      if (rawFolder !== "") {
+        const parsed = diskKey(rawFolder);
+        if (!parsed.ok) return parsed;
+        folder = parsed.value;
+      }
+      const dir = folder === null ? base : fileOf(folder);
+      const prefix = folder === null ? "" : `${folder}/`;
       try {
-        if (await escapes(dir)) return escaped("list", rawFolder);
+        if (folder !== null && (await passesLink(folder))) return throughLink("list", rawFolder);
         const entries: FolderEntry[] = [];
-        for (const name of await readdir(dir)) {
-          if ((prefix === "" && name === PARTIAL) || !isObjectKey(name)) continue;
-          let info;
-          try {
-            // lstat, not stat: a symbolic link is left out rather than followed.
-            info = await lstat(path.join(dir, name));
-          } catch (error) {
-            if (isMissing(error)) continue;
-            throw error;
-          }
-          if (info.isFile()) entries.push({ _tag: "object", object: { ...infoOf(`${prefix}${name}`, info), name } });
-          else if (info.isDirectory()) entries.push({ _tag: "folder", name });
+        // Links and anything else that is neither a file nor a folder are left out.
+        for (const entry of await readdir(dir, { withFileTypes: true })) {
+          if (entry.name.startsWith(PARTIAL) || !isObjectKey(entry.name)) continue;
+          if (entry.isFile()) entries.push({ kind: "object", name: entry.name });
+          else if (entry.isDirectory()) entries.push({ kind: "folder", name: entry.name });
         }
-        return ok(pageOf(entries, listOptions));
+        const page = pageOf(entries, listOptions);
+        const objects: ListedObject[] = [];
+        for (const entry of page.entries) {
+          if (entry.kind !== "object") continue;
+          try {
+            const info = await lstat(path.join(dir, entry.name));
+            if (info.isFile()) objects.push({ ...infoOf(`${prefix}${entry.name}`, info), name: entry.name });
+          } catch (error) {
+            if (!isMissing(error)) throw error;
+          }
+        }
+        return ok(objectPage(page, objects));
       } catch (error) {
         return isMissing(error) ? ok({ objects: [], folders: [] }) : failed("list", rawFolder, error);
       }
@@ -243,11 +295,11 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
 
     async delete(rawKey) {
       const key = diskKey(rawKey);
-      if (key._tag === "err") return key;
+      if (!key.ok) return key;
       const file = fileOf(key.value);
       try {
-        if (await escapes(file)) return escaped("delete", rawKey);
-        await unlink(file);
+        if (await passesLink(key.value)) return throughLink("delete", rawKey);
+        if ((await kindAt(file)) === "file") await unlink(file);
         return ok(undefined);
       } catch (error) {
         return isMissing(error) ? ok(undefined) : failed("delete", rawKey, error);
@@ -256,11 +308,12 @@ export function diskObjectStore(root: string, options: DiskObjectStoreOptions = 
 
     async deletePrefix(rawFolder) {
       const folder = diskKey(rawFolder);
-      if (folder._tag === "err") return folder;
+      if (!folder.ok) return folder;
       const dir = fileOf(folder.value);
       try {
-        if (await escapes(dir)) return escaped("deletePrefix", rawFolder);
-        await rm(dir, { recursive: true, force: true });
+        if (await passesLink(folder.value)) return throughLink("deletePrefix", rawFolder);
+        // Only what is under the folder: a file named like it is a different key.
+        if ((await kindAt(dir)) === "folder") await rm(dir, { recursive: true, force: true });
         return ok(undefined);
       } catch (error) {
         return failed("deletePrefix", rawFolder, error);

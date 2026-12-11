@@ -63,5 +63,5 @@ export type ObjectFolder = { readonly _tag: "top"; readonly prefix: "" } | { rea
 export function parseObjectFolder(folder: string): Result<ObjectFolder, InvalidObjectKey> {
   if (folder === "") return ok({ _tag: "top", prefix: "" });
   const key = parseObjectKey(folder);
-  return key._tag === "err" ? key : ok({ _tag: "folder", key: key.value, prefix: `${key.value}/` });
+  return !key.ok ? key : ok({ _tag: "folder", key: key.value, prefix: `${key.value}/` });
 }

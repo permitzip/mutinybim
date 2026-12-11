@@ -2,13 +2,14 @@
 /**
  * The outcome of an operation that can fail in a known way: its value, or a
  * tagged error the caller handles or returns. Rejections are kept for defects.
+ * The `ok` flag is this repo's usual result shape (`ReadResult`, `ParseResult`).
  *
  * @template T - The success value.
  * @template E - The known failure.
  */
 export type Result<T, E extends Error> =
-  | { readonly _tag: "ok"; readonly value: T }
-  | { readonly _tag: "err"; readonly error: E };
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: E };
 
 /**
  * A successful result.
@@ -17,8 +18,8 @@ export type Result<T, E extends Error> =
  * @param value - The value.
  * @returns The value as a successful result.
  */
-export function ok<T>(value: T): { readonly _tag: "ok"; readonly value: T } {
-  return { _tag: "ok", value };
+export function ok<T>(value: T): { readonly ok: true; readonly value: T } {
+  return { ok: true, value };
 }
 
 /**
@@ -28,8 +29,8 @@ export function ok<T>(value: T): { readonly _tag: "ok"; readonly value: T } {
  * @param error - The failure.
  * @returns The failure as a result.
  */
-export function err<E extends Error>(error: E): { readonly _tag: "err"; readonly error: E } {
-  return { _tag: "err", error };
+export function err<E extends Error>(error: E): { readonly ok: false; readonly error: E } {
+  return { ok: false, error };
 }
 
 /**
@@ -45,6 +46,6 @@ export function err<E extends Error>(error: E): { readonly _tag: "err"; readonly
  * @throws The result's error, when it failed.
  */
 export function valueOrThrow<T, E extends Error>(result: Result<T, E>): T {
-  if (result._tag === "err") throw result.error;
+  if (!result.ok) throw result.error;
   return result.value;
 }

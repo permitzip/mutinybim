@@ -8,7 +8,8 @@
  * start, and deleting a model deletes its files.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -185,6 +186,9 @@ test("a set an assistant prints and issues is on the model's Files page, and dow
   // The links the tools hand back are this app's own, not paths on the server's disk.
   expect(printed.download_url).toMatch(new RegExp(`^${base}/files/f-[0-9a-f]{32}$`));
   expect(issued.download_url).toMatch(new RegExp(`^${base}/files/f-[0-9a-f]{32}$`));
+  // An issue's manifest has no row to download through; it is linked where it is stored, as before.
+  expect(issued.manifest_url).toMatch(/^file:\/\/.*\/manifest\.json$/);
+  expect(JSON.parse(await readFile(fileURLToPath(issued.manifest_url), "utf8"))).toEqual(expect.any(Object));
 
   const saved = rows("SELECT kind, name, revision, sha256, size_bytes, content_type, created_by FROM model_files WHERE model_id = ? ORDER BY kind", modelId);
   expect(saved).toEqual([

@@ -8,7 +8,7 @@ import { ok, type Result } from "./result";
  *
  * @param store - The store to list.
  * @param folder - The folder (`""` for the store's top).
- * @returns Every object and folder name under it in key order, or the first page's failure.
+ * @returns Every object and folder name under it in key order, or the failure of the page that couldn't be read.
  */
 export async function listFolder(store: ObjectStore, folder: string): Promise<Result<ObjectListing, ObjectStoreError>> {
   const objects: ListedObject[] = [];
@@ -16,7 +16,7 @@ export async function listFolder(store: ObjectStore, folder: string): Promise<Re
   let cursor: string | undefined;
   do {
     const page = await store.list(folder, cursor === undefined ? {} : { cursor });
-    if (page._tag === "err") return page;
+    if (!page.ok) return page;
     objects.push(...page.value.objects);
     folders.push(...page.value.folders);
     cursor = page.value.nextCursor;

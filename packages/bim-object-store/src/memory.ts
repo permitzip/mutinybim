@@ -2,9 +2,9 @@
 import { ObjectStoreUnavailable, ObjectTooLarge } from "./errors";
 import { parseObjectFolder, parseObjectKey } from "./object-key";
 import type { ObjectInfo, ObjectStore } from "./object-store";
-import { pageOf, type FolderEntry } from "./paging";
+import { objectPage, pageOf, type FolderEntry } from "./paging";
 import { err, ok } from "./result";
-import { readAll, streamOf } from "./streams";
+import { discard, readAll, streamOf } from "./streams";
 
 /** A store held in memory, and how many objects it holds. */
 export interface MemoryObjectStore extends ObjectStore {
@@ -33,10 +33,14 @@ export function memoryObjectStore(now: () => Date = () => new Date()): MemoryObj
     },
     async put(rawKey, body, options) {
       const key = parseObjectKey(rawKey);
-      if (key._tag === "err") return key;
+      if (!key.ok) {
+        await discard(body);
+        return key;
+      }
       let bytes: Uint8Array;
       try {
-        bytes = body instanceof Uint8Array ? body.slice() : await readAll(body);
+        // A copy the caller can't change afterwards (a Buffer's slice() would share its memory).
+        bytes = new Uint8Array(body instanceof Uint8Array ? body : await readAll(body));
       } catch (cause) {
         return err(new ObjectStoreUnavailable("put", rawKey, "memory", "the bytes to store couldn't be read", cause));
       }
@@ -46,18 +50,18 @@ export function memoryObjectStore(now: () => Date = () => new Date()): MemoryObj
     },
     async head(rawKey) {
       const key = parseObjectKey(rawKey);
-      return key._tag === "err" ? key : ok(infoOf(key.value));
+      return !key.ok ? key : ok(infoOf(key.value));
     },
     async get(rawKey) {
       const key = parseObjectKey(rawKey);
-      if (key._tag === "err") return key;
+      if (!key.ok) return key;
       const info = infoOf(key.value);
       const stored = objects.get(key.value);
       return ok(info && stored ? { info, body: streamOf(stored.bytes.slice()) } : null);
     },
     async getBytes(rawKey, options) {
       const key = parseObjectKey(rawKey);
-      if (key._tag === "err") return key;
+      if (!key.ok) return key;
       const stored = objects.get(key.value);
       if (!stored) return ok(null);
       const max = options?.maxBytes;
@@ -66,30 +70,32 @@ export function memoryObjectStore(now: () => Date = () => new Date()): MemoryObj
     },
     async list(rawFolder, options) {
       const folder = parseObjectFolder(rawFolder);
-      if (folder._tag === "err") return folder;
+      if (!folder.ok) return folder;
       const { prefix } = folder.value;
-      const entries: FolderEntry[] = [];
-      const folders = new Set<string>();
+      const names = new Map<string, FolderEntry>();
       for (const key of objects.keys()) {
         if (!key.startsWith(prefix)) continue;
         const rest = key.slice(prefix.length);
         const slash = rest.indexOf("/");
-        const info = slash < 0 ? infoOf(key) : null;
-        if (slash >= 0) folders.add(rest.slice(0, slash));
-        else if (info) entries.push({ _tag: "object", object: { ...info, name: rest } });
+        const entry: FolderEntry = slash < 0 ? { kind: "object", name: rest } : { kind: "folder", name: rest.slice(0, slash) };
+        names.set(`${entry.kind}:${entry.name}`, entry);
       }
-      for (const name of folders) entries.push({ _tag: "folder", name });
-      return ok(pageOf(entries, options));
+      const page = pageOf([...names.values()], options);
+      const listed = page.entries.flatMap((entry) => {
+        const info = entry.kind === "object" ? infoOf(`${prefix}${entry.name}`) : null;
+        return info ? [{ ...info, name: entry.name }] : [];
+      });
+      return ok(objectPage(page, listed));
     },
     async delete(rawKey) {
       const key = parseObjectKey(rawKey);
-      if (key._tag === "err") return key;
+      if (!key.ok) return key;
       objects.delete(key.value);
       return ok(undefined);
     },
     async deletePrefix(rawFolder) {
       const folder = parseObjectKey(rawFolder);
-      if (folder._tag === "err") return folder;
+      if (!folder.ok) return folder;
       const prefix = `${folder.value}/`;
       for (const key of [...objects.keys()]) if (key.startsWith(prefix)) objects.delete(key);
       return ok(undefined);
