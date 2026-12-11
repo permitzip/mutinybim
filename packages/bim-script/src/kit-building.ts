@@ -1172,13 +1172,15 @@ export const building = {
     ctx.edit(command);
     return command.elementId;
   },
-  /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional AISC `section`, `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. */
+  /** A structural beam from `from` to `to` (top aligned to `level` + optional `baseOffset`), with optional rectangular `width`/`depth` or AISC `section`, `grade`, `elasticModulus` (E), `camber`, and `mark`; returns its id. */
   beam(
     ctx: ScriptContext,
     spec: {
       readonly level: string;
       readonly from: PlanPoint;
       readonly to: PlanPoint;
+      readonly width?: Measure;
+      readonly depth?: Measure;
       readonly section?: string;
       readonly grade?: string;
       readonly elasticModulus?: Measure;
@@ -1204,6 +1206,13 @@ export const building = {
             ...(spec.mark ? { mark: spec.mark } : {}),
           }
         : undefined;
+    const size =
+      spec.width !== undefined || spec.depth !== undefined
+        ? {
+            ...(spec.width !== undefined ? { widthMm: mm(spec.width, "Beam width") } : {}),
+            ...(spec.depth !== undefined ? { depthMm: mm(spec.depth, "Beam depth") } : {}),
+          }
+        : undefined;
     const command: CreateElement = {
       type: "create_element",
       elementId: spec.id ?? ctx.id("beam"),
@@ -1214,6 +1223,7 @@ export const building = {
       ...(spec.typeId ? { typeId: spec.typeId } : {}),
       ...(spec.section ? { label: spec.section } : {}),
       ...(spec.baseOffset ? { baseOffsetMm: mm(spec.baseOffset, "Beam offset") } : {}),
+      ...(size ? { size } : {}),
       ...(mergedValues ? { values: mergedValues } : {}),
     };
     ctx.edit(command);
@@ -1295,6 +1305,16 @@ export const building = {
   /** Slide a hosted door or window along its host wall by a plan delta (without moving the host wall). */
   moveOpening(ctx: ScriptContext, openingId: string, delta: PlanPoint): void {
     ctx.edit({ type: "move_elements", ids: [openingId], delta: planMm(delta, "Opening delta") });
+  },
+  /**
+   * Record the intended counterpart of a wall end. Pass null to clear that end's attachment.
+   * The attachment stays with the named end: set it again after placing a wall with its start and end swapped.
+   */
+  setWallEndAttachment(
+    ctx: ScriptContext, wallId: string, end: "start" | "end",
+    target: { readonly wallId: string; readonly part: "start" | "end" | "face" } | null,
+  ): void {
+    ctx.edit({ type: "set_wall_end_attachment", wallId, end, target });
   },
   /** Stretch or move one end of a wall (or any joinable line) to `to`, carrying joined ends unless `disjoin: true`. */
   moveWallEnd(ctx: ScriptContext, wallId: string, end: "start" | "end", to: PlanPoint, opts?: { readonly disjoin?: boolean }): void {
