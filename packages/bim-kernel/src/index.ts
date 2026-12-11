@@ -54,6 +54,7 @@ export { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM, clampScheduleColumnWidt
 export * from "./layout/sheet-layout";
 export * from "./layout/one-line";
 export * from "./drawing/views";
+export * from "./drawing/sheet-proof";
 export * from "./drawing/title-block-definition";
 export * from "./drawing/title-block";
 export * from "./project-parameters";
@@ -231,7 +232,7 @@ export * from "./datums/rows";
 export { REFERENCE_PLANE_KIND, isReferencePlane, referencePlaneLabel, type ReferencePlane as DatumReferencePlane } from "./datums/reference-plane";
 export * from "./datums/grid-labels";
 export { createCommandSchemas, CREATE_COMMAND_TYPES, isCreateCommand, type CreateCommand } from "./elements/create";
-export { lineJoinsOf, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type LineJoins } from "./joins/solve";
+export { wallEndAttachmentContact, lineJoinsOf, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type LineJoins, type WallEndAttachmentContact } from "./joins/solve";
 export { WALL_JOIN_ROW, JOIN_PRIORITY_KEY } from "./joins/rows";
 export { lineJoinPlanGraphics } from "./joins/plan";
 export { hostVoidsOf, voidAreaM2, hostSolidBlocks, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock } from "./hosting/voids";

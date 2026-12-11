@@ -1,4 +1,5 @@
 import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, type BodyRecord, type Surface } from "./index-state";
 import { findingId, rulesFor, type RuleContext, type RuleDef } from "./rules/registry";
@@ -51,6 +52,8 @@ export interface LintScope {
   readonly changed: readonly string[];
   /** Known kinds of the changed elements across both sides of a committed edit. Used only to schedule readers. */
   readonly changedKinds?: ReadonlySet<string>;
+  /** Native obstacle boxes at both ends of an edit, individually and without scope-radius padding. */
+  readonly obstacleEditBoxes?: readonly Aabb[];
   /** Run every system and document rule on everything (a full check). */
   readonly all?: boolean;
   /**
@@ -153,8 +156,62 @@ export class LintEngine {
     this.current = model;
   }
 
+  /**
+   * `ids`, plus every indexed instance of any `part_type` or `element_type`
+   * among them. Type records have no body: their placed instances are what an
+   * edit to the type moves or resizes, in O(instances of that type).
+   */
+  withTypedInstances(ids: readonly string[], before: ModelState, after: ModelState): readonly string[] {
+    const types = ids.filter((id) => {
+      const k = before.elements[id]?.kind ?? after.elements[id]?.kind;
+      return k === "part_type" || k === "element_type";
+    });
+    if (types.length === 0 || !this.state) return ids;
+    const out = new Set(ids);
+    for (const typeId of types) {
+      for (const instId of this.state.instancesOfType(typeId)) out.add(instId);
+    }
+    return [...out];
+  }
+
+  /**
+   * Pair-speaking elements (kinds targeted by any `pairsOnly` rule) whose
+   * indexed bodies lie within `padMm` of any box in `boxes`. Used when an
+   * obstacle (beam, column, wall, slab, or its `element_type`) moves or
+   * resizes so `lintEdit` reports clashes against nearby runs/parts as new
+   * or resolved without scanning the whole model.
+   */
+  nearbyPairSpeakers(boxes: readonly Aabb[], padMm: number): readonly string[] {
+    const state = this.state;
+    if (!state || boxes.length === 0) return [];
+    const speakerKinds = new Set<string>();
+    for (const r of this.rules) {
+      if (!r.pairsOnly || !r.kinds) continue;
+      for (const k of r.kinds) speakerKinds.add(k);
+    }
+    if (speakerKinds.size === 0) return [];
+    const out = new Set<string>();
+    for (const box of boxes) {
+      const queryBox = padMm > 0 ? growAabb(box, padMm) : box;
+      for (const slot of state.grid.query(queryBox)) {
+        const id = state.elementIdAt(slot);
+        const kind = state.elementKindAt(slot);
+        if (id && kind && speakerKinds.has(kind)) out.add(id);
+      }
+    }
+    return [...out];
+  }
+
+  /** True when any registered `pairsOnly` rule targets `kind` directly. */
+  isPairSpeakerKind(kind: string): boolean {
+    for (const r of this.rules) {
+      if (r.pairsOnly && r.kinds?.some((k) => k === kind)) return true;
+    }
+    return false;
+  }
+
   /** Boxes `ids` have in `model` (before the engine reads it): the scope of an edit on both sides. */
-  boxesIn(model: ModelState, ids: readonly string[]): Aabb[] {
+  boxesIn(model: ModelState, ids: readonly string[], obstacles?: Aabb[]): Aabb[] {
     const out: Aabb[] = [];
     const levelElevation = (name: string) => this.state?.elevationOfLevel(name) ?? null;
     for (const id of ids) {
@@ -170,7 +227,10 @@ export class LintEngine {
         continue;
       }
       const s = elementShape(model.elements, el, levelElevation);
-      if (s) out.push(s.box);
+      if (s) {
+        out.push(s.box);
+        if (el.kind !== "slab" && el.kind !== "room") obstacles?.push(s.box);
+      }
     }
     return out;
   }
@@ -245,14 +305,34 @@ export class LintEngine {
     }
     if (inScope.size > 0) tick();
 
-    // Rules that read other kinds (`reads`): when the edit changed one of those kinds, re-run them on every element they lint, wherever it is.
-    const readers = scope.all ? [] : elementRules.filter((r) => (r.reads?.length ?? 0) > 0);
+    // A clearance zone can reach far past its owner's parked body (a deep service zone, a dedicated space, a
+    // travel's sweep), so a changed obstacle outside the scope box can still enter or leave it. Owners whose zones can
+    // reach a changed obstacle's box, before or after the edit, rerun every rule that tests those zones, as
+    // configured, exactly as a full check runs them; so do owners whose travel has no proven reach, which the
+    // clearance rule warns about on every run.
+    const obstacleBoxes = scope.obstacleEditBoxes;
+    const zoneRules = obstacleBoxes?.length ? elementRules.filter((r) => REACH_ZONE_RULES.has(r.id)) : [];
+    if (zoneRules.length > 0 && obstacleBoxes) {
+      for (const id of state.clearanceOwnersReaching(obstacleBoxes)) {
+        if (inScope.has(id)) continue;
+        const part = model.elements[id];
+        if (part?.kind === "part") for (const r of zoneRules) r.run(ctx, part);
+        tick();
+      }
+    }
+
+        // Recheck readers outside the edit scope: all subjects for a changed kind, or just those referencing a changed id.
+    const readers = scope.all ? [] : elementRules.filter((r) => r.readersOf || (r.reads?.length ?? 0) > 0);
     if (readers.length > 0 && scope.changed.length > 0) {
       const changedKinds = scope.changedKinds ?? kindsChangedIn(scope.changed, model, opts.previous);
       const ran = new Set(ids);
       for (const r of readers) {
-        if (changedKinds !== null && !(r.reads ?? []).some((k) => changedKinds.has(k))) continue;
-        const targets = r.kinds ? recordsOfKinds(model.elements, r.kinds) : elementValues(model.elements);
+        let targets: Iterable<BimElement>;
+        if (r.reads?.some(k => changedKinds === null || changedKinds.has(k))) {
+          targets = r.kinds ? recordsOfKinds(model.elements, r.kinds) : elementValues(model.elements);
+        } else if (r.readersOf) {
+          targets = r.readersOf(state, scope.changed);
+        } else continue;
         for (const el of targets) {
           if (ran.has(el.id) || !rulesHere(el.id, el.kind).includes(r)) continue;
           r.run(ctx, el);
