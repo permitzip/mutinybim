@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
-import { asElementId, DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, elementKindTable, type ModelState } from "@permitzip/bim-kernel";
 import { bindModelPacks, withPackSet } from "@permitzip/bim-pack";
 import { qty } from "@permitzip/bim-units";
 import { CREATE_FEATURE_LINE, type FeatureLine } from "../src/feature-lines";
@@ -60,6 +60,7 @@ describe("authoring a terrain contact", () => {
     const saved = author(model);
     const record = JSON.parse(JSON.stringify(saved.elements.contact));
     expect(record.kind).toBe(TERRAIN_WALL_CONTACT_KIND);
+    expect(elementKindTable(CIVIL_SET).row(record.kind)?.nature).toBe("intent");
     expect(readTerrainWallContact(record)).toMatchObject(contact);
     expect(record).not.toHaveProperty("gradeLineId");
     expect(record.partition).toEqual(model.elements.wall!.partition);
@@ -131,7 +132,14 @@ describe("authoring a terrain contact", () => {
     expect(() => author(site(), changes)).toThrow();
   });
 
-  it.each<[number, boolean]>([[97, true], [103, true], [106, false]])("takes a design line drawn within 5 mm of the face: y = %d", (yMm, accepted) => {
+  it.each(["metric", "imperial"] as const)("prints both limits in the model's %s units", (unitSystem) => {
+    const seed = site();
+    const model = withGrade({ ...seed, settings: { ...seed.settings, unitSystem } }, { ...designLine, closed: true });
+    expect(() => author(model, { from: contact.to })).toThrow(unitSystem === "metric" ? "at least 1 mm" : 'at least 0\'-0 1/16"');
+    expect(() => author(model, { gradeLineId: "grade" })).toThrow(unitSystem === "metric" ? "within 5 mm" : 'within 0\'-0 3/16"');
+  });
+
+  it.each<[number, boolean]>([[97, true], [103, true], [105, true], [106, false]])("takes a design line drawn within 5 mm of the face: y = %d", (yMm, accepted) => {
     const model = withGrade(site(), { ...designLine, vertices: designLine.vertices.map(vertex => ({ ...vertex, yMm })) });
     const save = () => author(model, { gradeLineId: "grade" });
     if (accepted) expect(readTerrainWallContact(save().elements.contact!)).toMatchObject({ gradeLineId: "grade" });

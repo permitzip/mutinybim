@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import {
-  asElementId, cross, draftElements, finish, guard, refuse, sub, TrackedReader, wallFaceFrame,
+  asElementId, cross, draftElements, finish, guard, lengthText, refuse, sub, TrackedReader, unitSystemOf, wallFaceFrame,
   type BimElement, type ElementKindItem, type Wall,
 } from "@permitzip/bim-kernel";
 import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
@@ -133,7 +133,8 @@ export const CREATE_TERRAIN_WALL_CONTACT_COMMAND: PackCommandDef = {
       const stations = [station(given.from), station(given.to)].sort((a, b) => a - b);
       const fromMm = Math.max(0, stations[0]!), toMm = Math.min(length, stations[1]!);
       if (!(length > 0 && wall.thickness > 0 && stations[0]! >= -SNAP_MM && stations[1]! <= length + SNAP_MM && toMm - fromMm >= SNAP_MM)) {
-        refuse("invalid_value", "Choose two points along the wall, at least 1 mm apart.", [wall.id]);
+        const minimum = lengthText(SNAP_MM, unitSystemOf(model), { round: "up" });
+        refuse("invalid_value", `Choose two points along the wall, at least ${minimum} apart.`, [wall.id]);
       }
       const onWall = (mm: number): PlanPoint => ({
         xMm: Math.round((wall.start.x + (wall.end.x - wall.start.x) * mm / length) * 1000) / 1000,
@@ -144,7 +145,8 @@ export const CREATE_TERRAIN_WALL_CONTACT_COMMAND: PackCommandDef = {
         const grade = reader.get(asElementId(contact.gradeLineId));
         const decoded = decodeFeatureLineRecord(grade);
         if (!decoded.ok || !terrainWallGradeProfile(decoded.featureLine, wall, { side: contact.wallSide, fromMm, toMm })) {
-          refuse("invalid_value", `Choose an open design line with its own elevations, within ${GRADE_LINE_FACE_TOLERANCE_MM} mm of the selected wall face and covering the whole marked stretch.`, [grade.id, wall.id]);
+          const limit = lengthText(GRADE_LINE_FACE_TOLERANCE_MM, unitSystemOf(model), { round: "down" });
+          refuse("invalid_value", `Choose an open design line with its own elevations, within ${limit} of the selected wall face and covering the whole marked stretch.`, [grade.id, wall.id]);
         }
       }
 

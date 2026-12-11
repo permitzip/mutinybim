@@ -4329,7 +4329,8 @@ function buildShowcase(modelId: string): ModelState {
   const existingTin = grading.surfaces.find((s) => s.role === "existing");
   const proposedTin = grading.surfaces.find((s) => s.role === "proposed");
   if (!existingTin || !proposedTin) throw new Error("showcase: missing Civil LandXML grading surfaces");
-  const lawnGradeY = Math.round(50 * FT);
+  const northCurbY = Math.round(44 * FT);
+  const lawnWallY = northCurbY + HALF_EXT;
 
   const proposedGradeMm = (xFt: number, yFt: number, fallbackFt: number): number => {
     const hit = querySurfaceElevation(m.elements, xFt * FT, yFt * FT, { elementId: proposedTin.id as never });
@@ -4414,8 +4415,12 @@ function buildShowcase(modelId: string): ModelState {
       levelId: "L1",
       priority: 60,
       vertices: [
-        { xMm: Math.round(52 * FT), yMm: Math.round(44 * FT), elevationMm: Math.round(-0.35 * FT), label: "TC" },
-        { xMm: Math.round(-14 * FT), yMm: Math.round(44 * FT), elevationMm: Math.round(-0.91 * FT), label: "TC" },
+        { xMm: Math.round(52 * FT), yMm: northCurbY, elevationMm: Math.round(-0.35 * FT), label: "TC" },
+        // The curb runs flush with the ground at the lawn wall. Its design heights
+        // are independent of the terrain, so a change to either can be detected.
+        { xMm: Math.round(22 * FT), yMm: northCurbY, elevationMm: Math.round(-1.13 * FT), label: "TC" },
+        { xMm: Math.round(6 * FT), yMm: northCurbY, elevationMm: Math.round(-1.22 * FT), label: "TC" },
+        { xMm: Math.round(-14 * FT), yMm: northCurbY, elevationMm: Math.round(-0.91 * FT), label: "TC" },
       ],
     } as unknown as Command,
     {
@@ -4444,27 +4449,18 @@ function buildShowcase(modelId: string): ModelState {
         { xMm: Math.round(33 * FT), yMm: Math.round(-10 * FT), gradePctFromPrev: -2.0, label: "EP" },
       ],
     } as unknown as Command,
-    // The north lawn wall straddles the proposed ground elevation. Its south face
-    // carries an independently specified finish grade over the middle eight feet.
+    // Check the middle eight feet of the wall's south face against the north curb.
     {
       type: "create_element", elementId: "w-north-lawn", levelId: "L1", kind: "wall",
       label: "North lawn wall", typeId: "type-wall-concrete", baseOffsetMm: -600,
-      placement: { kind: "line", start: pt(6 * FT, lawnGradeY + HALF_EXT), end: pt(22 * FT, lawnGradeY + HALF_EXT) },
+      placement: { kind: "line", start: pt(6 * FT, lawnWallY), end: pt(22 * FT, lawnWallY) },
       size: { thicknessMm: EXT_T, heightMm: 800 },
     },
     {
-      type: CREATE_FEATURE_LINE, id: "fl-north-lawn-grade", levelId: "L1",
-      name: "North lawn wall finish grade", role: "breakline",
-      vertices: [
-        { xMm: Math.round(6 * FT), yMm: lawnGradeY, elevationMm: Math.round(-1.24 * FT) },
-        { xMm: Math.round(22 * FT), yMm: lawnGradeY, elevationMm: Math.round(-1.20 * FT) },
-      ],
-    } as unknown as Command,
-    {
       type: CREATE_TERRAIN_WALL_CONTACT, id: "twc-north-lawn",
       wallId: "w-north-lawn", wallSide: "right", terrainId: proposedTin.id,
-      from: { xMm: Math.round(10 * FT), yMm: lawnGradeY + HALF_EXT }, to: { xMm: Math.round(18 * FT), yMm: lawnGradeY + HALF_EXT },
-      gradeLineId: "fl-north-lawn-grade",
+      from: { xMm: Math.round(10 * FT), yMm: lawnWallY }, to: { xMm: Math.round(18 * FT), yMm: lawnWallY },
+      gradeLineId: "fl-north-curb",
     } as unknown as Command,
   ]);
 
