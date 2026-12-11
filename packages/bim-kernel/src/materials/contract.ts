@@ -6,6 +6,12 @@ import { defineExtensionPoint } from "../packs/contract";
  */
 export const MATERIAL_ID_KEY = "material.id";
 
+/** Per-face material value keys for multi-finish walls, slabs, ceilings, and roofs. */
+export const MATERIAL_EXTERIOR_ID_KEY = "material.exterior_id";
+export const MATERIAL_INTERIOR_ID_KEY = "material.interior_id";
+export const MATERIAL_TOP_ID_KEY = "material.top_id";
+export const MATERIAL_BOTTOM_ID_KEY = "material.bottom_id";
+
 export const MATERIAL_PATTERNS = [
   "solid",
   "concrete",
@@ -17,9 +23,38 @@ export const MATERIAL_PATTERNS = [
   "glass",
   "insulation",
   "earth",
+  "stone",
+  "fabric",
+  "foliage",
 ] as const;
 
 export type MaterialPattern = (typeof MATERIAL_PATTERNS)[number];
+
+/** Optional PBR texture map URIs and real-world tiling transform for a material. */
+export interface MaterialTextureMaps {
+  /** Base color / albedo map (`https://`, `/...`, or `data:image/...`). */
+  readonly albedo?: string;
+  /** Tangent-space normal map URI. */
+  readonly normal?: string;
+  /** Linear roughness map URI (green channel). */
+  readonly roughness?: string;
+  /** Ambient occlusion map URI (red channel). */
+  readonly ao?: string;
+  /** Linear metalness map URI (blue channel). */
+  readonly metalness?: string;
+  /** Emissive color map URI. */
+  readonly emissive?: string;
+  /** Bump / height map URI (fallback when `normal` is absent). */
+  readonly bump?: string;
+  /** Real-world width of one repeating texture tile, millimetres (> 0). */
+  readonly tileWidthMm?: number;
+  /** Real-world height of one repeating texture tile, millimetres (> 0). */
+  readonly tileHeightMm?: number;
+  /** Texture UV rotation in degrees. */
+  readonly rotationDeg?: number;
+  /** Normal-map strength multiplier in [0, 4] (default 1). */
+  readonly normalScale?: number;
+}
 
 export const MATERIAL_CUT_HATCHES = ["solid", "diagonal", "cross", "none"] as const;
 export type MaterialCutHatch = (typeof MATERIAL_CUT_HATCHES)[number];
@@ -72,6 +107,24 @@ export interface MaterialDef {
   readonly reflectance?: number;
   /** Visible light transmittance (T_vis) in [0, 1] for glazing or translucent materials (0 = opaque). */
   readonly visibleTransmittance?: number;
+  /** Optional physical PBR clearcoat layer strength in [0, 1] (lacquered wood, polished stone, enamel). */
+  readonly clearcoat?: number;
+  /** Optional physical PBR clearcoat roughness in [0, 1]. */
+  readonly clearcoatRoughness?: number;
+  /** Index of refraction in [1, 2.5] (glass ~1.52, water ~1.33). */
+  readonly ior?: number;
+  /** Physical optical transmission in [0, 1] for clear/frosted refractive glazing. */
+  readonly transmission?: number;
+  /** Soft microfiber sheen strength in [0, 1] for fabrics and textiles. */
+  readonly sheen?: number;
+  /** Soft sheen tint as #rrggbb hex string. */
+  readonly sheenColor?: string;
+  /** Emissive self-illumination color as #rrggbb hex string. */
+  readonly emissive?: string;
+  /** Emissive intensity multiplier (>= 0). */
+  readonly emissiveIntensity?: number;
+  /** Optional PBR texture map set (albedo, normal, roughness, AO, metalness, emissive, tiling). */
+  readonly textures?: MaterialTextureMaps;
 }
 
 export const MATERIAL_POINT = defineExtensionPoint<MaterialDef>({
@@ -82,6 +135,7 @@ export const MATERIAL_POINT = defineExtensionPoint<MaterialDef>({
 });
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const SAFE_TEXTURE_URI_RE = /^(?:https:\/\/[^\s]+|\/[^\s]+|data:image\/(?:png|jpeg|jpg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+)$/;
 
 export function materialRowProblems(items: readonly MaterialDef[]): string[] {
   const out: string[] = [];
@@ -127,6 +181,48 @@ export function materialRowProblems(items: readonly MaterialDef[]): string[] {
       (!Number.isFinite(item.visibleTransmittance) || item.visibleTransmittance < 0 || item.visibleTransmittance > 1)
     ) {
       out.push(`material ${item.id} visibleTransmittance must be in [0, 1]`);
+    }
+    for (const [label, val] of [
+      ["clearcoat", item.clearcoat],
+      ["clearcoatRoughness", item.clearcoatRoughness],
+      ["transmission", item.transmission],
+      ["sheen", item.sheen],
+    ] as const) {
+      if (val !== undefined && (!Number.isFinite(val) || val < 0 || val > 1)) {
+        out.push(`material ${item.id} ${label} must be in [0, 1]`);
+      }
+    }
+    if (item.ior !== undefined && (!Number.isFinite(item.ior) || item.ior < 1 || item.ior > 2.5)) {
+      out.push(`material ${item.id} ior must be in [1, 2.5]`);
+    }
+    if (item.sheenColor !== undefined && (typeof item.sheenColor !== "string" || !HEX_COLOR_RE.test(item.sheenColor))) {
+      out.push(`material ${item.id} sheenColor "${String(item.sheenColor)}" must be #rrggbb`);
+    }
+    if (item.emissive !== undefined && (typeof item.emissive !== "string" || !HEX_COLOR_RE.test(item.emissive))) {
+      out.push(`material ${item.id} emissive "${String(item.emissive)}" must be #rrggbb`);
+    }
+    if (item.emissiveIntensity !== undefined && (!Number.isFinite(item.emissiveIntensity) || item.emissiveIntensity < 0)) {
+      out.push(`material ${item.id} emissiveIntensity must be >= 0`);
+    }
+    if (item.textures !== undefined) {
+      for (const slot of ["albedo", "normal", "roughness", "ao", "metalness", "emissive", "bump"] as const) {
+        const uri = item.textures[slot];
+        if (uri !== undefined && (typeof uri !== "string" || !SAFE_TEXTURE_URI_RE.test(uri))) {
+          out.push(`material ${item.id} textures.${slot} must be an https://, relative /..., or base64 data:image URI`);
+        }
+      }
+      if (item.textures.tileWidthMm !== undefined && (!Number.isFinite(item.textures.tileWidthMm) || item.textures.tileWidthMm <= 0)) {
+        out.push(`material ${item.id} textures.tileWidthMm must be > 0`);
+      }
+      if (item.textures.tileHeightMm !== undefined && (!Number.isFinite(item.textures.tileHeightMm) || item.textures.tileHeightMm <= 0)) {
+        out.push(`material ${item.id} textures.tileHeightMm must be > 0`);
+      }
+      if (item.textures.rotationDeg !== undefined && !Number.isFinite(item.textures.rotationDeg)) {
+        out.push(`material ${item.id} textures.rotationDeg must be finite`);
+      }
+      if (item.textures.normalScale !== undefined && (!Number.isFinite(item.textures.normalScale) || item.textures.normalScale < 0 || item.textures.normalScale > 4)) {
+        out.push(`material ${item.id} textures.normalScale must be in [0, 4]`);
+      }
     }
   }
   return out;

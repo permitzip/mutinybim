@@ -44,6 +44,7 @@ export * from "./kit-electrical";
 export * from "./kit-plumbing";
 export * from "./kit-mechanical";
 export * from "./kit-civil";
+export * from "./kit-rendering";
 export { branches, type BranchCheckoutSpec, type BranchCreateSpec, type BranchProposeMergeSpec, type BranchRebaseFromMainSpec, type BranchRebaseResolution } from "./kit-branches";
 export * from "./self-clash";
 export * from "./lint";

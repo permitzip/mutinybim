@@ -1,11 +1,16 @@
 export {
   MATERIAL_ID_KEY,
+  MATERIAL_EXTERIOR_ID_KEY,
+  MATERIAL_INTERIOR_ID_KEY,
+  MATERIAL_TOP_ID_KEY,
+  MATERIAL_BOTTOM_ID_KEY,
   MATERIAL_PATTERNS,
   MATERIAL_CUT_HATCHES,
   MATERIAL_SURFACE_HATCHES,
   MATERIAL_POINT,
   materialRowProblems,
   type MaterialDef,
+  type MaterialTextureMaps,
   type MaterialPattern,
   type MaterialCutHatch,
   type MaterialSurfaceHatch,
@@ -16,4 +21,6 @@ export {
   parseHexColor,
   materialCutGrey,
   resolveElementMaterial,
+  resolveElementFaceMaterials,
+  type ElementFaceMaterials,
 } from "./registry";

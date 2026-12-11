@@ -340,6 +340,7 @@ Contract version: **1.14.0**
 - `dualScaleLabel`
 - `ELECTRICAL_MANIFEST`
 - `ELEMENT_KIND_POINT`
+- `type ElementFaceMaterials`
 - `type ElementKindIssue`
 - `type ElementKindItem`
 - `type ElementKindShapeFace`
@@ -543,17 +544,22 @@ Contract version: **1.14.0**
 - `lookupTable2D`
 - `lookupTableProblems`
 - `lookupTableSchema`
+- `MATERIAL_BOTTOM_ID_KEY`
 - `MATERIAL_CUT_HATCHES`
+- `MATERIAL_EXTERIOR_ID_KEY`
 - `MATERIAL_ID_KEY`
+- `MATERIAL_INTERIOR_ID_KEY`
 - `MATERIAL_PATTERNS`
 - `MATERIAL_POINT`
 - `MATERIAL_SURFACE_HATCHES`
+- `MATERIAL_TOP_ID_KEY`
 - `materialCutGrey`
 - `type MaterialCutHatch`
 - `type MaterialDef`
 - `materialOf`
 - `type MaterialPattern`
 - `type MaterialSurfaceHatch`
+- `type MaterialTextureMaps`
 - `MECHANICAL_MANIFEST`
 - `type MemberCandidate`
 - `modelIdsOf`
@@ -688,6 +694,7 @@ Contract version: **1.14.0**
 - `reservedToolInputProblem`
 - `type ResolvedDesignLimit`
 - `type ResolvedField`
+- `resolveElementFaceMaterials`
 - `resolveElementMaterial`
 - `resolvePackPins`
 - `resolveServiceHandoffs`
