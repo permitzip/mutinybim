@@ -12,7 +12,7 @@ import {
 import { inletOverloadFindings, slopeFindings } from "./checks";
 import { unitSystemOf } from "@permitzip/bim-kernel";
 import { CIVIL_STORM_SERVICE } from "./ids";
-import { FEATURE_LINE_KIND, readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
+import { readFeatureLines, resolveFeatureLinePoints } from "./feature-lines";
 import { generateGradingAnnotations } from "./grading-annotations";
 import { evaluateGradingChecks } from "./grading-checks";
 import { solveStormHydraulics } from "./hec22";
@@ -24,7 +24,7 @@ import { evaluateSiteStatistics } from "./site-zoning";
 import { evaluateEscPlan } from "./esc";
 import { evaluateLandscaping } from "./landscaping";
 import { readTerrainWallContact, TERRAIN_WALL_CONTACT_KIND } from "./terrain-wall-intent";
-import { evaluateTerrainWallContact, registeredWallVoidKinds } from "./wall-terrain-checks";
+import { evaluateTerrainWallContact, terrainWallReadIssue } from "./wall-terrain-checks";
 
 /**
  * Pure model reads contributed by the Civil add-on (`PACK_READ_POINT`),
@@ -534,23 +534,8 @@ const CIVIL_TERRAIN_WALL_FINDINGS_READ: PackReadDef = {
     const contact = record && readTerrainWallContact(record);
     if (!contact) return unavailable(`Cannot read contact "${id}". Include its ID or "${TERRAIN_WALL_CONTACT_KIND}" in the script's reads.`);
 
-    // A named record may be brought in by ID. Missing records only prove absence when the slice holds the entire kind.
-    const outside = (key: string, kind: string) => !model.elements[key] && scope && !scope.holdsAll(kind);
-    const wall = model.elements[contact.wallId];
-    if (outside(contact.wallId, "wall") || outside(contact.terrainId, GRADING_SURFACE_KIND) ||
-        (contact.gradeLineId && outside(contact.gradeLineId, FEATURE_LINE_KIND))) {
-      return unavailable("Include the named wall, terrain and any design line in the script's reads.");
-    }
-    if (wall?.kind === "wall" && scope && !scope.holdsAll("level")) {
-      const placement = wall.placement;
-      const levelId = placement && "levelId" in placement ? placement.levelId : undefined;
-      if (!levelId || model.elements[levelId]?.kind !== "level") {
-        return unavailable("Set reads.levels to include the level used to measure the wall elevation.");
-      }
-    }
-    // An opening is reverse-linked to its wall. Its absence cannot be inferred from just the named records.
-    const missingVoids = registeredWallVoidKinds().filter(kind => scope && !scope.holdsAll(kind));
-    if (missingVoids.length) return unavailable(`Add ${missingVoids.join(", ")} to reads.kinds to include wall openings.`);
+    const issue = scope && terrainWallReadIssue(model, contact, scope);
+    if (issue) return unavailable(issue);
     return { status: "checked", findings: evaluateTerrainWallContact(model, contact, toleranceMm) };
   },
 };

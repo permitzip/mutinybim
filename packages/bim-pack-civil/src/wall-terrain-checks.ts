@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  elementLevel, fineLengthText, hostVoidsOf, lengthText, unitSystemOf, wallBaseAtMm, wallBodyProfile,
+  elementLevel, fineLengthText, hostedIds, hostVoidsOf, lengthText, unitSystemOf, wallBaseAtMm, wallBodyProfile,
   wallFaceFrame, type BimElement, type ModelState, type UnitSystem, type Wall,
 } from "@permitzip/bim-kernel";
-import { activePackSet, HOST_VOID_POINT, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { activePackSet, HOST_VOID_POINT, type PackReadScope, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { qty, to } from "@permitzip/bim-units";
 import { decodeFeatureLineRecord, FEATURE_LINE_KIND } from "./feature-lines";
 import { CIVIL_PACK_ID } from "./ids";
@@ -201,15 +201,46 @@ export function registeredWallVoidKinds(): readonly string[] {
     set.items(HOST_VOID_POINT).filter(row => row.hostKinds.includes("wall")).map(row => row.kind));
 }
 
+/** A projected opening needs its inherited sill. Only a complete kind proves that a missing named record was deleted. */
+export function terrainWallReadIssue(model: CheckModel, contact: TerrainWallContact, scope: PackReadScope): string | null {
+  const outside = (key: string, kind: string) => !model.elements[key] && !scope.holdsAll(kind);
+  if (outside(contact.wallId, "wall") || outside(contact.terrainId, GRADING_SURFACE_KIND) ||
+      (contact.gradeLineId && outside(contact.gradeLineId, FEATURE_LINE_KIND))) {
+    return "Include the named wall, terrain and any design line in reads.ids or their kinds in reads.kinds.";
+  }
+  const wall = model.elements[contact.wallId];
+  if (wall?.kind === "wall" && !scope.holdsAll("level")) {
+    const placement = wall.placement;
+    const levelId = placement && "levelId" in placement ? placement.levelId : undefined;
+    if (!levelId || model.elements[levelId]?.kind !== "level") return "Set reads.levels to include the wall's elevation.";
+  }
+  const openings = registeredWallVoidKinds();
+  const missingVoids = openings.filter(kind => !scope.holdsAll(kind));
+  if (missingVoids.length) return `Add ${missingVoids.join(", ")} to reads.kinds to include wall openings.`;
+  if (!scope.holdsAll("element_type")) {
+    for (const id of hostedIds(model.elements, contact.wallId)) {
+      const opening = model.elements[id];
+      if (opening && openings.includes(opening.kind) && "typeId" in opening && typeof opening.typeId === "string" && !model.elements[opening.typeId]) {
+        return `Include opening type "${opening.typeId}" in reads.ids or add element_type to reads.kinds.`;
+      }
+    }
+  }
+  return null;
+}
+
 function terrainRule(id: Rule, title: string): RuleDef {
   return {
     id, title, version: 1, pack: CIVIL_PACK_ID, coordinationGroup: "junctions", severity: "warning", scope: "element", kinds: [TERRAIN_WALL_CONTACT_KIND],
     get reads() {
       const set = activePackSet();
       return set.memo("civil.wallTerrain.reads", () => [
-        "wall", "level", FEATURE_LINE_KIND, GRADING_SURFACE_KIND,
+        "wall", "level", "element_type", FEATURE_LINE_KIND, GRADING_SURFACE_KIND,
         ...registeredWallVoidKinds(),
       ] as NonNullable<RuleDef["reads"]>);
+    },
+    partialReadIssue(model, el, scope) {
+      const contact = readTerrainWallContact(el);
+      return contact ? terrainWallReadIssue(model, contact, scope) : null;
     },
     run(ctx, el) {
       const contact = readTerrainWallContact(el);

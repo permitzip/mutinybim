@@ -5,10 +5,11 @@
  * prismoidal cut-and-fill calc under real server protocol features.
  */
 import { DEFAULT_SETTINGS, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { PackSet, bindModelPacks, withPackSet } from "@permitzip/bim-pack";
-import { CIVIL_PACK, IMPORT_LANDXML_SURFACES, readGradingSurfaces } from "@permitzip/bim-pack-civil";
+import { PackSet, bindModelPacks, runPackLint, withPackSet } from "@permitzip/bim-pack";
+import { CIVIL_PACK, CREATE_TERRAIN_WALL_CONTACT, IMPORT_LANDXML_SURFACES, readGradingSurfaces } from "@permitzip/bim-pack-civil";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { KIT_RECIPES, checkScriptOutput, defineScript, runScript, searchReference, sliceModel } from "../src";
+import { KIT_RECIPES, checkScriptOutput, civil, defineScript, evaluateClashes, runScript, searchReference, sliceAsModel, sliceModel, units, type ModelSlice } from "../src";
+import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 
 const DEMO_LANDXML = `<?xml version="1.0"?>
 <LandXML version="1.2">
@@ -77,4 +78,55 @@ describe("civil LandXML grading in bim-script", () => {
     const fillYd3 = entry?.run?.values?.find((v) => v.key === "fill_yd3")?.value ?? Number.NaN;
     expect(fillYd3).toBeCloseTo(5000 / 27, 4);
   });
+});
+
+test("the script slice measures a window with its inherited sill and asks for a type omitted by an older host", async () => {
+  const set = PackSet.create([CIVIL_PACK]);
+  const log = twoLevels("script-terrain-window");
+  bindModelPacks(log.head.modelId, set);
+  withPackSet(set, () => {
+    log.ok({ type: IMPORT_LANDXML_SURFACES, landXml: DEMO_LANDXML });
+    // The existing ground is at 100 ft. This wall starts 100 mm below it.
+    log.ok({ type: "update_level", levelId: "L1", elevationMm: 100 * 304.8 - 100 });
+    log.ok({ type: "create_element", kind: "wall", elementId: "wall", levelId: "L1",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } }, size: { thicknessMm: 200, heightMm: 3000 } });
+    log.ok({ type: CREATE_TERRAIN_WALL_CONTACT, id: "c", wallId: "wall", wallSide: "left", terrainId: "gs-existing",
+      from: { xMm: 0, yMm: 0 }, to: { xMm: 6000, yMm: 0 } });
+    for (const id of ["low-window", "unrelated-window"]) {
+      log.ok({ type: "create_element_type", typeId: id, name: id, forKinds: ["opening"], values: { "opening.sill_mm": 0 } });
+    }
+    log.ok({ type: "create_hosted", kind: "opening", elementId: "window", openingType: "window",
+      typeId: "low-window", hostId: "wall", side: 1, s: 3100, size: { widthMm: 900, heightMm: 1200 } });
+  });
+  const model = log.head;
+  const reads = { levels: true, kinds: ["wall", "opening", "civil.terrain_wall_contact", "civil.grading_surface", "civil.feature_line"] };
+  const full = sliceModel(model, { all: true });
+  const partial = sliceModel(model, reads);
+  expect(partial.elements["low-window"]).toBeDefined();
+  expect(partial.elements["unrelated-window"]).toBeUndefined();
+
+  const script = defineScript({
+    kind: "layout", reads, parameters: {},
+    run(ctx) { ctx.report("Contact", civil.terrainWallFindings(ctx, "c", units.mm(10))); },
+  });
+  const report = async (slice: ModelSlice) => {
+    const output = await runScript(script, { slice, packs: set, values: {}, scriptHash: "terrain-low-window" });
+    return output.report?.[0]?.value;
+  };
+  const clashes = (slice: ModelSlice) => withPackSet(set, () => evaluateClashes(
+    sliceAsModel(slice), { types: ["junctions"], toleranceIn: 10 / 25.4 }, [], slice,
+  ));
+  const expected = await report(full);
+  expect(expected).toMatchObject({ status: "checked", findings: [{ subject: "opening/window/2650" }] });
+  expect(await report(partial)).toEqual(expected);
+  expect(clashes(partial)).toEqual(clashes(full));
+  expect(clashes(partial)).toHaveLength(1);
+  const editedType = runPackLint(model, set, { ids: ["low-window"], config: { tolerance_in: 10 / 25.4 } });
+  expect(editedType.filter(f => f.rule === "civil.terrain_wall_contact").map(f => f.subject)).toEqual(["opening/window/2650"]);
+
+  const elements = { ...partial.elements };
+  delete elements["low-window"];
+  const truncated = { ...partial, elements };
+  expect(await report(truncated)).toMatchObject({ status: "unavailable", reason: expect.stringContaining("low-window") });
+  expect(() => clashes(truncated)).toThrow(/low-window/);
 });

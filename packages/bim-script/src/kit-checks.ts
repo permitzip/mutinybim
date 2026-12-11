@@ -173,8 +173,17 @@ export function evaluateClashes(model: ModelState, options: RawClashReportOption
     // Ask for the rule's inputs before judging a contact on this partial model.
     for (const rule of rulesFor(activeLintRules(), config)) {
       if (!rule.coordinationGroup || !rule.kinds || (rules && !rules.has(rule.id))) continue;
+      const subjects = recordsOfKinds(model.elements, rule.kinds);
+      if (rule.partialReadIssue) {
+        const scope = { holdsAll: (kind: string) => sliceHoldsAll(slice, kind) };
+        for (const subject of subjects) {
+          const issue = rule.partialReadIssue(model, subject, scope);
+          if (issue) throw new ScriptReadError(issue);
+        }
+        continue;
+      }
       const missing = rule.reads?.filter(kind => !sliceHoldsAll(slice, kind));
-      if (missing?.length && recordsOfKinds(model.elements, rule.kinds).length > 0) {
+      if (missing?.length && subjects.length) {
         throw new ScriptReadError(`To run ${rule.id}, include ${missing.join(", ")} in reads.kinds or set reads.all to true.`);
       }
     }
